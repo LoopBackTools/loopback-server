@@ -1,5 +1,5 @@
-import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/protocol";
-import { type Ask, REVISION, type ServerEvent } from "@loopbacktools/protocol/schema";
+import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
+import { type Ask, REVISION, type ServerEvent } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { ApiError, createLoopbackClient, type InboxState, type Update } from "../src/index.ts";
 

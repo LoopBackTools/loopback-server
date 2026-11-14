@@ -18,7 +18,7 @@ import {
 	type Snapshot,
 	type ToolReply,
 	type UploadReceipt,
-} from "@loopbacktools/protocol";
+} from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
 import {
 	type AskRecord,

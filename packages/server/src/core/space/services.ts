@@ -1,4 +1,4 @@
-import type { ServerEvent } from "@loopbacktools/protocol";
+import type { ServerEvent } from "@loopbacktools/contract";
 import { Context, type Effect } from "effect";
 
 /** What the space's operations need from the object that hosts them. */

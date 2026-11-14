@@ -1,11 +1,11 @@
-# @loopbacktools/core
+# @loopbacktools/server
 
 The [Loopback](https://github.com/LoopBackTools/loopback) core: every space's asks in a `Space`
 Durable Object with its own SQLite database, their images in R2, and one `Core` entrypoint an edge
 calls over a service binding. Every deployment builds it as it is; each owns the edge in front of it.
 
 ```sh
-pnpm add @loopbacktools/core effect
+pnpm add @loopbacktools/server effect
 ```
 
 ## Deploying it
@@ -13,7 +13,7 @@ pnpm add @loopbacktools/core effect
 A whole core Worker is one line:
 
 ```ts
-export { default, Core, Space } from "@loopbacktools/core";
+export { default, Core, Space } from "@loopbacktools/server/core";
 ```
 
 Declare `Space` as a SQLite Durable Object, bind `FILES` to an R2 bucket, and declare
@@ -24,13 +24,13 @@ the example to copy.
 
 ## Calling it
 
-`@loopbacktools/core/rpc` is what an edge imports: the core's RPC, `CoreRpc`, typed with
-[`@loopbacktools/protocol`](https://www.npmjs.com/package/@loopbacktools/protocol)'s messages only,
+`@loopbacktools/server/rpc` is what an edge imports: the core's RPC, `CoreRpc`, typed with
+[`@loopbacktools/contract`](https://www.npmjs.com/package/@loopbacktools/contract)'s messages only,
 and `operationsOf`, which picks the contract's operations off the binding for a router generated
 from the contract.
 
 ```ts
-import { operationsOf } from "@loopbacktools/core/rpc";
+import { operationsOf } from "@loopbacktools/server/rpc";
 
 registerRoutes(app, () => operationsOf(env.CORE), deps);
 const outcome = await env.CORE.askQuestion(caller, input, client, {

@@ -1,6 +1,6 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
-import { BUILD_HEADER, REVISION_HEADER, type ServerEvent } from "@loopbacktools/protocol";
-import { REVISION } from "@loopbacktools/protocol/schema";
+import { BUILD_HEADER, REVISION_HEADER, type ServerEvent } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Effect, Exit, Layer, Logger, ManagedRuntime } from "effect";
 import { readArguments } from "./arguments.ts";

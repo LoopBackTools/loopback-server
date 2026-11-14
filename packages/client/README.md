@@ -1,4 +1,4 @@
-# @loopbacktools/sdk
+# @loopbacktools/client
 
 Everything a frontend needs to read and answer what agents ask through Loopback: the REST calls,
 the live event socket with reconnects, and the inbox state kept current from it.
@@ -7,7 +7,7 @@ It comes in two forms over one implementation: a promise client for any framewor
 service.
 
 ```sh
-pnpm add @loopbacktools/sdk
+pnpm add @loopbacktools/client
 ```
 
 The inbox, [`@loopbacktools/inbox`](https://www.npmjs.com/package/@loopbacktools/inbox), is built only on
@@ -16,7 +16,7 @@ this SDK, so it is a full example to work from, or a set of components to use as
 ## Promise client
 
 ```ts
-import { ApiError, createLoopbackClient } from "@loopbacktools/sdk";
+import { ApiError, createLoopbackClient } from "@loopbacktools/client";
 
 const loopback = createLoopbackClient({
 	baseUrl: "https://loopback.example.workers.dev",
@@ -59,7 +59,7 @@ as the server tells it, for a page that explains connecting one.
 disconnects after its last one leaves.
 
 ```tsx
-import type { Ask } from "@loopbacktools/sdk";
+import type { Ask } from "@loopbacktools/client";
 import { useSyncExternalStore } from "react";
 
 const titleOf = (ask: Ask) => {
@@ -106,7 +106,7 @@ than under someone typing.
 ## Effect
 
 ```ts
-import { LoopbackClient } from "@loopbacktools/sdk";
+import { LoopbackClient } from "@loopbacktools/client";
 import { Effect, Stream } from "effect";
 
 const program = Effect.gen(function* () {

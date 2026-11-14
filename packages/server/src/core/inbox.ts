@@ -1,7 +1,7 @@
-import type { Problem, Reply } from "@loopbacktools/protocol";
+import type { Problem, Reply } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import { fileKey, Files } from "./files.ts";
-import type { Answer, Caller, FileAnswer, Refusal } from "./rpc.ts";
+import type { Answer, Caller, FileAnswer, Refusal } from "../rpc.ts";
 import { UPLOAD_MAX_BYTES } from "./space/operations.ts";
 import { Spaces } from "./spaces.ts";
 

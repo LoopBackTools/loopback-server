@@ -1,6 +1,6 @@
-import { REVISION } from "@loopbacktools/protocol/schema";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
-import { Core } from "../src/core.ts";
+import { Core } from "../../src/core/core.ts";
 import r2 from "./contract.r2.json" with { type: "json" };
 
 /**

@@ -5,15 +5,15 @@ import type {
 	ImageType,
 	QuestionInput,
 	ReviewInput,
-} from "@loopbacktools/protocol";
-import { REVISION } from "@loopbacktools/protocol/schema";
+} from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { exports, WorkerEntrypoint } from "cloudflare:workers";
 import { Cause, Effect, Exit, Layer, Logger, ManagedRuntime } from "effect";
 import * as agent from "./agent.ts";
 import type { CoreBindings } from "./env.ts";
 import { Files } from "./files.ts";
 import * as inbox from "./inbox.ts";
-import type { Caller, CoreRpc, InboxOperations, PollIntervals, Wait } from "./rpc.ts";
+import type { Caller, CoreRpc, InboxOperations, PollIntervals, Wait } from "../rpc.ts";
 import type { Space } from "./space/object.ts";
 import { buildOf } from "./space/rpc.ts";
 import { Spaces } from "./spaces.ts";

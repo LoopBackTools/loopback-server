@@ -9,16 +9,16 @@ import { describe, expect, it } from "vitest";
  * The core is the one build every deployment shares, so what it may import is held here. It knows
  * the contract and Effect, and nothing of any edge: no HTTP framework, MCP, gate, or code generated
  * from the contract. Inside it, the domain knows nothing else, and the space (the Durable Object and
- * its operations) knows only the domain. `rpc.ts` is what edges import, so it brings nothing with it.
+ * its operations) knows only the domain. `src/rpc.ts` is what edges import, so it brings nothing with it.
  */
-const FOLDERS = ["src", "src/domain", "src/space"] as const;
+const FOLDERS = ["src/core", "src/core/domain", "src/core/space"] as const;
 
 /** What the core may import from outside itself. */
 const PACKAGES =
-	/^(effect(\/|$)|@effect\/sql-sqlite-do$|@loopbacktools\/protocol(\/|$)|cloudflare:workers$)/;
+	/^(effect(\/|$)|@effect\/sql-sqlite-do$|@loopbacktools\/contract(\/|$)|cloudflare:workers$)/;
 
 /** The only files that reach the Workers runtime: the Durable Object, and the entrypoint. */
-const RUNTIME = new Set(["src/space/object.ts", "src/core.ts"]);
+const RUNTIME = new Set(["src/core/space/object.ts", "src/core/core.ts"]);
 
 /** Every TypeScript file under a folder, as a path relative to the package. */
 const filesIn = async (folder: string): Promise<string[]> =>
@@ -47,7 +47,7 @@ const importsOf = async (file: string) => {
 	};
 };
 
-/** `"src/domain/ask.ts imports hono"` for every module a file in `folder` names that `allowed` refuses. */
+/** `"src/core/domain/ask.ts imports hono"` for every module a file in `folder` names that `allowed` refuses. */
 const offenders = async (
 	folder: string,
 	allowed: (specifier: string, file: string) => boolean,
@@ -73,14 +73,14 @@ describe("the core's dependencies", () => {
 
 	it("import only the contract, Effect, SQLite on Durable Objects and the Workers runtime", async () => {
 		expect(
-			await offenders("src", (specifier) => isRelative(specifier) || PACKAGES.test(specifier)),
+			await offenders("src/core", (specifier) => isRelative(specifier) || PACKAGES.test(specifier)),
 		).toEqual([]);
 	});
 
 	it("reach the Workers runtime only from the Durable Object and the entrypoint", async () => {
 		expect(
 			await offenders(
-				"src",
+				"src/core",
 				(specifier, file) => !specifier.startsWith("cloudflare:") || RUNTIME.has(file),
 			),
 		).toEqual([]);
@@ -89,26 +89,26 @@ describe("the core's dependencies", () => {
 	it("let the domain import only Effect and the contract", async () => {
 		expect(
 			await offenders(
-				"src/domain",
+				"src/core/domain",
 				(specifier) =>
 					isRelative(specifier) ||
 					specifier === "effect" ||
-					specifier.startsWith("@loopbacktools/protocol"),
+					specifier.startsWith("@loopbacktools/contract"),
 			),
 		).toEqual([]);
 	});
 
 	it("keep the domain to itself", async () => {
 		const violations = await projectFiles()
-			.inFolder("src/domain/**")
+			.inFolder("src/core/domain/**")
 			.shouldNot()
 			.dependOnFiles()
-			.inFolder("src/space/**")
+			.inFolder("src/core/space/**")
 			.check();
 		expect(violations).toEqual([]);
 		expect(
 			await offenders(
-				"src/domain",
+				"src/core/domain",
 				(specifier) => !isRelative(specifier) || specifier.startsWith("./"),
 			),
 		).toEqual([]);
@@ -117,7 +117,7 @@ describe("the core's dependencies", () => {
 	it("keep the space to itself and the domain", async () => {
 		expect(
 			await offenders(
-				"src/space",
+				"src/core/space",
 				(specifier) =>
 					!isRelative(specifier) ||
 					specifier.startsWith("./") ||
@@ -127,12 +127,13 @@ describe("the core's dependencies", () => {
 	});
 
 	it("give edges an RPC module that brings nothing of the core with it", async () => {
-		expect(await offenders("src", (_specifier, file) => file !== "src/rpc.ts", "runtime")).toEqual(
-			[],
-		);
+		// `rpc.ts` sits beside `core/`, not in it: what it imports of the core is types, erased at runtime.
+		expect((await importsOf("src/rpc.ts")).runtime).toEqual([]);
 	});
 
 	it("have no import cycles", async () => {
-		expect(await projectFiles().inFolder("src/**").should().haveNoCycles().check()).toEqual([]);
+		expect(await projectFiles().inFolder("src/core/**").should().haveNoCycles().check()).toEqual(
+			[],
+		);
 	});
 });

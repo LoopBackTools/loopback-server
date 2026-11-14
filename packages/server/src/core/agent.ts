@@ -8,11 +8,11 @@ import type {
 	QuestionInput,
 	ReviewInput,
 	ToolReply,
-} from "@loopbacktools/protocol";
+} from "@loopbacktools/contract";
 import { Data, Effect, Option } from "effect";
 import type { AskNotFound, ContentInvalid } from "./domain/errors.ts";
 import { POLL_INTERVALS, type PollIntervals, pollEvery } from "./domain/polling.ts";
-import type { AskOutcome, Caller, IssuedUpload, Replied, TaskView, Wait } from "./rpc.ts";
+import type { AskOutcome, Caller, IssuedUpload, Replied, TaskView, Wait } from "../rpc.ts";
 import type { Delivery, TaskState } from "./space/operations.ts";
 import type { SpaceClient } from "./space/rpc.ts";
 import { Spaces } from "./spaces.ts";

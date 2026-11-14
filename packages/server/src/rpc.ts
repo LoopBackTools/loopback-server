@@ -15,7 +15,7 @@ import type {
 	Snapshot,
 	UploadReceipt,
 	Whoami,
-} from "@loopbacktools/protocol";
+} from "@loopbacktools/contract";
 
 /**
  * The core's RPC: what every edge, public or hosted, calls on the `Core` entrypoint over a service
@@ -49,7 +49,7 @@ export interface Wait {
 	readonly progress: (step: number) => Promise<void>;
 }
 
-import type { PollIntervals } from "./domain/polling.ts";
+import type { PollIntervals } from "./core/domain/polling.ts";
 
 export type { PollIntervals };
 

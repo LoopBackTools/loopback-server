@@ -4,7 +4,7 @@ import {
 	RELOAD_CODE,
 	type Reply as ReplyBody,
 	REVISION_HEADER,
-} from "@loopbacktools/protocol";
+} from "@loopbacktools/contract";
 import {
 	Ask,
 	AskPage,
@@ -13,7 +13,7 @@ import {
 	ServerEvent,
 	Snapshot,
 	Whoami,
-} from "@loopbacktools/protocol/schema";
+} from "@loopbacktools/contract/schema";
 import {
 	Context,
 	Deferred,
@@ -307,7 +307,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 
 /** The Loopback client as an Effect service. */
 export class LoopbackClient extends Context.Service<LoopbackClient, LoopbackApi>()(
-	"@loopbacktools/sdk/LoopbackClient",
+	"@loopbacktools/client/LoopbackClient",
 ) {
 	static readonly layer = (config: LoopbackConfig) => Layer.succeed(LoopbackClient, make(config));
 }

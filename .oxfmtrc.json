@@ -9,6 +9,6 @@
 		"packages/*/dist",
 		"**/*.gen.ts",
 		"**/openapi/openapi.*.json",
-		"packages/protocol/revisions"
+		"packages/contract/revisions"
 	]
 }

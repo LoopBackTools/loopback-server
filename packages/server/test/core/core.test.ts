@@ -1,7 +1,7 @@
-import type { QuestionInput, Reply } from "@loopbacktools/protocol";
-import { REVISION } from "@loopbacktools/protocol/schema";
+import type { QuestionInput, Reply } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
-import { type Caller, operationsOf } from "../src/rpc.ts";
+import { type Caller, operationsOf } from "../../src/rpc.ts";
 import { core, coreByDefault } from "./binding.ts";
 
 /** The core through its binding, as an edge reaches it: the inbox's operations, uploads and sockets. */

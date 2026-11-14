@@ -1,8 +1,8 @@
 // What a frontend reads, as the SDK decodes it: each union a release can grow has an `unknown` member.
-export type * from "@loopbacktools/protocol/schema";
+export type * from "@loopbacktools/contract/schema";
 // What a frontend sends with a reply.
-export type { Reply as ReplyBody } from "@loopbacktools/protocol";
-export type { BriefingTree, PointNode, PointState, PointTurn } from "@loopbacktools/protocol";
+export type { Reply as ReplyBody } from "@loopbacktools/contract";
+export type { BriefingTree, PointNode, PointState, PointTurn } from "@loopbacktools/contract";
 export {
 	answerEntries,
 	answersProblem,
@@ -13,7 +13,7 @@ export {
 	MAX_TOP_POINTS,
 	numberBriefing,
 	respondedProblem,
-} from "@loopbacktools/protocol";
+} from "@loopbacktools/contract";
 export {
 	ApiError,
 	EVENTS_PROTOCOL,

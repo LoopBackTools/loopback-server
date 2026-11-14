@@ -6,8 +6,8 @@ import type {
 	ImageType,
 	QuestionPrompt,
 	ReviewPrompt,
-} from "@loopbacktools/protocol";
-import * as Contract from "@loopbacktools/protocol/schema";
+} from "@loopbacktools/contract";
+import * as Contract from "@loopbacktools/contract/schema";
 import { Context, Effect, Layer, Option, Result, type Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { AskRecord, EntryRecord } from "../domain/ask.ts";

@@ -4,7 +4,7 @@ import {
 	foldBriefing,
 	type Responded,
 	type ToolReply,
-} from "@loopbacktools/protocol";
+} from "@loopbacktools/contract";
 
 /**
  * What agents are told, in the words they already know. Every edge passes these on as they are,

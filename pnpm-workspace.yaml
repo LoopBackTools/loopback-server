@@ -1,0 +1,45 @@
+packages:
+  - packages/*
+
+# The OpenAPI generator's Node platform would otherwise resolve releases built for a different Effect.
+overrides:
+  "@effect/platform-node": 4.1.4
+  "@effect/platform-node-shared": 4.1.4
+
+allowBuilds:
+  esbuild: true
+  workerd: true
+
+catalog:
+  # toolchain
+  typescript: 7.0.2
+  oxlint: 1.90.0
+  oxlint-tsgolint: 7.0.2005
+  oxfmt: 0.75.0
+  vitest: 5.0.5
+  "@effect/vitest": 4.1.4
+  "@cloudflare/vitest-plugin": 1.4.10
+  "@cloudflare/workers-types": 5.20261030.1
+  cf: 1.0.0-beta.24
+  archunit: 2.5.4
+  es-module-lexer: 3.0.4
+  "@types/node": 24.19.2
+
+  # contract
+  "@typespec/compiler": 1.17.0
+  "@typespec/http": 1.17.0
+  "@typespec/openapi": 1.17.0
+  "@typespec/openapi3": 1.17.0
+  "@typespec/streams": 0.87.0
+  "@typespec/versioning": 0.87.0
+  typespec-http-mcp: 0.9.0
+  typespec-http-zod: 0.34.1
+  typespec-openapi-document: 0.6.1
+  "@effect/openapi-generator": 4.1.4
+
+  # runtime
+  effect: 4.1.4
+  "@effect/sql-sqlite-do": 4.1.4
+  "@modelcontextprotocol/server": 2.4.0
+  "@modelcontextprotocol/client": 2.4.0
+  zod: 4.6.7

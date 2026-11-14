@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { env, exports } from "cloudflare:workers";
 import { Effect } from "effect";
-import { fileKey } from "../src/files.ts";
-import { spaceClient } from "../src/space/rpc.ts";
+import { fileKey } from "../../src/core/files.ts";
+import { spaceClient } from "../../src/core/space/rpc.ts";
 import { core } from "./binding.ts";
 import { caller } from "./caller.ts";
 

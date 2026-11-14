@@ -5,15 +5,15 @@ import type {
 	Reply,
 	ReviewInput,
 	ServerEvent,
-} from "@loopbacktools/protocol";
+} from "@loopbacktools/contract";
 import { describe, expect, it } from "@effect/vitest";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Cause, Effect, Exit } from "effect";
-import { REATTACH_WINDOW_MS } from "../src/domain/ask.ts";
-import { AskNotFound } from "../src/domain/errors.ts";
-import { spaceClient } from "../src/space/rpc.ts";
-import { POLL_INTERVALS } from "../src/domain/polling.ts";
+import { REATTACH_WINDOW_MS } from "../../src/core/domain/ask.ts";
+import { AskNotFound } from "../../src/core/domain/errors.ts";
+import { spaceClient } from "../../src/core/space/rpc.ts";
+import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import { caller } from "./caller.ts";
 
 /** Who asks and replies in these tests, as the token gate names its one person. */

@@ -1,13 +1,13 @@
 {
-	"name": "@loopbacktools/protocol",
-	"version": "0.7.1",
+	"name": "@loopbacktools/contract",
+	"version": "0.8.0-dev.0",
 	"description": "The Loopback API contract: the TypeSpec definition, its generated types and the OpenAPI document.",
-	"homepage": "https://github.com/LoopBackTools/loopback/tree/main/packages/protocol#readme",
+	"homepage": "https://github.com/LoopBackTools/loopback/tree/main/packages/contract#readme",
 	"license": "MIT",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/LoopBackTools/loopback.git",
-		"directory": "packages/protocol"
+		"directory": "packages/contract"
 	},
 	"files": [
 		"dist",
@@ -69,7 +69,7 @@
 		"@typespec/http": "^1.17.0",
 		"@typespec/openapi": "^1.17.0",
 		"@typespec/versioning": "^0.87.0",
-		"effect": "^4.0.6"
+		"effect": "^4.1.4"
 	},
 	"peerDependenciesMeta": {
 		"@typespec/compiler": {

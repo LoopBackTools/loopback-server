@@ -1,4 +1,4 @@
-import * as Contract from "@loopbacktools/protocol/schema";
+import * as Contract from "@loopbacktools/contract/schema";
 import { Effect, Result, Schema } from "effect";
 import type { Operations } from "./operations.ts";
 import { read } from "./read.ts";

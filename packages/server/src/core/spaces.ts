@@ -1,4 +1,4 @@
-import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/protocol";
+import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
 import { Context, Data, Effect, Layer, Option, Queue, type Scope } from "effect";
 import { AskNotFound } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";

@@ -1,0 +1,31 @@
+{
+	"name": "loopback-server",
+	"private": true,
+	"description": "The Loopback server: the API contract, the core that holds every space's asks, and the client SDK.",
+	"license": "MIT",
+	"type": "module",
+	"scripts": {
+		"generate": "pnpm -r generate",
+		"typecheck": "pnpm -r typecheck && tsc --noEmit -p scripts",
+		"lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives --ignore-pattern \"**/*.gen.ts\"",
+		"format": "oxfmt",
+		"format:check": "oxfmt --check",
+		"test": "vitest run scripts && pnpm -r test",
+		"build": "pnpm -r build"
+	},
+	"devDependencies": {
+		"@modelcontextprotocol/client": "catalog:",
+		"@types/node": "catalog:",
+		"es-module-lexer": "catalog:",
+		"oxfmt": "catalog:",
+		"oxlint": "catalog:",
+		"oxlint-tsgolint": "catalog:",
+		"typescript": "catalog:",
+		"vitest": "catalog:"
+	},
+	"engines": {
+		"node": "^22.23.0 || ^24.22.0 || >=26.12.0",
+		"pnpm": ">=11"
+	},
+	"packageManager": "pnpm@11.18.0"
+}

@@ -1,8 +1,8 @@
-import type { BriefingInput, QuestionInput, Reply, ReviewInput } from "@loopbacktools/protocol";
+import type { BriefingInput, QuestionInput, Reply, ReviewInput } from "@loopbacktools/contract";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import type { Caller, Wait } from "../src/rpc.ts";
+import type { Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 
 /**

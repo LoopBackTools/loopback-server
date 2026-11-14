@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
-import type { Space } from "../src/space/object.ts";
-import { Spaces } from "../src/spaces.ts";
+import type { Space } from "../../src/core/space/object.ts";
+import { Spaces } from "../../src/core/spaces.ts";
 import { caller } from "./caller.ts";
 
 describe("the core's spaces", () => {

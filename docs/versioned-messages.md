@@ -61,7 +61,7 @@ Frontends built on the SDK, including a host's own, meet crossings 2 and 3 throu
 ## Two markers
 
 - **Revision**: the shape of the contract. A whole number, declared in TypeSpec with
-  `@typespec/versioning`, which the protocol package already depends on but doesn't use. It goes up
+  `@typespec/versioning`, which the contract package already depends on but doesn't use. It goes up
   whenever the emitted contract changes. A test fails if the contract changes without a new revision.
 - **Build**: which deploy is running. Ordered: the version's creation time, from Cloudflare's
   version metadata binding. Every deploy changes it.
@@ -150,7 +150,7 @@ TypeSpec stays the source:
    `@removed`, `@renamedFrom`, `@typeChangedFrom`). Today's contract becomes revision 1.
 2. `@typespec/openapi3`, already in the build, emits one OpenAPI document per revision.
 3. Effect's OpenAPI generator (`@effect/openapi-generator`) turns each into Effect schemas,
-   generated into the protocol package. Our generate step uses its library rather than its command,
+   generated into the contract package. Our generate step uses its library rather than its command,
    so that every schema in the contract is generated, the socket frames and MCP inputs included, not
    only those an HTTP route reaches. It also hands the generator objects marked
    `additionalProperties: false` in place of the sealed `unevaluatedProperties: false`, which Effect
@@ -183,9 +183,9 @@ disconnect every active socket on every deploy, and would still leave a few seco
 
 Everything is in the open-source packages, and nothing in it is specific to any host:
 
-- **protocol:** revisions in the contract, generated Effect schemas, the upgrades, the frozen
+- **contract:** revisions in the contract, generated Effect schemas, the upgrades, the frozen
   examples, and the test that the contract can't change without a new revision;
-- **sdk:** decoding, `unknown` members, revision headers, and the reload signal;
+- **client:** decoding, `unknown` members, revision headers, and the reload signal;
 - **server:** the call envelope, the self-restart, decoding arguments, the row revision, and the
   headers;
 - **inbox:** reloading, and drawing what it can't read as "can't be shown".

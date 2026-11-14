@@ -1,10 +1,10 @@
-import { REVISION } from "@loopbacktools/protocol/schema";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
-import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/protocol";
-import { buildOf, encodeExit, Outdated, spaceClient } from "../src/space/rpc.ts";
+import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
+import { buildOf, encodeExit, Outdated, spaceClient } from "../../src/core/space/rpc.ts";
 import { caller } from "./caller.ts";
 
 /**
@@ -183,6 +183,7 @@ describe("a space's inboxes", () => {
 describe("a space reading what it is called with", () => {
 	/** Whether a call died unread: what a space does with arguments it can't read. */
 	const unread = <A, E>(exit: Exit.Exit<A, E>) =>
+		Exit.isFailure(exit) &&
 		Exit.hasDies(exit) &&
 		exit.cause.reasons.some(
 			(reason) =>

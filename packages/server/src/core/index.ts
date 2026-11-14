@@ -1,5 +1,5 @@
 /**
- * A whole core Worker: `export { default, Core, Space } from "@loopbacktools/core"`, with `Space`
+ * A whole core Worker: `export { default, Core, Space } from "@loopbacktools/server/core"`, with `Space`
  * declared as a SQLite Durable Object, `FILES` bound to R2 and `CF_VERSION_METADATA` declared.
  * It has no public routes.
  *

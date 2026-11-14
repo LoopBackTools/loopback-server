@@ -1,0 +1,182 @@
+import { readdir, readFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
+import { dirname, join, relative, resolve } from "node:path";
+import { init, parse } from "es-module-lexer";
+import { describe, expect, it } from "vitest";
+
+/**
+ * Every dependency in the workspace points inward, towards the contract:
+ *
+ *     contract  ←  server/core
+ *       ↑   ↑
+ *       │   └──────  server/rpc.ts
+ *       └──────────  client
+ *
+ * `core/` is the build every deployment shares, and each deployment owns the edge in front of it, so
+ * an edge reaches the core only through `rpc.ts`, and the core knows nothing of an edge or a release.
+ * These rules read each part's source; tests may import what they test. The core's own rules, inside
+ * it, are in packages/server/test/arch.
+ */
+
+const root = resolve(import.meta.dirname, "..");
+
+/** Each part of the workspace, by the folder or file its source is in, and the workspace modules it may import. */
+const ALLOWED: Readonly<Record<string, readonly string[]>> = {
+	"packages/contract/src": [],
+	"packages/server/src/core": ["@loopbacktools/contract"],
+	"packages/server/src/rpc.ts": ["@loopbacktools/contract"],
+	"packages/client/src": ["@loopbacktools/contract"],
+};
+
+/**
+ * Where each part's relative imports may lead: inside its own package. A part's package is the first
+ * two segments of its path.
+ */
+const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
+
+/**
+ * Relative imports that are refused inside `packages/server/src`, as the folder a file is in and the
+ * folders it may not reach. Each part named here must exist and hold code, so none passes by matching
+ * nothing. The task that adds `edge/` or `release/` adds its rule here.
+ */
+const SERVER_SRC = "packages/server/src";
+const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
+	[`${SERVER_SRC}/core`]: [`${SERVER_SRC}/edge`, `${SERVER_SRC}/release`],
+};
+
+/**
+ * Whether `specifier` is one of `allowed`: the module itself, or one of its subpaths, except that a
+ * module ending in a subpath allows only that subpath. `@loopbacktools/contract` allows
+ * `@loopbacktools/contract/schema`; `@loopbacktools/server/rpc` does not allow `@loopbacktools/server`.
+ */
+const allows = (allowed: readonly string[], specifier: string) =>
+	allowed.some((module) => specifier === module || specifier.startsWith(`${module}/`));
+
+const SOURCE = /\.(ts|tsx)$/;
+
+/** Every source file under a folder, or the file itself, relative to the workspace. */
+const filesIn = async (part: string): Promise<string[]> => {
+	if (SOURCE.test(part)) {
+		// Reading it fails if it is gone, so a moved file cannot leave its rule matching nothing.
+		await readFile(join(root, part), "utf8");
+		return [part];
+	}
+	return (await readdir(join(root, part), { recursive: true }))
+		.filter((name) => SOURCE.test(name) && !name.endsWith(".d.ts"))
+		.map((name) => join(part, name));
+};
+
+/**
+ * The modules a file names, read by a JavaScript lexer from the file with TypeScript's own syntax
+ * erased, type-only imports kept as imports: a type is a dependency too. JSX is erased with it, so
+ * the lexer reads only the imports at the top of a `.tsx` file.
+ */
+const importsOf = async (file: string): Promise<string[]> => {
+	await init();
+	const source = await readFile(join(root, file), "utf8");
+	const typesAsValues = source
+		.replace(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
+		.replace(/\bexport\s+type\s+(?=[{*])/g, "export ");
+	const imports = file.endsWith(".tsx")
+		? (
+				typesAsValues.match(
+					/^(?:import|export)\b[^;]*?\bfrom\s+["'][^"']+["'];?|^import\s+["'][^"']+["'];?/gm,
+				) ?? []
+			).join("\n")
+		: typesAsValues;
+	return parse(stripTypeScriptTypes(imports, { mode: "strip" }))[0].flatMap((entry) =>
+		typeof entry.specifier === "string" ? [entry.specifier] : [],
+	);
+};
+
+/** Every import in a part that its rule refuses, as `"<file> imports <module>"`. */
+const offenders = async (part: string, allowed: readonly string[]) => {
+	const found: string[] = [];
+	for (const file of await filesIn(part)) {
+		for (const specifier of await importsOf(file)) {
+			if (specifier.startsWith(".")) {
+				const target = relative(root, resolve(root, dirname(file), specifier));
+				if (!target.startsWith(`${packageOf(part)}/`)) {
+					found.push(`${file} imports ${specifier}, outside ${packageOf(part)}`);
+				}
+			} else if (specifier.startsWith("@loopbacktools/") && !allows(allowed, specifier)) {
+				found.push(`${file} imports ${specifier}`);
+			}
+		}
+	}
+	return found;
+};
+
+/** The import cycles among a folder's files, each as the files it passes through. */
+const cyclesIn = async (folder: string): Promise<string[][]> => {
+	const files = await filesIn(folder);
+	const known = new Set(files);
+	const edges = new Map<string, string[]>();
+	for (const file of files) {
+		edges.set(
+			file,
+			(await importsOf(file))
+				.filter((specifier) => specifier.startsWith("."))
+				.map((specifier) => relative(root, resolve(root, dirname(file), specifier)))
+				.filter((target) => known.has(target)),
+		);
+	}
+	const cycles: string[][] = [];
+	const done = new Set<string>();
+	const visit = (file: string, path: readonly string[]) => {
+		const seen = path.indexOf(file);
+		if (seen !== -1) {
+			cycles.push([...path.slice(seen), file]);
+			return;
+		}
+		if (done.has(file)) return;
+		for (const next of edges.get(file) ?? []) visit(next, [...path, file]);
+		done.add(file);
+	};
+	for (const file of files) visit(file, []);
+	return cycles;
+};
+
+/** Every relative import in `folder` that leads into one of `forbidden`, as `"<file> imports <specifier>"`. */
+const reaches = async (folder: string, forbidden: readonly string[]) => {
+	const found: string[] = [];
+	for (const file of await filesIn(folder)) {
+		for (const specifier of await importsOf(file)) {
+			if (!specifier.startsWith(".")) continue;
+			const target = relative(root, resolve(root, dirname(file), specifier));
+			if (forbidden.some((into) => target === into || target.startsWith(`${into}/`))) {
+				found.push(`${file} imports ${specifier}`);
+			}
+		}
+	}
+	return found;
+};
+
+describe("the workspace's dependencies", () => {
+	// A rule over a folder that does not exist passes by matching nothing: a renamed folder would
+	// disarm it without a word. So each must exist, and hold code.
+	it.each([...Object.keys(ALLOWED), ...Object.keys(FORBIDDEN_REACH)])(
+		"include %s, with code in it",
+		async (part) => {
+			expect((await filesIn(part)).length).toBeGreaterThan(0);
+		},
+	);
+
+	it.each(Object.entries(ALLOWED))(
+		"let %s import only the workspace modules inward of it",
+		async (part, allowed) => {
+			expect(await offenders(part, allowed)).toEqual([]);
+		},
+	);
+
+	it.each(Object.entries(FORBIDDEN_REACH))(
+		"keep %s from reaching into the folders it is blind to",
+		async (folder, forbidden) => {
+			expect(await reaches(folder, forbidden)).toEqual([]);
+		},
+	);
+
+	it.each(["packages/client/src"])("have no import cycles in %s", async (folder) => {
+		expect(await cyclesIn(folder)).toEqual([]);
+	});
+});

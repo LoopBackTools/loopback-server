@@ -1,5 +1,5 @@
-import type { PointAnswer } from "@loopbacktools/protocol";
-import type { Entry, PointReply } from "@loopbacktools/protocol/schema";
+import type { PointAnswer } from "@loopbacktools/contract";
+import type { Entry, PointReply } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import {
 	answerEntries,
