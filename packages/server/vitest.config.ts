@@ -34,7 +34,11 @@ export default defineConfig({
 				],
 				test: {
 					name: "edge-workers",
-					include: ["test/edge/http.test.ts", "test/edge/sockets.test.ts"],
+					include: [
+						"test/edge/http.test.ts",
+						"test/edge/routing.test.ts",
+						"test/edge/sockets.test.ts",
+					],
 					setupFiles: ["./test/edge/setup.ts"],
 					// A slot for every file, as the core's project has, and the same number, so the two
 					// share a group.
@@ -50,6 +54,7 @@ export default defineConfig({
 					exclude: [
 						"test/edge/gates.test.ts",
 						"test/edge/http.test.ts",
+						"test/edge/routing.test.ts",
 						"test/edge/sockets.test.ts",
 					],
 					environment: "node",
