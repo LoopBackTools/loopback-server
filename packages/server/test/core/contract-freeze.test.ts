@@ -2,6 +2,7 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { Core } from "../../src/core/core.ts";
 import r2 from "./contract.r2.json" with { type: "json" };
+import r3 from "./contract.r3.json" with { type: "json" };
 
 /**
  * What the core serves an edge over RPC, held to the contract's revisions. A core is deployed before
@@ -19,7 +20,10 @@ const served = Object.getOwnPropertyNames(Core.prototype)
  * Each revision's recorded methods, by revision. A new revision of the contract fails the first test
  * below until its record is written here.
  */
-const recorded: Readonly<Record<number, { readonly methods: readonly string[] }>> = { 2: r2 };
+const recorded: Readonly<Record<number, { readonly methods: readonly string[] }>> = {
+	2: r2,
+	3: r3,
+};
 
 describe("the core's RPC", () => {
 	it(`is recorded for this revision of the contract, ${REVISION}, as it is`, () => {

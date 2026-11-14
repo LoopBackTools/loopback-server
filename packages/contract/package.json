@@ -19,7 +19,7 @@
 		".": "./src/index.ts",
 		"./document": "./src/generated/document.gen.ts",
 		"./schema": "./src/schema.ts",
-		"./openapi.json": "./openapi/openapi.2.json"
+		"./openapi.json": "./openapi/openapi.3.json"
 	},
 	"publishConfig": {
 		"exports": {
@@ -35,7 +35,7 @@
 				"types": "./dist/src/schema.d.ts",
 				"default": "./dist/src/schema.js"
 			},
-			"./openapi.json": "./openapi/openapi.2.json"
+			"./openapi.json": "./openapi/openapi.3.json"
 		},
 		"access": "public"
 	},
