@@ -1,0 +1,264 @@
+import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
+import { openApiDocument } from "@loopbacktools/contract/document";
+import { REVISION } from "@loopbacktools/contract/schema";
+import { Effect, Result } from "effect";
+import { type Context, Hono } from "hono";
+import { RegExpRouter } from "hono/router/reg-exp-router";
+import { unwrapTicket, uploadPath } from "./addresses.ts";
+import { callFor, type Deployment, type EdgeCall } from "./call.ts";
+import { registerRoutes } from "./generated/app.gen.ts";
+import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
+import { handlersFor } from "./handlers.ts";
+import { llmsTxt } from "./llms.ts";
+import type { Admitted, EdgeEnv } from "./ports.ts";
+import { problem } from "./problems.ts";
+import { answerUnhandled, edgeRuntime, run } from "./run.ts";
+import { forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
+import { VERSION } from "./version.ts";
+
+declare module "./generated/runtime.gen.ts" {
+	interface AppEnv {
+		readonly Bindings: EdgeEnv;
+		readonly Variables: {
+			readonly requestId: string;
+			/** The deployment the request is served from: its ports, read from its environment. */
+			readonly deployment: Deployment;
+			/** Who the gate, and the deployment after it, let in. */
+			readonly admitted?: Admitted;
+		};
+	}
+}
+
+/**
+ * The contract's document, naming the release that serves it, so a deployment can be checked from
+ * outside. Serialised once, when the module loads.
+ */
+const DOCUMENT = JSON.stringify({
+	...openApiDocument,
+	info: { ...openApiDocument.info, version: VERSION },
+});
+
+/** Where the MCP endpoint's protected resource metadata is (RFC 9728): the well-known path, then its path. */
+const RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource";
+
+/**
+ * What anyone may cache for a while: the same for every caller, and changed only by a deploy. Every
+ * other answer is someone's own, or a refusal, and is never stored.
+ */
+const PUBLIC_DOCUMENTS: ReadonlySet<string> = new Set([
+	"/api/v1/openapi.json",
+	"/llms.txt",
+	RESOURCE_METADATA_PATH,
+	`${RESOURCE_METADATA_PATH}/mcp`,
+]);
+
+/**
+ * A refused request's 401. When the gate takes credentials from an authorization server, the
+ * challenge says where its protected resource metadata is, so an MCP client can go and sign in.
+ */
+const unauthorized = (message: string, resourceMetadata?: string) =>
+	Response.json(problem("auth.unauthorized", message), {
+		status: 401,
+		headers: {
+			"WWW-Authenticate":
+				resourceMetadata === undefined
+					? 'Bearer realm="loopback"'
+					: `Bearer realm="loopback", resource_metadata="${resourceMetadata}"`,
+		},
+	});
+
+/** Who a request is from, or the 401 its refusal is answered with. */
+const authenticate = (c: Context<AppEnv>) => {
+	const { gate } = c.get("deployment");
+	return run(
+		edgeRuntime,
+		c.req.raw.signal,
+		c.get("requestId"),
+		gate.authenticate(c.req.raw).pipe(
+			Effect.catchTag("Unauthorized", (refused) =>
+				Effect.flatMap(gate.authorizationServers, (servers) =>
+					Effect.fail(
+						unauthorized(
+							refused.reason,
+							servers.length === 0
+								? undefined
+								: `${new URL(c.req.url).origin}${RESOURCE_METADATA_PATH}/mcp`,
+						),
+					),
+				),
+			),
+			Effect.result,
+		),
+	);
+};
+
+/** The deployment's last word on a caller the gate let in: the answer that turns them away, if any. */
+const admit = (c: Context<AppEnv>, admitted: Admitted) =>
+	c.get("deployment").admit?.(admitted, c.req.raw) ?? Promise.resolve(undefined);
+
+const authorizationServers = (c: Context<AppEnv>) =>
+	run(
+		edgeRuntime,
+		c.req.raw.signal,
+		c.get("requestId"),
+		c.get("deployment").gate.authorizationServers,
+	);
+
+/** This request's call, for the caller the gate let in, or for no one. */
+const callOf = (c: Context<AppEnv>, admitted: Admitted | null): EdgeCall =>
+	callFor(
+		c.get("deployment"),
+		c.req.raw,
+		{
+			requestId: c.get("requestId"),
+			waitUntil: (promise) => c.executionCtx.waitUntil(promise),
+		},
+		admitted,
+	);
+
+const deps: RouteDeps<AppEnv, EdgeCall> = {
+	authorize: (requirements) => async (c, next) => {
+		// Every gated operation asks for a bearer token and nothing else; the gate decides what one is.
+		if (!requirements.some((requirement) => "BearerAuth" in requirement)) {
+			return unauthorized("This operation accepts no credentials Loopback can check.");
+		}
+		const admitted = await authenticate(c);
+		if (Result.isFailure(admitted)) return admitted.failure;
+		const refused = await admit(c, admitted.success);
+		if (refused !== undefined) return refused;
+		c.set("admitted", admitted.success);
+		await next();
+		return undefined;
+	},
+	context: (c, authentication) => {
+		if (authentication === "none") return callOf(c, null);
+		const admitted = c.get("admitted");
+		return admitted === undefined ? null : callOf(c, admitted);
+	},
+	noContext: () => unauthorized("A bearer token is required."),
+	notAcceptable: (c, offered) =>
+		c.json(problem("request.not_acceptable", `This responds with ${offered.join(", ")}.`), 406),
+	invalid: (result, c) =>
+		result.success
+			? undefined
+			: c.json(problem("request.invalid", "The request does not match the API contract."), 400),
+};
+
+/**
+ * The edge's surface: the contract's routes, the event socket, and the documents that describe
+ * them, each in front of the workspace's core. Built once; each request is served from the
+ * deployment its environment reads as.
+ */
+export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
+	const app = new Hono<AppEnv>({ router: new RegExpRouter() });
+
+	// Middleware before `registerRoutes`: Hono applies it only to routes registered after it.
+	app.use(async (c, next) => {
+		c.set("requestId", c.req.header("cf-ray") ?? crypto.randomUUID());
+		await next();
+	});
+	// Nothing the edge answers is to be sniffed as another type, and only the public documents are
+	// cached. Everything names the code that answered, so a client can tell when Loopback has been
+	// updated under it. A WebSocket's 101 is the space's own response, and is left as it is.
+	app.use(async (c, next) => {
+		await next();
+		if (c.res.status === 101) return;
+		// A response the core sent through the binding, as a refused socket is, can't have its headers
+		// changed, so each answer is one of the edge's own.
+		c.res = new Response(c.res.body, c.res);
+		c.res.headers.set("X-Content-Type-Options", "nosniff");
+		c.res.headers.set("Referrer-Policy", "no-referrer");
+		c.res.headers.set(
+			"Cache-Control",
+			c.res.status === 200 && PUBLIC_DOCUMENTS.has(c.req.path) ? "public, max-age=300" : "no-store",
+		);
+		c.res.headers.set(REVISION_HEADER, String(REVISION));
+		const build = c.env.CF_VERSION_METADATA?.timestamp;
+		if (build !== undefined) c.res.headers.set(BUILD_HEADER, build);
+	});
+	app.use(async (c, next) => {
+		c.set("deployment", deploymentOf(c.env));
+		await next();
+	});
+	// A client writing a later revision of the contract than this code reads is from newer code, as a
+	// page loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
+	app.use(async (c, next) => {
+		if (Number(c.req.header(REVISION_HEADER)) > REVISION) {
+			return c.json(
+				problem(
+					RELOAD_CODE,
+					"This is from a newer version of Loopback than the server. Reload it.",
+				),
+				409,
+			);
+		}
+		await next();
+		return undefined;
+	});
+	app.onError((error, c) => answerUnhandled(error, c.get("requestId")));
+	app.notFound((c) => c.json(problem("not_found", "No such route."), 404));
+
+	app.get("/api/v1/openapi.json", (c) =>
+		c.body(DOCUMENT, 200, { "Content-Type": "application/json" }),
+	);
+
+	// Protected resource metadata for the MCP endpoint, when the gate takes credentials from an
+	// authorization server: clients find it at the well-known path or under it, by the resource's path.
+	const protectedResource = async (c: Context<AppEnv>) => {
+		const servers = await authorizationServers(c);
+		if (servers.length === 0) return c.json(problem("not_found", "No such route."), 404);
+		return c.json({
+			resource: `${new URL(c.req.url).origin}/mcp`,
+			authorization_servers: servers,
+			bearer_methods_supported: ["header"],
+			resource_name: "Loopback",
+		});
+	};
+	app.get(RESOURCE_METADATA_PATH, protectedResource);
+	app.get(`${RESOURCE_METADATA_PATH}/mcp`, protectedResource);
+
+	// How an agent connects itself and uses Loopback, for the way this deployment's agents sign in.
+	app.get("/llms.txt", async (c) => {
+		const servers = await authorizationServers(c);
+		return c.text(llmsTxt(new URL(c.req.url).origin, servers.length === 0 ? "token" : "oauth"));
+	});
+
+	app.get("/api/v1/events", async (c) => {
+		if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
+			return c.json(problem("events.upgrade_required", "Connect with a WebSocket."), 426);
+		}
+		// A browser's one-time pass: its workspace picks the core, which spends the rest.
+		const offered = offeredTicket(c.req.raw);
+		if (offered !== undefined) {
+			const ticket = unwrapTicket(offered);
+			if (ticket === undefined) return ticketRefused("The event ticket is not valid.");
+			const core = await callOf(c, null).core(ticket.workspace);
+			return forwardUpgrade(core, c.req.raw, ticket.ticket);
+		}
+		// A client the gate lets in by its header is issued a ticket for its own space, spent at once.
+		const admitted = await authenticate(c);
+		if (Result.isFailure(admitted)) {
+			return admitted.failure.status === 401
+				? ticketRefused("A bearer token or an event ticket is required.")
+				: admitted.failure;
+		}
+		const refused = await admit(c, admitted.success);
+		if (refused !== undefined) return refused;
+		const call = callOf(c, admitted.success);
+		const core = await call.core(admitted.success.access.workspace);
+		const issued = await core.EventTickets_issue(call.caller, {});
+		return forwardUpgrade(core, c.req.raw, issued.body.ticket);
+	});
+
+	// A revision 2 upload address, `/uploads/<spaceId>/<token>`, names no workspace. It is read as the
+	// workspace of the space's own name, as a revision 2 deployment routed it, and goes on as the
+	// revision 3 address it is.
+	app.put("/api/v1/uploads/:spaceId/:token", (c) => {
+		const spaceId = c.req.param("spaceId");
+		const url = new URL(c.req.url);
+		url.pathname = uploadPath({ workspace: spaceId, spaceId, token: c.req.param("token") });
+		return app.fetch(new Request(url, c.req.raw), c.env, c.executionCtx);
+	});
+
+	return registerRoutes(app, handlersFor, deps);
+};

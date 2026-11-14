@@ -53,7 +53,8 @@ const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
  * no part added later, is open to it. A part that needs one more adds that entry here.
  */
 const ALLOWED_REACH: Readonly<Record<string, readonly string[]>> = {
-	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`],
+	// The package's manifest, for the release the edge names in its OpenAPI document.
+	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`, "packages/server/package.json"],
 };
 
 /** Every relative import in `folder` that resolves outside it and outside `allowed`, as `"<file> imports <specifier>"`. */

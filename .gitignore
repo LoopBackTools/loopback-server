@@ -10,6 +10,7 @@ coverage/
 .cloudflare/
 # generated from the TypeSpec contract by `pnpm generate`; `revisions/` keeps each revision frozen
 **/src/generated/
+packages/server/src/edge/generated/
 packages/contract/openapi/
 
 # the packages' published build

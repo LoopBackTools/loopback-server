@@ -1,0 +1,89 @@
+import type { CoreRpc } from "../rpc.ts";
+import { wrapTicket } from "./addresses.ts";
+import { AGENT_OPERATIONS, type AgentCaller } from "./agent.ts";
+import { waitFor } from "./budgets.ts";
+import type { EdgeCall } from "./call.ts";
+import type { Operations } from "./generated/app.gen.ts";
+import type { Access } from "./ports.ts";
+
+/** Where the gate opened a gated operation's call, which it always has. */
+const accessOf = (call: EdgeCall): Access => {
+	if (call.access === null) throw new Error("A gated operation was called without access.");
+	return call.access;
+};
+
+/** The core of the workspace the call's access opens. */
+const coreOf = (call: EdgeCall): Promise<CoreRpc> => call.core(accessOf(call).workspace);
+
+/**
+ * An agent call over HTTP. It waits for the person as long as the plan allows and the caller's
+ * credential lasts, and a failure is thrown on, to be answered as the deployment's problem.
+ */
+const agentOf = async (call: EdgeCall): Promise<AgentCaller> => {
+	const access = accessOf(call);
+	const { signal } = call;
+	return {
+		access,
+		caller: call.caller,
+		core: await call.core(access.workspace),
+		origin: call.origin,
+		inbox: call.inbox,
+		wait: {
+			budgetMs: waitFor(call.budgets, call.expiresAt),
+			keepAliveMs: call.budgets.keepAliveMs,
+			// An HTTP caller hears nothing until the reply; it is only asked whether it is still there.
+			progress: async () => {
+				if (signal.aborted) throw new Error("The caller stopped waiting.");
+			},
+		},
+		failed: (error) => {
+			throw error;
+		},
+	};
+};
+
+/**
+ * The handler for each operation the contract declares, built once: the inbox's, straight through
+ * to the workspace's core, and the agent's, through `AGENT_OPERATIONS`. Each takes what differs per
+ * request from the call the route passes it.
+ */
+export const HANDLERS = {
+	Session_whoami: async (call, input) => (await coreOf(call)).Session_whoami(call.caller, input),
+	// The browser's ticket names its workspace, which the socket is routed by.
+	EventTickets_issue: async (call, input) => {
+		const access = accessOf(call);
+		const issued = await (await call.core(access.workspace)).EventTickets_issue(call.caller, input);
+		return {
+			...issued,
+			body: { ...issued.body, ticket: wrapTicket(access.workspace, issued.body.ticket) },
+		};
+	},
+	Snapshots_read: async (call, input) => (await coreOf(call)).Snapshots_read(call.caller, input),
+	Asks_list: async (call, input) => (await coreOf(call)).Asks_list(call.caller, input),
+	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, input),
+	Asks_reply: async (call, input) => (await coreOf(call)).Asks_reply(call.caller, input),
+	Files_read: async (call, input) => (await coreOf(call)).Files_read(call.caller, input),
+	// The address names the workspace whose core holds the upload; its token is the credential.
+	Uploads_store: async (call, input) =>
+		(await call.core(input.workspace)).Uploads_store(call.caller, {
+			spaceId: input.spaceId,
+			token: input.token,
+			"Content-Type": input["Content-Type"],
+			length: input["content-length"] ?? Number.NaN,
+			body: input.body,
+		}),
+	ask_question: async (call, input) => AGENT_OPERATIONS.ask_question(await agentOf(call), input),
+	request_review: async (call, input) =>
+		AGENT_OPERATIONS.request_review(await agentOf(call), input),
+	send_briefing: async (call, input) => AGENT_OPERATIONS.send_briefing(await agentOf(call), input),
+	answer_follow_up: async (call, input) =>
+		AGENT_OPERATIONS.answer_follow_up(await agentOf(call), input),
+	answer_briefing: async (call, input) =>
+		AGENT_OPERATIONS.answer_briefing(await agentOf(call), input),
+	open_inbox: async (call, input) => AGENT_OPERATIONS.open_inbox(await agentOf(call), input),
+	create_image_upload: async (call, input) =>
+		AGENT_OPERATIONS.create_image_upload(await agentOf(call), input),
+} satisfies Operations<EdgeCall>;
+
+/** The factory the generated routes take: every request gets the same handlers. */
+export const handlersFor = (_c: unknown) => HANDLERS;

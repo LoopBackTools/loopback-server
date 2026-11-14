@@ -1,0 +1,14 @@
+{
+	"extends": "../../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024"],
+		"types": ["@cloudflare/vitest-plugin/types"],
+		// The generated content-type switch for `Files_read` ends in a throw TypeScript can prove
+		// unreachable. Reset to the compiler default so that is a hint, not an error; oxlint's
+		// `no-unreachable` still refuses it in the code written here.
+		"allowUnreachableCode": null
+	},
+	// The edge's tests are checked against the Worker they run in, whose bindings are the edge test
+	// Worker's, not the core test Worker's.
+	"include": [".", ".cloudflare/types", "../../src"]
+}

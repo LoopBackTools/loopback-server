@@ -32,6 +32,7 @@ catalog:
   "@typespec/openapi3": 1.17.0
   "@typespec/streams": 0.87.0
   "@typespec/versioning": 0.87.0
+  typespec-hono: 0.31.1
   typespec-http-mcp: 0.9.0
   typespec-http-zod: 0.34.1
   typespec-openapi-document: 0.6.1
@@ -44,6 +45,9 @@ catalog:
   "@modelcontextprotocol/client": 2.4.0
   zod: 4.6.7
   jose: 6.2.13
+  hono: 4.13.14
+  "@hono/zod-validator": 0.9.1
+  secure-json-parse: 4.1.1
 
 minimumReleaseAgeExclude:
   - typespec-http-mcp@0.9.0

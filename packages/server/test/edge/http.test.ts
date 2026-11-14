@@ -1,0 +1,666 @@
+import {
+	type Ask,
+	BUILD_HEADER,
+	RELOAD_CODE,
+	REVISION_HEADER,
+	type Snapshot,
+	type UploadTicket,
+} from "@loopbacktools/contract";
+import { openApiDocument } from "@loopbacktools/contract/document";
+import * as Read from "@loopbacktools/contract/schema";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { Effect, Schema } from "effect";
+import { Context } from "hono";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { describe, expect, it } from "vitest";
+import packageJson from "../../package.json" with { type: "json" };
+import { handlersFor } from "../../src/edge/handlers.ts";
+import {
+	type Admitted,
+	type Gate,
+	jwtGate,
+	unwrapTicket,
+	uploadPath,
+} from "../../src/edge/index.ts";
+import { PORTS, rpcOf, TEST_BUDGETS } from "./deployment.ts";
+import {
+	api,
+	BASE,
+	core,
+	counted,
+	deploy,
+	fetchEdge,
+	json,
+	opened,
+	ORIGIN,
+	OWNER,
+	question,
+	reply,
+	spaceId,
+	TOKENS,
+} from "./helpers.ts";
+
+const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+describe("the API", () => {
+	it("serves the snapshot an inbox starts from", async () => {
+		const askId = await question("Snapshot me?");
+		const response = await api("/snapshot");
+		expect(response.status).toBe(200);
+		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+		expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
+		const snapshot: { open: Ask[] } = await response.json();
+		expect(snapshot.open.map((open) => open.id)).toContain(askId);
+	});
+
+	it("takes a reply, once", async () => {
+		const askId = await question("Reply to me?");
+		const replied = await reply(askId, { outcome: "answered", selected: ["Yes"] });
+		expect(replied.status).toBe(200);
+		expect(await replied.json()).toMatchObject({ id: askId, status: "closed" });
+		const again = await reply(askId, { outcome: "dismissed" });
+		expect(again.status).toBe(409);
+		expect(await again.json()).toMatchObject({ code: "ask.closed" });
+	});
+
+	it("answers 422 for a reply that does not fit, 400 for one the contract refuses", async () => {
+		const askId = await question("Fit me?");
+		const misfit = await api(`/asks/${askId}/reply`, json({ outcome: "approved" }));
+		expect(misfit.status).toBe(422);
+		expect(await misfit.json()).toMatchObject({ code: "reply.invalid" });
+		const malformed = await api(`/asks/${askId}/reply`, json({ outcome: "maybe" }));
+		expect(malformed.status).toBe(400);
+		expect(await malformed.json()).toMatchObject({ code: "request.invalid" });
+		const extra = await api(`/asks/${askId}/reply`, json({ outcome: "dismissed", why: "no" }));
+		expect(extra.status).toBe(400);
+	});
+
+	it("answers 404 for an ask that does not exist, and for a route", async () => {
+		expect((await api("/asks/nope")).status).toBe(404);
+		expect((await reply("nope", { outcome: "dismissed" })).status).toBe(404);
+		const route = await api("/nowhere");
+		expect(route.status).toBe(404);
+		expect(await route.json()).toMatchObject({ code: "not_found" });
+	});
+
+	it("pages back through closed asks", async () => {
+		for (const text of ["One?", "Two?", "Three?"]) {
+			await reply(await question(text), { outcome: "dismissed" });
+		}
+		const page: { items: Ask[]; nextBefore?: string } = await (await api("/asks?limit=2")).json();
+		expect(page.items).toHaveLength(2);
+		expect(page.nextBefore).toBeDefined();
+		const next: { items: Ask[] } = await (
+			await api(`/asks?limit=2&before=${encodeURIComponent(page.nextBefore ?? "")}`)
+		).json();
+		expect(next.items.map((item) => item.id)).not.toContain(page.items[0]?.id);
+	});
+
+	it("serves the document as built: the contract's, naming the server's release", async () => {
+		const response = await api("/openapi.json", { token: null });
+		expect(response.status).toBe(200);
+		expect(response.headers.get("Content-Type")).toMatch(/^application\/json/);
+		expect(await response.json()).toEqual({
+			...openApiDocument,
+			info: { ...openApiDocument.info, version: packageJson.version },
+		});
+	});
+
+	it("refuses a request without a token with a plain challenge", async () => {
+		const refused = await api("/whoami", { token: null });
+		expect(refused.status).toBe(401);
+		expect(refused.headers.get("WWW-Authenticate")).toBe('Bearer realm="loopback"');
+		expect((await api("/whoami", { token: "f".repeat(64) })).status).toBe(401);
+	});
+});
+
+describe("caching", () => {
+	it("lets public documents be cached, and nothing else", async () => {
+		const jwt = await jwtDeployment();
+		const answers = [
+			["/api/v1/openapi.json", await api("/openapi.json", { token: null })],
+			["/llms.txt", await fetchEdge(`${ORIGIN}/llms.txt`)],
+			[
+				"/.well-known/oauth-protected-resource",
+				await fetchEdge(`${ORIGIN}/.well-known/oauth-protected-resource`, {}, jwt.edge),
+			],
+			[
+				"/.well-known/oauth-protected-resource/mcp",
+				await fetchEdge(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`, {}, jwt.edge),
+			],
+		] as const;
+		for (const [path, answer] of answers) {
+			expect(answer.status, path).toBe(200);
+			expect(answer.headers.get("Cache-Control"), path).toBe("public, max-age=300");
+		}
+		const askId = await question("Cache me?");
+		for (const answer of [
+			await api("/whoami"),
+			await api("/snapshot"),
+			await api(`/asks/${askId}`),
+			await api("/whoami", { token: null }),
+			await api("/nowhere"),
+			await api("/events"),
+			await fetchEdge(`${ORIGIN}/.well-known/oauth-protected-resource`),
+		]) {
+			expect(answer.headers.get("Cache-Control"), answer.url).toBe("no-store");
+		}
+	});
+});
+
+describe("the version", () => {
+	const later = { [REVISION_HEADER]: String(Read.REVISION + 1) };
+
+	it("is named on every answer, refusals included", async () => {
+		const answers = [
+			await api("/whoami"),
+			await api("/whoami", { token: null }),
+			await api("/nowhere"),
+			await api("/whoami", { headers: later }),
+		];
+		expect(answers.map((answer) => answer.status)).toEqual([200, 401, 404, 409]);
+		for (const answer of answers) {
+			expect(answer.headers.get(REVISION_HEADER)).toBe(String(Read.REVISION));
+			expect(answer.headers.get(BUILD_HEADER)).toBe(env.CF_VERSION_METADATA.timestamp);
+		}
+	});
+
+	it("refuses a client writing a later revision, which reloads, before anything runs", async () => {
+		const askId = await question("Reply from the future?");
+		const refused = await api(`/asks/${askId}/reply`, {
+			...json({ outcome: "dismissed" }),
+			headers: { "Content-Type": "application/json", ...later },
+		});
+		expect(refused.status).toBe(409);
+		expect(await refused.json()).toMatchObject({ code: RELOAD_CODE });
+		expect((await core().Asks_read(OWNER, { id: askId })).body).toMatchObject({
+			status: "awaiting_human",
+		});
+	});
+
+	it("serves a client writing this revision or an earlier one", async () => {
+		for (const revision of [Read.REVISION, Read.REVISION - 1]) {
+			const answer = await api("/whoami", { headers: { [REVISION_HEADER]: String(revision) } });
+			expect(answer.status).toBe(200);
+		}
+	});
+});
+
+describe("a core behind the edge", () => {
+	it("answers 503 asking for a retry, after a few tries", async () => {
+		const edge = deploy({ cores: () => ({ of: () => rpcOf(env.OLD_CORE) }) });
+		const response = await api("/snapshot", { edge });
+		expect(response.status).toBe(503);
+		expect(response.headers.get("Retry-After")).toBe("5");
+		expect(await response.json()).toMatchObject({ code: "core.retry_later" });
+	}, 30_000);
+});
+
+describe("uploads", () => {
+	const put = (path: string, body: BodyInit, type = "image/png") =>
+		fetchEdge(`${ORIGIN}${path}`, { method: "PUT", body, headers: { "Content-Type": type } });
+	const at = (token: string, workspace = "default", space = spaceId) =>
+		uploadPath({ workspace, spaceId: space, token });
+	const ticket = () => core().createUpload(OWNER, "image/png");
+
+	it("hands an agent an address naming the workspace, which stores the image (revision 3)", async () => {
+		const response = await api("/agent/uploads", json({ contentType: "image/png" }));
+		expect(response.status).toBe(201);
+		const issued: UploadTicket = await response.json();
+		const token = issued.uploadUrl.split("/").at(-1) ?? "";
+		expect(issued.uploadUrl).toBe(`${BASE}/uploads/default/${spaceId}/${token}`);
+		expect(issued.command).toContain(`'${issued.uploadUrl}'`);
+		const stored = await put(new URL(issued.uploadUrl).pathname, png);
+		expect(stored.status).toBe(201);
+		expect(await stored.json()).toEqual({
+			uploadId: issued.uploadId,
+			contentType: "image/png",
+			size: png.byteLength,
+		});
+	});
+
+	it("stores an image at a revision 2 address, which names no workspace", async () => {
+		const issued = await ticket();
+		const stored = await put(`/api/v1/uploads/${issued.spaceId}/${issued.token}`, png);
+		expect(stored.status).toBe(201);
+		expect(await stored.json()).toMatchObject({ uploadId: issued.uploadId });
+		expect((await put(`/api/v1/uploads/${issued.spaceId}/${issued.token}`, png)).status).toBe(410);
+	});
+
+	it("stores an image once, without credentials, and serves it to the space", async () => {
+		const issued = await ticket();
+		const stored = await put(at(issued.token), png);
+		expect(stored.status).toBe(201);
+		expect(await stored.json()).toEqual({
+			uploadId: issued.uploadId,
+			contentType: "image/png",
+			size: png.byteLength,
+		});
+		expect((await put(at(issued.token), png)).status).toBe(410);
+
+		const file = await api(`/files/${issued.uploadId}`);
+		expect(file.status).toBe(200);
+		expect(file.headers.get("Content-Type")).toBe("image/png");
+		expect(new Uint8Array(await file.arrayBuffer())).toEqual(png);
+		expect((await api(`/files/${issued.uploadId}`, { token: null })).status).toBe(401);
+	});
+
+	it("refuses an image sent without its length, leaving the ticket for one that has it", async () => {
+		const issued = await ticket();
+		const unsized = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(png);
+				controller.close();
+			},
+		});
+		const response = await put(at(issued.token), unsized);
+		expect(response.status).toBe(422);
+		expect(await response.json()).toMatchObject({ code: "upload.length_required" });
+		expect((await put(at(issued.token), png)).status).toBe(201);
+	});
+
+	it("refuses the wrong type, an unknown ticket, and an unknown space", async () => {
+		const issued = await ticket();
+		const wrongType = await put(at(issued.token), png, "image/gif");
+		expect(wrongType.status).toBe(422);
+		expect(await wrongType.json()).toMatchObject({ code: "upload.rejected" });
+		expect((await put(at("unknown"), png)).status).toBe(404);
+		expect((await put(at(issued.token, "default", "f".repeat(64)), png)).status).toBe(404);
+		expect((await put(at(issued.token, "default", "not-an-id"), png)).status).toBe(404);
+	});
+
+	it("refuses an image over the limit, leaving the ticket for one that fits", async () => {
+		const issued = await ticket();
+		expect((await put(at(issued.token), new Uint8Array(issued.maxBytes + 1))).status).toBe(413);
+		expect((await put(at(issued.token), png)).status).toBe(201);
+	});
+
+	it("answers 404 for a file that was never stored", async () => {
+		const issued = await ticket();
+		expect((await api(`/files/${issued.uploadId}`)).status).toBe(404);
+	});
+});
+
+describe("an agent over HTTP", () => {
+	it("waits for the reply to its question, and hears what it means", async () => {
+		const asked = api(
+			"/agent/questions",
+			json(
+				{
+					question: "Over HTTP?",
+					options: [{ label: "Yes" }, { label: "No" }],
+					project: "edge-test",
+				},
+				"PUT",
+			),
+		);
+		const ask = await opened(
+			(open) => open.kind === "question" && open.prompt.question === "Over HTTP?",
+		);
+		await reply(ask.id, { outcome: "answered", selected: ["Yes"] });
+		const response = await asked;
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			askId: ask.id,
+			reply: { outcome: "answered", selected: ["Yes"] },
+			message: 'The person answered. They chose: "Yes".',
+		});
+	});
+
+	it("is refused with the contract's status and code", async () => {
+		const response = await api(
+			"/agent/follow-ups",
+			json({ askId: "missing", answer: "Hello?" }, "PUT"),
+		);
+		expect(response.status).toBe(404);
+		expect(await response.json()).toEqual({ code: "not_found", message: 'No ask "missing".' });
+	});
+
+	it("finds the person's inbox", async () => {
+		const response = await api("/agent/inbox?askId=ask-1");
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			url: "https://loopback.test/w/default/asks/ask-1",
+		});
+	});
+
+	it("hears no reply yet before its token runs out, however long the plan would wait", async () => {
+		const expiring: Gate = {
+			authenticate: () =>
+				Effect.succeed<Admitted>({
+					access: { workspace: "default", space: "default", actor: OWNER.actor },
+					expiresAt: Date.now() + 50,
+				}),
+			authorizationServers: Effect.succeed([]),
+		};
+		// The deployment's own budget would wait 10 s.
+		expect(TEST_BUDGETS.waitMs).toBe(10_000);
+		const started = Date.now();
+		const answered = await api("/agent/questions", {
+			...json({ question: "Before the token runs out?", project: "edge-test" }, "PUT"),
+			edge: deploy({ gate: () => expiring }),
+		});
+		expect(Date.now() - started).toBeLessThan(1_000);
+		expect(answered.status).toBe(200);
+		expect(await answered.json()).toMatchObject({
+			reply: null,
+			message: expect.stringMatching(/^No reply yet\./),
+		});
+	});
+});
+
+describe("a deployment's ports", () => {
+	it("admit can turn a caller away, before the core is called", async () => {
+		const calls: string[] = [];
+		const edge = deploy({
+			cores: (bound) => ({
+				of: (workspace) => {
+					calls.push(`of ${workspace}`);
+					return counted(rpcOf(bound.CORE), calls);
+				},
+			}),
+			admit: () => async () =>
+				Response.json({ code: "rate_limited", message: "Slow down." }, { status: 429 }),
+		});
+		const snapshot = await api("/snapshot", { edge });
+		expect(snapshot.status).toBe(429);
+		expect(await snapshot.json()).toEqual({ code: "rate_limited", message: "Slow down." });
+		const events = await api("/events", {
+			edge,
+			headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },
+		});
+		expect(events.status).toBe(429);
+		expect(calls).toEqual([]);
+	});
+
+	it("admit lets a caller it answers nothing for through", async () => {
+		const admitted: string[] = [];
+		const edge = deploy({
+			admit:
+				() =>
+				async ({ access }) => {
+					admitted.push(access.actor.id);
+					return undefined;
+				},
+		});
+		expect((await api("/snapshot", { edge })).status).toBe(200);
+		expect(admitted).toEqual(["owner"]);
+	});
+
+	it("meter sees each core call", async () => {
+		const calls: string[] = [];
+		const edge = deploy({ meter: () => (wrapped) => counted(wrapped, calls) });
+		expect((await api("/snapshot", { edge })).status).toBe(200);
+		expect(calls).toEqual(["Snapshots_read"]);
+	});
+
+	it("handlers are built once, not for each request", () => {
+		const first = new Context(new Request(`${BASE}/snapshot`));
+		const second = new Context(new Request(`${BASE}/whoami`));
+		expect(handlersFor(first)).toBe(handlersFor(second));
+	});
+
+	it("reads each port once for an environment, and again for another", async () => {
+		const reads: string[] = [];
+		const edge = deploy({
+			gate: (bound) => {
+				reads.push("gate");
+				return PORTS.gate(bound);
+			},
+			cores: (bound) => {
+				reads.push("cores");
+				return PORTS.cores(bound);
+			},
+			budgets: (bound) => {
+				reads.push("budgets");
+				return PORTS.budgets(bound);
+			},
+			inbox: (bound) => {
+				reads.push("inbox");
+				return PORTS.inbox(bound);
+			},
+		});
+		for (const path of ["/whoami", "/snapshot", "/agent/inbox"]) {
+			expect((await api(path, { edge })).status, path).toBe(200);
+		}
+		expect(reads).toEqual(["gate", "cores", "budgets", "inbox"]);
+		const ctx = createExecutionContext();
+		const another = await edge.fetch(
+			new Request(`${BASE}/whoami`, { headers: { Authorization: `Bearer ${TOKENS.owner}` } }),
+			{ ...env },
+			ctx,
+		);
+		await waitOnExecutionContext(ctx);
+		expect(another.status).toBe(200);
+		expect(reads).toEqual([
+			"gate",
+			"cores",
+			"budgets",
+			"inbox",
+			"gate",
+			"cores",
+			"budgets",
+			"inbox",
+		]);
+	});
+});
+
+describe("the event ticket", () => {
+	it("names the workspace", async () => {
+		const response = await api("/events/tickets", { method: "POST" });
+		expect(response.status).toBe(201);
+		const issued: { ticket: string } = await response.json();
+		expect(issued.ticket.split(".")).toHaveLength(3);
+		const wrapped = unwrapTicket(issued.ticket);
+		expect(wrapped?.workspace).toBe("default");
+		expect(wrapped?.ticket).toMatch(new RegExp(`^${spaceId}\\.[^.]+$`));
+	});
+});
+
+/** Every place a decoded message was read as `unknown`, by path: none, for what this edge sends. */
+const unknownsIn = (value: unknown, path = "$"): string[] => {
+	if (Array.isArray(value))
+		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
+	if (typeof value !== "object" || value === null) return [];
+	const record = value as Record<string, unknown>;
+	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
+	return [
+		...here,
+		...Object.entries(record).flatMap(([key, inner]) => unknownsIn(inner, `${path}.${key}`)),
+	];
+};
+
+describe("what the edge sends", () => {
+	it("a reader decodes as what it is, at the contract's latest revision", async () => {
+		const askId = await question("Read me?");
+		await reply(askId, { outcome: "follow_up", question: "Which?" });
+		const review = await core().requestReview(OWNER, {
+			title: "Every block",
+			summary: "Read in full.",
+			content: [
+				{ type: "markdown", text: "Prose." },
+				{ type: "code", code: "const x = 1;", language: "ts", filename: "x.ts" },
+				{ type: "diff", diff: "-a\n+b", filename: "a.txt" },
+			],
+			project: "edge-test",
+		});
+		expect(review.outcome).toBe("started");
+		const briefing = await core().sendBriefing(OWNER, {
+			title: "How it reads",
+			sections: [{ title: "One", points: [{ title: "First" }, { title: "Second" }] }],
+			project: "edge-test",
+		});
+		if (briefing.outcome !== "started") throw new Error(briefing.outcome);
+		await reply(briefing.askId, { outcome: "responded", points: [{ point: "1", text: "Why?" }] });
+
+		const snapshot = Schema.decodeUnknownSync(Read.Snapshot)(await (await api("/snapshot")).json());
+		expect(new Set(snapshot.open.map((item) => item.kind))).toEqual(
+			new Set(["question", "review", "briefing"]),
+		);
+		expect(unknownsIn(snapshot)).toEqual([]);
+		const one = Schema.decodeUnknownSync(Read.Ask)(
+			await (await api(`/asks/${briefing.askId}`)).json(),
+		);
+		expect(unknownsIn(one)).toEqual([]);
+		expect(
+			unknownsIn(Schema.decodeUnknownSync(Read.Whoami)(await (await api("/whoami")).json())),
+		).toEqual([]);
+	});
+});
+
+const ISSUER = "https://login.test";
+const AUDIENCE = `${ORIGIN}/mcp`;
+
+/**
+ * A deployment gated by a login's JWTs over a key set of its own, served locally, with a token
+ * signer for `sub` in `workspace`.
+ */
+const jwtDeployment = async () => {
+	const login = await generateKeyPair("EdDSA", { extractable: true });
+	const keys = { keys: [{ ...(await exportJWK(login.publicKey)), kid: "login-1", alg: "EdDSA" }] };
+	const edge = deploy({
+		gate: () =>
+			jwtGate({
+				jwksUrl: `${ISSUER}/.well-known/jwks.json`,
+				fetcher: { fetch: async () => Response.json(keys) },
+				issuer: ISSUER,
+				audience: ["https://app.login.test", AUDIENCE],
+				spaceClaim: "workspace",
+			}),
+	});
+	const token = (claims: Record<string, unknown> = {}, subject = "person-1") =>
+		new SignJWT({ workspace: "acme", name: "Ada", ...claims })
+			.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
+			.setIssuer(ISSUER)
+			.setAudience(AUDIENCE)
+			.setSubject(subject)
+			.setIssuedAt()
+			.setExpirationTime("5m")
+			.sign(login.privateKey);
+	return { edge, token };
+};
+
+describe("a JWT-gated deployment", () => {
+	it("opens the space the token's claim names, as the person its subject names", async () => {
+		const { edge, token } = await jwtDeployment();
+		const response = await api("/whoami", { edge, token: await token() });
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			space: "acme",
+			actor: { id: "person-1", name: "Ada" },
+		});
+	});
+
+	it("refuses a request without a token, pointing MCP clients at its resource metadata", async () => {
+		const { edge } = await jwtDeployment();
+		const response = await api("/whoami", { edge, token: null });
+		expect(response.status).toBe(401);
+		expect(response.headers.get("WWW-Authenticate")).toBe(
+			`Bearer realm="loopback", resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`,
+		);
+	});
+
+	it("keeps each space's asks, files and events to the tokens that name it", async () => {
+		const { edge, token } = await jwtDeployment();
+		const acmeCaller = { space: "acme", actor: { id: "person-1" } };
+		const asked = await core().askQuestion(acmeCaller, {
+			question: "Only for acme?",
+			project: "edge-test",
+		});
+		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		const acme = await token({ workspace: "acme" });
+		const globex = await token({ workspace: "globex" });
+		expect((await api(`/asks/${asked.askId}`, { edge, token: acme })).status).toBe(200);
+		expect((await api(`/asks/${asked.askId}`, { edge, token: globex })).status).toBe(404);
+		const snapshot: Snapshot = await (await api("/snapshot", { edge, token: globex })).json();
+		expect(snapshot.open.map((item) => item.id)).not.toContain(asked.askId);
+
+		const upload = await core().createUpload(acmeCaller, "image/png");
+		const stored = await fetchEdge(
+			`${ORIGIN}${uploadPath({ workspace: "acme", spaceId: upload.spaceId, token: upload.token })}`,
+			{
+				method: "PUT",
+				body: png,
+				// Called in-process, the request carries only the headers given; a client sends this one.
+				headers: { "Content-Type": "image/png", "Content-Length": String(png.byteLength) },
+			},
+			edge,
+		);
+		expect(stored.status).toBe(201);
+		expect((await api(`/files/${upload.uploadId}`, { edge, token: acme })).status).toBe(200);
+		expect((await api(`/files/${upload.uploadId}`, { edge, token: globex })).status).toBe(404);
+
+		const socket = await api("/events", {
+			edge,
+			token: globex,
+			headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },
+		});
+		expect(socket.status).toBe(101);
+		const first = new Promise<string>((resolve) =>
+			socket.webSocket?.addEventListener("message", (event) => resolve(String(event.data)), {
+				once: true,
+			}),
+		);
+		socket.webSocket?.accept();
+		const frame = JSON.parse(await first) as { type: string; snapshot: Snapshot };
+		expect(frame.type).toBe("snapshot");
+		expect(frame.snapshot.open.map((item) => item.id)).not.toContain(asked.askId);
+		socket.webSocket?.close();
+	});
+
+	it("serves protected resource metadata naming its login, at both well-known paths", async () => {
+		const { edge } = await jwtDeployment();
+		for (const path of [
+			"/.well-known/oauth-protected-resource",
+			"/.well-known/oauth-protected-resource/mcp",
+		]) {
+			const response = await fetchEdge(`${ORIGIN}${path}`, {}, edge);
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual({
+				resource: AUDIENCE,
+				authorization_servers: [ISSUER],
+				bearer_methods_supported: ["header"],
+				resource_name: "Loopback",
+			});
+		}
+	});
+
+	it("tells agents in its llms.txt to sign in with OAuth, with no token to configure", async () => {
+		const { edge } = await jwtDeployment();
+		const response = await fetchEdge(`${ORIGIN}/llms.txt`, {}, edge);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("Content-Type")).toMatch(/^text\/plain; ?charset=utf-8$/i);
+		const text = await response.text();
+		expect(text).toContain(`claude mcp add --scope user --transport http loopback ${AUDIENCE}\n`);
+		expect(text).toContain("runs /mcp in Claude Code");
+		expect(text).toContain(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`);
+		expect(text).toContain("claude plugin install loopback --marketplace LoopBackTools/loopback");
+		expect(text).not.toContain("LOOPBACK_TOKEN");
+	});
+});
+
+describe("a token-gated deployment", () => {
+	it("serves no protected resource metadata", async () => {
+		for (const path of [
+			"/.well-known/oauth-protected-resource",
+			"/.well-known/oauth-protected-resource/mcp",
+		]) {
+			expect((await fetchEdge(`${ORIGIN}${path}`)).status).toBe(404);
+		}
+	});
+
+	it("tells agents in its llms.txt to send their token, to anyone and without one", async () => {
+		const response = await fetchEdge(`${ORIGIN}/llms.txt`);
+		expect(response.status).toBe(200);
+		const text = await response.text();
+		expect(text).toContain(
+			`claude mcp add --scope user --transport http loopback ${AUDIENCE} --header "Authorization: Bearer $LOOPBACK_TOKEN"`,
+		);
+		expect(text).toContain("claude plugin install loopback --marketplace LoopBackTools/loopback");
+		expect(text).not.toContain("OAuth");
+		for (const secret of Object.values(TOKENS)) {
+			expect(text).not.toContain(secret);
+		}
+	});
+});

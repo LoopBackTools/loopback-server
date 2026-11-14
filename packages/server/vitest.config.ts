@@ -24,12 +24,34 @@ export default defineConfig({
 					maxWorkers: 12,
 				},
 			},
+			// The edge's HTTP surface runs in the Workers runtime, against the edge and the core in one
+			// Worker (test/edge/worker.ts), as a deployment composes them.
+			{
+				plugins: [
+					cloudflareTest({
+						experimental: { newConfig: { configPath: "./test/edge/cloudflare.config.ts" } },
+					}),
+				],
+				test: {
+					name: "edge-workers",
+					include: ["test/edge/http.test.ts", "test/edge/sockets.test.ts"],
+					setupFiles: ["./test/edge/setup.ts"],
+					// A slot for every file, as the core's project has, and the same number, so the two
+					// share a group.
+					maxWorkers: 12,
+				},
+			},
 			// The edge's modules use no Workers API (jose runs on Node too), so their tests run on Node.
 			{
 				test: {
 					name: "edge",
 					include: ["test/edge/**/*.test.ts"],
-					exclude: ["test/edge/gates.test.ts"],
+					// The ones that need the Workers runtime run in a project of theirs.
+					exclude: [
+						"test/edge/gates.test.ts",
+						"test/edge/http.test.ts",
+						"test/edge/sockets.test.ts",
+					],
 					environment: "node",
 					// With the architecture rules' group: both take the default number of workers.
 					sequence: { groupOrder: 1 },
