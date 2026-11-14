@@ -44,7 +44,32 @@ const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
 const SERVER_SRC = "packages/server/src";
 const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
 	[`${SERVER_SRC}/core`]: [`${SERVER_SRC}/edge`, `${SERVER_SRC}/release`],
-	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/core`],
+};
+
+/**
+ * An allowlist for the parts that may reach only a few places: every relative import from the folder
+ * must resolve inside it, or to one of the entries here (a file, or a folder and what is in it). The
+ * edge reaches the core through `rpc.ts` alone, so no other part of the package, tests included, and
+ * no part added later, is open to it. A part that needs one more adds that entry here.
+ */
+const ALLOWED_REACH: Readonly<Record<string, readonly string[]>> = {
+	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`],
+};
+
+/** Every relative import in `folder` that resolves outside it and outside `allowed`, as `"<file> imports <specifier>"`. */
+const strays = async (folder: string, allowed: readonly string[]) => {
+	const found: string[] = [];
+	for (const file of await filesIn(folder)) {
+		for (const specifier of await importsOf(file)) {
+			if (!specifier.startsWith(".")) continue;
+			const target = relative(root, resolve(root, dirname(file), specifier));
+			const inside = [folder, ...allowed].some(
+				(to) => target === to || target.startsWith(`${to}/`),
+			);
+			if (!inside) found.push(`${file} imports ${specifier}`);
+		}
+	}
+	return found;
 };
 
 /**
@@ -158,12 +183,13 @@ const reaches = async (folder: string, forbidden: readonly string[]) => {
 describe("the workspace's dependencies", () => {
 	// A rule over a folder that does not exist passes by matching nothing: a renamed folder would
 	// disarm it without a word. So each must exist, and hold code.
-	it.each([...Object.keys(ALLOWED), ...Object.keys(FORBIDDEN_REACH)])(
-		"include %s, with code in it",
-		async (part) => {
-			expect((await filesIn(part)).length).toBeGreaterThan(0);
-		},
-	);
+	it.each([
+		...Object.keys(ALLOWED),
+		...Object.keys(FORBIDDEN_REACH),
+		...Object.keys(ALLOWED_REACH),
+	])("include %s, with code in it", async (part) => {
+		expect((await filesIn(part)).length).toBeGreaterThan(0);
+	});
 
 	it.each(Object.entries(ALLOWED))(
 		"let %s import only the workspace modules inward of it",
@@ -176,6 +202,13 @@ describe("the workspace's dependencies", () => {
 		"keep %s from reaching into the folders it is blind to",
 		async (folder, forbidden) => {
 			expect(await reaches(folder, forbidden)).toEqual([]);
+		},
+	);
+
+	it.each(Object.entries(ALLOWED_REACH))(
+		"let %s reach no further than its own folder and the modules named for it",
+		async (folder, allowed) => {
+			expect(await strays(folder, allowed)).toEqual([]);
 		},
 	);
 
