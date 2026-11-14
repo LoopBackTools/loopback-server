@@ -12,7 +12,9 @@ export default defineConfig({
 				],
 				test: {
 					name: "workers",
-					include: ["test/core/**/*.test.ts"],
+					// The token gate compares digests with `crypto.subtle.timingSafeEqual`, which only the
+					// Workers runtime has, so its test runs here with the core's.
+					include: ["test/core/**/*.test.ts", "test/edge/gates.test.ts"],
 					exclude: ["test/arch/**"],
 					setupFiles: ["./test/core/setup.ts"],
 					// A runtime that has run one test file can crash starting the next (the pool's
@@ -20,6 +22,17 @@ export default defineConfig({
 					// graphs are large enough. With a slot for every file, no file starts in a runtime
 					// another has used. Raise this past the number of test files as they grow.
 					maxWorkers: 12,
+				},
+			},
+			// The edge's modules use no Workers API (jose runs on Node too), so their tests run on Node.
+			{
+				test: {
+					name: "edge",
+					include: ["test/edge/**/*.test.ts"],
+					exclude: ["test/edge/gates.test.ts"],
+					environment: "node",
+					// With the architecture rules' group: both take the default number of workers.
+					sequence: { groupOrder: 1 },
 				},
 			},
 			// The architecture rules read the source with the TypeScript compiler and the file system,

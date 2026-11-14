@@ -38,7 +38,9 @@
 	},
 	"dependencies": {
 		"@effect/sql-sqlite-do": "catalog:",
-		"@loopbacktools/contract": "workspace:*"
+		"@loopbacktools/contract": "workspace:*",
+		"jose": "catalog:",
+		"zod": "catalog:"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-plugin": "catalog:",

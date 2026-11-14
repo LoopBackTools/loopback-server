@@ -1,0 +1,117 @@
+import { Effect } from "effect";
+import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
+import { z } from "zod";
+import { type Admitted, type Gate, Unauthorized } from "../ports.ts";
+import { credentialOf } from "./tokens.ts";
+
+/** How a JWT gate checks a token, and how it reads the caller from the token's claims. */
+export interface JwtGateOptions {
+	/** Where the login publishes the keys it signs tokens with, as a JSON Web Key Set. */
+	readonly jwksUrl: string;
+	/**
+	 * How the key set is fetched, such as the login's service binding, so the request never leaves
+	 * Cloudflare. Global `fetch` when there is none.
+	 */
+	readonly fetcher?: Pick<Fetcher, "fetch">;
+	/** The `iss` every token must carry; MCP clients are sent here to sign in. */
+	readonly issuer: string;
+	/** The audiences a token may be for; it must carry at least one of them in `aud`. */
+	readonly audience: string | readonly string[];
+	/** The claim that names the space a token opens, which is also its workspace. A token without it opens nothing. */
+	readonly spaceClaim: string;
+	/** The claim that holds the caller's display name. `name` unless said otherwise. */
+	readonly nameClaim?: string;
+}
+
+/** The caller a token's claims name, read from the configured claims. */
+const caller = z.object({
+	sub: z.string().min(1),
+	space: z.string().min(1),
+});
+
+/** The caller's display name, when the token carries a usable one; it never decides access. */
+const nameOf = (claim: unknown): string | undefined =>
+	typeof claim === "string" && claim.trim() !== "" ? claim : undefined;
+
+/** The signature algorithms a token may use. `none` and the HMAC family are never among them. */
+const ALGORITHMS = ["EdDSA", "ES256", "RS256"];
+
+/** Failures that say the token is wrong, as opposed to the login's keys being out of reach. */
+const refusals = [
+	errors.JWTClaimValidationFailed,
+	errors.JWTInvalid,
+	errors.JWSInvalid,
+	errors.JWSSignatureVerificationFailed,
+	errors.JOSEAlgNotAllowed,
+	errors.JOSENotSupported,
+	errors.JWKSNoMatchingKey,
+	errors.JWKSMultipleMatchingKeys,
+];
+
+/**
+ * A gate for a deployment that serves a space per tenant behind any login that issues JWTs: a token
+ * signed by one of the login's keys, from its issuer, for one of the audiences, opens the space its
+ * claim names, as the person its `sub` names. The workspace is the space. It checks the token and
+ * nothing else: who may call is decided when the login issues a token, and `expiresAt` is the token's
+ * `exp`, so a call that waits can answer before it. Keys are fetched from the key set and cached by
+ * the isolate. A key set out of reach is not the caller's fault, so it fails the request as a defect
+ * rather than refusing it.
+ */
+export const jwtGate = (options: JwtGateOptions): Gate => {
+	const { fetcher } = options;
+	const keys = createRemoteJWKSet(
+		new URL(options.jwksUrl),
+		fetcher === undefined ? {} : { [customFetch]: (url, init) => fetcher.fetch(url, init) },
+	);
+	const nameClaim = options.nameClaim ?? "name";
+	const audience = typeof options.audience === "string" ? options.audience : [...options.audience];
+	return {
+		authenticate: Effect.fnUntraced(function* (request: Request) {
+			const presented = credentialOf(request);
+			if (presented === undefined) {
+				return yield* new Unauthorized({ reason: "A bearer token is required." });
+			}
+			const verified = yield* Effect.tryPromise({
+				try: () =>
+					jwtVerify(presented, keys, {
+						issuer: options.issuer,
+						audience,
+						algorithms: ALGORITHMS,
+					}),
+				catch: (error) => error,
+			}).pipe(
+				Effect.catch((error) => {
+					if (error instanceof errors.JWTExpired) {
+						return Effect.fail(new Unauthorized({ reason: "The token has expired." }));
+					}
+					if (refusals.some((refusal) => error instanceof refusal)) {
+						return Effect.fail(new Unauthorized({ reason: "The token is not valid." }));
+					}
+					return Effect.die(error);
+				}),
+			);
+			const parsed = caller.safeParse({
+				sub: verified.payload.sub,
+				space: verified.payload[options.spaceClaim],
+			});
+			if (!parsed.success) {
+				return yield* new Unauthorized({
+					reason: `The token must name a person in \`sub\` and a space in \`${options.spaceClaim}\`.`,
+				});
+			}
+			const { sub, space } = parsed.data;
+			const name = nameOf(verified.payload[nameClaim]);
+			const { exp } = verified.payload;
+			const admitted: Admitted = {
+				access: {
+					workspace: space,
+					space,
+					actor: name === undefined ? { id: sub } : { id: sub, name },
+				},
+				expiresAt: typeof exp === "number" ? exp * 1000 : Number.POSITIVE_INFINITY,
+			};
+			return admitted;
+		}),
+		authorizationServers: Effect.succeed([options.issuer]),
+	};
+};

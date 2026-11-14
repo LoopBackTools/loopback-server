@@ -1,0 +1,54 @@
+import { REVISION } from "@loopbacktools/contract/schema";
+import type { CoreRpc } from "../rpc.ts";
+import { RetryLater } from "./problems.ts";
+
+/** What a caller is told when a workspace's core still speaks an older revision than the edge. */
+export const CORE_BEHIND = "Loopback is being updated. Try again in a moment.";
+
+/** How the check retries, and how many workspaces it remembers. */
+export interface RevisionCheckOptions {
+	/** How many times a core still behind is asked again. */
+	readonly retries?: number;
+	/** How long to wait between asks, in ms. */
+	readonly delayMs?: number;
+	/** How many workspaces are remembered before the memory is cleared. */
+	readonly limit?: number;
+}
+
+/**
+ * A check that a workspace's core speaks this edge's revision of the contract or a later one. It
+ * resolves once the core does, and asks each workspace once per isolate after that. A core still
+ * behind is asked again `retries` times, `delayMs` apart (three tries over 3 s, as a deploy of both
+ * lands), and then refused with `RetryLater`: the edge would otherwise send it messages it can't
+ * read. A refusal is not remembered, so the next request asks again. Workspaces are remembered up to
+ * `limit`, so an isolate that serves many of them holds a bounded memory, cleared when it is full.
+ */
+export const makeRevisionCheck = ({
+	retries = 3,
+	delayMs = 1_000,
+	limit = 10_000,
+}: RevisionCheckOptions = {}): ((workspace: string, core: CoreRpc) => Promise<void>) => {
+	const checked = new Map<string, Promise<void>>();
+
+	/** Asks the core its revision until it is this edge's or later, as many times again as `left`. */
+	const caughtUp = async (core: CoreRpc, left: number): Promise<void> => {
+		if ((await core.revision()) >= REVISION) return;
+		if (left === 0) throw new RetryLater(CORE_BEHIND);
+		await new Promise((resolve) => setTimeout(resolve, delayMs));
+		return caughtUp(core, left - 1);
+	};
+
+	return (workspace, core) => {
+		let check = checked.get(workspace);
+		if (check === undefined) {
+			if (checked.size >= limit) checked.clear();
+			const asked = caughtUp(core, retries);
+			check = asked;
+			checked.set(workspace, asked);
+			asked.catch(() => {
+				if (checked.get(workspace) === asked) checked.delete(workspace);
+			});
+		}
+		return check;
+	};
+};

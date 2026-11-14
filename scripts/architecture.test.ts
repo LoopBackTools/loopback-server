@@ -25,6 +25,8 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
 	"packages/contract/src": [],
 	"packages/server/src/core": ["@loopbacktools/contract"],
 	"packages/server/src/rpc.ts": ["@loopbacktools/contract"],
+	// The edge reaches the core only through `rpc.ts`, and carries no other workspace module.
+	"packages/server/src/edge": ["@loopbacktools/contract"],
 	"packages/client/src": ["@loopbacktools/contract"],
 };
 
@@ -37,11 +39,12 @@ const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
 /**
  * Relative imports that are refused inside `packages/server/src`, as the folder a file is in and the
  * folders it may not reach. Each part named here must exist and hold code, so none passes by matching
- * nothing. The task that adds `edge/` or `release/` adds its rule here.
+ * nothing. The task that adds `release/` adds its rule here.
  */
 const SERVER_SRC = "packages/server/src";
 const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
 	[`${SERVER_SRC}/core`]: [`${SERVER_SRC}/edge`, `${SERVER_SRC}/release`],
+	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/core`],
 };
 
 /**

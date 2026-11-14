@@ -1,0 +1,19 @@
+import type { Problem } from "@loopbacktools/contract";
+
+export const problem = (code: string, message: string): Problem => ({ code, message });
+
+/** A deployment that can't serve any request until it is configured. Answered as a 500 that says why. */
+export class NotConfigured extends Error {
+	override readonly name = "NotConfigured";
+}
+
+/**
+ * A call that failed because a workspace's core is being made or updated, and never reached it, so
+ * calling again is safe. Its message is what the caller is told. Answered as a 503 asking for a retry.
+ */
+export class RetryLater extends Error {
+	override readonly name = "RetryLater";
+}
+
+/** How long a caller told to retry later is asked to wait, in seconds. */
+export const RETRY_AFTER_SECONDS = 5;

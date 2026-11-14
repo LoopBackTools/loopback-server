@@ -1,0 +1,196 @@
+import { Cause, Effect, Exit } from "effect";
+import { exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { jwtGate, type JwtGateOptions } from "../../src/edge/gates/jwt.ts";
+import type { Admitted } from "../../src/edge/ports.ts";
+
+const ISSUER = "https://login.test";
+const AUDIENCE = "https://edge.test/mcp";
+const JWKS_URL = `${ISSUER}/.well-known/jwks.json`;
+
+const login = await generateKeyPair("EdDSA", { extractable: true });
+const stranger = await generateKeyPair("EdDSA", { extractable: true });
+const jwks = { keys: [{ ...(await exportJWK(login.publicKey)), kid: "login-1", alg: "EdDSA" }] };
+
+const OPTIONS: JwtGateOptions = {
+	jwksUrl: JWKS_URL,
+	issuer: ISSUER,
+	audience: ["https://app.login.test", AUDIENCE],
+	spaceClaim: "workspace",
+};
+
+/** A token from the login, for `sub` in `workspace`, with any claim or header overridden. */
+const token = (
+	claims: Record<string, unknown> = {},
+	{
+		key = login.privateKey,
+		issuer = ISSUER,
+		audience = AUDIENCE,
+		expires = "5m" as string | number | null,
+		subject = "person-1" as string | null,
+	} = {},
+) => {
+	let jwt = new SignJWT({ workspace: "acme", name: "Ada", ...claims })
+		.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
+		.setIssuer(issuer)
+		.setAudience(audience)
+		.setIssuedAt();
+	if (expires !== null) jwt = jwt.setExpirationTime(expires);
+	return (subject === null ? jwt : jwt.setSubject(subject)).sign(key);
+};
+
+/** The key set fetches seen by the global `fetch`, and how the login answers for its key set. */
+let fetched: string[] = [];
+let keySet: () => Promise<Response> = async () => Response.json(jwks);
+
+beforeEach(() => {
+	fetched = [];
+	keySet = async () => Response.json(jwks);
+	vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+		fetched.push(input instanceof Request ? input.url : String(input));
+		return keySet();
+	});
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+const admit = (bearer: string | null, options: JwtGateOptions = OPTIONS) =>
+	Effect.runPromiseExit(
+		jwtGate(options).authenticate(
+			new Request("https://edge.test/whoami", {
+				headers: bearer === null ? {} : { Authorization: `Bearer ${bearer}` },
+			}),
+		),
+	);
+
+const refusal = (exit: Exit.Exit<Admitted, unknown>) => {
+	if (Exit.isSuccess(exit)) throw new Error("expected a failure");
+	return Cause.squash(exit.cause);
+};
+
+describe("a JWT gate", () => {
+	it("opens the space the token's claim names, as the person its subject names", async () => {
+		const exit = await admit(await token());
+		expect(Exit.isSuccess(exit) && exit.value.access).toEqual({
+			workspace: "acme",
+			space: "acme",
+			actor: { id: "person-1", name: "Ada" },
+		});
+		expect(fetched).toEqual([JWKS_URL]);
+	});
+
+	it("expires with the token, and never without an `exp`", async () => {
+		const exp = Math.floor(Date.now() / 1000) + 600;
+		const dated = await admit(await token({}, { expires: exp }));
+		expect(Exit.isSuccess(dated) && dated.value.expiresAt).toBe(exp * 1000);
+		const undated = await admit(await token({}, { expires: null }));
+		expect(Exit.isSuccess(undated) && undated.value.expiresAt).toBe(Infinity);
+	});
+
+	it("names the issuer as its authorization server", async () => {
+		expect(await Effect.runPromise(jwtGate(OPTIONS).authorizationServers)).toEqual([ISSUER]);
+	});
+
+	it("accepts a single audience as a string", async () => {
+		const exit = await admit(await token(), { ...OPTIONS, audience: AUDIENCE });
+		expect(Exit.isSuccess(exit)).toBe(true);
+	});
+
+	it("refuses a request without a token", async () => {
+		expect(refusal(await admit(null))).toMatchObject({
+			_tag: "Unauthorized",
+			reason: "A bearer token is required.",
+		});
+	});
+
+	it("refuses a token from another issuer, for another audience, or signed by another key", async () => {
+		for (const bearer of [
+			await token({}, { issuer: "https://elsewhere.test" }),
+			await token({}, { audience: "https://elsewhere.test/mcp" }),
+			await token({}, { key: stranger.privateKey }),
+		]) {
+			expect(refusal(await admit(bearer))).toMatchObject({
+				_tag: "Unauthorized",
+				reason: "The token is not valid.",
+			});
+		}
+	});
+
+	it("refuses an expired token, saying so", async () => {
+		const exit = await admit(await token({}, { expires: Math.floor(Date.now() / 1000) - 60 }));
+		expect(refusal(exit)).toMatchObject({ reason: "The token has expired." });
+	});
+
+	it("refuses an unsigned token, and one signed with an algorithm it does not allow", async () => {
+		const unsigned = new UnsecuredJWT({ workspace: "acme" })
+			.setSubject("person-1")
+			.setIssuer(ISSUER)
+			.setAudience(AUDIENCE)
+			.setExpirationTime("5m")
+			.encode();
+		const hmac = await new SignJWT({ workspace: "acme" })
+			.setProtectedHeader({ alg: "HS256", kid: "login-1" })
+			.setSubject("person-1")
+			.setIssuer(ISSUER)
+			.setAudience(AUDIENCE)
+			.setExpirationTime("5m")
+			.sign(new TextEncoder().encode("a-shared-secret-anyone-could-guess"));
+		for (const bearer of [unsigned, hmac]) {
+			expect(refusal(await admit(bearer))).toMatchObject({ _tag: "Unauthorized" });
+		}
+	});
+
+	it("opens the space for a person whose token carries no usable name, naming them by id", async () => {
+		for (const name of ["", "   ", 42]) {
+			const exit = await admit(await token({ name }));
+			expect(Exit.isSuccess(exit) && exit.value.access.actor).toEqual({ id: "person-1" });
+		}
+	});
+
+	it("reads the name from the claim it is told to", async () => {
+		const exit = await admit(await token({ display: "Ada L." }), {
+			...OPTIONS,
+			nameClaim: "display",
+		});
+		expect(Exit.isSuccess(exit) && exit.value.access.actor).toEqual({
+			id: "person-1",
+			name: "Ada L.",
+		});
+	});
+
+	it("refuses a token that names no space or no person, never opening a default one", async () => {
+		for (const bearer of [
+			await token({ workspace: undefined }),
+			await token({ workspace: "" }),
+			await token({}, { subject: null }),
+		]) {
+			expect(refusal(await admit(bearer))).toMatchObject({
+				_tag: "Unauthorized",
+				reason: "The token must name a person in `sub` and a space in `workspace`.",
+			});
+		}
+	});
+
+	it("fails as a fault, not a refusal, when the login's keys are out of reach", async () => {
+		keySet = async () => new Response("down", { status: 503 });
+		const error = refusal(await admit(await token()));
+		expect(error).not.toMatchObject({ _tag: "Unauthorized" });
+	});
+
+	it("fetches the key set through the `fetcher` it is given, and never through global fetch", async () => {
+		const through: string[] = [];
+		const fetcher = {
+			fetch: async (input: RequestInfo | URL) => {
+				through.push(input instanceof Request ? input.url : String(input));
+				return Response.json(jwks);
+			},
+		};
+		const exit = await admit(await token(), { ...OPTIONS, fetcher: fetcher as never });
+		expect(Exit.isSuccess(exit)).toBe(true);
+		expect(through).toEqual([JWKS_URL]);
+		expect(globalThis.fetch).not.toHaveBeenCalled();
+		expect(fetched).toEqual([]);
+	});
+});

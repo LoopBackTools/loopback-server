@@ -60,6 +60,9 @@ catalogs:
     es-module-lexer:
       specifier: 3.0.4
       version: 3.0.4
+    jose:
+      specifier: 6.2.13
+      version: 6.2.13
     oxfmt:
       specifier: 0.75.0
       version: 0.75.0
@@ -203,6 +206,12 @@ importers:
       '@loopbacktools/contract':
         specifier: workspace:*
         version: link:../contract
+      jose:
+        specifier: 'catalog:'
+        version: 6.2.13
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.7
     devDependencies:
       '@cloudflare/vitest-plugin':
         specifier: 'catalog:'
@@ -1795,6 +1804,9 @@ packages:
 
   isexe@2.0.0:
     resolution: {integrity: sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw==}
+
+  jose@6.2.13:
+    resolution: {integrity: sha512-7TIg10ZE1x82YediN+lcrPNvGMKge9yFHQD+Qho/b8y2adfugU3AsvvHfxV0fzyFllT6l9xCjf4RWY9g/Z9PJQ==}
 
   jose@6.2.17:
     resolution: {integrity: sha512-wOuK9V1yujQFH5S0ZWmLcDZN7+IKh9bUCC2ZPCf2HDlol3WWHy+PPyNjEI75FXRLMp3vDKQcupP59xhVU95hcg==}
@@ -3725,6 +3737,8 @@ snapshots:
   isarray@1.0.0: {}
 
   isexe@2.0.0: {}
+
+  jose@6.2.13: {}
 
   jose@6.2.17: {}
 
