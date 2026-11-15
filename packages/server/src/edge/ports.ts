@@ -52,8 +52,9 @@ export interface Cores {
 	 *
 	 * With `access === null` an adapter must never create or repair a core, through `of` or through
 	 * any call on what it returns, `revision()` included: the name is a stranger's word. A workspace it
-	 * doesn't hold is answered as the call's own "not found", as the core answers a secret it doesn't
-	 * know: 404 for an upload, and a refused upgrade for a socket. A core being made or repaired
+	 * doesn't hold is thrown as `NoCore`, from `of` or from the core's `revision()`, and answered as the
+	 * call's own "not found", as the core answers a secret it doesn't know: 404 for an upload, and a
+	 * refused upgrade for a socket. On a call a gate vouched for `NoCore` is a defect. A core being made or repaired
 	 * (`RetryLater`) is only for a workspace a gate vouched for.
 	 */
 	readonly of: (workspace: string, access: Access | null) => CoreRpc;

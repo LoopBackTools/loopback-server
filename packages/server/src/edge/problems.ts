@@ -15,5 +15,16 @@ export class RetryLater extends Error {
 	override readonly name = "RetryLater";
 }
 
+/**
+ * Thrown by a `cores` adapter, from `of` or from the core's `revision()`, when an address no gate
+ * vouched for (`access === null`) names a workspace with no core, or one that can't be named. An
+ * adapter never creates or repairs a core for `null`. A route chooses what it answers: an upload is
+ * a 404, and an event socket is refused as a bad ticket is. On a call a gate vouched for it is a
+ * defect, answered as a 500 with an incident id.
+ */
+export class NoCore extends Error {
+	override readonly name = "NoCore";
+}
+
 /** How long a caller told to retry later is asked to wait, in seconds. */
 export const RETRY_AFTER_SECONDS = 5;

@@ -115,6 +115,13 @@ strangers can't fill or flush the memory. The edge never reaches a core before a
 A deployment's `Cores` adapter must throw `RetryLater` for its own "being made or updated" signal.
 The edge recognises the class, and a plain `Error` from a core or a control plane answers 500.
 
+An adapter throws `NoCore`, from `of` or from the core's `revision()`, when an address no gate
+vouched for (`access === null`) names a workspace with no core, or one that can't be named. It
+never creates or repairs a core for `null`. An upload answers 404 `upload.not_found`, and an event
+socket is refused as a bad ticket is. On a call a gate vouched for, `NoCore` is a defect: 500 with
+an incident id. An upload answered without the core reading its body has the body cancelled, so a
+refusal doesn't hold the connection open.
+
 ## Uploads and tickets
 
 What the edge hands out carries the workspace, so it can route to the core with no table. The

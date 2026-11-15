@@ -39,7 +39,7 @@ export {
 	planOf,
 	waitFor,
 } from "./budgets.ts";
-export { NotConfigured, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
+export { NoCore, NotConfigured, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
 export { unwrapTicket, uploadPath, type WrappedTicket, wrapTicket } from "./addresses.ts";
 export type { EdgeCall } from "./call.ts";
 export { AGENT_OPERATIONS, type AgentCaller } from "./agent.ts";

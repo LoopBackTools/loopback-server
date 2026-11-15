@@ -1,0 +1,104 @@
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { NoCore, rpcOf, wrapTicket } from "../../src/edge/index.ts";
+import { strangerCores } from "./deployment.ts";
+import { api, BASE, deploy, fetchEdge, spaceId } from "./helpers.ts";
+
+/**
+ * An address anyone can type, an upload's or an event ticket's, may name a workspace that has no
+ * core. A router that never creates one for a stranger says so with `NoCore`, and the edge answers
+ * each route as that route answers a secret the core doesn't know.
+ */
+
+const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+const edge = deploy({ cores: strangerCores });
+
+/** An upload whose body is a stream that records when it is cancelled, and a way to await that. */
+const streamed = () => {
+	const state = { cancelled: false };
+	const body = new ReadableStream<Uint8Array>({
+		pull: (controller) => {
+			controller.enqueue(png);
+		},
+		cancel: () => {
+			state.cancelled = true;
+		},
+	});
+	return { state, body };
+};
+
+const putStreamed = async (workspace: string, body: ReadableStream<Uint8Array>, to = edge) =>
+	fetchEdge(
+		`${BASE}/uploads/${workspace}/${spaceId}/any-token`,
+		{
+			method: "PUT",
+			body,
+			duplex: "half",
+			headers: { "Content-Type": "image/png", "Content-Length": String(png.byteLength) },
+		} as RequestInit,
+		to,
+	);
+
+describe("an address that names no core", () => {
+	it("an upload to a workspace with no core answers 404 and cancels its body", async () => {
+		const { state, body } = streamed();
+		const response = await putStreamed("missing", body);
+		expect(response.status).toBe(404);
+		expect(await response.json()).toEqual({ code: "upload.not_found", message: "No such upload." });
+		await expect.poll(() => state.cancelled).toBe(true);
+	});
+
+	it("an upload whose core's revision says it is gone answers 404", async () => {
+		const { state, body } = streamed();
+		const response = await putStreamed("gone", body);
+		expect(response.status).toBe(404);
+		expect(await response.json()).toEqual({ code: "upload.not_found", message: "No such upload." });
+		await expect.poll(() => state.cancelled).toBe(true);
+	});
+
+	it("a ticket naming a workspace with no core is refused as an invalid ticket", async () => {
+		const response = await fetchEdge(
+			`${BASE}/events`,
+			{
+				headers: {
+					Upgrade: "websocket",
+					"Sec-WebSocket-Protocol": `loopback.v1, loopback.ticket.${wrapTicket("missing", `${spaceId}.secret`)}`,
+				},
+			},
+			edge,
+		);
+		expect(response.status).toBe(401);
+		expect(response.headers.get("WWW-Authenticate")).toBe('Bearer realm="loopback"');
+		expect(await response.json()).toEqual({
+			code: "auth.unauthorized",
+			message: "The event ticket is not valid.",
+		});
+	});
+
+	it("a vouched call whose adapter throws NoCore answers 500 with an incident", async () => {
+		const vouched = deploy({
+			cores: () => ({
+				of: () => {
+					throw new NoCore("No core for the owner's workspace.");
+				},
+			}),
+		});
+		const response = await api("/snapshot", { edge: vouched });
+		expect(response.status).toBe(500);
+		const problem: { code: string; message: string } = await response.json();
+		expect(problem.code).toBe("server.defect");
+		expect(problem.message).toMatch(/Incident /);
+	});
+});
+
+describe("an upload refused without being read", () => {
+	it("told to retry later cancels its body and answers 503", async () => {
+		const behind = deploy({ cores: () => ({ of: () => rpcOf(env.OLD_CORE) }) });
+		const { state, body } = streamed();
+		const response = await putStreamed("acme", body, behind);
+		expect(response.status).toBe(503);
+		expect(await response.json()).toMatchObject({ code: "core.retry_later" });
+		await expect.poll(() => state.cancelled).toBe(true);
+	}, 30_000);
+});

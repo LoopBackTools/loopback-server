@@ -13,7 +13,7 @@ import { handlersFor } from "./handlers.ts";
 import { llmsTxt } from "./llms.ts";
 import type { Admitted, EdgeEnv, Refusal } from "./ports.ts";
 import { problem } from "./problems.ts";
-import { answerUnhandled, edgeRuntime, run } from "./run.ts";
+import { answerUnhandled, edgeRuntime, noCore, run } from "./run.ts";
 import { forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
 import { VERSION } from "./generated/version.gen.ts";
 
@@ -170,6 +170,12 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	app.use(async (c, next) => {
 		c.set("requestId", c.req.header("cf-ray") ?? crypto.randomUUID());
 		await next();
+		// An upload answered without its body read, as a refusal is, would hold its connection open
+		// to the end of the body. A body the core took is locked, and is left to it.
+		const { body } = c.req.raw;
+		if (c.req.method === "PUT" && c.req.path.startsWith("/api/v1/uploads/") && body !== null) {
+			if (!body.locked) await body.cancel().catch(() => undefined);
+		}
 	});
 	// Nothing the edge answers is to be sniffed as another type, and only the public documents are
 	// cached. Everything names the code that answered, so a client can tell when Loopback has been
@@ -254,8 +260,14 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		if (offered !== undefined) {
 			const ticket = unwrapTicket(offered);
 			if (ticket === undefined) return ticketRefused("The event ticket is not valid.");
-			const core = await callOf(c, null).core(ticket.workspace);
-			return forwardUpgrade(core, c.req.raw, ticket.ticket);
+			// A workspace with no core holds no ticket: refused as a ticket that isn't any core's is.
+			try {
+				const core = await callOf(c, null).core(ticket.workspace);
+				return await forwardUpgrade(core, c.req.raw, ticket.ticket);
+			} catch (error) {
+				if (noCore(error) === undefined) throw error;
+				return ticketRefused("The event ticket is not valid.");
+			}
 		}
 		// A client the gate lets in by its header is issued a ticket for its own space, spent at once.
 		const admitted = await authenticate(c);

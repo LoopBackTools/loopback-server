@@ -5,6 +5,8 @@ import { waitFor } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 import type { Operations } from "./generated/app.gen.ts";
 import type { Access } from "./ports.ts";
+import { problem } from "./problems.ts";
+import { noCore } from "./run.ts";
 
 /** Where the gate opened a gated operation's call, which it always has. */
 const accessOf = (call: EdgeCall): Access => {
@@ -64,15 +66,24 @@ export const HANDLERS = {
 	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, input),
 	Asks_reply: async (call, input) => (await coreOf(call)).Asks_reply(call.caller, input),
 	Files_read: async (call, input) => (await coreOf(call)).Files_read(call.caller, input),
-	// The address names the workspace whose core holds the upload; its token is the credential.
-	Uploads_store: async (call, input) =>
-		(await call.core(input.workspace)).Uploads_store(call.caller, {
-			spaceId: input.spaceId,
-			token: input.token,
-			"Content-Type": input["Content-Type"],
-			length: input["content-length"] ?? Number.NaN,
-			body: input.body,
-		}),
+	// The address names the workspace whose core holds the upload; its token is the credential. A
+	// workspace with no core is an upload that doesn't exist, as one the core doesn't know is.
+	Uploads_store: async (call, input) => {
+		try {
+			return await (
+				await call.core(input.workspace)
+			).Uploads_store(call.caller, {
+				spaceId: input.spaceId,
+				token: input.token,
+				"Content-Type": input["Content-Type"],
+				length: input["content-length"] ?? Number.NaN,
+				body: input.body,
+			});
+		} catch (error) {
+			if (noCore(error) === undefined) throw error;
+			return { status: 404, body: problem("upload.not_found", "No such upload.") };
+		}
+	},
 	ask_question: async (call, input) => AGENT_OPERATIONS.ask_question(agentOf(call), input),
 	request_review: async (call, input) => AGENT_OPERATIONS.request_review(agentOf(call), input),
 	send_briefing: async (call, input) => AGENT_OPERATIONS.send_briefing(agentOf(call), input),

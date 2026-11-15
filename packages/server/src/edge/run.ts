@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit, Logger, ManagedRuntime } from "effect";
-import { NotConfigured, problem, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
+import { NoCore, NotConfigured, problem, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
 
 export type EdgeRuntime = ManagedRuntime.ManagedRuntime<never, never>;
 
@@ -63,6 +63,16 @@ export const notConfigured = (error: unknown): NotConfigured | undefined => {
 export const retryLater = (error: unknown): RetryLater | undefined => {
 	const defect = defectOf(error);
 	return defect instanceof RetryLater ? defect : undefined;
+};
+
+/**
+ * The failure that says an address names a workspace with no core, when a failure is one. A route
+ * that is reached by an address chooses its own answer; anywhere else it is a defect, answered by
+ * `answerUnhandled` as a 500 with an incident id.
+ */
+export const noCore = (error: unknown): NoCore | undefined => {
+	const defect = defectOf(error);
+	return defect instanceof NoCore ? defect : undefined;
 };
 
 /**

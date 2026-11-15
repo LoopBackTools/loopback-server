@@ -32,6 +32,9 @@ The three packages share one version.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from
   an upload address or event ticket, for which an adapter never makes or repairs a core. Only
   verified workspaces are remembered as checked for their revision.
+- `NoCore` is what a `cores` adapter throws for an address no gate vouched for that names a
+  workspace with no core. An upload answers 404 `upload.not_found`, and an event ticket is refused
+  as an invalid ticket. The edge cancels the body of an upload it answers without reading it.
 - `meter` is handed a `MeterScope`: the request's id and `waitUntil`, the `workspace` whose core it
   wraps, and the `admitted` caller, `null` for an upload or a ticket's socket.
 - The `inbox` port gains `home(origin)`, where `/llms.txt` tells agents the person's inbox is.

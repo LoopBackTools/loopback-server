@@ -1,4 +1,12 @@
-import { APP_INBOX, budgetsFor, type EdgePorts, rpcOf, tokensGate } from "../../src/edge/index.ts";
+import {
+	APP_INBOX,
+	budgetsFor,
+	type Cores,
+	type EdgePorts,
+	NoCore,
+	rpcOf,
+	tokensGate,
+} from "../../src/edge/index.ts";
 
 /**
  * The test Worker's deployment of the edge: one space for each person `LOOPBACK_TOKENS` names, one
@@ -8,6 +16,27 @@ import { APP_INBOX, budgetsFor, type EdgePorts, rpcOf, tokensGate } from "../../
 
 /** What the tests' deployment spends on a waiting agent: little, so a test that waits ends soon. */
 export const TEST_BUDGETS = budgetsFor("free", { waitMs: 10_000, keepAliveMs: 1_000 });
+
+/**
+ * Cores as a router that never creates one for an address holds them: `missing` has no core, and the
+ * core of `gone` is there to be found and then says it is not. Both only for an address no gate
+ * vouched for. A vouched call to either is a defect, and gets the core an ordinary workspace does.
+ */
+export const strangerCores = (env: Env): Cores => ({
+	of: (workspace, access) => {
+		if (access === null && workspace === "missing") throw new NoCore("No core for missing.");
+		const core = rpcOf(env.CORE);
+		if (access !== null || workspace !== "gone") return core;
+		return new Proxy(core, {
+			get: (target, name) =>
+				name === "revision"
+					? async () => {
+							throw new NoCore("The core of gone is gone.");
+						}
+					: Reflect.get(target, name),
+		});
+	},
+});
 
 export const PORTS: EdgePorts<Env> = {
 	gate: (env) => tokensGate(env.LOOPBACK_TOKENS),
