@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
@@ -28,6 +28,11 @@ export interface Release {
 	 * version the release was tested with.
 	 */
 	readonly dependencies: Readonly<Record<string, string>>;
+	/**
+	 * Each of those peers and dependencies, as `<name>@<version>`, to the digest of the files the
+	 * release was tested with (`digestOf`): what a deployment's copy of it must hold.
+	 */
+	readonly contents: Readonly<Record<string, string>>;
 }
 
 /**
@@ -68,7 +73,8 @@ const isRelease = (value: unknown): value is Release =>
 			isStrings(entry["files"]),
 	) &&
 	isStrings(value["peers"]) &&
-	isStrings(value["dependencies"]);
+	isStrings(value["dependencies"]) &&
+	isStrings(value["contents"]);
 
 /** The release whose manifest is in `folder`. */
 export const releaseIn = (folder: string): Release => {
@@ -91,27 +97,61 @@ const packageRoot = (here: string) => {
 /** The release this installed server package belongs to: its own `release.json`. */
 export const readRelease = (): Release => releaseIn(packageRoot(import.meta.dirname));
 
+/** `work` done for each of `items`, at most `limit` at a time, the results in the items' order. */
+const pooled = async <T, R>(
+	items: readonly T[],
+	limit: number,
+	work: (item: T) => Promise<R>,
+): Promise<R[]> => {
+	const results: R[] = [];
+	let next = 0;
+	const worker = async (): Promise<void> => {
+		const at = next;
+		next += 1;
+		if (at >= items.length) return;
+		results[at] = await work(items[at] as T);
+		return worker();
+	};
+	await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+	return results;
+};
+
 /**
  * Every file under `folder`, by its path inside it with `/` between segments, to the sha256 of its
  * bytes in hex. Anything that is neither a file nor a folder, a link included, is listed with an empty
- * digest, which no file's matches.
+ * digest, which no file's matches. Files are read a few at a time, since a package can hold thousands.
  */
 export const filesOf = async (folder: string): Promise<Record<string, string>> => {
-	const entries = await readdir(folder, { recursive: true, withFileTypes: true });
-	const files = await Promise.all(
-		entries
-			.filter((entry) => !entry.isDirectory())
-			.map(async (entry) => {
-				const file = join(entry.parentPath, entry.name);
-				const digest = entry.isFile()
-					? createHash("sha256")
-							.update(await readFile(file))
-							.digest("hex")
-					: "";
-				return [relative(folder, file).split(sep).join("/"), digest] as const;
-			}),
+	const entries = (await readdir(folder, { recursive: true, withFileTypes: true })).filter(
+		(entry) => !entry.isDirectory(),
 	);
+	const files = await pooled(entries, 32, async (entry) => {
+		const file = join(entry.parentPath, entry.name);
+		const digest = entry.isFile()
+			? createHash("sha256")
+					.update(await readFile(file))
+					.digest("hex")
+			: "";
+		return [relative(folder, file).split(sep).join("/"), digest] as const;
+	});
 	return Object.fromEntries(files.toSorted(([a], [b]) => (a < b ? -1 : 1)));
+};
+
+/** Where pnpm links the commands of a package's dependencies, inside the package's folder. */
+const COMMAND_LINKS = "node_modules/.bin/";
+
+/**
+ * The digest of a package's contents: the sha256 of one `<sha256 of the file>  <path>` line for each
+ * of its files, in path order. The command shims pnpm writes into the package's `node_modules/.bin`
+ * are left out, as each install writes its own; packages it bundles in its `node_modules` are in.
+ * Two folders that hold the same files have the same digest, wherever they are and whatever they are
+ * named.
+ */
+export const digestOf = async (folder: string) => {
+	const lines = Object.entries(await filesOf(folder))
+		.filter(([path]) => !path.startsWith(COMMAND_LINKS))
+		.map(([path, digest]) => `${digest}  ${path}\n`);
+	return createHash("sha256").update(lines.join("")).digest("hex");
 };
 
 /**
@@ -217,35 +257,23 @@ interface Install {
 	readonly store: string;
 	/** Each released package, to the real paths of the copies of it in the virtual store. */
 	readonly copies: ReadonlyMap<string, ReadonlySet<string>>;
+	/** The digest of each folder hashed so far, by its real path, so each is hashed once. */
+	readonly digests: Map<string, Promise<string>>;
 }
+
+/** The digest of the package in `folder`, hashed once for each real folder. */
+const digestIn = (install: Install, folder: string) => {
+	const at = realpathSync(folder);
+	const known = install.digests.get(at);
+	if (known !== undefined) return known;
+	const digest = digestOf(at);
+	install.digests.set(at, digest);
+	return digest;
+};
 
 /** Where `path` really is, from the install's root, with `/` between segments. */
 const shown = (install: Install, path: string) =>
 	relative(install.root, realpathSync(path)).split(sep).join("/");
-
-/**
- * How the package at `path`, which code imports as `name`, is not `name` at `version` as the registry
- * publishes it, or `undefined` when it is. pnpm installs a registry package at
- * `<name with "/" as "+">@<version>/node_modules/<name>` in its store, the folder's name followed by
- * `_` and the peers it resolved when it has any. Anything else is another build, whatever its
- * package.json says: a folder outside the store; a copy pnpm patched, in `<name>@<version>_patch_hash=…`
- * (a patch further along the name is a peer's); a folder, tarball, git or URL source, which pnpm
- * stores as `<name>@file+…`, `<name>@git+…` or `<name>@https+…`; or another package under the name.
- */
-const unpublished = (install: Install, path: string, name: string, version: string) => {
-	const [dir = "", ...inside] = relative(install.store, realpathSync(path)).split(sep);
-	if (dir === "" || dir === ".." || isAbsolute(dir) || inside.length === 0) {
-		return `${shown(install, path)}, not a package pnpm installed`;
-	}
-	const published = `${name.replace("/", "+")}@${version}`;
-	if (dir.startsWith(`${published}_patch_hash=`)) return `a patched copy (${dir})`;
-	const fromRegistry =
-		(dir === published || dir.startsWith(`${published}_`)) &&
-		inside.join("/") === `node_modules/${name}`;
-	return fromRegistry
-		? undefined
-		: `${shown(install, path)}, not ${name}@${version} from the registry`;
-};
 
 /** Whether `path` is one of the installed copies of the released package `name`, which are checked. */
 const isCopy = (install: Install, name: string, path: string) =>
@@ -257,9 +285,6 @@ interface Manifest {
 	readonly peerDependencies?: Readonly<Record<string, string>>;
 	readonly peerDependenciesMeta?: Readonly<Record<string, { readonly optional?: boolean }>>;
 }
-
-/** Where pnpm links the commands of a package's dependencies, inside the package's folder. */
-const COMMAND_LINKS = "node_modules/.bin/";
 
 /** How one installed copy differs from the package the release holds. */
 const differences = async (
@@ -297,11 +322,13 @@ const differences = async (
 	// An optional peer the install leaves out is code that never runs.
 	const optional = (peer: string) => manifest.peerDependenciesMeta?.[peer]?.optional === true;
 	const peers = Object.keys(manifest.peerDependencies ?? {});
-	found.push(...resolutions(install, copy, label, peers, release.peers, optional));
+	found.push(...(await resolutions(install, copy, label, peers, release, "peers", optional)));
 	const isSibling = (name: string) => RELEASED.some((sibling) => sibling === name);
 	const dependencies = Object.keys(manifest.dependencies ?? {});
 	const others = dependencies.filter((name) => !isSibling(name));
-	found.push(...resolutions(install, copy, label, others, release.dependencies, () => false));
+	found.push(
+		...(await resolutions(install, copy, label, others, release, "dependencies", () => false)),
+	);
 	// The released packages depend on one another at the release's version. Each must import one of
 	// the installed copies, whose files are checked as their own, and nothing else in its place.
 	for (const sibling of dependencies.filter(isSibling).toSorted()) {
@@ -320,32 +347,87 @@ const differences = async (
 };
 
 /**
- * How each of `names` resolves from a copy, where it is not the package pnpm installed at the
- * version the release was tested with.
+ * How each of `names` resolves from a copy, where it is not the version the release was tested with
+ * (from `release[kind]`), holding the files it was tested with. Its contents are what count, not
+ * where pnpm put it: a fork from another registry, a folder, a tarball, git or a URL, a package
+ * aliased under the name, or a patch, each at the tested version, holds other files.
  */
-const resolutions = (
+const resolutions = async (
 	install: Install,
 	copy: Copy,
 	label: string,
 	names: readonly string[],
-	tested: Readonly<Record<string, string>>,
+	release: Release,
+	kind: "peers" | "dependencies",
 	optional: (name: string) => boolean,
-) =>
-	names.toSorted().flatMap((name) => {
-		const expected = tested[name];
-		const testedWith =
-			expected === undefined
-				? "the release was not tested with it"
-				: `the release was tested with ${expected}`;
-		const resolved = resolvedFolder(copy.folder, name);
-		const version = resolved === undefined ? undefined : versionIn(resolved);
-		if (resolved === undefined || version === undefined) {
-			return optional(name) ? [] : [`${label}: ${name} does not resolve, ${testedWith}`];
-		}
-		if (version !== expected) return [`${label}: ${name} resolves to ${version}, ${testedWith}`];
-		const other = unpublished(install, resolved, name, version);
-		return other === undefined ? [] : [`${label}: ${name} resolves to ${other}`];
-	});
+) => {
+	const found = await Promise.all(
+		names.toSorted().map(async (name) => {
+			const expected = release[kind][name];
+			const testedWith =
+				expected === undefined
+					? "the release was not tested with it"
+					: `the release was tested with ${expected}`;
+			const resolved = resolvedFolder(copy.folder, name);
+			const version = resolved === undefined ? undefined : versionIn(resolved);
+			if (resolved === undefined || version === undefined) {
+				return optional(name) ? [] : [`${label}: ${name} does not resolve, ${testedWith}`];
+			}
+			if (version !== expected) return [`${label}: ${name} resolves to ${version}, ${testedWith}`];
+			const tested = release.contents[`${name}@${version}`];
+			return (await digestIn(install, resolved)) === tested
+				? []
+				: [`${label}: ${name}@${version} differs from the release's tested contents`];
+		}),
+	);
+	return found.flat();
+};
+
+/** The folders of the packages in a store folder's `node_modules`: its own, not the links beside it. */
+const packagesIn = async (modules: string): Promise<string[]> => {
+	if (!existsSync(modules)) return [];
+	const entries = await readdir(modules, { withFileTypes: true });
+	const folders = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith("."));
+	const scoped = await Promise.all(
+		folders
+			.filter((entry) => entry.name.startsWith("@"))
+			.map(async (scope) =>
+				(await readdir(join(modules, scope.name), { withFileTypes: true }))
+					.filter((entry) => entry.isDirectory())
+					.map((entry) => join(modules, scope.name, entry.name)),
+			),
+	);
+	return [
+		...folders
+			.filter((entry) => !entry.name.startsWith("@"))
+			.map((entry) => join(modules, entry.name)),
+		...scoped.flat(),
+	];
+};
+
+/**
+ * Every copy of a released or superseded package bundled inside one of `packages`, at any depth of
+ * its own `node_modules`, as `[name, path]`. pnpm links a package's dependencies beside it, not inside
+ * it, so what is inside came in the package itself.
+ */
+const bundledIn = async (packages: readonly string[]) => {
+	const names: readonly string[] = [...RELEASED, ...SUPERSEDED];
+	const found = await Promise.all(
+		packages.map(async (folder) => {
+			const modules = join(folder, "node_modules");
+			if (!existsSync(modules)) return [];
+			const entries = await readdir(modules, { recursive: true, withFileTypes: true });
+			return entries.flatMap((entry) => {
+				if (!entry.isDirectory() && !entry.isSymbolicLink()) return [];
+				const at = join(entry.parentPath, entry.name);
+				const path = relative(modules, at).split(sep).join("/");
+				const name = names.find((of) => path === of || path.endsWith(`/node_modules/${of}`));
+				return name === undefined ? [] : [[name, at] as const];
+			});
+		}),
+	);
+	return found.flat();
+};
 
 /**
  * Every way the install under `root` differs from the release it carries, and that release from the
@@ -371,6 +453,7 @@ export const checkRelease = async (
 		copies: new Map(
 			[...copies].map(([name, of]) => [name, new Set(of.map((copy) => realpathSync(copy.folder)))]),
 		),
+		digests: new Map(),
 	};
 	const released = await Promise.all(
 		RELEASED.map(async (name) => {
@@ -394,10 +477,11 @@ export const checkRelease = async (
 	// through the store's hoisted ones. A released copy's links to the others are its dependencies,
 	// already held to the copies above, and its link to itself is itself.
 	const held = new Set([...copies.values()].flat().map((copy) => copy.dir));
+	const stored = dirs
+		.filter((dir) => !held.has(dir) && dir !== "node_modules")
+		.map((dir) => join(install.store, dir, "node_modules"));
 	const modules = [
-		...dirs
-			.filter((dir) => !held.has(dir) && dir !== "node_modules")
-			.map((dir) => join(install.store, dir, "node_modules")),
+		...stored,
 		join(install.store, "node_modules"),
 		...importers.map((importer) => join(importer, "node_modules")),
 	];
@@ -409,13 +493,26 @@ export const checkRelease = async (
 			return [`${path} resolves to ${shown(install, at)}, not an installed copy of the release`];
 		}),
 	);
-	// A superseded package is installed when it is in the store, or linked into an importer or a
-	// package in the store, as a workspace's own package is.
+	// A package in the store can bundle a copy of one of them inside its own folder, where its code
+	// imports that copy first.
+	const bundles = await bundledIn((await Promise.all(stored.map(packagesIn))).flat());
+	const bundled = bundles.flatMap(([name, at]) => {
+		if (!RELEASED.some((of) => of === name) || isCopy(install, name, at)) return [];
+		const path = relative(install.root, at).split(sep).join("/");
+		return [
+			lstatSync(at).isSymbolicLink()
+				? `${path} resolves to ${shown(install, at)}, not an installed copy of the release`
+				: `${path} is bundled, not an installed copy of the release`,
+		];
+	});
+	// A superseded package is installed when it is in the store, linked into an importer or a
+	// package in the store, as a workspace's own package is, or bundled in one.
 	const superseded = SUPERSEDED.flatMap((name, at) =>
 		copiesOf(store, dirs, name).length > 0 ||
-		modules.some((folder) => existsSync(join(folder, name)))
+		modules.some((folder) => existsSync(join(folder, name))) ||
+		bundles.some(([bundledName]) => bundledName === name)
 			? [`${name} is installed: it is superseded by ${RELEASED[at]}`]
 			: [],
 	);
-	return [...pinned, ...released.flat(), ...workspace, ...links, ...superseded];
+	return [...pinned, ...released.flat(), ...workspace, ...links, ...bundled, ...superseded];
 };

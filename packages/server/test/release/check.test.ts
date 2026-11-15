@@ -25,7 +25,12 @@ const CONTENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 	},
 	[SERVER]: {
 		"package.json": manifest(SERVER, {
-			dependencies: { [CONTRACT]: VERSION, "@hono/zod-validator": "0.9.1", hono: "4.13.14" },
+			dependencies: {
+				[CONTRACT]: VERSION,
+				"@hono/zod-validator": "0.9.1",
+				hono: "4.13.14",
+				"secure-json-parse": "4.1.1+build.7",
+			},
 		}),
 		"dist/package.json": manifest(SERVER),
 		"dist/src/rpc.js": "export const RPC = 3;\n",
@@ -40,6 +45,33 @@ const CONTENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
+/** A package as the registry has it in the fixture: its manifest, and a module. */
+const registryFiles = (name: string, version: string): Readonly<Record<string, string>> => ({
+	"package.json": JSON.stringify({ name, version }),
+	"index.js": `export default ${JSON.stringify(`${name}@${version}`)};\n`,
+});
+
+/**
+ * The digest of a package's files, as the release records it: the sha256 of one
+ * `<sha256 of the file>  <path>` line per file, in path order.
+ */
+const digestOf = (files: Readonly<Record<string, string>>) =>
+	sha256(
+		Object.keys(files)
+			.toSorted()
+			.map((path) => `${sha256(files[path] ?? "")}  ${path}\n`)
+			.join(""),
+	);
+
+/** Each dependency and peer of the fixture's release, at the version it was tested with. */
+const TESTED: readonly (readonly [string, string])[] = [
+	["@typespec/compiler", "1.17.0"],
+	["effect", "4.1.4"],
+	["@hono/zod-validator", "0.9.1"],
+	["hono", "4.13.14"],
+	["secure-json-parse", "4.1.1+build.7"],
+];
+
 const RELEASE: Release = {
 	version: VERSION,
 	commit: "9df11f4c0ffee0000000000000000000000000000",
@@ -50,7 +82,14 @@ const RELEASE: Release = {
 		),
 	})),
 	peers: { "@typespec/compiler": "1.17.0", effect: "4.1.4" },
-	dependencies: { "@hono/zod-validator": "0.9.1", hono: "4.13.14" },
+	dependencies: {
+		"@hono/zod-validator": "0.9.1",
+		hono: "4.13.14",
+		"secure-json-parse": "4.1.1+build.7",
+	},
+	contents: Object.fromEntries(
+		TESTED.map(([name, version]) => [`${name}@${version}`, digestOf(registryFiles(name, version))]),
+	),
 };
 
 /** The release a deployment pins: the one installed. */
@@ -91,10 +130,18 @@ const link = async (
 	name: string,
 	version: string,
 	target = `${name.replace("/", "+")}@${version}`,
+	files = registryFiles(name, version),
 ) => {
-	await place(target, name, { "package.json": JSON.stringify({ name, version }) });
+	await place(target, name, files);
 	await relink(folderOf(dir, name), folderOf(target, name));
 };
+
+/** hono 4.13.14 with one line changed, as a fork or a patch has it. */
+const FORKED_HONO = {
+	...registryFiles("hono", "4.13.14"),
+	"index.js": 'export default "hono@4.13.14, changed";\n',
+};
+const HONO_DIFFERS = "hono@4.13.14 differs from the release's tested contents";
 
 /** Writes a package outside the virtual store, at `path` under the install's root, as a fork is. */
 const fork = async (path: string, name: string, version: string) => {
@@ -115,6 +162,8 @@ const installCopy = async (name: string, dir: string, effect: string) => {
 	await link(dir, "hono", "4.13.14");
 	// pnpm names a package's folder for its peers' resolutions too: here, hono's.
 	await link(dir, "@hono/zod-validator", "0.9.1", "@hono+zod-validator@0.9.1_hono@4.13.14");
+	// A version with build metadata is stored without it.
+	await link(dir, "secure-json-parse", "4.1.1+build.7", "secure-json-parse@4.1.1");
 	// The server carries the manifest of its release beside its package.json.
 	await place(dir, name, { "release.json": JSON.stringify(RELEASE) });
 };
@@ -393,17 +442,13 @@ describe("the check that an install is the release", () => {
 	it("a patched dependency is named", async () => {
 		await installRelease();
 		// pnpm installs a patched package in a folder of its own, at the same version.
-		const patched = "hono@4.13.14_patch_hash=4c0ffee";
-		await link(SERVER_DIR, "hono", "4.13.14", patched);
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
-			`${SERVER_COPY}: hono resolves to a patched copy (${patched})`,
-		]);
+		await link(SERVER_DIR, "hono", "4.13.14", "hono@4.13.14_patch_hash=4c0ffee", FORKED_HONO);
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
 	});
 
-	it("a dependency installed beside a patched peer is not named patched itself", async () => {
+	it("a dependency installed beside a patched peer is not named itself", async () => {
 		await installRelease();
-		const patched = "hono@4.13.14_patch_hash=4c0ffee";
-		await link(SERVER_DIR, "hono", "4.13.14", patched);
+		await link(SERVER_DIR, "hono", "4.13.14", "hono@4.13.14_patch_hash=4c0ffee", FORKED_HONO);
 		// pnpm installs the dependency again, in a folder named for the patched peer it resolved.
 		await link(
 			SERVER_DIR,
@@ -411,46 +456,54 @@ describe("the check that an install is the release", () => {
 			"0.9.1",
 			"@hono+zod-validator@0.9.1_hono@4.13.14_patch_hash=4c0ffee",
 		);
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
-			`${SERVER_COPY}: hono resolves to a patched copy (${patched})`,
-		]);
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
 	});
 
 	it.each([
+		// Another registry, named or routing the scope, serving a fork under the real name and version.
+		["another registry", "hono@4.13.14"],
 		["a folder", "hono@file+fork-hono"],
 		["a tarball", "hono@file+hono-4.13.14.tgz"],
 		["a git repository", "hono@git+https+++github.com+honojs+hono.git#4c0ffee"],
 		["a URL", "hono@https+++codeload.github.com+honojs+hono+tar.gz+4c0ffee"],
-	])("a dependency built from %s is named, whatever its version says", async (_, dir) => {
+		// pnpm shortens a long folder name to fit its limit, which is 60 on Windows.
+		["a patch, in a shortened folder name", "hono@4.13.14_p_57fe17a5b63931f9ee4af1961af0a9ba"],
+	])("a dependency from %s with other contents is named", async (_, dir) => {
 		await installRelease();
-		// pnpm stores a package from any source but the registry under its source, at its version.
-		await link(SERVER_DIR, "hono", "4.13.14", dir);
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
-			`${SERVER_COPY}: hono resolves to node_modules/.pnpm/${dir}/node_modules/hono, not hono@4.13.14 from the registry`,
-		]);
+		await link(SERVER_DIR, "hono", "4.13.14", dir, FORKED_HONO);
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
+	});
+
+	it("the command shims pnpm writes into a dependency's folder are not its contents", async () => {
+		await installRelease();
+		await place("hono@4.13.14", "hono", { "node_modules/.bin/tsc": "#!/bin/sh\nexec node tsc\n" });
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([]);
+	});
+
+	it("a module a dependency bundles is part of its contents", async () => {
+		await installRelease();
+		await place("hono@4.13.14", "hono", { "node_modules/left-pad/index.js": "export {};\n" });
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
+	});
+
+	it("a dependency from another source with the tested contents passes", async () => {
+		await installRelease();
+		await link(SERVER_DIR, "hono", "4.13.14", "hono@file+hono-4.13.14.tgz");
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([]);
+	});
+
+	it("a dependency whose version has build metadata, stored without it, passes", async () => {
+		await installRelease();
+		// The server's secure-json-parse is 4.1.1+build.7, in pnpm's folder secure-json-parse@4.1.1.
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([]);
 	});
 
 	it("a dependency aliased to another package at its version is named", async () => {
 		await installRelease();
 		const alias = "other-router@4.13.14";
-		await place(alias, "other-router", {
-			"package.json": JSON.stringify({ name: "other-router", version: "4.13.14" }),
-		});
+		await place(alias, "other-router", registryFiles("other-router", "4.13.14"));
 		await relink(folderOf(SERVER_DIR, "hono"), folderOf(alias, "other-router"));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
-			`${SERVER_COPY}: hono resolves to node_modules/.pnpm/${alias}/node_modules/other-router, not hono@4.13.14 from the registry`,
-		]);
-	});
-
-	it("a dependency linked to another folder of its package's store folder is named", async () => {
-		await installRelease();
-		await place("hono@4.13.14", "hono-fork", {
-			"package.json": JSON.stringify({ name: "hono", version: "4.13.14" }),
-		});
-		await relink(folderOf(SERVER_DIR, "hono"), folderOf("hono@4.13.14", "hono-fork"));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
-			`${SERVER_COPY}: hono resolves to node_modules/.pnpm/hono@4.13.14/node_modules/hono-fork, not hono@4.13.14 from the registry`,
-		]);
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
 	});
 
 	it.each([
@@ -477,11 +530,68 @@ describe("the check that an install is the release", () => {
 		]);
 	});
 
-	it("a dependency outside the store is named, whatever its version", async () => {
+	it("a dependency outside the store with other contents is named", async () => {
 		await installRelease();
 		await relink(folderOf(SERVER_DIR, "hono"), await fork("fork/hono", "hono", "4.13.14"));
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
+	});
+
+	it.each([
+		[
+			"a fork of a released package",
+			async (at: string) => {
+				await mkdir(at, { recursive: true });
+				await writeFile(
+					join(at, "package.json"),
+					JSON.stringify({ name: CLIENT, version: VERSION }),
+				);
+			},
+			[
+				`node_modules/.pnpm/lib@file+lib.tgz/node_modules/lib/node_modules/${CLIENT} is bundled, not an installed copy of the release`,
+			],
+		],
+		[
+			"a link to a fork of a released package",
+			async (at: string) => relink(at, await fork("fork/client", CLIENT, VERSION)),
+			[
+				`node_modules/.pnpm/lib@file+lib.tgz/node_modules/lib/node_modules/${CLIENT} resolves to fork/client, not an installed copy of the release`,
+			],
+		],
+		[
+			"a link to the installed copy",
+			async (at: string) => relink(at, folderOf(dirOf(CLIENT, VERSION, "4.1.4"), CLIENT)),
+			[],
+		],
+	])("a package in the store bundling %s", async (_, bundle, expected) => {
+		await installRelease();
+		// A package of the deployment's own, from a tarball that bundles its dependencies.
+		await place("lib@file+lib.tgz", "lib", { "package.json": JSON.stringify({ name: "lib" }) });
+		await bundle(join(folderOf("lib@file+lib.tgz", "lib"), "node_modules", CLIENT));
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual(expected);
+	});
+
+	it("a package in the store bundling one that bundles a fork of a released package", async () => {
+		await installRelease();
+		await place("lib@file+lib.tgz", "lib", {
+			"package.json": JSON.stringify({ name: "lib" }),
+			"node_modules/ui/package.json": JSON.stringify({ name: "ui" }),
+			[`node_modules/ui/node_modules/${CLIENT}/package.json`]: JSON.stringify({ name: CLIENT }),
+		});
 		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
-			`${SERVER_COPY}: hono resolves to fork/hono, not a package pnpm installed`,
+			`node_modules/.pnpm/lib@file+lib.tgz/node_modules/lib/node_modules/ui/node_modules/${CLIENT} is bundled, not an installed copy of the release`,
+		]);
+	});
+
+	it("a package in the store bundling a superseded package has it installed", async () => {
+		await installRelease();
+		await place("lib@file+lib.tgz", "lib", {
+			"package.json": JSON.stringify({ name: "lib" }),
+			"node_modules/@loopbacktools/sdk/package.json": JSON.stringify({
+				name: "@loopbacktools/sdk",
+			}),
+		});
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			"@loopbacktools/sdk is installed: it is superseded by @loopbacktools/client",
 		]);
 	});
 
@@ -525,6 +635,8 @@ describe("the release's manifest", () => {
 		["a package it does not release", { ...RELEASE, packages: [{ name: "left-pad", files: {} }] }],
 		["a file without a digest", { ...RELEASE, packages: [{ name: SERVER, files: { a: 1 } }] }],
 		["a peer without a version", { ...RELEASE, peers: { effect: null } }],
+		["no tested contents", { ...RELEASE, contents: undefined }],
+		["tested contents without a digest", { ...RELEASE, contents: { "hono@4.13.14": 1 } }],
 		["no dependencies", { ...RELEASE, dependencies: undefined }],
 		["a dependency without a version", { ...RELEASE, dependencies: { hono: 4 } }],
 	])("refuses a manifest with %s", async (_, refused) => {

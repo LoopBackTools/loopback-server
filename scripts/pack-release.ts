@@ -10,15 +10,17 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+	digestOf,
 	filesOf,
 	RELEASE_FILE,
 	RELEASED,
 	type Release,
 	type ReleasedPackage,
+	resolvedFolder,
 	resolvedVersion,
 } from "../packages/server/src/release/check.ts";
 
@@ -95,22 +97,50 @@ const contentsOf = async (tarball: string, scratch: string) => {
 const testedVersions = (
 	field: (name: Name) => Readonly<Record<string, string>> | undefined,
 	what: string,
+	folders: Map<string, Set<string>>,
 	include: (name: string) => boolean = () => true,
 ) => {
 	const versions: Record<string, string> = {};
 	for (const name of RELEASED) {
 		for (const named of Object.keys(field(name) ?? {}).filter(include)) {
-			const resolved = resolvedVersion(join(root, FOLDERS[name]), named);
-			if (resolved === undefined) {
+			const from = join(root, FOLDERS[name]);
+			const resolved = resolvedVersion(from, named);
+			const folder = resolvedFolder(from, named);
+			if (resolved === undefined || folder === undefined) {
 				throw new Refusal(`${named}, ${what} of ${name}, is not installed in this workspace`);
 			}
 			if (versions[named] !== undefined && versions[named] !== resolved) {
 				throw new Refusal(`${named} resolves to both ${versions[named]} and ${resolved} here`);
 			}
 			versions[named] = resolved;
+			const tested = `${named}@${resolved}`;
+			folders.set(tested, (folders.get(tested) ?? new Set()).add(realpathSync(folder)));
 		}
 	}
 	return Object.fromEntries(Object.entries(versions).toSorted(byKey));
+};
+
+/**
+ * The digest of the files of each tested package, from the folders this workspace installs it in.
+ * pnpm installs a package once for each set of peers it resolves, so it can be in several; they must
+ * hold the same files.
+ */
+const testedContents = async (folders: ReadonlyMap<string, ReadonlySet<string>>) => {
+	const digested = await Promise.all(
+		[...folders].map(
+			async ([tested, of]) =>
+				[tested, new Set(await Promise.all([...of].map((folder) => digestOf(folder))))] as const,
+		),
+	);
+	const contents: Record<string, string> = {};
+	for (const [tested, digests] of digested) {
+		const [digest] = digests;
+		if (digests.size !== 1 || digest === undefined) {
+			throw new Refusal(`${tested} is installed with different files in this workspace`);
+		}
+		contents[tested] = digest;
+	}
+	return Object.fromEntries(Object.entries(contents).toSorted(byKey));
 };
 
 const packRelease = async (scratch: string) => {
@@ -168,17 +198,22 @@ const packRelease = async (scratch: string) => {
 		}),
 	);
 
+	const folders = new Map<string, Set<string>>();
+	const peers = testedVersions((name) => manifestOf(name).peerDependencies, "a peer", folders);
+	// The released packages depend on one another at the release's version, and are hashed.
+	const dependencies = testedVersions(
+		(name) => manifestOf(name).dependencies,
+		"a dependency",
+		folders,
+		(dependency) => !RELEASED.some((released) => released === dependency),
+	);
 	const release: Release = {
 		version,
 		commit,
 		packages,
-		peers: testedVersions((name) => manifestOf(name).peerDependencies, "a peer"),
-		// The released packages depend on one another at the release's version, and are hashed.
-		dependencies: testedVersions(
-			(name) => manifestOf(name).dependencies,
-			"a dependency",
-			(dependency) => !RELEASED.some((released) => released === dependency),
-		),
+		peers,
+		dependencies,
+		contents: await testedContents(folders),
 	};
 	const manifest = `${JSON.stringify(release, null, "\t")}\n`;
 	writeFileSync(join(root, FOLDERS["@loopbacktools/server"], RELEASE_FILE), manifest);
@@ -206,6 +241,7 @@ const packRelease = async (scratch: string) => {
 			.join(", ");
 	console.log(`Peers tested with: ${listed(release.peers)}.`);
 	console.log(`Dependencies tested with: ${listed(release.dependencies)}.`);
+	console.log(`Their contents digested: ${Object.keys(release.contents).length} packages.`);
 };
 
 const scratch = mkdtempSync(join(tmpdir(), "pack-release-"));
