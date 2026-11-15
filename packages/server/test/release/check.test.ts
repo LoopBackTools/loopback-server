@@ -340,18 +340,32 @@ describe("the check that an install is the release", () => {
 		]);
 	});
 
-	it.each([
-		["missing", undefined],
-		["unreadable", "{"],
-		["in another shape", JSON.stringify({ projects: { "packages/app": { name: "app" } } })],
+	/** A record of the workspace's packages, from the install's root, or none. */
+	type Recorded = (at: string) => string | undefined;
+	it.each<[string, Recorded]>([
+		["missing", () => undefined],
+		["unreadable", () => "{"],
+		["in another shape", () => JSON.stringify({ projects: { "packages/app": { name: "app" } } })],
+		["of folders that are not there", () => JSON.stringify({ projects: { "/nonexistent/x": {} } })],
+		[
+			"from before the workspace moved",
+			(at) =>
+				JSON.stringify({ projects: { [`${at}-before`]: {}, [`${at}-before/packages/app`]: {} } }),
+		],
+		[
+			"without the workspace's root",
+			(at) => JSON.stringify({ projects: { [join(at, "packages", "app")]: {} } }),
+		],
 	])("a workspace whose record of its packages is %s is named", async (_, record) => {
 		await installRelease();
 		await writeFile(join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
-		if (record !== undefined) {
-			await writeFile(join(root, "node_modules", ".pnpm-workspace-state-v1.json"), record);
+		await mkdir(join(root, "packages", "app"), { recursive: true });
+		const recorded = record(root);
+		if (recorded !== undefined) {
+			await writeFile(join(root, "node_modules", ".pnpm-workspace-state-v1.json"), recorded);
 		}
 		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
-			"the workspace's packages can't be found: node_modules/.pnpm-workspace-state-v1.json is missing or unreadable (run pnpm install)",
+			"the workspace's packages can't be found: node_modules/.pnpm-workspace-state-v1.json is missing, unreadable or out of date (run pnpm install)",
 		]);
 	});
 
@@ -399,6 +413,67 @@ describe("the check that an install is the release", () => {
 		);
 		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
 			`${SERVER_COPY}: hono resolves to a patched copy (${patched})`,
+		]);
+	});
+
+	it.each([
+		["a folder", "hono@file+fork-hono"],
+		["a tarball", "hono@file+hono-4.13.14.tgz"],
+		["a git repository", "hono@git+https+++github.com+honojs+hono.git#4c0ffee"],
+		["a URL", "hono@https+++codeload.github.com+honojs+hono+tar.gz+4c0ffee"],
+	])("a dependency built from %s is named, whatever its version says", async (_, dir) => {
+		await installRelease();
+		// pnpm stores a package from any source but the registry under its source, at its version.
+		await link(SERVER_DIR, "hono", "4.13.14", dir);
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`${SERVER_COPY}: hono resolves to node_modules/.pnpm/${dir}/node_modules/hono, not hono@4.13.14 from the registry`,
+		]);
+	});
+
+	it("a dependency aliased to another package at its version is named", async () => {
+		await installRelease();
+		const alias = "other-router@4.13.14";
+		await place(alias, "other-router", {
+			"package.json": JSON.stringify({ name: "other-router", version: "4.13.14" }),
+		});
+		await relink(folderOf(SERVER_DIR, "hono"), folderOf(alias, "other-router"));
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`${SERVER_COPY}: hono resolves to node_modules/.pnpm/${alias}/node_modules/other-router, not hono@4.13.14 from the registry`,
+		]);
+	});
+
+	it("a dependency linked to another folder of its package's store folder is named", async () => {
+		await installRelease();
+		await place("hono@4.13.14", "hono-fork", {
+			"package.json": JSON.stringify({ name: "hono", version: "4.13.14" }),
+		});
+		await relink(folderOf(SERVER_DIR, "hono"), folderOf("hono@4.13.14", "hono-fork"));
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`${SERVER_COPY}: hono resolves to node_modules/.pnpm/hono@4.13.14/node_modules/hono-fork, not hono@4.13.14 from the registry`,
+		]);
+	});
+
+	it.each([
+		["a package in the store", "node_modules/.pnpm/lib@file+lib/node_modules"],
+		["the store's hoisted packages", "node_modules/.pnpm/node_modules"],
+	])("a link to a released package from %s outside the store is named", async (_, modules) => {
+		await installRelease();
+		// A package of the deployment's own, which pnpm stores, and which depends on the client.
+		await place("lib@file+lib", "lib", { "package.json": JSON.stringify({ name: "lib" }) });
+		await relink(join(root, modules, CONTRACT), folderOf(SIBLING_DIR, CONTRACT));
+		await relink(join(root, modules, CLIENT), await fork("fork/client", CLIENT, VERSION));
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`${modules}/${CLIENT} resolves to fork/client, not an installed copy of the release`,
+		]);
+	});
+
+	it("a superseded package linked from a package in the store is named", async () => {
+		await installRelease();
+		await place("lib@file+lib", "lib", { "package.json": JSON.stringify({ name: "lib" }) });
+		const core = await fork("packages/core", "@loopbacktools/core", "0.7.1");
+		await relink(folderOf("lib@file+lib", "@loopbacktools/core"), core);
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			"@loopbacktools/core is installed: it is superseded by @loopbacktools/server",
 		]);
 	});
 

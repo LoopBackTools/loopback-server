@@ -175,8 +175,10 @@ const real = (path: string) => (existsSync(path) ? realpathSync(path) : path);
 const WORKSPACE_STATE = "node_modules/.pnpm-workspace-state-v1.json";
 
 /**
- * The absolute paths of the packages pnpm recorded installing, or `undefined` when the record is
- * missing, unreadable, or not in the shape read here: `projects`, keyed by absolute path.
+ * The real paths of the packages pnpm recorded installing, or `undefined` when the record is
+ * missing, unreadable, not in the shape read here (`projects`, keyed by absolute path), or out of
+ * date: a record pnpm wrote for this workspace names its root, and every package it names is there.
+ * One naming folders that are gone is from before the workspace moved, or from another workspace.
  */
 const recordedProjects = (root: string) => {
 	try {
@@ -185,7 +187,9 @@ const recordedProjects = (root: string) => {
 		};
 		if (!isObject(projects)) return undefined;
 		const paths = Object.keys(projects);
-		return paths.length > 0 && paths.every((path) => isAbsolute(path)) ? paths : undefined;
+		if (!paths.every((path) => isAbsolute(path) && existsSync(path))) return undefined;
+		const folders = paths.map((path) => realpathSync(path));
+		return folders.includes(real(root)) ? folders : undefined;
 	} catch {
 		return undefined;
 	}
@@ -199,11 +203,8 @@ const recordedProjects = (root: string) => {
  */
 const importersOf = (root: string) => {
 	const projects = recordedProjects(root);
-	const others = (projects ?? [])
-		.filter((path) => existsSync(path))
-		.map((path) => realpathSync(path));
 	return {
-		importers: [...new Set([real(root), ...others.toSorted()])],
+		importers: [...new Set([real(root), ...(projects ?? []).toSorted()])],
 		unrecorded: projects === undefined && existsSync(join(root, "pnpm-workspace.yaml")),
 	};
 };
@@ -222,12 +223,28 @@ interface Install {
 const shown = (install: Install, path: string) =>
 	relative(install.root, realpathSync(path)).split(sep).join("/");
 
-/** The virtual store's folder the package at `path` really is in, or `undefined` outside the store. */
-const storeDirOf = (install: Install, path: string) => {
-	const [dir, ...inside] = relative(install.store, realpathSync(path)).split(sep);
-	return dir === undefined || dir === "" || dir === ".." || isAbsolute(dir) || inside.length === 0
+/**
+ * How the package at `path`, which code imports as `name`, is not `name` at `version` as the registry
+ * publishes it, or `undefined` when it is. pnpm installs a registry package at
+ * `<name with "/" as "+">@<version>/node_modules/<name>` in its store, the folder's name followed by
+ * `_` and the peers it resolved when it has any. Anything else is another build, whatever its
+ * package.json says: a folder outside the store; a copy pnpm patched, in `<name>@<version>_patch_hash=…`
+ * (a patch further along the name is a peer's); a folder, tarball, git or URL source, which pnpm
+ * stores as `<name>@file+…`, `<name>@git+…` or `<name>@https+…`; or another package under the name.
+ */
+const unpublished = (install: Install, path: string, name: string, version: string) => {
+	const [dir = "", ...inside] = relative(install.store, realpathSync(path)).split(sep);
+	if (dir === "" || dir === ".." || isAbsolute(dir) || inside.length === 0) {
+		return `${shown(install, path)}, not a package pnpm installed`;
+	}
+	const published = `${name.replace("/", "+")}@${version}`;
+	if (dir.startsWith(`${published}_patch_hash=`)) return `a patched copy (${dir})`;
+	const fromRegistry =
+		(dir === published || dir.startsWith(`${published}_`)) &&
+		inside.join("/") === `node_modules/${name}`;
+	return fromRegistry
 		? undefined
-		: dir;
+		: `${shown(install, path)}, not ${name}@${version} from the registry`;
 };
 
 /** Whether `path` is one of the installed copies of the released package `name`, which are checked. */
@@ -325,29 +342,10 @@ const resolutions = (
 		if (resolved === undefined || version === undefined) {
 			return optional(name) ? [] : [`${label}: ${name} does not resolve, ${testedWith}`];
 		}
-		// A link or an override to a folder of the deployment's own is another build, whatever its
-		// version says.
-		const dir = storeDirOf(install, resolved);
-		if (dir === undefined) {
-			return [
-				`${label}: ${name} resolves to ${shown(install, resolved)}, not a package pnpm installed`,
-			];
-		}
 		if (version !== expected) return [`${label}: ${name} resolves to ${version}, ${testedWith}`];
-		return isPatched(dir, name) ? [`${label}: ${name} resolves to a patched copy (${dir})`] : [];
+		const other = unpublished(install, resolved, name, version);
+		return other === undefined ? [] : [`${label}: ${name} resolves to ${other}`];
 	});
-
-/**
- * Whether the virtual store's folder `dir` holds `name` patched. pnpm installs a patched package in a
- * folder of its own at the same version, named `<name>@<version>_patch_hash=…`, before the peers it
- * resolved; a package whose peer is patched has the peer's patch further along its name.
- */
-const isPatched = (dir: string, name: string) => {
-	const prefix = `${name.replace("/", "+")}@`;
-	if (!dir.startsWith(prefix)) return false;
-	const version = dir.slice(prefix.length);
-	return version.slice(version.indexOf("_") + 1).startsWith("patch_hash=");
-};
 
 /**
  * Every way the install under `root` differs from the release it carries, and that release from the
@@ -389,22 +387,33 @@ export const checkRelease = async (
 	const { importers, unrecorded } = importersOf(root);
 	const workspace = unrecorded
 		? [
-				`the workspace's packages can't be found: ${WORKSPACE_STATE} is missing or unreadable (run pnpm install)`,
+				`the workspace's packages can't be found: ${WORKSPACE_STATE} is missing, unreadable or out of date (run pnpm install)`,
 			]
 		: [];
-	const links = importers.flatMap((importer) =>
+	// Every other package in the store imports a released package through its own folder's links, or
+	// through the store's hoisted ones. A released copy's links to the others are its dependencies,
+	// already held to the copies above, and its link to itself is itself.
+	const held = new Set([...copies.values()].flat().map((copy) => copy.dir));
+	const modules = [
+		...dirs
+			.filter((dir) => !held.has(dir) && dir !== "node_modules")
+			.map((dir) => join(install.store, dir, "node_modules")),
+		join(install.store, "node_modules"),
+		...importers.map((importer) => join(importer, "node_modules")),
+	];
+	const links = modules.flatMap((folder) =>
 		RELEASED.flatMap((name) => {
-			const at = join(importer, "node_modules", name);
+			const at = join(folder, name);
 			if (!existsSync(at) || isCopy(install, name, at)) return [];
 			const path = relative(install.root, at).split(sep).join("/");
 			return [`${path} resolves to ${shown(install, at)}, not an installed copy of the release`];
 		}),
 	);
-	// A superseded package is installed when it is in the store, or linked into an importer, as a
-	// workspace's own package is.
+	// A superseded package is installed when it is in the store, or linked into an importer or a
+	// package in the store, as a workspace's own package is.
 	const superseded = SUPERSEDED.flatMap((name, at) =>
 		copiesOf(store, dirs, name).length > 0 ||
-		importers.some((importer) => existsSync(join(importer, "node_modules", name)))
+		modules.some((folder) => existsSync(join(folder, name)))
 			? [`${name} is installed: it is superseded by ${RELEASED[at]}`]
 			: [],
 	);
