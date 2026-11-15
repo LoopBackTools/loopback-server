@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
+import { readFileSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { releaseIn } from "../../src/release/check.ts";
+import { digestOf as digestOfFolder, releaseIn } from "../../src/release/check.ts";
 import { checkReleases, type Line, type Release, releaseOf } from "../../src/release/index.ts";
 
 const VERSION = "0.8.0-dev.0";
@@ -13,6 +15,18 @@ const CLIENT = "@loopbacktools/client";
 // The UI line: the inbox, and the app that carries its release, both on the server line's client.
 const INBOX = "@loopbacktools/inbox";
 const APP = "@loopbacktools/app";
+
+/**
+ * The semver the release check loads to match a range, as this workspace installs it for the server.
+ * The server line records it as a dependency of the server, and the check loads it only once it is
+ * that, so the fixture's release records it too.
+ */
+const SEMVER_FOLDER = realpathSync(
+	dirname(createRequire(import.meta.url).resolve("semver/package.json")),
+);
+const SEMVER_VERSION = (
+	JSON.parse(readFileSync(join(SEMVER_FOLDER, "package.json"), "utf8")) as { version: string }
+).version;
 
 const manifest = (name: string, fields: Record<string, unknown> = {}) =>
 	`${JSON.stringify({ name, version: VERSION, type: "module", peerDependencies: { effect: "^4.1.4" }, ...fields }, null, 2)}\n`;
@@ -33,6 +47,7 @@ const CONTENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 				"@hono/zod-validator": "0.9.1",
 				hono: "4.13.14",
 				"secure-json-parse": "4.1.1+build.7",
+				semver: SEMVER_VERSION,
 			},
 		}),
 		"dist/src/rpc.js": "export const RPC = 3;\n",
@@ -44,7 +59,9 @@ const CONTENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 		"dist/src/index.js": "export const client = () => {};\n",
 	},
 	[INBOX]: {
+		// A dependency on a package another line releases, as well as a peer on one.
 		"package.json": manifest(INBOX, {
+			dependencies: { [CONTRACT]: VERSION },
 			peerDependencies: { [CLIENT]: `^${VERSION}`, effect: "^4.1.4" },
 		}),
 		"dist/src/index.js": "export const Inbox = () => null;\n",
@@ -107,10 +124,17 @@ const RELEASE: Release = {
 		"@hono/zod-validator": "0.9.1",
 		hono: "4.13.14",
 		"secure-json-parse": "4.1.1+build.7",
+		semver: SEMVER_VERSION,
 	},
-	contents: Object.fromEntries(
-		TESTED.map(([name, version]) => [`${name}@${version}`, digestOf(registryFiles(name, version))]),
-	),
+	contents: {
+		...Object.fromEntries(
+			TESTED.map(([name, version]) => [
+				`${name}@${version}`,
+				digestOf(registryFiles(name, version)),
+			]),
+		),
+		[`semver@${SEMVER_VERSION}`]: await digestOfFolder(SEMVER_FOLDER),
+	},
 };
 
 /** The manifest as the server's copy carries it, byte for byte. */
@@ -133,9 +157,10 @@ const UI_RELEASE: Release = {
 	superseded: ["@loopbacktools/old-inbox"],
 	peers: { [CLIENT]: VERSION, effect: "4.1.4" },
 	peerRanges: { [CLIENT]: `^${VERSION}`, effect: "^4.1.4" },
-	dependencies: {},
+	dependencies: { [CONTRACT]: VERSION },
 	contents: {
 		[`${CLIENT}@${VERSION}`]: digestOf(CONTENTS[CLIENT] ?? {}),
+		[`${CONTRACT}@${VERSION}`]: digestOf(CONTENTS[CONTRACT] ?? {}),
 		"effect@4.1.4": digestOf(registryFiles("effect", "4.1.4")),
 	},
 };
@@ -208,8 +233,11 @@ const fork = async (path: string, name: string, version: string) => {
 	return folder;
 };
 
-/** Installs `name` from the release's contents in `dir`, beside `effect` and its dependencies. */
-const installCopy = async (name: string, dir: string, effect: string) => {
+/**
+ * Installs `name` from the release's contents in `dir`, beside `effect` and its dependencies, the
+ * server with `release`'s manifest.
+ */
+const installCopy = async (name: string, dir: string, effect: string, release = RELEASE) => {
 	await place(dir, name, CONTENTS[name] ?? {});
 	await link(dir, "effect", effect);
 	if (name === CONTRACT) return;
@@ -221,18 +249,20 @@ const installCopy = async (name: string, dir: string, effect: string) => {
 	await link(dir, "@hono/zod-validator", "0.9.1", "@hono+zod-validator@0.9.1_hono@4.13.14");
 	// A version with build metadata is stored without it.
 	await link(dir, "secure-json-parse", "4.1.1+build.7", "secure-json-parse@4.1.1");
+	// The semver the check loads is this workspace's, which the release records.
+	await relink(folderOf(dir, "semver"), SEMVER_FOLDER);
 	// The server carries the manifest of its release beside its package.json.
-	await place(dir, name, { "release.json": MANIFEST });
+	await place(dir, name, { "release.json": JSON.stringify(release) });
 };
 
 /**
  * Installs the release as pnpm does: each package once, its peer `effect` at the version tested,
  * and linked from the root's `node_modules`, as a deployment that depends on all three has them.
  */
-const installRelease = async () => {
+const installRelease = async (release = RELEASE) => {
 	for (const name of [CONTRACT, SERVER, CLIENT]) {
 		const dir = dirOf(name, VERSION, "4.1.4");
-		await installCopy(name, dir, "4.1.4");
+		await installCopy(name, dir, "4.1.4", release);
 		await relink(join(root, "node_modules", name), folderOf(dir, name));
 	}
 };
@@ -265,6 +295,7 @@ const installUi = async (release: Release = UI_RELEASE) => {
 		await relink(join(root, "node_modules", name), folderOf(dir, name));
 	}
 	await relink(folderOf(APP_DIR, INBOX), folderOf(INBOX_DIR, INBOX));
+	await relink(folderOf(INBOX_DIR, CONTRACT), folderOf(SIBLING_DIR, CONTRACT));
 	await place(APP_DIR, APP, { "release.json": JSON.stringify(release) });
 };
 
@@ -853,6 +884,93 @@ describe("release lines checked together", () => {
 		const pin = { ...UI_LINE.pin, commit: pinned };
 		expect(await checkReleases(root, [SERVER_LINE, { release: UI_RELEASE, pin }])).toEqual([
 			`the installed ${APP} release is ${VERSION} at ${UI_RELEASE.commit}, but this deployment pins ${VERSION} at ${pinned}`,
+		]);
+	});
+
+	it("a peer from another line without a range the release declares is named", async () => {
+		const { [CLIENT]: _client, ...ranges } = UI_RELEASE.peerRanges;
+		const unranged = { ...UI_RELEASE, peerRanges: ranges };
+		await installUi(unranged);
+		expect(await checkReleases(root, [SERVER_LINE, lineOf(unranged)])).toEqual([
+			`${INBOX_COPY}: ${CLIENT} resolves to ${VERSION}, the release declares no range for it`,
+			`${APP_COPY}: ${CLIENT} resolves to ${VERSION}, the release declares no range for it`,
+		]);
+	});
+
+	it("a peer from another line that does not resolve is named", async () => {
+		// Without its own link, or the root's, the inbox would import nothing.
+		await rm(folderOf(INBOX_DIR, CLIENT));
+		await rm(join(root, "node_modules", CLIENT));
+		expect(await both()).toEqual([
+			`${INBOX_COPY}: ${CLIENT} does not resolve, the release's range is ^${VERSION}`,
+		]);
+	});
+
+	it("a dependency another line releases, outside its copies, is named", async () => {
+		// A copy of the contract's own files, at its version, outside the store.
+		const forked = join(root, "fork", "contract");
+		for (const [path, text] of Object.entries(CONTENTS[CONTRACT] ?? {})) {
+			await mkdir(dirname(join(forked, path)), { recursive: true });
+			await writeFile(join(forked, path), text);
+		}
+		await relink(folderOf(INBOX_DIR, CONTRACT), forked);
+		expect(await both()).toEqual([
+			`${INBOX_COPY}: ${CONTRACT} resolves to fork/contract, not an installed copy of the release`,
+		]);
+	});
+
+	it("the UI carrier without its manifest is named", async () => {
+		await rm(join(folderOf(APP_DIR, APP), "release.json"));
+		expect(await both()).toEqual([
+			`${APP_COPY}: release.json is missing, and this deployment pins ${UI_LINE.pin.manifest}`,
+		]);
+	});
+
+	it("a UI carrier whose manifest is not the one pinned is named", async () => {
+		// The manifest of a release packed from another commit.
+		const forged = JSON.stringify({ ...UI_RELEASE, commit: "0".repeat(40) });
+		await writeFile(join(folderOf(APP_DIR, APP), "release.json"), forged);
+		expect(await both()).toEqual([
+			`${APP_COPY}: release.json has sha256 ${sha256(forged)}, but this deployment pins ${UI_LINE.pin.manifest}`,
+		]);
+	});
+
+	it("a range is matched only by the semver the server line was tested with", async () => {
+		// The server line was tested with other contents of semver than the check would load.
+		const other = {
+			...RELEASE,
+			contents: { ...RELEASE.contents, [`semver@${SEMVER_VERSION}`]: sha256("another semver") },
+		};
+		await installRelease(other);
+		const unverified = `not matched to the release's range ^${VERSION}: semver is not verified, semver@${SEMVER_VERSION} differs from the ${SERVER} release's tested contents`;
+		expect(await checkReleases(root, [lineOf(other), UI_LINE])).toEqual([
+			`${SERVER_COPY}: semver@${SEMVER_VERSION} differs from the release's tested contents`,
+			`${INBOX_COPY}: ${CLIENT} resolves to ${VERSION}, ${unverified}`,
+			`${APP_COPY}: ${CLIENT} resolves to ${VERSION}, ${unverified}`,
+		]);
+	});
+
+	it("a range is not matched without the server line, whose semver the check loads", async () => {
+		// A line of the client alone, which the UI line takes its peer from.
+		const clientLine: Release = {
+			version: VERSION,
+			commit: "5e1f7a3b0ffee0000000000000000000000000000",
+			carrier: CLIENT,
+			packages: [released(CLIENT)],
+			superseded: [],
+			peers: { effect: "4.1.4" },
+			peerRanges: { effect: "^4.1.4" },
+			dependencies: { [CONTRACT]: VERSION },
+			contents: {
+				[`${CONTRACT}@${VERSION}`]: digestOf(CONTENTS[CONTRACT] ?? {}),
+				"effect@4.1.4": digestOf(registryFiles("effect", "4.1.4")),
+			},
+		};
+		await place(CLIENT_DIR, CLIENT, { "release.json": JSON.stringify(clientLine) });
+		const unverified = `not matched to the release's range ^${VERSION}: semver is not verified, as the ${SERVER} line is not among the lines checked`;
+		expect(await checkReleases(root, [lineOf(clientLine), UI_LINE])).toEqual([
+			`${INBOX_COPY}: ${CLIENT} resolves to ${VERSION}, ${unverified}`,
+			`${APP_COPY}: ${CLIENT} resolves to ${VERSION}, ${unverified}`,
 		]);
 	});
 

@@ -1,8 +1,16 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import {
 	digestOf,
 	filesOf,
@@ -322,6 +330,36 @@ const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
 };
 
 /**
+ * Where `path` really is: the real path of the nearest folder above it that exists, with the rest of
+ * it after. A link anywhere above it leads where the link does.
+ */
+const really = (path: string): string =>
+	existsSync(path) || dirname(path) === path
+		? realpathSync(path)
+		: join(really(dirname(path)), basename(path));
+
+/** Whether `path` is `folder`, or inside it. */
+const within = (path: string, folder: string) =>
+	path === folder || path.startsWith(folder.endsWith(sep) ? folder : `${folder}${sep}`);
+
+/**
+ * Why packing into `out` would remove what it must not, or `undefined`: packing empties `out` first,
+ * so it may neither hold the workspace nor be in one of the packages' folders.
+ */
+const outProblem = (root: string, out: string, folders: Readonly<Record<string, string>>) => {
+	const at = really(out);
+	if (within(really(root), at)) {
+		return `the tarballs' folder, ${out}, holds the workspace, which packing would empty`;
+	}
+	const inside = Object.entries(folders).find(([, folder]) =>
+		within(at, really(join(root, folder))),
+	);
+	return inside === undefined
+		? undefined
+		: `the tarballs' folder, ${out}, is in ${inside[0]}'s folder, which packing would empty`;
+};
+
+/**
  * Packs a release of a line: its packages, built from the commit checked out at `root`, as
  * `pnpm publish` would send them, with the manifest of the release in the carrier's tarball, which
  * `checkReleases` holds a deployment's install to.
@@ -330,7 +368,8 @@ const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
  * pnpm rewrites at pack time included, so it is packed from a clean checkout only, after a frozen
  * install of the lockfile it holds. The last line printed is the pin a deployment holds its install
  * to: the version, the commit, and the sha256 of the manifest's bytes. A line that cannot be released,
- * or a workspace it cannot be packed from, is refused with a `PackRefusal`.
+ * a tarballs' folder that would empty the workspace or a package, or a workspace it cannot be packed
+ * from, is refused with a `PackRefusal`.
  */
 export const packRelease = async (options: PackOptions): Promise<{ pin: Pin }> => {
 	const names = Object.keys(options.folders);
@@ -347,15 +386,13 @@ export const packRelease = async (options: PackOptions): Promise<{ pin: Pin }> =
 			);
 		}
 	}
+	const root = resolve(options.root);
+	const out = resolve(root, options.out);
+	const misplaced = outProblem(root, out, options.folders);
+	if (misplaced !== undefined) throw new PackRefusal(misplaced);
 	const scratch = mkdtempSync(join(tmpdir(), "pack-release-"));
 	try {
-		const root = resolve(options.root);
-		return await packIn({
-			options: { ...options, out: resolve(root, options.out) },
-			root,
-			names,
-			scratch,
-		});
+		return await packIn({ options: { ...options, out }, root, names, scratch });
 	} finally {
 		rmSync(scratch, { recursive: true, force: true });
 	}

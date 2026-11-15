@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
  *     server/core     →  contract
  *     server/rpc.ts   →  contract
  *     server/edge     →  contract, server/rpc.ts
- *     server/release  →  Node's own modules, and semver
+ *     server/release  →  Node's own modules, and semver once it has verified it
  *     client          →  contract
  *
  * The core and the edge in front of it are the build every deployment shares, and a deployment
@@ -63,11 +63,12 @@ const ALLOWED_REACH: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * The parts that import nothing but Node's own modules (`node:*`), their own files, and the packages
- * named for them. The release check reads a deployment's install, so it depends on as little of it as
- * it can: a package it imports could be the one that drifted, and the check would run it to find out.
- * It needs semver to match a version to a range. semver is a dependency of the server, so the check
- * holds the installed copy to the version and contents the release was tested with, like any other.
+ * The parts that import nothing but Node's own modules (`node:*`) and their own files, and the
+ * packages named for them only with `import()`, which they call once they have verified the package.
+ * The release check reads a deployment's install: a package it imported first could be the one that
+ * drifted, and the check would run it to find out. It needs semver to match a version to a range, so
+ * it holds the semver it would load to the server line's tested version and contents, then loads it.
+ * A module named only at run time is refused, since no rule can read which it is.
  */
 const NODE_AND: Readonly<Record<string, readonly string[]>> = {
 	[`${SERVER_SRC}/release`]: ["semver"],
@@ -116,7 +117,16 @@ const filesIn = async (part: string): Promise<string[]> => {
  * erased, type-only imports kept as imports: a type is a dependency too. JSX is erased with it, so
  * the lexer reads only the imports at the top of a `.tsx` file.
  */
-const importsOf = async (file: string): Promise<string[]> => {
+const importsOf = async (file: string): Promise<string[]> =>
+	(await loadsOf(file)).flatMap(({ specifier }) => (specifier === undefined ? [] : [specifier]));
+
+/**
+ * The modules a file names, as `importsOf` reads them, each with whether it is loaded with `import()`,
+ * and `undefined` for one whose name only the running code knows.
+ */
+const loadsOf = async (
+	file: string,
+): Promise<{ readonly specifier: string | undefined; readonly dynamic: boolean }[]> => {
 	await init();
 	const source = await readFile(join(root, file), "utf8");
 	const typesAsValues = source
@@ -129,9 +139,11 @@ const importsOf = async (file: string): Promise<string[]> => {
 				) ?? []
 			).join("\n")
 		: typesAsValues;
-	return parse(stripTypeScriptTypes(imports, { mode: "strip" }))[0].flatMap((entry) =>
-		typeof entry.specifier === "string" ? [entry.specifier] : [],
-	);
+	return parse(stripTypeScriptTypes(imports, { mode: "strip" }))[0].flatMap((entry) => {
+		if (entry.type === "import-meta") return [];
+		const specifier = typeof entry.specifier === "string" ? entry.specifier : undefined;
+		return [{ specifier, dynamic: entry.type === "dynamic" }];
+	});
 };
 
 /** Every import in a part that its rule refuses, as `"<file> imports <module>"`. */
@@ -184,18 +196,20 @@ const cyclesIn = async (folder: string): Promise<string[][]> => {
 
 /**
  * Every module a part imports that is neither one of Node's own, one of its files, nor one of
- * `allowed`, as `"<file> imports <module>"`.
+ * `verified` loaded with `import()`, as `"<file> imports <module>"`.
  */
-const beyondNode = async (part: string, allowed: readonly string[]) => {
+const beyondNode = async (part: string, verified: readonly string[]) => {
 	const found: string[] = [];
 	for (const file of await filesIn(part)) {
-		for (const specifier of await importsOf(file)) {
-			if (
-				!specifier.startsWith(".") &&
-				!specifier.startsWith("node:") &&
-				!allowed.includes(specifier)
-			) {
+		for (const { specifier, dynamic } of await loadsOf(file)) {
+			if (specifier === undefined) {
+				found.push(`${file} imports a module named at run time`);
+			} else if (specifier.startsWith(".") || specifier.startsWith("node:")) {
+				continue;
+			} else if (!verified.includes(specifier)) {
 				found.push(`${file} imports ${specifier}`);
+			} else if (!dynamic) {
+				found.push(`${file} imports ${specifier} before it can verify it`);
 			}
 		}
 	}
@@ -253,7 +267,7 @@ describe("the workspace's dependencies", () => {
 	);
 
 	it.each(Object.entries(NODE_AND))(
-		"let %s import nothing but Node's own modules and %s",
+		"let %s import nothing but Node's own modules, and load only %s, once verified",
 		async (part, allowed) => {
 			expect(await beyondNode(part, allowed)).toEqual([]);
 		},

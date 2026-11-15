@@ -157,9 +157,10 @@ peer. A deployment runs the same build of every line it installs, and checks all
 
 `packRelease` from `@loopbacktools/server/release` packs a line from a clean checkout. It is given
 the line's packages and their folders, what each tarball must hold, the package that carries the
-manifest, and the packages the line supersedes. `pnpm pack:release` is the server line's call to
-it: it writes the tarballs into `release/`, and `release.json` into the server's. The manifest
-holds:
+manifest, and the packages the line supersedes. It empties the tarballs' folder first, so it
+refuses one that holds the workspace or is in a package's folder. `pnpm pack:release` is the server
+line's call to it (`scripts/server-line.ts`): it writes the tarballs into `release/`, and
+`release.json` into the server's. The manifest holds:
 
 - `version` and `commit` of the release;
 - `carrier`, the package whose tarball holds `release.json`;
@@ -186,7 +187,8 @@ not pass.
 Lines checked together hold each other's packages as their own:
 
 - a peer one line takes from another, as the UI line takes the client, is held to the range its
-  `peerRanges` declares, prereleases included. Its files are checked by the line that releases it;
+  `peerRanges` declares, prereleases included. Its files are checked by the line that releases it.
+  The range is matched with `semver`, which the check loads only once it has verified it, below;
 - every import of a package of any line given, from the deployment, a package in the store or
   another line, must be one of its installed copies;
 - a line checked alone holds such a peer to the exact version and contents it was tested with, as
@@ -208,8 +210,13 @@ Its limits:
 
 - the check runs inside the package it checks. It is a tripwire against drift made through the
   package manager, not a guard against someone editing the check itself, or the deployment's test
-  that runs it. It imports one package besides Node's own, `semver`, which it holds to the server
-  line's tested version and contents like any other dependency;
+  that runs it;
+- it loads one package besides Node's own, `semver`, and only to match a peer from another line to
+  its range. Before loading it, it holds the copy the server package would load to the version and
+  contents the server line's manifest records. That needs the server line among the lines checked:
+  without it, or when that copy differs, the check loads no `semver`, matches no range, and names
+  each such peer as unmatched. A check with no peer from another line never loads it. Once loaded,
+  `semver` runs inside the check like the check's own code;
 - transitive dependencies;
 - a fork hidden in a nested folder, or under another letter case, by a dependency;
 - bundler and runtime aliasing: wrangler, esbuild or vite `alias`, tsconfig `paths`, loaders;

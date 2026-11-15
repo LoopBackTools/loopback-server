@@ -53,13 +53,15 @@ The three packages share one version.
 
 - `packRelease(options)` from `@loopbacktools/server/release` packs a release line: its packages,
   their folders, what each tarball must hold, the `carrier` whose tarball holds `release.json`, and
-  the packages it supersedes. It returns the line's `pin`. `pnpm pack:release` packs the server
-  line with it: the contract, the server and the client, superseding `protocol`, `core` and `sdk`.
+  the packages it supersedes. It returns the line's `pin`, and refuses a tarballs' folder that holds
+  the workspace or is in a package's folder. `pnpm pack:release` packs the server line with it: the
+  contract, the server and the client, superseding `protocol`, `core` and `sdk`.
 - `release.json` holds a hash of every file and of each dependency and peer, and records `carrier`,
   `superseded` and `peerRanges`, the range the packages declare for each peer.
 - `checkReleases(root, lines)` holds an install to every line given, each `{ release, pin }`. The
   pin is `{ version, commit, manifest }`, where `manifest` is the sha256 of the line's
   `release.json`, which `packRelease` prints. A peer one line takes from another is held to its
-  range, and the other line checks its files.
+  range, and the other line checks its files. The range is matched with `semver`, which the check
+  loads only once the server line is among the lines and its `semver` is the one it records.
 - `readRelease()` reads the server line's release, and `releaseOf(root, carrier)` another line's,
   from its installed carrier.

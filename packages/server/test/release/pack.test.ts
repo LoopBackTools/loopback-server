@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PackRefusal, packRelease } from "../../src/release/index.ts";
 import { peerRangesOf } from "../../src/release/pack.ts";
@@ -78,9 +81,49 @@ describe("packing a release", () => {
 			{ ...options, mustShip: { [CLIENT]: ["dist/"] } },
 			`${CLIENT} must ship dist/, but it is not one of the packages`,
 		],
+		// Packing empties the tarballs' folder first.
+		[
+			"tarballs written over the workspace",
+			{ ...options, out: "/nonexistent/workspace" },
+			"the tarballs' folder, /nonexistent/workspace, holds the workspace, which packing would empty",
+		],
+		[
+			"tarballs written over a folder that holds the workspace",
+			{ ...options, out: "/nonexistent" },
+			"the tarballs' folder, /nonexistent, holds the workspace, which packing would empty",
+		],
+		[
+			"tarballs written over a package",
+			{ ...options, out: "/nonexistent/workspace/packages/inbox" },
+			`the tarballs' folder, /nonexistent/workspace/packages/inbox, is in ${INBOX}'s folder, which packing would empty`,
+		],
+		[
+			"tarballs written inside a package",
+			{ ...options, out: "packages/app/release" },
+			`the tarballs' folder, /nonexistent/workspace/packages/app/release, is in ${APP}'s folder, which packing would empty`,
+		],
 	])("refuses %s before anything is built", async (_, refused, reason) => {
 		expect(await packRelease(refused).catch((error: unknown) => error)).toStrictEqual(
 			new PackRefusal(reason),
 		);
+	});
+
+	it("refuses tarballs written into a package through a link to the workspace", async () => {
+		const at = await mkdtemp(join(tmpdir(), "pack-out-"));
+		try {
+			const workspace = join(at, "workspace");
+			await mkdir(join(workspace, "packages", "app"), { recursive: true });
+			await symlink(workspace, join(at, "link"), "dir");
+			const out = join(at, "link", "packages", "app", "release");
+			expect(
+				await packRelease({ ...options, root: workspace, out }).catch((error: unknown) => error),
+			).toStrictEqual(
+				new PackRefusal(
+					`the tarballs' folder, ${out}, is in ${APP}'s folder, which packing would empty`,
+				),
+			);
+		} finally {
+			await rm(at, { recursive: true, force: true });
+		}
 	});
 });

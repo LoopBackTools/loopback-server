@@ -3,9 +3,6 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-// The only package the check imports. It is a dependency of the server, so the check holds it to
-// the version and contents the release was tested with, as it holds every other.
-import { satisfies } from "semver";
 
 export interface ReleasedPackage {
 	/** An `@loopbacktools/*` package. */
@@ -141,8 +138,11 @@ const packageRoot = (here: string) => {
 	return basename(above) === "dist" ? dirname(above) : above;
 };
 
+/** The folder of the server package this module is in. */
+const SERVER_ROOT = packageRoot(import.meta.dirname);
+
 /** The release this installed server package belongs to: its own `release.json`. */
-export const readRelease = (): Release => releaseIn(packageRoot(import.meta.dirname));
+export const readRelease = (): Release => releaseIn(SERVER_ROOT);
 
 /**
  * The release `carrier` holds, read from the copy of it the install under `root` imports: how a
@@ -324,7 +324,16 @@ interface Install {
 	readonly copies: ReadonlyMap<string, ReadonlySet<string>>;
 	/** The digest of each folder hashed so far, by its real path, so each is hashed once. */
 	readonly digests: Map<string, Promise<string>>;
+	/** semver's `satisfies`, once it is verified, or why it is not: `verifiedSemver`, run once. */
+	readonly semver: () => Promise<Satisfies | string>;
 }
+
+/** semver's `satisfies`, as the check calls it. */
+type Satisfies = (
+	version: string,
+	range: string,
+	options: { readonly includePrerelease: boolean },
+) => boolean;
 
 /** The digest of the package in `folder`, hashed once for each real folder. */
 const digestIn = (install: Install, folder: string) => {
@@ -485,6 +494,12 @@ const resolution = async (
 		const version = versionIn(resolved);
 		if (range === undefined)
 			return [`${label}: ${name} resolves to ${String(version)}, ${declared}`];
+		const satisfies = await install.semver();
+		if (typeof satisfies === "string") {
+			return [
+				`${label}: ${name} resolves to ${String(version)}, not matched to the release's range ${range}: ${satisfies}`,
+			];
+		}
 		// A prerelease is in a range that spans it: the lines are released as prereleases until 1.0.
 		return version !== undefined && satisfies(version, range, { includePrerelease: true })
 			? []
@@ -552,6 +567,36 @@ const bundledIn = async (packages: readonly string[], names: readonly string[]) 
 	return found.flat();
 };
 
+/**
+ * semver's `satisfies`, loaded once the semver this module would load is the one the server line was
+ * tested with, or why it is not loaded. The check runs no package it has not verified, so it matches a
+ * range only when the server line is among the lines checked, and its semver is the one it records.
+ */
+const verifiedSemver = async (install: Install): Promise<Satisfies | string> => {
+	const manifest = join(SERVER_ROOT, "package.json");
+	const { name: own } = JSON.parse(readFileSync(manifest, "utf8")) as { name?: unknown };
+	const line = typeof own === "string" ? install.lines.get(own) : undefined;
+	if (typeof own !== "string" || line === undefined) {
+		return `semver is not verified, as the ${String(own)} line is not among the lines checked`;
+	}
+	const { release } = line;
+	// What `import("semver")` below loads: the first `node_modules/semver` up from this module.
+	const folder = resolvedFolder(import.meta.dirname, "semver");
+	const version = folder === undefined ? undefined : versionIn(folder);
+	if (folder === undefined || version === undefined) {
+		return "semver is not verified, as it does not resolve";
+	}
+	const expected = release.dependencies["semver"];
+	if (version !== expected) {
+		return `semver is not verified, as it resolves to ${version}, and the ${own} release was tested with ${expected ?? "none"}`;
+	}
+	if ((await digestIn(install, folder)) !== release.contents[`semver@${version}`]) {
+		return `semver is not verified, semver@${version} differs from the ${own} release's tested contents`;
+	}
+	const { satisfies } = await import("semver");
+	return satisfies;
+};
+
 /** How the copies of one line's packages differ from its release, and its release from its pin. */
 const lineDifferences = async (
 	install: Install,
@@ -611,6 +656,7 @@ export const checkReleases = async (
 	const store = join(root, "node_modules", ".pnpm");
 	const dirs = await storeFolders(store);
 	const copies = new Map(released.map((name) => [name, copiesOf(store, dirs, name)] as const));
+	let semver: Promise<Satisfies | string> | undefined;
 	const install: Install = {
 		root: real(root),
 		store: real(store),
@@ -619,6 +665,7 @@ export const checkReleases = async (
 			[...copies].map(([name, of]) => [name, new Set(of.map((copy) => realpathSync(copy.folder)))]),
 		),
 		digests: new Map(),
+		semver: () => (semver ??= verifiedSemver(install)),
 	};
 	const checked = await Promise.all(lines.map((line) => lineDifferences(install, copies, line)));
 	// What the deployment itself imports: the links in the root's node_modules, and in each of its
