@@ -10,10 +10,13 @@ for each edge to compile its routes and tools from, and what is generated from i
 - `@loopbacktools/contract/openapi.json`: the OpenAPI 3.1 document, for clients in any language.
 - `@loopbacktools/contract/document`: the same document as a module, which an edge serves.
 
-An edge compiles the definition with `import "@loopbacktools/contract";` in a `main.tsp` of its own,
-emitting `typespec-hono` and `typespec-http-mcp`; install `@typespec/compiler`, `@typespec/http`,
-`@typespec/openapi` and `@typespec/versioning` beside it.
-[`apps/loopback`](https://github.com/LoopBackTools/loopback/tree/main/apps/loopback) is the example.
+`@loopbacktools/server/edge` builds its routes and tools from this definition, so a deployment
+compiles none of it. To compile the definition yourself, put `import "@loopbacktools/contract";` in
+a `main.tsp` of your own, emitting `typespec-hono` and `typespec-http-mcp`; install
+`@typespec/compiler`, `@typespec/http`, `@typespec/openapi` and `@typespec/versioning` beside it.
+[`packages/server/spec/main.tsp`](../server/spec/main.tsp) is the example.
+
+It was `@loopbacktools/protocol` before 0.8.
 
 To build a frontend, use [`@loopbacktools/client`](https://www.npmjs.com/package/@loopbacktools/client), which
 is typed with these.

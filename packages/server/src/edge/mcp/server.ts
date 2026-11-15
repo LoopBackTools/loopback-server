@@ -113,8 +113,9 @@ type ToolConfig<InputArgs, OutputArgs> = Omit<
  * convert all seven tools' schemas again, on CPU a request is billed for. So each schema is
  * registered as its stand-in, which converts once and keeps the result for every server after.
  *
- * This is the memo the tool emitter is to make itself (item 8 of the feedback on it). When the
- * emitted schemas carry their own, this override is deleted, and the edge builds a plain `McpServer`.
+ * The tool emitter should do this itself: work out each tool schema's JSON Schema once per module
+ * and keep it. When the emitted schemas carry their own, this override is deleted, and the edge
+ * builds a plain `McpServer`.
  */
 export class LoopbackMcpServer extends McpServer {
 	override registerTool<
@@ -226,9 +227,9 @@ const handlers = () => AGENT_OPERATIONS;
  * bound to the space the caller's token opened: its principal names the workspace and the space.
  *
  * A caller the deployment turned away is served the same server, so its agent connects, lists the
- * same tools and follows the tasks it opened before. Each tool call it makes calls as no one: it is
- * answered with the refusal's message, exactly, before its handler or the task policy runs, so it
- * opens no ask and reaches no core. The message is the deployment's own words for the person, not a
+ * same tools and follows the tasks it opened before. Each valid tool call it makes is answered with
+ * the refusal's message, exactly, before its handler or the task policy runs, so it opens no ask
+ * and reaches no core. The message is the deployment's own words for the person, not a
  * failure, so it is passed on as it is.
  */
 const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
@@ -253,6 +254,8 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 		permits: () => true,
 		context: (context) =>
 			refused === undefined ? { ...agentOf(request, context, budgets), tasks } : null,
+		// Only a refused caller's calls are answered here. A request without access is turned away
+		// before a server is built, so the fallback text below is never sent.
 		noContext: () => ({
 			content: [{ type: "text", text: refused?.message ?? "A bearer token is required." }],
 			isError: true,

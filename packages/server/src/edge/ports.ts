@@ -65,8 +65,10 @@ export interface Refusal {
  *
  * A route answers a refusal with its problem, at its status. An MCP request is still served, so an
  * agent can connect and list its tools, and follow a task it opened before; each tool call it makes
- * is answered with the refusal's message, which the agent passes on to the person. No refused call
- * reaches the workspace's core.
+ * is answered with the refusal's message, which the agent passes on to the person. Every valid tool
+ * call is answered so: one the SDK rejects first, for malformed arguments, an unknown tool or a
+ * header mismatch, never reaches admission's answer. No tool call from a refused caller reaches the
+ * workspace's core.
  */
 export type Admit = (admitted: Admitted, request: Request) => Promise<Refusal | undefined>;
 

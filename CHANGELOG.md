@@ -1,0 +1,44 @@
+# Changelog
+
+## Unreleased (0.8.0-dev.0)
+
+The three packages share one version.
+
+### Packages
+
+- `@loopbacktools/protocol` is now `@loopbacktools/contract`.
+- `@loopbacktools/core` is now `@loopbacktools/server`: the core at `@loopbacktools/server/core`
+  and its RPC at `@loopbacktools/server/rpc`.
+- `@loopbacktools/sdk` is now `@loopbacktools/client`.
+- `@loopbacktools/server` gains `/edge`, the shared edge, and `/release`, the release check.
+
+### Contract revision 3
+
+- Event tickets and upload addresses carry the workspace: three parts, `<workspace>.<space>.<secret>`
+  and `/api/v1/uploads/<workspace>/<space>/<token>`. Revision 2's two-part forms are still read.
+
+### The shared edge
+
+- `createEdge` in `@loopbacktools/server/edge` serves the routes and the MCP tools. A deployment
+  gives it ports: `gate`, `cores`, `budgets`, `inbox`, and optionally `admit` and `meter`.
+- A core that is still behind the edge answers 503 `core.retry_later` with `Retry-After`.
+- The public documents (`/api/v1/openapi.json`, `/llms.txt` and the protected resource metadata)
+  carry `Cache-Control: public, max-age=300`. Every other response is `no-store`.
+- `admit` turns a caller away with a structured `Refusal`. A route answers it at its status. On
+  MCP the agent is still served `initialize`, `tools/list` and `tasks/*`, and each tool call is
+  answered with the refusal's message.
+- An admitted caller carries the verified token's `claims`.
+
+### MCP Tasks
+
+- `ask_question`, `request_review` and `send_briefing` answer with a task when the client declares
+  the Tasks extension. The task id is `<operation>:<askId>:<turn>`, and it is bound to the caller's
+  space.
+- These three tools no longer publish an `outputSchema` or return `structuredContent`. Every
+  client reads the reply as JSON text.
+
+### Release check
+
+- `pnpm pack:release` packs the three packages with `release.json`, which holds a hash of every
+  file and of each dependency.
+- `checkRelease(root, release, pin)` from `@loopbacktools/server/release` holds an install to it.

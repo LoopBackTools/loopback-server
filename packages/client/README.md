@@ -10,6 +10,8 @@ service.
 pnpm add @loopbacktools/client
 ```
 
+It was `@loopbacktools/sdk` before 0.8.
+
 The inbox, [`@loopbacktools/inbox`](https://www.npmjs.com/package/@loopbacktools/inbox), is built only on
 this SDK, so it is a full example to work from, or a set of components to use as they are.
 

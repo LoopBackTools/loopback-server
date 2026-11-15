@@ -1,14 +1,24 @@
 # @loopbacktools/server
 
-The [Loopback](https://github.com/LoopBackTools/loopback) core: every space's asks in a `Space`
-Durable Object with its own SQLite database, their images in R2, and one `Core` entrypoint an edge
-calls over a service binding. Every deployment builds it as it is; each owns the edge in front of it.
+The [Loopback](https://github.com/LoopBackTools/loopback) server, in four entry points:
+
+| Entry point                     | What it is                                                                       |
+| ------------------------------- | -------------------------------------------------------------------------------- |
+| `@loopbacktools/server/core`    | The core: every space's asks in a `Space` Durable Object, their images in R2.    |
+| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, and `operationsOf`.                 |
+| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in. |
+| `@loopbacktools/server/release` | `checkRelease`: the check that an install is the release.                        |
 
 ```sh
 pnpm add @loopbacktools/server effect
 ```
 
-## Deploying it
+The core and its RPC were `@loopbacktools/core` before 0.8.
+
+See [the architecture](../../docs/architecture.md)
+for how the pieces fit.
+
+## The core
 
 A whole core Worker is one line:
 
@@ -18,21 +28,32 @@ export { default, Core, Space } from "@loopbacktools/server/core";
 
 Declare `Space` as a SQLite Durable Object, bind `FILES` to an R2 bucket, and declare
 `CF_VERSION_METADATA`. Give it no route and no `workers.dev` address: its default export is `Core`,
-so a public address would answer anyone. Loopback's own,
-[`apps/loopback-core`](https://github.com/LoopBackTools/loopback/tree/main/apps/loopback-core), is
-the example to copy.
+so a public address would answer anyone.
 
-## Calling it
+## The edge
+
+An edge is a Worker that exports what `createEdge` builds from its ports:
+
+```ts
+import { APP_INBOX, budgetsFor, createEdge, tokensGate } from "@loopbacktools/server/edge";
+
+export default createEdge({
+	gate: (env) => tokensGate(env.LOOPBACK_TOKENS),
+	cores: (env) => ({ of: () => env.CORE }),
+	budgets: () => budgetsFor("free"),
+	inbox: () => APP_INBOX,
+});
+```
+
+`admit` and `meter` are optional ports. Each port is read once for each `env` object.
+
+## Calling the core
 
 `@loopbacktools/server/rpc` is what an edge imports: the core's RPC, `CoreRpc`, typed with
 [`@loopbacktools/contract`](https://www.npmjs.com/package/@loopbacktools/contract)'s messages only,
-and `operationsOf`, which picks the contract's operations off the binding for a router generated
-from the contract.
+and `operationsOf`, which picks the contract's operations off the binding.
 
 ```ts
-import { operationsOf } from "@loopbacktools/server/rpc";
-
-registerRoutes(app, () => operationsOf(env.CORE), deps);
 const outcome = await env.CORE.askQuestion(caller, input, client, {
 	budgetMs: 600_000,
 	keepAliveMs: 25_000,
@@ -41,14 +62,22 @@ const outcome = await env.CORE.askQuestion(caller, input, client, {
 ```
 
 Every call takes the caller first, `{ space, actor: { id, name? } }`, which the edge's gate
-established: the core has no gate of its own. The contract's operations answer with the status and
-body the contract declares; the agent's operations answer with an outcome and the words agents are
-given. A blocking call waits as long as its `Wait` allows, calling `progress` every `keepAliveMs`; a
-`progress` that rejects means the caller has gone. `erase(space)` removes a tenant's asks, tickets
-and images.
+established: the core has no gate of its own. A blocking call waits as long as its `Wait` allows,
+calling `progress` every `keepAliveMs`; a `progress` that rejects means the caller has gone.
+`erase(space)` removes a tenant's asks, tickets and images.
 
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older,
-and `revision()` says which it speaks, so an edge can tell when it is the newer.
+and `revision()` says which it speaks.
+
+## The release check
+
+```ts
+import { checkRelease, readRelease } from "@loopbacktools/server/release";
+
+const violations = await checkRelease(root, readRelease(), { version, commit });
+```
+
+It runs under Node, from a deployment's own test, and returns what differs from the release.
 
 ## Stability
 

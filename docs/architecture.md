@@ -1,0 +1,181 @@
+# Architecture
+
+Loopback is an inbox for coding agents. An agent asks a question, requests a review or sends a
+briefing, and a person answers from the inbox. This repository holds what every deployment of
+Loopback shares. A deployment is a Worker that composes it with its own gate, cores and inbox.
+
+## The packages
+
+Three packages, released together at one version. Dependencies point towards the contract.
+
+| Package                   | What it holds                                                                       |
+| ------------------------- | ----------------------------------------------------------------------------------- |
+| `@loopbacktools/contract` | The TypeSpec definition, the types, schemas and OpenAPI document generated from it. |
+| `@loopbacktools/server`   | The core, its RPC, the shared edge and the release check.                           |
+| `@loopbacktools/client`   | A client for the inbox, as a promise client and as an Effect service.               |
+
+`scripts/architecture.test.ts` and `packages/server/test/arch` hold the direction. The edge
+reaches the core only through `rpc.ts`, and the core knows nothing of the edge or the release check.
+
+## The four entry points of `server`
+
+| Entry point                     | Runs in         | What it is                                                                          |
+| ------------------------------- | --------------- | ----------------------------------------------------------------------------------- |
+| `@loopbacktools/server/core`    | a core Worker   | `Core` (the default export) and the `Space` Durable Object. It has no public route. |
+| `@loopbacktools/server/rpc`     | an edge         | `CoreRpc`, the core's RPC typed with the contract's messages, and `operationsOf`.   |
+| `@loopbacktools/server/edge`    | an edge Worker  | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.     |
+| `@loopbacktools/server/release` | Node, in a test | `checkRelease`, `readRelease`: the check that an install is the release.            |
+
+The core holds each space's asks in a `Space` Durable Object with its own SQLite database, and
+their images in R2. The edge holds nothing. It checks who is calling, finds the workspace's core,
+and calls it over a service binding.
+
+The routes and MCP tools are generated from the contract once, inside `server`. A deployment
+writes none of them.
+
+## The ports
+
+`createEdge` takes one function per port. Each is `(env) => port`, called once for each `env`
+object the Worker is handed, and what it returns serves every request after.
+
+- `gate`: who is calling. `authenticate(request)` answers `Admitted`, or fails `Unauthorized`.
+  `Admitted` holds the `access` (`workspace`, `space`, `actor`), when the credential runs out, and
+  the verified token's `claims`. `authorizationServers` lists the logins that issue its credentials,
+  for MCP clients to find. `tokensGate` and `jwtGate` are the two the package ships.
+- `cores`: `of(workspace)` gives the `CoreRpc` that holds a workspace.
+- `admit` (optional): the deployment's last word on a caller the gate let in. It sees the `Admitted`
+  and the request, and answers a `Refusal` (`status`, `code`, `message`, `retryAfterSeconds?`) or
+  `undefined`.
+- `meter` (optional): wraps a core in whatever the deployment records of the calls made through it.
+- `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
+- `inbox`: `url(link)` says where a person finds a space or one of its asks. `APP_INBOX` is the
+  inbox `@loopbacktools/app` serves.
+
+A workspace names the core that holds it. A space is where its asks live. Every gate in this
+repository sets the workspace to the space.
+
+### Refusals
+
+A route answers a `Refusal` with its problem (`{ code, message }`) at its status, and `Retry-After`
+when it has `retryAfterSeconds`. On MCP the request is still served, so an agent can connect, list
+its tools and follow a task it opened before. Every valid tool call it makes is answered with the
+refusal's message as a tool error, and none reaches the core.
+
+## How a deployment composes them
+
+The test Worker, `packages/server/test/edge/worker.ts`, is a whole deployment:
+
+```ts
+import { createEdge } from "@loopbacktools/server/edge";
+
+export default createEdge(PORTS);
+export { Core, Space } from "@loopbacktools/server/core";
+```
+
+Its ports are in `test/edge/deployment.ts`:
+
+```ts
+export const PORTS: EdgePorts<Env> = {
+	gate: (env) => tokensGate(env.LOOPBACK_TOKENS),
+	cores: (env) => ({ of: () => rpcOf(env.CORE) }),
+	budgets: () => TEST_BUDGETS,
+	inbox: () => APP_INBOX,
+};
+```
+
+One core serves every workspace, so `cores.of` ignores its argument. A deployment that dispatches
+to a core per workspace returns a different binding for each. The edge in front of it is the same.
+
+The core Worker declares `Space` as a SQLite Durable Object, binds `FILES` to an R2 bucket, and
+declares `CF_VERSION_METADATA`. Give it no route: its default export is `Core`, so a public
+address would answer anyone. `test/edge/cloudflare.config.ts` shows both Workers' bindings.
+
+Deploy the core before its edge. A core serves edges at its own revision of the contract or older.
+The edge asks each workspace's core for its `revision()` once, and a core still behind is asked
+again, three times over three seconds. It is then refused with 503 `core.retry_later` and
+`Retry-After: 5`, so the caller tries again once the deploy lands. The edge never reaches a core
+before a call needs it, so `initialize`, `tools/list` and `open_inbox` work while a core updates.
+
+A deployment's `Cores` adapter must throw `RetryLater` for its own "being made or updated" signal.
+The edge recognises the class, and a plain `Error` from a core or a control plane answers 500.
+
+## Uploads and tickets
+
+What the edge hands out carries the workspace, so it can route to the core with no table. The
+workspace is a routing hint and never a credential.
+
+- An event ticket is `<workspace>.<space object id>.<secret>`, the workspace escaped.
+- An upload address is `/api/v1/uploads/<workspace>/<space object id>/<token>`.
+
+Revision 2 had two parts, `<space object id>.<secret>` and `/uploads/<space object id>/<token>`. They
+are still read, with the first part taken as the workspace. Only deployments with one core ever
+issued them, and their `cores.of` ignores the workspace.
+
+## MCP Tasks
+
+`ask_question`, `request_review` and `send_briefing` open an ask and wait for the person. A client
+that declares the Tasks extension (`io.modelcontextprotocol/tasks`) on its request is answered at
+once with a task, and polls it with `tasks/get`. A client that does not declare it blocks for the
+reply, as before. An ask the space refuses is answered inline, as the blocking call answers it.
+
+- The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
+  an opening as turn 0, and the ask id is random.
+- A task is bound to the caller's space, which is what a token opens: every actor in a space reads
+  every ask in it. A task id from another space is answered as a task that never was.
+- The core keeps the task, so the edge stores nothing. Retention is the ask's: until the space is
+  erased.
+- `tasks/cancel` stops following the reply. The ask stays open and the person can still answer it.
+- A refused caller's `tasks/*` are served, so an agent still collects the replies to asks it
+  opened before.
+
+These three tools publish no `outputSchema`, because a tool that answers with a task cannot
+declare one. Every client, blocking ones included, reads the reply as JSON text.
+
+## The release check
+
+Every deployment runs the same build of the three packages. `pnpm pack:release` packs them from a
+clean checkout into `release/`, and writes `release.json` into the server's tarball. It holds:
+
+- `version` and `commit` of the release;
+- every file of each package's tarball, with its sha256;
+- the exact version of each peer and each direct dependency the packages were tested with;
+- a digest of the installed folder of each of those, `contents`.
+
+`checkRelease(root, release, pin)` returns the list of violations, empty when the install is the
+release. `pin` is `{ version, commit }`: what the deployment expects. Before publishing, that is
+the commit in the deployment's vendor note. After, it is the version it depends on. An installed
+release that differs from the pin is a violation, so a fork packed with the same script does not
+pass.
+
+It catches:
+
+- a released package whose files differ, from a patch, an override, another registry, a `file:`,
+  git, URL or alias fork, a vendored tarball or a link;
+- a peer or direct dependency (`hono`, `zod`, `jose`, the MCP SDK, `effect`) whose version or
+  contents differ, patched ones included;
+- a superseded package still installed: `@loopbacktools/protocol`, `core` or `sdk`;
+- a copy of a released package bundled at the root of a dependency;
+- a workspace whose package record is missing or unreadable (it fails closed).
+
+Its limits:
+
+- transitive dependencies;
+- a fork hidden in a nested folder, or under another letter case, by a dependency;
+- bundler and runtime aliasing: wrangler, esbuild or vite `alias`, tsconfig `paths`, loaders;
+- a `link:` folder's own `node_modules`;
+- a dependency whose install script writes into its own folder.
+
+### Running it from a deployment's test
+
+```ts
+import { checkRelease, readRelease } from "@loopbacktools/server/release";
+import { expect, it } from "vitest";
+
+it("runs the release it pins", async () => {
+	const root = new URL("..", import.meta.url).pathname;
+	const pin = { version: "0.8.0-dev.0", commit: "<the commit the release was packed from>" };
+	expect(await checkRelease(root, readRelease(), pin)).toEqual([]);
+});
+```
+
+Run it under Node, not in a Worker. Update the pin when the deployment takes a new release.
