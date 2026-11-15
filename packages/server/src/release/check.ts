@@ -145,8 +145,10 @@ const SERVER_ROOT = packageRoot(import.meta.dirname);
 export const readRelease = (): Release => releaseIn(SERVER_ROOT);
 
 /**
- * The release `carrier` holds, read from the copy of it the install under `root` imports: how a
- * deployment reads the release of a line other than the server's.
+ * The release `carrier` holds, read from the copy of it that code in `root` imports: how a deployment
+ * reads the release of a line other than the server's. `root` is the folder of a package that depends
+ * on the carrier, which is not always the install's root: in a workspace whose `apps/app` depends on
+ * `@loopbacktools/app`, it is that package's folder.
  */
 export const releaseOf = (root: string, carrier: string): Release => {
 	const folder = resolvedFolder(root, carrier);
@@ -450,7 +452,8 @@ const differences = async (
  *
  * - a package of the same line is one of its installed copies, which the line checks;
  * - a peer another line checked here releases is one of that line's copies, which it checks, at a
- *   version in the range the packages declare;
+ *   version in the range the packages declare. At the version the release was tested with, it is
+ *   the build it was tested with, as dev builds share a version the range can't tell apart;
  * - anything else is the version the release was tested with (from `release[kind]`), holding the
  *   files it was tested with, and one of the copies of a line checked here, if one releases it.
  *
@@ -501,9 +504,20 @@ const resolution = async (
 			];
 		}
 		// A prerelease is in a range that spans it: the lines are released as prereleases until 1.0.
-		return version !== undefined && satisfies(version, range, { includePrerelease: true })
+		if (version === undefined || !satisfies(version, range, { includePrerelease: true })) {
+			return [
+				`${label}: ${name} resolves to ${String(version)}, outside the release's range ${range}`,
+			];
+		}
+		// Another version in the range is held to the range alone, and its files to its own line. The
+		// version the release was tested with is held to the build it was tested with: dev builds share
+		// a version, which the range can't tell apart.
+		if (version !== release.peers[name]) return [];
+		return (await digestIn(install, resolved)) === release.contents[`${name}@${version}`]
 			? []
-			: [`${label}: ${name} resolves to ${String(version)}, outside the release's range ${range}`];
+			: [
+					`${label}: ${name}@${version} is not the build ${release.carrier}'s release was tested with`,
+				];
 	}
 	const expected = release[kind][name];
 	const testedWith =
@@ -544,10 +558,16 @@ const packagesIn = async (modules: string): Promise<string[]> => {
 	];
 };
 
+/** The scope every package a line releases or supersedes is in. */
+const SCOPE = "@loopbacktools";
+
+/** A package of ours at the end of a path inside a `node_modules` folder, as its name, or `undefined`. */
+const OURS = new RegExp(`(?:^|/node_modules/)(${SCOPE}/[^/]+)$`);
+
 /**
- * Every copy of one of `names` bundled inside one of `packages`, at any depth of its own
- * `node_modules`, as `[name, path]`. pnpm links a package's dependencies beside it, not inside it, so
- * what is inside came in the package itself.
+ * Every copy of one of `names`, or of any package of ours, bundled inside one of `packages`, at any
+ * depth of its own `node_modules`, as `[name, path]`. pnpm links a package's dependencies beside it,
+ * not inside it, so what is inside came in the package itself.
  */
 const bundledIn = async (packages: readonly string[], names: readonly string[]) => {
 	const found = await Promise.all(
@@ -559,12 +579,23 @@ const bundledIn = async (packages: readonly string[], names: readonly string[]) 
 				if (!entry.isDirectory() && !entry.isSymbolicLink()) return [];
 				const at = join(entry.parentPath, entry.name);
 				const path = relative(modules, at).split(sep).join("/");
-				const name = names.find((of) => path === of || path.endsWith(`/node_modules/${of}`));
+				const name =
+					names.find((of) => path === of || path.endsWith(`/node_modules/${of}`)) ??
+					OURS.exec(path)?.[1];
 				return name === undefined ? [] : [[name, at] as const];
 			});
 		}),
 	);
 	return found.flat();
+};
+
+/** The packages of ours in a `node_modules` folder, linked or not, as `[name, path]`. */
+const oursIn = async (modules: string) => {
+	const scope = join(modules, SCOPE);
+	if (!existsSync(scope)) return [];
+	return (await readdir(scope))
+		.filter((entry) => !entry.startsWith("."))
+		.map((entry) => [`${SCOPE}/${entry}`, join(scope, entry)] as const);
 };
 
 /**
@@ -631,7 +662,9 @@ const lineDifferences = async (
  * line it installs in one call: each line's packages are held to its release, and every import of one
  * of them, from the deployment, from a package in the store or from another line, to one of their
  * installed copies. A peer one line takes from another is held to the range it declares for it,
- * since the other line checks its files.
+ * since the other line checks its files, and at the version it was tested with, to that build. A
+ * package of ours installed that none of the lines releases or supersedes is named: a line left out
+ * of the call fails the check, rather than going unchecked.
  *
  * It runs inside the package it checks, so it is a tripwire against drift made through the package
  * manager, not a guard against an install that edits the check itself.
@@ -723,5 +756,21 @@ export const checkReleases = async (
 				: [],
 		),
 	);
-	return [...checked.flat(), ...workspace, ...links, ...bundled, ...replaced];
+	// Every package of ours installed the same ways, a copy in the store included, is released or
+	// superseded by one of the lines, so a line left out of the call is named, not left unchecked. The
+	// workspace's own packages are the importers themselves, which the deployment builds rather than
+	// installs: a link to one is not installed.
+	const projects = new Set(importers);
+	const linked = (await Promise.all(modules.map(oursIn))).flat();
+	const ours = new Set(
+		[...linked, ...bundles].flatMap(([name, at]) =>
+			existsSync(at) && !projects.has(realpathSync(at)) ? [name] : [],
+		),
+	);
+	const accounted = new Set([...owners.keys(), ...superseded]);
+	const unreleased = [...ours]
+		.filter((name) => !accounted.has(name))
+		.toSorted()
+		.map((name) => `${name} is installed, but none of the lines checked releases it`);
+	return [...checked.flat(), ...workspace, ...links, ...bundled, ...replaced, ...unreleased];
 };

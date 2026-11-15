@@ -83,8 +83,11 @@ const violations = await checkReleases(root, [
 ```
 
 It runs under Node, from a deployment's own test, and returns how the install differs from every
-release line it runs. Each line's `pnpm pack:release`, a call to `packRelease`, prints its pin: the
-version, the commit, and `manifest`, the sha256 of the line's `release.json`.
+release line it runs. Give it every line in one call: a package of ours installed that none of the
+lines given releases is named. `root` is the install's root; `releaseOf` takes the folder of a
+package that depends on the carrier, which is the root only when the root depends on it. Each line's
+`pnpm pack:release`, a call to `packRelease`, prints its pin: the version, the commit, and
+`manifest`, the sha256 of the line's `release.json`.
 
 ## Stability
 

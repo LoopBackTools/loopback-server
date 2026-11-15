@@ -65,6 +65,9 @@ The three packages share one version.
   pin is `{ version, commit, manifest }`, where `manifest` is the sha256 of the line's
   `release.json`, which `packRelease` prints. A peer one line takes from another is held to its
   range, and the other line checks its files. The range is matched with `semver`, which the check
-  loads only once the server line is among the lines and its `semver` is the one it records.
+  loads only once the server line is among the lines and its `semver` is the one it records. At the
+  version the line was tested with, the peer must also be the build it was tested with.
+- A deployment checks every line it installs in one call: a package of ours installed that none of
+  the lines given releases or supersedes is a violation, so a line left out fails the check.
 - `readRelease()` reads the server line's release, and `releaseOf(root, carrier)` another line's,
-  from its installed carrier.
+  from the copy of its carrier that `root`, the folder of a package that depends on it, imports.

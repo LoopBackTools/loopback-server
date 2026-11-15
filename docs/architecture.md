@@ -160,7 +160,9 @@ declare one. Every client, blocking ones included, reads the reply as JSON text.
 A release line is a set of packages released together, at one version, from one commit. This
 repository releases the server line: the contract, the server and the client. `loopback-ui`
 releases the UI line, `@loopbacktools/inbox` and `@loopbacktools/app`, which takes the client as a
-peer. A deployment runs the same build of every line it installs, and checks all of them together.
+peer. A deployment runs the same build of every line it installs, and checks all of them in one
+call: a package of ours installed that none of the lines given releases or supersedes is a
+violation, so a line left out of the call fails the check rather than going unchecked.
 
 `packRelease` from `@loopbacktools/server/release` packs a line from a clean checkout. It is given
 the line's packages and their folders, what each tarball must hold, the package that carries the
@@ -180,8 +182,11 @@ line's call to it (`scripts/server-line.ts`): it writes the tarballs into `relea
 - a digest of the installed folder of each peer and dependency, `contents`.
 
 `checkReleases(root, lines)` returns the list of violations, empty when the install is every line
-it is given. Each line is `{ release, pin }`. `readRelease()` reads the server line's manifest from
-the server package, and `releaseOf(root, carrier)` reads another line's from its installed carrier.
+it is given, where `root` is the install's root. Each line is `{ release, pin }`. `readRelease()`
+reads the server line's manifest from the server package, and `releaseOf(root, carrier)` reads
+another line's from the copy of its carrier that code in `root` imports. There, `root` is the folder
+of a package that depends on the carrier: the install's root when the root depends on it, or that
+workspace package's folder, as hosted's `apps/app` depends on `@loopbacktools/app`.
 `pin` is `{ version, commit, manifest }`: what the deployment expects. `manifest` is the sha256 of
 the line's `release.json`, and `packRelease` prints all three as its last line. Before publishing,
 the deployment takes them from its vendor note; after, the version is the one it depends on.
@@ -196,6 +201,12 @@ Lines checked together hold each other's packages as their own:
 - a peer one line takes from another, as the UI line takes the client, is held to the range its
   `peerRanges` declares, prereleases included. Its files are checked by the line that releases it.
   The range is matched with `semver`, which the check loads only once it has verified it, below;
+- at the version a line was tested with, such a peer must also be the build it was tested with, by
+  its `contents` digest: dev builds share a version, which the range can't tell apart. Another
+  version in the range passes on the range alone;
+- every package of ours installed, in the store, linked into the deployment or a package in the
+  store, or bundled in one, must be released or superseded by one of the lines given. The
+  deployment's own workspace packages are not installed packages, and are left out;
 - every import of a package of any line given, from the deployment, a package in the store or
   another line, must be one of its installed copies;
 - a line checked alone holds such a peer to the exact version and contents it was tested with, as
@@ -207,7 +218,9 @@ It catches:
   git, URL or alias fork, a vendored tarball or a link;
 - a peer or direct dependency (`hono`, `zod`, `jose`, the MCP SDK, `effect`) whose version or
   contents differ, patched ones included;
-- a peer from another line outside the range the line declares;
+- a peer from another line outside the range the line declares, or at the version the line was
+  tested with but from another build;
+- a package of ours that none of the lines given releases: a line left out of the call;
 - a superseded package still installed: for the server line, `@loopbacktools/protocol`, `core` or
   `sdk`;
 - a copy of a released package bundled at the root of a dependency;
@@ -239,7 +252,10 @@ import { checkReleases, readRelease, releaseOf } from "@loopbacktools/server/rel
 import { expect, it } from "vitest";
 
 it("runs the releases it pins", async () => {
+	// The install's root, and the folder of a package that depends on the UI line's carrier: the root
+	// itself when the root depends on it, here a workspace package, as in hosted.
 	const root = new URL("..", import.meta.url).pathname;
+	const app = new URL("../apps/app", import.meta.url).pathname;
 	// As each line's `pnpm pack:release` printed it.
 	const server = {
 		version: "0.8.0-dev.0",
@@ -254,7 +270,7 @@ it("runs the releases it pins", async () => {
 	expect(
 		await checkReleases(root, [
 			{ release: readRelease(), pin: server },
-			{ release: releaseOf(root, "@loopbacktools/app"), pin: ui },
+			{ release: releaseOf(app, "@loopbacktools/app"), pin: ui },
 		]),
 	).toEqual([]);
 });

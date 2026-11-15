@@ -749,6 +749,7 @@ describe("the check that an install is the release", () => {
 		const partial = { ...RELEASE, packages: RELEASE.packages.filter((p) => p.name !== SERVER) };
 		expect(await checkReleases(root, [{ release: partial, pin: PIN }])).toEqual([
 			`${SERVER} is not in the release`,
+			`${SERVER} is installed, but none of the lines checked releases it`,
 		]);
 	});
 
@@ -758,7 +759,59 @@ describe("the check that an install is the release", () => {
 		const partial = { ...RELEASE, packages: RELEASE.packages.filter((p) => p.name !== CLIENT) };
 		expect(await checkReleases(root, [{ release: partial, pin: PIN }])).toEqual([
 			`${SERVER_COPY}: release.json holds another release than the one checked`,
+			`${CLIENT} is installed, but none of the lines checked releases it`,
 		]);
+	});
+
+	it("a package of ours that none of the lines releases, in the store, is named", async () => {
+		await installRelease();
+		await place("@loopbacktools+other@0.8.0-dev.0", "@loopbacktools/other", {
+			"package.json": JSON.stringify({ name: "@loopbacktools/other", version: VERSION }),
+		});
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
+			"@loopbacktools/other is installed, but none of the lines checked releases it",
+		]);
+	});
+
+	it("a package of ours that none of the lines releases, linked from the root, is named", async () => {
+		await installRelease();
+		await relink(
+			join(root, "node_modules", "@loopbacktools/other"),
+			await fork("fork/other", "@loopbacktools/other", VERSION),
+		);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
+			"@loopbacktools/other is installed, but none of the lines checked releases it",
+		]);
+	});
+
+	it("a package of ours that none of the lines releases, bundled in the store, is named", async () => {
+		await installRelease();
+		await place("lib@file+lib.tgz", "lib", {
+			"package.json": JSON.stringify({ name: "lib" }),
+			"node_modules/@loopbacktools/other/package.json": JSON.stringify({
+				name: "@loopbacktools/other",
+			}),
+		});
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
+			"@loopbacktools/other is installed, but none of the lines checked releases it",
+		]);
+	});
+
+	it("a workspace's own package of ours is not named", async () => {
+		await installRelease();
+		const app = join(root, "packages", "app");
+		const own = join(root, "packages", "x");
+		await writeFile(join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+		await writeFile(
+			join(root, "node_modules", ".pnpm-workspace-state-v1.json"),
+			JSON.stringify({ projects: { [root]: {}, [app]: {}, [own]: {} } }),
+		);
+		await fork("packages/x", "@loopbacktools/x", VERSION);
+		await mkdir(app, { recursive: true });
+		// pnpm links a workspace's package from the packages that depend on it, and hoists it in the store.
+		await relink(join(app, "node_modules", "@loopbacktools/x"), own);
+		await relink(join(store(), "node_modules", "@loopbacktools/x"), own);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([]);
 	});
 
 	it.each(["@loopbacktools/protocol", "@loopbacktools/core", "@loopbacktools/sdk"])(
@@ -787,6 +840,46 @@ describe("release lines checked together", () => {
 		expect(await both()).toEqual([]);
 	});
 
+	it("the server line checked alone names the UI line's packages, installed beside it", async () => {
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
+			`${APP} is installed, but none of the lines checked releases it`,
+			`${INBOX} is installed, but none of the lines checked releases it`,
+		]);
+	});
+
+	it("the server line checked alone names the UI line's packages, patched or not", async () => {
+		await writeFile(join(folderOf(INBOX_DIR, INBOX), "dist/src/index.js"), "export {};\n");
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
+			`${APP} is installed, but none of the lines checked releases it`,
+			`${INBOX} is installed, but none of the lines checked releases it`,
+		]);
+	});
+
+	it("a client at the version the UI line was tested with, from another build, is named", async () => {
+		// Two dev builds of the client share a version: the UI line was tested with the other one.
+		const other = {
+			...UI_RELEASE,
+			contents: { ...UI_RELEASE.contents, [`${CLIENT}@${VERSION}`]: sha256("another build") },
+		};
+		await installUi(other);
+		expect(await checkReleases(root, [SERVER_LINE, lineOf(other)])).toEqual([
+			`${INBOX_COPY}: ${CLIENT}@${VERSION} is not the build ${APP}'s release was tested with`,
+			`${APP_COPY}: ${CLIENT}@${VERSION} is not the build ${APP}'s release was tested with`,
+		]);
+	});
+
+	it("a client at another version in the UI line's range passes on the range alone", async () => {
+		// The UI line was tested with a later client, whose build the deployment does not run.
+		const { [`${CLIENT}@${VERSION}`]: _client, ...contents } = UI_RELEASE.contents;
+		const later = {
+			...UI_RELEASE,
+			peers: { ...UI_RELEASE.peers, [CLIENT]: "0.8.0-dev.1" },
+			contents: { ...contents, [`${CLIENT}@0.8.0-dev.1`]: sha256("a later build") },
+		};
+		await installUi(later);
+		expect(await checkReleases(root, [SERVER_LINE, lineOf(later)])).toEqual([]);
+	});
+
 	it("a UI line whose client is outside its range names the client, the range and the version", async () => {
 		const ahead = {
 			...UI_RELEASE,
@@ -805,9 +898,13 @@ describe("release lines checked together", () => {
 		expect(await checkReleases(root, [SERVER_LINE, lineOf(open)])).toEqual([]);
 	});
 
-	it("the client's files are the server line's to check", async () => {
+	it("the client's files are the server line's to check, and its build the UI line's", async () => {
 		await writeFile(join(folderOf(CLIENT_DIR, CLIENT), "dist/src/index.js"), "export {};\n");
-		expect(await both()).toEqual([`${CLIENT_COPY}: dist/src/index.js differs from the release`]);
+		expect(await both()).toEqual([
+			`${CLIENT_COPY}: dist/src/index.js differs from the release`,
+			`${INBOX_COPY}: ${CLIENT}@${VERSION} is not the build ${APP}'s release was tested with`,
+			`${APP_COPY}: ${CLIENT}@${VERSION} is not the build ${APP}'s release was tested with`,
+		]);
 	});
 
 	it("a UI line checked alone holds its client to the contents it was tested with", async () => {
@@ -815,6 +912,9 @@ describe("release lines checked together", () => {
 		expect(await checkReleases(root, [UI_LINE])).toEqual([
 			`${INBOX_COPY}: ${CLIENT}@${VERSION} differs from the release's tested contents`,
 			`${APP_COPY}: ${CLIENT}@${VERSION} differs from the release's tested contents`,
+			`${CLIENT} is installed, but none of the lines checked releases it`,
+			`${CONTRACT} is installed, but none of the lines checked releases it`,
+			`${SERVER} is installed, but none of the lines checked releases it`,
 		]);
 	});
 
@@ -831,6 +931,9 @@ describe("release lines checked together", () => {
 		expect(await checkReleases(root, [UI_LINE])).toEqual([
 			`${INBOX_COPY}: ${CLIENT} resolves to 0.8.0-dev.1, the release was tested with ${VERSION}`,
 			`${APP_COPY}: ${CLIENT} resolves to 0.8.0-dev.1, the release was tested with ${VERSION}`,
+			`${CLIENT} is installed, but none of the lines checked releases it`,
+			`${CONTRACT} is installed, but none of the lines checked releases it`,
+			`${SERVER} is installed, but none of the lines checked releases it`,
 		]);
 	});
 
@@ -971,6 +1074,8 @@ describe("release lines checked together", () => {
 		expect(await checkReleases(root, [lineOf(clientLine), UI_LINE])).toEqual([
 			`${INBOX_COPY}: ${CLIENT} resolves to ${VERSION}, ${unverified}`,
 			`${APP_COPY}: ${CLIENT} resolves to ${VERSION}, ${unverified}`,
+			`${CONTRACT} is installed, but none of the lines checked releases it`,
+			`${SERVER} is installed, but none of the lines checked releases it`,
 		]);
 	});
 
@@ -993,6 +1098,17 @@ describe("the release a carrier holds", () => {
 		await installUi();
 		expect(releaseOf(root, APP)).toEqual(UI_RELEASE);
 		expect(releaseOf(root, SERVER)).toEqual(RELEASE);
+	});
+
+	it("is read from a workspace package that depends on the carrier, not the root", async () => {
+		await installRelease();
+		await installUi();
+		// As hosted has it: the app is a dependency of `apps/app`, not of the workspace's root.
+		const app = join(root, "apps", "app");
+		await relink(join(app, "node_modules", APP), folderOf(APP_DIR, APP));
+		await rm(join(root, "node_modules", APP));
+		expect(releaseOf(app, APP)).toEqual(UI_RELEASE);
+		expect(() => releaseOf(root, APP)).toThrow(`${APP} does not resolve from ${root}`);
 	});
 
 	it("says when the carrier does not resolve", () => {
