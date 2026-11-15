@@ -6,7 +6,9 @@
  *     pnpm pack:release
  *
  * The tarballs are written to `release/`. The manifest hashes every file of each tarball, the
- * package.json pnpm rewrites at pack time included, so it is packed from a clean checkout only.
+ * package.json pnpm rewrites at pack time included, so it is packed from a clean checkout only. The
+ * last line printed is the pin a deployment holds its install to: the version, the commit, and the
+ * sha256 of the manifest's bytes.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -242,6 +244,13 @@ const packRelease = async (scratch: string) => {
 	console.log(`Peers tested with: ${listed(release.peers)}.`);
 	console.log(`Dependencies tested with: ${listed(release.dependencies)}.`);
 	console.log(`Their contents digested: ${Object.keys(release.contents).length} packages.`);
+	// What a deployment holds its install to: the manifest's own bytes, as well as what it says.
+	const pin = { version, commit, manifest: sha256(manifest) };
+	console.log(
+		`\nA deployment pins this release, in its call to checkRelease, as:\n  { ${Object.entries(pin)
+			.map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
+			.join(", ")} }`,
+	);
 };
 
 const scratch = mkdtempSync(join(tmpdir(), "pack-release-"));

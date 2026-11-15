@@ -36,13 +36,17 @@ export interface Release {
 }
 
 /**
- * The release a deployment runs, which it names in its own code: the version it depends on, and the
- * commit that version was packed from. A fork packed the same way carries a manifest its own files
- * match, so the installed manifest is held to the deployment's pin.
+ * The release a deployment runs, which it names in its own code: the version it depends on, the
+ * commit that version was packed from, and the sha256 of its manifest's exact bytes, which
+ * `pnpm pack:release` prints. A fork packed the same way, or a patch that rewrites the manifest in
+ * an installed copy, carries a manifest its own files match, so the installed manifest is held to
+ * the deployment's pin, byte for byte.
  */
 export interface Pin {
 	readonly version: string;
 	readonly commit: string;
+	/** The sha256 of the release's `release.json`, in hex. */
+	readonly manifest: string;
 }
 
 /** The packages these replaced. Each is replaced by the released package at the same place in `RELEASED`. */
@@ -286,12 +290,31 @@ interface Manifest {
 	readonly peerDependenciesMeta?: Readonly<Record<string, { readonly optional?: boolean }>>;
 }
 
-/** How one installed copy differs from the package the release holds. */
+/**
+ * How the manifest a copy of the server carries differs from the one the deployment pins, by the
+ * sha256 of its bytes. Every other rule reads the release from a manifest; this one holds the
+ * manifest itself to the pin.
+ */
+const manifestDifference = async (folder: string, label: string, pin: Pin) => {
+	const file = join(folder, RELEASE_FILE);
+	if (!existsSync(file)) {
+		return [`${label}: ${RELEASE_FILE} is missing, and this deployment pins ${pin.manifest}`];
+	}
+	const digest = createHash("sha256")
+		.update(await readFile(file))
+		.digest("hex");
+	return digest === pin.manifest
+		? []
+		: [`${label}: ${RELEASE_FILE} has sha256 ${digest}, but this deployment pins ${pin.manifest}`];
+};
+
+/** How one installed copy differs from the package the release holds, and its manifest from the pin. */
 const differences = async (
 	install: Install,
 	copy: Copy,
 	released: ReleasedPackage,
 	release: Release,
+	pin: Pin,
 ): Promise<string[]> => {
 	const manifestFile = join(copy.folder, "package.json");
 	if (!existsSync(manifestFile)) return [`${copy.name} (${copy.dir}): has no package.json`];
@@ -302,7 +325,10 @@ const differences = async (
 
 	const found: string[] = [];
 	const installed = await filesOf(copy.folder);
-	if (copy.name === "@loopbacktools/server") delete installed[RELEASE_FILE];
+	if (copy.name === "@loopbacktools/server") {
+		found.push(...(await manifestDifference(copy.folder, label, pin)));
+		delete installed[RELEASE_FILE];
+	}
 	// pnpm writes a shim for each command of the package's dependencies into the copy it installs,
 	// under `node_modules/.bin`; no tarball holds them, and nothing a deployment runs reads them.
 	for (const path of Object.keys(installed)) {
@@ -432,6 +458,9 @@ const bundledIn = async (packages: readonly string[]) => {
 /**
  * Every way the install under `root` differs from the release it carries, and that release from the
  * one the deployment pins; empty when the install is the pinned release.
+ *
+ * It runs inside the package it checks, so it is a tripwire against drift made through the package
+ * manager, not a guard against an install that edits the check itself.
  */
 export const checkRelease = async (
 	root: string,
@@ -461,7 +490,9 @@ export const checkRelease = async (
 			if (held === undefined) return [`${name} is not in the release`];
 			const of = copies.get(name) ?? [];
 			if (of.length === 0) return [`${name} is not installed`];
-			const found = await Promise.all(of.map((copy) => differences(install, copy, held, release)));
+			const found = await Promise.all(
+				of.map((copy) => differences(install, copy, held, release, pin)),
+			);
 			return found.flat();
 		}),
 	);

@@ -3,8 +3,8 @@
  * the same build of `@loopbacktools/contract`, `@loopbacktools/server` and `@loopbacktools/client`, at
  * one version: the server carries the manifest of its release, and a deployment's own test holds its
  * install to it, and it to the release the deployment pins, with
- * `checkRelease(root, readRelease(), { version, commit })`. Only Node reads it; nothing here runs in
- * a Worker.
+ * `checkRelease(root, readRelease(), { version, commit, manifest })`. Only Node reads it; nothing here
+ * runs in a Worker.
  */
 export {
 	checkRelease,

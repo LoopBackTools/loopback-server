@@ -42,3 +42,5 @@ The three packages share one version.
 - `pnpm pack:release` packs the three packages with `release.json`, which holds a hash of every
   file and of each dependency.
 - `checkRelease(root, release, pin)` from `@loopbacktools/server/release` holds an install to it.
+  The pin is `{ version, commit, manifest }`, where `manifest` is the sha256 of `release.json`,
+  which `pnpm pack:release` prints.

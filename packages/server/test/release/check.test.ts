@@ -92,8 +92,11 @@ const RELEASE: Release = {
 	),
 };
 
-/** The release a deployment pins: the one installed. */
-const PIN = { version: VERSION, commit: RELEASE.commit };
+/** The manifest as the server's copy carries it, byte for byte. */
+const MANIFEST = JSON.stringify(RELEASE);
+
+/** The release a deployment pins: the one installed, down to its manifest's bytes. */
+const PIN = { version: VERSION, commit: RELEASE.commit, manifest: sha256(MANIFEST) };
 
 /** The folder pnpm's virtual store gives a copy of `name` at `version`, resolved with `effect`. */
 const dirOf = (name: string, version: string, effect: string) =>
@@ -165,7 +168,7 @@ const installCopy = async (name: string, dir: string, effect: string) => {
 	// A version with build metadata is stored without it.
 	await link(dir, "secure-json-parse", "4.1.1+build.7", "secure-json-parse@4.1.1");
 	// The server carries the manifest of its release beside its package.json.
-	await place(dir, name, { "release.json": JSON.stringify(RELEASE) });
+	await place(dir, name, { "release.json": MANIFEST });
 };
 
 /**
@@ -326,6 +329,35 @@ describe("the check that an install is the release", () => {
 		expect(await checkRelease(root, RELEASE, { ...PIN, commit: pinned })).toEqual([
 			`the installed release is ${VERSION} at ${RELEASE.commit}, but this deployment pins ${VERSION} at ${pinned}`,
 			`${SERVER_COPY}: dist/src/edge/http.js differs from the release`,
+		]);
+	});
+
+	it("a patch that rewrites the manifest to match its own files is named", async () => {
+		await installRelease();
+		const folder = folderOf(SERVER_DIR, SERVER);
+		const changed = "export const http = () => 1;\n";
+		await writeFile(join(folder, "dist/src/edge/http.js"), changed);
+		// The patch writes a manifest its own files match into the same copy, which is the one a
+		// deployment's test reads.
+		const forged = JSON.stringify({
+			...RELEASE,
+			packages: RELEASE.packages.map((entry) =>
+				entry.name === SERVER
+					? { ...entry, files: { ...entry.files, "dist/src/edge/http.js": sha256(changed) } }
+					: entry,
+			),
+		});
+		await writeFile(join(folder, "release.json"), forged);
+		expect(await checkRelease(root, releaseIn(folder), PIN)).toEqual([
+			`${SERVER_COPY}: release.json has sha256 ${sha256(forged)}, but this deployment pins ${PIN.manifest}`,
+		]);
+	});
+
+	it("a server copy without its manifest is named", async () => {
+		await installRelease();
+		await rm(join(folderOf(SERVER_DIR, SERVER), "release.json"));
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`${SERVER_COPY}: release.json is missing, and this deployment pins ${PIN.manifest}`,
 		]);
 	});
 

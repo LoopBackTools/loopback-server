@@ -74,10 +74,12 @@ and `revision()` says which it speaks.
 ```ts
 import { checkRelease, readRelease } from "@loopbacktools/server/release";
 
-const violations = await checkRelease(root, readRelease(), { version, commit });
+const violations = await checkRelease(root, readRelease(), { version, commit, manifest });
 ```
 
 It runs under Node, from a deployment's own test, and returns what differs from the release.
+`pnpm pack:release` prints the pin: the version, the commit, and `manifest`, the sha256 of the
+release's `release.json`.
 
 ## Stability
 

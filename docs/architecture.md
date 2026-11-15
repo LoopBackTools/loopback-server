@@ -151,10 +151,12 @@ clean checkout into `release/`, and writes `release.json` into the server's tarb
 - a digest of the installed folder of each of those, `contents`.
 
 `checkRelease(root, release, pin)` returns the list of violations, empty when the install is the
-release. `pin` is `{ version, commit }`: what the deployment expects. Before publishing, that is
-the commit in the deployment's vendor note. After, it is the version it depends on. An installed
-release that differs from the pin is a violation, so a fork packed with the same script does not
-pass.
+release. `pin` is `{ version, commit, manifest }`: what the deployment expects. `manifest` is the
+sha256 of `release.json`'s exact bytes, and `pnpm pack:release` prints all three as its last line.
+Before publishing, the deployment takes them from its vendor note; after, the version is the one it
+depends on. An installed release that differs from the pin is a violation, and so is a copy of the
+server whose `release.json` has another sha256. A fork packed with the same script, or a patch that
+rewrites `release.json` to match the files it changed, does not pass.
 
 It catches:
 
@@ -168,6 +170,9 @@ It catches:
 
 Its limits:
 
+- the check runs inside the package it checks. It is a tripwire against drift made through the
+  package manager, not a guard against someone editing the check itself, or the deployment's test
+  that runs it;
 - transitive dependencies;
 - a fork hidden in a nested folder, or under another letter case, by a dependency;
 - bundler and runtime aliasing: wrangler, esbuild or vite `alias`, tsconfig `paths`, loaders;
@@ -182,7 +187,12 @@ import { expect, it } from "vitest";
 
 it("runs the release it pins", async () => {
 	const root = new URL("..", import.meta.url).pathname;
-	const pin = { version: "0.8.0-dev.0", commit: "<the commit the release was packed from>" };
+	// As `pnpm pack:release` printed it.
+	const pin = {
+		version: "0.8.0-dev.0",
+		commit: "<the commit the release was packed from>",
+		manifest: "<the sha256 of its release.json>",
+	};
 	expect(await checkRelease(root, readRelease(), pin)).toEqual([]);
 });
 ```
