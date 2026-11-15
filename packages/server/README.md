@@ -2,12 +2,12 @@
 
 The [Loopback](https://github.com/LoopBackTools/loopback) server, in four entry points:
 
-| Entry point                     | What it is                                                                       |
-| ------------------------------- | -------------------------------------------------------------------------------- |
-| `@loopbacktools/server/core`    | The core: every space's asks in a `Space` Durable Object, their images in R2.    |
-| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, and `operationsOf`.                 |
-| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in. |
-| `@loopbacktools/server/release` | `checkRelease`: the check that an install is the release.                        |
+| Entry point                     | What it is                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------- |
+| `@loopbacktools/server/core`    | The core: every space's asks in a `Space` Durable Object, their images in R2.         |
+| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, and `operationsOf`.                      |
+| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in.      |
+| `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, and the check that an install is them. |
 
 ```sh
 pnpm add @loopbacktools/server effect
@@ -71,17 +71,20 @@ calling `progress` every `keepAliveMs`; a `progress` that rejects means the call
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older,
 and `revision()` says which it speaks.
 
-## The release check
+## Release lines
 
 ```ts
-import { checkRelease, readRelease } from "@loopbacktools/server/release";
+import { checkReleases, readRelease, releaseOf } from "@loopbacktools/server/release";
 
-const violations = await checkRelease(root, readRelease(), { version, commit, manifest });
+const violations = await checkReleases(root, [
+	{ release: readRelease(), pin: { version, commit, manifest } },
+	{ release: releaseOf(root, "@loopbacktools/app"), pin: uiPin },
+]);
 ```
 
-It runs under Node, from a deployment's own test, and returns what differs from the release.
-`pnpm pack:release` prints the pin: the version, the commit, and `manifest`, the sha256 of the
-release's `release.json`.
+It runs under Node, from a deployment's own test, and returns how the install differs from every
+release line it runs. Each line's `pnpm pack:release`, a call to `packRelease`, prints its pin: the
+version, the commit, and `manifest`, the sha256 of the line's `release.json`.
 
 ## Stability
 

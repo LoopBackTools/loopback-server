@@ -19,12 +19,12 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 
 ## The four entry points of `server`
 
-| Entry point                     | Runs in         | What it is                                                                          |
-| ------------------------------- | --------------- | ----------------------------------------------------------------------------------- |
-| `@loopbacktools/server/core`    | a core Worker   | `Core` (the default export) and the `Space` Durable Object. It has no public route. |
-| `@loopbacktools/server/rpc`     | an edge         | `CoreRpc`, the core's RPC typed with the contract's messages, and `operationsOf`.   |
-| `@loopbacktools/server/edge`    | an edge Worker  | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.     |
-| `@loopbacktools/server/release` | Node, in a test | `checkRelease`, `readRelease`: the check that an install is the release.            |
+| Entry point                     | Runs in        | What it is                                                                            |
+| ------------------------------- | -------------- | ------------------------------------------------------------------------------------- |
+| `@loopbacktools/server/core`    | a core Worker  | `Core` (the default export) and the `Space` Durable Object. It has no public route.   |
+| `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, the core's RPC typed with the contract's messages, and `operationsOf`.     |
+| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.       |
+| `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them. |
 
 The core holds each space's asks in a `Space` Durable Object with its own SQLite database, and
 their images in R2. The edge holds nothing. It checks who is calling, finds the workspace's core,
@@ -148,23 +148,49 @@ reply, as before. An ask the space refuses is answered inline, as the blocking c
 These three tools publish no `outputSchema`, because a tool that answers with a task cannot
 declare one. Every client, blocking ones included, reads the reply as JSON text.
 
-## The release check
+## Release lines
 
-Every deployment runs the same build of the three packages. `pnpm pack:release` packs them from a
-clean checkout into `release/`, and writes `release.json` into the server's tarball. It holds:
+A release line is a set of packages released together, at one version, from one commit. This
+repository releases the server line: the contract, the server and the client. `loopback-ui`
+releases the UI line, `@loopbacktools/inbox` and `@loopbacktools/app`, which takes the client as a
+peer. A deployment runs the same build of every line it installs, and checks all of them together.
+
+`packRelease` from `@loopbacktools/server/release` packs a line from a clean checkout. It is given
+the line's packages and their folders, what each tarball must hold, the package that carries the
+manifest, and the packages the line supersedes. `pnpm pack:release` is the server line's call to
+it: it writes the tarballs into `release/`, and `release.json` into the server's. The manifest
+holds:
 
 - `version` and `commit` of the release;
+- `carrier`, the package whose tarball holds `release.json`;
 - every file of each package's tarball, with its sha256;
-- the exact version of each peer and each direct dependency the packages were tested with;
-- a digest of the installed folder of each of those, `contents`.
+- `superseded`, the packages the line replaced;
+- the exact version of each peer and each direct dependency the packages were tested with, other
+  than one another;
+- `peerRanges`, the range the packages declare for each peer. Two packages of a line that declare
+  one peer with different ranges are refused;
+- a digest of the installed folder of each peer and dependency, `contents`.
 
-`checkRelease(root, release, pin)` returns the list of violations, empty when the install is the
-release. `pin` is `{ version, commit, manifest }`: what the deployment expects. `manifest` is the
-sha256 of `release.json`'s exact bytes, and `pnpm pack:release` prints all three as its last line.
-Before publishing, the deployment takes them from its vendor note; after, the version is the one it
-depends on. An installed release that differs from the pin is a violation, and so is a copy of the
-server whose `release.json` has another sha256. A fork packed with the same script, or a patch that
-rewrites `release.json` to match the files it changed, does not pass.
+`checkReleases(root, lines)` returns the list of violations, empty when the install is every line
+it is given. Each line is `{ release, pin }`. `readRelease()` reads the server line's manifest from
+the server package, and `releaseOf(root, carrier)` reads another line's from its installed carrier.
+`pin` is `{ version, commit, manifest }`: what the deployment expects. `manifest` is the sha256 of
+the line's `release.json`, and `packRelease` prints all three as its last line. Before publishing,
+the deployment takes them from its vendor note; after, the version is the one it depends on.
+
+A release that differs from its pin is a violation, and so is a copy of its carrier whose
+`release.json` has another sha256, or holds another release than the one checked. A fork packed
+with the same script, or a patch that rewrites `release.json` to match the files it changed, does
+not pass.
+
+Lines checked together hold each other's packages as their own:
+
+- a peer one line takes from another, as the UI line takes the client, is held to the range its
+  `peerRanges` declares, prereleases included. Its files are checked by the line that releases it;
+- every import of a package of any line given, from the deployment, a package in the store or
+  another line, must be one of its installed copies;
+- a line checked alone holds such a peer to the exact version and contents it was tested with, as
+  it holds every other.
 
 It catches:
 
@@ -172,7 +198,9 @@ It catches:
   git, URL or alias fork, a vendored tarball or a link;
 - a peer or direct dependency (`hono`, `zod`, `jose`, the MCP SDK, `effect`) whose version or
   contents differ, patched ones included;
-- a superseded package still installed: `@loopbacktools/protocol`, `core` or `sdk`;
+- a peer from another line outside the range the line declares;
+- a superseded package still installed: for the server line, `@loopbacktools/protocol`, `core` or
+  `sdk`;
 - a copy of a released package bundled at the root of a dependency;
 - a workspace whose package record is missing or unreadable (it fails closed).
 
@@ -180,7 +208,8 @@ Its limits:
 
 - the check runs inside the package it checks. It is a tripwire against drift made through the
   package manager, not a guard against someone editing the check itself, or the deployment's test
-  that runs it;
+  that runs it. It imports one package besides Node's own, `semver`, which it holds to the server
+  line's tested version and contents like any other dependency;
 - transitive dependencies;
 - a fork hidden in a nested folder, or under another letter case, by a dependency;
 - bundler and runtime aliasing: wrangler, esbuild or vite `alias`, tsconfig `paths`, loaders;
@@ -189,20 +218,32 @@ Its limits:
 
 ### Running it from a deployment's test
 
+A deployment that runs both lines checks them in one call:
+
 ```ts
-import { checkRelease, readRelease } from "@loopbacktools/server/release";
+import { checkReleases, readRelease, releaseOf } from "@loopbacktools/server/release";
 import { expect, it } from "vitest";
 
-it("runs the release it pins", async () => {
+it("runs the releases it pins", async () => {
 	const root = new URL("..", import.meta.url).pathname;
-	// As `pnpm pack:release` printed it.
-	const pin = {
+	// As each line's `pnpm pack:release` printed it.
+	const server = {
 		version: "0.8.0-dev.0",
-		commit: "<the commit the release was packed from>",
+		commit: "<the loopback-server commit the release was packed from>",
 		manifest: "<the sha256 of its release.json>",
 	};
-	expect(await checkRelease(root, readRelease(), pin)).toEqual([]);
+	const ui = {
+		version: "0.8.0-dev.0",
+		commit: "<the loopback-ui commit the release was packed from>",
+		manifest: "<the sha256 of its release.json>",
+	};
+	expect(
+		await checkReleases(root, [
+			{ release: readRelease(), pin: server },
+			{ release: releaseOf(root, "@loopbacktools/app"), pin: ui },
+		]),
+	).toEqual([]);
 });
 ```
 
-Run it under Node, not in a Worker. Update the pin when the deployment takes a new release.
+Run it under Node, not in a Worker. Update a pin when the deployment takes a new release of its line.

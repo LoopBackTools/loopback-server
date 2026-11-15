@@ -56,6 +56,7 @@
 		"hono": "catalog:",
 		"jose": "catalog:",
 		"secure-json-parse": "catalog:",
+		"semver": "catalog:",
 		"zod": "catalog:"
 	},
 	"devDependencies": {
@@ -64,6 +65,7 @@
 		"@effect/vitest": "catalog:",
 		"@modelcontextprotocol/client": "catalog:",
 		"@types/node": "catalog:",
+		"@types/semver": "catalog:",
 		"@typespec/compiler": "catalog:",
 		"@typespec/http": "catalog:",
 		"@typespec/openapi": "catalog:",

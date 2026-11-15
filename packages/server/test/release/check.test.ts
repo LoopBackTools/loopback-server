@@ -4,12 +4,15 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { releaseIn } from "../../src/release/check.ts";
-import { checkRelease, type Release, SUPERSEDED } from "../../src/release/index.ts";
+import { checkReleases, type Line, type Release, releaseOf } from "../../src/release/index.ts";
 
 const VERSION = "0.8.0-dev.0";
 const CONTRACT = "@loopbacktools/contract";
 const SERVER = "@loopbacktools/server";
 const CLIENT = "@loopbacktools/client";
+// The UI line: the inbox, and the app that carries its release, both on the server line's client.
+const INBOX = "@loopbacktools/inbox";
+const APP = "@loopbacktools/app";
 
 const manifest = (name: string, fields: Record<string, unknown> = {}) =>
 	`${JSON.stringify({ name, version: VERSION, type: "module", peerDependencies: { effect: "^4.1.4" }, ...fields }, null, 2)}\n`;
@@ -39,6 +42,19 @@ const CONTENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 	[CLIENT]: {
 		"package.json": manifest(CLIENT, { dependencies: { [CONTRACT]: VERSION } }),
 		"dist/src/index.js": "export const client = () => {};\n",
+	},
+	[INBOX]: {
+		"package.json": manifest(INBOX, {
+			peerDependencies: { [CLIENT]: `^${VERSION}`, effect: "^4.1.4" },
+		}),
+		"dist/src/index.js": "export const Inbox = () => null;\n",
+	},
+	[APP]: {
+		// pnpm packs the app's `workspace:^` peer on the inbox as a range on the line's version.
+		"package.json": manifest(APP, {
+			peerDependencies: { [CLIENT]: `^${VERSION}`, [INBOX]: `^${VERSION}`, effect: "^4.1.4" },
+		}),
+		"dist/src/index.js": "export const App = () => null;\n",
 	},
 };
 
@@ -71,16 +87,22 @@ const TESTED: readonly (readonly [string, string])[] = [
 	["secure-json-parse", "4.1.1+build.7"],
 ];
 
+/** A released package as its release records it: each of its files, to its sha256. */
+const released = (name: string) => ({
+	name,
+	files: Object.fromEntries(
+		Object.entries(CONTENTS[name] ?? {}).map(([path, text]) => [path, sha256(text)]),
+	),
+});
+
 const RELEASE: Release = {
 	version: VERSION,
 	commit: "9df11f4c0ffee0000000000000000000000000000",
-	packages: [CONTRACT, SERVER, CLIENT].map((name) => ({
-		name: name as Release["packages"][number]["name"],
-		files: Object.fromEntries(
-			Object.entries(CONTENTS[name] ?? {}).map(([path, text]) => [path, sha256(text)]),
-		),
-	})),
+	carrier: SERVER,
+	packages: [CONTRACT, SERVER, CLIENT].map(released),
+	superseded: ["@loopbacktools/protocol", "@loopbacktools/core", "@loopbacktools/sdk"],
 	peers: { "@typespec/compiler": "1.17.0", effect: "4.1.4" },
+	peerRanges: { "@typespec/compiler": "^1.17.0", effect: "^4.1.4" },
 	dependencies: {
 		"@hono/zod-validator": "0.9.1",
 		hono: "4.13.14",
@@ -96,6 +118,39 @@ const MANIFEST = JSON.stringify(RELEASE);
 
 /** The release a deployment pins: the one installed, down to its manifest's bytes. */
 const PIN = { version: VERSION, commit: RELEASE.commit, manifest: sha256(MANIFEST) };
+
+const SERVER_LINE: Line = { release: RELEASE, pin: PIN };
+
+/**
+ * The UI line's release: tested with the server line's client, whose range its packages declare, and
+ * superseding an inbox of its own.
+ */
+const UI_RELEASE: Release = {
+	version: VERSION,
+	commit: "2b7c0e1d0ffee0000000000000000000000000000",
+	carrier: APP,
+	packages: [INBOX, APP].map(released),
+	superseded: ["@loopbacktools/old-inbox"],
+	peers: { [CLIENT]: VERSION, effect: "4.1.4" },
+	peerRanges: { [CLIENT]: `^${VERSION}`, effect: "^4.1.4" },
+	dependencies: {},
+	contents: {
+		[`${CLIENT}@${VERSION}`]: digestOf(CONTENTS[CLIENT] ?? {}),
+		"effect@4.1.4": digestOf(registryFiles("effect", "4.1.4")),
+	},
+};
+
+/** A release, and the pin of the manifest the carrier's copy holds for it. */
+const lineOf = (release: Release): Line => ({
+	release,
+	pin: {
+		version: release.version,
+		commit: release.commit,
+		manifest: sha256(JSON.stringify(release)),
+	},
+});
+
+const UI_LINE = lineOf(UI_RELEASE);
 
 /** The folder pnpm's virtual store gives a copy of `name` at `version`, resolved with `effect`. */
 const dirOf = (name: string, version: string, effect: string) =>
@@ -184,6 +239,34 @@ const installRelease = async () => {
 
 const SERVER_DIR = dirOf(SERVER, VERSION, "4.1.4");
 const SERVER_COPY = `${SERVER}@${VERSION} (${SERVER_DIR})`;
+const CLIENT_DIR = dirOf(CLIENT, VERSION, "4.1.4");
+const CLIENT_COPY = `${CLIENT}@${VERSION} (${CLIENT_DIR})`;
+
+/** The folder pnpm's virtual store gives a copy of a UI package, named for its peers' resolutions. */
+const uiDirOf = (name: string) =>
+	`${name.replace("/", "+")}@${VERSION}_${CLIENT.replace("/", "+")}@${VERSION}_effect@4.1.4`;
+const INBOX_DIR = uiDirOf(INBOX);
+const INBOX_COPY = `${INBOX}@${VERSION} (${INBOX_DIR})`;
+const APP_DIR = uiDirOf(APP);
+const APP_COPY = `${APP}@${VERSION} (${APP_DIR})`;
+
+/**
+ * Installs the UI line as pnpm does beside the server line's: its peer client is that line's copy,
+ * the app's peer inbox is the line's own, and the app carries `release`'s manifest.
+ */
+const installUi = async (release: Release = UI_RELEASE) => {
+	for (const [name, dir] of [
+		[INBOX, INBOX_DIR],
+		[APP, APP_DIR],
+	] as const) {
+		await place(dir, name, CONTENTS[name] ?? {});
+		await link(dir, "effect", "4.1.4");
+		await relink(folderOf(dir, CLIENT), folderOf(CLIENT_DIR, CLIENT));
+		await relink(join(root, "node_modules", name), folderOf(dir, name));
+	}
+	await relink(folderOf(APP_DIR, INBOX), folderOf(INBOX_DIR, INBOX));
+	await place(APP_DIR, APP, { "release.json": JSON.stringify(release) });
+};
 
 beforeEach(async () => {
 	root = await mkdtemp(join(tmpdir(), "release-check-"));
@@ -196,7 +279,7 @@ afterEach(async () => {
 describe("the check that an install is the release", () => {
 	it("a clean install has nothing to report", async () => {
 		await installRelease();
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([]);
 	});
 
 	it("an edited file is named", async () => {
@@ -205,7 +288,7 @@ describe("the check that an install is the release", () => {
 			join(folderOf(SERVER_DIR, SERVER), "dist/src/edge/http.js"),
 			"export const http = () => 1;\n",
 		);
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${SERVER_COPY}: dist/src/edge/http.js differs from the release`,
 		]);
 	});
@@ -213,7 +296,7 @@ describe("the check that an install is the release", () => {
 	it("an extra file is named", async () => {
 		await installRelease();
 		await place(SERVER_DIR, SERVER, { "dist/src/extra.js": "export {};\n" });
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${SERVER_COPY}: dist/src/extra.js is not in the release`,
 		]);
 	});
@@ -221,7 +304,7 @@ describe("the check that an install is the release", () => {
 	it("a missing file is named", async () => {
 		await installRelease();
 		await rm(join(folderOf(SERVER_DIR, SERVER), "dist/src/rpc.js"));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${SERVER_COPY}: dist/src/rpc.js is missing`,
 		]);
 	});
@@ -233,7 +316,7 @@ describe("the check that an install is the release", () => {
 		await place(dir, CLIENT, {
 			"package.json": `${JSON.stringify({ name: CLIENT, version: "0.7.1" })}\n`,
 		});
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${CLIENT}@0.7.1 (${dir}): the release is ${VERSION}`,
 		]);
 	});
@@ -243,7 +326,7 @@ describe("the check that an install is the release", () => {
 		// A second copy of the same version, which pnpm installs for another resolution of its peer.
 		const dir = dirOf(SERVER, VERSION, "4.1.3");
 		await installCopy(SERVER, dir, "4.1.3");
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${SERVER}@${VERSION} (${dir}): effect resolves to 4.1.3, the release was tested with 4.1.4`,
 		]);
 	});
@@ -252,7 +335,7 @@ describe("the check that an install is the release", () => {
 		await installRelease();
 		const dir = dirOf(CLIENT, VERSION, "4.1.4");
 		await rm(folderOf(dir, "effect"));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${CLIENT}@${VERSION} (${dir}): effect does not resolve, the release was tested with 4.1.4`,
 		]);
 	});
@@ -261,7 +344,7 @@ describe("the check that an install is the release", () => {
 		await installRelease();
 		const dir = dirOf(CONTRACT, VERSION, "4.1.4");
 		await link(dir, "@typespec/compiler", "1.16.0");
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${CONTRACT}@${VERSION} (${dir}): @typespec/compiler resolves to 1.16.0, the release was tested with 1.17.0`,
 		]);
 	});
@@ -269,11 +352,11 @@ describe("the check that an install is the release", () => {
 	it("a package not installed is named", async () => {
 		await installRelease();
 		await rm(join(store(), dirOf(CLIENT, VERSION, "4.1.4")), { recursive: true });
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${CLIENT} is not installed`]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([`${CLIENT} is not installed`]);
 	});
 
 	it("an install with nothing in it names every package", async () => {
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${CONTRACT} is not installed`,
 			`${SERVER} is not installed`,
 			`${CLIENT} is not installed`,
@@ -283,16 +366,16 @@ describe("the check that an install is the release", () => {
 	it("a copy without a package.json is named", async () => {
 		await installRelease();
 		await rm(join(folderOf(SERVER_DIR, SERVER), "package.json"));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${SERVER} (${SERVER_DIR}): has no package.json`,
 		]);
 	});
 
-	it("sets aside only the server's own release.json", async () => {
+	it("sets aside only the carrier's own release.json", async () => {
 		await installRelease();
 		const dir = dirOf(CLIENT, VERSION, "4.1.4");
 		await place(dir, CLIENT, { "release.json": JSON.stringify(RELEASE) });
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${CLIENT}@${VERSION} (${dir}): release.json is not in the release`,
 		]);
 	});
@@ -305,15 +388,17 @@ describe("the check that an install is the release", () => {
 			"node_modules/.bin/tsp": '#!/bin/sh\nexec node "$basedir/../@typespec/compiler/cmd/tsp.js"\n',
 			"node_modules/left-pad/index.js": "export default () => {};\n",
 		});
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${CONTRACT}@${VERSION} (${dir}): node_modules/left-pad/index.js is not in the release`,
 		]);
 	});
 
 	it("a release other than the pinned version is named", async () => {
 		await installRelease();
-		expect(await checkRelease(root, RELEASE, { ...PIN, version: "0.8.0-dev.1" })).toEqual([
-			`the installed release is ${VERSION} at ${RELEASE.commit}, but this deployment pins 0.8.0-dev.1 at ${RELEASE.commit}`,
+		expect(
+			await checkReleases(root, [{ release: RELEASE, pin: { ...PIN, version: "0.8.0-dev.1" } }]),
+		).toEqual([
+			`the installed ${SERVER} release is ${VERSION} at ${RELEASE.commit}, but this deployment pins 0.8.0-dev.1 at ${RELEASE.commit}`,
 		]);
 	});
 
@@ -325,8 +410,10 @@ describe("the check that an install is the release", () => {
 		);
 		// A fork packed the same way carries a manifest of its own, which its files match.
 		const pinned = "09313d7ac7dbc8c6f60248f86f9ab7b4f162cb3b";
-		expect(await checkRelease(root, RELEASE, { ...PIN, commit: pinned })).toEqual([
-			`the installed release is ${VERSION} at ${RELEASE.commit}, but this deployment pins ${VERSION} at ${pinned}`,
+		expect(
+			await checkReleases(root, [{ release: RELEASE, pin: { ...PIN, commit: pinned } }]),
+		).toEqual([
+			`the installed ${SERVER} release is ${VERSION} at ${RELEASE.commit}, but this deployment pins ${VERSION} at ${pinned}`,
 			`${SERVER_COPY}: dist/src/edge/http.js differs from the release`,
 		]);
 	});
@@ -347,7 +434,7 @@ describe("the check that an install is the release", () => {
 			),
 		});
 		await writeFile(join(folder, "release.json"), forged);
-		expect(await checkRelease(root, releaseIn(folder), PIN)).toEqual([
+		expect(await checkReleases(root, [{ release: releaseIn(folder), pin: PIN }])).toEqual([
 			`${SERVER_COPY}: release.json has sha256 ${sha256(forged)}, but this deployment pins ${PIN.manifest}`,
 		]);
 	});
@@ -355,7 +442,7 @@ describe("the check that an install is the release", () => {
 	it("a server copy without its manifest is named", async () => {
 		await installRelease();
 		await rm(join(folderOf(SERVER_DIR, SERVER), "release.json"));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${SERVER_COPY}: release.json is missing, and this deployment pins ${PIN.manifest}`,
 		]);
 	});
@@ -364,7 +451,7 @@ describe("the check that an install is the release", () => {
 		await installRelease();
 		await rm(folderOf(SERVER_DIR, "hono"));
 		await link(SERVER_DIR, "hono", "4.13.13");
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${SERVER_COPY}: hono resolves to 4.13.13, the release was tested with 4.13.14`,
 		]);
 	});
@@ -372,7 +459,7 @@ describe("the check that an install is the release", () => {
 	it("a dependency that does not resolve is named", async () => {
 		await installRelease();
 		await rm(folderOf(SERVER_DIR, "hono"));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${SERVER_COPY}: hono does not resolve, the release was tested with 4.13.14`,
 		]);
 	});
@@ -380,7 +467,7 @@ describe("the check that an install is the release", () => {
 	it("a copy's dependency on a released package outside the store is named", async () => {
 		await installRelease();
 		await relink(folderOf(SERVER_DIR, CONTRACT), await fork("fork/contract", CONTRACT, VERSION));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${SERVER_COPY}: ${CONTRACT} resolves to fork/contract, not an installed copy of the release`,
 		]);
 	});
@@ -390,7 +477,7 @@ describe("the check that an install is the release", () => {
 		// Without its own link, the server would import the root's.
 		await rm(folderOf(SERVER_DIR, CONTRACT));
 		await rm(join(root, "node_modules", CONTRACT));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${SERVER_COPY}: ${CONTRACT} does not resolve, the release was tested with ${VERSION}`,
 		]);
 	});
@@ -399,7 +486,7 @@ describe("the check that an install is the release", () => {
 		await installRelease();
 		const forked = await fork("fork/contract", CONTRACT, VERSION);
 		await relink(join(root, "node_modules", CONTRACT), forked);
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`node_modules/${CONTRACT} resolves to fork/contract, not an installed copy of the release`,
 		]);
 	});
@@ -415,7 +502,7 @@ describe("the check that an install is the release", () => {
 		);
 		await relink(join(app, "node_modules", SERVER), folderOf(SERVER_DIR, SERVER));
 		await relink(join(app, "node_modules", CLIENT), await fork("fork/client", CLIENT, VERSION));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`packages/app/node_modules/${CLIENT} resolves to fork/client, not an installed copy of the release`,
 		]);
 	});
@@ -444,7 +531,7 @@ describe("the check that an install is the release", () => {
 		if (recorded !== undefined) {
 			await writeFile(join(root, "node_modules", ".pnpm-workspace-state-v1.json"), recorded);
 		}
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			"the workspace's packages can't be found: node_modules/.pnpm-workspace-state-v1.json is missing, unreadable or out of date (run pnpm install)",
 		]);
 	});
@@ -452,7 +539,7 @@ describe("the check that an install is the release", () => {
 	it("a root that is no workspace needs no record of its packages", async () => {
 		await installRelease();
 		await rm(join(root, "node_modules", ".pnpm-workspace-state-v1.json"), { force: true });
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([]);
 	});
 
 	it("a superseded package linked from the workspace is named", async () => {
@@ -465,8 +552,8 @@ describe("the check that an install is the release", () => {
 		// A workspace's own package is linked from the packages that depend on it, not stored.
 		const core = await fork("packages/core", "@loopbacktools/core", "0.7.1");
 		await relink(join(app, "node_modules", "@loopbacktools/core"), core);
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
-			"@loopbacktools/core is installed: it is superseded by @loopbacktools/server",
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
+			`@loopbacktools/core is installed: it is superseded by the ${SERVER} release`,
 		]);
 	});
 
@@ -474,7 +561,7 @@ describe("the check that an install is the release", () => {
 		await installRelease();
 		// pnpm installs a patched package in a folder of its own, at the same version.
 		await link(SERVER_DIR, "hono", "4.13.14", "hono@4.13.14_patch_hash=4c0ffee", FORKED_HONO);
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
 	});
 
 	it("a dependency installed beside a patched peer is not named itself", async () => {
@@ -487,7 +574,7 @@ describe("the check that an install is the release", () => {
 			"0.9.1",
 			"@hono+zod-validator@0.9.1_hono@4.13.14_patch_hash=4c0ffee",
 		);
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
 	});
 
 	it.each([
@@ -502,31 +589,31 @@ describe("the check that an install is the release", () => {
 	])("a dependency from %s with other contents is named", async (_, dir) => {
 		await installRelease();
 		await link(SERVER_DIR, "hono", "4.13.14", dir, FORKED_HONO);
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
 	});
 
 	it("the command shims pnpm writes into a dependency's folder are not its contents", async () => {
 		await installRelease();
 		await place("hono@4.13.14", "hono", { "node_modules/.bin/tsc": "#!/bin/sh\nexec node tsc\n" });
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([]);
 	});
 
 	it("a module a dependency bundles is part of its contents", async () => {
 		await installRelease();
 		await place("hono@4.13.14", "hono", { "node_modules/left-pad/index.js": "export {};\n" });
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
 	});
 
 	it("a dependency from another source with the tested contents passes", async () => {
 		await installRelease();
 		await link(SERVER_DIR, "hono", "4.13.14", "hono@file+hono-4.13.14.tgz");
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([]);
 	});
 
 	it("a dependency whose version has build metadata, stored without it, passes", async () => {
 		await installRelease();
 		// The server's secure-json-parse is 4.1.1+build.7, in pnpm's folder secure-json-parse@4.1.1.
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([]);
 	});
 
 	it("a dependency aliased to another package at its version is named", async () => {
@@ -534,7 +621,7 @@ describe("the check that an install is the release", () => {
 		const alias = "other-router@4.13.14";
 		await place(alias, "other-router", registryFiles("other-router", "4.13.14"));
 		await relink(folderOf(SERVER_DIR, "hono"), folderOf(alias, "other-router"));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
 	});
 
 	it.each([
@@ -546,7 +633,7 @@ describe("the check that an install is the release", () => {
 		await place("lib@file+lib", "lib", { "package.json": JSON.stringify({ name: "lib" }) });
 		await relink(join(root, modules, CONTRACT), folderOf(SIBLING_DIR, CONTRACT));
 		await relink(join(root, modules, CLIENT), await fork("fork/client", CLIENT, VERSION));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`${modules}/${CLIENT} resolves to fork/client, not an installed copy of the release`,
 		]);
 	});
@@ -556,15 +643,15 @@ describe("the check that an install is the release", () => {
 		await place("lib@file+lib", "lib", { "package.json": JSON.stringify({ name: "lib" }) });
 		const core = await fork("packages/core", "@loopbacktools/core", "0.7.1");
 		await relink(folderOf("lib@file+lib", "@loopbacktools/core"), core);
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
-			"@loopbacktools/core is installed: it is superseded by @loopbacktools/server",
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
+			`@loopbacktools/core is installed: it is superseded by the ${SERVER} release`,
 		]);
 	});
 
 	it("a dependency outside the store with other contents is named", async () => {
 		await installRelease();
 		await relink(folderOf(SERVER_DIR, "hono"), await fork("fork/hono", "hono", "4.13.14"));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([`${SERVER_COPY}: ${HONO_DIFFERS}`]);
 	});
 
 	it.each([
@@ -598,7 +685,7 @@ describe("the check that an install is the release", () => {
 		// A package of the deployment's own, from a tarball that bundles its dependencies.
 		await place("lib@file+lib.tgz", "lib", { "package.json": JSON.stringify({ name: "lib" }) });
 		await bundle(join(folderOf("lib@file+lib.tgz", "lib"), "node_modules", CLIENT));
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual(expected);
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual(expected);
 	});
 
 	it("a package in the store bundling one that bundles a fork of a released package", async () => {
@@ -608,7 +695,7 @@ describe("the check that an install is the release", () => {
 			"node_modules/ui/package.json": JSON.stringify({ name: "ui" }),
 			[`node_modules/ui/node_modules/${CLIENT}/package.json`]: JSON.stringify({ name: CLIENT }),
 		});
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			`node_modules/.pnpm/lib@file+lib.tgz/node_modules/lib/node_modules/ui/node_modules/${CLIENT} is bundled, not an installed copy of the release`,
 		]);
 	});
@@ -621,37 +708,186 @@ describe("the check that an install is the release", () => {
 				name: "@loopbacktools/sdk",
 			}),
 		});
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
-			"@loopbacktools/sdk is installed: it is superseded by @loopbacktools/client",
+		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
+			`@loopbacktools/sdk is installed: it is superseded by the ${SERVER} release`,
 		]);
 	});
 
-	it("a release without one of the packages names it", async () => {
+	it("a release given without its carrier names it", async () => {
 		await installRelease();
+		const partial = { ...RELEASE, packages: RELEASE.packages.filter((p) => p.name !== SERVER) };
+		expect(await checkReleases(root, [{ release: partial, pin: PIN }])).toEqual([
+			`${SERVER} is not in the release`,
+		]);
+	});
+
+	it("a release other than the one its carrier holds is named", async () => {
+		await installRelease();
+		// Without the client, the client's copies would go unchecked.
 		const partial = { ...RELEASE, packages: RELEASE.packages.filter((p) => p.name !== CLIENT) };
-		expect(await checkRelease(root, partial, PIN)).toEqual([`${CLIENT} is not in the release`]);
+		expect(await checkReleases(root, [{ release: partial, pin: PIN }])).toEqual([
+			`${SERVER_COPY}: release.json holds another release than the one checked`,
+		]);
 	});
 
-	it.each([
-		["@loopbacktools/protocol", CONTRACT],
-		["@loopbacktools/core", SERVER],
-		["@loopbacktools/sdk", CLIENT],
-	])("a superseded package is named: %s", async (superseded, successor) => {
+	it.each(["@loopbacktools/protocol", "@loopbacktools/core", "@loopbacktools/sdk"])(
+		"a superseded package is named: %s",
+		async (superseded) => {
+			await installRelease();
+			await place(`${superseded.replace("/", "+")}@0.7.1`, superseded, {
+				"package.json": JSON.stringify({ name: superseded, version: "0.7.1" }),
+			});
+			expect(await checkReleases(root, [SERVER_LINE])).toEqual([
+				`${superseded} is installed: it is superseded by the ${SERVER} release`,
+			]);
+		},
+	);
+});
+
+describe("release lines checked together", () => {
+	const both = () => checkReleases(root, [SERVER_LINE, UI_LINE]);
+
+	beforeEach(async () => {
 		await installRelease();
-		await place(`${superseded.replace("/", "+")}@0.7.1`, superseded, {
-			"package.json": JSON.stringify({ name: superseded, version: "0.7.1" }),
-		});
-		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
-			`${superseded} is installed: it is superseded by ${successor}`,
+		await installUi();
+	});
+
+	it("a server line and a UI line, installed together, have nothing to report", async () => {
+		expect(await both()).toEqual([]);
+	});
+
+	it("a UI line whose client is outside its range names the client, the range and the version", async () => {
+		const ahead = {
+			...UI_RELEASE,
+			peerRanges: { ...UI_RELEASE.peerRanges, [CLIENT]: "^0.9.0-dev.0" },
+		};
+		await installUi(ahead);
+		expect(await checkReleases(root, [SERVER_LINE, lineOf(ahead)])).toEqual([
+			`${INBOX_COPY}: ${CLIENT} resolves to ${VERSION}, outside the release's range ^0.9.0-dev.0`,
+			`${APP_COPY}: ${CLIENT} resolves to ${VERSION}, outside the release's range ^0.9.0-dev.0`,
 		]);
 	});
 
-	it("names the superseded packages", () => {
-		expect(SUPERSEDED).toEqual([
-			"@loopbacktools/protocol",
-			"@loopbacktools/core",
-			"@loopbacktools/sdk",
+	it("a range takes a prerelease version it spans", async () => {
+		const open = { ...UI_RELEASE, peerRanges: { ...UI_RELEASE.peerRanges, [CLIENT]: ">=0.7.0" } };
+		await installUi(open);
+		expect(await checkReleases(root, [SERVER_LINE, lineOf(open)])).toEqual([]);
+	});
+
+	it("the client's files are the server line's to check", async () => {
+		await writeFile(join(folderOf(CLIENT_DIR, CLIENT), "dist/src/index.js"), "export {};\n");
+		expect(await both()).toEqual([`${CLIENT_COPY}: dist/src/index.js differs from the release`]);
+	});
+
+	it("a UI line checked alone holds its client to the contents it was tested with", async () => {
+		await writeFile(join(folderOf(CLIENT_DIR, CLIENT), "dist/src/index.js"), "export {};\n");
+		expect(await checkReleases(root, [UI_LINE])).toEqual([
+			`${INBOX_COPY}: ${CLIENT}@${VERSION} differs from the release's tested contents`,
+			`${APP_COPY}: ${CLIENT}@${VERSION} differs from the release's tested contents`,
 		]);
+	});
+
+	it("a UI line checked alone holds its client to the version it was tested with", async () => {
+		// A client its range takes, which is not the one it was tested with.
+		const dir = dirOf(CLIENT, "0.8.0-dev.1", "4.1.4");
+		await installCopy(CLIENT, dir, "4.1.4");
+		await place(dir, CLIENT, {
+			"package.json": `${JSON.stringify({ name: CLIENT, version: "0.8.0-dev.1" })}\n`,
+		});
+		for (const ui of [INBOX_DIR, APP_DIR]) {
+			await relink(folderOf(ui, CLIENT), folderOf(dir, CLIENT));
+		}
+		expect(await checkReleases(root, [UI_LINE])).toEqual([
+			`${INBOX_COPY}: ${CLIENT} resolves to 0.8.0-dev.1, the release was tested with ${VERSION}`,
+			`${APP_COPY}: ${CLIENT} resolves to 0.8.0-dev.1, the release was tested with ${VERSION}`,
+		]);
+	});
+
+	it("a patched file in the inbox is named", async () => {
+		await writeFile(join(folderOf(INBOX_DIR, INBOX), "dist/src/index.js"), "export {};\n");
+		expect(await both()).toEqual([`${INBOX_COPY}: dist/src/index.js differs from the release`]);
+	});
+
+	it("a package the UI line supersedes is named", async () => {
+		await place("@loopbacktools+old-inbox@0.7.0", "@loopbacktools/old-inbox", {
+			"package.json": JSON.stringify({ name: "@loopbacktools/old-inbox", version: "0.7.0" }),
+		});
+		expect(await both()).toEqual([
+			`@loopbacktools/old-inbox is installed: it is superseded by the ${APP} release`,
+		]);
+	});
+
+	it("a UI copy's client outside the store is named", async () => {
+		await relink(folderOf(INBOX_DIR, CLIENT), await fork("fork/client", CLIENT, VERSION));
+		expect(await both()).toEqual([
+			`${INBOX_COPY}: ${CLIENT} resolves to fork/client, not an installed copy of the release`,
+		]);
+	});
+
+	it("the app's peer inbox outside the store is named", async () => {
+		await relink(folderOf(APP_DIR, INBOX), await fork("fork/inbox", INBOX, VERSION));
+		expect(await both()).toEqual([
+			`${APP_COPY}: ${INBOX} resolves to fork/inbox, not an installed copy of the release`,
+		]);
+	});
+
+	it("the root's link to a UI package outside the store is named", async () => {
+		await relink(join(root, "node_modules", INBOX), await fork("fork/inbox", INBOX, VERSION));
+		expect(await both()).toEqual([
+			`node_modules/${INBOX} resolves to fork/inbox, not an installed copy of the release`,
+		]);
+	});
+
+	it("a UI package bundled in a package in the store is named", async () => {
+		await place("lib@file+lib.tgz", "lib", {
+			"package.json": JSON.stringify({ name: "lib" }),
+			[`node_modules/${INBOX}/package.json`]: JSON.stringify({ name: INBOX, version: VERSION }),
+		});
+		expect(await both()).toEqual([
+			`node_modules/.pnpm/lib@file+lib.tgz/node_modules/lib/node_modules/${INBOX} is bundled, not an installed copy of the release`,
+		]);
+	});
+
+	it("each line is held to its own pin", async () => {
+		const pinned = "c033556e0ffee0000000000000000000000000000";
+		const pin = { ...UI_LINE.pin, commit: pinned };
+		expect(await checkReleases(root, [SERVER_LINE, { release: UI_RELEASE, pin }])).toEqual([
+			`the installed ${APP} release is ${VERSION} at ${UI_RELEASE.commit}, but this deployment pins ${VERSION} at ${pinned}`,
+		]);
+	});
+
+	it("a package in two of the lines is named", async () => {
+		expect(await checkReleases(root, [SERVER_LINE, SERVER_LINE])).toEqual([
+			`${CONTRACT} is in more than one of the lines checked`,
+			`${SERVER} is in more than one of the lines checked`,
+			`${CLIENT} is in more than one of the lines checked`,
+		]);
+	});
+
+	it("no line to check is named", async () => {
+		expect(await checkReleases(root, [])).toEqual(["no release line was given to check"]);
+	});
+});
+
+describe("the release a carrier holds", () => {
+	it("is read from the carrier the install's root imports", async () => {
+		await installRelease();
+		await installUi();
+		expect(releaseOf(root, APP)).toEqual(UI_RELEASE);
+		expect(releaseOf(root, SERVER)).toEqual(RELEASE);
+	});
+
+	it("says when the carrier does not resolve", () => {
+		expect(() => releaseOf(root, APP)).toThrow(`${APP} does not resolve from ${root}`);
+	});
+
+	it("refuses a manifest that names another carrier", async () => {
+		await installRelease();
+		await installUi();
+		await place(INBOX_DIR, INBOX, { "release.json": JSON.stringify(UI_RELEASE) });
+		expect(() => releaseOf(root, INBOX)).toThrow(
+			`${join(root, "node_modules", INBOX, "release.json")} names ${APP} as its carrier, not ${INBOX}`,
+		);
 	});
 });
 
@@ -663,9 +899,13 @@ describe("the release's manifest", () => {
 
 	it.each([
 		["no version", { ...RELEASE, version: 8 }],
-		["a package it does not release", { ...RELEASE, packages: [{ name: "left-pad", files: {} }] }],
+		["no carrier", { ...RELEASE, carrier: undefined }],
 		["a file without a digest", { ...RELEASE, packages: [{ name: SERVER, files: { a: 1 } }] }],
+		["no superseded packages", { ...RELEASE, superseded: undefined }],
+		["a superseded package that is not a name", { ...RELEASE, superseded: [4] }],
 		["a peer without a version", { ...RELEASE, peers: { effect: null } }],
+		["no peer ranges", { ...RELEASE, peerRanges: undefined }],
+		["a peer range that is not a string", { ...RELEASE, peerRanges: { effect: 4 } }],
 		["no tested contents", { ...RELEASE, contents: undefined }],
 		["tested contents without a digest", { ...RELEASE, contents: { "hono@4.13.14": 1 } }],
 		["no dependencies", { ...RELEASE, dependencies: undefined }],
@@ -674,6 +914,38 @@ describe("the release's manifest", () => {
 		const file = join(root, "release.json");
 		await writeFile(file, JSON.stringify(refused));
 		expect(() => releaseIn(root)).toThrow(`${file} is not a release manifest`);
+	});
+
+	it.each([
+		[
+			"a carrier that is not one of its packages",
+			{ ...RELEASE, carrier: APP },
+			`the carrier, ${APP}, is not one of its packages`,
+		],
+		[
+			"a package outside @loopbacktools",
+			{ ...RELEASE, packages: [...RELEASE.packages, { name: "left-pad", files: {} }] },
+			"left-pad is not a @loopbacktools package",
+		],
+		[
+			"a superseded package outside @loopbacktools",
+			{ ...RELEASE, superseded: ["left-pad"] },
+			"left-pad is not a @loopbacktools package",
+		],
+		[
+			"a package it also supersedes",
+			{ ...RELEASE, superseded: [...RELEASE.superseded, CLIENT] },
+			`${CLIENT} is both released and superseded`,
+		],
+		[
+			"a package released twice",
+			{ ...RELEASE, packages: [...RELEASE.packages, released(CLIENT)] },
+			`${CLIENT} is released twice`,
+		],
+	])("refuses a manifest with %s, and says why", async (_, refused, reason) => {
+		const file = join(root, "release.json");
+		await writeFile(file, JSON.stringify(refused));
+		expect(() => releaseIn(root)).toThrow(`${file} is not a release manifest: ${reason}`);
 	});
 
 	it("says which file is missing", () => {

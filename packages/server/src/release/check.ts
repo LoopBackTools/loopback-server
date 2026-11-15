@@ -2,27 +2,39 @@ import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
-
-/** The packages released together, at one version, in the order they depend on each other. */
-export const RELEASED = [
-	"@loopbacktools/contract",
-	"@loopbacktools/server",
-	"@loopbacktools/client",
-] as const;
+import { isDeepStrictEqual } from "node:util";
+// The only package the check imports. It is a dependency of the server, so the check holds it to
+// the version and contents the release was tested with, as it holds every other.
+import { satisfies } from "semver";
 
 export interface ReleasedPackage {
-	readonly name: (typeof RELEASED)[number];
+	/** An `@loopbacktools/*` package. */
+	readonly name: string;
 	/** Every file in the package's tarball, by its path inside the package, to its sha256 in hex. */
 	readonly files: Readonly<Record<string, string>>;
 }
 
+/**
+ * A release of a line: packages released together, at one version, from one commit. `packRelease`
+ * writes it as `release.json` into the tarball of one of them, the carrier.
+ */
 export interface Release {
 	readonly version: string;
 	/** The commit the packages were built from. */
 	readonly commit: string;
+	/** The package whose root holds `release.json`, beside its package.json. */
+	readonly carrier: string;
+	/** In the order they depend on each other. */
 	readonly packages: readonly ReleasedPackage[];
-	/** Each peer the packages declare, to the exact version the release was tested with. */
+	/** The packages the line's packages replaced: each one installed is a violation. */
+	readonly superseded: readonly string[];
+	/** Each peer the packages declare, other than one another, to the exact version the release was tested with. */
 	readonly peers: Readonly<Record<string, string>>;
+	/**
+	 * Each of those peers, to the range the packages declare for it. A peer released by another line
+	 * checked beside this one is held to its range, not its tested version: that line holds its files.
+	 */
+	readonly peerRanges: Readonly<Record<string, string>>;
 	/**
 	 * Each package the released packages depend on directly, other than one another, to the exact
 	 * version the release was tested with.
@@ -49,14 +61,13 @@ export interface Pin {
 	readonly manifest: string;
 }
 
-/** The packages these replaced. Each is replaced by the released package at the same place in `RELEASED`. */
-export const SUPERSEDED = [
-	"@loopbacktools/protocol",
-	"@loopbacktools/core",
-	"@loopbacktools/sdk",
-] as const;
+/** A release a deployment runs, and the release it pins it to. */
+export interface Line {
+	readonly release: Release;
+	readonly pin: Pin;
+}
 
-/** The manifest of the release, which the server package carries at its root, beside its package.json. */
+/** The manifest of a release, which its carrier holds at its root, beside its package.json. */
 export const RELEASE_FILE = "release.json";
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -69,16 +80,42 @@ const isRelease = (value: unknown): value is Release =>
 	isObject(value) &&
 	typeof value["version"] === "string" &&
 	typeof value["commit"] === "string" &&
+	typeof value["carrier"] === "string" &&
 	Array.isArray(value["packages"]) &&
 	value["packages"].every(
 		(entry: unknown) =>
-			isObject(entry) &&
-			RELEASED.some((name) => name === entry["name"]) &&
-			isStrings(entry["files"]),
+			isObject(entry) && typeof entry["name"] === "string" && isStrings(entry["files"]),
 	) &&
+	Array.isArray(value["superseded"]) &&
+	value["superseded"].every((name: unknown) => typeof name === "string") &&
 	isStrings(value["peers"]) &&
+	isStrings(value["peerRanges"]) &&
 	isStrings(value["dependencies"]) &&
 	isStrings(value["contents"]);
+
+/** What a line releases, as `packRelease` is told it and a manifest records it. */
+interface LineShape {
+	readonly carrier: string;
+	readonly packages: readonly string[];
+	readonly superseded: readonly string[];
+}
+
+/**
+ * Why a line cannot be released as it stands, or `undefined` when it can: its carrier is one of its
+ * packages, which are each released once, it supersedes none of them, and every name is one of ours.
+ */
+export const problemWith = ({ carrier, packages, superseded }: LineShape): string | undefined => {
+	const stranger = [...packages, ...superseded].find(
+		(name) => !/^@loopbacktools\/[^/]+$/.test(name),
+	);
+	if (stranger !== undefined) return `${stranger} is not a @loopbacktools package`;
+	const twice = packages.find((name, at) => packages.indexOf(name) !== at);
+	if (twice !== undefined) return `${twice} is released twice`;
+	if (!packages.includes(carrier)) return `the carrier, ${carrier}, is not one of its packages`;
+	const both = superseded.find((name) => packages.includes(name));
+	if (both !== undefined) return `${both} is both released and superseded`;
+	return undefined;
+};
 
 /** The release whose manifest is in `folder`. */
 export const releaseIn = (folder: string): Release => {
@@ -86,6 +123,12 @@ export const releaseIn = (folder: string): Release => {
 	if (!existsSync(file)) throw new Error(`${file} is missing: this is not a packed release`);
 	const release: unknown = JSON.parse(readFileSync(file, "utf8"));
 	if (!isRelease(release)) throw new Error(`${file} is not a release manifest`);
+	const problem = problemWith({
+		carrier: release.carrier,
+		packages: release.packages.map((entry) => entry.name),
+		superseded: release.superseded,
+	});
+	if (problem !== undefined) throw new Error(`${file} is not a release manifest: ${problem}`);
 	return release;
 };
 
@@ -100,6 +143,22 @@ const packageRoot = (here: string) => {
 
 /** The release this installed server package belongs to: its own `release.json`. */
 export const readRelease = (): Release => releaseIn(packageRoot(import.meta.dirname));
+
+/**
+ * The release `carrier` holds, read from the copy of it the install under `root` imports: how a
+ * deployment reads the release of a line other than the server's.
+ */
+export const releaseOf = (root: string, carrier: string): Release => {
+	const folder = resolvedFolder(root, carrier);
+	if (folder === undefined) throw new Error(`${carrier} does not resolve from ${root}`);
+	const release = releaseIn(folder);
+	if (release.carrier !== carrier) {
+		throw new Error(
+			`${join(folder, RELEASE_FILE)} names ${release.carrier} as its carrier, not ${carrier}`,
+		);
+	}
+	return release;
+};
 
 /** `work` done for each of `items`, at most `limit` at a time, the results in the items' order. */
 const pooled = async <T, R>(
@@ -259,7 +318,9 @@ interface Install {
 	readonly root: string;
 	/** The real path of pnpm's virtual store. */
 	readonly store: string;
-	/** Each released package, to the real paths of the copies of it in the virtual store. */
+	/** Each package of the lines checked, to the line that releases it. */
+	readonly lines: ReadonlyMap<string, Line>;
+	/** Each package of the lines checked, to the real paths of the copies of it in the virtual store. */
 	readonly copies: ReadonlyMap<string, ReadonlySet<string>>;
 	/** The digest of each folder hashed so far, by its real path, so each is hashed once. */
 	readonly digests: Map<string, Promise<string>>;
@@ -279,9 +340,11 @@ const digestIn = (install: Install, folder: string) => {
 const shown = (install: Install, path: string) =>
 	relative(install.root, realpathSync(path)).split(sep).join("/");
 
-/** Whether `path` is one of the installed copies of the released package `name`, which are checked. */
+/** Whether `path` is one of the installed copies of `name`, a package of the lines checked, which are checked. */
 const isCopy = (install: Install, name: string, path: string) =>
 	install.copies.get(name)?.has(realpathSync(path)) === true;
+
+const NOT_A_COPY = "not an installed copy of the release";
 
 interface Manifest {
 	readonly version?: unknown;
@@ -290,32 +353,46 @@ interface Manifest {
 	readonly peerDependenciesMeta?: Readonly<Record<string, { readonly optional?: boolean }>>;
 }
 
+/** What a manifest's bytes hold, or `undefined` when they are not JSON. */
+const parsed = (bytes: Buffer): unknown => {
+	try {
+		return JSON.parse(bytes.toString("utf8"));
+	} catch {
+		return undefined;
+	}
+};
+
 /**
- * How the manifest a copy of the server carries differs from the one the deployment pins, by the
- * sha256 of its bytes. Every other rule reads the release from a manifest; this one holds the
- * manifest itself to the pin.
+ * How the manifest a copy of a line's carrier holds differs from the one the deployment pins, by
+ * the sha256 of its bytes, and from the release checked. Every other rule reads the release from a
+ * manifest; this one holds the manifest itself to the pin, and the release checked to the manifest.
  */
-const manifestDifference = async (folder: string, label: string, pin: Pin) => {
+const manifestDifference = async (folder: string, label: string, { release, pin }: Line) => {
 	const file = join(folder, RELEASE_FILE);
 	if (!existsSync(file)) {
 		return [`${label}: ${RELEASE_FILE} is missing, and this deployment pins ${pin.manifest}`];
 	}
-	const digest = createHash("sha256")
-		.update(await readFile(file))
-		.digest("hex");
-	return digest === pin.manifest
+	const bytes = await readFile(file);
+	const digest = createHash("sha256").update(bytes).digest("hex");
+	if (digest !== pin.manifest) {
+		return [
+			`${label}: ${RELEASE_FILE} has sha256 ${digest}, but this deployment pins ${pin.manifest}`,
+		];
+	}
+	// A release that leaves out a package the manifest holds would leave its copies unchecked.
+	return isDeepStrictEqual(parsed(bytes), release)
 		? []
-		: [`${label}: ${RELEASE_FILE} has sha256 ${digest}, but this deployment pins ${pin.manifest}`];
+		: [`${label}: ${RELEASE_FILE} holds another release than the one checked`];
 };
 
-/** How one installed copy differs from the package the release holds, and its manifest from the pin. */
+/** How one installed copy differs from the package its line releases, and its line's manifest from the pin. */
 const differences = async (
 	install: Install,
 	copy: Copy,
 	released: ReleasedPackage,
-	release: Release,
-	pin: Pin,
+	line: Line,
 ): Promise<string[]> => {
+	const { release } = line;
 	const manifestFile = join(copy.folder, "package.json");
 	if (!existsSync(manifestFile)) return [`${copy.name} (${copy.dir}): has no package.json`];
 	const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as Manifest;
@@ -325,8 +402,8 @@ const differences = async (
 
 	const found: string[] = [];
 	const installed = await filesOf(copy.folder);
-	if (copy.name === "@loopbacktools/server") {
-		found.push(...(await manifestDifference(copy.folder, label, pin)));
+	if (copy.name === release.carrier) {
+		found.push(...(await manifestDifference(copy.folder, label, line)));
 		delete installed[RELEASE_FILE];
 	}
 	// pnpm writes a shim for each command of the package's dependencies into the copy it installs,
@@ -347,66 +424,87 @@ const differences = async (
 
 	// An optional peer the install leaves out is code that never runs.
 	const optional = (peer: string) => manifest.peerDependenciesMeta?.[peer]?.optional === true;
-	const peers = Object.keys(manifest.peerDependencies ?? {});
-	found.push(...(await resolutions(install, copy, label, peers, release, "peers", optional)));
-	const isSibling = (name: string) => RELEASED.some((sibling) => sibling === name);
-	const dependencies = Object.keys(manifest.dependencies ?? {});
-	const others = dependencies.filter((name) => !isSibling(name));
-	found.push(
-		...(await resolutions(install, copy, label, others, release, "dependencies", () => false)),
-	);
-	// The released packages depend on one another at the release's version. Each must import one of
-	// the installed copies, whose files are checked as their own, and nothing else in its place.
-	for (const sibling of dependencies.filter(isSibling).toSorted()) {
-		const resolved = resolvedFolder(copy.folder, sibling);
-		if (resolved === undefined) {
-			found.push(
-				`${label}: ${sibling} does not resolve, the release was tested with ${release.version}`,
-			);
-		} else if (!isCopy(install, sibling, resolved)) {
-			found.push(
-				`${label}: ${sibling} resolves to ${shown(install, resolved)}, not an installed copy of the release`,
-			);
-		}
-	}
-	return found;
+	const peers = Object.keys(manifest.peerDependencies ?? {}).toSorted();
+	const dependencies = Object.keys(manifest.dependencies ?? {}).toSorted();
+	const resolved = await Promise.all([
+		...peers.map((name) => resolution(install, copy, label, line, name, "peers", optional(name))),
+		...dependencies.map((name) =>
+			resolution(install, copy, label, line, name, "dependencies", false),
+		),
+	]);
+	return [...found, ...resolved.flat()];
 };
 
 /**
- * How each of `names` resolves from a copy, where it is not the version the release was tested with
- * (from `release[kind]`), holding the files it was tested with. Its contents are what count, not
- * where pnpm put it: a fork from another registry, a folder, a tarball, git or a URL, a package
- * aliased under the name, or a patch, each at the tested version, holds other files.
+ * How `name`, a peer or dependency of a copy of one of `line`'s packages, resolves from it, where that
+ * is not what the release holds it to:
+ *
+ * - a package of the same line is one of its installed copies, which the line checks;
+ * - a peer another line checked here releases is one of that line's copies, which it checks, at a
+ *   version in the range the packages declare;
+ * - anything else is the version the release was tested with (from `release[kind]`), holding the
+ *   files it was tested with, and one of the copies of a line checked here, if one releases it.
+ *
+ * Its contents are what count, not where pnpm put it: a fork from another registry, a folder, a
+ * tarball, git or a URL, a package aliased under the name, or a patch, each at the tested version,
+ * holds other files.
  */
-const resolutions = async (
+const resolution = async (
 	install: Install,
 	copy: Copy,
 	label: string,
-	names: readonly string[],
-	release: Release,
+	line: Line,
+	name: string,
 	kind: "peers" | "dependencies",
-	optional: (name: string) => boolean,
-) => {
-	const found = await Promise.all(
-		names.toSorted().map(async (name) => {
-			const expected = release[kind][name];
-			const testedWith =
-				expected === undefined
-					? "the release was not tested with it"
-					: `the release was tested with ${expected}`;
-			const resolved = resolvedFolder(copy.folder, name);
-			const version = resolved === undefined ? undefined : versionIn(resolved);
-			if (resolved === undefined || version === undefined) {
-				return optional(name) ? [] : [`${label}: ${name} does not resolve, ${testedWith}`];
-			}
-			if (version !== expected) return [`${label}: ${name} resolves to ${version}, ${testedWith}`];
-			const tested = release.contents[`${name}@${version}`];
-			return (await digestIn(install, resolved)) === tested
+	optional: boolean,
+): Promise<string[]> => {
+	const { release } = line;
+	const of = install.lines.get(name);
+	const resolved = resolvedFolder(copy.folder, name);
+	const notCopy = (at: string) => [
+		`${label}: ${name} resolves to ${shown(install, at)}, ${NOT_A_COPY}`,
+	];
+	if (of === line) {
+		if (resolved === undefined) {
+			return optional
 				? []
-				: [`${label}: ${name}@${version} differs from the release's tested contents`];
-		}),
-	);
-	return found.flat();
+				: [`${label}: ${name} does not resolve, the release was tested with ${release.version}`];
+		}
+		return isCopy(install, name, resolved) ? [] : notCopy(resolved);
+	}
+	if (of !== undefined && kind === "peers") {
+		const range = release.peerRanges[name];
+		const declared =
+			range === undefined
+				? "the release declares no range for it"
+				: `the release's range is ${range}`;
+		if (resolved === undefined) {
+			return optional ? [] : [`${label}: ${name} does not resolve, ${declared}`];
+		}
+		if (!isCopy(install, name, resolved)) return notCopy(resolved);
+		const version = versionIn(resolved);
+		if (range === undefined)
+			return [`${label}: ${name} resolves to ${String(version)}, ${declared}`];
+		// A prerelease is in a range that spans it: the lines are released as prereleases until 1.0.
+		return version !== undefined && satisfies(version, range, { includePrerelease: true })
+			? []
+			: [`${label}: ${name} resolves to ${String(version)}, outside the release's range ${range}`];
+	}
+	const expected = release[kind][name];
+	const testedWith =
+		expected === undefined
+			? "the release was not tested with it"
+			: `the release was tested with ${expected}`;
+	const version = resolved === undefined ? undefined : versionIn(resolved);
+	if (resolved === undefined || version === undefined) {
+		return optional ? [] : [`${label}: ${name} does not resolve, ${testedWith}`];
+	}
+	if (version !== expected) return [`${label}: ${name} resolves to ${version}, ${testedWith}`];
+	if (of !== undefined && !isCopy(install, name, resolved)) return notCopy(resolved);
+	const tested = release.contents[`${name}@${version}`];
+	return (await digestIn(install, resolved)) === tested
+		? []
+		: [`${label}: ${name}@${version} differs from the release's tested contents`];
 };
 
 /** The folders of the packages in a store folder's `node_modules`: its own, not the links beside it. */
@@ -432,12 +530,11 @@ const packagesIn = async (modules: string): Promise<string[]> => {
 };
 
 /**
- * Every copy of a released or superseded package bundled inside one of `packages`, at any depth of
- * its own `node_modules`, as `[name, path]`. pnpm links a package's dependencies beside it, not inside
- * it, so what is inside came in the package itself.
+ * Every copy of one of `names` bundled inside one of `packages`, at any depth of its own
+ * `node_modules`, as `[name, path]`. pnpm links a package's dependencies beside it, not inside it, so
+ * what is inside came in the package itself.
  */
-const bundledIn = async (packages: readonly string[]) => {
-	const names: readonly string[] = [...RELEASED, ...SUPERSEDED];
+const bundledIn = async (packages: readonly string[], names: readonly string[]) => {
 	const found = await Promise.all(
 		packages.map(async (folder) => {
 			const modules = join(folder, "node_modules");
@@ -455,49 +552,77 @@ const bundledIn = async (packages: readonly string[]) => {
 	return found.flat();
 };
 
-/**
- * Every way the install under `root` differs from the release it carries, and that release from the
- * one the deployment pins; empty when the install is the pinned release.
- *
- * It runs inside the package it checks, so it is a tripwire against drift made through the package
- * manager, not a guard against an install that edits the check itself.
- */
-export const checkRelease = async (
-	root: string,
-	release: Release,
-	pin: Pin,
-): Promise<readonly string[]> => {
+/** How the copies of one line's packages differ from its release, and its release from its pin. */
+const lineDifferences = async (
+	install: Install,
+	copies: ReadonlyMap<string, readonly Copy[]>,
+	line: Line,
+) => {
+	const { release, pin } = line;
 	const pinned =
 		release.version === pin.version && release.commit === pin.commit
 			? []
 			: [
-					`the installed release is ${release.version} at ${release.commit}, but this deployment pins ${pin.version} at ${pin.commit}`,
+					`the installed ${release.carrier} release is ${release.version} at ${release.commit}, but this deployment pins ${pin.version} at ${pin.commit}`,
 				];
+	// The carrier's copies hold the manifest to the pin, so a release without it is held to nothing.
+	const carried = release.packages.some(({ name }) => name === release.carrier)
+		? []
+		: [`${release.carrier} is not in the release`];
+	const released = await Promise.all(
+		release.packages.map(async (held) => {
+			const of = copies.get(held.name) ?? [];
+			if (of.length === 0) return [`${held.name} is not installed`];
+			const found = await Promise.all(of.map((copy) => differences(install, copy, held, line)));
+			return found.flat();
+		}),
+	);
+	return [...pinned, ...carried, ...released.flat()];
+};
+
+/**
+ * Every way the install under `root` differs from the releases of `lines`, and each release from the
+ * one the deployment pins; empty when the install is the pinned releases. A deployment checks every
+ * line it installs in one call: each line's packages are held to its release, and every import of one
+ * of them, from the deployment, from a package in the store or from another line, to one of their
+ * installed copies. A peer one line takes from another is held to the range it declares for it,
+ * since the other line checks its files.
+ *
+ * It runs inside the package it checks, so it is a tripwire against drift made through the package
+ * manager, not a guard against an install that edits the check itself.
+ */
+export const checkReleases = async (
+	root: string,
+	lines: readonly Line[],
+): Promise<readonly string[]> => {
+	if (lines.length === 0) return ["no release line was given to check"];
+	// Each package of the lines, to the line that releases it. One that two of them release would be
+	// held to two releases, so nothing else is checked until it is in one.
+	const owners = new Map<string, Line>();
+	const shared = new Set<string>();
+	for (const line of lines) {
+		for (const { name } of line.release.packages) {
+			if (owners.has(name)) shared.add(`${name} is in more than one of the lines checked`);
+			else owners.set(name, line);
+		}
+	}
+	if (shared.size > 0) return [...shared];
+	const released = [...owners.keys()];
 	const store = join(root, "node_modules", ".pnpm");
 	const dirs = await storeFolders(store);
-	const copies = new Map(RELEASED.map((name) => [name, copiesOf(store, dirs, name)] as const));
+	const copies = new Map(released.map((name) => [name, copiesOf(store, dirs, name)] as const));
 	const install: Install = {
 		root: real(root),
 		store: real(store),
+		lines: owners,
 		copies: new Map(
 			[...copies].map(([name, of]) => [name, new Set(of.map((copy) => realpathSync(copy.folder)))]),
 		),
 		digests: new Map(),
 	};
-	const released = await Promise.all(
-		RELEASED.map(async (name) => {
-			const held = release.packages.find((entry) => entry.name === name);
-			if (held === undefined) return [`${name} is not in the release`];
-			const of = copies.get(name) ?? [];
-			if (of.length === 0) return [`${name} is not installed`];
-			const found = await Promise.all(
-				of.map((copy) => differences(install, copy, held, release, pin)),
-			);
-			return found.flat();
-		}),
-	);
+	const checked = await Promise.all(lines.map((line) => lineDifferences(install, copies, line)));
 	// What the deployment itself imports: the links in the root's node_modules, and in each of its
-	// workspace's packages', each to an installed copy of the release.
+	// workspace's packages', each to an installed copy of a release.
 	const { importers, unrecorded } = importersOf(root);
 	const workspace = unrecorded
 		? [
@@ -505,8 +630,8 @@ export const checkRelease = async (
 			]
 		: [];
 	// Every other package in the store imports a released package through its own folder's links, or
-	// through the store's hoisted ones. A released copy's links to the others are its dependencies,
-	// already held to the copies above, and its link to itself is itself.
+	// through the store's hoisted ones. A released copy's links to the others are its dependencies and
+	// peers, already held to the copies above, and its link to itself is itself.
 	const held = new Set([...copies.values()].flat().map((copy) => copy.dir));
 	const stored = dirs
 		.filter((dir) => !held.has(dir) && dir !== "node_modules")
@@ -517,33 +642,39 @@ export const checkRelease = async (
 		...importers.map((importer) => join(importer, "node_modules")),
 	];
 	const links = modules.flatMap((folder) =>
-		RELEASED.flatMap((name) => {
+		released.flatMap((name) => {
 			const at = join(folder, name);
 			if (!existsSync(at) || isCopy(install, name, at)) return [];
 			const path = relative(install.root, at).split(sep).join("/");
-			return [`${path} resolves to ${shown(install, at)}, not an installed copy of the release`];
+			return [`${path} resolves to ${shown(install, at)}, ${NOT_A_COPY}`];
 		}),
 	);
 	// A package in the store can bundle a copy of one of them inside its own folder, where its code
 	// imports that copy first.
-	const bundles = await bundledIn((await Promise.all(stored.map(packagesIn))).flat());
+	const superseded = lines.flatMap(({ release }) => release.superseded);
+	const bundles = await bundledIn((await Promise.all(stored.map(packagesIn))).flat(), [
+		...released,
+		...superseded,
+	]);
 	const bundled = bundles.flatMap(([name, at]) => {
-		if (!RELEASED.some((of) => of === name) || isCopy(install, name, at)) return [];
+		if (!owners.has(name) || isCopy(install, name, at)) return [];
 		const path = relative(install.root, at).split(sep).join("/");
 		return [
 			lstatSync(at).isSymbolicLink()
-				? `${path} resolves to ${shown(install, at)}, not an installed copy of the release`
-				: `${path} is bundled, not an installed copy of the release`,
+				? `${path} resolves to ${shown(install, at)}, ${NOT_A_COPY}`
+				: `${path} is bundled, ${NOT_A_COPY}`,
 		];
 	});
 	// A superseded package is installed when it is in the store, linked into an importer or a
 	// package in the store, as a workspace's own package is, or bundled in one.
-	const superseded = SUPERSEDED.flatMap((name, at) =>
-		copiesOf(store, dirs, name).length > 0 ||
-		modules.some((folder) => existsSync(join(folder, name))) ||
-		bundles.some(([bundledName]) => bundledName === name)
-			? [`${name} is installed: it is superseded by ${RELEASED[at]}`]
-			: [],
+	const replaced = lines.flatMap(({ release }) =>
+		release.superseded.flatMap((name) =>
+			copiesOf(store, dirs, name).length > 0 ||
+			modules.some((folder) => existsSync(join(folder, name))) ||
+			bundles.some(([bundledName]) => bundledName === name)
+				? [`${name} is installed: it is superseded by the ${release.carrier} release`]
+				: [],
+		),
 	);
-	return [...pinned, ...released.flat(), ...workspace, ...links, ...bundled, ...superseded];
+	return [...checked.flat(), ...workspace, ...links, ...bundled, ...replaced];
 };

@@ -24,6 +24,7 @@ catalog:
   archunit: 2.5.4
   es-module-lexer: 3.0.4
   "@types/node": 24.19.2
+  "@types/semver": 7.8.0
 
   # contract
   "@typespec/compiler": 1.17.0
@@ -48,6 +49,7 @@ catalog:
   hono: 4.13.14
   "@hono/zod-validator": 0.9.1
   secure-json-parse: 4.1.1
+  semver: 7.8.6
 
 minimumReleaseAgeExclude:
   - typespec-http-mcp@0.9.0

@@ -10,13 +10,14 @@ import { describe, expect, it } from "vitest";
  *     server/core     →  contract
  *     server/rpc.ts   →  contract
  *     server/edge     →  contract, server/rpc.ts
- *     server/release  →  Node's own modules only
+ *     server/release  →  Node's own modules, and semver
  *     client          →  contract
  *
  * The core and the edge in front of it are the build every deployment shares, and a deployment
  * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
  * an edge Worker reaches a core Worker, and the core knows nothing of the edge or a release.
- * `release/` checks a deployment's install, so it depends on nothing that install holds: only Node.
+ * `release/` checks a deployment's install, so it depends on as little of that install as it can:
+ * Node, and semver to read the ranges one release line declares for another.
  * These rules read each part's source; tests may import what they test. The core's own rules, inside
  * it, are in packages/server/test/arch.
  */
@@ -62,11 +63,15 @@ const ALLOWED_REACH: Readonly<Record<string, readonly string[]>> = {
 };
 
 /**
- * The parts that import nothing but Node's own modules (`node:*`) and their own files. The release
- * check reads a deployment's install, so it must not depend on anything that install holds: a
- * package it imports could be the one that drifted, and the check would run it to find out.
+ * The parts that import nothing but Node's own modules (`node:*`), their own files, and the packages
+ * named for them. The release check reads a deployment's install, so it depends on as little of it as
+ * it can: a package it imports could be the one that drifted, and the check would run it to find out.
+ * It needs semver to match a version to a range. semver is a dependency of the server, so the check
+ * holds the installed copy to the version and contents the release was tested with, like any other.
  */
-const NODE_ONLY: readonly string[] = [`${SERVER_SRC}/release`];
+const NODE_AND: Readonly<Record<string, readonly string[]>> = {
+	[`${SERVER_SRC}/release`]: ["semver"],
+};
 
 /** Every relative import in `folder` that resolves outside it and outside `allowed`, as `"<file> imports <specifier>"`. */
 const strays = async (folder: string, allowed: readonly string[]) => {
@@ -177,12 +182,19 @@ const cyclesIn = async (folder: string): Promise<string[][]> => {
 	return cycles;
 };
 
-/** Every module a part imports that is neither one of Node's own nor one of its files, as `"<file> imports <module>"`. */
-const beyondNode = async (part: string) => {
+/**
+ * Every module a part imports that is neither one of Node's own, one of its files, nor one of
+ * `allowed`, as `"<file> imports <module>"`.
+ */
+const beyondNode = async (part: string, allowed: readonly string[]) => {
 	const found: string[] = [];
 	for (const file of await filesIn(part)) {
 		for (const specifier of await importsOf(file)) {
-			if (!specifier.startsWith(".") && !specifier.startsWith("node:")) {
+			if (
+				!specifier.startsWith(".") &&
+				!specifier.startsWith("node:") &&
+				!allowed.includes(specifier)
+			) {
 				found.push(`${file} imports ${specifier}`);
 			}
 		}
@@ -213,7 +225,7 @@ describe("the workspace's dependencies", () => {
 			...Object.keys(ALLOWED),
 			...Object.keys(FORBIDDEN_REACH),
 			...Object.keys(ALLOWED_REACH),
-			...NODE_ONLY,
+			...Object.keys(NODE_AND),
 		]),
 	])("include %s, with code in it", async (part) => {
 		expect((await filesIn(part)).length).toBeGreaterThan(0);
@@ -240,9 +252,12 @@ describe("the workspace's dependencies", () => {
 		},
 	);
 
-	it.each(NODE_ONLY)("let %s import nothing but Node's own modules", async (part) => {
-		expect(await beyondNode(part)).toEqual([]);
-	});
+	it.each(Object.entries(NODE_AND))(
+		"let %s import nothing but Node's own modules and %s",
+		async (part, allowed) => {
+			expect(await beyondNode(part, allowed)).toEqual([]);
+		},
+	);
 
 	it.each(["packages/client/src"])("have no import cycles in %s", async (folder) => {
 		expect(await cyclesIn(folder)).toEqual([]);
