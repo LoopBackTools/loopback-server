@@ -297,7 +297,11 @@ const recordedProjects = (root: string) => {
 		const folders = paths.map((path) => realpathSync(path));
 		// pnpm never records a project inside a `node_modules`: a record that does is not pnpm's, and
 		// would exempt a store folder from the check.
-		if (folders.some((folder) => folder.split(sep).includes("node_modules"))) return undefined;
+		// Read from the workspace's root, which may itself sit under a `node_modules`.
+		const base = real(root);
+		if (folders.some((folder) => relative(base, folder).split(sep).includes("node_modules"))) {
+			return undefined;
+		}
 		return folders.includes(real(root)) ? folders : undefined;
 	} catch {
 		return undefined;

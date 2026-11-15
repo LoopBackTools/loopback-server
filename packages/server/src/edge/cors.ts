@@ -6,8 +6,12 @@ import type { AppEnv } from "./generated/runtime.gen.ts";
 /** The methods the API answers: what a preflight allows. */
 const METHODS = "GET, POST, PUT, PATCH, DELETE, OPTIONS";
 
-/** What a browser client may send: its bearer token, and the bodies it writes. */
-const REQUEST_HEADERS = "Authorization, Content-Type";
+/**
+ * What a browser client may send: its bearer token, the bodies it writes, and the contract revision
+ * the client sends on every request. None but `Content-Type` of a few types is CORS-safelisted, so
+ * each is named here or the browser refuses the preflight.
+ */
+const REQUEST_HEADERS = ["Authorization", "Content-Type", REVISION_HEADER].join(", ");
 
 /** What a browser client reads from an answer: when to retry, and which code answered. */
 const EXPOSED = ["Retry-After", REVISION_HEADER, BUILD_HEADER].join(", ");
@@ -40,7 +44,8 @@ export const cors: MiddlewareHandler<AppEnv> = async (c, next) => {
 	const origin = c.req.header("Origin");
 	const permitted = allowed !== undefined && origin === allowed;
 
-	if (c.req.method === "OPTIONS") {
+	// Only a real preflight is answered here: any other OPTIONS is the route's.
+	if (c.req.method === "OPTIONS" && c.req.header("Access-Control-Request-Method") !== undefined) {
 		const headers = new Headers({ Vary: "Origin" });
 		if (permitted) {
 			headers.set("Access-Control-Allow-Origin", allowed);

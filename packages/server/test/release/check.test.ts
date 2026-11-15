@@ -571,6 +571,21 @@ describe("the check that an install is the release", () => {
 		]);
 	});
 
+	it("a workspace whose root sits under a folder named node_modules is not refused for it", async () => {
+		const nested = join(root, "node_modules", "holder", "work");
+		await mkdir(join(nested, "packages", "app"), { recursive: true });
+		await mkdir(join(nested, "node_modules"), { recursive: true });
+		await writeFile(join(nested, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+		await writeFile(
+			join(nested, "node_modules", ".pnpm-workspace-state-v1.json"),
+			JSON.stringify({ projects: { [nested]: {}, [join(nested, "packages", "app")]: {} } }),
+		);
+		const violations = await checkReleases(nested, [SERVER_LINE]);
+		expect(violations).not.toContain(
+			"the workspace's packages can't be found: node_modules/.pnpm-workspace-state-v1.json is missing, unreadable or out of date (run pnpm install)",
+		);
+	});
+
 	it("a root that is no workspace needs no record of its packages", async () => {
 		await installRelease();
 		await rm(join(root, "node_modules", ".pnpm-workspace-state-v1.json"), { force: true });

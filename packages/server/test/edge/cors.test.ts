@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { APP_INBOX } from "../../src/edge/index.ts";
+import { APP_INBOX, rpcOf } from "../../src/edge/index.ts";
+import { env } from "cloudflare:workers";
 import { BASE, deploy, fetchEdge, TOKENS } from "./helpers.ts";
 
 const INBOX = "https://inbox.example";
@@ -33,26 +34,94 @@ describe("CORS for an inbox on another origin", () => {
 		expect(res.headers.get("Access-Control-Expose-Headers")).toBeNull();
 	});
 
-	it("answers the inbox's preflight, and refuses another origin's", async () => {
-		const preflight = (origin: string) =>
-			fetchEdge(
-				`${BASE}/snapshot`,
-				{
-					method: "OPTIONS",
-					headers: { Origin: origin, "Access-Control-Request-Method": "GET" },
+	const preflight = (
+		origin: string,
+		method: string,
+		headers = "authorization,content-type,loopback-revision",
+	) =>
+		fetchEdge(
+			`${BASE}/snapshot`,
+			{
+				method: "OPTIONS",
+				headers: {
+					Origin: origin,
+					"Access-Control-Request-Method": method,
+					"Access-Control-Request-Headers": headers,
 				},
-				elsewhere,
-			);
-		const ok = await preflight(INBOX);
-		expect(ok.status).toBe(204);
-		expect(ok.headers.get("Access-Control-Allow-Origin")).toBe(INBOX);
-		expect(ok.headers.get("Access-Control-Allow-Methods")).toContain("POST");
-		expect(ok.headers.get("Access-Control-Allow-Headers")).toBe("Authorization, Content-Type");
-		expect(ok.headers.get("Access-Control-Max-Age")).not.toBeNull();
-		const refused = await preflight("https://evil.example");
+			},
+			elsewhere,
+		);
+
+	// The client sends the revision header on every request; a browser preflights it.
+	it.each(["GET", "POST", "PUT"])(
+		"answers the inbox's %s preflight for what the client sends",
+		async (method) => {
+			const ok = await preflight(INBOX, method);
+			expect(ok.status).toBe(204);
+			expect(ok.headers.get("Access-Control-Allow-Origin")).toBe(INBOX);
+			const methods = (ok.headers.get("Access-Control-Allow-Methods") ?? "").split(/,\s*/);
+			expect(methods).toContain(method);
+			const allowed = (ok.headers.get("Access-Control-Allow-Headers") ?? "")
+				.toLowerCase()
+				.split(/,\s*/);
+			for (const sent of ["authorization", "content-type", "loopback-revision"]) {
+				expect(allowed).toContain(sent);
+			}
+			expect(ok.headers.get("Access-Control-Max-Age")).not.toBeNull();
+			expect(ok.headers.get("Vary")).toContain("Origin");
+		},
+	);
+
+	it("refuses another origin's preflight, still varying on Origin", async () => {
+		const refused = await preflight("https://evil.example", "GET");
 		expect(refused.headers.get("Access-Control-Allow-Origin")).toBeNull();
 		expect(refused.headers.get("Access-Control-Allow-Methods")).toBeNull();
+		expect(refused.headers.get("Vary")).toContain("Origin");
 	});
+
+	it("answers only a real preflight", async () => {
+		const plain = await fetchEdge(
+			`${BASE}/snapshot`,
+			{ method: "OPTIONS", headers: { Origin: INBOX } },
+			elsewhere,
+		);
+		expect(plain.status).not.toBe(204);
+		expect(plain.headers.get("Access-Control-Allow-Methods")).toBeNull();
+	});
+
+	it("varies on Origin wherever a cache could keep the answer", async () => {
+		for (const origin of [INBOX, "https://evil.example", undefined]) {
+			const res = await fetchEdge(
+				`${BASE}/openapi.json`,
+				{ headers: origin === undefined ? {} : { Origin: origin } },
+				elsewhere,
+			);
+			expect(res.headers.get("Vary")).toContain("Origin");
+			expect(res.headers.get("Cache-Control")).toBe("public, max-age=300");
+		}
+		const other = await fetchEdge(
+			`${BASE}/snapshot`,
+			{ headers: { ...auth, Origin: "https://evil.example" } },
+			elsewhere,
+		);
+		expect(other.headers.get("Vary")).toContain("Origin");
+	});
+
+	it("sends the allow headers on a 503 asking for a retry", async () => {
+		const behind = deploy({
+			inbox: () => ({ home: () => INBOX, url: ({ space }) => `${INBOX}/w/${space}` }),
+			cores: () => ({ of: () => rpcOf(env.OLD_CORE) }),
+		});
+		const res = await fetchEdge(
+			`${BASE}/snapshot`,
+			{ headers: { ...auth, Origin: INBOX } },
+			behind,
+		);
+		expect(res.status).toBe(503);
+		expect(await res.json()).toMatchObject({ code: "core.retry_later" });
+		expect(res.headers.get("Access-Control-Allow-Origin")).toBe(INBOX);
+		expect(res.headers.get("Access-Control-Expose-Headers")).toContain("Retry-After");
+	}, 30_000);
 
 	it("sends the allow headers on a 401 and a 404 too", async () => {
 		const unauthorized = await fetchEdge(
