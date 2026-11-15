@@ -128,6 +128,13 @@ describe("a declaring client", () => {
 		const read = await api(`/asks/${askId}`);
 		expect(read.status).toBe(200);
 		expect(((await read.json()) as Ask).status).toBe("awaiting_human");
+
+		// The person still closes the ask, and the task stays cancelled.
+		expect((await reply(askId, { outcome: "dismissed" })).status).toBe(200);
+		expect((await rpc("tasks/get", { taskId })).result).toMatchObject({
+			taskId,
+			status: "cancelled",
+		});
 	});
 
 	it("acknowledges an update to its own task, and only to one it holds", async () => {

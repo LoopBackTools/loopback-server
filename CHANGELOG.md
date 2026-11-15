@@ -46,6 +46,8 @@ The three packages share one version.
   space.
 - These three tools no longer publish an `outputSchema` or return `structuredContent`. Every
   client reads the reply as JSON text.
+- A cancelled task stays cancelled, even once the person replies. The ask stays open, and the
+  agent gets the reply by asking again with the same arguments.
 
 ### Release check
 

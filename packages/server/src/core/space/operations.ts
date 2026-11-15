@@ -536,8 +536,27 @@ const locateTask = Effect.fnUntraced(function* (askId: string, afterSeq: number)
 });
 
 /**
+ * A task the agent cancelled stays cancelled, as MCP Tasks requires, even once the person replies.
+ * The agent gets that reply by asking again with the same arguments, which rejoins the same ask.
+ */
+const cancelledTask = Effect.fn("Space.cancelledTask")(function* (
+	askId: string,
+	afterSeq: number,
+	startedAt: string,
+) {
+	const cancelledAt = yield* (yield* AskStore).taskCancelledAt(askId, afterSeq);
+	return Option.map(cancelledAt, (at): TaskState => ({
+		status: "cancelled",
+		createdAt: startedAt,
+		lastUpdatedAt: at,
+		reply: null,
+	}));
+});
+
+/**
  * One poll of an agent's background task. While it is working, each poll keeps the ask showing an
  * agent following it; once the person replies, it completes with that reply, every time it is asked.
+ * A task the agent cancelled reads cancelled instead.
  */
 export const followTask = Effect.fn("Space.followTask")(function* (
 	askId: string,
@@ -546,6 +565,8 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 ) {
 	const store = yield* AskStore;
 	const { record, startedAt, answer } = yield* locateTask(askId, afterSeq);
+	const cancelled = yield* cancelledTask(askId, afterSeq, startedAt);
+	if (Option.isSome(cancelled)) return cancelled.value;
 	if (answer !== undefined) {
 		const at = yield* now;
 		if (!answer.delivered) yield* store.markDelivered(askId, answer.seq, at);
@@ -559,16 +580,6 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 			createdAt: startedAt,
 			lastUpdatedAt: answer.at,
 			reply: answer.reply,
-		};
-		return state;
-	}
-	const cancelledAt = yield* store.taskCancelledAt(askId, afterSeq);
-	if (Option.isSome(cancelledAt)) {
-		const state: TaskState = {
-			status: "cancelled",
-			createdAt: startedAt,
-			lastUpdatedAt: cancelledAt.value,
-			reply: null,
 		};
 		return state;
 	}
@@ -586,7 +597,8 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 
 /**
  * The agent stops following a background task. The ask stays open, and the person can still
- * answer it; the inbox stops showing anyone waiting. A task that already completed stays completed.
+ * answer it; the inbox stops showing anyone waiting. A task that already completed stays completed,
+ * and one already cancelled stays cancelled.
  */
 export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 	askId: string,
@@ -595,6 +607,8 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const { record, startedAt, answer } = yield* locateTask(askId, afterSeq);
+	const cancelled = yield* cancelledTask(askId, afterSeq, startedAt);
+	if (Option.isSome(cancelled)) return cancelled.value;
 	if (answer !== undefined) {
 		const state: TaskState = {
 			status: "completed",

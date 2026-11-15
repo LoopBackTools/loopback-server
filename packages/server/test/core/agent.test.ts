@@ -329,6 +329,35 @@ describe("the agent's operations, through the binding", () => {
 		});
 		const ask = await core().Asks_read(caller, { id: opened.askId });
 		expect(ask).toMatchObject({ status: 200, body: { status: "awaiting_human", waiting: false } });
+
+		// Cancelled is final: a later reply doesn't complete the task. Asking again gets it.
+		await reply(caller, opened.askId, { outcome: "answered", selected: ["Red"] });
+		expect(await core().followTask(caller, opened.taskId)).toMatchObject({
+			taskId: opened.taskId,
+			status: "cancelled",
+		});
+		expect(await core().cancelTask(caller, opened.taskId)).toMatchObject({
+			status: "cancelled",
+		});
+		expect(await core().askQuestion(caller, colour, undefined, waiting())).toMatchObject({
+			outcome: "replied",
+			askId: opened.askId,
+			reply: { outcome: "answered", selected: ["Red"] },
+		});
+	});
+
+	it("keeps a completed task completed when it is cancelled", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await core().askQuestion(caller, colour);
+		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		await reply(caller, opened.askId, { outcome: "answered", selected: ["Red"] });
+		expect(await core().cancelTask(caller, opened.taskId)).toMatchObject({
+			status: "completed",
+			reply: { outcome: "answered", selected: ["Red"] },
+		});
+		expect(await core().followTask(caller, opened.taskId)).toMatchObject({
+			status: "completed",
+		});
 	});
 
 	it("knows no task its space does not hold", async () => {
