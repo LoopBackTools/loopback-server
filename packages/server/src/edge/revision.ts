@@ -31,7 +31,10 @@ export type RevisionCheck = (
  * resolves once the core does, and asks each workspace once per isolate after that. A core still
  * behind is asked again `retries` times, `delayMs` apart (three tries over 3 s, as a deploy of both
  * lands), and then refused with `RetryLater`: the edge would otherwise send it messages it can't
- * read. A refusal is not remembered, so the next request asks again. Workspaces are remembered up to
+ * read. A refusal is not remembered, so the next request asks again. Only a settled success is
+ * remembered, never a check still running: a request that finds one running asks the core itself. A
+ * Worker may cancel a request that awaits a promise another request made, and a hosted core's
+ * `revision()` can run a repair that takes seconds. Workspaces are remembered up to
  * `limit`, so an isolate that serves many of them holds a bounded memory, cleared when it is full.
  *
  * Only a workspace a gate vouched for is remembered. One read from an address anyone can type is
@@ -43,7 +46,7 @@ export const makeRevisionCheck = ({
 	delayMs = 1_000,
 	limit = 10_000,
 }: RevisionCheckOptions = {}): RevisionCheck => {
-	const checked = new Map<string, Promise<void>>();
+	const checked = new Set<string>();
 
 	/** Asks the core its revision until it is this edge's or later, as many times again as `left`. */
 	const caughtUp = async (core: CoreRpc, left: number): Promise<void> => {
@@ -53,16 +56,11 @@ export const makeRevisionCheck = ({
 		return caughtUp(core, left - 1);
 	};
 
-	return (workspace, core, access) => {
-		const known = checked.get(workspace);
-		if (known !== undefined) return known;
-		const asked = caughtUp(core, retries);
-		if (access === null) return asked;
+	return async (workspace, core, access) => {
+		if (checked.has(workspace)) return;
+		await caughtUp(core, retries);
+		if (access === null) return;
 		if (checked.size >= limit) checked.clear();
-		checked.set(workspace, asked);
-		asked.catch(() => {
-			if (checked.get(workspace) === asked) checked.delete(workspace);
-		});
-		return asked;
+		checked.add(workspace);
 	};
 };

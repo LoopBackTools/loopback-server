@@ -113,7 +113,9 @@ Deploy the core before its edge. A core serves edges at its own revision of the 
 The edge asks each workspace's core for its `revision()` once, and a core still behind is asked
 again, three times over three seconds. It is then refused with 503 `core.retry_later` and
 `Retry-After: 5`, so the caller tries again once the deploy lands. Only a workspace a gate vouched
-for is remembered as current: one read from an upload address or ticket is asked on each call, so
+for is remembered as current, and only once its check has succeeded: a request never awaits
+another request's check still running, since a Worker may cancel it, so concurrent first calls each
+ask the core. One read from an upload address or ticket is asked on each call, so
 strangers can't fill or flush the memory. The edge never reaches a core before a call needs it, so
 `initialize`, `tools/list` and `open_inbox` work while a core updates.
 

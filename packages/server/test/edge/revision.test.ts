@@ -87,15 +87,53 @@ describe("the edge's check of its core's revision", () => {
 		expect(calls.revision).toBe(4);
 	});
 
-	it("shares one check between the first calls for a workspace that arrive together", async () => {
+	it("never awaits another call's pending check: each concurrent call asks the core itself", async () => {
+		let release: () => void = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		const calls = { revision: 0 };
+		const core = {
+			revision: async () => {
+				calls.revision += 1;
+				await gate;
+				return REVISION;
+			},
+		} as unknown as CoreRpc;
+		const ready = makeRevisionCheck({ delayMs: 0 });
+		const first = ready("w", core, VOUCHED);
+		const second = ready("w", core, VOUCHED);
+		expect(calls.revision).toBe(2);
+		release();
+		await Promise.all([first, second]);
+		// Once settled, the workspace is remembered as current.
+		await ready("w", core, VOUCHED);
+		expect(calls.revision).toBe(2);
+	});
+
+	it("remembers a success, so a later call makes no revision() call", async () => {
 		const { core, calls } = coreAnswering(REVISION);
 		const ready = makeRevisionCheck({ delayMs: 0 });
-		await Promise.all([
-			ready("w", core, VOUCHED),
-			ready("w", core, VOUCHED),
-			ready("w", core, VOUCHED),
-		]);
+		await ready("w", core, VOUCHED);
+		await ready("w", core, VOUCHED);
+		await ready("w", core, null);
 		expect(calls.revision).toBe(1);
+	});
+
+	it("does not remember a failure", async () => {
+		const calls = { revision: 0 };
+		const core = {
+			revision: async () => {
+				calls.revision += 1;
+				if (calls.revision === 1) throw new Error("core unreachable");
+				return REVISION;
+			},
+		} as unknown as CoreRpc;
+		const ready = makeRevisionCheck({ delayMs: 0 });
+		await expect(ready("w", core, VOUCHED)).rejects.toThrow("core unreachable");
+		await ready("w", core, VOUCHED);
+		await ready("w", core, VOUCHED);
+		expect(calls.revision).toBe(2);
 	});
 
 	it("remembers only a workspace a gate vouched for, so a stranger neither fills nor flushes it", async () => {
