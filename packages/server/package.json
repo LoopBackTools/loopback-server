@@ -10,12 +10,14 @@
 		"directory": "packages/server"
 	},
 	"files": [
-		"dist"
+		"dist",
+		"release.json"
 	],
 	"type": "module",
 	"exports": {
 		"./core": "./src/core/index.ts",
 		"./edge": "./src/edge/index.ts",
+		"./release": "./src/release/index.ts",
 		"./rpc": "./src/rpc.ts"
 	},
 	"publishConfig": {
@@ -28,6 +30,10 @@
 				"types": "./dist/src/edge/index.d.ts",
 				"default": "./dist/src/edge/index.js"
 			},
+			"./release": {
+				"types": "./dist/src/release/index.d.ts",
+				"default": "./dist/src/release/index.js"
+			},
 			"./rpc": {
 				"types": "./dist/src/rpc.d.ts",
 				"default": "./dist/src/rpc.js"
@@ -38,9 +44,9 @@
 	"scripts": {
 		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml",
 		"types": "cd test/core && cf workers types && cd ../edge && cf workers types",
-		"typecheck": "pnpm generate && pnpm types && tsc --noEmit && tsc --noEmit -p test/edge && tsc --noEmit -p test/arch",
+		"typecheck": "pnpm generate && pnpm types && tsc --noEmit && tsc --noEmit -p test/edge && tsc --noEmit -p test/arch && tsc --noEmit -p test/release",
 		"test": "pnpm generate && pnpm types && vitest run",
-		"build": "pnpm generate && tsc -p tsconfig.build.json"
+		"build": "pnpm generate && tsc -p tsconfig.build.json && tsc -p tsconfig.release.json"
 	},
 	"dependencies": {
 		"@effect/sql-sqlite-do": "catalog:",

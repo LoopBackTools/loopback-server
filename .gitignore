@@ -13,8 +13,10 @@ coverage/
 packages/server/src/edge/generated/
 packages/contract/openapi/
 
-# the packages' published build
+# the packages' published build, and the release `pnpm pack:release` makes of it
 packages/*/dist/
+packages/server/release.json
+/release/
 *.tsbuildinfo
 .DS_Store
 

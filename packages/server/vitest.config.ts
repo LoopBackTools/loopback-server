@@ -66,6 +66,16 @@ export default defineConfig({
 					sequence: { groupOrder: 1 },
 				},
 			},
+			// The release check reads an install from the file system, with nothing but Node.
+			{
+				test: {
+					name: "release",
+					include: ["test/release/**/*.test.ts"],
+					environment: "node",
+					// With the edge's Node tests: both take the default number of workers.
+					sequence: { groupOrder: 1 },
+				},
+			},
 			// The architecture rules read the source with the TypeScript compiler and the file system,
 			// which workerd has neither of, so they run on Node. ArchUnitTS registers its matchers on
 			// the global `expect`, so this project has globals.

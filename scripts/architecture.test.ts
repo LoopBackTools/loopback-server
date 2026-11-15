@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
  *
  * `core/` is the build every deployment shares, and each deployment owns the edge in front of it, so
  * an edge reaches the core only through `rpc.ts`, and the core knows nothing of an edge or a release.
+ * `release/` checks a deployment's install, so it depends on nothing that install holds: only Node.
  * These rules read each part's source; tests may import what they test. The core's own rules, inside
  * it, are in packages/server/test/arch.
  */
@@ -39,7 +40,7 @@ const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
 /**
  * Relative imports that are refused inside `packages/server/src`, as the folder a file is in and the
  * folders it may not reach. Each part named here must exist and hold code, so none passes by matching
- * nothing. The task that adds `release/` adds its rule here.
+ * nothing.
  */
 const SERVER_SRC = "packages/server/src";
 const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
@@ -55,7 +56,15 @@ const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
 const ALLOWED_REACH: Readonly<Record<string, readonly string[]>> = {
 	// The package's manifest, for the release the edge names in its OpenAPI document.
 	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`, "packages/server/package.json"],
+	[`${SERVER_SRC}/release`]: [],
 };
+
+/**
+ * The parts that import nothing but Node's own modules (`node:*`) and their own files. The release
+ * check reads a deployment's install, so it must not depend on anything that install holds: a
+ * package it imports could be the one that drifted, and the check would run it to find out.
+ */
+const NODE_ONLY: readonly string[] = [`${SERVER_SRC}/release`];
 
 /** Every relative import in `folder` that resolves outside it and outside `allowed`, as `"<file> imports <specifier>"`. */
 const strays = async (folder: string, allowed: readonly string[]) => {
@@ -166,6 +175,19 @@ const cyclesIn = async (folder: string): Promise<string[][]> => {
 	return cycles;
 };
 
+/** Every module a part imports that is neither one of Node's own nor one of its files, as `"<file> imports <module>"`. */
+const beyondNode = async (part: string) => {
+	const found: string[] = [];
+	for (const file of await filesIn(part)) {
+		for (const specifier of await importsOf(file)) {
+			if (!specifier.startsWith(".") && !specifier.startsWith("node:")) {
+				found.push(`${file} imports ${specifier}`);
+			}
+		}
+	}
+	return found;
+};
+
 /** Every relative import in `folder` that leads into one of `forbidden`, as `"<file> imports <specifier>"`. */
 const reaches = async (folder: string, forbidden: readonly string[]) => {
 	const found: string[] = [];
@@ -185,9 +207,12 @@ describe("the workspace's dependencies", () => {
 	// A rule over a folder that does not exist passes by matching nothing: a renamed folder would
 	// disarm it without a word. So each must exist, and hold code.
 	it.each([
-		...Object.keys(ALLOWED),
-		...Object.keys(FORBIDDEN_REACH),
-		...Object.keys(ALLOWED_REACH),
+		...new Set([
+			...Object.keys(ALLOWED),
+			...Object.keys(FORBIDDEN_REACH),
+			...Object.keys(ALLOWED_REACH),
+			...NODE_ONLY,
+		]),
 	])("include %s, with code in it", async (part) => {
 		expect((await filesIn(part)).length).toBeGreaterThan(0);
 	});
@@ -212,6 +237,10 @@ describe("the workspace's dependencies", () => {
 			expect(await strays(folder, allowed)).toEqual([]);
 		},
 	);
+
+	it.each(NODE_ONLY)("let %s import nothing but Node's own modules", async (part) => {
+		expect(await beyondNode(part)).toEqual([]);
+	});
 
 	it.each(["packages/client/src"])("have no import cycles in %s", async (folder) => {
 		expect(await cyclesIn(folder)).toEqual([]);

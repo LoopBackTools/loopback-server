@@ -1,0 +1,10 @@
+{
+	"extends": "./tsconfig.build.json",
+	"compilerOptions": {
+		"types": ["node"]
+	},
+	// The release check reads an install with Node, never in a Worker, so it is built with Node's
+	// types, apart from the rest of `src`, into the same `dist`.
+	"include": ["src/release"],
+	"exclude": []
+}

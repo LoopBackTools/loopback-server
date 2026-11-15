@@ -1,0 +1,10 @@
+{
+	"extends": "../../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024"],
+		"types": ["node"]
+	},
+	// The release check reads an install with Node, never in a Worker, so it and its tests are checked
+	// with Node's types, apart from the rest of the package.
+	"include": [".", "../../src/release"]
+}

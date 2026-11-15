@@ -9,7 +9,8 @@
 		"allowUnreachableCode": null
 	},
 	"include": ["src", "test/core", "test/core/.cloudflare/types"],
-	// The architecture rules run on Node, and the edge's tests in a Worker of their own: each is
-	// checked with its own types by its own tsconfig.
-	"exclude": ["test/arch", "test/edge"]
+	// The architecture rules and the release check run on Node, and the edge's tests in a Worker of
+	// their own: each is checked with its own types by its own tsconfig, and the release check is
+	// built by tsconfig.release.json.
+	"exclude": ["test/arch", "test/edge", "test/release", "src/release"]
 }
