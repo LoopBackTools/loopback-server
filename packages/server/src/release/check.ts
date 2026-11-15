@@ -171,21 +171,41 @@ const storeFolders = async (store: string) => {
 /** The real path of a folder, or the path itself when there is nothing there. */
 const real = (path: string) => (existsSync(path) ? realpathSync(path) : path);
 
+/** Where pnpm records the packages of the workspace it installed, from the install's root. */
+const WORKSPACE_STATE = "node_modules/.pnpm-workspace-state-v1.json";
+
+/**
+ * The absolute paths of the packages pnpm recorded installing, or `undefined` when the record is
+ * missing, unreadable, or not in the shape read here: `projects`, keyed by absolute path.
+ */
+const recordedProjects = (root: string) => {
+	try {
+		const { projects } = JSON.parse(readFileSync(join(root, WORKSPACE_STATE), "utf8")) as {
+			projects?: unknown;
+		};
+		if (!isObject(projects)) return undefined;
+		const paths = Object.keys(projects);
+		return paths.length > 0 && paths.every((path) => isAbsolute(path)) ? paths : undefined;
+	} catch {
+		return undefined;
+	}
+};
+
 /**
  * The folders whose `node_modules` pnpm links packages into: the root, and each package of its
- * workspace, which pnpm records by its absolute path in `node_modules/.pnpm-workspace-state-v1.json`.
- * Without that record, the root alone.
+ * workspace, as pnpm recorded them. A root with a `pnpm-workspace.yaml` must have that record, so
+ * that a workspace's packages are never left unchecked without a word: `unrecorded` says it has not.
+ * Any other root is the one folder.
  */
 const importersOf = (root: string) => {
-	const state = join(root, "node_modules", ".pnpm-workspace-state-v1.json");
-	const recorded: unknown = existsSync(state)
-		? (JSON.parse(readFileSync(state, "utf8")) as { projects?: unknown }).projects
-		: undefined;
-	const projects = isObject(recorded)
-		? Object.keys(recorded).filter((path) => isAbsolute(path))
-		: [];
-	const others = projects.filter((path) => existsSync(path)).map((path) => realpathSync(path));
-	return [...new Set([real(root), ...others.toSorted()])];
+	const projects = recordedProjects(root);
+	const others = (projects ?? [])
+		.filter((path) => existsSync(path))
+		.map((path) => realpathSync(path));
+	return {
+		importers: [...new Set([real(root), ...others.toSorted()])],
+		unrecorded: projects === undefined && existsSync(join(root, "pnpm-workspace.yaml")),
+	};
 };
 
 /** What the check knows of the install it reads. */
@@ -366,7 +386,12 @@ export const checkRelease = async (
 	);
 	// What the deployment itself imports: the links in the root's node_modules, and in each of its
 	// workspace's packages', each to an installed copy of the release.
-	const importers = importersOf(root);
+	const { importers, unrecorded } = importersOf(root);
+	const workspace = unrecorded
+		? [
+				`the workspace's packages can't be found: ${WORKSPACE_STATE} is missing or unreadable (run pnpm install)`,
+			]
+		: [];
 	const links = importers.flatMap((importer) =>
 		RELEASED.flatMap((name) => {
 			const at = join(importer, "node_modules", name);
@@ -383,5 +408,5 @@ export const checkRelease = async (
 			? [`${name} is installed: it is superseded by ${RELEASED[at]}`]
 			: [],
 	);
-	return [...pinned, ...released.flat(), ...links, ...superseded];
+	return [...pinned, ...released.flat(), ...workspace, ...links, ...superseded];
 };

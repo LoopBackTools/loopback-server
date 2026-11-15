@@ -327,6 +327,7 @@ describe("the check that an install is the release", () => {
 	it("a workspace package's link to a released package outside the store is named", async () => {
 		await installRelease();
 		const app = join(root, "packages", "app");
+		await writeFile(join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
 		// pnpm records the workspace's packages, by their folders, in the root's node_modules.
 		await writeFile(
 			join(root, "node_modules", ".pnpm-workspace-state-v1.json"),
@@ -337,6 +338,27 @@ describe("the check that an install is the release", () => {
 		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
 			`packages/app/node_modules/${CLIENT} resolves to fork/client, not an installed copy of the release`,
 		]);
+	});
+
+	it.each([
+		["missing", undefined],
+		["unreadable", "{"],
+		["in another shape", JSON.stringify({ projects: { "packages/app": { name: "app" } } })],
+	])("a workspace whose record of its packages is %s is named", async (_, record) => {
+		await installRelease();
+		await writeFile(join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
+		if (record !== undefined) {
+			await writeFile(join(root, "node_modules", ".pnpm-workspace-state-v1.json"), record);
+		}
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			"the workspace's packages can't be found: node_modules/.pnpm-workspace-state-v1.json is missing or unreadable (run pnpm install)",
+		]);
+	});
+
+	it("a root that is no workspace needs no record of its packages", async () => {
+		await installRelease();
+		await rm(join(root, "node_modules", ".pnpm-workspace-state-v1.json"), { force: true });
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([]);
 	});
 
 	it("a superseded package linked from the workspace is named", async () => {
