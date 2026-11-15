@@ -76,9 +76,10 @@ and `revision()` says which it speaks.
 ```ts
 import { checkReleases, readRelease, releaseOf } from "@loopbacktools/server/release";
 
+// `root` is the install's root; `app` is the folder of a package that depends on the carrier.
 const violations = await checkReleases(root, [
 	{ release: readRelease(), pin: { version, commit, manifest } },
-	{ release: releaseOf(root, "@loopbacktools/app"), pin: uiPin },
+	{ release: releaseOf(app, "@loopbacktools/app"), pin: uiPin },
 ]);
 ```
 

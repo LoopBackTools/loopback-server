@@ -246,6 +246,9 @@ Its limits:
 - a fork hidden in a nested folder, or under another letter case, by a dependency;
 - bundler and runtime aliasing: wrangler, esbuild or vite `alias`, tsconfig `paths`, loaders;
 - a `link:` folder's own `node_modules`;
+- a fork that the deployment declares as a workspace project of its own, when the call leaves out
+  the line it forks: pnpm records it as a project, so it is the workspace's own. Passing every line
+  catches it;
 - a dependency whose install script writes into its own folder.
 
 ### Running it from a deployment's test

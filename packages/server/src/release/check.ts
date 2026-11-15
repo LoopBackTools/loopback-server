@@ -282,7 +282,8 @@ const WORKSPACE_STATE = "node_modules/.pnpm-workspace-state-v1.json";
 /**
  * The real paths of the packages pnpm recorded installing, or `undefined` when the record is
  * missing, unreadable, not in the shape read here (`projects`, keyed by absolute path), or out of
- * date: a record pnpm wrote for this workspace names its root, and every package it names is there.
+ * date: a record pnpm wrote for this workspace names its root, every package it names is there, and none
+ * is inside a `node_modules`.
  * One naming folders that are gone is from before the workspace moved, or from another workspace.
  */
 const recordedProjects = (root: string) => {
@@ -294,6 +295,9 @@ const recordedProjects = (root: string) => {
 		const paths = Object.keys(projects);
 		if (!paths.every((path) => isAbsolute(path) && existsSync(path))) return undefined;
 		const folders = paths.map((path) => realpathSync(path));
+		// pnpm never records a project inside a `node_modules`: a record that does is not pnpm's, and
+		// would exempt a store folder from the check.
+		if (folders.some((folder) => folder.split(sep).includes("node_modules"))) return undefined;
 		return folders.includes(real(root)) ? folders : undefined;
 	} catch {
 		return undefined;

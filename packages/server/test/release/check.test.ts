@@ -551,6 +551,10 @@ describe("the check that an install is the release", () => {
 				JSON.stringify({ projects: { [`${at}-before`]: {}, [`${at}-before/packages/app`]: {} } }),
 		],
 		[
+			"listing a folder inside node_modules as a package",
+			(at) => JSON.stringify({ projects: { [at]: {}, [join(at, "node_modules", ".pnpm")]: {} } }),
+		],
+		[
 			"without the workspace's root",
 			(at) => JSON.stringify({ projects: { [join(at, "packages", "app")]: {} } }),
 		],
