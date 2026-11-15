@@ -23,6 +23,21 @@ export interface Release {
 	readonly packages: readonly ReleasedPackage[];
 	/** Each peer the packages declare, to the exact version the release was tested with. */
 	readonly peers: Readonly<Record<string, string>>;
+	/**
+	 * Each package the released packages depend on directly, other than one another, to the exact
+	 * version the release was tested with.
+	 */
+	readonly dependencies: Readonly<Record<string, string>>;
+}
+
+/**
+ * The release a deployment runs, which it names in its own code: the version it depends on, and the
+ * commit that version was packed from. A fork packed the same way carries a manifest its own files
+ * match, so the installed manifest is held to the deployment's pin.
+ */
+export interface Pin {
+	readonly version: string;
+	readonly commit: string;
 }
 
 /** The packages these replaced. Each is replaced by the released package at the same place in `RELEASED`. */
@@ -52,7 +67,8 @@ const isRelease = (value: unknown): value is Release =>
 			RELEASED.some((name) => name === entry["name"]) &&
 			isStrings(entry["files"]),
 	) &&
-	isStrings(value["peers"]);
+	isStrings(value["peers"]) &&
+	isStrings(value["dependencies"]);
 
 /** The release whose manifest is in `folder`. */
 export const releaseIn = (folder: string): Release => {
@@ -145,6 +161,7 @@ const storeFolders = async (store: string) => {
 
 interface Manifest {
 	readonly version?: unknown;
+	readonly dependencies?: Readonly<Record<string, string>>;
 	readonly peerDependencies?: Readonly<Record<string, string>>;
 	readonly peerDependenciesMeta?: Readonly<Record<string, { readonly optional?: boolean }>>;
 }
@@ -184,27 +201,55 @@ const differences = async (
 		else if (digest !== expected) found.push(`${label}: ${path} differs from the release`);
 	}
 
-	for (const peer of Object.keys(manifest.peerDependencies ?? {}).toSorted()) {
-		const tested = release.peers[peer];
-		const testedWith =
-			tested === undefined
-				? "the release was not tested with it"
-				: `the release was tested with ${tested}`;
-		const version = resolvedVersion(copy.folder, peer);
-		if (version === undefined) {
-			// An optional peer the install leaves out is code that never runs.
-			if (manifest.peerDependenciesMeta?.[peer]?.optional !== true) {
-				found.push(`${label}: ${peer} does not resolve, ${testedWith}`);
-			}
-		} else if (version !== tested) {
-			found.push(`${label}: ${peer} resolves to ${version}, ${testedWith}`);
-		}
-	}
+	// An optional peer the install leaves out is code that never runs.
+	const optional = (peer: string) => manifest.peerDependenciesMeta?.[peer]?.optional === true;
+	const peers = Object.keys(manifest.peerDependencies ?? {});
+	found.push(...resolutions(copy, label, peers, release.peers, optional));
+	// The released packages depend on one another at the release's version, and their files are
+	// checked as their own copies.
+	const dependencies = Object.keys(manifest.dependencies ?? {}).filter(
+		(name) => !RELEASED.some((sibling) => sibling === name),
+	);
+	found.push(...resolutions(copy, label, dependencies, release.dependencies, () => false));
 	return found;
 };
 
-/** Every way the install under `root` differs from the release; empty when it is the release. */
-export const checkRelease = async (root: string, release: Release): Promise<readonly string[]> => {
+/** How each of `names` resolves from a copy, where it is not the version the release was tested with. */
+const resolutions = (
+	copy: Copy,
+	label: string,
+	names: readonly string[],
+	tested: Readonly<Record<string, string>>,
+	optional: (name: string) => boolean,
+) =>
+	names.toSorted().flatMap((name) => {
+		const expected = tested[name];
+		const testedWith =
+			expected === undefined
+				? "the release was not tested with it"
+				: `the release was tested with ${expected}`;
+		const version = resolvedVersion(copy.folder, name);
+		if (version === undefined) {
+			return optional(name) ? [] : [`${label}: ${name} does not resolve, ${testedWith}`];
+		}
+		return version === expected ? [] : [`${label}: ${name} resolves to ${version}, ${testedWith}`];
+	});
+
+/**
+ * Every way the install under `root` differs from the release it carries, and that release from the
+ * one the deployment pins; empty when the install is the pinned release.
+ */
+export const checkRelease = async (
+	root: string,
+	release: Release,
+	pin: Pin,
+): Promise<readonly string[]> => {
+	const pinned =
+		release.version === pin.version && release.commit === pin.commit
+			? []
+			: [
+					`the installed release is ${release.version} at ${release.commit}, but this deployment pins ${pin.version} at ${pin.commit}`,
+				];
 	const store = join(root, "node_modules", ".pnpm");
 	const dirs = await storeFolders(store);
 	const released = await Promise.all(
@@ -222,5 +267,5 @@ export const checkRelease = async (root: string, release: Release): Promise<read
 			? [`${name} is installed: it is superseded by ${RELEASED[at]}`]
 			: [],
 	);
-	return [...released.flat(), ...superseded];
+	return [...pinned, ...released.flat(), ...superseded];
 };

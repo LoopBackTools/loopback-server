@@ -50,6 +50,7 @@ class Refusal extends Error {}
 interface Manifest {
 	readonly version: string;
 	readonly files: readonly string[];
+	readonly dependencies?: Readonly<Record<string, string>>;
 	readonly peerDependencies?: Readonly<Record<string, string>>;
 }
 
@@ -85,6 +86,31 @@ const contentsOf = async (tarball: string, scratch: string) => {
 	const into = mkdtempSync(join(scratch, "unpacked-"));
 	run("tar", ["-xzf", tarball, "-C", into]);
 	return filesOf(join(into, "package"));
+};
+
+/**
+ * Each package the released packages name in a field of their manifests, at the version this
+ * workspace installs for them, which is the one their tests ran against.
+ */
+const testedVersions = (
+	field: (name: Name) => Readonly<Record<string, string>> | undefined,
+	what: string,
+	include: (name: string) => boolean = () => true,
+) => {
+	const versions: Record<string, string> = {};
+	for (const name of RELEASED) {
+		for (const named of Object.keys(field(name) ?? {}).filter(include)) {
+			const resolved = resolvedVersion(join(root, FOLDERS[name]), named);
+			if (resolved === undefined) {
+				throw new Refusal(`${named}, ${what} of ${name}, is not installed in this workspace`);
+			}
+			if (versions[named] !== undefined && versions[named] !== resolved) {
+				throw new Refusal(`${named} resolves to both ${versions[named]} and ${resolved} here`);
+			}
+			versions[named] = resolved;
+		}
+	}
+	return Object.fromEntries(Object.entries(versions).toSorted(byKey));
 };
 
 const packRelease = async (scratch: string) => {
@@ -142,26 +168,17 @@ const packRelease = async (scratch: string) => {
 		}),
 	);
 
-	// Each peer at the version this workspace installs, which is the one its tests ran against.
-	const peers: Record<string, string> = {};
-	for (const name of RELEASED) {
-		for (const peer of Object.keys(manifestOf(name).peerDependencies ?? {})) {
-			const resolved = resolvedVersion(join(root, FOLDERS[name]), peer);
-			if (resolved === undefined) {
-				throw new Refusal(`${peer}, a peer of ${name}, is not installed in this workspace`);
-			}
-			if (peers[peer] !== undefined && peers[peer] !== resolved) {
-				throw new Refusal(`${peer} resolves to both ${peers[peer]} and ${resolved} here`);
-			}
-			peers[peer] = resolved;
-		}
-	}
-
 	const release: Release = {
 		version,
 		commit,
 		packages,
-		peers: Object.fromEntries(Object.entries(peers).toSorted(byKey)),
+		peers: testedVersions((name) => manifestOf(name).peerDependencies, "a peer"),
+		// The released packages depend on one another at the release's version, and are hashed.
+		dependencies: testedVersions(
+			(name) => manifestOf(name).dependencies,
+			"a dependency",
+			(dependency) => !RELEASED.some((released) => released === dependency),
+		),
 	};
 	const manifest = `${JSON.stringify(release, null, "\t")}\n`;
 	writeFileSync(join(root, FOLDERS["@loopbacktools/server"], RELEASE_FILE), manifest);
@@ -183,8 +200,12 @@ const packRelease = async (scratch: string) => {
 	for (const entry of packages) {
 		console.log(`  ${entry.name}: ${Object.keys(entry.files).length} files`);
 	}
-	const tested = Object.entries(release.peers).map(([peer, at]) => `${peer}@${at}`);
-	console.log(`Tested with ${tested.join(", ")}.`);
+	const listed = (tested: Readonly<Record<string, string>>) =>
+		Object.entries(tested)
+			.map(([name, at]) => `${name}@${at}`)
+			.join(", ");
+	console.log(`Peers tested with: ${listed(release.peers)}.`);
+	console.log(`Dependencies tested with: ${listed(release.dependencies)}.`);
 };
 
 const scratch = mkdtempSync(join(tmpdir(), "pack-release-"));
