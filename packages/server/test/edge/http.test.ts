@@ -371,6 +371,26 @@ describe("a deployment's ports", () => {
 			headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },
 		});
 		expect(events.status).toBe(429);
+		const mcp = await fetchEdge(
+			`${ORIGIN}/mcp`,
+			{
+				method: "POST",
+				headers: {
+					Authorization: `Bearer ${TOKENS.owner}`,
+					"Content-Type": "application/json",
+					Accept: "application/json, text/event-stream",
+				},
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					id: 1,
+					method: "tools/call",
+					params: { name: "ask_question", arguments: { question: "Admit me?", project: "t" } },
+				}),
+			},
+			edge,
+		);
+		expect(mcp.status).toBe(429);
+		expect(await mcp.json()).toEqual({ code: "rate_limited", message: "Slow down." });
 		expect(calls).toEqual([]);
 	});
 
@@ -554,11 +574,19 @@ describe("a JWT-gated deployment", () => {
 
 	it("refuses a request without a token, pointing MCP clients at its resource metadata", async () => {
 		const { edge } = await jwtDeployment();
-		const response = await api("/whoami", { edge, token: null });
-		expect(response.status).toBe(401);
-		expect(response.headers.get("WWW-Authenticate")).toBe(
-			`Bearer realm="loopback", resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`,
-		);
+		for (const response of [
+			await api("/whoami", { edge, token: null }),
+			await fetchEdge(
+				AUDIENCE,
+				{ method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" },
+				edge,
+			),
+		]) {
+			expect(response.status, response.url).toBe(401);
+			expect(response.headers.get("WWW-Authenticate"), response.url).toBe(
+				`Bearer realm="loopback", resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`,
+			);
+		}
 	});
 
 	it("keeps each space's asks, files and events to the tokens that name it", async () => {

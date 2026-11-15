@@ -1,5 +1,6 @@
 import type { Caller, CoreRpc } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
+import { makeMcp } from "./mcp/server.ts";
 import type {
 	Access,
 	Admit,
@@ -46,18 +47,26 @@ export interface Deployment {
 	readonly meter: Meter | undefined;
 	/** Whether a workspace's core speaks this edge's revision, asked once per workspace. */
 	readonly checkRevision: (workspace: string, core: CoreRpc) => Promise<void>;
+	/** The MCP endpoint, for this deployment's budgets: serves a request the gate let in. */
+	readonly mcp: ReturnType<typeof makeMcp>;
 }
 
-/** Reads each of a deployment's ports from an environment, once. */
-export const deploymentFrom = <E extends EdgeEnv>(ports: EdgePorts<E>, env: E): Deployment => ({
-	gate: ports.gate(env),
-	cores: ports.cores(env),
-	budgets: ports.budgets(env),
-	inbox: ports.inbox(env),
-	admit: ports.admit?.(env),
-	meter: ports.meter?.(env),
-	checkRevision: makeRevisionCheck(),
-});
+/** Reads each of a deployment's ports from an environment, once, and builds what they shape. */
+export const deploymentFrom = <E extends EdgeEnv>(ports: EdgePorts<E>, env: E): Deployment => {
+	const gate = ports.gate(env);
+	const cores = ports.cores(env);
+	const budgets = ports.budgets(env);
+	return {
+		gate,
+		cores,
+		budgets,
+		inbox: ports.inbox(env),
+		admit: ports.admit?.(env),
+		meter: ports.meter?.(env),
+		checkRevision: makeRevisionCheck(),
+		mcp: makeMcp(budgets),
+	};
+};
 
 /** Who an upload is from: no one the edge knows. The URL is the credential, and the core checks it. */
 export const ANONYMOUS: Caller = { space: "", actor: { id: "anonymous" } };

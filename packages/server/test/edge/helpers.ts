@@ -1,4 +1,5 @@
 import type { Ask, Reply } from "@loopbacktools/contract";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import type { Core } from "../../src/core/index.ts";
@@ -61,6 +62,40 @@ export const json = (body: unknown, method = "POST") => ({
 /** The person replies to an ask through the API, as the inbox does. */
 export const reply = (askId: string, body: Reply, token: string = TOKENS.owner) =>
 	api(`/asks/${askId}/reply`, { ...json(body), token });
+
+/** Clients speak either protocol era: the 2025 handshake, or 2026-07-28 with a per-request envelope. */
+export type Era = "legacy" | "auto";
+
+/**
+ * An MCP client connected to an edge's `/mcp`, as an agent connects: the test Worker's own, or
+ * another deployment's.
+ */
+export const connect = async (
+	options: {
+		readonly token?: string;
+		readonly mode?: Era;
+		readonly name?: string;
+		readonly edge?: Edge;
+	} = {},
+) => {
+	const client = new Client(
+		{ name: options.name ?? "loopback-test", version: "1.0.0" },
+		{ versionNegotiation: { mode: options.mode ?? "auto" } },
+	);
+	await client.connect(
+		new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
+			fetch: (url, init) => fetchEdge(String(url), init, options.edge),
+			requestInit: { headers: { Authorization: `Bearer ${options.token ?? TOKENS.owner}` } },
+		}),
+	);
+	return client;
+};
+
+/** The text a tool answered with, its blocks joined. */
+export const textOf = (result: { readonly content?: unknown }) =>
+	Array.isArray(result.content)
+		? result.content.map((part: { readonly text?: string }) => part.text ?? "").join("\n")
+		: "";
 
 /** The open ask in the owner's space matching `test`, once it appears. */
 export const opened = async (

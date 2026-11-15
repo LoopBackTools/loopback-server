@@ -145,9 +145,9 @@ const deps: RouteDeps<AppEnv, EdgeCall> = {
 };
 
 /**
- * The edge's surface: the contract's routes, the event socket, and the documents that describe
- * them, each in front of the workspace's core. Built once; each request is served from the
- * deployment its environment reads as.
+ * The edge's surface: the contract's routes, the event socket, the MCP endpoint agents connect to,
+ * and the documents that describe them, each in front of the workspace's core. Built once; each
+ * request is served from the deployment its environment reads as.
  */
 export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	const app = new Hono<AppEnv>({ router: new RegExpRouter() });
@@ -248,6 +248,17 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		const core = await call.core(admitted.success.access.workspace);
 		const issued = await core.EventTickets_issue(call.caller, {});
 		return forwardUpgrade(core, c.req.raw, issued.body.ticket);
+	});
+
+	// The agent's tools, over MCP, for a caller the gate and then the deployment let in.
+	app.all("/mcp", async (c) => {
+		const admitted = await authenticate(c);
+		if (Result.isFailure(admitted)) return admitted.failure;
+		const refused = await admit(c, admitted.success);
+		if (refused !== undefined) return refused;
+		return c
+			.get("deployment")
+			.mcp(c.req.raw, { ...callOf(c, admitted.success), access: admitted.success.access });
 	});
 
 	// A revision 2 upload address, `/uploads/<spaceId>/<token>`, names no workspace. It is read as the

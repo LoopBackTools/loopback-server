@@ -36,6 +36,7 @@ export default defineConfig({
 					name: "edge-workers",
 					include: [
 						"test/edge/http.test.ts",
+						"test/edge/mcp.test.ts",
 						"test/edge/routing.test.ts",
 						"test/edge/sockets.test.ts",
 					],
@@ -54,6 +55,7 @@ export default defineConfig({
 					exclude: [
 						"test/edge/gates.test.ts",
 						"test/edge/http.test.ts",
+						"test/edge/mcp.test.ts",
 						"test/edge/routing.test.ts",
 						"test/edge/sockets.test.ts",
 					],

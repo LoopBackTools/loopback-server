@@ -1,0 +1,269 @@
+import {
+	type AuthInfo,
+	createMcpHandler,
+	McpServer,
+	type RegisteredTool,
+	type ServerContext,
+	type StandardSchemaWithJSON,
+	type ToolCallback,
+} from "@modelcontextprotocol/server";
+import { z } from "zod";
+import type { CoreRpc, Wait } from "../../rpc.ts";
+import { AGENT_OPERATIONS, type AgentCaller } from "../agent.ts";
+import { type Budgets, waitFor } from "../budgets.ts";
+import type { EdgeCall } from "../call.ts";
+import { registerTools, type ToolCall } from "../generated/mcp.gen.ts";
+import type { ToolDeps } from "../generated/mcp-runtime.gen.ts";
+import { INSTRUCTIONS } from "../instructions.ts";
+import type { Access } from "../ports.ts";
+import { incident, notConfigured, retryLater } from "../run.ts";
+import { VERSION } from "../version.ts";
+
+/** How a schema is turned into JSON Schema, and what it is asked with. */
+type Converter = StandardSchemaWithJSON["~standard"]["jsonSchema"];
+type ConversionOptions = Parameters<Converter["input"]>[0];
+
+/** A JSON Schema, and everything in it, frozen: what one reader is handed, the next is too. */
+const frozen = <T>(value: T): T => {
+	if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+		Object.freeze(value);
+		for (const inner of Object.values(value)) frozen(inner);
+	}
+	return value;
+};
+
+/**
+ * Each schema's stand-in, by the schema it stands in for. The generated tools pass the same schema
+ * objects to every server, so a stand-in made for the first server serves every server after it in
+ * the isolate, and goes when its schema does.
+ */
+const STAND_INS = new WeakMap<StandardSchemaWithJSON, StandardSchemaWithJSON>();
+
+/** Whether the server would convert `schema` through its own `~standard.jsonSchema`. */
+const convertible = (schema: unknown): schema is StandardSchemaWithJSON => {
+	if (schema === null || (typeof schema !== "object" && typeof schema !== "function")) {
+		return false;
+	}
+	if (!("~standard" in schema)) return false;
+	const standard = schema["~standard"];
+	return (
+		typeof standard === "object" &&
+		standard !== null &&
+		"validate" in standard &&
+		typeof standard.validate === "function" &&
+		"jsonSchema" in standard &&
+		typeof standard.jsonSchema === "object" &&
+		standard.jsonSchema !== null
+	);
+};
+
+/**
+ * A Standard Schema that is `schema` in every way but one: its JSON Schema, for each direction and
+ * target, is worked out the first time it is asked for and kept, frozen. Validation is the schema's
+ * own, and so are its vendor and version. Options other than the target, which the SDK never
+ * passes, go straight to the schema, since what they change can't be told apart here.
+ *
+ * Anything else the server is handed, such as a raw shape of fields or a schema that can't give its
+ * own JSON Schema, is left as it is, for the server to wrap, convert or refuse as it always has.
+ */
+const standInFor = <S extends StandardSchemaWithJSON | undefined>(schema: S): S => {
+	if (!convertible(schema)) return schema;
+	const known = STAND_INS.get(schema);
+	// The stand-in for an `S` is made only here, from that `S`.
+	if (known !== undefined) return known as S;
+	const converted = new Map<string, Record<string, unknown>>();
+	const convert =
+		(io: keyof Converter) =>
+		(options: ConversionOptions): Record<string, unknown> => {
+			if (options.libraryOptions !== undefined) return schema["~standard"].jsonSchema[io](options);
+			const key = `${io} ${options.target}`;
+			let json = converted.get(key);
+			if (json === undefined) {
+				json = frozen(schema["~standard"].jsonSchema[io](options));
+				converted.set(key, json);
+			}
+			return json;
+		};
+	const standIn: StandardSchemaWithJSON = {
+		"~standard": {
+			version: schema["~standard"].version,
+			vendor: schema["~standard"].vendor,
+			validate: (value, options) => schema["~standard"].validate(value, options),
+			jsonSchema: { input: convert("input"), output: convert("output") },
+		},
+	};
+	STAND_INS.set(schema, standIn);
+	// The server reads nothing of a tool's schema but `~standard`, which the stand-in carries in full.
+	return standIn as S;
+};
+
+/** A tool's registration as `McpServer.registerTool` takes it: the SDK's own, with Standard Schemas. */
+type ToolConfig<InputArgs, OutputArgs> = Omit<
+	Parameters<McpServer["registerTool"]>[1],
+	"inputSchema" | "outputSchema"
+> & { inputSchema?: InputArgs; outputSchema?: OutputArgs };
+
+/**
+ * The MCP server the edge builds for each request, as the SDK requires, which converts each tool's
+ * schemas to JSON Schema once per isolate rather than once per request.
+ *
+ * `McpServer` converts a tool's input and output schemas each time it lists them, and keeps the
+ * result only for the life of the server, which here is one request: every `tools/list` would
+ * convert all seven tools' schemas again, on CPU a request is billed for. So each schema is
+ * registered as its stand-in, which converts once and keeps the result for every server after.
+ *
+ * This is the memo the tool emitter is to make itself (item 8 of the feedback on it). When the
+ * emitted schemas carry their own, this override is deleted, and the edge builds a plain `McpServer`.
+ */
+export class LoopbackMcpServer extends McpServer {
+	override registerTool<
+		OutputArgs extends StandardSchemaWithJSON,
+		InputArgs extends StandardSchemaWithJSON | undefined = undefined,
+	>(
+		name: string,
+		config: ToolConfig<InputArgs, OutputArgs>,
+		cb: ToolCallback<InputArgs>,
+	): RegisteredTool {
+		return super.registerTool<OutputArgs, InputArgs>(
+			name,
+			{
+				...config,
+				...(config.inputSchema === undefined
+					? {}
+					: { inputSchema: standInFor(config.inputSchema) }),
+				...(config.outputSchema === undefined
+					? {}
+					: { outputSchema: standInFor(config.outputSchema) }),
+			},
+			cb,
+		);
+	}
+}
+
+/** One `/mcp` request, as the gate let it in: its call, and its workspace's core. */
+interface McpRequest {
+	readonly call: EdgeCall & { readonly access: Access };
+	readonly core: CoreRpc;
+}
+
+const clientInfoSchema = z.object({ name: z.string(), version: z.string().optional() });
+
+/** The MCP client that sent this request, when the request says. */
+const clientOf = (context: ServerContext): string | undefined => {
+	const envelope: Record<string, unknown> = context.mcpReq.envelope ?? {};
+	const meta: Record<string, unknown> = context.mcpReq._meta ?? {};
+	const parsed = clientInfoSchema.safeParse(
+		envelope["io.modelcontextprotocol/clientInfo"] ?? meta["io.modelcontextprotocol/clientInfo"],
+	);
+	if (!parsed.success) return undefined;
+	return parsed.data.version === undefined
+		? parsed.data.name
+		: `${parsed.data.name} ${parsed.data.version}`;
+};
+
+/**
+ * How long a tool call waits for the person, and how the core tells its client it is alive: a
+ * progress notification every lap, which keeps the client's idle timer from giving up on a long wait.
+ * The wait ends before the caller's credential does. Once the client has gone, the next lap rejects,
+ * and the core stops waiting.
+ */
+const waitOf = (context: ServerContext, budgets: Budgets, expiresAt: number): Wait => ({
+	budgetMs: waitFor(budgets, expiresAt),
+	keepAliveMs: budgets.keepAliveMs,
+	progress: async (step) => {
+		if (context.mcpReq.signal.aborted) throw new Error("The agent stopped waiting.");
+		const progressToken = context.mcpReq._meta?.progressToken;
+		if (progressToken === undefined) return;
+		await context.mcpReq.notify({
+			method: "notifications/progress",
+			params: { progressToken, progress: step, message: "Waiting for the person to reply" },
+		});
+	},
+});
+
+/**
+ * A call that failed tells the agent what to do when a setting is the cause, or when the workspace's
+ * core is being made or updated and calling again is safe; otherwise only the incident to quote,
+ * logged under the request's id: never Loopback's internals.
+ */
+const failedFor =
+	(requestId: string) =>
+	(error: unknown): never => {
+		const told = notConfigured(error) ?? retryLater(error);
+		throw new Error(told === undefined ? incident(error, requestId) : told.message);
+	};
+
+/** One tool call, from the request it came in and what the client said with it. */
+const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets): AgentCaller => {
+	const { call, core } = request;
+	const client = clientOf(context);
+	return {
+		access: call.access,
+		caller: call.caller,
+		core,
+		origin: call.origin,
+		inbox: call.inbox,
+		...(client === undefined ? {} : { client }),
+		wait: waitOf(context, budgets, call.expiresAt),
+		failed: failedFor(call.requestId),
+	};
+};
+
+/** The tools' handlers, the same object for every server: each call brings its caller. */
+const handlers = () => AGENT_OPERATIONS;
+
+/**
+ * The server for one request: the contract's agent operations, as the tools generated from it. The
+ * gate has let the caller in, and every tool is open to everyone it lets in.
+ */
+const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
+	const server = new LoopbackMcpServer(
+		{ name: "loopback", version: VERSION },
+		{ instructions: INSTRUCTIONS },
+	);
+	// Loopback's tools never change, and it publishes nothing else, so a client's
+	// `subscriptions/listen` is acknowledged and closed at once rather than held open for hours.
+	// Declared before the first tool: the SDK fills in `listChanged: true` only when it is unset.
+	server.server.registerCapabilities({ tools: { listChanged: false } });
+	const deps: ToolDeps<AgentCaller, ToolCall> = {
+		permits: () => true,
+		context: (context) => agentOf(request, context, budgets),
+		noContext: () => ({
+			content: [{ type: "text", text: "A bearer token is required." }],
+			isError: true,
+		}),
+	};
+	registerTools(server, handlers, deps);
+	return server;
+};
+
+/**
+ * The MCP endpoint, for a deployment's budgets: built once for each environment, by the deployment
+ * that environment reads as. Each request is served by a server built for it, and who the gate let
+ * in reaches that server through the `authInfo` the SDK passes along untouched. The workspace's core
+ * is found before the request is served, so a deployment that can't reach it answers as it does on
+ * every other route.
+ */
+export const makeMcp = (budgets: Budgets) => {
+	const requests = new WeakMap<AuthInfo, McpRequest>();
+	const handler = createMcpHandler(
+		(context) => {
+			const request = context.authInfo === undefined ? undefined : requests.get(context.authInfo);
+			if (request === undefined) {
+				throw new Error("An MCP request reached the server without access.");
+			}
+			return serverFor(request, budgets);
+		},
+		// Always stream, so a long wait starts its response at once and keep-alive frames flow.
+		{ responseMode: "sse", keepAliveMs: budgets.keepAliveMs },
+	);
+	return async (
+		request: Request,
+		call: EdgeCall & { readonly access: Access },
+	): Promise<Response> => {
+		const core = await call.core(call.access.workspace);
+		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };
+		requests.set(authInfo, { call, core });
+		return handler.fetch(request, { authInfo });
+	};
+};
