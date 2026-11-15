@@ -3,7 +3,18 @@ import { Effect } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
 import { type Admitted, type Gate, unwrapTicket, wrapTicket } from "../../src/edge/index.ts";
 import { rpcOf } from "./deployment.ts";
-import { api, BASE, core, deploy, fetchEdge, json, ORIGIN, OWNER, spaceId } from "./helpers.ts";
+import {
+	api,
+	BASE,
+	connect,
+	core,
+	deploy,
+	fetchEdge,
+	json,
+	ORIGIN,
+	OWNER,
+	spaceId,
+} from "./helpers.ts";
 
 /**
  * Each call reaches the core of the workspace it names: the caller's, for what the gate let in, and
@@ -113,5 +124,29 @@ describe("a call reaches its workspace's core", () => {
 		const issued = await core().createUpload(OWNER, "image/png");
 		expect((await put(`/api/v1/uploads/${issued.spaceId}/${issued.token}`)).status).toBe(201);
 		expect(routed).toEqual([issued.spaceId]);
+	});
+});
+
+describe("a call that needs no core", () => {
+	it("reaches none: open_inbox over HTTP and MCP, and an MCP client connecting and listing", async () => {
+		const inbox = await api("/agent/inbox", { edge });
+		expect(inbox.status).toBe(200);
+		expect(await inbox.json()).toEqual({ url: `${ORIGIN}/w/default` });
+		const client = await connect({ edge });
+		expect((await client.listTools()).tools).toHaveLength(7);
+		const opened = await client.callTool({ name: "open_inbox", arguments: {} });
+		expect(opened.structuredContent).toEqual({ url: `${ORIGIN}/w/default` });
+		expect(routed).toEqual([]);
+		// A call that needs its core reaches it, once, over either.
+		const uploads = json({ contentType: "image/png" });
+		expect((await api("/agent/uploads", { ...uploads, edge })).status).toBe(201);
+		expect(routed).toEqual(["acme"]);
+		const upload = await client.callTool({
+			name: "create_image_upload",
+			arguments: { contentType: "image/png" },
+		});
+		expect(upload.isError ?? false).toBe(false);
+		expect(routed).toEqual(["acme", "acme"]);
+		await client.close();
 	});
 });

@@ -1,4 +1,4 @@
-import { type Deployment, deploymentFrom } from "./call.ts";
+import { type Deployment, deploymentFrom } from "./deployment.ts";
 import { makeApp } from "./http.ts";
 import type { EdgeEnv, EdgePorts } from "./ports.ts";
 

@@ -9,8 +9,13 @@ export interface AgentCaller {
 	readonly access: Access;
 	/** The access's space and actor, as the core is told. */
 	readonly caller: Caller;
-	/** The workspace's core, already checked to speak this edge's revision, and metered. */
-	readonly core: CoreRpc;
+	/**
+	 * The workspace's core, reached the first time the call needs it: found, checked to speak this
+	 * edge's revision, and metered, then kept for the rest of the call. A call that needs no core,
+	 * as `open_inbox` doesn't, never reaches one, and a core that can't be reached fails only the
+	 * calls that need it.
+	 */
+	readonly core: () => Promise<CoreRpc>;
 	/** The edge's own origin, which the inbox and upload addresses are on. */
 	readonly origin: string;
 	readonly inbox: Inbox;
@@ -82,10 +87,22 @@ const ticketOf = (origin: string, workspace: string, issued: IssuedUpload): Uplo
 	};
 };
 
-/** Runs a call's work on its core, handing a failure to the surface it came through. */
+/**
+ * A core reached through `reach` the first time it is asked for, and the same one, or the same
+ * failure, every time after: an `AgentCaller`'s `core`.
+ */
+export const coreOnFirstUse = (reach: () => Promise<CoreRpc>): (() => Promise<CoreRpc>) => {
+	let core: Promise<CoreRpc> | undefined;
+	return () => (core ??= reach());
+};
+
+/**
+ * Runs a call's work on its core, handing a failure to the surface it came through: reaching the
+ * core's included, so a core being updated is the call's to answer for.
+ */
 const attempt = async <A>(agent: AgentCaller, work: (core: CoreRpc) => Promise<A>): Promise<A> => {
 	try {
-		return await work(agent.core);
+		return await work(await agent.core());
 	} catch (error) {
 		return agent.failed(error);
 	}

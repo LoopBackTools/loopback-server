@@ -19,6 +19,7 @@ import {
 	RetryLater,
 } from "../../src/edge/index.ts";
 import { LoopbackMcpServer } from "../../src/edge/mcp/server.ts";
+import { CORE_BEHIND } from "../../src/edge/revision.ts";
 import { rpcOf, TEST_BUDGETS } from "./deployment.ts";
 import {
 	BASE,
@@ -346,6 +347,23 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		await client.close();
 	});
 
+	it("connects and lists its tools while its core is behind, and a call that needs the core is told to try again", async () => {
+		const client = await connectHere({
+			edge: deploy({ cores: (bound) => ({ of: () => rpcOf(bound.OLD_CORE) }) }),
+		});
+		expect((await client.listTools()).tools).toHaveLength(7);
+		// A call that needs no core is answered as ever.
+		const inbox = await client.callTool({ name: "open_inbox", arguments: {} });
+		expect(inbox.structuredContent).toEqual({ url: `${ORIGIN}/w/default` });
+		const asked = await client.callTool({
+			name: "ask_question",
+			arguments: { question: `Behind (${mode})?`, project: "edge-test" },
+		});
+		expect(asked.isError).toBe(true);
+		expect(textOf(asked)).toBe(CORE_BEHIND);
+		await client.close();
+	}, 30_000);
+
 	it("tells the agent what a missing setting or a core being updated means, in their own words", async () => {
 		for (const error of [
 			new NotConfigured("Set LOOPBACK_TOKENS to the tokens that open each space."),
@@ -361,28 +379,6 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			await client.close();
 		}
 	});
-});
-
-describe("a core behind the edge", () => {
-	it("answers an MCP request 503 asking for a retry, as it does every other route", async () => {
-		const edge = deploy({ cores: (bound) => ({ of: () => rpcOf(bound.OLD_CORE) }) });
-		const response = await fetchEdge(
-			`${ORIGIN}/mcp`,
-			{
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${TOKENS.owner}`,
-					"Content-Type": "application/json",
-					Accept: "application/json, text/event-stream",
-				},
-				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
-			},
-			edge,
-		);
-		expect(response.status).toBe(503);
-		expect(response.headers.get("Retry-After")).toBe("5");
-		expect(await response.json()).toMatchObject({ code: "core.retry_later" });
-	}, 30_000);
 });
 
 describe("a blocking call", () => {

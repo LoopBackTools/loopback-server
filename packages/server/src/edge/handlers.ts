@@ -1,6 +1,6 @@
 import type { CoreRpc } from "../rpc.ts";
 import { wrapTicket } from "./addresses.ts";
-import { AGENT_OPERATIONS, type AgentCaller } from "./agent.ts";
+import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "./agent.ts";
 import { waitFor } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 import type { Operations } from "./generated/app.gen.ts";
@@ -16,16 +16,17 @@ const accessOf = (call: EdgeCall): Access => {
 const coreOf = (call: EdgeCall): Promise<CoreRpc> => call.core(accessOf(call).workspace);
 
 /**
- * An agent call over HTTP. It waits for the person as long as the plan allows and the caller's
- * credential lasts, and a failure is thrown on, to be answered as the deployment's problem.
+ * An agent call over HTTP. It reaches the workspace's core only if it needs it, waits for the person
+ * as long as the plan allows and the caller's credential lasts, and a failure is thrown on, to be
+ * answered as the deployment's problem.
  */
-const agentOf = async (call: EdgeCall): Promise<AgentCaller> => {
+const agentOf = (call: EdgeCall): AgentCaller => {
 	const access = accessOf(call);
 	const { signal } = call;
 	return {
 		access,
 		caller: call.caller,
-		core: await call.core(access.workspace),
+		core: coreOnFirstUse(() => call.core(access.workspace)),
 		origin: call.origin,
 		inbox: call.inbox,
 		wait: {
@@ -72,17 +73,14 @@ export const HANDLERS = {
 			length: input["content-length"] ?? Number.NaN,
 			body: input.body,
 		}),
-	ask_question: async (call, input) => AGENT_OPERATIONS.ask_question(await agentOf(call), input),
-	request_review: async (call, input) =>
-		AGENT_OPERATIONS.request_review(await agentOf(call), input),
-	send_briefing: async (call, input) => AGENT_OPERATIONS.send_briefing(await agentOf(call), input),
-	answer_follow_up: async (call, input) =>
-		AGENT_OPERATIONS.answer_follow_up(await agentOf(call), input),
-	answer_briefing: async (call, input) =>
-		AGENT_OPERATIONS.answer_briefing(await agentOf(call), input),
-	open_inbox: async (call, input) => AGENT_OPERATIONS.open_inbox(await agentOf(call), input),
+	ask_question: async (call, input) => AGENT_OPERATIONS.ask_question(agentOf(call), input),
+	request_review: async (call, input) => AGENT_OPERATIONS.request_review(agentOf(call), input),
+	send_briefing: async (call, input) => AGENT_OPERATIONS.send_briefing(agentOf(call), input),
+	answer_follow_up: async (call, input) => AGENT_OPERATIONS.answer_follow_up(agentOf(call), input),
+	answer_briefing: async (call, input) => AGENT_OPERATIONS.answer_briefing(agentOf(call), input),
+	open_inbox: async (call, input) => AGENT_OPERATIONS.open_inbox(agentOf(call), input),
 	create_image_upload: async (call, input) =>
-		AGENT_OPERATIONS.create_image_upload(await agentOf(call), input),
+		AGENT_OPERATIONS.create_image_upload(agentOf(call), input),
 } satisfies Operations<EdgeCall>;
 
 /** The factory the generated routes take: every request gets the same handlers. */

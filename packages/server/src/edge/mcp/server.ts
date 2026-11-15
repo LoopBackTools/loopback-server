@@ -9,7 +9,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { CoreRpc, Wait } from "../../rpc.ts";
-import { AGENT_OPERATIONS, type AgentCaller } from "../agent.ts";
+import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "../agent.ts";
 import { type Budgets, waitFor } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
 import { registerTools, type ToolCall } from "../generated/mcp.gen.ts";
@@ -140,10 +140,13 @@ export class LoopbackMcpServer extends McpServer {
 	}
 }
 
-/** One `/mcp` request, as the gate let it in: its call, and its workspace's core. */
+/**
+ * One `/mcp` request, as the gate let it in: its call, and its workspace's core, reached the first
+ * time anything serving the request needs it.
+ */
 interface McpRequest {
 	readonly call: EdgeCall & { readonly access: Access };
-	readonly core: CoreRpc;
+	readonly core: () => Promise<CoreRpc>;
 }
 
 const clientInfoSchema = z.object({ name: z.string(), version: z.string().optional() });
@@ -241,8 +244,8 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
  * The MCP endpoint, for a deployment's budgets: built once for each environment, by the deployment
  * that environment reads as. Each request is served by a server built for it, and who the gate let
  * in reaches that server through the `authInfo` the SDK passes along untouched. The workspace's core
- * is found before the request is served, so a deployment that can't reach it answers as it does on
- * every other route.
+ * is reached only by a tool call that needs it, so an agent connects and lists its tools while its
+ * core is being made or updated, and a call that needs the core is told to try again.
  */
 export const makeMcp = (budgets: Budgets) => {
 	const requests = new WeakMap<AuthInfo, McpRequest>();
@@ -257,13 +260,12 @@ export const makeMcp = (budgets: Budgets) => {
 		// Always stream, so a long wait starts its response at once and keep-alive frames flow.
 		{ responseMode: "sse", keepAliveMs: budgets.keepAliveMs },
 	);
-	return async (
-		request: Request,
-		call: EdgeCall & { readonly access: Access },
-	): Promise<Response> => {
-		const core = await call.core(call.access.workspace);
+	return (request: Request, call: EdgeCall & { readonly access: Access }): Promise<Response> => {
 		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };
-		requests.set(authInfo, { call, core });
+		requests.set(authInfo, {
+			call,
+			core: coreOnFirstUse(() => call.core(call.access.workspace)),
+		});
 		return handler.fetch(request, { authInfo });
 	};
 };
