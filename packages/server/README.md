@@ -35,17 +35,19 @@ so a public address would answer anyone.
 An edge is a Worker that exports what `createEdge` builds from its ports:
 
 ```ts
-import { APP_INBOX, budgetsFor, createEdge, tokensGate } from "@loopbacktools/server/edge";
+import { APP_INBOX, budgetsFor, createEdge, rpcOf, tokensGate } from "@loopbacktools/server/edge";
 
 export default createEdge({
 	gate: (env) => tokensGate(env.LOOPBACK_TOKENS),
-	cores: (env) => ({ of: () => env.CORE }),
+	// One core holds every workspace here. `rpcOf` types the binding as the core's RPC.
+	cores: (env) => ({ of: () => rpcOf(env.CORE) }),
 	budgets: () => budgetsFor("free"),
 	inbox: () => APP_INBOX,
 });
 ```
 
-`admit` and `meter` are optional ports. Each port is read once for each `env` object.
+`admit` and `meter` are optional ports. Each port is read once for each `env` object: pass the
+Worker's own `env` to the edge, never a copy.
 
 ## Calling the core
 

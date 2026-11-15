@@ -6,9 +6,9 @@
  *     pnpm pack:release
  *
  * The tarballs are written to `release/`. The manifest hashes every file of each tarball, the
- * package.json pnpm rewrites at pack time included, so it is packed from a clean checkout only. The
- * last line printed is the pin a deployment holds its install to: the version, the commit, and the
- * sha256 of the manifest's bytes.
+ * package.json pnpm rewrites at pack time included, so it is packed from a clean checkout only, after
+ * a frozen install of the lockfile it holds. The last line printed is the pin a deployment holds its
+ * install to: the version, the commit, and the sha256 of the manifest's bytes.
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -180,6 +180,16 @@ const packRelease = async (scratch: string) => {
 	}
 	rmSync(out, { recursive: true, force: true });
 	mkdirSync(out);
+	// The install is the lockfile's, exactly: the release is built against it, and the versions and
+	// contents it was tested with are read from it. One left from another checkout would bake in what
+	// that checkout held.
+	run("pnpm", ["install", "--frozen-lockfile"]);
+	const installed = read("git", ["status", "--porcelain"]);
+	if (installed !== "") {
+		throw new Refusal(
+			`installing changed the commit's files, so it is not the release:\n${installed}`,
+		);
+	}
 	run("pnpm", ["generate"]);
 	run("pnpm", ["-r", "build"]);
 

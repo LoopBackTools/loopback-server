@@ -36,7 +36,10 @@ writes none of them.
 ## The ports
 
 `createEdge` takes one function per port. Each is `(env) => port`, called once for each `env`
-object the Worker is handed, and what it returns serves every request after.
+object the Worker is handed, and what it returns serves every request after. Pass the Worker's own
+`env` to the edge's `fetch`, never a copy: the edge keeps a deployment for each `env` object, so a
+copy made per request rebuilds its ports, its MCP endpoint and its memory of each core's revision
+every time.
 
 - `gate`: who is calling. `authenticate(request)` answers `Admitted`, or fails `Unauthorized`.
   `Admitted` holds the `access` (`workspace`, `space`, `actor`), when the credential runs out, and
@@ -48,14 +51,16 @@ object the Worker is handed, and what it returns serves every request after.
   or repairs a core, `revision()` included, and answers a workspace it doesn't hold as the call's
   own "not found".
 - `admit` (optional): the deployment's last word on a caller the gate let in. It sees the `Admitted`
-  and the request, and answers a `Refusal` (`status`, `code`, `message`, `retryAfterSeconds?`) or
-  `undefined`.
+  and the live request, whose body it must not read, and answers a `Refusal` (`status`, `code`,
+  `message`, `retryAfterSeconds?`) or `undefined`. It runs for every `/mcp` request, an agent's
+  `tasks/get` polls included, so a rate limit allows for polling.
 - `meter` (optional): wraps a core in whatever the deployment records of the calls made through it.
   Its scope names the `workspace` whose core it wraps and who the gate let in, `admitted`, which is
   `null` for an upload or a socket opened with a ticket, beside the request's id and `waitUntil`.
 - `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
-- `inbox`: `url(link)` says where a person finds a space or one of its asks. `APP_INBOX` is the
-  inbox `@loopbacktools/app` serves.
+- `inbox`: `url(link)` says where a person finds a space or one of its asks, and `home(origin)`
+  where their inbox opens, which `/llms.txt` tells agents. `APP_INBOX` is the inbox
+  `@loopbacktools/app` serves, on the edge's own origin.
 
 A workspace names the core that holds it. A space is where its asks live. Every gate in this
 repository sets the workspace to the space.
@@ -81,6 +86,8 @@ export { Core, Space } from "@loopbacktools/server/core";
 Its ports are in `test/edge/deployment.ts`:
 
 ```ts
+import { APP_INBOX, type EdgePorts, rpcOf, tokensGate } from "@loopbacktools/server/edge";
+
 export const PORTS: EdgePorts<Env> = {
 	gate: (env) => tokensGate(env.LOOPBACK_TOKENS),
 	cores: (env) => ({ of: () => rpcOf(env.CORE) }),
@@ -99,10 +106,11 @@ address would answer anyone. `test/edge/cloudflare.config.ts` shows both Workers
 
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older.
 The edge asks each workspace's core for its `revision()` once, and a core still behind is asked
-again, three times over three seconds. Only a workspace a gate vouched for is remembered: one read
-from an upload address or ticket is asked on each call, so strangers can't fill or flush the memory. It is then refused with 503 `core.retry_later` and
-`Retry-After: 5`, so the caller tries again once the deploy lands. The edge never reaches a core
-before a call needs it, so `initialize`, `tools/list` and `open_inbox` work while a core updates.
+again, three times over three seconds. It is then refused with 503 `core.retry_later` and
+`Retry-After: 5`, so the caller tries again once the deploy lands. Only a workspace a gate vouched
+for is remembered as current: one read from an upload address or ticket is asked on each call, so
+strangers can't fill or flush the memory. The edge never reaches a core before a call needs it, so
+`initialize`, `tools/list` and `open_inbox` work while a core updates.
 
 A deployment's `Cores` adapter must throw `RetryLater` for its own "being made or updated" signal.
 The edge recognises the class, and a plain `Error` from a core or a control plane answers 500.

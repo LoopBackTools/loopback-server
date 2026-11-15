@@ -59,6 +59,13 @@ export interface Cores {
 	readonly of: (workspace: string, access: Access | null) => CoreRpc;
 }
 
+/**
+ * A service binding to a core Worker's `Core` entrypoint, as the RPC it serves, for a `cores` port:
+ * `of: () => rpcOf(env.CORE)`. A binding that names its Worker's entrypoint is typed as a plain
+ * `Fetcher`, which says nothing of the entrypoint's methods.
+ */
+export const rpcOf = (binding: Fetcher): CoreRpc => binding as unknown as CoreRpc;
+
 /** Why admission turned a caller away, which each surface answers in its own terms. */
 export interface Refusal {
 	/** The HTTP status a route answers with, such as 402, 403 or 429. */
@@ -81,6 +88,11 @@ export interface Refusal {
  * call is answered so: one the SDK rejects first, for malformed arguments, an unknown tool or a
  * header mismatch, never reaches admission's answer. No tool call from a refused caller reaches the
  * workspace's core.
+ *
+ * It is handed the live `Request`. Read its URL and headers, never its body: the route reads the
+ * body after admission, and a body read here is gone. It runs for every request to `/mcp`, whatever
+ * its method, so an agent polling a task with `tasks/get` is admitted on every poll, a few seconds
+ * apart for as long as the task is open: a rate limit allows for that.
  */
 export type Admit = (admitted: Admitted, request: Request) => Promise<Refusal | undefined>;
 
@@ -114,11 +126,20 @@ export interface InboxLink {
 
 /** Where a person finds their inbox, as the links an agent hands them. */
 export interface Inbox {
+	/**
+	 * Where a person's inbox opens before a space is named, from the edge's origin: what the
+	 * deployment's `/llms.txt` tells agents.
+	 */
+	readonly home: (origin: string) => string;
 	readonly url: (link: InboxLink) => string;
 }
 
-/** The inbox `@loopbacktools/app` serves: `/w/<space>`, and `/w/<space>/asks/<askId>` for an ask. */
+/**
+ * The inbox `@loopbacktools/app` serves, on the edge's own origin: `/w/<space>`, and
+ * `/w/<space>/asks/<askId>` for an ask.
+ */
 export const APP_INBOX: Inbox = {
+	home: (origin) => origin,
 	url: ({ origin, space, askId }) =>
 		`${origin}/w/${encodeURIComponent(space)}${askId === undefined ? "" : `/asks/${encodeURIComponent(askId)}`}`,
 };

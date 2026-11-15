@@ -1,8 +1,8 @@
 import type { Ask } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
-import { budgetsFor } from "../../src/edge/index.ts";
+import { budgetsFor, rpcOf } from "../../src/edge/index.ts";
 import { CORE_BEHIND } from "../../src/edge/revision.ts";
-import { rpcOf, TEST_BUDGETS } from "./deployment.ts";
+import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	type Answer,
 	api,

@@ -14,6 +14,20 @@ describe("an event ticket the edge hands out", () => {
 		});
 	});
 
+	it("is a token a Sec-WebSocket-Protocol value can carry, whatever the workspace is called", () => {
+		// RFC 9110's token characters: what a subprotocol may be made of. `(` and `)` are not among them.
+		const token = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+		const printable = Array.from({ length: 0x7f - 0x20 }, (_, at) =>
+			String.fromCodePoint(0x20 + at),
+		);
+		for (const workspace of ["a(b)", "(", ")", printable.join(""), "café ☕"]) {
+			const ticket = wrapTicket(workspace, "s1.abc");
+			expect(ticket, workspace).toMatch(token);
+			expect(unwrapTicket(ticket), workspace).toEqual({ workspace, ticket: "s1.abc" });
+		}
+		expect(wrapTicket("a(b)", "s1.abc")).toBe("a%28b%29.s1.abc");
+	});
+
 	it("reads a revision 2 ticket, which names no workspace, as the space's own", () => {
 		expect(unwrapTicket("s1.abc")).toEqual({ workspace: "s1", ticket: "s1.abc" });
 	});

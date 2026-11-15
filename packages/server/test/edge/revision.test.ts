@@ -54,6 +54,19 @@ describe("the edge's check of its core's revision", () => {
 		expect(calls.revision).toBe(8);
 	});
 
+	it("stops asking a core still behind after `retries`, whatever number it is given", async () => {
+		for (const [retries, asked] of [
+			[-1, 1],
+			[0, 1],
+			[0.5, 2],
+		] as const) {
+			const { core, calls } = coreAnswering(REVISION - 1);
+			const ready = makeRevisionCheck({ retries, delayMs: 0 });
+			await expect(ready("w", core, VOUCHED)).rejects.toBeInstanceOf(RetryLater);
+			expect(calls.revision, `retries: ${retries}`).toBe(asked);
+		}
+	});
+
 	it("asks each workspace separately", async () => {
 		const one = coreAnswering(REVISION);
 		const two = coreAnswering(REVISION);

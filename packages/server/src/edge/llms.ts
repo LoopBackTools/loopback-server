@@ -9,14 +9,15 @@ const MARKETPLACE = "LoopBackTools/loopback";
 /**
  * The deployment's `/llms.txt`: how an agent connects itself to this Loopback, then how to use it.
  * Each deployment writes its own, for the way its agents sign in, so an agent reading it is never
- * left to work out which of two cases it is in.
+ * left to work out which of two cases it is in. `origin` is the edge's, which the MCP server and
+ * the API are on; `inbox` is where the person's inbox opens, which the deployment's inbox port says.
  */
-export const llmsTxt = (origin: string, signIn: AgentSignIn): string => {
+export const llmsTxt = (origin: string, signIn: AgentSignIn, inbox: string): string => {
 	const mcp = `${origin}/mcp`;
 	const oauth = signIn === "oauth";
 	return `# Loopback
 
-> Loopback is the inbox where the person you work for answers you. You ask a question, put work in front of them for review, or walk them through something point by point; they answer from their inbox at ${origin}, across all their projects, and the reply comes back to you as the tool result. This deployment's MCP server is ${mcp}, over streamable HTTP, and ${oauth ? "agents sign in to it with OAuth, as the person, so there is no token to configure" : "agents send its token as a bearer header: the token the deployment was set up with, which only the person has"}.
+> Loopback is the inbox where the person you work for answers you. You ask a question, put work in front of them for review, or walk them through something point by point; they answer from their inbox at ${inbox}, across all their projects, and the reply comes back to you as the tool result. This deployment's MCP server is ${mcp}, over streamable HTTP, and ${oauth ? "agents sign in to it with OAuth, as the person, so there is no token to configure" : "agents send its token as a bearer header: the token the deployment was set up with, which only the person has"}.
 
 ## Connect Claude Code
 

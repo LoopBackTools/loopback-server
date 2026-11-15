@@ -7,13 +7,15 @@ import { describe, expect, it } from "vitest";
 /**
  * Every dependency in the workspace points inward, towards the contract:
  *
- *     contract  ←  server/core
- *       ↑   ↑
- *       │   └──────  server/rpc.ts
- *       └──────────  client
+ *     server/core     →  contract
+ *     server/rpc.ts   →  contract
+ *     server/edge     →  contract, server/rpc.ts
+ *     server/release  →  Node's own modules only
+ *     client          →  contract
  *
- * `core/` is the build every deployment shares, and each deployment owns the edge in front of it, so
- * an edge reaches the core only through `rpc.ts`, and the core knows nothing of an edge or a release.
+ * The core and the edge in front of it are the build every deployment shares, and a deployment
+ * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
+ * an edge Worker reaches a core Worker, and the core knows nothing of the edge or a release.
  * `release/` checks a deployment's install, so it depends on nothing that install holds: only Node.
  * These rules read each part's source; tests may import what they test. The core's own rules, inside
  * it, are in packages/server/test/arch.
@@ -54,8 +56,8 @@ const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
  * no part added later, is open to it. A part that needs one more adds that entry here.
  */
 const ALLOWED_REACH: Readonly<Record<string, readonly string[]>> = {
-	// The package's manifest, for the release the edge names in its OpenAPI document.
-	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`, "packages/server/package.json"],
+	// Not the package's manifest: the version is generated into the edge, so no package.json ships.
+	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`],
 	[`${SERVER_SRC}/release`]: [],
 };
 

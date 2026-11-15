@@ -770,7 +770,7 @@
     "/uploads/{workspace}/{spaceId}/{token}": {
       "put": {
         "operationId": "Uploads_store",
-        "description": "Store an image against an upload ticket, at `/uploads/<workspace>/<space>/<secret>`. The URL\nis the credential: it works once, for fifteen minutes, for the declared content type, up to\nthe ticket's `maxBytes`.",
+        "description": "Store an image against an upload ticket, at `/uploads/<workspace>/<spaceId>/<secret>`, where\n`spaceId` is the core's id for the space, not its name. The URL is the credential: it works\nonce, for fifteen minutes, for the declared content type, up to the ticket's `maxBytes`.",
         "parameters": [
           {
             "name": "workspace",
@@ -1579,7 +1579,7 @@
         "unevaluatedProperties": {
           "not": {}
         },
-        "description": "A one-time pass onto the event socket, for a client that cannot send headers there, as a browser\ncannot. Offer it as the subprotocol `loopback.ticket.<ticket>` alongside `loopback.v1`. It works\nonce, within a minute, so a copy that turns up in a log is of no use to anyone. The ticket is an\nopaque string: hand it back as you got it. It reads `<workspace>.<space>.<secret>`."
+        "description": "A one-time pass onto the event socket, for a client that cannot send headers there, as a browser\ncannot. Offer it as the subprotocol `loopback.ticket.<ticket>` alongside `loopback.v1`. It works\nonce, within a minute, so a copy that turns up in a log is of no use to anyone. The ticket is an\nopaque string: hand it back as you got it. It reads `<workspace>.<spaceId>.<secret>`, where\n`spaceId` is the core's id for the space, not its name."
       },
       "FollowUp": {
         "type": "object",
@@ -2329,7 +2329,7 @@
           },
           "uploadUrl": {
             "type": "string",
-            "description": "Send the image here with `PUT` and its `Content-Type`. No credentials needed. The address is\n`/uploads/<workspace>/<space>/<secret>`."
+            "description": "Send the image here with `PUT` and its `Content-Type`. No credentials needed."
           },
           "expiresAt": {
             "type": "string",

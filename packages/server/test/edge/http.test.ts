@@ -15,8 +15,15 @@ import { Context } from "hono";
 import { describe, expect, it } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import { handlersFor } from "../../src/edge/handlers.ts";
-import { type Admitted, type Gate, unwrapTicket, uploadPath } from "../../src/edge/index.ts";
-import { PORTS, rpcOf, TEST_BUDGETS } from "./deployment.ts";
+import {
+	type Admitted,
+	APP_INBOX,
+	type Gate,
+	rpcOf,
+	unwrapTicket,
+	uploadPath,
+} from "../../src/edge/index.ts";
+import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
 	AUDIENCE,
@@ -633,6 +640,18 @@ describe("a token-gated deployment", () => {
 		]) {
 			expect((await fetchEdge(`${ORIGIN}${path}`)).status).toBe(404);
 		}
+	});
+
+	it("tells agents in its llms.txt where the person's inbox is, as its inbox port says", async () => {
+		const own = await (await fetchEdge(`${ORIGIN}/llms.txt`)).text();
+		expect(own).toContain(`they answer from their inbox at ${ORIGIN}, across all their projects`);
+		const elsewhere = deploy({
+			inbox: () => ({ home: () => "https://inbox.example/start", url: APP_INBOX.url }),
+		});
+		const text = await (await fetchEdge(`${ORIGIN}/llms.txt`, {}, elsewhere)).text();
+		expect(text).toContain("they answer from their inbox at https://inbox.example/start, across");
+		// The MCP server and the API stay the edge's own.
+		expect(text).toContain(`This deployment's MCP server is ${ORIGIN}/mcp`);
 	});
 
 	it("tells agents in its llms.txt to send their token, to anyone and without one", async () => {

@@ -32,7 +32,6 @@ const CONTENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 				"secure-json-parse": "4.1.1+build.7",
 			},
 		}),
-		"dist/package.json": manifest(SERVER),
 		"dist/src/rpc.js": "export const RPC = 3;\n",
 		"dist/src/edge/http.js": "export const http = () => {};\n",
 		"dist/src/edge/generated/app.gen.js": "export const routes = [];\n",

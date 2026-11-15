@@ -1,7 +1,7 @@
 /**
  * The Loopback edge, for a deployment to export as its Worker:
  * `export default createEdge({ gate, cores, budgets, inbox })`, with the core reached through each
- * workspace's binding. What differs between deployments is a port's value; everything else is here.
+ * workspace's binding, as `rpcOf` types it. What differs between deployments is a port's value; everything else is here.
  */
 export { createEdge } from "./edge.ts";
 export {
@@ -19,6 +19,7 @@ export {
 	type MeterScope,
 	type Refusal,
 	type RequestScope,
+	rpcOf,
 	Unauthorized,
 } from "./ports.ts";
 export {
@@ -44,4 +45,4 @@ export type { EdgeCall } from "./call.ts";
 export { AGENT_OPERATIONS, type AgentCaller } from "./agent.ts";
 export { INSTRUCTIONS } from "./instructions.ts";
 export { type AgentSignIn, llmsTxt } from "./llms.ts";
-export { VERSION } from "./version.ts";
+export { VERSION } from "./generated/version.gen.ts";

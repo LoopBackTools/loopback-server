@@ -5,10 +5,10 @@ import {
 	type Access,
 	type Admitted,
 	type Gate,
+	rpcOf,
 	unwrapTicket,
 	wrapTicket,
 } from "../../src/edge/index.ts";
-import { rpcOf } from "./deployment.ts";
 import {
 	api,
 	BASE,

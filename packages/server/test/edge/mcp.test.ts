@@ -18,11 +18,12 @@ import {
 	type Gate,
 	NotConfigured,
 	RetryLater,
+	rpcOf,
 } from "../../src/edge/index.ts";
 import { LoopbackMcpServer } from "../../src/edge/mcp/server.ts";
 import { TASK_POLICY, taskStoreFor } from "../../src/edge/mcp/tasks.ts";
 import { CORE_BEHIND } from "../../src/edge/revision.ts";
-import { rpcOf, TEST_BUDGETS } from "./deployment.ts";
+import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	BASE,
 	connect,

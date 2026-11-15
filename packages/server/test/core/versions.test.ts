@@ -72,7 +72,16 @@ describe("a space called by newer code", () => {
 		async () => {
 			const held = freshSpace()();
 			await held.call("snapshot", [], { revision: REVISION, build: later });
-			expect(isOutdated(await held.call("snapshot", [], caller))).toBe(true);
+			// The space restarts a moment after it refuses newer code. A call from its own code that
+			// lands before then is refused too; one that lands after finds the space reset under the stub
+			// it was made on. Which comes first is the scheduler's to say, so either passes, and only a
+			// call the space serves fails.
+			const outcome = await held.call("snapshot", [], caller).then(
+				(answered) => (isOutdated(answered) ? "refused" : "served"),
+				(error: unknown) =>
+					String(error).includes("Newer code called this space") ? "reset" : String(error),
+			);
+			expect(["refused", "reset"]).toContain(outcome);
 			await restarted();
 		},
 		COLD_START,

@@ -48,7 +48,7 @@ export const makeRevisionCheck = ({
 	/** Asks the core its revision until it is this edge's or later, as many times again as `left`. */
 	const caughtUp = async (core: CoreRpc, left: number): Promise<void> => {
 		if ((await core.revision()) >= REVISION) return;
-		if (left === 0) throw new RetryLater(CORE_BEHIND);
+		if (left <= 0) throw new RetryLater(CORE_BEHIND);
 		await new Promise((resolve) => setTimeout(resolve, delayMs));
 		return caughtUp(core, left - 1);
 	};

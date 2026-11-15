@@ -39,8 +39,9 @@ enum Revisions {
 	r2: "2",
 
 	/**
-	 * Upload addresses and event tickets name the workspace, then the space:
-	 * `/uploads/<workspace>/<space>/<secret>` and `<workspace>.<space>.<secret>`, in every deployment.
+	 * Upload addresses and event tickets name the workspace, then the core's id for the space:
+	 * `/uploads/<workspace>/<spaceId>/<secret>` and `<workspace>.<spaceId>.<secret>`, in every
+	 * deployment.
 	 */
 	r3: "3",
 }
@@ -524,7 +525,8 @@ model AskPage {
  * A one-time pass onto the event socket, for a client that cannot send headers there, as a browser
  * cannot. Offer it as the subprotocol `loopback.ticket.<ticket>` alongside `loopback.v1`. It works
  * once, within a minute, so a copy that turns up in a log is of no use to anyone. The ticket is an
- * opaque string: hand it back as you got it. It reads `<workspace>.<space>.<secret>`.
+ * opaque string: hand it back as you got it. It reads `<workspace>.<spaceId>.<secret>`, where
+ * `spaceId` is the core's id for the space, not its name.
  */
 model EventTicket {
 	ticket: string;
@@ -677,9 +679,9 @@ interface Files {
 @useAuth(NoAuth)
 interface Uploads {
 	/**
-	 * Store an image against an upload ticket, at `/uploads/<workspace>/<space>/<secret>`. The URL
-	 * is the credential: it works once, for fifteen minutes, for the declared content type, up to
-	 * the ticket's `maxBytes`.
+	 * Store an image against an upload ticket, at `/uploads/<workspace>/<spaceId>/<secret>`, where
+	 * `spaceId` is the core's id for the space, not its name. The URL is the credential: it works
+	 * once, for fifteen minutes, for the declared content type, up to the ticket's `maxBytes`.
 	 */
 	@put store(
 		@added(Revisions.r3) @path workspace: string,

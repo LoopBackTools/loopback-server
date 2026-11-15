@@ -17,7 +17,7 @@ import { type ToolDeps, TasksExtension } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
 import type { Access, Refusal } from "../ports.ts";
 import { incident, notConfigured, retryLater } from "../run.ts";
-import { VERSION } from "../version.ts";
+import { VERSION } from "../generated/version.gen.ts";
 import { TASK_POLICY, taskStoreFor } from "./tasks.ts";
 
 /** How a schema is turned into JSON Schema, and what it is asked with. */

@@ -2,8 +2,7 @@ import type { ServerEvent } from "@loopbacktools/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { unwrapTicket } from "../../src/edge/index.ts";
-import { rpcOf } from "./deployment.ts";
+import { rpcOf, unwrapTicket } from "../../src/edge/index.ts";
 import { api, BASE, deploy, type Edge, fetchEdge, question, spaceId, TOKENS } from "./helpers.ts";
 
 const upgrade = (protocols: string, headers: Record<string, string> = {}, edge?: Edge) =>

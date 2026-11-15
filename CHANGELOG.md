@@ -14,8 +14,9 @@ The three packages share one version.
 
 ### Contract revision 3
 
-- Event tickets and upload addresses carry the workspace: three parts, `<workspace>.<space>.<secret>`
-  and `/api/v1/uploads/<workspace>/<space>/<token>`. Revision 2's two-part forms are still read.
+- Event tickets and upload addresses carry the workspace: three parts,
+  `<workspace>.<spaceId>.<secret>` and `/api/v1/uploads/<workspace>/<spaceId>/<token>`, where
+  `spaceId` is the core's id for the space. Revision 2's two-part forms are still read.
 
 ### The shared edge
 
@@ -28,6 +29,15 @@ The three packages share one version.
   MCP the agent is still served `initialize`, `tools/list` and `tasks/*`, and each tool call is
   answered with the refusal's message.
 - An admitted caller carries the verified token's `claims`.
+- `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from
+  an upload address or event ticket, for which an adapter never makes or repairs a core. Only
+  verified workspaces are remembered as checked for their revision.
+- `meter` is handed a `MeterScope`: the request's id and `waitUntil`, the `workspace` whose core it
+  wraps, and the `admitted` caller, `null` for an upload or a ticket's socket.
+- The `inbox` port gains `home(origin)`, where `/llms.txt` tells agents the person's inbox is.
+- `rpcOf` types a core Worker's binding as `CoreRpc`, for a `cores` port.
+- The server's `VERSION` is generated from its package.json, and no `dist/package.json` ships.
+- An event ticket escapes `(` and `)` in its workspace, so it is always a valid subprotocol token.
 
 ### MCP Tasks
 

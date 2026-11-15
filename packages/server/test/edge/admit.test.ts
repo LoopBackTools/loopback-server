@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TOOL_NAMES } from "../../src/edge/generated/mcp.gen.ts";
-import type { Admit, Refusal } from "../../src/edge/index.ts";
-import { rpcOf } from "./deployment.ts";
+import { type Admit, type Refusal, rpcOf } from "../../src/edge/index.ts";
 import {
 	api,
 	callTool,

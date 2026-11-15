@@ -15,7 +15,7 @@ import type { Admitted, EdgeEnv, Refusal } from "./ports.ts";
 import { problem } from "./problems.ts";
 import { answerUnhandled, edgeRuntime, run } from "./run.ts";
 import { forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
-import { VERSION } from "./version.ts";
+import { VERSION } from "./generated/version.gen.ts";
 
 declare module "./generated/runtime.gen.ts" {
 	interface AppEnv {
@@ -231,10 +231,18 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	app.get(RESOURCE_METADATA_PATH, protectedResource);
 	app.get(`${RESOURCE_METADATA_PATH}/mcp`, protectedResource);
 
-	// How an agent connects itself and uses Loopback, for the way this deployment's agents sign in.
+	// How an agent connects itself and uses Loopback, for the way this deployment's agents sign in,
+	// and where its person's inbox is.
 	app.get("/llms.txt", async (c) => {
 		const servers = await authorizationServers(c);
-		return c.text(llmsTxt(new URL(c.req.url).origin, servers.length === 0 ? "token" : "oauth"));
+		const { origin } = new URL(c.req.url);
+		return c.text(
+			llmsTxt(
+				origin,
+				servers.length === 0 ? "token" : "oauth",
+				c.get("deployment").inbox.home(origin),
+			),
+		);
 	});
 
 	app.get("/api/v1/events", async (c) => {

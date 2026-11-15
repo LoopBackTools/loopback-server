@@ -1,7 +1,7 @@
 {
 	"name": "@loopbacktools/server",
 	"version": "0.8.0-dev.0",
-	"description": "The Loopback core: its asks, the Space Durable Object and stored images, served to an edge over Workers RPC.",
+	"description": "The Loopback server: the core that holds every space's asks, its RPC, the edge every deployment serves in front of it, and the check that an install is the release.",
 	"homepage": "https://github.com/LoopBackTools/loopback/tree/main/packages/server#readme",
 	"license": "MIT",
 	"repository": {
@@ -42,9 +42,9 @@
 		"access": "public"
 	},
 	"scripts": {
-		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml",
+		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml && node scripts/version.ts",
 		"types": "cd test/core && cf workers types && cd ../edge && cf workers types",
-		"typecheck": "pnpm generate && pnpm types && tsc --noEmit && tsc --noEmit -p test/edge && tsc --noEmit -p test/arch && tsc --noEmit -p test/release",
+		"typecheck": "pnpm generate && pnpm types && tsc --noEmit && tsc --noEmit -p test/edge && tsc --noEmit -p test/arch && tsc --noEmit -p test/release && tsc --noEmit -p scripts",
 		"test": "pnpm generate && pnpm types && vitest run",
 		"build": "pnpm generate && tsc -p tsconfig.build.json && tsc -p tsconfig.release.json"
 	},

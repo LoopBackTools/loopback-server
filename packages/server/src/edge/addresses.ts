@@ -12,11 +12,18 @@ export interface WrappedTicket {
 }
 
 /**
+ * What `encodeURIComponent` leaves as it is that a ticket can't hold, escaped: the dots the parts are
+ * split on, and the parentheses, which a `Sec-WebSocket-Protocol` value's token may not contain.
+ */
+const ESCAPED_IN_TICKET: Readonly<Record<string, string>> = { ".": "%2E", "(": "%28", ")": "%29" };
+
+/**
  * The ticket a browser is given: the workspace, then the core's `<spaceId>.<secret>`. The workspace is
- * escaped, its dots included, so the three parts split on the dots between them.
+ * escaped, its dots included, so the three parts split on the dots between them, and the whole is a
+ * token the browser can offer as a subprotocol.
  */
 export const wrapTicket = (workspace: string, coreTicket: string): string =>
-	`${encodeURIComponent(workspace).replaceAll(".", "%2E")}.${coreTicket}`;
+	`${encodeURIComponent(workspace).replaceAll(/[.()]/g, (unsafe) => ESCAPED_IN_TICKET[unsafe] ?? unsafe)}.${coreTicket}`;
 
 /**
  * A browser's ticket split, if it is one: three non-empty parts, the workspace first. A revision 2
