@@ -4,7 +4,11 @@ import { uploadPath } from "./addresses.ts";
 import type { Tools } from "./generated/mcp.gen.ts";
 import type { Access, Inbox } from "./ports.ts";
 
-/** One agent call, as the surface it came through hands it on: HTTP's route, or MCP's tool. */
+/**
+ * One agent call, as the surface it came through hands it on: HTTP's route, or MCP's tool. A caller
+ * the deployment's admission turned away never becomes one: each surface answers it with the
+ * refusal before an operation runs, so no operation, and no core, sees a refused call.
+ */
 export interface AgentCaller {
 	readonly access: Access;
 	/** The access's space and actor, as the core is told. */

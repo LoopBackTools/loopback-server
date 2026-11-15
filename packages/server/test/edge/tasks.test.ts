@@ -4,16 +4,17 @@ import { budgetsFor } from "../../src/edge/index.ts";
 import { CORE_BEHIND } from "../../src/edge/revision.ts";
 import { rpcOf, TEST_BUDGETS } from "./deployment.ts";
 import {
+	type Answer,
 	api,
+	callTool,
 	connect,
 	deploy,
-	type Edge,
-	fetchEdge,
 	jwtDeployment,
 	opened,
-	ORIGIN,
 	reply,
-	TOKENS,
+	rpc,
+	TASKS,
+	withoutMeta,
 } from "./helpers.ts";
 
 /**
@@ -22,90 +23,8 @@ import {
  * extension: an interactive client may, and one running unattended may not.
  */
 
-const PROTOCOL = "2026-07-28";
-const TASKS = "io.modelcontextprotocol/tasks";
-
 /** The tools that answer with a task when the request declares the extension. */
 const TASK_TOOLS = new Set(["ask_question", "request_review", "send_briefing"]);
-
-type Result = Record<string, unknown>;
-
-/** A JSON-RPC answer, and every message the response streamed before it. */
-interface Answer {
-	readonly result?: Result;
-	readonly error?: { readonly code: number; readonly message: string; readonly data?: unknown };
-	readonly streamed: readonly Result[];
-}
-
-/** One MCP request to `/mcp`, declaring the Tasks extension unless told not to. */
-const rpc = async (
-	method: string,
-	params: Record<string, unknown>,
-	options: {
-		readonly declare?: boolean;
-		readonly token?: string;
-		readonly edge?: Edge;
-		readonly progressToken?: number;
-	} = {},
-): Promise<Answer> => {
-	const named = typeof params["taskId"] === "string" ? params["taskId"] : params["name"];
-	const response = await fetchEdge(
-		`${ORIGIN}/mcp`,
-		{
-			method: "POST",
-			headers: {
-				Authorization: `Bearer ${options.token ?? TOKENS.owner}`,
-				"Content-Type": "application/json",
-				Accept: "application/json, text/event-stream",
-				"MCP-Protocol-Version": PROTOCOL,
-				"Mcp-Method": method,
-				...(typeof named === "string" ? { "Mcp-Name": named } : {}),
-			},
-			body: JSON.stringify({
-				jsonrpc: "2.0",
-				id: 1,
-				method,
-				params: {
-					...params,
-					_meta: {
-						"io.modelcontextprotocol/protocolVersion": PROTOCOL,
-						"io.modelcontextprotocol/clientInfo": { name: "tasks-test", version: "1.0.0" },
-						"io.modelcontextprotocol/clientCapabilities":
-							options.declare === false ? {} : { extensions: { [TASKS]: {} } },
-						...(options.progressToken === undefined
-							? {}
-							: { progressToken: options.progressToken }),
-					},
-				},
-			}),
-		},
-		options.edge,
-	);
-	const text = await response.text();
-	const messages = text.startsWith("{")
-		? [JSON.parse(text) as Result]
-		: text
-				.split("\n")
-				.filter((line) => line.startsWith("data:"))
-				.map((line) => JSON.parse(line.slice(5).trim()) as Result);
-	const answer = messages.find((message) => message["id"] === 1);
-	if (answer === undefined)
-		throw new Error(`No answer to ${method}: HTTP ${response.status} ${text}`);
-	return { ...(answer as Omit<Answer, "streamed">), streamed: messages };
-};
-
-/** A tool call, declaring the Tasks extension unless told not to. */
-const callTool = (
-	name: string,
-	args: Record<string, unknown>,
-	options: Parameters<typeof rpc>[2] = {},
-) => rpc("tools/call", { name, arguments: args }, options);
-
-/** What a result says, without the `_meta` the SDK adds to every 2026-07-28 answer. */
-const withoutMeta = (result: Result | undefined): Result => {
-	const { _meta: _ignored, ...rest } = result ?? {};
-	return rest;
-};
 
 /** The text a tool's result carries, its blocks joined. */
 const textIn = (result: unknown): string => {

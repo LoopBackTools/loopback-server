@@ -89,6 +89,22 @@ describe("a JWT gate", () => {
 		expect(Exit.isSuccess(undated) && undated.value.expiresAt).toBe(Infinity);
 	});
 
+	it("hands admission every claim of the verified token, its own included", async () => {
+		const exp = Math.floor(Date.now() / 1000) + 600;
+		const exit = await admit(await token({ plan: "free" }, { expires: exp }));
+		if (Exit.isFailure(exit)) throw new Error("expected the token to be admitted");
+		expect(exit.value.claims).toEqual({
+			plan: "free",
+			workspace: "acme",
+			name: "Ada",
+			sub: "person-1",
+			iss: ISSUER,
+			aud: AUDIENCE,
+			iat: expect.any(Number),
+			exp,
+		});
+	});
+
 	it("names the issuer as its authorization server", async () => {
 		expect(await Effect.runPromise(jwtGate(OPTIONS).authorizationServers)).toEqual([ISSUER]);
 	});

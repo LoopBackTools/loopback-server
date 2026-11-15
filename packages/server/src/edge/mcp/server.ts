@@ -15,7 +15,7 @@ import type { EdgeCall } from "../call.ts";
 import { registerTools, type ToolCall } from "../generated/mcp.gen.ts";
 import { type ToolDeps, TasksExtension } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
-import type { Access } from "../ports.ts";
+import type { Access, Refusal } from "../ports.ts";
 import { incident, notConfigured, retryLater } from "../run.ts";
 import { VERSION } from "../version.ts";
 import { TASK_POLICY, taskStoreFor } from "./tasks.ts";
@@ -142,12 +142,13 @@ export class LoopbackMcpServer extends McpServer {
 }
 
 /**
- * One `/mcp` request, as the gate let it in: its call, and its workspace's core, reached the first
- * time anything serving the request needs it.
+ * One `/mcp` request, as the gate let it in: its call, its workspace's core, reached the first time
+ * anything serving the request needs it, and why the deployment turned its caller away, if it did.
  */
 interface McpRequest {
 	readonly call: EdgeCall & { readonly access: Access };
 	readonly core: () => Promise<CoreRpc>;
+	readonly refused: Refusal | undefined;
 }
 
 const clientInfoSchema = z.object({ name: z.string(), version: z.string().optional() });
@@ -223,6 +224,12 @@ const handlers = () => AGENT_OPERATIONS;
  * A request that declares the Tasks extension has its asks answered as tasks. The extension is made
  * for each request, over a store that calls the request's core as the request's caller, so a task is
  * bound to the space the caller's token opened: its principal names the workspace and the space.
+ *
+ * A caller the deployment turned away is served the same server, so its agent connects, lists the
+ * same tools and follows the tasks it opened before. Each tool call it makes calls as no one: it is
+ * answered with the refusal's message, exactly, before its handler or the task policy runs, so it
+ * opens no ask and reaches no core. The message is the deployment's own words for the person, not a
+ * failure, so it is passed on as it is.
  */
 const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	const server = new LoopbackMcpServer(
@@ -233,7 +240,7 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	// `subscriptions/listen` is acknowledged and closed at once rather than held open for hours.
 	// Declared before the first tool: the SDK fills in `listChanged: true` only when it is unset.
 	server.server.registerCapabilities({ tools: { listChanged: false } });
-	const { call, core } = request;
+	const { call, core, refused } = request;
 	const principal = JSON.stringify([call.access.workspace, call.access.space]);
 	const tasks = new TasksExtension(
 		taskStoreFor({ caller: call.caller, core, failed: failedFor(call.requestId) }),
@@ -244,9 +251,10 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	tasks.attach(server);
 	const deps: ToolDeps<AgentCaller & { readonly tasks: TasksExtension }, ToolCall> = {
 		permits: () => true,
-		context: (context) => ({ ...agentOf(request, context, budgets), tasks }),
+		context: (context) =>
+			refused === undefined ? { ...agentOf(request, context, budgets), tasks } : null,
 		noContext: () => ({
-			content: [{ type: "text", text: "A bearer token is required." }],
+			content: [{ type: "text", text: refused?.message ?? "A bearer token is required." }],
 			isError: true,
 		}),
 		tasks: TASK_POLICY,
@@ -258,9 +266,10 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 /**
  * The MCP endpoint, for a deployment's budgets: built once for each environment, by the deployment
  * that environment reads as. Each request is served by a server built for it, and who the gate let
- * in reaches that server through the `authInfo` the SDK passes along untouched. The workspace's core
- * is reached only by a tool call that needs it, so an agent connects and lists its tools while its
- * core is being made or updated, and a call that needs the core is told to try again.
+ * in, and why the deployment turned them away if it did, reach that server through the `authInfo`
+ * the SDK passes along untouched. The workspace's core is reached only by a tool call that needs it,
+ * so an agent connects and lists its tools while its core is being made or updated, and a call that
+ * needs the core is told to try again.
  */
 export const makeMcp = (budgets: Budgets) => {
 	const requests = new WeakMap<AuthInfo, McpRequest>();
@@ -275,11 +284,16 @@ export const makeMcp = (budgets: Budgets) => {
 		// Always stream, so a long wait starts its response at once and keep-alive frames flow.
 		{ responseMode: "sse", keepAliveMs: budgets.keepAliveMs },
 	);
-	return (request: Request, call: EdgeCall & { readonly access: Access }): Promise<Response> => {
+	return (
+		request: Request,
+		call: EdgeCall & { readonly access: Access },
+		refused: Refusal | undefined,
+	): Promise<Response> => {
 		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };
 		requests.set(authInfo, {
 			call,
 			core: coreOnFirstUse(() => call.core(call.access.workspace)),
+			refused,
 		});
 		return handler.fetch(request, { authInfo });
 	};

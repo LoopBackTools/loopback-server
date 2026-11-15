@@ -21,6 +21,7 @@ import {
 	api,
 	AUDIENCE,
 	BASE,
+	callTool,
 	core,
 	counted,
 	deploy,
@@ -35,6 +36,7 @@ import {
 	reply,
 	spaceId,
 	TOKENS,
+	withoutMeta,
 } from "./helpers.ts";
 
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -327,6 +329,7 @@ describe("an agent over HTTP", () => {
 				Effect.succeed<Admitted>({
 					access: { workspace: "default", space: "default", actor: OWNER.actor },
 					expiresAt: Date.now() + 50,
+					claims: {},
 				}),
 			authorizationServers: Effect.succeed([]),
 		};
@@ -356,8 +359,7 @@ describe("a deployment's ports", () => {
 					return counted(rpcOf(bound.CORE), calls);
 				},
 			}),
-			admit: () => async () =>
-				Response.json({ code: "rate_limited", message: "Slow down." }, { status: 429 }),
+			admit: () => async () => ({ status: 429, code: "rate_limited", message: "Slow down." }),
 		});
 		const snapshot = await api("/snapshot", { edge });
 		expect(snapshot.status).toBe(429);
@@ -367,26 +369,17 @@ describe("a deployment's ports", () => {
 			headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },
 		});
 		expect(events.status).toBe(429);
-		const mcp = await fetchEdge(
-			`${ORIGIN}/mcp`,
-			{
-				method: "POST",
-				headers: {
-					Authorization: `Bearer ${TOKENS.owner}`,
-					"Content-Type": "application/json",
-					Accept: "application/json, text/event-stream",
-				},
-				body: JSON.stringify({
-					jsonrpc: "2.0",
-					id: 1,
-					method: "tools/call",
-					params: { name: "ask_question", arguments: { question: "Admit me?", project: "t" } },
-				}),
-			},
-			edge,
+		// MCP serves the request, and answers the tool call with the refusal's words.
+		const mcp = await callTool(
+			"ask_question",
+			{ question: "Admit me?", project: "t" },
+			{ edge, declare: false },
 		);
-		expect(mcp.status).toBe(429);
-		expect(await mcp.json()).toEqual({ code: "rate_limited", message: "Slow down." });
+		expect(withoutMeta(mcp.result)).toEqual({
+			resultType: "complete",
+			isError: true,
+			content: [{ type: "text", text: "Slow down." }],
+		});
 		expect(calls).toEqual([]);
 	});
 

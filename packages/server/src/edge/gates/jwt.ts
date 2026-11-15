@@ -53,9 +53,10 @@ const refusals = [
  * signed by one of the login's keys, from its issuer, for one of the audiences, opens the space its
  * claim names, as the person its `sub` names. The workspace is the space. It checks the token and
  * nothing else: who may call is decided when the login issues a token, and `expiresAt` is the token's
- * `exp`, so a call that waits can answer before it. Keys are fetched from the key set and cached by
- * the isolate. A key set out of reach is not the caller's fault, so it fails the request as a defect
- * rather than refusing it.
+ * `exp`, so a call that waits can answer before it. Every claim of the verified token is handed on,
+ * for a deployment's admission to read what the login put there, such as a plan. Keys are fetched
+ * from the key set and cached by the isolate. A key set out of reach is not the caller's fault, so it
+ * fails the request as a defect rather than refusing it.
  */
 export const jwtGate = (options: JwtGateOptions): Gate => {
 	const { fetcher } = options;
@@ -109,6 +110,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 					actor: name === undefined ? { id: sub } : { id: sub, name },
 				},
 				expiresAt: typeof exp === "number" ? exp * 1000 : Number.POSITIVE_INFINITY,
+				claims: verified.payload,
 			};
 			return admitted;
 		}),

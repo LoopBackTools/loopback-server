@@ -115,7 +115,7 @@ const peopleIn = (setting: string): Effect.Effect<ReadonlyArray<Person>> => {
  * token is digested and compared in constant time with every person's, all of them every time, so
  * neither whose it is nor how many there are leaks through timing. The setting is checked once, on
  * first use; one that can't be trusted answers every request with `NotConfigured`. A token never
- * expires, and the workspace is the space.
+ * expires, carries no claims, and the workspace is the space.
  */
 export const tokensGate = (setting: string): Gate => {
 	const people = Effect.runSync(Effect.cached(peopleIn(setting)));
@@ -144,6 +144,7 @@ export const tokensGate = (setting: string): Gate => {
 						actor: { id: person.id, name: person.id },
 					},
 					expiresAt: Number.POSITIVE_INFINITY,
+					claims: {},
 				};
 			}),
 		authorizationServers: Effect.succeed([]),

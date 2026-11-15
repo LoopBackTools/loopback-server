@@ -11,7 +11,7 @@ import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { handlersFor } from "./handlers.ts";
 import { llmsTxt } from "./llms.ts";
-import type { Admitted, EdgeEnv } from "./ports.ts";
+import type { Admitted, EdgeEnv, Refusal } from "./ports.ts";
 import { problem } from "./problems.ts";
 import { answerUnhandled, edgeRuntime, run } from "./run.ts";
 import { forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
@@ -93,9 +93,22 @@ const authenticate = (c: Context<AppEnv>) => {
 	);
 };
 
-/** The deployment's last word on a caller the gate let in: the answer that turns them away, if any. */
-const admit = (c: Context<AppEnv>, admitted: Admitted) =>
+/** The deployment's last word on a caller the gate let in: why it turns them away, if it does. */
+const admit = (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefined> =>
 	c.get("deployment").admit?.(admitted, c.req.raw) ?? Promise.resolve(undefined);
+
+/**
+ * A refusal, as a route answers it: its problem, at its status, with when to try again when it says.
+ * `Retry-After` takes whole seconds, so a fraction is rounded up.
+ */
+const refusedWith = ({ status, code, message, retryAfterSeconds }: Refusal) =>
+	Response.json(problem(code, message), {
+		status,
+		headers:
+			retryAfterSeconds === undefined
+				? {}
+				: { "Retry-After": String(Math.ceil(retryAfterSeconds)) },
+	});
 
 const authorizationServers = (c: Context<AppEnv>) =>
 	run(
@@ -126,7 +139,7 @@ const deps: RouteDeps<AppEnv, EdgeCall> = {
 		const admitted = await authenticate(c);
 		if (Result.isFailure(admitted)) return admitted.failure;
 		const refused = await admit(c, admitted.success);
-		if (refused !== undefined) return refused;
+		if (refused !== undefined) return refusedWith(refused);
 		c.set("admitted", admitted.success);
 		await next();
 		return undefined;
@@ -244,22 +257,23 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 				: admitted.failure;
 		}
 		const refused = await admit(c, admitted.success);
-		if (refused !== undefined) return refused;
+		if (refused !== undefined) return refusedWith(refused);
 		const call = callOf(c, admitted.success);
 		const core = await call.core(admitted.success.access.workspace);
 		const issued = await core.EventTickets_issue(call.caller, {});
 		return forwardUpgrade(core, c.req.raw, issued.body.ticket);
 	});
 
-	// The agent's tools, over MCP, for a caller the gate and then the deployment let in.
+	// The agent's tools, over MCP, for a caller the gate let in. One the deployment turns away is
+	// still served, so its agent stays connected: each tool call it makes is told why, as a tool error
+	// the agent reads, where refusing the request would only drop its connection.
 	app.all("/mcp", async (c) => {
 		const admitted = await authenticate(c);
 		if (Result.isFailure(admitted)) return admitted.failure;
 		const refused = await admit(c, admitted.success);
-		if (refused !== undefined) return refused;
 		return c
 			.get("deployment")
-			.mcp(c.req.raw, { ...callOf(c, admitted.success), access: admitted.success.access });
+			.mcp(c.req.raw, { ...callOf(c, admitted.success), access: admitted.success.access }, refused);
 	});
 
 	// A revision 2 upload address, `/uploads/<spaceId>/<token>`, names no workspace. It is read as the

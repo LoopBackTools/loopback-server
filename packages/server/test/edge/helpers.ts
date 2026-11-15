@@ -37,12 +37,13 @@ export const AUDIENCE = `${ORIGIN}/mcp`;
 
 /**
  * A deployment gated by a login's JWTs over a key set of its own, served locally, with a token
- * signer for `sub` in `workspace`.
+ * signer for `sub` in `workspace`. Any other port it is given replaces the test Worker's.
  */
-export const jwtDeployment = async () => {
+export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 	const login = await generateKeyPair("EdDSA", { extractable: true });
 	const keys = { keys: [{ ...(await exportJWK(login.publicKey)), kid: "login-1", alg: "EdDSA" }] };
 	const edge = deploy({
+		...ports,
 		gate: () =>
 			jwtGate({
 				jwksUrl: `${ISSUER}/.well-known/jwks.json`,
@@ -123,6 +124,95 @@ export const connect = async (
 		}),
 	);
 	return client;
+};
+
+/** The protocol revision a raw MCP request speaks, with its per-request envelope. */
+const PROTOCOL = "2026-07-28";
+
+/** The MCP Tasks extension, as a client declares it. */
+export const TASKS = "io.modelcontextprotocol/tasks";
+
+type Result = Record<string, unknown>;
+
+/** A JSON-RPC answer, and every message the response streamed before it. */
+export interface Answer {
+	readonly result?: Result;
+	readonly error?: { readonly code: number; readonly message: string; readonly data?: unknown };
+	readonly streamed: readonly Result[];
+}
+
+/**
+ * One MCP request to an edge's `/mcp`, sent as a 2026-07-28 client sends it, with its envelope,
+ * declaring the Tasks extension unless told not to: an interactive client may, and one running
+ * unattended may not.
+ */
+export const rpc = async (
+	method: string,
+	params: Record<string, unknown>,
+	options: {
+		readonly declare?: boolean;
+		readonly token?: string;
+		readonly edge?: Edge;
+		readonly progressToken?: number;
+	} = {},
+): Promise<Answer> => {
+	const named = typeof params["taskId"] === "string" ? params["taskId"] : params["name"];
+	const response = await fetchEdge(
+		`${ORIGIN}/mcp`,
+		{
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${options.token ?? TOKENS.owner}`,
+				"Content-Type": "application/json",
+				Accept: "application/json, text/event-stream",
+				"MCP-Protocol-Version": PROTOCOL,
+				"Mcp-Method": method,
+				...(typeof named === "string" ? { "Mcp-Name": named } : {}),
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method,
+				params: {
+					...params,
+					_meta: {
+						"io.modelcontextprotocol/protocolVersion": PROTOCOL,
+						"io.modelcontextprotocol/clientInfo": { name: "tasks-test", version: "1.0.0" },
+						"io.modelcontextprotocol/clientCapabilities":
+							options.declare === false ? {} : { extensions: { [TASKS]: {} } },
+						...(options.progressToken === undefined
+							? {}
+							: { progressToken: options.progressToken }),
+					},
+				},
+			}),
+		},
+		options.edge,
+	);
+	const text = await response.text();
+	const messages = text.startsWith("{")
+		? [JSON.parse(text) as Result]
+		: text
+				.split("\n")
+				.filter((line) => line.startsWith("data:"))
+				.map((line) => JSON.parse(line.slice(5).trim()) as Result);
+	const answer = messages.find((message) => message["id"] === 1);
+	if (answer === undefined)
+		throw new Error(`No answer to ${method}: HTTP ${response.status} ${text}`);
+	return { ...(answer as Omit<Answer, "streamed">), streamed: messages };
+};
+
+/** A tool call, sent as `rpc` sends it, declaring the Tasks extension unless told not to. */
+export const callTool = (
+	name: string,
+	args: Record<string, unknown>,
+	options: Parameters<typeof rpc>[2] = {},
+) => rpc("tools/call", { name, arguments: args }, options);
+
+/** What a result says, without the `_meta` the SDK adds to every 2026-07-28 answer. */
+export const withoutMeta = (result: Result | undefined): Result => {
+	const { _meta: _ignored, ...rest } = result ?? {};
+	return rest;
 };
 
 /** The text a tool answered with, its blocks joined. */

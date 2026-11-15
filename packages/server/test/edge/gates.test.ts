@@ -23,7 +23,7 @@ const failure = (exit: Exit.Exit<Admitted, unknown>) => {
 };
 
 describe("a deployment's tokens", () => {
-	it("lets each person in with their own token, to the one space, never expiring", async () => {
+	it("lets each person in with their own token, to the one space, never expiring, with no claims", async () => {
 		const owner = await admit(SETTING, TOKENS.owner);
 		expect(owner).toEqual(
 			Exit.succeed({
@@ -33,10 +33,11 @@ describe("a deployment's tokens", () => {
 					actor: { id: "owner", name: "owner" },
 				},
 				expiresAt: Infinity,
+				claims: {},
 			}),
 		);
 		const ada = await admit(SETTING, TOKENS.ada);
-		expect(ada).toEqual(Exit.succeed({ access: ADA, expiresAt: Infinity }));
+		expect(ada).toEqual(Exit.succeed({ access: ADA, expiresAt: Infinity, claims: {} }));
 		expect(Exit.isSuccess(ada) && ada.value.access.workspace === ada.value.access.space).toBe(true);
 	});
 

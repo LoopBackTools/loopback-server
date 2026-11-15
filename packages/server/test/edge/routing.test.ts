@@ -33,6 +33,7 @@ const acme: Gate = {
 			access: { workspace: "acme", space: "default", actor: OWNER.actor },
 			// A wait answers before the token runs out, so an agent's call returns at once.
 			expiresAt: Date.now() + 50,
+			claims: {},
 		}),
 	authorizationServers: Effect.succeed([]),
 };

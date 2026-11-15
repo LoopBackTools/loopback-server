@@ -14,14 +14,19 @@ export interface Access {
 }
 
 /**
- * A caller the gate let in, and when the credential that let them in runs out, in ms since the epoch.
- * A call answers before then, so a call that waits never outlives its credential: the next one is
- * checked again, against whatever the login then says of the caller.
+ * A caller the gate let in, when the credential that let them in runs out, in ms since the epoch, and
+ * what that credential says. A call answers before it runs out, so a call that waits never outlives
+ * its credential: the next one is checked again, against whatever the login then says of the caller.
  */
 export interface Admitted {
 	readonly access: Access;
 	/** `Infinity` for a credential without `exp`. */
 	readonly expiresAt: number;
+	/**
+	 * The verified credential's claims, for admission to read (an entitlement, a plan); `{}` from the
+	 * token gate.
+	 */
+	readonly claims: Readonly<Record<string, unknown>>;
 }
 
 /** A request the gate turned away, with the reason its caller is told. */
@@ -42,11 +47,28 @@ export interface Cores {
 	readonly of: (workspace: string) => CoreRpc;
 }
 
+/** Why admission turned a caller away, which each surface answers in its own terms. */
+export interface Refusal {
+	/** The HTTP status a route answers with, such as 402, 403 or 429. */
+	readonly status: number;
+	readonly code: string;
+	/** What the caller, and through an agent the person, is told. */
+	readonly message: string;
+	/** When a route's caller may try again, as its `Retry-After`. */
+	readonly retryAfterSeconds?: number;
+}
+
 /**
- * A deployment's last word on a caller the gate let in, before the request is served: a response
- * turns the request away with it, and `undefined` lets it through.
+ * A deployment's last word on a caller the gate let in, read once for each request before it is
+ * served: a refusal turns the caller away, and `undefined` lets them through. It sees the verified
+ * credential's claims, so an entitlement the login put in the token needs no lookup.
+ *
+ * A route answers a refusal with its problem, at its status. An MCP request is still served, so an
+ * agent can connect and list its tools, and follow a task it opened before; each tool call it makes
+ * is answered with the refusal's message, which the agent passes on to the person. No refused call
+ * reaches the workspace's core.
  */
-export type Admit = (admitted: Admitted, request: Request) => Promise<Response | undefined>;
+export type Admit = (admitted: Admitted, request: Request) => Promise<Refusal | undefined>;
 
 /** What a request offers a deployment that meters it: a way to do work after the answer, and its id. */
 export interface RequestScope {

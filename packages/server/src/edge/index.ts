@@ -16,6 +16,7 @@ export {
 	type Inbox,
 	type InboxLink,
 	type Meter,
+	type Refusal,
 	type RequestScope,
 	Unauthorized,
 } from "./ports.ts";

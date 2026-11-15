@@ -431,6 +431,7 @@ describe("a blocking call", () => {
 				Effect.succeed<Admitted>({
 					access: { workspace: "default", space: "default", actor: OWNER.actor },
 					expiresAt: Date.now() + 50,
+					claims: {},
 				}),
 			authorizationServers: Effect.succeed([]),
 		};
