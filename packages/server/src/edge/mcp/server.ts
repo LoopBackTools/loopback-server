@@ -13,11 +13,12 @@ import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "../agent.ts"
 import { type Budgets, waitFor } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
 import { registerTools, type ToolCall } from "../generated/mcp.gen.ts";
-import type { ToolDeps } from "../generated/mcp-runtime.gen.ts";
+import { type ToolDeps, TasksExtension } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
 import type { Access } from "../ports.ts";
 import { incident, notConfigured, retryLater } from "../run.ts";
 import { VERSION } from "../version.ts";
+import { TASK_POLICY, taskStoreFor } from "./tasks.ts";
 
 /** How a schema is turned into JSON Schema, and what it is asked with. */
 type Converter = StandardSchemaWithJSON["~standard"]["jsonSchema"];
@@ -218,6 +219,10 @@ const handlers = () => AGENT_OPERATIONS;
 /**
  * The server for one request: the contract's agent operations, as the tools generated from it. The
  * gate has let the caller in, and every tool is open to everyone it lets in.
+ *
+ * A request that declares the Tasks extension has its asks answered as tasks. The extension is made
+ * for each request, over a store that calls the request's core as the request's caller, so a task is
+ * bound to the space the caller's token opened: its principal names the workspace and the space.
  */
 const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	const server = new LoopbackMcpServer(
@@ -228,13 +233,23 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	// `subscriptions/listen` is acknowledged and closed at once rather than held open for hours.
 	// Declared before the first tool: the SDK fills in `listChanged: true` only when it is unset.
 	server.server.registerCapabilities({ tools: { listChanged: false } });
-	const deps: ToolDeps<AgentCaller, ToolCall> = {
+	const { call, core } = request;
+	const principal = JSON.stringify([call.access.workspace, call.access.space]);
+	const tasks = new TasksExtension(
+		taskStoreFor({ caller: call.caller, core, failed: failedFor(call.requestId) }),
+		// The core keeps a task as long as its ask, which is until the space is erased.
+		{ principal: () => principal, defaultTtlMs: null },
+	);
+	// Before the tools: they are registered to answer with its tasks.
+	tasks.attach(server);
+	const deps: ToolDeps<AgentCaller & { readonly tasks: TasksExtension }, ToolCall> = {
 		permits: () => true,
-		context: (context) => agentOf(request, context, budgets),
+		context: (context) => ({ ...agentOf(request, context, budgets), tasks }),
 		noContext: () => ({
 			content: [{ type: "text", text: "A bearer token is required." }],
 			isError: true,
 		}),
+		tasks: TASK_POLICY,
 	};
 	registerTools(server, handlers, deps);
 	return server;

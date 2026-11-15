@@ -11,6 +11,7 @@ import { z } from "zod";
 import packageJson from "../../package.json" with { type: "json" };
 import { AGENT_OPERATIONS, type AgentCaller } from "../../src/edge/agent.ts";
 import { registerTools } from "../../src/edge/generated/mcp.gen.ts";
+import { TasksExtension } from "../../src/edge/generated/mcp-runtime.gen.ts";
 import {
 	type Admitted,
 	budgetsFor,
@@ -19,6 +20,7 @@ import {
 	RetryLater,
 } from "../../src/edge/index.ts";
 import { LoopbackMcpServer } from "../../src/edge/mcp/server.ts";
+import { TASK_POLICY, taskStoreFor } from "../../src/edge/mcp/tasks.ts";
 import { CORE_BEHIND } from "../../src/edge/revision.ts";
 import { rpcOf, TEST_BUDGETS } from "./deployment.ts";
 import {
@@ -55,6 +57,12 @@ const listingOf = async (serve: () => McpServer, mode: Era = "auto") => {
 	await client.close();
 	return tools;
 };
+
+/**
+ * The reply a tool that can answer with a task gave a client that waited. Such a tool publishes no
+ * output schema, so its answer is the JSON in its text, and carries no `structuredContent`.
+ */
+const replyIn = (result: { readonly content?: unknown }): unknown => JSON.parse(textOf(result));
 
 /** Whether a value, and everything in it, is frozen. */
 const deeplyFrozen = (value: unknown): boolean =>
@@ -115,19 +123,31 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		]);
 		expect(client.getInstructions()).toContain("ask_question");
 		expect(client.getInstructions()).toContain("send_briefing");
-		// No background tasks yet: every call waits.
-		expect(client.getServerCapabilities()?.extensions).toBeUndefined();
+		// Background tasks, for a client that declares them; a call from any other waits.
+		expect(client.getServerCapabilities()?.extensions).toEqual({
+			"io.modelcontextprotocol/tasks": {},
+		});
 		await client.close();
 	});
 
 	it("lists exactly what the SDK would", async () => {
-		// The same tools on the SDK's own server, which converts every schema on every listing.
+		// The same tools on the SDK's own server, which converts every schema on every listing, with
+		// the same tasks, so the same tools publish no output schema.
 		const expected = await listingOf(() => {
 			const server = new McpServer({ name: "loopback", version: packageJson.version });
+			const unreached = taskStoreFor({
+				caller: OWNER,
+				core: () => Promise.reject(new Error("A listing reaches no core.")),
+				failed: (error) => {
+					throw error;
+				},
+			});
+			new TasksExtension(unreached).attach(server);
 			registerTools(server, () => AGENT_OPERATIONS, {
 				permits: () => true,
-				context: (): AgentCaller | null => null,
+				context: (): (AgentCaller & { readonly tasks: TasksExtension }) | null => null,
 				noContext: () => ({ content: [], isError: true }),
+				tasks: TASK_POLICY,
 			});
 			return server;
 		}, mode);
@@ -164,7 +184,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		await reply(ask.id, { outcome: "answered", selected: ["D1"], text: "Keep it simple" });
 		const result = await call;
 		expect(result.isError).toBeFalsy();
-		expect(result.structuredContent).toEqual({
+		expect(replyIn(result)).toEqual({
 			askId: ask.id,
 			reply: { outcome: "answered", selected: ["D1"], text: "Keep it simple" },
 			message: 'The person answered. They chose: "D1". They wrote: Keep it simple',
@@ -188,7 +208,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const ask = await opened((open) => open.kind === "review" && open.prompt.title === title);
 		await reply(ask.id, { outcome: "follow_up", question: "Is 0.1 the right number?" });
 		const followUp = await review;
-		expect(followUp.structuredContent).toMatchObject({ reply: { outcome: "follow_up" } });
+		expect(replyIn(followUp)).toMatchObject({ reply: { outcome: "follow_up" } });
 		expect(textOf(followUp)).toContain("answer_follow_up");
 
 		const answer = client.callTool({
@@ -281,7 +301,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 		const ask = await opened((open) => open.kind === "review" && open.prompt.title === title);
 		await reply(ask.id, { outcome: "dismissed" });
-		expect((await review).structuredContent).toMatchObject({ reply: { outcome: "dismissed" } });
+		expect(replyIn(await review)).toMatchObject({ reply: { outcome: "dismissed" } });
 		await client.close();
 	});
 
@@ -317,8 +337,8 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const input = { question: `Within budget (${mode})?`, project: "edge-test" };
 		const first = await client.callTool({ name: "ask_question", arguments: input });
 		expect(first.isError ?? false).toBe(false);
-		const askId = (first.structuredContent as { askId: string }).askId;
-		expect(first.structuredContent).toEqual({
+		const askId = (replyIn(first) as { askId: string }).askId;
+		expect(replyIn(first)).toEqual({
 			askId,
 			reply: null,
 			message:
@@ -326,7 +346,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 		await reply(askId, { outcome: "answered", selected: [], text: "Yes" });
 		const again = await client.callTool({ name: "ask_question", arguments: input });
-		expect(again.structuredContent).toMatchObject({
+		expect(replyIn(again)).toMatchObject({
 			askId,
 			reply: { outcome: "answered", selected: [], text: "Yes" },
 		});
@@ -398,7 +418,7 @@ describe("a blocking call", () => {
 		await reply(ask.id, { outcome: "answered", selected: [], text: "Still here." });
 		const result = await call;
 		expect(result.isError).toBeFalsy();
-		expect(result.structuredContent).toMatchObject({
+		expect(replyIn(result)).toMatchObject({
 			askId: ask.id,
 			reply: { outcome: "answered", text: "Still here." },
 		});
@@ -424,7 +444,7 @@ describe("a blocking call", () => {
 		});
 		expect(Date.now() - started).toBeLessThan(1_000);
 		expect(result.isError ?? false).toBe(false);
-		expect(result.structuredContent).toMatchObject({
+		expect(replyIn(result)).toMatchObject({
 			reply: null,
 			message: expect.stringMatching(/^No reply yet\./),
 		});
@@ -526,8 +546,9 @@ describe("the tools' schemas, as the server is handed them", () => {
 					checked += 1;
 				}
 			}
-			// Every tool's input, and the output of each tool that publishes one.
-			expect(checked).toBeGreaterThanOrEqual(14);
+			// Every tool's input, and the output of each tool that publishes one: all but the three that
+			// answer with tasks.
+			expect(checked).toBeGreaterThanOrEqual(11);
 		} finally {
 			vi.restoreAllMocks();
 		}

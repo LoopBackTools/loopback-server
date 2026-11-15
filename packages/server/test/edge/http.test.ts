@@ -12,26 +12,22 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { Effect, Schema } from "effect";
 import { Context } from "hono";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { describe, expect, it } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import { handlersFor } from "../../src/edge/handlers.ts";
-import {
-	type Admitted,
-	type Gate,
-	jwtGate,
-	unwrapTicket,
-	uploadPath,
-} from "../../src/edge/index.ts";
+import { type Admitted, type Gate, unwrapTicket, uploadPath } from "../../src/edge/index.ts";
 import { PORTS, rpcOf, TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
+	AUDIENCE,
 	BASE,
 	core,
 	counted,
 	deploy,
 	fetchEdge,
+	ISSUER,
 	json,
+	jwtDeployment,
 	opened,
 	ORIGIN,
 	OWNER,
@@ -528,38 +524,6 @@ describe("what the edge sends", () => {
 		).toEqual([]);
 	});
 });
-
-const ISSUER = "https://login.test";
-const AUDIENCE = `${ORIGIN}/mcp`;
-
-/**
- * A deployment gated by a login's JWTs over a key set of its own, served locally, with a token
- * signer for `sub` in `workspace`.
- */
-const jwtDeployment = async () => {
-	const login = await generateKeyPair("EdDSA", { extractable: true });
-	const keys = { keys: [{ ...(await exportJWK(login.publicKey)), kid: "login-1", alg: "EdDSA" }] };
-	const edge = deploy({
-		gate: () =>
-			jwtGate({
-				jwksUrl: `${ISSUER}/.well-known/jwks.json`,
-				fetcher: { fetch: async () => Response.json(keys) },
-				issuer: ISSUER,
-				audience: ["https://app.login.test", AUDIENCE],
-				spaceClaim: "workspace",
-			}),
-	});
-	const token = (claims: Record<string, unknown> = {}, subject = "person-1") =>
-		new SignJWT({ workspace: "acme", name: "Ada", ...claims })
-			.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
-			.setIssuer(ISSUER)
-			.setAudience(AUDIENCE)
-			.setSubject(subject)
-			.setIssuedAt()
-			.setExpirationTime("5m")
-			.sign(login.privateKey);
-	return { edge, token };
-};
 
 describe("a JWT-gated deployment", () => {
 	it("opens the space the token's claim names, as the person its subject names", async () => {

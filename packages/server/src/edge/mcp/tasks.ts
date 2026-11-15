@@ -1,0 +1,223 @@
+import type { AskOutcome, CoreRpc, TaskView } from "../../rpc.ts";
+import type { AgentCaller } from "../agent.ts";
+import type { ToolCall } from "../generated/mcp.gen.ts";
+import {
+	completed,
+	type DetailedTask,
+	type ResponseArm,
+	type TasksExtension,
+	type TaskStore,
+	type ToolTasks,
+	toolResult,
+} from "../generated/mcp-runtime.gen.ts";
+import {
+	ask_questionResponses,
+	request_reviewResponses,
+	send_briefingResponses,
+} from "../generated/schemas.gen.ts";
+
+/**
+ * An agent's asks as MCP tasks. A tool call whose request declares the Tasks extension opens its ask
+ * and answers at once with a task, which the agent's client polls until the person replies; a call
+ * whose request doesn't blocks for the reply as ever. The core keeps the task: it is the ask, and the
+ * agent's turn on it, so the edge stores nothing.
+ */
+
+/** The tools that answer with a task: the ones that open an ask and wait for the person. */
+export const TASK_OPERATIONS = ["ask_question", "request_review", "send_briefing"] as const;
+
+type TaskOperation = (typeof TASK_OPERATIONS)[number];
+
+const isTaskOperation = (operationId: string): operationId is TaskOperation =>
+	TASK_OPERATIONS.some((listed) => listed === operationId);
+
+/** What each task tool answers, as the contract declares it: what its blocking call is answered by. */
+const ARMS: Readonly<Record<TaskOperation, readonly ResponseArm[]>> = {
+	ask_question: ask_questionResponses,
+	request_review: request_reviewResponses,
+	send_briefing: send_briefingResponses,
+};
+
+/** `<operationId>:<askId>:<turn>`, the core's task id behind the operation's name. Unguessable: askId is random. */
+export const taskIdOf = (operationId: TaskOperation, coreTaskId: string): string =>
+	`${operationId}:${coreTaskId}`;
+
+/** The operation and the core's task a task id names, or nothing for an id no task tool made. */
+export const taskOf = (
+	taskId: string,
+): { operationId: TaskOperation; coreTaskId: string } | undefined => {
+	const split = taskId.indexOf(":");
+	if (split < 0) return undefined;
+	const operationId = taskId.slice(0, split);
+	const coreTaskId = taskId.slice(split + 1);
+	return isTaskOperation(operationId) && coreTaskId !== ""
+		? { operationId, coreTaskId }
+		: undefined;
+};
+
+/**
+ * A task's state as the Tasks extension serves it, from the core's view of it.
+ *
+ * Its retention is unlimited, `ttlMs: null`: the core keeps an ask until its space is erased, and
+ * the task with it. Its completed result is what the blocking call answers for the same reply,
+ * through the operation's own declared responses, with the `resultType` a blocking answer carries on
+ * the wire.
+ */
+const detailed = async (
+	taskId: string,
+	operationId: TaskOperation,
+	view: TaskView,
+): Promise<DetailedTask> => {
+	const task = {
+		taskId,
+		createdAt: view.createdAt,
+		lastUpdatedAt: view.lastUpdatedAt,
+		ttlMs: null,
+		pollIntervalMs: view.pollIntervalMs,
+	};
+	switch (view.status) {
+		case "working":
+			return { ...task, status: "working", statusMessage: view.message };
+		case "cancelled":
+			return { ...task, status: "cancelled" };
+		case "completed": {
+			const answer = await toolResult(
+				{ arms: ARMS[operationId], outputSchema: undefined },
+				operationId,
+				{
+					status: 200,
+					body: { askId: view.askId, reply: view.reply, message: view.message },
+				},
+			);
+			return { ...task, status: "completed", result: completed(answer) };
+		}
+	}
+};
+
+/**
+ * A store bound to one request's caller and core: the core refuses a task its space doesn't hold.
+ *
+ * **A task is bound to the caller's space**, the unit a token opens: every actor in a space already
+ * reads every ask in it. The store is made for each request and calls the core as that request's
+ * caller, so it never reads a caller out of the extension's principal. A task of another space is one
+ * the core doesn't find in the caller's, and is answered as a task that never was. That is what
+ * refuses another principal, so `access` is not consulted.
+ *
+ * The core is the request's own, reached the first time a method needs it. A failure to reach it, or
+ * of the core, is answered as the blocking call answers it, through the request's `failed`: what a
+ * setting or a core being updated means, or else only an incident to quote.
+ */
+export const taskStoreFor = (agent: Pick<AgentCaller, "caller" | "core" | "failed">): TaskStore => {
+	const onCore = async <A>(work: (core: CoreRpc) => Promise<A>): Promise<A> => {
+		try {
+			return await work(await agent.core());
+		} catch (error) {
+			return agent.failed(error);
+		}
+	};
+	/** One call on a task the id names, `null` for one the caller's space does not hold. */
+	const onTask = async <A>(
+		taskId: string,
+		work: (core: CoreRpc, task: NonNullable<ReturnType<typeof taskOf>>) => Promise<A | null>,
+	): Promise<A | null> => {
+		const task = taskOf(taskId);
+		return task === undefined ? null : onCore((core) => work(core, task));
+	};
+	return {
+		/** The task of the ask the policy opened: the core holds it before this resolves. */
+		create: async (params) => {
+			const taskId = params.context?.["taskId"];
+			const at = params.context?.["at"];
+			if (typeof taskId !== "string" || typeof at !== "string") {
+				throw new Error("A task was created without the ask the core opened for it.");
+			}
+			return {
+				taskId,
+				status: "working",
+				createdAt: at,
+				lastUpdatedAt: at,
+				ttlMs: null,
+				...(params.pollIntervalMs === undefined ? {} : { pollIntervalMs: params.pollIntervalMs }),
+			};
+		},
+		get: async (taskId) =>
+			(await onTask(taskId, async (core, { operationId, coreTaskId }) => {
+				const view = await core.followTask(agent.caller, coreTaskId);
+				return view === null ? null : detailed(taskId, operationId, view);
+			})) ?? undefined,
+		/** An acknowledgement: these tasks never ask the client for input. */
+		update: async (taskId) =>
+			(await onTask(taskId, (core, { coreTaskId }) =>
+				core.followTask(agent.caller, coreTaskId),
+			)) !== null,
+		/** Stops following the reply. The ask stays open, and the person can still answer it. */
+		cancel: async (taskId) =>
+			(await onTask(taskId, (core, { coreTaskId }) =>
+				core.cancelTask(agent.caller, coreTaskId),
+			)) !== null,
+	};
+};
+
+/** A tool call's caller, with the request's Tasks extension. */
+type TaskCaller = AgentCaller & { readonly tasks: TasksExtension };
+
+type Started = Extract<AskOutcome, { readonly outcome: "started" }>;
+
+/** The ask `decide` opened for each call, by the call, for `create` to make its task of. */
+const STARTED = new WeakMap<ToolCall, Started>();
+
+/** Opens the call's ask without a wait, which the core answers with the task that follows it. */
+const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOutcome> => {
+	switch (call.operationId) {
+		case "ask_question":
+			return core.askQuestion(agent.caller, call.input, agent.client);
+		case "request_review":
+			return core.requestReview(agent.caller, call.input, agent.client);
+		case "send_briefing":
+			return core.sendBriefing(agent.caller, call.input, agent.client);
+		default:
+			throw new Error(`${call.operationId} does not answer with a task.`);
+	}
+};
+
+/**
+ * Which calls answer with a task, and how: built once per isolate, each call bringing its caller.
+ *
+ * `decide` opens the ask. An ask the space refuses runs inline, where the blocking handler is refused
+ * the same way and answers the declared 422, as a client without tasks is answered. A failure is
+ * answered through the call's `failed`, as the blocking call answers it.
+ */
+export const TASK_POLICY: ToolTasks<TaskCaller, ToolCall> = {
+	operations: TASK_OPERATIONS,
+	async decide(call, agent) {
+		try {
+			const outcome = await open(await agent.core(), agent, call);
+			switch (outcome.outcome) {
+				case "refused":
+					return "inline";
+				case "started":
+					STARTED.set(call, outcome);
+					return "task";
+				default:
+					throw new Error(
+						`The core answered "${outcome.outcome}" to an ask opened without a wait.`,
+					);
+			}
+		} catch (error) {
+			return agent.failed(error);
+		}
+	},
+	async create(call, agent, context) {
+		try {
+			const started = STARTED.get(call);
+			if (started === undefined || !isTaskOperation(call.operationId)) {
+				throw new Error(`No ask was opened for this ${call.operationId} call.`);
+			}
+			return await agent.tasks.create(context, {
+				context: { taskId: taskIdOf(call.operationId, started.taskId), at: started.at },
+			});
+		} catch (error) {
+			return agent.failed(error);
+		}
+	},
+};

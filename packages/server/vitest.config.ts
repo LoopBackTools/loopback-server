@@ -39,6 +39,7 @@ export default defineConfig({
 						"test/edge/mcp.test.ts",
 						"test/edge/routing.test.ts",
 						"test/edge/sockets.test.ts",
+						"test/edge/tasks.test.ts",
 					],
 					setupFiles: ["./test/edge/setup.ts"],
 					// A slot for every file, as the core's project has, and the same number, so the two
@@ -58,6 +59,7 @@ export default defineConfig({
 						"test/edge/mcp.test.ts",
 						"test/edge/routing.test.ts",
 						"test/edge/sockets.test.ts",
+						"test/edge/tasks.test.ts",
 					],
 					environment: "node",
 					// With the architecture rules' group: both take the default number of workers.

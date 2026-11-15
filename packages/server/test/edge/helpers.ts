@@ -2,8 +2,9 @@ import type { Ask, Reply } from "@loopbacktools/contract";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { Core } from "../../src/core/index.ts";
-import { createEdge, type EdgePorts } from "../../src/edge/index.ts";
+import { createEdge, type EdgePorts, jwtGate } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
 
 export const ORIGIN = "https://loopback.test";
@@ -29,6 +30,39 @@ export type Edge = ReturnType<typeof createEdge<Env>>;
 
 /** Another deployment of the edge: the test Worker's own, with some of its ports replaced. */
 export const deploy = (ports: Partial<EdgePorts<Env>>): Edge => createEdge({ ...PORTS, ...ports });
+
+/** The login a JWT-gated deployment trusts, and the audience its tokens are for. */
+export const ISSUER = "https://login.test";
+export const AUDIENCE = `${ORIGIN}/mcp`;
+
+/**
+ * A deployment gated by a login's JWTs over a key set of its own, served locally, with a token
+ * signer for `sub` in `workspace`.
+ */
+export const jwtDeployment = async () => {
+	const login = await generateKeyPair("EdDSA", { extractable: true });
+	const keys = { keys: [{ ...(await exportJWK(login.publicKey)), kid: "login-1", alg: "EdDSA" }] };
+	const edge = deploy({
+		gate: () =>
+			jwtGate({
+				jwksUrl: `${ISSUER}/.well-known/jwks.json`,
+				fetcher: { fetch: async () => Response.json(keys) },
+				issuer: ISSUER,
+				audience: ["https://app.login.test", AUDIENCE],
+				spaceClaim: "workspace",
+			}),
+	});
+	const token = (claims: Record<string, unknown> = {}, subject = "person-1") =>
+		new SignJWT({ workspace: "acme", name: "Ada", ...claims })
+			.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
+			.setIssuer(ISSUER)
+			.setAudience(AUDIENCE)
+			.setSubject(subject)
+			.setIssuedAt()
+			.setExpirationTime("5m")
+			.sign(login.privateKey);
+	return { edge, token };
+};
 
 /**
  * Calls an edge through its real `fetch`: the test Worker's own default export, or another
