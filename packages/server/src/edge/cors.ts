@@ -24,7 +24,7 @@ const MAX_AGE = "600";
  * inbox lives, which its `inbox` port knows. `undefined` when the inbox is on the edge's own
  * origin, and so needs nothing, or when the port names no origin.
  */
-export const inboxOrigin = (deployment: Deployment, own: string): string | undefined => {
+export const allowedOrigin = (deployment: Deployment, own: string): string | undefined => {
 	try {
 		const { origin } = new URL(deployment.inbox.home(own));
 		return origin === own ? undefined : origin;
@@ -40,7 +40,7 @@ export const inboxOrigin = (deployment: Deployment, own: string): string | undef
  * tokens, never cookies. Needs `deployment` set, so it is registered after it.
  */
 export const cors: MiddlewareHandler<AppEnv> = async (c, next) => {
-	const allowed = inboxOrigin(c.get("deployment"), new URL(c.req.url).origin);
+	const allowed = allowedOrigin(c.get("deployment"), new URL(c.req.url).origin);
 	const origin = c.req.header("Origin");
 	const permitted = allowed !== undefined && origin === allowed;
 

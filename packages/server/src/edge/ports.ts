@@ -147,7 +147,7 @@ export const APP_INBOX: Inbox = {
 
 /**
  * An inbox served from another origin than the edge's, which serves the app's paths there: where
- * a deployment whose inbox is `LOOPBACK_INBOX_URL`, or any headless front end, points its `inbox`
+ * a deployment whose inbox is an inbox setting, or any headless front end, points its `inbox`
  * port. The edge allows this origin to call `/api/v1/*` from a browser.
  */
 export const inboxAt = (origin: string): Inbox => ({
@@ -164,7 +164,7 @@ export const inboxAt = (origin: string): Inbox => ({
 export const inboxOrigin = (value: string): string => {
 	const given = value.trim();
 	const refused = new Error(
-		`LOOPBACK_INBOX_URL must be the origin the inbox is served from, such as https://inbox.example.com, not "${given}".`,
+		`An inbox's address must be an http(s) URL with its scheme, such as https://inbox.example, not "${given}".`,
 	);
 	let url: URL;
 	try {

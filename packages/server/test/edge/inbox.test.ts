@@ -19,18 +19,18 @@ describe("inboxOrigin", () => {
 
 	it("refuses a value with no scheme, saying what it must be", () => {
 		expect(() => inboxOrigin("inbox.example")).toThrow(
-			'LOOPBACK_INBOX_URL must be the origin the inbox is served from, such as https://inbox.example.com, not "inbox.example".',
+			`An inbox's address must be an http(s) URL with its scheme, such as https://inbox.example, not "inbox.example".`,
 		);
 	});
 
 	it("refuses a scheme that isn't http or https", () => {
 		for (const value of ["ftp://inbox.example", "javascript:alert(1)", "file:///etc/passwd"]) {
-			expect(() => inboxOrigin(value)).toThrow(/must be the origin the inbox is served from/);
+			expect(() => inboxOrigin(value)).toThrow(/must be an http\(s\) URL/);
 		}
 	});
 
 	it("refuses an empty value", () => {
-		expect(() => inboxOrigin("  ")).toThrow(/must be the origin/);
+		expect(() => inboxOrigin("  ")).toThrow(/must be an http\(s\) URL/);
 	});
 });
 
