@@ -42,6 +42,8 @@ The three packages share one version.
 - `meter` is handed a `MeterScope`: the request's id and `waitUntil`, the `workspace` whose core it
   wraps, and the `admitted` caller, `null` for an upload or a ticket's socket.
 - The `inbox` port gains `home(origin)`, where `/llms.txt` tells agents the person's inbox is.
+- `inboxAt(origin)` is an `Inbox` for an inbox on another origin, with the app's paths, and
+  `inboxOrigin(value)` reads a setting to its origin, refusing a value that isn't an http(s) URL.
 - `rpcOf` types a core Worker's binding as `CoreRpc`, for a `cores` port.
 - The server's `VERSION` is generated from its package.json, and no `dist/package.json` ships.
 - An event ticket escapes `(` and `)` in its workspace, so it is always a valid subprotocol token.

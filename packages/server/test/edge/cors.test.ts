@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APP_INBOX, rpcOf } from "../../src/edge/index.ts";
+import { APP_INBOX, inboxAt, rpcOf } from "../../src/edge/index.ts";
 import { env } from "cloudflare:workers";
 import { BASE, deploy, fetchEdge, TOKENS } from "./helpers.ts";
 
@@ -152,5 +152,39 @@ describe("CORS for an inbox on the edge's own origin", () => {
 		expect(res.status).toBe(200);
 		expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
 		expect(res.headers.get("Vary")).toBeNull();
+	});
+});
+
+describe("CORS for an inboxAt inbox", () => {
+	const atOrigin = deploy({ inbox: () => inboxAt(INBOX) });
+	const preflightFrom = (origin: string) => ({
+		Origin: origin,
+		"Access-Control-Request-Method": "GET",
+		"Access-Control-Request-Headers": "authorization",
+	});
+
+	it("allows a preflight from the inbox's origin", async () => {
+		const res = await fetchEdge(
+			`${BASE}/snapshot`,
+			{ method: "OPTIONS", headers: preflightFrom(INBOX) },
+			atOrigin,
+		);
+		expect(res.status).toBe(204);
+		expect(res.headers.get("Access-Control-Allow-Origin")).toBe(INBOX);
+	});
+
+	it("allows the API call from it, and no other origin", async () => {
+		const ok = await fetchEdge(
+			`${BASE}/snapshot`,
+			{ headers: { ...auth, Origin: INBOX } },
+			atOrigin,
+		);
+		expect(ok.headers.get("Access-Control-Allow-Origin")).toBe(INBOX);
+		const other = await fetchEdge(
+			`${BASE}/snapshot`,
+			{ method: "OPTIONS", headers: preflightFrom("https://evil.example") },
+			atOrigin,
+		);
+		expect(other.headers.get("Access-Control-Allow-Origin")).toBeNull();
 	});
 });

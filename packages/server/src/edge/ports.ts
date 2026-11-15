@@ -145,6 +145,37 @@ export const APP_INBOX: Inbox = {
 		`${origin}/w/${encodeURIComponent(space)}${askId === undefined ? "" : `/asks/${encodeURIComponent(askId)}`}`,
 };
 
+/**
+ * An inbox served from another origin than the edge's, which serves the app's paths there: where
+ * a deployment whose inbox is `LOOPBACK_INBOX_URL`, or any headless front end, points its `inbox`
+ * port. The edge allows this origin to call `/api/v1/*` from a browser.
+ */
+export const inboxAt = (origin: string): Inbox => ({
+	home: () => origin,
+	url: (link) => APP_INBOX.url({ ...link, origin }),
+});
+
+/**
+ * The origin an inbox setting names: its value trimmed, read as an http(s) URL, with any path,
+ * query and trailing slash dropped. Throws an `Error` saying what the value must be when it has no
+ * scheme or isn't http or https, so a deploy and the Worker that links to it read a value the same
+ * way and refuse the same ones.
+ */
+export const inboxOrigin = (value: string): string => {
+	const given = value.trim();
+	const refused = new Error(
+		`LOOPBACK_INBOX_URL must be the origin the inbox is served from, such as https://inbox.example.com, not "${given}".`,
+	);
+	let url: URL;
+	try {
+		url = new URL(given);
+	} catch {
+		throw refused;
+	}
+	if (url.protocol !== "https:" && url.protocol !== "http:") throw refused;
+	return url.origin;
+};
+
 /** What every deployment's environment carries. */
 export interface EdgeEnv {
 	readonly CF_VERSION_METADATA?: WorkerVersionMetadata;

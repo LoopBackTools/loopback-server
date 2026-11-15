@@ -60,7 +60,9 @@ every time.
 - `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
 - `inbox`: `url(link)` says where a person finds a space or one of its asks, and `home(origin)`
   where their inbox opens, which `/llms.txt` tells agents. `APP_INBOX` is the inbox
-  `@loopbacktools/app` serves, on the edge's own origin. An inbox on another origin (a self-host's
+  `@loopbacktools/app` serves, on the edge's own origin. `inboxAt(origin)` is the same paths on
+  another origin, and `inboxOrigin(value)` reads a setting to that origin (an http(s) URL, else it
+  throws). An inbox on another origin (a self-host's
   `LOOPBACK_INBOX_URL`, a headless front end) calls the API from a browser across origins: the edge
   allows exactly `new URL(inbox.home(origin)).origin` on `/api/v1/*`, with `Vary: Origin`, a 204
   preflight, and `Retry-After` and the contract and build headers exposed. Any other origin gets no
