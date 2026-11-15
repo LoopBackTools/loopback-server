@@ -25,7 +25,7 @@ const CONTENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 	},
 	[SERVER]: {
 		"package.json": manifest(SERVER, {
-			dependencies: { [CONTRACT]: VERSION, hono: "4.13.14" },
+			dependencies: { [CONTRACT]: VERSION, "@hono/zod-validator": "0.9.1", hono: "4.13.14" },
 		}),
 		"dist/package.json": manifest(SERVER),
 		"dist/src/rpc.js": "export const RPC = 3;\n",
@@ -50,7 +50,7 @@ const RELEASE: Release = {
 		),
 	})),
 	peers: { "@typespec/compiler": "1.17.0", effect: "4.1.4" },
-	dependencies: { hono: "4.13.14" },
+	dependencies: { "@hono/zod-validator": "0.9.1", hono: "4.13.14" },
 };
 
 /** The release a deployment pins: the one installed. */
@@ -75,13 +75,33 @@ const place = async (dir: string, name: string, files: Readonly<Record<string, s
 	}
 };
 
-/** Links `name` at `version` beside the copy in `dir`, as pnpm links what it resolved for it. */
-const link = async (dir: string, name: string, version: string) => {
-	const target = `${name.replace("/", "+")}@${version}`;
-	await place(target, name, { "package.json": JSON.stringify({ name, version }) });
-	const at = folderOf(dir, name);
+/** Points the link at `at` to `to`, replacing a link already there. */
+const relink = async (at: string, to: string) => {
+	await rm(at, { force: true });
 	await mkdir(dirname(at), { recursive: true });
-	await symlink(folderOf(target, name), at, "dir");
+	await symlink(to, at, "dir");
+};
+
+/**
+ * Links `name` at `version` beside the copy in `dir`, as pnpm links what it resolved for it, from
+ * the virtual store's folder `target`.
+ */
+const link = async (
+	dir: string,
+	name: string,
+	version: string,
+	target = `${name.replace("/", "+")}@${version}`,
+) => {
+	await place(target, name, { "package.json": JSON.stringify({ name, version }) });
+	await relink(folderOf(dir, name), folderOf(target, name));
+};
+
+/** Writes a package outside the virtual store, at `path` under the install's root, as a fork is. */
+const fork = async (path: string, name: string, version: string) => {
+	const folder = join(root, path);
+	await mkdir(folder, { recursive: true });
+	await writeFile(join(folder, "package.json"), JSON.stringify({ name, version }));
+	return folder;
 };
 
 /** Installs `name` from the release's contents in `dir`, beside `effect` and its dependencies. */
@@ -90,19 +110,24 @@ const installCopy = async (name: string, dir: string, effect: string) => {
 	await link(dir, "effect", effect);
 	if (name === CONTRACT) return;
 	// The contract the server and the client depend on is the release's copy of it.
-	const contract = folderOf(SIBLING_DIR, CONTRACT);
-	await mkdir(dirname(folderOf(dir, CONTRACT)), { recursive: true });
-	await symlink(contract, folderOf(dir, CONTRACT), "dir");
+	await relink(folderOf(dir, CONTRACT), folderOf(SIBLING_DIR, CONTRACT));
 	if (name !== SERVER) return;
 	await link(dir, "hono", "4.13.14");
+	// pnpm names a package's folder for its peers' resolutions too: here, hono's.
+	await link(dir, "@hono/zod-validator", "0.9.1", "@hono+zod-validator@0.9.1_hono@4.13.14");
 	// The server carries the manifest of its release beside its package.json.
 	await place(dir, name, { "release.json": JSON.stringify(RELEASE) });
 };
 
-/** Installs the release as pnpm does: each package once, its peer `effect` at the version tested. */
+/**
+ * Installs the release as pnpm does: each package once, its peer `effect` at the version tested,
+ * and linked from the root's `node_modules`, as a deployment that depends on all three has them.
+ */
 const installRelease = async () => {
 	for (const name of [CONTRACT, SERVER, CLIENT]) {
-		await installCopy(name, dirOf(name, VERSION, "4.1.4"), "4.1.4");
+		const dir = dirOf(name, VERSION, "4.1.4");
+		await installCopy(name, dir, "4.1.4");
+		await relink(join(root, "node_modules", name), folderOf(dir, name));
 	}
 };
 
@@ -269,6 +294,97 @@ describe("the check that an install is the release", () => {
 		await rm(folderOf(SERVER_DIR, "hono"));
 		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
 			`${SERVER_COPY}: hono does not resolve, the release was tested with 4.13.14`,
+		]);
+	});
+
+	it("a copy's dependency on a released package outside the store is named", async () => {
+		await installRelease();
+		await relink(folderOf(SERVER_DIR, CONTRACT), await fork("fork/contract", CONTRACT, VERSION));
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`${SERVER_COPY}: ${CONTRACT} resolves to fork/contract, not an installed copy of the release`,
+		]);
+	});
+
+	it("a copy's dependency on a released package that does not resolve is named", async () => {
+		await installRelease();
+		// Without its own link, the server would import the root's.
+		await rm(folderOf(SERVER_DIR, CONTRACT));
+		await rm(join(root, "node_modules", CONTRACT));
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`${SERVER_COPY}: ${CONTRACT} does not resolve, the release was tested with ${VERSION}`,
+		]);
+	});
+
+	it("the root's link to a released package outside the store is named", async () => {
+		await installRelease();
+		const forked = await fork("fork/contract", CONTRACT, VERSION);
+		await relink(join(root, "node_modules", CONTRACT), forked);
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`node_modules/${CONTRACT} resolves to fork/contract, not an installed copy of the release`,
+		]);
+	});
+
+	it("a workspace package's link to a released package outside the store is named", async () => {
+		await installRelease();
+		const app = join(root, "packages", "app");
+		// pnpm records the workspace's packages, by their folders, in the root's node_modules.
+		await writeFile(
+			join(root, "node_modules", ".pnpm-workspace-state-v1.json"),
+			JSON.stringify({ projects: { [root]: { name: "deployment" }, [app]: { name: "app" } } }),
+		);
+		await relink(join(app, "node_modules", SERVER), folderOf(SERVER_DIR, SERVER));
+		await relink(join(app, "node_modules", CLIENT), await fork("fork/client", CLIENT, VERSION));
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`packages/app/node_modules/${CLIENT} resolves to fork/client, not an installed copy of the release`,
+		]);
+	});
+
+	it("a superseded package linked from the workspace is named", async () => {
+		await installRelease();
+		const app = join(root, "packages", "app");
+		await writeFile(
+			join(root, "node_modules", ".pnpm-workspace-state-v1.json"),
+			JSON.stringify({ projects: { [root]: { name: "deployment" }, [app]: { name: "app" } } }),
+		);
+		// A workspace's own package is linked from the packages that depend on it, not stored.
+		const core = await fork("packages/core", "@loopbacktools/core", "0.7.1");
+		await relink(join(app, "node_modules", "@loopbacktools/core"), core);
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			"@loopbacktools/core is installed: it is superseded by @loopbacktools/server",
+		]);
+	});
+
+	it("a patched dependency is named", async () => {
+		await installRelease();
+		// pnpm installs a patched package in a folder of its own, at the same version.
+		const patched = "hono@4.13.14_patch_hash=4c0ffee";
+		await link(SERVER_DIR, "hono", "4.13.14", patched);
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`${SERVER_COPY}: hono resolves to a patched copy (${patched})`,
+		]);
+	});
+
+	it("a dependency installed beside a patched peer is not named patched itself", async () => {
+		await installRelease();
+		const patched = "hono@4.13.14_patch_hash=4c0ffee";
+		await link(SERVER_DIR, "hono", "4.13.14", patched);
+		// pnpm installs the dependency again, in a folder named for the patched peer it resolved.
+		await link(
+			SERVER_DIR,
+			"@hono/zod-validator",
+			"0.9.1",
+			"@hono+zod-validator@0.9.1_hono@4.13.14_patch_hash=4c0ffee",
+		);
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`${SERVER_COPY}: hono resolves to a patched copy (${patched})`,
+		]);
+	});
+
+	it("a dependency outside the store is named, whatever its version", async () => {
+		await installRelease();
+		await relink(folderOf(SERVER_DIR, "hono"), await fork("fork/hono", "hono", "4.13.14"));
+		expect(await checkRelease(root, RELEASE, PIN)).toEqual([
+			`${SERVER_COPY}: hono resolves to fork/hono, not a package pnpm installed`,
 		]);
 	});
 

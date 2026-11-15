@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { basename, dirname, join, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 /** The packages released together, at one version, in the order they depend on each other. */
 export const RELEASED = [
@@ -115,22 +115,31 @@ export const filesOf = async (folder: string): Promise<Record<string, string>> =
 };
 
 /**
- * The version of `name` that code in `folder` imports, or `undefined` when it resolves to nothing.
- * `import` takes the first `node_modules/<name>` folder up from the importing file, and nothing else:
- * not `NODE_PATH`, which pnpm points at its hoisted packages while it runs a script, nor the global
- * folders `require` also searches. So this walks up the folders itself.
+ * The `node_modules/<name>` folder that code in `folder` imports `name` from, or `undefined` when it
+ * resolves to nothing. `import` takes the first `node_modules/<name>` folder up from the importing
+ * file, and nothing else: not `NODE_PATH`, which pnpm points at its hoisted packages while it runs a
+ * script, nor the global folders `require` also searches. So this walks up the folders itself.
  */
-export const resolvedVersion = (folder: string, name: string): string | undefined => {
+export const resolvedFolder = (folder: string, name: string): string | undefined => {
 	for (let at = folder; ; at = dirname(at)) {
 		const found = join(at, "node_modules", name);
-		if (existsSync(found)) {
-			const manifest = join(found, "package.json");
-			if (!existsSync(manifest)) return undefined;
-			const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version?: unknown };
-			return typeof version === "string" ? version : undefined;
-		}
+		if (existsSync(found)) return found;
 		if (dirname(at) === at) return undefined;
 	}
+};
+
+/** The version the package in `folder` declares, if it has a package.json that declares one. */
+const versionIn = (folder: string) => {
+	const manifest = join(folder, "package.json");
+	if (!existsSync(manifest)) return undefined;
+	const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version?: unknown };
+	return typeof version === "string" ? version : undefined;
+};
+
+/** The version of `name` that code in `folder` imports, or `undefined` when it resolves to nothing. */
+export const resolvedVersion = (folder: string, name: string): string | undefined => {
+	const found = resolvedFolder(folder, name);
+	return found === undefined ? undefined : versionIn(found);
 };
 
 /** An installed copy of a package: the virtual store's folder for it, and the package's folder inside. */
@@ -159,6 +168,52 @@ const storeFolders = async (store: string) => {
 		.toSorted();
 };
 
+/** The real path of a folder, or the path itself when there is nothing there. */
+const real = (path: string) => (existsSync(path) ? realpathSync(path) : path);
+
+/**
+ * The folders whose `node_modules` pnpm links packages into: the root, and each package of its
+ * workspace, which pnpm records by its absolute path in `node_modules/.pnpm-workspace-state-v1.json`.
+ * Without that record, the root alone.
+ */
+const importersOf = (root: string) => {
+	const state = join(root, "node_modules", ".pnpm-workspace-state-v1.json");
+	const recorded: unknown = existsSync(state)
+		? (JSON.parse(readFileSync(state, "utf8")) as { projects?: unknown }).projects
+		: undefined;
+	const projects = isObject(recorded)
+		? Object.keys(recorded).filter((path) => isAbsolute(path))
+		: [];
+	const others = projects.filter((path) => existsSync(path)).map((path) => realpathSync(path));
+	return [...new Set([real(root), ...others.toSorted()])];
+};
+
+/** What the check knows of the install it reads. */
+interface Install {
+	/** The real path of the install's root. */
+	readonly root: string;
+	/** The real path of pnpm's virtual store. */
+	readonly store: string;
+	/** Each released package, to the real paths of the copies of it in the virtual store. */
+	readonly copies: ReadonlyMap<string, ReadonlySet<string>>;
+}
+
+/** Where `path` really is, from the install's root, with `/` between segments. */
+const shown = (install: Install, path: string) =>
+	relative(install.root, realpathSync(path)).split(sep).join("/");
+
+/** The virtual store's folder the package at `path` really is in, or `undefined` outside the store. */
+const storeDirOf = (install: Install, path: string) => {
+	const [dir, ...inside] = relative(install.store, realpathSync(path)).split(sep);
+	return dir === undefined || dir === "" || dir === ".." || isAbsolute(dir) || inside.length === 0
+		? undefined
+		: dir;
+};
+
+/** Whether `path` is one of the installed copies of the released package `name`, which are checked. */
+const isCopy = (install: Install, name: string, path: string) =>
+	install.copies.get(name)?.has(realpathSync(path)) === true;
+
 interface Manifest {
 	readonly version?: unknown;
 	readonly dependencies?: Readonly<Record<string, string>>;
@@ -171,6 +226,7 @@ const COMMAND_LINKS = "node_modules/.bin/";
 
 /** How one installed copy differs from the package the release holds. */
 const differences = async (
+	install: Install,
 	copy: Copy,
 	released: ReleasedPackage,
 	release: Release,
@@ -204,18 +260,34 @@ const differences = async (
 	// An optional peer the install leaves out is code that never runs.
 	const optional = (peer: string) => manifest.peerDependenciesMeta?.[peer]?.optional === true;
 	const peers = Object.keys(manifest.peerDependencies ?? {});
-	found.push(...resolutions(copy, label, peers, release.peers, optional));
-	// The released packages depend on one another at the release's version, and their files are
-	// checked as their own copies.
-	const dependencies = Object.keys(manifest.dependencies ?? {}).filter(
-		(name) => !RELEASED.some((sibling) => sibling === name),
-	);
-	found.push(...resolutions(copy, label, dependencies, release.dependencies, () => false));
+	found.push(...resolutions(install, copy, label, peers, release.peers, optional));
+	const isSibling = (name: string) => RELEASED.some((sibling) => sibling === name);
+	const dependencies = Object.keys(manifest.dependencies ?? {});
+	const others = dependencies.filter((name) => !isSibling(name));
+	found.push(...resolutions(install, copy, label, others, release.dependencies, () => false));
+	// The released packages depend on one another at the release's version. Each must import one of
+	// the installed copies, whose files are checked as their own, and nothing else in its place.
+	for (const sibling of dependencies.filter(isSibling).toSorted()) {
+		const resolved = resolvedFolder(copy.folder, sibling);
+		if (resolved === undefined) {
+			found.push(
+				`${label}: ${sibling} does not resolve, the release was tested with ${release.version}`,
+			);
+		} else if (!isCopy(install, sibling, resolved)) {
+			found.push(
+				`${label}: ${sibling} resolves to ${shown(install, resolved)}, not an installed copy of the release`,
+			);
+		}
+	}
 	return found;
 };
 
-/** How each of `names` resolves from a copy, where it is not the version the release was tested with. */
+/**
+ * How each of `names` resolves from a copy, where it is not the package pnpm installed at the
+ * version the release was tested with.
+ */
 const resolutions = (
+	install: Install,
 	copy: Copy,
 	label: string,
 	names: readonly string[],
@@ -228,12 +300,34 @@ const resolutions = (
 			expected === undefined
 				? "the release was not tested with it"
 				: `the release was tested with ${expected}`;
-		const version = resolvedVersion(copy.folder, name);
-		if (version === undefined) {
+		const resolved = resolvedFolder(copy.folder, name);
+		const version = resolved === undefined ? undefined : versionIn(resolved);
+		if (resolved === undefined || version === undefined) {
 			return optional(name) ? [] : [`${label}: ${name} does not resolve, ${testedWith}`];
 		}
-		return version === expected ? [] : [`${label}: ${name} resolves to ${version}, ${testedWith}`];
+		// A link or an override to a folder of the deployment's own is another build, whatever its
+		// version says.
+		const dir = storeDirOf(install, resolved);
+		if (dir === undefined) {
+			return [
+				`${label}: ${name} resolves to ${shown(install, resolved)}, not a package pnpm installed`,
+			];
+		}
+		if (version !== expected) return [`${label}: ${name} resolves to ${version}, ${testedWith}`];
+		return isPatched(dir, name) ? [`${label}: ${name} resolves to a patched copy (${dir})`] : [];
 	});
+
+/**
+ * Whether the virtual store's folder `dir` holds `name` patched. pnpm installs a patched package in a
+ * folder of its own at the same version, named `<name>@<version>_patch_hash=…`, before the peers it
+ * resolved; a package whose peer is patched has the peer's patch further along its name.
+ */
+const isPatched = (dir: string, name: string) => {
+	const prefix = `${name.replace("/", "+")}@`;
+	if (!dir.startsWith(prefix)) return false;
+	const version = dir.slice(prefix.length);
+	return version.slice(version.indexOf("_") + 1).startsWith("patch_hash=");
+};
 
 /**
  * Every way the install under `root` differs from the release it carries, and that release from the
@@ -252,20 +346,42 @@ export const checkRelease = async (
 				];
 	const store = join(root, "node_modules", ".pnpm");
 	const dirs = await storeFolders(store);
+	const copies = new Map(RELEASED.map((name) => [name, copiesOf(store, dirs, name)] as const));
+	const install: Install = {
+		root: real(root),
+		store: real(store),
+		copies: new Map(
+			[...copies].map(([name, of]) => [name, new Set(of.map((copy) => realpathSync(copy.folder)))]),
+		),
+	};
 	const released = await Promise.all(
 		RELEASED.map(async (name) => {
 			const held = release.packages.find((entry) => entry.name === name);
 			if (held === undefined) return [`${name} is not in the release`];
-			const copies = copiesOf(store, dirs, name);
-			if (copies.length === 0) return [`${name} is not installed`];
-			const found = await Promise.all(copies.map((copy) => differences(copy, held, release)));
+			const of = copies.get(name) ?? [];
+			if (of.length === 0) return [`${name} is not installed`];
+			const found = await Promise.all(of.map((copy) => differences(install, copy, held, release)));
 			return found.flat();
 		}),
 	);
+	// What the deployment itself imports: the links in the root's node_modules, and in each of its
+	// workspace's packages', each to an installed copy of the release.
+	const importers = importersOf(root);
+	const links = importers.flatMap((importer) =>
+		RELEASED.flatMap((name) => {
+			const at = join(importer, "node_modules", name);
+			if (!existsSync(at) || isCopy(install, name, at)) return [];
+			const path = relative(install.root, at).split(sep).join("/");
+			return [`${path} resolves to ${shown(install, at)}, not an installed copy of the release`];
+		}),
+	);
+	// A superseded package is installed when it is in the store, or linked into an importer, as a
+	// workspace's own package is.
 	const superseded = SUPERSEDED.flatMap((name, at) =>
-		copiesOf(store, dirs, name).length > 0
+		copiesOf(store, dirs, name).length > 0 ||
+		importers.some((importer) => existsSync(join(importer, "node_modules", name)))
 			? [`${name} is installed: it is superseded by ${RELEASED[at]}`]
 			: [],
 	);
-	return [...pinned, ...released.flat(), ...superseded];
+	return [...pinned, ...released.flat(), ...links, ...superseded];
 };
