@@ -2,11 +2,11 @@
 	"name": "@loopbacktools/client",
 	"version": "0.8.0-dev.0",
 	"description": "A client for Loopback: read and answer what agents ask, and follow the inbox live, from any frontend.",
-	"homepage": "https://github.com/LoopBackTools/loopback/tree/main/packages/client#readme",
+	"homepage": "https://github.com/LoopBackTools/loopback-server/tree/main/packages/client#readme",
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/LoopBackTools/loopback.git",
+		"url": "git+https://github.com/LoopBackTools/loopback-server.git",
 		"directory": "packages/client"
 	},
 	"files": [
