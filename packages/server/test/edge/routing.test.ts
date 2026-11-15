@@ -1,13 +1,20 @@
 import type { UploadTicket } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
-import { type Admitted, type Gate, unwrapTicket, wrapTicket } from "../../src/edge/index.ts";
+import {
+	type Access,
+	type Admitted,
+	type Gate,
+	unwrapTicket,
+	wrapTicket,
+} from "../../src/edge/index.ts";
 import { rpcOf } from "./deployment.ts";
 import {
 	api,
 	BASE,
 	connect,
 	core,
+	counted,
 	deploy,
 	fetchEdge,
 	json,
@@ -20,17 +27,21 @@ import {
  * Each call reaches the core of the workspace it names: the caller's, for what the gate let in, and
  * the one an event ticket or an upload address carries, for what isn't gated. The gate here opens a
  * workspace whose name is not its space's, so a call routed by the space, or by anything else, is
- * seen to go astray.
+ * seen to go astray. The cores are told which: the access the gate verified, or `null` for a
+ * workspace read from an address anyone can type.
  */
 
-/** The workspaces the deployment's cores were asked for, in order. */
-const routed: string[] = [];
+/** Where the gate opens the owner's space: in workspace `acme`. */
+const ACME: Access = { workspace: "acme", space: "default", actor: OWNER.actor };
+
+/** The workspaces the deployment's cores were asked for, in order, and the access each came with. */
+const routed: [string, Access | null][] = [];
 
 /** Opens the owner's space in workspace `acme`, for a token that runs out at once. */
 const acme: Gate = {
 	authenticate: () =>
 		Effect.succeed<Admitted>({
-			access: { workspace: "acme", space: "default", actor: OWNER.actor },
+			access: ACME,
 			// A wait answers before the token runs out, so an agent's call returns at once.
 			expiresAt: Date.now() + 50,
 			claims: {},
@@ -41,8 +52,8 @@ const acme: Gate = {
 const edge = deploy({
 	gate: () => acme,
 	cores: (bound) => ({
-		of: (workspace) => {
-			routed.push(workspace);
+		of: (workspace, access) => {
+			routed.push([workspace, access]);
 			return rpcOf(bound.CORE);
 		},
 	}),
@@ -68,7 +79,7 @@ beforeEach(() => {
 describe("a call reaches its workspace's core", () => {
 	it("for the inbox's operations, the caller's workspace", async () => {
 		expect((await api("/snapshot", { edge })).status).toBe(200);
-		expect(routed).toEqual(["acme"]);
+		expect(routed).toEqual([["acme", ACME]]);
 	});
 
 	it("for an agent's operations, the caller's workspace", async () => {
@@ -78,7 +89,7 @@ describe("a call reaches its workspace's core", () => {
 		});
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({ reply: null });
-		expect(routed).toEqual(["acme"]);
+		expect(routed).toEqual([["acme", ACME]]);
 	});
 
 	it("handing out an event ticket that names the caller's workspace", async () => {
@@ -86,7 +97,7 @@ describe("a call reaches its workspace's core", () => {
 		expect(response.status).toBe(201);
 		const issued: { ticket: string } = await response.json();
 		expect(unwrapTicket(issued.ticket)?.workspace).toBe("acme");
-		expect(routed).toEqual(["acme"]);
+		expect(routed).toEqual([["acme", ACME]]);
 	});
 
 	it("handing out an upload address that names the caller's workspace", async () => {
@@ -94,7 +105,7 @@ describe("a call reaches its workspace's core", () => {
 		expect(response.status).toBe(201);
 		const issued: UploadTicket = await response.json();
 		expect(issued.uploadUrl).toMatch(new RegExp(`^${BASE}/uploads/acme/${spaceId}/[^/]+$`));
-		expect(routed).toEqual(["acme"]);
+		expect(routed).toEqual([["acme", ACME]]);
 	});
 
 	it("for an event socket, the workspace its ticket names", async () => {
@@ -112,19 +123,39 @@ describe("a call reaches its workspace's core", () => {
 		expect(response.status).toBe(101);
 		response.webSocket?.accept();
 		response.webSocket?.close();
-		expect(routed).toEqual(["other"]);
+		// The ticket's workspace is the word of whoever holds it, until the core checks its secret.
+		expect(routed).toEqual([["other", null]]);
+	});
+
+	it("for an event socket opened with the caller's token, the caller's workspace", async () => {
+		const response = await fetchEdge(
+			`${BASE}/events`,
+			{
+				headers: {
+					Upgrade: "websocket",
+					"Sec-WebSocket-Protocol": "loopback.v1",
+					Authorization: "Bearer any",
+				},
+			},
+			edge,
+		);
+		expect(response.status).toBe(101);
+		response.webSocket?.accept();
+		response.webSocket?.close();
+		expect(routed).toEqual([["acme", ACME]]);
 	});
 
 	it("for an upload, the workspace its address names (revision 3)", async () => {
 		const issued = await core().createUpload(OWNER, "image/png");
 		expect((await put(`/api/v1/uploads/zeta/${issued.spaceId}/${issued.token}`)).status).toBe(201);
-		expect(routed).toEqual(["zeta"]);
+		// The address's workspace is the word of whoever holds it, until the core checks its token.
+		expect(routed).toEqual([["zeta", null]]);
 	});
 
 	it("for an upload at a revision 2 address, the workspace of its space's name", async () => {
 		const issued = await core().createUpload(OWNER, "image/png");
 		expect((await put(`/api/v1/uploads/${issued.spaceId}/${issued.token}`)).status).toBe(201);
-		expect(routed).toEqual([issued.spaceId]);
+		expect(routed).toEqual([[issued.spaceId, null]]);
 	});
 });
 
@@ -141,13 +172,45 @@ describe("a call that needs no core", () => {
 		// A call that needs its core reaches it, once, over either.
 		const uploads = json({ contentType: "image/png" });
 		expect((await api("/agent/uploads", { ...uploads, edge })).status).toBe(201);
-		expect(routed).toEqual(["acme"]);
+		expect(routed).toEqual([["acme", ACME]]);
 		const upload = await client.callTool({
 			name: "create_image_upload",
 			arguments: { contentType: "image/png" },
 		});
 		expect(upload.isError ?? false).toBe(false);
-		expect(routed).toEqual(["acme", "acme"]);
+		expect(routed).toEqual([
+			["acme", ACME],
+			["acme", ACME],
+		]);
 		await client.close();
+	});
+});
+
+describe("a workspace no gate vouched for", () => {
+	it("is asked its core's revision on every call, and never remembered", async () => {
+		const calls: string[] = [];
+		const counting = deploy({
+			gate: () => acme,
+			cores: (bound) => ({ of: () => counted(rpcOf(bound.CORE), calls) }),
+		});
+		const revisions = () => calls.filter((call) => call === "revision").length;
+		const stranger = (attempt: number) =>
+			fetchEdge(
+				`${BASE}/uploads/anything-at-all/${spaceId}/not-a-token-${attempt}`,
+				{
+					method: "PUT",
+					body: png,
+					headers: { "Content-Type": "image/png", "Content-Length": String(png.byteLength) },
+				},
+				counting,
+			);
+		// A stranger's upload address, twice: the core refuses each, and the edge remembers nothing.
+		expect((await stranger(1)).status).toBe(404);
+		expect((await stranger(2)).status).toBe(404);
+		expect(revisions()).toBe(2);
+		// The caller's own workspace, which the gate vouched for, is asked once and remembered.
+		expect((await api("/snapshot", { edge: counting })).status).toBe(200);
+		expect((await api("/snapshot", { edge: counting })).status).toBe(200);
+		expect(revisions()).toBe(3);
 	});
 });

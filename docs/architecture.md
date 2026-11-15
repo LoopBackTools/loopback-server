@@ -42,7 +42,11 @@ object the Worker is handed, and what it returns serves every request after.
   `Admitted` holds the `access` (`workspace`, `space`, `actor`), when the credential runs out, and
   the verified token's `claims`. `authorizationServers` lists the logins that issue its credentials,
   for MCP clients to find. `tokensGate` and `jwtGate` are the two the package ships.
-- `cores`: `of(workspace)` gives the `CoreRpc` that holds a workspace.
+- `cores`: `of(workspace, access)` gives the `CoreRpc` that holds a workspace. `access` is what the
+  gate verified, for a call it let into that workspace, or `null` for a workspace read from an
+  upload address or an event ticket, which anyone can type. With `null`, an adapter never creates
+  or repairs a core, `revision()` included, and answers a workspace it doesn't hold as the call's
+  own "not found".
 - `admit` (optional): the deployment's last word on a caller the gate let in. It sees the `Admitted`
   and the request, and answers a `Refusal` (`status`, `code`, `message`, `retryAfterSeconds?`) or
   `undefined`.
@@ -83,8 +87,9 @@ export const PORTS: EdgePorts<Env> = {
 };
 ```
 
-One core serves every workspace, so `cores.of` ignores its argument. A deployment that dispatches
-to a core per workspace returns a different binding for each. The edge in front of it is the same.
+One core serves every workspace, so `cores.of` ignores its arguments. A deployment that dispatches
+to a core per workspace returns a different binding for each, and makes or repairs a missing core
+only for a workspace whose `access` a gate verified. The edge in front of it is the same.
 
 The core Worker declares `Space` as a SQLite Durable Object, binds `FILES` to an R2 bucket, and
 declares `CF_VERSION_METADATA`. Give it no route: its default export is `Core`, so a public
@@ -92,7 +97,8 @@ address would answer anyone. `test/edge/cloudflare.config.ts` shows both Workers
 
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older.
 The edge asks each workspace's core for its `revision()` once, and a core still behind is asked
-again, three times over three seconds. It is then refused with 503 `core.retry_later` and
+again, three times over three seconds. Only a workspace a gate vouched for is remembered: one read
+from an upload address or ticket is asked on each call, so strangers can't fill or flush the memory. It is then refused with 503 `core.retry_later` and
 `Retry-After: 5`, so the caller tries again once the deploy lands. The edge never reaches a core
 before a call needs it, so `initialize`, `tools/list` and `open_inbox` work while a core updates.
 
@@ -102,7 +108,8 @@ The edge recognises the class, and a plain `Error` from a core or a control plan
 ## Uploads and tickets
 
 What the edge hands out carries the workspace, so it can route to the core with no table. The
-workspace is a routing hint and never a credential.
+workspace is a routing hint and never a credential: the edge hands it to `cores.of` with `null` for
+`access`, and the core checks the secret.
 
 - An event ticket is `<workspace>.<space object id>.<secret>`, the workspace escaped.
 - An upload address is `/api/v1/uploads/<workspace>/<space object id>/<token>`.

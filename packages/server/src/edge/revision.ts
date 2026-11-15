@@ -1,5 +1,6 @@
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { CoreRpc } from "../rpc.ts";
+import type { Access } from "./ports.ts";
 import { RetryLater } from "./problems.ts";
 
 /** What a caller is told when a workspace's core still speaks an older revision than the edge. */
@@ -16,18 +17,32 @@ export interface RevisionCheckOptions {
 }
 
 /**
+ * Whether a workspace's core speaks this edge's revision, for a call that reaches it with `access`:
+ * what the gate verified, or `null` for a workspace read from an upload address or event ticket.
+ */
+export type RevisionCheck = (
+	workspace: string,
+	core: CoreRpc,
+	access: Access | null,
+) => Promise<void>;
+
+/**
  * A check that a workspace's core speaks this edge's revision of the contract or a later one. It
  * resolves once the core does, and asks each workspace once per isolate after that. A core still
  * behind is asked again `retries` times, `delayMs` apart (three tries over 3 s, as a deploy of both
  * lands), and then refused with `RetryLater`: the edge would otherwise send it messages it can't
  * read. A refusal is not remembered, so the next request asks again. Workspaces are remembered up to
  * `limit`, so an isolate that serves many of them holds a bounded memory, cleared when it is full.
+ *
+ * Only a workspace a gate vouched for is remembered. One read from an address anyone can type is
+ * asked on each call, and reads what a vouched-for call left, so a stranger naming workspace after
+ * workspace neither fills the memory nor clears it.
  */
 export const makeRevisionCheck = ({
 	retries = 3,
 	delayMs = 1_000,
 	limit = 10_000,
-}: RevisionCheckOptions = {}): ((workspace: string, core: CoreRpc) => Promise<void>) => {
+}: RevisionCheckOptions = {}): RevisionCheck => {
 	const checked = new Map<string, Promise<void>>();
 
 	/** Asks the core its revision until it is this edge's or later, as many times again as `left`. */
@@ -38,17 +53,16 @@ export const makeRevisionCheck = ({
 		return caughtUp(core, left - 1);
 	};
 
-	return (workspace, core) => {
-		let check = checked.get(workspace);
-		if (check === undefined) {
-			if (checked.size >= limit) checked.clear();
-			const asked = caughtUp(core, retries);
-			check = asked;
-			checked.set(workspace, asked);
-			asked.catch(() => {
-				if (checked.get(workspace) === asked) checked.delete(workspace);
-			});
-		}
-		return check;
+	return (workspace, core, access) => {
+		const known = checked.get(workspace);
+		if (known !== undefined) return known;
+		const asked = caughtUp(core, retries);
+		if (access === null) return asked;
+		if (checked.size >= limit) checked.clear();
+		checked.set(workspace, asked);
+		asked.catch(() => {
+			if (checked.get(workspace) === asked) checked.delete(workspace);
+		});
+		return asked;
 	};
 };

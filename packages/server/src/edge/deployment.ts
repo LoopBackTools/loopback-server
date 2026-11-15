@@ -1,4 +1,4 @@
-import type { Caller, CoreRpc } from "../rpc.ts";
+import type { Caller } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 import { makeMcp } from "./mcp/server.ts";
@@ -13,7 +13,7 @@ import type {
 	Meter,
 	RequestScope,
 } from "./ports.ts";
-import { makeRevisionCheck } from "./revision.ts";
+import { makeRevisionCheck, type RevisionCheck } from "./revision.ts";
 
 /** A deployment's ports, read from one environment: what every request served from it shares. */
 export interface Deployment {
@@ -23,8 +23,11 @@ export interface Deployment {
 	readonly inbox: Inbox;
 	readonly admit: Admit | undefined;
 	readonly meter: Meter | undefined;
-	/** Whether a workspace's core speaks this edge's revision, asked once per workspace. */
-	readonly checkRevision: (workspace: string, core: CoreRpc) => Promise<void>;
+	/**
+	 * Whether a workspace's core speaks this edge's revision: asked once for a workspace a gate vouched
+	 * for, and on each call for one read from an address.
+	 */
+	readonly checkRevision: RevisionCheck;
 	/** The MCP endpoint, for this deployment's budgets: serves a request the gate let in. */
 	readonly mcp: ReturnType<typeof makeMcp>;
 }
@@ -60,8 +63,11 @@ export const callFor = (
 	caller:
 		admitted === null ? ANONYMOUS : { space: admitted.access.space, actor: admitted.access.actor },
 	core: async (workspace) => {
-		const core = deployment.cores.of(workspace);
-		await deployment.checkRevision(workspace, core);
+		// What the gate verified vouches for its own workspace only; any other is read from an address.
+		const access =
+			admitted !== null && admitted.access.workspace === workspace ? admitted.access : null;
+		const core = deployment.cores.of(workspace, access);
+		await deployment.checkRevision(workspace, core, access);
 		return deployment.meter === undefined ? core : deployment.meter(core, scope);
 	},
 	origin: new URL(request.url).origin,

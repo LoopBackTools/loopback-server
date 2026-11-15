@@ -44,7 +44,19 @@ export interface Gate {
 
 /** Finds the core that holds a workspace. */
 export interface Cores {
-	readonly of: (workspace: string) => CoreRpc;
+	/**
+	 * The core that holds `workspace`, and how the edge came by its name. `access` is what the gate
+	 * verified for a call it let in, whose workspace this is. It is `null` when the workspace was read
+	 * from an address anyone can type, an upload URL or an event ticket: nothing has vouched for it,
+	 * and only the core's own check of the address's secret, after this, will.
+	 *
+	 * With `access === null` an adapter must never create or repair a core, through `of` or through
+	 * any call on what it returns, `revision()` included: the name is a stranger's word. A workspace it
+	 * doesn't hold is answered as the call's own "not found", as the core answers a secret it doesn't
+	 * know: 404 for an upload, and a refused upgrade for a socket. A core being made or repaired
+	 * (`RetryLater`) is only for a workspace a gate vouched for.
+	 */
+	readonly of: (workspace: string, access: Access | null) => CoreRpc;
 }
 
 /** Why admission turned a caller away, which each surface answers in its own terms. */

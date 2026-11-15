@@ -1,5 +1,6 @@
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
+import type { Access } from "../../src/edge/ports.ts";
 import type { CoreRpc } from "../../src/rpc.ts";
 import { RetryLater } from "../../src/edge/problems.ts";
 import { CORE_BEHIND, makeRevisionCheck } from "../../src/edge/revision.ts";
@@ -11,40 +12,45 @@ const coreAnswering = (...answers: number[]) => {
 		revision: async () => {
 			const answer = answers[Math.min(calls.revision, answers.length - 1)];
 			calls.revision += 1;
+			// An RPC answers on a later turn, so calls made together are all in flight before it does.
+			await new Promise((resolve) => setTimeout(resolve, 1));
 			return answer;
 		},
 	} as unknown as CoreRpc;
 	return { core, calls };
 };
 
+/** What a gate verified, for a call it let into workspace `w`. */
+const VOUCHED: Access = { workspace: "w", space: "default", actor: { id: "owner" } };
+
 describe("the edge's check of its core's revision", () => {
 	it("resolves for a current core, and asks a workspace once", async () => {
 		const { core, calls } = coreAnswering(REVISION);
 		const ready = makeRevisionCheck({ delayMs: 0 });
-		await ready("w", core);
-		await ready("w", core);
+		await ready("w", core, VOUCHED);
+		await ready("w", core, VOUCHED);
 		expect(calls.revision).toBe(1);
 	});
 
 	it("accepts a core ahead of the edge", async () => {
 		const { core } = coreAnswering(REVISION + 1);
-		await expect(makeRevisionCheck({ delayMs: 0 })("w", core)).resolves.toBeUndefined();
+		await expect(makeRevisionCheck({ delayMs: 0 })("w", core, VOUCHED)).resolves.toBeUndefined();
 	});
 
 	it("waits for a core that is behind while a deploy lands", async () => {
 		const { core, calls } = coreAnswering(REVISION - 1, REVISION - 1, REVISION);
-		await makeRevisionCheck({ delayMs: 0 })("w", core);
+		await makeRevisionCheck({ delayMs: 0 })("w", core, VOUCHED);
 		expect(calls.revision).toBe(3);
 	});
 
 	it("tells the caller to retry when the core stays behind, and asks again on the next call", async () => {
 		const { core, calls } = coreAnswering(REVISION - 1);
 		const ready = makeRevisionCheck({ retries: 3, delayMs: 0 });
-		const refused = await ready("w", core).catch((error: unknown) => error);
+		const refused = await ready("w", core, VOUCHED).catch((error: unknown) => error);
 		expect(refused).toBeInstanceOf(RetryLater);
 		expect((refused as RetryLater).message).toBe(CORE_BEHIND);
 		expect(calls.revision).toBe(4);
-		await expect(ready("w", core)).rejects.toBeInstanceOf(RetryLater);
+		await expect(ready("w", core, VOUCHED)).rejects.toBeInstanceOf(RetryLater);
 		expect(calls.revision).toBe(8);
 	});
 
@@ -52,19 +58,44 @@ describe("the edge's check of its core's revision", () => {
 		const one = coreAnswering(REVISION);
 		const two = coreAnswering(REVISION);
 		const ready = makeRevisionCheck({ delayMs: 0 });
-		await ready("one", one.core);
-		await ready("two", two.core);
+		await ready("one", one.core, VOUCHED);
+		await ready("two", two.core, VOUCHED);
 		expect([one.calls.revision, two.calls.revision]).toEqual([1, 1]);
 	});
 
 	it("forgets what it knows once it holds more workspaces than its limit", async () => {
 		const { core, calls } = coreAnswering(REVISION);
 		const ready = makeRevisionCheck({ delayMs: 0, limit: 2 });
-		await ready("a", core);
-		await ready("b", core);
-		await ready("c", core);
+		await ready("a", core, VOUCHED);
+		await ready("b", core, VOUCHED);
+		await ready("c", core, VOUCHED);
 		expect(calls.revision).toBe(3);
-		await ready("a", core);
+		await ready("a", core, VOUCHED);
 		expect(calls.revision).toBe(4);
+	});
+
+	it("shares one check between the first calls for a workspace that arrive together", async () => {
+		const { core, calls } = coreAnswering(REVISION);
+		const ready = makeRevisionCheck({ delayMs: 0 });
+		await Promise.all([
+			ready("w", core, VOUCHED),
+			ready("w", core, VOUCHED),
+			ready("w", core, VOUCHED),
+		]);
+		expect(calls.revision).toBe(1);
+	});
+
+	it("remembers only a workspace a gate vouched for, so a stranger neither fills nor flushes it", async () => {
+		const { core, calls } = coreAnswering(REVISION);
+		const ready = makeRevisionCheck({ delayMs: 0, limit: 2 });
+		await ready("w", core, VOUCHED);
+		expect(calls.revision).toBe(1);
+		// Workspaces read from upload addresses or tickets anyone can type, past the limit.
+		for (const label of ["x1", "x2", "x3", "x1"]) await ready(label, core, null);
+		expect(calls.revision).toBe(5);
+		// The vouched-for workspace is still remembered, and a stranger can read what it holds.
+		await ready("w", core, VOUCHED);
+		await ready("w", core, null);
+		expect(calls.revision).toBe(5);
 	});
 });
