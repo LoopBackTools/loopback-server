@@ -2,7 +2,8 @@ import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { NoCore, rpcOf, wrapTicket } from "../../src/edge/index.ts";
 import { strangerCores } from "./deployment.ts";
-import { api, BASE, deploy, fetchEdge, spaceId } from "./helpers.ts";
+import { createExecutionContext } from "cloudflare:test";
+import { api, BASE, core, deploy, fetchEdge, ORIGIN, OWNER, spaceId } from "./helpers.ts";
 
 /**
  * An address anyone can type, an upload's or an event ticket's, may name a workspace that has no
@@ -15,7 +16,7 @@ const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2
 const edge = deploy({ cores: strangerCores });
 
 /** An upload whose body is a stream that records when it is cancelled, and a way to await that. */
-const streamed = () => {
+const streamed = (settle = true) => {
 	const state = { cancelled: false };
 	const body = new ReadableStream<Uint8Array>({
 		pull: (controller) => {
@@ -23,14 +24,20 @@ const streamed = () => {
 		},
 		cancel: () => {
 			state.cancelled = true;
+			if (!settle) return new Promise<void>(() => undefined);
 		},
 	});
 	return { state, body };
 };
 
-const putStreamed = async (workspace: string, body: ReadableStream<Uint8Array>, to = edge) =>
+const putStreamed = async (
+	workspace: string,
+	body: ReadableStream<Uint8Array>,
+	to = edge,
+	path = `${BASE}/uploads/${workspace}/${spaceId}/any-token`,
+) =>
 	fetchEdge(
-		`${BASE}/uploads/${workspace}/${spaceId}/any-token`,
+		path,
 		{
 			method: "PUT",
 			body,
@@ -89,6 +96,60 @@ describe("an address that names no core", () => {
 		const problem: { code: string; message: string } = await response.json();
 		expect(problem.code).toBe("server.defect");
 		expect(problem.message).toMatch(/Incident /);
+	});
+});
+
+describe("an upload's body cancel", () => {
+	it("never holds the answer back, however long the body's cancel takes", async () => {
+		const { state, body } = streamed(false);
+		const ctx = createExecutionContext();
+		const answered = edge.fetch(
+			new Request(`${BASE}/uploads/missing/${spaceId}/any-token`, {
+				method: "PUT",
+				body,
+				duplex: "half",
+				headers: { "Content-Type": "image/png", "Content-Length": String(png.byteLength) },
+			} as RequestInit),
+			env,
+			ctx,
+		);
+		const timeout = new Promise<"late">((resolve) => setTimeout(() => resolve("late"), 2_000));
+		const response = await Promise.race([answered, timeout]);
+		expect(response).not.toBe("late");
+		expect((response as Response).status).toBe(404);
+		await expect.poll(() => state.cancelled).toBe(true);
+	});
+
+	it("at a revision 2 address, which names no workspace, answers 404 and cancels", async () => {
+		const { state, body } = streamed();
+		// Read as the workspace of the space's own name: here, one with no core.
+		const response = await putStreamed(
+			"",
+			body,
+			edge,
+			`${ORIGIN}/api/v1/uploads/missing/any-token`,
+		);
+		expect(response.status).toBe(404);
+		expect(await response.json()).toEqual({ code: "upload.not_found", message: "No such upload." });
+		await expect.poll(() => state.cancelled).toBe(true);
+	});
+
+	it("leaves a stored upload alone: 201, and the file is stored", async () => {
+		const issued = await core().createUpload(OWNER, "image/png");
+		const body = new ReadableStream<Uint8Array>({
+			start: (controller) => {
+				controller.enqueue(png);
+				controller.close();
+			},
+		});
+		const response = await putStreamed(
+			"default",
+			body,
+			edge,
+			`${BASE}/uploads/default/${issued.spaceId}/${issued.token}`,
+		);
+		expect(response.status).toBe(201);
+		expect(await response.json()).toMatchObject({ uploadId: issued.uploadId });
 	});
 });
 

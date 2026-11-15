@@ -171,10 +171,11 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		c.set("requestId", c.req.header("cf-ray") ?? crypto.randomUUID());
 		await next();
 		// An upload answered without its body read, as a refusal is, would hold its connection open
-		// to the end of the body. A body the core took is locked, and is left to it.
+		// to the end of the body. A body the core took is locked, and is left to it. The cancel is not
+		// waited for: a source's cancel may be slow, and the answer is ready.
 		const { body } = c.req.raw;
 		if (c.req.method === "PUT" && c.req.path.startsWith("/api/v1/uploads/") && body !== null) {
-			if (!body.locked) await body.cancel().catch(() => undefined);
+			if (!body.locked) c.executionCtx.waitUntil(body.cancel().catch(() => undefined));
 		}
 	});
 	// Nothing the edge answers is to be sniffed as another type, and only the public documents are
