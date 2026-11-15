@@ -68,7 +68,9 @@ export const callFor = (
 			admitted !== null && admitted.access.workspace === workspace ? admitted.access : null;
 		const core = deployment.cores.of(workspace, access);
 		await deployment.checkRevision(workspace, core, access);
-		return deployment.meter === undefined ? core : deployment.meter(core, scope);
+		return deployment.meter === undefined
+			? core
+			: deployment.meter(core, { ...scope, workspace, admitted });
 	},
 	origin: new URL(request.url).origin,
 	signal: request.signal,

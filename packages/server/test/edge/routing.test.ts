@@ -214,3 +214,36 @@ describe("a workspace no gate vouched for", () => {
 		expect(revisions()).toBe(3);
 	});
 });
+
+describe("the meter", () => {
+	it("is told the workspace each core call is for, and who the gate let in, if anyone", async () => {
+		const metered: { workspace: unknown; admitted: unknown }[] = [];
+		const metering = deploy({
+			gate: () => acme,
+			meter: () => (wrapped, scope) => {
+				metered.push({ workspace: scope.workspace, admitted: scope.admitted });
+				return wrapped;
+			},
+		});
+		const issued = await core().createUpload(OWNER, "image/png");
+		const upload = await fetchEdge(
+			`${BASE}/uploads/zeta/${issued.spaceId}/${issued.token}`,
+			{
+				method: "PUT",
+				body: png,
+				headers: { "Content-Type": "image/png", "Content-Length": String(png.byteLength) },
+			},
+			metering,
+		);
+		expect(upload.status).toBe(201);
+		expect((await api("/snapshot", { edge: metering })).status).toBe(200);
+		expect(metered).toEqual([
+			// An upload's address is its credential: the workspace it names, and no one the gate let in.
+			{ workspace: "zeta", admitted: null },
+			{
+				workspace: "acme",
+				admitted: { access: ACME, expiresAt: expect.any(Number), claims: {} },
+			},
+		]);
+	});
+});

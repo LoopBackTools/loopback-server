@@ -16,6 +16,7 @@ export {
 	type Inbox,
 	type InboxLink,
 	type Meter,
+	type MeterScope,
 	type Refusal,
 	type RequestScope,
 	Unauthorized,

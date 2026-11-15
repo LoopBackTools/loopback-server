@@ -51,6 +51,8 @@ object the Worker is handed, and what it returns serves every request after.
   and the request, and answers a `Refusal` (`status`, `code`, `message`, `retryAfterSeconds?`) or
   `undefined`.
 - `meter` (optional): wraps a core in whatever the deployment records of the calls made through it.
+  Its scope names the `workspace` whose core it wraps and who the gate let in, `admitted`, which is
+  `null` for an upload or a socket opened with a ticket, beside the request's id and `waitUntil`.
 - `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
 - `inbox`: `url(link)` says where a person finds a space or one of its asks. `APP_INBOX` is the
   inbox `@loopbacktools/app` serves.

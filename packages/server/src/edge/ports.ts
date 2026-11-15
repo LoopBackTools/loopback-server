@@ -90,8 +90,19 @@ export interface RequestScope {
 	readonly requestId: string;
 }
 
+/** What a meter is told of the core it wraps: the request's scope, and whose calls these are. */
+export interface MeterScope extends RequestScope {
+	/** The workspace whose core the calls reach, as the edge handed it to the cores port. */
+	readonly workspace: string;
+	/**
+	 * Who the gate let in, or `null` for a call no gate checked: an upload, whose address is its
+	 * credential, or an inbox's socket opened with a ticket.
+	 */
+	readonly admitted: Admitted | null;
+}
+
 /** Wraps a core in whatever a deployment records of the calls made through it. */
-export type Meter = (core: CoreRpc, scope: RequestScope) => CoreRpc;
+export type Meter = (core: CoreRpc, scope: MeterScope) => CoreRpc;
 
 /** An inbox a link opens: the space, or one of its asks. */
 export interface InboxLink {
