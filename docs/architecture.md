@@ -60,7 +60,12 @@ every time.
 - `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
 - `inbox`: `url(link)` says where a person finds a space or one of its asks, and `home(origin)`
   where their inbox opens, which `/llms.txt` tells agents. `APP_INBOX` is the inbox
-  `@loopbacktools/app` serves, on the edge's own origin.
+  `@loopbacktools/app` serves, on the edge's own origin. An inbox on another origin (a self-host's
+  `LOOPBACK_INBOX_URL`, a headless front end) calls the API from a browser across origins: the edge
+  allows exactly `new URL(inbox.home(origin)).origin` on `/api/v1/*`, with `Vary: Origin`, a 204
+  preflight, and `Retry-After` and the contract and build headers exposed. Any other origin gets no
+  CORS headers, and there are no credentials: the API takes bearer tokens. `/mcp` and the event
+  socket are not covered, as agents are not browsers and the socket's ticket is its credential.
 
 A workspace names the core that holds it. A space is where its asks live. Every gate in this
 repository sets the workspace to the space.

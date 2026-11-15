@@ -22,6 +22,8 @@ The three packages share one version.
 
 - `createEdge` in `@loopbacktools/server/edge` serves the routes and the MCP tools. A deployment
   gives it ports: `gate`, `cores`, `budgets`, `inbox`, and optionally `admit` and `meter`.
+- An inbox on another origin than the edge's can call `/api/v1/*` from a browser: the edge sends
+  CORS headers for `new URL(inbox.home(origin)).origin` only, and answers its preflight.
 - A core that is still behind the edge answers 503 `core.retry_later` with `Retry-After`.
 - The public documents (`/api/v1/openapi.json`, `/llms.txt` and the protected resource metadata)
   carry `Cache-Control: public, max-age=300`. Every other response is `no-store`.

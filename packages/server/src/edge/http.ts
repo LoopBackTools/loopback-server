@@ -6,6 +6,7 @@ import { type Context, Hono } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
 import { unwrapTicket, uploadPath } from "./addresses.ts";
 import type { EdgeCall } from "./call.ts";
+import { cors } from "./cors.ts";
 import { callFor, type Deployment } from "./deployment.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
@@ -201,6 +202,8 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		c.set("deployment", deploymentOf(c.env));
 		await next();
 	});
+	// A browser client on the inbox's origin, when that is not the edge's own.
+	app.use("/api/v1/*", cors);
 	// A client writing a later revision of the contract than this code reads is from newer code, as a
 	// page loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
 	app.use(async (c, next) => {
