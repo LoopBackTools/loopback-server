@@ -30,6 +30,10 @@ The three packages share one version.
 - `admit` turns a caller away with a structured `Refusal`. A route answers it at its status. On
   MCP the agent is still served `initialize`, `tools/list` and `tasks/*`, and each tool call is
   answered with the refusal's message.
+- A `Refusal` has a `kind`: `"all"`, which a refusal without one is, or `"new asks"`, which refuses
+  only `ask_question`, `request_review` and `send_briefing`, as tools and as their routes, and never
+  answers them with a task. Every other tool, `tasks/*` and every other route are served, so a
+  conversation already started carries on.
 - An admitted caller carries the verified token's `claims`.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from
   an upload address or event ticket, for which an adapter never makes or repairs a core. Only

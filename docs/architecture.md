@@ -52,8 +52,8 @@ every time.
   own "not found".
 - `admit` (optional): the deployment's last word on a caller the gate let in. It sees the `Admitted`
   and the live request, whose body it must not read, and answers a `Refusal` (`status`, `code`,
-  `message`, `retryAfterSeconds?`) or `undefined`. It runs for every `/mcp` request, an agent's
-  `tasks/get` polls included, so a rate limit allows for polling.
+  `message`, `retryAfterSeconds?`, `kind?`) or `undefined`. It runs for every `/mcp` request, an
+  agent's `tasks/get` polls included, so a rate limit allows for polling.
 - `meter` (optional): wraps a core in whatever the deployment records of the calls made through it.
   Its scope names the `workspace` whose core it wraps and who the gate let in, `admitted`, which is
   `null` for an upload or a socket opened with a ticket, beside the request's id and `waitUntil`.
@@ -74,10 +74,20 @@ repository sets the workspace to the space.
 
 ### Refusals
 
-A route answers a `Refusal` with its problem (`{ code, message }`) at its status, and `Retry-After`
-when it has `retryAfterSeconds`. On MCP the request is still served, so an agent can connect, list
-its tools and follow a task it opened before. Every valid tool call it makes is answered with the
-refusal's message as a tool error, and none reaches the core.
+A `Refusal`'s `kind` says what it refuses: `"all"`, as a refusal without a kind does, or
+`"new asks"`. A route it refuses answers with its problem (`{ code, message }`) at its status, and
+`Retry-After` when it has `retryAfterSeconds`. On MCP the request is still served, so an agent can
+connect, list its tools and follow a task it opened before. Every valid tool call it refuses is
+answered with the refusal's message as a tool error, and none reaches the core.
+
+- `"all"` refuses every route and every tool call.
+- `"new asks"` refuses only what opens an ask: `ask_question`, `request_review` and
+  `send_briefing`, as tools and as their routes, `PUT /api/v1/agent/questions`, `/reviews` and
+  `/briefings`. A route is known by its registered path, however its address is spelled. A client
+  that declares the Tasks extension is answered at once, never with a task. Everything else is
+  served as it is to a caller let in, so a conversation already started carries on:
+  `answer_follow_up`, `answer_briefing`, `create_image_upload`, `open_inbox`, `tasks/*`, the event
+  socket, uploads and every other route. The tools are listed the same, with the same schemas.
 
 ## How a deployment composes them
 

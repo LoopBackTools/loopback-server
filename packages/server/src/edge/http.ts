@@ -3,6 +3,7 @@ import { openApiDocument } from "@loopbacktools/contract/document";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Result } from "effect";
 import { type Context, Hono } from "hono";
+import { routePath } from "hono/route";
 import { RegExpRouter } from "hono/router/reg-exp-router";
 import { unwrapTicket, uploadPath } from "./addresses.ts";
 import type { EdgeCall } from "./call.ts";
@@ -99,6 +100,27 @@ const admit = (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefi
 	c.get("deployment").admit?.(admitted, c.req.raw) ?? Promise.resolve(undefined);
 
 /**
+ * The routes that open an ask, by method and path as they are registered: `ask_question`,
+ * `request_review` and `send_briefing`, the agent's tools as the API serves them.
+ */
+const OPENING_ROUTES: ReadonlySet<string> = new Set([
+	"PUT /api/v1/agent/questions",
+	"PUT /api/v1/agent/reviews",
+	"PUT /api/v1/agent/briefings",
+]);
+
+/**
+ * Why the deployment turns away this route's caller, if it does: a refusal of all, or a refusal of
+ * new asks on a route that opens one. Read by the route's registered path, so any spelling of an
+ * address that reaches a route is refused as that route.
+ */
+const refusalOf = async (c: Context<AppEnv>, admitted: Admitted) => {
+	const refused = await admit(c, admitted);
+	if (refused?.kind !== "new asks") return refused;
+	return OPENING_ROUTES.has(`${c.req.method} ${routePath(c)}`) ? refused : undefined;
+};
+
+/**
  * A refusal, as a route answers it: its problem, at its status, with when to try again when it says.
  * `Retry-After` takes whole seconds, so a fraction is rounded up.
  */
@@ -139,7 +161,7 @@ const deps: RouteDeps<AppEnv, EdgeCall> = {
 		}
 		const admitted = await authenticate(c);
 		if (Result.isFailure(admitted)) return admitted.failure;
-		const refused = await admit(c, admitted.success);
+		const refused = await refusalOf(c, admitted.success);
 		if (refused !== undefined) return refusedWith(refused);
 		c.set("admitted", admitted.success);
 		await next();
@@ -280,7 +302,7 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 				? ticketRefused("A bearer token or an event ticket is required.")
 				: admitted.failure;
 		}
-		const refused = await admit(c, admitted.success);
+		const refused = await refusalOf(c, admitted.success);
 		if (refused !== undefined) return refusedWith(refused);
 		const call = callOf(c, admitted.success);
 		const core = await call.core(admitted.success.access.workspace);
@@ -289,8 +311,8 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	});
 
 	// The agent's tools, over MCP, for a caller the gate let in. One the deployment turns away is
-	// still served, so its agent stays connected: each tool call it makes is told why, as a tool error
-	// the agent reads, where refusing the request would only drop its connection.
+	// still served, so its agent stays connected: each tool call the refusal covers is told why, as a
+	// tool error the agent reads, where refusing the request would only drop its connection.
 	app.all("/mcp", async (c) => {
 		const admitted = await authenticate(c);
 		if (Result.isFailure(admitted)) return admitted.failure;

@@ -76,19 +76,28 @@ export interface Refusal {
 	readonly message: string;
 	/** When a route's caller may try again, as its `Retry-After`. */
 	readonly retryAfterSeconds?: number;
+	/**
+	 * What the caller is refused. `"all"`, as a refusal without a kind is: every call. `"new asks"`:
+	 * only the calls that open an ask, `ask_question`, `request_review` and `send_briefing`, as tools
+	 * and as their routes (`PUT /api/v1/agent/questions`, `/reviews` and `/briefings`). A caller
+	 * refused new asks carries on every conversation it has started: it answers a follow-up or a
+	 * briefing, follows its tasks, uploads an image, and calls every other route.
+	 */
+	readonly kind?: "all" | "new asks";
 }
 
 /**
  * A deployment's last word on a caller the gate let in, read once for each request before it is
- * served: a refusal turns the caller away, and `undefined` lets them through. It sees the verified
- * credential's claims, so an entitlement the login put in the token needs no lookup.
+ * served: a refusal turns the caller away, from every call or from new asks only, and `undefined`
+ * lets them through. It sees the verified credential's claims, so an entitlement the login put in
+ * the token needs no lookup.
  *
- * A route answers a refusal with its problem, at its status. An MCP request is still served, so an
- * agent can connect and list its tools, and follow a task it opened before; each tool call it makes
- * is answered with the refusal's message, which the agent passes on to the person. Every valid tool
- * call is answered so: one the SDK rejects first, for malformed arguments, an unknown tool or a
- * header mismatch, never reaches admission's answer. No tool call from a refused caller reaches the
- * workspace's core.
+ * A route it refuses answers with the refusal's problem, at its status. An MCP request is still
+ * served, so an agent can connect and list its tools, and follow a task it opened before; each tool
+ * call it refuses is answered with the refusal's message, which the agent passes on to the person.
+ * Every valid tool call is answered so: one the SDK rejects first, for malformed arguments, an
+ * unknown tool or a header mismatch, never reaches admission's answer. No refused call reaches the
+ * workspace's core, and none opens an ask.
  *
  * It is handed the live `Request`. Read its URL and headers, never its body: the route reads the
  * body after admission, and a body read here is gone. It runs for every request to `/mcp`, whatever

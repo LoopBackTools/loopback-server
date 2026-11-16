@@ -144,7 +144,8 @@ export class LoopbackMcpServer extends McpServer {
 
 /**
  * One `/mcp` request, as the gate let it in: its call, its workspace's core, reached the first time
- * anything serving the request needs it, and why the deployment turned its caller away, if it did.
+ * anything serving the request needs it, and why the deployment turned its caller away, from all or
+ * from new asks, if it did.
  */
 interface McpRequest {
 	readonly call: EdgeCall & { readonly access: Access };
@@ -219,6 +220,31 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 const handlers = () => AGENT_OPERATIONS;
 
 /**
+ * The tools' handlers for a caller refused new asks: the agent's own, but for the three that open
+ * an ask, which answer with the refusal's message. It is thrown, and answered as the tool error a
+ * thrown message is, exactly that text, before an ask is opened or the core is reached.
+ */
+const refusingNewAsks = (refused: Refusal) => {
+	const refuse = (): never => {
+		throw new Error(refused.message);
+	};
+	const tools = {
+		...AGENT_OPERATIONS,
+		ask_question: refuse,
+		request_review: refuse,
+		send_briefing: refuse,
+	};
+	return () => tools;
+};
+
+/**
+ * The task policy for a caller refused new asks: the same tools answer with tasks, so they are
+ * listed as they are to any caller, but every call is answered inline, by its handler. A task would
+ * open the ask before any handler ran.
+ */
+const INLINE: typeof TASK_POLICY = { ...TASK_POLICY, decide: () => "inline" };
+
+/**
  * The server for one request: the contract's agent operations, as the tools generated from it. The
  * gate has let the caller in, and every tool is open to everyone it lets in.
  *
@@ -227,10 +253,12 @@ const handlers = () => AGENT_OPERATIONS;
  * bound to the space the caller's token opened: its principal names the workspace and the space.
  *
  * A caller the deployment turned away is served the same server, so its agent connects, lists the
- * same tools and follows the tasks it opened before. Each valid tool call it makes is answered with
- * the refusal's message, exactly, before its handler or the task policy runs, so it opens no ask
- * and reaches no core. The message is the deployment's own words for the person, not a
- * failure, so it is passed on as it is.
+ * same tools and follows the tasks it opened before. A refusal of all answers each valid tool call
+ * with the refusal's message, exactly, before its handler or the task policy runs, so it opens no
+ * ask and reaches no core. A refusal of new asks answers so only the three tools that open an ask,
+ * from their handlers, and never as a task; every other tool is served as for any caller, so a
+ * conversation already started carries on. The message is the deployment's own words for the
+ * person, not a failure, so it is passed on as it is.
  */
 const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	const server = new LoopbackMcpServer(
@@ -250,19 +278,20 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	);
 	// Before the tools: they are registered to answer with its tasks.
 	tasks.attach(server);
+	const newAsks = refused?.kind === "new asks" ? refused : undefined;
+	const refusedAll = refused !== undefined && newAsks === undefined;
 	const deps: ToolDeps<AgentCaller & { readonly tasks: TasksExtension }, ToolCall> = {
 		permits: () => true,
-		context: (context) =>
-			refused === undefined ? { ...agentOf(request, context, budgets), tasks } : null,
-		// Only a refused caller's calls are answered here. A request without access is turned away
-		// before a server is built, so the fallback text below is never sent.
+		context: (context) => (refusedAll ? null : { ...agentOf(request, context, budgets), tasks }),
+		// Only the calls of a caller refused all are answered here. A request without access is
+		// turned away before a server is built, so the fallback text below is never sent.
 		noContext: () => ({
 			content: [{ type: "text", text: refused?.message ?? "A bearer token is required." }],
 			isError: true,
 		}),
-		tasks: TASK_POLICY,
+		tasks: newAsks === undefined ? TASK_POLICY : INLINE,
 	};
-	registerTools(server, handlers, deps);
+	registerTools(server, newAsks === undefined ? handlers : refusingNewAsks(newAsks), deps);
 	return server;
 };
 
