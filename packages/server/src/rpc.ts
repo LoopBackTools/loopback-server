@@ -49,9 +49,10 @@ export interface Wait {
 	readonly progress: (step: number) => Promise<void>;
 }
 
+import type { OpenMode } from "./core/domain/ask.ts";
 import type { PollIntervals } from "./core/domain/polling.ts";
 
-export type { PollIntervals };
+export type { OpenMode, PollIntervals };
 
 /** An answer the contract declares: its status and the body it carries. */
 export interface Answer<Status extends number, Body> {
@@ -189,7 +190,12 @@ export type AskOutcome =
 			readonly status: 404 | 409 | 422;
 			readonly code: "not_found" | "ask.closed" | "ask.human_turn" | "content.invalid";
 			readonly message: string;
-	  };
+	  }
+	/**
+	 * Asked only to continue (`mode: "continue"`), the call would have opened a new ask, so it opened
+	 * nothing and wrote nothing. Its caller says why, in its own words.
+	 */
+	| { readonly outcome: "not_opened" };
 
 /** A background task as its agent polls it. */
 export type TaskView = {
@@ -219,6 +225,11 @@ export interface IssuedUpload {
  * What an agent does: open an ask, answer the person, follow and cancel its tasks, and upload
  * images. Each operation that brings a reply takes a `Wait` to block for it, and without one starts
  * a task. Every message is the wording agents are given, the same through every edge.
+ *
+ * The three that open an ask take a `mode`, `"open"` when absent. With `"continue"`, for a caller
+ * its edge has refused new asks, a call only carries on what is started: it rejoins its ask, or
+ * opens the revision of a review the person asked changes on, and otherwise answers `not_opened`.
+ * A core older than the mode ignores it, as it ignores any argument past its own, and opens the ask.
  */
 export interface AgentOperations {
 	askQuestion(
@@ -226,18 +237,21 @@ export interface AgentOperations {
 		input: QuestionInput,
 		client?: string,
 		wait?: Wait,
+		mode?: OpenMode,
 	): Promise<AskOutcome>;
 	requestReview(
 		caller: Caller,
 		input: ReviewInput,
 		client?: string,
 		wait?: Wait,
+		mode?: OpenMode,
 	): Promise<AskOutcome>;
 	sendBriefing(
 		caller: Caller,
 		input: BriefingInput,
 		client?: string,
 		wait?: Wait,
+		mode?: OpenMode,
 	): Promise<AskOutcome>;
 	answerFollowUp(caller: Caller, input: FollowUpInput, wait?: Wait): Promise<AskOutcome>;
 	answerBriefing(caller: Caller, input: BriefingAnswerInput, wait?: Wait): Promise<AskOutcome>;

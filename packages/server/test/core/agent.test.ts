@@ -404,6 +404,64 @@ describe("the agent's operations, through the binding", () => {
 		});
 	});
 
+	it("asked only to continue, rejoins an ask its wait left, revises a review, and opens nothing new", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const left = await core().askQuestion(caller, colour, undefined, waiting(300));
+		if (left.outcome !== "waiting") throw new Error(left.outcome);
+
+		// The same call rejoins the ask, and waits for the person.
+		const rejoining = core().askQuestion(caller, colour, undefined, waiting(), "continue");
+		await pause(300);
+		await reply(caller, left.askId, { outcome: "answered", selected: ["Red"] });
+		expect(await rejoining).toMatchObject({
+			outcome: "replied",
+			askId: left.askId,
+			reply: { outcome: "answered", selected: ["Red"] },
+		});
+
+		// A review the person asked changes on is revised, as work they asked for.
+		const reviewed = await core().requestReview(caller, tagline);
+		if (reviewed.outcome !== "started") throw new Error(reviewed.outcome);
+		await reply(caller, reviewed.askId, { outcome: "changes_requested", feedback: "Warmer." });
+		const revised = await core().requestReview(
+			caller,
+			{ ...tagline, title: "Warmer tagline", revises: reviewed.askId },
+			undefined,
+			undefined,
+			"continue",
+		);
+		expect(revised).toMatchObject({ outcome: "started", kind: "review" });
+
+		// Anything new opens nothing, and says so.
+		const asks = async () => {
+			const { body } = await core().Snapshots_read(caller, {});
+			return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
+		};
+		const before = await asks();
+		expect(
+			await core().askQuestion(
+				caller,
+				{ ...colour, question: "New?" },
+				undefined,
+				waiting(),
+				"continue",
+			),
+		).toEqual({ outcome: "not_opened" });
+		expect(
+			await core().requestReview(
+				caller,
+				{ ...tagline, revises: "missing" },
+				undefined,
+				undefined,
+				"continue",
+			),
+		).toEqual({ outcome: "not_opened" });
+		expect(await core().sendBriefing(caller, storage, undefined, undefined, "continue")).toEqual({
+			outcome: "not_opened",
+		});
+		expect(await asks()).toEqual(before);
+	});
+
 	it("carries a wait through a restart of its space", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const call = core().askQuestion(caller, colour, undefined, waiting());

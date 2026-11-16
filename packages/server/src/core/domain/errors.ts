@@ -21,6 +21,12 @@ export class ReplyInvalid extends Schema.TaggedError<ReplyInvalid>()("ReplyInval
 	reason: Schema.String,
 }) {}
 
+/**
+ * A call that may only continue (`OpenMode` `"continue"`) would have opened a new ask, so it opened
+ * nothing and wrote nothing.
+ */
+export class NotOpened extends Schema.TaggedError<NotOpened>()("NotOpened", {}) {}
+
 /** Review content that refers to something the space does not hold. */
 export class ContentInvalid extends Schema.TaggedError<ContentInvalid>()("ContentInvalid", {
 	reason: Schema.String,

@@ -57,6 +57,15 @@ export interface EntryRecord {
 export const REATTACH_WINDOW_MS = 60 * 60 * 1000;
 
 /**
+ * Whether a call that opens an ask may open a new one. `"open"`, as a call without a mode is: it
+ * opens one, or rejoins the ask a retried call opened. `"continue"`: it only carries on what is
+ * already started. It rejoins the ask a retried call opened, as any call does, or opens the revision
+ * of a review its caller raised and the person asked changes on, which has none yet. Any other call
+ * opens nothing and writes nothing.
+ */
+export type OpenMode = "open" | "continue";
+
+/**
  * The most an agent's opening or answer may hold, as JSON. Each is one SQLite row, which holds at
  * most 2 MB, and the snapshot an inbox starts from carries every open ask in one WebSocket frame.
  */

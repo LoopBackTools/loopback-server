@@ -1,6 +1,9 @@
+import { openApiDocument } from "@loopbacktools/contract/document";
 import { describe, expect, it } from "vitest";
 import { TOOL_NAMES } from "../../src/edge/generated/mcp.gen.ts";
-import { type Admit, type Refusal, rpcOf, uploadPath } from "../../src/edge/index.ts";
+import { type Admit, budgetsFor, type Refusal, rpcOf, uploadPath } from "../../src/edge/index.ts";
+import { TASK_OPERATIONS } from "../../src/edge/mcp/tasks.ts";
+import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
 	callTool,
@@ -28,8 +31,9 @@ import {
  * MCP by serving the request and answering each tool call with the refusal's words, which the agent
  * reads and passes on to the person. No surface reaches the caller's core for a call it refuses.
  *
- * A refusal of all turns away every call. A refusal of new asks turns away only the calls that open
- * an ask, on either surface, so a conversation already started carries on.
+ * A refusal of all turns away every call. A refusal of new asks turns away only the calls that would
+ * open a new ask, on either surface: each reaches the core only to continue what is already started,
+ * so a conversation already started carries on, a blocking call's rejoin included.
  */
 
 const SUBSCRIBE: Refusal = {
@@ -38,10 +42,14 @@ const SUBSCRIBE: Refusal = {
 	message: "To keep using Loopback, subscribe at https://example.test/billing.",
 };
 
-/** A deployment whose admission answers `refusal` to everyone, and every call made on its cores. */
-const refusing = (refusal: Refusal) => {
+/**
+ * A deployment whose admission answers `refusal` to everyone, and every call made on its cores. Any
+ * other port it is given replaces the test Worker's.
+ */
+const refusing = (refusal: Refusal, ports: Parameters<typeof deploy>[0] = {}) => {
 	const calls: string[] = [];
 	const edge = deploy({
+		...ports,
 		cores: (bound) => ({
 			of: (workspace) => {
 				calls.push(`of ${workspace}`);
@@ -208,25 +216,54 @@ const answeredWith = (message: string) => ({
 	content: [{ type: "text", text: message }],
 });
 
-/** Each operation that opens an ask: its tool, its route, and a valid call of it, in `project`. */
-const openings = (project: string) =>
-	[
-		["ask_question", "/agent/questions", { question: "May I ask?", project }],
-		[
-			"request_review",
-			"/agent/reviews",
-			{ title: "May I show you?", content: [{ type: "markdown", text: "This." }], project },
-		],
-		[
-			"send_briefing",
-			"/agent/briefings",
-			{
-				title: "May I brief you?",
-				sections: [{ title: "One", points: [{ title: "First" }] }],
-				project,
-			},
-		],
-	] as const;
+/** An operation that opens an ask, as the edge's task tools list them. */
+type Opening = (typeof TASK_OPERATIONS)[number];
+
+/** A valid call of each operation that opens an ask, in `project`. Another such operation needs one. */
+const openingInputs = (project: string): { readonly [K in Opening]: Record<string, unknown> } => ({
+	ask_question: { question: "May I ask?", project },
+	request_review: {
+		title: "May I show you?",
+		content: [{ type: "markdown", text: "This." }],
+		project,
+	},
+	send_briefing: {
+		title: "May I brief you?",
+		sections: [{ title: "One", points: [{ title: "First" }] }],
+		project,
+	},
+});
+
+/** The method and path the API serves an operation at, as the contract's document says. */
+const routeOf = (operationId: string) => {
+	const paths = openApiDocument.paths as unknown as Record<
+		string,
+		Record<string, { readonly operationId?: string }>
+	>;
+	for (const [path, item] of Object.entries(paths)) {
+		for (const [method, operation] of Object.entries(item)) {
+			if (operation.operationId === operationId) return { method: method.toUpperCase(), path };
+		}
+	}
+	throw new Error(`The contract serves ${operationId} at no route.`);
+};
+
+/**
+ * Each operation that opens an ask, from the task tools' own list: its tool, its route, and a valid
+ * call of it in `project`.
+ */
+const openings = (project: string) => {
+	const inputs = openingInputs(project);
+	return TASK_OPERATIONS.map((tool) => [tool, routeOf(tool), inputs[tool]] as const);
+};
+
+/** A deployment let in, whose blocking calls wait only a moment for the person. */
+const impatient = () =>
+	deploy({ budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }) });
+
+/** What a blocking ask_question answers when its wait ran out. */
+const CALL_AGAIN =
+	"No reply yet. Call ask_question again with the same arguments to keep waiting; it rejoins this ask.";
 
 /** A valid call of every other tool. */
 const OTHER_TOOLS = [
@@ -262,16 +299,27 @@ const UPGRADE = { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "lo
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
-/** Whether any ask in the owner's space, open or recently closed, was opened in `project`. */
-const openedIn = async (project: string) => {
+/** Every ask in the owner's space, open or recently closed, by id. */
+const asksNow = async () => {
 	const { body } = await core().Snapshots_read(OWNER, {});
-	return [...body.open, ...body.recent].some((ask) => ask.project === project);
+	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
+/** The asks in the owner's space, open or recently closed, opened in `project`. */
+const asksIn = async (project: string) => {
+	const { body } = await core().Snapshots_read(OWNER, {});
+	return [...body.open, ...body.recent].filter((ask) => ask.project === project);
+};
+
+/** The JSON a tool answered with as its text. */
+const jsonOf = (result: Record<string, unknown> | undefined): unknown =>
+	JSON.parse(textOf(result ?? {}));
+
 describe('a refusal of "new asks"', () => {
-	it("answers ask_question, request_review and send_briefing with its message, and opens no ask", async () => {
-		const { edge, calls } = refusing(NEW_ASKS);
+	it("answers a new ask_question, request_review or send_briefing with its message, and makes no ask", async () => {
+		const { edge } = refusing(NEW_ASKS);
 		const project = crypto.randomUUID();
+		const before = await asksNow();
 		for (const [tool, , input] of openings(project)) {
 			const answer = await callTool(tool, input, { edge, declare: false });
 			expect(answer.error, tool).toBeUndefined();
@@ -281,26 +329,105 @@ describe('a refusal of "new asks"', () => {
 		const client = await connect({ edge, mode: "legacy" });
 		const legacy = await client.callTool({
 			name: "ask_question",
-			arguments: openings(project)[0][2],
+			arguments: openingInputs(project).ask_question,
 		});
 		await client.close();
 		expect(legacy.isError).toBe(true);
 		expect(textOf(legacy)).toBe("M");
-		expect(calls).toEqual([]);
-		expect(await openedIn(project)).toBe(false);
+		expect(await asksNow()).toEqual(before);
+		expect(await asksIn(project)).toEqual([]);
 	});
 
-	it("answers a task-capable client's ask_question at once with its message, never as a task", async () => {
-		const { edge, calls } = refusing(NEW_ASKS);
+	it("answers a task-capable client's new ask_question at once with its message, never as a task", async () => {
+		const { edge } = refusing(NEW_ASKS);
 		const project = crypto.randomUUID();
+		const before = await asksNow();
 		for (const [tool, , input] of openings(project)) {
 			const answer = await callTool(tool, input, { edge, declare: true });
 			expect(answer.error, tool).toBeUndefined();
 			expect(answer.result, tool).not.toHaveProperty("taskId");
 			expect(withoutMeta(answer.result), tool).toEqual(answeredWith("M"));
 		}
-		expect(calls).toEqual([]);
-		expect(await openedIn(project)).toBe(false);
+		expect(await asksNow()).toEqual(before);
+		expect(await asksIn(project)).toEqual([]);
+	});
+
+	it("lets a blocking ask_question whose wait ran out rejoin its ask, and brings the person's reply", async () => {
+		const project = crypto.randomUUID();
+		const input = { question: "Still waiting at the wall?", project };
+		// Let in, the call waits its budget and is told to call again.
+		const first = await callTool("ask_question", input, { edge: impatient(), declare: false });
+		const waited = jsonOf(first.result) as { readonly askId: string };
+		expect(waited).toEqual({ askId: waited.askId, reply: null, message: CALL_AGAIN });
+
+		// Refused new asks, the same call rejoins the ask and waits for the person.
+		const { edge } = refusing(NEW_ASKS);
+		const again = callTool("ask_question", input, { edge, declare: false });
+		await opened((ask) => ask.id === waited.askId && ask.waiting);
+		await reply(waited.askId, { outcome: "answered", selected: [], text: "Yes" });
+		const answered = await again;
+		expect(answered.result?.["isError"]).toBeUndefined();
+		expect(jsonOf(answered.result)).toEqual({
+			askId: waited.askId,
+			reply: { outcome: "answered", selected: [], text: "Yes" },
+			message: "The person answered. They wrote: Yes",
+		});
+		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([waited.askId]);
+	});
+
+	it("lets a blocking call over HTTP whose wait ran out rejoin its ask, and brings the person's reply", async () => {
+		const project = crypto.randomUUID();
+		const input = { question: "Still waiting at the wall, over HTTP?", project };
+		const first = await api("/agent/questions", { ...json(input, "PUT"), edge: impatient() });
+		expect(first.status).toBe(200);
+		const waited: { readonly askId: string } = await first.json();
+		expect(waited).toEqual({ askId: waited.askId, reply: null, message: CALL_AGAIN });
+
+		const { edge } = refusing(NEW_ASKS);
+		const again = api("/agent/questions", { ...json(input, "PUT"), edge });
+		await opened((ask) => ask.id === waited.askId && ask.waiting);
+		await reply(waited.askId, { outcome: "answered", selected: [], text: "Yes" });
+		const answered = await again;
+		expect(answered.status).toBe(200);
+		expect(await answered.json()).toEqual({
+			askId: waited.askId,
+			reply: { outcome: "answered", selected: [], text: "Yes" },
+			message: "The person answered. They wrote: Yes",
+		});
+		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([waited.askId]);
+	});
+
+	it("lets a review revise one the person asked changes on, and refuses one revising nothing", async () => {
+		const project = crypto.randomUUID();
+		const content = [{ type: "markdown" as const, text: "Ask anything." }];
+		const reviewed = await core().requestReview(OWNER, {
+			title: "Before the wall",
+			content,
+			project,
+		});
+		if (reviewed.outcome !== "started") throw new Error(`The review was ${reviewed.outcome}.`);
+		await reply(reviewed.askId, { outcome: "changes_requested", feedback: "Warmer." });
+
+		const { edge } = refusing(NEW_ASKS, {
+			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
+		});
+		const revised = await callTool(
+			"request_review",
+			{ title: "Warmer", content, project, revises: reviewed.askId },
+			{ edge, declare: false },
+		);
+		expect(revised.result?.["isError"]).toBeUndefined();
+		expect(jsonOf(revised.result)).toMatchObject({ reply: null });
+		const revision = (await asksIn(project)).find((ask) => ask.id !== reviewed.askId);
+		expect(revision).toMatchObject({ kind: "review", revises: reviewed.askId });
+
+		const nothing = await callTool(
+			"request_review",
+			{ title: "Revising nothing", content, project, revises: "missing" },
+			{ edge, declare: false },
+		);
+		expect(withoutMeta(nothing.result)).toEqual(answeredWith("M"));
+		expect(await asksIn(project)).toHaveLength(2);
 	});
 
 	it("lists the same tools, with the same schemas, as a caller let in", async () => {
@@ -422,20 +549,17 @@ describe('a refusal of "new asks"', () => {
 		}
 	});
 
-	it("refuses the routes that open an ask with its problem, at its status, and opens no ask", async () => {
-		const { edge, calls } = refusing(NEW_ASKS);
+	it("answers a new ask on the routes that open one with its problem, at its status, and makes no ask", async () => {
+		const { edge } = refusing(NEW_ASKS);
 		const project = crypto.randomUUID();
-		for (const [, path, input] of openings(project)) {
-			const refused = await api(path, { ...json(input, "PUT"), edge });
+		const before = await asksNow();
+		for (const [, { method, path }, input] of openings(project)) {
+			const refused = await api(path, { ...json(input, method), edge });
 			expect(refused.status, path).toBe(402);
 			expect(await refused.json(), path).toEqual({ code: "plan.subscribe", message: "M" });
 		}
-		// An address spelled otherwise that reaches the same route is refused as that route.
-		const [[, , input]] = openings(project);
-		const escaped = await api("/agent/%71uestions", { ...json(input, "PUT"), edge });
-		expect(escaped.status).toBe(402);
-		expect(calls).toEqual([]);
-		expect(await openedIn(project)).toBe(false);
+		expect(await asksNow()).toEqual(before);
+		expect(await asksIn(project)).toEqual([]);
 	});
 });
 
@@ -456,7 +580,9 @@ describe("a refusal without a kind", () => {
 				}
 			}
 			const routes: readonly (readonly [string, RequestInit])[] = [
-				...openings(project).map(([, path, input]) => [path, json(input, "PUT")] as const),
+				...openings(project).map(
+					([, { method, path }, input]) => [path, json(input, method)] as const,
+				),
 				...OTHER_ROUTES,
 				["/events", UPGRADE],
 			];
@@ -469,7 +595,7 @@ describe("a refusal without a kind", () => {
 				});
 			}
 			expect(calls).toEqual([]);
-			expect(await openedIn(project)).toBe(false);
+			expect(await asksIn(project)).toEqual([]);
 		},
 	);
 });

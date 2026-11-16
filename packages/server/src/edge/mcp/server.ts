@@ -220,27 +220,19 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 const handlers = () => AGENT_OPERATIONS;
 
 /**
- * The tools' handlers for a caller refused new asks: the agent's own, but for the three that open
- * an ask, which answer with the refusal's message. It is thrown, and answered as the tool error a
- * thrown message is, exactly that text, before an ask is opened or the core is reached.
+ * How a call that would open a new ask is answered for a caller refused new asks: with the refusal's
+ * message, thrown from its handler and answered as the tool error a thrown message is, exactly that
+ * text.
  */
-const refusingNewAsks = (refused: Refusal) => {
-	const refuse = (): never => {
-		throw new Error(refused.message);
-	};
-	const tools = {
-		...AGENT_OPERATIONS,
-		ask_question: refuse,
-		request_review: refuse,
-		send_briefing: refuse,
-	};
-	return () => tools;
+const refusingWith = (refused: Refusal) => (): never => {
+	throw new Error(refused.message);
 };
 
 /**
  * The task policy for a caller refused new asks: the same tools answer with tasks, so they are
- * listed as they are to any caller, but every call is answered inline, by its handler. A task would
- * open the ask before any handler ran.
+ * listed as they are to any caller, but every call is answered inline, by its handler, which asks
+ * the core only to continue. A task would open the ask before any handler ran, and a blocking call
+ * that rejoins its ask brings the reply all the same.
  */
 const INLINE: typeof TASK_POLICY = { ...TASK_POLICY, decide: () => "inline" };
 
@@ -255,10 +247,11 @@ const INLINE: typeof TASK_POLICY = { ...TASK_POLICY, decide: () => "inline" };
  * A caller the deployment turned away is served the same server, so its agent connects, lists the
  * same tools and follows the tasks it opened before. A refusal of all answers each valid tool call
  * with the refusal's message, exactly, before its handler or the task policy runs, so it opens no
- * ask and reaches no core. A refusal of new asks answers so only the three tools that open an ask,
- * from their handlers, and never as a task; every other tool is served as for any caller, so a
- * conversation already started carries on. The message is the deployment's own words for the
- * person, not a failure, so it is passed on as it is.
+ * ask and reaches no core. A refusal of new asks is answered so only by a call that would open a
+ * new ask, which its handler learns from the core, asked only to continue, and never as a task:
+ * a call that rejoins its ask, or revises a review the person asked changes on, and every other
+ * tool, are served as for any caller, so a conversation already started carries on. The message is
+ * the deployment's own words for the person, not a failure, so it is passed on as it is.
  */
 const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	const server = new LoopbackMcpServer(
@@ -282,7 +275,11 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	const refusedAll = refused !== undefined && newAsks === undefined;
 	const deps: ToolDeps<AgentCaller & { readonly tasks: TasksExtension }, ToolCall> = {
 		permits: () => true,
-		context: (context) => (refusedAll ? null : { ...agentOf(request, context, budgets), tasks }),
+		context: (context) => {
+			if (refusedAll) return null;
+			const agent = { ...agentOf(request, context, budgets), tasks };
+			return newAsks === undefined ? agent : { ...agent, refuseNewAsk: refusingWith(newAsks) };
+		},
 		// Only the calls of a caller refused all are answered here. A request without access is
 		// turned away before a server is built, so the fallback text below is never sent.
 		noContext: () => ({
@@ -291,7 +288,7 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 		}),
 		tasks: newAsks === undefined ? TASK_POLICY : INLINE,
 	};
-	registerTools(server, newAsks === undefined ? handlers : refusingNewAsks(newAsks), deps);
+	registerTools(server, handlers, deps);
 	return server;
 };
 

@@ -75,19 +75,26 @@ repository sets the workspace to the space.
 ### Refusals
 
 A `Refusal`'s `kind` says what it refuses: `"all"`, as a refusal without a kind does, or
-`"new asks"`. A route it refuses answers with its problem (`{ code, message }`) at its status, and
-`Retry-After` when it has `retryAfterSeconds`. On MCP the request is still served, so an agent can
-connect, list its tools and follow a task it opened before. Every valid tool call it refuses is
-answered with the refusal's message as a tool error, and none reaches the core.
+`"new asks"`. A refused call on a route answers with the refusal's problem (`{ code, message }`) at
+its status, and `Retry-After` when it has `retryAfterSeconds`. On MCP the request is still served,
+so an agent can connect, list its tools and follow a task it opened before, and a refused tool call
+is answered with the refusal's message as a tool error.
 
-- `"all"` refuses every route and every tool call.
-- `"new asks"` refuses only what opens an ask: `ask_question`, `request_review` and
-  `send_briefing`, as tools and as their routes, `PUT /api/v1/agent/questions`, `/reviews` and
-  `/briefings`. A route is known by its registered path, however its address is spelled. A client
-  that declares the Tasks extension is answered at once, never with a task. Everything else is
-  served as it is to a caller let in, so a conversation already started carries on:
+- `"all"` refuses every route, before it runs, and every tool call. None reaches the core.
+- `"new asks"` refuses only a call that would open a new ask, through `ask_question`,
+  `request_review` or `send_briefing`, as tools or as their routes (`PUT /api/v1/agent/questions`,
+  `/reviews` and `/briefings`). Each such call is served, its arguments or body read and checked,
+  and asks the core with the mode `"continue"`. A call that rejoins the ask a retried call opened is
+  served as ever, so a blocking agent whose wait ran out calls again and still gets its reply. So is
+  the revision of a review its caller raised and the person asked changes on, once for each request
+  for changes. Anything else opens nothing and writes nothing, and the core answers `not_opened`,
+  which the edge answers with the refusal. A client that declares the Tasks extension is answered
+  inline, never with a task. Everything else is served as it is to a caller let in:
   `answer_follow_up`, `answer_briefing`, `create_image_upload`, `open_inbox`, `tasks/*`, the event
   socket, uploads and every other route. The tools are listed the same, with the same schemas.
+- A core from before the mode ignores it, as it ignores any argument past its own, and opens the
+  ask: the wall leaks rather than strands a conversation. Cores are deployed before their edge, so
+  an edge that asks for the mode meets a core that knows it.
 
 ## How a deployment composes them
 

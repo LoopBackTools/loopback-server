@@ -12,6 +12,7 @@ import { exports } from "cloudflare:workers";
 import { Cause, Effect, Exit } from "effect";
 import { REATTACH_WINDOW_MS } from "../../src/core/domain/ask.ts";
 import { AskNotFound } from "../../src/core/domain/errors.ts";
+import type { OpenRequest } from "../../src/core/space/operations.ts";
 import { spaceClient } from "../../src/core/space/rpc.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import { caller } from "./caller.ts";
@@ -660,6 +661,124 @@ describe("retries", () => {
 			const later = yield* space.open({ actor: OWNER, kind: "question", input: colour });
 			expect(later.id).not.toBe(first.id);
 		}),
+	);
+});
+
+describe("a call that may only continue", () => {
+	/** Every ask the space holds, open or closed, by id. */
+	const asksIn = (space: ReturnType<typeof fresh>["space"]) =>
+		Effect.map(space.snapshot(), (snapshot) =>
+			[...snapshot.open, ...snapshot.recent].map((ask) => ask.id).toSorted(),
+		);
+
+	it.effect("rejoins the ask a dropped call opened, as any call does", () =>
+		Effect.gen(function* () {
+			const { space } = fresh();
+			const first = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+			const rejoined = yield* space.open({
+				actor: OWNER,
+				kind: "question",
+				input: colour,
+				mode: "continue",
+			});
+			expect(rejoined.id).toBe(first.id);
+			expect(yield* asksIn(space)).toEqual([first.id]);
+		}),
+	);
+
+	it.effect("opens no new ask of any kind, and writes nothing", () =>
+		Effect.gen(function* () {
+			const { space } = fresh();
+			const before = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+			const opening: readonly OpenRequest[] = [
+				{ actor: OWNER, kind: "question", input: { ...colour, question: "Something new?" } },
+				{ actor: OWNER, kind: "review", input: copy },
+				{
+					actor: OWNER,
+					kind: "briefing",
+					input: { title: "New", sections: [{ points: [{ title: "One" }] }], project: "x" },
+				},
+			];
+			for (const request of opening) {
+				const exit = yield* Effect.exit(space.open({ ...request, mode: "continue" }));
+				expect(failureTag(exit), request.kind).toEqual(["NotOpened"]);
+			}
+			expect(yield* asksIn(space)).toEqual([before.id]);
+		}),
+	);
+
+	it.effect("revises a review the person asked changes on, once", () =>
+		Effect.gen(function* () {
+			const { space } = fresh();
+			const first = yield* space.open({ actor: OWNER, kind: "review", input: copy });
+			yield* space.reply(first.id, { outcome: "changes_requested", feedback: "Warmer." }, OWNER);
+			const revision = { ...copy, title: "Warmer copy", revises: first.id };
+			const revised = yield* space.open({
+				actor: OWNER,
+				kind: "review",
+				input: revision,
+				mode: "continue",
+			});
+			expect(revised).toMatchObject({
+				kind: "review",
+				revises: first.id,
+				status: "awaiting_human",
+			});
+			// The same call again rejoins the revision.
+			const rejoined = yield* space.open({
+				actor: OWNER,
+				kind: "review",
+				input: revision,
+				mode: "continue",
+			});
+			expect(rejoined.id).toBe(revised.id);
+			// Another revision of the same request for changes would be a new ask.
+			const again = yield* Effect.exit(
+				space.open({
+					actor: OWNER,
+					kind: "review",
+					input: { ...revision, title: "Warmer still" },
+					mode: "continue",
+				}),
+			);
+			expect(failureTag(again)).toEqual(["NotOpened"]);
+			expect(yield* asksIn(space)).toEqual([first.id, revised.id].toSorted());
+		}),
+	);
+
+	it.effect(
+		"opens no revision of a review no one asked changes on, of someone else's, or of nothing",
+		() =>
+			Effect.gen(function* () {
+				const { space } = fresh();
+				const approved = yield* space.open({ actor: OWNER, kind: "review", input: copy });
+				yield* space.reply(approved.id, { outcome: "approved" }, OWNER);
+				const open = yield* space.open({
+					actor: OWNER,
+					kind: "review",
+					input: { ...copy, title: "Still open" },
+				});
+				const theirs = yield* space.open({
+					actor: { id: "person-2" },
+					kind: "review",
+					input: { ...copy, title: "Theirs" },
+				});
+				yield* space.reply(theirs.id, { outcome: "changes_requested", feedback: "No." }, OWNER);
+				const question = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+				const before = yield* asksIn(space);
+				for (const revises of [approved.id, open.id, theirs.id, question.id, "missing"]) {
+					const exit = yield* Effect.exit(
+						space.open({
+							actor: OWNER,
+							kind: "review",
+							input: { ...copy, title: `Revising ${revises}`, revises },
+							mode: "continue",
+						}),
+					);
+					expect(failureTag(exit), revises).toEqual(["NotOpened"]);
+				}
+				expect(yield* asksIn(space)).toEqual(before);
+			}),
 	);
 });
 

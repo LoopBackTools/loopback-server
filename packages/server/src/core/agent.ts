@@ -10,7 +10,8 @@ import type {
 	ToolReply,
 } from "@loopbacktools/contract";
 import { Data, Effect, Option } from "effect";
-import type { AskNotFound, ContentInvalid } from "./domain/errors.ts";
+import type { OpenMode } from "./domain/ask.ts";
+import type { AskNotFound, ContentInvalid, NotOpened } from "./domain/errors.ts";
 import { POLL_INTERVALS, type PollIntervals, pollEvery } from "./domain/polling.ts";
 import type { AskOutcome, Caller, IssuedUpload, Replied, TaskView, Wait } from "../rpc.ts";
 import type { Delivery, TaskState } from "./space/operations.ts";
@@ -199,29 +200,44 @@ const raisedBy = (caller: Caller, client: string | undefined) => ({
 	...(client === undefined ? {} : { client }),
 });
 
-/** Opens an ask, or rejoins the one a retried call opened, then settles it. */
+/**
+ * Opens an ask, or rejoins the one a retried call opened, then settles it. A call that may only
+ * continue, and would have opened a new ask, answers that it opened nothing.
+ */
 const opened = (
 	tool: Tool,
 	caller: Caller,
-	open: (space: SpaceClient) => Effect.Effect<Ask, ContentInvalid>,
+	open: (space: SpaceClient) => Effect.Effect<Ask, ContentInvalid | NotOpened>,
 	wait: Wait | undefined,
 ) =>
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);
 		const ask = yield* open(space);
 		return yield* settle(tool, caller, space, ask, ...latestTurn(ask), wait);
-	}).pipe(Effect.catchTag("ContentInvalid", invalid));
+	}).pipe(
+		Effect.catchTags({
+			ContentInvalid: invalid,
+			NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+		}),
+	);
 
 export const askQuestion = (
 	caller: Caller,
 	input: QuestionInput,
 	client: string | undefined,
 	wait: Wait | undefined,
+	mode?: OpenMode,
 ) =>
 	opened(
 		"ask_question",
 		caller,
-		(space) => space.open({ kind: "question", input, ...raisedBy(caller, client) }),
+		(space) =>
+			space.open({
+				kind: "question",
+				input,
+				...raisedBy(caller, client),
+				...(mode === undefined ? {} : { mode }),
+			}),
 		wait,
 	);
 
@@ -230,11 +246,18 @@ export const requestReview = (
 	input: ReviewInput,
 	client: string | undefined,
 	wait: Wait | undefined,
+	mode?: OpenMode,
 ) =>
 	opened(
 		"request_review",
 		caller,
-		(space) => space.open({ kind: "review", input, ...raisedBy(caller, client) }),
+		(space) =>
+			space.open({
+				kind: "review",
+				input,
+				...raisedBy(caller, client),
+				...(mode === undefined ? {} : { mode }),
+			}),
 		wait,
 	);
 
@@ -243,11 +266,18 @@ export const sendBriefing = (
 	input: BriefingInput,
 	client: string | undefined,
 	wait: Wait | undefined,
+	mode?: OpenMode,
 ) =>
 	opened(
 		"send_briefing",
 		caller,
-		(space) => space.open({ kind: "briefing", input, ...raisedBy(caller, client) }),
+		(space) =>
+			space.open({
+				kind: "briefing",
+				input,
+				...raisedBy(caller, client),
+				...(mode === undefined ? {} : { mode }),
+			}),
 		wait,
 	);
 

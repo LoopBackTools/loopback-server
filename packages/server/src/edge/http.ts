@@ -3,7 +3,6 @@ import { openApiDocument } from "@loopbacktools/contract/document";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Result } from "effect";
 import { type Context, Hono } from "hono";
-import { routePath } from "hono/route";
 import { RegExpRouter } from "hono/router/reg-exp-router";
 import { unwrapTicket, uploadPath } from "./addresses.ts";
 import type { EdgeCall } from "./call.ts";
@@ -14,7 +13,7 @@ import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { handlersFor } from "./handlers.ts";
 import { llmsTxt } from "./llms.ts";
 import type { Admitted, EdgeEnv, Refusal } from "./ports.ts";
-import { problem } from "./problems.ts";
+import { problem, Refused } from "./problems.ts";
 import { answerUnhandled, edgeRuntime, noCore, run } from "./run.ts";
 import { forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
 import { VERSION } from "./generated/version.gen.ts";
@@ -28,6 +27,8 @@ declare module "./generated/runtime.gen.ts" {
 			readonly deployment: Deployment;
 			/** Who the gate, and the deployment after it, let in. */
 			readonly admitted?: Admitted;
+			/** Why the deployment refused them new asks, when it did: their other calls are served. */
+			readonly refusedNewAsks?: Refusal;
 		};
 	}
 }
@@ -100,24 +101,15 @@ const admit = (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefi
 	c.get("deployment").admit?.(admitted, c.req.raw) ?? Promise.resolve(undefined);
 
 /**
- * The routes that open an ask, by method and path as they are registered: `ask_question`,
- * `request_review` and `send_briefing`, the agent's tools as the API serves them.
+ * Admits a route's caller: the refusal a route answers before it runs, which is a refusal of all,
+ * if the deployment turns them away from every call. A refusal of new asks is kept on the request
+ * instead, and the route is served: an operation that would open a new ask answers it.
  */
-const OPENING_ROUTES: ReadonlySet<string> = new Set([
-	"PUT /api/v1/agent/questions",
-	"PUT /api/v1/agent/reviews",
-	"PUT /api/v1/agent/briefings",
-]);
-
-/**
- * Why the deployment turns away this route's caller, if it does: a refusal of all, or a refusal of
- * new asks on a route that opens one. Read by the route's registered path, so any spelling of an
- * address that reaches a route is refused as that route.
- */
-const refusalOf = async (c: Context<AppEnv>, admitted: Admitted) => {
+const admitRoute = async (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefined> => {
 	const refused = await admit(c, admitted);
 	if (refused?.kind !== "new asks") return refused;
-	return OPENING_ROUTES.has(`${c.req.method} ${routePath(c)}`) ? refused : undefined;
+	c.set("refusedNewAsks", refused);
+	return undefined;
 };
 
 /**
@@ -141,9 +133,12 @@ const authorizationServers = (c: Context<AppEnv>) =>
 		c.get("deployment").gate.authorizationServers,
 	);
 
-/** This request's call, for the caller the gate let in, or for no one. */
-const callOf = (c: Context<AppEnv>, admitted: Admitted | null): EdgeCall =>
-	callFor(
+/**
+ * This request's call, for the caller the gate let in, or for no one, with why the deployment
+ * refused them new asks, if it did.
+ */
+const callOf = (c: Context<AppEnv>, admitted: Admitted | null): EdgeCall => {
+	const call = callFor(
 		c.get("deployment"),
 		c.req.raw,
 		{
@@ -152,6 +147,9 @@ const callOf = (c: Context<AppEnv>, admitted: Admitted | null): EdgeCall =>
 		},
 		admitted,
 	);
+	const refusedNewAsks = c.get("refusedNewAsks");
+	return admitted === null || refusedNewAsks === undefined ? call : { ...call, refusedNewAsks };
+};
 
 const deps: RouteDeps<AppEnv, EdgeCall> = {
 	authorize: (requirements) => async (c, next) => {
@@ -161,7 +159,7 @@ const deps: RouteDeps<AppEnv, EdgeCall> = {
 		}
 		const admitted = await authenticate(c);
 		if (Result.isFailure(admitted)) return admitted.failure;
-		const refused = await refusalOf(c, admitted.success);
+		const refused = await admitRoute(c, admitted.success);
 		if (refused !== undefined) return refusedWith(refused);
 		c.set("admitted", admitted.success);
 		await next();
@@ -241,7 +239,12 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		await next();
 		return undefined;
 	});
-	app.onError((error, c) => answerUnhandled(error, c.get("requestId")));
+	// A refused ask is the deployment's answer, at a status no operation declares, and not a failure.
+	app.onError((error, c) =>
+		error instanceof Refused
+			? refusedWith(error.refusal)
+			: answerUnhandled(error, c.get("requestId")),
+	);
 	app.notFound((c) => c.json(problem("not_found", "No such route."), 404));
 
 	app.get("/api/v1/openapi.json", (c) =>
@@ -302,7 +305,7 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 				? ticketRefused("A bearer token or an event ticket is required.")
 				: admitted.failure;
 		}
-		const refused = await refusalOf(c, admitted.success);
+		const refused = await admitRoute(c, admitted.success);
 		if (refused !== undefined) return refusedWith(refused);
 		const call = callOf(c, admitted.success);
 		const core = await call.core(admitted.success.access.workspace);

@@ -1,4 +1,5 @@
 import type { Problem } from "@loopbacktools/contract";
+import type { Refusal } from "./ports.ts";
 
 export const problem = (code: string, message: string): Problem => ({ code, message });
 
@@ -24,6 +25,20 @@ export class RetryLater extends Error {
  */
 export class NoCore extends Error {
 	override readonly name = "NoCore";
+}
+
+/**
+ * A call the deployment's admission refused, thrown past a route's handler to be answered with the
+ * refusal's problem, at its status, which no operation declares: an ask a caller refused new asks
+ * would have opened.
+ */
+export class Refused extends Error {
+	override readonly name = "Refused";
+	readonly refusal: Refusal;
+	constructor(refusal: Refusal) {
+		super(refusal.message);
+		this.refusal = refusal;
+	}
 }
 
 /** How long a caller told to retry later is asked to wait, in seconds. */

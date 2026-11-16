@@ -18,6 +18,8 @@ const opening = <const Kind extends string, Input extends Schema.Top>(kind: Kind
 		input,
 		client: Schema.optionalKey(Schema.String),
 		actor: Contract.Actor,
+		// Code from before a call could be asked only to continue sends no mode, which opens.
+		mode: Schema.optionalKey(Schema.Literals(["open", "continue"])),
 	});
 
 const OpenRequest = Schema.Union([
@@ -32,7 +34,6 @@ const taking = {
 	answerBriefing: Schema.Tuple([Contract.BriefingAnswerInput]),
 	takeReply: Schema.Tuple([Id, Count]),
 	markDelivered: Schema.Tuple([Id, Count]),
-	// Code from before deployments set their own poll intervals sends only the ask and the turn.
 	// Code from before deployments set their own poll intervals sends only the ask and the turn.
 	followTask: Schema.Tuple([Id, Count, Schema.optional(Schema.Tuple([Count, Count, Count]))]),
 	cancelTask: Schema.Tuple([Id, Count]),

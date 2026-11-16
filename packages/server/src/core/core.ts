@@ -13,7 +13,7 @@ import * as agent from "./agent.ts";
 import type { CoreBindings } from "./env.ts";
 import { Files } from "./files.ts";
 import * as inbox from "./inbox.ts";
-import type { Caller, CoreRpc, InboxOperations, PollIntervals, Wait } from "../rpc.ts";
+import type { Caller, CoreRpc, InboxOperations, OpenMode, PollIntervals, Wait } from "../rpc.ts";
 import type { Space } from "./space/object.ts";
 import { buildOf } from "./space/rpc.ts";
 import { Spaces } from "./spaces.ts";
@@ -116,16 +116,22 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		);
 	}
 
-	askQuestion(caller: Caller, input: QuestionInput, client?: string, wait?: Wait) {
-		return run(this.env, agent.askQuestion(caller, input, client, wait));
+	askQuestion(caller: Caller, input: QuestionInput, client?: string, wait?: Wait, mode?: OpenMode) {
+		return run(this.env, agent.askQuestion(caller, input, client, wait, mode));
 	}
 
-	requestReview(caller: Caller, input: ReviewInput, client?: string, wait?: Wait) {
-		return run(this.env, agent.requestReview(caller, input, client, wait));
+	requestReview(caller: Caller, input: ReviewInput, client?: string, wait?: Wait, mode?: OpenMode) {
+		return run(this.env, agent.requestReview(caller, input, client, wait, mode));
 	}
 
-	sendBriefing(caller: Caller, input: BriefingInput, client?: string, wait?: Wait) {
-		return run(this.env, agent.sendBriefing(caller, input, client, wait));
+	sendBriefing(
+		caller: Caller,
+		input: BriefingInput,
+		client?: string,
+		wait?: Wait,
+		mode?: OpenMode,
+	) {
+		return run(this.env, agent.sendBriefing(caller, input, client, wait, mode));
 	}
 
 	answerFollowUp(caller: Caller, input: FollowUpInput, wait?: Wait) {

@@ -1,13 +1,13 @@
 import type { UploadTicket } from "@loopbacktools/contract";
-import type { AskOutcome, Caller, CoreRpc, IssuedUpload, Wait } from "../rpc.ts";
+import type { AskOutcome, Caller, CoreRpc, IssuedUpload, OpenMode, Wait } from "../rpc.ts";
 import { uploadPath } from "./addresses.ts";
 import type { Tools } from "./generated/mcp.gen.ts";
 import type { Access, Inbox } from "./ports.ts";
 
 /**
- * One agent call, as the surface it came through hands it on: HTTP's route, or MCP's tool. Each
- * surface answers a call the deployment's admission refused before its operation runs, so no
- * operation, and no core, sees a refused call.
+ * One agent call, as the surface it came through hands it on: HTTP's route, or MCP's tool. A call
+ * from a caller the deployment refused outright never becomes one: each surface answers it with the
+ * refusal before an operation runs. A call from a caller refused new asks does, with `refuseNewAsk`.
  */
 export interface AgentCaller {
 	readonly access: Access;
@@ -29,6 +29,13 @@ export interface AgentCaller {
 	readonly wait: Wait;
 	/** What the surface makes of a call that failed: thrown on, or turned into what the agent is told. */
 	readonly failed: (error: unknown) => never;
+	/**
+	 * Present when the deployment refused the caller new asks. An operation that opens an ask then
+	 * asks the core only to continue what is started, and answers a call that would have opened a
+	 * new ask with this: the refusal, as the surface answers it. It is thrown, never handed to
+	 * `failed`, since it is the deployment's answer and not a failure.
+	 */
+	readonly refuseNewAsk?: () => never;
 }
 
 const unexpected = (outcome: AskOutcome): never => {
@@ -56,6 +63,7 @@ const opened = (outcome: AskOutcome) => {
 			if (outcome.status !== 422) return unexpected(outcome);
 			return { status: 422, body: { code: outcome.code, message: outcome.message } } as const;
 		case "started":
+		case "not_opened":
 			return unexpected(outcome);
 	}
 };
@@ -72,6 +80,7 @@ const moved = (outcome: AskOutcome) => {
 				body: { code: outcome.code, message: outcome.message },
 			} as const;
 		case "started":
+		case "not_opened":
 			return unexpected(outcome);
 	}
 };
@@ -113,6 +122,27 @@ const attempt = async <A>(agent: AgentCaller, work: (core: CoreRpc) => Promise<A
 };
 
 /**
+ * Opens an ask with `open`, answered as the contract declares. For a caller refused new asks the
+ * core is asked only to continue: a call that rejoins its ask, or revises a review the person asked
+ * changes on, is served as ever, waits included, and one that would open a new ask opens nothing and
+ * is answered with the refusal. That answer is given outside `attempt`, so it is never a failure.
+ */
+const opening = async (
+	agent: AgentCaller,
+	open: (core: CoreRpc, mode: OpenMode | undefined) => Promise<AskOutcome>,
+) => {
+	const refuse = agent.refuseNewAsk;
+	if (refuse === undefined) {
+		return attempt(agent, async (core) => opened(await open(core, undefined)));
+	}
+	const answer = await attempt(agent, async (core) => {
+		const outcome = await open(core, "continue");
+		return outcome.outcome === "not_opened" ? undefined : opened(outcome);
+	});
+	return answer ?? refuse();
+};
+
+/**
  * What an agent does, through the core: the contract's agent operations, which the edge serves both
  * as HTTP routes and as MCP tools. Built once; each call brings its caller. Every call that brings a
  * reply waits for it, as long as the call's wait allows; the core does the waiting and says what
@@ -120,16 +150,16 @@ const attempt = async <A>(agent: AgentCaller, work: (core: CoreRpc) => Promise<A
  */
 export const AGENT_OPERATIONS = {
 	ask_question: (agent, input) =>
-		attempt(agent, async (core) =>
-			opened(await core.askQuestion(agent.caller, input, agent.client, agent.wait)),
+		opening(agent, (core, mode) =>
+			core.askQuestion(agent.caller, input, agent.client, agent.wait, mode),
 		),
 	request_review: (agent, input) =>
-		attempt(agent, async (core) =>
-			opened(await core.requestReview(agent.caller, input, agent.client, agent.wait)),
+		opening(agent, (core, mode) =>
+			core.requestReview(agent.caller, input, agent.client, agent.wait, mode),
 		),
 	send_briefing: (agent, input) =>
-		attempt(agent, async (core) =>
-			opened(await core.sendBriefing(agent.caller, input, agent.client, agent.wait)),
+		opening(agent, (core, mode) =>
+			core.sendBriefing(agent.caller, input, agent.client, agent.wait, mode),
 		),
 	answer_follow_up: (agent, input) =>
 		attempt(agent, async (core) =>

@@ -28,6 +28,7 @@ import {
 	checkSize,
 	fingerprint,
 	imagesIn,
+	type OpenMode,
 	questionPrompt,
 	REATTACH_WINDOW_MS,
 	reviewPrompt,
@@ -39,6 +40,7 @@ import {
 	AskClosed,
 	AskNotFound,
 	ContentInvalid,
+	NotOpened,
 	NotYourTurn,
 	TicketInvalid,
 	UploadExpired,
@@ -75,6 +77,8 @@ export type OpenRequest = (
 	readonly client?: string;
 	/** Whose agent is asking. A retried call is only recognised as the same person's. */
 	readonly actor: Actor;
+	/** Whether the call may open a new ask, or only continue what is started: `"open"` when absent. */
+	readonly mode?: OpenMode;
 };
 
 /** An upload ticket as the space issues it. The worker turns `token` into a URL. */
@@ -222,16 +226,33 @@ const blocksOf = (points: readonly BriefingPoint[]): Block[] =>
 	points.flatMap((point) => point.content ?? []);
 
 /**
+ * Whether a call that may only continue opens the review it asks for: the revision of a review its
+ * caller raised and the person asked changes on, which has no revision yet. Each request for changes
+ * is answered once. Anything else would be a new ask.
+ */
+const revisesOnRequest = Effect.fnUntraced(function* (request: OpenRequest) {
+	if (request.kind !== "review" || request.input.revises === undefined) return false;
+	const store = yield* AskStore;
+	const revised = yield* store.find(request.input.revises);
+	if (Option.isNone(revised)) return false;
+	const review = revised.value;
+	if (review.kind !== "review" || review.raisedBy?.id !== request.actor.id) return false;
+	const last = (yield* store.thread(review.id)).at(-1)?.entry;
+	if (last?.author !== "human" || last.reply.outcome !== "changes_requested") return false;
+	return !(yield* store.hasRevision(review.id));
+});
+
+/**
  * Opens an ask, or rejoins the one a retried call opened. A retry is the same question or review,
  * from the same client and project, while the ask is still open or holds a reply that never
  * reached the agent, and only if an agent waited on it within the reattach window.
+ *
+ * A call that may only continue (`mode: "continue"`) rejoins as any call does, and otherwise opens
+ * only the revision of a review the person asked changes on. Any other such call fails `NotOpened`,
+ * having written nothing: it is told so before its content is checked, since it opens nothing.
  */
 export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 	const store = yield* AskStore;
-	yield* checkSize(
-		request.input,
-		`Show the part that matters, or split it into several ${request.kind}s.`,
-	);
 	const at = yield* now;
 	const key = yield* fingerprint({
 		kind: request.kind,
@@ -245,6 +266,14 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 		yield* noteWaiting(retried.value, at);
 		return yield* view(retried.value);
 	}
+	if (request.mode === "continue" && !(yield* revisesOnRequest(request))) {
+		return yield* new NotOpened();
+	}
+	// A call this large opened nothing a retry could rejoin, so it is checked once no retry matched.
+	yield* checkSize(
+		request.input,
+		`Show the part that matters, or split it into several ${request.kind}s.`,
+	);
 	if (request.kind === "review") {
 		yield* checkImages(request.input.content);
 		if (request.input.revises !== undefined) {

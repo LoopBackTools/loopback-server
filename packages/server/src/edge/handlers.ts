@@ -5,7 +5,7 @@ import { waitFor } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 import type { Operations } from "./generated/app.gen.ts";
 import type { Access } from "./ports.ts";
-import { problem } from "./problems.ts";
+import { problem, Refused } from "./problems.ts";
 import { noCore } from "./run.ts";
 
 /** Where the gate opened a gated operation's call, which it always has. */
@@ -20,11 +20,12 @@ const coreOf = (call: EdgeCall): Promise<CoreRpc> => call.core(accessOf(call).wo
 /**
  * An agent call over HTTP. It reaches the workspace's core only if it needs it, waits for the person
  * as long as the plan allows and the caller's credential lasts, and a failure is thrown on, to be
- * answered as the deployment's problem.
+ * answered as the deployment's problem. For a caller refused new asks, an ask it would have opened
+ * is thrown as `Refused`, answered with the refusal's problem at its status.
  */
 const agentOf = (call: EdgeCall): AgentCaller => {
 	const access = accessOf(call);
-	const { signal } = call;
+	const { signal, refusedNewAsks: refused } = call;
 	return {
 		access,
 		caller: call.caller,
@@ -42,6 +43,13 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 		failed: (error) => {
 			throw error;
 		},
+		...(refused === undefined
+			? {}
+			: {
+					refuseNewAsk: () => {
+						throw new Refused(refused);
+					},
+				}),
 	};
 };
 

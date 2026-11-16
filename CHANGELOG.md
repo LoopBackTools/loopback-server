@@ -31,9 +31,12 @@ The three packages share one version.
   MCP the agent is still served `initialize`, `tools/list` and `tasks/*`, and each tool call is
   answered with the refusal's message.
 - A `Refusal` has a `kind`: `"all"`, which a refusal without one is, or `"new asks"`, which refuses
-  only `ask_question`, `request_review` and `send_briefing`, as tools and as their routes, and never
-  answers them with a task. Every other tool, `tasks/*` and every other route are served, so a
-  conversation already started carries on.
+  only a call that would open a new ask, through `ask_question`, `request_review` or
+  `send_briefing`, as tools or as their routes, and never answers them with a task. Those calls
+  reach the core asked only to continue, so a blocking call that rejoins its ask still waits for
+  and gets the reply, and the revision of a review the person asked changes on is opened; anything
+  else opens nothing and is answered with the refusal, at its status on a route. Every other tool,
+  `tasks/*` and every other route are served, so a conversation already started carries on.
 - An admitted caller carries the verified token's `claims`.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from
   an upload address or event ticket, for which an adapter never makes or repairs a core. Only
@@ -54,6 +57,11 @@ The three packages share one version.
 
 ### The core
 
+- `askQuestion`, `requestReview` and `sendBriefing` take a fifth argument, `mode` (`OpenMode`):
+  `"open"`, as without it, or `"continue"`, which only rejoins the ask a retried call opened, or
+  opens the revision of a review its caller raised and the person asked changes on, which has none
+  yet. Any other call answers the new outcome `{ outcome: "not_opened" }` and writes nothing. A core
+  from before the argument ignores it and opens the ask.
 - A call that reaches a space as it restarts onto newer code is tried again on a fresh stub when
   the operation is safe to run twice, as a snapshot is, rather than ending in a 500 incident. A
   refusal counts as that restart when Cloudflare marks it `durableObjectReset` or its message is

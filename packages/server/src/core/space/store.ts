@@ -125,6 +125,8 @@ export class AskStore extends Context.Service<
 		readonly find: (id: string) => Effect.Effect<Option.Option<AskRecord>>;
 		/** The newest ask with this key, still open or holding an undelivered reply, waited on since `since`. */
 		readonly findRetry: (key: string, since: string) => Effect.Effect<Option.Option<AskRecord>>;
+		/** Whether any review revises the ask `id`, at whatever revision it was written. */
+		readonly hasRevision: (id: string) => Effect.Effect<boolean>;
 		readonly insert: (record: AskRecord) => Effect.Effect<void>;
 		readonly setStatus: (id: string, status: AskStatus, at: string) => Effect.Effect<void>;
 		readonly touchWaited: (id: string, at: string) => Effect.Effect<void>;
@@ -231,6 +233,12 @@ export class AskStore extends Context.Service<
 							ORDER BY created_at DESC
 							LIMIT 1
 						`),
+					),
+
+				hasRevision: (id) =>
+					sql`SELECT 1 FROM asks WHERE revises = ${id} LIMIT 1`.pipe(
+						Effect.map((rows) => rows.length > 0),
+						Effect.orDie,
 					),
 
 				insert: (record) =>

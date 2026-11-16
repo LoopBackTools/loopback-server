@@ -1,6 +1,6 @@
 import type { Caller, CoreRpc } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
-import type { Access, Inbox } from "./ports.ts";
+import type { Access, Inbox, Refusal } from "./ports.ts";
 
 /**
  * What the generated routes pass every handler: who is calling, the way to their workspace's core,
@@ -26,4 +26,9 @@ export interface EdgeCall {
 	readonly requestId: string;
 	readonly inbox: Inbox;
 	readonly budgets: Budgets;
+	/**
+	 * Why the deployment refused the caller new asks, when it did. The call is served, and an
+	 * operation that opens an ask only continues what is started, and is refused otherwise.
+	 */
+	readonly refusedNewAsks?: Refusal;
 }
