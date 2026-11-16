@@ -207,18 +207,36 @@ const settle = (
 /**
  * Names the ask a call opened or rejoined to its caller, through the wait's `opened`, when it gave
  * one. The ask is open whatever the caller makes of it, so a callback that throws or rejects is
- * logged, and the call carries on.
+ * logged, and the call carries on. So is one still running after a lap, or once the budget that
+ * runs out at `until` has: the caller hears the first lap in time, and a callback that hangs can't
+ * hold the call, or every retry of it, from the reply. Its own work runs on where it runs.
  */
-const tellOpened = (wait: Wait, named: AskNamed): Effect.Effect<void> => {
+const tellOpened = (wait: Wait, named: AskNamed, until: number): Effect.Effect<void> => {
 	const opened = wait.opened;
-	return opened === undefined
-		? Effect.void
-		: Effect.tryPromise(async () => opened(named)).pipe(
-				Effect.ignore({
-					log: "Warn",
-					message: `The caller's opened callback failed on ask ${named.askId}; the call carries on.`,
-				}),
-			);
+	if (opened === undefined) return Effect.void;
+	return Effect.suspend(() => {
+		// Called now, however short the bound: only the core's waiting on it is cut short.
+		const telling = (async () => opened(named))();
+		// What it comes to after the core stopped waiting is no one's to hear.
+		telling.catch(() => {});
+		const bound = Math.max(0, Math.min(wait.keepAliveMs, until - Date.now()));
+		return Effect.timeoutOption(
+			Effect.tryPromise(() => telling),
+			bound,
+		).pipe(
+			Effect.flatMap((told) =>
+				Option.isSome(told)
+					? Effect.void
+					: Effect.logWarning(
+							`The caller's opened callback on ask ${named.askId} took longer than ${bound} ms; the call waits without it.`,
+						),
+			),
+			Effect.ignore({
+				log: "Warn",
+				message: `The caller's opened callback failed on ask ${named.askId}; the call carries on.`,
+			}),
+		);
+	});
 };
 
 const spaceOf = (caller: Caller) =>
@@ -250,7 +268,7 @@ const opening = (
 		const [turn, at] = latestTurn(ask);
 		if (wait === undefined) return started(ask, turn, at);
 		const until = deadlineOf(wait);
-		yield* tellOpened(wait, aboutOf(ask));
+		yield* tellOpened(wait, aboutOf(ask), until);
 		return yield* replyTo(caller, space, aboutOf(ask), turn, tool, wait, until);
 	}).pipe(
 		Effect.catchTags({

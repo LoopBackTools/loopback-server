@@ -76,14 +76,19 @@ The three packages share one version.
   `sendBriefing` call it once, with the `AskNamed` the call will answer with, as soon as the ask is
   open or a retried call has rejoined it, and before the wait begins, so a deployment's `meter` can
   count the ask even when its client leaves before the call returns. It crosses the binding as
-  `progress` does, as a function in the argument. A call without a wait never calls it. One that
-  throws or rejects is logged as a warning and the call carries on. A core from before it never
-  calls it.
+  `progress` does, as a function in the argument. A call without a wait never calls it. The core
+  waits for it for at most `keepAliveMs`, and never past the wait's budget, which counts the time.
+  One that throws or rejects, or is still running then, is logged as a warning and the call carries
+  on. A core from before it never calls it.
 - A reply that lands while a call waits is handed over only once the call's `progress` says its
   caller is still there. A caller that has gone leaves the reply undelivered, so its retry with the
   same arguments rejoins the ask and gets it, rather than opening a second ask. Before, a reply
-  landing within a lap of the caller leaving was marked delivered to no one. On MCP, that is one
-  more progress notification, just before the reply, for a client that asked for them.
+  landing within a lap of the caller leaving was marked delivered to no one. This holds when the
+  runtime notices the client has gone: it closed its connection, timed out or cancelled, so the
+  request's signal aborts or the callback's stub breaks. A client that drops silently, as a lost
+  network or a sleeping laptop does, still answers `progress`, and its reply is still marked
+  delivered to no one. On MCP, the check is one more progress notification, just before the reply,
+  for a client that asked for them.
 
 ### MCP Tasks
 

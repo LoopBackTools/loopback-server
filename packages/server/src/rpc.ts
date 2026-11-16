@@ -46,7 +46,10 @@ export interface Wait {
 	 * Tells the edge's client the call is alive, with a count of the laps waited. A callback over
 	 * RPC: its rejecting means the caller has gone, and the core stops waiting. The core calls it once
 	 * more, with the next count, when a reply lands and before it hands the reply over: a caller that
-	 * has gone leaves the reply undelivered, so its retry rejoins the ask and gets it.
+	 * has gone leaves the reply undelivered, so its retry rejoins the ask and gets it. That holds for a
+	 * caller the edge knows has gone, whose request was closed, timed out or cancelled. A client that
+	 * drops silently, as a lost network or a sleeping laptop does, still looks there, and is handed
+	 * the reply.
 	 */
 	readonly progress: (step: number) => Promise<void>;
 	/**
@@ -58,9 +61,11 @@ export interface Wait {
 	 * ask, and never calls it, and neither does a move on an ask already open, nor a call that opens
 	 * nothing.
 	 *
-	 * A callback over RPC, as `progress` is. The core waits for it before it waits for the reply,
-	 * within `budgetMs`. Throwing or rejecting is logged and ignored: it never fails the call, and the
-	 * ask is open whatever it says. A core from before it never calls it.
+	 * A callback over RPC, as `progress` is. The core waits for it before it waits for the reply, for
+	 * at most `keepAliveMs` and never past `budgetMs`, so the caller hears the first lap in time. One
+	 * still running then is logged, and runs on while the call waits without it. Throwing or rejecting
+	 * is logged and ignored: it never fails the call, and the ask is open whatever it says. A core from
+	 * before it never calls it.
 	 */
 	readonly opened?: (named: AskNamed) => void | Promise<void>;
 }

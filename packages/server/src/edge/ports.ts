@@ -140,8 +140,9 @@ export interface MeterScope extends RequestScope {
  * can end the request, and the meter's await with it. So the meter passes on the edge's `wait` with
  * an `opened` of its own, which calls any `opened` the wait had and records the `AskNamed`: the
  * core calls it once the ask is open, or rejoined by a retried call, before it waits. The core waits
- * for it within the call's budget, so slow work goes to `waitUntil`. A call with no wait, a task,
- * returns at once and names its ask in its outcome.
+ * for it for at most a lap (`keepAliveMs`), within the call's budget, and then carries on without
+ * it, so slow work goes to `waitUntil`. A call with no wait, a task, returns at once and names its
+ * ask in its outcome.
  */
 export type Meter = (core: CoreRpc, scope: MeterScope) => CoreRpc;
 

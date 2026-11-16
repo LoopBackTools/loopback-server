@@ -1,7 +1,7 @@
 import type { BriefingInput, QuestionInput, Reply, ReviewInput } from "@loopbacktools/contract";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, type MockInstance, vi } from "vitest";
 import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 
@@ -77,9 +77,9 @@ const reply = async (caller: Caller, askId: string, given: Reply) => {
 	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
 };
 
-/** Waits until `ready` holds, as a call still in flight gets there. */
-const until = async (ready: () => boolean, what: string) => {
-	for (let tries = 0; tries < 100; tries++) {
+/** Waits until `ready` holds, as a call still in flight gets there, checking every 50 ms. */
+const until = async (ready: () => boolean, what: string, tries = 100) => {
+	for (let tried = 0; tried < tries; tried++) {
 		if (ready()) return;
 		await pause(50);
 	}
@@ -130,6 +130,15 @@ const deliveries = (caller: Caller, askId: string) =>
 			.toArray()
 			.map((row) => row.delivered_at),
 	);
+
+/**
+ * The core's warnings that mention `about`, among the lines a spy on `console.log` caught: the core
+ * logs JSON lines to the console of the Worker the tests run in.
+ */
+const warningsIn = (logged: MockInstance<typeof console.log>, about: string) =>
+	logged.mock.calls
+		.map(([line]) => JSON.parse(String(line)) as { level?: string; message?: unknown })
+		.filter((line) => line.level === "WARN" && JSON.stringify(line).includes(about));
 
 /** Every ask the space holds, open or closed, by id. */
 const asksIn = async (caller: Caller) => {
@@ -680,24 +689,61 @@ describe("a blocking call's caller, through the binding", () => {
 
 	it("counts the time its opened callback takes against the wait's budget", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const slow = recording(300);
+		// A lap longer than the budget, so only the budget can cut the callback short.
+		const slow = recording(300, 1_000);
+		const began = Date.now();
 		const outcome = await core().askQuestion(
 			caller,
 			colour,
 			undefined,
 			{
 				...slow.wait,
-				opened: async (named) => {
-					await pause(500);
+				opened: (named) => {
 					slow.named.push(named);
+					return new Promise<void>(() => {});
 				},
 			},
 			undefined,
 		);
 		if (outcome.outcome !== "waiting") throw new Error(outcome.outcome);
 		expect(slow.named).toEqual([{ askId: outcome.askId, kind: "question" }]);
-		// The budget ran out while the callback ran, so the call answered without waiting a lap.
-		expect(slow.laps()).toEqual([]);
+		// The budget ran while the core waited for the callback, so the call ends about when the
+		// budget does, not a budget after the callback was given up on.
+		expect(Date.now() - began).toBeLessThan(550);
+	});
+
+	it("waits a lap at most for an opened callback that never settles, then waits for the reply", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const stuck = recording(10_000, 200);
+		const logged = vi.spyOn(console, "log");
+		const call = core().askQuestion(
+			caller,
+			colour,
+			undefined,
+			{
+				...stuck.wait,
+				opened: (named) => {
+					stuck.heard.push(`opened ${named.askId}`);
+					return new Promise<void>(() => {});
+				},
+			},
+			undefined,
+		);
+		const askId = await openedIn(caller);
+		await until(() => stuck.laps().length > 0, "reached the first lap", 40);
+		expect(stuck.heard.slice(0, 2)).toEqual([`opened ${askId}`, "lap 0"]);
+		await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+		expect(await call).toEqual({
+			outcome: "replied",
+			askId,
+			kind: "question",
+			reply: { outcome: "answered", selected: ["Red"] },
+			message: 'The person answered. They chose: "Red".',
+		});
+		const warned = warningsIn(logged, askId);
+		logged.mockRestore();
+		expect(warned).toHaveLength(1);
+		expect(JSON.stringify(warned[0]?.message)).toMatch(/opened callback .* took longer than/);
 	});
 
 	it.each([
@@ -743,13 +789,10 @@ describe("a blocking call's caller, through the binding", () => {
 				message: 'The person answered. They chose: "Red".',
 			});
 			expect(tried).toEqual([askId]);
-			const warned = logged.mock.calls
-				.map(([line]) => JSON.parse(String(line)) as { level?: string; message?: unknown })
-				.filter((line) => JSON.stringify(line.message).includes("opened callback failed"));
+			const warned = warningsIn(logged, askId);
 			logged.mockRestore();
 			expect(warned).toHaveLength(1);
-			expect(warned[0]?.level).toBe("WARN");
-			expect(JSON.stringify(warned[0]?.message)).toContain(askId);
+			expect(JSON.stringify(warned[0]?.message)).toContain("opened callback failed");
 			expect(JSON.stringify(warned[0])).toContain("The meter is down.");
 		},
 	);
