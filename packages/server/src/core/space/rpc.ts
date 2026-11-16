@@ -51,6 +51,12 @@ export const isLater = (build: string | undefined, than: string | undefined): bo
  */
 export class Outdated extends Schema.TaggedError<Outdated>()("Outdated", {}) {}
 
+/**
+ * What a space that has refused newer code aborts with when it restarts onto it, and so the message
+ * of the error a call that reaches it as it restarts is rejected with.
+ */
+export const RESTART_REASON = "Newer code called this space: restarting onto it.";
+
 /** Every error a space operation fails with. */
 export const SpaceFailure = Schema.Union([
 	AskNotFound,
@@ -126,16 +132,40 @@ const idempotent: ReadonlySet<OperationName> = new Set<OperationName>([
 	"findUpload",
 ]);
 
-/** A call the object never answered: it was reset (by a deploy, say), or the transport failed. */
+/**
+ * A call the object never answered: it was reset (by a deploy, or by the space restarting itself onto
+ * newer code), or the transport failed.
+ */
 class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {
-	/** Whether Cloudflare marks it safe to try again: retryable, and not because the object is overloaded. */
+	/**
+	 * Whether it is safe to try again, for a call that is safe to run twice: never when the object is
+	 * overloaded; otherwise when Cloudflare marks it retryable, or when the object was reset. Cloudflare
+	 * marks a reset `durableObjectReset`, and a call that meets a space's own restart onto newer code
+	 * is rejected with `RESTART_REASON` as its message, which Cloudflare does not mark retryable.
+	 */
 	get retryable(): boolean {
-		const flags = this.cause as { readonly retryable?: unknown; readonly overloaded?: unknown };
-		return flags?.retryable === true && flags.overloaded !== true;
+		const cause = this.cause as
+			| {
+					readonly retryable?: unknown;
+					readonly overloaded?: unknown;
+					readonly durableObjectReset?: unknown;
+					readonly message?: unknown;
+			  }
+			| null
+			| undefined;
+		if (cause?.overloaded === true) return false;
+		return (
+			cause?.retryable === true ||
+			cause?.durableObjectReset === true ||
+			cause?.message === RESTART_REASON
+		);
 	}
 }
 
-/** A deploy resets every space; its new instance is up within moments. */
+/**
+ * A deploy resets every space, and a space restarts itself once newer code calls it; either way its
+ * new instance is up within moments, and a retry on a fresh stub reaches it.
+ */
 const RETRY = {
 	schedule: Schedule.exponential("100 millis").pipe(Schedule.jittered),
 	times: 5,
@@ -154,10 +184,11 @@ const OUTDATED_RETRY = {
 
 /**
  * The typed client for one space, for code of the version `caller` names. Each call is decoded back
- * into the operation's own success value or tagged error. A call the object refused is tried again on
- * a fresh stub when it is safe to, as Cloudflare advises; otherwise it is a defect. A call a space
- * refused as `Outdated` ran nothing, so it is tried again whatever it is, until the space is on the
- * new code.
+ * into the operation's own success value or tagged error. A call the object never answered is tried
+ * again on a fresh stub when the operation is safe to run twice and the refusal is retryable: marked
+ * so by Cloudflare, as it advises, or a reset, by a deploy or by the space's own restart onto newer
+ * code. Otherwise, and always when the object is overloaded, it is a defect. A call a space refused
+ * as `Outdated` ran nothing, so it is tried again whatever it is, until the space is on the new code.
  */
 export const spaceClient = (stub: () => SpaceStub, caller: Caller): SpaceClient =>
 	Object.fromEntries(
@@ -167,6 +198,9 @@ export const spaceClient = (stub: () => SpaceStub, caller: Caller): SpaceClient 
 					try: () => stub().call(method, args, caller),
 					catch: (cause) => new Refused({ cause }),
 				});
+			// Only an operation that is safe to run twice is tried again, even after a reset: a reset can
+			// land after the space ran the call and before its answer left, so a reply, say, may already
+			// be recorded, and running it again could apply it twice.
 			const attempt = (args: readonly unknown[]) =>
 				(idempotent.has(method) ? Effect.retry(once(args), RETRY) : once(args)).pipe(
 					Effect.catchTag("Refused", (refused) => Effect.die(refused.cause)),

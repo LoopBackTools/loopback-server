@@ -15,6 +15,7 @@ import {
 	type OperationName,
 	Outdated,
 	REPLY_FRAME,
+	RESTART_REASON,
 	type SpaceFailure,
 } from "./rpc.ts";
 import { Host } from "./services.ts";
@@ -126,9 +127,11 @@ export class Space extends DurableObject {
 	 * newer Worker calls it. Called by newer code, from a later build or writing a later revision of
 	 * the contract, it refuses, running nothing, and restarts onto that code a moment later, once the
 	 * refusal is on its way; whatever reaches it until then is refused the same way. A caller retries
-	 * what was refused. Older code calling a newer space carries on, as does code from before callers
-	 * named their version, which passes nothing; an operation the newer space no longer has (as
-	 * `awaitReply`, before waits moved into the Worker) fails, and its call ends with an incident.
+	 * what was refused. A call that reaches it as it restarts is rejected with `RESTART_REASON`, and
+	 * may have run, so a caller retries that only where running it twice is safe. Older code calling a
+	 * newer space carries on, as does code from before callers named their version, which passes
+	 * nothing; an operation the newer space no longer has (as `awaitReply`, before waits moved into
+	 * the Worker) fails, and its call ends with an incident.
 	 */
 	#outdatedFor(
 		caller:
@@ -140,10 +143,7 @@ export class Space extends DurableObject {
 		if (!this.#restarting && !newer) return false;
 		if (!this.#restarting) {
 			this.#restarting = true;
-			setTimeout(
-				() => this.ctx.abort("Newer code called this space: restarting onto it."),
-				RESTART_DELAY_MS,
-			);
+			setTimeout(() => this.ctx.abort(RESTART_REASON), RESTART_DELAY_MS);
 		}
 		return true;
 	}

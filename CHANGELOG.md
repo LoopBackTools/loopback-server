@@ -48,6 +48,14 @@ The three packages share one version.
 - The server's `VERSION` is generated from its package.json, and no `dist/package.json` ships.
 - An event ticket escapes `(` and `)` in its workspace, so it is always a valid subprotocol token.
 
+### The core
+
+- A call that reaches a space as it restarts onto newer code is tried again on a fresh stub when
+  the operation is safe to run twice, as a snapshot is, rather than ending in a 500 incident. A
+  refusal counts as that restart when Cloudflare marks it `durableObjectReset` or its message is
+  the space's restart reason. A call that may have run, as a reply, still fails, and an overloaded
+  space is still never retried.
+
 ### MCP Tasks
 
 - `ask_question`, `request_review` and `send_briefing` answer with a task when the client declares

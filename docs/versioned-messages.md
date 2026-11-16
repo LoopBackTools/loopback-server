@@ -79,6 +79,9 @@ logic changes as well as shapes. A tab only has to read the messages.
   answers with a typed `Outdated` refusal before running anything, and only then calls
   `ctx.abort()`. Cloudflare doesn't document whether a call interrupted by `abort` is marked
   retryable, so the space answers first rather than leave the caller to read the platform's error.
+  A call that reaches the space as it aborts is still rejected, with the space's `RESTART_REASON`
+  as its message and, in workerd, `durableObjectReset`, but not `retryable`. The Worker tries such a
+  call again only where running it twice is safe, since it may have run.
 - **The Worker retries any operation refused as `Outdated`,** on a fresh stub, with the backoff it
   already uses. Today it retries only the operations that are safe to run twice, so a reply would
   not be retried; an `Outdated` refusal means nothing ran, so every operation is safe to try again.

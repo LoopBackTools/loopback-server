@@ -4,7 +4,13 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
-import { buildOf, encodeExit, Outdated, spaceClient } from "../../src/core/space/rpc.ts";
+import {
+	buildOf,
+	encodeExit,
+	Outdated,
+	RESTART_REASON,
+	spaceClient,
+} from "../../src/core/space/rpc.ts";
 import { caller } from "./caller.ts";
 
 /**
@@ -427,6 +433,100 @@ describe("the client, refused as Outdated", () => {
 				);
 				const exit = yield* Effect.exit(never.snapshot());
 				expect(Exit.hasDies(exit)).toBe(true);
+			}),
+		COLD_START,
+	);
+});
+
+describe("the client, meeting a space's restart", () => {
+	/** A snapshot of a space with nothing open, as one back from its restart answers. */
+	const back = { open: [] };
+
+	/**
+	 * A client whose first call is rejected with `refusal`, as one that reaches a space as it restarts
+	 * is, and whose calls after that are answered with `back`; and how many calls it has made.
+	 */
+	const restartingUnder = (refusal: unknown) => {
+		let calls = 0;
+		const space = spaceClient(
+			() => ({
+				call: () => {
+					calls += 1;
+					return calls === 1
+						? Promise.reject(refusal)
+						: Promise.resolve(encodeExit(Exit.succeed(back)));
+				},
+			}),
+			caller,
+		);
+		return { space, calls: () => calls };
+	};
+
+	it.live("tries a read again when the space's own restart refused it", () =>
+		Effect.gen(function* () {
+			const { space, calls } = restartingUnder(new Error(RESTART_REASON));
+			expect(yield* space.snapshot()).toEqual(back);
+			expect(calls()).toBe(2);
+		}),
+	);
+
+	it.live("tries a read again when Cloudflare marks the refusal a reset", () =>
+		Effect.gen(function* () {
+			const { space, calls } = restartingUnder(
+				Object.assign(new Error("Durable Object reset."), { durableObjectReset: true }),
+			);
+			expect(yield* space.snapshot()).toEqual(back);
+			expect(calls()).toBe(2);
+		}),
+	);
+
+	it.live("leaves a reply the restart refused to its caller, since it may have run", () =>
+		Effect.gen(function* () {
+			const { space, calls } = restartingUnder(new Error(RESTART_REASON));
+			const exit = yield* Effect.exit(space.reply("ask", { outcome: "dismissed" }, OWNER));
+			expect(Exit.hasDies(exit)).toBe(true);
+			expect(calls()).toBe(1);
+		}),
+	);
+
+	it.live("never tries again a call an overloaded space refused, reset or not", () =>
+		Effect.gen(function* () {
+			for (const refusal of [
+				Object.assign(new Error("Durable Object is overloaded."), {
+					retryable: true,
+					overloaded: true,
+				}),
+				Object.assign(new Error("Durable Object reset."), {
+					durableObjectReset: true,
+					overloaded: true,
+				}),
+				Object.assign(new Error(RESTART_REASON), { overloaded: true }),
+			]) {
+				const { space, calls } = restartingUnder(refusal);
+				expect(Exit.hasDies(yield* Effect.exit(space.snapshot()))).toBe(true);
+				expect(calls()).toBe(1);
+			}
+		}),
+	);
+
+	it.live(
+		"reaches the restarted space on a fresh stub, after the restart broke the one it held",
+		() =>
+			Effect.gen(function* () {
+				const stub = freshSpace();
+				const held = stub();
+				// Newer code calls the space on this stub, so the space restarts, which breaks the stub.
+				yield* Effect.promise(async () => {
+					await held.call("snapshot", [], { revision: REVISION, build: later });
+				});
+				yield* Effect.promise(restarted);
+				let stubs = 0;
+				const space = spaceClient(() => {
+					stubs += 1;
+					return stubs === 1 ? held : stub();
+				}, caller);
+				expect((yield* space.snapshot()).open).toEqual([]);
+				expect(stubs).toBe(2);
 			}),
 		COLD_START,
 	);
