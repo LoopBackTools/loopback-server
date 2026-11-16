@@ -57,6 +57,11 @@ every time.
 - `meter` (optional): wraps a core in whatever the deployment records of the calls made through it.
   Its scope names the `workspace` whose core it wraps and who the gate let in, `admitted`, which is
   `null` for an upload or a socket opened with a ticket, beside the request's id and `waitUntil`.
+  The core it returns passes every argument of every call on: for `askQuestion`, `requestReview`
+  and `sendBriefing`, all five, `mode` included, or a refusal of new asks stops nothing that goes
+  through it. `CoreRpc` requires each of them in position (`client`, `wait` and `mode`, each
+  possibly `undefined`), so a wrapper that drops one doesn't compile. An outcome of `not_opened`
+  means nothing was opened, so the meter records nothing for it.
 - `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
 - `inbox`: `url(link)` says where a person finds a space or one of its asks, and `home(origin)`
   where their inbox opens, which `/llms.txt` tells agents. `APP_INBOX` is the inbox

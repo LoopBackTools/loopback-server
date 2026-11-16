@@ -226,32 +226,37 @@ export interface IssuedUpload {
  * images. Each operation that brings a reply takes a `Wait` to block for it, and without one starts
  * a task. Every message is the wording agents are given, the same through every edge.
  *
- * The three that open an ask take a `mode`, `"open"` when absent. With `"continue"`, for a caller
- * its edge has refused new asks, a call only carries on what is started: it rejoins its ask, or
- * opens the revision of a review the person asked changes on, and otherwise answers `not_opened`.
- * A core older than the mode ignores it, as it ignores any argument past its own, and opens the ask.
+ * The three that open an ask take a `mode`: `undefined` or `"open"` opens. With `"continue"`, for a
+ * caller its edge has refused new asks, a call only carries on what is started: it rejoins its ask,
+ * or opens the revision of a review the person asked changes on, and otherwise answers
+ * `not_opened`. A core older than the mode ignores it, as it ignores any argument past its own, and
+ * opens the ask.
+ *
+ * Their `client`, `wait` and `mode` are required in position, each `undefined` when there is none,
+ * so a caller, or a wrapper such as a deployment's meter, passes every one on or doesn't compile. A
+ * wrapper that dropped the mode would open every ask a refusal of new asks stops, and say nothing.
  */
 export interface AgentOperations {
 	askQuestion(
 		caller: Caller,
 		input: QuestionInput,
-		client?: string,
-		wait?: Wait,
-		mode?: OpenMode,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
 	requestReview(
 		caller: Caller,
 		input: ReviewInput,
-		client?: string,
-		wait?: Wait,
-		mode?: OpenMode,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
 	sendBriefing(
 		caller: Caller,
 		input: BriefingInput,
-		client?: string,
-		wait?: Wait,
-		mode?: OpenMode,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
 	answerFollowUp(caller: Caller, input: FollowUpInput, wait?: Wait): Promise<AskOutcome>;
 	answerBriefing(caller: Caller, input: BriefingAnswerInput, wait?: Wait): Promise<AskOutcome>;

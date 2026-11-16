@@ -166,15 +166,19 @@ type Started = Extract<AskOutcome, { readonly outcome: "started" }>;
 /** The ask `decide` opened for each call, by the call, for `create` to make its task of. */
 const STARTED = new WeakMap<ToolCall, Started>();
 
-/** Opens the call's ask without a wait, which the core answers with the task that follows it. */
+/**
+ * Opens the call's ask without a wait, which the core answers with the task that follows it. With no
+ * mode, so it may open one: a caller refused new asks never comes here, since its calls are all
+ * answered inline.
+ */
 const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOutcome> => {
 	switch (call.operationId) {
 		case "ask_question":
-			return core.askQuestion(agent.caller, call.input, agent.client);
+			return core.askQuestion(agent.caller, call.input, agent.client, undefined, undefined);
 		case "request_review":
-			return core.requestReview(agent.caller, call.input, agent.client);
+			return core.requestReview(agent.caller, call.input, agent.client, undefined, undefined);
 		case "send_briefing":
-			return core.sendBriefing(agent.caller, call.input, agent.client);
+			return core.sendBriefing(agent.caller, call.input, agent.client, undefined, undefined);
 		default:
 			throw new Error(`${call.operationId} does not answer with a task.`);
 	}

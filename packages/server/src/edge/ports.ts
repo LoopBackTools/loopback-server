@@ -126,7 +126,15 @@ export interface MeterScope extends RequestScope {
 	readonly admitted: Admitted | null;
 }
 
-/** Wraps a core in whatever a deployment records of the calls made through it. */
+/**
+ * Wraps a core in whatever a deployment records of the calls made through it.
+ *
+ * The core it returns passes every argument of every call on. For `askQuestion`, `requestReview`
+ * and `sendBriefing` that is all five, `mode` included: a wrapper that dropped the mode would open
+ * every ask a refusal of new asks stops. `CoreRpc` requires them in position, so one that drops an
+ * argument doesn't compile. An outcome of `not_opened` means nothing was opened, so there is nothing
+ * to record.
+ */
 export type Meter = (core: CoreRpc, scope: MeterScope) => CoreRpc;
 
 /** An inbox a link opens: the space, or one of its asks. */

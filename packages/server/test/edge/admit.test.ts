@@ -1,8 +1,17 @@
 import { openApiDocument } from "@loopbacktools/contract/document";
 import { describe, expect, it } from "vitest";
 import { TOOL_NAMES } from "../../src/edge/generated/mcp.gen.ts";
-import { type Admit, budgetsFor, type Refusal, rpcOf, uploadPath } from "../../src/edge/index.ts";
+import {
+	type Admit,
+	budgetsFor,
+	type Meter,
+	type Refusal,
+	rpcOf,
+	uploadPath,
+} from "../../src/edge/index.ts";
 import { TASK_OPERATIONS } from "../../src/edge/mcp/tasks.ts";
+import type { QuestionInput } from "@loopbacktools/contract";
+import type { Caller, CoreRpc, Wait } from "../../src/rpc.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
@@ -559,6 +568,58 @@ describe('a refusal of "new asks"', () => {
 			expect(await refused.json(), path).toEqual({ code: "plan.subscribe", message: "M" });
 		}
 		expect(await asksNow()).toEqual(before);
+		expect(await asksIn(project)).toEqual([]);
+	});
+});
+
+/**
+ * A meter's opening call as a deployment writes its own wrapper: every argument named and passed
+ * on, the mode included, and each outcome seen.
+ */
+const forwardingAsk =
+	(core: CoreRpc, seen: string[]): CoreRpc["askQuestion"] =>
+	async (caller, input, client, wait, mode) => {
+		const outcome = await core.askQuestion(caller, input, client, wait, mode);
+		seen.push(outcome.outcome);
+		return outcome;
+	};
+
+/**
+ * The same wrapper as it was written before the mode, passing on four arguments. At the wall it
+ * would open every ask a refusal of new asks stops, so it must not compile: the mode is required in
+ * position, and dropping it is an error, not a convention.
+ */
+const droppingAsk =
+	(core: CoreRpc): CoreRpc["askQuestion"] =>
+	(caller, input, named, wait) =>
+		// @ts-expect-error -- Expected 5 arguments: a wrapper must pass the mode on.
+		core.askQuestion(caller, input, named, wait);
+void droppingAsk;
+
+/** The same, forwarding the four parameters it declares by spreading them. */
+const spreadingAsk =
+	(core: CoreRpc) =>
+	(...args: [caller: Caller, input: QuestionInput, named?: string, wait?: Wait]) =>
+		// @ts-expect-error -- Expected 5 arguments: spreading four parameters drops the mode.
+		core.askQuestion(...args);
+void spreadingAsk;
+
+describe("a meter", () => {
+	it("that passes every argument on keeps a refusal of new asks, and sees the ask not opened", async () => {
+		const seen: string[] = [];
+		const meter: Meter = (core) =>
+			new Proxy(core, {
+				get: (target, name) =>
+					name === "askQuestion" ? forwardingAsk(target, seen) : Reflect.get(target, name),
+			});
+		const { edge } = refusing(NEW_ASKS, { meter: () => meter });
+		const project = crypto.randomUUID();
+		const answer = await callTool("ask_question", openingInputs(project).ask_question, {
+			edge,
+			declare: false,
+		});
+		expect(withoutMeta(answer.result)).toEqual(answeredWith("M"));
+		expect(seen).toEqual(["not_opened"]);
 		expect(await asksIn(project)).toEqual([]);
 	});
 });

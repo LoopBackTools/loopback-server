@@ -116,6 +116,8 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		);
 	}
 
+	// Each argument past the input is optional here, where an edge from before it sends fewer.
+	// `CoreRpc` requires them in position, so every edge and wrapper passes each one on.
 	askQuestion(caller: Caller, input: QuestionInput, client?: string, wait?: Wait, mode?: OpenMode) {
 		return run(this.env, agent.askQuestion(caller, input, client, wait, mode));
 	}

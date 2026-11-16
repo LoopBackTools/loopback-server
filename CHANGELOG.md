@@ -58,10 +58,14 @@ The three packages share one version.
 ### The core
 
 - `askQuestion`, `requestReview` and `sendBriefing` take a fifth argument, `mode` (`OpenMode`):
-  `"open"`, as without it, or `"continue"`, which only rejoins the ask a retried call opened, or
+  `undefined` or `"open"` opens, and `"continue"` only rejoins the ask a retried call opened, or
   opens the revision of a review its caller raised and the person asked changes on, which has none
   yet. Any other call answers the new outcome `{ outcome: "not_opened" }` and writes nothing. A core
   from before the argument ignores it and opens the ask.
+- On `CoreRpc` their `client`, `wait` and `mode` are required in position, each `string | undefined`,
+  `Wait | undefined` and `OpenMode | undefined`, so a caller or a wrapper, such as a deployment's
+  `meter`, that passes fewer doesn't compile. A meter passes all five on, and records nothing for
+  `not_opened`. The `Core` entrypoint still accepts fewer, from an edge older than them.
 - A call that reaches a space as it restarts onto newer code is tried again on a fresh stub when
   the operation is safe to run twice, as a snapshot is, rather than ending in a 500 incident. A
   refusal counts as that restart when Cloudflare marks it `durableObjectReset` or its message is
