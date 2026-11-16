@@ -54,7 +54,8 @@ The three packages share one version.
   the operation is safe to run twice, as a snapshot is, rather than ending in a 500 incident. A
   refusal counts as that restart when Cloudflare marks it `durableObjectReset` or its message is
   the space's restart reason. A call that may have run, as a reply, still fails, and an overloaded
-  space is still never retried.
+  space is still never retried. Handing an inbox's socket to its space, and erasing a space, are
+  retried the same way.
 
 ### MCP Tasks
 

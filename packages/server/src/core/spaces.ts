@@ -3,6 +3,7 @@ import { Context, Data, Effect, Layer, Option, Queue, type Scope } from "effect"
 import { AskNotFound } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";
 import {
+	callSpace,
 	REPLY_FRAME,
 	type SpaceClient,
 	spaceClient,
@@ -76,9 +77,12 @@ export class Spaces extends Context.Service<
 						return Option.none();
 					}
 				},
+				// An upgrade the space never answered is safe to hand over again: whatever socket it had
+				// accepted went with the instance that reset, and the inbox only ever holds the one answered.
 				connect: (spaceId, request) =>
-					Effect.promise(() =>
-						namespace().get(namespace().idFromString(spaceId)).fetch(named(request)),
+					callSpace(
+						() => namespace().get(namespace().idFromString(spaceId)).fetch(named(request)),
+						true,
 					),
 				wait: (space, askId, afterSeq) =>
 					Effect.acquireRelease(
@@ -125,7 +129,8 @@ export class Spaces extends Context.Service<
 							}),
 						})),
 					),
-				erase: (space) => Effect.promise(() => stubOf(space).erase()),
+				// Erasing again is safe: it deletes whatever a first run left, or nothing.
+				erase: (space) => callSpace(() => stubOf(space).erase(), true),
 			});
 		});
 }

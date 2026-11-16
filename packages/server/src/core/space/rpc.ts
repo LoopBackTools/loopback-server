@@ -140,8 +140,12 @@ class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {
 	/**
 	 * Whether it is safe to try again, for a call that is safe to run twice: never when the object is
 	 * overloaded; otherwise when Cloudflare marks it retryable, or when the object was reset. Cloudflare
-	 * marks a reset `durableObjectReset`, and a call that meets a space's own restart onto newer code
-	 * is rejected with `RESTART_REASON` as its message, which Cloudflare does not mark retryable.
+	 * marks any reset of the object `durableObjectReset`: an abort, as a space's own restart onto newer
+	 * code is, but also a storage operation that ran past its timeout, an internal storage error, or
+	 * the storage cache overflowing the isolate's memory. A call that meets a space's own restart is
+	 * rejected with `RESTART_REASON` as its message, which Cloudflare does not mark retryable. A reset
+	 * the call itself causes, such as a read that overflows the cache, comes back with every try, so
+	 * no refusal is tried again more than `RETRY.times` times.
 	 */
 	get retryable(): boolean {
 		const cause = this.cause as
@@ -173,6 +177,19 @@ const RETRY = {
 };
 
 /**
+ * Sends one call to a space. `send` must reach it on a fresh stub each time it runs, since a stub is
+ * no use once its object has reset. A call the object never answered is a defect, unless `safeTwice`
+ * says running it again is safe: then it is tried again while the refusal is retryable, at most
+ * `RETRY.times` times. Every call sent through this retries the same refusals, within the same bound.
+ */
+export const callSpace = <A>(send: () => Promise<A>, safeTwice: boolean): Effect.Effect<A> => {
+	const once = Effect.tryPromise({ try: send, catch: (cause) => new Refused({ cause }) });
+	return (safeTwice ? Effect.retry(once, RETRY) : once).pipe(
+		Effect.catchTag("Refused", (refused) => Effect.die(refused.cause)),
+	);
+};
+
+/**
  * A space restarting onto new code takes a moment, and refuses as `Outdated` until it has; the
  * retries outlast that.
  */
@@ -193,17 +210,11 @@ const OUTDATED_RETRY = {
 export const spaceClient = (stub: () => SpaceStub, caller: Caller): SpaceClient =>
 	Object.fromEntries(
 		(Object.keys(operations) as OperationName[]).map((method) => {
-			const once = (args: readonly unknown[]) =>
-				Effect.tryPromise({
-					try: () => stub().call(method, args, caller),
-					catch: (cause) => new Refused({ cause }),
-				});
 			// Only an operation that is safe to run twice is tried again, even after a reset: a reset can
 			// land after the space ran the call and before its answer left, so a reply, say, may already
 			// be recorded, and running it again could apply it twice.
 			const attempt = (args: readonly unknown[]) =>
-				(idempotent.has(method) ? Effect.retry(once(args), RETRY) : once(args)).pipe(
-					Effect.catchTag("Refused", (refused) => Effect.die(refused.cause)),
+				callSpace(() => stub().call(method, args, caller), idempotent.has(method)).pipe(
 					Effect.flatMap((json) => decodeExit(json)),
 				);
 			return [

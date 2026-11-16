@@ -84,8 +84,7 @@ describe("a space called by newer code", () => {
 			// call the space serves fails.
 			const outcome = await held.call("snapshot", [], caller).then(
 				(answered) => (isOutdated(answered) ? "refused" : "served"),
-				(error: unknown) =>
-					String(error).includes("Newer code called this space") ? "reset" : String(error),
+				(error: unknown) => (String(error).includes(RESTART_REASON) ? "reset" : String(error)),
 			);
 			expect(["refused", "reset"]).toContain(outcome);
 			await restarted();
@@ -521,12 +520,23 @@ describe("the client, meeting a space's restart", () => {
 				});
 				yield* Effect.promise(restarted);
 				let stubs = 0;
+				/** What the held stub's call met: the restart, unless the space had not yet restarted. */
+				let met: unknown;
 				const space = spaceClient(() => {
 					stubs += 1;
-					return stubs === 1 ? held : stub();
+					if (stubs > 1) return stub();
+					return {
+						call: (method, args, from) =>
+							held.call(method, args, from).catch((error: unknown) => {
+								met = error;
+								throw error;
+							}),
+					};
 				}, caller);
 				expect((yield* space.snapshot()).open).toEqual([]);
 				expect(stubs).toBe(2);
+				// Answered `Outdated` instead, the call would succeed by the other retry, proving nothing.
+				expect((met as Error | undefined)?.message).toBe(RESTART_REASON);
 			}),
 		COLD_START,
 	);
