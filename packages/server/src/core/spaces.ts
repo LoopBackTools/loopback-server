@@ -77,8 +77,8 @@ export class Spaces extends Context.Service<
 						return Option.none();
 					}
 				},
-				// An upgrade the space never answered is safe to hand over again: whatever socket it had
-				// accepted went with the instance that reset, and the inbox only ever holds the one answered.
+				// An inbox's upgrade is safe to hand over again: one the old instance refused ran nothing, and
+				// the inbox reconnects either way.
 				connect: (spaceId, request) =>
 					callSpace(
 						() => namespace().get(namespace().idFromString(spaceId)).fetch(named(request)),

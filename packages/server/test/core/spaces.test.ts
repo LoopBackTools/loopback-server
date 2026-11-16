@@ -2,7 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import type { Space } from "../../src/core/space/object.ts";
-import { RESTART_REASON } from "../../src/core/space/rpc.ts";
+import { RESTART_REASON, spaceClient } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import { caller } from "./caller.ts";
 
@@ -26,32 +26,33 @@ describe("the core's spaces", () => {
 	);
 
 	/**
-	 * The core's `Space` namespace, with stubs whose next `fetch` or `erase` is rejected with what is
-	 * queued for it, as one that reaches a space as it restarts is; and how many stubs each was made on.
+	 * The core's `Space` namespace, whose first stubs are each broken by one of `refusals`, as a stub
+	 * is once the space it reaches has reset: every call on it is rejected with that refusal. The
+	 * stubs made after those reach the space. `made` counts the stubs, as they are made.
 	 */
-	const restarting = (refusals: { fetch?: unknown[]; erase?: unknown[] }) => {
-		const made = { fetch: 0, erase: 0 };
-		const meeting = <A>(method: "fetch" | "erase", go: () => Promise<A>) => {
-			made[method] += 1;
-			const refusal = refusals[method]?.shift();
-			return refusal === undefined ? go() : Promise.reject(refusal);
+	const restarting = (...refusals: unknown[]) => {
+		let made = 0;
+		const stubOf = (real: DurableObjectStub<Space>) => {
+			made += 1;
+			const broken = refusals.shift();
+			if (broken === undefined) return real;
+			const refuse = () => Promise.reject(broken);
+			return { call: refuse, fetch: refuse, erase: refuse };
 		};
-		const stubOf = (real: DurableObjectStub<Space>) => ({
-			call: (...args: Parameters<typeof real.call>) => real.call(...args),
-			fetch: (request: Request) => meeting("fetch", () => real.fetch(request)),
-			erase: () => meeting("erase", () => real.erase()),
-		});
 		const namespace = {
 			get: (id: DurableObjectId) => stubOf(exports.Space.get(id)),
 			getByName: (name: string) => stubOf(exports.Space.getByName(name)),
 			idFromName: (name: string) => exports.Space.idFromName(name),
 			idFromString: (id: string) => exports.Space.idFromString(id),
 		} as unknown as DurableObjectNamespace<Space>;
-		return { layer: Spaces.layer(() => namespace, caller), made };
+		return { layer: Spaces.layer(() => namespace, caller), made: () => made };
 	};
 
+	/** A space reached without the namespace above, to set up and check what the core's spaces did. */
+	const direct = (name: string) => spaceClient(() => exports.Space.getByName(name), caller);
+
 	it.live("hands an inbox's socket to the space again when its restart refused the first", () => {
-		const { layer, made } = restarting({ fetch: [new Error(RESTART_REASON)] });
+		const { layer, made } = restarting(new Error(RESTART_REASON));
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const response = yield* spaces.connect(
@@ -59,20 +60,20 @@ describe("the core's spaces", () => {
 				new Request("https://space/events", { headers: { Upgrade: "websocket" } }),
 			);
 			expect(response.status).toBe(101);
-			expect(made.fetch).toBe(2);
+			expect(made()).toBe(2);
 			response.webSocket?.accept();
 			response.webSocket?.close(1000, "Done.");
 		}).pipe(Effect.provide(layer));
 	});
 
 	it.live("erases a space again when a reset refused the first", () => {
-		const { layer, made } = restarting({
-			erase: [Object.assign(new Error("Durable Object reset."), { durableObjectReset: true })],
-		});
+		const { layer, made } = restarting(
+			Object.assign(new Error("Durable Object reset."), { durableObjectReset: true }),
+		);
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const name = crypto.randomUUID();
-			yield* spaces.of(name).open({
+			yield* direct(name).open({
 				actor: { id: "owner" },
 				kind: "question",
 				input: {
@@ -82,22 +83,20 @@ describe("the core's spaces", () => {
 				},
 			});
 			yield* spaces.erase(name);
-			expect(made.erase).toBe(2);
-			expect((yield* spaces.of(name).snapshot()).open).toEqual([]);
+			expect(made()).toBe(2);
+			expect((yield* direct(name).snapshot()).open).toEqual([]);
 		}).pipe(Effect.provide(layer));
 	});
 
 	it.live("never erases again a space that refused as overloaded", () => {
-		const { layer, made } = restarting({
-			erase: [
-				Object.assign(new Error(RESTART_REASON), { durableObjectReset: true, overloaded: true }),
-			],
-		});
+		const { layer, made } = restarting(
+			Object.assign(new Error(RESTART_REASON), { durableObjectReset: true, overloaded: true }),
+		);
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const exit = yield* Effect.exit(spaces.erase(crypto.randomUUID()));
 			expect(Exit.hasDies(exit)).toBe(true);
-			expect(made.erase).toBe(1);
+			expect(made()).toBe(1);
 		}).pipe(Effect.provide(layer));
 	});
 });
