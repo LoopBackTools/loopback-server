@@ -1,8 +1,8 @@
 import type { BriefingInput, QuestionInput, Reply, ReviewInput } from "@loopbacktools/contract";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
-import type { Caller, Wait } from "../../src/rpc.ts";
+import { describe, expect, it, vi } from "vitest";
+import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 
 /**
@@ -76,6 +76,89 @@ const reply = async (caller: Caller, askId: string, given: Reply) => {
 	const replied = await core().Asks_reply(caller, { id: askId, reply: given });
 	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
 };
+
+/** Waits until `ready` holds, as a call still in flight gets there. */
+const until = async (ready: () => boolean, what: string) => {
+	for (let tries = 0; tries < 100; tries++) {
+		if (ready()) return;
+		await pause(50);
+	}
+	throw new Error(`Never ${what}.`);
+};
+
+/**
+ * A wait as a blocking edge passes it, which writes down what the core tells its caller, in order:
+ * `opened <askId>` when the core names the ask, and `lap <step>` each time it asks whether the
+ * caller is still there. Once `leave` is called, the caller has gone, as an edge's client goes: the
+ * next `progress` rejects.
+ */
+const recording = (budgetMs = 10_000, keepAliveMs = 200) => {
+	const heard: string[] = [];
+	const named: AskNamed[] = [];
+	let left = false;
+	const wait: Wait = {
+		budgetMs,
+		keepAliveMs,
+		progress: async (step) => {
+			heard.push(`lap ${step}`);
+			if (left) throw new Error("The agent's client went away.");
+		},
+		opened: (ask) => {
+			heard.push(`opened ${ask.askId}`);
+			named.push(ask);
+		},
+	};
+	return {
+		wait,
+		heard,
+		named,
+		laps: () => heard.filter((said) => said.startsWith("lap ")),
+		leave: () => {
+			left = true;
+		},
+	};
+};
+
+/** When each of the person's replies on an ask reached the agent, `null` for one that hasn't. */
+const deliveries = (caller: Caller, askId: string) =>
+	runInDurableObject(exports.Space.getByName(caller.space), (_object, state) =>
+		state.storage.sql
+			.exec<{ delivered_at: string | null }>(
+				"SELECT delivered_at FROM entries WHERE ask_id = ? AND author = 'human' ORDER BY seq",
+				askId,
+			)
+			.toArray()
+			.map((row) => row.delivered_at),
+	);
+
+/** Every ask the space holds, open or closed, by id. */
+const asksIn = async (caller: Caller) => {
+	const { body } = await core().Snapshots_read(caller, {});
+	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
+};
+
+/** The three calls that open an ask, each with the client `claude-code 2.1.0`, and the kind it opens. */
+const OPENINGS: readonly (readonly [
+	tool: string,
+	open: (caller: Caller, wait: Wait) => Promise<AskOutcome>,
+	kind: AskNamed["kind"],
+])[] = [
+	[
+		"ask_question",
+		(caller, wait) => core().askQuestion(caller, colour, "claude-code 2.1.0", wait, undefined),
+		"question",
+	],
+	[
+		"request_review",
+		(caller, wait) => core().requestReview(caller, tagline, "claude-code 2.1.0", wait, undefined),
+		"review",
+	],
+	[
+		"send_briefing",
+		(caller, wait) => core().sendBriefing(caller, storage, "claude-code 2.1.0", wait, undefined),
+		"briefing",
+	],
+];
 
 describe("the agent's operations, through the binding", () => {
 	it("brings a review's verdict, and says how to revise", async () => {
@@ -521,5 +604,196 @@ describe("the agent's operations, through the binding", () => {
 			status: 200,
 			body: { open: [], recent: [] },
 		});
+	});
+});
+
+describe("a blocking call's caller, through the binding", () => {
+	it.each(OPENINGS)(
+		"%s names the ask it opened once, before the wait's first lap",
+		async (_tool, open, kind) => {
+			const caller = callerIn(crypto.randomUUID());
+			const told = recording(700);
+			const outcome = await open(caller, told.wait);
+			if (outcome.outcome !== "waiting") throw new Error(outcome.outcome);
+			expect(told.named).toEqual([{ askId: outcome.askId, kind, client: "claude-code 2.1.0" }]);
+			expect(told.heard.slice(0, 2)).toEqual([`opened ${outcome.askId}`, "lap 0"]);
+			// Every lap after the first, and none names the ask again.
+			expect(told.laps().length).toBeGreaterThan(1);
+			expect(told.heard.length).toBe(told.laps().length + 1);
+		},
+	);
+
+	it("names an ask a retried call rejoined, once, before its first lap, and names nothing it didn't open", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const left = await core().askQuestion(caller, colour, undefined, waiting(300), undefined);
+		if (left.outcome !== "waiting") throw new Error(left.outcome);
+
+		for (const mode of [undefined, "continue"] as const) {
+			const rejoining = recording(300);
+			expect(
+				await core().askQuestion(caller, colour, undefined, rejoining.wait, mode),
+				String(mode),
+			).toMatchObject({ outcome: "waiting", askId: left.askId });
+			expect(rejoining.named, String(mode)).toEqual([{ askId: left.askId, kind: "question" }]);
+			expect(rejoining.heard.slice(0, 2), String(mode)).toEqual([`opened ${left.askId}`, "lap 0"]);
+		}
+
+		// A call that opens nothing, asked only to continue or refused for its content, names nothing.
+		const notOpened = recording();
+		expect(
+			await core().askQuestion(
+				caller,
+				{ ...colour, question: "New?" },
+				undefined,
+				notOpened.wait,
+				"continue",
+			),
+		).toEqual({ outcome: "not_opened" });
+		const refused = recording();
+		expect(
+			await core().requestReview(
+				caller,
+				{ ...tagline, content: [{ type: "image", uploadId: "nope" }] },
+				undefined,
+				refused.wait,
+				undefined,
+			),
+		).toMatchObject({ outcome: "refused", code: "content.invalid" });
+		expect([...notOpened.heard, ...refused.heard]).toEqual([]);
+		expect(await asksIn(caller)).toEqual([left.askId]);
+
+		// Nor does a move on an ask already open.
+		const reviewed = await core().requestReview(caller, tagline, undefined, undefined, undefined);
+		if (reviewed.outcome !== "started") throw new Error(reviewed.outcome);
+		await reply(caller, reviewed.askId, { outcome: "follow_up", question: "Why?" });
+		const answering = recording(300);
+		expect(
+			await core().answerFollowUp(
+				caller,
+				{ askId: reviewed.askId, answer: "Because." },
+				answering.wait,
+			),
+		).toMatchObject({ outcome: "waiting", askId: reviewed.askId });
+		expect(answering.named).toEqual([]);
+		expect(answering.laps()[0]).toBe("lap 0");
+	});
+
+	it("counts the time its opened callback takes against the wait's budget", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const slow = recording(300);
+		const outcome = await core().askQuestion(
+			caller,
+			colour,
+			undefined,
+			{
+				...slow.wait,
+				opened: async (named) => {
+					await pause(500);
+					slow.named.push(named);
+				},
+			},
+			undefined,
+		);
+		if (outcome.outcome !== "waiting") throw new Error(outcome.outcome);
+		expect(slow.named).toEqual([{ askId: outcome.askId, kind: "question" }]);
+		// The budget ran out while the callback ran, so the call answered without waiting a lap.
+		expect(slow.laps()).toEqual([]);
+	});
+
+	it.each([
+		[
+			"throws",
+			() => {
+				throw new Error("The meter is down.");
+			},
+		],
+		[
+			"rejects",
+			async () => {
+				throw new Error("The meter is down.");
+			},
+		],
+	] as const)(
+		"opens the ask and answers as usual when its opened callback %s",
+		async (_how, failing) => {
+			const caller = callerIn(crypto.randomUUID());
+			const tried: string[] = [];
+			// The core's logs, which reach the console of the Worker the tests run in.
+			const logged = vi.spyOn(console, "log");
+			const call = core().askQuestion(
+				caller,
+				colour,
+				undefined,
+				{
+					...waiting(),
+					opened: (named) => {
+						tried.push(named.askId);
+						return failing();
+					},
+				},
+				undefined,
+			);
+			const askId = await openedIn(caller);
+			await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+			expect(await call).toEqual({
+				outcome: "replied",
+				askId,
+				kind: "question",
+				reply: { outcome: "answered", selected: ["Red"] },
+				message: 'The person answered. They chose: "Red".',
+			});
+			expect(tried).toEqual([askId]);
+			const warned = logged.mock.calls
+				.map(([line]) => JSON.parse(String(line)) as { level?: string; message?: unknown })
+				.filter((line) => JSON.stringify(line.message).includes("opened callback failed"));
+			logged.mockRestore();
+			expect(warned).toHaveLength(1);
+			expect(warned[0]?.level).toBe("WARN");
+			expect(JSON.stringify(warned[0]?.message)).toContain(askId);
+			expect(JSON.stringify(warned[0])).toContain("The meter is down.");
+		},
+	);
+
+	it("leaves a reply that lands after its caller went for the retry, which rejoins the ask and takes it", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		// Laps far apart, so no lap finds the caller gone before the reply lands.
+		const leaving = recording(30_000, 20_000);
+		const call = core().askQuestion(caller, colour, undefined, leaving.wait, undefined);
+		const askId = await openedIn(caller);
+		await until(() => leaving.laps().length === 1, "told the caller the first lap");
+		leaving.leave();
+		await reply(caller, askId, { outcome: "answered", selected: ["Blue"] });
+		expect(await call).toMatchObject({ outcome: "waiting", askId });
+		expect(await deliveries(caller, askId)).toEqual([null]);
+
+		// The agent calls again with the same arguments: it rejoins the ask, and gets the reply.
+		expect(
+			await core().askQuestion(caller, colour, undefined, waiting(1_000), undefined),
+		).toMatchObject({
+			outcome: "replied",
+			askId,
+			reply: { outcome: "answered", selected: ["Blue"] },
+		});
+		expect(await deliveries(caller, askId)).toEqual([expect.any(String)]);
+		expect(await asksIn(caller)).toEqual([askId]);
+	});
+
+	it("hands a reply to a caller still waiting once it has asked them, and marks it delivered", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const staying = recording(30_000, 20_000);
+		const call = core().askQuestion(caller, colour, undefined, staying.wait, undefined);
+		const askId = await openedIn(caller);
+		await until(() => staying.laps().length === 1, "told the caller the first lap");
+		await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+		expect(await call).toEqual({
+			outcome: "replied",
+			askId,
+			kind: "question",
+			reply: { outcome: "answered", selected: ["Red"] },
+			message: 'The person answered. They chose: "Red".',
+		});
+		// The first lap, then the reply landed and the caller was asked once more before it was handed over.
+		expect(staying.laps()).toEqual(["lap 0", "lap 1"]);
+		expect(await deliveries(caller, askId)).toEqual([expect.any(String)]);
 	});
 });

@@ -56,16 +56,20 @@ Worker's own `env` to the edge, never a copy.
 and `operationsOf`, which picks the contract's operations off the binding.
 
 ```ts
-const outcome = await env.CORE.askQuestion(caller, input, client, {
+const wait = {
 	budgetMs: 600_000,
 	keepAliveMs: 25_000,
 	progress: async (step) => notifyTheClient(step),
-});
+	opened: (named) => recordTheAsk(named.askId),
+};
+const outcome = await env.CORE.askQuestion(caller, input, client, wait, undefined);
 ```
 
 Every call takes the caller first, `{ space, actor: { id, name? } }`, which the edge's gate
 established: the core has no gate of its own. A blocking call waits as long as its `Wait` allows,
-calling `progress` every `keepAliveMs`; a `progress` that rejects means the caller has gone.
+calling `progress` every `keepAliveMs`, and once more before it hands a reply over; a `progress`
+that rejects means the caller has gone, and the reply stays for its retry, which rejoins the ask.
+`opened`, which is optional, is told the ask as soon as it is open, before the call waits.
 `erase(space)` removes a tenant's asks, tickets and images.
 
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older,

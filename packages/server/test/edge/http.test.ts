@@ -18,11 +18,14 @@ import { handlersFor } from "../../src/edge/handlers.ts";
 import {
 	type Admitted,
 	APP_INBOX,
+	budgetsFor,
 	type Gate,
+	type Meter,
 	rpcOf,
 	unwrapTicket,
 	uploadPath,
 } from "../../src/edge/index.ts";
+import type { AskNamed, CoreRpc } from "../../src/rpc.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
@@ -313,6 +316,38 @@ describe("an agent over HTTP", () => {
 		});
 	});
 
+	it("gets a reply that landed after its client left by calling again, which rejoins the ask", async () => {
+		const text = `Still yours after leaving? ${crypto.randomUUID()}`;
+		const body = { question: text, project: "edge-test" };
+		const leaving = new AbortController();
+		// Through the test Worker's own fetch, so the runtime cancels the request when the client goes.
+		const first = api("/agent/questions", { ...json(body, "PUT"), signal: leaving.signal }).then(
+			() => "answered",
+			() => "aborted",
+		);
+		const ask = await opened((open) => open.kind === "question" && open.prompt.question === text);
+		leaving.abort();
+		expect(await first).toBe("aborted");
+		// Well inside the wait's lap of TEST_BUDGETS.keepAliveMs, so no lap has found the client gone.
+		expect(TEST_BUDGETS.keepAliveMs).toBe(1_000);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+		await reply(ask.id, { outcome: "answered", selected: [], text: "Here" });
+
+		// Called again with the same arguments, on a deployment that waits a second at most, so a
+		// retry that opened a second ask would say so rather than wait out the test.
+		const again = await api("/agent/questions", {
+			...json(body, "PUT"),
+			edge: deploy({ budgets: () => budgetsFor("free", { waitMs: 1_000, keepAliveMs: 1_000 }) }),
+		});
+		expect(again.status).toBe(200);
+		expect(await again.json()).toMatchObject({ askId: ask.id, reply: { text: "Here" } });
+		const snapshot = await core().Snapshots_read(OWNER, {});
+		const asked = [...snapshot.body.open, ...snapshot.body.recent].filter(
+			(each) => each.kind === "question" && each.prompt.question === text,
+		);
+		expect(asked.map((each) => each.id)).toEqual([ask.id]);
+	});
+
 	it("is refused with the contract's status and code", async () => {
 		const response = await api(
 			"/agent/follow-ups",
@@ -409,6 +444,52 @@ describe("a deployment's ports", () => {
 		const edge = deploy({ meter: () => (wrapped) => counted(wrapped, calls) });
 		expect((await api("/snapshot", { edge })).status).toBe(200);
 		expect(calls).toEqual(["Snapshots_read"]);
+	});
+
+	it("meter hears an ask open through the wait it passes on, while the call still waits", async () => {
+		const counted: AskNamed[] = [];
+		// A meter that counts an ask as it opens: it passes on a wait whose `opened` counts it.
+		const counting =
+			(core: CoreRpc): CoreRpc["askQuestion"] =>
+			(caller, input, client, wait, mode) =>
+				core.askQuestion(
+					caller,
+					input,
+					client,
+					wait === undefined
+						? undefined
+						: {
+								...wait,
+								opened: (named) => {
+									counted.push(named);
+								},
+							},
+					mode,
+				);
+		const meter: Meter = (core) =>
+			new Proxy(core, {
+				get: (target, name) =>
+					name === "askQuestion" ? counting(target) : Reflect.get(target, name),
+			});
+		const text = `Counted at once? ${crypto.randomUUID()}`;
+		let answered = false;
+		const asked = api("/agent/questions", {
+			...json({ question: text, project: "edge-test" }, "PUT"),
+			edge: deploy({ meter: () => meter }),
+		}).finally(() => {
+			answered = true;
+		});
+		const ask = await opened((open) => open.kind === "question" && open.prompt.question === text);
+		for (let tries = 0; counted.length === 0 && tries < 40; tries++) {
+			await new Promise((resolve) => setTimeout(resolve, 50));
+		}
+		expect(counted).toEqual([{ askId: ask.id, kind: "question" }]);
+		expect(answered).toBe(false);
+		await reply(ask.id, { outcome: "answered", selected: [], text: "Yes" });
+		const response = await asked;
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ askId: ask.id, reply: { text: "Yes" } });
+		expect(counted).toHaveLength(1);
 	});
 
 	it("handlers are built once, not for each request", () => {

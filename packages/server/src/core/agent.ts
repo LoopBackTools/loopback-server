@@ -13,7 +13,15 @@ import { Data, Effect, Option } from "effect";
 import type { OpenMode } from "./domain/ask.ts";
 import type { AskNotFound, ContentInvalid, NotOpened } from "./domain/errors.ts";
 import { POLL_INTERVALS, type PollIntervals, pollEvery } from "./domain/polling.ts";
-import type { AskOutcome, Caller, IssuedUpload, Replied, TaskView, Wait } from "../rpc.ts";
+import type {
+	AskNamed,
+	AskOutcome,
+	Caller,
+	IssuedUpload,
+	Replied,
+	TaskView,
+	Wait,
+} from "../rpc.ts";
 import type { Delivery, TaskState } from "./space/operations.ts";
 import type { SpaceClient } from "./space/rpc.ts";
 import { Spaces } from "./spaces.ts";
@@ -46,18 +54,12 @@ const invalid = (error: ContentInvalid) =>
 	Effect.succeed(refused(422, "content.invalid", error.reason));
 
 /** The ask an outcome is about: its id, its kind, and the client that opened it, when it said. */
-interface About {
-	readonly askId: string;
-	readonly kind: Ask["kind"];
-	readonly client?: string;
-}
-
-const aboutOf = (ask: Ask): About =>
+const aboutOf = (ask: Ask): AskNamed =>
 	ask.client === undefined
 		? { askId: ask.id, kind: ask.kind }
 		: { askId: ask.id, kind: ask.kind, client: ask.client };
 
-const notYet = (tool: Tool, about: About): AskOutcome => ({
+const notYet = (tool: Tool, about: AskNamed): AskOutcome => ({
 	outcome: "waiting",
 	...about,
 	message: noReplyYet(tool),
@@ -98,30 +100,43 @@ class CallerLeft extends Data.TaggedError("CallerLeft")<{ readonly cause: unknow
 /** How many times a wait reconnects in a row, its socket dropping each time, before it gives up. */
 const RECONNECTS = 8;
 
+/** When a wait given now answers that there is no reply yet: its budget from this moment. */
+const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
+
 /**
  * Waits until the person replies to the ask, and takes the reply. The wait is a socket to the space,
  * which can sleep meanwhile: it wakes the socket when a reply lands. Every lap the wait pings the
  * socket and tells the caller it is alive. A socket dropped under the wait, by a restart or by the
  * space moving onto new code, is opened again, after a backoff that grows while it keeps dropping.
- * A caller that has gone stops the wait before it takes the reply, which leaves it for the retry.
- * A call that has waited its budget answers that there is no reply yet, and the agent's next call
- * rejoins the ask. The ask was just opened or answered, so one that has vanished is a broken
- * invariant, not an error to report.
+ * When a reply lands, the caller is asked once more whether it is still there before the reply is
+ * marked delivered, and a caller that has gone, at that or at any lap, stops the wait and leaves the
+ * reply for the retry. A call still waiting at `until` answers that there is no reply yet, and the
+ * agent's next call rejoins the ask. The ask was just opened or answered, so one that has vanished
+ * is a broken invariant, not an error to report.
  */
 const replyTo = (
 	caller: Caller,
 	space: SpaceClient,
-	about: About,
+	about: AskNamed,
 	turn: number,
 	tool: Tool,
 	wait: Wait,
+	until: number,
 ): Effect.Effect<AskOutcome, never, Spaces> =>
 	Effect.gen(function* () {
 		const { askId } = about;
 		const spaces = yield* Spaces;
-		const until = Date.now() + wait.budgetMs;
 		let step = 0;
 		let drops = 0;
+		/** Tells the caller the call is alive, which fails `CallerLeft` once it has gone. */
+		const stillThere = () => {
+			const lap = step;
+			step += 1;
+			return Effect.tryPromise({
+				try: () => wait.progress(lap),
+				catch: (cause) => new CallerLeft({ cause }),
+			});
+		};
 		for (;;) {
 			const taken = yield* Effect.scoped(
 				Effect.gen(function* () {
@@ -129,12 +144,7 @@ const replyTo = (
 					for (;;) {
 						const left = until - Date.now();
 						if (left <= 0) return notYet(tool, about);
-						const lap = step;
-						yield* Effect.tryPromise({
-							try: () => wait.progress(lap),
-							catch: (cause) => new CallerLeft({ cause }),
-						});
-						step += 1;
+						yield* stillThere();
 						const said = yield* Effect.timeoutOption(waiter.next, Math.min(wait.keepAliveMs, left));
 						if (Option.isNone(said)) {
 							// A lap with the socket alive: the drops before it are behind us.
@@ -145,6 +155,9 @@ const replyTo = (
 						if (said.value === "closed") return null;
 						const delivery = yield* space.takeReply(askId, turn);
 						if (delivery !== null) {
+							// A caller can leave in the middle of a lap. Only one still there is handed the
+							// reply: the reply of one that has gone stays undelivered, for its retry.
+							yield* stillThere();
 							yield* space.markDelivered(askId, delivery.seq);
 							const outcome: AskOutcome = {
 								outcome: "replied",
@@ -168,6 +181,15 @@ const replyTo = (
 		Effect.catchTag("AskNotFound", Effect.die),
 	);
 
+/** A move on an ask that its caller, having given no wait, follows as a task. */
+const started = (ask: Ask, turn: number, at: string): AskOutcome => ({
+	outcome: "started",
+	taskId: taskIdOf(ask.id, turn),
+	...aboutOf(ask),
+	turn,
+	at,
+});
+
 /** A move on an ask, waited on when the caller gave a wait, and otherwise started as a task. */
 const settle = (
 	tool: Tool,
@@ -179,14 +201,25 @@ const settle = (
 	wait: Wait | undefined,
 ): Effect.Effect<AskOutcome, never, Spaces> =>
 	wait === undefined
-		? Effect.succeed({
-				outcome: "started",
-				taskId: taskIdOf(ask.id, turn),
-				...aboutOf(ask),
-				turn,
-				at,
-			})
-		: replyTo(caller, space, aboutOf(ask), turn, tool, wait);
+		? Effect.succeed(started(ask, turn, at))
+		: replyTo(caller, space, aboutOf(ask), turn, tool, wait, deadlineOf(wait));
+
+/**
+ * Names the ask a call opened or rejoined to its caller, through the wait's `opened`, when it gave
+ * one. The ask is open whatever the caller makes of it, so a callback that throws or rejects is
+ * logged, and the call carries on.
+ */
+const tellOpened = (wait: Wait, named: AskNamed): Effect.Effect<void> => {
+	const opened = wait.opened;
+	return opened === undefined
+		? Effect.void
+		: Effect.tryPromise(async () => opened(named)).pipe(
+				Effect.ignore({
+					log: "Warn",
+					message: `The caller's opened callback failed on ask ${named.askId}; the call carries on.`,
+				}),
+			);
+};
 
 const spaceOf = (caller: Caller) =>
 	Effect.gen(function* () {
@@ -201,10 +234,11 @@ const raisedBy = (caller: Caller, client: string | undefined) => ({
 });
 
 /**
- * Opens an ask, or rejoins the one a retried call opened, then settles it. A call that may only
- * continue, and would have opened a new ask, answers that it opened nothing.
+ * Opens an ask, or rejoins the one a retried call opened, then settles it. A caller that waits is
+ * told which ask it is before the wait begins, and its wait's budget runs from before it is told. A
+ * call that may only continue, and would have opened a new ask, answers that it opened nothing.
  */
-const opened = (
+const opening = (
 	tool: Tool,
 	caller: Caller,
 	open: (space: SpaceClient) => Effect.Effect<Ask, ContentInvalid | NotOpened>,
@@ -213,7 +247,11 @@ const opened = (
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);
 		const ask = yield* open(space);
-		return yield* settle(tool, caller, space, ask, ...latestTurn(ask), wait);
+		const [turn, at] = latestTurn(ask);
+		if (wait === undefined) return started(ask, turn, at);
+		const until = deadlineOf(wait);
+		yield* tellOpened(wait, aboutOf(ask));
+		return yield* replyTo(caller, space, aboutOf(ask), turn, tool, wait, until);
 	}).pipe(
 		Effect.catchTags({
 			ContentInvalid: invalid,
@@ -228,7 +266,7 @@ export const askQuestion = (
 	wait: Wait | undefined,
 	mode?: OpenMode,
 ) =>
-	opened(
+	opening(
 		"ask_question",
 		caller,
 		(space) =>
@@ -248,7 +286,7 @@ export const requestReview = (
 	wait: Wait | undefined,
 	mode?: OpenMode,
 ) =>
-	opened(
+	opening(
 		"request_review",
 		caller,
 		(space) =>
@@ -268,7 +306,7 @@ export const sendBriefing = (
 	wait: Wait | undefined,
 	mode?: OpenMode,
 ) =>
-	opened(
+	opening(
 		"send_briefing",
 		caller,
 		(space) =>

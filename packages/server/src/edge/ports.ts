@@ -134,6 +134,14 @@ export interface MeterScope extends RequestScope {
  * every ask a refusal of new asks stops. `CoreRpc` requires them in position, so one that drops an
  * argument doesn't compile. An outcome of `not_opened` means nothing was opened, so there is nothing
  * to record.
+ *
+ * A meter counts an opened ask through the wait it passes on, not the call's return. A blocking call
+ * returns only when the person replies or its wait runs out, and a client that leaves before then
+ * can end the request, and the meter's await with it. So the meter passes on the edge's `wait` with
+ * an `opened` of its own, which calls any `opened` the wait had and records the `AskNamed`: the
+ * core calls it once the ask is open, or rejoined by a retried call, before it waits. The core waits
+ * for it within the call's budget, so slow work goes to `waitUntil`. A call with no wait, a task,
+ * returns at once and names its ask in its outcome.
  */
 export type Meter = (core: CoreRpc, scope: MeterScope) => CoreRpc;
 

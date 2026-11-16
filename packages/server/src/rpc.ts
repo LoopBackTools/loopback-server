@@ -44,9 +44,25 @@ export interface Wait {
 	readonly keepAliveMs: number;
 	/**
 	 * Tells the edge's client the call is alive, with a count of the laps waited. A callback over
-	 * RPC: its rejecting means the caller has gone, and the core stops waiting.
+	 * RPC: its rejecting means the caller has gone, and the core stops waiting. The core calls it once
+	 * more, with the next count, when a reply lands and before it hands the reply over: a caller that
+	 * has gone leaves the reply undelivered, so its retry rejoins the ask and gets it.
 	 */
 	readonly progress: (step: number) => Promise<void>;
+	/**
+	 * Names the ask, once, as soon as `askQuestion`, `requestReview` or `sendBriefing` has opened it or
+	 * rejoined it for a retried call, and before the wait begins: the same `AskNamed` the call answers
+	 * with. A blocking call answers only once the person replies or its wait runs out, and a client
+	 * that leaves first may end the request before then, so this is how an edge, or a meter wrapping
+	 * its core, learns at once which ask was opened. A call given no wait answers at once, naming the
+	 * ask, and never calls it, and neither does a move on an ask already open, nor a call that opens
+	 * nothing.
+	 *
+	 * A callback over RPC, as `progress` is. The core waits for it before it waits for the reply,
+	 * within `budgetMs`. Throwing or rejecting is logged and ignored: it never fails the call, and the
+	 * ask is open whatever it says. A core from before it never calls it.
+	 */
+	readonly opened?: (named: AskNamed) => void | Promise<void>;
 }
 
 import type { OpenMode } from "./core/domain/ask.ts";

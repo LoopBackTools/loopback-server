@@ -72,6 +72,18 @@ The three packages share one version.
   the space's restart reason. A call that may have run, as a reply, still fails, and an overloaded
   space is still never retried. Handing an inbox's socket to its space, and erasing a space, are
   retried the same way.
+- `Wait` gains an optional `opened(named: AskNamed)`. `askQuestion`, `requestReview` and
+  `sendBriefing` call it once, with the `AskNamed` the call will answer with, as soon as the ask is
+  open or a retried call has rejoined it, and before the wait begins, so a deployment's `meter` can
+  count the ask even when its client leaves before the call returns. It crosses the binding as
+  `progress` does, as a function in the argument. A call without a wait never calls it. One that
+  throws or rejects is logged as a warning and the call carries on. A core from before it never
+  calls it.
+- A reply that lands while a call waits is handed over only once the call's `progress` says its
+  caller is still there. A caller that has gone leaves the reply undelivered, so its retry with the
+  same arguments rejoins the ask and gets it, rather than opening a second ask. Before, a reply
+  landing within a lap of the caller leaving was marked delivered to no one. On MCP, that is one
+  more progress notification, just before the reply, for a client that asked for them.
 
 ### MCP Tasks
 
