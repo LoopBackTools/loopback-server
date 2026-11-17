@@ -79,8 +79,13 @@ The three packages share one version.
     it;
   - each tool call's `Wait` is named by that session and the call's JSON-RPC id (`Wait.call`);
   - a cancel in that session is passed on to the core (`cancelCall`) before it is answered. A core
-    that can't be told is logged as a warning, and the cancel is answered as before. A caller refused
-    all reaches no core with it.
+    that can't be told is logged as a warning, and the cancel is answered as before. A caller the
+    deployment refuses everything is passed on too: a cancel opens nothing, and only stops a call
+    that may have begun before the refusal, keeping its reply for a retry once the caller is let in.
+
+  The edge reads at most 64 KiB of a POST ahead of the SDK, from a copy of its body, to find these.
+  A longer body, such as a large review, and one that fails as it is read, are left to the SDK, which
+  answers them as it did before.
 
   A request that names no session, from a client connected before it was given one, is served as
   before. A 2026-07-28 client cancels a call by closing its stream, which the edge already hears.
@@ -127,8 +132,10 @@ The three packages share one version.
   connected. Then:
   - the call's wait stops at once, or as it opens, when the cancel came first;
   - a reply is handed over only to a call that hasn't been cancelled;
-  - a cancel that lands after the handover takes the reply back, undelivered, since a client that
-    cancelled drops what the call answers.
+  - a cancel that lands at most 30 s after the handover (`TAKE_BACK_WINDOW_MS`) takes the reply
+    back, undelivered, since a client that cancelled drops what the call answers, and its cancel
+    follows at once. A later cancel leaves the reply handed over: the client may well have used it,
+    and the MCP spec lets a receiver ignore a cancel of a request it has answered.
 
   The retry with the same arguments then rejoins the ask and gets the reply, whether the person
   replied within a lap of the cancel, laps after it, or with no one waiting. A call is kept under a
@@ -137,6 +144,12 @@ The three packages share one version.
   cancelled the call on another request." An agent's move on an ask, answering a follow-up or a
   briefing, makes every reply on it the agent's for good: no cancel takes one back. A core from before
   `call` ignores it. A wrapper of `CoreRpc`, such as a deployment's `meter`, passes `cancelCall` on.
+
+- `answerFollowUp` called again with the agent's last answer rejoins that answer, as long as no reply
+  to it has reached the agent, as `answerBriefing` already did: it records nothing, and the call takes
+  the person's reply to the answer, even one that closed the ask. Before, a retry once the person had
+  decided was refused as `ask.closed`, and one once they had asked back again recorded the answer a
+  second time and marked their new question handed over to no one.
 
 - Spaces gain migration `0008_call_cancellations`: the `call_cancellations` table, and
   `entries.delivered_to`, the call a reply was handed to.

@@ -325,8 +325,26 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 });
 
 /**
+ * Whether an answer to a follow-up repeats the agent's latest move on the ask: that move is this same
+ * answer, and nothing the person sent since has reached the agent. Once a reply after the move has
+ * reached it, the agent has seen past the move, so the same words again are a new move.
+ */
+const repeatsAnswer = (thread: readonly EntryRecord[], input: FollowUpInput): boolean => {
+	const last = thread.findLastIndex((row) => row.entry.author === "agent");
+	const move = thread[last]?.entry;
+	return (
+		move?.author === "agent" &&
+		move.answer === input.answer &&
+		JSON.stringify(move.content ?? []) === JSON.stringify(input.content ?? []) &&
+		thread.slice(last + 1).every((row) => row.deliveredAt === null)
+	);
+};
+
+/**
  * Records the agent's answer to a question the person asked back, and hands the move back to them.
- * Sending the same answer again while it is already their move is a retry, and changes nothing.
+ * Sending the same answer again before any reply to it reached the agent is a retry: it changes
+ * nothing, and rejoins the move, so the call takes the reply to it, whether the person has given it
+ * yet or not, and even if that reply closed the ask.
  */
 export const answerFollowUp = Effect.fn("Space.answerFollowUp")(function* (input: FollowUpInput) {
 	const store = yield* AskStore;
@@ -336,15 +354,10 @@ export const answerFollowUp = Effect.fn("Space.answerFollowUp")(function* (input
 			reason: "This is a briefing: answer it with answer_briefing, on each point.",
 		});
 	}
+	const thread = yield* store.thread(record.id);
+	if (repeatsAnswer(thread, input)) return toAsk(record, thread, yield* isWaiting(record));
 	if (record.status === "closed") return yield* new AskClosed({ askId: record.id });
 	if (record.status === "awaiting_human") {
-		const thread = yield* store.thread(record.id);
-		const last = thread.at(-1)?.entry;
-		const same =
-			last?.author === "agent" &&
-			last.answer === input.answer &&
-			JSON.stringify(last.content ?? []) === JSON.stringify(input.content ?? []);
-		if (same) return toAsk(record, thread, yield* isWaiting(record));
 		return yield* new NotYourTurn({ askId: record.id, turn: "human" });
 	}
 	yield* checkSize({ answer: input.answer, content: input.content });
@@ -540,21 +553,33 @@ export const callCancelled = Effect.fnUntraced(function* (call: string) {
 });
 
 /**
+ * How long after a reply is handed to a named call a cancel of that call still takes it back: 30 s.
+ * It covers the race between the reply going down the call's stream and the client's cancel coming in
+ * on a request of its own, which a client that cancelled sends at once. A cancel later than that is of
+ * a call the client may well have had its answer from, and used: the MCP spec lets a receiver ignore a
+ * cancel of a request it has answered, and the person's reply mustn't come back as a new one.
+ */
+export const TAKE_BACK_WINDOW_MS = 30_000;
+
+/**
  * The caller cancelled a blocking call on another request, as a 2025-era MCP client does, which goes
  * on reading the call's stream: `call` is a hash of who called and the name its edge gave the call.
- * Its waits stop at once, a wait it opens after stops as it opens, and a reply already handed to it
- * goes back, undelivered, for the retry: a client that cancelled drops whatever the call answers.
- * The cancel is kept for the reattach window, long past any wait it could still reach.
+ * Its waits stop at once, a wait it opens after stops as it opens, and a reply handed to it at most
+ * `TAKE_BACK_WINDOW_MS` before goes back, undelivered, for the retry: a client that cancelled drops
+ * whatever the call answers. The cancel is kept for the reattach window, long past any wait it could
+ * still reach.
  */
 export const cancelCall = Effect.fn("Space.cancelCall")(function* (call: string) {
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
-	const forgetBefore = new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString();
+	const cancelledAt = Date.parse(at);
+	const forgetBefore = new Date(cancelledAt - REATTACH_WINDOW_MS).toISOString();
+	const handedSince = new Date(cancelledAt - TAKE_BACK_WINDOW_MS).toISOString();
 	yield* store.transaction(
 		Effect.gen(function* () {
 			yield* store.cancelCall(call, at, forgetBefore);
-			yield* store.takeBack(call);
+			yield* store.takeBack(call, handedSince);
 		}),
 	);
 	yield* host.leave(call);

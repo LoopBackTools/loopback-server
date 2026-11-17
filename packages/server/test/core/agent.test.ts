@@ -704,7 +704,6 @@ describe("a blocking call's caller, through the binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 		// A lap longer than the budget, so only the budget can cut the callback short.
 		const slow = recording(300, 1_000);
-		const began = Date.now();
 		const outcome = await core().askQuestion(
 			caller,
 			colour,
@@ -720,9 +719,10 @@ describe("a blocking call's caller, through the binding", () => {
 		);
 		if (outcome.outcome !== "waiting") throw new Error(outcome.outcome);
 		expect(slow.named).toEqual([{ askId: outcome.askId, kind: "question" }]);
-		// The budget ran while the core waited for the callback, so the call ends about when the
-		// budget does, not a budget after the callback was given up on.
-		expect(Date.now() - began).toBeLessThan(550);
+		// The budget ran while the core waited for the callback, so it was spent once the core gave
+		// the callback up: the wait ended before its first lap. A budget that started over after the
+		// callback would have told the caller a lap, however long the call took to get there.
+		expect(slow.laps()).toEqual([]);
 	});
 
 	it("waits a lap at most for an opened callback that never settles, then waits for the reply", async () => {
@@ -910,10 +910,10 @@ describe("a blocking call its caller cancels on another request", () => {
 		const call = core().askQuestion(caller, colour, undefined, calling.wait, undefined);
 		const askId = await openedIn(caller);
 		await until(() => calling.laps().length === 1, "told the caller the first lap");
-		const began = Date.now();
 		await core().cancelCall(caller, "session-1:7");
+		// It ended before its next lap, 20 s off: only the cancel could have ended it.
 		expect(await call).toMatchObject({ outcome: "waiting", askId });
-		expect(Date.now() - began).toBeLessThan(5_000);
+		expect(calling.laps()).toEqual(["lap 0"]);
 		const left = departuresIn(logged, askId);
 		logged.mockRestore();
 		expect(left.map((line) => line.message)).toEqual([
@@ -936,10 +936,10 @@ describe("a blocking call its caller cancels on another request", () => {
 		const caller = callerIn(crypto.randomUUID());
 		await core().cancelCall(caller, "session-1:8");
 		const calling = named("session-1:8");
-		const began = Date.now();
 		const outcome = await core().askQuestion(caller, colour, undefined, calling.wait, undefined);
+		// It ended after its first lap, before its next, 20 s off: only the cancel could have ended it.
 		expect(outcome).toMatchObject({ outcome: "waiting" });
-		expect(Date.now() - began).toBeLessThan(5_000);
+		expect(calling.laps()).toEqual(["lap 0"]);
 		if (outcome.outcome !== "waiting") throw new Error(outcome.outcome);
 		await reply(caller, outcome.askId, { outcome: "answered", selected: ["Red"] });
 		expect(await deliveries(caller, outcome.askId)).toEqual([null]);
@@ -1021,7 +1021,6 @@ describe("a blocking call its caller cancels on another request", () => {
 		await core().cancelCall(caller, "session-1:11");
 		await core().cancelCall(caller, "session-2:10");
 		await core().cancelCall(someoneElse, "session-1:10");
-		await pause(500);
 		const asked = await core().Asks_read(caller, { id: askId });
 		expect(asked.status === 200 && asked.body.waiting).toBe(true);
 		await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
@@ -1030,4 +1029,179 @@ describe("a blocking call its caller cancels on another request", () => {
 		await core().cancelCall(someoneElse, "session-1:10");
 		expect(await deliveries(caller, askId)).toEqual([expect.any(String)]);
 	});
+
+	describe("once the reply was handed over", () => {
+		/**
+		 * How long after a reply is handed over a cancel of its call still takes it back: the race
+		 * between the reply going down the call's stream and the client's cancel coming in.
+		 */
+		const WINDOW_MS = 30_000;
+
+		/** Runs `act` with the clock, in the core and in every space, at `when`; timers run as ever. */
+		const atTime = async <A>(when: number, act: () => Promise<A>): Promise<A> => {
+			vi.useFakeTimers({ toFake: ["Date"] });
+			vi.setSystemTime(when);
+			try {
+				return await act();
+			} finally {
+				vi.useRealTimers();
+			}
+		};
+
+		/** A named call handed the person's reply, and when the space marked it handed over. */
+		const handedOver = async (call: string) => {
+			const caller = callerIn(crypto.randomUUID());
+			const calling = named(call);
+			const asking = core().askQuestion(caller, colour, undefined, calling.wait, undefined);
+			const askId = await openedIn(caller);
+			await until(() => calling.laps().length === 1, "told the caller the first lap");
+			await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+			expect(await asking).toMatchObject({ outcome: "replied", askId });
+			const [deliveredAt] = await deliveries(caller, askId);
+			if (deliveredAt === null || deliveredAt === undefined) throw new Error("Not handed over.");
+			return { caller, askId, deliveredAt };
+		};
+
+		it("a cancel 30 s after the handover takes the reply back, and the retry gets it", async () => {
+			const { caller, askId, deliveredAt } = await handedOver("session-1:20");
+			await atTime(Date.parse(deliveredAt) + WINDOW_MS, () =>
+				core().cancelCall(caller, "session-1:20"),
+			);
+			expect(await deliveries(caller, askId)).toEqual([null]);
+			expect(
+				await core().askQuestion(caller, colour, undefined, waiting(1_000), undefined),
+			).toMatchObject({
+				outcome: "replied",
+				askId,
+				reply: { outcome: "answered", selected: ["Red"] },
+			});
+			expect(await asksIn(caller)).toEqual([askId]);
+		}, 20_000);
+
+		it("a cancel later than that leaves the reply delivered, and the same question again is a new ask", async () => {
+			const { caller, askId, deliveredAt } = await handedOver("session-1:21");
+			// The MCP spec lets a receiver ignore a cancel of a request it has answered: the client may
+			// well have used the answer, and the person's reply mustn't come back as a new one.
+			await atTime(Date.parse(deliveredAt) + WINDOW_MS + 1, () =>
+				core().cancelCall(caller, "session-1:21"),
+			);
+			expect(await deliveries(caller, askId)).toEqual([deliveredAt]);
+			const again = await core().askQuestion(caller, colour, undefined, waiting(1_000), undefined);
+			expect(again).toMatchObject({ outcome: "waiting" });
+			if (again.outcome !== "waiting") throw new Error(again.outcome);
+			expect(again.askId).not.toBe(askId);
+			expect(await asksIn(caller)).toEqual([askId, again.askId].toSorted());
+		}, 20_000);
+	});
+
+	it("stops an answer to a follow-up waiting, and its retry rejoins the answer and gets the decision that closed the ask", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await core().askQuestion(caller, colour);
+		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		const { askId } = opened;
+		await reply(caller, askId, { outcome: "follow_up", question: "Which page?" });
+		const calling = named("session-1:30");
+		const answering = core().answerFollowUp(
+			caller,
+			{ askId, answer: "The landing page." },
+			calling.wait,
+		);
+		await theirTurn(caller, askId, 2);
+		await until(() => calling.laps().length === 1, "told the caller the first lap");
+		await core().cancelCall(caller, "session-1:30");
+		expect(await answering).toMatchObject({ outcome: "waiting", askId });
+		expect(calling.laps()).toEqual(["lap 0"]);
+		// The person decides, which closes the ask, while no one waits.
+		await reply(caller, askId, { outcome: "answered", selected: ["Blue"] });
+		expect(
+			await core().answerFollowUp(caller, { askId, answer: "The landing page." }, waiting(1_000)),
+		).toMatchObject({
+			outcome: "replied",
+			askId,
+			reply: { outcome: "answered", selected: ["Blue"] },
+		});
+		expect(await deliveries(caller, askId)).toEqual([expect.any(String), expect.any(String)]);
+		expect(await asksIn(caller)).toEqual([askId]);
+	}, 20_000);
+
+	it("stops an answer to a follow-up waiting, and its retry gets the person's next question rather than answering again over it", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await core().requestReview(caller, tagline);
+		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		const { askId } = opened;
+		await reply(caller, askId, { outcome: "follow_up", question: "Why?" });
+		const calling = named("session-1:31");
+		const answering = core().answerFollowUp(caller, { askId, answer: "Because." }, calling.wait);
+		await theirTurn(caller, askId, 2);
+		await until(() => calling.laps().length === 1, "told the caller the first lap");
+		await core().cancelCall(caller, "session-1:31");
+		expect(await answering).toMatchObject({ outcome: "waiting", askId });
+		await reply(caller, askId, { outcome: "follow_up", question: "Because of what?" });
+		expect(
+			await core().answerFollowUp(caller, { askId, answer: "Because." }, waiting(1_000)),
+		).toMatchObject({
+			outcome: "replied",
+			askId,
+			reply: { outcome: "follow_up", question: "Because of what?" },
+		});
+		// One answer, as the agent made one move: the retry recorded nothing.
+		const read = await core().Asks_read(caller, { id: askId });
+		if (read.status !== 200) throw new Error(String(read.status));
+		expect(read.body.thread.map((entry) => entry.author)).toEqual(["human", "agent", "human"]);
+	}, 20_000);
+
+	it("records an answer the same as the last as a new move once the person's reply to the last reached the agent", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await core().requestReview(caller, tagline);
+		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		const { askId } = opened;
+		await reply(caller, askId, { outcome: "follow_up", question: "Why?" });
+		const answering = core().answerFollowUp(caller, { askId, answer: "Because." }, waiting());
+		await theirTurn(caller, askId, 2);
+		await reply(caller, askId, { outcome: "follow_up", question: "Really?" });
+		expect(await answering).toMatchObject({ outcome: "replied", askId });
+		// The agent had their second question, so the same words again answer it.
+		expect(await core().answerFollowUp(caller, { askId, answer: "Because." })).toMatchObject({
+			outcome: "started",
+			askId,
+			turn: 4,
+		});
+		const read = await core().Asks_read(caller, { id: askId });
+		if (read.status !== 200) throw new Error(String(read.status));
+		expect(read.body.thread.map((entry) => entry.author)).toEqual([
+			"human",
+			"agent",
+			"human",
+			"agent",
+		]);
+	});
+
+	it("stops an answer to a briefing waiting, and its retry rejoins the answers and gets the replies", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await core().sendBriefing(caller, storage);
+		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		const { askId } = opened;
+		await reply(caller, askId, { outcome: "responded", points: [{ point: "2", text: "Which?" }] });
+		const answers = { askId, answers: [{ point: "2", answer: "The images bucket." }] };
+		const calling = named("session-1:40");
+		const answering = core().answerBriefing(caller, answers, calling.wait);
+		await theirTurn(caller, askId, 2);
+		await until(() => calling.laps().length === 1, "told the caller the first lap");
+		await core().cancelCall(caller, "session-1:40");
+		expect(await answering).toMatchObject({ outcome: "waiting", askId });
+		expect(calling.laps()).toEqual(["lap 0"]);
+		await reply(caller, askId, {
+			outcome: "responded",
+			points: [
+				{ point: "1", resolved: true },
+				{ point: "2", resolved: true },
+			],
+		});
+		expect(await core().answerBriefing(caller, answers, waiting(1_000))).toMatchObject({
+			outcome: "replied",
+			askId,
+			message: expect.stringContaining("The briefing is closed: every point is resolved."),
+		});
+		expect(await asksIn(caller)).toEqual([askId]);
+	}, 20_000);
 });

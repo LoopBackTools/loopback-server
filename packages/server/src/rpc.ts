@@ -90,8 +90,10 @@ export interface Wait {
 	 *
 	 * A named call's wait stops as soon as the call is cancelled, or as it opens when the cancel came
 	 * first, and leaves the reply for the retry. A reply is handed over only to a call that hasn't been
-	 * cancelled, and a cancel that lands after it was handed over takes it back, undelivered: a client
-	 * that cancelled drops whatever the call answers. A core from before it ignores it.
+	 * cancelled, and a cancel that lands at most 30 s after it was handed over takes it back,
+	 * undelivered: a client that cancelled drops whatever the call answers, and its cancel follows at
+	 * once. A later cancel is of a call the client may have used the answer of, and leaves it handed
+	 * over. A core from before it ignores it.
 	 */
 	readonly call?: string;
 }
@@ -313,9 +315,10 @@ export interface AgentOperations {
 	cancelTask(caller: Caller, taskId: string, pollMs?: PollIntervals): Promise<TaskView | null>;
 	/**
 	 * The caller cancelled its blocking call named `call` (`Wait.call`) on another request: the
-	 * call's wait stops, and a reply already handed to it goes back, undelivered, so the caller's
-	 * retry with the same arguments rejoins the ask and gets it. Only the caller's own calls are
-	 * reached, and a name no call of theirs has is kept a while, and does nothing. Safe to send again.
+	 * call's wait stops, and a reply handed to it at most 30 s before goes back, undelivered, so the
+	 * caller's retry with the same arguments rejoins the ask and gets it. Only the caller's own calls
+	 * are reached, and a name no call of theirs has is kept a while, and does nothing. Safe to send
+	 * again.
 	 */
 	cancelCall(caller: Caller, call: string): Promise<void>;
 	createUpload(caller: Caller, contentType: ImageType): Promise<IssuedUpload>;

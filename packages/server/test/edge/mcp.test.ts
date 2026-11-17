@@ -5,6 +5,8 @@ import {
 	McpServer,
 	type StandardSchemaWithJSON,
 } from "@modelcontextprotocol/server";
+import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import { env } from "cloudflare:workers";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -26,6 +28,7 @@ import { CORE_BEHIND } from "../../src/edge/revision.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	BASE,
+	callTool,
 	connect,
 	core,
 	deploy,
@@ -611,5 +614,51 @@ describe("listen streams", () => {
 			params: { notifications: {} },
 		});
 		expect(frames[1]).toMatchObject({ id: 1, result: {} });
+	});
+});
+
+describe("what the edge reads of an MCP request before the SDK does", () => {
+	it("serves a request_review of about 100 KiB, past what it reads ahead, and opens its ask", async () => {
+		const title = `A long review ${crypto.randomUUID()}`;
+		const text = "Each line of this review is a line the person reads.\n".repeat(2_000);
+		const args = { title, content: [{ type: "markdown", text }], project: "edge-test" };
+		// Past the 64 KiB the edge reads ahead, and inside the 256 KiB an ask may hold.
+		expect(JSON.stringify(args).length).toBeGreaterThan(96 * 1024);
+		expect(JSON.stringify(args).length).toBeLessThan(128 * 1024);
+		const answer = await callTool("request_review", args);
+		expect(answer.error).toBeUndefined();
+		const ask = await opened((each) => each.kind === "review" && each.prompt.title === title);
+		expect(ask.kind === "review" && ask.prompt.content).toEqual([{ type: "markdown", text }]);
+	});
+
+	it("answers a request whose body fails as it is read as the SDK answers it, not as a fault of its own", async () => {
+		const ctx = createExecutionContext();
+		const response = await deploy({}).fetch(
+			new Request(`${ORIGIN}/mcp`, {
+				method: "POST",
+				headers: {
+					Authorization: `Bearer ${TOKENS.owner}`,
+					"Content-Type": "application/json",
+					Accept: "application/json, text/event-stream",
+				},
+				body: new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode('{"jsonrpc":"2.0","method":"notifi'));
+						controller.error(new Error("Can't read from request stream: the client disconnected."));
+					},
+				}),
+			}),
+			env,
+			ctx,
+		);
+		await waitOnExecutionContext(ctx);
+		expect({ status: response.status, body: await response.json() }).toEqual({
+			status: 400,
+			body: {
+				jsonrpc: "2.0",
+				id: null,
+				error: { code: -32700, message: expect.stringMatching(/^Parse error/) },
+			},
+		});
 	});
 });

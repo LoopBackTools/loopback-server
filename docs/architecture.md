@@ -123,14 +123,25 @@ So the call is named, and its cancel passed on through the core:
 - the edge gives each 2025-era client a session as it connects: an `Mcp-Session-Id` on the answer
   to its `initialize`, which the client names on every request after. The edge keeps nothing of it.
 - each tool call's `Wait` carries `call`, the session and the call's JSON-RPC id.
-- a cancel in that session is passed on as `cancelCall(caller, call)` before it is answered.
+- a cancel in that session is passed on as `cancelCall(caller, call)` before it is answered, whoever
+  sent it: a cancel opens nothing, so one from a caller the deployment refuses everything is passed
+  on too, and stops a call that began before the refusal, keeping its reply.
+
+The edge finds these by reading at most 64 KiB of a POST from a copy of its body, ahead of the SDK
+(`src/edge/mcp/cancel.ts`). A longer body, such as a large review, and one that fails as it is read,
+are left to the SDK, which answers them as it would without the edge's look.
 
 The core keeps a call under a hash of the caller's actor and its name, in the caller's space. When
 a call is cancelled, its wait stops at once, or as it opens, if the cancel came first. A reply is
-handed over only to a call that hasn't been cancelled, and a cancel that lands after the handover
-takes the reply back, undelivered. So the retry with the same arguments rejoins the ask and gets
-the reply, whenever the person replied. An agent's move on the ask, answering a follow-up or a
-briefing, shows it had the replies before it, and no cancel takes those back.
+handed over only to a call that hasn't been cancelled, and a cancel that lands at most 30 s after the
+handover (`TAKE_BACK_WINDOW_MS`, in the space) takes the reply back, undelivered: that covers the
+race between the reply going down the call's stream and the cancel the client sends at once. A later
+cancel leaves the reply handed over, as the MCP spec lets a receiver ignore a cancel of a request it
+has answered: the client may have used the answer. So the retry with the same arguments rejoins the
+ask and gets the reply, whenever the person replied. An agent's move on the ask, answering a
+follow-up or a briefing, shows it had the replies before it, and no cancel takes those back. A retry
+of `answer_follow_up` or `answer_briefing` rejoins the move it repeats while no reply to it has
+reached the agent, so it gets that reply even once it closed the ask.
 
 A 2026-07-28 client cancels a call by closing its stream, which the signals above hear. A
 2025-era client connected before it was given a session names none, and is served as before.

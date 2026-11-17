@@ -143,11 +143,13 @@ describe("a caller admission turns away", () => {
 		expect(calls).toEqual([]);
 	});
 
-	// It has no call waiting, since every call it makes is answered with the refusal.
-	it("has a 2025-era client's cancel of a call taken, reaching no core", async () => {
-		const cancelled = await cancelOf2025(edge);
+	// A call it opened before it was turned away may still be waiting. A cancel opens nothing: it only
+	// stops that call, and keeps its reply for a retry once the caller is let in again.
+	it("has a 2025-era client's cancel of a call passed on to the core", async () => {
+		const cancelling = refusing(SUBSCRIBE);
+		const cancelled = await cancelOf2025(cancelling.edge);
 		expect(cancelled.status).toBe(202);
-		expect(calls).toEqual([]);
+		expect(cancelling.calls).toEqual(["of default", "revision", "cancelCall"]);
 	});
 
 	it.each([true, false])(

@@ -7,7 +7,6 @@ import {
 	type StandardSchemaWithJSON,
 	type ToolCallback,
 } from "@modelcontextprotocol/server";
-import { Effect } from "effect";
 import { z } from "zod";
 import type { CoreRpc } from "../../rpc.ts";
 import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "../agent.ts";
@@ -17,9 +16,10 @@ import { registerTools, type ToolCall } from "../generated/mcp.gen.ts";
 import { type ToolDeps, TasksExtension } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
 import type { Access, Refusal } from "../ports.ts";
-import { edgeRuntime, incident, notConfigured, retryLater } from "../run.ts";
+import { incident, notConfigured, retryLater } from "../run.ts";
 import { type Departure, waitOn } from "../wait.ts";
 import { VERSION } from "../generated/version.gen.ts";
+import { callName, servingSessions, sessionOf } from "./cancel.ts";
 import { TASK_POLICY, taskStoreFor } from "./tasks.ts";
 
 /** How a schema is turned into JSON Schema, and what it is asked with. */
@@ -153,7 +153,7 @@ export class LoopbackMcpServer extends McpServer {
  * also aborts when the call's response stream is cancelled.
  *
  * A client of the 2025 era names the session the edge gave it as it connected, on every request
- * after (`session`), and its tool calls are named by it (`callName`).
+ * after (`session`), and its tool calls are named by it (`callName`, in `./cancel.ts`).
  */
 interface McpRequest {
 	readonly call: EdgeCall & { readonly access: Access };
@@ -214,13 +214,6 @@ const sdkEnded = (context: ServerContext): Departure => ({
 	signal: context.mcpReq.signal,
 	means: "the MCP SDK ended its call, as it does once the response stream is cancelled",
 });
-
-/**
- * The name of a 2025-era client's request `id` in its `session`, as the edge names a tool call's wait
- * and its client's cancel names the call: unique for the client, since a session is one connection's,
- * and the client numbers its requests in it. JSON, so no session and id can name another pair.
- */
-const callName = (session: string, id: unknown): string => JSON.stringify([session, id]);
 
 /**
  * One tool call, from the request it came in and what the client said with it. Its wait hears the
@@ -326,113 +319,6 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	return server;
 };
 
-/** The header a 2025-era client names its session by, as the edge gave it when it connected. */
-const SESSION_HEADER = "Mcp-Session-Id";
-
-/**
- * The session a request names, when it names one a session can be: visible ASCII, as the protocol
- * says, and no longer than a session the edge gives. Any other is no session.
- */
-const sessionOf = (request: Request): string | undefined => {
-	const named = request.headers.get(SESSION_HEADER);
-	return named !== null && /^[\x21-\x7e]{1,128}$/.test(named) ? named : undefined;
-};
-
-/**
- * The largest body the edge reads ahead of the SDK, to find what the protocol's plumbing says in it:
- * an `initialize`, or a cancel. Both are a few hundred bytes. The SDK reads every body itself.
- */
-const PEEK_BYTES = 64 * 1024;
-
-/** The text of what is left in `reader`, after `read` bytes of it, or none once it passes `PEEK_BYTES`. */
-const textUpTo = async (
-	reader: ReadableStreamDefaultReader<Uint8Array>,
-	decoder: TextDecoder,
-	read = 0,
-	text = "",
-): Promise<string | undefined> => {
-	const { done, value } = await reader.read();
-	if (done) return text + decoder.decode();
-	if (read + value.byteLength > PEEK_BYTES) {
-		await reader.cancel();
-		return undefined;
-	}
-	const more = decoder.decode(value, { stream: true });
-	return textUpTo(reader, decoder, read + value.byteLength, text + more);
-};
-
-/**
- * The JSON-RPC messages a POST carries, read from a copy of its body, or none when the body is
- * longer than `PEEK_BYTES` or isn't JSON: the SDK reads the request itself, and answers either.
- */
-const messagesIn = async (request: Request): Promise<readonly Record<string, unknown>[]> => {
-	if (request.method.toUpperCase() !== "POST" || request.body === null) return [];
-	const reader = request.clone().body?.getReader();
-	if (reader === undefined) return [];
-	const text = await textUpTo(reader, new TextDecoder());
-	if (text === undefined) return [];
-	try {
-		const body: unknown = JSON.parse(text);
-		const messages = Array.isArray(body) ? body : [body];
-		return messages.filter(
-			(message): message is Record<string, unknown> =>
-				typeof message === "object" && message !== null,
-		);
-	} catch {
-		return [];
-	}
-};
-
-/** The requests a 2025-era client's `notifications/cancelled` cancel, by their JSON-RPC ids. */
-const cancelledIn = (messages: readonly Record<string, unknown>[]): readonly unknown[] =>
-	messages.flatMap((message) => {
-		if (message["method"] !== "notifications/cancelled" || "id" in message) return [];
-		const params = message["params"];
-		const id =
-			typeof params === "object" && params !== null ? Reflect.get(params, "requestId") : undefined;
-		return typeof id === "string" || typeof id === "number" ? [id] : [];
-	});
-
-/**
- * Tells the core that a 2025-era client cancelled its tool calls `ids` in `session`: their waits
- * stop, and a reply already handed to one goes back for the retry. The client stays connected and
- * goes on reading each call's stream, so nothing else tells the edge, and the cancel reaches a
- * server built for its own request, never the call's. A core that can't be told is logged, and the
- * request is answered as ever: the call then goes on waiting, as before cancels were heard.
- */
-const tellCancelled = async (request: McpRequest, ids: readonly unknown[]) => {
-	const { call, session } = request;
-	if (session === undefined) return;
-	await Promise.all(
-		ids.map(async (id) => {
-			try {
-				await (await request.core()).cancelCall(call.caller, callName(session, id));
-			} catch (error) {
-				await edgeRuntime.runPromise(
-					Effect.logWarning(
-						`A cancelled MCP call wasn't passed on to the core: ${error instanceof Error ? error.message : String(error)}`,
-					).pipe(Effect.annotateLogs({ requestId: call.requestId })),
-				);
-			}
-		}),
-	);
-};
-
-/** Whether the messages a request carries open a 2025-era connection: an `initialize`. */
-const connects = (messages: readonly Record<string, unknown>[]): boolean =>
-	messages.some((message) => message["method"] === "initialize" && "id" in message);
-
-/**
- * An answer to a 2025-era `initialize` that gives the client a session, which it names on every
- * request after. The edge keeps nothing of it: it names the client's calls (`callName`), so a cancel
- * the client sends on a request of its own reaches the call it cancels.
- */
-const withSession = (response: Response): Response => {
-	const answered = new Response(response.body, response);
-	answered.headers.set(SESSION_HEADER, crypto.randomUUID());
-	return answered;
-};
-
 /**
  * The MCP endpoint, for a deployment's budgets: built once for each environment, by the deployment
  * that environment reads as. Each request is served by a server built for it, and who the gate let
@@ -455,7 +341,7 @@ export const makeMcp = (budgets: Budgets) => {
 		{ responseMode: "sse", keepAliveMs: budgets.keepAliveMs },
 	);
 	// `call` is `request`'s, built from the request as the runtime handed it to the edge.
-	return async (
+	return (
 		request: Request,
 		call: EdgeCall & { readonly access: Access },
 		refused: Refusal | undefined,
@@ -468,12 +354,14 @@ export const makeMcp = (budgets: Budgets) => {
 			session: sessionOf(request),
 		};
 		requests.set(authInfo, served);
-		const messages = await messagesIn(request);
-		// A caller refused all has no call waiting, and reaches no core.
-		if (refused === undefined || refused.kind === "new asks") {
-			await tellCancelled(served, cancelledIn(messages));
-		}
-		const response = await handler.fetch(request, { authInfo });
-		return connects(messages) && response.ok ? withSession(response) : response;
+		return servingSessions(
+			request,
+			{
+				session: served.session,
+				cancel: async (named) => (await served.core()).cancelCall(call.caller, named),
+				requestId: call.requestId,
+			},
+			() => handler.fetch(request, { authInfo }),
+		);
 	};
 };

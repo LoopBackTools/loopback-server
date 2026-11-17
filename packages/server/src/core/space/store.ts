@@ -171,8 +171,11 @@ export class AskStore extends Context.Service<
 		readonly cancelCall: (call: string, at: string, forgetBefore: string) => Effect.Effect<void>;
 		/** Whether the caller cancelled the blocking call `call` names. */
 		readonly callCancelled: (call: string) => Effect.Effect<boolean>;
-		/** Marks every entry handed to the blocking call `call` names as not handed to the agent. */
-		readonly takeBack: (call: string) => Effect.Effect<void>;
+		/**
+		 * Marks every entry handed to the blocking call `call` names at or after `since` as not handed
+		 * to the agent.
+		 */
+		readonly takeBack: (call: string, since: string) => Effect.Effect<void>;
 		/** Every open ask, newest first. */
 		readonly open: Effect.Effect<AskRecord[]>;
 		/** Up to `limit` closed asks, newest first, closed before `before` when given. */
@@ -414,10 +417,10 @@ export class AskStore extends Context.Service<
 						Effect.orDie,
 					),
 
-				takeBack: (call) =>
+				takeBack: (call, since) =>
 					sql`
 						UPDATE entries SET delivered_at = NULL, delivered_to = NULL
-						WHERE delivered_to = ${call}
+						WHERE delivered_to = ${call} AND delivered_at >= ${since}
 					`.pipe(Effect.asVoid, Effect.orDie),
 
 				open: asks(sql<AskRow>`

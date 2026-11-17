@@ -148,7 +148,8 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  *
  * A wait whose edge named its call (`Wait.call`) also stops as soon as its caller cancels the call
  * on another request (`cancelCall`), and the space hands the reply over only to a call that hasn't
- * been cancelled. A cancel that lands after the reply was handed over takes it back, in the space.
+ * been cancelled. A cancel that lands soon after the reply was handed over takes it back, in the space
+ * (`TAKE_BACK_WINDOW_MS`).
  */
 const replyTo = (
 	caller: Caller,
@@ -392,17 +393,10 @@ export const sendBriefing = (
 export const answerFollowUp = (caller: Caller, input: FollowUpInput, wait: Wait | undefined) =>
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);
+		// A retried answer rejoins the move it repeats, which a reply since may have followed.
 		const ask = yield* space.answerFollowUp(input);
-		const answer = ask.thread.at(-1);
-		return yield* settle(
-			"answer_follow_up",
-			caller,
-			space,
-			ask,
-			ask.thread.length,
-			answer?.at ?? ask.updatedAt,
-			wait,
-		);
+		const [turn, at] = latestTurn(ask);
+		return yield* settle("answer_follow_up", caller, space, ask, turn, at, wait);
 	}).pipe(
 		Effect.catchTags({
 			AskNotFound: () => Effect.succeed(refused(404, "not_found", `No ask "${input.askId}".`)),
