@@ -31,6 +31,7 @@ import {
 	reply,
 	rpc,
 	textOf,
+	TOKENS,
 	withoutMeta,
 } from "./helpers.ts";
 
@@ -44,6 +45,30 @@ import {
  * open a new ask, on either surface: each reaches the core only to continue what is already started,
  * so a conversation already started carries on, a blocking call's rejoin included.
  */
+
+/**
+ * A 2025-era client's cancel of its request 3, in the session the edge gave it, sent to `edge` as
+ * the client sends it: on a request of its own.
+ */
+const cancelOf2025 = (edge: ReturnType<typeof deploy>) =>
+	fetchEdge(
+		`${ORIGIN}/mcp`,
+		{
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${TOKENS.owner}`,
+				"Content-Type": "application/json",
+				Accept: "application/json, text/event-stream",
+				"Mcp-Session-Id": "a-session",
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				method: "notifications/cancelled",
+				params: { requestId: 3, reason: "AbortError: This operation was aborted" },
+			}),
+		},
+		edge,
+	);
 
 const SUBSCRIBE: Refusal = {
 	status: 402,
@@ -115,6 +140,13 @@ describe("a caller admission turns away", () => {
 		const client = await connect({ edge, mode: "legacy" });
 		await expect(client.ping()).resolves.toBeDefined();
 		await client.close();
+		expect(calls).toEqual([]);
+	});
+
+	// It has no call waiting, since every call it makes is answered with the refusal.
+	it("has a 2025-era client's cancel of a call taken, reaching no core", async () => {
+		const cancelled = await cancelOf2025(edge);
+		expect(cancelled.status).toBe(202);
 		expect(calls).toEqual([]);
 	});
 
@@ -491,6 +523,13 @@ describe('a refusal of "new asks"', () => {
 		expect(calls).toEqual(
 			expect.arrayContaining(["answerFollowUp", "answerBriefing", "createUpload"]),
 		);
+	});
+
+	it("passes a 2025-era client's cancel of a call on to the core, as a call that rejoined its ask waits", async () => {
+		const { edge, calls } = refusing(NEW_ASKS);
+		const cancelled = await cancelOf2025(edge);
+		expect(cancelled.status).toBe(202);
+		expect(calls).toEqual(["of default", "revision", "cancelCall"]);
 	});
 
 	it("lets tasks/get follow a task opened before the refusal to the person's reply", async () => {

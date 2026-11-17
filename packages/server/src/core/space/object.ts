@@ -5,13 +5,21 @@ import { DurableObject } from "cloudflare:workers";
 import { Cause, Effect, Exit, Layer, Logger, ManagedRuntime } from "effect";
 import { readArguments } from "./arguments.ts";
 import { migrations } from "./migrations.ts";
-import { expireFollows, operations, snapshot, startWaiting, stopWaiting } from "./operations.ts";
+import {
+	callCancelled,
+	expireFollows,
+	operations,
+	snapshot,
+	startWaiting,
+	stopWaiting,
+} from "./operations.ts";
 import {
 	buildOf,
 	type Caller,
 	encodeExit,
 	type ExitJson,
 	isLater,
+	LEFT_FRAME,
 	type OperationName,
 	Outdated,
 	REPLY_FRAME,
@@ -43,6 +51,12 @@ type Accepted =
 
 /** The tag a wait socket is accepted under, so a reply wakes only the agents waiting on its ask. */
 const waitTag = (askId: string) => `wait:${askId}`;
+
+/**
+ * The tag a wait socket of a named blocking call is also accepted under, so the call's cancel
+ * reaches only its waits: `call` is a hash of who called and the call's name, 64 hex characters.
+ */
+const callTag = (call: string) => `call:${call}`;
 
 /** Where a Worker opens a wait on an ask. */
 const WAIT_PATH = /^\/wait\/([^/]+)\/(\d+)$/;
@@ -80,6 +94,7 @@ export class Space extends DurableObject {
 			Host.of({
 				broadcast: (event) => this.#broadcast(event),
 				wake: (askId) => this.#wake(askId),
+				leave: (call) => this.#leave(call),
 				waiters: (askId) => this.#waiters(askId).length,
 				scheduleAlarm: (at) =>
 					Effect.promise(async () => {
@@ -189,10 +204,15 @@ export class Space extends DurableObject {
 				headers: { "Retry-After": "1" },
 			});
 		}
-		const waiting = WAIT_PATH.exec(new URL(request.url).pathname);
+		const url = new URL(request.url);
+		const waiting = WAIT_PATH.exec(url.pathname);
 		return waiting === null
 			? this.#acceptInbox(request)
-			: this.#acceptWait(decodeURIComponent(waiting[1] ?? ""), Number(waiting[2]));
+			: this.#acceptWait(
+					decodeURIComponent(waiting[1] ?? ""),
+					Number(waiting[2]),
+					url.searchParams.get("call") ?? undefined,
+				);
 	}
 
 	async #acceptInbox(request: Request): Promise<Response> {
@@ -220,10 +240,18 @@ export class Space extends DurableObject {
 	 * Accepts an agent's wait on an ask, counted from then on as an agent waiting on it. A wait whose
 	 * reply is already there is woken at once. While the space holds nothing but wait sockets it can
 	 * hibernate: a reply wakes it, and it wakes the waiters.
+	 *
+	 * A wait for a named blocking call, `call` (a hash of who called and the name), is also tagged
+	 * with it, so the call's cancel reaches it. One whose call was cancelled already, before its wait
+	 * opened, is told so at once. It is tagged before it is checked, so a cancel that lands meanwhile
+	 * finds it either way.
 	 */
-	async #acceptWait(askId: string, afterSeq: number): Promise<Response> {
+	async #acceptWait(askId: string, afterSeq: number, call?: string): Promise<Response> {
 		const { 0: client, 1: server } = new WebSocketPair();
-		this.ctx.acceptWebSocket(server, [waitTag(askId)]);
+		this.ctx.acceptWebSocket(server, [
+			waitTag(askId),
+			...(call === undefined ? [] : [callTag(call)]),
+		]);
 		const accepted: Accepted = {
 			kind: "wait",
 			askId,
@@ -242,7 +270,11 @@ export class Space extends DurableObject {
 			if (Exit.isFailure(started)) throw Cause.squash(started.cause);
 			return new Response("No such ask.", { status: 404 });
 		}
-		if (started.value) server.send(REPLY_FRAME);
+		if (call !== undefined && (await this.#runtime.runPromise(callCancelled(call)))) {
+			server.send(LEFT_FRAME);
+		} else if (started.value) {
+			server.send(REPLY_FRAME);
+		}
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
@@ -285,6 +317,19 @@ export class Space extends DurableObject {
 					socket.send(REPLY_FRAME);
 				} catch {
 					// A socket that is closing misses the frame; its agent's next wait finds the reply.
+				}
+			}
+		});
+	}
+
+	/** Tells every wait of the named blocking call `call` that its caller cancelled it. */
+	#leave(call: string): Effect.Effect<void> {
+		return Effect.sync(() => {
+			for (const socket of this.ctx.getWebSockets(callTag(call))) {
+				try {
+					socket.send(LEFT_FRAME);
+				} catch {
+					// A socket that is closing has stopped waiting already.
 				}
 			}
 		});

@@ -46,13 +46,17 @@ export class CallerGone extends Error {
  *
  * The runtime aborts the request's signal on a client's disconnect only with the
  * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so a
- * deployment needs one of them. That it is enough, deployed, is not established: a deployed edge with
- * the flag once failed to hear an agent that had left (2026-11-16), and why is still being measured.
+ * deployment needs one of them.
+ *
+ * A client that cancels the call without leaving, as a 2025-era MCP client does on a request of its
+ * own, aborts neither signal: a surface that can hear that cancel names the call (`named`), and tells
+ * the core when it is cancelled (`CoreRpc.cancelCall`).
  */
 export const waitOn = (
 	call: Pick<EdgeCall, "signal" | "budgets" | "expiresAt">,
 	tell: (step: number) => Promise<void> = async () => {},
 	also: readonly Departure[] = [],
+	named?: string,
 ): Wait => {
 	const departures: readonly Departure[] = [
 		{ signal: call.signal, means: "its request's signal aborted" },
@@ -72,5 +76,6 @@ export const waitOn = (
 		opened: async () => {
 			stillThere();
 		},
+		...(named === undefined ? {} : { call: named }),
 	};
 };

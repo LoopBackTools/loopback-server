@@ -4,6 +4,7 @@ import { AskNotFound } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";
 import {
 	callSpace,
+	LEFT_FRAME,
 	REPLY_FRAME,
 	type SpaceClient,
 	spaceClient,
@@ -18,8 +19,11 @@ export class SpaceUnavailable extends Data.TaggedError("SpaceUnavailable")<{
 
 /** An agent's wait on one ask, open on its space. */
 export interface Waiter {
-	/** What the space says next: a reply landed, or the wait's socket closed under it. */
-	readonly next: Effect.Effect<"reply" | "closed">;
+	/**
+	 * What the space says next: a reply landed, the caller cancelled the wait's named call on another
+	 * request, or the wait's socket closed under it.
+	 */
+	readonly next: Effect.Effect<"reply" | "left" | "closed">;
 	/** Keeps the connection alive. The space's auto-response answers it without waking the space. */
 	readonly ping: Effect.Effect<void>;
 }
@@ -37,12 +41,14 @@ export class Spaces extends Context.Service<
 		readonly connect: (spaceId: string, request: Request) => Effect.Effect<Response>;
 		/**
 		 * Opens an agent's wait on an ask, closed when its scope closes. The space can hibernate
-		 * while the wait is open, and wakes it when a reply lands.
+		 * while the wait is open, and wakes it when a reply lands. A wait for a named blocking call
+		 * gives `call`, a hash of who called and the name, and hears that call's cancel.
 		 */
 		readonly wait: (
 			space: string,
 			askId: string,
 			afterSeq: number,
+			call?: string,
 		) => Effect.Effect<Waiter, AskNotFound | SpaceUnavailable, Scope.Scope>;
 		/** Deletes a space's asks, threads and tickets, and closes the inboxes watching it. */
 		readonly erase: (space: string) => Effect.Effect<void>;
@@ -84,10 +90,10 @@ export class Spaces extends Context.Service<
 						() => namespace().get(namespace().idFromString(spaceId)).fetch(named(request)),
 						true,
 					),
-				wait: (space, askId, afterSeq) =>
+				wait: (space, askId, afterSeq, call) =>
 					Effect.acquireRelease(
 						Effect.gen(function* () {
-							const upgrade = new Request(`http://space${waitPath(askId, afterSeq)}`, {
+							const upgrade = new Request(`http://space${waitPath(askId, afterSeq, call)}`, {
 								headers: { Upgrade: "websocket" },
 							});
 							const response = yield* Effect.tryPromise({
@@ -100,9 +106,10 @@ export class Spaces extends Context.Service<
 								return yield* new SpaceUnavailable({ cause: `HTTP ${response.status}` });
 							}
 							// Listening before accepting, so a reply frame sent at once is not missed.
-							const said = yield* Queue.unbounded<"reply" | "closed">();
+							const said = yield* Queue.unbounded<"reply" | "left" | "closed">();
 							socket.addEventListener("message", (event) => {
 								if (event.data === REPLY_FRAME) Queue.offerUnsafe(said, "reply");
+								if (event.data === LEFT_FRAME) Queue.offerUnsafe(said, "left");
 							});
 							socket.addEventListener("close", () => Queue.offerUnsafe(said, "closed"));
 							socket.addEventListener("error", () => Queue.offerUnsafe(said, "closed"));

@@ -10,7 +10,7 @@ import type {
 	ToolReply,
 } from "@loopbacktools/contract";
 import { Data, Effect, Option } from "effect";
-import type { OpenMode } from "./domain/ask.ts";
+import { type OpenMode, sha256 } from "./domain/ask.ts";
 import type { AskNotFound, ContentInvalid, NotOpened } from "./domain/errors.ts";
 import { POLL_INTERVALS, type PollIntervals, pollEvery } from "./domain/polling.ts";
 import type {
@@ -120,6 +120,15 @@ const noteLeft = (askId: string, left: CallerLeft) =>
 		}: ${saidBy(left.cause)}`,
 	);
 
+/** What a caller that cancelled its call on another request said, for the core's note. */
+const CANCELLED = "The caller cancelled the call on another request.";
+
+/**
+ * The key a named blocking call is kept under in its space: a hash of who called and the name the
+ * edge gave the call, so one person's cancel never reaches another's call of the same name.
+ */
+const callKeyOf = (caller: Caller, call: string) => sha256(JSON.stringify([caller.actor.id, call]));
+
 /** How many times a wait reconnects in a row, its socket dropping each time, before it gives up. */
 const RECONNECTS = 8;
 
@@ -133,9 +142,13 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  * space moving onto new code, is opened again, after a backoff that grows while it keeps dropping.
  * When a reply lands, the caller is asked once more whether it is still there before the reply is
  * marked delivered, and a caller that has gone, at that or at any lap, stops the wait and leaves the
- * reply for the retry, noted in one INFO line. A call still waiting at `until` answers that there is no reply yet, and the
- * agent's next call rejoins the ask. The ask was just opened or answered, so one that has vanished
- * is a broken invariant, not an error to report.
+ * reply for the retry, noted in one INFO line. A call still waiting at `until` answers that there is
+ * no reply yet, and the agent's next call rejoins the ask. The ask was just opened or answered, so
+ * one that has vanished is a broken invariant, not an error to report.
+ *
+ * A wait whose edge named its call (`Wait.call`) also stops as soon as its caller cancels the call
+ * on another request (`cancelCall`), and the space hands the reply over only to a call that hasn't
+ * been cancelled. A cancel that lands after the reply was handed over takes it back, in the space.
  */
 const replyTo = (
 	caller: Caller,
@@ -149,6 +162,7 @@ const replyTo = (
 	Effect.gen(function* () {
 		const { askId } = about;
 		const spaces = yield* Spaces;
+		const call = wait.call === undefined ? undefined : yield* callKeyOf(caller, wait.call);
 		let step = 0;
 		let drops = 0;
 		/**
@@ -166,7 +180,7 @@ const replyTo = (
 		for (;;) {
 			const taken = yield* Effect.scoped(
 				Effect.gen(function* () {
-					const waiter = yield* spaces.wait(caller.space, askId, turn);
+					const waiter = yield* spaces.wait(caller.space, askId, turn, call);
 					for (;;) {
 						const left = until - Date.now();
 						if (left <= 0) return notYet(tool, about);
@@ -179,12 +193,22 @@ const replyTo = (
 							continue;
 						}
 						if (said.value === "closed") return null;
+						if (said.value === "left") {
+							return yield* new CallerLeft({ cause: CANCELLED, lap: step, handingOver: false });
+						}
 						const delivery = yield* space.takeReply(askId, turn);
 						if (delivery !== null) {
 							// A caller can leave in the middle of a lap. Only one still there is handed the
 							// reply: the reply of one that has gone stays undelivered, for its retry.
 							yield* stillThere(true);
-							yield* space.markDelivered(askId, delivery.seq);
+							// The space hands it over only if the caller hasn't cancelled the call meanwhile.
+							if (!(yield* space.markDelivered(askId, delivery.seq, call))) {
+								return yield* new CallerLeft({
+									cause: CANCELLED,
+									lap: step - 1,
+									handingOver: true,
+								});
+							}
 							const outcome: AskOutcome = {
 								outcome: "replied",
 								...about,
@@ -497,6 +521,16 @@ export const cancelTask = (
 	taskId: string,
 	pollMs: PollIntervals = POLL_INTERVALS,
 ) => task(caller, taskId, pollMs, (space, askId, turn) => space.cancelTask(askId, turn));
+
+/**
+ * The caller cancelled its blocking call `call` on another request, naming it as its edge named the
+ * call's wait. Its wait stops, and a reply already handed to it goes back for the retry.
+ */
+export const cancelCall = (caller: Caller, call: string) =>
+	Effect.gen(function* () {
+		const space = yield* spaceOf(caller);
+		yield* space.cancelCall(yield* callKeyOf(caller, call));
+	});
 
 export const createUpload = (caller: Caller, contentType: ImageType) =>
 	Effect.gen(function* () {

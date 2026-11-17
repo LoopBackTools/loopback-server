@@ -152,6 +152,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return run(this.env, agent.cancelTask(caller, taskId, pollMs));
 	}
 
+	cancelCall(caller: Caller, call: string) {
+		return run(this.env, agent.cancelCall(caller, call));
+	}
+
 	createUpload(caller: Caller, contentType: ImageType) {
 		return run(this.env, agent.createUpload(caller, contentType));
 	}

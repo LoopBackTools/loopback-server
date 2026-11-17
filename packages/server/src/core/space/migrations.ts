@@ -110,5 +110,24 @@ export const migrations = SqliteMigrator.layer({
 			// storage, not memory, so it survives the space hibernating between polls.
 			yield* sql`ALTER TABLE asks ADD COLUMN followed_until TEXT`;
 		}),
+		"0008_call_cancellations": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// A blocking call its caller cancelled on another request, as a 2025-era MCP client does,
+			// keyed by a hash of who called and the name its edge gave the call. Kept a while, so a wait
+			// that opens after the cancel, or a reply about to be handed over, still hears it.
+			yield* sql`
+				CREATE TABLE call_cancellations (
+					call TEXT PRIMARY KEY,
+					cancelled_at TEXT NOT NULL
+				)
+			`;
+			yield* sql`CREATE INDEX call_cancellations_by_time ON call_cancellations (cancelled_at)`;
+			// Which named call an entry was handed to, so the call's cancel can take it back.
+			yield* sql`ALTER TABLE entries ADD COLUMN delivered_to TEXT`;
+			yield* sql`
+				CREATE INDEX entries_by_delivered_to ON entries (delivered_to)
+				WHERE delivered_to IS NOT NULL
+			`;
+		}),
 	}),
 });

@@ -1,3 +1,4 @@
+import type { Client } from "@modelcontextprotocol/client";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it, type MockInstance, vi } from "vitest";
@@ -5,7 +6,19 @@ import { budgetsFor, type Meter } from "../../src/edge/index.ts";
 import { CallerGone } from "../../src/edge/wait.ts";
 import type { AskNamed, CoreRpc, Wait } from "../../src/rpc.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
-import { BASE, core, deploy, type Edge, opened, ORIGIN, OWNER, reply, TOKENS } from "./helpers.ts";
+import {
+	BASE,
+	connect,
+	core,
+	deploy,
+	type Edge,
+	opened,
+	ORIGIN,
+	OWNER,
+	reply,
+	textOf,
+	TOKENS,
+} from "./helpers.ts";
 
 /**
  * An edge learns that its client has left from its request's `signal`, and on MCP also from the
@@ -16,6 +29,13 @@ import { BASE, core, deploy, type Edge, opened, ORIGIN, OWNER, reply, TOKENS } f
  */
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** How often a wait on `shortLaps` tells its caller it is alive. */
+const LAP_MS = 200;
+
+/** A deployment whose waits lap every `LAP_MS`, for tests where laps pass with the caller gone. */
+const shortLaps = (waitMs = 10_000) =>
+	deploy({ budgets: () => budgetsFor("free", { waitMs, keepAliveMs: LAP_MS }) });
 
 /** A deployment whose meter keeps each wait the edge hands the core for a question. */
 const watching = () => {
@@ -45,13 +65,13 @@ const send = async (edge: Edge, request: Request, read: (text: string) => unknow
 	return read(text);
 };
 
-/** The reply an MCP tool call's streamed answer carries: `null` for none yet. */
-const mcpReply = (text: string): unknown => {
+/** The reply an MCP tool call's streamed answer carries, to the request `id`: `null` for none yet. */
+const mcpReply = (text: string, id = 1): unknown => {
 	const answer = text
 		.split("\n")
 		.filter((line) => line.startsWith("data:"))
 		.map((line) => JSON.parse(line.slice(5).trim()) as { id?: number; result?: unknown })
-		.find((message) => message.id === 1);
+		.find((message) => message.id === id);
 	const content = (answer?.result as { content?: { text?: string }[] } | undefined)?.content;
 	const said = content?.[0]?.text;
 	return said === undefined ? undefined : (JSON.parse(said) as { reply: unknown }).reply;
@@ -204,6 +224,34 @@ describe.each<[string, Surface]>([
 	});
 });
 
+describe.each<[string, Surface]>([
+	["over HTTP", overHttp],
+	["over MCP, 2025 era", overMcp("legacy")],
+	["over MCP, 2026-07-28", overMcp("modern")],
+])("an agent that disconnects mid-wait, %s", (_surface, ask) => {
+	it("leaves a reply that lands laps after it left for its retry, which rejoins the one ask and gets it", async () => {
+		const question = `Gone for laps, then answered? ${crypto.randomUUID()}`;
+		const leaving = new AbortController();
+		const logged = vi.spyOn(console, "log");
+		const first = ask(shortLaps(), question, leaving.signal);
+		const open = await opened(
+			(each) => each.kind === "question" && each.prompt.question === question,
+		);
+		leaving.abort();
+		// Several lap boundaries pass with the caller gone before the person replies.
+		await pause(LAP_MS * 3 + 100);
+		await reply(open.id, { outcome: "answered", selected: [], text: "Laps after you left." });
+		expect((await first) ?? null).toBeNull();
+		await retryHears(ask, question, open.id, "Laps after you left.");
+		// The first lap after it left found it gone, before any reply landed.
+		const left = departuresIn(logged, open.id);
+		logged.mockRestore();
+		expect(left).toEqual([
+			expect.stringMatching(/while it waited: The caller has gone: its request's signal aborted/),
+		]);
+	}, 20_000);
+});
+
 describe.each<Era>(["legacy", "modern"])("an agent over MCP (%s era)", (era) => {
 	it("whose response stream is cancelled while its request's signal stays quiet leaves the reply for its retry", async () => {
 		// A runtime stops streaming to a client that has gone by cancelling the response's body, which
@@ -269,4 +317,297 @@ describe("an agent over MCP's 2025 era", () => {
 			),
 		]);
 	});
+});
+
+/**
+ * An MCP client of the 2025 era, which is what agents speak by default, connected to `edge`. It
+ * cancels a call by sending `notifications/cancelled` on a request of its own, and goes on reading
+ * the cancelled call's stream: it never disconnects, so the call's request never hears it go.
+ */
+const agentOf2025 = (edge: Edge) => connect({ mode: "legacy", edge, name: "departure-test" });
+
+/** `ask_question` from an MCP client, asking for progress, and cancelled when `signal` aborts. */
+const askFrom = (client: Client, question: string, signal?: AbortSignal) =>
+	client.callTool(
+		{ name: "ask_question", arguments: { question, project: "edge-test" } },
+		{
+			onprogress: () => {},
+			resetTimeoutOnProgress: true,
+			timeout: 30_000,
+			...(signal === undefined ? {} : { signal }),
+		},
+	);
+
+/** The reply a tool call's result carries: `null` for none yet. */
+const replyIn = (result: { readonly content?: unknown }): unknown =>
+	(JSON.parse(textOf(result)) as { reply: unknown }).reply;
+
+/** Whether the inbox shows an agent waiting on the ask. */
+const someoneWaiting = async (askId: string) => {
+	const read = await core().Asks_read(OWNER, { id: askId });
+	if (read.status !== 200) throw new Error(`No ask ${askId}.`);
+	return read.body.waiting;
+};
+
+/** Every ask the owner's space holds for `question`, open or closed, by id. */
+const asksFor = async (question: string) => {
+	const snapshot = await core().Snapshots_read(OWNER, {});
+	return [...snapshot.body.open, ...snapshot.body.recent]
+		.filter((each) => each.kind === "question" && each.prompt.question === question)
+		.map((each) => each.id);
+};
+
+/**
+ * The agent's retry of `question`, on a 2025-era client of its own, hears `said`, and the space holds
+ * the one ask `askId` for it. The retry's deployment waits a second at most, so a retry that opened
+ * a second ask says so.
+ */
+const retryOverMcpHears = async (question: string, askId: string, said: string) => {
+	const retrying = await agentOf2025(
+		deploy({ budgets: () => budgetsFor("free", { waitMs: 1_000, keepAliveMs: 1_000 }) }),
+	);
+	const again = await askFrom(retrying, question);
+	await retrying.close();
+	expect(replyIn(again)).toEqual({ outcome: "answered", selected: [], text: said });
+	expect(await asksFor(question)).toEqual([askId]);
+};
+
+/** What an edge was asked over MCP: each request's JSON-RPC body, and the session it named. */
+interface Heard {
+	readonly body: Record<string, unknown>;
+	readonly session: string | null;
+}
+
+/** `edge`, writing down every MCP POST it is sent, and the session each answer gives. */
+const listening = (edge: Edge) => {
+	const heard: Heard[] = [];
+	const given: (string | null)[] = [];
+	const wrapped: Edge = {
+		...edge,
+		fetch: async (request, environment, ctx) => {
+			if (request.method === "POST") {
+				heard.push({
+					body: (await request.clone().json()) as Record<string, unknown>,
+					session: request.headers.get("Mcp-Session-Id"),
+				});
+			}
+			const response = await edge.fetch(request, environment, ctx);
+			given.push(response.headers.get("Mcp-Session-Id"));
+			return response;
+		},
+	};
+	return { edge: wrapped, heard, given };
+};
+
+/** A 2025-era MCP request, sent straight to `edge`, as `token`, naming `session` when given. */
+const post2025 = (
+	edge: Edge,
+	body: Record<string, unknown>,
+	options: { readonly session?: string; readonly token?: string } = {},
+) => {
+	const ctx = createExecutionContext();
+	const request = new Request(`${ORIGIN}/mcp`, {
+		method: "POST",
+		headers: {
+			Authorization: `Bearer ${options.token ?? TOKENS.owner}`,
+			"Content-Type": "application/json",
+			Accept: "application/json, text/event-stream",
+			...(options.session === undefined ? {} : { "Mcp-Session-Id": options.session }),
+		},
+		body: JSON.stringify({ jsonrpc: "2.0", ...body }),
+	});
+	return edge.fetch(request, env, ctx);
+};
+
+/** A 2025-era client's cancellation of its request `requestId`, as it sends it. */
+const cancelling = (requestId: unknown) => ({
+	method: "notifications/cancelled",
+	params: { requestId, reason: "AbortError: This operation was aborted" },
+});
+
+describe("an agent over MCP's 2025 era, which cancels a call on a request of its own and stays connected", () => {
+	it("is given a session as it connects, and names it on every request after; a 2026-07-28 client is given none", async () => {
+		const legacy = listening(deploy({}));
+		const agent = await agentOf2025(legacy.edge);
+		await agent.listTools();
+		await agent.close();
+		const [session] = legacy.given;
+		expect(legacy.heard[0]?.body["method"]).toBe("initialize");
+		expect(session).toMatch(/^[0-9a-f-]{36}$/);
+		// Every request after the handshake names it.
+		expect(legacy.heard.slice(1).map((each) => each.session)).toEqual(
+			legacy.heard.slice(1).map(() => session),
+		);
+		expect(legacy.heard.length).toBeGreaterThan(1);
+
+		const modern = listening(deploy({}));
+		const current = await connect({ mode: "auto", edge: modern.edge, name: "departure-test" });
+		await current.listTools();
+		await current.close();
+		expect(modern.given.filter((given) => given !== null)).toEqual([]);
+	}, 20_000);
+
+	it("is seen gone at once: its wait stops, the inbox shows no one waiting, and a reply that lands then is kept for its retry", async () => {
+		const question = `Cancelled, then answered? ${crypto.randomUUID()}`;
+		const agent = await agentOf2025(shortLaps());
+		const leaving = new AbortController();
+		const logged = vi.spyOn(console, "log");
+		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+		const open = await opened(
+			(each) => each.kind === "question" && each.prompt.question === question,
+		);
+		expect(await someoneWaiting(open.id)).toBe(true);
+		leaving.abort();
+		expect(String(await first)).toMatch(/aborted/i);
+		// No one is waiting within a few laps, long before the call's budget runs out.
+		let waiting = true;
+		for (let tries = 0; waiting && tries < 10; tries++) {
+			await pause(LAP_MS / 2);
+			waiting = await someoneWaiting(open.id);
+		}
+		expect(waiting).toBe(false);
+		await reply(open.id, { outcome: "answered", selected: [], text: "With no one waiting." });
+		await agent.close();
+		await retryOverMcpHears(question, open.id, "With no one waiting.");
+		// The core notes it, naming the cancel as what said the caller had gone.
+		const left = departuresIn(logged, open.id);
+		logged.mockRestore();
+		expect(left).toEqual([
+			expect.stringMatching(/while it waited: The caller cancelled the call on another request/),
+		]);
+	}, 20_000);
+
+	it.each([
+		["within a lap", 1_000, 100],
+		["laps later", LAP_MS, LAP_MS * 3 + 100],
+	])(
+		"gets a reply the person gave %s after it cancelled on its retry, on the one ask",
+		async (_when, lapMs, afterMs) => {
+			const question = `Cancelled, answered ${String(afterMs)} ms later? ${crypto.randomUUID()}`;
+			const agent = await agentOf2025(
+				deploy({ budgets: () => budgetsFor("free", { waitMs: 10_000, keepAliveMs: lapMs }) }),
+			);
+			const leaving = new AbortController();
+			const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+			const open = await opened(
+				(each) => each.kind === "question" && each.prompt.question === question,
+			);
+			leaving.abort();
+			expect(String(await first)).toMatch(/aborted/i);
+			await pause(afterMs);
+			await reply(open.id, { outcome: "answered", selected: [], text: "After you cancelled." });
+			// The client is still connected, and still reading the cancelled call's stream.
+			await pause(LAP_MS);
+			await agent.close();
+			await retryOverMcpHears(question, open.id, "After you cancelled.");
+		},
+		20_000,
+	);
+
+	it("gets back on its retry a reply handed over just before its cancel arrived", async () => {
+		const edge = shortLaps();
+		const handshake = await post2025(edge, {
+			id: 0,
+			method: "initialize",
+			params: {
+				protocolVersion: "2025-11-25",
+				capabilities: {},
+				clientInfo: { name: "departure-test", version: "1.0.0" },
+			},
+		});
+		await handshake.text();
+		const session = handshake.headers.get("Mcp-Session-Id") ?? "a session the edge never gave";
+		const question = `Handed over, then cancelled? ${crypto.randomUUID()}`;
+		const call = await post2025(
+			edge,
+			{
+				id: 7,
+				method: "tools/call",
+				params: {
+					name: "ask_question",
+					arguments: { question, project: "edge-test" },
+					_meta: { progressToken: 7 },
+				},
+			},
+			{ session },
+		);
+		const streamed = call.text();
+		const open = await opened(
+			(each) => each.kind === "question" && each.prompt.question === question,
+		);
+		await reply(open.id, { outcome: "answered", selected: [], text: "Just before you cancelled." });
+		// The reply was handed over and sent down the call's stream...
+		expect(mcpReply(await streamed, 7)).toEqual({
+			outcome: "answered",
+			selected: [],
+			text: "Just before you cancelled.",
+		});
+		// ...but the client had already cancelled the call, so it dropped what came: its cancel arrives.
+		const cancelled = await post2025(edge, cancelling(7), { session });
+		expect(cancelled.status).toBe(202);
+		await retryOverMcpHears(question, open.id, "Just before you cancelled.");
+	}, 20_000);
+
+	it("that also closes its transport gets the reply on its retry, as before", async () => {
+		const question = `Cancelled and closed? ${crypto.randomUUID()}`;
+		const agent = await connect({ mode: "legacy", name: "departure-test" });
+		const leaving = new AbortController();
+		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+		const open = await opened(
+			(each) => each.kind === "question" && each.prompt.question === question,
+		);
+		leaving.abort();
+		expect(String(await first)).toMatch(/aborted/i);
+		await agent.close();
+		await pause(1_500);
+		await reply(open.id, { outcome: "answered", selected: [], text: "After you closed." });
+		await retryOverMcpHears(question, open.id, "After you closed.");
+	}, 20_000);
+
+	it("is handed the reply at once, and once, while it stays: cancels of its other calls, of its calls in other sessions, and another person's, leave it waiting", async () => {
+		const question = `Still here? ${crypto.randomUUID()}`;
+		const edge = shortLaps();
+		const heard = listening(edge);
+		const agent = await agentOf2025(heard.edge);
+		const first = askFrom(agent, question);
+		const open = await opened(
+			(each) => each.kind === "question" && each.prompt.question === question,
+		);
+		const asked = heard.heard.find((each) => each.body["method"] === "tools/call");
+		if (asked === undefined || asked.session === null)
+			throw new Error("No session named the call.");
+		// Its own cancel of another request, and another person's of this one in its session.
+		const other = await post2025(edge, cancelling(Number(asked.body["id"]) + 100), {
+			session: asked.session,
+		});
+		const someoneElse = await post2025(edge, cancelling(asked.body["id"]), {
+			session: asked.session,
+			token: TOKENS.ada,
+		});
+		// And a cancel of a request of the same number in another of its sessions.
+		const otherSession = await post2025(edge, cancelling(asked.body["id"]), {
+			session: crypto.randomUUID(),
+		});
+		expect([other.status, someoneElse.status, otherSession.status]).toEqual([202, 202, 202]);
+		await pause(LAP_MS * 3);
+		expect(await someoneWaiting(open.id)).toBe(true);
+		await reply(open.id, { outcome: "answered", selected: [], text: "Here you are." });
+		expect(replyIn(await first)).toEqual({
+			outcome: "answered",
+			selected: [],
+			text: "Here you are.",
+		});
+		// Handed over once: the same question again is a new ask, not that reply again.
+		const again = await askFrom(
+			await agentOf2025(
+				deploy({ budgets: () => budgetsFor("free", { waitMs: 500, keepAliveMs: LAP_MS }) }),
+			),
+			question,
+		);
+		expect(replyIn(again)).toBeNull();
+		const asks = await asksFor(question);
+		expect(asks).toHaveLength(2);
+		expect(asks).toContain(open.id);
+		await agent.close();
+	}, 20_000);
 });

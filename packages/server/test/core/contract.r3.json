@@ -12,6 +12,7 @@
 		"answerBriefing",
 		"answerFollowUp",
 		"askQuestion",
+		"cancelCall",
 		"cancelTask",
 		"createUpload",
 		"erase",

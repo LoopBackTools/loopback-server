@@ -9,6 +9,11 @@ export class Host extends Context.Service<
 		readonly broadcast: (event: ServerEvent) => Effect.Effect<void>;
 		/** Tells every agent waiting on the ask that a reply landed, for it to take. */
 		readonly wake: (askId: string) => Effect.Effect<void>;
+		/**
+		 * Tells every wait of the blocking call `call` names that its caller cancelled it, so it stops:
+		 * `call` is a hash of who called and the name its edge gave the call.
+		 */
+		readonly leave: (call: string) => Effect.Effect<void>;
 		/** How many agents hold a wait on the ask right now. */
 		readonly waiters: (askId: string) => number;
 		/**

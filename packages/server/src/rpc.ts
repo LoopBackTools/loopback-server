@@ -56,8 +56,9 @@ export interface Wait {
 	 * nothing, since a callback into a request whose client has gone may still answer. The runtime
 	 * aborts the request's signal on a client's disconnect only with the `enable_request_signal`
 	 * compatibility flag, or a compatibility date of 2026-11-17 or later, so an edge's Worker needs one
-	 * of them. That they are enough, deployed, is not established, and is being measured. The core
-	 * notes each caller that left in one INFO line, with the ask, the lap and what the callback said.
+	 * of them. A client that cancels the call without leaving, as a 2025-era MCP client does, aborts
+	 * neither, and `progress` goes on answering: it is heard by name instead (`call`). The core notes
+	 * each caller that left in one INFO line, with the ask, the lap and what the callback said.
 	 */
 	readonly progress: (step: number) => Promise<void>;
 	/**
@@ -79,6 +80,20 @@ export interface Wait {
 	 * before the ask was named. Its first lap then finds the caller gone.
 	 */
 	readonly opened?: (named: AskNamed) => void | Promise<void>;
+	/**
+	 * The name the edge gave this blocking call, for a caller that can cancel it on another request
+	 * (`cancelCall`) while staying connected, as an MCP client of the 2025 era does: it sends
+	 * `notifications/cancelled` on a request of its own, and goes on reading the call's response
+	 * stream, so neither of the call's signals ever aborts and `progress` goes on answering. The core
+	 * keeps it under a hash of the caller's actor and this name, so it is unique for the caller only:
+	 * Loopback's edge names a call by the MCP session it gave the client and the call's JSON-RPC id.
+	 *
+	 * A named call's wait stops as soon as the call is cancelled, or as it opens when the cancel came
+	 * first, and leaves the reply for the retry. A reply is handed over only to a call that hasn't been
+	 * cancelled, and a cancel that lands after it was handed over takes it back, undelivered: a client
+	 * that cancelled drops whatever the call answers. A core from before it ignores it.
+	 */
+	readonly call?: string;
 }
 
 import type { OpenMode } from "./core/domain/ask.ts";
@@ -296,6 +311,13 @@ export interface AgentOperations {
 	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals): Promise<TaskView | null>;
 	/** Stops following a task, leaving its ask open; `null` for a task the space does not hold. */
 	cancelTask(caller: Caller, taskId: string, pollMs?: PollIntervals): Promise<TaskView | null>;
+	/**
+	 * The caller cancelled its blocking call named `call` (`Wait.call`) on another request: the
+	 * call's wait stops, and a reply already handed to it goes back, undelivered, so the caller's
+	 * retry with the same arguments rejoins the ask and gets it. Only the caller's own calls are
+	 * reached, and a name no call of theirs has is kept a while, and does nothing. Safe to send again.
+	 */
+	cancelCall(caller: Caller, call: string): Promise<void>;
 	createUpload(caller: Caller, contentType: ImageType): Promise<IssuedUpload>;
 }
 

@@ -512,13 +512,52 @@ export const stopWaiting = Effect.fn("Space.stopWaiting")(
 	Effect.catchTag("AskNotFound", () => Effect.void),
 );
 
-/** Records that the agent was handed the reply at `seq`: a retry no longer collects it. */
+/**
+ * Records that the agent was handed the reply at `seq`: a retry no longer collects it. A blocking
+ * call its edge named hands it over as `call`, a hash of who called and that name, so its cancel can
+ * take the reply back. False, and nothing recorded, when the caller has cancelled that call: then it
+ * isn't handed over at all, and stays for the retry.
+ */
 export const markDelivered = Effect.fn("Space.markDelivered")(function* (
 	askId: string,
 	seq: number,
+	call?: string,
 ) {
 	const store = yield* AskStore;
-	yield* store.markDelivered(askId, seq, yield* now);
+	return yield* store.transaction(
+		Effect.gen(function* () {
+			if (call !== undefined && (yield* store.callCancelled(call))) return false;
+			yield* store.markDelivered(askId, seq, yield* now, call ?? null);
+			return true;
+		}),
+	);
+});
+
+/** Whether the caller cancelled the blocking call `call` names: a hash of who called and its name. */
+export const callCancelled = Effect.fnUntraced(function* (call: string) {
+	const store = yield* AskStore;
+	return yield* store.callCancelled(call);
+});
+
+/**
+ * The caller cancelled a blocking call on another request, as a 2025-era MCP client does, which goes
+ * on reading the call's stream: `call` is a hash of who called and the name its edge gave the call.
+ * Its waits stop at once, a wait it opens after stops as it opens, and a reply already handed to it
+ * goes back, undelivered, for the retry: a client that cancelled drops whatever the call answers.
+ * The cancel is kept for the reattach window, long past any wait it could still reach.
+ */
+export const cancelCall = Effect.fn("Space.cancelCall")(function* (call: string) {
+	const store = yield* AskStore;
+	const host = yield* Host;
+	const at = yield* now;
+	const forgetBefore = new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString();
+	yield* store.transaction(
+		Effect.gen(function* () {
+			yield* store.cancelCall(call, at, forgetBefore);
+			yield* store.takeBack(call);
+		}),
+	);
+	yield* host.leave(call);
 	return null;
 });
 
@@ -598,7 +637,7 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 	if (Option.isSome(cancelled)) return cancelled.value;
 	if (answer !== undefined) {
 		const at = yield* now;
-		if (!answer.delivered) yield* store.markDelivered(askId, answer.seq, at);
+		if (!answer.delivered) yield* store.markDelivered(askId, answer.seq, at, null);
 		// The agent has its reply: it isn't following the ask any more.
 		if (followed(record, at)) {
 			yield* store.followUntil(askId, null);
@@ -834,6 +873,7 @@ export const operations = {
 	answerBriefing,
 	takeReply,
 	markDelivered,
+	cancelCall,
 	followTask,
 	cancelTask,
 	reply,

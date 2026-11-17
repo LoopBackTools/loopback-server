@@ -60,7 +60,8 @@ every time.
   The core it returns passes every argument of every call on: for `askQuestion`, `requestReview`
   and `sendBriefing`, all five, `mode` included, or a refusal of new asks stops nothing that goes
   through it. `CoreRpc` requires each of them in position (`client`, `wait` and `mode`, each
-  possibly `undefined`), so a wrapper that drops one doesn't compile. An outcome of `not_opened`
+  possibly `undefined`), so a wrapper that drops one doesn't compile. It passes `cancelCall` on too,
+  or a cancel that a 2025-era MCP client sends without leaving never reaches the call (see below). An outcome of `not_opened`
   means nothing was opened, so the meter records nothing for it. A meter counts an opened ask
   through the `wait` it passes on, adding an `opened` callback that records the ask and then calls
   the one it was given: the core calls it with the ask's `AskNamed` once the ask is open or
@@ -106,10 +107,38 @@ be handed over, and what the callback said, which names the signal that fired.
 **A deployment needs its edge's Worker to run with the `enable_request_signal` compatibility flag, or
 a compatibility date of 2026-11-17 or later.** Before that date and without the flag, the runtime
 never aborts the request's signal when a client disconnects. The test Worker sets the flag
-(`test/edge/cloudflare.config.ts`). It is needed, not shown to be enough: a deployed edge with the
-flag once failed to hear an agent that had left (2026-11-16), and why is still being measured. So
-check a deployment's handling of a departed agent on a deployed stage, never only locally, where
-workerd also breaks a callback's stub when its client aborts.
+(`test/edge/cloudflare.config.ts`). Check a deployment's handling of a departed agent on a deployed
+stage, never only locally, where workerd also breaks a callback's stub when its client aborts.
+
+### A caller that cancels without leaving
+
+An MCP client of the 2025 era, which is the SDK's default, cancels a tool call without leaving. It
+sends `notifications/cancelled` on a request of its own, and goes on reading the call's response
+stream, dropping whatever the call answers. Neither of the call's signals aborts, and a callback
+into the call answers, so nothing above hears it. The edge serves each request with a server of its
+own, so the cancel never reaches the call's server either.
+
+So the call is named, and its cancel passed on through the core:
+
+- the edge gives each 2025-era client a session as it connects: an `Mcp-Session-Id` on the answer
+  to its `initialize`, which the client names on every request after. The edge keeps nothing of it.
+- each tool call's `Wait` carries `call`, the session and the call's JSON-RPC id.
+- a cancel in that session is passed on as `cancelCall(caller, call)` before it is answered.
+
+The core keeps a call under a hash of the caller's actor and its name, in the caller's space. When
+a call is cancelled, its wait stops at once, or as it opens, if the cancel came first. A reply is
+handed over only to a call that hasn't been cancelled, and a cancel that lands after the handover
+takes the reply back, undelivered. So the retry with the same arguments rejoins the ask and gets
+the reply, whenever the person replied. An agent's move on the ask, answering a follow-up or a
+briefing, shows it had the replies before it, and no cancel takes those back.
+
+A 2026-07-28 client cancels a call by closing its stream, which the signals above hear. A
+2025-era client connected before it was given a session names none, and is served as before.
+
+The live failures that seemed to show the flag wasn't enough (2026-11-16 and 2026-11-17) fit this,
+and reproduce locally. The measuring agent was a 2025-era client that cancelled its call and stayed
+connected, and closed only once the person had replied, so whether the reply was kept turned on a
+race with that close.
 
 ### Refusals
 

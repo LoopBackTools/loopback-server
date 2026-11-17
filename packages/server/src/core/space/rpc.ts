@@ -31,9 +31,20 @@ export interface Caller {
  */
 export const REPLY_FRAME = "reply";
 
-/** Where a Worker opens an agent's wait for the reply to its turn `afterSeq` of an ask. */
-export const waitPath = (askId: string, afterSeq: number) =>
-	`/wait/${encodeURIComponent(askId)}/${afterSeq}`;
+/**
+ * The frame a space sends a wait socket whose blocking call its caller cancelled on another request:
+ * the wait stops, and leaves any reply for the retry.
+ */
+export const LEFT_FRAME = "left";
+
+/**
+ * Where a Worker opens an agent's wait for the reply to its turn `afterSeq` of an ask, for the
+ * blocking call `call` names, when its edge named it: a hash of who called and that name.
+ */
+export const waitPath = (askId: string, afterSeq: number, call?: string) =>
+	`/wait/${encodeURIComponent(askId)}/${afterSeq}${
+		call === undefined ? "" : `?call=${encodeURIComponent(call)}`
+	}`;
 
 /** A deployment's build, from its version metadata binding, if it has one. */
 export const buildOf = (env: unknown): string | undefined => {
@@ -126,6 +137,7 @@ const idempotent: ReadonlySet<OperationName> = new Set<OperationName>([
 	"answerBriefing",
 	"takeReply",
 	"markDelivered",
+	"cancelCall",
 	"followTask",
 	"cancelTask",
 	"get",

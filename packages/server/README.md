@@ -71,8 +71,10 @@ calling `progress` every `keepAliveMs`, and once more before it hands a reply ov
 that rejects means the caller has gone, and the reply stays for its retry, which rejoins the ask.
 Reject once you hear the client go: the request's `signal` aborted, or the response stream
 cancelled. Run the Worker with the `enable_request_signal` compatibility flag, or a compatibility date
-of 2026-11-17 or later: without either, the signal never fires on a disconnect. That is needed, not
-proven enough when deployed, and a callback into a request whose client has gone may still answer.
+of 2026-11-17 or later: without either, the signal never fires on a disconnect. A callback into a
+request whose client has gone may still answer. A client that cancels a call without leaving, as a
+2025-era MCP client does on a request of its own, is heard only by name: give the wait a `call`
+that the cancel can name too, and pass the cancel on with `cancelCall(caller, call)`.
 `opened`, which is optional, is told the ask as soon as it is open, before the call waits.
 `erase(space)` removes a tenant's asks, tickets and images.
 

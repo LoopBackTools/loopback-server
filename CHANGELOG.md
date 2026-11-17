@@ -65,8 +65,25 @@ The three packages share one version.
   throw reach the core.
 - **A deployment needs its edge's Worker to run with the `enable_request_signal` compatibility flag,
   or a compatibility date of 2026-11-17 or later.** Without either, the runtime never aborts a
-  request's signal when its client disconnects. It is needed, not shown to be enough: a deployed edge
-  with the flag once failed to hear an agent that had left, and why is still being measured.
+  request's signal when its client disconnects. A deployed edge with the flag once seemed not to
+  hear an agent that had left (2026-11-16). That fits an agent that never left, and reproduces
+  locally: an MCP client of the 2025 era that cancelled its call on a request of its own, and stayed
+  connected (below).
+- An MCP client of the 2025 era that cancels a tool call while staying connected is heard. Such a
+  client, the SDK's default, sends `notifications/cancelled` on a request of its own, and goes on
+  reading the call's response stream. Neither of the call's signals aborts, and the cancel reaches
+  a server built for its own request, so the call went on waiting. It was handed the person's reply,
+  which the client dropped, and the retry opened a second ask (measured live, 2026-11-17). Now:
+  - the edge gives each 2025-era client a session as it connects, an `Mcp-Session-Id` on the answer
+    to its `initialize`, which the client names on every request after. The edge keeps nothing of
+    it;
+  - each tool call's `Wait` is named by that session and the call's JSON-RPC id (`Wait.call`);
+  - a cancel in that session is passed on to the core (`cancelCall`) before it is answered. A core
+    that can't be told is logged as a warning, and the cancel is answered as before. A caller refused
+    all reaches no core with it.
+
+  A request that names no session, from a client connected before it was given one, is served as
+  before. A 2026-07-28 client cancels a call by closing its stream, which the edge already hears.
 
 ### The core
 
@@ -105,6 +122,24 @@ The three packages share one version.
 - A wait that ends because its caller left is noted in one INFO line: the ask, the lap, whether a
   reply was about to be handed over, and what the caller's callback said, at most 300 characters.
   On Loopback's edge that names the signal that told it. Nothing of the person or their words.
+- `Wait` gains an optional `call`, the name its edge gave the blocking call, and `CoreRpc` gains
+  `cancelCall(caller, call)`: the caller cancelled that call on another request, and stayed
+  connected. Then:
+  - the call's wait stops at once, or as it opens, when the cancel came first;
+  - a reply is handed over only to a call that hasn't been cancelled;
+  - a cancel that lands after the handover takes the reply back, undelivered, since a client that
+    cancelled drops what the call answers.
+
+  The retry with the same arguments then rejoins the ask and gets the reply, whether the person
+  replied within a lap of the cancel, laps after it, or with no one waiting. A call is kept under a
+  hash of the caller's actor and its name, so one person's cancel never reaches another's call, and
+  a cancel is kept for the reattach window. Each one is noted in the INFO line above, as "The caller
+  cancelled the call on another request." An agent's move on an ask, answering a follow-up or a
+  briefing, makes every reply on it the agent's for good: no cancel takes one back. A core from before
+  `call` ignores it. A wrapper of `CoreRpc`, such as a deployment's `meter`, passes `cancelCall` on.
+
+- Spaces gain migration `0008_call_cancellations`: the `call_cancellations` table, and
+  `entries.delivered_to`, the call a reply was handed to.
 
 ### MCP Tasks
 

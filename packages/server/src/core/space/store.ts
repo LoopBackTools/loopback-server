@@ -149,9 +149,30 @@ export class AskStore extends Context.Service<
 		 * given, so replies on a briefing are not passed over for a dismissal that followed them.
 		 */
 		readonly undelivered: (askId: string) => Effect.Effect<Option.Option<EntryRecord>>;
-		readonly markDelivered: (askId: string, seq: number, at: string) => Effect.Effect<void>;
-		/** Marks every human entry on the ask as handed to the agent. */
+		/**
+		 * Marks the entry handed to the agent, by the blocking call `to` names when the caller named it
+		 * (`null` otherwise), so a cancel of that call can take it back.
+		 */
+		readonly markDelivered: (
+			askId: string,
+			seq: number,
+			at: string,
+			to: string | null,
+		) => Effect.Effect<void>;
+		/**
+		 * Marks every human entry on the ask as handed to the agent, which its move on the ask shows it
+		 * had: none can be taken back after.
+		 */
 		readonly markAllDelivered: (askId: string, at: string) => Effect.Effect<void>;
+		/**
+		 * Records that the caller cancelled the blocking call `call` names, and forgets the cancels
+		 * recorded before `forgetBefore`.
+		 */
+		readonly cancelCall: (call: string, at: string, forgetBefore: string) => Effect.Effect<void>;
+		/** Whether the caller cancelled the blocking call `call` names. */
+		readonly callCancelled: (call: string) => Effect.Effect<boolean>;
+		/** Marks every entry handed to the blocking call `call` names as not handed to the agent. */
+		readonly takeBack: (call: string) => Effect.Effect<void>;
 		/** Every open ask, newest first. */
 		readonly open: Effect.Effect<AskRecord[]>;
 		/** Up to `limit` closed asks, newest first, closed before `before` when given. */
@@ -366,16 +387,37 @@ export class AskStore extends Context.Service<
 						Effect.map((found) => Option.fromNullishOr(found[0])),
 					),
 
-				markDelivered: (askId, seq, at) =>
+				markDelivered: (askId, seq, at, to) =>
 					sql`
-						UPDATE entries SET delivered_at = ${at}
+						UPDATE entries SET delivered_at = ${at}, delivered_to = ${to}
 						WHERE ask_id = ${askId} AND seq = ${seq} AND delivered_at IS NULL
 					`.pipe(Effect.asVoid, Effect.orDie),
 
 				markAllDelivered: (askId, at) =>
 					sql`
-						UPDATE entries SET delivered_at = ${at}
-						WHERE ask_id = ${askId} AND author = 'human' AND delivered_at IS NULL
+						UPDATE entries SET delivered_at = COALESCE(delivered_at, ${at}), delivered_to = NULL
+						WHERE ask_id = ${askId} AND author = 'human'
+					`.pipe(Effect.asVoid, Effect.orDie),
+
+				cancelCall: (call, at, forgetBefore) =>
+					Effect.all([
+						sql`DELETE FROM call_cancellations WHERE cancelled_at < ${forgetBefore}`,
+						sql`
+							INSERT OR IGNORE INTO call_cancellations (call, cancelled_at)
+							VALUES (${call}, ${at})
+						`,
+					]).pipe(Effect.asVoid, Effect.orDie),
+
+				callCancelled: (call) =>
+					sql`SELECT 1 FROM call_cancellations WHERE call = ${call}`.pipe(
+						Effect.map((rows) => rows.length > 0),
+						Effect.orDie,
+					),
+
+				takeBack: (call) =>
+					sql`
+						UPDATE entries SET delivered_at = NULL, delivered_to = NULL
+						WHERE delivered_to = ${call}
 					`.pipe(Effect.asVoid, Effect.orDie),
 
 				open: asks(sql<AskRow>`

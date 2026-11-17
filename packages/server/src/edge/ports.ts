@@ -110,7 +110,7 @@ export interface Refusal {
  * The request is the one the runtime handed the edge, whose `signal` is one way the edge hears its
  * caller has gone. The runtime aborts it on a client's disconnect only with the
  * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so a
- * deployment needs one of them. That they are enough, deployed, is not established.
+ * deployment needs one of them.
  */
 export type Admit = (admitted: Admitted, request: Request) => Promise<Refusal | undefined>;
 
@@ -155,7 +155,11 @@ export interface MeterScope extends RequestScope {
  * `opened`, whose throw it lets reach the core: a caller that left as its ask opened still opened
  * it. The runtime aborts the request's signal on a client's disconnect only with the
  * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so a
- * deployment needs one of them. That they are enough, deployed, is not established.
+ * deployment needs one of them.
+ *
+ * A 2025-era MCP client cancels a call without leaving, on a request of its own, which the edge
+ * passes on as `cancelCall`: a meter passes it on too, or the call goes on waiting and is handed a
+ * reply its client drops.
  */
 export type Meter = (core: CoreRpc, scope: MeterScope) => CoreRpc;
 
