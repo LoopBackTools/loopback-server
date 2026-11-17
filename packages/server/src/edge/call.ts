@@ -23,7 +23,8 @@ export interface EdgeCall {
 	 * Aborts when the caller goes: the signal of the request as the runtime handed it to the edge,
 	 * never of one a library rebuilt it into, whose signal follows the runtime's only as that library
 	 * wires it. The runtime aborts it on a client's disconnect only with the `enable_request_signal`
-	 * compatibility flag, or a compatibility date of 2026-11-17 or later.
+	 * compatibility flag, or a compatibility date of 2026-11-17 or later. On MCP the SDK's signal for
+	 * the call is heard too (`waitOn`).
 	 */
 	readonly signal: AbortSignal;
 	/** When the credential that let the caller in runs out, in ms since the epoch: a wait ends before. */

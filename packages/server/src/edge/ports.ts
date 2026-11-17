@@ -107,10 +107,10 @@ export interface Refusal {
  * its method, so an agent polling a task with `tasks/get` is admitted on every poll, a few seconds
  * apart for as long as the task is open: a rate limit allows for that.
  *
- * The request is the one the runtime handed the edge, whose `signal` is how the edge knows its
+ * The request is the one the runtime handed the edge, whose `signal` is one way the edge hears its
  * caller has gone. The runtime aborts it on a client's disconnect only with the
- * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later: a
- * deployment without either can't tell a departed caller, and a reply can go to one.
+ * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so a
+ * deployment needs one of them. That they are enough, deployed, is not established.
  */
 export type Admit = (admitted: Admitted, request: Request) => Promise<Refusal | undefined>;
 
@@ -149,12 +149,13 @@ export interface MeterScope extends RequestScope {
  * it, so slow work goes to `waitUntil`. A call with no wait, a task, returns at once and names its
  * ask in its outcome.
  *
- * The edge's own `progress` and `opened` throw once its request's `signal` has aborted, which is
- * how the core learns the caller has gone and leaves its reply for the retry. So a meter records the
- * ask before it calls the edge's `opened`, whose throw it lets reach the core: a caller that left
- * as its ask opened still opened it. The runtime aborts the signal on a client's disconnect only
- * with the `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or
- * later: a deployment without either can't tell a departed caller, and a reply can go to one.
+ * The edge's own `progress` and `opened` throw once it has heard its caller go, from its request's
+ * `signal` or, on MCP, the SDK's end of the call, which is how the core learns the caller has gone
+ * and leaves its reply for the retry. So a meter records the ask before it calls the edge's
+ * `opened`, whose throw it lets reach the core: a caller that left as its ask opened still opened
+ * it. The runtime aborts the request's signal on a client's disconnect only with the
+ * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so a
+ * deployment needs one of them. That they are enough, deployed, is not established.
  */
 export type Meter = (core: CoreRpc, scope: MeterScope) => CoreRpc;
 

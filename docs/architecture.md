@@ -90,18 +90,26 @@ A blocking call hands the core a `Wait`, built the same way for every route and 
 over. A caller that has gone leaves the reply undelivered, and its retry with the same arguments
 rejoins the ask and gets it.
 
-The edge learns its client has gone only from the `signal` of the request the runtime handed it
-(on MCP too, never a signal the SDK made for the call). Deployed, a callback the core makes into a
-request whose client has left still answers, so its answering proves nothing: `progress` and
-`opened` each throw once the signal has aborted.
+A callback the core makes into a request whose client has left may still answer, so its answering
+proves nothing. `progress` and `opened` each throw `CallerGone` once the edge has heard its client
+go, by either of two signals:
 
-**A deployment must run its edge's Worker with the `enable_request_signal` compatibility flag, or a
-compatibility date of 2026-11-17 or later.** Before that date and without the flag, the runtime
-never aborts the signal when a client disconnects. The edge then can't tell a departed caller, the
-reply goes to no one, and the agent's retry opens a second ask. The test Worker sets the flag
-(`test/edge/cloudflare.config.ts`). Local workerd also breaks a callback's stub when its client
-aborts, which a deployed Worker doesn't, so only a deployed stage shows a deployment without the
-flag failing.
+- the `signal` of the request the runtime handed the edge, on every surface. It catches a client
+  gone before the MCP SDK listens for it, as the SDK's 2025-era server does only once it is built;
+- on MCP, the SDK's signal for the call, which it aborts when it ends the call, as it does once the
+  response stream is cancelled. That is how a runtime stops streaming to a client that has gone,
+  and it leaves the request's signal alone.
+
+The core notes each caller that left in one INFO line: the ask, the lap, whether a reply was about to
+be handed over, and what the callback said, which names the signal that fired.
+
+**A deployment needs its edge's Worker to run with the `enable_request_signal` compatibility flag, or
+a compatibility date of 2026-11-17 or later.** Before that date and without the flag, the runtime
+never aborts the request's signal when a client disconnects. The test Worker sets the flag
+(`test/edge/cloudflare.config.ts`). It is needed, not shown to be enough: a deployed edge with the
+flag once failed to hear an agent that had left (2026-11-16), and why is still being measured. So
+check a deployment's handling of a departed agent on a deployed stage, never only locally, where
+workerd also breaks a callback's stub when its client aborts.
 
 ### Refusals
 

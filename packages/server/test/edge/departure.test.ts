@@ -1,6 +1,6 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, type MockInstance, vi } from "vitest";
 import { budgetsFor, type Meter } from "../../src/edge/index.ts";
 import { CallerGone } from "../../src/edge/wait.ts";
 import type { AskNamed, CoreRpc, Wait } from "../../src/rpc.ts";
@@ -8,11 +8,11 @@ import { TEST_BUDGETS } from "./deployment.ts";
 import { BASE, core, deploy, type Edge, opened, ORIGIN, OWNER, reply, TOKENS } from "./helpers.ts";
 
 /**
- * A deployed edge learns that its client has left only from its request's `signal`: a callback the
- * core makes into a request whose client has gone still answers, so nothing else tells it. These
- * tests call the edge's `fetch` in this isolate, with a request whose signal the test aborts, so the
- * runtime cancels nothing and the core's callbacks into the edge keep answering, as they do
- * deployed. The signal alone decides whether the caller is still there.
+ * An edge learns that its client has left from its request's `signal`, and on MCP also from the
+ * SDK ending the call, as it does when the response stream is cancelled. A callback the core makes
+ * into a request whose client has gone may still answer, so its answering proves nothing. These
+ * tests call the edge's `fetch` in this isolate, so the runtime cancels nothing and the core's
+ * callbacks into the edge keep answering: the departure the test makes alone decides.
  */
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -57,47 +57,49 @@ const mcpReply = (text: string): unknown => {
 	return said === undefined ? undefined : (JSON.parse(said) as { reply: unknown }).reply;
 };
 
-/** An MCP `tools/call` for `ask_question`, in either protocol era, sent with no progress token. */
-const overMcp =
-	(era: "legacy" | "modern"): Surface =>
-	(edge, question, signal) => {
-		const modern = era === "modern";
-		const headers: Record<string, string> = {
-			Authorization: `Bearer ${TOKENS.owner}`,
-			"Content-Type": "application/json",
-			Accept: "application/json, text/event-stream",
-			...(modern
-				? {
-						"MCP-Protocol-Version": "2026-07-28",
-						"Mcp-Method": "tools/call",
-						"Mcp-Name": "ask_question",
-					}
-				: {}),
-		};
-		const params = {
-			name: "ask_question",
-			arguments: { question, project: "edge-test" },
-			...(modern
-				? {
-						_meta: {
-							"io.modelcontextprotocol/protocolVersion": "2026-07-28",
-							"io.modelcontextprotocol/clientInfo": { name: "departure-test", version: "1.0.0" },
-							"io.modelcontextprotocol/clientCapabilities": {},
-						},
-					}
-				: {}),
-		};
-		return send(
-			edge,
-			new Request(`${ORIGIN}/mcp`, {
-				method: "POST",
-				headers,
-				body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }),
-				...(signal === undefined ? {} : { signal }),
-			}),
-			mcpReply,
-		);
+type Era = "legacy" | "modern";
+
+/** An MCP `tools/call` for `ask_question`, in either protocol era, with no progress token. */
+const mcpRequest = (era: Era, question: string, signal?: AbortSignal) => {
+	const modern = era === "modern";
+	const headers: Record<string, string> = {
+		Authorization: `Bearer ${TOKENS.owner}`,
+		"Content-Type": "application/json",
+		Accept: "application/json, text/event-stream",
+		...(modern
+			? {
+					"MCP-Protocol-Version": "2026-07-28",
+					"Mcp-Method": "tools/call",
+					"Mcp-Name": "ask_question",
+				}
+			: {}),
 	};
+	const params = {
+		name: "ask_question",
+		arguments: { question, project: "edge-test" },
+		...(modern
+			? {
+					_meta: {
+						"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+						"io.modelcontextprotocol/clientInfo": { name: "departure-test", version: "1.0.0" },
+						"io.modelcontextprotocol/clientCapabilities": {},
+					},
+				}
+			: {}),
+	};
+	return new Request(`${ORIGIN}/mcp`, {
+		method: "POST",
+		headers,
+		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }),
+		...(signal === undefined ? {} : { signal }),
+	});
+};
+
+/** `ask_question` as an MCP tool call, in either protocol era. */
+const overMcp =
+	(era: Era): Surface =>
+	(edge, question, signal) =>
+		send(edge, mcpRequest(era, question, signal), mcpReply);
 
 /** `PUT /api/v1/agent/questions`. */
 const overHttp: Surface = (edge, question, signal) =>
@@ -111,6 +113,38 @@ const overHttp: Surface = (edge, question, signal) =>
 		}),
 		(text) => (JSON.parse(text) as { reply: unknown }).reply,
 	);
+
+/**
+ * The core's notes that a caller left the wait on `askId`, among the lines a spy on `console.log`
+ * caught: the core runs in this Worker, and logs JSON lines to its console.
+ */
+const departuresIn = (logged: MockInstance<typeof console.log>, askId: string): string[] =>
+	logged.mock.calls
+		.map(([line]) => {
+			try {
+				return JSON.parse(String(line)) as { level?: string; message?: unknown };
+			} catch {
+				return {};
+			}
+		})
+		.filter((line) => line.level === "INFO")
+		.map((line) => String(line.message))
+		.filter((message) => message.includes(`The caller left ask ${askId}`));
+
+/** The retry of `question` hears `said`, and the space holds the one ask `askId` for it. */
+const retryHears = async (ask: Surface, question: string, askId: string, said: string) => {
+	// On a deployment that waits a second at most, so a retry that opened a second ask says so.
+	const again = await ask(
+		deploy({ budgets: () => budgetsFor("free", { waitMs: 1_000, keepAliveMs: 1_000 }) }),
+		question,
+	);
+	expect(again).toEqual({ outcome: "answered", selected: [], text: said });
+	const snapshot = await core().Snapshots_read(OWNER, {});
+	const asked = [...snapshot.body.open, ...snapshot.body.recent].filter(
+		(each) => each.kind === "question" && each.prompt.question === question,
+	);
+	expect(asked.map((each) => each.id)).toEqual([askId]);
+};
 
 describe.each<[string, Surface]>([
 	["over HTTP", overHttp],
@@ -145,6 +179,7 @@ describe.each<[string, Surface]>([
 		expect(TEST_BUDGETS.keepAliveMs).toBe(1_000);
 		const question = `Gone, then answered? ${crypto.randomUUID()}`;
 		const leaving = new AbortController();
+		const logged = vi.spyOn(console, "log");
 		const first = ask(deploy({}), question, leaving.signal);
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.question === question,
@@ -157,18 +192,50 @@ describe.each<[string, Surface]>([
 		// The first call never gets the reply: over HTTP it answers none yet, and over MCP the SDK has
 		// closed the stream of a request whose signal aborted, so it answers nothing.
 		expect((await first) ?? null).toBeNull();
+		await retryHears(ask, question, open.id, "After you left.");
+		// The core notes it, naming the request's signal as what said the caller had gone.
+		const left = departuresIn(logged, open.id);
+		logged.mockRestore();
+		expect(left).toEqual([
+			expect.stringMatching(
+				/at lap 1, as its reply was about to be handed over: The caller has gone: its request's signal aborted/,
+			),
+		]);
+	});
+});
 
-		// On a deployment that waits a second at most, so a retry that opened a second ask says so.
-		const again = await ask(
-			deploy({ budgets: () => budgetsFor("free", { waitMs: 1_000, keepAliveMs: 1_000 }) }),
-			question,
-		);
-		expect(again).toEqual({ outcome: "answered", selected: [], text: "After you left." });
-		const snapshot = await core().Snapshots_read(OWNER, {});
-		const asked = [...snapshot.body.open, ...snapshot.body.recent].filter(
+describe.each<Era>(["legacy", "modern"])("an agent over MCP (%s era)", (era) => {
+	it("whose response stream is cancelled while its request's signal stays quiet leaves the reply for its retry", async () => {
+		// A runtime stops streaming to a client that has gone by cancelling the response's body, which
+		// leaves the request's signal alone: the SDK ends the call, and the edge hears it.
+		expect(TEST_BUDGETS.keepAliveMs).toBe(1_000);
+		const question = `Stream gone, then answered? ${crypto.randomUUID()}`;
+		const logged = vi.spyOn(console, "log");
+		const ctx = createExecutionContext();
+		const request = mcpRequest(era, question);
+		const response = await deploy({}).fetch(request, env, ctx);
+		const body = response.body;
+		if (body === null) throw new Error("The call answered with no stream.");
+		const reader = body.getReader();
+		const reading = reader.read();
+		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.question === question,
 		);
-		expect(asked.map((each) => each.id)).toEqual([open.id]);
+		await reader.cancel();
+		await reading;
+		expect(request.signal.aborted).toBe(false);
+		await pause(100);
+		await reply(open.id, { outcome: "answered", selected: [], text: "After the stream went." });
+		await waitOnExecutionContext(ctx);
+		await retryHears(overMcp(era), question, open.id, "After the stream went.");
+		// The core notes it, naming the SDK's end of the call as what said the caller had gone.
+		const left = departuresIn(logged, open.id);
+		logged.mockRestore();
+		expect(left).toEqual([
+			expect.stringMatching(
+				/at lap 1, as its reply was about to be handed over: The caller has gone: the MCP SDK ended its call/,
+			),
+		]);
 	});
 });
 
@@ -184,6 +251,7 @@ describe("an agent over MCP's 2025 era", () => {
 			},
 		});
 		const question = `Gone before the SDK knew? ${crypto.randomUUID()}`;
+		const logged = vi.spyOn(console, "log");
 		const first = overMcp("legacy")(edge, question, leaving.signal);
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.question === question,
@@ -191,16 +259,14 @@ describe("an agent over MCP's 2025 era", () => {
 		await pause(100);
 		await reply(open.id, { outcome: "answered", selected: [], text: "After you left." });
 		expect((await first) ?? null).toBeNull();
-
-		const again = await overMcp("legacy")(
-			deploy({ budgets: () => budgetsFor("free", { waitMs: 1_000, keepAliveMs: 1_000 }) }),
-			question,
-		);
-		expect(again).toEqual({ outcome: "answered", selected: [], text: "After you left." });
-		const snapshot = await core().Snapshots_read(OWNER, {});
-		const asked = [...snapshot.body.open, ...snapshot.body.recent].filter(
-			(each) => each.kind === "question" && each.prompt.question === question,
-		);
-		expect(asked.map((each) => each.id)).toEqual([open.id]);
+		await retryHears(overMcp("legacy"), question, open.id, "After you left.");
+		// The first lap found it gone, from the request's signal: the SDK's never aborted.
+		const left = departuresIn(logged, open.id);
+		logged.mockRestore();
+		expect(left).toEqual([
+			expect.stringMatching(
+				/at lap 0, while it waited: The caller has gone: its request's signal aborted/,
+			),
+		]);
 	});
 });

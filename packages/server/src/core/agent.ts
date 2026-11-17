@@ -94,8 +94,31 @@ const latestTurn = (ask: Ask): readonly [turn: number, at: string] => {
 	return entry === undefined ? [0, ask.createdAt] : [last + 1, entry.at];
 };
 
-/** The caller's progress callback rejected: its client has gone, and no one is waiting any more. */
-class CallerLeft extends Data.TaggedError("CallerLeft")<{ readonly cause: unknown }> {}
+/**
+ * The caller's progress callback rejected: its client has gone, and no one is waiting any more. It
+ * says at which lap, whether a reply was about to be handed over, and what the callback said.
+ */
+class CallerLeft extends Data.TaggedError("CallerLeft")<{
+	readonly cause: unknown;
+	readonly lap: number;
+	readonly handingOver: boolean;
+}> {}
+
+/** What a callback said as it rejected, for a log line: its message, at most 300 characters. */
+const saidBy = (cause: unknown): string =>
+	(cause instanceof Error ? cause.message : String(cause)).slice(0, 300);
+
+/**
+ * Notes that the caller of a wait left, once, as INFO: a departure, not a fault. It names the ask,
+ * the lap, whether a reply was about to be handed over, and what the caller's callback said, which
+ * on Loopback's edge is what told it the client had gone. Nothing of the person or their words.
+ */
+const noteLeft = (askId: string, left: CallerLeft) =>
+	Effect.logInfo(
+		`The caller left ask ${askId} at lap ${left.lap}, ${
+			left.handingOver ? "as its reply was about to be handed over" : "while it waited"
+		}: ${saidBy(left.cause)}`,
+	);
 
 /** How many times a wait reconnects in a row, its socket dropping each time, before it gives up. */
 const RECONNECTS = 8;
@@ -110,7 +133,7 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  * space moving onto new code, is opened again, after a backoff that grows while it keeps dropping.
  * When a reply lands, the caller is asked once more whether it is still there before the reply is
  * marked delivered, and a caller that has gone, at that or at any lap, stops the wait and leaves the
- * reply for the retry. A call still waiting at `until` answers that there is no reply yet, and the
+ * reply for the retry, noted in one INFO line. A call still waiting at `until` answers that there is no reply yet, and the
  * agent's next call rejoins the ask. The ask was just opened or answered, so one that has vanished
  * is a broken invariant, not an error to report.
  */
@@ -128,13 +151,16 @@ const replyTo = (
 		const spaces = yield* Spaces;
 		let step = 0;
 		let drops = 0;
-		/** Tells the caller the call is alive, which fails `CallerLeft` once it has gone. */
-		const stillThere = () => {
+		/**
+		 * Tells the caller the call is alive, which fails `CallerLeft` once it has gone: as a lap, or
+		 * as the check before a reply is handed over.
+		 */
+		const stillThere = (handingOver: boolean) => {
 			const lap = step;
 			step += 1;
 			return Effect.tryPromise({
 				try: () => wait.progress(lap),
-				catch: (cause) => new CallerLeft({ cause }),
+				catch: (cause) => new CallerLeft({ cause, lap, handingOver }),
 			});
 		};
 		for (;;) {
@@ -144,7 +170,7 @@ const replyTo = (
 					for (;;) {
 						const left = until - Date.now();
 						if (left <= 0) return notYet(tool, about);
-						yield* stillThere();
+						yield* stillThere(false);
 						const said = yield* Effect.timeoutOption(waiter.next, Math.min(wait.keepAliveMs, left));
 						if (Option.isNone(said)) {
 							// A lap with the socket alive: the drops before it are behind us.
@@ -157,7 +183,7 @@ const replyTo = (
 						if (delivery !== null) {
 							// A caller can leave in the middle of a lap. Only one still there is handed the
 							// reply: the reply of one that has gone stays undelivered, for its retry.
-							yield* stillThere();
+							yield* stillThere(true);
 							yield* space.markDelivered(askId, delivery.seq);
 							const outcome: AskOutcome = {
 								outcome: "replied",
@@ -177,7 +203,9 @@ const replyTo = (
 			yield* Effect.sleep(Math.min(100 * 2 ** (drops - 1), 5_000) * (0.5 + Math.random()));
 		}
 	}).pipe(
-		Effect.catchTag("CallerLeft", () => Effect.succeed(notYet(tool, about))),
+		Effect.catchTag("CallerLeft", (left) =>
+			noteLeft(about.askId, left).pipe(Effect.as(notYet(tool, about))),
+		),
 		Effect.catchTag("AskNotFound", Effect.die),
 	);
 

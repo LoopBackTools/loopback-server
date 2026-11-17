@@ -55,17 +55,18 @@ The three packages share one version.
 - The server's `VERSION` is generated from its package.json, and no `dist/package.json` ships.
 - An event ticket escapes `(` and `)` in its workspace, so it is always a valid subprotocol token.
 - Every blocking call's `Wait`, on every route and tool, is built one way (`waitOn`): its `progress`
-  and its `opened` throw `CallerGone` once the incoming request's `signal` has aborted, so the core
-  sees a caller that has gone and leaves its reply for the retry. On MCP the edge reads the request
-  it received, not the signal the SDK makes for the call. Deployed, a callback into a request whose
-  client has gone still answers, so the signal is all the edge has to go on. The edge now always
-  passes an `opened`, so a `meter` records the ask before calling it, and lets its throw reach the
-  core.
-- **A deployment must run its edge's Worker with the `enable_request_signal` compatibility flag, or
-  a compatibility date of 2026-11-17 or later.** Without either, the runtime never aborts a
-  request's signal when its client disconnects: the edge can't tell a departed caller, a reply that
-  lands after the client left is marked delivered to no one, and the agent's retry opens a second
-  ask.
+  and its `opened` throw `CallerGone` once the edge has heard its client go, so the core leaves the
+  reply for the retry. It hears that from the incoming request's `signal`, and on MCP also from the
+  SDK's signal for the call, which aborts when the response stream is cancelled. The request's
+  catches a client gone before the 2025-era SDK listens for it, and the SDK's a stream cancelled
+  while the request's signal stays quiet. A callback into a request whose client has gone may still
+  answer, so its answering proves nothing. The `CallerGone` message names the signal that fired. The
+  edge now always passes an `opened`, so a `meter` records the ask before calling it, and lets its
+  throw reach the core.
+- **A deployment needs its edge's Worker to run with the `enable_request_signal` compatibility flag,
+  or a compatibility date of 2026-11-17 or later.** Without either, the runtime never aborts a
+  request's signal when its client disconnects. It is needed, not shown to be enough: a deployed edge
+  with the flag once failed to hear an agent that had left, and why is still being measured.
 
 ### The core
 
@@ -96,12 +97,14 @@ The three packages share one version.
   caller is still there. A caller that has gone leaves the reply undelivered, so its retry with the
   same arguments rejoins the ask and gets it, rather than opening a second ask. Before, a reply
   landing within a lap of the caller leaving was marked delivered to no one. This holds when the
-  runtime notices the client has gone: it closed its connection, timed out or cancelled, so the
-  request's signal aborts, which needs `enable_request_signal` (see the shared edge). A deployed
-  callback's stub doesn't break when its client leaves, though local workerd's does. A client that
-  drops silently, as a lost network or a sleeping laptop does, still answers `progress`, and its
+  runtime notices the client has gone, and the edge hears it (see the shared edge). A callback's
+  stub may still answer once its client has left, so the edge's own word is what counts. A client
+  that drops silently, as a lost network or a sleeping laptop does, still answers `progress`, and its
   reply is still marked delivered to no one. On MCP, the check is one more progress notification,
   just before the reply, for a client that asked for them.
+- A wait that ends because its caller left is noted in one INFO line: the ask, the lap, whether a
+  reply was about to be handed over, and what the caller's callback said, at most 300 characters.
+  On Loopback's edge that names the signal that told it. Nothing of the person or their words.
 
 ### MCP Tasks
 

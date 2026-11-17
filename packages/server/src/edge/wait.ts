@@ -2,14 +2,33 @@ import type { Wait } from "../rpc.ts";
 import { waitFor } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 
+/** A way the edge hears that its caller has gone: a signal, and what its aborting means. */
+export interface Departure {
+	readonly signal: AbortSignal;
+	/** What the signal's aborting means, for the core's note of the departure: nothing of the caller. */
+	readonly means: string;
+}
+
+/** What an abort's reason says, when it says anything: at most 200 characters. */
+const reasonOf = (reason: unknown): string | undefined => {
+	if (typeof reason === "string") return reason.slice(0, 200);
+	if (typeof reason === "object" && reason !== null && "message" in reason) {
+		const { message } = reason;
+		if (typeof message === "string" && message !== "") return message.slice(0, 200);
+	}
+	return undefined;
+};
+
 /**
  * What a callback says once its caller has gone, to the core that called it: thrown, so the core
- * leaves the reply for the caller's retry.
+ * leaves the reply for the caller's retry. Its message says which departure was heard, and why when
+ * the signal says, which the core notes.
  */
 export class CallerGone extends Error {
 	override readonly name = "CallerGone";
-	constructor() {
-		super("The caller has gone: its request was closed, timed out or cancelled.");
+	constructor(departure: Departure) {
+		const reason = reasonOf(departure.signal.reason);
+		super(`The caller has gone: ${departure.means}${reason === undefined ? "" : ` (${reason})`}.`);
 	}
 }
 
@@ -17,24 +36,31 @@ export class CallerGone extends Error {
  * The wait the edge hands the core for one blocking call, on every surface: as long as the plan
  * allows and the caller's credential lasts, with callbacks that say whether the caller is still there.
  *
- * The edge knows its client has gone only from its request's `signal`. A callback the core makes
- * into a request whose client has left still answers when deployed, so its answering proves nothing:
- * `progress` and `opened` each throw `CallerGone` once the signal has aborted. The core then stops
- * waiting, and a reply that lands is left undelivered, for the caller's retry, which rejoins the ask.
- * Until then `progress` tells the client the call is alive with `tell`, which a surface that says
- * nothing until the reply, as HTTP, leaves out.
+ * The edge hears that its client has gone from its request's `signal`, and from any other departure
+ * the surface gives, as MCP gives the SDK's end of the call. A callback the core makes into a request
+ * whose client has left may still answer, so its answering proves nothing: `progress` and `opened`
+ * each throw `CallerGone` once any of the signals has aborted, the request's checked first. The core
+ * then stops waiting, and a reply that lands is left undelivered, for the caller's retry, which
+ * rejoins the ask. Until then `progress` tells the client the call is alive with `tell`, which a
+ * surface that says nothing until the reply, as HTTP, leaves out.
  *
- * The runtime aborts the signal on a client's disconnect only with the `enable_request_signal`
- * compatibility flag, or a compatibility date of 2026-11-17 or later. A deployment without either
- * can't tell a departed caller, and hands a reply that lands after its client left to no one.
+ * The runtime aborts the request's signal on a client's disconnect only with the
+ * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so a
+ * deployment needs one of them. That it is enough, deployed, is not established: a deployed edge with
+ * the flag once failed to hear an agent that had left (2026-11-16), and why is still being measured.
  */
 export const waitOn = (
 	call: Pick<EdgeCall, "signal" | "budgets" | "expiresAt">,
 	tell: (step: number) => Promise<void> = async () => {},
+	also: readonly Departure[] = [],
 ): Wait => {
-	const { signal } = call;
+	const departures: readonly Departure[] = [
+		{ signal: call.signal, means: "its request's signal aborted" },
+		...also,
+	];
 	const stillThere = () => {
-		if (signal.aborted) throw new CallerGone();
+		const gone = departures.find((departure) => departure.signal.aborted);
+		if (gone !== undefined) throw new CallerGone(gone);
 	};
 	return {
 		budgetMs: waitFor(call.budgets, call.expiresAt),

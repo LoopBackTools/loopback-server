@@ -140,6 +140,19 @@ const warningsIn = (logged: MockInstance<typeof console.log>, about: string) =>
 		.map(([line]) => JSON.parse(String(line)) as { level?: string; message?: unknown })
 		.filter((line) => line.level === "WARN" && JSON.stringify(line).includes(about));
 
+/**
+ * The core's notes that a caller left the wait on `askId`: INFO lines, among those a spy on
+ * `console.log` caught, that name the ask and say its caller left.
+ */
+const departuresIn = (logged: MockInstance<typeof console.log>, askId: string) =>
+	logged.mock.calls
+		.map(([line]) => JSON.parse(String(line)) as { level?: string; message?: unknown })
+		.filter(
+			(line) =>
+				line.level === "INFO" &&
+				JSON.stringify(line.message).includes(`The caller left ask ${askId}`),
+		);
+
 /** Every ask the space holds, open or closed, by id. */
 const asksIn = async (caller: Caller) => {
 	const { body } = await core().Snapshots_read(caller, {});
@@ -801,6 +814,7 @@ describe("a blocking call's caller, through the binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 		// Laps far apart, so no lap finds the caller gone before the reply lands.
 		const leaving = recording(30_000, 20_000);
+		const logged = vi.spyOn(console, "log");
 		const call = core().askQuestion(caller, colour, undefined, leaving.wait, undefined);
 		const askId = await openedIn(caller);
 		await until(() => leaving.laps().length === 1, "told the caller the first lap");
@@ -808,6 +822,12 @@ describe("a blocking call's caller, through the binding", () => {
 		await reply(caller, askId, { outcome: "answered", selected: ["Blue"] });
 		expect(await call).toMatchObject({ outcome: "waiting", askId });
 		expect(await deliveries(caller, askId)).toEqual([null]);
+		// One note, for the measurement: which ask, which lap, at the handover, and what the caller said.
+		const left = departuresIn(logged, askId);
+		logged.mockRestore();
+		expect(left.map((line) => line.message)).toEqual([
+			`The caller left ask ${askId} at lap 1, as its reply was about to be handed over: The agent's client went away.`,
+		]);
 
 		// The agent calls again with the same arguments: it rejoins the ask, and gets the reply.
 		expect(
@@ -819,6 +839,37 @@ describe("a blocking call's caller, through the binding", () => {
 		});
 		expect(await deliveries(caller, askId)).toEqual([expect.any(String)]);
 		expect(await asksIn(caller)).toEqual([askId]);
+	});
+
+	it("notes a caller a lap finds gone, with the lap and what the caller said, and stops waiting", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const leaving = recording(30_000, 200);
+		const logged = vi.spyOn(console, "log");
+		const call = core().askQuestion(caller, colour, undefined, leaving.wait, undefined);
+		const askId = await openedIn(caller);
+		await until(() => leaving.laps().length >= 2, "told the caller two laps");
+		leaving.leave();
+		expect(await call).toMatchObject({ outcome: "waiting", askId });
+		const lap = leaving.laps().length - 1;
+		const left = departuresIn(logged, askId);
+		logged.mockRestore();
+		expect(left.map((line) => line.message)).toEqual([
+			`The caller left ask ${askId} at lap ${lap}, while it waited: The agent's client went away.`,
+		]);
+	});
+
+	it("notes nothing of a caller that stays", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const staying = recording(30_000, 200);
+		const logged = vi.spyOn(console, "log");
+		const call = core().askQuestion(caller, colour, undefined, staying.wait, undefined);
+		const askId = await openedIn(caller);
+		await until(() => staying.laps().length >= 2, "told the caller two laps");
+		await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+		expect(await call).toMatchObject({ outcome: "replied", askId });
+		const left = departuresIn(logged, askId);
+		logged.mockRestore();
+		expect(left).toEqual([]);
 	});
 
 	it("hands a reply to a caller still waiting once it has asked them, and marks it delivered", async () => {

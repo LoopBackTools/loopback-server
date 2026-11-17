@@ -17,7 +17,7 @@ import { type ToolDeps, TasksExtension } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
 import type { Access, Refusal } from "../ports.ts";
 import { incident, notConfigured, retryLater } from "../run.ts";
-import { waitOn } from "../wait.ts";
+import { type Departure, waitOn } from "../wait.ts";
 import { VERSION } from "../generated/version.gen.ts";
 import { TASK_POLICY, taskStoreFor } from "./tasks.ts";
 
@@ -147,8 +147,9 @@ export class LoopbackMcpServer extends McpServer {
  * One `/mcp` request, as the gate let it in: its call, its workspace's core, reached the first time
  * anything serving the request needs it, and why the deployment turned its caller away, from all or
  * from new asks, if it did. The call was built from the request the edge received, so its `signal`
- * is the runtime's: the SDK serves the server a request of its own, a clone on the 2025 era, and
- * gives each call a signal of its own, which follow the runtime's only as the SDK wires them.
+ * is the runtime's. The SDK serves the server a request of its own, a clone on the 2025 era, and
+ * gives each call a signal of its own, which follows the runtime's only as the SDK wires it, and
+ * also aborts when the call's response stream is cancelled.
  */
 interface McpRequest {
 	readonly call: EdgeCall & { readonly access: Access };
@@ -199,9 +200,21 @@ const failedFor =
 	};
 
 /**
- * One tool call, from the request it came in and what the client said with it. Its wait asks the
- * request the edge received whether the caller is still there, never the SDK's signal for the call,
- * and ends before the caller's credential does.
+ * The SDK's end of a tool call, as a departure: it aborts the call's signal when it closes the call,
+ * as it does once the response stream is cancelled, which is how a runtime stops streaming to a
+ * client that has gone without touching the request's signal. A cancellation sent on another request
+ * never reaches a server built for one request, so while the call waits, nothing else aborts it.
+ */
+const sdkEnded = (context: ServerContext): Departure => ({
+	signal: context.mcpReq.signal,
+	means: "the MCP SDK ended its call, as it does once the response stream is cancelled",
+});
+
+/**
+ * One tool call, from the request it came in and what the client said with it. Its wait hears the
+ * caller has gone from either signal: the request the edge received, and the SDK's for the call. The
+ * request's catches a client gone before the SDK listens for it, and the SDK's a response stream
+ * cancelled while the request's stays quiet. It ends before the caller's credential does.
  */
 const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets): AgentCaller => {
 	const { call, core } = request;
@@ -213,7 +226,9 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 		origin: call.origin,
 		inbox: call.inbox,
 		...(client === undefined ? {} : { client }),
-		wait: waitOn({ signal: call.signal, budgets, expiresAt: call.expiresAt }, progressTo(context)),
+		wait: waitOn({ signal: call.signal, budgets, expiresAt: call.expiresAt }, progressTo(context), [
+			sdkEnded(context),
+		]),
 		failed: failedFor(call.requestId),
 	};
 };
