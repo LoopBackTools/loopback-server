@@ -98,9 +98,11 @@ export interface Refusal {
  * still served, so an agent can connect and list its tools, and follow a task it opened before; each
  * tool call that is refused is answered with the refusal's message, which the agent passes on to the
  * person. Every valid call is answered so: one refused first, for malformed arguments or body, an
- * unknown tool or a header mismatch, never reaches admission's answer. A refusal of all is answered
- * before anything reaches the workspace's core. Under a refusal of new asks, a call that would open
- * a new ask reaches the core only to learn so, and opens nothing.
+ * unknown tool or a header mismatch, never reaches admission's answer. Under a refusal of all, no
+ * route or tool call reaches the workspace's core; on MCP, a task followed with `tasks/*` still does,
+ * and so does a 2025-era client's cancel of a call, which opens nothing and only stops a call that
+ * may have begun before the refusal, keeping its reply. Under a refusal of new asks, a call that would
+ * open a new ask reaches the core only to learn so, and opens nothing.
  *
  * It is handed the live `Request`. Read its URL and headers, never its body: the route reads the
  * body after admission, and a body read here is gone. It runs for every request to `/mcp`, whatever

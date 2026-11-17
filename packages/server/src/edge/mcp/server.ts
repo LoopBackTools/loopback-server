@@ -274,7 +274,8 @@ const INLINE: typeof TASK_POLICY = { ...TASK_POLICY, decide: () => "inline" };
  * A caller the deployment turned away is served the same server, so its agent connects, lists the
  * same tools and follows the tasks it opened before. A refusal of all answers each valid tool call
  * with the refusal's message, exactly, before its handler or the task policy runs, so it opens no
- * ask and reaches no core. A refusal of new asks is answered so only by a call that would open a
+ * ask and reaches no core. Its client's cancels still reach the core, passed on before this server
+ * is built (`servingSessions`). A refusal of new asks is answered so only by a call that would open a
  * new ask, which its handler learns from the core, asked only to continue, and never as a task:
  * a call that rejoins its ask, or revises a review the person asked changes on, and every other
  * tool, are served as for any caller, so a conversation already started carries on. The message is

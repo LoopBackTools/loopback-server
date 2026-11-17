@@ -28,8 +28,9 @@ The three packages share one version.
 - The public documents (`/api/v1/openapi.json`, `/llms.txt` and the protected resource metadata)
   carry `Cache-Control: public, max-age=300`. Every other response is `no-store`.
 - `admit` turns a caller away with a structured `Refusal`. A route answers it at its status. On
-  MCP the agent is still served `initialize`, `tools/list` and `tasks/*`, and each tool call is
-  answered with the refusal's message.
+  MCP the agent is still served `initialize`, `tools/list` and `tasks/*`, each tool call is
+  answered with the refusal's message, and a 2025-era client's cancel of a call is still passed on
+  to the core (see the shared edge's cancels below).
 - A `Refusal` has a `kind`: `"all"`, which a refusal without one is, or `"new asks"`, which refuses
   only a call that would open a new ask, through `ask_question`, `request_review` or
   `send_briefing`, as tools or as their routes, and never answers them with a task. Those calls

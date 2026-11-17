@@ -159,7 +159,11 @@ its status, and `Retry-After` when it has `retryAfterSeconds`. On MCP the reques
 so an agent can connect, list its tools and follow a task it opened before, and a refused tool call
 is answered with the refusal's message as a tool error.
 
-- `"all"` refuses every route, before it runs, and every tool call. None reaches the core.
+- `"all"` refuses every route, before it runs, and every tool call. None of them reaches the core.
+  What MCP still serves does: `tasks/*` follows a task opened before the refusal, and a 2025-era
+  client's cancel of a call is passed on to the core, since it opens nothing and only stops a call
+  that may have begun before the refusal, keeping its reply (see "A caller that cancels without
+  leaving").
 - `"new asks"` refuses only a call that would open a new ask, through `ask_question`,
   `request_review` or `send_briefing`, as tools or as their routes (`PUT /api/v1/agent/questions`,
   `/reviews` and `/briefings`). Each such call is served, its arguments or body read and checked,
