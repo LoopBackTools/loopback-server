@@ -8,15 +8,16 @@ import {
 	type ToolCallback,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import type { CoreRpc, Wait } from "../../rpc.ts";
+import type { CoreRpc } from "../../rpc.ts";
 import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "../agent.ts";
-import { type Budgets, waitFor } from "../budgets.ts";
+import type { Budgets } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
 import { registerTools, type ToolCall } from "../generated/mcp.gen.ts";
 import { type ToolDeps, TasksExtension } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
 import type { Access, Refusal } from "../ports.ts";
 import { incident, notConfigured, retryLater } from "../run.ts";
+import { waitOn } from "../wait.ts";
 import { VERSION } from "../generated/version.gen.ts";
 import { TASK_POLICY, taskStoreFor } from "./tasks.ts";
 
@@ -145,7 +146,9 @@ export class LoopbackMcpServer extends McpServer {
 /**
  * One `/mcp` request, as the gate let it in: its call, its workspace's core, reached the first time
  * anything serving the request needs it, and why the deployment turned its caller away, from all or
- * from new asks, if it did.
+ * from new asks, if it did. The call was built from the request the edge received, so its `signal`
+ * is the runtime's: the SDK serves the server a request of its own, a clone on the 2025 era, and
+ * gives each call a signal of its own, which follow the runtime's only as the SDK wires them.
  */
 interface McpRequest {
 	readonly call: EdgeCall & { readonly access: Access };
@@ -169,24 +172,19 @@ const clientOf = (context: ServerContext): string | undefined => {
 };
 
 /**
- * How long a tool call waits for the person, and how the core tells its client it is alive: a
- * progress notification every lap, which keeps the client's idle timer from giving up on a long wait.
- * The wait ends before the caller's credential does. Once the client has gone, the next lap rejects,
- * and the core stops waiting.
+ * How the core tells a tool call's client it is alive while it waits: a progress notification every
+ * lap, to a client that asked for them, which keeps its idle timer from giving up on a long wait.
  */
-const waitOf = (context: ServerContext, budgets: Budgets, expiresAt: number): Wait => ({
-	budgetMs: waitFor(budgets, expiresAt),
-	keepAliveMs: budgets.keepAliveMs,
-	progress: async (step) => {
-		if (context.mcpReq.signal.aborted) throw new Error("The agent stopped waiting.");
+const progressTo =
+	(context: ServerContext) =>
+	async (step: number): Promise<void> => {
 		const progressToken = context.mcpReq._meta?.progressToken;
 		if (progressToken === undefined) return;
 		await context.mcpReq.notify({
 			method: "notifications/progress",
 			params: { progressToken, progress: step, message: "Waiting for the person to reply" },
 		});
-	},
-});
+	};
 
 /**
  * A call that failed tells the agent what to do when a setting is the cause, or when the workspace's
@@ -200,7 +198,11 @@ const failedFor =
 		throw new Error(told === undefined ? incident(error, requestId) : told.message);
 	};
 
-/** One tool call, from the request it came in and what the client said with it. */
+/**
+ * One tool call, from the request it came in and what the client said with it. Its wait asks the
+ * request the edge received whether the caller is still there, never the SDK's signal for the call,
+ * and ends before the caller's credential does.
+ */
 const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets): AgentCaller => {
 	const { call, core } = request;
 	const client = clientOf(context);
@@ -211,7 +213,7 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 		origin: call.origin,
 		inbox: call.inbox,
 		...(client === undefined ? {} : { client }),
-		wait: waitOf(context, budgets, call.expiresAt),
+		wait: waitOn({ signal: call.signal, budgets, expiresAt: call.expiresAt }, progressTo(context)),
 		failed: failedFor(call.requestId),
 	};
 };
@@ -313,6 +315,7 @@ export const makeMcp = (budgets: Budgets) => {
 		// Always stream, so a long wait starts its response at once and keep-alive frames flow.
 		{ responseMode: "sse", keepAliveMs: budgets.keepAliveMs },
 	);
+	// `call` is `request`'s, built from the request as the runtime handed it to the edge.
 	return (
 		request: Request,
 		call: EdgeCall & { readonly access: Access },

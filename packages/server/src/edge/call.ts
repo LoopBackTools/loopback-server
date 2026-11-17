@@ -19,7 +19,12 @@ export interface EdgeCall {
 	readonly core: (workspace: string) => Promise<CoreRpc>;
 	/** The edge's own origin, which the inbox and upload addresses are on. */
 	readonly origin: string;
-	/** Aborts when the caller goes. */
+	/**
+	 * Aborts when the caller goes: the signal of the request as the runtime handed it to the edge,
+	 * never of one a library rebuilt it into, whose signal follows the runtime's only as that library
+	 * wires it. The runtime aborts it on a client's disconnect only with the `enable_request_signal`
+	 * compatibility flag, or a compatibility date of 2026-11-17 or later.
+	 */
 	readonly signal: AbortSignal;
 	/** When the credential that let the caller in runs out, in ms since the epoch: a wait ends before. */
 	readonly expiresAt: number;

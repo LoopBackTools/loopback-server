@@ -1,12 +1,12 @@
 import type { CoreRpc } from "../rpc.ts";
 import { wrapTicket } from "./addresses.ts";
 import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "./agent.ts";
-import { waitFor } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 import type { Operations } from "./generated/app.gen.ts";
 import type { Access } from "./ports.ts";
 import { problem, Refused } from "./problems.ts";
 import { noCore } from "./run.ts";
+import { waitOn } from "./wait.ts";
 
 /** Where the gate opened a gated operation's call, which it always has. */
 const accessOf = (call: EdgeCall): Access => {
@@ -25,21 +25,15 @@ const coreOf = (call: EdgeCall): Promise<CoreRpc> => call.core(accessOf(call).wo
  */
 const agentOf = (call: EdgeCall): AgentCaller => {
 	const access = accessOf(call);
-	const { signal, refusedNewAsks: refused } = call;
+	const { refusedNewAsks: refused } = call;
 	return {
 		access,
 		caller: call.caller,
 		core: coreOnFirstUse(() => call.core(access.workspace)),
 		origin: call.origin,
 		inbox: call.inbox,
-		wait: {
-			budgetMs: waitFor(call.budgets, call.expiresAt),
-			keepAliveMs: call.budgets.keepAliveMs,
-			// An HTTP caller hears nothing until the reply; it is only asked whether it is still there.
-			progress: async () => {
-				if (signal.aborted) throw new Error("The caller stopped waiting.");
-			},
-		},
+		// An HTTP caller hears nothing until the reply: its wait only says whether it is still there.
+		wait: waitOn(call),
 		failed: (error) => {
 			throw error;
 		},

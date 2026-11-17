@@ -37,6 +37,7 @@ export default defineConfig({
 					include: [
 						"test/edge/admit.test.ts",
 						"test/edge/cors.test.ts",
+						"test/edge/departure.test.ts",
 						"test/edge/http.test.ts",
 						"test/edge/mcp.test.ts",
 						"test/edge/nocore.test.ts",
@@ -59,6 +60,7 @@ export default defineConfig({
 					exclude: [
 						"test/edge/admit.test.ts",
 						"test/edge/cors.test.ts",
+						"test/edge/departure.test.ts",
 						"test/edge/gates.test.ts",
 						"test/edge/http.test.ts",
 						"test/edge/mcp.test.ts",

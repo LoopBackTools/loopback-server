@@ -106,6 +106,11 @@ export interface Refusal {
  * body after admission, and a body read here is gone. It runs for every request to `/mcp`, whatever
  * its method, so an agent polling a task with `tasks/get` is admitted on every poll, a few seconds
  * apart for as long as the task is open: a rate limit allows for that.
+ *
+ * The request is the one the runtime handed the edge, whose `signal` is how the edge knows its
+ * caller has gone. The runtime aborts it on a client's disconnect only with the
+ * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later: a
+ * deployment without either can't tell a departed caller, and a reply can go to one.
  */
 export type Admit = (admitted: Admitted, request: Request) => Promise<Refusal | undefined>;
 
@@ -138,11 +143,18 @@ export interface MeterScope extends RequestScope {
  * A meter counts an opened ask through the wait it passes on, not the call's return. A blocking call
  * returns only when the person replies or its wait runs out, and a client that leaves before then
  * can end the request, and the meter's await with it. So the meter passes on the edge's `wait` with
- * an `opened` of its own, which calls any `opened` the wait had and records the `AskNamed`: the
+ * an `opened` of its own, which records the `AskNamed` and then calls any `opened` the wait had: the
  * core calls it once the ask is open, or rejoined by a retried call, before it waits. The core waits
  * for it for at most a lap (`keepAliveMs`), within the call's budget, and then carries on without
  * it, so slow work goes to `waitUntil`. A call with no wait, a task, returns at once and names its
  * ask in its outcome.
+ *
+ * The edge's own `progress` and `opened` throw once its request's `signal` has aborted, which is
+ * how the core learns the caller has gone and leaves its reply for the retry. So a meter records the
+ * ask before it calls the edge's `opened`, whose throw it lets reach the core: a caller that left
+ * as its ask opened still opened it. The runtime aborts the signal on a client's disconnect only
+ * with the `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or
+ * later: a deployment without either can't tell a departed caller, and a reply can go to one.
  */
 export type Meter = (core: CoreRpc, scope: MeterScope) => CoreRpc;
 

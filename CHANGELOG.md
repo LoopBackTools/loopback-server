@@ -54,6 +54,18 @@ The three packages share one version.
 - `rpcOf` types a core Worker's binding as `CoreRpc`, for a `cores` port.
 - The server's `VERSION` is generated from its package.json, and no `dist/package.json` ships.
 - An event ticket escapes `(` and `)` in its workspace, so it is always a valid subprotocol token.
+- Every blocking call's `Wait`, on every route and tool, is built one way (`waitOn`): its `progress`
+  and its `opened` throw `CallerGone` once the incoming request's `signal` has aborted, so the core
+  sees a caller that has gone and leaves its reply for the retry. On MCP the edge reads the request
+  it received, not the signal the SDK makes for the call. Deployed, a callback into a request whose
+  client has gone still answers, so the signal is all the edge has to go on. The edge now always
+  passes an `opened`, so a `meter` records the ask before calling it, and lets its throw reach the
+  core.
+- **A deployment must run its edge's Worker with the `enable_request_signal` compatibility flag, or
+  a compatibility date of 2026-11-17 or later.** Without either, the runtime never aborts a
+  request's signal when its client disconnects: the edge can't tell a departed caller, a reply that
+  lands after the client left is marked delivered to no one, and the agent's retry opens a second
+  ask.
 
 ### The core
 
@@ -85,10 +97,11 @@ The three packages share one version.
   same arguments rejoins the ask and gets it, rather than opening a second ask. Before, a reply
   landing within a lap of the caller leaving was marked delivered to no one. This holds when the
   runtime notices the client has gone: it closed its connection, timed out or cancelled, so the
-  request's signal aborts or the callback's stub breaks. A client that drops silently, as a lost
-  network or a sleeping laptop does, still answers `progress`, and its reply is still marked
-  delivered to no one. On MCP, the check is one more progress notification, just before the reply,
-  for a client that asked for them.
+  request's signal aborts, which needs `enable_request_signal` (see the shared edge). A deployed
+  callback's stub doesn't break when its client leaves, though local workerd's does. A client that
+  drops silently, as a lost network or a sleeping laptop does, still answers `progress`, and its
+  reply is still marked delivered to no one. On MCP, the check is one more progress notification,
+  just before the reply, for a client that asked for them.
 
 ### MCP Tasks
 

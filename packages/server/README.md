@@ -69,6 +69,9 @@ Every call takes the caller first, `{ space, actor: { id, name? } }`, which the 
 established: the core has no gate of its own. A blocking call waits as long as its `Wait` allows,
 calling `progress` every `keepAliveMs`, and once more before it hands a reply over; a `progress`
 that rejects means the caller has gone, and the reply stays for its retry, which rejoins the ask.
+Reject once the request's `signal` has aborted, and run the Worker with the `enable_request_signal`
+compatibility flag, or a compatibility date of 2026-11-17 or later: without either, the signal never
+fires on a disconnect, and a callback into a request whose client has gone still answers.
 `opened`, which is optional, is told the ask as soon as it is open, before the call waits.
 `erase(space)` removes a tenant's asks, tickets and images.
 

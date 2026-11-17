@@ -62,10 +62,12 @@ every time.
   through it. `CoreRpc` requires each of them in position (`client`, `wait` and `mode`, each
   possibly `undefined`), so a wrapper that drops one doesn't compile. An outcome of `not_opened`
   means nothing was opened, so the meter records nothing for it. A meter counts an opened ask
-  through the `wait` it passes on, adding an `opened` callback (and calling any it was given): the
-  core calls it with the ask's `AskNamed` once the ask is open or rejoined, before it waits, so the
-  count doesn't hang on a blocking call's return, which a client that leaves can stop. A call with
-  no wait returns at once, naming its ask.
+  through the `wait` it passes on, adding an `opened` callback that records the ask and then calls
+  the one it was given: the core calls it with the ask's `AskNamed` once the ask is open or
+  rejoined, before it waits, so the count doesn't hang on a blocking call's return, which a client
+  that leaves can stop. The edge's own `opened` throws once its caller has gone (see below), so a
+  meter records first and lets that throw reach the core. A call with no wait returns at once,
+  naming its ask.
 - `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
 - `inbox`: `url(link)` says where a person finds a space or one of its asks, and `home(origin)`
   where their inbox opens, which `/llms.txt` tells agents. `APP_INBOX` is the inbox
@@ -80,6 +82,26 @@ every time.
 
 A workspace names the core that holds it. A space is where its asks live. Every gate in this
 repository sets the workspace to the space.
+
+### A caller that has gone
+
+A blocking call hands the core a `Wait`, built the same way for every route and tool (`waitOn`, in
+`src/edge/wait.ts`). The core calls its `progress` every lap, and once more before it hands a reply
+over. A caller that has gone leaves the reply undelivered, and its retry with the same arguments
+rejoins the ask and gets it.
+
+The edge learns its client has gone only from the `signal` of the request the runtime handed it
+(on MCP too, never a signal the SDK made for the call). Deployed, a callback the core makes into a
+request whose client has left still answers, so its answering proves nothing: `progress` and
+`opened` each throw once the signal has aborted.
+
+**A deployment must run its edge's Worker with the `enable_request_signal` compatibility flag, or a
+compatibility date of 2026-11-17 or later.** Before that date and without the flag, the runtime
+never aborts the signal when a client disconnects. The edge then can't tell a departed caller, the
+reply goes to no one, and the agent's retry opens a second ask. The test Worker sets the flag
+(`test/edge/cloudflare.config.ts`). Local workerd also breaks a callback's stub when its client
+aborts, which a deployed Worker doesn't, so only a deployed stage shows a deployment without the
+flag failing.
 
 ### Refusals
 

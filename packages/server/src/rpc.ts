@@ -50,6 +50,13 @@ export interface Wait {
 	 * caller the edge knows has gone, whose request was closed, timed out or cancelled. A client that
 	 * drops silently, as a lost network or a sleeping laptop does, still looks there, and is handed
 	 * the reply.
+	 *
+	 * The edge knows only from its request's `signal`, so it rejects once that has aborted. Its
+	 * answering proves nothing: deployed, a callback into a request whose client has gone still
+	 * answers. The runtime aborts the signal on a client's disconnect only with the
+	 * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so
+	 * an edge's Worker must run with one of them. Without, it can't tell a caller that has gone, and
+	 * a reply that lands after its client left is handed to no one.
 	 */
 	readonly progress: (step: number) => Promise<void>;
 	/**
@@ -66,6 +73,9 @@ export interface Wait {
 	 * still running then is logged, and runs on while the call waits without it. Throwing or rejecting
 	 * is logged and ignored: it never fails the call, and the ask is open whatever it says. A core from
 	 * before it never calls it.
+	 *
+	 * The edge's own throws once its request's `signal` has aborted, as its `progress` does: its
+	 * caller left before the ask was named. Its first lap then finds the caller gone.
 	 */
 	readonly opened?: (named: AskNamed) => void | Promise<void>;
 }
