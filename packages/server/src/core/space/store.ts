@@ -161,6 +161,16 @@ const underNewId = <A extends { readonly id: string }>(
 	});
 
 /**
+ * What an agent's move made of what an ask shows, as the store keeps it with the move: what it
+ * shows, at which version, and what blocks the agent.
+ */
+export interface Revision {
+	readonly prompt: AskRecord["prompt"];
+	readonly version: number;
+	readonly blocking: string | null;
+}
+
+/**
  * Persistence for asks and their threads. Storage failing is a defect, not an error to handle.
  *
  * Every ask and entry is stamped with the revision of the contract it was written at. An ask's is the
@@ -201,7 +211,8 @@ export class AskStore extends Context.Service<
 		 * One turn's write to the ask: appends the entries of `turn` to its thread and sets its
 		 * status, as one update of the ask's row. `state` and `sort_at`, which the inbox's index
 		 * holds, are written only when the status becomes `closed`, so a turn that leaves the ask
-		 * open writes the row alone. `waited` stamps `last_waited_at` in the same write.
+		 * open writes the row alone. `waited` stamps `last_waited_at` in the same write, and
+		 * `revision`, what an agent's move made of what the ask shows, is kept in it too.
 		 */
 		readonly move: (
 			askId: string,
@@ -209,6 +220,7 @@ export class AskStore extends Context.Service<
 			status: AskStatus,
 			at: string,
 			waited: boolean,
+			revision?: Revision,
 		) => Effect.Effect<EntryRecord[]>;
 		/**
 		 * The oldest human entry not yet handed to an agent: replies reach it in the order they were
@@ -442,7 +454,7 @@ export class AskStore extends Context.Service<
 								),
 							),
 
-				move: (askId, turn, status, at, waited) =>
+				move: (askId, turn, status, at, waited, revision) =>
 					Effect.gen(function* () {
 						const [row] = yield* sql<{ readonly last: number }>`
 							SELECT COALESCE(MAX(seq), 0) AS last FROM entries WHERE ask_id = ${askId}
@@ -470,6 +482,11 @@ export class AskStore extends Context.Service<
 								revision = MAX(revision, ${REVISION})
 								${closing ? sql`, closed_at = ${at}, state = 1, sort_at = ${Date.parse(at)}` : sql``}
 								${waited ? sql`, last_waited_at = ${at}` : sql``}
+								${
+									revision === undefined
+										? sql``
+										: sql`, prompt = ${JSON.stringify(revision.prompt)}, version = ${revision.version}, blocking = ${revision.blocking}`
+								}
 							WHERE id = ${askId}
 						`;
 						return moved;

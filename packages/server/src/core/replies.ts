@@ -25,7 +25,7 @@ export type Tool =
 	| "ask_question"
 	| "request_review"
 	| "send_briefing"
-	| "answer_follow_up"
+	| "update_ask"
 	| "answer_briefing";
 
 /** What a background task says while it waits. */
@@ -129,17 +129,46 @@ const respondedOn = (briefing: BriefingAsk, seq: number, reply: Responded): stri
 	].join("\n");
 };
 
+/** What the agent is told when its wait ends because it closed the ask itself. */
+export const YOU_CLOSED_IT = "You closed it.";
+
 /**
- * What the person's reply at thread entry `seq` says, for the agent. The ask is read as it stood when
- * the reply landed, so the same reply reads the same, byte for byte, however often it is asked for.
+ * The ask as it stood when thread entry `seq` landed: at the version it was at then, showing what
+ * it showed then. A move that changed it since keeps the version it replaced in its entry.
+ */
+const asItStood = (ask: Ask, seq: number): Ask => {
+	for (const entry of ask.thread.slice(seq)) {
+		if (entry.author !== "agent" || entry.revised === undefined) continue;
+		const { revised } = entry;
+		if (ask.kind === "question" && revised.kind === "question") {
+			return { ...ask, version: revised.version, prompt: revised.prompt };
+		}
+		if (ask.kind === "review" && revised.kind === "review") {
+			return { ...ask, version: revised.version, prompt: revised.prompt };
+		}
+		throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a ${revised.kind}'s version.`);
+	}
+	return ask;
+};
+
+/** What the agent may change in the same call as its answer to what the person asked back. */
+const changeable = (ask: Ask): string => (ask.kind === "question" ? "the options" : "the content");
+
+/**
+ * What ended the agent's wait at thread entry `seq`, for the agent: the person's reply, or the
+ * agent's own close of the ask. The ask is read as it stood when the reply landed, at the version it
+ * was at then, so the same reply reads the same, byte for byte, however often it is asked for, and
+ * however the ask was changed since.
  *
  * Every review is in its first round: a revision is a review of its own.
  */
-export const describeReply = (ask: Ask, seq: number): string => {
-	const entry = ask.thread[seq - 1];
+export const describeReply = (asked: Ask, seq: number): string => {
+	const entry = asked.thread[seq - 1];
+	if (entry?.author === "agent" && entry.closed !== undefined) return YOU_CLOSED_IT;
 	if (entry?.author !== "human") {
-		throw new Error(`Entry ${seq} of ask ${ask.id} is not a reply from the person.`);
+		throw new Error(`Entry ${seq} of ask ${asked.id} is not a reply from the person.`);
 	}
+	const ask = asItStood(asked, seq);
 	const { reply } = entry;
 	switch (reply.outcome) {
 		case "answered":
@@ -161,7 +190,7 @@ export const describeReply = (ask: Ask, seq: number): string => {
 		case "follow_up":
 			return [
 				`They asked back on ${named(ask)}: ${reply.question}`,
-				`Next: answer_follow_up (askId "${ask.id}") with your answer.`,
+				`Next: update_ask (askId "${ask.id}") with your answer in message. You can change ${changeable(ask)} in the same call.`,
 			].join("\n");
 		case "dismissed":
 			return `Dismissed: ${named(ask)}. Carry on with your best judgement, or ask differently.`;
@@ -174,6 +203,31 @@ export const describeReply = (ask: Ask, seq: number): string => {
 			return respondedOn(ask, seq, reply);
 	}
 };
+
+/** Where the reply to an ask the agent changed on the person's move reaches it. */
+const STILL_COMING = "Their reply reaches you through the call that opened it.";
+
+/**
+ * What the agent's move on the person's move at thread entry `turn` did, for the agent, in one
+ * line: the version a change made, or the message it sent, and that the person's reply still comes
+ * as it would have. Read from the move as recorded, so a retry of it reads the same.
+ */
+export const describeChange = (ask: Ask, turn: number): string => {
+	const entry = ask.thread[turn - 1];
+	if (entry?.author !== "agent") {
+		throw new Error(`Entry ${turn} of ask ${ask.id} is not the agent's move.`);
+	}
+	const did =
+		entry.revised !== undefined
+			? `Changed ${named(ask)}, now version ${entry.revised.version + 1}.`
+			: entry.message !== undefined
+				? `Sent your message on ${named(ask)}.`
+				: `Changed ${named(ask)}.`;
+	return `${did} ${STILL_COMING}`;
+};
+
+/** What the agent is told when it closes an ask. */
+export const describeClose = (ask: Ask): string => `Closed ${named(ask)}.`;
 
 /**
  * What a call that waited its whole budget answers: no reply yet, and how to keep waiting. Calling

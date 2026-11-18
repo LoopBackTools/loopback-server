@@ -5,15 +5,16 @@ import type {
 	AskPage,
 	BriefingAnswerInput,
 	BriefingInput,
+	CloseAskInput,
 	EventTicket,
 	Feed,
-	FollowUpInput,
 	ImageType,
 	Problem,
 	QuestionInput,
 	Reply,
 	ReviewInput,
 	Snapshot,
+	UpdateAskInput,
 	UploadReceipt,
 	Role,
 	Whoami,
@@ -212,10 +213,13 @@ export const operationsOf = (core: InboxOperations): InboxOperations => ({
 	Uploads_store: (caller, input) => core.Uploads_store(caller, input),
 });
 
-/** A reply as the agent receives it: the contract's reply, and what it means in words. */
+/**
+ * A reply as the agent receives it: the contract's reply, and what it means in words. The reply is
+ * `null` when what ended the agent's wait was its own close of the ask, which the words say.
+ */
 export interface Replied {
 	readonly askId: string;
-	readonly reply: Reply;
+	readonly reply: Reply | null;
 	readonly message: string;
 }
 
@@ -242,6 +246,11 @@ export type AskOutcome =
 	| ({ readonly outcome: "replied" } & Replied & AskNamed)
 	/** The wait ran out, or its caller went: calling again with the same input rejoins the ask. */
 	| ({ readonly outcome: "waiting"; readonly message: string } & AskNamed)
+	/**
+	 * A move that brings no reply: a change on the person's move, whose reply still reaches the call
+	 * already waiting for it, or a close. What it did, in words.
+	 */
+	| ({ readonly outcome: "done"; readonly message: string } & AskNamed)
 	/**
 	 * The space would not take it, and says why, with the status and problem code the contract
 	 * answers a refused agent operation with: 404 for no such ask, 409 for an ask that is closed or
@@ -284,9 +293,10 @@ export interface IssuedUpload {
 }
 
 /**
- * What an agent does: open an ask, answer the person, follow and cancel its tasks, and upload
- * images. Each operation that brings a reply takes a `Wait` to block for it, and without one starts
- * a task. Every message is the wording agents are given, the same through every edge.
+ * What an agent does: open an ask, make its next move on one or close it, follow and cancel its
+ * tasks, and upload images. Each operation that brings a reply takes a `Wait` to block for it, and
+ * without one starts a task. Every message is the wording agents are given, the same through every
+ * edge.
  *
  * The three that open an ask take a `mode`: `undefined` or `"open"` opens. With `"continue"`, for a
  * caller its edge has refused new asks, a call only carries on what is started: it rejoins its ask,
@@ -320,7 +330,14 @@ export interface AgentOperations {
 		wait: Wait | undefined,
 		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
-	answerFollowUp(caller: Caller, input: FollowUpInput, wait?: Wait): Promise<AskOutcome>;
+	/**
+	 * The agent's next move on an ask it opened. One that hands the move back to the person brings
+	 * their reply, waited on when a wait is given and otherwise started as a task; one on the
+	 * person's move is `done` at once. A retried move rejoins the move it repeats.
+	 */
+	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait): Promise<AskOutcome>;
+	/** Closes an ask the agent opened, `done` at once; a task or call following it hears it closed. */
+	closeAsk(caller: Caller, input: CloseAskInput): Promise<AskOutcome>;
 	answerBriefing(caller: Caller, input: BriefingAnswerInput, wait?: Wait): Promise<AskOutcome>;
 	/** One poll of a task, `null` for a task the caller's space does not hold. */
 	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals): Promise<TaskView | null>;

@@ -138,6 +138,26 @@ at revision 4 only. Started here:
   page (by its `Loopback-Revision`), and a call from a Worker on older code. Their one question is
   `questions[0]`, and an answer is the answer to question `1`, on version 1.
 - `project`'s description on every opening tool is one line.
+- `update_ask` replaces `answer_follow_up`: the agent's own next move on an ask it opened
+  (`PUT /api/v1/agent/moves`, `UpdateAskInput`). On its own move, after the person asked something
+  back, it answers in `message` and hands the move back, and its reply comes as an opening's does,
+  waited on or as a task. On the person's move it changes the ask (a question's `questions` and
+  `context`, a review's `title`, `summary` and `content`, and `blocking`, which `""` clears) and
+  answers at once, in one line: their reply still reaches the call already waiting for it. A change
+  to what an ask shows makes its next version; the move's thread entry keeps the version it
+  replaced as `revised`, so an answer to it is refused with 409 `ask.changed` and can still be
+  read. A field for another kind of ask is refused, naming the kinds it is for, and so is a move
+  that changes nothing and says nothing. A retried move rejoins the move it repeats.
+- `close_ask` (`PUT /api/v1/agent/closes`, `{ askId, reason }`) closes an ask the agent opened, with
+  the reason in its thread as `closed`. A task or call following the ask completes with "You closed
+  it.", and `AgentReply.reply` is `null`.
+- `AgentEntry`'s `answer` is `message`, and the entry carries `revised` and `closed`. Stored entries
+  and messages of revisions 1 to 3 are read with their `answer` as `message`.
+- `CoreRpc` gains `updateAsk(caller, input, wait?)` and `closeAsk(caller, input)`, and loses
+  `answerFollowUp`. `AskOutcome` gains `done`, a move that brings no reply, with what it did in
+  words, and `Replied.reply` is `null` for a close. An answer from a Worker still on revision 3 to a
+  version since changed is refused as `ReplyInvalid` ("The question changed; reload."), which it can
+  read.
 
 ### The shared edge
 

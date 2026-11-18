@@ -10,16 +10,17 @@
 		"Snapshots_read",
 		"Uploads_store",
 		"answerBriefing",
-		"answerFollowUp",
 		"askQuestion",
 		"cancelCall",
 		"cancelTask",
+		"closeAsk",
 		"createUpload",
 		"erase",
 		"fetch",
 		"followTask",
 		"requestReview",
 		"revision",
-		"sendBriefing"
+		"sendBriefing",
+		"updateAsk"
 	]
 }

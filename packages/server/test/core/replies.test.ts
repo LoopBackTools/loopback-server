@@ -144,11 +144,17 @@ describe("describeReply", () => {
 		);
 	});
 
-	it("says the person asked back, and that an answer is owed", () => {
+	it("says the person asked back, and that an answer is owed in update_ask", () => {
 		expect(last(question([human({ outcome: "follow_up", question: "Why?" })]))).toBe(
 			[
 				'They asked back on question "Q" (q81mzdab): Why?',
-				'Next: answer_follow_up (askId "q81mzdab") with your answer.',
+				'Next: update_ask (askId "q81mzdab") with your answer in message. You can change the options in the same call.',
+			].join("\n"),
+		);
+		expect(last(review([human({ outcome: "follow_up", question: "Why?" })]))).toBe(
+			[
+				'They asked back on review "T" (k3f9q2ab): Why?',
+				'Next: update_ask (askId "k3f9q2ab") with your answer in message. You can change the content in the same call.',
 			].join("\n"),
 		);
 	});
@@ -209,7 +215,7 @@ describe("describeReply", () => {
 		const then = describeReply(question([asked]), 1);
 		const later = question([
 			asked,
-			{ author: "agent", answer: "Because.", at: AT },
+			{ author: "agent", message: "Because.", at: AT },
 			human({
 				outcome: "answered",
 				version: 1,
@@ -220,6 +226,42 @@ describe("describeReply", () => {
 		expect(describeReply(later, 3)).toBe(
 			'Answered: question "Q" (q81mzdab).\nQuestion 1: "SQLite"',
 		);
+	});
+
+	it("reads a reply at the version it landed on, though the agent changed the ask since", () => {
+		const asked = human({ outcome: "follow_up", question: "Why?" });
+		const before = question([asked], "Which store?");
+		// The agent answered, and changed the question: its move keeps version 1, which it replaced.
+		const changed: QuestionAsk = {
+			...question(
+				[
+					asked,
+					{
+						author: "agent",
+						message: "Because D1 is new.",
+						revised: { kind: "question", version: 1, prompt: before.prompt },
+						at: AT,
+					},
+					human({
+						outcome: "answered",
+						version: 2,
+						answers: [{ question: "1", selected: ["D1"] }],
+					}),
+				],
+				"Which store, now D1 is out?",
+			),
+			version: 2,
+		};
+		expect(describeReply(changed, 1)).toBe(describeReply(before, 1));
+		expect(describeReply(changed, 1)).toContain('question "Which store?"');
+		expect(describeReply(changed, 3)).toBe(
+			'Answered: question "Which store, now D1 is out?" (q81mzdab).\nQuestion 1: "D1"',
+		);
+	});
+
+	it("tells an agent whose wait ended in its own close that it closed it", () => {
+		const ask = question([{ author: "agent", closed: "Overtaken.", at: AT }]);
+		expect(describeReply(ask, 1)).toBe("You closed it.");
 	});
 
 	it("names an ask of several questions by their headers, and each answer by its question's", () => {
@@ -267,11 +309,18 @@ describe("describeReply", () => {
 	});
 
 	it("says of the frozen revision 4 answer what its example says", () => {
+		const [ask] = frozen.Ask as unknown as QuestionAsk[];
 		const [reply] = frozen.AgentReply;
-		// The ask it answers, among the examples of every kind of ask.
-		const ask = (frozen.Ask as unknown as QuestionAsk[]).find((each) => each.id === reply?.askId);
 		if (ask === undefined || reply === undefined) throw new Error("No frozen example.");
 		expect(describeReply(ask, 1)).toBe(reply.message);
+	});
+
+	it("says of the frozen revision 4 review, changed and then closed, what its examples say", () => {
+		const [, review] = frozen.Ask as unknown as [QuestionAsk, ReviewAsk];
+		const [, askedBack, , closed] = frozen.AgentReply;
+		if (askedBack === undefined || closed === undefined) throw new Error("No frozen example.");
+		expect(describeReply(review, 1)).toBe(askedBack.message);
+		expect(describeReply(review, 3)).toBe(closed.message);
 	});
 
 	it("titles a question ask by its headers as a list, leaving out a question with none", () => {
@@ -317,7 +366,7 @@ describe("describeReply", () => {
 	});
 
 	it("refuses an entry that is not the person's reply", () => {
-		const ask = question([{ author: "agent", answer: "Because.", at: AT }]);
+		const ask = question([{ author: "agent", message: "Because.", at: AT }]);
 		expect(() => describeReply(ask, 1)).toThrow();
 		expect(() => describeReply(ask, 2)).toThrow();
 	});

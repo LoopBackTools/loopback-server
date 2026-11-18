@@ -85,7 +85,8 @@ export interface Refusal {
 	 * `/briefings`). Those calls still reach the core, asked only to continue: one that rejoins the
 	 * ask a retried call opened is served, its wait for the reply included, and so is the revision of
 	 * a review its caller raised and the person asked changes on. Every other call is served as it is
-	 * to a caller let in: follow-ups, briefing answers, tasks, uploads and every other route.
+	 * to a caller let in: moves on an ask and closes of one, briefing answers, tasks, uploads and every
+	 * other route.
 	 */
 	readonly kind?: "all" | "new asks";
 }

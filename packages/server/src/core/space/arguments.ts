@@ -30,7 +30,8 @@ const OpenRequest = Schema.Union([
 
 const taking = {
 	open: Schema.Tuple([OpenRequest]),
-	answerFollowUp: Schema.Tuple([Contract.FollowUpInput]),
+	update: Schema.Tuple([Contract.UpdateAskInput]),
+	close: Schema.Tuple([Id, Schema.String]),
 	answerBriefing: Schema.Tuple([Contract.BriefingAnswerInput]),
 	takeReply: Schema.Tuple([Id, Count]),
 	// Code from before a call could be cancelled on another request names no call.

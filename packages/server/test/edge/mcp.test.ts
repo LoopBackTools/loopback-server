@@ -122,12 +122,13 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const { tools } = await client.listTools();
 		expect(tools.map((tool) => tool.name).toSorted()).toEqual([
 			"answer_briefing",
-			"answer_follow_up",
 			"ask_question",
+			"close_ask",
 			"create_image_upload",
 			"open_inbox",
 			"request_review",
 			"send_briefing",
+			"update_ask",
 		]);
 		expect(client.getInstructions()).toContain("ask_question");
 		expect(client.getInstructions()).toContain("send_briefing");
@@ -159,7 +160,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			});
 			return server;
 		}, mode);
-		expect(expected).toHaveLength(7);
+		expect(expected).toHaveLength(8);
 		const client = await connectHere();
 		// The first listing may be the one that converts; the second is answered from what it kept.
 		expect((await client.listTools()).tools).toEqual(expected);
@@ -217,18 +218,86 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		await reply(ask.id, { outcome: "follow_up", question: "Is 0.1 the right number?" });
 		const followUp = await review;
 		expect(toldIn(followUp)).toBe(
-			`They asked back on review "${title}" (${ask.id}): Is 0.1 the right number?\nNext: answer_follow_up (askId "${ask.id}") with your answer.`,
+			`They asked back on review "${title}" (${ask.id}): Is 0.1 the right number?\nNext: update_ask (askId "${ask.id}") with your answer in message. You can change the content in the same call.`,
 		);
 
 		const answer = client.callTool({
-			name: "answer_follow_up",
-			arguments: { askId: ask.id, answer: "Yes: it is the first release." },
+			name: "update_ask",
+			arguments: { askId: ask.id, message: "Yes: it is the first release." },
 		});
 		await opened((open) => open.id === ask.id && open.status === "awaiting_human");
 		await reply(ask.id, { outcome: "approved", note: "Ship it" });
 		expect(toldIn(await answer)).toBe(
 			`Approved: review "${title}" (${ask.id}), round 1.\nComment: Ship it`,
 		);
+		await client.close();
+	});
+
+	it("changes the options while the person answers, so their answer to the old ones is refused, and the new one reaches the call", async () => {
+		const client = await connectHere();
+		const question = `Which region (${mode}) ${crypto.randomUUID()}?`;
+		const asking = client.callTool({
+			name: "ask_question",
+			arguments: {
+				questions: [{ question, options: [{ label: "eu-west" }, { label: "us-east" }] }],
+				project: "edge-test",
+			},
+		});
+		const ask = await opened(
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
+		);
+		const changed = await client.callTool({
+			name: "update_ask",
+			arguments: {
+				askId: ask.id,
+				questions: [
+					{
+						question,
+						options: [{ label: "eu-west" }, { label: "us-east" }, { label: "ap-south" }],
+					},
+				],
+			},
+		});
+		expect(changed.isError).toBeFalsy();
+		expect(toldIn(changed)).toBe(
+			`Changed question "${question}" (${ask.id}), now version 2. Their reply reaches you through the call that opened it.`,
+		);
+		const stale = await reply(ask.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["eu-west"] }],
+		});
+		expect(stale.status).toBe(409);
+		expect(await stale.json()).toMatchObject({ code: "ask.changed" });
+		const fresh = await reply(ask.id, {
+			outcome: "answered",
+			version: 2,
+			answers: [{ question: "1", selected: ["ap-south"] }],
+		});
+		expect(fresh.status).toBe(200);
+		expect(toldIn(await asking)).toBe(
+			`Answered: question "${question}" (${ask.id}).\nQuestion 1: "ap-south"`,
+		);
+		await client.close();
+	});
+
+	it("closes an ask the agent opened, and the call waiting on it hears it closed", async () => {
+		const client = await connectHere();
+		const question = `Still needed (${mode}) ${crypto.randomUUID()}?`;
+		const asking = client.callTool({
+			name: "ask_question",
+			arguments: { questions: [{ question }], project: "edge-test" },
+		});
+		const ask = await opened(
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
+		);
+		const closed = await client.callTool({
+			name: "close_ask",
+			arguments: { askId: ask.id, reason: "Settled it in the code." },
+		});
+		expect(closed.isError).toBeFalsy();
+		expect(toldIn(closed)).toBe(`Closed question "${question}" (${ask.id}).`);
+		expect(toldIn(await asking)).toBe("You closed it.");
 		await client.close();
 	});
 
@@ -273,11 +342,11 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		await client.close();
 	});
 
-	it("refuses answer_follow_up for an ask it doesn't know, in the contract's words", async () => {
+	it("refuses update_ask for an ask it doesn't know, in the contract's words", async () => {
 		const client = await connectHere();
 		const result = await client.callTool({
-			name: "answer_follow_up",
-			arguments: { askId: "missing", answer: "Hello?" },
+			name: "update_ask",
+			arguments: { askId: "missing", message: "Hello?" },
 		});
 		expect(result.isError).toBe(true);
 		expect(JSON.parse(textOf(result))).toEqual({
@@ -407,7 +476,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const client = await connectHere({
 			edge: deploy({ cores: (bound) => ({ of: () => rpcOf(bound.OLD_CORE) }) }),
 		});
-		expect((await client.listTools()).tools).toHaveLength(7);
+		expect((await client.listTools()).tools).toHaveLength(8);
 		// A call that needs no core is answered as ever.
 		const inbox = await client.callTool({ name: "open_inbox", arguments: {} });
 		expect(inbox.structuredContent).toEqual({ url: `${ORIGIN}/w/default` });
@@ -521,7 +590,7 @@ describe("the tools' schemas", () => {
 					outputs.add(config.outputSchema as StandardSchemaWithJSON);
 				}
 			}
-			expect(inputs.size).toBe(7);
+			expect(inputs.size).toBe(8);
 			expect(outputs.size).toBeGreaterThan(0);
 			const conversions = [...inputs].map((schema) =>
 				vi.spyOn(schema["~standard"].jsonSchema, "input"),

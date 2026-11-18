@@ -151,8 +151,8 @@ describe("what an ask writes", () => {
 		let answeredAt = "";
 		const rows = await written(
 			fresh,
-			Effect.map(fresh.space.answerFollowUp({ askId: ask.id, answer: "Because." }), (answered) => {
-				const entry = answered.thread.at(-1);
+			Effect.map(fresh.space.update({ askId: ask.id, message: "Because." }), (answered) => {
+				const entry = answered.ask.thread.at(-1);
 				answeredAt = entry?.author === "agent" ? entry.at : "";
 			}),
 			[/INSERT INTO entries/, /UPDATE asks/],

@@ -25,11 +25,11 @@ import {
  */
 
 /**
- * The most the serialised `tools/list` may weigh, in bytes: what it weighed when this was set, 16,973
- * bytes, and a tenth more, rounded up to a kilobyte of 1,000 bytes. A paragraph of 2 KB more fails
+ * The most the serialised `tools/list` may weigh, in bytes: what it weighed when this was set, 20,084
+ * bytes, and a tenth more, rounded up to a kilobyte of 1,000 bytes. A paragraph of 3 KB more fails
  * it. Raising it is a reviewed change.
  */
-const TOOLS_BUDGET_BYTES = 19_000;
+const TOOLS_BUDGET_BYTES = 23_000;
 
 /** A caller the deployment refused everything, as one past a hard limit is. */
 const REFUSED_ALL: Refusal = { status: 402, code: "plan.subscribe", message: "Subscribe." };

@@ -1,4 +1,6 @@
 import { upgradeQuestionInput, upgradeReply } from "@loopbacktools/contract";
+import { ReplyInvalid } from "../domain/errors.ts";
+import type { SpaceFailure } from "./rpc.ts";
 
 /**
  * A space operation's arguments, as a Worker on revision `revision` passed them, upgraded to this
@@ -33,3 +35,19 @@ export const upgradeArguments = (
 			return args;
 	}
 };
+
+/** The revision whose Workers know `AskChanged`: the first with versions. */
+const VERSIONS = 4;
+
+/** Why an answer to a version since changed is refused, to a Worker from before versions. */
+export const QUESTION_CHANGED = "The question changed; reload.";
+
+/**
+ * An operation's failure, as a Worker on revision `revision` can read it. A Worker from before
+ * versions can't decode `AskChanged`, so an answer it passed on to a version the agent has since
+ * changed is refused as a reply that doesn't fit, which it can, and its inbox shows the reason.
+ */
+export const downgradeFailure = (failure: SpaceFailure, revision: number): SpaceFailure =>
+	revision < VERSIONS && failure._tag === "AskChanged"
+		? new ReplyInvalid({ reason: QUESTION_CHANGED })
+		: failure;

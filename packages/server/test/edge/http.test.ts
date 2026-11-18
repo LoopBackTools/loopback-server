@@ -471,11 +471,85 @@ describe("an agent over HTTP", () => {
 
 	it("is refused with the contract's status and code", async () => {
 		const response = await api(
-			"/agent/follow-ups",
-			json({ askId: "missing", answer: "Hello?" }, "PUT"),
+			"/agent/moves",
+			json({ askId: "missing", message: "Hello?" }, "PUT"),
 		);
 		expect(response.status).toBe(404);
 		expect(await response.json()).toEqual({ code: "not_found", message: 'No ask "missing".' });
+		const closing = await api("/agent/closes", json({ askId: "missing", reason: "Gone." }, "PUT"));
+		expect(closing.status).toBe(404);
+		expect(await closing.json()).toEqual({ code: "not_found", message: 'No ask "missing".' });
+	});
+
+	it("changes an ask, so the person's answer to the version it replaced is refused with 409 ask.changed, and closes it", async () => {
+		const askId = await question("Change me while they answer?");
+		const changed = await api(
+			"/agent/moves",
+			json(
+				{
+					askId,
+					questions: [
+						{
+							question: "Change me while they answer?",
+							options: [{ label: "Yes" }, { label: "No" }, { label: "Later" }],
+						},
+					],
+				},
+				"PUT",
+			),
+		);
+		expect(changed.status).toBe(200);
+		expect(await changed.json()).toEqual({
+			askId,
+			reply: null,
+			message: `Changed question "Change me while they answer?" (${askId}), now version 2. Their reply reaches you through the call that opened it.`,
+		});
+
+		const stale = await reply(askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Yes"] }],
+		});
+		expect(stale.status).toBe(409);
+		expect(await stale.json()).toEqual({
+			code: "ask.changed",
+			message:
+				"This ask changed while you were answering. Read it again and answer what it asks now.",
+		});
+
+		const closed = await api(
+			"/agent/closes",
+			json({ askId, reason: "Settled another way." }, "PUT"),
+		);
+		expect(closed.status).toBe(200);
+		expect(await closed.json()).toEqual({
+			askId,
+			reply: null,
+			message: `Closed question "Change me while they answer?" (${askId}).`,
+		});
+		const again = await api("/agent/moves", json({ askId, message: "One more thing." }, "PUT"));
+		expect(again.status).toBe(409);
+		expect(await again.json()).toEqual({
+			code: "ask.closed",
+			message: "That ask is closed. Open a new ask for anything still to settle.",
+		});
+	});
+
+	it("takes the person's answer to the version an agent's change made", async () => {
+		const askId = await question("Answer the new version?");
+		await core().updateAsk(OWNER, {
+			askId,
+			questions: [
+				{ question: "Answer the new version?", options: [{ label: "Yes, now" }, { label: "No" }] },
+			],
+		});
+		const fresh = await reply(askId, {
+			outcome: "answered",
+			version: 2,
+			answers: [{ question: "1", selected: ["Yes, now"] }],
+		});
+		expect(fresh.status).toBe(200);
+		expect(await fresh.json()).toMatchObject({ id: askId, status: "closed", version: 2 });
 	});
 
 	it("finds the person's inbox", async () => {

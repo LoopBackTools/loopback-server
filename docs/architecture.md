@@ -230,9 +230,9 @@ race between the reply going down the call's stream and the cancel the client se
 cancel leaves the reply handed over, as the MCP spec lets a receiver ignore a cancel of a request it
 has answered: the client may have used the answer. So the retry with the same arguments rejoins the
 ask and gets the reply, whenever the person replied. An agent's move on the ask, answering a
-follow-up or a briefing, shows it had the replies before it, and no cancel takes those back. A retry
-of `answer_follow_up` or `answer_briefing` rejoins the move it repeats while no reply to it has
-reached the agent, so it gets that reply even once it closed the ask.
+follow-up or a briefing, or closing it, shows it had the replies before it, and no cancel takes
+those back. A retry of `update_ask` or `answer_briefing` rejoins the move it repeats while no reply
+to it has reached the agent, so it gets that reply even once it closed the ask.
 
 A 2026-07-28 client cancels a call by closing its stream, which the signals above hear. A
 2025-era client connected before it was given a session names none, and is served as before.
@@ -264,7 +264,7 @@ is answered with the refusal's message as a tool error.
   for changes. Anything else opens nothing and writes nothing, and the core answers `not_opened`,
   which the edge answers with the refusal. A client that declares the Tasks extension is answered
   inline, never with a task. Everything else is served as it is to a caller let in:
-  `answer_follow_up`, `answer_briefing`, `create_image_upload`, `open_inbox`, `tasks/*`, the event
+  `update_ask`, `close_ask`, `answer_briefing`, `create_image_upload`, `open_inbox`, `tasks/*`, the event
   socket, uploads and every other route. The tools are listed the same, with the same schemas.
 - A core from before the mode ignores it, as it ignores any argument past its own, and opens the
   ask: the wall leaks rather than strands a conversation. Cores are deployed before their edge, so
@@ -341,13 +341,18 @@ and their `cores.of` ignores the workspace.
 
 ## MCP Tasks
 
-`ask_question`, `request_review` and `send_briefing` open an ask and wait for the person. A client
-that declares the Tasks extension (`io.modelcontextprotocol/tasks`) on its request is answered at
-once with a task, and polls it with `tasks/get`. A client that does not declare it blocks for the
-reply, as before. An ask the space refuses is answered inline, as the blocking call answers it.
+`ask_question`, `request_review` and `send_briefing` open an ask and wait for the person, and so
+does `update_ask` when its move hands the ask back to them. A client that declares the Tasks
+extension (`io.modelcontextprotocol/tasks`) on its request is answered at once with a task, and
+polls it with `tasks/get`. A client that does not declare it blocks for the reply, as before. An ask
+the space refuses is answered inline, as the blocking call answers it, and so is a move on the
+person's move, which brings no reply of its own: their reply reaches the call already waiting for
+it. `close_ask` answers at once, and a task or call following the ask completes with "You closed
+it."
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
-  an opening as turn 0, and the ask id is random: eight characters of lowercase base32.
+  an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:
+  eight characters of lowercase base32.
 - A task is bound to the caller's own store, which is what a token's person opens. A task id from
   another person's store, or another space, is answered as a task that never was.
 - The core keeps the task, so the edge stores nothing. Retention is the ask's: until the space is

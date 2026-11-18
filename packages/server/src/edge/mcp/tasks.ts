@@ -14,17 +14,25 @@ import {
 	ask_questionResponses,
 	request_reviewResponses,
 	send_briefingResponses,
+	update_askResponses,
 } from "../generated/schemas.gen.ts";
 
 /**
  * An agent's asks as MCP tasks. A tool call whose request declares the Tasks extension opens its ask
  * and answers at once with a task, which the agent's client polls until the person replies; a call
- * whose request doesn't blocks for the reply as ever. The core keeps the task: it is the ask, and the
- * agent's turn on it, so the edge stores nothing.
+ * whose request doesn't blocks for the reply as ever. So does an agent's move that hands an ask back
+ * to the person. The core keeps the task: it is the ask, and the agent's turn on it, so the edge
+ * stores nothing.
  */
 
-/** The tools that answer with a task: the ones that open an ask and wait for the person. */
-export const TASK_OPERATIONS = ["ask_question", "request_review", "send_briefing"] as const;
+/** The tools that open an ask and wait for the person. */
+export const OPENING_OPERATIONS = ["ask_question", "request_review", "send_briefing"] as const;
+
+/**
+ * The tools that answer with a task: the ones that open an ask, and `update_ask`, whose move may
+ * hand the ask back to the person and wait for their reply. A move that doesn't is answered inline.
+ */
+export const TASK_OPERATIONS = [...OPENING_OPERATIONS, "update_ask"] as const;
 
 type TaskOperation = (typeof TASK_OPERATIONS)[number];
 
@@ -36,6 +44,7 @@ const ARMS: Readonly<Record<TaskOperation, readonly ResponseArm[]>> = {
 	ask_question: ask_questionResponses,
 	request_review: request_reviewResponses,
 	send_briefing: send_briefingResponses,
+	update_ask: update_askResponses,
 };
 
 /**
@@ -167,9 +176,9 @@ type Started = Extract<AskOutcome, { readonly outcome: "started" }>;
 const STARTED = new WeakMap<ToolCall, Started>();
 
 /**
- * Opens the call's ask without a wait, which the core answers with the task that follows it. With no
- * mode, so it may open one: a caller refused new asks never comes here, since its calls are all
- * answered inline.
+ * Opens the call's ask, or makes its move, without a wait, which the core answers with the task that
+ * follows it. With no mode, so it may open one: a caller refused new asks never comes here, since its
+ * calls are all answered inline.
  */
 const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOutcome> => {
 	switch (call.operationId) {
@@ -179,6 +188,8 @@ const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOut
 			return core.requestReview(agent.caller, call.input, agent.client, undefined, undefined);
 		case "send_briefing":
 			return core.sendBriefing(agent.caller, call.input, agent.client, undefined, undefined);
+		case "update_ask":
+			return core.updateAsk(agent.caller, call.input, undefined);
 		default:
 			throw new Error(`${call.operationId} does not answer with a task.`);
 	}
@@ -187,9 +198,11 @@ const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOut
 /**
  * Which calls answer with a task, and how: built once per isolate, each call bringing its caller.
  *
- * `decide` opens the ask. An ask the space refuses runs inline, where the blocking handler is refused
- * the same way and answers the declared 422, as a client without tasks is answered. A failure is
- * answered through the call's `failed`, as the blocking call answers it.
+ * `decide` opens the ask, or makes the move. An ask the space refuses runs inline, where the blocking
+ * handler is refused the same way and answers the declared 422, as a client without tasks is
+ * answered. So does a move that hands nothing back, which the blocking handler makes again: a retry
+ * of a move rejoins it, so it answers what the move did, and changes nothing. A failure is answered
+ * through the call's `failed`, as the blocking call answers it.
  */
 export const TASK_POLICY: ToolTasks<TaskCaller, ToolCall> = {
 	operations: TASK_OPERATIONS,
@@ -198,14 +211,13 @@ export const TASK_POLICY: ToolTasks<TaskCaller, ToolCall> = {
 			const outcome = await open(await agent.core(), agent, call);
 			switch (outcome.outcome) {
 				case "refused":
+				case "done":
 					return "inline";
 				case "started":
 					STARTED.set(call, outcome);
 					return "task";
 				default:
-					throw new Error(
-						`The core answered "${outcome.outcome}" to an ask opened without a wait.`,
-					);
+					throw new Error(`The core answered "${outcome.outcome}" to a call made without a wait.`);
 			}
 		} catch (error) {
 			return agent.failed(error);

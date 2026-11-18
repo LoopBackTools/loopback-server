@@ -1,6 +1,7 @@
 import {
 	type Actor,
 	type Ask,
+	type AskKind,
 	type AskStatus,
 	type Audience,
 	type Block,
@@ -18,8 +19,10 @@ import {
 	type QuestionPrompt,
 	type Reply,
 	respondedProblem,
+	type Revised,
 	type ReviewInput,
 	type ReviewPrompt,
+	type UpdateAskInput,
 } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { AskChanged, AskClosed, ContentInvalid, NotYourTurn, ReplyInvalid } from "./errors.ts";
@@ -135,9 +138,12 @@ const questionsProblem = (questions: readonly Question[]): string | undefined =>
 	return undefined;
 };
 
-/** Questions as they open, refused when two are named alike or a recommendation names no option. */
+/**
+ * Questions as they open, or as a move changes them, refused when two are named alike or a
+ * recommendation names no option.
+ */
 export const questionPrompt = (
-	input: QuestionInput,
+	input: Pick<QuestionInput, "questions" | "context">,
 ): Effect.Effect<QuestionPrompt, ContentInvalid> => {
 	const problem = questionsProblem(input.questions);
 	return problem === undefined
@@ -156,7 +162,9 @@ export const choiceImages = (questions: readonly Question[]): string[] =>
 		),
 	);
 
-export const reviewPrompt = (input: ReviewInput): ReviewPrompt => ({
+export const reviewPrompt = (
+	input: Pick<ReviewInput, "title" | "content" | "summary">,
+): ReviewPrompt => ({
 	title: input.title,
 	content: input.content,
 	...(input.summary === undefined ? {} : { summary: input.summary }),
@@ -174,6 +182,114 @@ export const briefingPrompt = (
 					reason: `This briefing has ${count} points, where the most is ${MAX_TOP_POINTS}. Split it into several briefings, or group points as sub-points once the person replies.`,
 				}),
 			);
+};
+
+/** What an ask shows, by its kind: what a move on it may change. */
+export type Shown =
+	| { readonly kind: "question"; readonly prompt: QuestionPrompt }
+	| { readonly kind: "review"; readonly prompt: ReviewPrompt }
+	| { readonly kind: "briefing"; readonly prompt: BriefingPrompt };
+
+/**
+ * The kinds of ask each field of a move is for. Every field but the ask's id and the message is
+ * listed, so a field added to `UpdateAskInput` is refused on every kind until it is placed here.
+ */
+const FIELD_KINDS = {
+	questions: ["question"],
+	context: ["question"],
+	title: ["review"],
+	summary: ["review"],
+	content: ["review"],
+	blocking: ["question", "review"],
+	notes: ["review"],
+} as const satisfies Readonly<
+	Record<Exclude<keyof UpdateAskInput, "askId" | "message">, readonly AskKind[]>
+>;
+
+/** Kinds of ask named in the plural, as a refusal lists them: "questions and reviews". */
+const kindsNamed = (kinds: readonly AskKind[]): string => {
+	const plural = kinds.map((kind) => `${kind}s`);
+	return plural.length <= 1
+		? (plural[0] ?? "")
+		: `${plural.slice(0, -1).join(", ")} and ${plural.at(-1)}`;
+};
+
+/** Why a move doesn't fit the kind of ask it is on, if it doesn't: the first field for another kind. */
+export const fieldsProblem = (kind: AskKind, input: UpdateAskInput): string | undefined => {
+	for (const [field, kinds] of Object.entries(FIELD_KINDS) as [
+		keyof typeof FIELD_KINDS,
+		readonly AskKind[],
+	][]) {
+		if (input[field] !== undefined && !kinds.includes(kind)) {
+			return `"${field}" is for ${kindsNamed(kinds)}, and this ask is a ${kind}.`;
+		}
+	}
+	return undefined;
+};
+
+/**
+ * What the ask shows once the move is made: each field the move sends replaces its part of what
+ * the ask showed. Questions are refused as opening them would refuse them. The move's fields must
+ * already fit the ask's kind (`fieldsProblem`).
+ */
+export const shownAfter = (
+	shown: Shown,
+	input: UpdateAskInput,
+): Effect.Effect<Shown, ContentInvalid> => {
+	switch (shown.kind) {
+		case "question": {
+			if (input.questions === undefined && input.context === undefined) {
+				return Effect.succeed(shown);
+			}
+			const context = input.context ?? shown.prompt.context;
+			return Effect.map(
+				questionPrompt({
+					questions: input.questions ?? shown.prompt.questions,
+					...(context === undefined ? {} : { context }),
+				}),
+				(prompt): Shown => ({ kind: "question", prompt }),
+			);
+		}
+		case "review": {
+			const summary = input.summary ?? shown.prompt.summary;
+			return Effect.succeed({
+				kind: "review",
+				prompt: reviewPrompt({
+					title: input.title ?? shown.prompt.title,
+					content: input.content ?? shown.prompt.content,
+					...(summary === undefined ? {} : { summary }),
+				}),
+			});
+		}
+		case "briefing":
+			return Effect.succeed(shown);
+	}
+};
+
+/** What blocks the agent once the move is made: an empty `blocking` clears it. */
+export const blockingAfter = (blocking: string | null, input: UpdateAskInput): string | null =>
+	input.blocking === undefined ? blocking : input.blocking === "" ? null : input.blocking;
+
+/** The ask showing what a move made of it: the same kind, so its prompt is that kind's. */
+export const withShown = (record: AskRecord, shown: Shown): AskRecord => {
+	if (record.kind === "question" && shown.kind === "question") {
+		return { ...record, prompt: shown.prompt };
+	}
+	if (record.kind === "review" && shown.kind === "review")
+		return { ...record, prompt: shown.prompt };
+	return record;
+};
+
+/** The ask as it stood at its version `version`, as the thread keeps a version a move replaced. */
+export const revisedOf = (shown: Shown, version: number): Revised | undefined => {
+	switch (shown.kind) {
+		case "question":
+			return { kind: "question", version, prompt: shown.prompt };
+		case "review":
+			return { kind: "review", version, prompt: shown.prompt };
+		case "briefing":
+			return undefined;
+	}
 };
 
 /** The uploads a set of blocks shows. */
@@ -338,6 +454,10 @@ const canonical = (value: unknown): unknown => {
 			.map(([key, field]) => [key, canonical(field)]),
 	);
 };
+
+/** Whether two messages hold the same, however their keys are ordered. */
+export const equivalent = (a: unknown, b: unknown): boolean =>
+	JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
 /**
  * What identifies a call as a retry of one already made: the hex SHA-256 of what was asked, by

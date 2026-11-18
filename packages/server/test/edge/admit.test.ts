@@ -9,7 +9,7 @@ import {
 	rpcOf,
 	uploadPath,
 } from "../../src/edge/index.ts";
-import { TASK_OPERATIONS } from "../../src/edge/mcp/tasks.ts";
+import { OPENING_OPERATIONS } from "../../src/edge/mcp/tasks.ts";
 import type { QuestionInput } from "@loopbacktools/contract";
 import type { Caller, CoreRpc, Wait } from "../../src/rpc.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
@@ -260,7 +260,7 @@ const answeredWith = (message: string) => ({
 });
 
 /** An operation that opens an ask, as the edge's task tools list them. */
-type Opening = (typeof TASK_OPERATIONS)[number];
+type Opening = (typeof OPENING_OPERATIONS)[number];
 
 /** A valid call of each operation that opens an ask, in `project`. Another such operation needs one. */
 const openingInputs = (project: string): { readonly [K in Opening]: Record<string, unknown> } => ({
@@ -297,7 +297,7 @@ const routeOf = (operationId: string) => {
  */
 const openings = (project: string) => {
 	const inputs = openingInputs(project);
-	return TASK_OPERATIONS.map((tool) => [tool, routeOf(tool), inputs[tool]] as const);
+	return OPENING_OPERATIONS.map((tool) => [tool, routeOf(tool), inputs[tool]] as const);
 };
 
 /** A deployment let in, whose blocking calls wait only a moment for the person. */
@@ -310,7 +310,8 @@ const callAgain = (question: string, askId: string) =>
 
 /** A valid call of every other tool. */
 const OTHER_TOOLS = [
-	["answer_follow_up", { askId: "missing", answer: "Hello?" }],
+	["update_ask", { askId: "missing", message: "Hello?" }],
+	["close_ask", { askId: "missing", reason: "Stale." }],
 	["answer_briefing", { askId: "missing", answers: [{ point: "1", answer: "Hello?" }] }],
 	["open_inbox", {}],
 	["create_image_upload", { contentType: "image/png" }],
@@ -328,7 +329,8 @@ const OTHER_ROUTES: readonly (readonly [string, RequestInit])[] = [
 	["/asks/missing", {}],
 	["/asks/missing/reply", json({ outcome: "dismissed" })],
 	["/files/missing", {}],
-	["/agent/follow-ups", json({ askId: "missing", answer: "Hello?" }, "PUT")],
+	["/agent/moves", json({ askId: "missing", message: "Hello?" }, "PUT")],
+	["/agent/closes", json({ askId: "missing", reason: "Stale." }, "PUT")],
 	[
 		"/agent/briefing-answers",
 		json({ askId: "missing", answers: [{ point: "1", answer: "Hello?" }] }, "PUT"),
@@ -501,13 +503,13 @@ describe('a refusal of "new asks"', () => {
 		expect(listed.tools).toEqual(expected.tools);
 	});
 
-	it("lets answer_follow_up, answer_briefing and create_image_upload through to the core", async () => {
+	it("lets update_ask, close_ask, answer_briefing and create_image_upload through to the core", async () => {
 		const { edge, calls } = refusing(NEW_ASKS);
 
 		// A question the person asked something back on, before the wall.
 		const askId = await question("Go on past the wall?");
 		await reply(askId, { outcome: "follow_up", question: "Which wall?" });
-		const answering = callTool("answer_follow_up", { askId, answer: "The free asks'." }, { edge });
+		const answering = callTool("update_ask", { askId, message: "The free asks'." }, { edge });
 		await opened((ask) => ask.id === askId && ask.status === "awaiting_human");
 		await reply(askId, {
 			outcome: "answered",
@@ -542,8 +544,15 @@ describe('a refusal of "new asks"', () => {
 			structuredContent: { uploadUrl: expect.stringContaining(`${ORIGIN}/api/v1/uploads/`) },
 		});
 
+		// An ask opened before the wall, closed after it.
+		const stale = await question("Close me past the wall?");
+		const closed = await callTool("close_ask", { askId: stale, reason: "Overtaken." }, { edge });
+		expect(textOf(closed.result ?? {})).toBe(
+			`Closed question "Close me past the wall?" (${stale}).`,
+		);
+
 		expect(calls).toEqual(
-			expect.arrayContaining(["answerFollowUp", "answerBriefing", "createUpload"]),
+			expect.arrayContaining(["updateAsk", "closeAsk", "answerBriefing", "createUpload"]),
 		);
 	});
 

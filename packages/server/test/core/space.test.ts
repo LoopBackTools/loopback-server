@@ -371,13 +371,12 @@ describe("asks", () => {
 			expect(yield* space.takeReply(ask.id, 0)).toMatchObject({
 				reply: { outcome: "follow_up", question: "Why this tone?" },
 			});
-			const answered = yield* space.answerFollowUp({
-				askId: ask.id,
-				answer: "It matches the docs.",
-			});
-			expect(answered.status).toBe("awaiting_human");
-			const again = yield* space.answerFollowUp({ askId: ask.id, answer: "It matches the docs." });
-			expect(again.thread).toHaveLength(2);
+			const answered = yield* space.update({ askId: ask.id, message: "It matches the docs." });
+			expect(answered).toMatchObject({ turn: 2, handsBack: true });
+			expect(answered.ask.status).toBe("awaiting_human");
+			const again = yield* space.update({ askId: ask.id, message: "It matches the docs." });
+			expect(again).toMatchObject({ turn: 2, handsBack: true });
+			expect(again.ask.thread).toHaveLength(2);
 			const approved = yield* space.reply(ask.id, { outcome: "approved" }, OWNER);
 			expect(approved.status).toBe("closed");
 			expect(approved.thread.map((entry) => entry.author)).toEqual(["human", "agent", "human"]);
@@ -392,14 +391,15 @@ describe("asks", () => {
 			expect(
 				failureTag(yield* Effect.exit(space.reply(ask.id, { outcome: "approved" }, OWNER))),
 			).toEqual(["NotYourTurn"]);
-			yield* space.answerFollowUp({ askId: ask.id, answer: "The home page." });
+			yield* space.update({ askId: ask.id, message: "The home page." });
 			yield* space.reply(ask.id, { outcome: "dismissed" }, OWNER);
 			expect(
 				failureTag(yield* Effect.exit(space.reply(ask.id, { outcome: "approved" }, OWNER))),
 			).toEqual(["AskClosed"]);
 			expect(
-				failureTag(yield* Effect.exit(space.answerFollowUp({ askId: ask.id, answer: "More." }))),
+				failureTag(yield* Effect.exit(space.update({ askId: ask.id, message: "More." }))),
 			).toEqual(["AskClosed"]);
+			expect(failureTag(yield* Effect.exit(space.close(ask.id, "Stale.")))).toEqual(["AskClosed"]);
 		}),
 	);
 
@@ -1246,26 +1246,24 @@ describe("briefings", () => {
 		}),
 	);
 
-	it.effect(
-		"refuses responded on a question, and follow_up and answer_follow_up on a briefing",
-		() =>
-			Effect.gen(function* () {
-				const { space } = fresh();
-				const question = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-				const onQuestion = yield* Effect.exit(
-					space.reply(question.id, responded({ point: "1", text: "?" }), OWNER),
-				);
-				expect(failureTag(onQuestion)).toEqual(["ReplyInvalid"]);
-				const briefing = yield* space.open({ actor: OWNER, kind: "briefing", input: migration });
-				const followUp = yield* Effect.exit(
-					space.reply(briefing.id, { outcome: "follow_up", question: "Why?" }, OWNER),
-				);
-				expect(failureTag(followUp)).toEqual(["ReplyInvalid"]);
-				yield* space.reply(briefing.id, responded({ point: "1", text: "Why D1?" }), OWNER);
-				const answered = yield* Effect.exit(
-					space.answerFollowUp({ askId: briefing.id, answer: "Because." }),
-				);
-				expect(failureTag(answered)).toEqual(["ContentInvalid"]);
-			}),
+	it.effect("refuses responded on a question, and follow_up and update_ask on a briefing", () =>
+		Effect.gen(function* () {
+			const { space } = fresh();
+			const question = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+			const onQuestion = yield* Effect.exit(
+				space.reply(question.id, responded({ point: "1", text: "?" }), OWNER),
+			);
+			expect(failureTag(onQuestion)).toEqual(["ReplyInvalid"]);
+			const briefing = yield* space.open({ actor: OWNER, kind: "briefing", input: migration });
+			const followUp = yield* Effect.exit(
+				space.reply(briefing.id, { outcome: "follow_up", question: "Why?" }, OWNER),
+			);
+			expect(failureTag(followUp)).toEqual(["ReplyInvalid"]);
+			yield* space.reply(briefing.id, responded({ point: "1", text: "Why D1?" }), OWNER);
+			const answered = yield* Effect.exit(
+				space.update({ askId: briefing.id, message: "Because." }),
+			);
+			expect(failureTag(answered)).toEqual(["ContentInvalid"]);
+		}),
 	);
 });

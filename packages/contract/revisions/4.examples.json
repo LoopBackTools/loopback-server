@@ -12,129 +12,6 @@
 	"Ask": [
 		{
 			"kind": "question",
-			"id": "ask_q2",
-			"status": "awaiting_human",
-			"waiting": true,
-			"project": "loopback",
-			"client": "claude-code",
-			"raisedBy": {
-				"id": "user_1",
-				"name": "Ada"
-			},
-			"prompt": {
-				"questions": [
-					{
-						"question": "Which database should the cache use?",
-						"options": [
-							{
-								"label": "KV",
-								"description": "Eventually consistent, cheap reads."
-							},
-							{
-								"label": "D1"
-							}
-						]
-					}
-				],
-				"context": "Reads outnumber writes a hundred to one."
-			},
-			"thread": [
-				{
-					"author": "human",
-					"reply": {
-						"outcome": "follow_up",
-						"question": "How big is it?"
-					},
-					"by": {
-						"id": "user_2",
-						"name": "Bea"
-					},
-					"at": "2026-10-30T09:01:00.000Z"
-				},
-				{
-					"author": "agent",
-					"answer": "About 2 GB.",
-					"at": "2026-10-30T09:02:00.000Z"
-				}
-			],
-			"createdAt": "2026-10-30T09:00:00.000Z",
-			"updatedAt": "2026-10-30T09:02:00.000Z",
-			"version": 1,
-			"owner": "user_1",
-			"audience": {
-				"workspace": false,
-				"groups": [
-					"group_1"
-				],
-				"canDecide": true
-			}
-		},
-		{
-			"kind": "question",
-			"id": "ask_q3",
-			"status": "awaiting_human",
-			"waiting": false,
-			"project": "loopback",
-			"client": "claude-code",
-			"raisedBy": {
-				"id": "user_1",
-				"name": "Ada"
-			},
-			"prompt": {
-				"questions": [
-					{
-						"question": "Ship the cache today?",
-						"options": [
-							{
-								"label": "Yes"
-							},
-							{
-								"label": "No"
-							}
-						]
-					}
-				]
-			},
-			"thread": [],
-			"createdAt": "2026-10-30T10:00:00.000Z",
-			"updatedAt": "2026-10-30T10:00:00.000Z",
-			"version": 1,
-			"owner": "user_1",
-			"audience": {
-				"workspace": false,
-				"groups": [],
-				"canDecide": false
-			}
-		},
-		{
-			"kind": "question",
-			"id": "ask_q0",
-			"status": "closed",
-			"waiting": false,
-			"project": "loopback",
-			"prompt": {
-				"questions": [
-					{
-						"question": "Keep the old cache?"
-					}
-				]
-			},
-			"thread": [
-				{
-					"author": "human",
-					"reply": {
-						"outcome": "dismissed"
-					},
-					"at": "2026-10-01T09:01:00.000Z"
-				}
-			],
-			"createdAt": "2026-10-01T09:00:00.000Z",
-			"updatedAt": "2026-10-01T09:01:00.000Z",
-			"closedAt": "2026-10-01T09:01:00.000Z",
-			"version": 1
-		},
-		{
-			"kind": "question",
 			"id": "q81mzdab",
 			"status": "closed",
 			"version": 1,
@@ -212,6 +89,182 @@
 			"createdAt": "2026-11-18T12:00:00.000Z",
 			"updatedAt": "2026-11-18T12:01:00.000Z",
 			"closedAt": "2026-11-18T12:01:00.000Z"
+		},
+		{
+			"kind": "review",
+			"id": "k3f9q2ab",
+			"status": "closed",
+			"version": 2,
+			"waiting": false,
+			"project": "loopback",
+			"prompt": {
+				"title": "Landing page",
+				"content": [
+					{
+						"type": "markdown",
+						"text": "One column on every screen."
+					}
+				]
+			},
+			"thread": [
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "follow_up",
+						"question": "Does this cover the mobile layout?"
+					},
+					"at": "2026-11-18T12:01:00.000Z"
+				},
+				{
+					"author": "agent",
+					"message": "It does now: one column on every screen.",
+					"revised": {
+						"kind": "review",
+						"version": 1,
+						"prompt": {
+							"title": "Landing page",
+							"content": [
+								{
+									"type": "markdown",
+									"text": "Two columns on wide screens."
+								}
+							]
+						}
+					},
+					"at": "2026-11-18T12:02:00.000Z"
+				},
+				{
+					"author": "agent",
+					"closed": "Shipped behind a flag instead.",
+					"at": "2026-11-18T12:03:00.000Z"
+				}
+			],
+			"createdAt": "2026-11-18T12:00:00.000Z",
+			"updatedAt": "2026-11-18T12:03:00.000Z",
+			"closedAt": "2026-11-18T12:03:00.000Z"
+		},
+		{
+			"kind": "question",
+			"id": "ask_q2",
+			"status": "awaiting_human",
+			"waiting": true,
+			"project": "loopback",
+			"client": "claude-code",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
+			"prompt": {
+				"questions": [
+					{
+						"question": "Which database should the cache use?",
+						"options": [
+							{
+								"label": "KV",
+								"description": "Eventually consistent, cheap reads."
+							},
+							{
+								"label": "D1"
+							}
+						]
+					}
+				],
+				"context": "Reads outnumber writes a hundred to one."
+			},
+			"thread": [
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "follow_up",
+						"question": "How big is it?"
+					},
+					"by": {
+						"id": "user_2",
+						"name": "Bea"
+					},
+					"at": "2026-10-30T09:01:00.000Z"
+				},
+				{
+					"author": "agent",
+					"at": "2026-10-30T09:02:00.000Z",
+					"message": "About 2 GB."
+				}
+			],
+			"createdAt": "2026-10-30T09:00:00.000Z",
+			"updatedAt": "2026-10-30T09:02:00.000Z",
+			"version": 1,
+			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [
+					"group_1"
+				],
+				"canDecide": true
+			}
+		},
+		{
+			"kind": "question",
+			"id": "ask_q3",
+			"status": "awaiting_human",
+			"waiting": false,
+			"project": "loopback",
+			"client": "claude-code",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
+			"prompt": {
+				"questions": [
+					{
+						"question": "Ship the cache today?",
+						"options": [
+							{
+								"label": "Yes"
+							},
+							{
+								"label": "No"
+							}
+						]
+					}
+				]
+			},
+			"thread": [],
+			"createdAt": "2026-10-30T10:00:00.000Z",
+			"updatedAt": "2026-10-30T10:00:00.000Z",
+			"version": 1,
+			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			}
+		},
+		{
+			"kind": "question",
+			"id": "ask_q0",
+			"status": "closed",
+			"waiting": false,
+			"project": "loopback",
+			"prompt": {
+				"questions": [
+					{
+						"question": "Keep the old cache?"
+					}
+				]
+			},
+			"thread": [
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "dismissed"
+					},
+					"at": "2026-10-01T09:01:00.000Z"
+				}
+			],
+			"createdAt": "2026-10-01T09:00:00.000Z",
+			"updatedAt": "2026-10-01T09:01:00.000Z",
+			"closedAt": "2026-10-01T09:01:00.000Z",
+			"version": 1
 		}
 	],
 	"Snapshot": [
@@ -260,8 +313,8 @@
 						},
 						{
 							"author": "agent",
-							"answer": "About 2 GB.",
-							"at": "2026-10-30T09:02:00.000Z"
+							"at": "2026-10-30T09:02:00.000Z",
+							"message": "About 2 GB."
 						}
 					],
 					"createdAt": "2026-10-30T09:00:00.000Z",
@@ -328,8 +381,8 @@
 						},
 						{
 							"author": "agent",
-							"answer": "About 2 GB.",
-							"at": "2026-10-30T09:02:00.000Z"
+							"at": "2026-10-30T09:02:00.000Z",
+							"message": "About 2 GB."
 						}
 					],
 					"createdAt": "2026-10-30T09:00:00.000Z",
@@ -388,7 +441,17 @@
 				"outcome": "follow_up",
 				"question": "Does this cover the mobile layout?"
 			},
-			"message": "They asked back on review \"Landing page\" (k3f9q2ab): Does this cover the mobile layout?\nNext: answer_follow_up (askId \"k3f9q2ab\") with your answer."
+			"message": "They asked back on review \"Landing page\" (k3f9q2ab): Does this cover the mobile layout?\nNext: update_ask (askId \"k3f9q2ab\") with your answer in message. You can change the content in the same call."
+		},
+		{
+			"askId": "q81mzdab",
+			"reply": null,
+			"message": "Changed question \"Database and Region\" (q81mzdab), now version 2. Their reply reaches you through the call that opened it."
+		},
+		{
+			"askId": "k3f9q2ab",
+			"reply": null,
+			"message": "You closed it."
 		},
 		{
 			"askId": "q7c4ne2x",

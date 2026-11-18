@@ -1,7 +1,7 @@
 {
 	"revision": 4,
 	"source": "tools/list and the server's instructions, as the edge serves them to every caller (packages/server/test/edge/caching.test.ts holds the edge to this)",
-	"instructions": "Loopback puts what you need from the person you are working for in front of them, in a live inbox, and hands their reply back to you as the tool result.\n\nUse it whenever you need a decision, a preference, information only they have, or their sign-off. Use it instead of guessing, instead of asking in your reply, and instead of your client's built-in question prompt: the person works across many projects at once and answers everything from this one inbox.\n- ask_question for anything you would otherwise ask in chat. Offer choices when there are clear ones.\n- request_review when they say \"show me\", \"let me see\" or \"run it by me\", or before you finalise work they should approve: copy, a plan, code, a diff, a screenshot. Put the work itself in the content.\n- send_briefing when they ask you to explain or walk them through something that breaks into several points: findings, options, steps, a list of changes. They reply on each point on its own, instead of on a list in your reply.\n- create_image_upload first when the review includes an image.\n- open_inbox when the person asks where their inbox or dashboard is, or to send them to an ask.\n\nPeople can take minutes to reply. Where your client supports background tasks, each of these returns at once: carry on with other work, raise more asks if you need to, and the person's reply reaches you when they give it. Otherwise the call waits for the reply.\n\nA reply whose outcome is follow_up is a question back to you: answer it with answer_follow_up, which brings their decision the same way. After changes_requested, revise and call request_review again with revises set to the earlier review's id. Replies on a briefing come back keyed to its points: answer every point they wrote on with answer_briefing, which brings their next replies the same way, until every point is resolved.\n\nEvery ask names its project: the name of the folder the repository you are working in is checked out in, the main checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or of the working directory outside one. Use the same name every time.",
+	"instructions": "Loopback puts what you need from the person you are working for in front of them, in a live inbox, and hands their reply back to you as the tool result.\n\nUse it whenever you need a decision, a preference, information only they have, or their sign-off. Use it instead of guessing, instead of asking in your reply, and instead of your client's built-in question prompt: the person works across many projects at once and answers everything from this one inbox.\n- ask_question for anything you would otherwise ask in chat. Offer choices when there are clear ones.\n- request_review when they say \"show me\", \"let me see\" or \"run it by me\", or before you finalise work they should approve: copy, a plan, code, a diff, a screenshot. Put the work itself in the content.\n- send_briefing when they ask you to explain or walk them through something that breaks into several points: findings, options, steps, a list of changes. They reply on each point on its own, instead of on a list in your reply.\n- create_image_upload first when the review includes an image.\n- open_inbox when the person asks where their inbox or dashboard is, or to send them to an ask.\n\nPeople can take minutes to reply. Where your client supports background tasks, each of these returns at once: carry on with other work, raise more asks if you need to, and the person's reply reaches you when they give it. Otherwise the call waits for the reply.\n\nA reply whose outcome is follow_up is a question back to you: answer it with update_ask, which brings their decision the same way. After changes_requested, revise and call request_review again with revises set to the earlier review's id. Replies on a briefing come back keyed to its points: answer every point they wrote on with answer_briefing, which brings their next replies the same way, until every point is resolved.\n\nEvery ask names its project: the name of the folder the repository you are working in is checked out in, the main checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or of the working directory outside one. Use the same name every time.",
 	"tools": [
 		{
 			"name": "answer_briefing",
@@ -240,117 +240,6 @@
 			}
 		},
 		{
-			"name": "answer_follow_up",
-			"title": "Answer the person's question",
-			"description": "Answer a question the person asked back about one of your asks (a reply whose outcome is follow_up), then get their decision the same way the ask itself brings it. Include content when the answer involves something new to look at.",
-			"inputSchema": {
-				"type": "object",
-				"$schema": "https://json-schema.org/draft/2020-12/schema",
-				"properties": {
-					"askId": {
-						"type": "string",
-						"minLength": 1
-					},
-					"answer": {
-						"type": "string",
-						"minLength": 1,
-						"description": "The answer, as markdown."
-					},
-					"content": {
-						"description": "Anything new to look at alongside the answer.",
-						"type": "array",
-						"items": {
-							"anyOf": [
-								{
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"const": "markdown"
-										},
-										"text": {
-											"type": "string",
-											"minLength": 1
-										}
-									},
-									"required": ["type", "text"],
-									"additionalProperties": false,
-									"description": "Prose, copy or a plan, as GitHub-flavoured markdown."
-								},
-								{
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"const": "code"
-										},
-										"code": {
-											"type": "string",
-											"minLength": 1
-										},
-										"language": {
-											"description": "A language name the highlighter knows, such as `ts` or `python`.",
-											"type": "string"
-										},
-										"filename": {
-											"type": "string"
-										}
-									},
-									"required": ["type", "code"],
-									"additionalProperties": false,
-									"description": "Source code, shown highlighted."
-								},
-								{
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"const": "diff"
-										},
-										"diff": {
-											"type": "string",
-											"minLength": 1
-										},
-										"filename": {
-											"type": "string"
-										}
-									},
-									"required": ["type", "diff"],
-									"additionalProperties": false,
-									"description": "A unified diff, as `git diff` prints it."
-								},
-								{
-									"type": "object",
-									"properties": {
-										"type": {
-											"type": "string",
-											"const": "image"
-										},
-										"uploadId": {
-											"type": "string",
-											"minLength": 1
-										},
-										"caption": {
-											"type": "string"
-										}
-									},
-									"required": ["type", "uploadId"],
-									"additionalProperties": false,
-									"description": "An image uploaded beforehand through an upload ticket."
-								}
-							],
-							"description": "One piece of what is shown to the person."
-						}
-					}
-				},
-				"required": ["askId", "answer"],
-				"additionalProperties": false
-			},
-			"annotations": {
-				"idempotentHint": true
-			}
-		},
-		{
 			"name": "ask_question",
 			"title": "Ask the person a question",
 			"description": "Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know: whenever you would otherwise ask in your reply, guess, or use a built-in question prompt. `questions` takes the same shape as Claude Code's AskUserQuestion. Offer options when there are clear ones, and set `recommended` to the one you would pick. Set `blocking` to what is stuck until they answer. They can answer in their own words, ask you something back, or dismiss it. Their answers reach you when they give them.",
@@ -431,6 +320,32 @@
 					}
 				},
 				"required": ["questions", "project"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"idempotentHint": true
+			}
+		},
+		{
+			"name": "close_ask",
+			"title": "Close an ask you opened",
+			"description": "Close an ask you opened that no longer needs the person: you settled it another way, it was overtaken, or it went stale. Say why in `reason`; they see it.",
+			"inputSchema": {
+				"type": "object",
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"properties": {
+					"askId": {
+						"type": "string",
+						"minLength": 1
+					},
+					"reason": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200,
+						"description": "Why it no longer needs them. They see it."
+					}
+				},
+				"required": ["askId", "reason"],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -789,6 +704,222 @@
 					}
 				},
 				"required": ["title", "sections", "project"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"idempotentHint": true
+			}
+		},
+		{
+			"name": "update_ask",
+			"title": "Make your next move on an ask",
+			"description": "Your next move on an ask you opened. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- change any open ask (its questions, options, content or steps) when what you know changes.\n\nSay in `message` what you're answering or what changed. After changes were requested, settle every open note: `done` once you have dealt with it, or a `reply` to keep talking about it. When it's their move next, their reply reaches you the way the ask's first one did.",
+			"inputSchema": {
+				"type": "object",
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"properties": {
+					"askId": {
+						"type": "string",
+						"minLength": 1
+					},
+					"message": {
+						"description": "Your answer to what they asked, or what changed, as markdown.",
+						"type": "string",
+						"minLength": 1
+					},
+					"questions": {
+						"description": "For a question: the questions, replacing them all.",
+						"minItems": 1,
+						"maxItems": 6,
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"question": {
+									"type": "string",
+									"minLength": 1,
+									"description": "The question, as markdown."
+								},
+								"header": {
+									"description": "A short label, such as \"Database\". Replies name the question by it. Unique within the ask when given.",
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 12
+								},
+								"options": {
+									"minItems": 2,
+									"maxItems": 6,
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"label": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 80
+											},
+											"description": {
+												"type": "string"
+											},
+											"image": {
+												"description": "An uploadId, for a picture choice.",
+												"type": "string"
+											}
+										},
+										"required": ["label"],
+										"additionalProperties": false,
+										"description": "A choice offered with a question."
+									}
+								},
+								"multiSelect": {
+									"description": "Whether the person may pick more than one choice.",
+									"type": "boolean"
+								},
+								"recommended": {
+									"description": "The label of the option you'd pick. Must be one of options.",
+									"type": "string"
+								}
+							},
+							"required": ["question"],
+							"additionalProperties": false,
+							"description": "One question, with the choices it offers."
+						}
+					},
+					"context": {
+						"description": "For a question: background for every question, as markdown.",
+						"type": "string"
+					},
+					"title": {
+						"description": "For a review: its title.",
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200
+					},
+					"summary": {
+						"description": "For a review: what to look at, or what changed, as markdown.",
+						"type": "string"
+					},
+					"content": {
+						"description": "For a review: what is reviewed, in order, as its next round.",
+						"minItems": 1,
+						"type": "array",
+						"items": {
+							"anyOf": [
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "markdown"
+										},
+										"text": {
+											"type": "string",
+											"minLength": 1
+										}
+									},
+									"required": ["type", "text"],
+									"additionalProperties": false,
+									"description": "Prose, copy or a plan, as GitHub-flavoured markdown."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "code"
+										},
+										"code": {
+											"type": "string",
+											"minLength": 1
+										},
+										"language": {
+											"description": "A language name the highlighter knows, such as `ts` or `python`.",
+											"type": "string"
+										},
+										"filename": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "code"],
+									"additionalProperties": false,
+									"description": "Source code, shown highlighted."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "diff"
+										},
+										"diff": {
+											"type": "string",
+											"minLength": 1
+										},
+										"filename": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "diff"],
+									"additionalProperties": false,
+									"description": "A unified diff, as `git diff` prints it."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "image"
+										},
+										"uploadId": {
+											"type": "string",
+											"minLength": 1
+										},
+										"caption": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "uploadId"],
+									"additionalProperties": false,
+									"description": "An image uploaded beforehand through an upload ticket."
+								}
+							],
+							"description": "One piece of what is shown to the person."
+						}
+					},
+					"blocking": {
+						"description": "For a question or a review: what you can't carry on with until they answer. Send \"\" to clear it.",
+						"type": "string",
+						"maxLength": 200
+					},
+					"notes": {
+						"description": "For a review: your move on each open note.",
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string",
+									"minLength": 1,
+									"description": "The note, such as `n2`."
+								},
+								"done": {
+									"description": "You dealt with it, so it drops away.",
+									"type": "boolean",
+									"const": true
+								},
+								"reply": {
+									"description": "Your reply on it, as markdown, to keep talking about it.",
+									"type": "string",
+									"minLength": 1
+								}
+							},
+							"required": ["id"],
+							"additionalProperties": false,
+							"description": "Your move on one open note of a review: `done` once you have dealt with it, or a `reply` to keep\ntalking about it. Exactly one of the two."
+						}
+					}
+				},
+				"required": ["askId"],
 				"additionalProperties": false
 			},
 			"annotations": {

@@ -8,7 +8,8 @@
  *
  * Revision 4 asks several questions at once: a question's single `question`, `options` and
  * `multiple` become `questions[0]`, and an answer's `selected` and `text` become the answer to it,
- * question "1", on the ask's first version.
+ * question "1", on the ask's first version. What the agent said in its turn, its `answer`, is its
+ * `message`.
  */
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -57,11 +58,24 @@ export const upgradeReply = (reply: unknown, revision: number): unknown => {
 	};
 };
 
-/** A turn of an ask's thread, as revision `revision` wrote it: a reply in it is upgraded. */
-export const upgradeEntry = (entry: unknown, revision: number): unknown =>
-	isFields(entry) && entry["author"] === "human" && "reply" in entry
-		? { ...entry, reply: upgradeReply(entry["reply"], revision) }
-		: entry;
+/** The revision that names what the agent said in its turn `message`. */
+const AGENT_MESSAGES = 4;
+
+/**
+ * A turn of an ask's thread, as revision `revision` wrote it: a reply in it is upgraded, and the
+ * agent's `answer` from before revision 4 is its `message`.
+ */
+export const upgradeEntry = (entry: unknown, revision: number): unknown => {
+	if (!isFields(entry)) return entry;
+	if (entry["author"] === "human" && "reply" in entry) {
+		return { ...entry, reply: upgradeReply(entry["reply"], revision) };
+	}
+	if (entry["author"] === "agent" && revision < AGENT_MESSAGES && "answer" in entry) {
+		const { answer, ...rest } = entry;
+		return { ...rest, message: answer };
+	}
+	return entry;
+};
 
 /**
  * An ask as revision `revision` wrote it: a space's stored row with its prompt parsed, or the ask as

@@ -219,7 +219,7 @@ export const foldBriefing = (
 			if (node === undefined) continue;
 			node.turns.push({
 				author: "agent",
-				answer: entry.answer,
+				answer: entry.message ?? "",
 				...(entry.content === undefined ? {} : { content: entry.content }),
 				at: entry.at,
 			});
@@ -319,7 +319,7 @@ export const answerEntries = (
 		);
 		return {
 			author: "agent",
-			answer: answer.answer,
+			message: answer.answer,
 			...(answer.content === undefined ? {} : { content: answer.content }),
 			point: answer.point,
 			...(points.length === 0 ? {} : { points }),

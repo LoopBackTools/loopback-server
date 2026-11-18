@@ -216,9 +216,9 @@ describe("the agent's operations, through the binding", () => {
 			status: "completed",
 			askId,
 			reply: { outcome: "follow_up", question: "Why?" },
-			message: `They asked back on review "Tagline" (${askId}): Why?\nNext: answer_follow_up (askId "${askId}") with your answer.`,
+			message: `They asked back on review "Tagline" (${askId}): Why?\nNext: update_ask (askId "${askId}") with your answer in message. You can change the content in the same call.`,
 		});
-		const answering = core().answerFollowUp(caller, { askId, answer: "Because." }, waiting());
+		const answering = core().updateAsk(caller, { askId, message: "Because." }, waiting());
 		await theirTurn(caller, askId, 2);
 		await reply(caller, askId, { outcome: "approved", note: "Fine" });
 		expect(await answering).toEqual({
@@ -240,9 +240,9 @@ describe("the agent's operations, through the binding", () => {
 		});
 		if (opened.outcome !== "started") throw new Error(opened.outcome);
 		await reply(caller, opened.askId, { outcome: "follow_up", question: "Why?" });
-		const answering = core().answerFollowUp(
+		const answering = core().updateAsk(
 			caller,
-			{ askId: opened.askId, answer: "Because." },
+			{ askId: opened.askId, message: "Because." },
 			waiting(),
 		);
 		await theirTurn(caller, opened.askId, 2);
@@ -266,9 +266,9 @@ describe("the agent's operations, through the binding", () => {
 		const opened = await core().requestReview(caller, tagline);
 		if (opened.outcome !== "started") throw new Error(opened.outcome);
 		await reply(caller, opened.askId, { outcome: "follow_up", question: "Why?" });
-		const answered = await core().answerFollowUp(caller, {
+		const answered = await core().updateAsk(caller, {
 			askId: opened.askId,
-			answer: "Because.",
+			message: "Because.",
 		});
 		expect(answered).toMatchObject({
 			outcome: "started",
@@ -334,7 +334,7 @@ describe("the agent's operations, through the binding", () => {
 
 	it("refuses what the space won't take, with the contract's status and code, in the words agents already know", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		expect(await core().answerFollowUp(caller, { askId: "missing", answer: "Hello?" })).toEqual({
+		expect(await core().updateAsk(caller, { askId: "missing", message: "Hello?" })).toEqual({
 			outcome: "refused",
 			status: 404,
 			code: "not_found",
@@ -354,26 +354,16 @@ describe("the agent's operations, through the binding", () => {
 
 		const question = await core().askQuestion(caller, colour);
 		if (question.outcome !== "started") throw new Error(question.outcome);
-		expect(
-			await core().answerFollowUp(caller, { askId: question.askId, answer: "Hello?" }),
-		).toEqual({
-			outcome: "refused",
-			status: 409,
-			code: "ask.human_turn",
-			message: "The person has not asked anything back on that ask, so there is nothing to answer.",
-		});
 		await reply(caller, question.askId, {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Red"] }],
 		});
-		expect(
-			await core().answerFollowUp(caller, { askId: question.askId, answer: "Hello?" }),
-		).toEqual({
+		expect(await core().updateAsk(caller, { askId: question.askId, message: "Hello?" })).toEqual({
 			outcome: "refused",
 			status: 409,
 			code: "ask.closed",
-			message: "That ask is closed; the person has already decided.",
+			message: "That ask is closed. Open a new ask for anything still to settle.",
 		});
 
 		const briefing = await core().sendBriefing(caller, storage);
@@ -746,9 +736,9 @@ describe("a blocking call's caller, through the binding", () => {
 		await reply(caller, reviewed.askId, { outcome: "follow_up", question: "Why?" });
 		const answering = recording(300);
 		expect(
-			await core().answerFollowUp(
+			await core().updateAsk(
 				caller,
-				{ askId: reviewed.askId, answer: "Because." },
+				{ askId: reviewed.askId, message: "Because." },
 				answering.wait,
 			),
 		).toMatchObject({ outcome: "waiting", askId: reviewed.askId });
@@ -1097,7 +1087,7 @@ describe("a blocking call its caller cancels on another request", () => {
 		await reply(caller, askId, { outcome: "follow_up", question: "Which button?" });
 		expect(await call).toMatchObject({ outcome: "replied", askId });
 		// The agent answers what the person asked back: it had their question.
-		const answered = await core().answerFollowUp(caller, { askId, answer: "The big one." });
+		const answered = await core().updateAsk(caller, { askId, message: "The big one." });
 		expect(answered).toMatchObject({ outcome: "started", askId });
 		await core().cancelCall(caller, "session-1:13");
 		expect(await deliveries(caller, askId)).toEqual([expect.any(String)]);
@@ -1201,9 +1191,9 @@ describe("a blocking call its caller cancels on another request", () => {
 		const { askId } = opened;
 		await reply(caller, askId, { outcome: "follow_up", question: "Which page?" });
 		const calling = named("session-1:30");
-		const answering = core().answerFollowUp(
+		const answering = core().updateAsk(
 			caller,
-			{ askId, answer: "The landing page." },
+			{ askId, message: "The landing page." },
 			calling.wait,
 		);
 		await theirTurn(caller, askId, 2);
@@ -1218,7 +1208,7 @@ describe("a blocking call its caller cancels on another request", () => {
 			answers: [{ question: "1", selected: ["Blue"] }],
 		});
 		expect(
-			await core().answerFollowUp(caller, { askId, answer: "The landing page." }, waiting(1_000)),
+			await core().updateAsk(caller, { askId, message: "The landing page." }, waiting(1_000)),
 		).toMatchObject({
 			outcome: "replied",
 			askId,
@@ -1235,14 +1225,14 @@ describe("a blocking call its caller cancels on another request", () => {
 		const { askId } = opened;
 		await reply(caller, askId, { outcome: "follow_up", question: "Why?" });
 		const calling = named("session-1:31");
-		const answering = core().answerFollowUp(caller, { askId, answer: "Because." }, calling.wait);
+		const answering = core().updateAsk(caller, { askId, message: "Because." }, calling.wait);
 		await theirTurn(caller, askId, 2);
 		await until(() => calling.laps().length === 1, "told the caller the first lap");
 		await core().cancelCall(caller, "session-1:31");
 		expect(await answering).toMatchObject({ outcome: "waiting", askId });
 		await reply(caller, askId, { outcome: "follow_up", question: "Because of what?" });
 		expect(
-			await core().answerFollowUp(caller, { askId, answer: "Because." }, waiting(1_000)),
+			await core().updateAsk(caller, { askId, message: "Because." }, waiting(1_000)),
 		).toMatchObject({
 			outcome: "replied",
 			askId,
@@ -1260,12 +1250,12 @@ describe("a blocking call its caller cancels on another request", () => {
 		if (opened.outcome !== "started") throw new Error(opened.outcome);
 		const { askId } = opened;
 		await reply(caller, askId, { outcome: "follow_up", question: "Why?" });
-		const answering = core().answerFollowUp(caller, { askId, answer: "Because." }, waiting());
+		const answering = core().updateAsk(caller, { askId, message: "Because." }, waiting());
 		await theirTurn(caller, askId, 2);
 		await reply(caller, askId, { outcome: "follow_up", question: "Really?" });
 		expect(await answering).toMatchObject({ outcome: "replied", askId });
 		// The agent had their second question, so the same words again answer it.
-		expect(await core().answerFollowUp(caller, { askId, answer: "Because." })).toMatchObject({
+		expect(await core().updateAsk(caller, { askId, message: "Because." })).toMatchObject({
 			outcome: "started",
 			askId,
 			turn: 4,

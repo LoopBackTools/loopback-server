@@ -43,7 +43,7 @@ import {
 import { Host } from "./services.ts";
 import { AskStore, TicketStore, UploadStore } from "./store.ts";
 import { spaceOperations } from "./tables.ts";
-import { upgradeArguments } from "./upgrades.ts";
+import { downgradeFailure, upgradeArguments } from "./upgrades.ts";
 
 /** The subprotocol an inbox speaks on the event socket. */
 export const EVENTS_PROTOCOL = "loopback.v1";
@@ -290,9 +290,10 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/**
 	 * Runs one of the store's operations on the arguments it decodes them to, and answers with its
-	 * Exit, encoded for the trip back. Arguments older code passed are upgraded first: a caller that
-	 * names no revision is from before callers named one, revision 1. Code from before calls carried
-	 * an envelope passes only its version, or nothing.
+	 * Exit, encoded for the trip back. Arguments older code passed are upgraded first, and a failure
+	 * it can't read is answered as one it can: a caller that names no revision is from before callers
+	 * named one, revision 1. Code from before calls carried an envelope passes only its version, or
+	 * nothing.
 	 */
 	async call(
 		method: OperationName,
@@ -312,12 +313,12 @@ export abstract class Store<R = never> extends DurableObject {
 		const operation = operations[method] as (
 			...args: readonly unknown[]
 		) => Effect.Effect<unknown, SpaceFailure, StoreServices | R>;
+		const revision = envelope?.revision ?? 1;
 		return encodeExit(
 			await this.#runtime.runPromiseExit(
-				Effect.flatMap(
-					readArguments(method, upgradeArguments(method, args, envelope?.revision ?? 1)),
-					(read) => operation(...read),
-				),
+				Effect.flatMap(readArguments(method, upgradeArguments(method, args, revision)), (read) =>
+					operation(...read),
+				).pipe(Effect.mapError((failure) => downgradeFailure(failure, revision))),
 			),
 		);
 	}

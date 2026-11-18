@@ -2,10 +2,11 @@ import type {
 	Ask,
 	BriefingAnswerInput,
 	BriefingInput,
-	FollowUpInput,
+	CloseAskInput,
 	ImageType,
 	QuestionInput,
 	ReviewInput,
+	UpdateAskInput,
 } from "@loopbacktools/contract";
 import { Data, Effect, Option } from "effect";
 import { type OpenMode, sha256 } from "./domain/ask.ts";
@@ -22,7 +23,14 @@ import type {
 } from "../rpc.ts";
 import type { Delivery, TaskState } from "./space/operations.ts";
 import type { PersonClient } from "./space/rpc.ts";
-import { describeReply, noReplyYet, type Tool, WAITING_FOR_THE_PERSON } from "./replies.ts";
+import {
+	describeChange,
+	describeClose,
+	describeReply,
+	noReplyYet,
+	type Tool,
+	WAITING_FOR_THE_PERSON,
+} from "./replies.ts";
 import { Spaces } from "./spaces.ts";
 
 /**
@@ -65,7 +73,8 @@ const notYet = (tool: Tool, ask: Ask): AskOutcome => ({
 
 /**
  * A reply as the agent receives it: the contract's reply, and what it says for the agent, read from
- * the ask as it stands now, which holds the reply.
+ * the ask as it stands now, which holds the reply. A close of the agent's own, which ended its wait
+ * before any reply came, is no reply, and says so.
  */
 const replied = (space: PersonClient, delivery: Delivery): Effect.Effect<Replied, AskNotFound> =>
 	Effect.map(space.get(delivery.askId), (ask) => ({
@@ -383,29 +392,54 @@ export const sendBriefing = (
 		wait,
 	);
 
-export const answerFollowUp = (caller: Caller, input: FollowUpInput, wait: Wait | undefined) =>
+/** The refusal of a move on an ask that is closed: what's left to settle needs a new ask. */
+const closedAsk = () =>
+	Effect.succeed(
+		refused(409, "ask.closed", "That ask is closed. Open a new ask for anything still to settle."),
+	);
+
+/** The refusal of a move on an ask the caller's space doesn't hold. */
+const noAsk = (askId: string) => Effect.succeed(refused(404, "not_found", `No ask "${askId}".`));
+
+/**
+ * The agent's next move on an ask it opened. One on its own move hands the move back, and is
+ * settled as an opening is: waited on, or started as a task. One on the person's move is done at
+ * once, saying what changed, since their reply still reaches the call already waiting for it.
+ */
+export const updateAsk = (caller: Caller, input: UpdateAskInput, wait: Wait | undefined) =>
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);
-		// A retried answer rejoins the move it repeats, which a reply since may have followed.
-		const ask = yield* space.answerFollowUp(input);
-		const [turn, at] = latestTurn(ask);
-		return yield* settle("answer_follow_up", caller, space, ask, turn, at, wait);
+		// A retried move rejoins the move it repeats, which a reply since may have followed.
+		const { ask, turn, handsBack } = yield* space.update(input);
+		if (!handsBack) {
+			const done: AskOutcome = {
+				outcome: "done",
+				...aboutOf(ask),
+				message: describeChange(ask, turn),
+			};
+			return done;
+		}
+		const move = ask.thread[turn - 1];
+		return yield* settle("update_ask", caller, space, ask, turn, move?.at ?? ask.updatedAt, wait);
 	}).pipe(
 		Effect.catchTags({
-			AskNotFound: () => Effect.succeed(refused(404, "not_found", `No ask "${input.askId}".`)),
-			AskClosed: () =>
-				Effect.succeed(
-					refused(409, "ask.closed", "That ask is closed; the person has already decided."),
-				),
-			NotYourTurn: () =>
-				Effect.succeed(
-					refused(
-						409,
-						"ask.human_turn",
-						"The person has not asked anything back on that ask, so there is nothing to answer.",
-					),
-				),
+			AskNotFound: () => noAsk(input.askId),
+			AskClosed: closedAsk,
 			ContentInvalid: invalid,
+		}),
+	);
+
+/** Closes an ask the agent opened, at once: whatever follows it hears the agent closed it. */
+export const closeAsk = (caller: Caller, input: CloseAskInput) =>
+	Effect.gen(function* () {
+		const space = yield* spaceOf(caller);
+		const ask = yield* space.close(input.askId, input.reason);
+		const done: AskOutcome = { outcome: "done", ...aboutOf(ask), message: describeClose(ask) };
+		return done;
+	}).pipe(
+		Effect.catchTags({
+			AskNotFound: () => noAsk(input.askId),
+			AskClosed: closedAsk,
 		}),
 	);
 

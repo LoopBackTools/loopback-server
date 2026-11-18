@@ -1,10 +1,10 @@
 import {
 	answerBriefing,
-	answerFollowUp,
 	beginErase,
 	cancelCall,
 	cancelTask,
 	claimUpload,
+	close,
 	completeUpload,
 	createUpload,
 	findUpload,
@@ -18,6 +18,7 @@ import {
 	register,
 	reply,
 	takeReply,
+	update,
 } from "./operations.ts";
 
 /**
@@ -35,7 +36,8 @@ export const askOperations = { reply, get, page, findUpload, issueTicket };
 export const personOperations = {
 	...askOperations,
 	open,
-	answerFollowUp,
+	update,
+	close,
 	answerBriefing,
 	takeReply,
 	markDelivered,

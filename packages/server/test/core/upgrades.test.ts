@@ -139,6 +139,13 @@ const fresh = () => {
 	};
 };
 
+/** What a Worker on `revision` sends the owner's store in the workspace `space` with each call. */
+const envelopeAt = (revision: number, space: string): CallEnvelope => ({
+	revision,
+	reader: { id: OWNER.id, groups: [] },
+	store: { space, person: OWNER.id },
+});
+
 /** Runs SQL against a space's storage, as code of an older revision left it. */
 const exec = (stub: DurableObjectStub, query: string, ...bindings: unknown[]) =>
 	Effect.promise(() =>
@@ -213,6 +220,32 @@ describe("a space's stored rows from revision 3", () => {
 		}),
 	);
 
+	it.live("read the agent's answer to what the person asked back as its message", () =>
+		Effect.gen(function* () {
+			const { stub, space } = fresh();
+			yield* listedIn(space);
+			yield* storeRevision3Question(stub(), "asked-q");
+			for (const [seq, author, entry] of [
+				[1, "human", { author: "human", reply: { outcome: "follow_up", question: "Why KV?" } }],
+				[2, "agent", { author: "agent", answer: "Reads outnumber writes." }],
+			] as const) {
+				yield* exec(
+					stub(),
+					`INSERT INTO entries (ask_id, seq, author, body, revision) VALUES ('asked-q', ?, ?, ?, 3)`,
+					seq,
+					author,
+					JSON.stringify({ ...entry, at: "2026-11-01T09:01:00.000Z" }),
+				);
+			}
+			const ask = yield* space.get("asked-q");
+			expect(ask.thread[1]).toEqual({
+				author: "agent",
+				message: "Reads outnumber writes.",
+				at: "2026-11-01T09:01:00.000Z",
+			});
+		}),
+	);
+
 	it.live("read as revision 4 still once a revision 4 reply has stamped the ask", () =>
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
@@ -238,12 +271,7 @@ describe("a space's stored rows from revision 3", () => {
 });
 
 describe("a space called by a Worker still on revision 3", () => {
-	/** What a Worker still on revision 3 sends the owner's store with each call. */
-	const revision3 = (space: string): CallEnvelope => ({
-		revision: 3,
-		reader: { id: OWNER.id, groups: [] },
-		store: { space, person: OWNER.id },
-	});
+	const revision3 = (space: string) => envelopeAt(3, space);
 
 	it.live("opens its question as revision 4, and takes its answer to it", () =>
 		Effect.gen(function* () {
@@ -299,5 +327,53 @@ describe("a space called by a Worker still on revision 3", () => {
 				],
 			});
 		}),
+	);
+});
+
+describe("a space called by a Worker still on revision 3, once the agent changed the ask", () => {
+	it.live(
+		"refuses its answer to the first version as a reply that doesn't fit, which it can read",
+		() =>
+			Effect.gen(function* () {
+				const { person: stub, own: space, name } = fresh();
+				const ask = yield* space.open({
+					actor: OWNER,
+					kind: "question",
+					input: {
+						questions: [{ question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }] }],
+						project: "loopback",
+					},
+				});
+				yield* space.update({
+					askId: ask.id,
+					questions: [{ question: "Ship it today?", options: [{ label: "Yes" }, { label: "No" }] }],
+				});
+				// A revision 3 Worker's answer is upgraded to one on version 1, which the agent replaced.
+				// That Worker decodes no `AskChanged`, so it is told in a refusal it can decode.
+				const answered = yield* Effect.promise((): Promise<unknown> =>
+					stub().call(
+						"reply",
+						[ask.id, { outcome: "answered", selected: ["Yes"] }, OWNER],
+						envelopeAt(3, name),
+					),
+				);
+				expect(JSON.stringify(answered)).toContain('"_tag":"ReplyInvalid"');
+				expect(JSON.stringify(answered)).toContain('"reason":"The question changed; reload."');
+				expect(JSON.stringify(answered)).not.toContain("AskChanged");
+				// A Worker on this revision is told the ask changed, as it is.
+				const current = yield* Effect.promise((): Promise<unknown> =>
+					stub().call(
+						"reply",
+						[
+							ask.id,
+							{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
+							OWNER,
+						],
+						envelopeAt(Contract.REVISION, name),
+					),
+				);
+				expect(JSON.stringify(current)).toContain('"_tag":"AskChanged"');
+				expect((yield* space.get(ask.id)).thread).toHaveLength(1);
+			}),
 	);
 });

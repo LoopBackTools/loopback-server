@@ -329,7 +329,8 @@ export const personClient = storeClient(
 	new Set<keyof typeof personOperations>([
 		...SAFE_TWICE,
 		"open",
-		"answerFollowUp",
+		"update",
+		"close",
 		"answerBriefing",
 		"takeReply",
 		"markDelivered",

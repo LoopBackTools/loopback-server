@@ -24,7 +24,7 @@ import {
  */
 
 /** The tools that answer with a task when the request declares the extension. */
-const TASK_TOOLS = new Set(["ask_question", "request_review", "send_briefing"]);
+const TASK_TOOLS = new Set(["ask_question", "request_review", "send_briefing", "update_ask"]);
 
 /** The text a tool's result carries, its blocks joined. */
 const textIn = (result: unknown): string => {
@@ -104,6 +104,45 @@ describe("a declaring client", () => {
 		const done = await rpc("tasks/get", { taskId });
 		expect(done.result).toMatchObject({ status: "completed" });
 		expect(done.result?.["result"]).toEqual(withoutMeta(blocking.result));
+	});
+
+	it("follows an update_ask that hands the move back as a task, and answers one that doesn't inline", async () => {
+		const question = `Hand it back? ${crypto.randomUUID()}`;
+		const { askId } = taskOf(
+			await callTool("ask_question", { questions: [{ question }], project: "edge-test" }),
+		);
+
+		// On the person's move, a change is answered at once, and their reply still comes on the
+		// ask's own task.
+		const changed = await callTool("update_ask", {
+			askId,
+			questions: [{ question: `${question} As a task?` }],
+		});
+		expect(changed.error).toBeUndefined();
+		expect(changed.result).toMatchObject({ resultType: "complete" });
+		expect(changed.result).not.toHaveProperty("taskId");
+		expect(textIn(changed.result)).toBe(
+			`Changed question "${question} As a task?" (${askId}), now version 2. Their reply reaches you through the call that opened it.`,
+		);
+
+		// After the person asks back, the answer hands the move back, and its reply comes on a task.
+		await reply(askId, { outcome: "follow_up", question: "Why?" });
+		const handedBack = taskOf(await callTool("update_ask", { askId, message: "Because." }));
+		expect(handedBack.taskId).toBe(`update_ask:${askId}:3`);
+		expect(
+			(
+				await reply(askId, {
+					outcome: "answered",
+					version: 2,
+					answers: [{ question: "1", selected: [], text: "yes" }],
+				})
+			).status,
+		).toBe(200);
+		const done = await rpc("tasks/get", { taskId: handedBack.taskId });
+		expect(done.result).toMatchObject({ status: "completed" });
+		expect(textIn(done.result?.["result"])).toBe(
+			`Answered: question "${question} As a task?" (${askId}).\nQuestion 1. They wrote: "yes"`,
+		);
 	});
 
 	it("is answered inline when the space refuses the ask, as a client without tasks is", async () => {
@@ -293,7 +332,7 @@ describe("the task tools", () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
-		expect(tools).toHaveLength(7);
+		expect(tools).toHaveLength(8);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
 		for (const tool of tasked) expect(tool.outputSchema, tool.name).toBeUndefined();

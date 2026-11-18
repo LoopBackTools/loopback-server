@@ -50,7 +50,9 @@ enum Revisions {
 	 * workspace; lists page by position. An agent's operations answer an MCP client in short text,
 	 * `text/plain`: a header line, only what is new, and the move owed next. Over HTTP they answer
 	 * `AgentReply` as before, its `message` the same text. New asks and uploads get short ids, eight
-	 * characters of lowercase base32. Being built: not frozen until released.
+	 * characters of lowercase base32. An agent makes its own next move on an ask with `update_ask`,
+	 * which answers what the person asked back or changes what the ask shows, as a new version, and
+	 * closes it with `close_ask`. Being built: not frozen until released.
 	 */
 	r4: "4",
 }
@@ -263,6 +265,7 @@ model BriefingAnswerInput {
 }
 
 /** The agent's answer to a question the person asked back, with its content at most 256 KiB. */
+@removed(Revisions.r4)
 model FollowUpInput {
 	@minLength(1) askId: string;
 
@@ -271,6 +274,65 @@ model FollowUpInput {
 
 	/** Anything new to look at alongside the answer. */
 	content?: Block[];
+}
+
+/**
+ * Your move on one open note of a review: `done` once you have dealt with it, or a `reply` to keep
+ * talking about it. Exactly one of the two.
+ */
+@added(Revisions.r4)
+model NoteMove {
+	/** The note, such as `n2`. */
+	@minLength(1) id: string;
+
+	/** You dealt with it, so it drops away. */
+	done?: true;
+
+	/** Your reply on it, as markdown, to keep talking about it. */
+	@minLength(1) reply?: string;
+}
+
+/**
+ * Your next move on an ask you opened: an answer to what the person asked back, a change to what it
+ * shows, or both. Each field after `message` is for the kinds of ask it names; a change to what an
+ * ask shows makes its next version. All of it together may be at most 256 KiB.
+ */
+@added(Revisions.r4)
+model UpdateAskInput {
+	@minLength(1) askId: string;
+
+	/** Your answer to what they asked, or what changed, as markdown. */
+	@minLength(1) message?: string;
+
+	/** For a question: the questions, replacing them all. */
+	@minItems(1) @maxItems(6) questions?: Question[];
+
+	/** For a question: background for every question, as markdown. */
+	context?: string;
+
+	/** For a review: its title. */
+	@minLength(1) @maxLength(200) title?: string;
+
+	/** For a review: what to look at, or what changed, as markdown. */
+	summary?: string;
+
+	/** For a review: what is reviewed, in order, as its next round. */
+	@minItems(1) content?: Block[];
+
+	/** For a question or a review: what you can't carry on with until they answer. Send "" to clear it. */
+	@maxLength(200) blocking?: string;
+
+	/** For a review: your move on each open note. */
+	notes?: NoteMove[];
+}
+
+/** An ask you opened that no longer needs the person, and why. */
+@added(Revisions.r4)
+model CloseAskInput {
+	@minLength(1) askId: string;
+
+	/** Why it no longer needs them. They see it. */
+	@minLength(1) @maxLength(200) reason: string;
 }
 
 /** A request for somewhere to upload an image. */
@@ -452,11 +514,52 @@ model HumanEntry {
 	at: utcDateTime;
 }
 
-/** An answer the agent gave: to a question asked back, or on one point of a briefing. */
+/** A question as it stood at one of its versions. */
+@added(Revisions.r4)
+model RevisedQuestion {
+	kind: "question";
+	version: int32;
+	prompt: QuestionPrompt;
+}
+
+/** A review as it stood at one of its versions. */
+@added(Revisions.r4)
+model RevisedReview {
+	kind: "review";
+	version: int32;
+	prompt: ReviewPrompt;
+}
+
+/**
+ * An ask as it stood at a version the agent's move replaced, as the move's entry keeps it: what the
+ * person saw until then. The ask shows the version the move made, unless a later move replaced that
+ * too, whose entry then holds it.
+ */
+@added(Revisions.r4)
+union Revised {
+	question: RevisedQuestion,
+	review: RevisedReview,
+}
+
+/**
+ * A move the agent made: an answer to what the person asked back, a change to what the ask shows, a
+ * close, or an answer on one point of a briefing.
+ */
 model AgentEntry {
 	author: "agent";
-	answer: string;
+	@removed(Revisions.r4) answer: string;
+
+	/** What the agent said: its answer to what they asked, or what changed, as markdown. */
+	@added(Revisions.r4) message?: string;
+
+	/** Anything the agent showed beside its answer on a point of a briefing. */
 	content?: Block[];
+
+	// When the move changed what the ask shows: the version it replaced (see `Revised`).
+	@added(Revisions.r4) revised?: Revised;
+
+	/** Why the agent closed the ask, when this move closed it. */
+	@added(Revisions.r4) closed?: string;
 
 	/** The briefing point this answers. */
 	point?: string;
@@ -912,9 +1015,30 @@ interface Agent {
 	@operationId("answer_follow_up")
 	@route("/follow-ups")
 	@put
+	@removed(Revisions.r4)
 	answerFollowUp(
 		@body answer: FollowUpInput,
 	): AgentAnswer | NotFound | Conflict | Unprocessable | Unauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
+	@summary("Make your next move on an ask")
+	@doc("Your next move on an ask you opened. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- change any open ask (its questions, options, content or steps) when what you know changes.\n\nSay in `message` what you're answering or what changed. After changes were requested, settle every open note: `done` once you have dealt with it, or a `reply` to keep talking about it. When it's their move next, their reply reaches you the way the ask's first one did.")
+	@operationId("update_ask")
+	@route("/moves")
+	@put
+	@added(Revisions.r4)
+	updateAsk(@body move: UpdateAskInput): AgentAnswer | NotFound | Conflict | Unprocessable | Unauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
+	@summary("Close an ask you opened")
+	@doc("Close an ask you opened that no longer needs the person: you settled it another way, it was overtaken, or it went stale. Say why in `reason`; they see it.")
+	@operationId("close_ask")
+	@route("/closes")
+	@put
+	@added(Revisions.r4)
+	closeAsk(@body close: CloseAskInput): AgentAnswer | NotFound | Conflict | Unauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."

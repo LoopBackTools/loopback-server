@@ -49,11 +49,12 @@ const unexpected = (outcome: AskOutcome): never => {
 
 /**
  * What a call that waited for the person answers: their reply, or no reply yet, and what it says for
- * the agent. On MCP that text is the whole answer; over HTTP it is the `message` beside the reply.
+ * the agent; or what a move that brings no reply did. On MCP that text is the whole answer; over
+ * HTTP it is the `message` beside the reply, `null` when there is none.
  */
 const waited = (
 	agent: AgentCaller,
-	outcome: Extract<AskOutcome, { outcome: "replied" | "waiting" }>,
+	outcome: Extract<AskOutcome, { outcome: "replied" | "waiting" | "done" }>,
 ) =>
 	agent.surface === "mcp"
 		? ({ status: 200, contentType: "text/plain", body: outcome.message } as const)
@@ -77,6 +78,7 @@ const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 			if (outcome.status !== 422) return unexpected(outcome);
 			return { status: 422, body: { code: outcome.code, message: outcome.message } } as const;
 		case "started":
+		case "done":
 		case "not_opened":
 			return unexpected(outcome);
 	}
@@ -87,6 +89,7 @@ const moved = (agent: AgentCaller, outcome: AskOutcome) => {
 	switch (outcome.outcome) {
 		case "replied":
 		case "waiting":
+		case "done":
 			return waited(agent, outcome);
 		case "refused":
 			return {
@@ -94,6 +97,25 @@ const moved = (agent: AgentCaller, outcome: AskOutcome) => {
 				body: { code: outcome.code, message: outcome.message },
 			} as const;
 		case "started":
+		case "not_opened":
+			return unexpected(outcome);
+	}
+};
+
+/** A close of an ask, answered as the contract declares: refused only for no ask, or a closed one. */
+const closing = (agent: AgentCaller, outcome: AskOutcome) => {
+	switch (outcome.outcome) {
+		case "done":
+			return waited(agent, outcome);
+		case "refused":
+			if (outcome.status === 422) return unexpected(outcome);
+			return {
+				status: outcome.status,
+				body: { code: outcome.code, message: outcome.message },
+			} as const;
+		case "started":
+		case "replied":
+		case "waiting":
 		case "not_opened":
 			return unexpected(outcome);
 	}
@@ -175,10 +197,12 @@ export const AGENT_OPERATIONS = {
 		opening(agent, (core, mode) =>
 			core.sendBriefing(agent.caller, input, agent.client, agent.wait, mode),
 		),
-	answer_follow_up: (agent, input) =>
+	update_ask: (agent, input) =>
 		attempt(agent, async (core) =>
-			moved(agent, await core.answerFollowUp(agent.caller, input, agent.wait)),
+			moved(agent, await core.updateAsk(agent.caller, input, agent.wait)),
 		),
+	close_ask: (agent, input) =>
+		attempt(agent, async (core) => closing(agent, await core.closeAsk(agent.caller, input))),
 	answer_briefing: (agent, input) =>
 		attempt(agent, async (core) =>
 			moved(agent, await core.answerBriefing(agent.caller, input, agent.wait)),

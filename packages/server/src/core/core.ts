@@ -1,11 +1,12 @@
 import type {
 	BriefingAnswerInput,
 	BriefingInput,
+	CloseAskInput,
 	Feed,
-	FollowUpInput,
 	ImageType,
 	QuestionInput,
 	ReviewInput,
+	UpdateAskInput,
 } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { exports, WorkerEntrypoint } from "cloudflare:workers";
@@ -144,8 +145,12 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return run(this.env, agent.sendBriefing(caller, input, client, wait, mode));
 	}
 
-	answerFollowUp(caller: Caller, input: FollowUpInput, wait?: Wait) {
-		return run(this.env, agent.answerFollowUp(caller, input, wait));
+	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait) {
+		return run(this.env, agent.updateAsk(caller, input, wait));
+	}
+
+	closeAsk(caller: Caller, input: CloseAskInput) {
+		return run(this.env, agent.closeAsk(caller, input));
 	}
 
 	answerBriefing(caller: Caller, input: BriefingAnswerInput, wait?: Wait) {
