@@ -1,8 +1,8 @@
-import { cursorOf, type Problem, positionOf, type Reply } from "@loopbacktools/contract";
+import { type Problem, positionOf, type Reply } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import { fileKey, Files } from "./files.ts";
 import type { Answer, Caller, FileAnswer, Refusal } from "../rpc.ts";
-import { askPosition, PAGE_SIZE } from "./domain/pages.ts";
+import { cursorAfter, PAGE_SIZE } from "./domain/pages.ts";
 import { UPLOAD_MAX_BYTES } from "./space/operations.ts";
 import { Spaces } from "./spaces.ts";
 
@@ -68,11 +68,11 @@ export const history = (
 		}
 		const list = open === true ? "open" : "recent";
 		const space = yield* spaceOf(caller);
-		const { items, more } = yield* space.page(list, position, limit ?? PAGE_SIZE);
-		const last = items.at(-1);
+		const paged = yield* space.page(list, position, limit ?? PAGE_SIZE);
+		const nextBefore = cursorAfter(paged, list);
 		return answer(200, {
-			items: [...items],
-			...(more && last !== undefined ? { nextBefore: cursorOf(askPosition(last, list)) } : {}),
+			items: [...paged.items],
+			...(nextBefore === undefined ? {} : { nextBefore }),
 		});
 	});
 

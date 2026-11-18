@@ -1,0 +1,102 @@
+import { Cause, Effect, Exit } from "effect";
+
+/** One thing a store's alarm does when its time comes. */
+export interface AlarmJob<R> {
+	readonly name: string;
+	/**
+	 * Does what is due and says when it next must run (ms since the epoch), or null: not until
+	 * asked.
+	 */
+	readonly run: Effect.Effect<number | null, never, R>;
+}
+
+/** The alarm a store's storage keeps: one, whatever the jobs. */
+export interface AlarmStorage {
+	getAlarm(): Promise<number | null>;
+	setAlarm(at: number): Promise<void>;
+	deleteAlarm(): Promise<void>;
+}
+
+/** How long a job that died waits before it runs again. */
+export const RETRY_AFTER_MS = 10_000;
+
+/**
+ * A store's one alarm, shared by its jobs. It keeps each job's next time in memory and sets the
+ * storage alarm for the earliest of them, later as well as earlier, and deletes it when no job has
+ * a time. When it fires it runs every job whose time has come, and every job that has not told it a
+ * time since the object started, which is how a restarted object finds what it was woken for.
+ */
+export class Alarm<R> {
+	readonly #storage: AlarmStorage;
+	readonly #jobs: () => readonly AlarmJob<R>[];
+	readonly #run: <A>(effect: Effect.Effect<A, never, R>) => Promise<Exit.Exit<A, never>>;
+	readonly #now: () => number;
+	/** Each job's next time; a job that has not reported one since the object started is absent. */
+	readonly #times = new Map<string, number | null>();
+	/** The storage alarm as last set, read from storage once. */
+	#set: number | null | undefined;
+
+	constructor(
+		storage: AlarmStorage,
+		jobs: () => readonly AlarmJob<R>[],
+		run: <A>(effect: Effect.Effect<A, never, R>) => Promise<Exit.Exit<A, never>>,
+		now: () => number = () => Date.now(),
+	) {
+		this.#storage = storage;
+		this.#jobs = jobs;
+		this.#run = run;
+		this.#now = now;
+	}
+
+	/** The job `job` next must run at `at` (ms since the epoch), or null: not until asked. */
+	async due(job: string, at: number | null): Promise<void> {
+		this.#times.set(job, at);
+		await this.#schedule();
+	}
+
+	/** Runs every job that is due, records the times they answer, and sets the alarm for the next. */
+	async fire(): Promise<void> {
+		const now = this.#now();
+		// Fired, the storage alarm is gone.
+		this.#set = null;
+		for (const job of this.#jobs()) {
+			const time = this.#times.get(job.name);
+			if (time !== undefined && (time === null || time > now)) continue;
+			// One job at a time: they share the store, in the order they are named.
+			// oxlint-disable-next-line no-await-in-loop
+			const exit = await this.#run(
+				job.run.pipe(
+					Effect.exit,
+					Effect.tap((done) =>
+						Exit.isFailure(done)
+							? Effect.logError(`Alarm job "${job.name}" died: ${Cause.pretty(done.cause)}`)
+							: Effect.void,
+					),
+				),
+			);
+			const next =
+				Exit.isSuccess(exit) && Exit.isSuccess(exit.value) ? exit.value.value : undefined;
+			this.#times.set(job.name, next === undefined ? now + RETRY_AFTER_MS : next);
+		}
+		await this.#schedule();
+	}
+
+	/**
+	 * Sets the storage alarm for the earliest time any job holds. While a job has not yet said when
+	 * it is next due, an alarm already set is never moved later or deleted: it may be that job's.
+	 */
+	async #schedule(): Promise<void> {
+		const times = [...this.#times.values()].filter((time) => time !== null);
+		const earliest = times.length === 0 ? null : Math.min(...times);
+		const unknown = this.#jobs().some((job) => !this.#times.has(job.name));
+		if (this.#set === undefined) this.#set = await this.#storage.getAlarm();
+		let target = earliest;
+		if (unknown && this.#set !== null) {
+			target = earliest === null ? this.#set : Math.min(earliest, this.#set);
+		}
+		if (target === this.#set) return;
+		if (target === null) await this.#storage.deleteAlarm();
+		else await this.#storage.setAlarm(target);
+		this.#set = target;
+	}
+}

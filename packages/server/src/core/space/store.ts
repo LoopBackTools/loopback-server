@@ -124,7 +124,6 @@ export class AskStore extends Context.Service<
 		/** Whether any review revises the ask `id`, at whatever revision it was written. */
 		readonly hasRevision: (id: string) => Effect.Effect<boolean>;
 		readonly insert: (record: AskRecord) => Effect.Effect<void>;
-		readonly setStatus: (id: string, status: AskStatus, at: string) => Effect.Effect<void>;
 		readonly touchWaited: (id: string, at: string) => Effect.Effect<void>;
 		/** Shows a task's agent following the ask until `until`; `null` shows it gone. */
 		readonly followUntil: (id: string, until: string | null) => Effect.Effect<void>;
@@ -139,7 +138,19 @@ export class AskStore extends Context.Service<
 		readonly thread: (id: string) => Effect.Effect<EntryRecord[]>;
 		/** The threads of several asks, leaving out each ask whose thread this code can't read. */
 		readonly threads: (ids: readonly string[]) => Effect.Effect<Map<string, EntryRecord[]>>;
-		readonly append: (askId: string, entry: Entry) => Effect.Effect<EntryRecord>;
+		/**
+		 * One turn's write to the ask: appends the entries of `turn` to its thread and sets its
+		 * status, as one update of the ask's row. `state` and `sort_at`, which the inbox's index
+		 * holds, are written only when the status becomes `closed`, so a turn that leaves the ask
+		 * open writes the row alone. `waited` stamps `last_waited_at` in the same write.
+		 */
+		readonly move: (
+			askId: string,
+			turn: readonly Entry[],
+			status: AskStatus,
+			at: string,
+			waited: boolean,
+		) => Effect.Effect<EntryRecord[]>;
 		/**
 		 * The oldest human entry not yet handed to an agent: replies reach it in the order they were
 		 * given, so replies on a briefing are not passed over for a dismissal that followed them.
@@ -157,7 +168,7 @@ export class AskStore extends Context.Service<
 		) => Effect.Effect<void>;
 		/**
 		 * Marks every human entry on the ask as handed to the agent, which its move on the ask shows it
-		 * had: none can be taken back after.
+		 * had: none can be taken back after. One already handed over for good is left as it is.
 		 */
 		readonly markAllDelivered: (askId: string, at: string) => Effect.Effect<void>;
 		/**
@@ -290,22 +301,6 @@ export class AskStore extends Context.Service<
 						),
 					})}`.pipe(Effect.asVoid, Effect.orDie),
 
-				setStatus: (id, status, at) =>
-					sql`
-						UPDATE asks
-						SET status = ${status},
-							updated_at = ${at},
-							closed_at = ${status === "closed" ? at : null},
-							state = ${status === "closed" ? 1 : 0},
-							sort_at = ${
-								status === "closed"
-									? Date.parse(at)
-									: sql`CAST(ROUND((julianday(created_at) - 2440587.5) * 86400000) AS INTEGER)`
-							},
-							revision = MAX(revision, ${REVISION})
-						WHERE id = ${id}
-					`.pipe(Effect.asVoid, Effect.orDie),
-
 				touchWaited: (id, at) =>
 					sql`UPDATE asks SET last_waited_at = ${at} WHERE id = ${id}`.pipe(
 						Effect.asVoid,
@@ -372,22 +367,37 @@ export class AskStore extends Context.Service<
 								),
 							),
 
-				append: (askId, entry) =>
+				move: (askId, turn, status, at, waited) =>
 					Effect.gen(function* () {
-						const [row] = yield* sql<{ readonly next: number }>`
-							SELECT COALESCE(MAX(seq), 0) + 1 AS next FROM entries WHERE ask_id = ${askId}
+						const [row] = yield* sql<{ readonly last: number }>`
+							SELECT COALESCE(MAX(seq), 0) AS last FROM entries WHERE ask_id = ${askId}
 						`;
-						const seq = row?.next ?? 1;
-						yield* sql`INSERT INTO entries ${sql.insert({
-							ask_id: askId,
-							seq,
-							author: entry.author,
-							body: JSON.stringify(entry),
-							delivered_at: null,
-							revision: REVISION,
-						})}`;
-						yield* sql`UPDATE asks SET revision = MAX(revision, ${REVISION}) WHERE id = ${askId}`;
-						return { askId, seq, entry, deliveredAt: null };
+						const moved: EntryRecord[] = [];
+						for (const entry of turn) {
+							const seq = (row?.last ?? 0) + moved.length + 1;
+							yield* sql`INSERT INTO entries ${sql.insert({
+								ask_id: askId,
+								seq,
+								author: entry.author,
+								body: JSON.stringify(entry),
+								delivered_at: null,
+								revision: REVISION,
+							})}`;
+							moved.push({ askId, seq, entry, deliveredAt: null });
+						}
+						// Closing is the one turn that moves the ask in the inbox, and it is computed here, in
+						// the one way a position is, so a cursor and the index can't disagree.
+						const closing = status === "closed";
+						yield* sql`
+							UPDATE asks
+							SET status = ${status},
+								updated_at = ${at},
+								revision = MAX(revision, ${REVISION})
+								${closing ? sql`, closed_at = ${at}, state = 1, sort_at = ${Date.parse(at)}` : sql``}
+								${waited ? sql`, last_waited_at = ${at}` : sql``}
+							WHERE id = ${askId}
+						`;
+						return moved;
 					}).pipe(Effect.orDie),
 
 				undelivered: (askId) =>
@@ -412,6 +422,7 @@ export class AskStore extends Context.Service<
 					sql`
 						UPDATE entries SET delivered_at = COALESCE(delivered_at, ${at}), delivered_to = NULL
 						WHERE ask_id = ${askId} AND author = 'human'
+							AND NOT (delivered_at IS NOT NULL AND delivered_to IS NULL)
 					`.pipe(Effect.asVoid, Effect.orDie),
 
 				cancelCall: (call, at, forgetBefore) =>

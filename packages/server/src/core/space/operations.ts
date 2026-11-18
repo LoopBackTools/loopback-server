@@ -9,7 +9,6 @@ import {
 	answerEntries,
 	answersProblem,
 	type FollowUpInput,
-	cursorOf,
 	foldBriefing,
 	type ImageType,
 	type Position,
@@ -54,7 +53,8 @@ import {
 	type PollIntervals,
 	pollEvery,
 } from "../domain/polling.ts";
-import { askPosition, type List, PAGE_SIZE, type Paged } from "../domain/pages.ts";
+import { cursorAfter, type List, PAGE_SIZE, type Paged } from "../domain/pages.ts";
+import type { AlarmJob } from "./alarm.ts";
 import { Host } from "./services.ts";
 import { AskStore, TicketStore, UploadStore } from "./store.ts";
 
@@ -118,10 +118,13 @@ const findAsk = Effect.fnUntraced(function* (askId: string) {
 	return found.value;
 });
 
-/** How often an agent's waiting is written down: often enough for the reattach window, no more. */
-const NOTE_WAITING_EVERY_MS = 60_000;
+/**
+ * How often an agent's waiting is written down: the reattach window is an hour, so ten minutes is
+ * often enough, and a rejoin or a poll in between writes nothing.
+ */
+export const NOTE_WAITING_EVERY_MS = 10 * 60_000;
 
-/** Writes down that an agent is waiting on the ask, unless that was done within the last minute. */
+/** Writes down that an agent is waiting on the ask, unless that was done in the last ten minutes. */
 const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: string) {
 	const since =
 		record.lastWaitedAt === null ? Infinity : Date.parse(at) - Date.parse(record.lastWaitedAt);
@@ -130,9 +133,23 @@ const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: string) 
 	yield* store.touchWaited(record.id, at);
 });
 
-/** Whether an agent polling the ask as a background task still shows as following it at `at`. */
-const followed = (record: AskRecord, at: string) =>
-	record.followedUntil !== null && record.followedUntil > at;
+/**
+ * How far ahead of a follow's lease its end is written to storage: a poll that falls inside it
+ * writes nothing. A restarted store, which has no lease, goes by the stored end, so it shows an
+ * agent following for up to this long after the agent has gone.
+ */
+const FOLLOW_STORED_AHEAD_MS = 60_000;
+
+/**
+ * Whether an agent polling the ask as a background task still shows as following it at `at`. The
+ * lease the store holds in memory says, and the stored end when it holds none.
+ */
+const followed = (host: Host["Service"], record: AskRecord, at: string) => {
+	const lease = host.leases.get(record.id);
+	return lease !== undefined
+		? lease > Date.parse(at)
+		: record.followedUntil !== null && record.followedUntil > at;
+};
 
 /**
  * Whether an agent is waiting on the ask: blocked on it over a wait socket, or polling it as a task.
@@ -140,7 +157,7 @@ const followed = (record: AskRecord, at: string) =>
  */
 const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
 	const host = yield* Host;
-	return host.waiters(record.id) > 0 || followed(record, yield* now);
+	return host.waiters(record.id) > 0 || followed(host, record, yield* now);
 });
 
 /** The ask in its wire shape, with its thread and whether an agent is waiting on it. */
@@ -157,7 +174,7 @@ const views = Effect.fnUntraced(function* (records: readonly AskRecord[]) {
 	const threads = yield* store.threads(records.map((record) => record.id));
 	return records.flatMap((record) => {
 		const thread = threads.get(record.id);
-		const waiting = host.waiters(record.id) > 0 || followed(record, at);
+		const waiting = host.waiters(record.id) > 0 || followed(host, record, at);
 		return thread === undefined ? [] : [toAsk(record, thread, waiting)];
 	});
 });
@@ -176,36 +193,68 @@ const announceFollowing = (askId: string) =>
 
 /**
  * A poll on the ask's background task: it shows as followed until its next poll is due, with room
- * for that poll to be late. The time is written only when less than half of that is left, so quick
- * polls write at most every other time, and the space is set to wake when it runs out. Inboxes hear
- * it when that starts the ask being followed.
+ * for that poll to be late. That lease is kept in memory. Its end is written to storage only when
+ * the stored one would fall short of the lease, and then `FOLLOW_STORED_AHEAD_MS` past it, so
+ * polling writes about once a minute however often it comes. The store is set to wake at the stored
+ * end. Inboxes hear it when that starts the ask being followed.
  */
 const follow = Effect.fnUntraced(function* (record: AskRecord, followForMs: number) {
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
-	const left =
-		record.followedUntil === null ? 0 : Date.parse(record.followedUntil) - Date.parse(at);
-	if (left >= followForMs / 2) return;
-	const until = new Date(Date.parse(at) + followForMs).toISOString();
-	yield* store.followUntil(record.id, until);
-	yield* host.scheduleAlarm(until);
-	if (left <= 0 && host.waiters(record.id) === 0) yield* announceFollowing(record.id);
+	const already = followed(host, record, at);
+	const lease = Date.parse(at) + followForMs;
+	host.leases.set(record.id, lease);
+	const stored = record.followedUntil === null ? 0 : Date.parse(record.followedUntil);
+	if (stored < lease) {
+		yield* store.followUntil(record.id, new Date(lease + FOLLOW_STORED_AHEAD_MS).toISOString());
+		yield* dueFollows;
+	}
+	if (!already && host.waiters(record.id) === 0) yield* announceFollowing(record.id);
+});
+
+/** Sets the follows job's time to the store's next stored end, or none. */
+const dueFollows = Effect.gen(function* () {
+	const next = yield* (yield* AskStore).nextFollowEnd;
+	yield* (yield* Host).due("follows", Option.isSome(next) ? Date.parse(next.value) : null);
 });
 
 /**
- * Wakes on the space's alarm: inboxes hear about every ask whose following ran out, and the space
- * is set to wake again when the next one runs out.
+ * An agent's following of the ask is over, whether it cancelled the task or took its reply: the
+ * lease goes, and so does the stored end, and the store is set to wake for what is left. Inboxes
+ * hear it when the ask was followed.
  */
-export const expireFollows = Effect.fn("Space.expireFollows")(function* () {
+const stopFollowing = Effect.fnUntraced(function* (record: AskRecord, at: string) {
 	const store = yield* AskStore;
 	const host = yield* Host;
-	for (const askId of yield* store.endFollows(yield* now)) {
-		if (host.waiters(askId) === 0) yield* announceFollowing(askId);
+	const was = followed(host, record, at);
+	host.leases.delete(record.id);
+	if (record.followedUntil !== null) {
+		yield* store.followUntil(record.id, null);
+		yield* dueFollows;
 	}
-	const next = yield* store.nextFollowEnd;
-	if (Option.isSome(next)) yield* host.scheduleAlarm(next.value);
+	if (was && host.waiters(record.id) === 0) yield* announceFollowing(record.id);
 });
+
+/**
+ * The follows job: ends every following that ran out, tells inboxes about each, and answers when
+ * the next one runs out. It never ends a following the store holds a live lease for, since `follow`
+ * writes a stored end past every lease it takes, so by the time a stored end has come, the lease
+ * behind it has run out.
+ */
+export const followsJob: AlarmJob<AskStore | Host> = {
+	name: "follows",
+	run: Effect.gen(function* () {
+		const store = yield* AskStore;
+		const host = yield* Host;
+		for (const askId of yield* store.endFollows(yield* now)) {
+			host.leases.delete(askId);
+			if (host.waiters(askId) === 0) yield* announceFollowing(askId);
+		}
+		const next = yield* store.nextFollowEnd;
+		return Option.isSome(next) ? Date.parse(next.value) : null;
+	}),
+};
 
 /** Every image the blocks show must be an upload this space holds. */
 const checkImages = Effect.fnUntraced(function* (blocks: readonly Block[]) {
@@ -366,14 +415,20 @@ export const answerFollowUp = Effect.fn("Space.answerFollowUp")(function* (input
 		Effect.gen(function* () {
 			// Answering the person's question shows the agent had it.
 			yield* store.markAllDelivered(record.id, at);
-			yield* store.append(record.id, {
-				author: "agent",
-				answer: input.answer,
-				...(input.content === undefined ? {} : { content: input.content }),
+			yield* store.move(
+				record.id,
+				[
+					{
+						author: "agent",
+						answer: input.answer,
+						...(input.content === undefined ? {} : { content: input.content }),
+						at,
+					},
+				],
+				"awaiting_human",
 				at,
-			});
-			yield* store.setStatus(record.id, "awaiting_human", at);
-			yield* store.touchWaited(record.id, at);
+				true,
+			);
 		}),
 	);
 	const ask = yield* view({ ...record, status: "awaiting_human", updatedAt: at });
@@ -456,12 +511,14 @@ export const answerBriefing = Effect.fn("Space.answerBriefing")(function* (
 			if (problem !== null) return yield* new ContentInvalid({ reason: problem });
 			// Answering the person's replies shows the agent had them.
 			yield* store.markAllDelivered(found.id, at);
-			let last = 0;
-			for (const entry of answerEntries(tree, input.answers, at)) {
-				last = (yield* store.append(found.id, entry)).seq;
-			}
-			yield* store.setStatus(found.id, "awaiting_human", at);
-			yield* store.touchWaited(found.id, at);
+			const moved = yield* store.move(
+				found.id,
+				answerEntries(tree, input.answers, at),
+				"awaiting_human",
+				at,
+				true,
+			);
+			const last = moved.at(-1)?.seq ?? 0;
 			const updated: AskRecord = { ...found, status: "awaiting_human", updatedAt: at };
 			return { record: updated, turn: last, made: true };
 		}),
@@ -505,7 +562,7 @@ export const startWaiting = Effect.fn("Space.startWaiting")(function* (
 	const record = yield* findAsk(askId);
 	const at = yield* now;
 	yield* noteWaiting(record, at);
-	if (host.waiters(askId) === 1 && !followed(record, at)) yield* announceFollowing(askId);
+	if (host.waiters(askId) === 1 && !followed(host, record, at)) yield* announceFollowing(askId);
 	return (yield* takeReply(askId, afterSeq)) !== null;
 });
 
@@ -519,7 +576,7 @@ export const stopWaiting = Effect.fn("Space.stopWaiting")(
 		const record = yield* findAsk(askId);
 		const at = yield* now;
 		yield* noteWaiting(record, at);
-		if (host.waiters(askId) === 0 && !followed(record, at)) yield* announceFollowing(askId);
+		if (host.waiters(askId) === 0 && !followed(host, record, at)) yield* announceFollowing(askId);
 	},
 	Effect.catchTag("AskNotFound", () => Effect.void),
 );
@@ -663,10 +720,7 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 		const at = yield* now;
 		if (!answer.delivered) yield* store.markDelivered(askId, answer.seq, at, null);
 		// The agent has its reply: it isn't following the ask any more.
-		if (followed(record, at)) {
-			yield* store.followUntil(askId, null);
-			if ((yield* Host).waiters(askId) === 0) yield* announceFollowing(askId);
-		}
+		yield* stopFollowing(record, at);
 		const state: TaskState = {
 			status: "completed",
 			createdAt: startedAt,
@@ -697,7 +751,6 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 	afterSeq: number,
 ) {
 	const store = yield* AskStore;
-	const host = yield* Host;
 	const { record, startedAt, answer } = yield* locateTask(askId, afterSeq);
 	const cancelled = yield* cancelledTask(askId, afterSeq, startedAt);
 	if (Option.isSome(cancelled)) return cancelled.value;
@@ -712,10 +765,7 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 	}
 	const at = yield* now;
 	yield* store.cancelTask(askId, afterSeq, at);
-	if (followed(record, at)) {
-		yield* store.followUntil(askId, null);
-		if (host.waiters(askId) === 0) yield* announceFollowing(askId);
-	}
+	yield* stopFollowing(record, at);
 	const state: TaskState = {
 		status: "cancelled",
 		createdAt: startedAt,
@@ -736,8 +786,7 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 			const thread = (yield* store.thread(askId)).map((row) => row.entry);
 			yield* checkReply(found, thread, answer);
 			const next = statusAfter(found, thread, answer);
-			yield* store.append(askId, { author: "human", reply: answer, by, at });
-			yield* store.setStatus(askId, next, at);
+			yield* store.move(askId, [{ author: "human", reply: answer, by, at }], next, at, false);
 			return { record: found, status: next };
 		}),
 	);
@@ -765,12 +814,6 @@ export const page = Effect.fn("Space.page")(function* (
 	const asks: Paged<Ask> = { items: yield* views(items), more };
 	return asks;
 });
-
-/** Where a list carries on after `paged`, as a cursor; absent at its end. */
-const cursorAfter = (paged: Paged<Ask>, list: List) => {
-	const last = paged.items.at(-1);
-	return paged.more && last !== undefined ? cursorOf(askPosition(last, list)) : undefined;
-};
 
 /** What an inbox starts from: the newest open asks and the most recently closed, and where each list carries on. */
 export const snapshot = Effect.gen(function* () {

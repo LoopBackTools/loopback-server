@@ -5,9 +5,10 @@ import { DurableObject } from "cloudflare:workers";
 import { Cause, Effect, Exit, Layer, Logger, ManagedRuntime } from "effect";
 import { readArguments } from "./arguments.ts";
 import { migrations } from "./migrations.ts";
+import { Alarm, type AlarmJob } from "./alarm.ts";
 import {
 	callCancelled,
-	expireFollows,
+	followsJob,
 	operations,
 	snapshot,
 	startWaiting,
@@ -64,15 +65,17 @@ const WAIT_PATH = /^\/wait\/([^/]+)\/(\d+)$/;
 /** The close code an inbox reconnects after when the space is now on other code: Service Restart. */
 const RECONNECT_ONTO_NEW_CODE = 1012;
 
-type SpaceServices = AskStore | UploadStore | TicketStore | Host;
+export type StoreServices = AskStore | UploadStore | TicketStore | Host;
 
 /**
- * One space: its asks, their threads, upload tickets, and the inboxes and waiting agents watching it.
- * Everything it does is a space operation, served through `call`; `fetch` only accepts WebSockets:
- * an inbox's, or a Worker's wait for the reply to an agent's turn.
+ * A store: asks, their threads, upload tickets, and the inboxes and waiting agents watching it.
+ * Everything it does is an operation, served through `call`; `fetch` only accepts WebSockets:
+ * an inbox's, or a Worker's wait for the reply to an agent's turn. It has one alarm, which runs the
+ * jobs it names.
  */
-export class Space extends DurableObject {
-	#runtime: ManagedRuntime.ManagedRuntime<SpaceServices, never>;
+export class Store extends DurableObject {
+	#runtime: ManagedRuntime.ManagedRuntime<StoreServices, never>;
+	#alarm: Alarm<StoreServices>;
 	/** The deploy this object's code is from. */
 	readonly #ownBuild: string | undefined;
 	/** Set once newer code has called: from then on everything is refused until the restart. */
@@ -83,12 +86,27 @@ export class Space extends DurableObject {
 		this.#ownBuild = buildOf(env);
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 		this.#runtime = this.#build();
+		this.#alarm = this.#newAlarm();
 		// Build the runtime, migrations included, before the object takes any request.
 		void ctx.blockConcurrencyWhile(() => this.#runtime.runPromise(Effect.void));
 	}
 
-	#build(): ManagedRuntime.ManagedRuntime<SpaceServices, never> {
+	/** The jobs this store's alarm runs. */
+	protected jobs(): readonly AlarmJob<StoreServices>[] {
+		return [followsJob];
+	}
+
+	#newAlarm(): Alarm<StoreServices> {
+		return new Alarm(
+			this.ctx.storage,
+			() => this.jobs(),
+			(effect) => this.#runtime.runPromiseExit(effect),
+		);
+	}
+
+	#build(): ManagedRuntime.ManagedRuntime<StoreServices, never> {
 		const sql = SqliteClient.layer({ storage: this.ctx.storage });
+		const leases = new Map<string, number>();
 		const host = Layer.succeed(
 			Host,
 			Host.of({
@@ -96,12 +114,8 @@ export class Space extends DurableObject {
 				wake: (askId) => this.#wake(askId),
 				leave: (call) => this.#leave(call),
 				waiters: (askId) => this.#waiters(askId).length,
-				scheduleAlarm: (at) =>
-					Effect.promise(async () => {
-						const due = Date.parse(at);
-						const set = await this.ctx.storage.getAlarm();
-						if (set === null || due < set) await this.ctx.storage.setAlarm(due);
-					}),
+				due: (job, at) => Effect.promise(() => this.#alarm.due(job, at)),
+				leases,
 				spaceId: this.ctx.id.toString(),
 			}),
 		);
@@ -132,6 +146,7 @@ export class Space extends DurableObject {
 			const erased = this.#runtime;
 			await this.ctx.storage.deleteAll();
 			this.#runtime = this.#build();
+			this.#alarm = this.#newAlarm();
 			await this.#runtime.runPromise(Effect.void);
 			await erased.dispose();
 		});
@@ -176,7 +191,7 @@ export class Space extends DurableObject {
 		}
 		const operation = operations[method] as (
 			...args: readonly unknown[]
-		) => Effect.Effect<unknown, SpaceFailure, SpaceServices>;
+		) => Effect.Effect<unknown, SpaceFailure, StoreServices>;
 		return encodeExit(
 			await this.#runtime.runPromiseExit(
 				Effect.flatMap(readArguments(method, args), (read) => operation(...read)),
@@ -278,9 +293,9 @@ export class Space extends DurableObject {
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
-	/** Wakes when a background task's following runs out, to tell inboxes its agent has gone. */
+	/** Wakes for the earliest of its jobs, and runs each that is due. */
 	override async alarm(): Promise<void> {
-		await this.#runtime.runPromise(expireFollows());
+		await this.#alarm.fire();
 	}
 
 	/**
@@ -369,3 +384,6 @@ export class Space extends DurableObject {
 		});
 	}
 }
+
+/** One space, the store of a workspace. */
+export class Space extends Store {}

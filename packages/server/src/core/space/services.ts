@@ -17,10 +17,16 @@ export class Host extends Context.Service<
 		/** How many agents hold a wait on the ask right now. */
 		readonly waiters: (askId: string) => number;
 		/**
-		 * Wakes the space at `at` to tell inboxes about followings that ran out, unless it is already
-		 * to wake sooner. An alarm, not a timer, so the space can hibernate meanwhile.
+		 * Says when the job `job` next must run, in ms since the epoch, or null for not until asked.
+		 * The store's one alarm is set for the earliest of its jobs' times, later as well as earlier.
 		 */
-		readonly scheduleAlarm: (at: string) => Effect.Effect<void>;
+		readonly due: (job: string, at: number | null) => Effect.Effect<void>;
+		/**
+		 * Until when, in ms since the epoch, each ask's task is followed by a poll the store has heard
+		 * since it started. A follow's end is kept here and written to storage only now and then, so it
+		 * survives the store hibernating without a write for every poll. Empty after a restart.
+		 */
+		readonly leases: Map<string, number>;
 		/** The DO id, which upload URLs name the space by. */
 		readonly spaceId: string;
 	}

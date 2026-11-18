@@ -151,5 +151,14 @@ export const migrations = SqliteMigrator.layer({
 			yield* sql`DROP INDEX asks_by_closed_at`;
 			yield* sql`CREATE INDEX asks_inbox ON asks (state, sort_at, id)`;
 		}),
+		"0010_partial_indexes": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// What the alarm and a revision look for is a few asks among many, so each index holds only
+			// those: an ask that nothing follows and no review revises writes no entry to either.
+			yield* sql`
+				CREATE INDEX asks_following ON asks (followed_until) WHERE followed_until IS NOT NULL
+			`;
+			yield* sql`CREATE INDEX asks_by_revises ON asks (revises) WHERE revises IS NOT NULL`;
+		}),
 	}),
 });

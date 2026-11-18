@@ -420,39 +420,6 @@ describe("asks", () => {
 		}),
 	);
 
-	it.effect("notes an agent waiting at most once a minute", () =>
-		Effect.gen(function* () {
-			const { stub, space } = fresh();
-			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			const waitedAt = (at: string) =>
-				Effect.promise(() =>
-					runInDurableObject(stub, (_object, state) => {
-						state.storage.sql.exec("UPDATE asks SET last_waited_at = ? WHERE id = ?", at, ask.id);
-					}),
-				);
-			const lastWaited = Effect.promise(() =>
-				runInDurableObject(
-					stub,
-					(_object, state) =>
-						state.storage.sql
-							.exec<{ last_waited_at: string }>(
-								"SELECT last_waited_at FROM asks WHERE id = ?",
-								ask.id,
-							)
-							.one().last_waited_at,
-				),
-			);
-			const recently = new Date(Date.now() - 30_000).toISOString();
-			yield* waitedAt(recently);
-			yield* space.followTask(ask.id, 0, POLL_INTERVALS);
-			expect(yield* lastWaited).toBe(recently);
-			const earlier = new Date(Date.now() - 90_000).toISOString();
-			yield* waitedAt(earlier);
-			yield* space.followTask(ask.id, 0, POLL_INTERVALS);
-			expect(yield* lastWaited).not.toBe(earlier);
-		}),
-	);
-
 	it.effect("keeps typed errors across the RPC boundary", () =>
 		Effect.gen(function* () {
 			const { space } = fresh();
@@ -534,6 +501,9 @@ describe("presence", () => {
 			yield* space.followTask(ask.id, 0, POLL_INTERVALS);
 			expect((yield* space.get(ask.id)).waiting).toBe(true);
 			yield* followUntil(stub, ask.id, Date.now() - 1_000);
+			// The store still holds the poll's lease, which a stored end in the past does not end: it
+			// ends once the store has restarted and goes by what it stored.
+			yield* Effect.promise(() => evictDurableObject(stub));
 			expect(yield* Effect.promise(() => runDurableObjectAlarm(stub))).toBe(true);
 			expect((yield* space.get(ask.id)).waiting).toBe(false);
 			expect(inbox.frames.at(-1)).toMatchObject({

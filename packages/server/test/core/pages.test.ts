@@ -228,6 +228,7 @@ describe("what a page reads", () => {
 		);
 		for (const { lines } of [open, more]) {
 			const scan = lines.filter((line) => /FROM asks/.test(line.sql));
+			expect(scan.length).toBeGreaterThan(0);
 			expect(scan.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(51);
 		}
 	});

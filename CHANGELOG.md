@@ -34,6 +34,27 @@ The three packages share one version.
 - The client's `InboxState` gains `more`, the cursors of the lists the snapshot left off, and
   `history` takes `open`; the inbox keeps every closed ask it hears of instead of trimming to fifty.
 
+### Rows an ask writes
+
+- A turn on an ask is one update of its row (`AskStore.move`, which replaces `append` and
+  `setStatus`): `state` and `sort_at`, which the inbox's index holds, are written only when the ask
+  closes, so a reply that closes it writes four rows, an ask back or an agent's answer three, and
+  opening an ask four, against about twenty-two for a typical ask's life before and eleven now. An
+  agent's answer stamps its waiting in the same write.
+- An agent's waiting is stamped at most every ten minutes, not every minute: the reattach window is
+  an hour.
+- A task's following is kept in the store's memory and written to storage at most once a minute,
+  a minute past its lease, however often the agent polls. After a restart a store goes by the stored
+  end, so it shows an agent following for up to a minute after it has gone.
+- The follow alarm and a revision's lookup read only the asks they are about, through two partial
+  indexes (`asks_following`, `asks_by_revises`), not every ask.
+- A store has one alarm and many jobs (`space/alarm.ts`): it is set for the earliest of the jobs'
+  times, later as well as earlier, deleted when none has one, and runs every job that is due, or
+  every job after a restart. A job that dies is logged and runs again in ten seconds. Following is
+  the first job.
+- `GET /asks` and the snapshot name the cursor after a list in one place, `cursorAfter`, and an ask
+  that closes has its `sort_at` computed in code, as an inserted one is.
+
 ### Contract revision 3
 
 - Event tickets and upload addresses carry the workspace: three parts,

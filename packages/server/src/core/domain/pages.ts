@@ -1,4 +1,4 @@
-import { type Ask, isNewer, type Position } from "@loopbacktools/contract";
+import { type Ask, cursorOf, isNewer, type Position } from "@loopbacktools/contract";
 
 /** The two lists an inbox pages through: asks still open, and asks closed. */
 export type List = "open" | "recent";
@@ -62,3 +62,9 @@ export const askPosition = (ask: Ask, list: List): Position => ({
 	at: Date.parse(list === "open" ? ask.createdAt : (ask.closedAt ?? ask.updatedAt)),
 	id: ask.id,
 });
+
+/** Where a list carries on after `paged`, as a cursor; absent at its end. */
+export const cursorAfter = (paged: Paged<Ask>, list: List): string | undefined => {
+	const last = paged.items.at(-1);
+	return paged.more && last !== undefined ? cursorOf(askPosition(last, list)) : undefined;
+};
