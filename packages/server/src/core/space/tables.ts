@@ -1,10 +1,10 @@
+import { close, update } from "./moves.ts";
 import {
 	answerBriefing,
 	beginErase,
 	cancelCall,
 	cancelTask,
 	claimUpload,
-	close,
 	completeUpload,
 	createUpload,
 	findUpload,
@@ -18,7 +18,6 @@ import {
 	register,
 	reply,
 	takeReply,
-	update,
 } from "./operations.ts";
 
 /**
