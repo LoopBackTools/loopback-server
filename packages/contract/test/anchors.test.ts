@@ -122,6 +122,22 @@ describe("anchorProblem", () => {
 		).toBe("The quote isn't in block 1.");
 	});
 
+	// Stripped of the marks the loose match drops, each of these is nothing, which every text holds.
+	it.each(["*", "**", "`", "_~|", " * _ "])(
+		"refuses a quote of markup alone, %j, that the block doesn't show",
+		(quote) => {
+			expect(
+				anchorProblem(markdown("a **flat** price of `$20`, _monthly_"), { block: 1, quote }),
+			).toBe("The quote isn't in block 1.");
+		},
+	);
+
+	it("takes a quote of markup that the block shows as it is", () => {
+		expect(
+			anchorProblem({ type: "code", code: "const total = a * b;\n" }, { block: 1, quote: "*" }),
+		).toBeNull();
+	});
+
 	it("takes lines a code block numbers from its startLine, and refuses lines outside it", () => {
 		const code: Block = { type: "code", code: "one\ntwo\nthree", startLine: 41 };
 		expect(anchorProblem(code, { block: 2, lines: { start: 41, end: 43 } })).toBeNull();

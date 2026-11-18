@@ -371,8 +371,10 @@ export const uploadsIn = (blocks: readonly Block[]): Shows[] =>
 
 /**
  * Why a set of blocks can't be shown, if it can't: an image that gives its width without its height,
- * or the other way round, or whose regions share an id or reach past its width or height. The
- * contract holds the rest: how many regions, and how long an id or a label may be.
+ * or the other way round, or regions without either, which they're measured in, or whose regions
+ * share an id or reach past its width or height. Without the width and height a spot can't be placed
+ * in a region, nor a region checked against the image. The contract holds the rest: how many regions,
+ * and how long an id or a label may be.
  */
 export const blocksProblem = (blocks: readonly Block[]): string | undefined => {
 	for (const [index, block] of blocks.entries()) {
@@ -383,6 +385,9 @@ export const blocksProblem = (blocks: readonly Block[]): string | undefined => {
 			const given = width === undefined ? "height" : "width";
 			const missing = width === undefined ? "width" : "height";
 			return `Block ${number} gives its ${given} without its ${missing}: give both, or neither.`;
+		}
+		if (width === undefined && (block.regions ?? []).length > 0) {
+			return `Block ${number} gives regions without the width and height they're measured in: give both.`;
 		}
 		const ids = new Set<string>();
 		for (const region of block.regions ?? []) {
@@ -527,8 +532,8 @@ const answersProblem = (
 
 /**
  * Whether a person may make this reply now. The rules the contract cannot state as a schema:
- * whose turn it is, which outcomes fit which kind, that an answer, a verdict, a done or a can't is to
- * the version the ask is at, that answers fit every question, that a verdict's notes fit what that
+ * whose turn it is, which outcomes fit which kind, that an answer, a verdict, a done, a can't or a
+ * read is to the version the ask is at, that answers fit every question, that a verdict's notes fit what that
  * version shows and its replies the notes the review has, that only a plan's approval chooses a
  * mode, and that a can't says why. An update takes only `read` and `dismissed`: nothing goes back to
  * the agent, so there is nothing to ask back on. Any ask may be dismissed even while the agent owes a
@@ -554,9 +559,12 @@ export const checkReply = (
 					)
 				: Effect.void;
 		case "read":
-			return record.kind === "update"
+			if (record.kind !== "update") {
+				return invalid(`"read" is a reply to an update, and this ask is ${aKind(record.kind)}.`);
+			}
+			return reply.version === record.version
 				? Effect.void
-				: invalid(`"read" is a reply to an update, and this ask is ${aKind(record.kind)}.`);
+				: Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
 		case "approved":
 		case "changes_requested": {
 			if (record.kind !== "review") {

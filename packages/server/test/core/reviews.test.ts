@@ -588,4 +588,30 @@ describe("what a review shows", () => {
 			}),
 		).toEqual(invalid("Block 1 gives its width without its height: give both, or neither."));
 	});
+
+	it("refuses regions on an image that gives neither the width nor the height they're measured in", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const shot = await uploaded(caller, "image/png");
+		const cta = { id: "cta", label: "CTA", x: 0, y: 0, width: 10, height: 10 };
+		const reason =
+			"Block 2 gives regions without the width and height they're measured in: give both.";
+		const content = [
+			{ type: "markdown", text: "The card." },
+			{ type: "image", uploadId: shot, regions: [cta] },
+		] satisfies Block[];
+		expect(
+			await core().requestReview(caller, { title: "Card", content, project: "loopback" }),
+		).toEqual(invalid(reason));
+		expect(
+			await core().sendUpdate(caller, { title: "Card", content, project: "loopback" }),
+		).toEqual(invalid(reason));
+		// No regions need no width or height.
+		expect(
+			await core().requestReview(caller, {
+				title: "Card",
+				content: [{ type: "image", uploadId: shot, regions: [] }],
+				project: "loopback",
+			}),
+		).toMatchObject({ outcome: "started", kind: "review" });
+	});
 });

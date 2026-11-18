@@ -121,10 +121,27 @@ describe("an update", () => {
 
 	it("is closed by being read", async () => {
 		const { caller, askId } = await sent();
-		expect(await reply(caller, askId, { outcome: "read" })).toMatchObject({
+		expect(await reply(caller, askId, { outcome: "read", version: 1 })).toMatchObject({
 			status: "closed",
 			closedAt: expect.any(String),
-			thread: [{ author: "human", reply: { outcome: "read" } }],
+			thread: [{ author: "human", reply: { outcome: "read", version: 1 } }],
+		});
+	});
+
+	it("refuses a read of a version it has changed from with 409 ask.changed, and takes its latest", async () => {
+		const { caller, askId } = await sent();
+		await done(core().updateAsk(caller, { askId, title: "Deployed to production" }, undefined));
+		expect(await answer(caller, askId, { outcome: "read", version: 1 })).toEqual({
+			status: 409,
+			body: {
+				code: "ask.changed",
+				message:
+					"This ask changed while you were answering. Read it again and answer what it asks now.",
+			},
+		});
+		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", version: 2 });
+		expect(await reply(caller, askId, { outcome: "read", version: 2 })).toMatchObject({
+			status: "closed",
 		});
 	});
 
@@ -176,7 +193,7 @@ describe("an update", () => {
 
 	it("refuses a change once read, telling the agent to send news in a new update", async () => {
 		const { caller, askId } = await sent();
-		await reply(caller, askId, { outcome: "read" });
+		await reply(caller, askId, { outcome: "read", version: 1 });
 		expect(await core().updateAsk(caller, { askId, title: "Deployed again" }, undefined)).toEqual({
 			outcome: "refused",
 			status: 409,
@@ -215,7 +232,7 @@ describe("an update", () => {
 		const { caller, askId } = await sent();
 		const move = { askId, title: "Deployed to production" };
 		const changed = await done(core().updateAsk(caller, move, undefined));
-		await reply(caller, askId, { outcome: "read" });
+		await reply(caller, askId, { outcome: "read", version: 2 });
 		expect(await core().updateAsk(caller, move, undefined)).toEqual(changed);
 		expect(await read(caller, askId)).toMatchObject({ status: "closed", version: 2 });
 	});
@@ -275,7 +292,7 @@ describe("an update", () => {
 			string,
 			(caller: Caller, askId: string) => Promise<unknown>,
 		])[] = [
-			["read", (caller, askId) => reply(caller, askId, { outcome: "read" })],
+			["read", (caller, askId) => reply(caller, askId, { outcome: "read", version: 1 })],
 			["dismissed", (caller, askId) => reply(caller, askId, { outcome: "dismissed" })],
 			["closed", (caller, askId) => done(core().closeAsk(caller, { askId, reason: "Old." }))],
 		];
@@ -362,15 +379,15 @@ describe("the person's reply on an update", () => {
 			undefined,
 		);
 		if (question.outcome !== "started") throw new Error(JSON.stringify(question));
-		expect(await answer(caller, question.askId, { outcome: "read" })).toEqual(
+		expect(await answer(caller, question.askId, { outcome: "read", version: 1 })).toEqual(
 			replyInvalid('"read" is a reply to an update, and this ask is a question.'),
 		);
 	});
 
 	it("refuses reading it twice, as any reply on a closed ask", async () => {
 		const { caller, askId } = await sent();
-		await reply(caller, askId, { outcome: "read" });
-		expect(await answer(caller, askId, { outcome: "read" })).toMatchObject({
+		await reply(caller, askId, { outcome: "read", version: 1 });
+		expect(await answer(caller, askId, { outcome: "read", version: 1 })).toMatchObject({
 			status: 409,
 			body: { code: "ask.closed" },
 		});
@@ -471,7 +488,7 @@ describe("send_update for a caller refused new asks", () => {
 
 	it("refuses the same update sent again once the first is read, as a new one", async () => {
 		const { caller, askId } = await sent();
-		await reply(caller, askId, { outcome: "read" });
+		await reply(caller, askId, { outcome: "read", version: 1 });
 		await expect(AGENT_OPERATIONS.send_update(refusedNewAsks(caller), deployed)).rejects.toThrow(
 			"Subscribe to ask for more.",
 		);

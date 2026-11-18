@@ -658,6 +658,37 @@ describe("read_ask", () => {
 		);
 	});
 
+	it("shows a closed review's notes as settled, never open: an approval's, and those a dismissal left", async () => {
+		const caller = fresh();
+		const review = async (title: string) => {
+			const opened = await core().requestReview(
+				caller,
+				{
+					title,
+					content: [{ type: "markdown", text: "A flat price of $20 a month." }],
+					project: "loopback",
+				},
+				undefined,
+				undefined,
+				undefined,
+			);
+			if (opened.outcome !== "started") throw new Error(opened.outcome);
+			return opened.askId;
+		};
+		const note = { on: { block: 1, quote: "flat price" }, text: "Make it $25." };
+		const approved = await review("Approved with a note");
+		await replyTo(caller, approved, { outcome: "approved", version: 1, notes: [note] });
+		const dismissed = await review("Dismissed with a note open");
+		await replyTo(caller, dismissed, { outcome: "changes_requested", version: 1, notes: [note] });
+		await replyTo(caller, dismissed, { outcome: "dismissed" });
+		for (const id of [approved, dismissed]) {
+			const read = await core().readAsk(caller, { askId: id });
+			if (read.outcome !== "read") throw new Error(read.outcome);
+			expect(read.message, id).not.toContain("Open notes:");
+			expect(read.message.split("\n").at(-1), id).toBe("Settled: n1.");
+		}
+	});
+
 	it("is refused for an ask the space doesn't hold, with 404", async () => {
 		expect(await core().readAsk(fresh(), { askId: "missing" })).toEqual({
 			outcome: "refused",
@@ -683,7 +714,7 @@ const human = (reply: Reply): Entry => ({ author: "human", reply, at: AT });
 describe("renderSearch", () => {
 	const closed = (thread: readonly Entry[], title = "Billing copy"): ReviewAsk => ({
 		kind: "review",
-		id: "k3f9q2ab",
+		id: "k3f6q2ab",
 		plan: false,
 		status: "closed",
 		closedAt: AT,
@@ -695,10 +726,10 @@ describe("renderSearch", () => {
 	it("dates a closed ask by when it closed, short, with its year only when it isn't this one", () => {
 		const approved = closed([human({ outcome: "approved", version: 1 })]);
 		expect(renderSearch([approved], "2026-12-01T00:00:00.000Z")).toBe(
-			'1 ask:\nk3f9q2ab · review · loopback · 17 Nov · "Billing copy": approved',
+			'1 ask:\nk3f6q2ab · review · loopback · 17 Nov · "Billing copy": approved',
 		);
 		expect(renderSearch([approved], "2027-01-02T00:00:00.000Z")).toBe(
-			'1 ask:\nk3f9q2ab · review · loopback · 17 Nov 2026 · "Billing copy": approved',
+			'1 ask:\nk3f6q2ab · review · loopback · 17 Nov 2026 · "Billing copy": approved',
 		);
 	});
 
@@ -712,7 +743,7 @@ describe("renderSearch", () => {
 		expect(outcome(closed([{ author: "agent", closed: "Overtaken.", at: AT }]))).toBe("closed");
 		const words: QuestionAsk = {
 			kind: "question",
-			id: "q81mzdab",
+			id: "qa7mzdab",
 			status: "closed",
 			closedAt: AT,
 			prompt: { questions: [{ question: "Which database?" }] },
@@ -741,14 +772,14 @@ describe("renderSearch", () => {
 		const { project: _, ...noProject } = common;
 		const open: QuestionAsk = {
 			kind: "question",
-			id: "q81mzdab",
+			id: "qa7mzdab",
 			status: "awaiting_agent",
 			prompt: { questions: [{ question: "Which database?" }] },
 			thread: [human({ outcome: "follow_up", question: "Which one is cheaper?" })],
 			...noProject,
 		};
 		expect(renderSearch([open], AT)).toBe(
-			'1 ask:\nq81mzdab · question · open, your move · "Which database?"',
+			'1 ask:\nqa7mzdab · question · open, your move · "Which database?"',
 		);
 	});
 });
@@ -757,7 +788,7 @@ describe("renderAsk", () => {
 	it("reads a question in full, its answers one line per turn", () => {
 		const question: QuestionAsk = {
 			kind: "question",
-			id: "q81mzdab",
+			id: "qa7mzdab",
 			status: "closed",
 			closedAt: AT,
 			prompt: {
@@ -793,7 +824,7 @@ describe("renderAsk", () => {
 		};
 		expect(renderAsk(question, "2026-11-18T00:00:00.000Z")).toBe(
 			[
-				'question "Database" (q81mzdab) · loopback · version 1',
+				'question "Database" (qa7mzdab) · loopback · version 1',
 				"Opened 16 Nov; closed 17 Nov: Postgres; eu-west, us-east.",
 				"",
 				"Context:",

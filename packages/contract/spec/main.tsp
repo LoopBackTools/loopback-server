@@ -158,12 +158,15 @@ model ImageBlock {
 	@minLength(1) uploadId: string;
 	caption?: string;
 
-	/** The width and height regions are measured in: by default the image's pixels. */
+	/** The width and height regions are measured in, such as the image's pixels. */
 	@added(Revisions.r4) @minValueExclusive(0) width?: float64;
 
 	@added(Revisions.r4) @minValueExclusive(0) height?: float64;
 
-	/** Parts of the image worth naming, so a note on a spot comes back naming the part. */
+	/**
+	 * Parts of the image worth naming, so a note on a spot comes back naming the part. They need the
+	 * block's width and height.
+	 */
 	@added(Revisions.r4) @maxItems(200) regions?: Region[];
 }
 
@@ -719,6 +722,9 @@ model CantDo {
 @added(Revisions.r4)
 model Read {
 	outcome: "read";
+
+	/** The version of the update read. One on an older version is refused with 409 `ask.changed`. */
+	@minValue(1) version: int32;
 }
 
 /** A question asked back before deciding. The ask stays open until the agent answers. */
@@ -960,7 +966,7 @@ model AskCommon {
 	 * Which version of what the ask shows this is, counting from 1. A reply names the version it
 	 * answers.
 	 */
-	@added(Revisions.r4) version: int32;
+	@added(Revisions.r4) @minValue(1) version: int32;
 
 	/** What the agent can't carry on with until the person answers, when it said. */
 	@added(Revisions.r4) blocking?: string;
@@ -1469,15 +1475,15 @@ interface Asks {
 	/**
 	 * Reply to an ask. Refused with 409 when the ask is closed or it is the agent's turn, except that
 	 * any ask may be dismissed whoever's turn it is, and with 409 `ask.changed` when an answer, a
-	 * verdict, a done or a can't names a version of the ask other than its own. Refused with 422 when
-	 * the reply does not fit: `answered` is for questions, and answers each of them once, by its
-	 * header or number, with a choice or text, its choices among those that question offers and only
-	 * one unless it allows several; `approved` and `changes_requested` are for reviews, each new note
-	 * on a part of a block that version shows, and each reply on a note the review has, once, with
-	 * words or resolved, and an approval's `mode` only for a plan; `done` and `cant_do` are for actions, and a `cant_do` says why; `read` is
-	 * for updates, which take no other reply but `dismissed`. Refused with 403 `reply.not_a_person`
-	 * for an agent's credential: only the person answers, so an agent can't answer its own ask. Name
-	 * the ask's `owner` as `read` does.
+	 * verdict, a done, a can't or a read names a version of the ask other than its own. Refused with
+	 * 422 when the reply does not fit: `answered` is for questions, and answers each of them once, by
+	 * its header or number, with a choice or text, its choices among those that question offers and
+	 * only one unless it allows several; `approved` and `changes_requested` are for reviews, each new
+	 * note on a part of a block that version shows, and each reply on a note the review has, once,
+	 * with words or resolved, and an approval's `mode` only for a plan; `done` and `cant_do` are for
+	 * actions, and a `cant_do` says why; `read` is for updates, which take no other reply but
+	 * `dismissed`. Refused with 403 `reply.not_a_person` for an agent's credential: only the person
+	 * answers, so an agent can't answer its own ask. Name the ask's `owner` as `read` does.
 	 */
 	@route("/{id}/reply")
 	@post

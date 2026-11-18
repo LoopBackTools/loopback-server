@@ -669,7 +669,11 @@ describe("an agent over HTTP", () => {
 			reply: null,
 			message: `Sent: update "${title}" (${ask.id}).`,
 		});
-		const read = await reply(ask.id, { outcome: "read" });
+		// A read names the version it read, as every final answer on a versioned ask does.
+		const unversioned = await api(`/asks/${ask.id}/reply`, json({ outcome: "read" }));
+		expect(unversioned.status).toBe(400);
+		expect(await unversioned.json()).toMatchObject({ code: "request.invalid" });
+		const read = await reply(ask.id, { outcome: "read", version: 1 });
 		expect(read.status).toBe(200);
 		expect(await read.json()).toMatchObject({ kind: "update", status: "closed" });
 	});

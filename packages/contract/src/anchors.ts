@@ -408,7 +408,11 @@ const shownForms = new WeakMap<
 	readonly { readonly exact: string; readonly near: string }[]
 >();
 
-/** Whether a quote appears in what a block shows. */
+/**
+ * Whether a quote appears in what a block shows: as it is, or as it is without the marks renderers
+ * differ on. A quote of those marks alone is matched only as it is: without them it is nothing,
+ * which every text holds.
+ */
 const quotes = (block: Block, quote: string): boolean => {
 	const exact = collapse(quote);
 	if (exact === "") return false;
@@ -418,7 +422,9 @@ const quotes = (block: Block, quote: string): boolean => {
 		forms = shownText(block).map((text) => ({ exact: collapse(text), near: loose(text) }));
 		shownForms.set(block, forms);
 	}
-	return forms.some((form) => form.exact.includes(exact) || form.near.includes(near));
+	return forms.some(
+		(form) => form.exact.includes(exact) || (near !== "" && form.near.includes(near)),
+	);
 };
 
 /** The lines of code, the closing newline starting none. */

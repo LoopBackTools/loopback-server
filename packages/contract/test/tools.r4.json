@@ -356,7 +356,7 @@
 											"type": "string"
 										},
 										"width": {
-											"description": "The width and height regions are measured in: by default the image's pixels.",
+											"description": "The width and height regions are measured in, such as the image's pixels.",
 											"type": "number",
 											"exclusiveMinimum": 0
 										},
@@ -365,7 +365,7 @@
 											"exclusiveMinimum": 0
 										},
 										"regions": {
-											"description": "Parts of the image worth naming, so a note on a spot comes back naming the part.",
+											"description": "Parts of the image worth naming, so a note on a spot comes back naming the part. They need the\nblock's width and height.",
 											"maxItems": 200,
 											"type": "array",
 											"items": {
@@ -656,7 +656,7 @@
 											"type": "string"
 										},
 										"width": {
-											"description": "The width and height regions are measured in: by default the image's pixels.",
+											"description": "The width and height regions are measured in, such as the image's pixels.",
 											"type": "number",
 											"exclusiveMinimum": 0
 										},
@@ -665,7 +665,7 @@
 											"exclusiveMinimum": 0
 										},
 										"regions": {
-											"description": "Parts of the image worth naming, so a note on a spot comes back naming the part.",
+											"description": "Parts of the image worth naming, so a note on a spot comes back naming the part. They need the\nblock's width and height.",
 											"maxItems": 200,
 											"type": "array",
 											"items": {
@@ -948,7 +948,7 @@
 											"type": "string"
 										},
 										"width": {
-											"description": "The width and height regions are measured in: by default the image's pixels.",
+											"description": "The width and height regions are measured in, such as the image's pixels.",
 											"type": "number",
 											"exclusiveMinimum": 0
 										},
@@ -957,7 +957,7 @@
 											"exclusiveMinimum": 0
 										},
 										"regions": {
-											"description": "Parts of the image worth naming, so a note on a spot comes back naming the part.",
+											"description": "Parts of the image worth naming, so a note on a spot comes back naming the part. They need the\nblock's width and height.",
 											"maxItems": 200,
 											"type": "array",
 											"items": {

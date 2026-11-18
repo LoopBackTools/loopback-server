@@ -311,8 +311,8 @@ A review, and an update, shows a list of blocks. Notes anchor to them by positio
 markdown   text; filename? (the file it's from, such as docs/plan.md)
 code       code; language?; filename?; startLine? (the file's line the excerpt starts at)
 diff       diff (as git diff prints it); filename?
-image      uploadId; caption?; width?, height? (the units regions use, by default the image's pixels);
-           regions? Region[]
+image      uploadId; caption?; width?, height? (the units regions use, such as the image's pixels);
+           regions? Region[] (needs width and height)
 video      uploadId; caption?
 diagram    syntax: mermaid | dot; source; caption?
 ```
@@ -328,7 +328,9 @@ Region
   x, y, width, height   number, in the image block's units
 ```
 
-A spot inside several regions belongs to the smallest. Ids are unique within the block, and regions sit
+A spot inside several regions belongs to the smallest. An image with regions gives its `width` and
+`height`, the units they're measured in, or is refused with 422: without them, a spot can't be placed
+in a region, nor a region checked against the image. Ids are unique within the block, and regions sit
 within its `width` and `height`. At most 200 regions per image.
 
 **A Paper artboard** goes up like this. `request_review` says how in its `content` field description,
@@ -433,6 +435,11 @@ thread the same way:
 - **with the person**: the agent replied last;
 - **done**: the agent marked it done, or the person resolved it. A reply from the person reopens it.
 
+When a review closes, every note still open is done with it: approved, dismissed, or closed by the
+agent (an expiry among them). An approval's notes are done as they are made: the agent reads them, and
+owes no move on them. Nothing is owed on a closed review, and nothing on it shows as waiting on the
+agent.
+
 A round therefore shows only what's still open. Done notes fold away, and notes from earlier rounds stay
 on the version they were made on. The inbox can try to place them in the new version by their quote.
 
@@ -459,48 +466,48 @@ and last 30 characters around "…" once it's over 80, and a line's code shrinks
 content and settled notes are never repeated.
 
 ```
-Answered: question "Database and region" (q81mzd).
+Answered: question "Database and Region" (qa7mzdab).
 Database: "Postgres" (your recommendation)
 Region: "eu-west". They wrote: "keep a US replica"
 Comment: go ahead once both are set.
 ```
 
 ```
-Changes requested: review "Billing copy" (k3f9q2), round 1. 3 notes:
+Changes requested: review "Billing copy" (k3fq2lab), round 1. 3 notes:
 n1 on "a flat price of $20": make it $25
 n2 on src/plan.ts:42 `const LIMIT = 1_000_000`: why a constant?
 n3 on "Pricing card › CTA" (3F:12): too orange
 Comment: tighten it overall.
-Next: update_ask (askId "k3f9q2") with the next round, and done or a reply on n1, n2 and n3.
+Next: update_ask (askId "k3fq2lab") with the next round, and done or a reply on n1, n2 and n3.
 ```
 
 ```
-Changes requested: review "Billing copy" (k3f9q2), round 2. 1 new note, 1 reply:
+Changes requested: review "Billing copy" (k3fq2lab), round 2. 1 new note, 1 reply:
 n2, on your reply: fine, keep it.
 n4 on image 1 at 32% across, 60% down: this gap
-Next: update_ask (askId "k3f9q2"), with done or a reply on n4.
+Next: update_ask (askId "k3fq2lab"), with done or a reply on n4.
 ```
 
 ```
-Approved: review "Billing copy" (k3f9q2), round 3.
+Approved: review "Billing copy" (k3fq2lab), round 3.
 ```
 
 ```
-They asked back on question "Database and region" (q81mzd): what does the replica cost?
-Next: update_ask (askId "q81mzd") with your answer in message. You can change the options in the same call.
+They asked back on question "Database and Region" (qa7mzdab): what does the replica cost?
+Next: update_ask (askId "qa7mzdab") with your answer in message. You can change the options in the same call.
 ```
 
 ```
-Done: action "Add STRIPE_KEY to the Loopback vault" (a0p2ld). They wrote: "item Stripe test".
+Done: action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx). They wrote: "item Stripe test".
 ```
 
 ```
-Can't: action "Add STRIPE_KEY to the Loopback vault" (a0p2ld). They wrote: "no access to that vault".
-Next: update_ask (askId "a0p2ld") with another way, or close_ask.
+Can't: action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx). They wrote: "no access to that vault".
+Next: update_ask (askId "a7p2ldqx") with another way, or close_ask.
 ```
 
 ```
-Dismissed: question "Database and region" (q81mzd). Carry on with your best judgement, or ask differently.
+Dismissed: question "Database and Region" (qa7mzdab). Carry on with your best judgement, or ask differently.
 ```
 
 Anchors render as the agent would cite them:
@@ -559,9 +566,9 @@ broken newest first. Without a query, the newest are listed. The inbox's search 
 
 ```
 3 asks:
-k3f9q2 · review · loopback · 17 Nov · "Billing copy": approved
-q81mzd · question · loopback · 16 Nov · "Database and region": Postgres; eu-west
-a0p2ld · action · loopback · open, their move · "Add STRIPE_KEY to the Loopback vault"
+k3fq2lab · review · loopback · 17 Nov · "Billing copy": approved
+qa7mzdab · question · loopback · 16 Nov · "Database and Region": Postgres; eu-west
+a7p2ldqx · action · loopback · open, their move · "Add STRIPE_KEY to the Loopback vault"
 ```
 
 `read_ask` answers the ask in full, in the same plain style:
@@ -750,7 +757,8 @@ These operations are for people, not agents. The UI session builds on them.
     number. Every question needs a choice or text.
   - `Approved` and `ChangesRequested` are as in "Notes".
   - New: `Done { outcome: "done", version, note? }`, `CantDo { outcome: "cant_do", version, reason }` and
-    `Read { outcome: "read" }`.
+    `Read { outcome: "read", version }`. A read naming an older version is refused with 409
+    `ask.changed`, as every final answer that names a version is.
   - `FollowUp` and `Dismissed` stay.
   - `Responded` goes with briefings.
 - **Snooze:** `POST /asks/{id}/snooze { until }`, and `DELETE` to wake it. The inbox hides the ask until

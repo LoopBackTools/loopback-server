@@ -18,8 +18,9 @@ import { hasWords } from "./words.ts";
 
 /**
  * Where a note stands: with the agent while the person wrote on it last without resolving it, with
- * the person once the agent replied on it, and done once the agent marked it done or the person
- * resolved it. Words from the person on a done note reopen it.
+ * the person once the agent replied on it, and done once the agent marked it done, the person
+ * resolved it, or the review closed. Words from the person on a done note reopen it, while the review
+ * is open.
  */
 export type NoteState = "with_agent" | "with_person" | "done";
 
@@ -72,46 +73,61 @@ interface Building {
 export const noteId = (index: number): string => `n${index + 1}`;
 
 /**
+ * Whether a turn closes the review: the person's approval or dismissal, or the agent's close, an
+ * expiry among them. Nothing is owed on a closed review, so every note still open is done with it.
+ */
+const closes = (entry: Entry): boolean =>
+	entry.author === "human"
+		? entry.reply.outcome === "approved" || entry.reply.outcome === "dismissed"
+		: entry.closed !== undefined;
+
+/**
  * Where every note of a review stands, from its thread. A verdict's new notes are numbered on from
  * the notes before them, each on the version its verdict named, and its replies follow them, so a
  * reply may resolve a note the same verdict made. None the person sends does, since each names a note
  * made before it, but one an older revision wrote may, once upgraded (`upgradeAsk`). Replies and
- * moves on a note the thread doesn't hold change nothing.
+ * moves on a note the thread doesn't hold change nothing. A turn that closes the review settles every
+ * note still open, so an approval's notes are done as they are made: the agent reads them, and owes
+ * no move on them, and nothing on a closed review waits on it.
  */
 export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 	const notes: Building[] = [];
 	const byId = new Map<string, Building>();
+	/** A verdict's turn on the notes: the notes it makes, then its replies on notes made before. */
+	const verdict = (reply: Approved | ChangesRequested, by: { by?: Actor }, at: string) => {
+		for (const made of reply.notes ?? []) {
+			const note: Building = {
+				id: noteId(notes.length),
+				version: reply.version,
+				on: made.on,
+				state: "with_agent",
+				turns: [{ author: "human", text: made.text, resolved: false, ...by, at }],
+			};
+			notes.push(note);
+			byId.set(note.id, note);
+		}
+		const replies = reply.outcome === "changes_requested" ? (reply.replies ?? []) : [];
+		for (const item of replies) {
+			const note = byId.get(item.note);
+			if (note === undefined) continue;
+			const resolved = item.resolved === true;
+			note.turns.push({
+				author: "human",
+				...(item.text === undefined ? {} : { text: item.text }),
+				resolved,
+				...by,
+				at,
+			});
+			// Words sent with a resolve are closing words: the note is done all the same.
+			if (resolved) note.state = "done";
+			else if (hasWords(item.text)) note.state = "with_agent";
+		}
+	};
 	for (const entry of thread) {
 		if (entry.author === "human") {
 			const { reply } = entry;
-			if (reply.outcome !== "approved" && reply.outcome !== "changes_requested") continue;
-			const by = entry.by === undefined ? {} : { by: entry.by };
-			for (const made of reply.notes ?? []) {
-				const note: Building = {
-					id: noteId(notes.length),
-					version: reply.version,
-					on: made.on,
-					state: "with_agent",
-					turns: [{ author: "human", text: made.text, resolved: false, ...by, at: entry.at }],
-				};
-				notes.push(note);
-				byId.set(note.id, note);
-			}
-			const replies = reply.outcome === "changes_requested" ? (reply.replies ?? []) : [];
-			for (const item of replies) {
-				const note = byId.get(item.note);
-				if (note === undefined) continue;
-				const resolved = item.resolved === true;
-				note.turns.push({
-					author: "human",
-					...(item.text === undefined ? {} : { text: item.text }),
-					resolved,
-					...by,
-					at: entry.at,
-				});
-				// Words sent with a resolve are closing words: the note is done all the same.
-				if (resolved) note.state = "done";
-				else if (hasWords(item.text)) note.state = "with_agent";
+			if (reply.outcome === "approved" || reply.outcome === "changes_requested") {
+				verdict(reply, entry.by === undefined ? {} : { by: entry.by }, entry.at);
 			}
 		} else {
 			for (const move of entry.notes ?? []) {
@@ -126,6 +142,7 @@ export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 				}
 			}
 		}
+		if (closes(entry)) for (const note of notes) note.state = "done";
 	}
 	return {
 		notes,

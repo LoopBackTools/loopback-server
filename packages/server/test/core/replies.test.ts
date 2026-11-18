@@ -39,7 +39,7 @@ const human = (reply: Reply): Entry => ({ author: "human", reply, at: AT });
 
 const question = (thread: readonly Entry[], text = "Q"): QuestionAsk => ({
 	kind: "question",
-	id: "q81mzdab",
+	id: "qa7mzdab",
 	prompt: { questions: [{ question: text, options: [{ label: "D1" }, { label: "SQLite" }] }] },
 	thread: [...thread],
 	...common,
@@ -47,7 +47,7 @@ const question = (thread: readonly Entry[], text = "Q"): QuestionAsk => ({
 
 const review = (thread: readonly Entry[], title = "T"): ReviewAsk => ({
 	kind: "review",
-	id: "k3f9q2ab",
+	id: "k3f6q2ab",
 	plan: false,
 	prompt: { title, content: [{ type: "markdown", text: "Loopback 0.1 is out." }] },
 	thread: [...thread],
@@ -116,7 +116,7 @@ describe("describeReply", () => {
 			}),
 		]);
 		expect(last(ask)).toBe(
-			'Answered: question "Q" (q81mzdab).\nQuestion 1: "D1". They wrote: "Keep it simple"',
+			'Answered: question "Q" (qa7mzdab).\nQuestion 1: "D1". They wrote: "Keep it simple"',
 		);
 	});
 
@@ -128,21 +128,21 @@ describe("describeReply", () => {
 				answers: [{ question: "1", selected: [], text: "Neither" }],
 			}),
 		]);
-		expect(last(ask)).toBe('Answered: question "Q" (q81mzdab).\nQuestion 1. They wrote: "Neither"');
+		expect(last(ask)).toBe('Answered: question "Q" (qa7mzdab).\nQuestion 1. They wrote: "Neither"');
 	});
 
 	it("says a review was approved, in its round, with nothing else when there is no comment", () => {
 		expect(last(review([human({ outcome: "approved", version: 1 })]))).toBe(
-			'Approved: review "T" (k3f9q2ab), round 1.',
+			'Approved: review "T" (k3f6q2ab), round 1.',
 		);
 		expect(last(review([human({ outcome: "approved", version: 1, comment: " " })]))).toBe(
-			'Approved: review "T" (k3f9q2ab), round 1.',
+			'Approved: review "T" (k3f6q2ab), round 1.',
 		);
 	});
 
 	it("passes on an approval's comment", () => {
 		expect(last(review([human({ outcome: "approved", version: 1, comment: "Ship it" })]))).toBe(
-			'Approved: review "T" (k3f9q2ab), round 1.\nComment: Ship it',
+			'Approved: review "T" (k3f6q2ab), round 1.\nComment: Ship it',
 		);
 	});
 
@@ -153,9 +153,9 @@ describe("describeReply", () => {
 			),
 		).toBe(
 			[
-				'Changes requested: review "T" (k3f9q2ab), round 1.',
+				'Changes requested: review "T" (k3f6q2ab), round 1.',
 				"Comment: Warmer, please.",
-				'Next: update_ask (askId "k3f9q2ab") with the next round.',
+				'Next: update_ask (askId "k3f6q2ab") with the next round.',
 			].join("\n"),
 		);
 	});
@@ -163,27 +163,27 @@ describe("describeReply", () => {
 	it("says the person asked back, and that an answer is owed in update_ask", () => {
 		expect(last(question([human({ outcome: "follow_up", question: "Why?" })]))).toBe(
 			[
-				'They asked back on question "Q" (q81mzdab): Why?',
-				'Next: update_ask (askId "q81mzdab") with your answer in message. You can change the options in the same call.',
+				'They asked back on question "Q" (qa7mzdab): Why?',
+				'Next: update_ask (askId "qa7mzdab") with your answer in message. You can change the options in the same call.',
 			].join("\n"),
 		);
 		expect(last(review([human({ outcome: "follow_up", question: "Why?" })]))).toBe(
 			[
-				'They asked back on review "T" (k3f9q2ab): Why?',
-				'Next: update_ask (askId "k3f9q2ab") with your answer in message. You can change the content in the same call.',
+				'They asked back on review "T" (k3f6q2ab): Why?',
+				'Next: update_ask (askId "k3f6q2ab") with your answer in message. You can change the content in the same call.',
 			].join("\n"),
 		);
 	});
 
 	it("says a question was dismissed, and to carry on", () => {
 		expect(last(question([human({ outcome: "dismissed" })]))).toBe(
-			'Dismissed: question "Q" (q81mzdab). Carry on with your best judgement, or ask differently.',
+			'Dismissed: question "Q" (qa7mzdab). Carry on with your best judgement, or ask differently.',
 		);
 	});
 
 	it("says a review was dismissed the same way", () => {
 		expect(last(review([human({ outcome: "dismissed" })]))).toBe(
-			'Dismissed: review "T" (k3f9q2ab). Carry on with your best judgement, or ask differently.',
+			'Dismissed: review "T" (k3f6q2ab). Carry on with your best judgement, or ask differently.',
 		);
 	});
 
@@ -201,7 +201,7 @@ describe("describeReply", () => {
 		]);
 		expect(describeReply(later, 1)).toBe(then);
 		expect(describeReply(later, 3)).toBe(
-			'Answered: question "Q" (q81mzdab).\nQuestion 1: "SQLite"',
+			'Answered: question "Q" (qa7mzdab).\nQuestion 1: "SQLite"',
 		);
 	});
 
@@ -232,7 +232,7 @@ describe("describeReply", () => {
 		expect(describeReply(changed, 1)).toBe(describeReply(before, 1));
 		expect(describeReply(changed, 1)).toContain('question "Which store?"');
 		expect(describeReply(changed, 3)).toBe(
-			'Answered: question "Which store, now D1 is out?" (q81mzdab).\nQuestion 1: "D1"',
+			'Answered: question "Which store, now D1 is out?" (qa7mzdab).\nQuestion 1: "D1"',
 		);
 	});
 
@@ -276,7 +276,7 @@ describe("describeReply", () => {
 		};
 		expect(last(ask)).toBe(
 			[
-				'Answered: question "Database and Region" (q81mzdab).',
+				'Answered: question "Database and Region" (qa7mzdab).',
 				'Database: "SQLite". They wrote: "Smaller"',
 				'Region: "eu-west", "us-east" (your recommendation)',
 				'Question 3. They wrote: "None"',
@@ -331,7 +331,7 @@ describe("describeReply", () => {
 	});
 
 	it("says an update was read, though no agent waits to hear it", () => {
-		expect(last(update([human({ outcome: "read" })]))).toBe(
+		expect(last(update([human({ outcome: "read", version: 1 })]))).toBe(
 			'Read: update "Migrating the sessions table" (u5d2kq7a).',
 		);
 	});
@@ -380,7 +380,7 @@ describe("describeReply", () => {
 					})),
 				},
 			};
-			return last(ask).split("\n")[0]?.split(" (q81mzdab)")[0];
+			return last(ask).split("\n")[0]?.split(" (qa7mzdab)")[0];
 		};
 		expect(titled("Database")).toBe('Dismissed: question "Database"');
 		expect(titled("Database", undefined, "Region", "Cache")).toBe(
@@ -406,7 +406,7 @@ describe("describeReply", () => {
 		const header = last(question([human({ outcome: "dismissed" })], long)).split("\n")[0] ?? "";
 		const title = shorten(long.replace(/\s+/g, " "), 80, 40, 30);
 		expect(header).toBe(
-			`Dismissed: question "${title}" (q81mzdab). Carry on with your best judgement, or ask differently.`,
+			`Dismissed: question "${title}" (qa7mzdab). Carry on with your best judgement, or ask differently.`,
 		);
 		expect(Array.from(title)).toHaveLength(71);
 	});
@@ -479,7 +479,7 @@ describe("notes, as the agent reads them", () => {
 		];
 		const ask = marked([human({ outcome: "changes_requested", version: 1, notes })]);
 		expect(last(ask).split("\n")).toEqual([
-			'Changes requested: review "Plan" (k3f9q2ab), round 1. 11 notes:',
+			'Changes requested: review "Plan" (k3f6q2ab), round 1. 11 notes:',
 			'n1 on docs/plan.md "Sessions move to D1": yes',
 			'n2 on docs/plan.md "Then every session is read at the edge, … signed in, wherever they are.": true?',
 			"n3 on src/plan.ts:42-44 `const LIMIT = 1_000_000`: split this",
@@ -491,7 +491,7 @@ describe("notes, as the agent reads them", () => {
 			"n9 at 0:42 in video 6: it stalls",
 			`n10 on code 7, line 1 \`const message = "${"x".repeat(43)}\`: shorter`,
 			"n11 on image 4: darker",
-			'Next: update_ask (askId "k3f9q2ab"), with done or a reply on n1, n2, n3, n4, n5, n6, n7, n8, n9, n10 and n11.',
+			'Next: update_ask (askId "k3f6q2ab"), with done or a reply on n1, n2, n3, n4, n5, n6, n7, n8, n9, n10 and n11.',
 		]);
 	});
 
@@ -524,11 +524,11 @@ describe("notes, as the agent reads them", () => {
 		]);
 		expect(last(ask)).toBe(
 			[
-				'Changes requested: review "Plan" (k3f9q2ab), round 1. 3 replies:',
+				'Changes requested: review "Plan" (k3f6q2ab), round 1. 3 replies:',
 				"n1, reopened: still moving?",
 				"n2, resolved.",
 				"n3, on your reply: a phone",
-				'Next: update_ask (askId "k3f9q2ab"), with done or a reply on n1 and n3.',
+				'Next: update_ask (askId "k3f6q2ab"), with done or a reply on n1 and n3.',
 			].join("\n"),
 		);
 	});
@@ -566,7 +566,7 @@ describe("noReplyYet", () => {
 	it("names the ask, and says to call the same tool again to keep waiting", () => {
 		expect(noReplyYet("ask_question", question([]))).toBe(
 			[
-				'No reply yet: question "Q" (q81mzdab).',
+				'No reply yet: question "Q" (qa7mzdab).',
 				"Next: ask_question again with the same arguments, to keep waiting. It rejoins this ask.",
 			].join("\n"),
 		);

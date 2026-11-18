@@ -133,6 +133,40 @@ const review = {
 	prompt: { title: "Copy", content: [{ type: "markdown", text: "Hello." }] },
 };
 
+describe("revision 4's examples", () => {
+	/** Every id an ask or an upload is named by, anywhere in `value`: an ask's, `askId`, `uploadId`. */
+	const idsIn = (value: unknown): string[] => {
+		if (Array.isArray(value)) return value.flatMap(idsIn);
+		if (typeof value !== "object" || value === null) return [];
+		const record = value as Record<string, unknown>;
+		const own = Object.entries(record).flatMap(([key, field]) =>
+			typeof field === "string" &&
+			(key === "askId" || key === "uploadId" || (key === "id" && "kind" in record))
+				? [field]
+				: [],
+		);
+		return [...own, ...Object.values(record).flatMap(idsIn)];
+	};
+
+	/** Every ask id a reply's message names: its header's `(id)`, and a `Next:` line's `askId "id"`. */
+	const namedIn = (message: string): string[] =>
+		[...message.matchAll(/\(([a-z0-9]+)\)[.:,]|askId "([a-z0-9]+)"/g)].map(
+			(match) => match[1] ?? match[2] ?? "",
+		);
+
+	it("name asks and uploads as revision 4 does: eight characters of lowercase base32", () => {
+		const examples = JSON.parse(readFileSync(join(root, "revisions/4.examples.json"), "utf8")) as {
+			readonly AgentReply: readonly { readonly message: string }[];
+		};
+		const ids = [
+			...idsIn(examples),
+			...examples.AgentReply.flatMap((reply) => namedIn(reply.message)),
+		];
+		expect(ids.length).toBeGreaterThan(20);
+		expect(ids.filter((id) => !/^[a-z2-7]{8}$/.test(id))).toEqual([]);
+	});
+});
+
 describe("a message from a newer revision", () => {
 	it("of a kind of ask this reader doesn't know reads as an unknown ask, keeping what it can show", () => {
 		expect(

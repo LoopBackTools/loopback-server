@@ -118,15 +118,44 @@ describe("foldNotes", () => {
 		]);
 	});
 
-	it("keeps an approval's notes, as notes the agent reads", () => {
+	it("keeps an approval's notes, as notes the agent reads, done: the review is closed and owes nothing", () => {
 		const approved: Entry = {
 			author: "human",
 			reply: { outcome: "approved", version: 3, notes: [flat], comment: "Ship it." },
 			at: AT,
 		};
-		expect(foldNotes([approved]).notes).toMatchObject([
-			{ id: "n1", version: 3, state: "with_agent" },
-		]);
+		expect(foldNotes([approved])).toEqual({
+			notes: [
+				{
+					id: "n1",
+					version: 3,
+					on: flat.on,
+					state: "done",
+					turns: [{ author: "human", text: "make it $25", resolved: false, at: AT }],
+				},
+			],
+			owed: [],
+			open: [],
+		});
+	});
+
+	it("settles every note still open when the review closes: approved, dismissed, or closed by the agent", () => {
+		const open = [
+			changes(1, [flat, limit]),
+			moved({ id: "n1", reply: "It's $20 on purpose." }),
+		] satisfies Entry[];
+		// Before the close, n1 is with the person and n2 with the agent.
+		expect(foldNotes(open)).toMatchObject({ owed: ["n2"], open: ["n1", "n2"] });
+		const closings: readonly Entry[] = [
+			{ author: "human", reply: { outcome: "approved", version: 1 }, at: AT },
+			{ author: "human", reply: { outcome: "dismissed" }, at: AT },
+			{ author: "agent", closed: "Settled in chat.", at: AT },
+		];
+		for (const closing of closings) {
+			const tree = foldNotes([...open, closing]);
+			expect(tree, JSON.stringify(closing)).toMatchObject({ owed: [], open: [] });
+			expect(tree.notes.map((note) => note.state)).toEqual(["done", "done"]);
+		}
 	});
 
 	it("passes over every other reply, and moves on notes it doesn't hold", () => {

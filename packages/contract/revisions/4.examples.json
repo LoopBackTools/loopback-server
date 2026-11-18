@@ -12,7 +12,7 @@
 	"Ask": [
 		{
 			"kind": "question",
-			"id": "q81mzdab",
+			"id": "qa7mzdab",
 			"status": "closed",
 			"version": 1,
 			"blocking": "Provisioning the session store",
@@ -92,7 +92,7 @@
 		},
 		{
 			"kind": "review",
-			"id": "k3f9q2ab",
+			"id": "k3f6q2ab",
 			"plan": false,
 			"status": "closed",
 			"version": 2,
@@ -440,7 +440,8 @@
 				{
 					"author": "human",
 					"reply": {
-						"outcome": "read"
+						"outcome": "read",
+						"version": 2
 					},
 					"at": "2026-11-18T15:31:00.000Z"
 				}
@@ -451,7 +452,7 @@
 		},
 		{
 			"kind": "question",
-			"id": "q4n8vz3e",
+			"id": "q4n7vz3e",
 			"status": "closed",
 			"version": 1,
 			"waiting": false,
@@ -579,7 +580,7 @@
 		},
 		{
 			"kind": "question",
-			"id": "r4x9mz2c",
+			"id": "r4x6mz2c",
 			"status": "closed",
 			"version": 1,
 			"waiting": false,
@@ -625,7 +626,7 @@
 		},
 		{
 			"kind": "question",
-			"id": "ask_q2",
+			"id": "qcachetw",
 			"status": "awaiting_human",
 			"waiting": true,
 			"project": "loopback",
@@ -684,7 +685,7 @@
 		},
 		{
 			"kind": "question",
-			"id": "ask_q3",
+			"id": "qcachetr",
 			"status": "awaiting_human",
 			"waiting": false,
 			"project": "loopback",
@@ -721,7 +722,7 @@
 		},
 		{
 			"kind": "question",
-			"id": "ask_q0",
+			"id": "qcachezr",
 			"status": "closed",
 			"waiting": false,
 			"project": "loopback",
@@ -752,7 +753,7 @@
 			"open": [
 				{
 					"kind": "question",
-					"id": "ask_q2",
+					"id": "qcachetw",
 					"status": "awaiting_human",
 					"waiting": true,
 					"project": "loopback",
@@ -811,8 +812,8 @@
 				}
 			],
 			"recent": [],
-			"nextOpen": "1767262800000_ask_q2",
-			"nextRecent": "1767262700000_ask_q1"
+			"nextOpen": "1767262800000_qcachetw",
+			"nextRecent": "1767262700000_qcacheon"
 		}
 	],
 	"AskPage": [
@@ -820,7 +821,7 @@
 			"items": [
 				{
 					"kind": "question",
-					"id": "ask_q2",
+					"id": "qcachetw",
 					"status": "awaiting_human",
 					"waiting": true,
 					"project": "loopback",
@@ -878,7 +879,7 @@
 					}
 				}
 			],
-			"nextBefore": "1767262800000_ask_q2"
+			"nextBefore": "1767262800000_qcachetw"
 		}
 	],
 	"Feed": [
@@ -887,7 +888,7 @@
 	],
 	"AgentReply": [
 		{
-			"askId": "q81mzdab",
+			"askId": "qa7mzdab",
 			"reply": {
 				"outcome": "answered",
 				"version": 1,
@@ -913,23 +914,23 @@
 				],
 				"comment": "Go ahead once both are set."
 			},
-			"message": "Answered: question \"Database and Region\" (q81mzdab).\nDatabase: \"D1\" (your recommendation)\nRegion: \"eu-west\". They wrote: \"keep a US replica\"\nQuestion 3. They wrote: \"No.\"\nComment: Go ahead once both are set."
+			"message": "Answered: question \"Database and Region\" (qa7mzdab).\nDatabase: \"D1\" (your recommendation)\nRegion: \"eu-west\". They wrote: \"keep a US replica\"\nQuestion 3. They wrote: \"No.\"\nComment: Go ahead once both are set."
 		},
 		{
-			"askId": "k3f9q2ab",
+			"askId": "k3f6q2ab",
 			"reply": {
 				"outcome": "follow_up",
 				"question": "Does this cover the mobile layout?"
 			},
-			"message": "They asked back on review \"Landing page\" (k3f9q2ab): Does this cover the mobile layout?\nNext: update_ask (askId \"k3f9q2ab\") with your answer in message. You can change the content in the same call."
+			"message": "They asked back on review \"Landing page\" (k3f6q2ab): Does this cover the mobile layout?\nNext: update_ask (askId \"k3f6q2ab\") with your answer in message. You can change the content in the same call."
 		},
 		{
-			"askId": "q81mzdab",
+			"askId": "qa7mzdab",
 			"reply": null,
-			"message": "Changed question \"Database and Region\" (q81mzdab), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments."
+			"message": "Changed question \"Database and Region\" (qa7mzdab), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments."
 		},
 		{
-			"askId": "k3f9q2ab",
+			"askId": "k3f6q2ab",
 			"reply": null,
 			"message": "You closed it."
 		},
