@@ -46,22 +46,24 @@ export const personPrincipal = (personId: string) => `u:${personId}`;
 /**
  * What a person may do with an ask. The asker may do anything. Anyone it is shared with may see it
  * and ask back, and give a final answer only when its audience says `canDecide`; they may never
- * dismiss or share it. An ask from before audiences, which has no owner, is everyone's to see and
- * reply to and no one's to share.
+ * dismiss or share it. An ask with an owner and no audience is shared with no one. Only an ask
+ * from before audiences, which has no recorded asker, is everyone's to see and reply to and no
+ * one's to share.
  */
 export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 	const { owner, audience } = ask;
 	if (owner === me.id) {
 		return { see: true, askBack: true, decide: true, dismiss: true, share: true };
 	}
-	if (owner === undefined || owner === null || audience === undefined || audience === null) {
+	if (owner === undefined || owner === null) {
 		return { see: true, askBack: true, decide: true, dismiss: true, share: false };
 	}
-	const sees = audience.workspace || audience.groups.some((group) => me.groups.includes(group));
+	const { workspace, groups } = audience ?? UNSHARED;
+	const sees = workspace || groups.some((group) => me.groups.includes(group));
 	return {
 		see: sees,
 		askBack: sees,
-		decide: sees && audience.canDecide,
+		decide: sees && (audience ?? UNSHARED).canDecide,
 		dismiss: false,
 		share: false,
 	};
@@ -69,13 +71,13 @@ export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 
 /**
  * The principals an ask is held under: those who see it are exactly those who hold one of them. An
- * ask from before audiences is everyone's.
+ * ask with an owner and no audience is its owner's alone; one with no owner, from before audiences,
+ * is everyone's.
  */
 export const principalsOf = (ask: Shareable): readonly string[] => {
 	const { owner, audience } = ask;
-	if (owner === undefined || owner === null || audience === undefined || audience === null) {
-		return [EVERYONE];
-	}
+	if (owner === undefined || owner === null) return [EVERYONE];
+	if (audience === undefined || audience === null) return [personPrincipal(owner)];
 	return [
 		personPrincipal(owner),
 		...(audience.workspace ? [EVERYONE] : []),

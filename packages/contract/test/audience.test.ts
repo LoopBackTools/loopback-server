@@ -27,6 +27,7 @@ const audienceArbitrary = Schema.Struct({
 const shareableArbitrary = Schema.Union([
 	Schema.Struct({}),
 	Schema.Struct({ owner: Schema.Literals(people), audience: audienceArbitrary }),
+	Schema.Struct({ owner: Schema.Literals(people) }),
 ]);
 
 const meArbitrary = Schema.Struct({
@@ -67,6 +68,16 @@ describe("who may do what with an ask", () => {
 		).toBe(true);
 	});
 
+	it("keeps an ask with an owner and no audience to its owner", () => {
+		const nothing = { see: false, askBack: false, decide: false, dismiss: false, share: false };
+		expect(permissionsOf({ owner: "ada" }, bo)).toEqual(nothing);
+		expect(permissionsOf({ owner: "ada", audience: null }, ada)).toEqual(
+			permissionsOf({ owner: "ada", audience: UNSHARED }, ada),
+		);
+		expect(permissionsOf({ owner: "ada" }, ada).dismiss).toBe(true);
+		expect(principalsOf({ owner: "ada" })).toEqual(["u:ada"]);
+	});
+
 	it("lets everyone do anything but share an ask from before audiences", () =>
 		expect(permissionsOf({}, bo)).toEqual({
 			see: true,
@@ -94,11 +105,28 @@ describe("who may do what with an ask", () => {
 		]));
 
 	it.prop(
-		"sees exactly when an ask's principals meet the reader's",
+		"gives each permission to exactly those the rules name",
 		{ ask: shareableArbitrary, me: meArbitrary },
-		({ ask, me }) =>
-			permissionsOf(ask, me).see ===
-			principalsOf(ask).some((p) => readerPrincipals(me).includes(p)),
+		({ ask, me }) => {
+			const got = permissionsOf(ask, me);
+			const owner = "owner" in ask ? ask.owner : undefined;
+			const isOwner = owner === me.id;
+			const ownerless = owner === undefined;
+			const audience = "audience" in ask ? ask.audience : undefined;
+			const sharee =
+				!isOwner &&
+				!ownerless &&
+				audience !== undefined &&
+				(audience.workspace || audience.groups.some((group) => me.groups.includes(group)));
+			return (
+				got.see === principalsOf(ask).some((p) => readerPrincipals(me).includes(p)) &&
+				got.see === (isOwner || ownerless || sharee) &&
+				got.askBack === got.see &&
+				got.decide === (isOwner || ownerless || (sharee && audience?.canDecide === true)) &&
+				got.dismiss === (isOwner || ownerless) &&
+				got.share === isOwner
+			);
+		},
 		// Enough runs to meet a reader and an ask whose groups are both non-empty and disjoint.
 		{ arbitrary: { runs: 1000 } },
 	);
