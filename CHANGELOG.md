@@ -221,8 +221,9 @@ The three packages share one version.
   which the client re-exports. The core's merge of two stores' pages and the client's inbox
   (`applyEvent`, `mergeInboxes`, its loaded pages) key asks by it, so two people's asks with one id
   stay apart.
-- A caller naming revision 1 to 3 is listed only its own asks and the old ones, in its snapshot
-  and its `GET /asks` pages (`ownedFor`), as it names no owner and could open no other.
+- A caller naming revision 1 to 3 is listed only its own asks, in its snapshot and its `GET /asks`
+  pages (`ownedFor`), as it names no owner and its single-ask calls reach its own store alone: the
+  workspace's old asks, and those other people share, are no longer listed to it.
 - The client's calls on one ask take an `AskRef`, an ask or a link's owner and id: `ask(ref)`,
   `reply(ref, reply)`, `snooze(ref, until)`, `wake(ref)`, `archive(ref)`, `unarchive(ref)`, and
   `file(uploadId, shownBy)`. Its maps from id to owner go. `AudienceApi` and the promise client gain

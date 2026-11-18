@@ -62,14 +62,13 @@ export const ownerFor = (
 
 /**
  * The asks a caller on `revision` is listed: from revision 4 every ask it may see; up to revision 3
- * only its own and those from before people had stores of their own, which name no owner. Such a
- * caller names no owner on a single-ask call, which reaches its own store (`ownerFor`), so an ask
- * another person shares with it is one it could never open, and isn't listed (RV-31).
+ * only its own. Such a caller names no owner on a single-ask call, which reaches its own store
+ * (`ownerFor`), so an ask another person shares with it, and one from before people had stores of
+ * their own, in the workspace's store, are asks it could never open, and aren't listed (RV-31):
+ * history from before launch can be reset (C8).
  */
 export const ownedFor = (asks: readonly Ask[], revision: number, caller: Caller): readonly Ask[] =>
-	revision >= OWNER_REVISION
-		? asks
-		: asks.filter((ask) => ask.owner === undefined || ask.owner === caller.actor.id);
+	revision >= OWNER_REVISION ? asks : asks.filter((ask) => ask.owner === caller.actor.id);
 
 /** The revision from which an event ticket, and a socket opened with a token, names its feed. */
 const FEED_REVISION = 4;

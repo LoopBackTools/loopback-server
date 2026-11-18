@@ -87,8 +87,9 @@ Which store each call reaches, routed in the core Worker's entrypoint (`core/inb
 | `Uploads_store`, a ticketed socket                 | the store its address or ticket names by ref                                                                                                                                  |
 
 A caller naming revision 3 or older sends no `owner`, and its single-ask calls reach its own store
-(`ownerFor`, `src/edge/upgrades.ts`); its snapshot and `GET /asks` pages leave out every ask whose
-owner is someone else (`ownedFor`), as it could open none of them. An inbox link to an ask names
+(`ownerFor`, `src/edge/upgrades.ts`); its snapshot and `GET /asks` pages list only its own asks
+(`ownedFor`), as it could open no other: not one someone shares with it, nor the workspace's old
+asks, which history from before launch can do without (C8). An inbox link to an ask names
 its owner, `/w/<space>/asks/<askId>?owner=<owner>`. The client's calls on one ask take an `AskRef`,
 which an ask is, or a link's owner and id, and `file(uploadId, shownBy)` the ref of an ask that
 shows the upload: it keeps no map from id to owner, as ids collide across stores.

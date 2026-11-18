@@ -307,7 +307,7 @@ describe("the API", () => {
 		await drain(personStub("default", "ada"), "relay");
 	});
 
-	it("lists a caller naming revision 3 only its own asks and the old ones", async () => {
+	it("lists a caller naming revision 3 only its own asks, the only ones it can open", async () => {
 		const ada = { ...OWNER, actor: { id: "ada", name: "ada" } };
 		const asked = await core().askQuestion(ada, {
 			questions: [{ question: "Seen by everyone?" }],
@@ -327,32 +327,38 @@ describe("the API", () => {
 			await drain(personStub("default", "ada"), "relay");
 		};
 		await share(true);
-		const openAsOf = async (revision: string) => {
-			const answer = await api("/snapshot", { headers: { [REVISION_HEADER]: revision } });
-			expect(answer.status).toBe(200);
-			return ((await answer.json()) as Snapshot).open.map((ask) => ask.id);
-		};
 		const mine = await question("And one of mine?");
-		const third = await openAsOf("3");
-		expect(third).toEqual(expect.arrayContaining([mine, old]));
-		expect(third).not.toContain(asked.askId);
-		expect(await openAsOf(String(Read.REVISION))).toEqual(
-			expect.arrayContaining([mine, old, asked.askId]),
-		);
-		// Its pages of the open list too.
-		const pagedAsOf = async (revision: string) => {
-			const answer = await api("/asks?open=true&limit=100", {
-				headers: { [REVISION_HEADER]: revision },
-			});
-			expect(answer.status).toBe(200);
-			return ((await answer.json()) as { items: Ask[] }).items.map((ask) => ask.id);
+		/** Every ask a caller naming `revision` is listed: the snapshot's, and the open list's pages. */
+		const listedAsOf = async (revision: string) => {
+			const headers = { [REVISION_HEADER]: revision };
+			const snapshot = await api("/snapshot", { headers });
+			expect(snapshot.status).toBe(200);
+			const { open, recent } = (await snapshot.json()) as Snapshot;
+			const page = await api("/asks?open=true&limit=100", { headers });
+			expect(page.status).toBe(200);
+			const { items } = (await page.json()) as { items: Ask[] };
+			return { snapshot: [...open, ...recent], paged: items };
 		};
-		const paged = await pagedAsOf("3");
-		expect(paged).toEqual(expect.arrayContaining([mine, old]));
-		expect(paged).not.toContain(asked.askId);
-		expect(await pagedAsOf(String(Read.REVISION))).toEqual(
-			expect.arrayContaining([mine, old, asked.askId]),
-		);
+		// Its single-ask calls reach its own store alone (`ownerFor`): so does every list it reads.
+		const third = await listedAsOf("3");
+		for (const [list, asks] of Object.entries(third)) {
+			expect(
+				asks.map((ask) => ask.id),
+				list,
+			).toContain(mine);
+			expect(
+				asks.filter((ask) => ask.owner !== "owner"),
+				list,
+			).toEqual([]);
+		}
+		// A current caller is listed the old ask and the one shared with it as well.
+		const current = await listedAsOf(String(Read.REVISION));
+		for (const [list, asks] of Object.entries(current)) {
+			expect(
+				asks.map((ask) => ask.id),
+				list,
+			).toEqual(expect.arrayContaining([mine, old, asked.askId]));
+		}
 		// Unshared again, so no other test in this workspace lists it.
 		await share(false);
 	});
