@@ -1,0 +1,770 @@
+# Agent tools, revision 4
+
+**Status:** design, 2026-11-18. Not built. This revision breaks the agent tools on purpose: nothing has
+launched, so the tools are reshaped rather than grown.
+
+## Why
+
+Loopback's tools work, but agents misuse them and people find the replies hard to work with:
+
+- **Briefings don't work.** `send_briefing` proved unusable in practice. Resolved points stay on screen, every
+  point's replies pile up, and there is no comment on the whole. The thread grows instead of shrinking.
+  Agents reach for it to report rather than to ask. Part of that is ours: the plugin's session-start hook
+  tells agents to use it whenever they are asked to explain something.
+- **Asks can't change.** An agent can't fix an ask's options once it has sent it, and can't close an ask
+  that's settled or stale.
+- **One question per ask.** Three decisions are three asks and three separate Sends.
+- **No way to point at anything.** A review can only be approved or sent back with one block of feedback.
+  The person can't say "this line" or "this button".
+- **Nothing that isn't a question.** An agent with progress to report misuses an ask to report it.
+- **No memory.** An agent can't look up what was already decided, or pick a thread back up after its
+  context is compacted.
+- **Plan mode and permission prompts stay in the terminal**, where the person isn't.
+- **Some moves block.** `answer_follow_up` and `answer_briefing` hold the agent until the person replies;
+  only the three opening tools run as background tasks.
+- **Replies cost twice.** Every result carries the reply as JSON, then the same reply again in words
+  (`message`).
+
+## Goals
+
+- **One tool per intent, named for it.** An agent picks the right tool by matching what it is trying to
+  do against tool names and descriptions, without being told.
+- **Every reply says what to do next,** naming the tool and the ask.
+- **Threads shrink.** Each round carries only what's still open.
+- **Inline notes on anything the agent shows:** a passage, lines of code or a diff, a spot on an image,
+  a node of a Paper artboard or a diagram. Each note comes back tied to what it's on.
+- **Small, stable context.** Replies are short text with short ids. Nothing an agent sees early in a
+  session changes later, so its prompt cache holds.
+- **Plan mode and permission prompts in the inbox,** decided by the server, not by the agent's say-so.
+
+## Non-goals
+
+- **The inbox's UI.** It is designed and built separately. This builds the server, the contract, the
+  client SDK and the plugin's hooks.
+- **Deploying.** The inbox shows new kinds as "can't be shown" until the UI catches up, so this lands in
+  the repositories, tested, and isn't vendored or deployed until then.
+- **HTML prototypes in asks.** Later.
+- **Presence** (two people's cursors on one ask). It belongs with the UI and the live socket.
+- **Messages the person starts.** A person can't write to an agent that isn't waiting on an ask. That
+  needs a way to find the agent's session, and is its own piece of work.
+- **Setup guides for other agents** (Codex, Cursor, OpenCode). A docs task.
+
+## Anti-goals
+
+These would make the work a failure even if every test passed:
+
+- **A tool an agent has to be told to use.** If agents only reach for a tool because the session hook
+  names it, the name or description is wrong.
+- **A reply that repeats what the agent already has**: the ask's body, the review's content, a note
+  that was settled two rounds ago.
+- **Anything that changes the tool list, a tool description or the server's instructions during a
+  session.** That breaks the agent's prompt cache.
+- **A gate the agent can open itself.** Plan approval and tool permission must come from the person,
+  through the server.
+
+## Constraints
+
+- **The contract is the source.** Every message is declared in `packages/contract/spec/main.tsp`, and the
+  routes and tools are generated from it. This is revision 4, following `docs/versioned-messages.md`:
+  frozen examples of revisions 1 to 3 stay, and current code still reads them.
+- **The edge stores nothing.** The core keeps every ask, task and note.
+- **Hosted wraps the core** with a meter and a wall (`hosted`). Every new RPC method has to pass
+  through both, and a hosted deploy follows only once the UI is ready.
+- **Claude Code facts this design relies on** (from code.claude.com/docs, checked 2026-11-18):
+  - A running session keeps the tool list it fetched when it started. It re-fetches only on
+    `notifications/tools/list_changed`, so after a deploy, a session started earlier calls the old
+    shapes until it restarts. This revision accepts that.
+  - Tool definitions sit in the cached prefix. A tool's result, or a background task's, is appended to
+    the conversation.
+  - SessionStart's `additionalContext` is inserted as a system reminder where the hook fired, and runs
+    again on resume, clear, compact and fork. Its limit is 10,000 characters.
+  - A hook can be an `mcp_tool` hook. It calls a tool on a connected MCP server through Claude Code's own
+    connection, which needs no credentials. Its string inputs take `${path}` values from the hook's
+    input, and Claude Code reads the tool's text answer exactly as it reads a command hook's output. The
+    default timeout is 600 seconds, and the docs give no maximum.
+  - ExitPlanMode's hook input carries the plan (`tool_input.plan`) and its file
+    (`tool_input.planFilePath`). Allowing it takes `updatedInput` as well as `allow`.
+  - A PermissionRequest hook answers `decision.behavior` allow or deny. A deny's `message` reaches the
+    agent.
+
+## Approaches
+
+Three ways to shape the tools were weighed:
+
+- **A. One tool per intent (chosen).** Ten agent tools plus two that only hooks call. Each name says when
+  to use it, and each input is validated for its own kind.
+  - Costs some schema in the prompt prefix.
+  - `update_ask` has a broad input.
+- **B. One message tool with a markup of its own.** A single `send_message` whose markdown carries
+  question and action blocks in a syntax of ours, plus read and search tools.
+  - Fewest tools.
+  - Agents learn a private syntax, and only our parser catches their mistakes.
+  - The inbox can't tell a question from a report until it parses the message.
+- **C. Two generic tools,** `open_ask(kind, …)` and `move_ask(…)`.
+  - Smallest schema.
+  - The names say nothing about when to reach for them, so the choice moves into prose the agent has
+    to remember.
+
+A, because what an agent matches its intent against is a tool's name and description. B and C both push
+that into documentation. A needs the break this revision makes.
+
+## The tools
+
+Ten tools for agents:
+
+| Tool             | The agent's intent                                                     | Comes back                        |
+| ---------------- | ---------------------------------------------------------------------- | --------------------------------- |
+| `ask_question`   | I need a decision, a preference or a fact only they have.              | their answers, together           |
+| `request_review` | I made something they should approve or mark up.                       | a verdict, with notes             |
+| `request_action` | I need them to do something outside the inbox.                         | done, or can't and why            |
+| `send_update`    | They'd want to know this, and it needs no answer.                      | nothing                           |
+| `update_ask`     | My next move on an ask I opened: answer, revise, or change it.         | their next reply, when it's owed  |
+| `close_ask`      | An ask I opened no longer needs them.                                  | nothing                           |
+| `search_asks`    | What did they already decide? What's still open?                       | one line per ask                  |
+| `read_ask`       | Show me one ask in full.                                               | the ask and its thread            |
+| `create_upload`  | I need to show an image or a video.                                    | a one-time upload command         |
+| `open_inbox`     | Where do I send them?                                                  | the address                       |
+
+Two more tools are for the plugin's hooks only: `review_plan` and `ask_permission` (see "Plan mode and
+permission prompts").
+
+These go: `send_briefing`, `answer_briefing`, `answer_follow_up` (folded into `update_ask`) and
+`create_image_upload` (renamed `create_upload`). `request_review` loses `revises`: a revision is now the
+next round of the same review.
+
+`ask_question`, `request_review` and `request_action` run as background tasks for clients that declare the
+Tasks extension. So does `update_ask` when its move hands the turn back to the person. Every other tool
+answers at once.
+
+### Descriptions
+
+Each description is a pointer: the intent comes first, then one trigger for each case it covers, then
+what comes back, worded positively. These are the descriptions the build starts from. Tests hold them to
+the rules in "What the agent sees".
+
+- **`ask_question`**: Ask the person one or more questions and get their answers back together. Use it
+  for a decision, a preference or something only they know: whenever you would otherwise ask in your
+  reply, guess, or use a built-in question prompt. `questions` takes the same shape as Claude Code's
+  AskUserQuestion. Offer options when there are clear ones, and set `recommended` to the one you would
+  pick. Set `blocking` to what is stuck until they answer. They can answer in their own words, ask you
+  something back, or dismiss it. Their answers reach you when they give them.
+- **`request_review`**: Show the person work to approve or mark up: a plan, a doc, copy, code, a diff, a
+  screenshot, a design or a diagram. Use it when they say "show me", "let me see" or "run it by me", and
+  before you finalise anything they should sign off. Put the work itself in `content`. They approve it,
+  request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code,
+  a spot on an image, a node of a design. Each note comes back tied to what it's on. For an image or a
+  video, call `create_upload` first.
+- **`request_action`**: Ask the person to do something only they can, outside the inbox: grant access,
+  sign in somewhere, add a key where you can read it, approve a payment, run something on their machine.
+  Put what to do in `title`, as an instruction, and how in `steps`. They mark it done, with a note if
+  they have something to tell you, or say they can't and why. Have them put secrets where you can read
+  them (a password manager, an env file), not in their reply.
+- **`send_update`**: Tell the person something they don't need to answer: progress on long work, that
+  you have finished, something they would want to know while away. Nothing comes back. To change an
+  update you already sent, such as a progress line, call `update_ask` on it. For anything you need from
+  them, ask with `ask_question`, `request_review` or `request_action`.
+- **`update_ask`**: Your next move on an ask you opened. Use it to:
+  - answer what the person asked back;
+  - send the next round of a review, or new steps for an action, after they asked for changes or said
+    they couldn't;
+  - change any open ask (its questions, options, content or steps) when what you know changes.
+  Say in `message` what you're answering or what changed. After changes were requested, settle every
+  open note: `done` once you have dealt with it, or a `reply` to keep talking about it. When it's their
+  move next, their reply reaches you the way the ask's first one did.
+- **`close_ask`**: Close an ask you opened that no longer needs the person: you settled it another way,
+  it was overtaken, or it went stale. Say why in `reason`; they see it.
+- **`search_asks`**: Look up what the person has already said: their decisions, approvals and notes, and
+  the asks still open, by words, project, or whether they're open. Use it before asking something they
+  may have answered, and to pick work back up after your context was compacted. One line per ask;
+  `read_ask` gives the whole of one.
+- **`read_ask`**: Read one ask in full: what was asked, every turn since, its open notes, and whose move
+  it is.
+- **`create_upload`**: Get a one-time URL to upload an image or a video to show in an ask: a screenshot,
+  a design export, a screen recording. Run the command it returns with the file's path, then put the
+  `uploadId` in an image or video block. It expires after fifteen minutes.
+- **`open_inbox`**: as now.
+
+## Inputs
+
+What each tool takes. Lengths and counts are the validators' limits. Every ask, whatever opens it, may be
+at most 256 KiB, as now.
+
+**`project`** is on every tool that opens an ask. Its field description shrinks to one line: "The name of
+the folder your repository is checked out in (the main checkout's, from a worktree)." The full rule is
+said once, in the server's instructions. Today four tools each carry the four-line version.
+
+### `ask_question`
+
+```
+questions   Question[1..6]
+context?    markdown: background for every question
+blocking?   string ≤200: what you can't carry on with until they answer. Leave it out when you can.
+project
+
+Question
+  question      markdown: the question
+  header?       string ≤12: a short label, such as "Database". Replies name the question by it.
+                Unique within the ask when given.
+  options?      Choice[2..6]
+  multiSelect?  boolean
+  recommended?  string: the label of the option you'd pick. Must be one of options.
+
+Choice
+  label         string 1..80
+  description?  string
+  image?        string: an uploadId, for a picture choice
+```
+
+`questions`, `header`, `options`, `label`, `description` and `multiSelect` are AskUserQuestion's names, so
+the plugin can say "ask with the same questions".
+
+### `request_review`
+
+```
+title       string 1..200
+content     Block[1..]
+summary?    markdown: what to look at, or what changed
+blocking?   string ≤200
+project
+```
+
+### `request_action`
+
+```
+title       string 1..200: what to do, as an instruction ("Add STRIPE_KEY to the Loopback vault")
+steps?      markdown: how
+blocking?   string ≤200
+project
+```
+
+### `send_update`
+
+```
+title       string 1..200: the update in one line
+body?       markdown
+content?    Block[]
+project
+```
+
+### `update_ask`
+
+```
+askId
+message?      markdown: your answer to what they asked, or what changed
+questions?    Question[1..6]   (question): replaces the questions
+context?      markdown         (question)
+title?        string 1..200    (review, action, update)
+summary?      markdown         (review)
+content?      Block[1..]       (review, update): the next round
+steps?        markdown         (action)
+body?         markdown         (update)
+blocking?     string ≤200      (question, review, action). Send "" to clear it.
+notes?        NoteMove[]       (review): your move on each open note
+
+NoteMove
+  id          string: the note, such as "n2"
+  done?       true: you dealt with it, so it drops away
+  reply?      markdown: to keep talking about it
+              Exactly one of done or reply.
+```
+
+A field that doesn't fit the ask's kind is refused, naming the kinds it is for. A move that changes
+nothing and says nothing is refused too.
+
+### `close_ask`
+
+```
+askId
+reason      string 1..200
+```
+
+### `search_asks`
+
+```
+query?      words to look for, in what was asked and in every reply and note
+project?
+open?       boolean: only open asks (true), or only closed ones (false)
+limit?      1..50, default 10
+```
+
+### `read_ask`
+
+```
+askId
+```
+
+### `create_upload`
+
+```
+contentType   image/png | image/jpeg | image/webp | image/gif | video/mp4 | video/webm
+```
+
+Images may be up to 10 MB, as now. Video may be up to 50 MB (Paper exports a 10-second clip in a few MB).
+
+## Content blocks
+
+A review, and an update, shows a list of blocks. Notes anchor to them by position, counting from 1.
+
+```
+markdown   text; filename? (the file it's from, such as docs/plan.md)
+code       code; language?; filename?; startLine? (the file's line the excerpt starts at)
+diff       diff (as git diff prints it); filename?
+image      uploadId; caption?; width?, height? (the units regions use, by default the image's pixels);
+           regions? Region[]
+video      uploadId; caption?
+diagram    syntax: mermaid | dot; source; caption?
+```
+
+New: `filename` on markdown, `startLine` on code, `regions` on image, and the video and diagram blocks.
+
+**Regions** name parts of an image, so a note on a spot comes back naming the part:
+
+```
+Region
+  id       string ≤100: what you'll know it by, such as a Paper node id
+  label    string 1..80: what the person and you call it ("Pricing card › CTA")
+  x, y, width, height   number, in the image block's units
+```
+
+A spot inside several regions belongs to the smallest. Ids are unique within the block, and regions sit
+within its `width` and `height`. At most 200 regions per image.
+
+**A Paper artboard** goes up like this. `request_review` says how in its `content` field description,
+for any design tool:
+
+1. `export` the artboard as PNG at `1x`, then `create_upload` and upload it.
+2. Take each node worth naming from `get_children` or `get_node_info`: its id, its name as the label,
+   and its position (`worldX` and `worldY` less the artboard's) and size.
+3. Send an image block with the artboard's width and height and those regions.
+
+A note on the CTA comes back as `n3 on "Pricing card › CTA" (3F:12): too orange`, and the agent edits node
+`3F:12` in Paper. A clip of a prototype goes up as a video block from Paper's `mp4` export.
+
+**Diagrams** are stored as source, and the inbox draws them. A note on a node names the node's id in the
+source (Mermaid's node id, or dot's node name).
+
+## Threads, turns and rounds
+
+Every ask is a thread. While it's open it is the person's move (`awaiting_human`) or the agent's
+(`awaiting_agent`), as now. What's new is that the agent can change an ask at any time, and that reviews
+and actions go round more than once.
+
+| Kind     | Person's move                                                    | Then                                                     |
+| -------- | ---------------------------------------------------------------- | -------------------------------------------------------- |
+| question | answer every question                                            | closed                                                   |
+|          | ask something back                                               | agent's move                                             |
+| review   | approve, with notes or a comment if they like                    | closed                                                   |
+|          | request changes: a comment, notes, or replies on open notes      | agent's move                                             |
+|          | ask something back                                               | agent's move                                             |
+| action   | done, with a note if they like                                   | closed                                                   |
+|          | can't, and why                                                   | agent's move: give another way, or close it              |
+|          | ask something back                                               | agent's move                                             |
+| update   | mark it read                                                     | closed                                                   |
+| any      | dismiss                                                          | closed, whoever's move it was                            |
+
+The replies that settle an ask are **final answers**: answering, approving, requesting changes, done,
+can't, read, and dismissing. Asking something back is not. Under the audience design (below), only someone
+the asker let decide may give a final answer on a shared ask, and anyone it's shared with may ask back.
+
+The agent's moves:
+
+- **`update_ask` on its own move** must answer what's owed:
+  - a `message` after they asked something back;
+  - after changes or a "can't", a move on every note that's with it. A move on the other open notes is
+    optional.
+  - It hands the move back, and waits (a task) for the next reply.
+- **`update_ask` on the person's move** changes the ask, and may carry a `message`. The move stays
+  theirs, and the reply still reaches the agent on the task it already has. The answer says so in one
+  line. An update can be changed only while it's unread. Once the person has read it, it's closed, and
+  news goes in a new `send_update`, as the refusal says.
+- **`close_ask`** closes any open ask, with a reason the person sees. A task following it completes with
+  one line: "You closed it."
+- **On a closed ask,** both are refused (409), told to open a new ask.
+
+**Versions.** Every change to what an ask shows (its questions, content, steps or body) makes a new
+version, counting from 1. A review's versions are its rounds. The ask carries `version`, and the thread
+holds each version as the agent's entry that made it, so the inbox can show what changed. A person's
+reply names the version they answered, and one on an older version is refused with 409 `ask.changed`, so
+an answer can never land on options that were changed under it.
+
+**Retries.** A retried `update_ask` rejoins the move it repeats, as `answer_follow_up` does today.
+Opening calls keep the one-hour rejoin by fingerprint.
+
+## Notes
+
+A note is the person's comment on one part of what a review shows. It replaces briefings: what the
+person wants to talk about, they point at.
+
+### What the person sends
+
+```
+Approved          { outcome: "approved", version, comment?, notes?: NewNote[] }
+ChangesRequested  { outcome: "changes_requested", version, comment?, notes?: NewNote[],
+                    replies?: NoteReply[] }   at least one of the three
+
+NewNote    { on: Anchor, text }
+NoteReply  { note: "n2", text?, resolved? }   reopen a done note by replying to it
+
+Anchor
+  block     the block, counting from 1, in the version the note is on
+  quote?    the words selected, exactly as shown (≤1,000 characters)
+  lines?    { start, end, side?: old | new }: lines of a code block or diff, as the block numbers them
+  region?   a region's id, or a diagram node's id
+  point?    { x, y }: a spot on an image or a frame of video, as fractions of its width and height
+  time?     seconds into a video
+```
+
+Text notes carry `quote`, line notes `lines`, and image notes `point`, plus `region` when the spot falls
+in one. Each anchor is checked against the version it names: the block exists, lines are in range,
+regions exist, and the quote appears in the block's text.
+
+### How notes are kept
+
+The server numbers notes `n1`, `n2`, … within an ask, in the order they arrive. Each note keeps the
+version it was made on, and its own turns. Where every note stands is folded from the thread, never
+stored, the way briefing points are today (`packages/contract/src/briefing.ts`, which becomes
+`notes.ts`), so the server and every frontend read a thread the same way:
+
+- **with the agent**: the person wrote on it last, and didn't resolve it;
+- **with the person**: the agent replied last;
+- **done**: the agent marked it done, or the person resolved it. A reply from the person reopens it.
+
+A round therefore shows only what's still open. Done notes fold away, and notes from earlier rounds stay
+on the version they were made on. The inbox can try to place them in the new version by their quote.
+
+## What the agent sees
+
+### Replies are short text
+
+The MCP result of every tool is one block of plain text, written for the agent. The HTTP routes keep
+JSON, with the structured reply beside the same text, for clients that parse. This replaces
+`{ askId, reply, message }` as a tool's JSON text. In the contract, the agent operations answer
+`text/plain` to MCP. How to declare one operation that answers JSON over HTTP and text as a tool is the
+builder's to settle with the two emitters (`typespec-http-mcp` already answers a `text/plain` string body
+as the text itself).
+
+The shape, every time:
+
+1. **One header line:** what happened, the kind, the ask's title, its id.
+2. **Only what's new since the agent's last move.**
+3. **One `Next:` line** when a move is owed, naming the tool and the askId.
+
+The person's words are quoted as they wrote them, except that a note's `quote` shrinks to its first 40
+and last 30 characters around "…" once it's over 80, and a line's code shrinks to 60. The ask's own body,
+content and settled notes are never repeated.
+
+```
+Answered: question "Database and region" (q81mzd).
+Database: "Postgres" (your recommendation)
+Region: "eu-west". They wrote: "keep a US replica"
+Comment: go ahead once both are set.
+```
+
+```
+Changes requested: review "Billing copy" (k3f9q2), round 1. 3 notes:
+n1 on "a flat price of $20": make it $25
+n2 on src/plan.ts:42 `const LIMIT = 1_000_000`: why a constant?
+n3 on "Pricing card › CTA" (3F:12): too orange
+Comment: tighten it overall.
+Next: update_ask (askId "k3f9q2") with the next round, and done or a reply on n1, n2 and n3.
+```
+
+```
+Changes requested: review "Billing copy" (k3f9q2), round 2. 1 new note, 1 reply:
+n2, on your reply: fine, keep it.
+n4 on image 1 at 32% across, 60% down: this gap
+Next: update_ask (askId "k3f9q2"), with done or a reply on n4.
+```
+
+```
+Approved: review "Billing copy" (k3f9q2), round 3.
+```
+
+```
+They asked back on question "Database and region" (q81mzd): what does the replica cost?
+Next: update_ask (askId "q81mzd") with your answer in message. You can change the options in the same call.
+```
+
+```
+Done: action "Add STRIPE_KEY to the Loopback vault" (a0p2ld). They wrote: "item Stripe test".
+```
+
+```
+Can't: action "Add STRIPE_KEY to the Loopback vault" (a0p2ld). They wrote: "no access to that vault".
+Next: update_ask (askId "a0p2ld") with another way, or close_ask.
+```
+
+```
+Dismissed: question "Database and region" (q81mzd). Carry on with your best judgement, or ask differently.
+```
+
+Anchors render as the agent would cite them:
+
+- **quote**: `on "…"`, after the filename when the block has one (`on docs/plan.md "…"`);
+- **code lines**: `on src/plan.ts:42` or `:42-44`, counting from `startLine`, then the first line in
+  backticks;
+- **diff lines**: the new file's lines (`on src/plan.ts:42`), or `on src/plan.ts, removed line 40`;
+- **region**: `on "label" (id)`;
+- **a spot with no region**: `on image 2 at 32% across, 60% down`;
+- **a diagram node**: `on diagram 3, node "Stripe"`;
+- **video**: `at 0:42 in video 4`.
+
+### Ids are short
+
+Ask ids are 8 characters of lowercase base32 (40 random bits), unique within the store that holds them,
+and new asks get them. Upload ids get the same. Every reply and every move repeats an id, and a UUID is 36 characters. Note
+ids are `n1`, `n2`, …, and questions are named by their `header`, or by their number when they have none.
+
+### Caching rules, and the tests that hold them
+
+- **The tool list is the same for every caller, every plan and every moment.** It stays
+  `listChanged: false`. Hook tools are always listed, and a caller turned away sees the same tools.
+  *Test:* `tools/list` is byte-identical for a caller let in, one refused all, and one refused new asks.
+- **Descriptions, field descriptions and the server's instructions hold nothing variable.** No dates, no
+  counts, nothing about the caller.
+  *Test:* a snapshot of `tools/list` and `instructions`, reviewed when it changes.
+- **The tool list has a budget.** *Test:* the serialised `tools/list` stays under a byte limit set when
+  this lands, with a little room above it. Raising the limit is a reviewed change, and the test is
+  checked to fail by adding a paragraph.
+- **The plugin's session context varies only by project name** and stays under 1,500 characters.
+  *Test:* in the plugin's tests.
+- **Replies are deterministic.** The same reply polled again reads the same, byte for byte, as a task's
+  result already does.
+- **Replies are deltas.** Only `read_ask` shows a whole ask.
+
+## Recall
+
+**Search** is SQLite FTS5, which Durable Objects support, in the store that holds the asks. One row per
+ask indexes its title, questions, options, context, markdown content, steps and body, and every reply,
+note and agent message in its thread. A row costs several rows written in FTS5's own tables, and the
+audience design is cutting an ask from about 22 rows written to about 11. So the row is written only:
+- when the ask opens;
+- when what it shows changes;
+- when it closes.
+
+The FTS5 table is contentless, so no text is kept twice. Words in the turns of a still-open ask are found
+from its close onwards. The build measures rows written per ask with search added. A query is split into
+words, and each is quoted, so FTS5 syntax in it is never interpreted. Results are ranked by bm25, ties
+broken newest first. Without a query, the newest are listed. The inbox's search uses the same operation.
+
+`search_asks` answers one line per ask:
+
+```
+3 asks:
+k3f9q2 · review · loopback · 17 Nov · "Billing copy": approved
+q81mzd · question · loopback · 16 Nov · "Database and region": Postgres; eu-west
+a0p2ld · action · loopback · open, their move · "Add STRIPE_KEY to the Loopback vault"
+```
+
+`read_ask` answers the ask in full, in the same plain style:
+
+- a header with kind, project, dates, version and whose move it is;
+- what it shows now, with each block rendered as text: markdown as written; code and diffs fenced;
+  images and video as their caption and their regions' labels; diagrams as their source;
+- the thread, one line per turn;
+- the open notes.
+
+## Plan mode and permission prompts
+
+Both run as `mcp_tool` hooks. Claude Code calls a Loopback tool through the session's own connection to
+Loopback, the tool waits for the person, and its text answer is the hook's decision. The plugin holds no
+credentials (0.5's design stays), and an agent can't approve itself, because the decision comes from the
+server.
+
+**`review_plan`**, called on PermissionRequest for ExitPlanMode:
+
+- **Input:** `plan` (`${tool_input.plan}`), `planFile` (`${tool_input.planFilePath}`), `session`
+  (`${session_id}`), and `cwd`. The project is the last part of `cwd`. That misnames a worktree, and the
+  gap is known.
+- **What it does:** it opens a review, titled from the plan's first heading, of one markdown block with
+  `filename` set to the plan file. A session's plan reviews are one thread. Calling again with a changed
+  plan sends the next round of the open review, and calling again with the same plan rejoins it.
+- **What it answers:**
+  - approved: allow, with `updatedInput` set to the plan and its file. An allow can't carry a message,
+    so any notes or comment the person left are appended to the plan in `updatedInput` under "Notes from
+    review". If they chose a mode for what follows (Claude Code's own choices, such as accept edits),
+    `updatedPermissions` sets it for the session;
+  - changes requested: deny, with the notes rendered as above as the message, so the agent revises the
+    plan and calls ExitPlanMode again;
+  - asked back: deny, with the question and how to answer (`update_ask` on that askId), then
+    ExitPlanMode again;
+  - dismissed: no decision, so Claude Code shows its own prompt;
+  - no reply within the wait: deny, saying the plan is waiting in Loopback and calling ExitPlanMode
+    again keeps waiting.
+- The review is marked as a plan (`plan: true` on the ask), so the inbox offers the mode choice with
+  Approve, and the approval carries it (`mode`).
+
+**`ask_permission`**, called on PermissionRequest for other tools:
+
+- **Input:** `tool` (`${tool_name}`), `input` (the tool's input, as far as the hook can template it; see
+  the spike below), `session` and `cwd`.
+- **What it does:** it opens a question with two options, Allow and Deny, keyed so a retry rejoins it.
+- **What it answers:**
+  - Allow: allow;
+  - Deny: deny, with their words as the message;
+  - no reply within the wait: deny, saying it's waiting in Loopback and running it again keeps waiting;
+  - dismissed, or a caller turned away: no decision, so Claude Code's own prompt shows.
+- "Always allow" is left for later.
+
+**How long they wait.** Both are blocking tools, and never answer with a task. A wait ends at the first of
+these:
+- the caller's budget runs out (10 minutes on Free);
+- the caller's credential expires (a hosted agent token lives 5 minutes);
+- the hook's timeout, which the plugin sets to 3,600 seconds.
+
+So on hosted, each call waits up to 5 minutes, and then the agent calls again and rejoins. That costs a
+short turn every few minutes while the person is away. Letting a wait outlive its credential would break
+the rule that the gate trusts only the token.
+
+An ask from a hook that no one has waited on for an hour closes as expired, so a late "Allow" can never
+reach a different call.
+
+Each tool answers with the hook's JSON as its text. Its description says it is for the Loopback plugin's
+hooks, and that agents use `request_review` and `ask_question`.
+
+**Only a person can answer.** An agent that could reply to its own plan review, or to its own permission
+ask, could open the gate itself: a self-hosted agent can reach the person's token through its shell. So
+every reply needs a person's credential:
+- The edge's access says whether the caller is a person or an agent (`as`).
+- The reply route refuses agents with 403 `reply.not_a_person`.
+- Self-hosted tokens are each named as a person's or an agent's. That's a change to self-host's
+  configuration, which the break allows.
+- Hosted's agent tokens are already apart from its inbox's, and get the claim. The audience design is
+  adding a role to the same tokens, so the two share it.
+
+**Spike first.** In a real Claude Code session against a local deployment, check before building on it:
+
+1. an `mcp_tool` hook runs on PermissionRequest;
+2. whether its call declares the Tasks extension (if it does, the edge still answers these two tools
+   inline);
+3. `${tool_input.plan}` substitutes a long multi-line plan intact;
+4. what `${tool_input}` gives for an object, and so what `ask_permission` can show for Bash, Edit, Write,
+   WebFetch and MCP tools;
+5. whether Claude Code's own prompt shows while the hook is running;
+6. allow with `updatedInput` leaves plan mode without the terminal dialog;
+7. a deny's message reaches the agent;
+8. an allow's `updatedInput.plan` is what the agent sees as its approved plan, notes included;
+9. `updatedPermissions` with `setMode` sets the mode after plan mode.
+
+The docs say a decision comes "from a command or HTTP hook", so step 1 may fail. If it does:
+- **plan mode** moves to PreToolUse on ExitPlanMode, which allows or denies the same way;
+- **`ask_permission`** leaves this round. PreToolUse fires on every call, including the ones the person
+  already allows, so it can't stand in. Whether the plugin should then hold a credential for a command
+  or HTTP hook, reversing 0.5, is decided then.
+
+## The plugin's other hooks
+
+- **SessionStart** shrinks to what only it can say: the person answers from their Loopback inbox, not
+  this terminal; Loopback's tools are how to reach them, with `project: "<name>"`; and how to tell when
+  Loopback isn't connected. When to use each tool lives in its description, once. The line sending
+  explanations to `send_briefing` goes: explanations belong in the reply.
+- **PreToolUse on AskUserQuestion** turns the prompt away with: "Ask through Loopback's `ask_question`,
+  with the same `questions` (it takes the same shape) and `project`."
+- **Stop** recognises the new waiting tools (`ask_question`, `request_review`, `request_action`,
+  `update_ask`) among background tasks. Its message names `ask_question`, `request_review` and
+  `request_action`.
+- **New:** the two `mcp_tool` hooks above, with server `loopback`. That is the name the README tells
+  people to add Loopback under. A missing server is a silent error, so a different name means the hooks
+  quietly do nothing.
+- The plugin goes to 0.6.0. The README and CHANGELOG say what changed and that it needs the server's new
+  tools.
+
+## The server's instructions
+
+`INSTRUCTIONS` (sent as the MCP server's instructions and repeated by `/llms.txt`) keeps only what spans
+tools:
+
+- what Loopback is;
+- that replies arrive when the person gives them, as background tasks where the client runs them;
+- that every move after their reply is `update_ask`;
+- the full rule for `project`.
+
+When to use each tool lives in that tool's description, once.
+
+## The inbox API
+
+These operations are for people, not agents. The UI session builds on them.
+
+- **Replies:**
+  - `Answered` becomes `{ outcome, version, answers: QuestionAnswer[], comment? }`, where
+    `QuestionAnswer` is `{ question, selected, text? }` and `question` is the question's header or
+    number. Every question needs a choice or text.
+  - `Approved` and `ChangesRequested` are as in "Notes".
+  - New: `Done { outcome: "done", version, note? }`, `CantDo { outcome: "cant_do", version, reason }` and
+    `Read { outcome: "read" }`.
+  - `FollowUp` and `Dismissed` stay.
+  - `Responded` goes with briefings.
+- **Snooze:** `POST /asks/{id}/snooze { until }`, and `DELETE` to wake it. The inbox hides the ask until
+  then, and the agent still waits.
+- **Archive:** `POST /asks/{id}/archive`, and `DELETE` to unarchive. Only a closed ask can be archived.
+  It drops out of the snapshot's recent list, and stays in history and search.
+- **Snooze and archive belong to the person, not the ask.** On a shared ask, one person snoozing it
+  mustn't hide it from another. They live in a table keyed by person and ask, and the ask is read with
+  the reader's own `snoozedUntil` and `archivedAt`.
+- **Search:** `GET /asks` takes `query`, `project` and `open`, beside `before` and `limit`. It is the
+  same operation as `search_asks`.
+- **Priority** isn't stored. The inbox sorts by `blocking` and age. Every ask carries `blocking` when
+  the agent gave it.
+- The client SDK (`packages/client`) gains all of these, and decodes the new kinds, replies and blocks.
+
+## Revision 4 and what's stored
+
+The contract declares revision 4 with `@added` and `@removed`. Stored rows of revisions 1 to 3 are read
+and upgraded:
+
+- a question's single `question`/`options`/`multiple` becomes `questions[0]`;
+- an `answered` reply's `selected`/`text` becomes `answers[0]`;
+- a review's `revises` link is dropped;
+- a briefing becomes a closed review of one markdown block listing its sections and points, and each
+  reply on a point becomes a note quoting the point's title. Briefings open at the deploy close.
+
+New: the columns `version`, `blocking` and `plan` on asks, a table of each person's snooze and archive,
+and the FTS5 table. Migrations only add.
+
+## Fitting the audience design
+
+Another design, "audience", gives each person their own store for their agents' asks, and shares asks
+with groups through pointers in the workspace's store. It also lands in revision 4. This design is built
+first, on today's store, and is shaped so audience can move it afterwards:
+- **Search** sits beside the asks, so it moves into each person's store with them. An agent searches its
+  own person's asks. The inbox's search across shared asks goes through the workspace's store, as
+  audience's reads do.
+- **Snooze and archive** belong to the person (above). Reading an update is a final answer, so it closes
+  the update for everyone, as answering a question does.
+- **Final answers** are listed in "Threads, turns and rounds", for audience's `permissionsOf`.
+- **Ids** are unique within the store that holds the ask, which is all a pointer needs, since it names
+  the owner.
+- **Both share revision 4,** and one revision ships them.
+
+## Hosted and self-hosted
+
+Neither is deployed here. When they are:
+
+- **The meter** wraps the new RPC methods, as it wraps the opening ones.
+- **The weekly count** covers every ask opened, updates, actions and the hooks' asks included: they all
+  cost the same to keep and show.
+- **The "new asks" wall** refuses `request_action`, `send_update`, `review_plan`'s first round and
+  `ask_permission`. It lets through `update_ask`, `close_ask`, the search and read tools, and later rounds
+  of a plan. A refused `ask_permission` gives no decision, so Claude Code's own prompt shows.
+- **The self-hosted repo** (`loopback`) vendors the new server and carries the plugin's hooks.
+
+## Docs
+
+- `docs/architecture.md`: the MCP Tasks section names the new task tools, and notes that the hook tools
+  never answer with a task.
+- This document becomes the reference for the tools once built, and its status changes.
+- The plugin's README.
+
+## Left to the builder
+
+- How the two emitters declare text to MCP and JSON over HTTP for one operation.
+- How the fold is shared between briefing points and notes while briefings are being upgraded away.
+- The FTS5 tokenizer: `porter unicode61` unless tests show otherwise.
+- The order of work. The hook spike comes before the hook tools are built. The contract comes first; then
+  the core, edge, client and plugin follow it.
+
+## Left to the inbox's UI
+
+Drawing every new kind, block and note; how a person selects and pins; a running thread opening at its
+latest turn; quick replies ("Accept recommended", "Looks good"); search, snooze and archive in the inbox;
+and Paper artboards end to end.
