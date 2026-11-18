@@ -102,8 +102,9 @@ ask shows and every reply and note in its thread (an open ask's turns are found 
 in one page. With no words the newest come first, by when each last changed, and `nextBefore` is
 where the next page starts. Without either it pages through the inbox's lists, the person's and the
 workspace's merged: `list()` the closed asks, as the snapshot's `recent` carries on, and
-`list({ open: true })` the open ones. Every ask carries the person's own marks; a search finds
-archived asks, and the closed list leaves them out.
+`list({ open: true })` the open ones. Every ask carries the person's own marks; the closed list
+leaves out archived asks, and a search finds them among the person's own asks. An ask from before
+people had asks of their own is found by no search, archived or not.
 
 `agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`,
 as the server tells it, for a page that explains connecting one.
@@ -150,7 +151,10 @@ function Inbox() {
 either is), `open` (newest first), `recent` (most recently closed first, but for those the person
 archived) and `more`, where each list carries on. A snoozed ask stays in `open` with its
 `snoozedUntil`, for the page to hide until then. `loopback.more("open")` or `loopback.more("recent")`
-loads the list's next page into the inbox, and does nothing for a list with no more.
+loads the list's next page into the inbox, and does nothing for a list with no more. A page the
+server stopped short, past many asks the person archived, can hold few asks or none and still carry
+on, so `more` asks on until fifty have come or the list ends, and a list short of a screen with
+`more` set is one to load.
 `awaitingHuman(state)` picks the asks waiting on the person.
 
 ### Updates

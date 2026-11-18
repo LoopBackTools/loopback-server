@@ -128,6 +128,7 @@ const repeats = Effect.fnUntraced(function* (
 /** A move on an ask, by the agent through `update_ask`, or by the hook that opened it. */
 const moveOn = Effect.fnUntraced(function* (input: UpdateAskInput, by: "agent" | "hook") {
 	const store = yield* AskStore;
+	const host = yield* Host;
 	const at = yield* now;
 	const { record, turn, handsBack, made } = yield* store.transaction(
 		Effect.gen(function* () {
@@ -197,8 +198,9 @@ const moveOn = Effect.fnUntraced(function* (input: UpdateAskInput, by: "agent" |
 				version,
 				blocking,
 			});
-			// What the ask shows changed, so its row of the search index is written anew.
-			if (changed) yield* store.index(found.id);
+			// What the ask shows changed, so its row of the search index, if the store keeps one, is
+			// written anew.
+			if (changed && host.searched) yield* store.index(found.id);
 			const updated: AskRecord = {
 				...withShown(found, shown),
 				version,
@@ -276,8 +278,8 @@ export const close = Effect.fn("Space.close")(function* (askId: string, reason: 
 			// Closing the ask shows the agent had every reply on it.
 			yield* store.markAllDelivered(found.id, at);
 			yield* store.move(found.id, [{ author: "agent", closed: reason, at }], "closed", at, false);
-			// Closed, it is found by every turn of its thread.
-			yield* store.index(found.id);
+			// Closed, it is found by every turn of its thread, in a store that keeps the index.
+			if (host.searched) yield* store.index(found.id);
 			const closed: AskRecord = { ...found, status: "closed", updatedAt: at, closedAt: at };
 			return { record: closed, made: true };
 		}),

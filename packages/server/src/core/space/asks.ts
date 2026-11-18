@@ -158,16 +158,17 @@ export const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: s
 
 /**
  * Keeps a new ask, which `draft` builds around the id the store draws, and its row of the search
- * index together, so it is found by what it shows from the moment it opens; then tells every inbox.
- * A hook's ask is closed an hour after it opened with nothing waiting on it, so the hooks job is
- * set to run when the next one comes due.
+ * index together, in a store that keeps one (`Host.searched`), so it is found by what it shows from
+ * the moment it opens; then tells every inbox. A hook's ask is closed an hour after it opened with
+ * nothing waiting on it, so the hooks job is set to run when the next one comes due.
  */
 export const keepNew = Effect.fnUntraced(function* (draft: (id: string) => AskRecord) {
 	const store = yield* AskStore;
+	const host = yield* Host;
 	const record = yield* store.transaction(
 		Effect.gen(function* () {
 			const kept = yield* store.insert(draft);
-			yield* store.index(kept.id);
+			if (host.searched) yield* store.index(kept.id);
 			return kept;
 		}),
 	);

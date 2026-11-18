@@ -209,6 +209,8 @@ describe("the workspace's store", () => {
 			state.storage.sql.exec(query).toArray(),
 		);
 
+	// A reply is the one write to its index a route reaches: opening an ask and an agent's moves are
+	// person operations (`personOperations`), which the workspace's store doesn't serve.
 	it("writes no row of the index, which nothing searches, when a reply closes an ask it holds", async () => {
 		const caller = fresh();
 		const id = await insertOldAsk(caller.space, { question: "Rename the inbox to Loopback?" });
