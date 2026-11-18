@@ -91,6 +91,27 @@ const waitAndLeave = async (stub: Fresh["stub"], askId: string) => {
 };
 
 describe("what an ask writes", () => {
+	it("keeps only the indexes on asks something reads, as each costs a row in every write it holds", async () => {
+		const { stub } = await metered();
+		const indexes = await runInDurableObject(stub, (object: MeteredPerson) =>
+			object.meter
+				.exec<{ name: string }>(
+					"SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'asks' AND sql IS NOT NULL ORDER BY name",
+				)
+				.toArray()
+				.map((row) => row.name),
+		);
+		// A search without words lists by last change; a retry finds its ask by key; the follow alarm
+		// finds the asks followed; the inbox's lists page by position; the hooks job finds hooks' asks.
+		expect(indexes).toEqual([
+			"asks_by_changed",
+			"asks_by_key",
+			"asks_following",
+			"asks_inbox",
+			"asks_open_hooks",
+		]);
+	});
+
 	it("writes six rows to open an ask", async () => {
 		const fresh = await metered();
 		const rows = await written(
