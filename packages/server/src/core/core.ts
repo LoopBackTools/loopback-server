@@ -139,8 +139,8 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return run(this.env, agent.requestAction(caller, input, client, wait, mode));
 	}
 
-	sendUpdate(caller: Caller, input: UpdateInput, client?: string, mode?: OpenMode) {
-		return run(this.env, agent.sendUpdate(caller, input, client, mode));
+	sendUpdate(caller: Caller, input: UpdateInput, client?: string, wait?: Wait, mode?: OpenMode) {
+		return run(this.env, agent.sendUpdate(caller, input, client, wait, mode));
 	}
 
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait) {

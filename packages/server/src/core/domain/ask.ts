@@ -414,6 +414,19 @@ export const toAsk = (
 };
 
 /**
+ * Who closed a closed ask, from its thread: the agent, when its last turn is the agent's close, and
+ * otherwise the person, whose reply closed it.
+ */
+export const closedBy = (thread: readonly Entry[]): "human" | "agent" => {
+	const last = thread.at(-1);
+	return last?.author === "agent" && last.closed !== undefined ? "agent" : "human";
+};
+
+/** The refusal of anything more on a closed ask, saying what it is and who closed it. */
+export const askClosed = (record: AskRecord, thread: readonly Entry[]): AskClosed =>
+	new AskClosed({ askId: record.id, kind: record.kind, closedBy: closedBy(thread) });
+
+/**
  * Where an ask stands once a reply lands: open for the agent after a follow-up, a request for
  * changes or a can't, closed otherwise, as an update is once read.
  */
@@ -477,9 +490,7 @@ export const checkReply = (
 	thread: readonly Entry[],
 	reply: Reply,
 ): Effect.Effect<void, AskClosed | NotYourTurn | AskChanged | ReplyInvalid> => {
-	if (record.status === "closed") {
-		return Effect.fail(new AskClosed({ askId: record.id, kind: record.kind }));
-	}
+	if (record.status === "closed") return Effect.fail(askClosed(record, thread));
 	if (record.status === "awaiting_agent" && reply.outcome !== "dismissed") {
 		return Effect.fail(new NotYourTurn({ askId: record.id, turn: "agent" }));
 	}

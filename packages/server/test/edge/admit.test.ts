@@ -679,12 +679,12 @@ const spreadingAsk =
 		core.askQuestion(...args);
 void spreadingAsk;
 
-/** The same for `sendUpdate`, whose client and mode are required in position as the openings' are. */
+/** The same for `sendUpdate`, whose arguments are required in position as the others' are. */
 const droppingUpdate =
 	(core: CoreRpc): CoreRpc["sendUpdate"] =>
-	(caller, input, named) =>
-		// @ts-expect-error -- Expected 4 arguments: a wrapper must pass the mode on.
-		core.sendUpdate(caller, input, named);
+	(caller, input, named, wait) =>
+		// @ts-expect-error -- Expected 5 arguments: a wrapper must pass the mode on.
+		core.sendUpdate(caller, input, named, wait);
 void droppingUpdate;
 
 describe("a meter", () => {

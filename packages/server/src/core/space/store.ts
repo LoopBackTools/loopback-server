@@ -252,7 +252,11 @@ export class AskStore extends Context.Service<
 	AskStore,
 	{
 		readonly find: (id: string) => Effect.Effect<Option.Option<AskRecord>>;
-		/** The newest ask with this key, still open or holding an undelivered reply, waited on since `since`. */
+		/**
+		 * The newest ask with this key, waited on since `since`, that a retry may rejoin: one still
+		 * open, or one closed holding a reply that never reached the agent. An update only while it's
+		 * open: no agent ever takes its reading, and the same update sent once it's closed is news.
+		 */
 		readonly findRetry: (key: string, since: string) => Effect.Effect<Option.Option<AskRecord>>;
 		/**
 		 * Keeps a new ask under a new id, which it draws: `record` builds the ask around it. It answers
@@ -413,11 +417,14 @@ export class AskStore extends Context.Service<
 								AND last_waited_at >= ${since}
 								AND (
 									status != 'closed'
-									OR EXISTS (
-										SELECT 1 FROM entries
-										WHERE entries.ask_id = asks.id
-											AND entries.author = 'human'
-											AND entries.delivered_at IS NULL
+									OR (
+										kind != 'update'
+										AND EXISTS (
+											SELECT 1 FROM entries
+											WHERE entries.ask_id = asks.id
+												AND entries.author = 'human'
+												AND entries.delivered_at IS NULL
+										)
 									)
 								)
 							ORDER BY created_at DESC

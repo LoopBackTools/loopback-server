@@ -139,11 +139,11 @@ export interface MeterScope extends RequestScope {
 /**
  * Wraps a core in whatever a deployment records of the calls made through it.
  *
- * The core it returns passes every argument of every call on. For `askQuestion`, `requestReview`
- * and `requestAction` that is all five, and for `sendUpdate` all four, `mode` included: a wrapper
- * that dropped the mode would open every ask a refusal of new asks stops. `CoreRpc` requires them in
- * position, so one that drops an argument doesn't compile. An outcome of `not_opened` means nothing
- * was opened, so there is nothing to record.
+ * The core it returns passes every argument of every call on. For `askQuestion`, `requestReview`,
+ * `requestAction` and `sendUpdate` that is all five, `mode` included: a wrapper that dropped the mode
+ * would open every ask a refusal of new asks stops. `CoreRpc` requires them in position, so one that
+ * drops an argument doesn't compile. An outcome of `not_opened` means nothing was opened, so there is
+ * nothing to record.
  *
  * A meter counts an opened ask through the wait it passes on, not the call's return. A blocking call
  * returns only when the person replies or its wait runs out, and a client that leaves before then
@@ -151,8 +151,9 @@ export interface MeterScope extends RequestScope {
  * an `opened` of its own, which records the `AskNamed` and then calls any `opened` the wait had: the
  * core calls it once the ask is open, or rejoined by a retried call, before it waits. The core waits
  * for it for at most a lap (`keepAliveMs`), within the call's budget, and then carries on without
- * it, so slow work goes to `waitUntil`. A call with no wait, a task, returns at once and names its
- * ask in its outcome, and so does `sendUpdate`, which takes no wait: its outcome is `done`.
+ * it, so slow work goes to `waitUntil`. `sendUpdate` names its update the same way, before it
+ * answers at once, so an update is counted as any opened ask is. A call with no wait, a task,
+ * returns at once and names its ask in its outcome.
  *
  * The edge's own `progress` and `opened` throw once it has heard its caller go, from its request's
  * `signal` or, on MCP, the SDK's end of the call, which is how the core learns the caller has gone

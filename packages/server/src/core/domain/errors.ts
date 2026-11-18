@@ -6,12 +6,14 @@ export class AskNotFound extends Schema.TaggedError<AskNotFound>()("AskNotFound"
 }) {}
 
 /**
- * The ask has already been closed: by a reply, or by the agent. Its kind says what a move refused on
- * it is told: a closed update's news goes in a new update.
+ * The ask has already been closed: by the person's reply, or by the agent's close. Its kind, and who
+ * closed it, say what a move refused on it is told: news on an update the person read goes in a new
+ * update.
  */
 export class AskClosed extends Schema.TaggedError<AskClosed>()("AskClosed", {
 	askId: Schema.String,
 	kind: Schema.String,
+	closedBy: Schema.Literals(["human", "agent"]),
 }) {}
 
 /** The move belongs to the other party: a reply while the agent owes an answer, or the reverse. */

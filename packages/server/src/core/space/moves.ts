@@ -9,6 +9,7 @@ import {
 } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import {
+	askClosed,
 	type AskRecord,
 	blockingAfter,
 	choiceImages,
@@ -22,7 +23,7 @@ import {
 	statusAfter,
 	withShown,
 } from "../domain/ask.ts";
-import { AskClosed, ContentInvalid } from "../domain/errors.ts";
+import { ContentInvalid } from "../domain/errors.ts";
 import { announce, checkBlocks, checkUploads, findAsk, now, view } from "./asks.ts";
 import { Host } from "./services.ts";
 import { AskStore } from "./store.ts";
@@ -149,7 +150,10 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 			const repeated = yield* repeats(found, thread, input);
 			if (repeated !== undefined) return { record: found, ...repeated, made: false };
 			if (found.status === "closed") {
-				return yield* new AskClosed({ askId: found.id, kind: found.kind });
+				return yield* askClosed(
+					found,
+					thread.map((row) => row.entry),
+				);
 			}
 			const misfit = fieldsProblem(found.kind, input);
 			if (misfit !== undefined) return yield* new ContentInvalid({ reason: misfit });
@@ -233,11 +237,12 @@ export const close = Effect.fn("Space.close")(function* (askId: string, reason: 
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 			if (found.status === "closed") {
-				const last = (yield* store.thread(found.id)).at(-1)?.entry;
+				const thread = (yield* store.thread(found.id)).map((row) => row.entry);
+				const last = thread.at(-1);
 				if (last?.author === "agent" && last.closed === reason) {
 					return { record: found, made: false };
 				}
-				return yield* new AskClosed({ askId: found.id, kind: found.kind });
+				return yield* askClosed(found, thread);
 			}
 			// Closing the ask shows the agent had every reply on it.
 			yield* store.markAllDelivered(found.id, at);

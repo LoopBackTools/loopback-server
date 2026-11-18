@@ -234,8 +234,8 @@ export const followsJob: AlarmJob<AskStore | Host> = {
  * Opens an ask, or rejoins the one a retried call opened. A retry is the same question, review,
  * action or update, from the same client and project, while the ask is still open or holds a reply
  * that never reached the agent, and only if an agent waited on it within the reattach window. An
- * update is waited on only as it opens, and its reading reaches no agent, so a retry rejoins it for
- * the window after it was sent, read or not.
+ * update is rejoined only while it's unread, within the window after it was sent: no agent ever takes
+ * its reading, and the same update sent again once it's read or closed is news, so it opens anew.
  *
  * A call that may only continue (`mode: "continue"`) rejoins as any call does, and otherwise fails
  * `NotOpened`, having written nothing: it is told so before its content is checked, since it opens

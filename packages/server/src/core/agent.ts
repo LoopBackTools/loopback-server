@@ -395,14 +395,16 @@ export const requestAction = (
 
 /**
  * Tells the person something that needs no answer: opens an update, or rejoins the one a retried call
- * sent, and answers at once, saying it was sent. Nothing comes back, so there is nothing to wait for
- * or follow. A call that may only continue, and would have sent a new update, answers that it opened
- * nothing.
+ * sent while it's unread, and answers at once, saying it was sent. Nothing comes back, so there is
+ * nothing to wait for or follow: a caller that gave a wait is only told which update it is, through
+ * the wait's `opened`, as an opening's caller is, before the answer. A call that may only continue,
+ * and would have sent a new update, answers that it opened nothing.
  */
 export const sendUpdate = (
 	caller: Caller,
 	input: UpdateInput,
 	client: string | undefined,
+	wait: Wait | undefined,
 	mode?: OpenMode,
 ) =>
 	Effect.gen(function* () {
@@ -413,6 +415,7 @@ export const sendUpdate = (
 			...raisedBy(caller, client),
 			...(mode === undefined ? {} : { mode }),
 		});
+		if (wait !== undefined) yield* tellOpened(wait, aboutOf(ask), deadlineOf(wait));
 		const sent: AskOutcome = { outcome: "done", ...aboutOf(ask), message: describeSent(ask) };
 		return sent;
 	}).pipe(
@@ -429,11 +432,11 @@ const closedAsk = () =>
 	);
 
 /**
- * The refusal of a change to an ask that is closed. An update is closed once the person has read it,
- * or dismissed it, and news goes in a new one.
+ * The refusal of a change to an ask that is closed. An update the person has read, or dismissed, is
+ * closed, and news goes in a new one; one the agent closed itself is refused as any closed ask is.
  */
 const closedForChange = (closed: AskClosed) =>
-	closed.kind === "update"
+	closed.kind === "update" && closed.closedBy === "human"
 		? Effect.succeed(
 				refused(409, "ask.closed", "They've read that update. Send news in a new send_update."),
 			)

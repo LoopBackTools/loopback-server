@@ -229,9 +229,13 @@ export const AGENT_OPERATIONS = {
 			(core, mode) => core.requestAction(agent.caller, input, agent.client, agent.wait, mode),
 			opened,
 		),
-	// Nothing comes back from an update, so it is answered at once, with no wait.
+	// Nothing comes back from an update: its wait only names it, and it is answered at once.
 	send_update: (agent, input) =>
-		opening(agent, (core, mode) => core.sendUpdate(agent.caller, input, agent.client, mode), sent),
+		opening(
+			agent,
+			(core, mode) => core.sendUpdate(agent.caller, input, agent.client, agent.wait, mode),
+			sent,
+		),
 	update_ask: (agent, input) =>
 		attempt(agent, async (core) =>
 			moved(agent, await core.updateAsk(agent.caller, input, agent.wait)),

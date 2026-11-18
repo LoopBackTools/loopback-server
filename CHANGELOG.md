@@ -234,21 +234,23 @@ at revision 4 only. Started here:
   (`UpdateAsk`, its prompt `UpdatePrompt { title, body?, content? }`) and answers at once, never as
   a task, even to a client that declares the Tasks extension: on MCP with
   `Sent: update "T" (id).` alone, and over HTTP with `AgentReply`, its `reply` null and that line its
-  `message`. A retried call rejoins the update it sent, for an hour after. A refusal of new asks
-  refuses a new one, and lets one that rejoins its update through.
+  `message`. A retried call rejoins the update it sent while it's unread, for an hour after it was
+  sent; the same update sent again once the first is read or closed is news, and opens a new one. A
+  refusal of new asks refuses a new one, and lets one that rejoins its update through.
 - The person marks an update read with `Read { outcome: "read" }`, which closes it, and may dismiss
   it. Nothing else fits one: `follow_up` on an update is refused with 422, and so is `read` on any
   other kind of ask. Nothing goes back to the agent.
 - While it's unread the agent's `update_ask` changes it in place, its `title`, `body` or `content`
   making its next version, still the person's to read, answered at once with
-  `Changed update "T" (id), now version N. Nothing comes back.` Once read or dismissed it is closed,
-  and a change is refused with 409 `ask.closed` and
-  `They've read that update. Send news in a new send_update.` `update_ask` takes `body` for an
-  update, and `title` and `content` for one as for a review; `blocking` isn't for updates.
-  `Revised` gains `RevisedUpdate`.
-- `CoreRpc` gains `sendUpdate(caller, input, client, mode)`: it takes no wait, since nothing comes
-  back, and its `client` and `mode` are required in position as the openings' are. Its outcome is
-  `done`, naming the update.
+  `Changed update "T" (id), now version N. Nothing comes back.` Once the person has read or
+  dismissed it, it is closed, and a change is refused with 409 `ask.closed` and
+  `They've read that update. Send news in a new send_update.` One the agent closed itself is refused
+  as any closed ask is. `update_ask` takes `body` for an update, and `title` and `content` for one
+  as for a review; `blocking` isn't for updates. `Revised` gains `RevisedUpdate`.
+- `CoreRpc` gains `sendUpdate(caller, input, client, wait, mode)`, its arguments required in
+  position as the openings' are. Nothing comes back, so its wait only names the update, through
+  `opened`, once it is sent or rejoined, as an opening's does, and a meter counts it as any opened
+  ask. It then answers `done`, naming the update.
 - The tool list weighs 21,444 bytes with `send_update`, and its budget is 24,000.
 
 ### The shared edge
