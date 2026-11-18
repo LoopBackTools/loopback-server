@@ -197,7 +197,10 @@ const unfollowed: Followed = { own: initialInbox, workspace: initialInbox, paged
 /**
  * What the inbox is made from after a feed's event or a loaded page. A snapshot on either feed lets
  * go of every loaded page, as the lists start afresh from it. A page is kept only when it carries on
- * from where its list does now: one loaded before a snapshot, or twice, is let go.
+ * from where its list does now: one loaded before a snapshot, or twice, is let go. An ask the person
+ * archived leaves the loaded pages of `recent` as it leaves the feeds', since archiving leaves its
+ * `updatedAt` as it was and the page's copy would otherwise still show; once unarchived, the feed
+ * that heard it shows it again.
  */
 const follow = (followed: Followed, next: FeedEvent | LoadedPage): Followed => {
 	if ("page" in next) {
@@ -214,8 +217,20 @@ const follow = (followed: Followed, next: FeedEvent | LoadedPage): Followed => {
 	return {
 		...followed,
 		[next.feed]: applyEvent(followed[next.feed], next),
-		paged: next.type === "snapshot" ? {} : followed.paged,
+		paged:
+			next.type === "snapshot"
+				? {}
+				: next.type === "ask.updated" && next.ask.archivedAt !== undefined
+					? withoutRecent(followed.paged, next.ask.id)
+					: followed.paged,
 	};
+};
+
+/** The loaded pages without one ask among those of `recent`. */
+const withoutRecent = (paged: PagedAsks, id: string): PagedAsks => {
+	const recent = paged.recent;
+	if (recent === undefined || !recent.items.some((ask) => ask.id === id)) return paged;
+	return { ...paged, recent: { ...recent, items: recent.items.filter((ask) => ask.id !== id) } };
 };
 
 /** A frame as the contract says it is, or none for one that isn't a frame at all. */

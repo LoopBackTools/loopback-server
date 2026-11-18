@@ -428,6 +428,34 @@ describe("an inbox's pages, through the client", () => {
 		stop();
 	});
 
+	it("leaves an ask archived from a loaded page out of recent, and shows it again once unarchived", async () => {
+		/** A closed question, closed at `closed`, in ms. */
+		const shut = (id: string, closed: number): Ask => ({
+			...asked(id, closed - 100, closed),
+			status: "closed",
+			closedAt: at(closed),
+		});
+		const { client, stop } = await following(
+			{
+				own: { open: [], recent: [shut("a", 500)], nextRecent: "500_a" },
+				workspace: { open: [], recent: [] },
+			},
+			() => Response.json({ items: [shut("b", 400), shut("c", 300)] }),
+		);
+		await client.more("recent");
+		await until(() => ids(client.inbox.getSnapshot().recent).join() === "a,b,c");
+		// Archiving leaves its `updatedAt` as it was, so only `archivedAt` tells the page's copy apart.
+		feedSocket("own")?.receive({
+			type: "ask.updated",
+			ask: { ...shut("b", 400), archivedAt: at(600) },
+		});
+		await until(() => ids(client.inbox.getSnapshot().recent).join() === "a,c");
+		feedSocket("own")?.receive({ type: "ask.updated", ask: shut("b", 400) });
+		await until(() => ids(client.inbox.getSnapshot().recent).join() === "a,b,c");
+		expect(client.inbox.getSnapshot().recent[1]).not.toHaveProperty("archivedAt");
+		stop();
+	});
+
 	it("loads nothing when a list has no more", async () => {
 		const { client, calls, stop } = await following(
 			{ own: { open: [], recent: [] }, workspace: { open: [], recent: [] } },

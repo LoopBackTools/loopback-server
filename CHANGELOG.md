@@ -277,7 +277,8 @@ at revision 4 only. Started here:
 - Spaces gain migration `0014_marks`: the table `marks`, keyed by person and ask.
 - The client gains `snooze(id, until, owner?)`, `wake(id, owner?)`, `archive(id, owner?)` and
   `unarchive(id, owner?)`, each addressed to the ask's owner as `reply` is. The inbox
-  leaves an archived ask out of `recent`, and keeps `recent` most recently closed first. `more`
+  leaves an archived ask out of `recent`, from the pages `more` loaded as from the feeds, shows it
+  again once unarchived, and keeps `recent` most recently closed first. `more`
   asks for pages of fifty, and asks on while a page comes back short with more to come, until a
   page's worth has come. An ask of a
   kind the client doesn't know keeps the reader's `snoozedUntil` and `archivedAt`.
