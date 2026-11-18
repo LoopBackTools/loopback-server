@@ -143,9 +143,9 @@ export interface AudienceApi {
 	/**
 	 * Loads the next page of one of the inbox's lists, from where its `more` says it carries on, and
 	 * folds it into `inbox`, which then carries on from the page's end. Nothing is loaded for a list
-	 * with no more, or while nothing follows `inbox`. A snapshot on either feed starts the lists
-	 * afresh, letting go of the pages loaded before it, and a page that lands once its list carries
-	 * on from elsewhere is let go too.
+	 * with no more, and a page loaded while nothing follows `inbox` is let go. A snapshot on either
+	 * feed starts the lists afresh, letting go of the pages loaded before it, and a page that lands
+	 * once its list carries on from elsewhere is let go too.
 	 */
 	readonly more: (list: "open" | "recent") => Effect.Effect<void, ApiError>;
 }
@@ -385,7 +385,10 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 
 	/** The pages `more` loads, for every inbox being followed to fold in. */
 	const loaded = Effect.runSync(PubSub.unbounded<LoadedPage>());
-	/** The inbox as it last stood, which `more` carries on from; none while nothing follows it. */
+	/**
+	 * The inbox as it last stood, which `more` carries on from. It is kept when the inbox stops being
+	 * followed, so a follower that stops just after another starts never resets the newer one's.
+	 */
 	let latest = initialInbox;
 
 	const inbox = Stream.merge(events, Stream.fromPubSub(loaded)).pipe(
@@ -394,11 +397,6 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		Stream.tap((state) =>
 			Effect.sync(() => {
 				latest = state;
-			}),
-		),
-		Stream.ensuring(
-			Effect.sync(() => {
-				latest = initialInbox;
 			}),
 		),
 	);

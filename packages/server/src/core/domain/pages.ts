@@ -1,4 +1,11 @@
-import { type Ask, askPosition, cursorOf, isNewer, type Position } from "@loopbacktools/contract";
+import {
+	type Ask,
+	askPosition,
+	cursorOf,
+	isNewer,
+	type Position,
+	reaches,
+} from "@loopbacktools/contract";
 
 /** The two lists an inbox pages through: asks still open, and asks closed. */
 export type List = "open" | "recent";
@@ -44,10 +51,7 @@ export const mergeNewest = <A>(
 		const last = source.items.at(-1);
 		if (!source.more || last === undefined) continue;
 		const stop = positionOf(last);
-		const kept = reliable.filter((item) => {
-			const position = positionOf(item);
-			return position.at === stop.at && position.id === stop.id ? true : isNewer(position, stop);
-		});
+		const kept = reliable.filter((item) => reaches(stop, positionOf(item)));
 		if (kept.length < reliable.length) cut = true;
 		reliable = kept;
 	}

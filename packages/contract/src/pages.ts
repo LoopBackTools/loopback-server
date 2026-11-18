@@ -26,6 +26,14 @@ export const positionOf = (cursor: string): Position | undefined => {
 export const isNewer = (a: Position, b: Position): boolean =>
 	a.at !== b.at ? a.at > b.at : a.id > b.id;
 
+/**
+ * Whether a list that stops at `stop` holds `position`: the stop itself, and everything newer. A
+ * page, or a merge of pages, that carries on past `stop` shows only these, so it skips nothing
+ * that lies before the stop.
+ */
+export const reaches = (stop: Position, position: Position): boolean =>
+	(position.at === stop.at && position.id === stop.id) || isNewer(position, stop);
+
 /** What an ask's position is read from: its id and its times, as every revision's asks carry them. */
 export interface Placed {
 	readonly id: string;

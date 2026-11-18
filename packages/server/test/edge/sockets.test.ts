@@ -1,11 +1,11 @@
 import { REVISION_HEADER, type ServerEvent } from "@loopbacktools/contract";
-import * as Read from "@loopbacktools/contract/schema";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Fiber, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import { type InboxState, make } from "../../../client/src/index.ts";
 import { rpcOf, unwrapTicket } from "../../src/edge/index.ts";
+import { insertOldAsk } from "../core/stores.ts";
 import {
 	api,
 	BASE,
@@ -221,33 +221,13 @@ describe("an inbox, through the client", () => {
 			}
 		};
 
-	/** An ask kept in the workspace's store, as one asked before people had stores of their own. */
-	const insertOldAsk = async (workspace: string) => {
-		const id = crypto.randomUUID();
-		const at = new Date(Date.now() - 60_000).toISOString();
-		const prompt = { question: "Keep the old cache?", options: [], multiple: false };
-		await runInDurableObject(exports.Space.getByName(workspace), (_object, state) => {
-			state.storage.sql.exec(
-				`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, revision, state,
-					sort_at)
-				 VALUES (?, 'question', ?, 'awaiting_human', ?, ?, ?, ?, 0, ?)`,
-				id,
-				crypto.randomUUID(),
-				JSON.stringify(prompt),
-				at,
-				at,
-				Read.REVISION,
-				Date.parse(at),
-			);
-		});
-		return id;
-	};
-
 	it("shows an ask from before people had stores in a person's inbox, at once and live", async () => {
 		const { edge, token } = await jwtDeployment();
 		const workspace = crypto.randomUUID();
 		const ada = await token({ workspace }, "ada");
-		const old = await insertOldAsk(workspace);
+		const old = await insertOldAsk(workspace, {
+			createdAt: new Date(Date.now() - 60_000).toISOString(),
+		});
 		// Her agent's, in her store: the JWT gate names her by the token's subject.
 		const hers = await core().askQuestion(
 			{ space: workspace, actor: { id: "ada" }, role: "member" },

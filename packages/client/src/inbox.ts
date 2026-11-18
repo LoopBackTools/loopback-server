@@ -1,4 +1,4 @@
-import { askPosition, isNewer, positionOf } from "@loopbacktools/contract";
+import { askPosition, isNewer, positionOf, reaches } from "@loopbacktools/contract";
 import type { Ask, AskPage, Feed, ServerEvent, UnknownEvent } from "@loopbacktools/contract/schema";
 
 /** How many closed asks a snapshot carries: the size of a first page. */
@@ -93,8 +93,9 @@ const newerCursor = (a: string | undefined, b: string | undefined) => {
  * the later `updatedAt`, a feed's over a page's when they tie, since a feed hears every change. It
  * is in the open list while open and in `recent` once closed, wherever an older copy of it is. Each
  * list carries on from the last page loaded for it, once one is; until then from the newer of the
- * feeds' cursors, which is where neither has loaded past. An ask a feed heard of past that point
- * shows in its place, and a page that holds it later does not show it twice.
+ * feeds' cursors, which is where neither has loaded past. A list stops there (`reaches`), as the
+ * server's merge of the two stores does: an ask a feed holds or heard of past that point waits for
+ * the page that holds it, so the list never skips what lies between.
  */
 export const mergeInboxes = (
 	own: InboxState,
@@ -130,17 +131,23 @@ export const mergeInboxes = (
 			? newerCursor(own.more?.[list], workspace.more?.[list])
 			: page.nextBefore;
 	};
+	/** A list's asks in order, down to where it carries on. */
+	const listed = (list: List, more: string | undefined) => {
+		const stop = more === undefined ? undefined : positionOf(more);
+		return inOrder(
+			asks.filter(
+				(ask) =>
+					(ask.status === "closed") === (list === "recent") &&
+					(stop === undefined || reaches(stop, askPosition(ask, list))),
+			),
+			list,
+		);
+	};
 	const [open, recent] = [moreOf("open"), moreOf("recent")];
 	return {
 		status,
-		open: inOrder(
-			asks.filter((ask) => ask.status !== "closed"),
-			"open",
-		),
-		recent: inOrder(
-			asks.filter((ask) => ask.status === "closed"),
-			"recent",
-		),
+		open: listed("open", open),
+		recent: listed("recent", recent),
 		more: {
 			...(open === undefined ? {} : { open }),
 			...(recent === undefined ? {} : { recent }),

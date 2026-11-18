@@ -118,8 +118,11 @@ it the same way. From revision 4 a ticket without a feed is refused by the contr
   the later `updatedAt` (a feed's over a loaded page's on a tie), in `open` while open and `recent`
   once closed. The inbox is `live` once both feeds are, and `reconnecting` while either is. Each
   list carries on (`more`) from the newer of the feeds' cursors, where neither has loaded past, and
-  from the last page `more(list)` loaded once there is one. A feed's snapshot lets go of the loaded
-  pages, and a page that no longer carries on from where its list does is let go when it lands.
+  from the last page `more(list)` loaded once there is one. Each list stops there (`reaches`, in
+  the contract), as `mergeNewest` does on the server: an ask a feed holds or hears of past that
+  point waits for the page that holds it, so a list never skips what lies between. A feed's
+  snapshot lets go of the loaded pages, and a page that no longer carries on from where its list
+  does is let go when it lands.
 
 ## The ports
 

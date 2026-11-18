@@ -1,3 +1,4 @@
+import { askPosition, cursorOf, isNewer, positionOf } from "@loopbacktools/contract";
 import type { Ask, QuestionAsk, Snapshot } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import {
@@ -200,7 +201,7 @@ describe("an inbox's pages, through the client", () => {
 		stop();
 	});
 
-	it("shows once, in its place, an ask changed live past the loaded page that a page then holds", async () => {
+	it("shows once, in its place, an ask changed live past the loaded page, once a page holds it", async () => {
 		const { client, stop } = await following(
 			{
 				own: { open: [asked("a", 10)], recent: [], nextOpen: "10_a" },
@@ -208,9 +209,12 @@ describe("an inbox's pages, through the client", () => {
 			},
 			() => Response.json({ items: [asked("y", 7), asked("z", 5, 5), asked("x", 4)] }),
 		);
-		// An agent answers on z, which is past the page the inbox holds.
+		// An agent answers on z, which is past the page the inbox holds, and then on a, which isn't.
 		feedSocket("own")?.receive({ type: "ask.updated", ask: asked("z", 5, 12) });
-		await until(() => client.inbox.getSnapshot().open.length === 2);
+		feedSocket("own")?.receive({ type: "ask.updated", ask: asked("a", 10, 13) });
+		await until(() => client.inbox.getSnapshot().open[0]?.updatedAt === at(13));
+		// z waits for the page that holds it, so the list never skips what lies between.
+		expect(ids(client.inbox.getSnapshot().open)).toEqual(["a"]);
 		expect(client.inbox.getSnapshot().more?.open).toBe("10_a");
 		await client.more("open");
 		await until(() => client.inbox.getSnapshot().open.length === 4);
@@ -262,6 +266,93 @@ describe("an inbox's pages, through the client", () => {
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		expect(ids(client.inbox.getSnapshot().open)).toEqual(["c"]);
 		expect(client.inbox.getSnapshot().more?.open).toBe("14_c");
+		stop();
+	});
+
+	it("shows each list in order down to where it carries on, and pages on with none skipped", async () => {
+		/** A closed question, closed at `closed`, in ms. */
+		const shut = (id: string, closed: number): Ask => ({
+			...asked(id, closed - 100, closed),
+			status: "closed",
+			closedAt: at(closed),
+		});
+		// Each store's asks, interleaved in time: the workspace's fall between the person's own.
+		const own = {
+			open: [20, 16, 12, 8, 4].map((ms) => asked(`o${ms}`, ms)),
+			recent: [530, 526, 522, 518, 514].map((ms) => shut(`o${ms}`, ms)),
+		};
+		const workspace = {
+			open: [19, 18, 17, 15, 14, 13, 11, 10, 9].map((ms) => asked(`w${ms}`, ms)),
+			recent: [529, 528, 527, 525, 524, 523, 521, 520, 519].map((ms) => shut(`w${ms}`, ms)),
+		};
+		type List = "open" | "recent";
+		/** Every ask of a list, in the order the server keeps it. */
+		const every = (list: List) =>
+			[...own[list], ...workspace[list]].toSorted((a, b) =>
+				isNewer(askPosition(a, list), askPosition(b, list)) ? -1 : 1,
+			);
+		/** A page of `asks`, newest first, of `size`, and where it carries on when it does. */
+		const pageOf = (asks: readonly Ask[], list: List, size: number) => {
+			const items = asks.slice(0, size);
+			const last = items.at(-1);
+			return asks.length > size && last !== undefined
+				? { items, next: cursorOf(askPosition(last, list)) }
+				: { items, next: undefined };
+		};
+		/** A store's first frame: a page of three of each list. */
+		const firstOf = (store: typeof own): Snapshot => {
+			const open = pageOf(store.open, "open", 3);
+			const recent = pageOf(store.recent, "recent", 3);
+			return {
+				open: open.items,
+				recent: recent.items,
+				...(open.next === undefined ? {} : { nextOpen: open.next }),
+				...(recent.next === undefined ? {} : { nextRecent: recent.next }),
+			};
+		};
+		const { client, stop } = await following(
+			{ own: firstOf(own), workspace: firstOf(workspace) },
+			// The server's page of both stores merged: the five asks before the cursor.
+			(url) => {
+				const list: List = url.searchParams.get("open") === "true" ? "open" : "recent";
+				const before = positionOf(url.searchParams.get("before") ?? "");
+				const past = every(list).filter(
+					(item) => before !== undefined && isNewer(before, askPosition(item, list)),
+				);
+				const { items, next } = pageOf(past, list, 5);
+				return Response.json({ items, ...(next === undefined ? {} : { nextBefore: next }) });
+			},
+		);
+		/** What each list must show: every ask down to where it carries on, each once. */
+		const shown = (list: List) => {
+			const state = client.inbox.getSnapshot();
+			const end = state.more?.[list];
+			const position = end === undefined ? undefined : positionOf(end);
+			const expected = every(list).filter(
+				(item) => position === undefined || !isNewer(position, askPosition(item, list)),
+			);
+			expect(ids(state[list]), list).toEqual(ids(expected));
+		};
+
+		// The first frames stop at the workspace's third ask: nothing of the person's past it shows.
+		expect(client.inbox.getSnapshot().more).toEqual({ open: "17_w17", recent: "527_w527" });
+		expect(ids(client.inbox.getSnapshot().open)).toEqual(["o20", "w19", "w18", "w17"]);
+		shown("open");
+		shown("recent");
+		// Two pages of each list load the rest.
+		for (let load = 0; load < 2; load += 1) {
+			const before = client.inbox.getSnapshot();
+			await client.more("open");
+			await client.more("recent");
+			await until(() => client.inbox.getSnapshot().open.length > before.open.length);
+			await until(() => client.inbox.getSnapshot().recent.length > before.recent.length);
+			shown("open");
+			shown("recent");
+		}
+		const { open, recent, more } = client.inbox.getSnapshot();
+		expect(ids(open)).toEqual(ids(every("open")));
+		expect(ids(recent)).toEqual(ids(every("recent")));
+		expect(more).toEqual({});
 		stop();
 	});
 
