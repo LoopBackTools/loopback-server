@@ -80,12 +80,21 @@ const exec = (caller: Caller, query: string, ...bindings: SqlStorageValue[]) =>
 	);
 
 describe("ftsQuery", () => {
-	it("quotes each word, doubling a quote inside it, and looks for any of them", () => {
-		expect(ftsQuery("  Postgres   eu-west ")).toBe('"Postgres" OR "eu-west"');
-		expect(ftsQuery('say "hi"')).toBe('"say" OR """hi"""');
-		expect(ftsQuery("NEAR(a b)")).toBe('"NEAR(a" OR "b)"');
+	it("splits words where the index's tokenizer does, quotes each, and looks for any of them", () => {
+		expect(ftsQuery("  Postgres   eu-west ")).toBe('"Postgres" OR "eu" OR "west"');
+		expect(ftsQuery('say "hi"')).toBe('"say" OR "hi"');
+		expect(ftsQuery("NEAR(a b)")).toBe('"NEAR" OR "a" OR "b"');
 		expect(ftsQuery("a OR b")).toBe('"a" OR "OR" OR "b"');
+		expect(ftsQuery("orange,overall")).toBe('"orange" OR "overall"');
+		expect(ftsQuery("plan.ts:42")).toBe('"plan" OR "ts" OR "42"');
+		// Letters, numbers and the marks that combine with them, in any script.
+		expect(ftsQuery("café 李 cafe\u0301")).toBe('"café" OR "李" OR "cafe\u0301"');
+	});
+
+	it("looks for nothing without words, and for what matches nothing with only punctuation", () => {
 		expect(ftsQuery(" \n\t ")).toBe("");
+		expect(ftsQuery("")).toBe("");
+		for (const query of ['"', "*", "(", "-- :: ()"]) expect(ftsQuery(query), query).toBe('""');
 	});
 });
 
@@ -388,6 +397,23 @@ describe("searching", () => {
 		const listed = await list(caller, { query });
 		expect(listed.items.map((each) => each.id)).toEqual(words ? [id] : []);
 	});
+
+	// Each holds the words apart, so only words split as the tokenizer splits them find the ask.
+	it.each(["orange,overall", "NEAR(orange)", "plan.ts:42"])(
+		"finds an ask holding the words of %j, split as the index splits them",
+		async (query) => {
+			const caller = fresh();
+			const id = await ask(
+				caller,
+				asking(
+					"Is the button too orange? Tighten it overall: the constant in plan.ts is on line 42.",
+				),
+			);
+			await ask(caller, asking("Which colour for the header?"));
+			expect(await idsFound(caller, query)).toEqual([id]);
+			expect((await list(caller, { query })).items.map((each) => each.id)).toEqual([id]);
+		},
+	);
 
 	it("lists the newest first, by when each last changed, without a query", async () => {
 		const caller = fresh();

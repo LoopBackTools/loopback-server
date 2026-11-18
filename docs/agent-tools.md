@@ -559,8 +559,11 @@ audience design is cutting an ask from about 22 rows written to about 11. So the
 
 The FTS5 table is contentless, so no text is kept twice. Words in the turns of a still-open ask are found
 from its close onwards. The build measures rows written per ask with search added. A query is split into
-words, and each is quoted, so FTS5 syntax in it is never interpreted. Results are ranked by bm25, ties
-broken newest first. Without a query, the newest are listed. The inbox's search uses the same operation.
+words where the index's `unicode61` tokenizer splits them, at anything that isn't a letter, a number or a
+combining mark, so `orange,overall`, `NEAR(orange)` and `plan.ts:42` look for each word they hold. Each
+word is quoted, so FTS5 syntax in it is never interpreted, and an ask matching any of them is found.
+Results are ranked by bm25, ties broken newest first. Without a query, the newest are listed; a query of
+punctuation alone finds nothing. The inbox's search uses the same operation.
 
 `search_asks` answers one line per ask:
 

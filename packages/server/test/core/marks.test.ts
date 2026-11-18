@@ -337,6 +337,30 @@ describe("an inbox's socket", () => {
 		bens.socket.close();
 	});
 
+	it("reads as its own person whatever their id holds: another script, or spaces around it", async () => {
+		const space = crypto.randomUUID();
+		const li: Caller = callerFor("李", space);
+		const spaced: Caller = callerFor(" ada", space);
+		const ada: Caller = callerFor("ada", space);
+		const askId = await shared(space);
+		const minutes = (count: number) => new Date(Date.now() + count * 60 * 1000).toISOString();
+		const marks = { 李: minutes(60), " ada": minutes(61), ada: minutes(62) };
+		await core().Asks_snooze(li, { id: askId, until: marks["李"] });
+		await core().Asks_snooze(spaced, { id: askId, until: marks[" ada"] });
+		// Ada's own snooze, which " ada", trimmed, would read as theirs.
+		await core().Asks_snooze(ada, { id: askId, until: marks.ada });
+		for (const [caller, until] of [
+			[li, marks["李"]],
+			[spaced, marks[" ada"]],
+		] as const) {
+			const socket = await inbox(caller);
+			const [first] = await socket.until(1);
+			if (first?.type !== "snapshot") throw new Error("No snapshot.");
+			expect(find(first.snapshot.open, askId).snoozedUntil, caller.actor.id).toBe(until);
+			socket.socket.close();
+		}
+	});
+
 	it("reads as the person its ticket was issued to, whatever the upgrade's headers say", async () => {
 		const { space, ada, ben } = sharing();
 		const askId = await shared(space);

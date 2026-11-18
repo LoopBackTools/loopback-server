@@ -6,20 +6,21 @@ import { type Ask, type Block, type Entry, plainText } from "@loopbacktools/cont
  */
 
 /**
- * A search's words as an FTS5 query that looks for any of them: each whitespace-separated word
- * quoted, a quote inside it doubled, joined by ` OR `. Ranked by bm25, an ask matching more of the
- * words, and rarer ones, comes first, so a question asked in plain words ("what did they decide
- * about billing") finds the asks closest to it. Nothing in a quoted string is syntax, so `NEAR(a b)`,
- * `-x`, `col:x` or a word `OR` are looked for as the words they hold. A word that holds no letter or
- * number tokenizes to nothing, and matches nothing. No words at all is the empty query, which looks
- * for nothing.
+ * A search's words as an FTS5 query that looks for any of them. Words are split where the index's
+ * `unicode61` tokenizer splits them, at anything that isn't a letter, a number or a mark that combines
+ * with one, so `orange,overall`, `NEAR(orange)` and `plan.ts:42` look for each word they hold, as the
+ * index holds them, and never for a phrase. Each is quoted, so a word `OR`, `NEAR` or `AND` is a word,
+ * not syntax, and joined by ` OR `. Ranked by bm25, an ask matching more of the words, and rarer ones,
+ * comes first, so a question asked in plain words ("what did they decide about billing") finds the
+ * asks closest to it. No words at all is the empty query, which lists the newest asks instead; text
+ * that holds only punctuation is the empty phrase, `""`, which matches nothing.
  */
-export const ftsQuery = (text: string): string =>
-	text
-		.split(/\s+/)
-		.filter((word) => word !== "")
-		.map((word) => `"${word.replaceAll('"', '""')}"`)
-		.join(" OR ");
+export const ftsQuery = (text: string): string => {
+	const words = text.split(/[^\p{L}\p{N}\p{M}]+/u).filter((word) => word !== "");
+	if (words.length === 0) return text.trim() === "" ? "" : '""';
+	// A word holds no quote, nor anything else FTS5 reads as syntax inside one.
+	return words.map((word) => `"${word}"`).join(" OR ");
+};
 
 /**
  * What a block shows that is found by words: markdown as it reads, and the captions and region
