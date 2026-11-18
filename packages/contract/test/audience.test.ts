@@ -10,6 +10,7 @@ import {
 	positionOf,
 	principalsOf,
 	readerPrincipals,
+	type Reply,
 	type Role,
 	UNSHARED,
 } from "../src/index.ts";
@@ -98,6 +99,20 @@ describe("who may do what with an ask", () => {
 			}),
 		).toBe(false);
 		expect(allows(sharee, { outcome: "dismissed" })).toBe(false);
+	});
+
+	it("needs decide for each final answer revision 4 adds: done, can't do, and read", () => {
+		const everything = { see: true, askBack: true, decide: true, dismiss: true, share: true };
+		const decideAlone = { see: false, askBack: false, decide: true, dismiss: false, share: false };
+		const finals: Reply[] = [
+			{ outcome: "done", version: 1 },
+			{ outcome: "cant_do", version: 1, reason: "The staging keys have expired." },
+			{ outcome: "read", version: 1 },
+		];
+		for (const reply of finals) {
+			expect(allows({ ...everything, decide: false }, reply), reply.outcome).toBe(false);
+			expect(allows(decideAlone, reply), reply.outcome).toBe(true);
+		}
 	});
 
 	it("lets owners and admins manage groups", () =>
