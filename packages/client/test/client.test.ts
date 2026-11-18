@@ -271,6 +271,76 @@ describe("searching asks", () => {
 	});
 });
 
+describe("a workspace's groups", () => {
+	it("manages groups through their routes", async () => {
+		const group = { id: "g", name: "Backend", members: [] };
+		const { calls, fetch } = recording({
+			"GET /api/v1/groups": () => Response.json({ groups: [group] }),
+			"POST /api/v1/groups": () => Response.json(group, { status: 201 }),
+			"PUT /api/v1/groups/g": () => Response.json({ ...group, name: "Platform" }),
+			"PUT /api/v1/groups/g/members": () => Response.json({ ...group, members: ["ada"] }),
+			"DELETE /api/v1/groups/g": () => new Response(null, { status: 204 }),
+			"GET /api/v1/people": () => Response.json({ people: [{ id: "ada", name: "ada" }] }),
+		});
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+		/** The method, URL and JSON body of the nth call. */
+		const sent = (index: number) => {
+			const call = calls[index];
+			const body = call?.init?.body;
+			return {
+				method: call?.init?.method ?? "GET",
+				url: call?.url,
+				body: typeof body === "string" ? (JSON.parse(body) as unknown) : body,
+				json: new Headers(call?.init?.headers).get("Content-Type") === "application/json",
+			};
+		};
+		expect(await client.createGroup("Backend")).toEqual(group);
+		expect(sent(0)).toEqual({
+			method: "POST",
+			url: "https://lb.test/api/v1/groups",
+			body: { name: "Backend" },
+			json: true,
+		});
+		expect(await client.renameGroup("g", "Platform")).toEqual({ ...group, name: "Platform" });
+		expect(sent(1)).toEqual({
+			method: "PUT",
+			url: "https://lb.test/api/v1/groups/g",
+			body: { name: "Platform" },
+			json: true,
+		});
+		expect(await client.setMembers("g", ["ada"])).toEqual({ ...group, members: ["ada"] });
+		expect(sent(2)).toEqual({
+			method: "PUT",
+			url: "https://lb.test/api/v1/groups/g/members",
+			body: { members: ["ada"] },
+			json: true,
+		});
+		expect(await client.groups()).toEqual({ groups: [group] });
+		expect(sent(3)).toMatchObject({ method: "GET", url: "https://lb.test/api/v1/groups" });
+		expect(await client.removeGroup("g")).toBeUndefined();
+		expect(sent(4)).toMatchObject({ method: "DELETE", url: "https://lb.test/api/v1/groups/g" });
+		expect(await client.people()).toEqual({ people: [{ id: "ada", name: "ada" }] });
+		expect(sent(5)).toMatchObject({ method: "GET", url: "https://lb.test/api/v1/people" });
+		for (const index of [0, 1, 2, 3, 4, 5]) {
+			expect(new Headers(calls[index]?.init?.headers).get("Authorization")).toBe("Bearer secret");
+		}
+	});
+
+	it("rejects with the server's problem when it refuses a change", async () => {
+		const { fetch } = recording({
+			"PUT /api/v1/groups/g/members": () =>
+				Response.json(
+					{ code: "groups.too_many", message: "These people are already in 100 groups: bo." },
+					{ status: 422 },
+				),
+		});
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+		const error = await client.setMembers("g", ["bo"]).catch((reason: unknown) => reason);
+		expect(error).toBeInstanceOf(ApiError);
+		expect(error).toMatchObject({ status: 422, code: "groups.too_many" });
+	});
+});
+
 describe("a message from a newer revision of the contract", () => {
 	it("of a kind of ask the client doesn't know reads as unknown, and the rest as they are", async () => {
 		const { fetch } = recording({

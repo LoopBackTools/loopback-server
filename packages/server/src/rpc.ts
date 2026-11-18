@@ -7,6 +7,8 @@ import type {
 	CloseAskInput,
 	EventTicket,
 	Feed,
+	Group,
+	GroupList,
 	PermissionInput,
 	PlanReviewInput,
 	UploadType,
@@ -196,6 +198,35 @@ export interface InboxOperations {
 		caller: Caller,
 		input: { readonly uploadId: string; readonly owner?: string },
 	): Promise<FileAnswer | Refusal<404>>;
+	/** Every group in the caller's workspace, by name, with the people in it. Anyone may list them. */
+	Groups_list(caller: Caller, input: Record<string, never>): Promise<Answer<200, GroupList>>;
+	/**
+	 * Makes a group with no one in it. This and the three below are for the workspace's owners and
+	 * admins (`mayManageGroups`): anyone else is refused with 403 `groups.not_allowed`. That the
+	 * caller is the person, and not one of their agents, is the edge's to check.
+	 */
+	Groups_create(
+		caller: Caller,
+		input: { readonly name: string },
+	): Promise<Answer<201, Group> | Refusal<403>>;
+	Groups_rename(
+		caller: Caller,
+		input: { readonly id: string; readonly name: string },
+	): Promise<Answer<200, Group> | Refusal<403 | 404>>;
+	/** Removes a group, closing the workspace sockets of everyone who was in it. */
+	Groups_remove(
+		caller: Caller,
+		input: { readonly id: string },
+	): Promise<Answer<204, undefined> | Refusal<403 | 404>>;
+	/**
+	 * Sets who is in a group, each once, closing the workspace sockets of the people it adds or
+	 * removes. Refused with 422 `groups.too_many`, changing nothing, when it would put anyone in more
+	 * than a hundred groups.
+	 */
+	Groups_setMembers(
+		caller: Caller,
+		input: { readonly id: string; readonly members: readonly string[] },
+	): Promise<Answer<200, Group> | Refusal<403 | 404 | 422>>;
 	/**
 	 * The URL is the credential, so the caller is not consulted. `length` is the body's
 	 * `Content-Length`, which the edge reads off the request.
@@ -228,6 +259,11 @@ export const OPERATIONS = [
 	"Asks_archive",
 	"Asks_unarchive",
 	"Files_read",
+	"Groups_list",
+	"Groups_create",
+	"Groups_rename",
+	"Groups_remove",
+	"Groups_setMembers",
 	"Uploads_store",
 ] as const satisfies readonly Operation[];
 
@@ -254,6 +290,11 @@ export const operationsOf = (core: InboxOperations): InboxOperations => ({
 	Asks_archive: (caller, input) => core.Asks_archive(caller, input),
 	Asks_unarchive: (caller, input) => core.Asks_unarchive(caller, input),
 	Files_read: (caller, input) => core.Files_read(caller, input),
+	Groups_list: (caller, input) => core.Groups_list(caller, input),
+	Groups_create: (caller, input) => core.Groups_create(caller, input),
+	Groups_rename: (caller, input) => core.Groups_rename(caller, input),
+	Groups_remove: (caller, input) => core.Groups_remove(caller, input),
+	Groups_setMembers: (caller, input) => core.Groups_setMembers(caller, input),
 	Uploads_store: (caller, input) => core.Uploads_store(caller, input),
 });
 

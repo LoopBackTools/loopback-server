@@ -1,5 +1,5 @@
 import type { Actor, Role } from "@loopbacktools/contract";
-import { Data, type Effect } from "effect";
+import { Data, Effect } from "effect";
 import type { CoreRpc } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
 
@@ -243,6 +243,18 @@ export const inboxOrigin = (value: string): string => {
 	return url.origin;
 };
 
+/**
+ * Who a workspace's groups can hold, which the group picker lists (`GET /api/v1/people`): the people
+ * the deployment lets in, as its gate names them. The edge serves it without reaching a core.
+ */
+export interface People {
+	/** Each person once, by the id the gate gives them, in the deployment's own order. */
+	readonly list: Effect.Effect<ReadonlyArray<Actor>>;
+}
+
+/** No one: for a deployment whose gate names no one up front, whose groups can hold no one yet. */
+export const NO_PEOPLE: People = { list: Effect.succeed([]) };
+
 /** What every deployment's environment carries. */
 export interface EdgeEnv {
 	readonly CF_VERSION_METADATA?: WorkerVersionMetadata;
@@ -250,14 +262,15 @@ export interface EdgeEnv {
 
 /**
  * Everything that differs between deployments of the edge, each read from the environment of a
- * request: who may call, where each workspace's core is, what a plan allows, where the inbox is, and
- * optionally a last check on a caller and a meter on the calls made.
+ * request: who may call, where each workspace's core is, what a plan allows, where the inbox is,
+ * who a group can hold, and optionally a last check on a caller and a meter on the calls made.
  */
 export interface EdgePorts<E extends EdgeEnv> {
 	readonly gate: (env: E) => Gate;
 	readonly cores: (env: E) => Cores;
 	readonly budgets: (env: E) => Budgets;
 	readonly inbox: (env: E) => Inbox;
+	readonly people: (env: E) => People;
 	readonly admit?: (env: E) => Admit;
 	readonly meter?: (env: E) => Meter;
 }

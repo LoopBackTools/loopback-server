@@ -11,6 +11,8 @@ import type { Operations } from "./tables.ts";
 
 const Id = Schema.String;
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+/** A group's name, within the contract's limits. */
+const GroupName = Contract.GroupInput.fields.name;
 
 const opening = <const Kind extends string, Input extends Schema.Top>(kind: Kind, input: Input) =>
 	Schema.Struct({
@@ -82,6 +84,12 @@ const taking = {
 	register: Schema.Tuple([Id]),
 	people: Schema.Tuple([]),
 	beginErase: Schema.Tuple([]),
+	listGroups: Schema.Tuple([]),
+	createGroup: Schema.Tuple([GroupName]),
+	renameGroup: Schema.Tuple([Id, GroupName]),
+	removeGroup: Schema.Tuple([Id]),
+	setMembers: Schema.Tuple([Id, Contract.GroupMembers.fields.members]),
+	unknownGroups: Schema.Tuple([Schema.Array(Id)]),
 };
 
 /** Each operation whose schema refuses something the operation itself accepts. */

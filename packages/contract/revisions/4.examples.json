@@ -1050,5 +1050,75 @@
 			"maxBytes": 10485760,
 			"command": "curl -sS --fail-with-body -X PUT -H 'Content-Type: image/png' --data-binary @FILE 'https://loopback.example/api/v1/uploads/default/<spaceId>/<token>'"
 		}
+	],
+	"Group": [
+		{
+			"id": "b7kq2mzd4x",
+			"name": "Backend",
+			"members": [
+				"user_1",
+				"user_2"
+			]
+		},
+		{
+			"id": "p3vn6c2hya",
+			"name": "Design",
+			"members": []
+		}
+	],
+	"GroupList": [
+		{
+			"groups": [
+				{
+					"id": "b7kq2mzd4x",
+					"name": "Backend",
+					"members": [
+						"user_1",
+						"user_2"
+					]
+				},
+				{
+					"id": "p3vn6c2hya",
+					"name": "Design",
+					"members": []
+				}
+			]
+		},
+		{
+			"groups": []
+		}
+	],
+	"GroupInput": [
+		{
+			"name": "Platform"
+		}
+	],
+	"GroupMembers": [
+		{
+			"members": [
+				"user_1",
+				"user_3"
+			]
+		},
+		{
+			"members": []
+		}
+	],
+	"PeopleList": [
+		{
+			"people": [
+				{
+					"id": "user_1",
+					"name": "Ada"
+				},
+				{
+					"id": "user_2",
+					"name": "Bea"
+				},
+				{
+					"id": "owner"
+				}
+			]
+		}
 	]
 }

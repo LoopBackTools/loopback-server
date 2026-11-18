@@ -6,12 +6,13 @@ import {
 	NoCore,
 	rpcOf,
 	tokensGate,
+	tokensPeople,
 } from "../../src/edge/index.ts";
 
 /**
  * The test Worker's deployment of the edge: one space for each person `LOOPBACK_TOKENS` names, one
- * core for every workspace, and the inbox `@loopbacktools/app` serves. Tests that need another
- * deployment replace some of these ports.
+ * core for every workspace, the inbox `@loopbacktools/app` serves, and the people the setting names
+ * for groups to hold. Tests that need another deployment replace some of these ports.
  */
 
 /** What the tests' deployment spends on a waiting agent: little, so a test that waits ends soon. */
@@ -43,4 +44,5 @@ export const PORTS: EdgePorts<Env> = {
 	cores: (env) => ({ of: () => rpcOf(env.CORE) }),
 	budgets: () => TEST_BUDGETS,
 	inbox: () => APP_INBOX,
+	people: (env) => tokensPeople(env.LOOPBACK_TOKENS),
 };

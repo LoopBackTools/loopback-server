@@ -3,6 +3,7 @@ import {
 	askPosition,
 	cursorOf,
 	type Feed,
+	mayManageGroups,
 	type Me,
 	type Position,
 	type Problem,
@@ -16,6 +17,7 @@ import type { Answer, AskSearch, Caller, FileAnswer, Refusal } from "../rpc.ts";
 import { type List, mergeNewest, PAGE_SIZE } from "./domain/pages.ts";
 import { routeOf } from "./domain/route.ts";
 import { ftsQuery } from "./domain/search.ts";
+import { MAX_GROUPS_PER_PERSON } from "./space/groups.ts";
 import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
 import type { AskClient } from "./space/rpc.ts";
 import { Spaces } from "./spaces.ts";
@@ -304,6 +306,87 @@ export const readFile = (caller: Caller, uploadId: string, owner: string | undef
 		const found: FileAnswer = { status: 200, contentType: upload.contentType, body: body.value };
 		return found;
 	}).pipe(Effect.catchTag("UploadNotFound", () => notFound(`No file ${uploadId}.`)));
+
+/** The workspace's store, read by the caller. */
+const workspaceOf = (caller: Caller) =>
+	Effect.gen(function* () {
+		return (yield* Spaces).workspace(caller.space, readerOf(caller));
+	});
+
+const noGroup = (id: string) => refusal(404, "not_found", `No group ${id}.`);
+
+/**
+ * A change to the workspace's groups, for a caller whose role lets them manage them
+ * (`mayManageGroups`); anyone else is refused with 403 `groups.not_allowed`, and the store never
+ * hears of it.
+ */
+const managing = <A, E, R>(
+	caller: Caller,
+	change: Effect.Effect<A, E, R>,
+): Effect.Effect<A | Refusal<403>, E, R> =>
+	mayManageGroups(caller.role)
+		? change
+		: Effect.succeed(
+				refusal(403, "groups.not_allowed", "Only the workspace's owners and admins manage groups."),
+			);
+
+/** Every group in the caller's workspace, by name, with the people in it: anyone may list them. */
+export const listGroups = (caller: Caller) =>
+	Effect.gen(function* () {
+		const groups = yield* (yield* workspaceOf(caller)).listGroups();
+		return answer(200, { groups: [...groups] });
+	});
+
+export const createGroup = (caller: Caller, name: string) =>
+	managing(
+		caller,
+		Effect.gen(function* () {
+			return answer(201, yield* (yield* workspaceOf(caller)).createGroup(name));
+		}),
+	);
+
+export const renameGroup = (caller: Caller, id: string, name: string) =>
+	managing(
+		caller,
+		Effect.gen(function* () {
+			const renamed = yield* (yield* workspaceOf(caller)).renameGroup(id, name);
+			return renamed === null ? noGroup(id) : answer(200, renamed);
+		}),
+	);
+
+/** Removes a group: the workspace's store closes the sockets of everyone who was in it. */
+export const removeGroup = (caller: Caller, id: string) =>
+	managing(
+		caller,
+		Effect.gen(function* () {
+			const removed = yield* (yield* workspaceOf(caller)).removeGroup(id);
+			return removed ? answer(204, undefined) : noGroup(id);
+		}),
+	);
+
+/**
+ * Sets who is in a group: the workspace's store closes the sockets of the people it moved. One
+ * that would put anyone in more than `MAX_GROUPS_PER_PERSON` groups is refused with 422
+ * `groups.too_many`, naming them, and changes nothing.
+ */
+export const setMembers = (caller: Caller, id: string, members: readonly string[]) =>
+	managing(
+		caller,
+		Effect.gen(function* () {
+			const set = yield* (yield* workspaceOf(caller)).setMembers(id, members);
+			return set === null ? noGroup(id) : answer(200, set);
+		}).pipe(
+			Effect.catchTag("TooManyGroups", (error) =>
+				Effect.succeed(
+					refusal(
+						422,
+						"groups.too_many",
+						`These people are already in ${MAX_GROUPS_PER_PERSON} groups: ${error.people.join(", ")}.`,
+					),
+				),
+			),
+		),
+	);
 
 const tooLarge = () =>
 	refusal(

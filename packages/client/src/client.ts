@@ -10,6 +10,9 @@ import {
 	AskPage,
 	EventTicket,
 	type Feed,
+	Group,
+	GroupList,
+	PeopleList,
 	REVISION,
 	ServerEvent,
 	Snapshot,
@@ -171,6 +174,23 @@ export interface AudienceApi {
 	 * once its list carries on from elsewhere is let go too.
 	 */
 	readonly more: (list: "open" | "recent") => Effect.Effect<void, ApiError>;
+	/** The workspace's groups, by name, with the people in each. Anyone in it may list them. */
+	readonly groups: Effect.Effect<GroupList, ApiError>;
+	/**
+	 * Makes a group with no one in it. Only the workspace's owners and admins change its groups,
+	 * and only with the person's own credential: anyone else is refused with 403, here and in the
+	 * three below.
+	 */
+	readonly createGroup: (name: string) => Effect.Effect<Group, ApiError>;
+	readonly renameGroup: (id: string, name: string) => Effect.Effect<Group, ApiError>;
+	readonly removeGroup: (id: string) => Effect.Effect<void, ApiError>;
+	/**
+	 * Sets who is in a group: the people named, each once, and no one else. Refused with 422
+	 * `groups.too_many`, changing nothing, when it would put anyone in more than a hundred groups.
+	 */
+	readonly setMembers: (id: string, members: readonly string[]) => Effect.Effect<Group, ApiError>;
+	/** Everyone a group can hold, each once, as the deployment knows them. */
+	readonly people: Effect.Effect<PeopleList, ApiError>;
 }
 
 class SocketClosed extends Schema.TaggedError<SocketClosed>()("SocketClosed", {}) {}
@@ -564,8 +584,24 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 				const before = latest.more?.[which];
 				return before === undefined ? Effect.void : loadFrom(which, before, 0);
 			}),
+		groups: read(GroupList)("/groups"),
+		createGroup: (name) => read(Group)("/groups", sending("POST", { name })),
+		renameGroup: (id, name) =>
+			read(Group)(`/groups/${encodeURIComponent(id)}`, sending("PUT", { name })),
+		removeGroup: (id) =>
+			Effect.asVoid(request(`/groups/${encodeURIComponent(id)}`, { method: "DELETE" })),
+		setMembers: (id, members) =>
+			read(Group)(`/groups/${encodeURIComponent(id)}/members`, sending("PUT", { members })),
+		people: read(PeopleList)("/people"),
 	};
 };
+
+/** A request carrying `body` as JSON. */
+const sending = (method: string, body: unknown): RequestInit => ({
+	method,
+	body: JSON.stringify(body),
+	headers: { "Content-Type": "application/json" },
+});
 
 /** The Loopback client as an Effect service. */
 export class LoopbackClient extends Context.Service<LoopbackClient, LoopbackApi & AudienceApi>()(

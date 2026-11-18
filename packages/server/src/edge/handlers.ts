@@ -5,7 +5,7 @@ import type { EdgeCall } from "./call.ts";
 import type { Operations } from "./generated/app.gen.ts";
 import type { Access } from "./ports.ts";
 import { problem, Refused } from "./problems.ts";
-import { noCore } from "./run.ts";
+import { edgeRuntime, noCore, run } from "./run.ts";
 import { historyBefore, historyPage, ownerFor } from "./upgrades.ts";
 import { waitOn } from "./wait.ts";
 
@@ -18,22 +18,23 @@ const accessOf = (call: EdgeCall): Access => {
 /** The core of the workspace the call's access opens. */
 const coreOf = (call: EdgeCall): Promise<CoreRpc> => call.core(accessOf(call).workspace);
 
-/** What a credential that isn't the person's is told when it tries what only the person may do. */
-const NOT_A_PERSON = {
-	status: 403,
-	body: problem(
-		"reply.not_a_person",
-		"Only the person can answer an ask: this credential is an agent's.",
-	),
-} as const;
+/** What a credential that isn't the person's is told when it tries to answer, snooze or archive. */
+const ANSWERING = "Only the person can answer an ask: this credential is an agent's.";
+
+/** What it is told when it tries to make, rename, fill or remove a group. */
+const CHANGING_GROUPS = "Only the person can change groups: this credential is an agent's.";
 
 /**
- * Runs what only the person may do, answering an ask, snoozing it or archiving it, for a caller let
- * in with the person's own credential. Any other is refused before the core hears of it, so an agent
- * holding its own credential can't answer its own ask, approving its own plan or permission.
+ * Runs what only the person may do, for a caller let in with the person's own credential: answering
+ * an ask, snoozing it or archiving it, and changing the workspace's groups. Any other is refused
+ * with 403 `reply.not_a_person` and `refused`, which says what it may not do, before the core hears
+ * of it: an agent holding its own credential can't answer its own ask, approving its own plan or
+ * permission, nor change who sees what.
  */
-const asPerson = async <R>(call: EdgeCall, run: (core: CoreRpc) => Promise<R>) =>
-	accessOf(call).as === "person" ? run(await coreOf(call)) : NOT_A_PERSON;
+const asPerson = async <R>(call: EdgeCall, refused: string, serve: (core: CoreRpc) => Promise<R>) =>
+	accessOf(call).as === "person"
+		? serve(await coreOf(call))
+		: { status: 403 as const, body: problem("reply.not_a_person", refused) };
 
 /**
  * A single-ask call's input with the owner the core reads (`ownerFor`): the core routes it to the
@@ -104,17 +105,33 @@ export const HANDLERS = {
 	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, owned(call, input)),
 	// Only the person answers an ask, or snoozes or archives it: an agent's credential is refused.
 	Asks_reply: (call, input) =>
-		asPerson(call, (core) => core.Asks_reply(call.caller, owned(call, input))),
+		asPerson(call, ANSWERING, (core) => core.Asks_reply(call.caller, owned(call, input))),
 	Asks_snooze: (call, input) =>
-		asPerson(call, (core) => core.Asks_snooze(call.caller, owned(call, input))),
+		asPerson(call, ANSWERING, (core) => core.Asks_snooze(call.caller, owned(call, input))),
 	Asks_wake: (call, input) =>
-		asPerson(call, (core) => core.Asks_wake(call.caller, owned(call, input))),
+		asPerson(call, ANSWERING, (core) => core.Asks_wake(call.caller, owned(call, input))),
 	Asks_archive: (call, input) =>
-		asPerson(call, (core) => core.Asks_archive(call.caller, owned(call, input))),
+		asPerson(call, ANSWERING, (core) => core.Asks_archive(call.caller, owned(call, input))),
 	Asks_unarchive: (call, input) =>
-		asPerson(call, (core) => core.Asks_unarchive(call.caller, owned(call, input))),
+		asPerson(call, ANSWERING, (core) => core.Asks_unarchive(call.caller, owned(call, input))),
 	Files_read: async (call, input) =>
 		(await coreOf(call)).Files_read(call.caller, owned(call, input)),
+	Groups_list: async (call, input) => (await coreOf(call)).Groups_list(call.caller, input),
+	// Only the person changes who is in a group, and so who sees what: an agent's credential is
+	// refused. Whether their role lets them is the core's to say.
+	Groups_create: (call, input) =>
+		asPerson(call, CHANGING_GROUPS, (core) => core.Groups_create(call.caller, input)),
+	Groups_rename: (call, input) =>
+		asPerson(call, CHANGING_GROUPS, (core) => core.Groups_rename(call.caller, input)),
+	Groups_remove: (call, input) =>
+		asPerson(call, CHANGING_GROUPS, (core) => core.Groups_remove(call.caller, input)),
+	Groups_setMembers: (call, input) =>
+		asPerson(call, CHANGING_GROUPS, (core) => core.Groups_setMembers(call.caller, input)),
+	// Who a group can hold is the deployment's to say, through its `people` port: no core is reached.
+	People_list: async (call) => ({
+		status: 200,
+		body: { people: [...(await run(edgeRuntime, call.signal, call.requestId, call.people.list))] },
+	}),
 	// The address names the workspace whose core holds the upload; its token is the credential. A
 	// workspace with no core is an upload that doesn't exist, as one the core doesn't know is.
 	Uploads_store: async (call, input) => {

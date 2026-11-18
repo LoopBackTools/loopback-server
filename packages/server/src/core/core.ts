@@ -130,6 +130,26 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return run(this.env, inbox.readFile(caller, input.uploadId, input.owner));
 	}
 
+	Groups_list(caller: Caller, _input: Record<string, never>) {
+		return run(this.env, inbox.listGroups(caller));
+	}
+
+	Groups_create(caller: Caller, input: Parameters<InboxOperations["Groups_create"]>[1]) {
+		return run(this.env, inbox.createGroup(caller, input.name));
+	}
+
+	Groups_rename(caller: Caller, input: Parameters<InboxOperations["Groups_rename"]>[1]) {
+		return run(this.env, inbox.renameGroup(caller, input.id, input.name));
+	}
+
+	Groups_remove(caller: Caller, input: Parameters<InboxOperations["Groups_remove"]>[1]) {
+		return run(this.env, inbox.removeGroup(caller, input.id));
+	}
+
+	Groups_setMembers(caller: Caller, input: Parameters<InboxOperations["Groups_setMembers"]>[1]) {
+		return run(this.env, inbox.setMembers(caller, input.id, input.members));
+	}
+
 	Uploads_store(_caller: Caller, input: Parameters<InboxOperations["Uploads_store"]>[1]) {
 		return run(
 			this.env,

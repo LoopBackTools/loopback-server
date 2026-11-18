@@ -262,6 +262,23 @@ const schema = SqliteMigrator.layer({
 				) WITHOUT ROWID
 			`;
 		}),
+		"0018_groups": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// The workspace's groups, and who is in each: only the workspace's store keeps them. Keyed by
+			// the person, whose groups their workspace socket holds as it opens; by the group, whose
+			// members it lists and removes. Safe to run again.
+			yield* sql`CREATE TABLE IF NOT EXISTS groups (id TEXT PRIMARY KEY, name TEXT NOT NULL)`;
+			yield* sql`
+				CREATE TABLE IF NOT EXISTS group_members (
+					user_id TEXT NOT NULL,
+					group_id TEXT NOT NULL,
+					PRIMARY KEY (user_id, group_id)
+				) WITHOUT ROWID
+			`;
+			yield* sql`
+				CREATE INDEX IF NOT EXISTS group_members_by_group ON group_members (group_id, user_id)
+			`;
+		}),
 	}),
 });
 

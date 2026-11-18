@@ -13,6 +13,7 @@ import {
 	SnoozeInvalid,
 	SpaceErasing,
 	TicketInvalid,
+	TooManyGroups,
 	UploadExpired,
 	UploadNotFound,
 	UploadRejected,
@@ -168,6 +169,7 @@ export const SpaceFailure = Schema.Union([
 	UploadExpired,
 	UploadRejected,
 	SpaceErasing,
+	TooManyGroups,
 ]);
 export type SpaceFailure = typeof SpaceFailure.Type;
 
@@ -350,9 +352,19 @@ export const personClient = storeClient(
 
 /**
  * The client for the workspace's store. Registering a person again changes nothing, and nor does
- * beginning an erasure already begun.
+ * beginning an erasure already begun, renaming a group again or setting its members again. Making
+ * a group again makes another, and removing one again finds none.
  */
 export const spaceClient = storeClient(
 	spaceOperations,
-	new Set<keyof typeof spaceOperations>([...SAFE_TWICE, "register", "people", "beginErase"]),
+	new Set<keyof typeof spaceOperations>([
+		...SAFE_TWICE,
+		"register",
+		"people",
+		"beginErase",
+		"listGroups",
+		"renameGroup",
+		"setMembers",
+		"unknownGroups",
+	]),
 );

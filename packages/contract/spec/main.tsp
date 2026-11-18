@@ -65,8 +65,9 @@ enum Revisions {
 	 * then the agent may change it in place with `update_ask`. The Loopback plugin's hooks put Claude
 	 * Code's plan mode and its permission prompts to the person: `review_plan` opens a review marked
 	 * `plan`, whose approval may choose the mode Claude Code works in next, and `ask_permission` a
-	 * question offering Allow and Deny. Each answers with the hook's decision, as JSON in text. Being
-	 * built: not frozen until released.
+	 * question offering Allow and Deny. Each answers with the hook's decision, as JSON in text. A
+	 * workspace's owners and admins make its groups, `/groups`, of the people `/people` lists, each
+	 * person in at most a hundred. Being built: not frozen until released.
 	 */
 	r4: "4",
 }
@@ -1561,6 +1562,96 @@ interface Files {
 		@header contentType: UploadType;
 		@body body: bytes;
 	} | NotFound | Unauthorized;
+}
+
+/** Some of a workspace's people, whom an ask can be shared with together. */
+@added(Revisions.r4)
+model Group {
+	/** Ten characters of lowercase base32, unique in the workspace. */
+	id: string;
+
+	name: string;
+
+	/** The ids of the people in it, as `/people` names them, in order of their ids. */
+	members: string[];
+}
+
+/** What a group is called. */
+@added(Revisions.r4)
+model GroupInput {
+	@minLength(1) @maxLength(80) name: string;
+}
+
+/** Everyone in a group: who it holds from now on. */
+@added(Revisions.r4)
+model GroupMembers {
+	/** People's ids, as `/people` names them. */
+	@maxItems(1000) members: string[];
+}
+
+/** The workspace's groups, by name. */
+@added(Revisions.r4)
+model GroupList {
+	groups: Group[];
+}
+
+/** Everyone a group can hold. */
+@added(Revisions.r4)
+model PeopleList {
+	people: Actor[];
+}
+
+/**
+ * The workspace's groups, which an ask can be shared with. Anyone in the workspace lists them, as
+ * either of a person's credentials. Only its owners and admins make, rename, fill and remove them,
+ * and only with the person's own credential: a member is refused with 403 `groups.not_allowed`, and
+ * an agent's credential with 403 `reply.not_a_person`, so an agent can't change who sees what.
+ */
+@added(Revisions.r4)
+@route("/groups")
+@useAuth(BearerAuth)
+interface Groups {
+	/** Every group in the workspace, by name, with the people in it. */
+	@get list(): GroupList | Unauthorized;
+
+	/** Make a group, with no one in it yet. */
+	@post create(@body group: GroupInput): {
+		@statusCode statusCode: 201;
+		@body body: Group;
+	} | Forbidden | Unauthorized;
+
+	/** Rename a group. */
+	@route("/{id}")
+	@put
+	rename(@path id: string, @body group: GroupInput): Group | NotFound | Forbidden | Unauthorized;
+
+	/** Remove a group. Everyone in it leaves it, and an ask shared with it is no longer theirs to see. */
+	@route("/{id}")
+	@delete
+	remove(@path id: string): {
+		@statusCode statusCode: 204;
+	} | NotFound | Forbidden | Unauthorized;
+
+	/**
+	 * Set who is in a group: the people named, each once, and no one else. A person is in at most a
+	 * hundred groups: refused with 422 `groups.too_many`, changing nothing, when it would put anyone
+	 * in more, whom the message names.
+	 */
+	@route("/{id}/members")
+	@put
+	setMembers(
+		@path id: string,
+		@body members: GroupMembers,
+	): Group | NotFound | Forbidden | Unprocessable | Unauthorized;
+}
+
+/** Who a workspace's groups can hold. */
+@added(Revisions.r4)
+@route("/people")
+@useAuth(BearerAuth)
+interface People {
+	/** Everyone in the workspace a group can hold, each once, as the deployment knows them. */
+	@get list(): PeopleList | Unauthorized;
 }
 
 @route("/uploads")

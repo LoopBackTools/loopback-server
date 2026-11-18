@@ -15,6 +15,11 @@ export class Host extends Context.Service<
 		readonly broadcast: (eventFor: (reader: string | undefined) => AskEvent) => Effect.Effect<void>;
 		/** Sends the event to the inboxes opened for the person `reader` names, and to no other. */
 		readonly tell: (reader: string, event: ServerEvent) => Effect.Effect<void>;
+		/**
+		 * Closes the inbox sockets opened for each of `people`, whose groups changed, with 4001: each
+		 * reconnects holding the groups its person is in now, and starts afresh from its first frame.
+		 */
+		readonly regrouped: (people: readonly string[]) => Effect.Effect<void>;
 		/** Tells every agent waiting on the ask that a reply landed, for it to take. */
 		readonly wake: (askId: string) => Effect.Effect<void>;
 		/**

@@ -12,6 +12,7 @@ import type {
 	Gate,
 	Inbox,
 	Meter,
+	People,
 	RequestScope,
 } from "./ports.ts";
 import { makeRevisionCheck, type RevisionCheck } from "./revision.ts";
@@ -22,6 +23,7 @@ export interface Deployment {
 	readonly cores: Cores;
 	readonly budgets: Budgets;
 	readonly inbox: Inbox;
+	readonly people: People;
 	readonly admit: Admit | undefined;
 	readonly meter: Meter | undefined;
 	/**
@@ -43,6 +45,7 @@ export const deploymentFrom = <E extends EdgeEnv>(ports: EdgePorts<E>, env: E): 
 		cores,
 		budgets,
 		inbox: ports.inbox(env),
+		people: ports.people(env),
 		admit: ports.admit?.(env),
 		meter: ports.meter?.(env),
 		checkRevision: makeRevisionCheck(),
@@ -85,5 +88,6 @@ export const callFor = (
 	requestId: scope.requestId,
 	revision: revisionOf(request),
 	inbox: deployment.inbox,
+	people: deployment.people,
 	budgets: deployment.budgets,
 });

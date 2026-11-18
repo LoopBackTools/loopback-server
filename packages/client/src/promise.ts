@@ -1,5 +1,13 @@
 import type { Reply as ReplyBody } from "@loopbacktools/contract";
-import type { Ask, AskPage, Snapshot, Whoami } from "@loopbacktools/contract/schema";
+import type {
+	Ask,
+	AskPage,
+	Group,
+	GroupList,
+	PeopleList,
+	Snapshot,
+	Whoami,
+} from "@loopbacktools/contract/schema";
 import { Cause, Effect, Exit, Fiber, Stream } from "effect";
 import { type ApiError, type LoopbackConfig, make, type Update } from "./client.ts";
 import { type InboxState, initialInbox } from "./inbox.ts";
@@ -45,6 +53,15 @@ export interface LoopbackPromiseClient {
 	 * `AudienceApi.more`.
 	 */
 	readonly more: (list: "open" | "recent") => Promise<void>;
+	/** The workspace's groups: see `AudienceApi.groups`. */
+	readonly groups: () => Promise<GroupList>;
+	/** Makes, renames, fills and removes a group: see `AudienceApi.createGroup`. */
+	readonly createGroup: (name: string) => Promise<Group>;
+	readonly renameGroup: (id: string, name: string) => Promise<Group>;
+	readonly removeGroup: (id: string) => Promise<void>;
+	readonly setMembers: (id: string, members: readonly string[]) => Promise<Group>;
+	/** Everyone a group can hold: see `AudienceApi.people`. */
+	readonly people: () => Promise<PeopleList>;
 	/** Whether Loopback has been updated under this client: see `Update`. */
 	readonly update: Store<Update>;
 }
@@ -106,6 +123,12 @@ export const createLoopbackClient = (config: LoopbackConfig): LoopbackPromiseCli
 		agentSignIn: () => settle(api.agentSignIn),
 		inbox,
 		more: (list) => settle(api.more(list)),
+		groups: () => settle(api.groups),
+		createGroup: (name) => settle(api.createGroup(name)),
+		renameGroup: (id, name) => settle(api.renameGroup(id, name)),
+		removeGroup: (id) => settle(api.removeGroup(id)),
+		setMembers: (id, members) => settle(api.setMembers(id, members)),
+		people: () => settle(api.people),
 		update,
 	};
 };

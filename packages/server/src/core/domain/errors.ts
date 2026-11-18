@@ -66,6 +66,15 @@ export class AskDenied extends Schema.TaggedError<AskDenied>()("AskDenied", {
 }) {}
 
 /**
+ * Setting a group's members would put these people in more groups than a person may be in
+ * (`MAX_GROUPS_PER_PERSON`), so it set no one. Each group a person is in is a principal their
+ * workspace socket keeps, in an attachment of at most 2,048 bytes.
+ */
+export class TooManyGroups extends Schema.TaggedError<TooManyGroups>()("TooManyGroups", {
+	people: Schema.Array(Schema.String),
+}) {}
+
+/**
  * A call that may only continue (`OpenMode` `"continue"`) would have opened a new ask, so it opened
  * nothing and wrote nothing.
  */

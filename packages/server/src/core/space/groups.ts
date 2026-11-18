@@ -1,0 +1,77 @@
+import { Effect, Option } from "effect";
+import { TooManyGroups } from "../domain/errors.ts";
+import { GroupStore } from "./groups-store.ts";
+import { Host } from "./services.ts";
+import { AskStore } from "./store.ts";
+
+/**
+ * The workspace's groups, as its store serves them. Who may change them is the core's to check
+ * before it calls (`mayManageGroups`), and the edge's (only the person's own credential). A change
+ * in who is in a group closes the workspace sockets of the people it moved, so each reconnects
+ * holding the groups it is in now.
+ */
+
+/**
+ * How many groups a person may be in. Each is a principal, `g:<id>`, about fifteen bytes of the
+ * 2,048 their workspace socket keeps as its attachment, so past about 130 the socket could never
+ * open.
+ */
+export const MAX_GROUPS_PER_PERSON = 100;
+
+/** Every group in the workspace, by name, with the people in it. */
+export const listGroups = Effect.fn("Space.listGroups")(function* () {
+	return yield* (yield* GroupStore).list;
+});
+
+/** Makes a group with no one in it. */
+export const createGroup = Effect.fn("Space.createGroup")(function* (name: string) {
+	return yield* (yield* GroupStore).create(name);
+});
+
+/** Renames a group, answering it as it is now, or null for no such group. */
+export const renameGroup = Effect.fn("Space.renameGroup")(function* (id: string, name: string) {
+	return Option.getOrNull(yield* (yield* GroupStore).rename(id, name));
+});
+
+/**
+ * Removes a group, closing the workspace sockets of everyone who was in it. Answers whether there
+ * was such a group.
+ */
+export const removeGroup = Effect.fn("Space.removeGroup")(function* (id: string) {
+	const removed = yield* (yield* GroupStore).remove(id);
+	if (Option.isNone(removed)) return false;
+	yield* (yield* Host).regrouped(removed.value.members);
+	return true;
+});
+
+/**
+ * Sets who is in a group, answering it as it is now, or null for no such group, and closes the
+ * workspace sockets of the people it added or removed. Refused as `TooManyGroups`, writing nothing,
+ * when anyone it adds would be in more than `MAX_GROUPS_PER_PERSON` groups: it is set and checked in
+ * one transaction, which a refusal rolls back. Someone already in the group isn't added, however
+ * many groups they are in.
+ */
+export const setMembers = Effect.fn("Space.setMembers")(function* (
+	id: string,
+	members: readonly string[],
+) {
+	const groups = yield* GroupStore;
+	const set = yield* (yield* AskStore).transaction(
+		Effect.gen(function* () {
+			const changed = yield* groups.setMembers(id, members);
+			if (Option.isNone(changed)) return undefined;
+			// Those it added, now in one more group than they were: over, if they were at the cap.
+			const over = yield* groups.atCap(changed.value.added, MAX_GROUPS_PER_PERSON + 1);
+			if (over.length > 0) return yield* new TooManyGroups({ people: over });
+			return changed.value;
+		}),
+	);
+	if (set === undefined) return null;
+	yield* (yield* Host).regrouped([...set.added, ...set.removed]);
+	return set.group;
+});
+
+/** Those of `ids` that name no group in the workspace, each once. */
+export const unknownGroups = Effect.fn("Space.unknownGroups")(function* (ids: readonly string[]) {
+	return yield* (yield* GroupStore).unknown(ids);
+});

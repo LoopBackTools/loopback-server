@@ -1,5 +1,13 @@
 import { Effect } from "effect";
 import { Reader, StoreOwner } from "../domain/reader.ts";
+import {
+	createGroup,
+	listGroups,
+	removeGroup,
+	renameGroup,
+	setMembers,
+	unknownGroups,
+} from "./groups.ts";
 import { permission, plan } from "./hooks.ts";
 import { archive, snooze, unarchive, wake } from "./marks.ts";
 import { close, update } from "./moves.ts";
@@ -101,10 +109,21 @@ export const personOperations = {
 };
 
 /**
- * What the workspace's store serves: its old asks, the registry of its people's stores, and the
- * mark that its erasure has begun.
+ * What the workspace's store serves: its old asks, the registry of its people's stores, the mark
+ * that its erasure has begun, and its groups.
  */
-export const spaceOperations = { ...askOperations, register, people, beginErase };
+export const spaceOperations = {
+	...askOperations,
+	register,
+	people,
+	beginErase,
+	listGroups,
+	createGroup,
+	renameGroup,
+	removeGroup,
+	setMembers,
+	unknownGroups,
+};
 
 /** Every operation either store serves, by name. */
 export type Operations = typeof personOperations & typeof spaceOperations;

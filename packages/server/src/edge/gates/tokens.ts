@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { NotConfigured } from "../problems.ts";
-import { type Access, type Gate, Unauthorized } from "../ports.ts";
+import { type Access, type Gate, type People, Unauthorized } from "../ports.ts";
 
 /**
  * What the token gate's setting must be: `LOOPBACK_TOKENS`, a JSON object from each person's id to
@@ -200,5 +200,21 @@ export const tokensGate = (setting: string): Gate => {
 				};
 			}),
 		authorizationServers: Effect.succeed([]),
+	};
+};
+
+/**
+ * Who a token-gated deployment's groups can hold: each person its `LOOPBACK_TOKENS` setting names,
+ * once, in the setting's order, named by their id, as the gate names them. Their inbox's and their
+ * agents' tokens are one person. A setting that can't be trusted answers `NotConfigured`, as the
+ * gate does.
+ */
+export const tokensPeople = (setting: string): People => {
+	const tokens = readTokens(setting);
+	return {
+		list:
+			"problem" in tokens
+				? Effect.die(new NotConfigured(tokens.problem))
+				: Effect.succeed(tokens.people.map(({ id }) => ({ id, name: id }))),
 	};
 };

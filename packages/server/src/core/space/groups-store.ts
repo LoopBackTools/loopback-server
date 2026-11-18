@@ -1,5 +1,7 @@
-import { Context, Effect, Layer } from "effect";
+import type { Group } from "@loopbacktools/contract";
+import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { newGroupId } from "../domain/ids.ts";
 
 /**
  * Persistence for the workspace's registry of its people's stores: each person whose store has
@@ -54,6 +56,178 @@ export class PeopleStore extends Context.Service<
 							}),
 						)
 						.pipe(Effect.orDie),
+			});
+		}),
+	);
+}
+
+/** How many ids in a row the store draws for a new group before it takes itself to be broken. */
+const DRAWS = 8;
+
+/** What setting a group's members did: the group as it is now, and who joined it and who left. */
+export interface MembersSet {
+	readonly group: Group;
+	readonly added: readonly string[];
+	readonly removed: readonly string[];
+}
+
+/**
+ * Persistence for the workspace's groups and the people in each, by the ids its gate names them by.
+ * Only the workspace's store keeps them. Every list of people it answers is in order of their ids,
+ * each once. Storage failing is a defect.
+ */
+export class GroupStore extends Context.Service<
+	GroupStore,
+	{
+		/** Every group, by name, then by id, with the people in it. */
+		readonly list: Effect.Effect<readonly Group[]>;
+		/** Makes a group with no one in it, under a new id: ten characters of lowercase base32. */
+		readonly create: (name: string) => Effect.Effect<Group>;
+		/** Renames a group, answering it as it is now; none when there is no such group. */
+		readonly rename: (id: string, name: string) => Effect.Effect<Option.Option<Group>>;
+		/** Removes a group and everyone from it, answering who they were; none for no such group. */
+		readonly remove: (
+			id: string,
+		) => Effect.Effect<Option.Option<{ readonly members: readonly string[] }>>;
+		/**
+		 * Sets who is in a group: each of `members` once, and no one else. Answers the group as it is
+		 * now, who joined it and who left it; none for no such group.
+		 */
+		readonly setMembers: (
+			id: string,
+			members: readonly string[],
+		) => Effect.Effect<Option.Option<MembersSet>>;
+		/** The ids of the groups a person is in, in order. */
+		readonly groupsOf: (person: string) => Effect.Effect<readonly string[]>;
+		/** Those of `ids` that name no group, each once, in the order given. */
+		readonly unknown: (ids: readonly string[]) => Effect.Effect<readonly string[]>;
+		/** Those of `people` already in `cap` groups or more. */
+		readonly atCap: (people: readonly string[], cap: number) => Effect.Effect<readonly string[]>;
+	}
+>()("loopback/GroupStore") {
+	static readonly layer = Layer.effect(
+		GroupStore,
+		Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			const people = (rows: ReadonlyArray<{ readonly userId: string }>) =>
+				rows.map((row) => row.userId);
+			const membersOf = (id: string) =>
+				sql<{ readonly userId: string }>`
+					SELECT user_id AS userId FROM group_members WHERE group_id = ${id} ORDER BY user_id
+				`.pipe(Effect.map(people));
+			return GroupStore.of({
+				list: Effect.gen(function* () {
+					const groups = yield* sql<{ readonly id: string; readonly name: string }>`
+						SELECT id, name FROM groups ORDER BY name, id
+					`;
+					const members = yield* sql<{ readonly groupId: string; readonly userId: string }>`
+						SELECT group_id AS groupId, user_id AS userId FROM group_members
+						ORDER BY group_id, user_id
+					`;
+					const byGroup = new Map<string, string[]>();
+					for (const { groupId, userId } of members) {
+						const held = byGroup.get(groupId);
+						if (held === undefined) byGroup.set(groupId, [userId]);
+						else held.push(userId);
+					}
+					return groups.map(({ id, name }) => ({ id, name, members: byGroup.get(id) ?? [] }));
+				}).pipe(Effect.orDie),
+				// An id another group has is drawn again: fifty bits make it rare, not impossible.
+				create: (name) =>
+					Effect.gen(function* () {
+						for (let draw = 0; draw < DRAWS; draw++) {
+							const id = newGroupId();
+							const kept = yield* sql`
+								INSERT INTO groups (id, name) VALUES (${id}, ${name})
+								ON CONFLICT (id) DO NOTHING
+								RETURNING id
+							`;
+							if (kept.length > 0) return { id, name, members: [] };
+						}
+						return yield* Effect.die(
+							new Error(`No id drawn for a new group was free, in ${DRAWS} draws.`),
+						);
+					}).pipe(Effect.orDie),
+				rename: (id, name) =>
+					Effect.gen(function* () {
+						const renamed =
+							yield* sql`UPDATE groups SET name = ${name} WHERE id = ${id} RETURNING id`;
+						if (renamed.length === 0) return Option.none<Group>();
+						return Option.some<Group>({ id, name, members: yield* membersOf(id) });
+					}).pipe(Effect.orDie),
+				remove: (id) =>
+					sql
+						.withTransaction(
+							Effect.gen(function* () {
+								const removed = yield* sql`DELETE FROM groups WHERE id = ${id} RETURNING id`;
+								if (removed.length === 0) return Option.none();
+								const left = yield* sql<{ readonly userId: string }>`
+									DELETE FROM group_members WHERE group_id = ${id} RETURNING user_id AS userId
+								`;
+								return Option.some({ members: people(left).toSorted() });
+							}),
+						)
+						.pipe(Effect.orDie),
+				// The people travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
+				setMembers: (id, members) =>
+					sql
+						.withTransaction(
+							Effect.gen(function* () {
+								const [group] = yield* sql<{ readonly name: string }>`
+									SELECT name FROM groups WHERE id = ${id}
+								`;
+								if (group === undefined) return Option.none<MembersSet>();
+								const named = JSON.stringify(members);
+								const removed = yield* sql<{ readonly userId: string }>`
+									DELETE FROM group_members
+									WHERE group_id = ${id}
+										AND user_id NOT IN (SELECT value FROM json_each(${named}))
+									RETURNING user_id AS userId
+								`;
+								// An upsert from a SELECT needs its WHERE, even one that is always true.
+								const added = yield* sql<{ readonly userId: string }>`
+									INSERT INTO group_members (user_id, group_id)
+									SELECT DISTINCT value, ${id} FROM json_each(${named}) WHERE true
+									ON CONFLICT (user_id, group_id) DO NOTHING
+									RETURNING user_id AS userId
+								`;
+								return Option.some<MembersSet>({
+									group: { id, name: group.name, members: yield* membersOf(id) },
+									added: people(added).toSorted(),
+									removed: people(removed).toSorted(),
+								});
+							}),
+						)
+						.pipe(Effect.orDie),
+				groupsOf: (person) =>
+					sql<{ readonly groupId: string }>`
+						SELECT group_id AS groupId FROM group_members WHERE user_id = ${person}
+						ORDER BY group_id
+					`.pipe(
+						Effect.map((rows) => rows.map((row) => row.groupId)),
+						Effect.orDie,
+					),
+				unknown: (ids) =>
+					ids.length === 0
+						? Effect.succeed([])
+						: sql<{ readonly id: string }>`
+								SELECT value AS id FROM json_each(${JSON.stringify(ids)})
+								WHERE value NOT IN (SELECT id FROM groups)
+								ORDER BY key
+							`.pipe(
+								Effect.map((rows) => [...new Set(rows.map((row) => row.id))]),
+								Effect.orDie,
+							),
+				atCap: (candidates, cap) =>
+					candidates.length === 0
+						? Effect.succeed([])
+						: sql<{ readonly userId: string }>`
+								SELECT user_id AS userId FROM group_members
+								WHERE user_id IN (SELECT value FROM json_each(${JSON.stringify(candidates)}))
+								GROUP BY user_id
+								HAVING COUNT(*) >= ${cap}
+								ORDER BY user_id
+							`.pipe(Effect.map(people), Effect.orDie),
 			});
 		}),
 	);

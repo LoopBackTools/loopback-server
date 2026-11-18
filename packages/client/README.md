@@ -106,6 +106,15 @@ workspace's merged: `list()` the closed asks, as the snapshot's `recent` carries
 leaves out archived asks, and a search finds them among the person's own asks. An ask from before
 people had asks of their own is found by no search, archived or not.
 
+`groups()` lists the workspace's groups, by name, each with the people in it, and `people()`
+everyone a group can hold, as the deployment knows them. The workspace's owners and admins, with
+the person's own token, make a group with `createGroup(name)`, rename it with `renameGroup(id,
+name)`, set who is in it with `setMembers(id, members)` and remove it with `removeGroup(id)`;
+anyone else is refused with 403, `groups.not_allowed` for a member and `reply.not_a_person` for an
+agent's token. A person is in at most a hundred groups: a `setMembers` that would put anyone in
+more is refused with 422 `groups.too_many`, naming them, and changes nothing. A change to someone's
+groups closes their workspace feed, which reconnects and starts afresh.
+
 `agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`,
 as the server tells it, for a page that explains connecting one.
 

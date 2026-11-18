@@ -26,3 +26,10 @@ export const newId = (): string => {
 	}
 	return id;
 };
+
+/**
+ * A new group's id: ten characters of lowercase base32, each from five bits of a random byte, 50
+ * bits in all. Unique within the workspace's store, which draws another on the rare collision.
+ */
+export const newGroupId = (): string =>
+	Array.from(crypto.getRandomValues(new Uint8Array(10)), (byte) => ALPHABET[byte & 31]).join("");

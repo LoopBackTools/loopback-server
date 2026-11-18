@@ -102,8 +102,15 @@ it the same way. From revision 4 a ticket without a feed is refused by the contr
   store issued, or one spent or past its minute, is refused there with 401, unspent where it was
   issued. Nothing outside a store redeems a ticket.
 - **The socket keeps who it is for.** Its attachment is `{ kind: "inbox", revision, build, actor,
-  principals }`: the ticket's actor, and the principals they hold (`readerPrincipals`; groups are
-  none yet). A wait socket's is `{ kind: "wait", askId, revision, build }`.
+  principals }`: the ticket's actor, and the principals they hold (`readerPrincipals`). On the
+  workspace's store those include each group the store finds them in as the socket opens
+  (`StoreKind.groupsOf`); a person's store holds no groups. A person is in at most a hundred groups
+  (`MAX_GROUPS_PER_PERSON`), so the attachment stays inside its limit. A wait socket's is
+  `{ kind: "wait", askId, revision, build }`.
+- **A change in someone's groups closes their workspace sockets.** Setting a group's members closes
+  the workspace sockets of the people it added or removed, and removing a group those of everyone
+  who was in it, with 4001 "Your groups changed." (`Host.regrouped`). Each reconnects holding the
+  groups its person is in now, and its first frame starts its inbox afresh.
 - **A change goes only to the sockets that may see it.** A store keeps its inbox sockets in a map
   from each principal to the sockets that hold it. A change to an ask goes to the sockets under the
   ask's principals (`principalsOf`), each once, whose reader `permissionsOf` lets see it: a
@@ -177,6 +184,12 @@ every time.
   meter records first and lets that throw reach the core. A call with no wait returns at once,
   naming its ask.
 - `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
+- `people`: who a workspace's groups can hold, which the group picker lists (`GET /api/v1/people`).
+  `list` answers each person once, as the gate names them (`Actor`). The edge serves it without
+  reaching a core. `tokensPeople(setting)` lists each person `LOOPBACK_TOKENS` names, in its order,
+  `{ id, name: id }`, their inbox's and agents' tokens being one person; a setting it can't trust
+  answers `NotConfigured`, as the gate does. `NO_PEOPLE` lists no one, for a gate that names no one
+  up front.
 - `inbox`: `url(link)` says where a person finds a space or one of its asks, and `home(origin)`
   where their inbox opens, which `/llms.txt` tells agents. `APP_INBOX` is the inbox
   `@loopbacktools/app` serves, on the edge's own origin. `inboxAt(origin)` is the same paths on
@@ -199,12 +212,19 @@ for the person's own credential alone, `as: "person"`:
 
 - replying to an ask, `POST /api/v1/asks/{id}/reply`;
 - snoozing and waking it, `POST` and `DELETE /api/v1/asks/{id}/snooze`;
-- archiving and unarchiving it, `POST` and `DELETE /api/v1/asks/{id}/archive`.
+- archiving and unarchiving it, `POST` and `DELETE /api/v1/asks/{id}/archive`;
+- making, renaming, filling and removing a group, `POST /api/v1/groups`, `PUT` and `DELETE
+  /api/v1/groups/{id}`, and `PUT /api/v1/groups/{id}/members`: who is in a group decides who sees
+  an ask shared with it.
 
-An agent's credential is refused them with 403 `reply.not_a_person` ("Only the person can answer an
-ask: this credential is an agent's."), before the core hears of the call. Everything else serves
-either: the snapshot, the asks and a read of one, `whoami`, event tickets, files, and every agent
-tool, over MCP and `/api/v1/agent/*`. The core never sees `as`: the edge decides it.
+An agent's credential is refused them with 403 `reply.not_a_person`, before the core hears of the
+call, with a message that names what it may not do (`asPerson`): "Only the person can answer an
+ask: this credential is an agent's." for an ask, and "Only the person can change groups: this
+credential is an agent's." for a group. Everything else serves either: the snapshot, the asks and
+a read of one, `whoami`, event tickets, files, the groups and the people a group can hold, and
+every agent tool, over MCP and `/api/v1/agent/*`. The core never sees `as`: the edge decides it.
+Who may manage groups at all is the core's to say, by the caller's role: only the workspace's
+owners and admins (`mayManageGroups`); a member is refused with 403 `groups.not_allowed`.
 
 ### A caller that has gone
 
@@ -319,13 +339,20 @@ export { Core, Person, Space } from "@loopbacktools/server/core";
 Its ports are in `test/edge/deployment.ts`:
 
 ```ts
-import { APP_INBOX, type EdgePorts, rpcOf, tokensGate } from "@loopbacktools/server/edge";
+import {
+	APP_INBOX,
+	type EdgePorts,
+	rpcOf,
+	tokensGate,
+	tokensPeople,
+} from "@loopbacktools/server/edge";
 
 export const PORTS: EdgePorts<Env> = {
 	gate: (env) => tokensGate(env.LOOPBACK_TOKENS),
 	cores: (env) => ({ of: () => rpcOf(env.CORE) }),
 	budgets: () => TEST_BUDGETS,
 	inbox: () => APP_INBOX,
+	people: (env) => tokensPeople(env.LOOPBACK_TOKENS),
 };
 ```
 

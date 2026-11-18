@@ -71,6 +71,8 @@ export class Person extends Store<Workspace> {
 			ref: personRef(ctx.id.toString()),
 			owner: () => known.name?.person,
 			searched: true,
+			// A person's store holds no groups: its inbox socket is its person's alone.
+			groupsOf: () => Effect.succeed([]),
 		});
 		this.#known = known;
 	}

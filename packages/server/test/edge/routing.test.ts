@@ -166,10 +166,13 @@ describe("a call reaches its workspace's core", () => {
 });
 
 describe("a call that needs no core", () => {
-	it("reaches none: open_inbox over HTTP and MCP, and an MCP client connecting and listing", async () => {
+	it("reaches none: open_inbox over HTTP and MCP, the people a group can hold, and an MCP client connecting and listing", async () => {
 		const inbox = await api("/agent/inbox", { edge });
 		expect(inbox.status).toBe(200);
 		expect(await inbox.json()).toEqual({ url: `${ORIGIN}/w/default` });
+		const people = await api("/people", { edge });
+		expect(people.status).toBe(200);
+		expect(await people.json()).toMatchObject({ people: [{ id: "owner" }, { id: "ada" }] });
 		const client = await connect({ edge });
 		expect((await client.listTools()).tools).toHaveLength(12);
 		const opened = await client.callTool({ name: "open_inbox", arguments: {} });

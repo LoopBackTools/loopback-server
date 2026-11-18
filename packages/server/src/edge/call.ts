@@ -1,6 +1,6 @@
 import type { Caller, CoreRpc } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
-import type { Access, Inbox, Refusal } from "./ports.ts";
+import type { Access, Inbox, People, Refusal } from "./ports.ts";
 
 /**
  * What the generated routes pass every handler: who is calling, the way to their workspace's core,
@@ -33,6 +33,8 @@ export interface EdgeCall {
 	/** The contract revision the request names it writes and reads: see `upgrades.ts`. */
 	readonly revision: number;
 	readonly inbox: Inbox;
+	/** Who the deployment's groups can hold. */
+	readonly people: People;
 	readonly budgets: Budgets;
 	/**
 	 * Why the deployment refused the caller new asks, when it did. The call is served, and an

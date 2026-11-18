@@ -1,7 +1,8 @@
 /**
  * The Loopback edge, for a deployment to export as its Worker:
- * `export default createEdge({ gate, cores, budgets, inbox })`, with the core reached through each
- * workspace's binding, as `rpcOf` types it. What differs between deployments is a port's value; everything else is here.
+ * `export default createEdge({ gate, cores, budgets, inbox, people })`, with the core reached through
+ * each workspace's binding, as `rpcOf` types it. What differs between deployments is a port's value;
+ * everything else is here.
  */
 export { createEdge } from "./edge.ts";
 export {
@@ -19,6 +20,8 @@ export {
 	inboxOrigin,
 	type Meter,
 	type MeterScope,
+	NO_PEOPLE,
+	type People,
 	type Refusal,
 	type RequestScope,
 	rpcOf,
@@ -30,6 +33,7 @@ export {
 	readTokens,
 	type Tokens,
 	tokensGate,
+	tokensPeople,
 } from "./gates/tokens.ts";
 export { jwtGate, type JwtGateOptions } from "./gates/jwt.ts";
 export {

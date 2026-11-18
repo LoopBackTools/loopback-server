@@ -19,7 +19,7 @@ import { Reader, StoreOwner } from "../domain/reader.ts";
 import { readArguments } from "./arguments.ts";
 import { migrations } from "./migrations.ts";
 import { Alarm, type AlarmJob } from "./alarm.ts";
-import { PeopleStore } from "./groups-store.ts";
+import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { hooksJob } from "./hooks.ts";
 import {
 	callCancelled,
@@ -125,6 +125,12 @@ const WAIT_PATH = /^\/wait\/([^/]+)\/(\d+)$/;
 const RECONNECT_ONTO_NEW_CODE = 1012;
 
 /**
+ * The close code a workspace socket is closed with when its person's groups changed: it reconnects,
+ * holding the groups they are in now, and starts afresh from its first frame.
+ */
+const GROUPS_CHANGED = 4001;
+
+/**
  * No one in particular: the reader of a call from code that sent no envelope, and the workspace's
  * store's own, as its alarm reads it, who sees its old asks as everyone does.
  */
@@ -159,6 +165,11 @@ export interface StoreKind<R> {
 	readonly owner: () => string | undefined;
 	/** Whether it keeps a search index of its asks, and runs that index's backfill (`Host.searched`). */
 	readonly searched: boolean;
+	/**
+	 * The groups a person is in, which an inbox socket opened for them holds as principals: the
+	 * workspace's store keeps its groups, and a person's store none.
+	 */
+	readonly groupsOf: (person: string) => Effect.Effect<readonly string[], never, StoreServices | R>;
 }
 
 /**
@@ -255,6 +266,7 @@ export abstract class Store<R = never> extends DurableObject {
 			Host.of({
 				broadcast: (eventFor) => this.#broadcast(eventFor),
 				tell: (reader, event) => this.#tell(reader, event),
+				regrouped: (people) => this.#regrouped(people),
 				wake: (askId) => this.#wake(askId),
 				leave: (call) => this.#leave(call),
 				waiters: (askId) => this.#waiters(askId).length,
@@ -410,9 +422,9 @@ export abstract class Store<R = never> extends DurableObject {
 	/**
 	 * Accepts an inbox's event socket for whoever its ticket, `?ticket=`, was issued to: this store
 	 * spends it here, and refuses a ticket it did not issue, one already spent and one past its
-	 * minute. The socket keeps who it is for and the principals they hold, so every change after its
-	 * first frame, the store's page as they see it, read as them, reaches it only when they may see
-	 * the ask.
+	 * minute. The socket keeps who it is for and the principals they hold, the groups this store
+	 * finds them in among them, so every change after its first frame, the store's page as they see
+	 * it, read as them, reaches it only when they may see the ask.
 	 */
 	async #acceptInbox(request: Request): Promise<Response> {
 		const secret = new URL(request.url).searchParams.get("ticket");
@@ -424,10 +436,16 @@ export abstract class Store<R = never> extends DurableObject {
 			),
 		);
 		if (redeemed === undefined) return ticketRefused();
-		// The groups a reader is in are not known here yet: they read as in none.
-		const reader: Me = { id: redeemed, groups: [] };
 		// Read the store first: a socket is only accepted once there is something to send it.
-		const current = await this.#runtime.runPromise(this.#readAs(snapshot(), reader));
+		const { reader, current } = await this.#runtime.runPromise(
+			Effect.flatMap(this.#kind.groupsOf(redeemed), (groups) => {
+				const theirs: Me = { id: redeemed, groups };
+				return Effect.map(this.#readAs(snapshot(), theirs), (page) => ({
+					reader: theirs,
+					current: page,
+				}));
+			}),
+		);
 		const inboxes = this.#byPrincipal();
 		const { 0: client, 1: server } = new WebSocketPair();
 		this.ctx.acceptWebSocket(server);
@@ -672,6 +690,27 @@ export abstract class Store<R = never> extends DurableObject {
 	}
 
 	/**
+	 * Closes the inbox sockets opened for each of `people`, whose groups changed, with
+	 * `GROUPS_CHANGED`, and lets go of them: each reconnects holding the groups its person is in now.
+	 */
+	#regrouped(people: readonly string[]): Effect.Effect<void> {
+		return Effect.sync(() => {
+			const inboxes = this.#byPrincipal();
+			for (const person of new Set(people)) {
+				// A set lets go of what it has passed as it is iterated.
+				for (const socket of inboxes.get(personPrincipal(person)) ?? []) {
+					this.#release(inboxes, socket, inboxOf(attachmentOf(socket))?.principals);
+					try {
+						socket.close(GROUPS_CHANGED, "Your groups changed.");
+					} catch {
+						// Already closing.
+					}
+				}
+			}
+		});
+	}
+
+	/**
 	 * Sends the event to the inbox sockets opened for the person `reader` names, and to no other. One
 	 * whose socket other code accepted is closed instead, as `#broadcast` does.
 	 */
@@ -700,17 +739,21 @@ export abstract class Store<R = never> extends DurableObject {
 
 /**
  * A workspace's own store, named by the workspace: the asks from before people had stores of
- * their own, which everyone in it sees, and the registry of its people's stores. Its ref is its
- * object id.
+ * their own, which everyone in it sees, the registry of its people's stores, and its groups. Its
+ * ref is its object id.
  */
-export class Space extends Store<PeopleStore> {
+export class Space extends Store<PeopleStore | GroupStore> {
 	constructor(ctx: DurableObjectState, env: unknown) {
 		super(ctx, env, {
 			operations: spaceOperations,
-			layer: PeopleStore.layer,
+			layer: Layer.mergeAll(PeopleStore.layer, GroupStore.layer),
 			ref: ctx.id.toString(),
 			owner: () => undefined,
 			searched: false,
+			groupsOf: (person) =>
+				Effect.gen(function* () {
+					return yield* (yield* GroupStore).groupsOf(person);
+				}),
 		});
 	}
 }

@@ -1,6 +1,7 @@
 import {
 	type Ask,
 	BUILD_HEADER,
+	type Group,
 	RELOAD_CODE,
 	type Reply,
 	REVISION_HEADER,
@@ -111,6 +112,49 @@ describe("the API", () => {
 		const route = await api("/nowhere");
 		expect(route.status).toBe(404);
 		expect(await route.json()).toMatchObject({ code: "not_found" });
+	});
+
+	it("makes, fills, lists and removes a group, within the contract's limits", async () => {
+		const created = await api("/groups", json({ name: "Backend" }));
+		expect(created.status).toBe(201);
+		const group: Group = await created.json();
+		expect(group).toEqual({
+			id: expect.stringMatching(/^[a-z2-7]{10}$/),
+			name: "Backend",
+			members: [],
+		});
+		const renamed = await api(`/groups/${group.id}`, json({ name: "Platform" }, "PUT"));
+		expect(renamed.status).toBe(200);
+		expect(await renamed.json()).toEqual({ ...group, name: "Platform" });
+		const filled = await api(
+			`/groups/${group.id}/members`,
+			json({ members: ["owner", "ada"] }, "PUT"),
+		);
+		expect(filled.status).toBe(200);
+		const platform = { id: group.id, name: "Platform", members: ["ada", "owner"] };
+		expect(await filled.json()).toEqual(platform);
+		// Anyone in the workspace lists them, as either of their credentials.
+		const listed = await api("/groups", { token: TOKENS.ada.agents });
+		expect(listed.status).toBe(200);
+		expect(((await listed.json()) as { groups: Group[] }).groups).toContainEqual(platform);
+		const tooLong = "x".repeat(81);
+		const many = Array.from({ length: 1_001 }, (_, index) => `person-${index}`);
+		for (const [path, init] of [
+			["/groups", json({ name: "" })],
+			["/groups", json({ name: tooLong })],
+			[`/groups/${group.id}`, json({ name: tooLong }, "PUT")],
+			[`/groups/${group.id}/members`, json({ members: many }, "PUT")],
+		] as const) {
+			const refused = await api(path, init);
+			expect(refused.status, `${init.method} ${path}`).toBe(400);
+			expect(await refused.json()).toMatchObject({ code: "request.invalid" });
+		}
+		const removed = await api(`/groups/${group.id}`, { method: "DELETE" });
+		expect(removed.status).toBe(204);
+		expect(await removed.text()).toBe("");
+		const gone = await api(`/groups/${group.id}`, { method: "DELETE" });
+		expect(gone.status).toBe(404);
+		expect(await gone.json()).toEqual({ code: "not_found", message: `No group ${group.id}.` });
 	});
 
 	it("pages back through closed asks", async () => {
@@ -226,6 +270,12 @@ describe("an agent's credential", () => {
 		message: "Only the person can answer an ask: this credential is an agent's.",
 	};
 
+	/** What an agent's credential is told when it tries to change the workspace's groups. */
+	const NOT_A_PERSON_FOR_GROUPS = {
+		code: "reply.not_a_person",
+		message: "Only the person can change groups: this credential is an agent's.",
+	};
+
 	/** The test Worker's deployment, with every core call it makes counted in `calls`. */
 	const counting = (calls: string[]) => deploy({ meter: () => (core) => counted(core, calls) });
 
@@ -245,6 +295,12 @@ describe("an agent's credential", () => {
 		Asks_archive: "person",
 		Asks_unarchive: "person",
 		Files_read: "either",
+		Groups_list: "either",
+		// Changing who is in a group changes who sees what: the person's alone.
+		Groups_create: "person",
+		Groups_rename: "person",
+		Groups_remove: "person",
+		Groups_setMembers: "person",
 		// The URL is the credential, whoever's token comes with it.
 		Uploads_store: "either",
 	} as const satisfies Record<Operation, "person" | "either">;
@@ -279,6 +335,14 @@ describe("an agent's credential", () => {
 			{ method: "DELETE" },
 		],
 		Files_read: () => [`${BASE}/files/missing`, {}],
+		Groups_list: () => [`${BASE}/groups`, {}],
+		Groups_create: () => [`${BASE}/groups`, json({ name: "Backend" })],
+		Groups_rename: () => [`${BASE}/groups/nogroup0000`, json({ name: "Platform" }, "PUT")],
+		Groups_remove: () => [`${BASE}/groups/nogroup0000`, { method: "DELETE" }],
+		Groups_setMembers: () => [
+			`${BASE}/groups/nogroup0000/members`,
+			json({ members: ["ada"] }, "PUT"),
+		],
 		Uploads_store: () => [
 			`${ORIGIN}${uploadPath({ workspace: "default", spaceId, token: "not-a-ticket" })}`,
 			{ method: "PUT", body: png, headers: { "Content-Type": "image/png" } },
@@ -296,6 +360,10 @@ describe("an agent's credential", () => {
 			"Asks_wake",
 			"Asks_archive",
 			"Asks_unarchive",
+			"Groups_create",
+			"Groups_rename",
+			"Groups_remove",
+			"Groups_setMembers",
 		]);
 		const heard = [];
 		for (const operation of OPERATIONS) {
@@ -315,7 +383,12 @@ describe("an agent's credential", () => {
 		expect(heard).toEqual(
 			OPERATIONS.map((operation) =>
 				WHO_MAY[operation] === "person"
-					? { operation, refused: true, body: NOT_A_PERSON, reachedCore: false }
+					? {
+							operation,
+							refused: true,
+							body: operation.startsWith("Groups_") ? NOT_A_PERSON_FOR_GROUPS : NOT_A_PERSON,
+							reachedCore: false,
+						}
 					: { operation, refused: false },
 			),
 		);

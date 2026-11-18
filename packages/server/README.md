@@ -36,7 +36,14 @@ so a public address would answer anyone.
 An edge is a Worker that exports what `createEdge` builds from its ports:
 
 ```ts
-import { APP_INBOX, budgetsFor, createEdge, rpcOf, tokensGate } from "@loopbacktools/server/edge";
+import {
+	APP_INBOX,
+	budgetsFor,
+	createEdge,
+	rpcOf,
+	tokensGate,
+	tokensPeople,
+} from "@loopbacktools/server/edge";
 
 export default createEdge({
 	gate: (env) => tokensGate(env.LOOPBACK_TOKENS),
@@ -44,6 +51,8 @@ export default createEdge({
 	cores: (env) => ({ of: () => rpcOf(env.CORE) }),
 	budgets: () => budgetsFor("free"),
 	inbox: () => APP_INBOX,
+	// Who a workspace's groups can hold: here, everyone `LOOPBACK_TOKENS` names.
+	people: (env) => tokensPeople(env.LOOPBACK_TOKENS),
 });
 ```
 
@@ -54,8 +63,9 @@ export default createEdge({
 ```
 
 Generate each with `openssl rand -hex 32`. Only the inbox's token answers an ask, or snoozes or
-archives one: an agent's is refused with 403 `reply.not_a_person`, so an agent can't approve its own
-plan or permission. It may do everything else. A gate behind a login, `jwtGate`, says which a token
+archives one, or changes the workspace's groups: an agent's is refused with 403
+`reply.not_a_person`, so an agent can't approve its own plan or permission, nor change who sees
+what. It may do everything else. A gate behind a login, `jwtGate`, says which a token
 is with its required `as(claims)`.
 
 `admit` and `meter` are optional ports. Each port is read once for each `env` object: pass the
