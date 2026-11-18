@@ -245,15 +245,21 @@ export const inboxOrigin = (value: string): string => {
 
 /**
  * Who a workspace's groups can hold, which the group picker lists (`GET /api/v1/people`): the people
- * the deployment lets in, as its gate names them. The edge serves it without reaching a core.
+ * the deployment lets into that workspace, as its gate names them. The edge serves it without
+ * reaching a core.
  */
 export interface People {
-	/** Each person once, by the id the gate gives them, in the deployment's own order. */
-	readonly list: Effect.Effect<ReadonlyArray<Actor>>;
+	/**
+	 * Each person in the workspace `access` opens, once, by the id the gate gives them, in the
+	 * deployment's own order. `access` is what the gate verified for the caller, so one edge serving
+	 * many workspaces answers each caller with their own workspace's people and no one else's. A
+	 * lookup that is briefly unavailable dies with `RetryLater`, as a `cores` adapter's does.
+	 */
+	readonly list: (access: Access) => Effect.Effect<ReadonlyArray<Actor>>;
 }
 
 /** No one: for a deployment whose gate names no one up front, whose groups can hold no one yet. */
-export const NO_PEOPLE: People = { list: Effect.succeed([]) };
+export const NO_PEOPLE: People = { list: () => Effect.succeed([]) };
 
 /** What every deployment's environment carries. */
 export interface EdgeEnv {

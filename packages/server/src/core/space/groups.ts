@@ -12,9 +12,11 @@ import { AskStore } from "./store.ts";
  */
 
 /**
- * How many groups a person may be in. Each is a principal, `g:<id>`, about fifteen bytes of the
- * 2,048 their workspace socket keeps as its attachment, so past about 130 the socket could never
- * open.
+ * How many groups a person may be in. Each is a principal of theirs, `g:<id>`, and a page of the
+ * workspace's asks runs one statement for each principal of its reader, each examining up to four
+ * pages' rows: a person in a hundred groups costs about a hundred statements a page. Each is also
+ * about fifteen bytes of their workspace socket's attachment, which may hold 16,384: a hundred are
+ * well inside it.
  */
 export const MAX_GROUPS_PER_PERSON = 100;
 

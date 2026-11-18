@@ -56,6 +56,9 @@ export default createEdge({
 });
 ```
 
+`people.list(access)` is handed what the gate verified for the caller: an edge in front of many
+workspaces answers with the people of the workspace that access opens, and no one else's.
+
 `LOOPBACK_TOKENS` gives each person two tokens, one for their inbox and one for their agents:
 
 ```json

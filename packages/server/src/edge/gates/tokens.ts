@@ -206,15 +206,15 @@ export const tokensGate = (setting: string): Gate => {
 /**
  * Who a token-gated deployment's groups can hold: each person its `LOOPBACK_TOKENS` setting names,
  * once, in the setting's order, named by their id, as the gate names them. Their inbox's and their
- * agents' tokens are one person. A setting that can't be trusted answers `NotConfigured`, as the
- * gate does.
+ * agents' tokens are one person. The deployment has one space, which everyone's access opens, so
+ * every caller is answered the same. A setting that can't be trusted answers `NotConfigured`, as
+ * the gate does.
  */
 export const tokensPeople = (setting: string): People => {
 	const tokens = readTokens(setting);
-	return {
-		list:
-			"problem" in tokens
-				? Effect.die(new NotConfigured(tokens.problem))
-				: Effect.succeed(tokens.people.map(({ id }) => ({ id, name: id }))),
-	};
+	const everyone =
+		"problem" in tokens
+			? Effect.die(new NotConfigured(tokens.problem))
+			: Effect.succeed(tokens.people.map(({ id }) => ({ id, name: id })));
+	return { list: () => everyone };
 };

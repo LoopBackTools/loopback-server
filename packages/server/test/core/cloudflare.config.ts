@@ -26,6 +26,8 @@ export default defineConfig({
 			// The same stores with their SQL metered.
 			MeteredSpace: exports.durableObject({ storage: "sqlite" }),
 			MeteredPerson: exports.durableObject({ storage: "sqlite" }),
+			// The workspace's store, with a change able to land while an inbox socket opens.
+			ParkedSpace: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });

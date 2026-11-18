@@ -165,11 +165,6 @@ export interface StoreKind<R> {
 	readonly owner: () => string | undefined;
 	/** Whether it keeps a search index of its asks, and runs that index's backfill (`Host.searched`). */
 	readonly searched: boolean;
-	/**
-	 * The groups a person is in, which an inbox socket opened for them holds as principals: the
-	 * workspace's store keeps its groups, and a person's store none.
-	 */
-	readonly groupsOf: (person: string) => Effect.Effect<readonly string[], never, StoreServices | R>;
 }
 
 /**
@@ -192,6 +187,12 @@ export abstract class Store<R = never> extends DurableObject {
 	 * sockets and not this, so it is built from their attachments on its first use after a wake.
 	 */
 	#inboxes: Map<string, Set<WebSocket>> | undefined;
+	/**
+	 * How many times each person's groups have changed while this object has been up. A socket being
+	 * accepted notes its reader's count before it reads their groups, and is closed once it is held
+	 * if the count moved meanwhile: a change that landed then found no socket of theirs to close.
+	 */
+	readonly #regroups = new Map<string, number>();
 
 	constructor(ctx: DurableObjectState, env: unknown, kind: StoreKind<R>) {
 		super(ctx, env as never);
@@ -220,6 +221,14 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/** Forgets what the store knew of itself, once it is erased. */
 	protected forget(): void {}
+
+	/**
+	 * The groups a person is in, which an inbox socket opened for them holds as principals: none in
+	 * a person's store, whose sockets are its person's alone. The workspace's store keeps its groups.
+	 */
+	protected groupsOf(_person: string): Effect.Effect<readonly string[], never, StoreServices | R> {
+		return Effect.succeed([]);
+	}
 
 	/** Runs an effect in the store's runtime; one that fails or dies rejects with why. */
 	protected run<A, E>(effect: Effect.Effect<A, E, StoreServices | R>): Promise<A> {
@@ -436,9 +445,10 @@ export abstract class Store<R = never> extends DurableObject {
 			),
 		);
 		if (redeemed === undefined) return ticketRefused();
+		const regroups = this.#regroups.get(redeemed) ?? 0;
 		// Read the store first: a socket is only accepted once there is something to send it.
 		const { reader, current } = await this.#runtime.runPromise(
-			Effect.flatMap(this.#kind.groupsOf(redeemed), (groups) => {
+			Effect.flatMap(this.groupsOf(redeemed), (groups) => {
 				const theirs: Me = { id: redeemed, groups };
 				return Effect.map(this.#readAs(snapshot(), theirs), (page) => ({
 					reader: theirs,
@@ -460,6 +470,10 @@ export abstract class Store<R = never> extends DurableObject {
 		this.#hold(inboxes, server, accepted.principals);
 		const first: ServerEvent = { type: "snapshot", snapshot: current };
 		server.send(JSON.stringify(first));
+		// Their groups changed after this read them: it reconnects, as an open socket would have.
+		if ((this.#regroups.get(redeemed) ?? 0) !== regroups) {
+			this.#closeRegrouped(inboxes, server, accepted.principals);
+		}
 		const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "")
 			.split(",")
 			.map((protocol) => protocol.trim());
@@ -697,17 +711,27 @@ export abstract class Store<R = never> extends DurableObject {
 		return Effect.sync(() => {
 			const inboxes = this.#byPrincipal();
 			for (const person of new Set(people)) {
+				this.#regroups.set(person, (this.#regroups.get(person) ?? 0) + 1);
 				// A set lets go of what it has passed as it is iterated.
 				for (const socket of inboxes.get(personPrincipal(person)) ?? []) {
-					this.#release(inboxes, socket, inboxOf(attachmentOf(socket))?.principals);
-					try {
-						socket.close(GROUPS_CHANGED, "Your groups changed.");
-					} catch {
-						// Already closing.
-					}
+					this.#closeRegrouped(inboxes, socket, inboxOf(attachmentOf(socket))?.principals);
 				}
 			}
 		});
+	}
+
+	/** Lets go of an inbox socket whose person's groups changed, and closes it with 4001. */
+	#closeRegrouped(
+		inboxes: Map<string, Set<WebSocket>>,
+		socket: WebSocket,
+		principals: readonly string[] | undefined,
+	) {
+		this.#release(inboxes, socket, principals);
+		try {
+			socket.close(GROUPS_CHANGED, "Your groups changed.");
+		} catch {
+			// Already closing.
+		}
 	}
 
 	/**
@@ -750,10 +774,12 @@ export class Space extends Store<PeopleStore | GroupStore> {
 			ref: ctx.id.toString(),
 			owner: () => undefined,
 			searched: false,
-			groupsOf: (person) =>
-				Effect.gen(function* () {
-					return yield* (yield* GroupStore).groupsOf(person);
-				}),
+		});
+	}
+
+	protected override groupsOf(person: string): Effect.Effect<readonly string[], never, GroupStore> {
+		return Effect.gen(function* () {
+			return yield* (yield* GroupStore).groupsOf(person);
 		});
 	}
 }

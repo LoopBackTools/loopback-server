@@ -145,24 +145,30 @@ The three packages share one version.
   `GET /groups` lists them by name with the people in each, `POST /groups` makes one (201),
   `PUT /groups/{id}` renames it, `PUT /groups/{id}/members` sets who is in it, each once, and
   `DELETE /groups/{id}` removes it (204), all revision 4. A group's id is ten characters of
-  lowercase base32.
+  lowercase base32, drawn again on the rare collision. A person's id in a group is 1 to 256
+  characters (`PersonId`).
 - Only the workspace's owners and admins change its groups (`mayManageGroups`): a member is refused
   with 403 `groups.not_allowed` before the store hears of it. Anyone in the workspace lists them.
 - Only the person's own credential changes them: an agent's is refused with 403
   `reply.not_a_person`, "Only the person can change groups: this credential is an agent's.",
   before the core hears of it. `asPerson` takes the message from what it refuses, and a reply, a
   snooze or an archive keeps "Only the person can answer an ask: this credential is an agent's."
-- A person is in at most a hundred groups (`MAX_GROUPS_PER_PERSON`): setting a group's members that
-  would put anyone in more is refused with 422 `groups.too_many`, naming them, and changes nothing.
-  Someone already in the group isn't added, however many groups they are in.
+- A person is in at most a hundred groups (`MAX_GROUPS_PER_PERSON`), as each is one more statement
+  on every page of the workspace's asks they read: setting a group's members that would put anyone
+  in more is refused with 422 `groups.too_many`, naming them, and changes nothing. Someone already
+  in the group isn't added, however many groups they are in.
 - A workspace socket holds its reader's own groups as principals, which the workspace's store finds
   as the socket opens. Setting a group's members closes the workspace sockets of the people it
   added or removed, and removing a group those of everyone who was in it, with 4001 "Your groups
   changed.", so each reconnects holding its groups as they are now. Renaming a group closes none.
-- The edge has a required port, `people`, that lists who a group can hold, which it serves as
-  `GET /people` (revision 4, `PeopleList`) without reaching a core. `tokensPeople(setting)` lists
-  each person `LOOPBACK_TOKENS` names, once, as `{ id, name: id }`, and `NO_PEOPLE` no one. Every
-  deployment's `createEdge` now passes `people`.
+  A socket being accepted as such a change lands, which read its reader's groups from before it,
+  is closed the same way once it is held: the store counts each person's changes in memory.
+- The edge has a required port, `people`, whose `list(access)` answers who a group can hold in the
+  workspace the caller's verified access opens, which it serves as `GET /people` (revision 4,
+  `PeopleList`) without reaching a core: an edge in front of many workspaces answers each caller
+  with their own workspace's people. `tokensPeople(setting)` lists each person `LOOPBACK_TOKENS`
+  names, once, as `{ id, name: id }`, and `NO_PEOPLE` no one. Every deployment's `createEdge` now
+  passes `people`.
 - The core's RPC gains `Groups_list`, `Groups_create`, `Groups_rename`, `Groups_remove` and
   `Groups_setMembers`. The workspace's store serves `listGroups`, `createGroup`, `renameGroup`,
   `removeGroup`, `setMembers` and `unknownGroups`; a retry runs a list, a rename and a members set

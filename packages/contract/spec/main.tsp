@@ -1340,9 +1340,11 @@ model Unauthorized {
 }
 
 // A caller that may not do this: an agent's credential, on what only the person may do, which is to
-// answer an ask, snooze it or archive it (`reply.not_a_person`); or someone an ask is shared with, on
-// a reply its audience doesn't let them give (`ask.denied`). Undocumented, as the other refusals are,
-// so each operation's own description says when it answers it.
+// answer an ask, snooze it or archive it, or to make, rename, fill or remove a group
+// (`reply.not_a_person`); a member of the workspace, on changing its groups, which only its owners
+// and admins do (`groups.not_allowed`); or someone an ask is shared with, on a reply its audience
+// doesn't let them give (`ask.denied`). Undocumented, as the other refusals are, so each
+// operation's own description says when it answers it.
 @added(Revisions.r4)
 @error
 model Forbidden {
@@ -1564,6 +1566,12 @@ interface Files {
 	} | NotFound | Unauthorized;
 }
 
+/** A person's id, as the deployment's gate names them and `/people` lists them. */
+@added(Revisions.r4)
+@minLength(1)
+@maxLength(256)
+scalar PersonId extends string;
+
 /** Some of a workspace's people, whom an ask can be shared with together. */
 @added(Revisions.r4)
 model Group {
@@ -1572,8 +1580,8 @@ model Group {
 
 	name: string;
 
-	/** The ids of the people in it, as `/people` names them, in order of their ids. */
-	members: string[];
+	/** The ids of the people in it, in order of their ids. */
+	members: PersonId[];
 }
 
 /** What a group is called. */
@@ -1585,8 +1593,7 @@ model GroupInput {
 /** Everyone in a group: who it holds from now on. */
 @added(Revisions.r4)
 model GroupMembers {
-	/** People's ids, as `/people` names them. */
-	@maxItems(1000) members: string[];
+	@maxItems(1000) members: PersonId[];
 }
 
 /** The workspace's groups, by name. */

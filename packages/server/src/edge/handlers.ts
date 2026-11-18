@@ -127,10 +127,15 @@ export const HANDLERS = {
 		asPerson(call, CHANGING_GROUPS, (core) => core.Groups_remove(call.caller, input)),
 	Groups_setMembers: (call, input) =>
 		asPerson(call, CHANGING_GROUPS, (core) => core.Groups_setMembers(call.caller, input)),
-	// Who a group can hold is the deployment's to say, through its `people` port: no core is reached.
+	// Who a group can hold is the deployment's to say, through its `people` port, for the workspace
+	// the caller's access opens: no core is reached.
 	People_list: async (call) => ({
 		status: 200,
-		body: { people: [...(await run(edgeRuntime, call.signal, call.requestId, call.people.list))] },
+		body: {
+			people: [
+				...(await run(edgeRuntime, call.signal, call.requestId, call.people.list(accessOf(call)))),
+			],
+		},
 	}),
 	// The address names the workspace whose core holds the upload; its token is the credential. A
 	// workspace with no core is an upload that doesn't exist, as one the core doesn't know is.

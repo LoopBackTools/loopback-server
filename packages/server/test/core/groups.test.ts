@@ -1,9 +1,13 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
-import type { Group } from "@loopbacktools/contract";
+import type { Group, ServerEvent } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
+import { newGroupId } from "../../src/core/domain/ids.ts";
 import { GroupStore } from "../../src/core/space/groups-store.ts";
+import { type CallEnvelope, spaceClient } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
@@ -42,19 +46,30 @@ const groupsHolding = async (caller: Caller, person: string, count: number) => {
 	return ids;
 };
 
-/** The groups `person` is in, as the workspace's store reads them, inside its Durable Object. */
-const groupsOf = (space: string, person: string) =>
+/**
+ * Runs `program` on the workspace's groups inside its Durable Object, its store drawing each new
+ * group's id with `draw`.
+ */
+const inGroups = <A>(
+	space: string,
+	program: (groups: GroupStore["Service"]) => Effect.Effect<A>,
+	draw: () => string = newGroupId,
+) =>
 	runInDurableObject(workspaceStub(space), (_object, state) =>
 		Effect.runPromise(
-			Effect.gen(function* () {
-				return yield* (yield* GroupStore).groupsOf(person);
-			}).pipe(
+			Effect.flatMap(GroupStore, program).pipe(
 				Effect.provide(
-					GroupStore.layer.pipe(Layer.provide(SqliteClient.layer({ storage: state.storage }))),
+					Layer.effect(GroupStore, GroupStore.make(draw)).pipe(
+						Layer.provide(SqliteClient.layer({ storage: state.storage })),
+					),
 				),
 			),
 		),
 	);
+
+/** The groups `person` is in, as the workspace's store reads them. */
+const groupsOf = (space: string, person: string) =>
+	inGroups(space, (groups) => groups.groupsOf(person));
 
 /** What the workspace's store keeps with each inbox socket open on it. */
 const attachments = (space: string) =>
@@ -68,19 +83,23 @@ const attachments = (space: string) =>
 		),
 	);
 
-/** An inbox socket on the caller's workspace feed, opened as an edge opens it, and how it closed. */
-const follow = async (caller: Caller) => {
+/** A ticket onto the caller's workspace feed, as an edge asks the core for one: `<ref>.<secret>`. */
+const ticketFor = async (caller: Caller) => {
 	const issued = await core().EventTickets_issue(caller, { feed: "workspace" });
 	expect(issued.status).toBe(201);
 	const [ref = "", secret = ""] = issued.body.ticket.split(".");
-	const response = await core().fetch(
-		new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
-			headers: { Upgrade: "websocket" },
-		}),
-	);
+	return { ref, secret };
+};
+
+/**
+ * An accepted socket upgrade, listened to: the frames it has heard and how it closed, once its
+ * first frame, which says the store has accepted it and keeps what it holds, has come.
+ */
+const listened = async (response: Response) => {
 	expect(response.status).toBe(101);
 	const socket = response.webSocket;
 	if (socket === null) throw new Error("No socket.");
+	const frames: ServerEvent[] = [];
 	let first: () => void = () => undefined;
 	const opened = new Promise<void>((resolve) => {
 		first = resolve;
@@ -90,18 +109,40 @@ const follow = async (caller: Caller) => {
 			resolve({ code: event.code, reason: event.reason }),
 		);
 	});
-	socket.addEventListener("message", () => first());
+	socket.addEventListener("message", (event) => {
+		frames.push(JSON.parse(String(event.data)) as ServerEvent);
+		first();
+	});
 	socket.accept();
-	// Its first frame says the store has accepted it, and keeps what it holds.
 	await opened;
-	return { socket, closed };
+	return { socket, frames, closed };
 };
+
+/** An inbox socket opened with a ticket, through the core, as an edge opens it. */
+const open = async ({ ref, secret }: { readonly ref: string; readonly secret: string }) =>
+	listened(
+		await core().fetch(
+			new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
+				headers: { Upgrade: "websocket" },
+			}),
+		),
+	);
+
+/** An inbox socket on the caller's workspace feed, opened as an edge opens it. */
+const follow = async (caller: Caller) => open(await ticketFor(caller));
 
 /** Whether a promise has settled within a moment. */
 const settledSoon = (promise: Promise<unknown>) =>
 	Promise.race([
 		promise.then(() => true),
 		new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 200)),
+	]);
+
+/** What a socket closed with within a second, or that it is still open. */
+const closedWithin = <A>(closed: Promise<A>) =>
+	Promise.race([
+		closed,
+		new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1_000)),
 	]);
 
 const GROUPS_CHANGED = { code: 4001, reason: "Your groups changed." };
@@ -144,18 +185,79 @@ describe("a workspace's groups", () => {
 		expect(await groupsOf(space, "bo")).toEqual([]);
 	});
 
-	it("lists the groups by name, and names the ids it has no group for", async () => {
+	it("takes a person's id of 1 to 256 characters, and refuses anything else as a fault", async () => {
+		const space = crypto.randomUUID();
+		const owner = callerFor("owner", space);
+		const group = await made(owner, "Backend");
+		const longest = "x".repeat(256);
+		expect((await fill(owner, group.id, ["a", longest])).members).toEqual(["a", longest]);
+		// The edge refuses these before the core hears of them; a store reads them as a fault.
+		for (const members of [[""], ["x".repeat(257)]]) {
+			const setting = async () => core().Groups_setMembers(owner, { id: group.id, members });
+			await expect(setting()).rejects.toThrow(/can't read its arguments/);
+		}
+		expect((await core().Groups_list(owner, {})).body.groups[0]?.members).toEqual(["a", longest]);
+	});
+
+	it("lists the groups by name, then by id, whatever order they were made in and their ids sort in", async () => {
+		const space = crypto.randomUUID();
+		// Ids that sort against the names, drawn in an order that is neither.
+		const ids = ["dddddddddd", "cccccccccc", "bbbbbbbbbb", "aaaaaaaaaa"];
+		let drawn = 0;
+		await inGroups(
+			space,
+			(groups) => Effect.forEach(["Alpha", "Beta", "Beta", "Gamma"], (name) => groups.create(name)),
+			() => ids[drawn++] ?? newGroupId(),
+		);
+		const listed = await core().Groups_list(callerFor("owner", space), {});
+		expect(listed.body.groups.map(({ id, name }) => [name, id])).toEqual([
+			["Alpha", "dddddddddd"],
+			["Beta", "bbbbbbbbbb"],
+			["Beta", "cccccccccc"],
+			["Gamma", "aaaaaaaaaa"],
+		]);
+	});
+
+	it("draws another id for a new group whose first draw is taken, and stops after eight", async () => {
+		const space = crypto.randomUUID();
+		const owner = callerFor("owner", space);
+		const taken = await made(owner, "Taken");
+		const drawn: string[] = [];
+		const kept = await inGroups(
+			space,
+			(groups) => groups.create("Second"),
+			() => {
+				drawn.push(drawn.length === 0 ? taken.id : "fresh00001");
+				return drawn.at(-1) ?? "";
+			},
+		);
+		expect(drawn).toEqual([taken.id, "fresh00001"]);
+		expect(kept).toEqual({ id: "fresh00001", name: "Second", members: [] });
+		// The group whose id was drawn first keeps its name.
+		expect((await core().Groups_list(owner, {})).body.groups).toEqual([
+			kept,
+			{ id: taken.id, name: "Taken", members: [] },
+		]);
+		let draws = 0;
+		await expect(
+			inGroups(
+				space,
+				(groups) => groups.create("Never"),
+				() => {
+					draws += 1;
+					return taken.id;
+				},
+			),
+		).rejects.toThrow("No id drawn for a new group was free, in 8 draws.");
+		expect(draws).toBe(8);
+	});
+
+	it("names the ids it has no group for, each once", async () => {
 		const space = crypto.randomUUID();
 		const owner = callerFor("owner", space);
 		const design = await made(owner, "Design");
 		const backend = await made(owner, "Backend");
 		const platform = await made(owner, "Platform");
-		const listed = await core().Groups_list(owner, {});
-		expect(listed.body.groups.map((group) => group.name)).toEqual([
-			"Backend",
-			"Design",
-			"Platform",
-		]);
 		// As an audience will be checked: each id the workspace lacks, once, in the order given.
 		const unknown = await Effect.runPromise(
 			spaceClientFor(space).unknownGroups([platform.id, "gone", design.id, "gone", "never"]),
@@ -199,7 +301,7 @@ describe("a workspace's groups", () => {
 		expect((await core().Groups_remove(admin, { id: group.id })).status).toBe(204);
 	});
 
-	it("opens a workspace socket with its reader's own groups, whatever the ticket's caller held", async () => {
+	it("opens a workspace socket with the groups its reader is in as it opens, not as its ticket was issued", async () => {
 		const space = crypto.randomUUID();
 		const owner = callerFor("owner", space);
 		const [first, second, third] = await Promise.all(
@@ -207,15 +309,50 @@ describe("a workspace's groups", () => {
 		);
 		if (first === undefined || second === undefined || third === undefined) throw new Error();
 		await fill(owner, first.id, ["ada"]);
-		await fill(owner, second.id, ["ada", "bo"]);
 		await fill(owner, third.id, ["bo"]);
-		// The caller names no groups: the store finds hers.
-		const adas = await follow(callerFor("ada", space));
+		// The caller names no groups: the store finds hers when the socket opens.
+		const ticket = await ticketFor(callerFor("ada", space));
+		await fill(owner, first.id, []);
+		await fill(owner, second.id, ["ada", "bo"]);
+		const adas = await open(ticket);
 		const held = (await attachments(space)).find((attached) => attached.actor === "ada");
-		expect(held?.principals.toSorted()).toEqual(
-			[`g:${first.id}`, `g:${second.id}`, "u:ada", "w"].toSorted(),
-		);
+		expect(held?.principals.toSorted()).toEqual([`g:${second.id}`, "u:ada", "w"].toSorted());
 		adas.socket.close();
+	});
+
+	it("closes a workspace socket whose reader a membership change moved while it opened", async () => {
+		const space = crypto.randomUUID();
+		const stub = exports.ParkedSpace.getByName(space);
+		const envelope = (reader: string): CallEnvelope => ({
+			revision: REVISION,
+			reader: { id: reader, groups: [] },
+			store: { space },
+		});
+		const store = spaceClient(() => stub, envelope("owner"));
+		const group = await Effect.runPromise(store.createGroup("Backend"));
+		await Effect.runPromise(store.setMembers(group.id, ["bo"]));
+		const upgrade = async () => {
+			const { secret } = await Effect.runPromise(store.issueTicket("bo"));
+			return listened(
+				await stub.fetch(
+					new Request(`http://space/events?ticket=${encodeURIComponent(secret)}`, {
+						headers: { Upgrade: "websocket" },
+					}),
+				),
+			);
+		};
+		// Bo is taken out once his accept has read his groups and before it holds his socket.
+		await runInDurableObject(stub, (instance) => {
+			instance.meanwhile = () => instance.call("setMembers", [group.id, []], envelope("owner"));
+		});
+		const bos = await upgrade();
+		expect(bos.frames).toMatchObject([{ type: "snapshot" }]);
+		expect(await closedWithin(bos.closed)).toEqual(GROUPS_CHANGED);
+		expect((await Effect.runPromise(store.listGroups()))[0]?.members).toEqual([]);
+		// One that opens with nothing moving under it stays open.
+		const again = await upgrade();
+		expect(await settledSoon(again.closed)).toBe(false);
+		again.socket.close();
 	});
 
 	it("closes the workspace sockets of the people a membership change moved", async () => {
@@ -256,7 +393,7 @@ describe("a workspace's groups", () => {
 		adas.socket.close();
 	});
 
-	it("accepts the socket of someone in a hundred groups", async () => {
+	it("keeps the socket of someone in a hundred groups within its attachment budget", async () => {
 		const space = crypto.randomUUID();
 		const owner = callerFor("owner", space);
 		// An id as long as a login's might be; a token gate's are under 32 characters.
@@ -266,6 +403,7 @@ describe("a workspace's groups", () => {
 		const theirs = await follow(callerFor(person, space));
 		const held = (await attachments(space)).find((attached) => attached.actor === person);
 		expect(held?.principals.filter((principal) => principal.startsWith("g:"))).toHaveLength(100);
+		// A budget, an eighth of the 16,384 bytes the platform allows an attachment.
 		expect(new TextEncoder().encode(JSON.stringify(held)).byteLength).toBeLessThanOrEqual(2_048);
 		theirs.socket.close();
 	});

@@ -105,8 +105,8 @@ export class GroupStore extends Context.Service<
 		readonly atCap: (people: readonly string[], cap: number) => Effect.Effect<readonly string[]>;
 	}
 >()("loopback/GroupStore") {
-	static readonly layer = Layer.effect(
-		GroupStore,
+	/** The store over a store's SQL, drawing each new group's id with `draw`. */
+	static readonly make = (draw: () => string) =>
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
 			const people = (rows: ReadonlyArray<{ readonly userId: string }>) =>
@@ -135,8 +135,8 @@ export class GroupStore extends Context.Service<
 				// An id another group has is drawn again: fifty bits make it rare, not impossible.
 				create: (name) =>
 					Effect.gen(function* () {
-						for (let draw = 0; draw < DRAWS; draw++) {
-							const id = newGroupId();
+						for (let drawn = 0; drawn < DRAWS; drawn++) {
+							const id = draw();
 							const kept = yield* sql`
 								INSERT INTO groups (id, name) VALUES (${id}, ${name})
 								ON CONFLICT (id) DO NOTHING
@@ -229,6 +229,7 @@ export class GroupStore extends Context.Service<
 								ORDER BY user_id
 							`.pipe(Effect.map(people), Effect.orDie),
 			});
-		}),
-	);
+		});
+
+	static readonly layer = Layer.effect(GroupStore, GroupStore.make(newGroupId));
 }

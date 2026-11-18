@@ -144,11 +144,18 @@ describe("the API", () => {
 			["/groups", json({ name: tooLong })],
 			[`/groups/${group.id}`, json({ name: tooLong }, "PUT")],
 			[`/groups/${group.id}/members`, json({ members: many }, "PUT")],
+			[`/groups/${group.id}/members`, json({ members: ["ada", ""] }, "PUT")],
+			[`/groups/${group.id}/members`, json({ members: ["x".repeat(257)] }, "PUT")],
 		] as const) {
 			const refused = await api(path, init);
 			expect(refused.status, `${init.method} ${path}`).toBe(400);
 			expect(await refused.json()).toMatchObject({ code: "request.invalid" });
 		}
+		// A person's id is 1 to 256 characters.
+		const longest = "x".repeat(256);
+		const atMost = await api(`/groups/${group.id}/members`, json({ members: [longest] }, "PUT"));
+		expect(atMost.status).toBe(200);
+		expect(await atMost.json()).toMatchObject({ members: [longest] });
 		const removed = await api(`/groups/${group.id}`, { method: "DELETE" });
 		expect(removed.status).toBe(204);
 		expect(await removed.text()).toBe("");

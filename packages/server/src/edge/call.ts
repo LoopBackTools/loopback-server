@@ -33,7 +33,7 @@ export interface EdgeCall {
 	/** The contract revision the request names it writes and reads: see `upgrades.ts`. */
 	readonly revision: number;
 	readonly inbox: Inbox;
-	/** Who the deployment's groups can hold. */
+	/** Who the deployment's groups can hold, in the workspace an access opens. */
 	readonly people: People;
 	readonly budgets: Budgets;
 	/**
