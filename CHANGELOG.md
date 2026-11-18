@@ -229,6 +229,27 @@ at revision 4 only. Started here:
 - `CoreRpc` gains `requestAction(caller, input, client, wait, mode)`, its arguments required in
   position as `askQuestion`'s are.
 - The tool list weighs 17,138 bytes with `request_action`, and its budget is 19,000.
+- `send_update` (`PUT /api/v1/agent/updates`, `UpdateInput`: `title`, `body?`, `content?`,
+  `project`) tells the person something that needs no answer. It opens an `update` ask
+  (`UpdateAsk`, its prompt `UpdatePrompt { title, body?, content? }`) and answers at once, never as
+  a task, even to a client that declares the Tasks extension: on MCP with
+  `Sent: update "T" (id).` alone, and over HTTP with `AgentReply`, its `reply` null and that line its
+  `message`. A retried call rejoins the update it sent, for an hour after. A refusal of new asks
+  refuses a new one, and lets one that rejoins its update through.
+- The person marks an update read with `Read { outcome: "read" }`, which closes it, and may dismiss
+  it. Nothing else fits one: `follow_up` on an update is refused with 422, and so is `read` on any
+  other kind of ask. Nothing goes back to the agent.
+- While it's unread the agent's `update_ask` changes it in place, its `title`, `body` or `content`
+  making its next version, still the person's to read, answered at once with
+  `Changed update "T" (id), now version N. Nothing comes back.` Once read or dismissed it is closed,
+  and a change is refused with 409 `ask.closed` and
+  `They've read that update. Send news in a new send_update.` `update_ask` takes `body` for an
+  update, and `title` and `content` for one as for a review; `blocking` isn't for updates.
+  `Revised` gains `RevisedUpdate`.
+- `CoreRpc` gains `sendUpdate(caller, input, client, mode)`: it takes no wait, since nothing comes
+  back, and its `client` and `mode` are required in position as the openings' are. Its outcome is
+  `done`, naming the update.
+- The tool list weighs 21,444 bytes with `send_update`, and its budget is 24,000.
 
 ### The shared edge
 
@@ -244,13 +265,13 @@ at revision 4 only. Started here:
   answered with the refusal's message, and a 2025-era client's cancel of a call is still passed on
   to the core (see the shared edge's cancels below).
 - A `Refusal` has a `kind`: `"all"`, which a refusal without one is, or `"new asks"`, which refuses
-  only a call that would open a new ask, through `ask_question`, `request_review` or
-  `request_action`, as tools or as their routes, and never answers them with a task. Those calls
-  reach the core asked only to continue, so a blocking call that rejoins its ask still waits for and
-  gets the reply; anything else opens nothing and is answered with the refusal, at its status on a
-  route. A review's next round is `update_ask`, which no refusal of new asks stops, and so is
-  another way to do an action. Every other tool, `tasks/*` and every other route are served, so a
-  conversation already started carries on.
+  only a call that would open a new ask, through `ask_question`, `request_review`,
+  `request_action` or `send_update`, as tools or as their routes, and never answers them with a
+  task. Those calls reach the core asked only to continue, so a blocking call that rejoins its ask
+  still waits for and gets the reply; anything else opens nothing and is answered with the refusal,
+  at its status on a route. A review's next round is `update_ask`, which no refusal of new asks
+  stops, and so are another way to do an action and a change to an update. Every other tool,
+  `tasks/*` and every other route are served, so a conversation already started carries on.
 - An admitted caller carries the verified token's `claims`.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from
   an upload address or event ticket, for which an adapter never makes or repairs a core. Only

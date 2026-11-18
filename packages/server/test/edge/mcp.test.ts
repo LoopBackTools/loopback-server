@@ -126,6 +126,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			"open_inbox",
 			"request_action",
 			"request_review",
+			"send_update",
 			"update_ask",
 		]);
 		expect(client.getInstructions()).toContain("ask_question");
@@ -158,7 +159,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			});
 			return server;
 		}, mode);
-		expect(expected).toHaveLength(7);
+		expect(expected).toHaveLength(8);
 		const client = await connectHere();
 		// The first listing may be the one that converts; the second is answered from what it kept.
 		expect((await client.listTools()).tools).toEqual(expected);
@@ -582,7 +583,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const client = await connectHere({
 			edge: deploy({ cores: (bound) => ({ of: () => rpcOf(bound.OLD_CORE) }) }),
 		});
-		expect((await client.listTools()).tools).toHaveLength(7);
+		expect((await client.listTools()).tools).toHaveLength(8);
 		// A call that needs no core is answered as ever.
 		const inbox = await client.callTool({ name: "open_inbox", arguments: {} });
 		expect(inbox.structuredContent).toEqual({ url: `${ORIGIN}/w/default` });
@@ -696,7 +697,7 @@ describe("the tools' schemas", () => {
 					outputs.add(config.outputSchema as StandardSchemaWithJSON);
 				}
 			}
-			expect(inputs.size).toBe(7);
+			expect(inputs.size).toBe(8);
 			expect(outputs.size).toBeGreaterThan(0);
 			const conversions = [...inputs].map((schema) =>
 				vi.spyOn(schema["~standard"].jsonSchema, "input"),

@@ -1,0 +1,412 @@
+import type { Ask, Reply, UpdateInput } from "@loopbacktools/contract";
+import { describe, expect, it } from "vitest";
+import { AGENT_OPERATIONS, type AgentCaller } from "../../src/edge/agent.ts";
+import type { AskOutcome, Caller, CoreRpc, Wait } from "../../src/rpc.ts";
+import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
+
+/**
+ * Updates: something the person would want to know that needs no answer, through the binding as an
+ * edge reaches the core. `send_update` opens one and answers at once, and nothing comes back. The
+ * agent changes it in place with `update_ask` while it's unread; once the person has read it, or
+ * dismissed it, it's closed, and news goes in a new update. See docs/agent-tools.md, "The tools" and
+ * "Threads, turns and rounds".
+ */
+
+const callerIn = (space: string): Caller => callerFor("owner", space);
+
+/** A wait as a blocking edge passes it, alive every 200 ms. */
+const waiting = (budgetMs = 10_000): Wait => ({
+	budgetMs,
+	keepAliveMs: 200,
+	progress: async () => {},
+});
+
+const deployed: UpdateInput = {
+	title: "Deployed to staging",
+	body: "All checks passed. Production goes out at 3pm.",
+	project: "loopback",
+};
+
+/** What a closed update's next `update_ask` is told. */
+const READ_ALREADY = "They've read that update. Send news in a new send_update.";
+
+const answer = (caller: Caller, askId: string, given: Reply) =>
+	core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
+
+const reply = async (caller: Caller, askId: string, given: Reply) => {
+	const replied = await answer(caller, askId, given);
+	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
+	return replied.body;
+};
+
+const read = async (caller: Caller, askId: string): Promise<Ask> => {
+	const found = await core().Asks_read(caller, { id: askId, owner: "owner" });
+	if (found.status !== 200) throw new Error(JSON.stringify(found));
+	return found.body;
+};
+
+/** An outcome that must be done at once: an update sent, or a move that brings no reply. */
+const done = async (outcome: Promise<AskOutcome>) => {
+	const settled = await outcome;
+	if (settled.outcome !== "done") throw new Error(JSON.stringify(settled));
+	return settled;
+};
+
+/** An update sent in a space of its own. */
+const sent = async (input: UpdateInput = deployed, caller = callerIn(crypto.randomUUID())) => {
+	const outcome = await done(core().sendUpdate(caller, input, undefined, undefined));
+	return { caller, ...outcome };
+};
+
+/** Every ask in the caller's space, open or recently closed, by id. */
+const asksIn = async (caller: Caller) => {
+	const { body } = await core().Snapshots_read(caller, {});
+	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
+};
+
+const invalid = (message: string) =>
+	({ outcome: "refused", status: 422, code: "content.invalid", message }) as const;
+
+const replyInvalid = (message: string) =>
+	({ status: 422, body: { code: "reply.invalid", message } }) as const;
+
+describe("an update", () => {
+	it("is sent at once, saying so in one line, and opens as version 1 for the person to read", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const content = [{ type: "markdown" as const, text: "- api: green\n- web: green" }];
+		const outcome = await core().sendUpdate(
+			caller,
+			{ ...deployed, content },
+			"claude-code 2.1.0",
+			undefined,
+		);
+		if (outcome.outcome !== "done") throw new Error(JSON.stringify(outcome));
+		expect(outcome).toEqual({
+			outcome: "done",
+			askId: outcome.askId,
+			kind: "update",
+			client: "claude-code 2.1.0",
+			message: `Sent: update "Deployed to staging" (${outcome.askId}).`,
+		});
+		const ask = await read(caller, outcome.askId);
+		expect(ask).toMatchObject({
+			kind: "update",
+			status: "awaiting_human",
+			version: 1,
+			waiting: false,
+			project: "loopback",
+			prompt: { title: deployed.title, body: deployed.body, content },
+			thread: [],
+		});
+		expect(ask).not.toHaveProperty("blocking");
+	});
+
+	it("is sent with its title alone", async () => {
+		const { caller, askId } = await sent({ title: "Finished the migration", project: "loopback" });
+		expect((await read(caller, askId)).prompt).toEqual({ title: "Finished the migration" });
+	});
+
+	it("is closed by being read", async () => {
+		const { caller, askId } = await sent();
+		expect(await reply(caller, askId, { outcome: "read" })).toMatchObject({
+			status: "closed",
+			closedAt: expect.any(String),
+			thread: [{ author: "human", reply: { outcome: "read" } }],
+		});
+	});
+
+	it("is closed by being dismissed", async () => {
+		const { caller, askId } = await sent();
+		expect(await reply(caller, askId, { outcome: "dismissed" })).toMatchObject({
+			status: "closed",
+		});
+	});
+
+	it("is changed in place while it's unread: its next version, still the person's to read, answered at once", async () => {
+		const { caller, askId } = await sent();
+		const title = "Deployed to production";
+		const body = "Went out at 3pm. Nothing to do.";
+		expect(await core().updateAsk(caller, { askId, title, body }, waiting(600_000))).toEqual({
+			outcome: "done",
+			askId,
+			kind: "update",
+			message: `Changed update "Deployed to production" (${askId}), now version 2. Nothing comes back.`,
+		});
+		const ask = await read(caller, askId);
+		expect(ask).toMatchObject({
+			kind: "update",
+			status: "awaiting_human",
+			version: 2,
+			prompt: { title, body },
+		});
+		expect(ask.thread).toEqual([
+			{
+				author: "agent",
+				replaced: {
+					kind: "update",
+					version: 1,
+					prompt: { title: deployed.title, body: deployed.body },
+				},
+				at: expect.any(String),
+			},
+		]);
+
+		// Its content too, as its third version, keeping the title and body it has.
+		const content = [{ type: "markdown" as const, text: "Build 4127." }];
+		await done(core().updateAsk(caller, { askId, content }, undefined));
+		expect(await read(caller, askId)).toMatchObject({
+			status: "awaiting_human",
+			version: 3,
+			prompt: { title, body, content },
+		});
+	});
+
+	it("refuses a change once read, telling the agent to send news in a new update", async () => {
+		const { caller, askId } = await sent();
+		await reply(caller, askId, { outcome: "read" });
+		expect(await core().updateAsk(caller, { askId, title: "Deployed again" }, undefined)).toEqual({
+			outcome: "refused",
+			status: 409,
+			code: "ask.closed",
+			message: READ_ALREADY,
+		});
+		expect(await read(caller, askId)).toMatchObject({
+			version: 1,
+			prompt: { title: deployed.title },
+		});
+	});
+
+	it("refuses a change once dismissed, as once read", async () => {
+		const { caller, askId } = await sent();
+		await reply(caller, askId, { outcome: "dismissed" });
+		expect(await core().updateAsk(caller, { askId, body: "More." }, undefined)).toEqual({
+			outcome: "refused",
+			status: 409,
+			code: "ask.closed",
+			message: READ_ALREADY,
+		});
+	});
+
+	it("rejoins a retried change made before it was read, answering what the change did", async () => {
+		const { caller, askId } = await sent();
+		const move = { askId, title: "Deployed to production" };
+		const changed = await done(core().updateAsk(caller, move, undefined));
+		await reply(caller, askId, { outcome: "read" });
+		expect(await core().updateAsk(caller, move, undefined)).toEqual(changed);
+		expect(await read(caller, askId)).toMatchObject({ status: "closed", version: 2 });
+	});
+
+	it("refuses a field for another kind of ask, and an update's fields on another kind", async () => {
+		const { caller, askId } = await sent();
+		expect(await core().updateAsk(caller, { askId, steps: "Click it." }, undefined)).toEqual(
+			invalid('"steps" is for actions, and this ask is an update.'),
+		);
+		expect(await core().updateAsk(caller, { askId, blocking: "Release" }, undefined)).toEqual(
+			invalid('"blocking" is for questions, reviews and actions, and this ask is an update.'),
+		);
+		expect(await core().updateAsk(caller, { askId, summary: "Hm." }, undefined)).toEqual(
+			invalid('"summary" is for reviews, and this ask is an update.'),
+		);
+
+		const question = await core().askQuestion(
+			caller,
+			{ questions: [{ question: "Ship it?" }], project: "loopback" },
+			undefined,
+			undefined,
+			undefined,
+		);
+		if (question.outcome !== "started") throw new Error(JSON.stringify(question));
+		expect(
+			await core().updateAsk(caller, { askId: question.askId, body: "More." }, undefined),
+		).toEqual(invalid('"body" is for updates, and this ask is a question.'));
+	});
+
+	it("is closed by the agent, as any open ask is", async () => {
+		const { caller, askId } = await sent();
+		expect(await core().closeAsk(caller, { askId, reason: "Superseded." })).toEqual({
+			outcome: "done",
+			askId,
+			kind: "update",
+			message: `Closed update "Deployed to staging" (${askId}).`,
+		});
+		expect(await read(caller, askId)).toMatchObject({ status: "closed" });
+	});
+
+	it("rejoins the update a retried call sent, opening no second one", async () => {
+		const first = await sent();
+		const again = await done(core().sendUpdate(first.caller, deployed, undefined, undefined));
+		expect(again).toEqual({
+			outcome: "done",
+			askId: first.askId,
+			kind: "update",
+			message: first.message,
+		});
+		expect(await asksIn(first.caller)).toEqual([first.askId]);
+	});
+
+	it("refuses content naming an upload the space doesn't hold, opening nothing", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const refused = await core().sendUpdate(
+			caller,
+			{ ...deployed, content: [{ type: "image", uploadId: "missing1" }] },
+			undefined,
+			undefined,
+		);
+		expect(refused).toMatchObject({ outcome: "refused", status: 422, code: "content.invalid" });
+		expect(await asksIn(caller)).toEqual([]);
+	});
+
+	it("refuses an update larger than an ask may be", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const refused = await core().sendUpdate(
+			caller,
+			{ ...deployed, body: "x".repeat(300 * 1024) },
+			undefined,
+			undefined,
+		);
+		expect(refused).toMatchObject({ outcome: "refused", status: 422, code: "content.invalid" });
+		expect(await asksIn(caller)).toEqual([]);
+	});
+});
+
+describe("the person's reply on an update", () => {
+	it("refuses answered on an update with 422, and every reply but read or dismissed", async () => {
+		const { caller, askId } = await sent();
+		expect(
+			await answer(caller, askId, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "Yes" }],
+			}),
+		).toEqual(replyInvalid('"answered" is a reply to a question, and this ask is an update.'));
+		expect(await answer(caller, askId, { outcome: "approved", version: 1 })).toEqual(
+			replyInvalid('"approved" is a reply to a review, and this ask is an update.'),
+		);
+		expect(await answer(caller, askId, { outcome: "done", version: 1 })).toEqual(
+			replyInvalid('"done" is a reply to an action, and this ask is an update.'),
+		);
+		expect(await answer(caller, askId, { outcome: "follow_up", question: "Why?" })).toEqual(
+			replyInvalid(
+				'"follow_up" is a reply to a question, a review or an action, and this ask is an update.',
+			),
+		);
+		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", thread: [] });
+	});
+
+	it("refuses read on any other kind of ask", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const question = await core().askQuestion(
+			caller,
+			{ questions: [{ question: "Ship it?" }], project: "loopback" },
+			undefined,
+			undefined,
+			undefined,
+		);
+		if (question.outcome !== "started") throw new Error(JSON.stringify(question));
+		expect(await answer(caller, question.askId, { outcome: "read" })).toEqual(
+			replyInvalid('"read" is a reply to an update, and this ask is a question.'),
+		);
+	});
+
+	it("refuses reading it twice, as any reply on a closed ask", async () => {
+		const { caller, askId } = await sent();
+		await reply(caller, askId, { outcome: "read" });
+		expect(await answer(caller, askId, { outcome: "read" })).toMatchObject({
+			status: 409,
+			body: { code: "ask.closed" },
+		});
+	});
+});
+
+/** An edge's agent call over the binding, through `surface`. */
+const agentCaller = (caller: Caller, surface: "mcp" | "http" = "mcp"): AgentCaller => ({
+	surface,
+	access: { workspace: "default", space: caller.space, actor: caller.actor, role: caller.role },
+	caller,
+	core: async () => core() as unknown as CoreRpc,
+	origin: "https://loopback.test",
+	inbox: { home: (origin) => origin, url: ({ origin }) => origin },
+	wait: waiting(300),
+	failed: (error) => {
+		throw error;
+	},
+});
+
+/** The same, refused new asks, as a deployment past its limit is. */
+const refusedNewAsks = (caller: Caller): AgentCaller => ({
+	...agentCaller(caller),
+	refuseNewAsk: () => {
+		throw new Error("Subscribe to ask for more.");
+	},
+});
+
+describe("send_update through the edge", () => {
+	it("answers an MCP client with its line alone, and HTTP with the reply's JSON, its reply null", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const text = await AGENT_OPERATIONS.send_update(agentCaller(caller, "mcp"), deployed);
+		const [askId] = await asksIn(caller);
+		expect(text).toEqual({
+			status: 200,
+			contentType: "text/plain",
+			body: `Sent: update "Deployed to staging" (${askId}).`,
+		});
+		const other = callerIn(crypto.randomUUID());
+		const json = await AGENT_OPERATIONS.send_update(agentCaller(other, "http"), deployed);
+		const [otherId] = await asksIn(other);
+		expect(json).toEqual({
+			status: 200,
+			contentType: "application/json",
+			body: {
+				askId: otherId,
+				reply: null,
+				message: `Sent: update "Deployed to staging" (${otherId}).`,
+			},
+		});
+	});
+
+	it("answers content the space refuses with 422", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		expect(
+			await AGENT_OPERATIONS.send_update(agentCaller(caller), {
+				...deployed,
+				content: [{ type: "image", uploadId: "missing1" }],
+			}),
+		).toMatchObject({ status: 422, body: { code: "content.invalid" } });
+	});
+});
+
+describe("send_update for a caller refused new asks", () => {
+	it("opens nothing, and is answered with the refusal", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await expect(AGENT_OPERATIONS.send_update(refusedNewAsks(caller), deployed)).rejects.toThrow(
+			"Subscribe to ask for more.",
+		);
+		expect(await asksIn(caller)).toEqual([]);
+		expect(await core().sendUpdate(caller, deployed, undefined, "continue")).toEqual({
+			outcome: "not_opened",
+		});
+		expect(await asksIn(caller)).toEqual([]);
+	});
+
+	it("still rejoins the update a retried call sent", async () => {
+		const { caller, askId } = await sent();
+		expect(await AGENT_OPERATIONS.send_update(refusedNewAsks(caller), deployed)).toEqual({
+			status: 200,
+			contentType: "text/plain",
+			body: `Sent: update "Deployed to staging" (${askId}).`,
+		});
+		expect(await asksIn(caller)).toEqual([askId]);
+	});
+
+	it("still lets the agent change an update it sent, as update_ask", async () => {
+		const { caller, askId } = await sent();
+		expect(
+			await AGENT_OPERATIONS.update_ask(refusedNewAsks(caller), { askId, body: "Rolled back." }),
+		).toEqual({
+			status: 200,
+			contentType: "text/plain",
+			body: `Changed update "Deployed to staging" (${askId}), now version 2. Nothing comes back.`,
+		});
+	});
+});

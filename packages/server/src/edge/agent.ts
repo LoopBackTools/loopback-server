@@ -49,8 +49,8 @@ const unexpected = (outcome: AskOutcome): never => {
 
 /**
  * What a call that waited for the person answers: their reply, or no reply yet, and what it says for
- * the agent; or what a move that brings no reply did. On MCP that text is the whole answer; over
- * HTTP it is the `message` beside the reply, `null` when there is none.
+ * the agent; or what a move that brings no reply did, an update sent among them. On MCP that text is
+ * the whole answer; over HTTP it is the `message` beside the reply, `null` when there is none.
  */
 const waited = (
 	agent: AgentCaller,
@@ -79,6 +79,25 @@ const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 			return { status: 422, body: { code: outcome.code, message: outcome.message } } as const;
 		case "started":
 		case "done":
+		case "not_opened":
+			return unexpected(outcome);
+	}
+};
+
+/**
+ * A sent update, answered as the contract declares: at once, saying it was sent, since nothing comes
+ * back. Its content is all the space can refuse.
+ */
+const sent = (agent: AgentCaller, outcome: AskOutcome) => {
+	switch (outcome.outcome) {
+		case "done":
+			return waited(agent, outcome);
+		case "refused":
+			if (outcome.status !== 422) return unexpected(outcome);
+			return { status: 422, body: { code: outcome.code, message: outcome.message } } as const;
+		case "started":
+		case "replied":
+		case "waiting":
 		case "not_opened":
 			return unexpected(outcome);
 	}
@@ -162,23 +181,25 @@ const attempt = async <A>(agent: AgentCaller, work: (core: CoreRpc) => Promise<A
 };
 
 /**
- * Opens an ask with `open`, answered as the contract declares. For a caller refused new asks the
- * core is asked only to continue: a call that rejoins its ask is served as ever, waits included, and
- * one that would open a new ask opens nothing and is answered with the refusal. A review's next
- * round is `update_ask`, which no refusal of new asks stops, and so is another way to do an action
- * the person can't. That answer is given outside `attempt`, so it is never a failure.
+ * Opens an ask with `open`, answered as the contract declares by `answered`. For a caller refused
+ * new asks the core is asked only to continue: a call that rejoins its ask is served as ever, waits
+ * included, and one that would open a new ask opens nothing and is answered with the refusal. A
+ * review's next round is `update_ask`, which no refusal of new asks stops, and so are another way to
+ * do an action the person can't and a change to an update. That answer is given outside `attempt`,
+ * so it is never a failure.
  */
-const opening = async (
+const opening = async <A extends object>(
 	agent: AgentCaller,
 	open: (core: CoreRpc, mode: OpenMode | undefined) => Promise<AskOutcome>,
-) => {
+	answered: (agent: AgentCaller, outcome: AskOutcome) => A,
+): Promise<A> => {
 	const refuse = agent.refuseNewAsk;
 	if (refuse === undefined) {
-		return attempt(agent, async (core) => opened(agent, await open(core, undefined)));
+		return attempt(agent, async (core) => answered(agent, await open(core, undefined)));
 	}
 	const answer = await attempt(agent, async (core) => {
 		const outcome = await open(core, "continue");
-		return outcome.outcome === "not_opened" ? undefined : opened(agent, outcome);
+		return outcome.outcome === "not_opened" ? undefined : answered(agent, outcome);
 	});
 	return answer ?? refuse();
 };
@@ -191,17 +212,26 @@ const opening = async (
  */
 export const AGENT_OPERATIONS = {
 	ask_question: (agent, input) =>
-		opening(agent, (core, mode) =>
-			core.askQuestion(agent.caller, input, agent.client, agent.wait, mode),
+		opening(
+			agent,
+			(core, mode) => core.askQuestion(agent.caller, input, agent.client, agent.wait, mode),
+			opened,
 		),
 	request_review: (agent, input) =>
-		opening(agent, (core, mode) =>
-			core.requestReview(agent.caller, input, agent.client, agent.wait, mode),
+		opening(
+			agent,
+			(core, mode) => core.requestReview(agent.caller, input, agent.client, agent.wait, mode),
+			opened,
 		),
 	request_action: (agent, input) =>
-		opening(agent, (core, mode) =>
-			core.requestAction(agent.caller, input, agent.client, agent.wait, mode),
+		opening(
+			agent,
+			(core, mode) => core.requestAction(agent.caller, input, agent.client, agent.wait, mode),
+			opened,
 		),
+	// Nothing comes back from an update, so it is answered at once, with no wait.
+	send_update: (agent, input) =>
+		opening(agent, (core, mode) => core.sendUpdate(agent.caller, input, agent.client, mode), sent),
 	update_ask: (agent, input) =>
 		attempt(agent, async (core) =>
 			moved(agent, await core.updateAsk(agent.caller, input, agent.wait)),

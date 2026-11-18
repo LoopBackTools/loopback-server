@@ -6,10 +6,11 @@ import type {
 	QuestionInput,
 	ReviewInput,
 	UpdateAskInput,
+	UpdateInput,
 } from "@loopbacktools/contract";
 import { Data, Effect, Option } from "effect";
 import { type OpenMode, sha256 } from "./domain/ask.ts";
-import type { AskNotFound, ContentInvalid, NotOpened } from "./domain/errors.ts";
+import type { AskClosed, AskNotFound, ContentInvalid, NotOpened } from "./domain/errors.ts";
 import { POLL_INTERVALS, type PollIntervals, pollEvery } from "./domain/polling.ts";
 import type {
 	AskNamed,
@@ -26,6 +27,7 @@ import {
 	describeChange,
 	describeClose,
 	describeReply,
+	describeSent,
 	noReplyYet,
 	type Tool,
 	WAITING_FOR_THE_PERSON,
@@ -391,11 +393,51 @@ export const requestAction = (
 		wait,
 	);
 
+/**
+ * Tells the person something that needs no answer: opens an update, or rejoins the one a retried call
+ * sent, and answers at once, saying it was sent. Nothing comes back, so there is nothing to wait for
+ * or follow. A call that may only continue, and would have sent a new update, answers that it opened
+ * nothing.
+ */
+export const sendUpdate = (
+	caller: Caller,
+	input: UpdateInput,
+	client: string | undefined,
+	mode?: OpenMode,
+) =>
+	Effect.gen(function* () {
+		const space = yield* spaceOf(caller);
+		const ask = yield* space.open({
+			kind: "update",
+			input,
+			...raisedBy(caller, client),
+			...(mode === undefined ? {} : { mode }),
+		});
+		const sent: AskOutcome = { outcome: "done", ...aboutOf(ask), message: describeSent(ask) };
+		return sent;
+	}).pipe(
+		Effect.catchTags({
+			ContentInvalid: invalid,
+			NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+		}),
+	);
+
 /** The refusal of a move on an ask that is closed: what's left to settle needs a new ask. */
 const closedAsk = () =>
 	Effect.succeed(
 		refused(409, "ask.closed", "That ask is closed. Open a new ask for anything still to settle."),
 	);
+
+/**
+ * The refusal of a change to an ask that is closed. An update is closed once the person has read it,
+ * or dismissed it, and news goes in a new one.
+ */
+const closedForChange = (closed: AskClosed) =>
+	closed.kind === "update"
+		? Effect.succeed(
+				refused(409, "ask.closed", "They've read that update. Send news in a new send_update."),
+			)
+		: closedAsk();
 
 /** The refusal of a move on an ask the caller's space doesn't hold. */
 const noAsk = (askId: string) => Effect.succeed(refused(404, "not_found", `No ask "${askId}".`));
@@ -423,7 +465,7 @@ export const updateAsk = (caller: Caller, input: UpdateAskInput, wait: Wait | un
 	}).pipe(
 		Effect.catchTags({
 			AskNotFound: () => noAsk(input.askId),
-			AskClosed: closedAsk,
+			AskClosed: closedForChange,
 			ContentInvalid: invalid,
 		}),
 	);

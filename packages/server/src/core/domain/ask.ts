@@ -20,6 +20,8 @@ import {
 	type ReviewInput,
 	type ReviewPrompt,
 	type UpdateAskInput,
+	type UpdateInput,
+	type UpdatePrompt,
 	verdictProblem,
 } from "@loopbacktools/contract";
 import { Effect } from "effect";
@@ -31,6 +33,7 @@ export type AskRecord = AskHead &
 		| { readonly kind: "question"; readonly prompt: QuestionPrompt }
 		| { readonly kind: "review"; readonly prompt: ReviewPrompt }
 		| { readonly kind: "action"; readonly prompt: ActionPrompt }
+		| { readonly kind: "update"; readonly prompt: UpdatePrompt }
 	);
 
 interface AskHead {
@@ -174,11 +177,21 @@ export const actionPrompt = (input: Pick<ActionInput, "title" | "steps">): Actio
 	...(input.steps === undefined ? {} : { steps: input.steps }),
 });
 
+/** An update as it is sent, or as a move changes it: its line, and its body and content when given. */
+export const updatePrompt = (
+	input: Pick<UpdateInput, "title" | "body" | "content">,
+): UpdatePrompt => ({
+	title: input.title,
+	...(input.body === undefined ? {} : { body: input.body }),
+	...(input.content === undefined ? {} : { content: input.content }),
+});
+
 /** What an ask shows, by its kind: what a move on it may change. */
 export type Shown =
 	| { readonly kind: "question"; readonly prompt: QuestionPrompt }
 	| { readonly kind: "review"; readonly prompt: ReviewPrompt }
-	| { readonly kind: "action"; readonly prompt: ActionPrompt };
+	| { readonly kind: "action"; readonly prompt: ActionPrompt }
+	| { readonly kind: "update"; readonly prompt: UpdatePrompt };
 
 /**
  * The kinds of ask each field of a move is for. Every field but the ask's id and the message is
@@ -187,10 +200,11 @@ export type Shown =
 const FIELD_KINDS = {
 	questions: ["question"],
 	context: ["question"],
-	title: ["review", "action"],
+	title: ["review", "action", "update"],
 	summary: ["review"],
-	content: ["review"],
+	content: ["review", "update"],
 	steps: ["action"],
+	body: ["update"],
 	blocking: ["question", "review", "action"],
 	notes: ["review"],
 } as const satisfies Readonly<
@@ -265,6 +279,18 @@ export const shownAfter = (
 				}),
 			});
 		}
+		case "update": {
+			const body = input.body ?? shown.prompt.body;
+			const content = input.content ?? shown.prompt.content;
+			return Effect.succeed({
+				kind: "update",
+				prompt: updatePrompt({
+					title: input.title ?? shown.prompt.title,
+					...(body === undefined ? {} : { body }),
+					...(content === undefined ? {} : { content }),
+				}),
+			});
+		}
 	}
 };
 
@@ -283,6 +309,9 @@ export const withShown = (record: AskRecord, shown: Shown): AskRecord => {
 	if (record.kind === "action" && shown.kind === "action") {
 		return { ...record, prompt: shown.prompt };
 	}
+	if (record.kind === "update" && shown.kind === "update") {
+		return { ...record, prompt: shown.prompt };
+	}
 	return record;
 };
 
@@ -295,6 +324,8 @@ export const replacedOf = (shown: Shown, version: number): Revised => {
 			return { kind: "review", version, prompt: shown.prompt };
 		case "action":
 			return { kind: "action", version, prompt: shown.prompt };
+		case "update":
+			return { kind: "update", version, prompt: shown.prompt };
 	}
 };
 
@@ -377,12 +408,14 @@ export const toAsk = (
 			return { kind: "review", prompt: record.prompt, ...common };
 		case "action":
 			return { kind: "action", prompt: record.prompt, ...common };
+		case "update":
+			return { kind: "update", prompt: record.prompt, ...common };
 	}
 };
 
 /**
  * Where an ask stands once a reply lands: open for the agent after a follow-up, a request for
- * changes or a can't, closed otherwise.
+ * changes or a can't, closed otherwise, as an update is once read.
  */
 export const statusAfter = (reply: Reply): AskStatus =>
 	reply.outcome === "follow_up" ||
@@ -434,23 +467,36 @@ const answersProblem = (
  * Whether a person may make this reply now. The rules the contract cannot state as a schema:
  * whose turn it is, which outcomes fit which kind, that an answer, a verdict, a done or a can't is to
  * the version the ask is at, that answers fit every question, that a verdict's notes fit what that
- * version shows and its replies the notes the review has, and that a can't says why. Any ask may be
- * dismissed even while the agent owes a move, so one whose agent has gone never stays open for good.
+ * version shows and its replies the notes the review has, and that a can't says why. An update takes
+ * only `read` and `dismissed`: nothing goes back to the agent, so there is nothing to ask back on.
+ * Any ask may be dismissed even while the agent owes a move, so one whose agent has gone never stays
+ * open for good.
  */
 export const checkReply = (
 	record: AskRecord,
 	thread: readonly Entry[],
 	reply: Reply,
 ): Effect.Effect<void, AskClosed | NotYourTurn | AskChanged | ReplyInvalid> => {
-	if (record.status === "closed") return Effect.fail(new AskClosed({ askId: record.id }));
+	if (record.status === "closed") {
+		return Effect.fail(new AskClosed({ askId: record.id, kind: record.kind }));
+	}
 	if (record.status === "awaiting_agent" && reply.outcome !== "dismissed") {
 		return Effect.fail(new NotYourTurn({ askId: record.id, turn: "agent" }));
 	}
 	const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
 	switch (reply.outcome) {
 		case "dismissed":
-		case "follow_up":
 			return Effect.void;
+		case "follow_up":
+			return record.kind === "update"
+				? invalid(
+						'"follow_up" is a reply to a question, a review or an action, and this ask is an update.',
+					)
+				: Effect.void;
+		case "read":
+			return record.kind === "update"
+				? Effect.void
+				: invalid(`"read" is a reply to an update, and this ask is ${aKind(record.kind)}.`);
 		case "approved":
 		case "changes_requested": {
 			if (record.kind !== "review") {

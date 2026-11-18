@@ -511,7 +511,7 @@ describe("a move that doesn't fit", () => {
 				askId,
 				content: [{ type: "markdown", text: "Not a question's." }],
 			}),
-		).toEqual(invalid('"content" is for reviews, and this ask is a question.'));
+		).toEqual(invalid('"content" is for reviews and updates, and this ask is a question.'));
 		const review = await started(
 			core().requestReview(caller, tagline, undefined, undefined, undefined),
 		);

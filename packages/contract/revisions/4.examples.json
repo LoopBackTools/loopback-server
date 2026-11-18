@@ -405,6 +405,49 @@
 			"closedAt": "2026-11-18T14:05:00.000Z"
 		},
 		{
+			"kind": "update",
+			"id": "u5d2kq7a",
+			"status": "closed",
+			"version": 2,
+			"waiting": false,
+			"project": "loopback",
+			"client": "claude-code",
+			"prompt": {
+				"title": "Migrating the sessions table",
+				"body": "Copied all 4M rows. Reads switch over next; nothing to do.",
+				"content": [
+					{
+						"type": "markdown",
+						"text": "- copied: 4,000,000\n- skipped: 0"
+					}
+				]
+			},
+			"thread": [
+				{
+					"author": "agent",
+					"replaced": {
+						"kind": "update",
+						"version": 1,
+						"prompt": {
+							"title": "Migrating the sessions table",
+							"body": "Copying rows: 1.2M of 4M."
+						}
+					},
+					"at": "2026-11-18T15:20:00.000Z"
+				},
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "read"
+					},
+					"at": "2026-11-18T15:31:00.000Z"
+				}
+			],
+			"createdAt": "2026-11-18T15:00:00.000Z",
+			"updatedAt": "2026-11-18T15:31:00.000Z",
+			"closedAt": "2026-11-18T15:31:00.000Z"
+		},
+		{
 			"kind": "question",
 			"id": "ask_q2",
 			"status": "awaiting_human",
@@ -810,6 +853,16 @@
 				"note": "item Stripe test"
 			},
 			"message": "Done: action \"Add STRIPE_KEY to your Personal vault\" (a7p2ldqx). They wrote: \"item Stripe test\"."
+		},
+		{
+			"askId": "u5d2kq7a",
+			"reply": null,
+			"message": "Sent: update \"Migrating the sessions table\" (u5d2kq7a)."
+		},
+		{
+			"askId": "u5d2kq7a",
+			"reply": null,
+			"message": "Changed update \"Migrating the sessions table\" (u5d2kq7a), now version 2. Nothing comes back."
 		}
 	],
 	"UploadTicket": [

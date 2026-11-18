@@ -7,10 +7,17 @@ import type {
 	QuestionAsk,
 	Reply,
 	ReviewAsk,
+	UpdateAsk,
 } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import frozen from "../../../contract/revisions/4.examples.json" with { type: "json" };
-import { describeReply, noReplyYet, shorten } from "../../src/core/replies.ts";
+import {
+	describeChange,
+	describeReply,
+	describeSent,
+	noReplyYet,
+	shorten,
+} from "../../src/core/replies.ts";
 
 /**
  * What an agent is told when the person replies: one header line, only what is new, and one `Next:`
@@ -53,6 +60,14 @@ const action = (
 	kind: "action",
 	id: "a7p2ldqx",
 	prompt: { title, steps: "Open the vault, then add an item." },
+	thread: [...thread],
+	...common,
+});
+
+const update = (thread: readonly Entry[], title = "Migrating the sessions table"): UpdateAsk => ({
+	kind: "update",
+	id: "u5d2kq7a",
+	prompt: { title, body: "Copying rows: 1.2M of 4M." },
 	thread: [...thread],
 	...common,
 });
@@ -314,6 +329,21 @@ describe("describeReply", () => {
 		);
 	});
 
+	it("says an update was read, though no agent waits to hear it", () => {
+		expect(last(update([human({ outcome: "read" })]))).toBe(
+			'Read: update "Migrating the sessions table" (u5d2kq7a).',
+		);
+	});
+
+	it("says of the frozen revision 4 update, sent, changed and read, what its examples say", () => {
+		const frozenUpdate = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "u5d2kq7a");
+		const told = frozen.AgentReply.filter((reply) => reply.askId === "u5d2kq7a");
+		if (frozenUpdate === undefined || told.length !== 2) throw new Error("No frozen example.");
+		expect([describeSent(frozenUpdate), describeChange(frozenUpdate, 1)]).toEqual(
+			told.map((reply) => reply.message),
+		);
+	});
+
 	it("says of the frozen revision 4 answer what its example says", () => {
 		const [ask] = frozen.Ask as unknown as QuestionAsk[];
 		const [reply] = frozen.AgentReply;
@@ -499,6 +529,32 @@ describe("notes, as the agent reads them", () => {
 				"n3, on your reply: a phone",
 				'Next: update_ask (askId "k3f9q2ab"), with done or a reply on n1 and n3.',
 			].join("\n"),
+		);
+	});
+});
+
+describe("what the agent is told of an update", () => {
+	it("says it was sent, naming it on one line", () => {
+		expect(describeSent(update([], "Deployed\n  to staging"))).toBe(
+			'Sent: update "Deployed to staging" (u5d2kq7a).',
+		);
+	});
+
+	it("says a change made its next version, and that nothing comes back", () => {
+		const changed: Entry = {
+			author: "agent",
+			replaced: {
+				kind: "update",
+				version: 1,
+				prompt: { title: "Migrating the sessions table", body: "Copying rows: 1.2M of 4M." },
+			},
+			at: AT,
+		};
+		expect(describeChange(update([changed]), 1)).toBe(
+			'Changed update "Migrating the sessions table" (u5d2kq7a), now version 2. Nothing comes back.',
+		);
+		expect(describeChange(update([{ author: "agent", message: "Halfway.", at: AT }]), 1)).toBe(
+			'Sent your message on update "Migrating the sessions table" (u5d2kq7a). Nothing comes back.',
 		);
 	});
 });

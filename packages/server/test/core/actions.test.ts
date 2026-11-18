@@ -299,7 +299,7 @@ describe("an action", () => {
 				{ askId, content: [{ type: "markdown", text: "Here." }] },
 				undefined,
 			),
-		).toEqual(invalid('"content" is for reviews, and this ask is an action.'));
+		).toEqual(invalid('"content" is for reviews and updates, and this ask is an action.'));
 		expect(await core().updateAsk(caller, { askId, context: "More." }, undefined)).toEqual(
 			invalid('"context" is for questions, and this ask is an action.'),
 		);

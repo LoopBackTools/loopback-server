@@ -130,8 +130,10 @@ const repeats = Effect.fnUntraced(function* (
  * a change to the content is the review's next round; after they said they can't do an action, it
  * gives another way, in new steps or a new title, or in `message`. On the person's move it changes
  * the ask, or moves on notes the person has, and leaves the move theirs, and their reply goes to the
- * call already waiting for it. A change to what the ask shows makes its next version, and the thread
- * keeps the version it replaced, so a reply to it is refused and can still be read.
+ * call already waiting for it. An update is only ever on the person's move, and is changed in place
+ * until they read it; then it is closed, as one they dismissed is. A change to what the ask shows
+ * makes its next version, and the thread keeps the version it replaced, so a reply to it is refused
+ * and can still be read.
  *
  * A move that repeats the agent's latest, before any reply to it reached the agent, is a retry: it
  * changes nothing, and rejoins that move, so the call takes the reply to it, whether the person has
@@ -146,7 +148,9 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 			const thread = yield* store.thread(found.id);
 			const repeated = yield* repeats(found, thread, input);
 			if (repeated !== undefined) return { record: found, ...repeated, made: false };
-			if (found.status === "closed") return yield* new AskClosed({ askId: found.id });
+			if (found.status === "closed") {
+				return yield* new AskClosed({ askId: found.id, kind: found.kind });
+			}
 			const misfit = fieldsProblem(found.kind, input);
 			if (misfit !== undefined) return yield* new ContentInvalid({ reason: misfit });
 			const message = said(input);
@@ -181,6 +185,7 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 			yield* checkSize({ prompt: shown.prompt, message, notes: moved });
 			if (shown.kind === "question") yield* checkUploads(choiceImages(shown.prompt.questions));
 			if (shown.kind === "review") yield* checkBlocks(shown.prompt.content);
+			if (shown.kind === "update") yield* checkBlocks(shown.prompt.content ?? []);
 			const replaced = changed ? replacedOf(found, found.version) : undefined;
 			const entry: AgentEntry = {
 				author: "agent",
@@ -232,7 +237,7 @@ export const close = Effect.fn("Space.close")(function* (askId: string, reason: 
 				if (last?.author === "agent" && last.closed === reason) {
 					return { record: found, made: false };
 				}
-				return yield* new AskClosed({ askId: found.id });
+				return yield* new AskClosed({ askId: found.id, kind: found.kind });
 			}
 			// Closing the ask shows the agent had every reply on it.
 			yield* store.markAllDelivered(found.id, at);

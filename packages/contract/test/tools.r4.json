@@ -437,6 +437,225 @@
 			}
 		},
 		{
+			"name": "send_update",
+			"title": "Tell the person something",
+			"description": "Tell the person something they don't need to answer: progress on long work, that you have finished, something they would want to know while away. Nothing comes back. To change an update you already sent, such as a progress line, call `update_ask` on it. For anything you need from them, ask with `ask_question`, `request_review` or `request_action`.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"title": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200,
+						"description": "The update in one line."
+					},
+					"body": {
+						"description": "More, as markdown.",
+						"type": "string"
+					},
+					"content": {
+						"description": "Anything to show beside it, in order.",
+						"type": "array",
+						"items": {
+							"anyOf": [
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "markdown"
+										},
+										"text": {
+											"type": "string",
+											"minLength": 1
+										},
+										"filename": {
+											"description": "The file it's from, such as `docs/plan.md`.",
+											"type": "string"
+										}
+									},
+									"required": ["type", "text"],
+									"additionalProperties": false,
+									"description": "Prose, copy or a plan, as GitHub-flavoured markdown."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "code"
+										},
+										"code": {
+											"type": "string",
+											"minLength": 1
+										},
+										"language": {
+											"description": "A language name the highlighter knows, such as `ts` or `python`.",
+											"type": "string"
+										},
+										"filename": {
+											"type": "string"
+										},
+										"startLine": {
+											"description": "The file's line the excerpt starts at, so notes name the file's lines.",
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 2147483647
+										}
+									},
+									"required": ["type", "code"],
+									"additionalProperties": false,
+									"description": "Source code, shown highlighted."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "diff"
+										},
+										"diff": {
+											"type": "string",
+											"minLength": 1
+										},
+										"filename": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "diff"],
+									"additionalProperties": false,
+									"description": "A unified diff, as `git diff` prints it."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "image"
+										},
+										"uploadId": {
+											"type": "string",
+											"minLength": 1
+										},
+										"caption": {
+											"type": "string"
+										},
+										"width": {
+											"description": "The width and height regions are measured in: by default the image's pixels.",
+											"type": "number",
+											"exclusiveMinimum": 0
+										},
+										"height": {
+											"type": "number",
+											"exclusiveMinimum": 0
+										},
+										"regions": {
+											"description": "Parts of the image worth naming, so a note on a spot comes back naming the part.",
+											"maxItems": 200,
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 100,
+														"description": "What you'll know it by, such as a design tool's node id. Unique within the block."
+													},
+													"label": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 80,
+														"description": "What the person and you call it, such as \"Pricing card › CTA\"."
+													},
+													"x": {
+														"type": "number",
+														"minimum": 0
+													},
+													"y": {
+														"type": "number",
+														"minimum": 0
+													},
+													"width": {
+														"type": "number",
+														"exclusiveMinimum": 0
+													},
+													"height": {
+														"type": "number",
+														"exclusiveMinimum": 0
+													}
+												},
+												"required": ["id", "label", "x", "y", "width", "height"],
+												"additionalProperties": false,
+												"description": "A named part of an image, within its block's width and height. A spot inside several regions\nbelongs to the smallest."
+											}
+										}
+									},
+									"required": ["type", "uploadId"],
+									"additionalProperties": false,
+									"description": "An image uploaded beforehand through an upload ticket."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "video"
+										},
+										"uploadId": {
+											"type": "string",
+											"minLength": 1
+										},
+										"caption": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "uploadId"],
+									"additionalProperties": false,
+									"description": "A video uploaded beforehand through an upload ticket, such as a screen recording."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "diagram"
+										},
+										"syntax": {
+											"type": "string",
+											"enum": ["mermaid", "dot"]
+										},
+										"source": {
+											"type": "string",
+											"minLength": 1
+										},
+										"caption": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "syntax", "source"],
+									"additionalProperties": false,
+									"description": "A diagram, as its source, which the inbox draws. A note on a node names its id in the source."
+								}
+							],
+							"description": "One piece of what is shown to the person."
+						}
+					},
+					"project": {
+						"type": "string",
+						"minLength": 1,
+						"description": "The name of the folder your repository is checked out in (the main checkout's, from a worktree)."
+					}
+				},
+				"required": ["title", "project"],
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"additionalProperties": false
+			},
+			"annotations": {
+				"idempotentHint": true
+			}
+		},
+		{
 			"name": "update_ask",
 			"title": "Make your next move on an ask",
 			"description": "Your next move on an ask you opened. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- change any open ask (its questions, options, content or steps) when what you know changes.\n\nSay in `message` what you're answering or what changed. After changes were requested, settle every open note: `done` once you have dealt with it, or a `reply` to keep talking about it. When it's their move next, their reply reaches you the way the ask's first one did.",
@@ -515,7 +734,7 @@
 						"type": "string"
 					},
 					"title": {
-						"description": "For a review or an action: its title.",
+						"description": "For a review, an action or an update: its title.",
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 200
@@ -525,7 +744,7 @@
 						"type": "string"
 					},
 					"content": {
-						"description": "For a review: what is reviewed, in order, as its next round.",
+						"description": "For a review or an update: what it shows, in order. A review's is its next round.",
 						"minItems": 1,
 						"type": "array",
 						"items": {
@@ -715,6 +934,10 @@
 					},
 					"steps": {
 						"description": "For an action: how to do it, as markdown, replacing the steps.",
+						"type": "string"
+					},
+					"body": {
+						"description": "For an update: more, as markdown, replacing what it said.",
 						"type": "string"
 					},
 					"blocking": {

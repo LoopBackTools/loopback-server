@@ -47,6 +47,7 @@ Replies are one of:
 | `changes_requested` | `version`, `comment?`, `notes?`, `replies?`: at least one         | reviews                     |
 | `done`              | `version`, `note?`                                                | actions                     |
 | `cant_do`           | `version`, `reason` — hands the action back to the agent          | actions                     |
+| `read`              |                                                                   | updates                     |
 | `follow_up`         | `question` — keeps the ask open                                   | questions, reviews, actions |
 | `dismissed`         |                                                                   | any ask                     |
 
@@ -70,6 +71,11 @@ an instruction, and `ask.prompt.steps`, when given, how. `done` closes it, with 
 have something to tell the agent. `cant_do` says why they can't, and hands the move to the agent,
 which gives another way as the action's next version, or closes it. Both name the version they are
 on, as an answer does.
+
+An update is something the agent told the person that needs no answer: `ask.prompt.title` in one
+line, with a markdown `body` and `content` blocks when it has them. `read` closes it, and so does
+`dismissed`; nothing goes back to the agent, and an update takes no other reply. Until it's read the
+agent may change it in place, as its next version, so show the version the inbox holds.
 
 Briefings are gone. One a server kept from before revision 4 reads as a closed review: its points
 listed in one markdown block, and each reply on a point a note quoting the point's title.
@@ -96,6 +102,7 @@ const titleOf = (ask: Ask) => {
 			return ask.prompt.questions[0]?.header ?? ask.prompt.questions[0]?.question;
 		case "review":
 		case "action":
+		case "update":
 			return ask.prompt.title;
 		case "unknown":
 			return "Reload to see this ask";

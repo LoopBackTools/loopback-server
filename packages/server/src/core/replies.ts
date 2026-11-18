@@ -56,7 +56,7 @@ const listed = (items: readonly string[]): string =>
 /**
  * An ask's title. A question ask's is its questions' headers, as given, as a list ("Database and
  * Region"), leaving out a question with none; with no header at all, it is the first question. A
- * review's and an action's is its own `title`.
+ * review's, an action's and an update's is its own `title`.
  */
 const titleOf = (ask: Ask): string => {
 	if (ask.kind !== "question") return ask.prompt.title;
@@ -283,12 +283,18 @@ const asItStood = (ask: Ask, seq: number): Ask => {
 		if (ask.kind === "action" && replaced.kind === "action") {
 			return { ...ask, version: replaced.version, prompt: replaced.prompt };
 		}
+		if (ask.kind === "update" && replaced.kind === "update") {
+			return { ...ask, version: replaced.version, prompt: replaced.prompt };
+		}
 		throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a ${replaced.kind}'s version.`);
 	}
 	return ask;
 };
 
-/** What the agent may change in the same call as its answer to what the person asked back. */
+/**
+ * What the agent may change in the same call as its answer to what the person asked back. Nothing is
+ * asked back on an update, which takes no follow-up; were one there, its body is what would change.
+ */
 const changeable = (ask: Ask): string => {
 	switch (ask.kind) {
 		case "question":
@@ -297,6 +303,8 @@ const changeable = (ask: Ask): string => {
 			return "the content";
 		case "action":
 			return "the steps";
+		case "update":
+			return "the body";
 	}
 };
 
@@ -332,6 +340,11 @@ export const describeReply = (asked: Ask, seq: number): string => {
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a reply on an action.`);
 			}
 			return outcomeOf(ask, reply);
+		case "read":
+			if (ask.kind !== "update") {
+				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds the reading of an update.`);
+			}
+			return `Read: ${named(ask)}.`;
 		case "follow_up":
 			return [
 				`They asked back on ${named(ask)}: ${reply.question}`,
@@ -345,10 +358,14 @@ export const describeReply = (asked: Ask, seq: number): string => {
 /** That a move on the person's move leaves it theirs, and where their reply still reaches the agent. */
 const STILL_COMING = "Still their move: their reply reaches you where you're already waiting.";
 
+/** That nothing comes back from an update, however it is changed: its reading reaches no agent. */
+const NOTHING_COMES_BACK = "Nothing comes back.";
+
 /**
  * What the agent's move on the person's move at thread entry `turn` did, for the agent, in one
  * line: the version a change made, the message it sent, or the notes it moved on, and that the
- * person's reply still comes as it would have. Read from the move as recorded, so a retry of it reads the same.
+ * person's reply still comes as it would have, or, on an update, that nothing comes back. Read from
+ * the move as recorded, so a retry of it reads the same, even once the update has been read.
  */
 export const describeChange = (ask: Ask, turn: number): string => {
 	const entry = ask.thread[turn - 1];
@@ -364,11 +381,14 @@ export const describeChange = (ask: Ask, turn: number): string => {
 				: moved.length > 0
 					? `Moved on ${moved.length === 1 ? "note" : "notes"} ${listNotes(moved)} of ${named(ask)}.`
 					: `Changed ${named(ask)}.`;
-	return `${did} ${STILL_COMING}`;
+	return `${did} ${ask.kind === "update" ? NOTHING_COMES_BACK : STILL_COMING}`;
 };
 
 /** What the agent is told when it closes an ask. */
 export const describeClose = (ask: Ask): string => `Closed ${named(ask)}.`;
+
+/** What the agent is told when it sends an update, or a retried call rejoins the one it sent. */
+export const describeSent = (ask: Ask): string => `Sent: ${named(ask)}.`;
 
 /**
  * What a call that waited its whole budget answers: no reply yet, and how to keep waiting. Calling

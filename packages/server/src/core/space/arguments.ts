@@ -26,6 +26,7 @@ const OpenRequest = Schema.Union([
 	opening("question", Contract.QuestionInput),
 	opening("review", Contract.ReviewInput),
 	opening("action", Contract.ActionInput),
+	opening("update", Contract.UpdateInput),
 ]);
 
 const taking = {

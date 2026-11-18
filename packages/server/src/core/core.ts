@@ -6,6 +6,7 @@ import type {
 	QuestionInput,
 	ReviewInput,
 	UpdateAskInput,
+	UpdateInput,
 } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { exports, WorkerEntrypoint } from "cloudflare:workers";
@@ -136,6 +137,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	requestAction(caller: Caller, input: ActionInput, client?: string, wait?: Wait, mode?: OpenMode) {
 		return run(this.env, agent.requestAction(caller, input, client, wait, mode));
+	}
+
+	sendUpdate(caller: Caller, input: UpdateInput, client?: string, mode?: OpenMode) {
+		return run(this.env, agent.sendUpdate(caller, input, client, mode));
 	}
 
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait) {

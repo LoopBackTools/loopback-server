@@ -110,6 +110,7 @@ export const HANDLERS = {
 	ask_question: async (call, input) => AGENT_OPERATIONS.ask_question(agentOf(call), input),
 	request_review: async (call, input) => AGENT_OPERATIONS.request_review(agentOf(call), input),
 	request_action: async (call, input) => AGENT_OPERATIONS.request_action(agentOf(call), input),
+	send_update: async (call, input) => AGENT_OPERATIONS.send_update(agentOf(call), input),
 	update_ask: async (call, input) => AGENT_OPERATIONS.update_ask(agentOf(call), input),
 	close_ask: async (call, input) => AGENT_OPERATIONS.close_ask(agentOf(call), input),
 	open_inbox: async (call, input) => AGENT_OPERATIONS.open_inbox(agentOf(call), input),

@@ -8,6 +8,7 @@ import {
 	type UploadType,
 	type QuestionPrompt,
 	type ReviewPrompt,
+	type UpdatePrompt,
 	upgradeAsk,
 	upgradeEntry,
 	upgradesWithThread,
@@ -111,6 +112,10 @@ const recordOf = (row: Upgraded): Result.Result<AskRecord, string> =>
 			case "action": {
 				const prompt = yield* read(Contract.ActionPrompt, row.prompt);
 				return { ...head, kind: "action", prompt: prompt as ActionPrompt } as const;
+			}
+			case "update": {
+				const prompt = yield* read(Contract.UpdatePrompt, row.prompt);
+				return { ...head, kind: "update", prompt: prompt as UpdatePrompt } as const;
 			}
 			default:
 				return yield* Result.fail(`it is of the kind "${row.kind}"`);

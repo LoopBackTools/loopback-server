@@ -14,6 +14,7 @@ import type {
 	ReviewInput,
 	Snapshot,
 	UpdateAskInput,
+	UpdateInput,
 	UploadReceipt,
 	Role,
 	Whoami,
@@ -66,11 +67,12 @@ export interface Wait {
 	readonly progress: (step: number) => Promise<void>;
 	/**
 	 * Names the ask, once, as soon as `askQuestion`, `requestReview` or `requestAction` has opened it
-	 * or rejoined it for a retried call, and before the wait begins: the same `AskNamed` the call answers with. A
-	 * blocking call answers only once the person replies or its wait runs out, and a client that
-	 * leaves first may end the request before then, so this is how an edge, or a meter wrapping its
-	 * core, learns at once which ask was opened. A call given no wait answers at once, naming the
-	 * ask, and never calls it, and neither does a move on an ask already open, nor a call that opens
+	 * or rejoined it for a retried call, and before the wait begins: the same `AskNamed` the call
+	 * answers with. A blocking call answers only once the person replies or its wait runs out, and a
+	 * client that leaves first may end the request before then, so this is how an edge, or a meter
+	 * wrapping its core, learns at once which ask was opened. A call given no wait answers at once,
+	 * naming the ask, and never calls it, and neither does `sendUpdate`, which takes no wait and
+	 * names its update in its answer, nor a move on an ask already open, nor a call that opens
 	 * nothing.
 	 *
 	 * A callback over RPC, as `progress` is. The core waits for it before it waits for the reply, for
@@ -247,7 +249,8 @@ export type AskOutcome =
 	| ({ readonly outcome: "waiting"; readonly message: string } & AskNamed)
 	/**
 	 * A move that brings no reply: a change on the person's move, whose reply still reaches the call
-	 * already waiting for it, or a close. What it did, in words.
+	 * already waiting for it, a close, or an update sent, from which nothing comes back. What it did,
+	 * in words.
 	 */
 	| ({ readonly outcome: "done"; readonly message: string } & AskNamed)
 	/**
@@ -297,15 +300,16 @@ export interface IssuedUpload {
  * without one starts a task. Every message is the wording agents are given, the same through every
  * edge.
  *
- * The three that open an ask take a `mode`: `undefined` or `"open"` opens. With `"continue"`, for a
+ * The four that open an ask take a `mode`: `undefined` or `"open"` opens. With `"continue"`, for a
  * caller its edge has refused new asks, a call only carries on what is started: it rejoins its ask,
  * and otherwise answers `not_opened`. A review's next round is no new ask: it is `updateAsk`, and so
- * is another way to do an action. A core older than the mode ignores it, as it ignores any argument
- * past its own, and opens the ask.
+ * are another way to do an action and a change to an update. A core older than the mode ignores it,
+ * as it ignores any argument past its own, and opens the ask.
  *
  * Their `client`, `wait` and `mode` are required in position, each `undefined` when there is none,
- * so a caller, or a wrapper such as a deployment's meter, passes every one on or doesn't compile. A
- * wrapper that dropped the mode would open every ask a refusal of new asks stops, and say nothing.
+ * so a caller, or a wrapper such as a deployment's meter, passes every one on or doesn't compile;
+ * `sendUpdate` takes no wait, and its `client` and `mode` are required the same way. A wrapper that
+ * dropped the mode would open every ask a refusal of new asks stops, and say nothing.
  */
 export interface AgentOperations {
 	askQuestion(
@@ -328,6 +332,17 @@ export interface AgentOperations {
 		input: ActionInput,
 		client: string | undefined,
 		wait: Wait | undefined,
+		mode: OpenMode | undefined,
+	): Promise<AskOutcome>;
+	/**
+	 * Tells the person something that needs no answer: sends an update, or rejoins the one a retried
+	 * call sent, `done` at once, saying it was sent. Nothing comes back, so it takes no wait and is
+	 * never a task. The agent changes it with `updateAsk` until the person has read it.
+	 */
+	sendUpdate(
+		caller: Caller,
+		input: UpdateInput,
+		client: string | undefined,
 		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
 	/**

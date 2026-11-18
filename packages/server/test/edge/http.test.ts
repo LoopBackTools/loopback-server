@@ -451,6 +451,23 @@ describe("an agent over HTTP", () => {
 		});
 	});
 
+	it("tells the person something, hears at once that it was sent, and the person reads it", async () => {
+		const title = `Finished the migration ${crypto.randomUUID()}`;
+		const response = await api("/agent/updates", json({ title, project: "edge-test" }, "PUT"));
+		expect(response.status).toBe(200);
+		expect(response.headers.get("Content-Type")).toMatch(/^application\/json\b/);
+		const ask = await opened((open) => open.kind === "update" && open.prompt.title === title);
+		expect(ask).toMatchObject({ status: "awaiting_human", version: 1, prompt: { title } });
+		expect(await response.json()).toEqual({
+			askId: ask.id,
+			reply: null,
+			message: `Sent: update "${title}" (${ask.id}).`,
+		});
+		const read = await reply(ask.id, { outcome: "read" });
+		expect(read.status).toBe(200);
+		expect(await read.json()).toMatchObject({ kind: "update", status: "closed" });
+	});
+
 	it("gets a reply that landed after its client left by calling again, which rejoins the ask", async () => {
 		const text = `Still yours after leaving? ${crypto.randomUUID()}`;
 		const body = { questions: [{ question: text }], project: "edge-test" };

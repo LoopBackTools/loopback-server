@@ -25,7 +25,10 @@ import {
  * stores nothing.
  */
 
-/** The tools that open an ask and wait for the person. */
+/**
+ * The tools that open an ask and wait for the person. `send_update` opens one too, but nothing comes
+ * back from it, so it is answered at once, never with a task.
+ */
 export const OPENING_OPERATIONS = ["ask_question", "request_review", "request_action"] as const;
 
 /**

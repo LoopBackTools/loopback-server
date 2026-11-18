@@ -256,14 +256,14 @@ is answered with the refusal's message as a tool error.
   that may have begun before the refusal, keeping its reply (see "A caller that cancels without
   leaving").
 - `"new asks"` refuses only a call that would open a new ask, through `ask_question`,
-  `request_review` or `request_action`, as tools or as their routes (`PUT /api/v1/agent/questions`,
-  `/reviews` and `/actions`). Each such call is served, its arguments or body read and checked, and
-  asks the core with the mode `"continue"`. A call that rejoins the ask a retried call opened is
-  served as ever, so a blocking agent whose wait ran out calls again and still gets its reply. A
-  review's next round, after the person asked changes on it, is no new ask: it is `update_ask` on the
-  same review, and so is another way to do an action the person can't. Anything else opens nothing
-  and writes nothing, and the core answers `not_opened`,
-  which the edge answers with the refusal. A client that declares the Tasks extension is answered
+  `request_review`, `request_action` or `send_update`, as tools or as their routes
+  (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`). Each such call is served,
+  its arguments or body read and checked, and asks the core with the mode `"continue"`. A call that
+  rejoins the ask a retried call opened is served as ever, so a blocking agent whose wait ran out
+  calls again and still gets its reply. A review's next round, after the person asked changes on it,
+  is no new ask: it is `update_ask` on the same review, and so are another way to do an action the
+  person can't and a change to an update they haven't read. Anything else opens nothing and writes
+  nothing, and the core answers `not_opened`, which the edge answers with the refusal. A client that declares the Tasks extension is answered
   inline, never with a task. Everything else is served as it is to a caller let in:
   `update_ask`, `close_ask`, `create_upload`, `open_inbox`, `tasks/*`, the event socket, uploads
   and every other route. The tools are listed the same, with the same schemas.
@@ -349,7 +349,8 @@ polls it with `tasks/get`. A client that does not declare it blocks for the repl
 the space refuses is answered inline, as the blocking call answers it, and so is a move on the
 person's move, which brings no reply of its own: their reply reaches the call already waiting for
 it. `close_ask` answers at once, and a task or call following the ask completes with "You closed
-it."
+it." `send_update` opens an ask too, but nothing comes back from an update, so it answers at once,
+never with a task, whatever the client declares.
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:

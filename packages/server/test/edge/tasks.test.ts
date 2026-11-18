@@ -1,6 +1,7 @@
 import type { Ask } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import { budgetsFor, rpcOf } from "../../src/edge/index.ts";
+import { TASK_OPERATIONS } from "../../src/edge/mcp/tasks.ts";
 import { CORE_BEHIND } from "../../src/edge/revision.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
@@ -181,6 +182,23 @@ describe("a declaring client", () => {
 		expect(textIn(done.result?.["result"])).toBe(
 			`Done: action "${title}" (${askId}). They wrote: "item Stripe test".`,
 		);
+	});
+
+	it("is answered send_update at once, never with a task, as a client without tasks is", async () => {
+		const title = `Deployed to staging ${crypto.randomUUID()}`;
+		const args = { title, body: "All checks passed.", project: "edge-test" };
+		const declared = await callTool("send_update", args);
+		expect(declared.error).toBeUndefined();
+		expect(declared.result).toMatchObject({ resultType: "complete" });
+		expect(declared.result).not.toHaveProperty("taskId");
+		expect(declared.result?.["isError"]).toBeUndefined();
+		const ask = await opened((open) => open.kind === "update" && open.prompt.title === title);
+		expect(ask).toMatchObject({ status: "awaiting_human", version: 1, waiting: false });
+		expect(textIn(declared.result)).toBe(`Sent: update "${title}" (${ask.id}).`);
+
+		// A client without tasks, sending the same, rejoins the same update and is answered the same.
+		const plain = await callTool("send_update", args, { declare: false });
+		expect(withoutMeta(plain.result)).toEqual(withoutMeta(declared.result));
 	});
 
 	it("is answered inline when the space refuses the ask, as a client without tasks is", async () => {
@@ -366,11 +384,16 @@ describe("a client without tasks", () => {
 });
 
 describe("the task tools", () => {
+	it("are the tools that wait for the person, and never send_update, which answers at once", () => {
+		expect([...TASK_OPERATIONS].toSorted()).toEqual([...TASK_TOOLS].toSorted());
+		expect(TASK_OPERATIONS).not.toContain("send_update");
+	});
+
 	it("publish no output schema, as no tool that waits for the person does, and every other tool keeps its own", async () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
-		expect(tools).toHaveLength(7);
+		expect(tools).toHaveLength(8);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
 		for (const tool of tasked) expect(tool.outputSchema, tool.name).toBeUndefined();

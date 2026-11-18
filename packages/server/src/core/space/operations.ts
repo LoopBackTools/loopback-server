@@ -11,6 +11,7 @@ import {
 	type ReviewInput,
 	type Snapshot,
 	UNSHARED,
+	type UpdateInput,
 	type UploadReceipt,
 } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
@@ -28,6 +29,7 @@ import {
 	sha256,
 	statusAfter,
 	toAsk,
+	updatePrompt,
 } from "../domain/ask.ts";
 import {
 	AskNotFound,
@@ -68,13 +70,14 @@ export const uploadMaxBytes = (type: string): number =>
 	type.trim().toLowerCase().startsWith("video/") ? VIDEO_MAX_BYTES : IMAGE_MAX_BYTES;
 
 /**
- * A question, a review or an action an agent is opening, with the MCP client that sent it when
- * known.
+ * A question, a review, an action or an update an agent is opening, with the MCP client that sent it
+ * when known.
  */
 export type OpenRequest = (
 	| { readonly kind: "question"; readonly input: QuestionInput }
 	| { readonly kind: "review"; readonly input: ReviewInput }
 	| { readonly kind: "action"; readonly input: ActionInput }
+	| { readonly kind: "update"; readonly input: UpdateInput }
 ) & {
 	readonly client?: string;
 	/** Whose agent is asking. A retried call is only recognised as the same person's. */
@@ -228,9 +231,11 @@ export const followsJob: AlarmJob<AskStore | Host> = {
 };
 
 /**
- * Opens an ask, or rejoins the one a retried call opened. A retry is the same question, review or
- * action, from the same client and project, while the ask is still open or holds a reply that never
- * reached the agent, and only if an agent waited on it within the reattach window.
+ * Opens an ask, or rejoins the one a retried call opened. A retry is the same question, review,
+ * action or update, from the same client and project, while the ask is still open or holds a reply
+ * that never reached the agent, and only if an agent waited on it within the reattach window. An
+ * update is waited on only as it opens, and its reading reaches no agent, so a retry rejoins it for
+ * the window after it was sent, read or not.
  *
  * A call that may only continue (`mode: "continue"`) rejoins as any call does, and otherwise fails
  * `NotOpened`, having written nothing: it is told so before its content is checked, since it opens
@@ -258,6 +263,7 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 		`Show the part that matters, or split it into several ${request.kind}s.`,
 	);
 	if (request.kind === "review") yield* checkBlocks(request.input.content);
+	if (request.kind === "update") yield* checkBlocks(request.input.content ?? []);
 	// The store draws the ask's id as it keeps it.
 	const head = (id: string) =>
 		({
@@ -265,7 +271,8 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			key,
 			status: "awaiting_human",
 			version: 1,
-			blocking: request.input.blocking ?? null,
+			// An update blocks nothing: it needs no answer.
+			blocking: request.kind === "update" ? null : (request.input.blocking ?? null),
 			project: request.input.project ?? null,
 			client: request.client ?? null,
 			raisedBy: request.actor,
@@ -293,6 +300,11 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 		case "action": {
 			const prompt = actionPrompt(request.input);
 			draft = (id) => ({ ...head(id), kind: "action", prompt });
+			break;
+		}
+		case "update": {
+			const prompt = updatePrompt(request.input);
+			draft = (id) => ({ ...head(id), kind: "update", prompt });
 			break;
 		}
 	}

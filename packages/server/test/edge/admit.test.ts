@@ -259,8 +259,14 @@ const answeredWith = (message: string) => ({
 	content: [{ type: "text", text: message }],
 });
 
-/** An operation that opens an ask, as the edge's task tools list them. */
-type Opening = (typeof OPENING_OPERATIONS)[number];
+/**
+ * The operations that open a new ask: the ones the edge's task tools list, which wait for the
+ * person, and `send_update`, which answers at once.
+ */
+const NEW_ASK_OPERATIONS = [...OPENING_OPERATIONS, "send_update"] as const;
+
+/** An operation that opens an ask. */
+type Opening = (typeof NEW_ASK_OPERATIONS)[number];
 
 /** A valid call of each operation that opens an ask, in `project`. Another such operation needs one. */
 const openingInputs = (project: string): { readonly [K in Opening]: Record<string, unknown> } => ({
@@ -271,6 +277,7 @@ const openingInputs = (project: string): { readonly [K in Opening]: Record<strin
 		project,
 	},
 	request_action: { title: "Grant me access", steps: "Settings, then Members.", project },
+	send_update: { title: "May I tell you?", body: "Something.", project },
 });
 
 /** The method and path the API serves an operation at, as the contract's document says. */
@@ -288,12 +295,12 @@ const routeOf = (operationId: string) => {
 };
 
 /**
- * Each operation that opens an ask, from the task tools' own list: its tool, its route, and a valid
- * call of it in `project`.
+ * Each operation that opens an ask, from the task tools' own list and `send_update`: its tool, its
+ * route, and a valid call of it in `project`.
  */
 const openings = (project: string) => {
 	const inputs = openingInputs(project);
-	return OPENING_OPERATIONS.map((tool) => [tool, routeOf(tool), inputs[tool]] as const);
+	return NEW_ASK_OPERATIONS.map((tool) => [tool, routeOf(tool), inputs[tool]] as const);
 };
 
 /** A deployment let in, whose blocking calls wait only a moment for the person. */
@@ -355,7 +362,7 @@ const askIdIn = async (project: string): Promise<string> => {
 };
 
 describe('a refusal of "new asks"', () => {
-	it("answers a new ask_question, request_review or request_action with its message, and makes no ask", async () => {
+	it("answers a new ask_question, request_review, request_action or send_update with its message, and makes no ask", async () => {
 		const { edge } = refusing(NEW_ASKS);
 		const project = crypto.randomUUID();
 		const before = await asksNow();
@@ -671,6 +678,14 @@ const spreadingAsk =
 		// @ts-expect-error -- Expected 5 arguments: spreading four parameters drops the mode.
 		core.askQuestion(...args);
 void spreadingAsk;
+
+/** The same for `sendUpdate`, whose client and mode are required in position as the openings' are. */
+const droppingUpdate =
+	(core: CoreRpc): CoreRpc["sendUpdate"] =>
+	(caller, input, named) =>
+		// @ts-expect-error -- Expected 4 arguments: a wrapper must pass the mode on.
+		core.sendUpdate(caller, input, named);
+void droppingUpdate;
 
 describe("a meter", () => {
 	it("that passes every argument on keeps a refusal of new asks, and sees the ask not opened", async () => {

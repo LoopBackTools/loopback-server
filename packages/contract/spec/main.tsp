@@ -59,7 +59,10 @@ enum Revisions {
 	 * closed review, its points listed in one markdown block and each reply on a point a note quoting
 	 * the point's title. An agent asks the person to do something only they can, outside the inbox,
 	 * with `request_action`: they mark it done, with a note if they like, or say they can't and why,
-	 * which hands the move back for another way. Being built: not frozen until released.
+	 * which hands the move back for another way. An agent tells the person something that needs no
+	 * answer with `send_update`, which answers at once: they mark it read, which closes it, and until
+	 * then the agent may change it in place with `update_ask`. Being built: not frozen until
+	 * released.
 	 */
 	r4: "4",
 }
@@ -67,8 +70,8 @@ enum Revisions {
 // --- vocabulary -----------------------------------------------------------------------------------
 
 /**
- * What an agent is asking for: an answer to a question, a verdict on something it produced, or
- * something done outside the inbox.
+ * What an agent is asking for: an answer to a question, a verdict on something it produced,
+ * something done outside the inbox, or only to be read.
  */
 enum AskKind {
 	question,
@@ -76,6 +79,9 @@ enum AskKind {
 
 	/** Something only the person can do, outside the inbox: done, or can't and why. */
 	@added(Revisions.r4) action,
+
+	/** Something the person would want to know, which needs no answer: they mark it read. */
+	@added(Revisions.r4) update,
 
 	/** The person's word on each point of something the agent explained. */
 	@removed(Revisions.r4) briefing,
@@ -313,6 +319,26 @@ model ActionInput {
 }
 
 /**
+ * Something the person would want to know, which needs no answer: progress on long work, that you
+ * have finished, something they would want to know while away. All of it together may be at most
+ * 256 KiB.
+ */
+@added(Revisions.r4)
+model UpdateInput {
+	/** The update in one line. */
+	@minLength(1) @maxLength(200) title: string;
+
+	/** More, as markdown. */
+	body?: string;
+
+	/** Anything to show beside it, in order. */
+	content?: Block[];
+
+	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
+	@minLength(1) project: string;
+}
+
+/**
  * Something explained as points the person can reply on one at a time: findings, options, steps, a
  * list of changes. They may write on any point, or mark it resolved, and you answer on each point
  * they wrote on until every point is resolved. Points are numbered for you, straight through every
@@ -407,17 +433,20 @@ model UpdateAskInput {
 	/** For a question: background for every question, as markdown. */
 	context?: string;
 
-	/** For a review or an action: its title. */
+	/** For a review, an action or an update: its title. */
 	@minLength(1) @maxLength(200) title?: string;
 
 	/** For a review: what to look at, or what changed, as markdown. */
 	summary?: string;
 
-	/** For a review: what is reviewed, in order, as its next round. */
+	/** For a review or an update: what it shows, in order. A review's is its next round. */
 	@minItems(1) content?: Block[];
 
 	/** For an action: how to do it, as markdown, replacing the steps. */
 	steps?: string;
+
+	/** For an update: more, as markdown, replacing what it said. */
+	body?: string;
 
 	/** For a question, a review or an action: what you can't carry on with until they answer. Send "" to clear it. */
 	@maxLength(200) blocking?: string;
@@ -631,6 +660,12 @@ model CantDo {
 	@minLength(1) reason: string;
 }
 
+/** An update read. The agent owes no move, and hears nothing of it: the update is closed. */
+@added(Revisions.r4)
+model Read {
+	outcome: "read";
+}
+
 /** A question asked back before deciding. The ask stays open until the agent answers. */
 model FollowUp {
 	outcome: "follow_up";
@@ -674,6 +709,7 @@ union Reply {
 	changes_requested: ChangesRequested,
 	@added(Revisions.r4) done: Done,
 	@added(Revisions.r4) cant_do: CantDo,
+	@added(Revisions.r4) read: Read,
 	follow_up: FollowUp,
 	dismissed: Dismissed,
 	@removed(Revisions.r4) responded: Responded,
@@ -702,6 +738,14 @@ model ReviewPrompt {
 model ActionPrompt {
 	title: string;
 	steps?: string;
+}
+
+/** An update as it is shown to the person: its line, and anything more it says or shows. */
+@added(Revisions.r4)
+model UpdatePrompt {
+	title: string;
+	body?: string;
+	content?: Block[];
 }
 
 /** A point of a briefing as it is shown, with the id replies name it by. */
@@ -772,6 +816,14 @@ model RevisedAction {
 	prompt: ActionPrompt;
 }
 
+/** An update as it stood at one of its versions. */
+@added(Revisions.r4)
+model RevisedUpdate {
+	kind: "update";
+	version: int32;
+	prompt: UpdatePrompt;
+}
+
 /**
  * An ask as it stood at a version an agent's move replaced, kept as that move's `replaced`: what the
  * person saw until then. The latest version is the ask's own prompt, and each earlier one is in the
@@ -782,6 +834,7 @@ union Revised {
 	question: RevisedQuestion,
 	review: RevisedReview,
 	action: RevisedAction,
+	update: RevisedUpdate,
 }
 
 /**
@@ -916,6 +969,14 @@ model ActionAsk {
 	...AskCommon;
 }
 
+/** Something an agent told the person, which needs no answer but their reading it. */
+@added(Revisions.r4)
+model UpdateAsk {
+	kind: "update";
+	prompt: UpdatePrompt;
+	...AskCommon;
+}
+
 /** Points an agent explained, for the person to reply on one at a time. */
 @removed(Revisions.r4)
 model BriefingAsk {
@@ -929,6 +990,7 @@ union Ask {
 	question: QuestionAsk,
 	review: ReviewAsk,
 	@added(Revisions.r4) action: ActionAsk,
+	@added(Revisions.r4) update: UpdateAsk,
 	@removed(Revisions.r4) briefing: BriefingAsk,
 }
 
@@ -1206,8 +1268,8 @@ interface Asks {
 	 * header or number, with a choice or text, its choices among those that question offers and only
 	 * one unless it allows several; `approved` and `changes_requested` are for reviews, each new note
 	 * on a part of a block that version shows, and each reply on a note the review has, once, with
-	 * words or resolved; `done` and `cant_do` are for actions, and a `cant_do` says why. Name the
-	 * ask's `owner` as `read` does.
+	 * words or resolved; `done` and `cant_do` are for actions, and a `cant_do` says why; `read` is
+	 * for updates, which take no other reply but `dismissed`. Name the ask's `owner` as `read` does.
 	 */
 	@route("/{id}/reply")
 	@post
@@ -1256,9 +1318,10 @@ interface Uploads {
 }
 
 /**
- * What an agent does: put something in front of the person and wait for their reply, answer what
- * they asked back, upload an image to show them, and find their inbox. Each operation is also an MCP
- * tool, named by its operation id, with its summary as the title and its description word for word.
+ * What an agent does: put something in front of the person and wait for their reply, or tell them
+ * something that needs none, answer what they asked back, upload an image to show them, and find
+ * their inbox. Each operation is also an MCP tool, named by its operation id, with its summary as
+ * the title and its description word for word.
  *
  * A call that waits answers with the reply once the person gives it. One that has waited as long as
  * it may answers with no reply yet, and calling it again with the same arguments rejoins the same ask.
@@ -1295,6 +1358,16 @@ interface Agent {
 	@put
 	@added(Revisions.r4)
 	requestAction(@body action: ActionInput): AgentAnswer | Unprocessable | Unauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
+	@summary("Tell the person something")
+	@doc("Tell the person something they don't need to answer: progress on long work, that you have finished, something they would want to know while away. Nothing comes back. To change an update you already sent, such as a progress line, call `update_ask` on it. For anything you need from them, ask with `ask_question`, `request_review` or `request_action`.")
+	@operationId("send_update")
+	@route("/updates")
+	@put
+	@added(Revisions.r4)
+	sendUpdate(@body update: UpdateInput): AgentAnswer | Unprocessable | Unauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
