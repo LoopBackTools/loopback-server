@@ -17,8 +17,12 @@ const FOLDERS = ["src/core", "src/core/domain", "src/core/space"] as const;
 const PACKAGES =
 	/^(effect(\/|$)|@effect\/sql-sqlite-do$|@loopbacktools\/contract(\/|$)|cloudflare:workers$)/;
 
-/** The only files that reach the Workers runtime: the Durable Object, and the entrypoint. */
-const RUNTIME = new Set(["src/core/space/object.ts", "src/core/core.ts"]);
+/** The only files that reach the Workers runtime: the Durable Objects, and the entrypoint. */
+const RUNTIME = new Set([
+	"src/core/space/object.ts",
+	"src/core/space/person.ts",
+	"src/core/core.ts",
+]);
 
 /** Every TypeScript file under a folder, as a path relative to the package. */
 const filesIn = async (folder: string): Promise<string[]> =>

@@ -169,6 +169,7 @@ export const AGENT_OPERATIONS = {
 		attempt(agent, async (core) =>
 			moved(await core.answerBriefing(agent.caller, input, agent.wait)),
 		),
+	// An agent's asks are its person's, so a link to one names them as its owner.
 	open_inbox: (agent, input) => {
 		const link = {
 			origin: agent.origin,
@@ -178,7 +179,11 @@ export const AGENT_OPERATIONS = {
 		return {
 			status: 200,
 			body: {
-				url: agent.inbox.url(input.askId === undefined ? link : { ...link, askId: input.askId }),
+				url: agent.inbox.url(
+					input.askId === undefined
+						? link
+						: { ...link, askId: input.askId, owner: agent.caller.actor.id },
+				),
 			},
 		};
 	},

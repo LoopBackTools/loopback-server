@@ -20,7 +20,7 @@ import {
 	json,
 	ORIGIN,
 	OWNER,
-	spaceId,
+	ownerRef,
 } from "./helpers.ts";
 
 /**
@@ -104,7 +104,7 @@ describe("a call reaches its workspace's core", () => {
 		const response = await api("/agent/uploads", { ...json({ contentType: "image/png" }), edge });
 		expect(response.status).toBe(201);
 		const issued: UploadTicket = await response.json();
-		expect(issued.uploadUrl).toMatch(new RegExp(`^${BASE}/uploads/acme/${spaceId}/[^/]+$`));
+		expect(issued.uploadUrl).toMatch(new RegExp(`^${BASE}/uploads/acme/${ownerRef}/[^/]+$`));
 		expect(routed).toEqual([["acme", ACME]]);
 	});
 
@@ -196,7 +196,7 @@ describe("a workspace no gate vouched for", () => {
 		const revisions = () => calls.filter((call) => call === "revision").length;
 		const stranger = (attempt: number) =>
 			fetchEdge(
-				`${BASE}/uploads/anything-at-all/${spaceId}/not-a-token-${attempt}`,
+				`${BASE}/uploads/anything-at-all/${ownerRef}/not-a-token-${attempt}`,
 				{
 					method: "PUT",
 					body: png,

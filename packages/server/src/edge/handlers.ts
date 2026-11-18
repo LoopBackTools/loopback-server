@@ -6,7 +6,7 @@ import type { Operations } from "./generated/app.gen.ts";
 import type { Access } from "./ports.ts";
 import { problem, Refused } from "./problems.ts";
 import { noCore } from "./run.ts";
-import { historyBefore, historyPage } from "./upgrades.ts";
+import { historyBefore, historyPage, ownerFor } from "./upgrades.ts";
 import { waitOn } from "./wait.ts";
 
 /** Where the gate opened a gated operation's call, which it always has. */
@@ -17,6 +17,15 @@ const accessOf = (call: EdgeCall): Access => {
 
 /** The core of the workspace the call's access opens. */
 const coreOf = (call: EdgeCall): Promise<CoreRpc> => call.core(accessOf(call).workspace);
+
+/**
+ * A single-ask call's input with the owner the core reads (`ownerFor`): the core routes it to the
+ * ask's store by it.
+ */
+const owned = <I extends { readonly owner?: string }>(call: EdgeCall, input: I): I => {
+	const owner = ownerFor(input.owner, call.revision, call.caller);
+	return owner === undefined ? input : { ...input, owner };
+};
 
 /**
  * An agent call over HTTP. It reaches the workspace's core only if it needs it, waits for the person
@@ -74,9 +83,11 @@ export const HANDLERS = {
 			? { ...answer, body: historyPage(answer.body, call.revision) }
 			: answer;
 	},
-	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, input),
-	Asks_reply: async (call, input) => (await coreOf(call)).Asks_reply(call.caller, input),
-	Files_read: async (call, input) => (await coreOf(call)).Files_read(call.caller, input),
+	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, owned(call, input)),
+	Asks_reply: async (call, input) =>
+		(await coreOf(call)).Asks_reply(call.caller, owned(call, input)),
+	Files_read: async (call, input) =>
+		(await coreOf(call)).Files_read(call.caller, owned(call, input)),
 	// The address names the workspace whose core holds the upload; its token is the credential. A
 	// workspace with no core is an upload that doesn't exist, as one the core doesn't know is.
 	Uploads_store: async (call, input) => {

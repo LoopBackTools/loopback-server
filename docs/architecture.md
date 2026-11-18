@@ -21,17 +21,67 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 
 | Entry point                     | Runs in        | What it is                                                                            |
 | ------------------------------- | -------------- | ------------------------------------------------------------------------------------- |
-| `@loopbacktools/server/core`    | a core Worker  | `Core` (the default export) and the `Space` Durable Object. It has no public route.   |
+| `@loopbacktools/server/core`    | a core Worker  | `Core` (the default export), and the `Space` and `Person` Durable Objects. No route.  |
 | `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, the core's RPC typed with the contract's messages, and `operationsOf`.     |
 | `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.       |
 | `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them. |
 
-The core holds each space's asks in a `Space` Durable Object with its own SQLite database, and
-their images in R2. The edge holds nothing. It checks who is calling, finds the workspace's core,
-and calls it over a service binding.
+The core holds each person's asks in a `Person` Durable Object of their own, and each workspace's
+asks from before people had stores of their own in its `Space`, each with its own SQLite database,
+and their images in R2 (see "The stores"). The edge holds nothing. It checks who is calling, finds
+the workspace's core, and calls it over a service binding.
 
 The routes and MCP tools are generated from the contract once, inside `server`. A deployment
 writes none of them.
+
+## The stores
+
+Two Durable Object classes hold asks, on one base class (`Store`, `src/core/space/object.ts`), one
+migration record, one alarm and the same wait and inbox sockets. Each runs the whole schema and
+leaves empty the tables only the other uses.
+
+| Store                        | Named                             | Ref                 | Holds                                                                                                    |
+| ---------------------------- | --------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------- |
+| `Person` (`space/person.ts`) | `JSON.stringify([space, person])` | `p` + its object id | the asks that person's agents raise, their threads, uploads, waits and inbox sockets                     |
+| `Space` (`space/object.ts`)  | the space                         | its object id       | the workspace's asks from before people had stores of their own, and the registry of its people's stores |
+
+Every ask in a person's store names that person as its `owner` and carries its `audience`, which is
+`UNSHARED` when it opens; an ask in the workspace's store names neither, and everyone in the
+workspace sees it. Ask ids are UUIDs, unique across the workspace.
+
+- **Refs.** Upload addresses, file keys (`spaces/<ref>/uploads/<uploadId>`) and event tickets
+  (`<ref>.<secret>`) carry the store's ref, so nothing routes them by table. A ref, like the
+  workspace in an address, is a routing hint and never a credential.
+- **Location.** Every store is made with the core's `LOOPBACK_STORE_LOCATION` as its location hint
+  (`locationOf`, `storeStub`): a store's place is chosen when it is made, and the core can't learn
+  where its workspace's store went, so the hint is the deployment's. Hosted sets it per workspace.
+  Unset, no hint is given.
+- **The envelope.** Every call to a store carries a `CallEnvelope`: the code's version, the reader
+  (`Me`), and the store it was meant for (`StoreName`). A person's store learns whose it is from its
+  first call: it registers the person with the workspace's store (`register`, into its `people`
+  table), then records its name in `identity`, which every later wake reads once. A call meant for
+  another store is a defect, and runs nothing. A call by ref names no store, and reaches only a
+  store that knows whose it is.
+- **The registry.** Erasing a workspace (`erase`) erases each person its registry names, then its
+  own store, then the files under every one of their refs. A run that stops partway leaves the
+  registry for the next to finish from.
+
+Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
+`core/agent.ts`); the edge passes `owner` on:
+
+| Call                                         | Store                                                                                                                        |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| every agent operation, its waits and uploads | the caller's own: an agent's actor is its person                                                                             |
+| `Snapshots_read`, `Asks_list`                | the caller's own and the workspace's, a page of each in parallel, merged (`mergeNewest`)                                     |
+| `Asks_read`, `Asks_reply`, `Files_read`      | by `owner` (`routeOf`): the caller's own id reaches their store; none, the workspace's; anyone else's, not yet reached (404) |
+| `EventTickets_issue`, the event socket       | the caller's own                                                                                                             |
+| `Uploads_store`, a ticketed socket           | the store its address or ticket names by ref                                                                                 |
+
+A caller naming revision 3 or older sends no `owner`, and its single-ask calls reach its own store
+(`ownerFor`, `src/edge/upgrades.ts`). An inbox link to an ask names its owner,
+`/w/<space>/asks/<askId>?owner=<owner>`, and the client finds an ask's owner, and the owner of
+an ask that shows an image, from the asks it has read or heard, so `reply(id, …)` and
+`file(uploadId)` keep their shape; a link to an ask it hasn't loaded passes `owner`.
 
 ## The ports
 
@@ -131,8 +181,8 @@ The edge finds these by reading at most 64 KiB of a POST from a copy of its body
 (`src/edge/mcp/cancel.ts`). A longer body, such as a large review, and one that fails as it is read,
 are left to the SDK, which answers them as it would without the edge's look.
 
-The core keeps a call under a hash of the caller's actor and its name, in the caller's space. When
-a call is cancelled, its wait stops at once, or as it opens, if the cancel came first. A reply is
+The core keeps a call under a hash of the caller's actor and its name, in the caller's own store.
+When a call is cancelled, its wait stops at once, or as it opens, if the cancel came first. A reply is
 handed over only to a call that hasn't been cancelled, and a cancel that lands at most 30 s after the
 handover (`TAKE_BACK_WINDOW_MS`, in the space) takes the reply back, undelivered: that covers the
 race between the reply going down the call's stream and the cancel the client sends at once. A later
@@ -187,7 +237,7 @@ The test Worker, `packages/server/test/edge/worker.ts`, is a whole deployment:
 import { createEdge } from "@loopbacktools/server/edge";
 
 export default createEdge(PORTS);
-export { Core, Space } from "@loopbacktools/server/core";
+export { Core, Person, Space } from "@loopbacktools/server/core";
 ```
 
 Its ports are in `test/edge/deployment.ts`:
@@ -207,8 +257,9 @@ One core serves every workspace, so `cores.of` ignores its arguments. A deployme
 to a core per workspace returns a different binding for each, and makes or repairs a missing core
 only for a workspace whose `access` a gate verified. The edge in front of it is the same.
 
-The core Worker declares `Space` as a SQLite Durable Object, binds `FILES` to an R2 bucket, and
-declares `CF_VERSION_METADATA`. Give it no route: its default export is `Core`, so a public
+The core Worker declares `Space` and `Person` as SQLite Durable Objects, binds `FILES` to an R2
+bucket, declares `CF_VERSION_METADATA`, and sets `LOOPBACK_STORE_LOCATION` where its stores
+should be made, if anywhere. Give it no route: its default export is `Core`, so a public
 address would answer anyone. `test/edge/cloudflare.config.ts` shows both Workers' bindings.
 
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older.
@@ -237,12 +288,14 @@ What the edge hands out carries the workspace, so it can route to the core with 
 workspace is a routing hint and never a credential: the edge hands it to `cores.of` with `null` for
 `access`, and the core checks the secret.
 
-- An event ticket is `<workspace>.<space object id>.<secret>`, the workspace escaped.
-- An upload address is `/api/v1/uploads/<workspace>/<space object id>/<token>`.
+- An event ticket is `<workspace>.<store ref>.<secret>`, the workspace escaped.
+- An upload address is `/api/v1/uploads/<workspace>/<store ref>/<token>`.
 
-Revision 2 had two parts, `<space object id>.<secret>` and `/uploads/<space object id>/<token>`. They
-are still read, with the first part taken as the workspace. Only deployments with one core ever
-issued them, and their `cores.of` ignores the workspace.
+The store ref is a person's store's (see "The stores"), which issues both.
+
+Revision 2 had two parts, `<store ref>.<secret>` and `/uploads/<store ref>/<token>`. They are still
+read, with the first part taken as the workspace. Only deployments with one core ever issued them,
+and their `cores.of` ignores the workspace.
 
 ## MCP Tasks
 
@@ -253,8 +306,8 @@ reply, as before. An ask the space refuses is answered inline, as the blocking c
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and the ask id is random.
-- A task is bound to the caller's space, which is what a token opens: every actor in a space reads
-  every ask in it. A task id from another space is answered as a task that never was.
+- A task is bound to the caller's own store, which is what a token's person opens. A task id from
+  another person's store, or another space, is answered as a task that never was.
 - The core keeps the task, so the edge stores nothing. Retention is the ask's: until the space is
   erased.
 - `tasks/cancel` stops following the reply. The ask stays open and the person can still answer it.

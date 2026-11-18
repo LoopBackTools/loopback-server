@@ -1,4 +1,5 @@
 import type { QuestionInput } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
@@ -7,8 +8,9 @@ import { askPosition, mergeNewest } from "../../src/core/domain/pages.ts";
 import { spaceClient } from "../../src/core/space/rpc.ts";
 import { BACKFILL_INBOX_ORDER } from "../../src/core/space/migrations.ts";
 import { core } from "./binding.ts";
-import { callerFor, caller } from "./caller.ts";
+import { callerFor } from "./caller.ts";
 import { populate, rowsDuring } from "./meter.ts";
+import { personClientFor, personStub, workspaceStub } from "./stores.ts";
 
 const OWNER = { id: "owner" };
 
@@ -20,14 +22,27 @@ const question = (
 	input: { question: text, options: [{ label: "Yes" }, { label: "No" }], project: "pages" },
 });
 
+/** The owner's store in a workspace of its own, where their agents' asks are kept. */
 const freshSpace = () => {
-	const stub = exports.Space.get(exports.Space.idFromName(crypto.randomUUID()));
-	return { stub, space: spaceClient(() => stub, caller) };
+	const name = crypto.randomUUID();
+	return { stub: personStub(name, OWNER.id), space: personClientFor(name, OWNER.id) };
 };
 
+/**
+ * A workspace's own store, its SQL metered: the store a list pages the asks from before people had
+ * stores of their own from, each a row as `populate` writes it.
+ */
 const freshMetered = () => {
-	const stub = exports.MeteredSpace.get(exports.MeteredSpace.idFromName(crypto.randomUUID()));
-	return { stub, space: spaceClient(() => stub, caller) };
+	const space = crypto.randomUUID();
+	const stub = exports.MeteredSpace.getByName(space);
+	return {
+		stub,
+		space: spaceClient(() => stub, {
+			revision: REVISION,
+			reader: { id: OWNER.id, groups: [] },
+			store: { space },
+		}),
+	};
 };
 
 describe("merging pages", () => {
@@ -85,7 +100,7 @@ describe("merging pages", () => {
 describe("the inbox's order", () => {
 	it.live("orders an old row by when it closed", () =>
 		Effect.gen(function* () {
-			const { stub } = freshSpace();
+			const stub = workspaceStub(crypto.randomUUID());
 			const row = yield* Effect.promise(() =>
 				runInDurableObject(stub, (_, state) => {
 					const sql = state.storage.sql;

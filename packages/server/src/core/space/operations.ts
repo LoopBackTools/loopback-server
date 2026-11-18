@@ -17,6 +17,7 @@ import {
 	type ReviewInput,
 	type Snapshot,
 	type ToolReply,
+	UNSHARED,
 	type UploadReceipt,
 } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
@@ -55,6 +56,7 @@ import {
 } from "../domain/polling.ts";
 import { cursorAfter, type List, PAGE_SIZE, type Paged } from "../domain/pages.ts";
 import type { AlarmJob } from "./alarm.ts";
+import { PeopleStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
 import { AskStore, TicketStore, UploadStore } from "./store.ts";
 
@@ -80,7 +82,10 @@ export type OpenRequest = (
 	readonly mode?: OpenMode;
 };
 
-/** An upload ticket as the space issues it. The worker turns `token` into a URL. */
+/**
+ * An upload ticket as a person's store issues it. The worker turns `token` into a URL. `spaceId` is
+ * the store's ref, which the URL names it by.
+ */
 export interface IssuedUpload {
 	readonly uploadId: string;
 	readonly spaceId: string;
@@ -160,10 +165,11 @@ const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
 	return host.waiters(record.id) > 0 || followed(host, record, yield* now);
 });
 
-/** The ask in its wire shape, with its thread and whether an agent is waiting on it. */
+/** The ask in its wire shape, with its thread, its owner and whether an agent is waiting on it. */
 const view = Effect.fnUntraced(function* (record: AskRecord) {
 	const store = yield* AskStore;
-	return toAsk(record, yield* store.thread(record.id), yield* isWaiting(record));
+	const host = yield* Host;
+	return toAsk(record, yield* store.thread(record.id), yield* isWaiting(record), host.owner());
 });
 
 /** The asks in their wire shape, leaving out any whose thread can't be read. */
@@ -175,7 +181,7 @@ const views = Effect.fnUntraced(function* (records: readonly AskRecord[]) {
 	return records.flatMap((record) => {
 		const thread = threads.get(record.id);
 		const waiting = host.waiters(record.id) > 0 || followed(host, record, at);
-		return thread === undefined ? [] : [toAsk(record, thread, waiting)];
+		return thread === undefined ? [] : [toAsk(record, thread, waiting, host.owner())];
 	});
 });
 
@@ -340,6 +346,8 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 		project: request.input.project ?? null,
 		client: request.client ?? null,
 		raisedBy: request.actor,
+		// Shared with no one until its asker says otherwise.
+		audience: UNSHARED,
 		createdAt: at,
 		updatedAt: at,
 		closedAt: null,
@@ -403,7 +411,9 @@ export const answerFollowUp = Effect.fn("Space.answerFollowUp")(function* (input
 		});
 	}
 	const thread = yield* store.thread(record.id);
-	if (repeatsAnswer(thread, input)) return toAsk(record, thread, yield* isWaiting(record));
+	if (repeatsAnswer(thread, input)) {
+		return toAsk(record, thread, yield* isWaiting(record), (yield* Host).owner());
+	}
 	if (record.status === "closed") return yield* new AskClosed({ askId: record.id });
 	if (record.status === "awaiting_human") {
 		return yield* new NotYourTurn({ askId: record.id, turn: "human" });
@@ -838,7 +848,7 @@ export const createUpload = Effect.fn("Space.createUpload")(function* (contentTy
 	const token = secret();
 	const issued: IssuedUpload = {
 		uploadId: crypto.randomUUID(),
-		spaceId: host.spaceId,
+		spaceId: host.ref,
 		token,
 		contentType,
 		expiresAt: new Date(Date.parse(at) + UPLOAD_TTL_MS).toISOString(),
@@ -913,7 +923,7 @@ export const findUpload = Effect.fn("Space.findUpload")(function* (uploadId: str
 	return receipt;
 });
 
-/** A one-time pass onto the space's event socket, for the actor named. */
+/** A one-time pass onto a store's event socket, for the actor named; `spaceId` is its ref. */
 export interface IssuedTicket {
 	readonly spaceId: string;
 	readonly secret: string;
@@ -927,7 +937,7 @@ export const issueTicket = Effect.fn("Space.issueTicket")(function* (actorId: st
 	const at = yield* now;
 	yield* tickets.purge(at);
 	const issued: IssuedTicket = {
-		spaceId: host.spaceId,
+		spaceId: host.ref,
 		secret: secret(),
 		expiresAt: new Date(Date.parse(at) + TICKET_TTL_MS).toISOString(),
 	};
@@ -944,26 +954,13 @@ export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSec
 	return { actorId: taken.value.actorId };
 });
 
-/** Everything a space does, by name: what its object serves over RPC. */
-export const operations = {
-	open,
-	answerFollowUp,
-	answerBriefing,
-	takeReply,
-	markDelivered,
-	cancelCall,
-	followTask,
-	cancelTask,
-	reply,
-	get,
-	snapshot: () => snapshot,
-	page,
-	createUpload,
-	claimUpload,
-	completeUpload,
-	findUpload,
-	issueTicket,
-	redeemTicket,
-};
+/** Adds a person to the workspace's registry of its people's stores. Answers null, as JSON can. */
+export const register = Effect.fn("Space.register")(function* (person: string) {
+	yield* (yield* PeopleStore).register(person);
+	return null;
+});
 
-export type Operations = typeof operations;
+/** Everyone the workspace's registry names: each person whose store has taken a call. */
+export const people = Effect.fn("Space.people")(function* () {
+	return yield* (yield* PeopleStore).list;
+});

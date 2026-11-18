@@ -15,25 +15,29 @@ import { Files } from "./files.ts";
 import * as inbox from "./inbox.ts";
 import type { Caller, CoreRpc, InboxOperations, OpenMode, PollIntervals, Wait } from "../rpc.ts";
 import type { Space } from "./space/object.ts";
-import { buildOf } from "./space/rpc.ts";
-import { Spaces } from "./spaces.ts";
+import type { Person } from "./space/person.ts";
+import { buildOf, locationOf } from "./space/rpc.ts";
+import { Spaces, type StoreNamespaces } from "./spaces.ts";
 
 type CoreServices = Spaces | Files;
 
 type CoreRuntime = ManagedRuntime.ManagedRuntime<CoreServices, never>;
 
 /**
- * The Worker's `Space` class, as the runtime binds every Durable Object class a Worker exports: no
- * binding names the Worker, so a core deployed under any name reaches its own. Read at every use:
- * on a core created seconds ago it can be undefined at first.
+ * The Worker's `Space` and `Person` classes, as the runtime binds every Durable Object class a
+ * Worker exports: no binding names the Worker, so a core deployed under any name reaches its own.
+ * Read at every use: on a core created seconds ago they can be undefined at first.
  */
-const namespace = (): DurableObjectNamespace<Space> =>
-	(exports as unknown as { readonly Space: DurableObjectNamespace<Space> }).Space;
+const namespaces: StoreNamespaces = {
+	space: () => (exports as unknown as { readonly Space: DurableObjectNamespace<Space> }).Space,
+	person: () => (exports as unknown as { readonly Person: DurableObjectNamespace<Person> }).Person,
+};
 
 /**
  * One runtime per environment, built only from binding-backed layers, so nothing one call leaves
- * pending is waited on by another. Every space is called as this code, revision and build, so a
- * space on older code restarts onto it. Logs are JSON, which Workers Logs indexes.
+ * pending is waited on by another. Every store is called as this code, revision and build, so a
+ * store on older code restarts onto it, and made at the deployment's location. Logs are JSON, which
+ * Workers Logs indexes.
  */
 const runtimes = new WeakMap<object, CoreRuntime>();
 const runtimeOf = (env: CoreBindings): CoreRuntime => {
@@ -41,7 +45,7 @@ const runtimeOf = (env: CoreBindings): CoreRuntime => {
 	if (runtime === undefined) {
 		runtime = ManagedRuntime.make(
 			Layer.mergeAll(
-				Spaces.layer(namespace, { revision: REVISION, build: buildOf(env) }),
+				Spaces.layer(namespaces, { revision: REVISION, build: buildOf(env) }, locationOf(env)),
 				Files.layer(env.FILES),
 				Logger.layer([Logger.consoleJson]),
 			),
@@ -71,8 +75,10 @@ const run = async <A>(
 };
 
 /**
- * The core: every space, its asks and its files, served to edges over RPC and to nothing else. It
- * has no public address, so it trusts its callers to have established who is calling.
+ * The core: every workspace's stores, their asks and their files, served to edges over RPC and to
+ * nothing else. It has no public address, so it trusts its callers to have established who is
+ * calling. It routes each call to its store: an agent's to its person's, an inbox's single-ask call
+ * by the owner it names, and a list to the caller's store and the workspace's, merged.
  */
 export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	Session_whoami(caller: Caller, _input: Record<string, never>) {
@@ -92,15 +98,15 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	}
 
 	Asks_read(caller: Caller, input: Parameters<InboxOperations["Asks_read"]>[1]) {
-		return run(this.env, inbox.read(caller, input.id));
+		return run(this.env, inbox.read(caller, input.id, input.owner));
 	}
 
 	Asks_reply(caller: Caller, input: Parameters<InboxOperations["Asks_reply"]>[1]) {
-		return run(this.env, inbox.reply(caller, input.id, input.reply));
+		return run(this.env, inbox.reply(caller, input.id, input.owner, input.reply));
 	}
 
 	Files_read(caller: Caller, input: Parameters<InboxOperations["Files_read"]>[1]) {
-		return run(this.env, inbox.readFile(caller, input.uploadId));
+		return run(this.env, inbox.readFile(caller, input.uploadId, input.owner));
 	}
 
 	Uploads_store(_caller: Caller, input: Parameters<InboxOperations["Uploads_store"]>[1]) {

@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
-import { spaceClient } from "../../src/core/space/rpc.ts";
-import { caller } from "./caller.ts";
+import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { populate, rowsDuring } from "./meter.ts";
-import type { MeteredSpace } from "./worker.ts";
+import type { MeteredPerson } from "./worker.ts";
 
 const OWNER = { id: "owner" };
 
@@ -23,12 +23,23 @@ const copy: ReviewInput = {
 	project: "budget",
 };
 
-const metered = () => {
-	const stub = exports.MeteredSpace.get(exports.MeteredSpace.idFromName(crypto.randomUUID()));
-	return { stub, space: spaceClient(() => stub, caller) };
+/**
+ * The owner's store in a workspace of its own, its SQL metered. It has taken a call already, so it
+ * knows whose it is: a store records that once, on its first call, and never for an ask.
+ */
+const metered = async () => {
+	const space = crypto.randomUUID();
+	const stub = exports.MeteredPerson.getByName(personName(space, OWNER.id));
+	const client = personClient(() => stub, {
+		revision: REVISION,
+		reader: { id: OWNER.id, groups: [] },
+		store: { space, person: OWNER.id },
+	});
+	await Effect.runPromise(client.page("open", null, 1));
+	return { stub, space: client };
 };
 
-type Fresh = ReturnType<typeof metered>;
+type Fresh = Awaited<ReturnType<typeof metered>>;
 
 /** Runs `effect` and answers the rows it wrote, after checking the statements `ran` matched. */
 const written = async (
@@ -50,7 +61,7 @@ const written = async (
 const column = (stub: Fresh["stub"], askId: string, name: string) =>
 	runInDurableObject(
 		stub,
-		(object: MeteredSpace) =>
+		(object: MeteredPerson) =>
 			object.meter.exec(`SELECT ${name} AS value FROM asks WHERE id = ?`, askId).one().value as
 				| string
 				| null,
@@ -58,7 +69,7 @@ const column = (stub: Fresh["stub"], askId: string, name: string) =>
 
 /** Sets a column of the ask's row, without being metered. */
 const setColumn = (stub: Fresh["stub"], askId: string, name: string, value: string | null) =>
-	runInDurableObject(stub, (object: MeteredSpace) => {
+	runInDurableObject(stub, (object: MeteredPerson) => {
 		object.meter.exec(`UPDATE asks SET ${name} = ? WHERE id = ?`, value, askId);
 	});
 
@@ -83,7 +94,7 @@ const waitAndLeave = async (stub: Fresh["stub"], askId: string) => {
 
 describe("what an ask writes", () => {
 	it("writes four rows to open an ask", async () => {
-		const fresh = metered();
+		const fresh = await metered();
 		const rows = await written(
 			fresh,
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
@@ -94,7 +105,7 @@ describe("what an ask writes", () => {
 	});
 
 	it("writes four rows for a reply that closes it", async () => {
-		const fresh = metered();
+		const fresh = await metered();
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
@@ -108,7 +119,7 @@ describe("what an ask writes", () => {
 	});
 
 	it("writes three rows for an ask back", async () => {
-		const fresh = metered();
+		const fresh = await metered();
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
@@ -120,7 +131,7 @@ describe("what an ask writes", () => {
 	});
 
 	it("writes three rows for an agent's answer, its waiting stamped in the same write", async () => {
-		const fresh = metered();
+		const fresh = await metered();
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
@@ -144,7 +155,7 @@ describe("what an ask writes", () => {
 	});
 
 	it("stamps an agent's waiting at most every ten minutes", async () => {
-		const fresh = metered();
+		const fresh = await metered();
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
@@ -172,7 +183,7 @@ describe("what following writes", () => {
 	};
 
 	it("writes a task's following at most once a minute, however often it polls", async () => {
-		const fresh = metered();
+		const fresh = await metered();
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
@@ -196,9 +207,9 @@ describe("what following writes", () => {
 	});
 
 	it("reads only the asks being followed when the follow alarm runs", async () => {
-		const fresh = metered();
+		const fresh = await metered();
 		await populate(fresh.stub, { open: 1_000, closed: 0 });
-		const ids = await runInDurableObject(fresh.stub, (object: MeteredSpace) =>
+		const ids = await runInDurableObject(fresh.stub, (object: MeteredPerson) =>
 			object.meter
 				.exec<{ id: string }>("SELECT id FROM asks LIMIT 2")
 				.toArray()
@@ -218,7 +229,7 @@ describe("what following writes", () => {
 	});
 
 	it("reads only reviews that revise when it looks for a revision", async () => {
-		const fresh = metered();
+		const fresh = await metered();
 		await populate(fresh.stub, { open: 1_000, closed: 0 });
 		const first = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "review", input: copy }),
@@ -244,7 +255,7 @@ describe("what following writes", () => {
 
 describe("an ask's life", () => {
 	it("writes at most eleven rows for an ask's life as the measurements define it", async () => {
-		const fresh = metered();
+		const fresh = await metered();
 		const mine = { actor: OWNER, kind: "question", input: colour, client: "test 1.0" } as const;
 		const { rowsWritten, lines } = await rowsDuring(fresh.stub, async () => {
 			const ask = await Effect.runPromise(fresh.space.open(mine));

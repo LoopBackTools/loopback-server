@@ -45,7 +45,7 @@ import {
 	OWNER,
 	question,
 	reply,
-	spaceId,
+	ownerRef,
 	TOKENS,
 	withoutMeta,
 } from "./helpers.ts";
@@ -75,13 +75,16 @@ describe("the API", () => {
 
 	it("answers 422 for a reply that does not fit, 400 for one the contract refuses", async () => {
 		const askId = await question("Fit me?");
-		const misfit = await api(`/asks/${askId}/reply`, json({ outcome: "approved" }));
+		const misfit = await api(`/asks/${askId}/reply?owner=owner`, json({ outcome: "approved" }));
 		expect(misfit.status).toBe(422);
 		expect(await misfit.json()).toMatchObject({ code: "reply.invalid" });
-		const malformed = await api(`/asks/${askId}/reply`, json({ outcome: "maybe" }));
+		const malformed = await api(`/asks/${askId}/reply?owner=owner`, json({ outcome: "maybe" }));
 		expect(malformed.status).toBe(400);
 		expect(await malformed.json()).toMatchObject({ code: "request.invalid" });
-		const extra = await api(`/asks/${askId}/reply`, json({ outcome: "dismissed", why: "no" }));
+		const extra = await api(
+			`/asks/${askId}/reply?owner=owner`,
+			json({ outcome: "dismissed", why: "no" }),
+		);
 		expect(extra.status).toBe(400);
 	});
 
@@ -143,6 +146,21 @@ describe("the API", () => {
 		expect(page.nextBefore).toMatch(/^\d+_.+$/);
 	});
 
+	it("serves a revision 3 caller's reply on its own ask", async () => {
+		const askId = await question("Mine, from before owners?");
+		const asOf = { [REVISION_HEADER]: "3" };
+		const read = await api(`/asks/${askId}`, { headers: asOf });
+		expect(read.status).toBe(200);
+		const replied = await api(`/asks/${askId}/reply`, {
+			...json({ outcome: "answered", selected: ["Yes"] }),
+			headers: { ...json({}).headers, ...asOf },
+		});
+		expect(replied.status).toBe(200);
+		expect(await replied.json()).toMatchObject({ id: askId, status: "closed" });
+		// A current caller names the owner, or reaches only the asks from before owners.
+		expect((await api(`/asks/${askId}`)).status).toBe(404);
+	});
+
 	it("serves the document as built: the contract's, naming the server's release", async () => {
 		const response = await api("/openapi.json", { token: null });
 		expect(response.status).toBe(200);
@@ -184,7 +202,7 @@ describe("caching", () => {
 		for (const answer of [
 			await api("/whoami"),
 			await api("/snapshot"),
-			await api(`/asks/${askId}`),
+			await api(`/asks/${askId}?owner=owner`),
 			await api("/whoami", { token: null }),
 			await api("/nowhere"),
 			await api("/events"),
@@ -214,13 +232,13 @@ describe("the version", () => {
 
 	it("refuses a client writing a later revision, which reloads, before anything runs", async () => {
 		const askId = await question("Reply from the future?");
-		const refused = await api(`/asks/${askId}/reply`, {
+		const refused = await api(`/asks/${askId}/reply?owner=owner`, {
 			...json({ outcome: "dismissed" }),
 			headers: { "Content-Type": "application/json", ...later },
 		});
 		expect(refused.status).toBe(409);
 		expect(await refused.json()).toMatchObject({ code: RELOAD_CODE });
-		expect((await core().Asks_read(OWNER, { id: askId })).body).toMatchObject({
+		expect((await core().Asks_read(OWNER, { id: askId, owner: "owner" })).body).toMatchObject({
 			status: "awaiting_human",
 		});
 	});
@@ -246,7 +264,7 @@ describe("a core behind the edge", () => {
 describe("uploads", () => {
 	const put = (path: string, body: BodyInit, type = "image/png") =>
 		fetchEdge(`${ORIGIN}${path}`, { method: "PUT", body, headers: { "Content-Type": type } });
-	const at = (token: string, workspace = "default", space = spaceId) =>
+	const at = (token: string, workspace = "default", space = ownerRef) =>
 		uploadPath({ workspace, spaceId: space, token });
 	const ticket = () => core().createUpload(OWNER, "image/png");
 
@@ -255,7 +273,7 @@ describe("uploads", () => {
 		expect(response.status).toBe(201);
 		const issued: UploadTicket = await response.json();
 		const token = issued.uploadUrl.split("/").at(-1) ?? "";
-		expect(issued.uploadUrl).toBe(`${BASE}/uploads/default/${spaceId}/${token}`);
+		expect(issued.uploadUrl).toBe(`${BASE}/uploads/default/${ownerRef}/${token}`);
 		expect(issued.command).toContain(`'${issued.uploadUrl}'`);
 		const stored = await put(new URL(issued.uploadUrl).pathname, png);
 		expect(stored.status).toBe(201);
@@ -285,11 +303,11 @@ describe("uploads", () => {
 		});
 		expect((await put(at(issued.token), png)).status).toBe(410);
 
-		const file = await api(`/files/${issued.uploadId}`);
+		const file = await api(`/files/${issued.uploadId}?owner=owner`);
 		expect(file.status).toBe(200);
 		expect(file.headers.get("Content-Type")).toBe("image/png");
 		expect(new Uint8Array(await file.arrayBuffer())).toEqual(png);
-		expect((await api(`/files/${issued.uploadId}`, { token: null })).status).toBe(401);
+		expect((await api(`/files/${issued.uploadId}?owner=owner`, { token: null })).status).toBe(401);
 	});
 
 	it("refuses an image sent without its length, leaving the ticket for one that has it", async () => {
@@ -324,7 +342,7 @@ describe("uploads", () => {
 
 	it("answers 404 for a file that was never stored", async () => {
 		const issued = await ticket();
-		expect((await api(`/files/${issued.uploadId}`)).status).toBe(404);
+		expect((await api(`/files/${issued.uploadId}?owner=owner`)).status).toBe(404);
 	});
 });
 
@@ -399,7 +417,7 @@ describe("an agent over HTTP", () => {
 		const response = await api("/agent/inbox?askId=ask-1");
 		expect(response.status).toBe(200);
 		expect(await response.json()).toEqual({
-			url: "https://loopback.test/w/default/asks/ask-1",
+			url: "https://loopback.test/w/default/asks/ask-1?owner=owner",
 		});
 	});
 
@@ -594,7 +612,7 @@ describe("the event ticket", () => {
 		expect(issued.ticket.split(".")).toHaveLength(3);
 		const wrapped = unwrapTicket(issued.ticket);
 		expect(wrapped?.workspace).toBe("default");
-		expect(wrapped?.ticket).toMatch(new RegExp(`^${spaceId}\\.[^.]+$`));
+		expect(wrapped?.ticket).toMatch(new RegExp(`^${ownerRef}\\.[^.]+$`));
 	});
 });
 
@@ -640,7 +658,7 @@ describe("what the edge sends", () => {
 		);
 		expect(unknownsIn(snapshot)).toEqual([]);
 		const one = Schema.decodeUnknownSync(Read.Ask)(
-			await (await api(`/asks/${briefing.askId}`)).json(),
+			await (await api(`/asks/${briefing.askId}?owner=owner`)).json(),
 		);
 		expect(unknownsIn(one)).toEqual([]);
 		expect(
@@ -688,8 +706,9 @@ describe("a JWT-gated deployment", () => {
 		if (asked.outcome !== "started") throw new Error(asked.outcome);
 		const acme = await token({ workspace: "acme" });
 		const globex = await token({ workspace: "globex" });
-		expect((await api(`/asks/${asked.askId}`, { edge, token: acme })).status).toBe(200);
-		expect((await api(`/asks/${asked.askId}`, { edge, token: globex })).status).toBe(404);
+		const askedFor = `/asks/${asked.askId}?owner=person-1`;
+		expect((await api(askedFor, { edge, token: acme })).status).toBe(200);
+		expect((await api(askedFor, { edge, token: globex })).status).toBe(404);
 		const snapshot: Snapshot = await (await api("/snapshot", { edge, token: globex })).json();
 		expect(snapshot.open.map((item) => item.id)).not.toContain(asked.askId);
 
@@ -705,8 +724,9 @@ describe("a JWT-gated deployment", () => {
 			edge,
 		);
 		expect(stored.status).toBe(201);
-		expect((await api(`/files/${upload.uploadId}`, { edge, token: acme })).status).toBe(200);
-		expect((await api(`/files/${upload.uploadId}`, { edge, token: globex })).status).toBe(404);
+		const file = `/files/${upload.uploadId}?owner=person-1`;
+		expect((await api(file, { edge, token: acme })).status).toBe(200);
+		expect((await api(file, { edge, token: globex })).status).toBe(404);
 
 		const socket = await api("/events", {
 			edge,

@@ -1,5 +1,6 @@
 import { type AskPage, positionOf, REVISION_HEADER } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
+import type { Caller } from "../rpc.ts";
 
 /**
  * What a caller on an older revision sends and reads, served in that revision's shapes
@@ -37,3 +38,18 @@ export const historyPage = (page: AskPage, revision: number): AskPage => {
 	if (position === undefined) return page;
 	return { ...page, nextBefore: new Date(position.at).toISOString() };
 };
+
+/** The revision from which a single-ask call names the ask's owner. */
+const OWNER_REVISION = 4;
+
+/**
+ * The owner a single-ask call names, as the core reads it. Up to revision 3 a caller names none, and
+ * means its own asks, where everything it reads now lives; from revision 4 it is the owner as sent,
+ * and none means an ask from before people had stores of their own.
+ */
+export const ownerFor = (
+	owner: string | undefined,
+	revision: number,
+	caller: Caller,
+): string | undefined =>
+	owner === undefined && revision < OWNER_REVISION ? caller.actor.id : owner;

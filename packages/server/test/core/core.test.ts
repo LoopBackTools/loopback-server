@@ -67,7 +67,7 @@ describe("the core, through its binding", () => {
 		const snapshot = await core().Snapshots_read(caller, {});
 		expect(snapshot.status).toBe(200);
 		expect(JSON.stringify(snapshot.body)).toContain(opened.askId);
-		expect((await core().Asks_read(caller, { id: opened.askId })).status).toBe(200);
+		expect((await core().Asks_read(caller, { id: opened.askId, owner: "owner" })).status).toBe(200);
 		const missing = await core().Asks_read(caller, { id: "no-such-ask" });
 		expect(missing).toMatchObject({ status: 404, body: { code: "not_found" } });
 	});
@@ -77,8 +77,9 @@ describe("the core, through its binding", () => {
 		const opened = await core().askQuestion(caller, colour);
 		if (opened.outcome !== "started") throw new Error(opened.outcome);
 		const reply: Reply = { outcome: "answered", selected: ["Red"] };
-		expect((await core().Asks_reply(caller, { id: opened.askId, reply })).status).toBe(200);
-		expect(await core().Asks_reply(caller, { id: opened.askId, reply })).toMatchObject({
+		const own = { id: opened.askId, owner: "owner", reply };
+		expect((await core().Asks_reply(caller, own)).status).toBe(200);
+		expect(await core().Asks_reply(caller, own)).toMatchObject({
 			status: 409,
 			body: { code: "ask.closed" },
 		});
@@ -105,6 +106,7 @@ describe("the core, through its binding", () => {
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		await core().Asks_reply(caller, {
 			id: askId,
+			owner: "owner",
 			reply: { outcome: "answered", selected: ["Red"] },
 		});
 		const outcome = await waiting;
@@ -139,7 +141,7 @@ describe("the core, through its binding", () => {
 			body: bytes(1, 2, 3),
 		});
 		expect(stored).toMatchObject({ status: 201, body: { uploadId: issued.uploadId, size: 3 } });
-		const file = await core().Files_read(caller, { uploadId: issued.uploadId });
+		const file = await core().Files_read(caller, { uploadId: issued.uploadId, owner: "owner" });
 		expect(file.status).toBe(200);
 		if (file.status !== 200) return;
 		expect(file.contentType).toBe("image/png");
@@ -159,7 +161,9 @@ describe("the core, through its binding", () => {
 				body,
 			});
 			expect(stored).toMatchObject({ status: 422, body: { code: "upload.incomplete" } });
-			expect((await core().Files_read(caller, { uploadId: issued.uploadId })).status).toBe(404);
+			expect(
+				(await core().Files_read(caller, { uploadId: issued.uploadId, owner: "owner" })).status,
+			).toBe(404);
 		}
 	});
 
@@ -237,7 +241,9 @@ describe("the core, through its binding", () => {
 			status: 200,
 			body: { open: [], recent: [] },
 		});
-		expect((await core().Files_read(caller, { uploadId: issued.uploadId })).status).toBe(404);
+		expect(
+			(await core().Files_read(caller, { uploadId: issued.uploadId, owner: "owner" })).status,
+		).toBe(404);
 	});
 
 	it("hands an edge the contract's operations and nothing else, each through the binding", async () => {

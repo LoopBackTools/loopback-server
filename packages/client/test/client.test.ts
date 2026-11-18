@@ -148,6 +148,72 @@ describe("the client", () => {
 	});
 });
 
+describe("an ask's owner", () => {
+	/** Ada's review, held in her store, showing the image uploaded as "u". */
+	const hers: Ask = {
+		kind: "review",
+		prompt: { title: "Logo", content: [{ type: "image", uploadId: "u" }] },
+		id: "a",
+		status: "awaiting_human",
+		waiting: false,
+		thread: [],
+		createdAt: "2026-01-01T00:00:00.000Z",
+		updatedAt: "2026-01-01T00:00:00.000Z",
+		owner: "ada",
+		audience: { workspace: false, groups: [], canDecide: false },
+	};
+
+	it("addresses an ask by its owner, found from the inbox it holds", async () => {
+		FakeSocket.opened.length = 0;
+		const { calls, fetch } = recording({
+			"POST /api/v1/events/tickets": () =>
+				Response.json(
+					{ ticket: "space.pass", expiresAt: "2026-01-01T00:01:00.000Z" },
+					{ status: 201 },
+				),
+			"POST /api/v1/asks/a/reply": () => Response.json({ ...hers, status: "closed" }),
+			"GET /api/v1/files/u": () => new Response(new Uint8Array([1, 2, 3])),
+		});
+		const client = createLoopbackClient({
+			baseUrl: "https://lb.test",
+			token: "secret",
+			fetch,
+			WebSocket: FakeSocket as unknown as typeof globalThis.WebSocket,
+		});
+		const stop = client.inbox.subscribe(() => undefined);
+		await until(() => FakeSocket.opened.length === 1);
+		FakeSocket.opened[0]?.receive({ type: "snapshot", snapshot: { open: [hers], recent: [] } });
+		await until(() => client.inbox.getSnapshot().open.length === 1);
+		await client.reply("a", { outcome: "approved" });
+		await client.file("u");
+		expect(calls.map((call) => call.url).slice(-2)).toEqual([
+			"https://lb.test/api/v1/asks/a/reply?owner=ada",
+			"https://lb.test/api/v1/files/u?owner=ada",
+		]);
+		stop();
+	});
+
+	it("takes an owner it is given for an ask it hasn't loaded", async () => {
+		const { calls, fetch } = recording({
+			"POST /api/v1/asks/z/reply": () => Response.json({ ...hers, id: "z", owner: "bo" }),
+			"GET /api/v1/asks/z": () => Response.json({ ...hers, id: "z", owner: "bo" }),
+			"GET /api/v1/files/v": () => new Response(new Uint8Array([1])),
+		});
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+		await client.reply("z", { outcome: "approved" }, "bo");
+		await client.ask("z", "bo");
+		await client.file("v", "bo");
+		// An ask from before owners, which names none, is addressed by its id alone.
+		await client.ask("ask-1").catch(() => undefined);
+		expect(calls.map((call) => call.url)).toEqual([
+			"https://lb.test/api/v1/asks/z/reply?owner=bo",
+			"https://lb.test/api/v1/asks/z?owner=bo",
+			"https://lb.test/api/v1/files/v?owner=bo",
+			"https://lb.test/api/v1/asks/ask-1",
+		]);
+	});
+});
+
 describe("a message from a newer revision of the contract", () => {
 	it("of a kind of ask the client doesn't know reads as unknown, and the rest as they are", async () => {
 		const { fetch } = recording({

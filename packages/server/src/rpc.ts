@@ -136,17 +136,23 @@ export interface InboxOperations {
 		caller: Caller,
 		input: { readonly before?: string; readonly open?: boolean; readonly limit?: number },
 	): Promise<Answer<200, AskPage> | Refusal<422>>;
+	/**
+	 * `owner` is the person whose store holds the ask, as the ask names it: the caller's own reaches
+	 * their store, and none reaches the workspace's asks from before people had stores of their own.
+	 */
 	Asks_read(
 		caller: Caller,
-		input: { readonly id: string },
+		input: { readonly id: string; readonly owner?: string },
 	): Promise<Answer<200, Ask> | Refusal<404>>;
+	/** `owner` names the ask's store, as for `Asks_read`. */
 	Asks_reply(
 		caller: Caller,
-		input: { readonly id: string; readonly reply: Reply },
+		input: { readonly id: string; readonly owner?: string; readonly reply: Reply },
 	): Promise<Answer<200, Ask> | Refusal<404 | 409 | 422>>;
+	/** `owner` names the store of an ask that shows the image, as for `Asks_read`. */
 	Files_read(
 		caller: Caller,
-		input: { readonly uploadId: string },
+		input: { readonly uploadId: string; readonly owner?: string },
 	): Promise<FileAnswer | Refusal<404>>;
 	/**
 	 * The URL is the credential, so the caller is not consulted. `length` is the body's

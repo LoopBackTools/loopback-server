@@ -1,7 +1,7 @@
 import type { ServerEvent } from "@loopbacktools/contract";
 import { Context, type Effect } from "effect";
 
-/** What the space's operations need from the object that hosts them. */
+/** What a store's operations need from the object that hosts them. */
 export class Host extends Context.Service<
 	Host,
 	{
@@ -27,7 +27,24 @@ export class Host extends Context.Service<
 		 * survives the store hibernating without a write for every poll. Empty after a restart.
 		 */
 		readonly leases: Map<string, number>;
-		/** The DO id, which upload URLs name the space by. */
-		readonly spaceId: string;
+		/**
+		 * The store's ref, which upload addresses and event tickets name it by: `p` and its object id
+		 * for a person's store, its object id for the workspace's.
+		 */
+		readonly ref: string;
+		/**
+		 * The person whose store this is, whom every ask it holds names as its owner; none for the
+		 * workspace's store.
+		 */
+		readonly owner: () => string | undefined;
 	}
 >()("loopback/Host") {}
+
+/** What a person's store reaches of its workspace's store. */
+export class Workspace extends Context.Service<
+	Workspace,
+	{
+		/** Adds the person to the workspace's registry of its people's stores. Safe to send again. */
+		readonly register: (person: string) => Effect.Effect<void>;
+	}
+>()("loopback/Workspace") {}

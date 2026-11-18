@@ -1,11 +1,9 @@
 import type { QuestionInput } from "@loopbacktools/contract";
 import { describe, expect, it, vi } from "@effect/vitest";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
-import { spaceClient } from "../../src/core/space/rpc.ts";
-import { caller } from "./caller.ts";
+import { personClientFor, personStub } from "./stores.ts";
 
 const OWNER = { id: "owner" };
 
@@ -15,9 +13,10 @@ const colour: QuestionInput = {
 	project: "alarm",
 };
 
+/** The owner's store in a workspace of its own. */
 const fresh = () => {
-	const stub = exports.Space.get(exports.Space.idFromName(crypto.randomUUID()));
-	return { stub, space: spaceClient(() => stub, caller) };
+	const name = crypto.randomUUID();
+	return { stub: personStub(name, OWNER.id), space: personClientFor(name, OWNER.id) };
 };
 
 const alarmOf = (stub: DurableObjectStub) =>

@@ -1,9 +1,20 @@
-import { type Problem, positionOf, type Reply } from "@loopbacktools/contract";
+import {
+	type Ask,
+	cursorOf,
+	type Me,
+	type Position,
+	type Problem,
+	positionOf,
+	type Reply,
+	type Snapshot,
+} from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import { fileKey, Files } from "./files.ts";
 import type { Answer, Caller, FileAnswer, Refusal } from "../rpc.ts";
-import { cursorAfter, PAGE_SIZE } from "./domain/pages.ts";
+import { askPosition, type List, mergeNewest, PAGE_SIZE } from "./domain/pages.ts";
+import { routeOf } from "./domain/route.ts";
 import { UPLOAD_MAX_BYTES } from "./space/operations.ts";
+import type { AskClient } from "./space/rpc.ts";
 import { Spaces } from "./spaces.ts";
 
 /**
@@ -26,29 +37,101 @@ const refusal = <Status extends number>(
 
 const notFound = (message: string) => Effect.succeed(refusal(404, "not_found", message));
 
-const spaceOf = (caller: Caller) =>
+/** Who is reading: the caller, in no group yet. */
+const readerOf = (caller: Caller): Me => ({ id: caller.actor.id, groups: [] });
+
+/** The caller's own store and the workspace's, each read by the caller. */
+const storesOf = (caller: Caller) =>
 	Effect.gen(function* () {
 		const spaces = yield* Spaces;
-		return spaces.of(caller.space);
+		return {
+			own: spaces.person(caller.space, caller.actor.id, readerOf(caller)),
+			workspace: spaces.workspace(caller.space, readerOf(caller)),
+		};
+	});
+
+/** The store holding an ask, and its ref, which its images are kept under. */
+interface Holder {
+	readonly store: AskClient;
+	readonly ref: string;
+}
+
+/**
+ * The store that holds the ask a single-ask call names by `owner`: the caller's own when they name
+ * themselves, the workspace's when they name no one. Another person's ask is shared with no one
+ * yet, so it is no ask the caller can reach.
+ */
+const holderOf = (caller: Caller, owner: string | undefined) =>
+	Effect.gen(function* () {
+		const spaces = yield* Spaces;
+		const route = routeOf(caller.actor.id, owner);
+		switch (route.to) {
+			case "own":
+				return Option.some<Holder>({
+					store: spaces.person(caller.space, caller.actor.id, readerOf(caller)),
+					ref: spaces.refOf(caller.space, caller.actor.id),
+				});
+			case "old":
+				return Option.some<Holder>({
+					store: spaces.workspace(caller.space, readerOf(caller)),
+					ref: spaces.refOf(caller.space),
+				});
+			case "theirs":
+				return Option.none<Holder>();
+		}
+	});
+
+/**
+ * A page of a list, merged from the caller's store and the workspace's, each read in parallel:
+ * up to `limit` asks before `before`, newest first, and where the list carries on.
+ */
+const pageOf = (caller: Caller, list: List, before: Position | null, limit: number) =>
+	Effect.gen(function* () {
+		const { own, workspace } = yield* storesOf(caller);
+		const pages = yield* Effect.all(
+			[own.page(list, before, limit), workspace.page(list, before, limit)],
+			{ concurrency: "unbounded" },
+		);
+		const merged = mergeNewest(
+			pages,
+			(ask: Ask) => askPosition(ask, list),
+			(ask) => ask.id,
+			limit,
+		);
+		return { items: merged.items, next: merged.next === null ? undefined : cursorOf(merged.next) };
 	});
 
 export const whoami = (caller: Caller) =>
 	Effect.succeed(answer(200, { space: caller.space, actor: caller.actor, role: caller.role }));
 
+/** A ticket onto the caller's own store's events: their own asks, live. */
 export const issueTicket = (caller: Caller) =>
 	Effect.gen(function* () {
-		const space = yield* spaceOf(caller);
-		const issued = yield* space.issueTicket(caller.actor.id);
+		const { own } = yield* storesOf(caller);
+		const issued = yield* own.issueTicket(caller.actor.id);
 		return answer(201, {
 			ticket: `${issued.spaceId}.${issued.secret}`,
 			expiresAt: issued.expiresAt,
 		});
 	});
 
+/**
+ * What an inbox starts from: the newest open asks and the most recently closed, of the caller's own
+ * and the workspace's merged, and where each list carries on.
+ */
 export const snapshot = (caller: Caller) =>
 	Effect.gen(function* () {
-		const space = yield* spaceOf(caller);
-		return answer(200, yield* space.snapshot());
+		const [opened, recent] = yield* Effect.all(
+			[pageOf(caller, "open", null, PAGE_SIZE), pageOf(caller, "recent", null, PAGE_SIZE)],
+			{ concurrency: "unbounded" },
+		);
+		const current: Snapshot = {
+			open: opened.items,
+			recent: recent.items,
+			...(opened.next === undefined ? {} : { nextOpen: opened.next }),
+			...(recent.next === undefined ? {} : { nextRecent: recent.next }),
+		};
+		return answer(200, current);
 	});
 
 /**
@@ -67,25 +150,25 @@ export const history = (
 			return refusal(422, "asks.cursor_invalid", "That is not a cursor this API gave out.");
 		}
 		const list = open === true ? "open" : "recent";
-		const space = yield* spaceOf(caller);
-		const paged = yield* space.page(list, position, limit ?? PAGE_SIZE);
-		const nextBefore = cursorAfter(paged, list);
+		const paged = yield* pageOf(caller, list, position, limit ?? PAGE_SIZE);
 		return answer(200, {
-			items: [...paged.items],
-			...(nextBefore === undefined ? {} : { nextBefore }),
+			items: paged.items,
+			...(paged.next === undefined ? {} : { nextBefore: paged.next }),
 		});
 	});
 
-export const read = (caller: Caller, id: string) =>
+export const read = (caller: Caller, id: string, owner: string | undefined) =>
 	Effect.gen(function* () {
-		const space = yield* spaceOf(caller);
-		return answer(200, yield* space.get(id));
+		const holder = yield* holderOf(caller, owner);
+		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
+		return answer(200, yield* holder.value.store.get(id));
 	}).pipe(Effect.catchTag("AskNotFound", () => notFound(`No ask ${id}.`)));
 
-export const reply = (caller: Caller, id: string, given: Reply) =>
+export const reply = (caller: Caller, id: string, owner: string | undefined, given: Reply) =>
 	Effect.gen(function* () {
-		const space = yield* spaceOf(caller);
-		return answer(200, yield* space.reply(id, given, caller.actor));
+		const holder = yield* holderOf(caller, owner);
+		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
+		return answer(200, yield* holder.value.store.reply(id, given, caller.actor));
 	}).pipe(
 		Effect.catchTags({
 			AskNotFound: () => notFound(`No ask ${id}.`),
@@ -99,12 +182,14 @@ export const reply = (caller: Caller, id: string, given: Reply) =>
 		}),
 	);
 
-export const readFile = (caller: Caller, uploadId: string) =>
+/** An image, from the store of the ask that shows it, named by its `owner` as `read` names one. */
+export const readFile = (caller: Caller, uploadId: string, owner: string | undefined) =>
 	Effect.gen(function* () {
-		const spaces = yield* Spaces;
 		const files = yield* Files;
-		const upload = yield* spaces.of(caller.space).findUpload(uploadId);
-		const body = yield* files.get(fileKey(spaces.idOf(caller.space), uploadId));
+		const holder = yield* holderOf(caller, owner);
+		if (Option.isNone(holder)) return yield* notFound(`No file ${uploadId}.`);
+		const upload = yield* holder.value.store.findUpload(uploadId);
+		const body = yield* files.get(fileKey(holder.value.ref, uploadId));
 		if (Option.isNone(body)) return yield* notFound(`No file ${uploadId}.`);
 		const found: FileAnswer = { status: 200, contentType: upload.contentType, body: body.value };
 		return found;
@@ -114,8 +199,9 @@ const tooLarge = (maxBytes: number) =>
 	refusal(413, "upload.too_large", `Images may be up to ${maxBytes} bytes.`);
 
 /**
- * Stores an image against an upload ticket. The space is named by its object id, as the upload URL
- * does, and an id this core did not mint is no upload. A body refused before it is read is let go,
+ * Stores an image against an upload ticket. The store is named by its ref, as the upload URL
+ * does: a person's store, which issued the ticket. A ref this core did not mint, or the
+ * workspace's, which takes no uploads, is no upload. A body refused before it is read is let go,
  * so the stream the edge is sending it from ends instead of hanging.
  */
 export const storeUpload = (input: {
@@ -134,18 +220,21 @@ export const storeUpload = (input: {
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const files = yield* Files;
-			const space = spaces.byId(input.spaceId);
-			if (Option.isNone(space)) return yield* notFound("No such upload.");
+			const found = spaces.byRef(input.spaceId);
+			if (Option.isNone(found) || found.value.kind !== "person") {
+				return yield* notFound("No such upload.");
+			}
+			const space = found.value.client;
 			if (!Number.isSafeInteger(length) || length <= 0 || body === null) {
 				return refusal(422, "upload.length_required", "Send the image with a Content-Length.");
 			}
 			// Refused before the ticket is claimed, so it stays good for an image that fits.
 			if (length > UPLOAD_MAX_BYTES) return tooLarge(UPLOAD_MAX_BYTES);
-			const claimed = yield* space.value.claimUpload(input.token, input.contentType);
+			const claimed = yield* space.claimUpload(input.token, input.contentType);
 			if (length > claimed.maxBytes) return tooLarge(claimed.maxBytes);
 			handed = true;
 			yield* files.put(fileKey(input.spaceId, claimed.uploadId), body, length, claimed.contentType);
-			return answer(201, yield* space.value.completeUpload(claimed.uploadId, length));
+			return answer(201, yield* space.completeUpload(claimed.uploadId, length));
 		}).pipe(Effect.ensuring(release));
 	}).pipe(
 		Effect.catchTags({
@@ -166,15 +255,15 @@ export const storeUpload = (input: {
 		}),
 	);
 
-/** Where an inbox's socket upgrade names its space, by object id, with its ticket in the query. */
+/** Where an inbox's socket upgrade names its store, by ref, with its ticket in the query. */
 const EVENTS_PATH = /^\/spaces\/id\/([^/]+)\/events$/;
 
 const refused = (status: number, code: string, message: string) =>
 	Response.json(problem(code, message), { status });
 
 /**
- * Hands an inbox's WebSocket upgrade to its space once its one-time ticket is spent, which the
- * space answers with itself as it stands. Nothing else reaches a space from outside.
+ * Hands an inbox's WebSocket upgrade to the store its ticket names once the ticket is spent there,
+ * which the store answers with itself as it stands. Nothing else reaches a store from outside.
  */
 export const connect = (request: Request) =>
 	Effect.gen(function* () {
@@ -182,16 +271,16 @@ export const connect = (request: Request) =>
 			return refused(426, "events.upgrade_required", "Connect with a WebSocket.");
 		}
 		const url = new URL(request.url);
-		const spaceId = EVENTS_PATH.exec(url.pathname)?.[1];
-		if (spaceId === undefined) return refused(404, "not_found", "No such route.");
+		const ref = EVENTS_PATH.exec(url.pathname)?.[1];
+		if (ref === undefined) return refused(404, "not_found", "No such route.");
 		const spaces = yield* Spaces;
-		const space = spaces.byId(spaceId);
+		const store = spaces.byRef(ref);
 		const secret = url.searchParams.get("ticket");
-		if (Option.isNone(space) || secret === null) {
+		if (Option.isNone(store) || secret === null) {
 			return refused(401, "auth.unauthorized", "The event ticket is not valid.");
 		}
-		yield* space.value.redeemTicket(secret);
-		return yield* spaces.connect(spaceId, request);
+		yield* store.value.client.redeemTicket(secret);
+		return yield* spaces.connect(ref, request);
 	}).pipe(
 		Effect.catchTag("TicketInvalid", () =>
 			Effect.succeed(
@@ -200,11 +289,14 @@ export const connect = (request: Request) =>
 		),
 	);
 
-/** Deletes everything a space holds, files included. Running it again finishes what a failed run left. */
+/**
+ * Deletes everything a workspace holds, every person's store and its own, files included.
+ * Running it again finishes what a failed run left.
+ */
 export const erase = (space: string) =>
 	Effect.gen(function* () {
 		const spaces = yield* Spaces;
 		const files = yield* Files;
-		yield* spaces.erase(space);
-		yield* files.erase(spaces.idOf(space));
+		const erased = yield* spaces.erase(space);
+		yield* Effect.forEach(erased, (ref) => files.erase(ref), { discard: true });
 	});

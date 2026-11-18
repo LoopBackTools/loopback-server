@@ -4,6 +4,7 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env, exports } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { Core } from "../../src/core/index.ts";
+import { personName, personRef } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { createEdge, type EdgePorts, jwtGate } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
@@ -27,8 +28,19 @@ export const OWNER = {
 	role: "owner",
 } as const;
 
-/** The space the owner's token opens, by the object id the core names it with. */
+/** The space the owner's token opens, by the object id the core names its own store with. */
 export const spaceId = exports.Space.idFromName("default").toString();
+
+/** The owner's store in that space, by the ref the core names it with: where their asks live. */
+export const ownerRef = personRef(
+	exports.Person.idFromName(personName("default", "owner")).toString(),
+);
+
+/** Whose each test token is. */
+const PERSON_OF: Readonly<Record<string, string>> = {
+	[TOKENS.owner]: "owner",
+	[TOKENS.ada]: "ada",
+};
 
 /** An edge as a deployment exports it. */
 export type Edge = ReturnType<typeof createEdge<Env>>;
@@ -99,9 +111,12 @@ export const json = (body: unknown, method = "POST") => ({
 	headers: { "Content-Type": "application/json" },
 });
 
-/** The person replies to an ask through the API, as the inbox does. */
+/**
+ * The person replies to an ask through the API, as the inbox does: naming its owner, the person
+ * whose token it is, as their agents' asks are theirs.
+ */
 export const reply = (askId: string, body: Reply, token: string = TOKENS.owner) =>
-	api(`/asks/${askId}/reply`, { ...json(body), token });
+	api(`/asks/${askId}/reply?owner=${PERSON_OF[token] ?? ""}`, { ...json(body), token });
 
 /** Clients speak either protocol era: the 2025 handshake, or 2026-07-28 with a per-request envelope. */
 export type Era = "legacy" | "auto";

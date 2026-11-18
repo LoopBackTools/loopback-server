@@ -1,68 +1,135 @@
-import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
+import { BUILD_HEADER, type Me, REVISION_HEADER } from "@loopbacktools/contract";
 import { Context, Data, Effect, Layer, Option, Queue, type Scope } from "effect";
 import { AskNotFound } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";
+import type { Person } from "./space/person.ts";
 import {
+	type CallEnvelope,
 	callSpace,
 	LEFT_FRAME,
+	type PersonClient,
+	personClient,
+	personName,
+	personRef,
 	REPLY_FRAME,
 	type SpaceClient,
 	spaceClient,
+	storeStub,
 	type Caller as Version,
 	waitPath,
 } from "./space/rpc.ts";
 
-/** A space that could not take a wait just now: restarting onto new code, or unreachable. */
+/** A store that could not take a wait just now: restarting onto new code, or unreachable. */
 export class SpaceUnavailable extends Data.TaggedError("SpaceUnavailable")<{
 	readonly cause: unknown;
 }> {}
 
-/** An agent's wait on one ask, open on its space. */
+/** An agent's wait on one ask, open on its person's store. */
 export interface Waiter {
 	/**
-	 * What the space says next: a reply landed, the caller cancelled the wait's named call on another
+	 * What the store says next: a reply landed, the caller cancelled the wait's named call on another
 	 * request, or the wait's socket closed under it.
 	 */
 	readonly next: Effect.Effect<"reply" | "left" | "closed">;
-	/** Keeps the connection alive. The space's auto-response answers it without waking the space. */
+	/** Keeps the connection alive. The store's auto-response answers it without waking the store. */
 	readonly ping: Effect.Effect<void>;
 }
 
-/** Reaches the core's spaces, by name, as callers open them, or by object id, as URLs name them. */
+/** A store reached by its ref: the workspace's, or a person's. */
+export type StoreByRef =
+	| { readonly kind: "space"; readonly client: SpaceClient }
+	| { readonly kind: "person"; readonly client: PersonClient };
+
+/** The core's two kinds of store, as a core Worker binds them. */
+export interface StoreNamespaces {
+	readonly space: () => DurableObjectNamespace<Space>;
+	readonly person: () => DurableObjectNamespace<Person>;
+}
+
+/** Who reads through a store reached by its ref: no one, as the ref is all the caller has. */
+const NO_READER: Me = { id: "", groups: [] };
+
+/** A workspace store's ref: its object id, 64 hex characters. */
+const SPACE_REF = /^[0-9a-f]{64}$/;
+
+/** A person's store's ref: `p` and its object id. */
+const PERSON_REF = /^p([0-9a-f]{64})$/;
+
+/**
+ * Reaches the core's stores: a workspace's, by its name, and each of its people's, by the workspace
+ * and the person, as callers name them; or either by its ref, as upload addresses and event tickets
+ * name them.
+ */
 export class Spaces extends Context.Service<
 	Spaces,
 	{
-		readonly of: (space: string) => SpaceClient;
-		/** The object id of a space: how uploads, files and event tickets name it. */
-		readonly idOf: (space: string) => string;
-		/** A space by its object id. None when the id is not one this core minted. */
-		readonly byId: (spaceId: string) => Option.Option<SpaceClient>;
-		/** Hands an inbox's WebSocket upgrade to the space with this object id. */
-		readonly connect: (spaceId: string, request: Request) => Effect.Effect<Response>;
+		/** The workspace's own store, read by `reader`. */
+		readonly workspace: (space: string, reader: Me) => SpaceClient;
+		/** The store of `person`'s asks in the workspace, read by `reader`. */
+		readonly person: (space: string, person: string, reader: Me) => PersonClient;
+		/** The ref of the workspace's store, or of a person's store in it. */
+		readonly refOf: (space: string, person?: string) => string;
+		/** A store by its ref. None when the ref is not one this core minted. */
+		readonly byRef: (ref: string) => Option.Option<StoreByRef>;
+		/** Hands an inbox's WebSocket upgrade to the store with this ref. */
+		readonly connect: (ref: string, request: Request) => Effect.Effect<Response>;
 		/**
-		 * Opens an agent's wait on an ask, closed when its scope closes. The space can hibernate
-		 * while the wait is open, and wakes it when a reply lands. A wait for a named blocking call
-		 * gives `call`, a hash of who called and the name, and hears that call's cancel.
+		 * Opens an agent's wait on an ask in its person's store, closed when its scope closes. The
+		 * store can hibernate while the wait is open, and wakes it when a reply lands. A wait for a
+		 * named blocking call gives `call`, a hash of who called and the name, and hears that call's
+		 * cancel.
 		 */
 		readonly wait: (
 			space: string,
+			person: string,
 			askId: string,
 			afterSeq: number,
 			call?: string,
 		) => Effect.Effect<Waiter, AskNotFound | SpaceUnavailable, Scope.Scope>;
-		/** Deletes a space's asks, threads and tickets, and closes the inboxes watching it. */
-		readonly erase: (space: string) => Effect.Effect<void>;
+		/**
+		 * Deletes a workspace's stores, its people's and its own, and closes the inboxes watching them:
+		 * the refs of the stores it erased, whose files go too.
+		 */
+		readonly erase: (space: string) => Effect.Effect<readonly string[]>;
 	}
 >()("loopback/Spaces") {
 	/**
-	 * The core's `Space` objects, called as code of `version`, so a space still on older code knows
-	 * to restart. `namespace` is read at every use, never once: a core created seconds ago can run
-	 * before its `Space` class is bound, and a runtime built then must reach it once it is.
+	 * The core's stores, called as code of `version`, so a store still on older code knows to
+	 * restart, and each made at `location` when it is made. The namespaces are read at every use,
+	 * never once: a core created seconds ago can run before its classes are bound, and a runtime
+	 * built then must reach them once they are.
 	 */
-	static readonly layer = (namespace: () => DurableObjectNamespace<Space>, version: Version) =>
+	static readonly layer = (
+		namespaces: StoreNamespaces,
+		version: Version,
+		location: DurableObjectLocationHint | undefined,
+	) =>
 		Layer.sync(Spaces, () => {
-			const stubOf = (space: string) => namespace().getByName(space);
-			/** A request to a space, named by this code alone, whatever it brought with it. */
+			const envelope = (reader: Me, store?: CallEnvelope["store"]): CallEnvelope => ({
+				...version,
+				reader,
+				...(store === undefined ? {} : { store }),
+			});
+			const workspaceStub = (space: string) => storeStub(namespaces.space(), space, location);
+			const personStub = (space: string, person: string) =>
+				storeStub(namespaces.person(), personName(space, person), location);
+			/** A store's stub by its ref, if it is one; an id another core minted throws. */
+			const stubByRef = (
+				ref: string,
+			):
+				| { readonly kind: "space"; readonly stub: () => DurableObjectStub<Space> }
+				| { readonly kind: "person"; readonly stub: () => DurableObjectStub<Person> }
+				| undefined => {
+				const person = PERSON_REF.exec(ref)?.[1];
+				if (person !== undefined) {
+					const id = namespaces.person().idFromString(person);
+					return { kind: "person", stub: () => namespaces.person().get(id) };
+				}
+				if (!SPACE_REF.test(ref)) return undefined;
+				const id = namespaces.space().idFromString(ref);
+				return { kind: "space", stub: () => namespaces.space().get(id) };
+			};
+			/** A request to a store, named by this code alone, whatever it brought with it. */
 			const named = (request: Request) => {
 				const copy = new Request(request);
 				copy.headers.set(REVISION_HEADER, String(version.revision));
@@ -71,33 +138,45 @@ export class Spaces extends Context.Service<
 				return copy;
 			};
 			return Spaces.of({
-				of: (space) => spaceClient(() => stubOf(space), version),
-				idOf: (space) => namespace().idFromName(space).toString(),
-				byId: (spaceId) => {
-					if (!/^[0-9a-f]{64}$/.test(spaceId)) return Option.none();
+				workspace: (space, reader) =>
+					spaceClient(() => workspaceStub(space), envelope(reader, { space })),
+				person: (space, person, reader) =>
+					personClient(() => personStub(space, person), envelope(reader, { space, person })),
+				refOf: (space, person) =>
+					person === undefined
+						? namespaces.space().idFromName(space).toString()
+						: personRef(namespaces.person().idFromName(personName(space, person)).toString()),
+				byRef: (ref) => {
+					let found: ReturnType<typeof stubByRef>;
 					try {
-						const id = namespace().idFromString(spaceId);
-						return Option.some(spaceClient(() => namespace().get(id), version));
+						found = stubByRef(ref);
 					} catch {
-						// A well-formed id this namespace did not mint.
+						// A well-formed id this core did not mint.
 						return Option.none();
 					}
+					if (found === undefined) return Option.none();
+					return Option.some(
+						found.kind === "person"
+							? { kind: "person", client: personClient(found.stub, envelope(NO_READER)) }
+							: { kind: "space", client: spaceClient(found.stub, envelope(NO_READER)) },
+					);
 				},
 				// An inbox's upgrade is safe to hand over again: one the old instance refused ran nothing, and
 				// the inbox reconnects either way.
-				connect: (spaceId, request) =>
-					callSpace(
-						() => namespace().get(namespace().idFromString(spaceId)).fetch(named(request)),
-						true,
-					),
-				wait: (space, askId, afterSeq, call) =>
+				connect: (ref, request) =>
+					Effect.suspend(() => {
+						const found = stubByRef(ref);
+						if (found === undefined) return Effect.die(new Error(`No store has the ref ${ref}.`));
+						return callSpace(() => found.stub().fetch(named(request)), true);
+					}),
+				wait: (space, person, askId, afterSeq, call) =>
 					Effect.acquireRelease(
 						Effect.gen(function* () {
 							const upgrade = new Request(`http://space${waitPath(askId, afterSeq, call)}`, {
 								headers: { Upgrade: "websocket" },
 							});
 							const response = yield* Effect.tryPromise({
-								try: () => stubOf(space).fetch(named(upgrade)),
+								try: () => personStub(space, person).fetch(named(upgrade)),
 								catch: (cause) => new SpaceUnavailable({ cause }),
 							});
 							if (response.status === 404) return yield* new AskNotFound({ askId });
@@ -136,8 +215,28 @@ export class Spaces extends Context.Service<
 							}),
 						})),
 					),
-				// Erasing again is safe: it deletes whatever a first run left, or nothing.
-				erase: (space) => callSpace(() => stubOf(space).erase(), true),
+				// Erasing again is safe: it deletes whatever a first run left, or nothing. Each person's
+				// store goes first, then the workspace's, which holds the registry, so a run that stops
+				// partway finds every store still left on the next.
+				erase: (space) =>
+					Effect.gen(function* () {
+						const people = yield* spaceClient(
+							() => workspaceStub(space),
+							envelope(NO_READER, { space }),
+						).people();
+						yield* Effect.forEach(
+							people,
+							(person) => callSpace(() => personStub(space, person).erase(), true),
+							{ concurrency: "unbounded", discard: true },
+						);
+						yield* callSpace(() => workspaceStub(space).erase(), true);
+						return [
+							namespaces.space().idFromName(space).toString(),
+							...people.map((person) =>
+								personRef(namespaces.person().idFromName(personName(space, person)).toString()),
+							),
+						];
+					}),
 			});
 		});
 }

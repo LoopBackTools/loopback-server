@@ -28,7 +28,10 @@ export const BACKFILL_INBOX_ORDER = `
 		sort_at = CAST(ROUND((julianday(CASE WHEN status = 'closed' THEN COALESCE(closed_at, updated_at) ELSE created_at END) - 2440587.5) * 86400000) AS INTEGER)
 `;
 
-/** The space's schema, applied in order when its object starts. Never edit one that has shipped. */
+/**
+ * A store's schema, applied in order when its object starts, by both kinds of store: each leaves
+ * empty the tables only the other uses. Never edit one that has shipped.
+ */
 export const migrations = SqliteMigrator.layer({
 	loader: Migrator.fromRecord({
 		"0001_asks": Effect.gen(function* () {
@@ -159,6 +162,16 @@ export const migrations = SqliteMigrator.layer({
 				CREATE INDEX asks_following ON asks (followed_until) WHERE followed_until IS NOT NULL
 			`;
 			yield* sql`CREATE INDEX asks_by_revises ON asks (revises) WHERE revises IS NOT NULL`;
+		}),
+		"0011_person_stores": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// Who an ask is shared with beyond its owner, as JSON: none on an ask from before audiences,
+			// which only the workspace's store holds.
+			yield* sql`ALTER TABLE asks ADD COLUMN audience TEXT`;
+			// Whose store a person's store is, recorded on its first call: one row.
+			yield* sql`CREATE TABLE identity (space TEXT NOT NULL, person TEXT NOT NULL)`;
+			// The workspace's store's registry of its people's stores, so erasing it erases theirs.
+			yield* sql`CREATE TABLE people (person TEXT PRIMARY KEY) WITHOUT ROWID`;
 		}),
 	}),
 });

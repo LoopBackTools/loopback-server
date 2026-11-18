@@ -55,6 +55,32 @@ The three packages share one version.
 - `GET /asks` and the snapshot name the cursor after a list in one place, `cursorAfter`, and an ask
   that closes has its `sort_at` computed in code, as an inserted one is.
 
+### Each person's store
+
+- Each person's asks live in a store of their own, a `Person` Durable Object named
+  `[workspace, person]`, which the core exports beside `Space`: a core Worker declares both. An
+  agent's asks, threads, uploads, waits and tasks are its person's, and every ask there names its
+  `owner` and carries its `audience`, unshared when it opens. The workspace's `Space` keeps the asks
+  from before, which name neither and everyone in the workspace sees, and a registry of its
+  people's stores (migration `0011_person_stores`: `asks.audience`, `identity`, `people`).
+- A store's ref, which upload addresses, file keys and event tickets carry, is `p` and its object id
+  for a person's store, and its object id for the workspace's. Upload addresses and event tickets
+  now name the person's store.
+- Every store is made with the core's `LOOPBACK_STORE_LOCATION` as its location hint; unset, none.
+- A call to a store carries an envelope: the code's version, the reader and the store it was meant
+  for. A person's store learns whose it is on its first call, registers itself with the workspace's
+  store and records its name; a call meant for another store is a defect.
+- `GET /asks/{id}`, `POST /asks/{id}/reply` and `GET /files/{uploadId}` take `owner` (revision 4):
+  the caller's own id reaches their store, and none the workspace's asks from before. Another
+  person's ask is not reached yet. A caller naming revision 1 to 3 sends none, and reaches its own.
+- The snapshot and `GET /asks` merge a page of the caller's store and one of the workspace's, newest
+  first, ties included.
+- Erasing a workspace erases every person's store its registry names, and their files.
+- An inbox link to an ask names its owner, `/w/<space>/asks/<askId>?owner=<owner>`
+  (`InboxLink.owner`).
+- The client addresses `ask`, `reply` and `file` to the owner it finds in the asks it has read or
+  heard, and takes `owner` as an optional last argument for an ask it hasn't loaded.
+
 ### Contract revision 3
 
 - Event tickets and upload addresses carry the workspace: three parts,

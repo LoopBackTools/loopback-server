@@ -3,20 +3,16 @@ import { BUILD_HEADER, REVISION_HEADER, type ServerEvent } from "@loopbacktools/
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Effect, Exit, Layer, Logger, ManagedRuntime } from "effect";
+import type { SqlClient } from "effect/sql";
 import { readArguments } from "./arguments.ts";
 import { migrations } from "./migrations.ts";
 import { Alarm, type AlarmJob } from "./alarm.ts";
-import {
-	callCancelled,
-	followsJob,
-	operations,
-	snapshot,
-	startWaiting,
-	stopWaiting,
-} from "./operations.ts";
+import { PeopleStore } from "./groups-store.ts";
+import { callCancelled, followsJob, snapshot, startWaiting, stopWaiting } from "./operations.ts";
+import { IdentityStore } from "./outbox-store.ts";
 import {
 	buildOf,
-	type Caller,
+	type CallEnvelope,
 	encodeExit,
 	type ExitJson,
 	isLater,
@@ -29,6 +25,7 @@ import {
 } from "./rpc.ts";
 import { Host } from "./services.ts";
 import { AskStore, TicketStore, UploadStore } from "./store.ts";
+import { spaceOperations } from "./tables.ts";
 
 /** The subprotocol an inbox speaks on the event socket. */
 export const EVENTS_PROTOCOL = "loopback.v1";
@@ -65,24 +62,45 @@ const WAIT_PATH = /^\/wait\/([^/]+)\/(\d+)$/;
 /** The close code an inbox reconnects after when the space is now on other code: Service Restart. */
 const RECONNECT_ONTO_NEW_CODE = 1012;
 
-export type StoreServices = AskStore | UploadStore | TicketStore | Host;
+/** What every store's operations need: its tables, its identity, and the object hosting them. */
+export type StoreServices = AskStore | UploadStore | TicketStore | IdentityStore | Host;
+
+/** The operations a store serves, by name, each needing every store's services and its own `R`. */
+export type OperationTable<R> = Readonly<
+	Record<string, (...args: never[]) => Effect.Effect<unknown, SpaceFailure, StoreServices | R>>
+>;
+
+/** What a kind of store is: what it serves, what it serves with, and how it is named. */
+export interface StoreKind<R> {
+	/** What it serves through `call`. */
+	readonly operations: OperationTable<R>;
+	/** The services its operations need beyond every store's, built over its SQL. */
+	readonly layer: Layer.Layer<R, never, SqlClient.SqlClient>;
+	/** Its ref, which upload addresses and event tickets name it by. */
+	readonly ref: string;
+	/** The person whose store it is, once it knows; never, for the workspace's store. */
+	readonly owner: () => string | undefined;
+}
 
 /**
  * A store: asks, their threads, upload tickets, and the inboxes and waiting agents watching it.
- * Everything it does is an operation, served through `call`; `fetch` only accepts WebSockets:
- * an inbox's, or a Worker's wait for the reply to an agent's turn. It has one alarm, which runs the
- * jobs it names.
+ * Everything it does is an operation of its kind, served through `call`; `fetch` only accepts
+ * WebSockets: an inbox's, or a Worker's wait for the reply to an agent's turn. It has one alarm,
+ * which runs the jobs it names. Each kind, a person's store and the workspace's, runs the whole
+ * schema and leaves empty the tables only the other uses.
  */
-export class Store extends DurableObject {
-	#runtime: ManagedRuntime.ManagedRuntime<StoreServices, never>;
+export abstract class Store<R = never> extends DurableObject {
+	readonly #kind: StoreKind<R>;
+	#runtime: ManagedRuntime.ManagedRuntime<StoreServices | R, never>;
 	#alarm: Alarm<StoreServices>;
 	/** The deploy this object's code is from. */
 	readonly #ownBuild: string | undefined;
 	/** Set once newer code has called: from then on everything is refused until the restart. */
 	#restarting = false;
 
-	constructor(ctx: DurableObjectState, env: unknown) {
+	constructor(ctx: DurableObjectState, env: unknown, kind: StoreKind<R>) {
 		super(ctx, env as never);
+		this.#kind = kind;
 		this.#ownBuild = buildOf(env);
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 		this.#runtime = this.#build();
@@ -96,6 +114,23 @@ export class Store extends DurableObject {
 		return [followsJob];
 	}
 
+	/**
+	 * What the store must know before it serves a call, told the store the call was meant for; a
+	 * defect thrown here fails the call, running nothing. Every call waits for it.
+	 */
+	protected async admit(_store: CallEnvelope["store"]): Promise<void> {}
+
+	/** What the store must know before it accepts a socket or runs its alarm. */
+	protected async ready(): Promise<void> {}
+
+	/** Forgets what the store knew of itself, once it is erased. */
+	protected forget(): void {}
+
+	/** Runs an effect in the store's runtime; one that dies rejects with its defect. */
+	protected run<A>(effect: Effect.Effect<A, never, StoreServices | R>): Promise<A> {
+		return this.#runtime.runPromise(effect);
+	}
+
 	#newAlarm(): Alarm<StoreServices> {
 		return new Alarm(
 			this.ctx.storage,
@@ -104,7 +139,7 @@ export class Store extends DurableObject {
 		);
 	}
 
-	#build(): ManagedRuntime.ManagedRuntime<StoreServices, never> {
+	#build(): ManagedRuntime.ManagedRuntime<StoreServices | R, never> {
 		const sql = SqliteClient.layer({ storage: this.ctx.storage });
 		const leases = new Map<string, number>();
 		const host = Layer.succeed(
@@ -116,11 +151,19 @@ export class Store extends DurableObject {
 				waiters: (askId) => this.#waiters(askId).length,
 				due: (job, at) => Effect.promise(() => this.#alarm.due(job, at)),
 				leases,
-				spaceId: this.ctx.id.toString(),
+				ref: this.#kind.ref,
+				owner: this.#kind.owner,
 			}),
 		);
 		return ManagedRuntime.make(
-			Layer.mergeAll(AskStore.layer, UploadStore.layer, TicketStore.layer, migrations).pipe(
+			Layer.mergeAll(
+				AskStore.layer,
+				UploadStore.layer,
+				TicketStore.layer,
+				IdentityStore.layer,
+				this.#kind.layer,
+				migrations,
+			).pipe(
 				Layer.provide(sql),
 				Layer.merge(host),
 				Layer.merge(Logger.layer([Logger.consoleJson])),
@@ -130,9 +173,10 @@ export class Store extends DurableObject {
 	}
 
 	/**
-	 * Deletes everything the space holds and closes the inboxes watching it. It carries on as an
-	 * empty space: its schema is applied afresh before it takes another request. An agent waiting
-	 * on an ask it held has its wait socket closed, and finds the ask gone when it reconnects.
+	 * Deletes everything the store holds and closes the inboxes watching it. It carries on as an
+	 * empty store, knowing nothing of itself: its schema is applied afresh before it takes another
+	 * request. An agent waiting on an ask it held has its wait socket closed, and finds the ask gone
+	 * when it reconnects.
 	 */
 	async erase(): Promise<void> {
 		await this.ctx.blockConcurrencyWhile(async () => {
@@ -145,6 +189,7 @@ export class Store extends DurableObject {
 			}
 			const erased = this.#runtime;
 			await this.ctx.storage.deleteAll();
+			this.forget();
 			this.#runtime = this.#build();
 			this.#alarm = this.#newAlarm();
 			await this.#runtime.runPromise(Effect.void);
@@ -179,19 +224,28 @@ export class Store extends DurableObject {
 	}
 
 	/**
-	 * Runs one space operation on the arguments it decodes them to, and answers with its Exit, encoded
-	 * for the trip back.
+	 * Runs one of the store's operations on the arguments it decodes them to, and answers with its
+	 * Exit, encoded for the trip back. Code from before calls carried an envelope passes only its
+	 * version, or nothing.
 	 */
-	async call(method: OperationName, args: readonly unknown[], caller?: Caller): Promise<ExitJson> {
-		if (this.#outdatedFor(caller)) return encodeExit(Exit.fail(new Outdated()));
+	async call(
+		method: OperationName,
+		args: readonly unknown[],
+		envelope?: CallEnvelope,
+	): Promise<ExitJson> {
+		if (this.#outdatedFor(envelope)) return encodeExit(Exit.fail(new Outdated()));
+		const operations = this.#kind.operations;
 		if (!Object.hasOwn(operations, method)) {
-			return encodeExit(
-				await Effect.runPromiseExit(Effect.die(new Error(`No operation ${method}`))),
-			);
+			return encodeExit(Exit.die(new Error(`No operation ${method}`)));
+		}
+		try {
+			await this.admit(envelope?.store);
+		} catch (refused) {
+			return encodeExit(Exit.die(refused));
 		}
 		const operation = operations[method] as (
 			...args: readonly unknown[]
-		) => Effect.Effect<unknown, SpaceFailure, StoreServices>;
+		) => Effect.Effect<unknown, SpaceFailure, StoreServices | R>;
 		return encodeExit(
 			await this.#runtime.runPromiseExit(
 				Effect.flatMap(readArguments(method, args), (read) => operation(...read)),
@@ -219,6 +273,7 @@ export class Store extends DurableObject {
 				headers: { "Retry-After": "1" },
 			});
 		}
+		await this.ready();
 		const url = new URL(request.url);
 		const waiting = WAIT_PATH.exec(url.pathname);
 		return waiting === null
@@ -295,6 +350,7 @@ export class Store extends DurableObject {
 
 	/** Wakes for the earliest of its jobs, and runs each that is due. */
 	override async alarm(): Promise<void> {
+		await this.ready();
 		await this.#alarm.fire();
 	}
 
@@ -314,6 +370,7 @@ export class Store extends DurableObject {
 		}
 		const accepted = socket.deserializeAttachment() as Accepted | null;
 		if (accepted?.kind !== "wait") return;
+		await this.ready();
 		await this.#runtime.runPromise(stopWaiting(accepted.askId));
 	}
 
@@ -385,5 +442,18 @@ export class Store extends DurableObject {
 	}
 }
 
-/** One space, the store of a workspace. */
-export class Space extends Store {}
+/**
+ * A workspace's own store, named by the workspace: the asks from before people had stores of
+ * their own, which everyone in it sees, and the registry of its people's stores. Its ref is its
+ * object id.
+ */
+export class Space extends Store<PeopleStore> {
+	constructor(ctx: DurableObjectState, env: unknown) {
+		super(ctx, env, {
+			operations: spaceOperations,
+			layer: PeopleStore.layer,
+			ref: ctx.id.toString(),
+			owner: () => undefined,
+		});
+	}
+}

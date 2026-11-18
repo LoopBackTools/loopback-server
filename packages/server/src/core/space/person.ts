@@ -1,0 +1,133 @@
+import { REVISION } from "@loopbacktools/contract/schema";
+import { Effect, Layer, Option } from "effect";
+import { type Space, Store } from "./object.ts";
+import { IdentityStore } from "./outbox-store.ts";
+import {
+	buildOf,
+	type CallEnvelope,
+	locationOf,
+	personRef,
+	spaceClient,
+	type StoreName,
+	storeStub,
+} from "./rpc.ts";
+import { Workspace } from "./services.ts";
+import { personOperations } from "./tables.ts";
+
+/** Whose store this is, as far as the store knows on this wake: its workspace and person. */
+interface Known {
+	name: Required<StoreName> | undefined;
+}
+
+/**
+ * How a person's store reaches its workspace's store: by the workspace's name, made at the
+ * deployment's location, called as this code, reading as the store's person.
+ */
+const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) =>
+	Layer.succeed(
+		Workspace,
+		Workspace.of({
+			register: (person) =>
+				Effect.suspend(() => {
+					const name = known.name;
+					if (name === undefined) {
+						return Effect.die(
+							new Error("A person's store reached its workspace before it knew it."),
+						);
+					}
+					const namespace = (
+						ctx.exports as unknown as { readonly Space: DurableObjectNamespace<Space> }
+					).Space;
+					const envelope: CallEnvelope = {
+						revision: REVISION,
+						build: buildOf(env),
+						reader: { id: name.person, groups: [] },
+						store: { space: name.space },
+					};
+					return spaceClient(() => storeStub(namespace, name.space, locationOf(env)), envelope)
+						.register(person)
+						.pipe(Effect.asVoid);
+				}),
+		}),
+	);
+
+/**
+ * One person's store in one workspace, named `[workspace, person]` (`personName`): the asks their
+ * agents raise, with the threads, uploads, waits and inbox sockets on them. Every ask it holds
+ * names the person as its owner. Its ref is `p` and its object id.
+ *
+ * It learns whose store it is from its first call, which names it: it registers itself with the
+ * workspace's store, so erasing the workspace erases it, and then records its name, which every
+ * later wake reads once. A call naming another store is a defect, and runs nothing.
+ */
+export class Person extends Store<Workspace> {
+	readonly #known: Known;
+
+	constructor(ctx: DurableObjectState, env: unknown) {
+		const known: Known = { name: undefined };
+		super(ctx, env, {
+			operations: personOperations,
+			layer: workspaceOf(ctx, env, known),
+			ref: personRef(ctx.id.toString()),
+			owner: () => known.name?.person,
+		});
+		this.#known = known;
+	}
+
+	/** Reads whose store this is, once a wake, when it has been recorded. */
+	protected override async ready(): Promise<void> {
+		if (this.#known.name !== undefined) return;
+		const recorded = await this.run(
+			Effect.gen(function* () {
+				return yield* (yield* IdentityStore).read;
+			}),
+		);
+		if (Option.isSome(recorded) && recorded.value.person !== undefined) {
+			this.#known.name = { space: recorded.value.space, person: recorded.value.person };
+		}
+	}
+
+	/** Knows whose store this is before any call runs, and refuses one meant for another store. */
+	protected override async admit(store: CallEnvelope["store"]): Promise<void> {
+		await this.ready();
+		if (this.#known.name === undefined) {
+			if (store?.person === undefined) {
+				throw new Error("A person's store is first reached by its name, which says whose it is.");
+			}
+			await this.#learn({ space: store.space, person: store.person });
+		}
+		const known = this.#known.name;
+		if (store !== undefined && (store.space !== known?.space || store.person !== known.person)) {
+			const meant = JSON.stringify(store);
+			throw new Error(`A call meant for ${meant} reached the store of ${JSON.stringify(known)}.`);
+		}
+	}
+
+	/**
+	 * Learns whose store this is: registers it with the workspace's store, then records its name, so
+	 * a store that stopped between the two registers again. Nothing else runs meanwhile, and a call
+	 * that was waiting finds it learned.
+	 */
+	async #learn(name: Required<StoreName>): Promise<void> {
+		await this.ctx.blockConcurrencyWhile(async () => {
+			if (this.#known.name !== undefined) return;
+			// The workspace's store is reached by this name.
+			this.#known.name = name;
+			try {
+				await this.run(
+					Effect.gen(function* () {
+						yield* (yield* Workspace).register(name.person);
+						yield* (yield* IdentityStore).record(name);
+					}),
+				);
+			} catch (failed) {
+				this.#known.name = undefined;
+				throw failed;
+			}
+		});
+	}
+
+	protected override forget(): void {
+		this.#known.name = undefined;
+	}
+}

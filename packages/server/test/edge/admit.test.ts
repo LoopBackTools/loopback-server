@@ -566,7 +566,7 @@ describe('a refusal of "new asks"', () => {
 		expect(snapshot.status).toBe(200);
 
 		const askId = await question("Answered past the wall?");
-		const replied = await api(`/asks/${askId}/reply`, {
+		const replied = await api(`/asks/${askId}/reply?owner=owner`, {
 			...json({ outcome: "answered", selected: ["Yes"] }),
 			edge,
 		});

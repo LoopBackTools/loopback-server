@@ -23,14 +23,14 @@ import type {
 	Wait,
 } from "../rpc.ts";
 import type { Delivery, TaskState } from "./space/operations.ts";
-import type { SpaceClient } from "./space/rpc.ts";
+import type { PersonClient } from "./space/rpc.ts";
 import { Spaces } from "./spaces.ts";
 import { describe, noReplyYet, type Tool, WAITING_FOR_THE_PERSON } from "./words.ts";
 
 /**
  * A task follows the reply to one of the agent's turns on an ask: `<askId>:<turn>`, where the turn
  * is the thread entry the agent's move ended with, 0 for opening the ask. Ask ids are random, and
- * a task is only ever looked for in its caller's space.
+ * a task is only ever looked for in its caller's own store.
  */
 const taskIdOf = (askId: string, turn: number) => `${askId}:${turn}`;
 
@@ -77,7 +77,7 @@ const replied = (delivery: Delivery, briefing?: BriefingAsk): Replied => {
 
 /** The briefing a reply was given on, read only when the reply is one, to name its points. */
 const briefingFor = (
-	space: SpaceClient,
+	space: PersonClient,
 	reply: ToolReply | null,
 ): Effect.Effect<BriefingAsk | undefined, AskNotFound> =>
 	reply?.reply.outcome === "responded"
@@ -153,7 +153,7 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  */
 const replyTo = (
 	caller: Caller,
-	space: SpaceClient,
+	space: PersonClient,
 	about: AskNamed,
 	turn: number,
 	tool: Tool,
@@ -181,7 +181,7 @@ const replyTo = (
 		for (;;) {
 			const taken = yield* Effect.scoped(
 				Effect.gen(function* () {
-					const waiter = yield* spaces.wait(caller.space, askId, turn, call);
+					const waiter = yield* spaces.wait(caller.space, caller.actor.id, askId, turn, call);
 					for (;;) {
 						const left = until - Date.now();
 						if (left <= 0) return notYet(tool, about);
@@ -247,7 +247,7 @@ const started = (ask: Ask, turn: number, at: string): AskOutcome => ({
 const settle = (
 	tool: Tool,
 	caller: Caller,
-	space: SpaceClient,
+	space: PersonClient,
 	ask: Ask,
 	turn: number,
 	at: string,
@@ -292,10 +292,14 @@ const tellOpened = (wait: Wait, named: AskNamed, until: number): Effect.Effect<v
 	});
 };
 
+/**
+ * The store an agent's call reaches: its person's own, as its credential names them. An agent's
+ * actor is its person, and everything it opens or moves on lives there.
+ */
 const spaceOf = (caller: Caller) =>
 	Effect.gen(function* () {
 		const spaces = yield* Spaces;
-		return spaces.of(caller.space);
+		return spaces.person(caller.space, caller.actor.id, { id: caller.actor.id, groups: [] });
 	});
 
 /** Who opened an ask, and with what client, as the space records it. */
@@ -312,7 +316,7 @@ const raisedBy = (caller: Caller, client: string | undefined) => ({
 const opening = (
 	tool: Tool,
 	caller: Caller,
-	open: (space: SpaceClient) => Effect.Effect<Ask, ContentInvalid | NotOpened>,
+	open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened>,
 	wait: Wait | undefined,
 ) =>
 	Effect.gen(function* () {
@@ -489,7 +493,7 @@ const task = (
 	taskId: string,
 	pollMs: PollIntervals,
 	program: (
-		space: SpaceClient,
+		space: PersonClient,
 		askId: string,
 		turn: number,
 	) => Effect.Effect<TaskState, AskNotFound>,

@@ -6,26 +6,34 @@ import type {
 	ReviewInput,
 	ServerEvent,
 } from "@loopbacktools/contract";
-import { positionOf } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
 import { Cause, Effect, Exit } from "effect";
 import { REATTACH_WINDOW_MS } from "../../src/core/domain/ask.ts";
 import { AskNotFound } from "../../src/core/domain/errors.ts";
 import { askPosition } from "../../src/core/domain/pages.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
-import { spaceClient } from "../../src/core/space/rpc.ts";
+import { personClient } from "../../src/core/space/rpc.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
-import { caller } from "./caller.ts";
+import { personClientFor, personStub } from "./stores.ts";
 
 /** Who asks and replies in these tests, as the token gate names its one person. */
 const OWNER = { id: "owner" };
+const OWNER_READER = { id: OWNER.id, groups: [] };
 
+/** The owner's store in a workspace of its own, where their agents' asks live. */
 const fresh = () => {
-	const stub = exports.Space.get(exports.Space.idFromName(crypto.randomUUID()));
-	return { stub, space: spaceClient(() => stub, caller) };
+	const name = crypto.randomUUID();
+	return { stub: personStub(name, OWNER.id), space: personClientFor(name, OWNER.id) };
 };
+
+/** The store's newest open asks and most recently closed, a page of each. */
+const listed = (space: ReturnType<typeof fresh>["space"]) =>
+	Effect.map(
+		Effect.all([space.page("open", null, 50), space.page("recent", null, 50)]),
+		([open, recent]) => ({ open: open.items, recent: recent.items }),
+	);
 
 const colour: QuestionInput = {
 	question: "Which colour should the button be?",
@@ -263,7 +271,7 @@ describe("asks", () => {
 				thread: [],
 				prompt: { question: colour.question, multiple: false },
 			});
-			const snapshot = yield* space.snapshot();
+			const snapshot = yield* listed(space);
 			expect(snapshot.open.map((open) => open.id)).toEqual([ask.id]);
 			expect(snapshot.recent).toEqual([]);
 		}),
@@ -305,11 +313,12 @@ describe("asks", () => {
 						input: { question: `Question ${n}?`, project: "loopback" },
 					});
 				}
-				const first = yield* space.snapshot();
-				expect(first.open).toHaveLength(50);
-				const seen = new Set(first.open.map((ask) => ask.id));
-				let cursor = first.nextOpen === undefined ? null : positionOf(first.nextOpen);
-				while (cursor !== null && cursor !== undefined) {
+				const first = yield* space.page("open", null, 50);
+				expect(first.items).toHaveLength(50);
+				const seen = new Set(first.items.map((ask) => ask.id));
+				const end = first.items.at(-1);
+				let cursor = first.more && end !== undefined ? askPosition(end, "open") : null;
+				while (cursor !== null) {
 					const next = yield* space.page("open", cursor, 50);
 					for (const ask of next.items) seen.add(ask.id);
 					const last = next.items.at(-1);
@@ -431,20 +440,27 @@ describe("asks", () => {
 
 	it.live("retry a call a restart refused, on a fresh stub, where running it twice is safe", () =>
 		Effect.gen(function* () {
-			const { stub } = fresh();
+			const name = crypto.randomUUID();
+			const stub = personStub(name, OWNER.id);
 			const refusals: Error[] = [];
 			const stubs: number[] = [];
-			/** A stub to the space whose next call is refused with `refusals[0]`, when there is one. */
+			/** A stub to the store whose next call is refused with `refusals[0]`, when there is one. */
 			const flaky = () => {
 				stubs.push(stubs.length);
 				return {
-					call: (method: Parameters<typeof stub.call>[0], args: readonly unknown[]) => {
+					call: (...[method, args, envelope]: Parameters<typeof stub.call>) => {
 						const refusal = refusals.shift();
-						return refusal === undefined ? stub.call(method, args) : Promise.reject(refusal);
+						return refusal === undefined
+							? stub.call(method, args, envelope)
+							: Promise.reject(refusal);
 					},
 				};
 			};
-			const space = spaceClient(flaky, caller);
+			const space = personClient(flaky, {
+				revision: REVISION,
+				reader: OWNER_READER,
+				store: { space: name, person: OWNER.id },
+			});
 			const reset = () =>
 				Object.assign(new Error("Durable Object reset because its code was updated."), {
 					retryable: true,
@@ -649,7 +665,7 @@ describe("retries", () => {
 describe("a call that may only continue", () => {
 	/** Every ask the space holds, open or closed, by id. */
 	const asksIn = (space: ReturnType<typeof fresh>["space"]) =>
-		Effect.map(space.snapshot(), (snapshot) =>
+		Effect.map(listed(space), (snapshot) =>
 			[...snapshot.open, ...snapshot.recent].map((ask) => ask.id).toSorted(),
 		);
 

@@ -29,6 +29,9 @@ export default defineConfig({
 				}),
 			),
 		},
-		exports: { Space: exports.durableObject({ storage: "sqlite" }) },
+		exports: {
+			Space: exports.durableObject({ storage: "sqlite" }),
+			Person: exports.durableObject({ storage: "sqlite" }),
+		},
 	},
 });

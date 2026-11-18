@@ -22,8 +22,10 @@ export default defineConfig({
 		},
 		exports: {
 			Space: exports.durableObject({ storage: "sqlite" }),
-			// The same space with its SQL metered.
+			Person: exports.durableObject({ storage: "sqlite" }),
+			// The same stores with their SQL metered.
 			MeteredSpace: exports.durableObject({ storage: "sqlite" }),
+			MeteredPerson: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });

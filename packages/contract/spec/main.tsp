@@ -722,7 +722,15 @@ interface Asks {
 		@query @minValue(1) @maxValue(100) limit?: int32,
 	): AskPage | Unprocessable | Unauthorized;
 
-	@get read(@path id: string): Ask | NotFound | Unauthorized;
+	/**
+	 * One ask. Name its `owner`, the person whose store holds it, as the ask says; leave it out for
+	 * an ask from before audiences, which has none. A caller naming revision 3 or older that leaves
+	 * it out reaches its own asks.
+	 */
+	@get read(
+		@path id: string,
+		@added(Revisions.r4) @query owner?: string,
+	): Ask | NotFound | Unauthorized;
 
 	/**
 	 * Reply to an ask. Refused with 409 when the ask is closed or it is the agent's turn, except that
@@ -731,18 +739,25 @@ interface Asks {
 	 * and only one unless several are allowed; `approved` and `changes_requested` are for reviews;
 	 * `responded` is for briefings, names each of their points at most once with words or resolved,
 	 * and either resolves every point or leaves the agent a point to answer. A briefing takes no
-	 * `follow_up`.
+	 * `follow_up`. Name the ask's `owner` as `read` does.
 	 */
 	@route("/{id}/reply")
 	@post
-	reply(@path id: string, @body reply: Reply): Ask | NotFound | Conflict | Unprocessable | Unauthorized;
+	reply(
+		@path id: string,
+		@added(Revisions.r4) @query owner?: string,
+		@body reply: Reply,
+	): Ask | NotFound | Conflict | Unprocessable | Unauthorized;
 }
 
 @route("/files")
 @useAuth(BearerAuth)
 interface Files {
-	/** An uploaded image. */
-	@get read(@path uploadId: string): {
+	/**
+	 * An uploaded image. Name the `owner` of an ask that shows it, as `Asks.read` does; leave it out
+	 * for an image an ask from before audiences shows.
+	 */
+	@get read(@path uploadId: string, @added(Revisions.r4) @query owner?: string): {
 		@header contentType: ImageType;
 		@body body: bytes;
 	} | NotFound | Unauthorized;

@@ -1,10 +1,10 @@
 import type { BriefingInput, QuestionInput, Reply, ReviewInput } from "@loopbacktools/contract";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
 import { describe, expect, it, type MockInstance, vi } from "vitest";
 import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { personStub } from "./stores.ts";
 
 /**
  * What an agent asks of the core, through the binding as an edge reaches it. The person's side
@@ -54,7 +54,7 @@ const openedIn = async (caller: Caller): Promise<string> => {
 /** Waits until the agent has made its move on an ask, so the person's reply comes after it. */
 const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 	for (let tries = 0; tries < 50; tries++) {
-		const read = await core().Asks_read(caller, { id: askId });
+		const read = await core().Asks_read(caller, { id: askId, owner: caller.actor.id });
 		if (read.status === 200 && read.body.thread.length === entries) return;
 		await pause(100);
 	}
@@ -74,7 +74,11 @@ const failureOf = (call: Promise<unknown>): Promise<unknown> =>
 	);
 
 const reply = async (caller: Caller, askId: string, given: Reply) => {
-	const replied = await core().Asks_reply(caller, { id: askId, reply: given });
+	const replied = await core().Asks_reply(caller, {
+		id: askId,
+		owner: caller.actor.id,
+		reply: given,
+	});
 	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
 };
 
@@ -122,7 +126,7 @@ const recording = (budgetMs = 10_000, keepAliveMs = 200) => {
 
 /** When each of the person's replies on an ask reached the agent, `null` for one that hasn't. */
 const deliveries = (caller: Caller, askId: string) =>
-	runInDurableObject(exports.Space.getByName(caller.space), (_object, state) =>
+	runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) =>
 		state.storage.sql
 			.exec<{ delivered_at: string | null }>(
 				"SELECT delivered_at FROM entries WHERE ask_id = ? AND author = 'human' ORDER BY seq",
@@ -433,7 +437,7 @@ describe("the agent's operations, through the binding", () => {
 		expect(await core().followTask(caller, opened.taskId)).toMatchObject({
 			status: "cancelled",
 		});
-		const ask = await core().Asks_read(caller, { id: opened.askId });
+		const ask = await core().Asks_read(caller, { id: opened.askId, owner: caller.actor.id });
 		expect(ask).toMatchObject({ status: 200, body: { status: "awaiting_human", waiting: false } });
 
 		// Cancelled is final: a later reply doesn't complete the task. Asking again gets it.
@@ -496,7 +500,7 @@ describe("the agent's operations, through the binding", () => {
 		// The inbox stops showing an agent waiting.
 		let stillWaiting = true;
 		for (let tries = 0; stillWaiting && tries < 50; tries++) {
-			const ask = await core().Asks_read(caller, { id: gone.askId });
+			const ask = await core().Asks_read(caller, { id: gone.askId, owner: caller.actor.id });
 			stillWaiting = ask.status === 200 && ask.body.waiting;
 			if (stillWaiting) await pause(50);
 		}
@@ -589,7 +593,7 @@ describe("the agent's operations, through the binding", () => {
 		const call = core().askQuestion(caller, colour, undefined, waiting());
 		const askId = await openedIn(caller);
 		await pause(300);
-		await runInDurableObject(exports.Space.getByName(caller.space), (_object, state) => {
+		await runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) => {
 			for (const socket of state.getWebSockets(`wait:${askId}`)) {
 				socket.close(1012, "Loopback was updated.");
 			}
@@ -1022,7 +1026,7 @@ describe("a blocking call its caller cancels on another request", () => {
 		await core().cancelCall(caller, "session-1:11");
 		await core().cancelCall(caller, "session-2:10");
 		await core().cancelCall(someoneElse, "session-1:10");
-		const asked = await core().Asks_read(caller, { id: askId });
+		const asked = await core().Asks_read(caller, { id: askId, owner: caller.actor.id });
 		expect(asked.status === 200 && asked.body.waiting).toBe(true);
 		await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
 		expect(await call).toMatchObject({ outcome: "replied", askId });
@@ -1146,7 +1150,7 @@ describe("a blocking call its caller cancels on another request", () => {
 			reply: { outcome: "follow_up", question: "Because of what?" },
 		});
 		// One answer, as the agent made one move: the retry recorded nothing.
-		const read = await core().Asks_read(caller, { id: askId });
+		const read = await core().Asks_read(caller, { id: askId, owner: caller.actor.id });
 		if (read.status !== 200) throw new Error(String(read.status));
 		expect(read.body.thread.map((entry) => entry.author)).toEqual(["human", "agent", "human"]);
 	}, 20_000);
@@ -1167,7 +1171,7 @@ describe("a blocking call its caller cancels on another request", () => {
 			askId,
 			turn: 4,
 		});
-		const read = await core().Asks_read(caller, { id: askId });
+		const read = await core().Asks_read(caller, { id: askId, owner: caller.actor.id });
 		if (read.status !== 200) throw new Error(String(read.status));
 		expect(read.body.thread.map((entry) => entry.author)).toEqual([
 			"human",

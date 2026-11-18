@@ -2,7 +2,10 @@
 // store's own `SqlStorage` and keeps every cursor, so a test can read the rows a call was billed.
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runInDurableObject } from "cloudflare:test";
-import type { MeteredSpace } from "./worker.ts";
+import type { MeteredPerson, MeteredSpace } from "./worker.ts";
+
+/** A store whose SQL is metered: the workspace's, or a person's. */
+type Metered = MeteredSpace | MeteredPerson;
 
 /** One SQL statement an object ran, and the rows it was billed. */
 export interface MeterLine {
@@ -51,12 +54,12 @@ export class Meter {
 
 /** The rows `action` was billed on `stub`, and the statements behind them. */
 export const rowsDuring = async (
-	stub: DurableObjectStub<MeteredSpace>,
+	stub: DurableObjectStub<MeteredSpace> | DurableObjectStub<MeteredPerson>,
 	action: () => Promise<unknown>,
 ): Promise<{ rowsRead: number; rowsWritten: number; lines: MeterLine[] }> => {
-	await runInDurableObject(stub, (object: MeteredSpace) => void object.meter.take());
+	await runInDurableObject(stub, (object: Metered) => void object.meter.take());
 	await action();
-	const lines = await runInDurableObject(stub, (object: MeteredSpace) => object.meter.take());
+	const lines = await runInDurableObject(stub, (object: Metered) => object.meter.take());
 	return {
 		rowsRead: lines.reduce((n, line) => n + line.rowsRead, 0),
 		rowsWritten: lines.reduce((n, line) => n + line.rowsWritten, 0),
@@ -72,11 +75,11 @@ const PROMPT = JSON.stringify({ question: "Which?", options: [{ label: "A" }], m
  * before any callback runs, as its constructor holds requests until then.
  */
 export const populate = async (
-	stub: DurableObjectStub<MeteredSpace>,
+	stub: DurableObjectStub<MeteredSpace> | DurableObjectStub<MeteredPerson>,
 	{ open, closed }: { open: number; closed: number },
 ) => {
 	const base = Date.now() - (open + closed + 1) * 60_000;
-	await runInDurableObject(stub, (object: MeteredSpace, state) => {
+	await runInDurableObject(stub, (object: Metered, state) => {
 		state.storage.transactionSync(() => {
 			const insert = (index: number, isClosed: boolean) => {
 				const created = new Date(base + index * 60_000).toISOString();

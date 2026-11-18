@@ -1,10 +1,10 @@
 import * as Contract from "@loopbacktools/contract/schema";
 import { Effect, Result, Schema } from "effect";
-import type { Operations } from "./operations.ts";
 import { read } from "./read.ts";
+import type { Operations } from "./tables.ts";
 
 /**
- * What each space operation takes, as the space decodes it before running anything: the contract's
+ * What each store operation takes, as the store decodes it before running anything: the contract's
  * messages with the schemas generated from it, and the ids and numbers beside them. Nothing a call
  * passes is run unread. See docs/design/versioned-messages.md.
  */
@@ -41,7 +41,6 @@ const taking = {
 	cancelTask: Schema.Tuple([Id, Count]),
 	reply: Schema.Tuple([Id, Contract.Reply, Contract.Actor]),
 	get: Schema.Tuple([Id]),
-	snapshot: Schema.Tuple([]),
 	page: Schema.Tuple([
 		Schema.Literals(["open", "recent"]),
 		Schema.NullOr(Schema.Struct({ at: Schema.Int, id: Schema.String })),
@@ -53,6 +52,8 @@ const taking = {
 	findUpload: Schema.Tuple([Id]),
 	issueTicket: Schema.Tuple([Id]),
 	redeemTicket: Schema.Tuple([Schema.String]),
+	register: Schema.Tuple([Id]),
+	people: Schema.Tuple([]),
 };
 
 /** Each operation whose schema refuses something the operation itself accepts. */
@@ -77,5 +78,5 @@ export const readArguments = <K extends keyof Operations>(
 ): Effect.Effect<Parameters<Operations[K]>> =>
 	Result.match(read(taking[method] as Schema.Codec<unknown, unknown>, args), {
 		onSuccess: (decoded) => Effect.succeed(decoded as Parameters<Operations[K]>),
-		onFailure: (why) => Effect.die(new Error(`Space.${method} can't read its arguments: ${why}`)),
+		onFailure: (why) => Effect.die(new Error(`Store.${method} can't read its arguments: ${why}`)),
 	});

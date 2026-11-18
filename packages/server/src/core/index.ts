@@ -1,7 +1,8 @@
 /**
- * A whole core Worker: `export { default, Core, Space } from "@loopbacktools/server/core"`, with `Space`
- * declared as a SQLite Durable Object, `FILES` bound to R2 and `CF_VERSION_METADATA` declared.
- * It has no public routes.
+ * A whole core Worker: `export { default, Core, Space, Person } from "@loopbacktools/server/core"`,
+ * with `Space` and `Person` declared as SQLite Durable Objects, `FILES` bound to R2 and
+ * `CF_VERSION_METADATA` declared, and `LOOPBACK_STORE_LOCATION` set where the stores should be
+ * made. It has no public routes.
  *
  * `Core` is also the default export: a Workers for Platforms dispatch can't name an entrypoint, so a
  * core uploaded per workspace is reached only through its default export. A service binding may name
@@ -10,3 +11,4 @@
 export { Core, Core as default } from "./core.ts";
 export type { CoreBindings } from "./env.ts";
 export { Space } from "./space/object.ts";
+export { Person } from "./space/person.ts";

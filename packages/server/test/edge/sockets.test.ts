@@ -3,7 +3,17 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { rpcOf, unwrapTicket } from "../../src/edge/index.ts";
-import { api, BASE, deploy, type Edge, fetchEdge, question, spaceId, TOKENS } from "./helpers.ts";
+import {
+	api,
+	BASE,
+	deploy,
+	type Edge,
+	fetchEdge,
+	ownerRef,
+	question,
+	spaceId,
+	TOKENS,
+} from "./helpers.ts";
 
 const upgrade = (protocols: string, headers: Record<string, string> = {}, edge?: Edge) =>
 	fetchEdge(
@@ -87,8 +97,9 @@ describe("the event socket", () => {
 
 	it("refuses a ticket once its minute is up", async () => {
 		const pass = await ticket();
+		// The owner's own store issued it: their asks are what it streams.
 		await runInDurableObject(
-			exports.Space.get(exports.Space.idFromName("default")),
+			exports.Person.get(exports.Person.idFromString(ownerRef.slice(1))),
 			(_o, state) => {
 				state.storage.sql.exec(
 					"UPDATE event_tickets SET expires_at = ?",

@@ -64,6 +64,63 @@
 				],
 				"canDecide": true
 			}
+		},
+		{
+			"kind": "question",
+			"id": "ask_q3",
+			"status": "awaiting_human",
+			"waiting": false,
+			"project": "loopback",
+			"client": "claude-code",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
+			"prompt": {
+				"question": "Ship the cache today?",
+				"options": [
+					{
+						"label": "Yes"
+					},
+					{
+						"label": "No"
+					}
+				],
+				"multiple": false
+			},
+			"thread": [],
+			"createdAt": "2026-10-30T10:00:00.000Z",
+			"updatedAt": "2026-10-30T10:00:00.000Z",
+			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			}
+		},
+		{
+			"kind": "question",
+			"id": "ask_q0",
+			"status": "closed",
+			"waiting": false,
+			"project": "loopback",
+			"prompt": {
+				"question": "Keep the old cache?",
+				"options": [],
+				"multiple": false
+			},
+			"thread": [
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "dismissed"
+					},
+					"at": "2026-10-01T09:01:00.000Z"
+				}
+			],
+			"createdAt": "2026-10-01T09:00:00.000Z",
+			"updatedAt": "2026-10-01T09:01:00.000Z",
+			"closedAt": "2026-10-01T09:01:00.000Z"
 		}
 	],
 	"Snapshot": [

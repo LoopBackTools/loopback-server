@@ -1,3 +1,4 @@
+import type { Me } from "@loopbacktools/contract";
 import { Data, Effect, type Exit, Schedule, Schema } from "effect";
 import {
 	AskClosed,
@@ -11,21 +12,97 @@ import {
 	UploadNotFound,
 	UploadRejected,
 } from "../domain/errors.ts";
-import { type Operations, operations } from "./operations.ts";
+import {
+	type askOperations,
+	type OperationName,
+	personOperations,
+	spaceOperations,
+} from "./tables.ts";
+
+export type { OperationName };
 
 /**
  * The version of the code making a call: the contract revision it writes, and the deploy it is part
- * of. A space compares them with its own, since for a while after a deploy the Worker and a space can
- * run different code. `build` is the version's creation time, from Cloudflare's version metadata, and
- * absent where there is none (local tests): then nothing is compared.
+ * of. A store compares them with its own, since for a while after a deploy the Worker and a store
+ * can run different code. `build` is the version's creation time, from Cloudflare's version
+ * metadata, and absent where there is none (local tests): then nothing is compared.
  */
 export interface Caller {
 	readonly revision: number;
 	readonly build?: string | undefined;
 }
 
+/** Which store a call is for: a workspace's own, or one of its people's when `person` is named. */
+export interface StoreName {
+	readonly space: string;
+	readonly person?: string;
+}
+
 /**
- * The one frame a space sends an agent's wait socket (`/wait/<askId>`): a reply landed on the ask,
+ * What every call to a store carries beside its arguments: the code's version, who is reading, and
+ * the store the caller meant. A person's store learns from it whose store it is, on its first call,
+ * and refuses as a defect a call meant for anyone else's. A call by ref, which knows no name, says
+ * none.
+ */
+export interface CallEnvelope extends Caller {
+	readonly reader: Me;
+	readonly store?: StoreName;
+}
+
+/** The name a person's store goes by in its namespace: the workspace and the person. */
+export const personName = (space: string, person: string) => JSON.stringify([space, person]);
+
+/**
+ * A person's store's ref, as upload addresses, file keys and event tickets carry it: `p` and its
+ * object id. The workspace's store's ref is its object id alone.
+ */
+export const personRef = (objectId: string) => `p${objectId}`;
+
+/** Every place a store can be asked to be made near. */
+const LOCATIONS = [
+	"wnam",
+	"enam",
+	"sam",
+	"weur",
+	"eeur",
+	"apac",
+	"apac-ne",
+	"apac-se",
+	"oc",
+	"afr",
+	"me",
+] as const satisfies readonly DurableObjectLocationHint[];
+
+/**
+ * Where a deployment has every store made: its `LOOPBACK_STORE_LOCATION` setting, a location hint,
+ * which hosted sets per workspace. A store's place is chosen when it is made, and the core can't
+ * learn where that was, so the hint is the deployment's. Unset or empty, no hint is given. A value
+ * that is no location throws, saying what it must be.
+ */
+export const locationOf = (env: unknown): DurableObjectLocationHint | undefined => {
+	const value = (env as { readonly LOOPBACK_STORE_LOCATION?: unknown }).LOOPBACK_STORE_LOCATION;
+	if (value === undefined || value === "") return undefined;
+	const known = LOCATIONS.find((location) => location === value);
+	if (known === undefined) {
+		throw new Error(
+			`LOOPBACK_STORE_LOCATION must be one of ${LOCATIONS.join(", ")}, not ${JSON.stringify(value)}.`,
+		);
+	}
+	return known;
+};
+
+/** A store reached by its name, made at the deployment's location when it is made. */
+export const storeStub = <T extends Rpc.DurableObjectBranded | undefined>(
+	namespace: DurableObjectNamespace<T>,
+	name: string,
+	location: DurableObjectLocationHint | undefined,
+): DurableObjectStub<T> =>
+	location === undefined
+		? namespace.getByName(name)
+		: namespace.getByName(name, { locationHint: location });
+
+/**
+ * The one frame a store sends an agent's wait socket (`/wait/<askId>`): a reply landed on the ask,
  * for the agent to take with `takeReply`. Anything else a wait socket hears is the auto-response to
  * its pings.
  */
@@ -108,43 +185,27 @@ export const encodeExit = (exit: Exit.Exit<unknown, CallFailure>): ExitJson =>
 
 const decodeExit = (json: unknown) => Schema.decodeUnknownSync(exitCodec())(json);
 
-/** A space operation by name, as the object serves it. */
-export type OperationName = keyof Operations;
-
-/** What the Worker holds to reach a space: its object's single RPC entry point. */
-export interface SpaceStub {
-	call(method: OperationName, args: readonly unknown[], caller: Caller): Promise<ExitJson>;
+/** What the Worker holds to reach a store: its object's single RPC entry point. */
+export interface StoreStub {
+	call(method: OperationName, args: readonly unknown[], envelope: CallEnvelope): Promise<ExitJson>;
 }
 
-/** A space's operations as seen from the core Worker: the same signatures, with no services required. */
-export type SpaceClient = {
-	readonly [K in OperationName]: (
-		...args: Parameters<Operations[K]>
-	) => Effect.Effect<
-		Effect.Success<ReturnType<Operations[K]>>,
-		Effect.Error<ReturnType<Operations[K]>>
-	>;
+/** A table of operations, each an Effect a store runs. */
+type Table = Readonly<
+	Record<string, (...args: never[]) => Effect.Effect<unknown, unknown, unknown>>
+>;
+
+/** A store's operations as the core Worker sees them: the same signatures, needing no services. */
+export type StoreClient<Ops extends Table> = {
+	readonly [K in keyof Ops]: (
+		...args: Parameters<Ops[K]>
+	) => Effect.Effect<Effect.Success<ReturnType<Ops[K]>>, Effect.Error<ReturnType<Ops[K]>>>;
 };
 
-/**
- * Operations that are safe to run twice: reads, and writes that leave the space as the first run
- * did. Only these are retried. A reply, an upload ticket, or an upload claim is not: a second run
- * is refused, or issues another.
- */
-const idempotent: ReadonlySet<OperationName> = new Set<OperationName>([
-	"open",
-	"answerFollowUp",
-	"answerBriefing",
-	"takeReply",
-	"markDelivered",
-	"cancelCall",
-	"followTask",
-	"cancelTask",
-	"get",
-	"snapshot",
-	"page",
-	"findUpload",
-]);
+/** What either store's client does: read and reply to the asks it holds, and serve their images. */
+export type AskClient = StoreClient<typeof askOperations>;
+export type PersonClient = StoreClient<typeof personOperations>;
+export type SpaceClient = StoreClient<typeof spaceOperations>;
 
 /**
  * A call the object never answered: it was reset (by a deploy, or by the space restarting itself onto
@@ -214,33 +275,68 @@ const OUTDATED_RETRY = {
 };
 
 /**
- * The typed client for one space, for code of the version `caller` names. Each call is decoded back
- * into the operation's own success value or tagged error. A call the object never answered is tried
- * again on a fresh stub when the operation is safe to run twice and the refusal is retryable: marked
- * so by Cloudflare, as it advises, or a reset, by a deploy or by the space's own restart onto newer
- * code. Otherwise, and always when the object is overloaded, it is a defect. A call a space refused
- * as `Outdated` ran nothing, so it is tried again whatever it is, until the space is on the new code.
+ * A typed client builder for one kind of store, over its operations table: `idempotent` names the
+ * operations that are safe to run twice. Each client is for one store, reached through `stub`, and
+ * every call carries `envelope`. Each call is decoded back into the operation's own success value
+ * or tagged error. A call the object never answered is tried again on a fresh stub when the operation
+ * is safe to run twice and the refusal is retryable: marked so by Cloudflare, as it advises, or a
+ * reset, by a deploy or by the store's own restart onto newer code. Otherwise, and always when the
+ * object is overloaded, it is a defect. A call a store refused as `Outdated` ran nothing, so it is
+ * tried again whatever it is, until the store is on the new code.
  */
-export const spaceClient = (stub: () => SpaceStub, caller: Caller): SpaceClient =>
-	Object.fromEntries(
-		(Object.keys(operations) as OperationName[]).map((method) => {
-			// Only an operation that is safe to run twice is tried again, even after a reset: a reset can
-			// land after the space ran the call and before its answer left, so a reply, say, may already
-			// be recorded, and running it again could apply it twice.
-			const attempt = (args: readonly unknown[]) =>
-				callSpace(() => stub().call(method, args, caller), idempotent.has(method)).pipe(
-					Effect.flatMap((json) => decodeExit(json)),
-				);
-			return [
-				method,
-				(...args: unknown[]) =>
-					attempt(args).pipe(
-						Effect.retry(OUTDATED_RETRY),
-						Effect.catchIf(
-							(failure) => failure instanceof Outdated,
-							() => Effect.die(new Error("The space did not move onto this code in time.")),
+export const storeClient =
+	<Ops extends Table>(operations: Ops, idempotent: ReadonlySet<keyof Ops>) =>
+	(stub: () => StoreStub, envelope: CallEnvelope): StoreClient<Ops> =>
+		Object.fromEntries(
+			(Object.keys(operations) as (keyof Ops & OperationName)[]).map((method) => {
+				// Only an operation that is safe to run twice is tried again, even after a reset: a reset
+				// can land after the store ran the call and before its answer left, so a reply, say, may
+				// already be recorded, and running it again could apply it twice.
+				const attempt = (args: readonly unknown[]) =>
+					callSpace(() => stub().call(method, args, envelope), idempotent.has(method)).pipe(
+						Effect.flatMap((json) => decodeExit(json)),
+					);
+				return [
+					method,
+					(...args: unknown[]) =>
+						attempt(args).pipe(
+							Effect.retry(OUTDATED_RETRY),
+							Effect.catchIf(
+								(failure) => failure instanceof Outdated,
+								() => Effect.die(new Error("The store did not move onto this code in time.")),
+							),
 						),
-					),
-			];
-		}),
-	) as unknown as SpaceClient;
+				];
+			}),
+		) as unknown as StoreClient<Ops>;
+
+/**
+ * Reads, and writes that leave a store as the first run did, which every store serves. A reply, an
+ * event ticket, or spending one is not: a second run is refused, or issues another.
+ */
+const SAFE_TWICE = ["get", "page", "findUpload"] as const;
+
+/**
+ * The client for a person's store. An agent's moves are safe twice too, as a retried move rejoins
+ * the one it repeats; an upload ticket or its claim is not.
+ */
+export const personClient = storeClient(
+	personOperations,
+	new Set<keyof typeof personOperations>([
+		...SAFE_TWICE,
+		"open",
+		"answerFollowUp",
+		"answerBriefing",
+		"takeReply",
+		"markDelivered",
+		"cancelCall",
+		"followTask",
+		"cancelTask",
+	]),
+);
+
+/** The client for the workspace's store. Registering a person again changes nothing. */
+export const spaceClient = storeClient(
+	spaceOperations,
+	new Set<keyof typeof spaceOperations>([...SAFE_TWICE, "register", "people"]),
+);

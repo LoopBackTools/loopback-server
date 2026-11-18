@@ -4,7 +4,7 @@ The [Loopback](https://github.com/LoopBackTools/loopback) server, in four entry 
 
 | Entry point                     | What it is                                                                            |
 | ------------------------------- | ------------------------------------------------------------------------------------- |
-| `@loopbacktools/server/core`    | The core: every space's asks in a `Space` Durable Object, their images in R2.         |
+| `@loopbacktools/server/core`    | The core: each person's asks in a `Person` Durable Object, their images in R2.        |
 | `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, and `operationsOf`.                      |
 | `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in.      |
 | `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, and the check that an install is them. |
@@ -23,11 +23,12 @@ for how the pieces fit.
 A whole core Worker is one line:
 
 ```ts
-export { default, Core, Space } from "@loopbacktools/server/core";
+export { default, Core, Person, Space } from "@loopbacktools/server/core";
 ```
 
-Declare `Space` as a SQLite Durable Object, bind `FILES` to an R2 bucket, and declare
-`CF_VERSION_METADATA`. Give it no route and no `workers.dev` address: its default export is `Core`,
+Declare `Space` and `Person` as SQLite Durable Objects, bind `FILES` to an R2 bucket, and declare
+`CF_VERSION_METADATA`. Set `LOOPBACK_STORE_LOCATION` to a location hint, such as `weur`, to have
+every store made there. Give it no route and no `workers.dev` address: its default export is `Core`,
 so a public address would answer anyone.
 
 ## The edge

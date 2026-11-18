@@ -19,14 +19,15 @@ export type InboxStore = Store<InboxState>;
 export interface LoopbackPromiseClient {
 	readonly whoami: () => Promise<Whoami>;
 	readonly snapshot: () => Promise<Snapshot>;
-	readonly ask: (id: string) => Promise<Ask>;
+	/** One ask, addressed to its owner as `LoopbackApi.ask` is. */
+	readonly ask: (id: string, owner?: string) => Promise<Ask>;
 	readonly history: (page?: {
 		readonly open?: boolean;
 		readonly before?: string;
 		readonly limit?: number;
 	}) => Promise<AskPage>;
-	readonly reply: (id: string, reply: ReplyBody) => Promise<Ask>;
-	readonly file: (uploadId: string) => Promise<Blob>;
+	readonly reply: (id: string, reply: ReplyBody, owner?: string) => Promise<Ask>;
+	readonly file: (uploadId: string, owner?: string) => Promise<Blob>;
 	/** How an agent signs in to this deployment's MCP endpoint: see `LoopbackApi`. */
 	readonly agentSignIn: () => Promise<"oauth" | "token">;
 	readonly inbox: InboxStore;
@@ -80,10 +81,10 @@ export const createLoopbackClient = (config: LoopbackConfig): LoopbackPromiseCli
 	return {
 		whoami: () => settle(api.whoami),
 		snapshot: () => settle(api.snapshot),
-		ask: (id) => settle(api.ask(id)),
+		ask: (id, owner) => settle(api.ask(id, owner)),
 		history: (page) => settle(api.history(page)),
-		reply: (id, reply) => settle(api.reply(id, reply)),
-		file: (uploadId) => settle(api.file(uploadId)),
+		reply: (id, reply, owner) => settle(api.reply(id, reply, owner)),
+		file: (uploadId, owner) => settle(api.file(uploadId, owner)),
 		agentSignIn: () => settle(api.agentSignIn),
 		inbox,
 		update,

@@ -5,7 +5,7 @@ import { createEdge } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
 
 export default createEdge(PORTS);
-export { Core, Space } from "../../src/core/index.ts";
+export { Core, Person, Space } from "../../src/core/index.ts";
 
 /** A core one revision behind the edge, as one is until its own deploy lands. */
 export class OldCore extends Core {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { coreOnFirstUse } from "../../src/edge/agent.ts";
+import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "../../src/edge/agent.ts";
+import { APP_INBOX } from "../../src/edge/ports.ts";
 import type { CoreRpc } from "../../src/rpc.ts";
 
 describe("a core reached on first use", () => {
@@ -28,5 +29,27 @@ describe("a core reached on first use", () => {
 		await expect(lazy()).rejects.toBe(behind);
 		await expect(lazy()).rejects.toBe(behind);
 		expect(reached).toBe(1);
+	});
+});
+
+describe("an agent's link to its inbox", () => {
+	/** An agent call from the owner's agent, which needs no core to link the inbox. */
+	const agent: AgentCaller = {
+		access: { workspace: "acme", space: "default", actor: { id: "owner" }, role: "owner" },
+		caller: { space: "default", actor: { id: "owner" }, role: "owner" },
+		core: () => Promise.reject(new Error("Linking the inbox reaches no core.")),
+		origin: "https://loopback.test",
+		inbox: APP_INBOX,
+		wait: { budgetMs: 0, keepAliveMs: 0, progress: async () => {} },
+		failed: (error) => {
+			throw error;
+		},
+	};
+
+	it("links an ask in the inbox with its owner", () => {
+		const linked = AGENT_OPERATIONS.open_inbox(agent, { askId: "ask-1" });
+		expect(linked.body.url).toBe("https://loopback.test/w/default/asks/ask-1?owner=owner");
+		// The inbox itself names no owner.
+		expect(AGENT_OPERATIONS.open_inbox(agent, {}).body.url).toBe("https://loopback.test/w/default");
 	});
 });

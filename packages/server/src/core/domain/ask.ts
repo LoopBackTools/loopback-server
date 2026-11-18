@@ -2,6 +2,7 @@ import {
 	type Actor,
 	type Ask,
 	type AskStatus,
+	type Audience,
 	type Block,
 	type BriefingInput,
 	type BriefingPrompt,
@@ -36,6 +37,11 @@ interface AskHead {
 	readonly client: string | null;
 	/** Whose agent asked, when the deployment's gate knows. */
 	readonly raisedBy: Actor | null;
+	/**
+	 * Who its asker shares it with beyond themselves; none on an ask from before audiences, which
+	 * only the workspace's store holds.
+	 */
+	readonly audience: Audience | null;
 	readonly createdAt: string;
 	readonly updatedAt: string;
 	readonly closedAt: string | null;
@@ -120,8 +126,16 @@ export const briefingPrompt = (
 export const imagesIn = (blocks: readonly Block[]): string[] =>
 	blocks.flatMap((block) => (block.type === "image" ? [block.uploadId] : []));
 
-/** The ask in its wire shape. */
-export const toAsk = (record: AskRecord, thread: readonly EntryRecord[], waiting: boolean): Ask => {
+/**
+ * The ask in its wire shape. `owner` is the person whose store holds it, which it names; an ask in
+ * the workspace's store, from before people had stores of their own, names no one.
+ */
+export const toAsk = (
+	record: AskRecord,
+	thread: readonly EntryRecord[],
+	waiting: boolean,
+	owner: string | undefined,
+): Ask => {
 	const common = {
 		id: record.id,
 		status: record.status,
@@ -132,6 +146,8 @@ export const toAsk = (record: AskRecord, thread: readonly EntryRecord[], waiting
 		...(record.project === null ? {} : { project: record.project }),
 		...(record.client === null ? {} : { client: record.client }),
 		...(record.raisedBy === null ? {} : { raisedBy: record.raisedBy }),
+		...(owner === undefined ? {} : { owner }),
+		...(record.audience === null ? {} : { audience: record.audience }),
 		...(record.closedAt === null ? {} : { closedAt: record.closedAt }),
 	};
 	switch (record.kind) {

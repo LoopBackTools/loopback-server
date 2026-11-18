@@ -358,7 +358,7 @@ const replyIn = (result: { readonly content?: unknown }): unknown =>
 
 /** Whether the inbox shows an agent waiting on the ask. */
 const someoneWaiting = async (askId: string) => {
-	const read = await core().Asks_read(OWNER, { id: askId });
+	const read = await core().Asks_read(OWNER, { id: askId, owner: "owner" });
 	if (read.status !== 200) throw new Error(`No ask ${askId}.`);
 	return read.body.waiting;
 };

@@ -38,7 +38,7 @@ import {
 	ORIGIN,
 	OWNER,
 	reply,
-	spaceId,
+	ownerRef,
 	textOf,
 	TOKENS,
 } from "./helpers.ts";
@@ -234,7 +234,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const inbox = await client.callTool({ name: "open_inbox", arguments: {} });
 		expect(inbox.structuredContent).toEqual({ url: `${ORIGIN}/w/default` });
 		const one = await client.callTool({ name: "open_inbox", arguments: { askId: "a b" } });
-		expect(one.structuredContent).toEqual({ url: `${ORIGIN}/w/default/asks/a%20b` });
+		expect(one.structuredContent).toEqual({ url: `${ORIGIN}/w/default/asks/a%20b?owner=owner` });
 		await client.close();
 	});
 
@@ -272,7 +272,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		// The workspace, the space's id in its core, then the token.
 		const token = ticket.uploadUrl.split("/").at(-1) ?? "";
 		expect(token).not.toBe("");
-		expect(ticket.uploadUrl).toBe(`${BASE}/uploads/default/${spaceId}/${token}`);
+		expect(ticket.uploadUrl).toBe(`${BASE}/uploads/default/${ownerRef}/${token}`);
 		expect(ticket.command).toBe(
 			`curl -sS --fail-with-body -X PUT -H 'Content-Type: image/png' --data-binary @FILE '${ticket.uploadUrl}'`,
 		);
@@ -327,7 +327,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		await client.close();
 		let waiting = true;
 		for (let tries = 0; waiting && tries < 60; tries += 1) {
-			const read = await core().Asks_read(OWNER, { id: ask.id });
+			const read = await core().Asks_read(OWNER, { id: ask.id, owner: "owner" });
 			if (read.status !== 200) throw new Error(`The ask is ${read.status}.`);
 			expect(read.body.status).toBe("awaiting_human");
 			waiting = read.body.waiting;
@@ -415,11 +415,13 @@ describe("a blocking call", () => {
 			{ name: "ask_question", arguments: { question, project: "edge-test" } },
 			{ timeout: 2_000, resetTimeoutOnProgress: true, onprogress: () => {} },
 		);
+		// Ada's agent asks, so the ask is in Ada's own inbox, and she replies.
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.question === question,
+			{ space: "default", actor: { id: "ada", name: "ada" }, role: "owner" },
 		);
 		await pause(3_500);
-		await reply(ask.id, { outcome: "answered", selected: [], text: "Still here." });
+		await reply(ask.id, { outcome: "answered", selected: [], text: "Still here." }, TOKENS.ada);
 		const result = await call;
 		expect(result.isError).toBeFalsy();
 		expect(replyIn(result)).toMatchObject({

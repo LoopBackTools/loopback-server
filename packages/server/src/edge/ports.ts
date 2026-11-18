@@ -173,6 +173,8 @@ export interface InboxLink {
 	readonly workspace: string;
 	readonly space: string;
 	readonly askId?: string;
+	/** The person whose store holds the ask, which the inbox names when it reads it. */
+	readonly owner?: string;
 }
 
 /** Where a person finds their inbox, as the links an agent hands them. */
@@ -187,12 +189,16 @@ export interface Inbox {
 
 /**
  * The inbox `@loopbacktools/app` serves, on the edge's own origin: `/w/<space>`, and
- * `/w/<space>/asks/<askId>` for an ask.
+ * `/w/<space>/asks/<askId>?owner=<owner>` for an ask, without `owner` when the link names none.
  */
 export const APP_INBOX: Inbox = {
 	home: (origin) => origin,
-	url: ({ origin, space, askId }) =>
-		`${origin}/w/${encodeURIComponent(space)}${askId === undefined ? "" : `/asks/${encodeURIComponent(askId)}`}`,
+	url: ({ origin, space, askId, owner }) => {
+		const inbox = `${origin}/w/${encodeURIComponent(space)}`;
+		if (askId === undefined) return inbox;
+		const ask = `${inbox}/asks/${encodeURIComponent(askId)}`;
+		return owner === undefined ? ask : `${ask}?${new URLSearchParams({ owner }).toString()}`;
+	},
 };
 
 /**

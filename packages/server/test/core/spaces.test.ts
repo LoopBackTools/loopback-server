@@ -2,33 +2,50 @@ import { describe, expect, it } from "@effect/vitest";
 import { exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import type { Space } from "../../src/core/space/object.ts";
-import { RESTART_REASON, spaceClient } from "../../src/core/space/rpc.ts";
+import type { Person } from "../../src/core/space/person.ts";
+import { personName, personRef, RESTART_REASON } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import { caller } from "./caller.ts";
+import { insertOldAsk, personClientFor, spaceClientFor } from "./stores.ts";
+
+/** The core's own namespaces, as a core Worker binds them. */
+const bound = {
+	space: () => exports.Space as unknown as DurableObjectNamespace<Space>,
+	person: () => exports.Person as unknown as DurableObjectNamespace<Person>,
+};
+
+const ADA = { id: "ada", groups: [] };
 
 describe("the core's spaces", () => {
 	// A core created seconds ago can run before its `Space` class is bound: `exports.Space` was
 	// undefined on Cloudflare, then bound (measured on hosted Loopback's rehearsal, 2026-11-11). A
 	// runtime built then must reach the class once it is, not keep what it saw first.
 	it.effect(
-		"reaches the Space class once it is bound, though it wasn't when they were built",
+		"reaches the store classes once they are bound, though they weren't when they were built",
 		() => {
-			let bound = false;
-			const namespace = () =>
-				(bound ? exports.Space : undefined) as unknown as DurableObjectNamespace<Space>;
+			let ready = false;
+			const lazy = {
+				space: () => (ready ? bound.space() : (undefined as never)),
+				person: () => (ready ? bound.person() : (undefined as never)),
+			};
 			return Effect.gen(function* () {
 				const spaces = yield* Spaces;
-				expect(() => spaces.idOf("lazy")).toThrow(TypeError);
-				bound = true;
-				expect(spaces.idOf("lazy")).toBe(exports.Space.idFromName("lazy").toString());
-			}).pipe(Effect.provide(Spaces.layer(namespace, caller)));
+				expect(() => spaces.refOf("lazy")).toThrow(TypeError);
+				expect(() => spaces.refOf("lazy", "ada")).toThrow(TypeError);
+				ready = true;
+				expect(spaces.refOf("lazy")).toBe(exports.Space.idFromName("lazy").toString());
+				expect(spaces.refOf("lazy", "ada")).toBe(
+					personRef(exports.Person.idFromName(personName("lazy", "ada")).toString()),
+				);
+			}).pipe(Effect.provide(Spaces.layer(lazy, caller, undefined)));
 		},
 	);
 
 	/**
 	 * The core's `Space` namespace, whose first stubs are each broken by one of `refusals`, as a stub
-	 * is once the space it reaches has reset: every call on it is rejected with that refusal. The
-	 * stubs made after those reach the space. `made` counts the stubs, as they are made.
+	 * is once the space it reaches has reset: every call on it is rejected with that refusal. An
+	 * `undefined` refusal leaves its stub whole. The stubs made after those reach the space. `made`
+	 * counts the stubs, as they are made.
 	 */
 	const restarting = (...refusals: unknown[]) => {
 		let made = 0;
@@ -45,18 +62,18 @@ describe("the core's spaces", () => {
 			idFromName: (name: string) => exports.Space.idFromName(name),
 			idFromString: (id: string) => exports.Space.idFromString(id),
 		} as unknown as DurableObjectNamespace<Space>;
-		return { layer: Spaces.layer(() => namespace, caller), made: () => made };
+		return {
+			layer: Spaces.layer({ space: () => namespace, person: bound.person }, caller, undefined),
+			made: () => made,
+		};
 	};
-
-	/** A space reached without the namespace above, to set up and check what the core's spaces did. */
-	const direct = (name: string) => spaceClient(() => exports.Space.getByName(name), caller);
 
 	it.live("hands an inbox's socket to the space again when its restart refused the first", () => {
 		const { layer, made } = restarting(new Error(RESTART_REASON));
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const response = yield* spaces.connect(
-				spaces.idOf(crypto.randomUUID()),
+				spaces.refOf(crypto.randomUUID()),
 				new Request("https://space/events", { headers: { Upgrade: "websocket" } }),
 			);
 			expect(response.status).toBe(101);
@@ -67,24 +84,18 @@ describe("the core's spaces", () => {
 	});
 
 	it.live("erases a space again when a reset refused the first", () => {
+		// The first stub lists the workspace's people; the second erases it, and is refused.
 		const { layer, made } = restarting(
+			undefined,
 			Object.assign(new Error("Durable Object reset."), { durableObjectReset: true }),
 		);
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const name = crypto.randomUUID();
-			yield* direct(name).open({
-				actor: { id: "owner" },
-				kind: "question",
-				input: {
-					question: "Erased?",
-					options: [{ label: "Yes" }, { label: "No" }],
-					project: "spaces",
-				},
-			});
+			yield* Effect.promise(() => insertOldAsk(name));
 			yield* spaces.erase(name);
-			expect(made()).toBe(2);
-			expect((yield* direct(name).snapshot()).open).toEqual([]);
+			expect(made()).toBe(3);
+			expect((yield* spaceClientFor(name).page("open", null, 50)).items).toEqual([]);
 		}).pipe(Effect.provide(layer));
 	});
 
@@ -99,4 +110,83 @@ describe("the core's spaces", () => {
 			expect(made()).toBe(1);
 		}).pipe(Effect.provide(layer));
 	});
+
+	/**
+	 * A namespace that records the options each store is reached by name with, and reaches the real
+	 * one: `seen` holds them in order.
+	 */
+	const recording = <T extends Rpc.DurableObjectBranded>(real: DurableObjectNamespace<T>) => {
+		const seen: (DurableObjectNamespaceGetDurableObjectOptions | undefined)[] = [];
+		const namespace = new Proxy(real, {
+			get: (target, key) => {
+				if (key === "getByName") {
+					return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+						seen.push(options);
+						return target.getByName(name, options);
+					};
+				}
+				const value: unknown = Reflect.get(target, key);
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+		return { namespace: () => namespace, seen };
+	};
+
+	it.effect("reaches every store with the deployment's location hint", () => {
+		const space = recording(bound.space());
+		const person = recording(bound.person());
+		return Effect.gen(function* () {
+			const spaces = yield* Spaces;
+			const name = crypto.randomUUID();
+			yield* spaces.workspace(name, ADA).page("open", null, 1);
+			yield* spaces.person(name, "ada", ADA).page("open", null, 1);
+			expect(space.seen).toEqual([{ locationHint: "weur" }]);
+			expect(person.seen).toEqual([{ locationHint: "weur" }]);
+		}).pipe(
+			Effect.provide(
+				Spaces.layer({ space: space.namespace, person: person.namespace }, caller, "weur"),
+			),
+		);
+	});
+
+	it.effect("names no hint when the deployment sets none", () => {
+		const space = recording(bound.space());
+		const person = recording(bound.person());
+		return Effect.gen(function* () {
+			const spaces = yield* Spaces;
+			const name = crypto.randomUUID();
+			yield* spaces.workspace(name, ADA).page("open", null, 1);
+			yield* spaces.person(name, "ada", ADA).page("open", null, 1);
+			expect(space.seen).toHaveLength(1);
+			expect(person.seen).toHaveLength(1);
+			for (const options of [...space.seen, ...person.seen]) {
+				expect(options?.locationHint).toBeUndefined();
+			}
+		}).pipe(
+			Effect.provide(
+				Spaces.layer({ space: space.namespace, person: person.namespace }, caller, undefined),
+			),
+		);
+	});
+
+	it.effect("reaches a store by the ref its upload addresses and tickets carry", () =>
+		Effect.gen(function* () {
+			const spaces = yield* Spaces;
+			const name = crypto.randomUUID();
+			const asked = yield* personClientFor(name, "ada").open({
+				actor: { id: "ada" },
+				kind: "question",
+				input: { question: "By ref?", project: "spaces" },
+			});
+			const ref = spaces.refOf(name, "ada");
+			expect(ref).toMatch(/^p[0-9a-f]{64}$/);
+			const found = spaces.byRef(ref);
+			expect(found._tag === "Some" && found.value.kind).toBe("person");
+			expect(spaces.byRef(spaces.refOf(name))._tag === "Some").toBe(true);
+			expect(spaces.byRef(`p${"f".repeat(64)}`)._tag).toBe("None");
+			expect(spaces.byRef("f".repeat(64))._tag).toBe("None");
+			expect(spaces.byRef("nonsense")._tag).toBe("None");
+			expect(asked.owner).toBe("ada");
+		}).pipe(Effect.provide(Spaces.layer(bound, caller, undefined))),
+	);
 });

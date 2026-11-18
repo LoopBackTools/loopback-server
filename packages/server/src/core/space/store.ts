@@ -1,6 +1,7 @@
 import type {
 	Actor,
 	AskStatus,
+	Audience,
 	BriefingPrompt,
 	Entry,
 	ImageType,
@@ -26,6 +27,7 @@ interface AskRow {
 	readonly project: string | null;
 	readonly client: string | null;
 	readonly raisedBy: string | null;
+	readonly audience: string | null;
 	readonly revises: string | null;
 	readonly createdAt: string;
 	readonly updatedAt: string;
@@ -65,6 +67,10 @@ const askOf = (row: AskRow): Result.Result<AskRecord, string> =>
 			client: row.client,
 			raisedBy:
 				row.raisedBy === null ? null : ((yield* parsed(Contract.Actor, row.raisedBy)) as Actor),
+			audience:
+				row.audience === null
+					? null
+					: ((yield* parsed(Contract.Audience, row.audience)) as Audience),
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt,
 			closedAt: row.closedAt,
@@ -224,7 +230,7 @@ export class AskStore extends Context.Service<
 				statement.pipe(Effect.orDie, Effect.flatMap(readable));
 			// Rows from a later revision are left out by every query, never read.
 			const columns = sql.literal(`
-				id, kind, key, status, prompt, project, client, raised_by AS raisedBy, revises,
+				id, kind, key, status, prompt, project, client, raised_by AS raisedBy, audience, revises,
 				created_at AS createdAt, updated_at AS updatedAt, closed_at AS closedAt,
 				last_waited_at AS lastWaitedAt, followed_until AS followedUntil
 			`);
@@ -288,6 +294,7 @@ export class AskStore extends Context.Service<
 						project: record.project,
 						client: record.client,
 						raised_by: record.raisedBy === null ? null : JSON.stringify(record.raisedBy),
+						audience: record.audience === null ? null : JSON.stringify(record.audience),
 						revises: record.kind === "review" ? record.revises : null,
 						created_at: record.createdAt,
 						updated_at: record.updatedAt,

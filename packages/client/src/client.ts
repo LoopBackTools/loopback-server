@@ -84,7 +84,11 @@ export interface LoopbackApi {
 	readonly whoami: Effect.Effect<Whoami, ApiError>;
 	/** The newest open asks and the most recently closed, and where each list carries on. */
 	readonly snapshot: Effect.Effect<Snapshot, ApiError>;
-	readonly ask: (id: string) => Effect.Effect<Ask, ApiError>;
+	/**
+	 * One ask. Its owner, the person whose store holds it, is found from the asks the client has read
+	 * or heard; pass `owner` for an ask it hasn't, as a link to one names it.
+	 */
+	readonly ask: (id: string, owner?: string) => Effect.Effect<Ask, ApiError>;
 	/**
 	 * A page of closed asks, most recently closed first, or with `open` of open asks, newest first;
 	 * after the cursor `before` when given (a snapshot's `nextOpen` or `nextRecent`, or a page's
@@ -95,9 +99,13 @@ export interface LoopbackApi {
 		readonly before?: string;
 		readonly limit?: number;
 	}) => Effect.Effect<AskPage, ApiError>;
-	readonly reply: (id: string, reply: ReplyBody) => Effect.Effect<Ask, ApiError>;
-	/** An uploaded image, for showing in a review. */
-	readonly file: (uploadId: string) => Effect.Effect<Blob, ApiError>;
+	/** A reply to an ask, addressed to its owner as `ask` is. */
+	readonly reply: (id: string, reply: ReplyBody, owner?: string) => Effect.Effect<Ask, ApiError>;
+	/**
+	 * An uploaded image, for showing in a review: addressed to the owner of an ask the client has
+	 * read or heard that shows it, or to `owner` when given.
+	 */
+	readonly file: (uploadId: string, owner?: string) => Effect.Effect<Blob, ApiError>;
 	/**
 	 * How an agent signs in to this deployment's MCP endpoint, `/mcp`: with OAuth, as behind a login,
 	 * or with the deployment's token. The server says which by serving the endpoint's protected
@@ -119,6 +127,24 @@ class SocketClosed extends Schema.TaggedError<SocketClosed>()("SocketClosed", {}
 
 /** A frame as the contract says it is, or none for one that isn't a frame at all. */
 const decodeFrame = Schema.decodeUnknownOption(ServerEvent);
+
+/** The uploads an ask shows: every image block in it, wherever it sits. */
+const imagesIn = (value: unknown, found: string[] = []): string[] => {
+	if (Array.isArray(value)) {
+		for (const item of value) imagesIn(item, found);
+	} else if (typeof value === "object" && value !== null) {
+		const record = value as Readonly<Record<string, unknown>>;
+		if (record["type"] === "image" && typeof record["uploadId"] === "string") {
+			found.push(record["uploadId"]);
+		}
+		for (const inner of Object.values(record)) imagesIn(inner, found);
+	}
+	return found;
+};
+
+/** `?owner=` for a call naming an ask's owner, or nothing for an ask from before owners. */
+const ownerQuery = (owner: string | undefined) =>
+	owner === undefined ? "" : `?${new URLSearchParams({ owner }).toString()}`;
 
 export const make = (config: LoopbackConfig): LoopbackApi => {
 	const base = config.baseUrl.replace(/\/+$/, "");
@@ -150,6 +176,24 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		firstBuild ??= build;
 		return Date.parse(build) > Date.parse(firstBuild) ? "available" : "none";
 	};
+
+	/**
+	 * Whose store holds each ask the client has read or heard of, and whose ask shows each image:
+	 * what a call on one ask, or a file, is addressed to. An ask from before owners names none, and
+	 * is addressed by its id alone.
+	 */
+	const owners = new Map<string, string>();
+	const imageOwners = new Map<string, string>();
+	const learn = (asks: readonly Ask[]) => {
+		for (const ask of asks) {
+			if (ask.owner === undefined) continue;
+			owners.set(ask.id, ask.owner);
+			for (const uploadId of imagesIn(ask)) imageOwners.set(uploadId, ask.owner);
+		}
+	};
+	/** `effect`, learning the owners of the asks it reads. */
+	const learning = <A, E>(effect: Effect.Effect<A, E>, asksOf: (value: A) => readonly Ask[]) =>
+		Effect.tap(effect, (value) => Effect.sync(() => learn(asksOf(value))));
 
 	/** A response body that is not what the contract says it is. */
 	const unreadable = (response: Response) => () =>
@@ -239,6 +283,11 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 				// A frame of a type this client doesn't know, from a newer revision, is skipped.
 				const event = decodeFrame(frame);
 				if (Option.isNone(event) || event.value.type === "unknown") return;
+				learn(
+					event.value.type === "snapshot"
+						? [...event.value.snapshot.open, ...event.value.snapshot.recent]
+						: [event.value.ask],
+				);
 				live = true;
 				Queue.offerUnsafe(queue, event.value);
 			});
@@ -262,25 +311,39 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 
 	return {
 		whoami: read(Whoami)("/whoami"),
-		snapshot: read(Snapshot)("/snapshot"),
-		ask: (id) => read(Ask)(`/asks/${encodeURIComponent(id)}`),
+		snapshot: learning(read(Snapshot)("/snapshot"), (snapshot) => [
+			...snapshot.open,
+			...snapshot.recent,
+		]),
+		ask: (id, owner) =>
+			learning(
+				read(Ask)(`/asks/${encodeURIComponent(id)}${ownerQuery(owner ?? owners.get(id))}`),
+				(ask) => [ask],
+			),
 		history: (page = {}) => {
 			const query = new URLSearchParams();
 			if (page.open !== undefined) query.set("open", String(page.open));
 			if (page.before !== undefined) query.set("before", page.before);
 			if (page.limit !== undefined) query.set("limit", String(page.limit));
 			const search = query.size === 0 ? "" : `?${query}`;
-			return read(AskPage)(`/asks${search}`);
+			return learning(read(AskPage)(`/asks${search}`), (asks) => asks.items);
 		},
-		reply: (id, reply) =>
-			read(Ask)(`/asks/${encodeURIComponent(id)}/reply`, {
-				method: "POST",
-				body: JSON.stringify(reply),
-				headers: { "Content-Type": "application/json" },
-			}),
-		file: (uploadId) =>
-			Effect.flatMap(request(`/files/${encodeURIComponent(uploadId)}`), (response) =>
-				Effect.tryPromise({ try: () => response.blob(), catch: unreadable(response) }),
+		reply: (id, reply, owner) =>
+			learning(
+				read(Ask)(`/asks/${encodeURIComponent(id)}/reply${ownerQuery(owner ?? owners.get(id))}`, {
+					method: "POST",
+					body: JSON.stringify(reply),
+					headers: { "Content-Type": "application/json" },
+				}),
+				(ask) => [ask],
+			),
+		file: (uploadId, owner) =>
+			Effect.flatMap(
+				request(
+					`/files/${encodeURIComponent(uploadId)}${ownerQuery(owner ?? imageOwners.get(uploadId))}`,
+				),
+				(response) =>
+					Effect.tryPromise({ try: () => response.blob(), catch: unreadable(response) }),
 			),
 		agentSignIn: Effect.tryPromise({
 			try: (signal) => fetcher(`${base}/.well-known/oauth-protected-resource/mcp`, { signal }),

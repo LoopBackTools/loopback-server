@@ -125,7 +125,7 @@ describe("a declaring client", () => {
 			taskId,
 			status: "cancelled",
 		});
-		const read = await api(`/asks/${askId}`);
+		const read = await api(`/asks/${askId}?owner=owner`);
 		expect(read.status).toBe(200);
 		expect(((await read.json()) as Ask).status).toBe("awaiting_human");
 
