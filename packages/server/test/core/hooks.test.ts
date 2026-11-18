@@ -477,6 +477,46 @@ describe("review_plan", () => {
 		});
 	});
 
+	it.each([
+		[
+			"with a note",
+			{
+				outcome: "changes_requested",
+				version: 1,
+				notes: [{ on: { block: 1, quote: "in greet.js" }, text: "Use farewell.js." }],
+			},
+			`"in greet.js": Use farewell.js.`,
+		],
+		[
+			"with only a comment",
+			{ outcome: "changes_requested", version: 1, comment: "Say which tests." },
+			"Comment: Say which tests.",
+		],
+	] satisfies [string, Reply, string][])(
+		"hands a changed plan's call a request for changes %s that no call took, before its round",
+		async (_with, requested, told) => {
+			const caller = callerIn(crypto.randomUUID());
+			await reviewPlan(caller, planned(PLAN), waiting(300));
+			const askId = (await asksIn(caller))[0] ?? "";
+			// No call waits as they ask for changes: none is handed the request.
+			await reply(caller, askId, requested);
+			expect(await deliveries(caller, askId)).toEqual([{ seq: 1, deliveredAt: null }]);
+			// A changed plan's call rejoins the review and is handed it, sending no round over it.
+			const handed = await reviewPlan(caller, planned(REVISED), waiting(300));
+			expect(decisionOf(answerOf(handed))).toEqual({
+				behavior: "deny",
+				message: expect.stringContaining(told),
+			});
+			expect(await read(caller, askId)).toMatchObject({ status: "awaiting_agent", version: 1 });
+			expect(await deliveries(caller, askId)).toEqual([
+				{ seq: 1, deliveredAt: expect.any(String) },
+			]);
+			// Once a call was handed it, the changed plan is the next round.
+			await reviewPlan(caller, planned(REVISED), waiting(300));
+			expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", version: 2 });
+		},
+	);
+
 	it("answers a question asked back as deny, naming update_ask and the ask, then takes the decision on the next call", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const first = reviewPlan(caller, planned(PLAN));

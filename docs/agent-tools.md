@@ -615,8 +615,11 @@ server.
   of one markdown block with `filename` set to the plan file. A session's plan reviews are one thread,
   keyed by the agent's actor and the session. Calling again with the same plan rejoins the review.
   Calling again with a changed plan sends the open review's next round, as the agent's move: after a
-  request for changes it marks every note with the agent done, and hands the move back; on the
-  person's move it is the review's next version. The round is sent only on the review as the call
+  request for changes that a call was handed, it marks every note with the agent done, and hands the
+  move back; on the person's move it is the review's next version. While a request for changes has
+  reached no call, as when the call that waited left before it came, or Claude Code's own prompt
+  decided first, a changed plan rejoins the review instead, and the call is handed the request, so
+  no round settles notes the agent never saw. The round is sent only on the review as the call
   read it, a compare and set: if the person replies, or the agent moves, while the call is sending
   it, the call rejoins the review as it stands instead, and is handed their reply, never refused for
   notes or a question it didn't see, and never marking a reply delivered unseen. The changed plan is

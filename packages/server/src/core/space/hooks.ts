@@ -79,7 +79,9 @@ const rejoinable = Effect.fnUntraced(function* (key: string, at: string) {
  *
  * - **The same plan** as the open review shows rejoins it, so the call takes the person's decision
  *   on it, given or still to come. So does any plan while the agent owes an answer to what they asked
- *   back: that answer is `update_ask`'s, and the call is told so again.
+ *   back: that answer is `update_ask`'s, and the call is told so again. And so does any plan while
+ *   their request for changes reached no call, as when the call that waited left first: this call
+ *   is handed it, so no round settles notes the agent never saw.
  * - **A changed plan** is the open review's next round, as the agent's move: on the agent's own move,
  *   after the person asked for changes, every note with the agent is done, and the move goes back to
  *   them; on the person's move, it is the review's next version, still theirs. The round is sent
@@ -108,11 +110,13 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 		const review = found.value;
 		const rows = yield* store.thread(review.id);
 		const thread = rows.map((row) => row.entry);
-		const asked = thread.findLast((entry) => entry.author === "human");
+		const asked = rows.findLast((row) => row.entry.author === "human");
+		// On the agent's move, what the person said last comes first: an answer to what they asked
+		// back, or their request for changes itself, while no call has been handed it.
 		const owesAnswer =
 			review.status === "awaiting_agent" &&
-			asked?.author === "human" &&
-			asked.reply.outcome === "follow_up";
+			asked?.entry.author === "human" &&
+			(asked.entry.reply.outcome === "follow_up" || asked.deliveredAt === null);
 		if (owesAnswer || equivalent(review.prompt.content, shown.content)) {
 			return yield* rejoin(review, at);
 		}

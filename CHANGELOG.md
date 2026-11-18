@@ -370,7 +370,9 @@ at revision 4 only. Started here:
   every other review, older ones included), titled by its first heading, its one markdown block
   named by the plan file, in the project the last part of `cwd` names. A session's plan reviews are
   one thread: the same plan rejoins the review, and a changed one is its next round, which after a
-  request for changes marks every note with the agent done. `ask_permission`
+  request for changes marks every note with the agent done, once a call was handed the request.
+  While no call has been, a changed plan rejoins the review too, and its call is handed the request
+  first, so a round never settles notes, or passes a comment, the agent never saw. `ask_permission`
   (`PUT /api/v1/agent/permissions`, `PermissionInput { tool, input, session, cwd }`, `input` the
   tool's input as JSON) puts a tool call to them as a question offering Allow and Deny, worded by the
   server from the input (`Run "pnpm test"?`, `Edit src/x.ts?`; a long subject keeps its end and says
