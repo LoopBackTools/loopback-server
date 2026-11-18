@@ -534,9 +534,8 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		setMembers: (id, members) =>
 			read(Group)(`/groups/${encodeURIComponent(id)}/members`, sending("PUT", { members })),
 		people: read(PeopleList)("/people"),
-		// The route names no owner: only the person's own ask can be shared.
-		setAudience: (ref, audience) =>
-			read(Ask)(`/asks/${encodeURIComponent(ref.id)}/audience`, sending("PUT", audience)),
+		// Named by its owner, as every call on one ask is: only the person's own can be shared.
+		setAudience: (ref, audience) => read(Ask)(askPath(ref, "/audience"), sending("PUT", audience)),
 	};
 };
 

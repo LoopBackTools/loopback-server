@@ -181,8 +181,7 @@ const views = Effect.fnUntraced(function* (records: readonly AskRecord[], reader
 const announceFollowing = (askId: string) =>
 	Effect.gen(function* () {
 		const record = yield* findAsk(askId);
-		yield* relayChange(record);
-		yield* relayDue;
+		if (yield* relayChange(record)) yield* relayDue;
 		yield* announce("ask.updated", yield* view(record));
 	}).pipe(Effect.ignoreCause({ log: true }));
 
@@ -604,7 +603,7 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
-	const { record, status } = yield* store.transaction(
+	const { record, status, queued } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 			if (!allows(yield* permissionsFor(found), answer)) {
@@ -615,11 +614,10 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 			const next = statusAfter(answer);
 			yield* store.move(askId, [{ author: "human", reply: answer, by, at }], next, at, false);
 			if (next === "closed" && host.searched) yield* store.index(askId);
-			yield* relayChange(found);
-			return { record: found, status: next };
+			return { record: found, status: next, queued: yield* relayChange(found) };
 		}),
 	);
-	yield* relayDue;
+	if (queued) yield* relayDue;
 	yield* host.wake(askId);
 	const ask = yield* view({
 		...record,

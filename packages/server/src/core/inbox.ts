@@ -22,8 +22,8 @@ import { routeOf } from "./domain/route.ts";
 import { ftsQuery } from "./domain/search.ts";
 import { MAX_GROUPS_PER_PERSON } from "./space/groups.ts";
 import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
-import type { Mark } from "./space/audience.ts";
 import type { AskClient, SpaceClient } from "./space/rpc.ts";
+import type { Mark } from "./space/services.ts";
 import { Spaces } from "./spaces.ts";
 
 /**
@@ -379,13 +379,17 @@ const MAX_AUDIENCE_GROUPS = 100;
 
 /**
  * The caller shares one of their own asks: sets who it is shared with beyond them, in their own
- * store, which relays it to the workspace's. The groups are checked first: more than the contract
- * allows is refused with 422 `audience.too_many_groups`, and one the workspace doesn't have with
- * 422 `audience.unknown_group`, naming it. An ask that isn't the caller's is no ask they can share.
- * That the caller is the person, and not one of their agents, is the edge's to check.
+ * store, which relays it to the workspace's. The ask is named by its owner and id, as every ask is
+ * outside its store, and only the caller's own can be shared: any other owner is no ask, and no
+ * store is reached, so an ask of someone else's that shares its id with one of the caller's never
+ * shares theirs. The groups are checked next: more than the contract allows is refused with 422
+ * `audience.too_many_groups`, and one the workspace doesn't have with 422
+ * `audience.unknown_group`, naming it. That the caller is the person, and not one of their agents,
+ * is the edge's to check.
  */
-export const setAudience = (caller: Caller, id: string, audience: Audience) =>
+export const setAudience = (caller: Caller, id: string, owner: string, audience: Audience) =>
 	Effect.gen(function* () {
+		if (owner !== caller.actor.id) return yield* notFound(`No ask ${id}.`);
 		if (audience.groups.length > MAX_AUDIENCE_GROUPS) {
 			return refusal(
 				422,

@@ -9,14 +9,32 @@ import {
 	UNSHARED,
 	type UploadType,
 } from "@loopbacktools/contract";
-import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { Effect } from "effect";
+import {
+	evictDurableObject,
+	listDurableObjectIds,
+	runDurableObjectAlarm,
+	runInDurableObject,
+} from "cloudflare:test";
+import { SqliteClient } from "@effect/sql-sqlite-do";
+import { Effect, Layer } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { RELAY_ASK_BYTES } from "../../src/core/space/relay.ts";
+import { SpaceErasing } from "../../src/core/domain/errors.ts";
+import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
+import { RelayStore } from "../../src/core/space/outbox-store.ts";
+import { RELAY_ASK_BYTES, relayJob } from "../../src/core/space/relay.ts";
+import { Host, type RelayedAsk, Workspace } from "../../src/core/space/services.ts";
+import { AskStore, MarkStore } from "../../src/core/space/store.ts";
 import type { Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { drain, personStub, renameAsk, spaceClientFor, workspaceStub } from "./stores.ts";
+import {
+	drain,
+	personStores,
+	personStub,
+	renameAsk,
+	spaceClientFor,
+	workspaceStub,
+} from "./stores.ts";
 
 /**
  * The asker sets who an ask is shared with, its audience: groups, or the whole workspace. The
@@ -92,7 +110,7 @@ const reviewed = async (caller: Caller, title: string, content: Block[]) => {
 
 /** The caller sets the audience of their own ask, which must take it. */
 const share = async (caller: Caller, id: string, audience: Audience) => {
-	const set = await core().Asks_setAudience(caller, { id, ...audience });
+	const set = await core().Asks_setAudience(caller, { id, owner: caller.actor.id, ...audience });
 	if (set.status !== 200) throw new Error(`Not shared: ${JSON.stringify(set.body)}`);
 	return set.body;
 };
@@ -103,6 +121,48 @@ const read = async (caller: Caller, id: string, owner: string) => {
 	if (found.status !== 200) throw new Error(`Not read: ${JSON.stringify(found.body)}`);
 	return found.body;
 };
+
+/** Orders things that have ids by them. */
+const byId = (a: { readonly id: string }, b: { readonly id: string }) =>
+	a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+
+/**
+ * Runs `person`'s store's relay job once, inside it, with a workspace that records each batch the
+ * job sends it and then refuses it, so the queue stays as it was for the store's own relay.
+ */
+const relayedBy = (space: string, person: string) =>
+	runInDurableObject(personStub(space, person), (_object, state) => {
+		const batches: (readonly RelayedAsk[])[] = [];
+		const host = Host.of({
+			broadcast: () => Effect.void,
+			tell: () => Effect.void,
+			regrouped: () => Effect.void,
+			wake: () => Effect.void,
+			leave: () => Effect.void,
+			waiters: () => 0,
+			due: () => Effect.void,
+			leases: new Map(),
+			ref: `p${state.id.toString()}`,
+			owner: () => person,
+			searched: true,
+		});
+		const workspace = Workspace.of({
+			register: () => Effect.void,
+			applyShares: (_person, asks) =>
+				Effect.andThen(
+					Effect.sync(() => batches.push(asks)),
+					Effect.fail(new SpaceErasing()),
+				),
+		});
+		const services = Layer.mergeAll(AskStore.layer, MarkStore.layer, RelayStore.layer).pipe(
+			Layer.provide(SqliteClient.layer({ storage: state.storage })),
+			Layer.merge(Layer.succeed(Host, host)),
+			Layer.merge(Layer.succeed(Workspace, workspace)),
+			Layer.merge(Layer.succeed(Reader, { id: person, groups: [] })),
+			Layer.merge(Layer.succeed(StoreOwner, { person })),
+		);
+		return Effect.runPromise(Effect.as(relayJob.run.pipe(Effect.provide(services)), batches));
+	});
 
 /** Runs the caller's store's relay until it has sent everything it holds. */
 const relayedFrom = (caller: Caller) => drain(personStub(caller.space, caller.actor.id), "relay");
@@ -234,7 +294,7 @@ describe("an ask's audience", () => {
 		const id = await asked(ada, "Ship it on Friday?");
 		const own = await follow(ada, "own");
 		const audience = withGroups([g1], true);
-		const shared = await core().Asks_setAudience(ada, { id, ...audience });
+		const shared = await core().Asks_setAudience(ada, { id, owner: "ada", ...audience });
 		expect(shared).toMatchObject({ status: 200, body: { id, owner: "ada", audience } });
 		await until(() =>
 			own.frames.some((frame) => frame.type === "ask.updated" && frame.ask.id === id),
@@ -256,6 +316,7 @@ describe("an ask's audience", () => {
 		);
 		const tooMany = await core().Asks_setAudience(ada, {
 			id,
+			owner: "ada",
 			...withGroups(Array.from({ length: 101 }, () => g1)),
 		});
 		expect(tooMany).toMatchObject({
@@ -265,10 +326,38 @@ describe("an ask's audience", () => {
 		expect((await read(ada, id, "ada")).audience?.groups).toEqual([g1, g2].toSorted());
 	});
 
+	it("answers an owner no one in the workspace is as no ask, and makes no store for them", async () => {
+		const { space, ada } = await world();
+		const id = await asked(ada, "Whose is this?");
+		const member = callerFor("cy", space, "member");
+		const registry = () => Effect.runPromise(spaceClientFor(space).people());
+		const stores = async () => (await listDurableObjectIds(personStores())).length;
+		const before = { people: await registry(), stores: await stores() };
+		expect(before.people).toEqual(["ada"]);
+		for (const owner of ["nobody", ""]) {
+			const statuses = [
+				(await core().Asks_read(member, { id, owner })).status,
+				(await core().Asks_reply(member, { id, owner, reply: followUp("Who?") })).status,
+				(await core().Asks_snooze(member, { id, owner, until: inAnHour() })).status,
+				(await core().Asks_wake(member, { id, owner })).status,
+				(await core().Asks_archive(member, { id, owner })).status,
+				(await core().Asks_unarchive(member, { id, owner })).status,
+				(await core().Files_read(member, { uploadId: "nofile00", owner })).status,
+			];
+			expect(statuses, JSON.stringify(owner)).toEqual([404, 404, 404, 404, 404, 404, 404]);
+		}
+		expect({ people: await registry(), stores: await stores() }).toEqual(before);
+	});
+
 	it("turns away anyone else who tries to share it", async () => {
 		const { ada, bo } = await world();
 		const id = await asked(ada, "Mine to share?");
-		expect(await core().Asks_setAudience(bo, { id, ...everyone() })).toMatchObject({
+		expect(await core().Asks_setAudience(bo, { id, owner: "ada", ...everyone() })).toMatchObject({
+			status: 404,
+			body: { code: "not_found" },
+		});
+		// Naming another owner never reaches the caller's own ask of that id.
+		expect(await core().Asks_setAudience(ada, { id, owner: "bo", ...everyone() })).toMatchObject({
 			status: 404,
 			body: { code: "not_found" },
 		});
@@ -280,6 +369,7 @@ describe("an ask's audience", () => {
 		const id = await asked(ada, "Shared with whom?");
 		const refused = await core().Asks_setAudience(ada, {
 			id,
+			owner: "ada",
 			...withGroups([g1, "nogroup000"]),
 		});
 		expect(refused).toMatchObject({
@@ -447,6 +537,31 @@ describe("an ask's audience", () => {
 		await relayedFrom(ada);
 		expect(await keysIn(bo, "recent")).toContain(key(id, "ada"));
 		expect(await keysIn(bo, "open")).not.toContain(key(id, "ada"));
+	});
+
+	it("shows an ask shared with a group to its members alone, whatever other groups anyone is in", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const cy = callerFor("cy", space);
+		// Bo is in g2 alone; cy is in both.
+		const g1 = await made(ada, "g1", ["cy"]);
+		const g2 = await made(ada, "g2", ["bo", "cy"]);
+		const first = await asked(ada, "For g1?");
+		const second = await asked(ada, "For g2?");
+		await share(ada, first, withGroups([g1]));
+		await share(ada, second, withGroups([g2]));
+		await relayedFrom(ada);
+		expect(await keysIn(bo, "open")).toEqual([key(second, "ada")]);
+		expect((await core().Asks_read(bo, { id: first, owner: "ada" })).status).toBe(404);
+		expect((await core().Asks_read(bo, { id: second, owner: "ada" })).status).toBe(200);
+		// A reader in both groups lists each group's ask, from a scan of each.
+		expect((await keysIn(cy, "open")).toSorted()).toEqual(
+			[key(first, "ada"), key(second, "ada")].toSorted(),
+		);
+		expect((await snapshotOf(cy)).open.toSorted()).toEqual(
+			[key(first, "ada"), key(second, "ada")].toSorted(),
+		);
 	});
 
 	it("reads and answers a shared ask through the workspace's store", async () => {
@@ -624,8 +739,21 @@ describe("an ask's audience", () => {
 		}
 		expect(JSON.stringify(await read(ada, review, "ada")).length).toBeGreaterThan(RELAY_ASK_BYTES);
 		const question = await asked(ada, "And a small one?");
+		holdTheRelay();
 		await share(ada, review, everyone());
 		await share(ada, question, everyone());
+		// What the relay job sends: the review by its head alone, and the question whole, in one batch.
+		const batches = await relayedBy(space, "ada");
+		expect(
+			batches.map((batch) =>
+				batch.map((sent) => ({ id: sent.head.id, whole: sent.ask !== null })).toSorted(byId),
+			),
+		).toEqual([
+			[
+				{ id: review, whole: false },
+				{ id: question, whole: true },
+			].toSorted(byId),
+		]);
 		await relayedFrom(ada);
 		expect((await pointers(space)).map((pointer) => pointer.askId).toSorted()).toEqual(
 			[review, question].toSorted(),
@@ -633,6 +761,26 @@ describe("an ask's audience", () => {
 		expect((await snapshotOf(bo)).open).toEqual(
 			expect.arrayContaining([key(review, "ada"), key(question, "ada")]),
 		);
+	});
+
+	it("drops a queued ask it can't read, and relays the asks after it", async () => {
+		const { space, ada } = await world();
+		const broken = await asked(ada, "Readable once?");
+		const fine = await asked(ada, "Still readable?");
+		// Ada asks something back, so its thread has a turn to break.
+		expect(
+			(await core().Asks_reply(ada, { id: broken, owner: "ada", reply: followUp("Which?") }))
+				.status,
+		).toBe(200);
+		holdTheRelay();
+		await share(ada, broken, everyone());
+		await share(ada, fine, everyone());
+		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
+			state.storage.sql.exec("UPDATE entries SET body = '{' WHERE ask_id = ?", broken);
+		});
+		expect(await runDurableObjectAlarm(personStub(space, "ada"))).toBe(true);
+		expect(await relayRows(ada)).toEqual([]);
+		expect((await pointers(space)).map((pointer) => pointer.askId)).toEqual([fine]);
 	});
 
 	it("refuses pointers and a sharee's marks once the workspace's erasure has begun", async () => {

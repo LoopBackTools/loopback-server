@@ -8,6 +8,9 @@ export default defineConfig({
 				plugins: [
 					cloudflareTest({
 						experimental: { newConfig: { configPath: "./test/core/cloudflare.config.ts" } },
+						// The people's stores, bound only so a test can count them
+						// (`listDurableObjectIds`): the core reaches them through its own exports.
+						miniflare: { durableObjects: { PERSON_STORES: "Person" } },
 					}),
 				],
 				test: {
@@ -30,6 +33,9 @@ export default defineConfig({
 				plugins: [
 					cloudflareTest({
 						experimental: { newConfig: { configPath: "./test/edge/cloudflare.config.ts" } },
+						// The people's stores, bound only so a test can count them
+						// (`listDurableObjectIds`): the core reaches them through its own exports.
+						miniflare: { durableObjects: { PERSON_STORES: "Person" } },
 					}),
 				],
 				test: {

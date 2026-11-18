@@ -13,14 +13,21 @@ import {
 } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { closedBy, marked, type Marks } from "../domain/ask.ts";
-import { AskClosed, AskOpen, SnoozeInvalid, SpaceErasing } from "../domain/errors.ts";
+import {
+	AskClosed,
+	AskNotFound,
+	AskOpen,
+	SnoozeInvalid,
+	SpaceErasing,
+	UploadNotFound,
+} from "../domain/errors.ts";
 import { type List, mergeNewest, type Paged } from "../domain/pages.ts";
 import { marksFor, Reader, StoreOwner } from "../domain/reader.ts";
 import { announce, findAsk, markedFor, now, view } from "./asks.ts";
-import { PeopleStore } from "./groups-store.ts";
+import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { page } from "./operations.ts";
 import { relayChange, relayDue } from "./relay.ts";
-import { Host, Owners, type RelayedAsk } from "./services.ts";
+import { Host, type Mark, Owners, type RelayedAsk } from "./services.ts";
 import { type Pointer, SharedMarkStore, SharedStore } from "./shared-store.ts";
 import { AskStore } from "./store.ts";
 
@@ -53,7 +60,7 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 		groups: [...new Set(audience.groups)].toSorted(),
 		canDecide: audience.canDecide,
 	};
-	const record = yield* store.transaction(
+	const { record, queued } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 			const reached = new Set(principalsOf({ owner: person, audience: kept }));
@@ -62,11 +69,10 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 			);
 			yield* store.setAudience(found.id, kept);
 			const shared = { ...found, audience: kept };
-			yield* relayChange(shared, dropped);
-			return shared;
+			return { record: shared, queued: yield* relayChange(shared, dropped) };
 		}),
 	);
-	yield* relayDue;
+	if (queued) yield* relayDue;
 	const ask = yield* view(record);
 	yield* announce("ask.updated", ask);
 	return yield* markedFor(ask, by.id);
@@ -74,7 +80,8 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 
 /**
  * Moves the pointers of the person's asks named, each to where it now stands, as its store relayed
- * it: one for each principal it reaches, its owner's own aside, whose own feed has it; and none for
+ * it: one for each principal it reaches, its owner's own aside, whose own feed has it, and a group
+ * the workspace no longer has aside, whose pointers went with it and no one holds; and none for
  * each it was dropped from that it no longer reaches, as a share undone and done again before the
  * relay ran must keep its pointer. Only the person's own store relays their asks, as them. Refused
  * as `SpaceErasing` once the workspace's erasure has begun, writing nothing.
@@ -93,6 +100,12 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 	}
 	if (yield* (yield* PeopleStore).erasing) return yield* new SpaceErasing();
 	const shared = yield* SharedStore;
+	// One read for every group the batch names: those removed since an ask was shared with them.
+	const gone = new Set(
+		(yield* (yield* GroupStore).unknown([
+			...new Set(asks.flatMap(({ head }) => head.audience.groups)),
+		])).map(groupPrincipal),
+	);
 	for (const { head, dropped } of asks) {
 		if (head.owner !== person) {
 			return yield* Effect.die(
@@ -103,7 +116,7 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 		const closedAt = head.closedAt === null ? null : Date.parse(head.closedAt);
 		const own = personPrincipal(head.owner);
 		const reached = principalsOf({ owner: head.owner, audience: head.audience }).filter(
-			(principal) => principal !== own,
+			(principal) => principal !== own && !gone.has(principal),
 		);
 		for (const principal of reached) {
 			yield* shared.set({
@@ -123,6 +136,17 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 	return null;
 });
 
+/**
+ * Whether `owner`, as a caller names them, is someone the workspace's registry holds: a person
+ * whose store has taken a call. Their store is the one `Owners` may reach. Any other name, an empty
+ * one among them, is no owner: reaching it would make a store, which would register itself as it
+ * learned its name.
+ */
+const registered = (owner: string) =>
+	Effect.gen(function* () {
+		return yield* (yield* PeopleStore).has(owner);
+	});
+
 /** The ask as the person `reader` names reads it, with their marks on it from `shared_marks`. */
 const theirMarks = Effect.fnUntraced(function* (ask: Ask, owner: string, reader: string) {
 	const ref = { id: ask.id, owner: ask.owner ?? owner };
@@ -132,9 +156,13 @@ const theirMarks = Effect.fnUntraced(function* (ask: Ask, owner: string, reader:
 
 /**
  * Another person's ask, read from their store as the call's reader, whose groups it holds: one they
- * may not see is no ask. It carries the reader's own marks. Safe to run twice.
+ * may not see is no ask, as is one of someone the workspace's registry doesn't hold
+ * (`registered`), whose store is never reached. It carries the reader's own marks. Safe to run
+ * twice. So do `replyTheirs`, `fileTheirs` and `markShared` refuse an owner the registry doesn't
+ * hold.
  */
 export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string, askId: string) {
+	if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
 	const reader = yield* Reader;
 	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
 	return yield* theirMarks(ask, owner, reader.id);
@@ -152,6 +180,7 @@ export const replyTheirs = Effect.fn("Space.replyTheirs")(function* (
 	by: Actor,
 ) {
 	yield* marksFor(by.id);
+	if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
 	const reader = yield* Reader;
 	const ask = yield* (yield* Owners).of(owner, reader).reply(askId, answer, by);
 	return yield* theirMarks(ask, owner, reader.id);
@@ -166,12 +195,10 @@ export const fileTheirs = Effect.fn("Space.fileTheirs")(function* (
 	owner: string,
 	uploadId: string,
 ) {
+	if (!(yield* registered(owner))) return yield* new UploadNotFound();
 	const reader = yield* Reader;
 	return yield* (yield* Owners).of(owner, reader).findUpload(uploadId);
 });
-
-/** A reader's snooze or archive of an ask in another person's store, as the owner shows it. */
-export type Mark = { readonly snooze: string } | "wake" | "archive" | "unarchive";
 
 /**
  * The call's reader snoozes, wakes, archives or unarchives an ask in another person's store, for
@@ -188,6 +215,7 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 	mark: Mark,
 ) {
 	if (yield* (yield* PeopleStore).erasing) return yield* new SpaceErasing();
+	if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
 	const reader = yield* Reader;
 	const marks = yield* SharedMarkStore;
 	const ask = yield* (yield* Owners).of(owner, reader).get(askId);

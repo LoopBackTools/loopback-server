@@ -19,6 +19,8 @@ export class PeopleStore extends Context.Service<
 		readonly register: (person: string) => Effect.Effect<{ readonly erasing: boolean }>;
 		/** Every person registered, in order of their ids. */
 		readonly list: Effect.Effect<readonly string[]>;
+		/** Whether the person is registered: someone whose store has taken a call. */
+		readonly has: (person: string) => Effect.Effect<boolean>;
 		/**
 		 * Records that the erasure has begun, once, and lists everyone registered: from then on no one
 		 * joins, so the list is everyone whose store the erasure must erase.
@@ -46,6 +48,11 @@ export class PeopleStore extends Context.Service<
 						return { erasing: yield* begun };
 					}).pipe(Effect.orDie),
 				list: list.pipe(Effect.orDie),
+				has: (person) =>
+					sql`SELECT 1 FROM people WHERE person = ${person}`.pipe(
+						Effect.map((rows) => rows.length > 0),
+						Effect.orDie,
+					),
 				beginErase: (at) =>
 					sql
 						.withTransaction(

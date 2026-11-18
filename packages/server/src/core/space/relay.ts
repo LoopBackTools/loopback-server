@@ -1,5 +1,5 @@
 import { type Ask, type Audience, UNSHARED } from "@loopbacktools/contract";
-import { Cause, Clock, Effect, Exit, Option } from "effect";
+import { Cause, Clock, Effect, Exit } from "effect";
 import type { AskRecord } from "../domain/ask.ts";
 import { firstBatch } from "../domain/batches.ts";
 import { type Reader, StoreOwner } from "../domain/reader.ts";
@@ -12,10 +12,10 @@ import type { AskStore, MarkStore } from "./store.ts";
 /**
  * A person's store's relay of its shared asks to its workspace's store, which keeps the pointers
  * the people they are shared with find them by. A change to an ask the store's person shares, or
- * stopped sharing with someone, queues the ask in the change's own transaction (`relayChange`);
- * once it commits, the relay job is due (`relayDue`), and sends each queued ask as it then stands,
- * a batch at a time, until none is left. It runs wherever the core does, self-hosted too: it is not
- * the ask-events port.
+ * whose audience no longer reaches someone, queues the ask in the change's own transaction
+ * (`relayChange`); once it commits, the relay job is due (`relayDue`), and sends each queued ask as
+ * it then stands, a batch at a time, until none is left. It runs wherever the core does,
+ * self-hosted too: it is not the ask-events port.
  */
 
 /** How many asks one batch to the workspace's store holds at most. */
@@ -53,22 +53,27 @@ const reachesBeyond = (audience: Audience | null) =>
 /**
  * In a person's store, inside a change's transaction: queues the ask for the relay when its
  * audience reaches beyond its owner, or when the change `dropped` principals it no longer reaches,
- * so the pointers move with the change or not at all. The workspace's store, whose asks are no
- * one's, queues nothing.
+ * so the pointers move with the change or not at all, and answers whether it queued it. The
+ * workspace's store, whose asks are no one's, queues nothing. A change to an ask shared with no one
+ * reads and writes nothing of the relay.
  */
 export const relayChange = (
 	record: AskRecord,
 	dropped: readonly string[] = [],
-): Effect.Effect<void, never, RelayStore | Host> =>
+): Effect.Effect<boolean, never, RelayStore | Host> =>
 	Effect.gen(function* () {
-		if ((yield* Host).owner() === undefined) return;
-		if (!reachesBeyond(record.audience) && dropped.length === 0) return;
+		if ((yield* Host).owner() === undefined) return false;
+		if (!reachesBeyond(record.audience) && dropped.length === 0) return false;
 		yield* (yield* RelayStore).enqueue(record.id, dropped);
+		return true;
 	});
 
-/** Once a change has committed: the relay job is due now, when the store holds an ask to send. */
-export const relayDue: Effect.Effect<void, never, RelayStore | Host> = Effect.gen(function* () {
-	if (!(yield* (yield* RelayStore).waiting)) return;
+/**
+ * Once a change that queued an ask (`relayChange`) has committed: the relay job is due now. A
+ * change that queued nothing calls none of this, and leaves the job's time, a back-off among them,
+ * as it was.
+ */
+export const relayDue: Effect.Effect<void, never, Host> = Effect.gen(function* () {
 	yield* (yield* Host).due("relay", yield* Clock.currentTimeMillis);
 });
 
@@ -113,14 +118,19 @@ export const relayJob: AlarmJob<
 		let bytes = 0;
 		for (const row of rows) {
 			if (bytes > RELAY_BATCH_BYTES) break;
-			const found = yield* Effect.option(findAsk(row.askId));
-			if (Option.isNone(found)) {
-				// Nothing this code can read: nothing to send.
-				yield* Effect.logError(`Ask ${row.askId} can't be read, so it isn't relayed.`);
+			// An ask this code can't read, whether its row or its thread, is nothing to send: it is
+			// dropped from the queue, never left to stop the asks behind it.
+			const standing = yield* Effect.exit(
+				Effect.flatMap(findAsk(row.askId), (found) => view(found)),
+			);
+			if (Exit.isFailure(standing)) {
+				yield* Effect.logError(
+					`Ask ${row.askId} can't be read, so it isn't relayed: ${Cause.pretty(standing.cause)}`,
+				);
 				yield* relay.done(row.askId, row.version);
 				continue;
 			}
-			const sent = relayed(yield* view(found.value), row.dropped);
+			const sent = relayed(standing.value, row.dropped);
 			const size = bytesOf(sent);
 			bytes += size;
 			read.push({ row, sent, size });

@@ -1554,18 +1554,23 @@ interface Asks {
 
 	/**
 	 * Share one of the caller's own asks: who it is shared with beyond them, the whole workspace or
-	 * some of its groups, and whether those people may give a final answer as well as ask back. It
-	 * replaces the audience the ask had, keeping each group once, in order. The people it reaches find
-	 * it in their inbox, read from the caller's, and those it no longer reaches lose it. Refused with
-	 * 404 for an ask that isn't the caller's own, with 422 `audience.unknown_group` for a group the
-	 * workspace doesn't have, which the message names, and with 403 `reply.not_a_person` for an
-	 * agent's credential: only the person shares, so an agent can't change who sees its ask.
+	 * some of its groups, and whether those people may give a final answer as well as ask back.
+	 * Name the ask's `owner`, as `read` does: only the caller's own can be shared. It replaces the
+	 * audience the ask had, keeping each group once, in order. The people it reaches find it in
+	 * their inbox, read from the caller's, and those it no longer reaches lose it. Refused with 404
+	 * for an ask that isn't the caller's own, another `owner` among them; with 400
+	 * `request.invalid` for more than a hundred groups, as `Audience` allows no more (a core called
+	 * directly refuses them with 422 `audience.too_many_groups`); with 422 `audience.unknown_group`
+	 * for a group the workspace doesn't have, which the message names; and with 403
+	 * `reply.not_a_person` for an agent's credential: only the person shares, so an agent can't
+	 * change who sees its ask.
 	 */
 	@added(Revisions.r4)
 	@route("/{id}/audience")
 	@put
 	setAudience(
 		@path id: string,
+		@query owner: string,
 		@body audience: Audience,
 	): Ask | NotFound | Forbidden | Unprocessable | Unauthorized;
 }

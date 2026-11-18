@@ -169,7 +169,7 @@ const moveOn = Effect.fnUntraced(function* <E>(
 	const uploads = yield* UploadStore;
 	const host = yield* Host;
 	const at = yield* now;
-	const { record, turn, handsBack, made } = yield* store.transaction(
+	const { record, turn, handsBack, made, queued } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(input.askId);
 			const hooked = by === "agent" ? hookFieldsProblem(found.hook, input) : undefined;
@@ -178,7 +178,9 @@ const moveOn = Effect.fnUntraced(function* <E>(
 			// A hook's round is never a retry: its call rejoins an unchanged plan before it gets here,
 			// so a plan changed back to an earlier round's text is the next round, not that one again.
 			const repeated = by === "agent" ? yield* repeats(found, thread, input) : undefined;
-			if (repeated !== undefined) return { record: found, ...repeated, made: false };
+			if (repeated !== undefined) {
+				return { record: found, ...repeated, made: false, queued: false };
+			}
 			if (found.status === "closed") {
 				return yield* askClosed(
 					found,
@@ -249,11 +251,16 @@ const moveOn = Effect.fnUntraced(function* <E>(
 				status: "awaiting_human",
 				updatedAt: at,
 			};
-			yield* relayChange(updated);
-			return { record: updated, turn: kept?.seq ?? 0, handsBack: theirsNext, made: true };
+			return {
+				record: updated,
+				turn: kept?.seq ?? 0,
+				handsBack: theirsNext,
+				made: true,
+				queued: yield* relayChange(updated),
+			};
 		}),
 	);
-	if (made) yield* relayDue;
+	if (queued) yield* relayDue;
 	const ask = yield* view(record);
 	if (made) yield* announce("ask.updated", ask);
 	const move: Move = { ask, turn, handsBack, hook: record.hook };
@@ -319,14 +326,14 @@ export const close = Effect.fn("Space.close")(function* (askId: string, reason: 
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
-	const { record, made } = yield* store.transaction(
+	const { record, made, queued } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 			if (found.status === "closed") {
 				const thread = (yield* store.thread(found.id)).map((row) => row.entry);
 				const last = thread.at(-1);
 				if (last?.author === "agent" && last.closed === reason) {
-					return { record: found, made: false };
+					return { record: found, made: false, queued: false };
 				}
 				return yield* askClosed(found, thread);
 			}
@@ -336,11 +343,10 @@ export const close = Effect.fn("Space.close")(function* (askId: string, reason: 
 			// Closed, it is found by every turn of its thread, in a store that keeps the index.
 			if (host.searched) yield* store.index(found.id);
 			const closed: AskRecord = { ...found, status: "closed", updatedAt: at, closedAt: at };
-			yield* relayChange(closed);
-			return { record: closed, made: true };
+			return { record: closed, made: true, queued: yield* relayChange(closed) };
 		}),
 	);
-	if (made) yield* relayDue;
+	if (queued) yield* relayDue;
 	if (made) yield* host.wake(askId);
 	const ask = yield* view(record);
 	if (made) yield* announce("ask.updated", ask);

@@ -184,7 +184,10 @@ describe("an ask's owner", () => {
 			id: "a",
 			audience,
 		});
-		expect(calls.map((call) => call.url)).toEqual(["https://lb.test/api/v1/asks/a/audience"]);
+		// It names the ask's owner, which the server refuses unless it is the caller.
+		expect(calls.map((call) => call.url)).toEqual([
+			"https://lb.test/api/v1/asks/a/audience?owner=ada",
+		]);
 		expect(calls[0]?.init?.method).toBe("PUT");
 		expect(new Headers(calls[0]?.init?.headers).get("Content-Type")).toBe("application/json");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");

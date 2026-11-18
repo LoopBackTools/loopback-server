@@ -4,7 +4,7 @@
 import type { Me } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { PAGE_SIZE } from "../../src/core/domain/pages.ts";
 import type { StoreName } from "../../src/core/space/names.ts";
@@ -28,6 +28,14 @@ const envelope = (reader: Me, store: StoreName): CallEnvelope => ({
 /** The store of `person`'s asks in the workspace `space`. */
 export const personStub = (space: string, person: string) =>
 	exports.Person.getByName(personName(space, person));
+
+/**
+ * The namespace of the people's stores, as the test project's Miniflare binds it (`PERSON_STORES`,
+ * in `vitest.config.ts`), for counting them with `listDurableObjectIds`: the core reaches them
+ * through its own exports, which name no binding.
+ */
+export const personStores = () =>
+	(env as unknown as { readonly PERSON_STORES: DurableObjectNamespace }).PERSON_STORES;
 
 /** The workspace's own store, holding the asks from before people had stores of their own. */
 export const workspaceStub = (space: string) => exports.Space.getByName(space);

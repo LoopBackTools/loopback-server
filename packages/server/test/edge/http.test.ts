@@ -10,7 +10,12 @@ import {
 } from "@loopbacktools/contract";
 import { openApiDocument } from "@loopbacktools/contract/document";
 import * as Read from "@loopbacktools/contract/schema";
-import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
+import {
+	createExecutionContext,
+	listDurableObjectIds,
+	runInDurableObject,
+	waitOnExecutionContext,
+} from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Effect, Schema } from "effect";
 import { Context } from "hono";
@@ -35,7 +40,7 @@ import {
 	OPERATIONS,
 	type Operation,
 } from "../../src/rpc.ts";
-import { drain, insertOldAsk, personStub } from "../core/stores.ts";
+import { drain, insertOldAsk, personStores, personStub, workspaceStub } from "../core/stores.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
@@ -164,6 +169,25 @@ describe("the API", () => {
 		expect(await gone.json()).toEqual({ code: "not_found", message: `No group ${group.id}.` });
 	});
 
+	it("refuses an audience of more than a hundred groups at the route, as the contract says", async () => {
+		const askId = await question("Shared with too many?");
+		const audience = (groups: number) => ({
+			workspace: false,
+			groups: Array.from(
+				{ length: groups },
+				(_, index) => `group${String(index).padStart(5, "0")}`,
+			),
+			canDecide: false,
+		});
+		const tooMany = await api(`/asks/${askId}/audience?owner=owner`, json(audience(101), "PUT"));
+		expect(tooMany.status).toBe(400);
+		expect(await tooMany.json()).toMatchObject({ code: "request.invalid" });
+		// A hundred pass the route, and the core finds no such groups.
+		const unknown = await api(`/asks/${askId}/audience?owner=owner`, json(audience(100), "PUT"));
+		expect(unknown.status).toBe(422);
+		expect(await unknown.json()).toMatchObject({ code: "audience.unknown_group" });
+	});
+
 	it("pages back through closed asks", async () => {
 		for (const text of ["One?", "Two?", "Three?"]) {
 			await reply(await question(text), { outcome: "dismissed" });
@@ -205,6 +229,84 @@ describe("the API", () => {
 		expect(rest.items[0]?.id).toBe(closed[2]);
 	});
 
+	it("answers an owner no one in the workspace is as no ask, and makes no store for them", async () => {
+		const askId = await question("Whose is this?");
+		const registry = () =>
+			runInDurableObject(workspaceStub("default"), (_object, state) =>
+				state.storage.sql
+					.exec<{ person: string }>("SELECT person FROM people ORDER BY person")
+					.toArray()
+					.map((row) => row.person),
+			);
+		const stores = async () => (await listDurableObjectIds(personStores())).length;
+		const before = { people: await registry(), stores: await stores() };
+		expect(before.people).not.toContain("nobody");
+		for (const owner of ["nobody", ""]) {
+			const query = `owner=${owner}`;
+			// An agent's credential reads asks and files.
+			const agents = TOKENS.ada.agents;
+			expect((await api(`/asks/${askId}?${query}`, { token: agents })).status, query).toBe(404);
+			expect((await api(`/files/nofile00?${query}`, { token: agents })).status, query).toBe(404);
+			// The person's own credential answers and marks them too.
+			const person = TOKENS.ada.inbox;
+			for (const [path, init] of [
+				[`/asks/${askId}?${query}`, {}],
+				[`/asks/${askId}/reply?${query}`, json({ outcome: "follow_up", question: "Who?" })],
+				[`/asks/${askId}/archive?${query}`, { method: "POST" }],
+				[`/files/nofile00?${query}`, {}],
+			] as const) {
+				expect((await api(path, { ...init, token: person })).status, path).toBe(404);
+			}
+		}
+		expect({ people: await registry(), stores: await stores() }).toEqual(before);
+	});
+
+	it("lets someone an ask is shared with give a final answer only when its asker lets them decide", async () => {
+		const ada = { ...OWNER, actor: { id: "ada", name: "ada" } };
+		const asked = async (text: string, canDecide: boolean) => {
+			const outcome = await core().askQuestion(ada, {
+				questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
+				project: "edge-test",
+			});
+			if (outcome.outcome !== "started") throw new Error(outcome.outcome);
+			const set = await core().Asks_setAudience(ada, {
+				id: outcome.askId,
+				owner: "ada",
+				workspace: true,
+				groups: [],
+				canDecide,
+			});
+			expect(set.status).toBe(200);
+			return outcome.askId;
+		};
+		const decides = await asked("Yours to decide?", true);
+		const asksBack = await asked("Only to ask back on?", false);
+		await drain(personStub("default", "ada"), "relay");
+		const answer: Reply = {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Yes"] }],
+		};
+		const answered = await api(`/asks/${decides}/reply?owner=ada`, json(answer));
+		expect(answered.status).toBe(200);
+		expect(await answered.json()).toMatchObject({ id: decides, owner: "ada", status: "closed" });
+		const refused = await api(`/asks/${asksBack}/reply?owner=ada`, json(answer));
+		expect(refused.status).toBe(403);
+		expect(await refused.json()).toMatchObject({ code: "ask.denied" });
+		// Unshared again, so no other test in this workspace lists them.
+		for (const id of [decides, asksBack]) {
+			const set = await core().Asks_setAudience(ada, {
+				id,
+				owner: "ada",
+				workspace: false,
+				groups: [],
+				canDecide: false,
+			});
+			expect(set.status).toBe(200);
+		}
+		await drain(personStub("default", "ada"), "relay");
+	});
+
 	it("lists a caller naming revision 3 only its own asks and the old ones", async () => {
 		const ada = { ...OWNER, actor: { id: "ada", name: "ada" } };
 		const asked = await core().askQuestion(ada, {
@@ -216,6 +318,7 @@ describe("the API", () => {
 		const share = async (workspace: boolean) => {
 			const set = await core().Asks_setAudience(ada, {
 				id: asked.askId,
+				owner: "ada",
 				workspace,
 				groups: [],
 				canDecide: false,
@@ -234,6 +337,20 @@ describe("the API", () => {
 		expect(third).toEqual(expect.arrayContaining([mine, old]));
 		expect(third).not.toContain(asked.askId);
 		expect(await openAsOf(String(Read.REVISION))).toEqual(
+			expect.arrayContaining([mine, old, asked.askId]),
+		);
+		// Its pages of the open list too.
+		const pagedAsOf = async (revision: string) => {
+			const answer = await api("/asks?open=true&limit=100", {
+				headers: { [REVISION_HEADER]: revision },
+			});
+			expect(answer.status).toBe(200);
+			return ((await answer.json()) as { items: Ask[] }).items.map((ask) => ask.id);
+		};
+		const paged = await pagedAsOf("3");
+		expect(paged).toEqual(expect.arrayContaining([mine, old]));
+		expect(paged).not.toContain(asked.askId);
+		expect(await pagedAsOf(String(Read.REVISION))).toEqual(
 			expect.arrayContaining([mine, old, asked.askId]),
 		);
 		// Unshared again, so no other test in this workspace lists it.
@@ -318,8 +435,8 @@ describe("an agent's credential", () => {
 		message: "Only the person can change groups: this credential is an agent's.",
 	};
 
-	/** What an agent's credential is told when it tries to share an ask. */
-	const NOT_A_PERSON_FOR_SHARING = {
+	/** What an agent's credential is told when it tries to set an ask's audience. */
+	const NOT_A_PERSON_FOR_AUDIENCE = {
 		code: "reply.not_a_person",
 		message: "Only the person can share an ask: this credential is an agent's.",
 	};
@@ -342,7 +459,7 @@ describe("an agent's credential", () => {
 		Asks_wake: "person",
 		Asks_archive: "person",
 		Asks_unarchive: "person",
-		// Sharing an ask changes who sees it: the person's alone.
+		// Setting an ask's audience changes who sees it: the person's alone.
 		Asks_setAudience: "person",
 		Files_read: "either",
 		Groups_list: "either",
@@ -385,7 +502,7 @@ describe("an agent's credential", () => {
 			{ method: "DELETE" },
 		],
 		Asks_setAudience: ({ open }) => [
-			`${BASE}/asks/${open}/audience`,
+			`${BASE}/asks/${open}/audience?owner=owner`,
 			json({ workspace: true, groups: [], canDecide: false }, "PUT"),
 		],
 		Files_read: () => [`${BASE}/files/missing`, {}],
@@ -444,7 +561,7 @@ describe("an agent's credential", () => {
 							body: operation.startsWith("Groups_")
 								? NOT_A_PERSON_FOR_GROUPS
 								: operation === "Asks_setAudience"
-									? NOT_A_PERSON_FOR_SHARING
+									? NOT_A_PERSON_FOR_AUDIENCE
 									: NOT_A_PERSON,
 							reachedCore: false,
 						}

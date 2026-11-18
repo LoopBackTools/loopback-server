@@ -177,13 +177,17 @@ The three packages share one version.
 
 ### An ask's audience
 
-- The asker shares an ask: `PUT /asks/{id}/audience` (revision 4, `Asks_setAudience`) sets its
-  `Audience`, the whole workspace, some of its groups or no one, and `canDecide`, for one of the
-  caller's own asks, keeping each group once, in order. `Audience.groups` holds at most a hundred.
-  Another person's ask is refused with 404, a group the workspace doesn't have with 422
-  `audience.unknown_group`, naming it, and an agent's credential with 403 `reply.not_a_person`,
-  "Only the person can share an ask: this credential is an agent's.", before the core hears of it.
-  The asker's own inboxes hear the ask with its new audience. Setting it changes no `updatedAt`.
+- The asker shares an ask: `PUT /asks/{id}/audience?owner=` (revision 4, `Asks_setAudience`) sets
+  its `Audience`, the whole workspace, some of its groups or no one, and `canDecide`, for one of the
+  caller's own asks, named by its owner and id as every ask is, keeping each group once, in order.
+  An `owner` other than the caller is refused with 404 before any store is reached, so an ask of
+  someone else's that shares its id with one of the caller's never shares theirs. `Audience.groups`
+  holds at most a hundred: the route refuses more with 400 `request.invalid`, and a core called
+  directly with 422 `audience.too_many_groups`. A group the workspace doesn't have is refused with
+  422 `audience.unknown_group`, naming it, and an agent's credential with 403
+  `reply.not_a_person`, "Only the person can share an ask: this credential is an agent's.", before
+  the core hears of it. The asker's own inboxes hear the ask with its new audience. Setting it
+  changes no `updatedAt`.
 - The people it reaches find it. The workspace's store keeps a pointer for each principal a shared
   ask reaches (migration `0019_shared`: `shared`, keyed by principal, place, id and owner), and
   each person's store relays its shared asks there: a `relay` row in the transaction of each change
@@ -191,20 +195,25 @@ The three packages share one version.
   and the hooks job's expiry, and after a change in whether an agent waits on it. The relay job
   sends them in ask-id order, in batches of at most fifty asks and 1 MiB (`firstBatch`), an ask
   past 1 MiB by its head alone, deletes each row only at the version it sent, and backs off from
-  10 s to five minutes when a batch isn't taken. A share undone and done again before the relay ran
-  keeps its pointer; one shared and undone before it ran leaves none. Removing a group drops its
-  pointers. Once the workspace's erasure has begun its store refuses them (`SpaceErasing`), and
-  the relay keeps its rows.
+  10 s to five minutes when a batch isn't taken. An ask it can't read, its row or its thread, is
+  dropped from the queue and logged, and the asks behind it are sent. A change to an ask shared
+  with no one reads and writes nothing of the relay, and only a change that queued an ask makes the
+  relay due. A share undone and done again before the relay ran keeps its pointer; one shared and
+  undone before it ran leaves none. Removing a group drops its pointers, and a later relay of an ask
+  still naming it sets none again. Once the workspace's erasure has begun its store refuses them
+  (`SpaceErasing`), and the relay keeps its rows.
 - The workspace's page, its `page` and its sockets' first frame, merges its old asks with one scan
   of the pointers per principal of its reader, the workspace and each group the store finds them in
   on every call, never their own asks, each within RB-I1's bound of four pages' rows; then reads
   each owner's asks it names from that owner's store as the reader, all at once (`findMany`), and
   leaves out any a stale pointer names, keeping the merge's cursor, so a page may come back short.
 - A sharee reads another person's ask, replies to it and reads its images and videos through the
-  workspace's store, which reaches the owner's as them (`readTheirs`, `replyTheirs`, `fileTheirs`;
-  a reply is never retried). Their snooze and archive of it are kept in the workspace's store
-  (`shared_marks`), beside the pointers, so their closed list leaves out what they archived within
-  the same bound, and their workspace sockets hear a change to them.
+  workspace's store, which reaches the owner's as them (`readTheirs`, `replyTheirs`, `fileTheirs`; a
+  reply is never retried). An `owner` the workspace's registry doesn't hold, an empty one among
+  them, is no ask: 404, with no store reached, made or registered for it (`PeopleStore.has`). Their
+  snooze and archive of it are kept in the workspace's store (`shared_marks`), beside the pointers,
+  so their closed list leaves out what they archived within the same bound, and their workspace
+  sockets hear a change to them.
 - The workspace's store learns its name from its first call by name and records it in `identity`,
   with no person, so its sockets, opened by ref, reach its people's stores. It finds each call's
   reader's groups itself.

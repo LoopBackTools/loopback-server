@@ -107,12 +107,12 @@ const newerCursor = (a: string | undefined, b: string | undefined) => {
 /**
  * One inbox from both feeds and the pages loaded past them. Each ask, by its owner and id
  * (`askKey`), is shown once: the copy with the later `updatedAt`, a feed's over a page's when they
- * tie, since a feed hears every change. It
- * is in the open list while open and in `recent` once closed, wherever an older copy of it is. Each
- * list carries on from the last page loaded for it, once one is; until then from the newer of the
- * feeds' cursors, which is where neither has loaded past. A list stops there (`reaches`), as the
- * server's merge of the two stores does: an ask a feed holds or heard of past that point waits for
- * the page that holds it, so the list never skips what lies between.
+ * tie, since a feed hears every change. It is in the open list while open and in `recent` once
+ * closed, wherever an older copy of it is. Each list carries on from the last page loaded for it,
+ * once one is; until then from the newer of the feeds' cursors, which is where neither has loaded
+ * past. A list stops there (`reaches`), as the server's merge of the two stores does: an ask a feed
+ * holds or heard of past that point waits for the page that holds it, so the list never skips what
+ * lies between.
  */
 export const mergeInboxes = (
 	own: InboxState,

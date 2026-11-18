@@ -134,27 +134,28 @@ it the same way. From revision 4 a ticket without a feed is refused by the contr
   but examines at most four pages' rows (`AskStore.page`): past them it stops short, and its cursor
   is the last row it examined, so a page's cost never grows with how much its reader archived.
 - **The client merges the feeds** (`mergeInboxes`, `packages/client/src/inbox.ts`) into the one
-  `InboxState` the UI reads. Each feed is kept with `applyEvent`. Each ask, by `askKey`, shows once, the copy with
-  the later `updatedAt` (a feed's over a loaded page's on a tie), in `open` while open and `recent`
-  once closed. The inbox is `live` once both feeds are, and `reconnecting` while either is. Each
-  list carries on (`more`) from the newer of the feeds' cursors, where neither has loaded past, and
-  from the last page `more(list)` loaded once there is one. A page that comes back short with more
-  to come stopped short on the server, so `more(list)` asks on until a page's worth has come. Each list stops there (`reaches`, in
-  the contract), as `mergeNewest` does on the server: an ask a feed holds or hears of past that
-  point waits for the page that holds it, so a list never skips what lies between. A feed's
-  snapshot lets go of the loaded pages, and a page that no longer carries on from where its list
-  does is let go when it lands.
+  `InboxState` the UI reads. Each feed is kept with `applyEvent`. Each ask, by `askKey`, shows once,
+  the copy with the later `updatedAt` (a feed's over a loaded page's on a tie), in `open` while open
+  and `recent` once closed. The inbox is `live` once both feeds are, and `reconnecting` while either
+  is. Each list carries on (`more`) from the newer of the feeds' cursors, where neither has loaded
+  past, and from the last page `more(list)` loaded once there is one. A page that comes back short
+  with more to come stopped short on the server, so `more(list)` asks on until a page's worth has
+  come. Each list stops there (`reaches`, in the contract), as `mergeNewest` does on the server: an
+  ask a feed holds or hears of past that point waits for the page that holds it, so a list never
+  skips what lies between. A feed's snapshot lets go of the loaded pages, and a page that no longer
+  carries on from where its list does is let go when it lands.
 
 ## An ask's audience
 
-The asker shares an ask by setting its audience (`PUT /asks/{id}/audience`, `Asks_setAudience`):
-the whole workspace, some of its groups, or no one, and whether those it reaches may give a final
-answer (`canDecide`) as well as ask back. Only the person does, with their own credential, and only
-on their own ask: the core checks the groups with the workspace's store (`unknownGroups`, 422
-`audience.unknown_group`), then sets it in the asker's store (`setAudience`, `space/audience.ts`),
-which keeps each group once, in order, and tells the asker's own inboxes. Who may do what with it
-is `permissionsOf`, in the contract, and the asker's store is the truth: every read of it there,
-by anyone, is held to it.
+The asker shares an ask by setting its audience (`PUT /asks/{id}/audience?owner=`,
+`Asks_setAudience`): the whole workspace, some of its groups, or no one, and whether those it
+reaches may give a final answer (`canDecide`) as well as ask back. Only the person does, with their
+own credential, and only on their own ask, which they name by its owner, themselves, and id: any
+other owner is no ask, and reaches no store. The core checks the groups with the workspace's store
+(`unknownGroups`, 422 `audience.unknown_group`), then sets it in the asker's store (`setAudience`,
+`space/audience.ts`), which keeps each group once, in order, and tells the asker's own inboxes. Who
+may do what with it is `permissionsOf`, in the contract, and the asker's store is the truth: every
+read of it there, by anyone, is held to it.
 
 - **Pointers.** The workspace's store lists a shared ask from `shared`: one pointer for each
   principal it reaches (`w`, `g:<group>`; never `u:<owner>`, whose own feed has it), keyed
@@ -162,22 +163,25 @@ by anyone, is held to it.
   closed once closed, and the owner beside the id, as ids are unique only within a store. Setting a
   pointer moves the open one to where the ask closed, or keeps one where there was none
   (`SharedStore.set`); `can_decide` is written only when it changed. Removing a group drops its
-  pointers in one statement before the group goes.
-- **The relay.** A person's store writes a `relay` row in the transaction of each change to a
-  shared ask, or one that stopped reaching someone: setting its audience, a reply, the agent's move
+  pointers in one statement before the group goes, and an ask that still names it gets none back:
+  `applyShares` sets no pointer for a group the workspace doesn't have.
+- **The relay.** A person's store writes a `relay` row in the transaction of each change to a shared
+  ask, or one that stopped reaching someone: setting its audience, a reply, the agent's move
   (`update`, a plan's next round) and a close (`close_ask`, and the hooks job's expiry); and after a
   change in whether an agent waits on it, which no transaction writes (RV-8). One row per ask: each
-  change raises its version and merges the principals it dropped. Once the change commits the relay
-  job (`relayJob`, `space/relay.ts`) is due: it reads up to fifty rows in ask-id order, reads each
-  ask as it then stands, and sends the head of them that fits a batch (`firstBatch`: the first
-  always, then up to fifty asks and 1 MiB of JSON) to the workspace's store (`applyShares`). An ask
-  past 1 MiB, its thread holding every version it replaced, goes by its head alone (`ask: null`):
-  its pointers move, and its people see it on their next page. Each row is deleted only at the
-  version sent. A batch not taken stays, and is sent again 10 s on, doubling to five minutes. There
-  `applyShares` sets each current principal's pointer and drops each dropped principal the ask no
-  longer reaches, so a share undone and done again before the relay ran keeps its pointer. Once the
-  workspace's erasure has begun it refuses (`SpaceErasing`), and the relay keeps its rows. The relay
-  is not the ask-events port: it runs in self-host too.
+  change raises its version and merges the principals it dropped. A change to an ask shared with no
+  one reads and writes nothing of it. Once a change that queued an ask commits, the relay job
+  (`relayJob`, `space/relay.ts`) is due: it reads up to fifty rows in ask-id order, reads each ask
+  as it then stands, and sends the head of them that fits a batch (`firstBatch`: the first always,
+  then up to fifty asks and 1 MiB of JSON) to the workspace's store (`applyShares`). An ask past 1
+  MiB, its thread holding every version it replaced, goes by its head alone (`ask: null`): its
+  pointers move, and its people see it on their next page. Each row is deleted only at the version
+  sent. An ask it can't read, its row or its thread, is dropped from the queue and logged, so it
+  never holds up the asks behind it. A batch not taken stays, and is sent again 10 s on, doubling to
+  five minutes. There `applyShares` sets each current principal's pointer and drops each dropped
+  principal the ask no longer reaches, so a share undone and done again before the relay ran keeps
+  its pointer. Once the workspace's erasure has begun it refuses (`SpaceErasing`), and the relay
+  keeps its rows. The relay is not the ask-events port: it runs in self-host too.
 - **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
   sockets' first frame) merges its old asks, leaving out those the reader archived, with one scan of
   `shared` per principal the reader holds beyond themselves: the workspace, and each group the
@@ -186,12 +190,14 @@ by anyone, is held to it.
   store's page does, so a page's cost is about a page per principal, never what was archived.
   `mergeNewest` merges them by position, each ask once by `askKey`. Then each owner's asks it names
   are read from that owner's store as the reader (`findMany`), all owners at once: a stale pointer,
-  which the owner no longer shows them, is left out, and the page keeps the merge's cursor, so it may
-  come back short. The core merges that page with the reader's own store's, by `askKey`.
+  which the owner no longer shows them, is left out, and the page keeps the merge's cursor, so it
+  may come back short. The core merges that page with the reader's own store's, by `askKey`.
 - **One shared ask.** A sharee reads, replies to and reads the files of another person's ask through
   the workspace's store (`readTheirs`, `replyTheirs`, `fileTheirs`), which calls the owner's store
-  as them, holding the groups it found; the owner's store applies the audience. A reply is never
-  retried, a read is. The file is read from under the owner's store's ref.
+  as them, holding the groups it found; the owner's store applies the audience. An owner the
+  workspace's registry doesn't hold (`people`) is no ask: its store is never reached, so a name a
+  caller makes up never makes a store. A reply is never retried, a read is. The file is read from
+  under the owner's store's ref.
 - **A sharee's marks** on another person's ask, their snooze and archive, live in the workspace's
   store (`shared_marks`, by person, owner and id), beside the pointers the page scans, so leaving
   out what they archived is a probe there and never a call to the owner (RV-3). `markShared` reads
@@ -281,20 +287,20 @@ for the person's own credential alone, `as: "person"`:
 - replying to an ask, `POST /api/v1/asks/{id}/reply`;
 - snoozing and waking it, `POST` and `DELETE /api/v1/asks/{id}/snooze`;
 - archiving and unarchiving it, `POST` and `DELETE /api/v1/asks/{id}/archive`;
-- sharing it, `PUT /api/v1/asks/{id}/audience`;
+- setting its audience, `PUT /api/v1/asks/{id}/audience`;
 - making, renaming, filling and removing a group, `POST /api/v1/groups`, `PUT` and `DELETE
   /api/v1/groups/{id}`, and `PUT /api/v1/groups/{id}/members`: who is in a group decides who sees
   an ask shared with it.
 
 An agent's credential is refused them with 403 `reply.not_a_person`, before the core hears of the
-call, with a message that names what it may not do (`asPerson`): "Only the person can answer an
-ask: this credential is an agent's." for an ask, "Only the person can share an ask: this credential
-is an agent's." for sharing one, and "Only the person can change groups: this credential is an
-agent's." for a group. Everything else serves either: the snapshot, the asks and
-a read of one, `whoami`, event tickets, files, the groups and the people a group can hold, and
-every agent tool, over MCP and `/api/v1/agent/*`. The core never sees `as`: the edge decides it.
-Who may manage groups at all is the core's to say, by the caller's role: only the workspace's
-owners and admins (`mayManageGroups`); a member is refused with 403 `groups.not_allowed`.
+call, with a message that names what it may not do (`asPerson`): "Only the person can answer an ask:
+this credential is an agent's." for an ask, "Only the person can share an ask: this credential is an
+agent's." for setting its audience, and "Only the person can change groups: this credential is an
+agent's." for a group. Everything else serves either: the snapshot, the asks and a read of one,
+`whoami`, event tickets, files, the groups and the people a group can hold, and every agent tool,
+over MCP and `/api/v1/agent/*`. The core never sees `as`: the edge decides it. Who may manage groups
+at all is the core's to say, by the caller's role: only the workspace's owners and admins
+(`mayManageGroups`); a member is refused with 403 `groups.not_allowed`.
 
 ### A caller that has gone
 

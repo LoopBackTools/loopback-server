@@ -196,14 +196,15 @@ export interface InboxOperations {
 	): Promise<Answer<200, Ask> | Refusal<404>>;
 	/**
 	 * Sets who one of the caller's own asks is shared with beyond them, its audience's fields beside
-	 * its id, as the route has them; each group is kept once, in order. Refused with 404 for an ask
-	 * that isn't the caller's own, and with 422 `audience.unknown_group` for a group the workspace
-	 * doesn't have, or `audience.too_many_groups` past a hundred. That the caller is the person, and
-	 * not one of their agents, is the edge's to check.
+	 * its id and owner, as the route has them; each group is kept once, in order. Refused with 404
+	 * for an ask that isn't the caller's own, an `owner` other than the caller among them, and with
+	 * 422 `audience.unknown_group` for a group the workspace doesn't have, or
+	 * `audience.too_many_groups` past a hundred. That the caller is the person, and not one of their
+	 * agents, is the edge's to check.
 	 */
 	Asks_setAudience(
 		caller: Caller,
-		input: { readonly id: string } & Audience,
+		input: { readonly id: string; readonly owner: string } & Audience,
 	): Promise<Answer<200, Ask> | Refusal<404 | 422>>;
 	/** `owner` names the store of an ask that shows the image, as for `Asks_read`. */
 	Files_read(

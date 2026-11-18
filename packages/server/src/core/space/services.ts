@@ -98,6 +98,12 @@ export interface RelayedAsk {
 	readonly dropped: readonly string[];
 }
 
+/**
+ * A reader's snooze or archive of an ask in another person's store (`markShared`): the ask is the
+ * owner's, and the mark the reader's, kept in the workspace's store.
+ */
+export type Mark = { readonly snooze: string } | "wake" | "archive" | "unarchive";
+
 /** What a person's store reaches of its workspace's store. */
 export class Workspace extends Context.Service<
 	Workspace,

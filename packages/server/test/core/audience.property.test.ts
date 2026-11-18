@@ -1,4 +1,4 @@
-import { askKey, type Audience, type Me, permissionsOf } from "@loopbacktools/contract";
+import { askKey, type Audience, type Me, permissionsOf, UNSHARED } from "@loopbacktools/contract";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import type { Caller } from "../../src/rpc.ts";
@@ -17,34 +17,47 @@ import { drain, personStub, renameAsk } from "./stores.ts";
 const PEOPLE = ["ada", "bo", "cy"] as const;
 type Person = (typeof PEOPLE)[number];
 
-/** Who an ask is shared with: no one, the workspace, or some of the world's groups, by index. */
-const Sharing = Schema.Union([
-	Schema.Struct({ with: Schema.Literal("none") }),
-	Schema.Struct({ with: Schema.Literal("workspace"), canDecide: Schema.Boolean }),
-	Schema.Struct({
-		with: Schema.Literal("groups"),
-		groups: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 }))),
-		canDecide: Schema.Boolean,
-	}),
-]);
+/** A number from `minimum` to `maximum`. */
+const between = (minimum: number, maximum: number) =>
+	Schema.Int.check(Schema.isBetween({ minimum, maximum }));
 
 /**
- * A workspace's people, its groups, and the asks they open: 0 to 3 groups with any of the three
- * in each, and 0 to 12 asks, each by any of them, open or closed, shared or not, and some given the
- * id of an earlier ask of someone else's (`twinOf`, by index), placed a second after it.
+ * A workspace's people, its groups, and the asks they open: two or three groups, each holding one
+ * to three of the people, and four to twelve asks, each by any of them, open or closed, and some
+ * given the id of an earlier ask of someone else's (`twinOf`, by index), placed a second after it.
+ * Who an ask is shared with is drawn from `audience`, 0 to 9: no one below 2, the whole workspace
+ * below 4, and otherwise one or two of the groups (`groups`, by index into the world's), so most
+ * asks are shared with some groups and not others. Then most worlds hold someone in a group an ask
+ * isn't shared with, whom a check that let any group's member see any group's ask would list it:
+ * the listing tells the two apart.
  */
 const worldArbitrary = Schema.Struct({
-	groups: Schema.Array(Schema.Array(Schema.Literals(PEOPLE))).check(Schema.isMaxLength(3)),
+	groups: Schema.Array(
+		Schema.Array(Schema.Literals(PEOPLE)).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
+	).check(Schema.isMinLength(2), Schema.isMaxLength(3)),
 	asks: Schema.Array(
 		Schema.Struct({
 			asker: Schema.Literals(PEOPLE),
 			closed: Schema.Boolean,
-			sharing: Sharing,
-			twinOf: Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 11 }))),
+			audience: between(0, 9),
+			groups: Schema.Array(between(0, 2)).check(Schema.isMinLength(1), Schema.isMaxLength(2)),
+			canDecide: Schema.Boolean,
+			twinOf: Schema.NullOr(between(0, 11)),
 		}),
-	).check(Schema.isMaxLength(12)),
+	).check(Schema.isMinLength(4), Schema.isMaxLength(12)),
 });
 type World = typeof worldArbitrary.Type;
+
+/**
+ * Who an ask is shared with, as the world says: no one, which it opened with, the whole workspace,
+ * or each of its groups once, in order, as a store keeps them.
+ */
+const audienceOf = (spec: World["asks"][number], groupIds: readonly string[]): Audience => {
+	if (spec.audience < 2) return UNSHARED;
+	if (spec.audience < 4) return { workspace: true, groups: [], canDecide: spec.canDecide };
+	const groups = spec.groups.flatMap((index) => groupIds[index % groupIds.length] ?? []);
+	return { workspace: false, groups: [...new Set(groups)].toSorted(), canDecide: spec.canDecide };
+};
 
 /** A group the caller makes and fills, through the core. */
 const made = (caller: Caller, index: number, members: readonly string[]) =>
@@ -106,10 +119,10 @@ const built = (world: World) =>
 		for (const [index, members] of world.groups.entries()) {
 			groupIds.push(yield* made(callers.ada, index, members));
 		}
-		const asks: { id: string; asker: Person; at: number; audience: Audience | null }[] = [];
+		const asks: { id: string; asker: Person; at: number; audience: Audience }[] = [];
 		for (const [index, spec] of world.asks.entries()) {
 			const ask = yield* opened(callers[spec.asker], index, spec.closed);
-			asks.push({ ...ask, asker: spec.asker, audience: null });
+			asks.push({ ...ask, asker: spec.asker, audience: audienceOf(spec, groupIds) });
 		}
 		// Some take the id of an earlier ask of another person's, a second after every ask holding it.
 		for (const [index, spec] of world.asks.entries()) {
@@ -124,22 +137,18 @@ const built = (world: World) =>
 			ask.id = twin.id;
 			ask.at = at;
 		}
-		for (const [index, spec] of world.asks.entries()) {
-			const ask = asks[index];
-			if (ask === undefined || spec.sharing.with === "none") continue;
-			const audience: Audience =
-				spec.sharing.with === "workspace"
-					? { workspace: true, groups: [], canDecide: spec.sharing.canDecide }
-					: {
-							workspace: false,
-							groups: spec.sharing.groups.flatMap((group) => groupIds[group] ?? []),
-							canDecide: spec.sharing.canDecide,
-						};
+		for (const ask of asks) {
+			if (ask.audience === UNSHARED) continue;
 			const set = yield* Effect.promise(async () =>
-				core().Asks_setAudience(callers[ask.asker], { id: ask.id, ...audience }),
+				core().Asks_setAudience(callers[ask.asker], {
+					id: ask.id,
+					owner: ask.asker,
+					...ask.audience,
+				}),
 			);
 			if (set.status !== 200) throw new Error(JSON.stringify(set.body));
-			ask.audience = set.body.audience ?? null;
+			// The store keeps the audience the world says, as the check reads it.
+			expect(set.body.audience).toEqual(ask.audience);
 		}
 		for (const person of PEOPLE) {
 			yield* Effect.promise(() => drain(personStub(space, person), "relay"));

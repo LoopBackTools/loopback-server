@@ -800,9 +800,9 @@ These operations are for people, not agents. The UI session builds on them.
   their store, in `marks`. Their marks on an ask someone else shares with them are kept in the
   workspace's store, in `shared_marks`, by the ask's owner and id, beside the pointers their shared
   list is scanned from, so the list leaves out what they archived without asking the owner.
-- **Asks are named by owner and id.** Every call on one ask names its `owner` (`?owner=`), as the ask
-  says, and the client names an ask by an `AskRef`, its owner and id: ids are unique only within the
-  store that holds them.
+- **Asks are named by owner and id.** Every call on one ask names its `owner` (`?owner=`), as the
+  ask says, and the client names an ask by an `AskRef`, its owner and id: ids are unique only within
+  the store that holds them.
 - **Search:** `GET /asks` takes `query`, `project` and `open`, beside `before` and `limit`. With a
   `query` or a `project` it is the same operation as `search_asks`, of the caller's own store; without
   either it pages through the inbox's lists.
@@ -843,10 +843,10 @@ first, on the store before audience's, and now sits on audience's stores:
   page's bound (RV-3). Reading an update is a final answer, so it closes the update for everyone, as
   answering a question does.
 - **Final answers** are listed in "Threads, turns and rounds", for audience's `permissionsOf`.
-- **Ids** are unique within the store that holds the ask, so two people's asks can share one. Outside
-  its store an ask is named by its owner and id (`AskRef`, `askKey`): a pointer, the merge of two
-  stores' pages, a sharee's marks and the client's calls all use the pair (RV-1). An agent reaches
-  only its person's store, so it keeps bare ids.
+- **Ids** are unique within the store that holds the ask, so two people's asks can share one.
+  Outside its store an ask is named by its owner and id (`AskRef`, `askKey`): a pointer, the merge
+  of two stores' pages, a sharee's marks and the client's calls all use the pair (RV-1). An agent
+  reaches only its person's store, so it keeps bare ids.
 - **Both share revision 4,** and one revision ships them.
 
 ## Hosted and self-hosted

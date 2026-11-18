@@ -290,3 +290,28 @@ describe("an ask's life", () => {
 		expect(rowsWritten).toBeLessThanOrEqual(15);
 	});
 });
+
+describe("what the relay costs a change", () => {
+	it("reads nothing of the relay for a change to an ask shared with no one", async () => {
+		const fresh = await metered();
+		// Once a wake, the store's alarm reads each job's time as the first job tells it its own,
+		// the relay's `next` among them: an ask followed first warms it.
+		const warm = await Effect.runPromise(
+			fresh.space.open({ actor: OWNER, kind: "question", input: { ...colour, project: "warm" } }),
+		);
+		await Effect.runPromise(fresh.space.followTask(warm.id, 0, POLL_INTERVALS));
+		const ask = await Effect.runPromise(
+			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
+		);
+		const { lines } = await rowsDuring(fresh.stub, async () => {
+			// An agent follows it, the person asks back, and the agent answers.
+			await Effect.runPromise(fresh.space.followTask(ask.id, 0, POLL_INTERVALS));
+			await Effect.runPromise(askBack(fresh.space, ask.id));
+			await Effect.runPromise(fresh.space.update({ askId: ask.id, message: "Red." }));
+			await Effect.runPromise(fresh.space.close(ask.id, "Not needed."));
+		});
+		// Each change ran: a follow, an ask back, a move and a close.
+		expect(lines.filter((line) => /UPDATE asks/.test(line.sql)).length).toBeGreaterThan(3);
+		expect(lines.filter((line) => /\brelay\b/.test(line.sql)).map((line) => line.sql)).toEqual([]);
+	});
+});

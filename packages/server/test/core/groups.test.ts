@@ -450,7 +450,9 @@ describe("a workspace's groups", () => {
 		});
 		if (asked.outcome !== "started") throw new Error(asked.outcome);
 		const audience = { workspace: false, groups: [group.id], canDecide: false };
-		expect((await core().Asks_setAudience(ada, { id: asked.askId, ...audience })).status).toBe(200);
+		expect(
+			(await core().Asks_setAudience(ada, { id: asked.askId, owner: "ada", ...audience })).status,
+		).toBe(200);
 		await drain(personStub(space, "ada"), "relay");
 		const pointers = () =>
 			runInDurableObject(workspaceStub(space), (_object, state) =>
@@ -472,5 +474,12 @@ describe("a workspace's groups", () => {
 		// The ask still names the group it was shared with, which no one is in now.
 		const read = await core().Asks_read(ada, { id: asked.askId, owner: "ada" });
 		expect(read).toMatchObject({ status: 200, body: { audience } });
+		// Its next change is relayed, and the workspace's store, which has no such group, points
+		// none to it.
+		expect(await core().closeAsk(ada, { askId: asked.askId, reason: "Done." })).toMatchObject({
+			outcome: "done",
+		});
+		await drain(personStub(space, "ada"), "relay");
+		expect(await pointers()).toEqual([]);
 	});
 });

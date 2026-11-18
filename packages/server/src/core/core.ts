@@ -128,7 +128,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	Asks_setAudience(caller: Caller, input: Parameters<InboxOperations["Asks_setAudience"]>[1]) {
 		const { workspace, groups, canDecide } = input;
-		return run(this.env, inbox.setAudience(caller, input.id, { workspace, groups, canDecide }));
+		return run(
+			this.env,
+			inbox.setAudience(caller, input.id, input.owner, { workspace, groups, canDecide }),
+		);
 	}
 
 	Files_read(caller: Caller, input: Parameters<InboxOperations["Files_read"]>[1]) {

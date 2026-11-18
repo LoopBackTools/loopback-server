@@ -121,12 +121,13 @@ agent's token. A person is in at most a hundred groups: a `setMembers` that woul
 more is refused with 422 `groups.too_many`, naming them, and changes nothing. A change to someone's
 groups closes their workspace feed, which reconnects and starts afresh.
 
-`setAudience(ask, { workspace, groups, canDecide })` shares one of the person's own asks: with the
-whole workspace, some of its groups, or no one, and whether those it reaches may give a final
-answer as well as ask back. It replaces the audience the ask had, keeping each group once. The
-people it reaches find it in their inbox; those it no longer reaches lose it. Another person's ask
-is refused with 404, and a group the workspace doesn't have with 422 `audience.unknown_group`.
-`permissionsOf(ask, me)` says what the person may do with any ask, as the server decides it.
+`setAudience(ask, { workspace, groups, canDecide })` shares one of the person's own asks, named as
+every call names one: with the whole workspace, some of its groups, or no one, and whether those it
+reaches may give a final answer as well as ask back. It replaces the audience the ask had, keeping
+each group once. The people it reaches find it in their inbox; those it no longer reaches lose it.
+Another person's ask is refused with 404, and a group the workspace doesn't have with 422
+`audience.unknown_group`. `permissionsOf(ask, me)` says what the person may do with any ask, as the
+server decides it.
 
 `agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`,
 as the server tells it, for a page that explains connecting one.
