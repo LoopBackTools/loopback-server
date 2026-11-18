@@ -399,7 +399,11 @@ reply names the version they answered, and one on an older version is refused wi
 an answer can never land on options that were changed under it.
 
 **Retries.** A retried `update_ask` rejoins the move it repeats, as `answer_follow_up` does today.
-Opening calls keep the one-hour rejoin by fingerprint.
+Opening calls keep the one-hour rejoin by fingerprint. Two identical calls made at once, a retry and
+the call it repeats or twins, open one ask between them: the lookup by fingerprint is made again in
+the write that keeps a new ask, so the second rejoins the ask the first opened, and both take the
+same reply. A plan's two identical calls send one round, the second rejoining it (`hookRound`'s
+compare and set, under "Plan mode and permission prompts").
 
 ## Notes
 

@@ -157,21 +157,42 @@ export const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: s
 });
 
 /**
+ * A call rejoining an ask it, or a retry or a twin of it, opened: noted as waiting on it, and the
+ * ask as it stands.
+ */
+export const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string) {
+	yield* noteWaiting(record, at);
+	return yield* view(record);
+});
+
+/**
  * Keeps a new ask, which `draft` builds around the id the store draws, and its row of the search
  * index together, in a store that keeps one (`Host.searched`), so it is found by what it shows from
  * the moment it opens; then tells every inbox. A hook's ask is closed an hour after it opened with
  * nothing waiting on it, so the hooks job is set to run when the next one comes due.
+ *
+ * A call looks for the ask a retry of it would rejoin before it decides to open one, and opens one
+ * in a write of its own, so an identical call made at the same moment, its twin, may have opened
+ * one in between: each read before either wrote. `twin` is that lookup, by the same key a retry
+ * rejoins by, made again in the same write as the new ask: when it finds one, the call rejoins it,
+ * as a retry would, and keeps nothing, so twins open one ask between them and take the same reply.
  */
-export const keepNew = Effect.fnUntraced(function* (draft: (id: string) => AskRecord) {
+export const keepNew = Effect.fnUntraced(function* (
+	draft: (id: string) => AskRecord,
+	twin: Effect.Effect<Option.Option<AskRecord>, never, AskStore>,
+) {
 	const store = yield* AskStore;
 	const host = yield* Host;
-	const record = yield* store.transaction(
+	const { record, opened } = yield* store.transaction(
 		Effect.gen(function* () {
+			const found = yield* twin;
+			if (Option.isSome(found)) return { record: found.value, opened: false };
 			const kept = yield* store.insert(draft);
 			if (host.searched) yield* store.index(kept.id);
-			return kept;
+			return { record: kept, opened: true };
 		}),
 	);
+	if (!opened) return yield* rejoin(record, yield* now);
 	if (record.hook !== null) yield* dueHooks;
 	const ask = yield* view(record);
 	yield* announce("ask.opened", ask);

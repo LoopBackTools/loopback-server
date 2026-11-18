@@ -7,7 +7,6 @@ import {
 } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import {
-	type AskRecord,
 	checkSize,
 	equivalent,
 	fingerprint,
@@ -24,7 +23,7 @@ import {
 	projectOf,
 } from "../domain/hooks.ts";
 import type { AlarmJob } from "./alarm.ts";
-import { findAsk, keepNew, nextHookDue, noteWaiting, now, view } from "./asks.ts";
+import { findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
 import { close, hookRound } from "./moves.ts";
 import { Host } from "./services.ts";
 import { AskStore, type MarkStore } from "./store.ts";
@@ -74,12 +73,6 @@ const rejoinable = Effect.fnUntraced(function* (key: string, at: string) {
 	return yield* store.findRetry(key, new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString());
 });
 
-/** A call rejoining its ask: noted as waiting on it, and the ask as it stands. */
-const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string) {
-	yield* noteWaiting(record, at);
-	return yield* view(record);
-});
-
 /**
  * The review of the plan Claude Code's plan mode would leave with, from plan mode's hook. A session's
  * plan reviews are one thread, keyed by its agent and the session.
@@ -95,7 +88,8 @@ const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string) {
  *   hook, given or still to come, and is never refused or marked delivered unseen; the plan is a
  *   later call's.
  * - **Otherwise** it opens a new review: when there is none, or the last was decided on another plan,
- *   even if the person decided it between this call finding it open and sending its next round.
+ *   even if the person decided it between this call finding it open and sending its next round. An
+ *   identical call made at the same moment that opened one first is rejoined instead (`keepNew`).
  *
  * A call that may only continue (`mode: "continue"`) is served a rejoin or a next round, and
  * otherwise fails `NotOpened`, having written nothing.
@@ -152,18 +146,22 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 	}
 	if (request.mode === "continue") return yield* new NotOpened();
 	yield* checkSize(shown, "Claude Code's own prompt decides it.");
-	return yield* keepNew((id) => ({
-		...headOf(request, key, at, "plan")(id),
-		kind: "review",
-		prompt: shown,
-	}));
+	// A review the call found decided, and passed over, is no twin's: only one opened since is.
+	const passed = Option.map(found, (review) => review.id);
+	return yield* keepNew(
+		(id) => ({ ...headOf(request, key, at, "plan")(id), kind: "review", prompt: shown }),
+		Effect.map(
+			rejoinable(key, at),
+			Option.filter((review) => Option.getOrUndefined(passed) !== review.id),
+		),
+	);
 });
 
 /**
  * The person's permission for a tool call Claude Code asks it for, from the permission hook: a
  * question offering Allow and Deny, keyed by the agent, the session, the tool and its input, so the
- * same call again rejoins it. A call that may only continue rejoins as any call does, and otherwise
- * fails `NotOpened`, having written nothing.
+ * same call again rejoins it, as does one made at the same moment (`keepNew`). A call that may only
+ * continue rejoins as any call does, and otherwise fails `NotOpened`, having written nothing.
  */
 export const permission = Effect.fn("Space.permission")(function* (
 	request: HookRequest<PermissionInput>,
@@ -182,11 +180,10 @@ export const permission = Effect.fn("Space.permission")(function* (
 	if (request.mode === "continue") return yield* new NotOpened();
 	const prompt = permissionPrompt(request.input);
 	yield* checkSize(prompt, "Claude Code's own prompt decides it.");
-	return yield* keepNew((id) => ({
-		...headOf(request, key, at, "permission")(id),
-		kind: "question",
-		prompt,
-	}));
+	return yield* keepNew(
+		(id) => ({ ...headOf(request, key, at, "permission")(id), kind: "question", prompt }),
+		rejoinable(key, at),
+	);
 });
 
 /**

@@ -4,8 +4,8 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "c
 import { Effect, Layer, Option } from "effect";
 import { describe, expect, it } from "vitest";
 import { planAnswer } from "../../src/core/hooks.ts";
-import { plan } from "../../src/core/space/hooks.ts";
-import { get, reply as replyIn, takeReply } from "../../src/core/space/operations.ts";
+import { permission, plan } from "../../src/core/space/hooks.ts";
+import { get, open, reply as replyIn, takeReply } from "../../src/core/space/operations.ts";
 import { Host } from "../../src/core/space/services.ts";
 import { AskStore, MarkStore, UploadStore } from "../../src/core/space/store.ts";
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
@@ -682,6 +682,87 @@ describe.each(MEANWHILE)(
 		});
 	},
 );
+
+/**
+ * A store on which a moment passes before each write begins, as the runtime may yield there, so of
+ * two calls made at once each reads what it acts on before either writes.
+ */
+const slowToWrite = (store: Store): Store => ({
+	...store,
+	transaction: (effect) => Effect.andThen(Effect.sleep("20 millis"), store.transaction(effect)),
+});
+
+/** Two of `call` at once, in the caller's own store, each reading before either writes. */
+const twice = <A, E>(caller: Caller, call: Effect.Effect<A, E, InSpace>) =>
+	inSpace(caller, Effect.all([call, call], { concurrency: "unbounded" }), slowToWrite);
+
+describe("two identical hook calls at once", () => {
+	it("open one plan's review, the second rejoining it, and both take the person's decision", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const [first, second] = await twice(
+			caller,
+			plan({ input: planned(PLAN), actor: caller.actor }),
+		);
+		expect(second.id).toBe(first.id);
+		expect(await asksIn(caller)).toEqual([first.id]);
+		await reply(caller, first.id, { outcome: "approved", version: 1 });
+		const allow = decided({
+			behavior: "allow",
+			updatedInput: { plan: PLAN, planFilePath: PLAN_FILE },
+		});
+		expect([await handedTo(caller, first), await handedTo(caller, second)]).toEqual([allow, allow]);
+	});
+
+	it("send one round of a changed plan, the second rejoining it, and both take the person's decision on it", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await reviewPlan(caller, planned(PLAN), waiting(300));
+		const askId = (await asksIn(caller))[0] ?? "";
+		const [first, second] = await twice(
+			caller,
+			plan({ input: planned(REVISED), actor: caller.actor }),
+		);
+		expect([first.id, second.id]).toEqual([askId, askId]);
+		expect([first.version, second.version]).toEqual([2, 2]);
+		expect((await read(caller, askId)).thread).toMatchObject([{ author: "agent" }]);
+		await reply(caller, askId, { outcome: "approved", version: 2 });
+		const allow = decided({
+			behavior: "allow",
+			updatedInput: { plan: REVISED, planFilePath: PLAN_FILE },
+		});
+		expect([await handedTo(caller, first), await handedTo(caller, second)]).toEqual([allow, allow]);
+		expect(await asksIn(caller)).toEqual([askId]);
+	});
+
+	it("open one permission question, the second rejoining it", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const [first, second] = await twice(
+			caller,
+			permission({ input: bash("pnpm test"), actor: caller.actor }),
+		);
+		expect(second.id).toBe(first.id);
+		expect(await asksIn(caller)).toEqual([first.id]);
+	});
+});
+
+describe("two identical openings at once", () => {
+	it("open one ask, the second rejoining it, as a retry does", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const [first, second] = await twice(
+			caller,
+			open({
+				kind: "review",
+				input: {
+					title: "Billing copy",
+					content: [{ type: "markdown", text: "Flat $20." }],
+					project: "loopback",
+				},
+				actor: caller.actor,
+			}),
+		);
+		expect(second.id).toBe(first.id);
+		expect(await asksIn(caller)).toEqual([first.id]);
+	});
+});
 
 describe("ask_permission", () => {
 	it("opens a question offering Allow and Deny, titled by the tool and what it would do", async () => {

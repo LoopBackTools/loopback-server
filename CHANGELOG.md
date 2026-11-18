@@ -400,6 +400,13 @@ at revision 4 only. Started here:
   and no comment marked delivered unseen. Sent on the version they saw once the round is in, a
   verdict is refused with 409 `ask.changed` and given on the round, and a question asked back
   reaches the call waiting on it.
+- Two identical calls made at once open one ask between them: `keepNew` makes the lookup a retry
+  rejoins by, the same fingerprint, again in the write that keeps the new ask, and a call that
+  finds its twin's ask there rejoins it, keeping nothing. So two `review_plan` calls with the same
+  plan open one review, or send one round of a changed plan, and both take the same decision, as
+  two `ask_permission` calls, or two of any opening tool, open one ask. A plan's review the call
+  found decided and passed over is no twin's, so a changed plan still opens a new review after a
+  decision.
 - `CoreRpc` gains `reviewPlan(caller, input, client, wait, mode)` and
   `askPermission(caller, input, client, wait, mode)`, their wait required, and `Move` says which
   hook opened its ask. Their outcome's `message` is the hook's answer.

@@ -61,6 +61,7 @@ import {
 	markedFor,
 	noteWaiting,
 	now,
+	rejoin,
 	view,
 } from "./asks.ts";
 import { PeopleStore } from "./groups-store.ts";
@@ -238,11 +239,12 @@ export const followsJob: AlarmJob<AskStore | MarkStore | Host> = {
 };
 
 /**
- * Opens an ask, or rejoins the one a retried call opened. A retry is the same question, review,
- * action or update, from the same client and project, while the ask is still open or holds a reply
- * that never reached the agent, and only if an agent waited on it within the reattach window. An
- * update is rejoined only while it's unread, within the window after it was sent: no agent ever takes
- * its reading, and the same update sent again once it's read or closed is news, so it opens anew.
+ * Opens an ask, or rejoins the one a retried call opened, or that its twin, made at the same
+ * moment, opened while this one looked (`keepNew`). A retry is the same question, review, action
+ * or update, from the same client and project, while the ask is still open or holds a reply that
+ * never reached the agent, and only if an agent waited on it within the reattach window. An update
+ * is rejoined only while it's unread, within the window after it was sent: no agent ever takes its
+ * reading, and the same update sent again once it's read or closed is news, so it opens anew.
  *
  * A call that may only continue (`mode: "continue"`) rejoins as any call does, and otherwise fails
  * `NotOpened`, having written nothing: it is told so before its content is checked, since it opens
@@ -259,10 +261,7 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 	});
 	const since = new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString();
 	const retried = yield* store.findRetry(key, since);
-	if (Option.isSome(retried)) {
-		yield* noteWaiting(retried.value, at);
-		return yield* view(retried.value);
-	}
+	if (Option.isSome(retried)) return yield* rejoin(retried.value, at);
 	if (request.mode === "continue") return yield* new NotOpened();
 	// A call this large opened nothing a retry could rejoin, so it is checked once no retry matched.
 	yield* checkSize(
@@ -316,7 +315,7 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			break;
 		}
 	}
-	return yield* keepNew(draft);
+	return yield* keepNew(draft, store.findRetry(key, since));
 });
 
 /**
