@@ -1,3 +1,4 @@
+import { permission, plan } from "./hooks.ts";
 import { archive, snooze, unarchive, wake } from "./marks.ts";
 import { close, update } from "./moves.ts";
 import {
@@ -47,6 +48,8 @@ export const askOperations = {
 export const personOperations = {
 	...askOperations,
 	open,
+	plan,
+	permission,
 	update,
 	close,
 	takeReply,

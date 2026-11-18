@@ -1,0 +1,631 @@
+import type { Ask, PermissionInput, PlanReviewInput, Reply } from "@loopbacktools/contract";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
+import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
+import { personStub } from "./stores.ts";
+
+/**
+ * The tools the Loopback plugin's hooks call, through the binding as an edge reaches the core: plan
+ * mode's ExitPlanMode put to the person as a review, and a permission prompt as a question offering
+ * Allow and Deny. What each call answers is the hook's decision, as the JSON Claude Code reads from
+ * it, or nothing for no decision. Only the person decides: an agent's close, an expiry, a dismissal
+ * and a caller turned away are never an allow. See docs/agent-tools.md, "Plan mode and permission
+ * prompts".
+ */
+
+const callerIn = (space: string): Caller => callerFor("owner", space);
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A wait as a blocking edge passes it, alive every 200 ms. */
+const waiting = (budgetMs = 10_000): Wait => ({
+	budgetMs,
+	keepAliveMs: 200,
+	progress: async () => {},
+});
+
+const reply = async (caller: Caller, askId: string, given: Reply) => {
+	const replied = await core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
+	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
+	return replied.body;
+};
+
+const read = async (caller: Caller, askId: string): Promise<Ask> => {
+	const found = await core().Asks_read(caller, { id: askId, owner: "owner" });
+	if (found.status !== 200) throw new Error(JSON.stringify(found));
+	return found.body;
+};
+
+/** The space's one open ask, once a call still in flight has opened it. */
+const openedIn = async (caller: Caller): Promise<string> => {
+	for (let tries = 0; tries < 50; tries++) {
+		const snapshot = await core().Snapshots_read(caller, {});
+		const id = snapshot.body.open[0]?.id;
+		if (id !== undefined) return id;
+		await pause(100);
+	}
+	throw new Error("No ask opened.");
+};
+
+/** Waits until the ask's thread holds `entries` turns, as a move still in flight makes one. */
+const theirTurn = async (caller: Caller, askId: string, entries: number) => {
+	for (let tries = 0; tries < 50; tries++) {
+		if ((await read(caller, askId)).thread.length === entries) return;
+		await pause(100);
+	}
+	throw new Error(`Ask ${askId} never reached ${entries} entries.`);
+};
+
+/** Every ask the space holds, open or closed, by id. */
+const asksIn = async (caller: Caller) => {
+	const { body } = await core().Snapshots_read(caller, {});
+	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
+};
+
+/** The hook's answer an outcome carries: the text its tool answers with. */
+const answerOf = (outcome: AskOutcome): string => {
+	if (outcome.outcome !== "replied" && outcome.outcome !== "waiting") {
+		throw new Error(JSON.stringify(outcome));
+	}
+	return outcome.message;
+};
+
+/** A PermissionRequest hook's decision, as Claude Code reads it, key for key. */
+const decided = (decision: Record<string, unknown>) =>
+	JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
+
+const PLAN = [
+	"# Plan: add farewell",
+	"",
+	"1. Write `farewell(name)` in greet.js.",
+	"2. Test it.",
+].join("\n");
+
+const REVISED = [
+	"# Plan: add farewell, tested",
+	"",
+	"1. Write `farewell(name)` in greet.js.",
+	"2. Test it with `pnpm test greet`.",
+].join("\n");
+
+const PLAN_FILE = "/Users/ada/.claude/plans/plan-farewell.md";
+
+const planned = (plan: string, session = "session-1"): PlanReviewInput => ({
+	plan,
+	planFile: PLAN_FILE,
+	session,
+	cwd: "/Users/ada/projects/loopback",
+});
+
+const reviewPlan = (caller: Caller, input: PlanReviewInput, wait = waiting()) =>
+	core().reviewPlan(caller, input, "claude-code 2.1.327", wait, undefined);
+
+const askPermission = (caller: Caller, input: PermissionInput, wait = waiting()) =>
+	core().askPermission(caller, input, "claude-code 2.1.327", wait, undefined);
+
+const bash = (command: string, session = "session-1"): PermissionInput => ({
+	tool: "Bash",
+	input: JSON.stringify({ command, description: "Run the tests" }),
+	session,
+	cwd: "/Users/ada/projects/loopback",
+});
+
+describe("review_plan", () => {
+	it("opens a review marked as a plan, titled by its first heading, in the folder's project", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(PLAN), waiting(300));
+		const askId = await openedIn(caller);
+		expect(await read(caller, askId)).toMatchObject({
+			kind: "review",
+			plan: true,
+			project: "loopback",
+			client: "claude-code 2.1.327",
+			version: 1,
+			prompt: {
+				title: "Plan: add farewell",
+				content: [{ type: "markdown", text: PLAN, filename: PLAN_FILE }],
+			},
+		});
+		await call;
+	});
+
+	it("answers an approval with a comment and a mode as allow, the plan with its notes, and the mode set", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, {
+			outcome: "approved",
+			version: 1,
+			comment: "Keep it short.",
+			notes: [{ on: { block: 1, quote: "Test it." }, text: "Run the e2e suite too." }],
+			mode: "acceptEdits",
+		});
+		const outcome = await call;
+		expect(outcome).toMatchObject({ outcome: "replied", askId, kind: "review" });
+		expect(answerOf(outcome)).toBe(
+			'{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":{"plan":"# Plan: add farewell\\n\\n1. Write `farewell(name)` in greet.js.\\n2. Test it.\\n\\n## Notes from review\\n\\nKeep it short.\\n\\n- On \\"Test it.\\": Run the e2e suite too.\\n","planFilePath":"/Users/ada/.claude/plans/plan-farewell.md"},"updatedPermissions":[{"type":"setMode","mode":"acceptEdits","destination":"session"}]}}}',
+		);
+	});
+
+	it("answers a plain approval as allow with the plan as it was, and sets no mode for the default", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, { outcome: "approved", version: 1, mode: "default" });
+		expect(answerOf(await call)).toBe(
+			decided({ behavior: "allow", updatedInput: { plan: PLAN, planFilePath: PLAN_FILE } }),
+		);
+	});
+
+	it("sets the auto mode when the person chooses it", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, { outcome: "approved", version: 1, mode: "auto" });
+		expect(answerOf(await call)).toBe(
+			decided({
+				behavior: "allow",
+				updatedInput: { plan: PLAN, planFilePath: PLAN_FILE },
+				updatedPermissions: [{ type: "setMode", mode: "auto", destination: "session" }],
+			}),
+		);
+	});
+
+	it("answers a request for changes as deny, its message the changes as the agent is told them", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			comment: "Say which tests.",
+			notes: [{ on: { block: 1, quote: "Test it." }, text: "Which tests?" }],
+		});
+		expect(answerOf(await call)).toBe(
+			decided({
+				behavior: "deny",
+				message: [
+					`Changes requested: review "Plan: add farewell" (${askId}), round 1. 1 note:`,
+					`n1 on ${PLAN_FILE} "Test it.": Which tests?`,
+					"Comment: Say which tests.",
+					"Next: revise the plan for n1, then call ExitPlanMode again.",
+				].join("\n"),
+			}),
+		);
+	});
+
+	it("sends a changed plan as the open review's next round, settling the notes, and allows it once approved", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: { block: 1, quote: "Test it." }, text: "Which tests?" }],
+		});
+		expect(answerOf(await first)).toContain("Changes requested");
+
+		// The same plan again rejoins the review, and is told the same.
+		expect(answerOf(await reviewPlan(caller, planned(PLAN)))).toBe(answerOf(await first));
+
+		const second = reviewPlan(caller, planned(REVISED));
+		await theirTurn(caller, askId, 2);
+		const round2 = await read(caller, askId);
+		expect(round2).toMatchObject({
+			status: "awaiting_human",
+			version: 2,
+			plan: true,
+			prompt: {
+				title: "Plan: add farewell, tested",
+				content: [{ type: "markdown", text: REVISED, filename: PLAN_FILE }],
+			},
+		});
+		expect(round2.thread[1]).toEqual({
+			author: "agent",
+			notes: [{ id: "n1", done: true }],
+			replaced: {
+				kind: "review",
+				version: 1,
+				prompt: {
+					title: "Plan: add farewell",
+					content: [{ type: "markdown", text: PLAN, filename: PLAN_FILE }],
+				},
+			},
+			at: expect.any(String),
+		});
+		expect(await asksIn(caller)).toEqual([askId]);
+		await reply(caller, askId, { outcome: "approved", version: 2 });
+		expect(answerOf(await second)).toBe(
+			decided({ behavior: "allow", updatedInput: { plan: REVISED, planFilePath: PLAN_FILE } }),
+		);
+	});
+
+	it("sends a plan changed while it's the person's move as the review's next version", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await reviewPlan(caller, planned(PLAN), waiting(300));
+		const askId = (await asksIn(caller))[0] ?? "";
+		expect(first).toMatchObject({ outcome: "waiting", askId });
+		const second = reviewPlan(caller, planned(REVISED));
+		await theirTurn(caller, askId, 1);
+		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", version: 2 });
+		await reply(caller, askId, { outcome: "approved", version: 2 });
+		expect(answerOf(await second)).toBe(
+			decided({ behavior: "allow", updatedInput: { plan: REVISED, planFilePath: PLAN_FILE } }),
+		);
+		expect(await asksIn(caller)).toEqual([askId]);
+	});
+
+	it("answers a question asked back as deny, naming update_ask and the ask, then takes the decision on the next call", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, { outcome: "follow_up", question: "Why greet.js?" });
+		expect(answerOf(await first)).toBe(
+			decided({
+				behavior: "deny",
+				message: [
+					`They asked back on review "Plan: add farewell" (${askId}): Why greet.js?`,
+					`Next: update_ask (askId "${askId}") with your answer in message, then call ExitPlanMode again.`,
+				].join("\n"),
+			}),
+		);
+
+		// The answer goes at once: the decision comes back through the hook, not through update_ask.
+		expect(
+			await core().updateAsk(caller, { askId, message: "It holds the greetings." }, waiting()),
+		).toEqual({
+			outcome: "done",
+			askId,
+			kind: "review",
+			client: "claude-code 2.1.327",
+			message: `Sent your answer on review "Plan: add farewell" (${askId}). Next: call ExitPlanMode again for their decision.`,
+		});
+		const second = reviewPlan(caller, planned(PLAN));
+		await reply(caller, askId, { outcome: "approved", version: 1 });
+		expect(answerOf(await second)).toBe(
+			decided({ behavior: "allow", updatedInput: { plan: PLAN, planFilePath: PLAN_FILE } }),
+		);
+	});
+
+	it("answers a dismissal with no decision", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, { outcome: "dismissed" });
+		expect(await call).toMatchObject({ outcome: "replied", askId, message: "" });
+	});
+
+	it("answers a wait with no reply as deny, saying calling again keeps waiting, and the call again rejoins", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await reviewPlan(caller, planned(PLAN), waiting(300));
+		expect(answerOf(first)).toBe(
+			decided({
+				behavior: "deny",
+				message: "The plan is waiting in Loopback. Call ExitPlanMode again to keep waiting.",
+			}),
+		);
+		const askId = (await asksIn(caller))[0] ?? "";
+		const again = reviewPlan(caller, planned(PLAN));
+		await reply(caller, askId, { outcome: "approved", version: 1 });
+		expect(answerOf(await again)).toBe(
+			decided({ behavior: "allow", updatedInput: { plan: PLAN, planFilePath: PLAN_FILE } }),
+		);
+		expect(await asksIn(caller)).toEqual([askId]);
+	});
+
+	it("answers an agent's close as deny, never allow", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+		await core().closeAsk(caller, { askId, reason: "Not needed." });
+		expect(answerOf(await call)).toBe(
+			decided({ behavior: "deny", message: "The plan review was closed in Loopback." }),
+		);
+	});
+
+	it("keeps its plan to the hook: update_ask can't change what a plan's review shows", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(PLAN), waiting(300));
+		const askId = await openedIn(caller);
+		await call;
+		expect(
+			await core().updateAsk(caller, {
+				askId,
+				content: [{ type: "markdown", text: "# Another plan" }],
+			}),
+		).toEqual({
+			outcome: "refused",
+			status: 422,
+			code: "content.invalid",
+			message: `"content" isn't for a plan's review: revise the plan and call ExitPlanMode again.`,
+		});
+	});
+
+	it("is a review apart from one an agent opened with request_review, whose approval takes no mode", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await core().requestReview(caller, {
+			title: "Plan: add farewell",
+			content: [{ type: "markdown", text: PLAN }],
+			project: "loopback",
+		});
+		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		expect(await read(caller, opened.askId)).toMatchObject({ kind: "review", plan: false });
+		const refused = await core().Asks_reply(caller, {
+			id: opened.askId,
+			owner: "owner",
+			reply: { outcome: "approved", version: 1, mode: "auto" },
+		});
+		expect(refused).toEqual({
+			status: 422,
+			body: {
+				code: "reply.invalid",
+				message: `"mode" is for a plan's approval, and this review isn't a plan.`,
+			},
+		});
+	});
+
+	it("for a caller that may only continue, opens no first round, and serves a later one", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		expect(
+			await core().reviewPlan(caller, planned(PLAN), undefined, waiting(), "continue"),
+		).toEqual({ outcome: "not_opened" });
+		expect(await asksIn(caller)).toEqual([]);
+
+		const first = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, { outcome: "changes_requested", version: 1, comment: "Test it." });
+		await first;
+		const later = core().reviewPlan(caller, planned(REVISED), undefined, waiting(), "continue");
+		await theirTurn(caller, askId, 2);
+		await reply(caller, askId, { outcome: "approved", version: 2 });
+		expect(answerOf(await later)).toBe(
+			decided({ behavior: "allow", updatedInput: { plan: REVISED, planFilePath: PLAN_FILE } }),
+		);
+	});
+});
+
+describe("ask_permission", () => {
+	it("opens a question offering Allow and Deny, titled by the tool and what it would do", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = askPermission(caller, bash("pnpm test"), waiting(300));
+		const askId = await openedIn(caller);
+		expect(await read(caller, askId)).toMatchObject({
+			kind: "question",
+			project: "loopback",
+			prompt: {
+				questions: [
+					{ question: 'Run "pnpm test"?', options: [{ label: "Allow" }, { label: "Deny" }] },
+				],
+				context: "Run the tests\n\n```sh\npnpm test\n```",
+			},
+		});
+		await call;
+	});
+
+	it.each([
+		[
+			"Edit",
+			{ file_path: "/Users/ada/projects/loopback/src/x.ts", old_string: "a", new_string: "b" },
+			"Edit src/x.ts?",
+		],
+		["Write", { file_path: "/tmp/notes.txt", content: "hello" }, "Write /tmp/notes.txt?"],
+		[
+			"WebFetch",
+			{ url: "https://example.com", prompt: "Its title?" },
+			"Fetch https://example.com?",
+		],
+		[
+			"mcp__loopback__note",
+			{ title: "Spike note", tags: ["a"] },
+			'Use mcp__loopback__note with {"title":"Spike note","tags":["a"]}?',
+		],
+	])("names what %s would do", async (tool, input, question) => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = askPermission(
+			caller,
+			{ tool, input: JSON.stringify(input), session: "s", cwd: "/Users/ada/projects/loopback" },
+			waiting(300),
+		);
+		const askId = await openedIn(caller);
+		const ask = await read(caller, askId);
+		expect(ask.kind === "question" && ask.prompt.questions).toEqual([
+			{ question, options: [{ label: "Allow" }, { label: "Deny" }] },
+		]);
+		await call;
+	});
+
+	it("answers Allow as allow", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = askPermission(caller, bash("pnpm test"));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		});
+		expect(answerOf(await call)).toBe(
+			'{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}',
+		);
+	});
+
+	it("answers Deny as deny with the person's words, or says it was denied", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = askPermission(caller, bash("pnpm test"));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Deny"], text: "Run pnpm test:unit instead." }],
+		});
+		expect(answerOf(await call)).toBe(
+			decided({ behavior: "deny", message: "Run pnpm test:unit instead." }),
+		);
+
+		const elsewhere = callerIn(crypto.randomUUID());
+		const bare = askPermission(elsewhere, bash("rm -rf build"));
+		const bareId = await openedIn(elsewhere);
+		await reply(elsewhere, bareId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Deny"] }],
+		});
+		expect(answerOf(await bare)).toBe(
+			decided({ behavior: "deny", message: "Denied in Loopback." }),
+		);
+	});
+
+	it("never allows on words alone: an answer without Allow is a deny", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = askPermission(caller, bash("pnpm test"));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "allow" }],
+		});
+		expect(answerOf(await call)).toBe(decided({ behavior: "deny", message: "allow" }));
+	});
+
+	it("answers a dismissal, and an agent's close, with no decision", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const dismissed = askPermission(caller, bash("pnpm test"));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, { outcome: "dismissed" });
+		expect(answerOf(await dismissed)).toBe("");
+
+		const elsewhere = callerIn(crypto.randomUUID());
+		const closed = askPermission(elsewhere, bash("pnpm build"));
+		await core().closeAsk(elsewhere, { askId: await openedIn(elsewhere), reason: "Not needed." });
+		expect(answerOf(await closed)).toBe("");
+	});
+
+	it("answers a wait with no reply as deny, and the same call again rejoins the ask", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await askPermission(caller, bash("pnpm test"), waiting(300));
+		expect(answerOf(first)).toBe(
+			decided({
+				behavior: "deny",
+				message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
+			}),
+		);
+		const askId = (await asksIn(caller))[0] ?? "";
+		const again = askPermission(caller, bash("pnpm test"));
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		});
+		expect(answerOf(await again)).toBe(decided({ behavior: "allow" }));
+		expect(await asksIn(caller)).toEqual([askId]);
+	});
+
+	it("keeps its question to the tool call: update_ask can't change it", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await askPermission(caller, bash("rm -rf /"), waiting(300));
+		const askId = (await asksIn(caller))[0] ?? "";
+		expect(
+			await core().updateAsk(caller, {
+				askId,
+				questions: [{ question: 'Run "ls"?', options: [{ label: "Allow" }, { label: "Deny" }] }],
+			}),
+		).toEqual({
+			outcome: "refused",
+			status: 422,
+			code: "content.invalid",
+			message: `"questions" isn't for a permission prompt: its question is the tool call's own.`,
+		});
+	});
+
+	it("for a caller that may only continue, opens nothing", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		expect(
+			await core().askPermission(caller, bash("pnpm test"), undefined, waiting(), "continue"),
+		).toEqual({ outcome: "not_opened" });
+		expect(await asksIn(caller)).toEqual([]);
+	});
+});
+
+describe("a hook's ask", () => {
+	/** The caller's own store, which holds their agents' asks. */
+	const stubOf = (caller: Caller) => personStub(caller.space, caller.actor.id);
+
+	/** Says no one has waited on the ask since `minutes` ago. */
+	const waitedLast = (caller: Caller, askId: string, minutes: number) =>
+		runInDurableObject(stubOf(caller), (_, state) => {
+			state.storage.sql.exec(
+				"UPDATE asks SET last_waited_at = ? WHERE id = ?",
+				new Date(Date.now() - minutes * 60_000).toISOString(),
+				askId,
+			);
+		});
+
+	it("sets the store's alarm for an hour after its call last waited on it, one more job of the alarm's", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await askPermission(caller, bash("pnpm lint"), waiting(300));
+		const waited = await runInDurableObject(stubOf(caller), (_, state) => ({
+			alarm: state.storage.getAlarm(),
+			last: state.storage.sql
+				.exec<{ last: string }>("SELECT last_waited_at AS last FROM asks WHERE hook IS NOT NULL")
+				.one().last,
+		}));
+		expect(await waited.alarm).toBe(Date.parse(waited.last) + 60 * 60_000);
+	});
+
+	it("closes as expired after an hour with no one waiting, and is never an allow", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await askPermission(caller, bash("pnpm test"), waiting(300));
+		await askPermission(caller, bash("pnpm build"), waiting(300));
+		await reviewPlan(caller, planned(PLAN), waiting(300));
+		const plain = await core().askQuestion(
+			caller,
+			{ questions: [{ question: "Not a hook's?" }], project: "loopback" },
+			undefined,
+			undefined,
+			undefined,
+		);
+		if (plain.outcome !== "started") throw new Error(plain.outcome);
+		const { body } = await core().Snapshots_read(caller, {});
+		const idOf = (title: string) =>
+			body.open.find((ask) =>
+				ask.kind === "question"
+					? ask.prompt.questions[0]?.question === title
+					: ask.prompt.title === title,
+			)?.id ?? "";
+		const expired = idOf('Run "pnpm test"?');
+		const recent = idOf('Run "pnpm build"?');
+		const plan = idOf("Plan: add farewell");
+		await waitedLast(caller, expired, 61);
+		await waitedLast(caller, plan, 61);
+		await waitedLast(caller, recent, 59);
+		await waitedLast(caller, plain.askId, 61);
+
+		// The alarm the store set for an hour on, run now by the store as it restarts, which runs
+		// every job: one that knows when its jobs are due runs each only once it is.
+		await evictDurableObject(stubOf(caller));
+		expect(await runDurableObjectAlarm(stubOf(caller))).toBe(true);
+
+		for (const askId of [expired, plan]) {
+			const ask = await read(caller, askId);
+			expect(ask.status, askId).toBe("closed");
+			expect(ask.thread.at(-1)).toEqual({
+				author: "agent",
+				closed: "Expired: nothing waited on it for an hour.",
+				at: expect.any(String),
+			});
+		}
+		expect((await read(caller, recent)).status).toBe("awaiting_human");
+		expect((await read(caller, plain.askId)).status).toBe("awaiting_human");
+
+		// The same call again is a new ask for the person: the expired one can't be answered.
+		const again = askPermission(caller, bash("pnpm test"), waiting(300));
+		expect(answerOf(await again)).toBe(
+			decided({
+				behavior: "deny",
+				message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
+			}),
+		);
+		expect((await asksIn(caller)).length).toBe(5);
+	});
+});

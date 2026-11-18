@@ -103,4 +103,31 @@ describe("the alarm scheduler", () => {
 		await alarm.due("a", 8_000);
 		expect(storage.at).toBe(4_000);
 	});
+
+	it("asks a job that can say its time for it, and so drops an alarm no job needs", async () => {
+		const storage = memory();
+		storage.at = 4_000;
+		const runs: string[] = [];
+		const asked: string[] = [];
+		const knowing: AlarmJob<never> = {
+			...job("hooks", runs, 7_000),
+			next: Effect.sync(() => {
+				asked.push("hooks");
+				return null;
+			}),
+		};
+		const alarm = new Alarm(
+			storage,
+			() => [job("follows", [], null), knowing],
+			Effect.runPromiseExit,
+			() => 1_000,
+		);
+		await alarm.due("follows", null);
+		expect(storage.at).toBeNull();
+		await alarm.due("follows", 6_000);
+		expect(storage.at).toBe(6_000);
+		// Asked once, and never run.
+		expect(asked).toEqual(["hooks"]);
+		expect(runs).toEqual([]);
+	});
 });

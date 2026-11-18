@@ -26,6 +26,7 @@ import {
 } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { AskChanged, AskClosed, ContentInvalid, NotYourTurn, ReplyInvalid } from "./errors.ts";
+import type { Hook } from "./hooks.ts";
 
 /** An ask as the space stores it: everything but its thread and whether an agent is waiting. */
 export type AskRecord = AskHead &
@@ -64,6 +65,11 @@ interface AskHead {
 	readonly lastWaitedAt: string | null;
 	/** Until when an agent polling it as a background task shows as following it, if one is. */
 	readonly followedUntil: string | null;
+	/**
+	 * The Loopback plugin's hook that opened the ask, when one did: a plan's review, or a permission
+	 * prompt. What it shows is the hook's, and its decision reaches Claude Code through the hook alone.
+	 */
+	readonly hook: Hook | null;
 }
 
 /** One turn of a thread as stored, with whether a human reply has been handed to an agent. */
@@ -220,6 +226,26 @@ const kindsNamed = (kinds: readonly AskKind[]): string => {
 	return plural.length <= 1
 		? (plural[0] ?? "")
 		: `${plural.slice(0, -1).join(", ")} and ${plural.at(-1)}`;
+};
+
+/** What an agent's move may carry on a hook's ask: words, and moves on a plan's notes. */
+const HOOK_FIELDS: ReadonlySet<string> = new Set(["askId", "message", "notes"]);
+
+/**
+ * Why an agent's move doesn't fit a hook's ask, if it doesn't: the first field that would change
+ * what the ask shows, or what blocks the agent. What a hook's ask shows is the hook's, as Claude Code
+ * gave it, so the person decides on the plan or the tool call Claude Code will act on: a plan's next
+ * round comes through ExitPlanMode, and a permission prompt never changes.
+ */
+export const hookFieldsProblem = (hook: Hook | null, input: UpdateAskInput): string | undefined => {
+	if (hook === null) return undefined;
+	const given = Object.entries(input).find(
+		([name, value]) => value !== undefined && !HOOK_FIELDS.has(name),
+	)?.[0];
+	if (given === undefined) return undefined;
+	return hook === "plan"
+		? `"${given}" isn't for a plan's review: revise the plan and call ExitPlanMode again.`
+		: `"${given}" isn't for a permission prompt: its question is the tool call's own.`;
 };
 
 /** Why a move doesn't fit the kind of ask it is on, if it doesn't: the first field for another kind. */
@@ -405,7 +431,7 @@ export const toAsk = (
 		case "question":
 			return { kind: "question", prompt: record.prompt, ...common };
 		case "review":
-			return { kind: "review", prompt: record.prompt, ...common };
+			return { kind: "review", prompt: record.prompt, plan: record.hook === "plan", ...common };
 		case "action":
 			return { kind: "action", prompt: record.prompt, ...common };
 		case "update":
@@ -503,10 +529,10 @@ const answersProblem = (
  * Whether a person may make this reply now. The rules the contract cannot state as a schema:
  * whose turn it is, which outcomes fit which kind, that an answer, a verdict, a done or a can't is to
  * the version the ask is at, that answers fit every question, that a verdict's notes fit what that
- * version shows and its replies the notes the review has, and that a can't says why. An update takes
- * only `read` and `dismissed`: nothing goes back to the agent, so there is nothing to ask back on.
- * Any ask may be dismissed even while the agent owes a move, so one whose agent has gone never stays
- * open for good.
+ * version shows and its replies the notes the review has, that only a plan's approval chooses a
+ * mode, and that a can't says why. An update takes only `read` and `dismissed`: nothing goes back to
+ * the agent, so there is nothing to ask back on. Any ask may be dismissed even while the agent owes a
+ * move, so one whose agent has gone never stays open for good.
  */
 export const checkReply = (
 	record: AskRecord,
@@ -540,6 +566,9 @@ export const checkReply = (
 			}
 			if (reply.version !== record.version) {
 				return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
+			}
+			if (reply.outcome === "approved" && reply.mode !== undefined && record.hook !== "plan") {
+				return invalid(`"mode" is for a plan's approval, and this review isn't a plan.`);
 			}
 			// The version the verdict names is the one the ask is at, so its notes are on what it shows.
 			const problem = verdictProblem(record.prompt.content, foldNotes(thread), reply);

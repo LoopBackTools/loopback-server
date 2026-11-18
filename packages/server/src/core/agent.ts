@@ -2,6 +2,8 @@ import type {
 	ActionInput,
 	Ask,
 	CloseAskInput,
+	PermissionInput,
+	PlanReviewInput,
 	UploadType,
 	QuestionInput,
 	ReviewInput,
@@ -11,6 +13,8 @@ import type {
 import { Clock, Data, Effect, Option } from "effect";
 import { type OpenMode, sha256 } from "./domain/ask.ts";
 import type { AskClosed, AskNotFound, ContentInvalid, NotOpened } from "./domain/errors.ts";
+import type { Hook } from "./domain/hooks.ts";
+import { answerSent, hookAnswer } from "./hooks.ts";
 import { POLL_INTERVALS, type PollIntervals, pollEvery } from "./domain/polling.ts";
 import type {
 	AskNamed,
@@ -71,10 +75,31 @@ const aboutOf = (ask: Ask): AskNamed =>
 		? { askId: ask.id, kind: ask.kind }
 		: { askId: ask.id, kind: ask.kind, client: ask.client };
 
-const notYet = (tool: Tool, ask: Ask): AskOutcome => ({
+/**
+ * What a call is told of what ended its wait on an ask: the person's reply, or the agent's own close
+ * (`reply`), or no reply within the wait (`none`).
+ */
+interface Telling {
+	readonly reply: (ask: Ask, delivery: Delivery) => string;
+	readonly none: (ask: Ask) => string;
+}
+
+/** What an agent's tool is told: its reply in words, or to call the tool again to keep waiting. */
+const toolTells = (tool: Tool): Telling => ({
+	reply: (ask, delivery) => describeReply(ask, delivery.seq),
+	none: (ask) => noReplyYet(tool, ask),
+});
+
+/** What a hook's tool is told, either way: the hook's decision, as Claude Code reads it. */
+const hookTells = (hook: Hook): Telling => {
+	const answer = hookAnswer(hook);
+	return { reply: answer, none: (ask) => answer(ask, null) };
+};
+
+const notYet = (tell: Telling, ask: Ask): AskOutcome => ({
 	outcome: "waiting",
 	...aboutOf(ask),
-	message: noReplyYet(tool, ask),
+	message: tell.none(ask),
 });
 
 /**
@@ -82,11 +107,15 @@ const notYet = (tool: Tool, ask: Ask): AskOutcome => ({
  * the ask as it stands now, which holds the reply. A close of the agent's own, which ended its wait
  * before any reply came, is no reply, and says so.
  */
-const replied = (space: PersonClient, delivery: Delivery): Effect.Effect<Replied, AskNotFound> =>
+const replied = (
+	space: PersonClient,
+	delivery: Delivery,
+	tell: Telling["reply"] = (ask, { seq }) => describeReply(ask, seq),
+): Effect.Effect<Replied, AskNotFound> =>
 	Effect.map(space.get(delivery.askId), (ask) => ({
 		askId: delivery.askId,
 		reply: delivery.reply,
-		message: describeReply(ask, delivery.seq),
+		message: tell(ask, delivery),
 	}));
 
 /**
@@ -155,13 +184,16 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  * on another request (`cancelCall`), and the space hands the reply over only to a call that hasn't
  * been cancelled. A cancel that lands soon after the reply was handed over takes it back, in the space
  * (`TAKE_BACK_WINDOW_MS`).
+ *
+ * What the call is told of the reply, or of none, is `tell`'s: words for an agent's tool, and the
+ * hook's decision for a hook's.
  */
 const replyTo = (
 	caller: Caller,
 	space: PersonClient,
 	ask: Ask,
 	turn: number,
-	tool: Tool,
+	tell: Telling,
 	wait: Wait,
 	until: number,
 ): Effect.Effect<AskOutcome, never, Spaces> =>
@@ -189,7 +221,7 @@ const replyTo = (
 					const waiter = yield* spaces.wait(caller.space, caller.actor.id, askId, turn, call);
 					for (;;) {
 						const left = until - Date.now();
-						if (left <= 0) return notYet(tool, ask);
+						if (left <= 0) return notYet(tell, ask);
 						yield* stillThere(false);
 						const said = yield* Effect.timeoutOption(waiter.next, Math.min(wait.keepAliveMs, left));
 						if (Option.isNone(said)) {
@@ -206,7 +238,7 @@ const replyTo = (
 						if (delivery !== null) {
 							// What the reply says is read before it is handed over: a call that fails reading
 							// it leaves the reply undelivered, for its retry.
-							const told = yield* replied(space, delivery);
+							const told = yield* replied(space, delivery, tell.reply);
 							// A caller can leave in the middle of a lap. Only one still there is handed the
 							// reply: the reply of one that has gone stays undelivered, for its retry.
 							yield* stillThere(true);
@@ -233,7 +265,7 @@ const replyTo = (
 		}
 	}).pipe(
 		Effect.catchTag("CallerLeft", (left) =>
-			noteLeft(ask.id, left).pipe(Effect.as(notYet(tool, ask))),
+			noteLeft(ask.id, left).pipe(Effect.as(notYet(tell, ask))),
 		),
 		Effect.catchTag("AskNotFound", Effect.die),
 	);
@@ -259,7 +291,7 @@ const settle = (
 ): Effect.Effect<AskOutcome, never, Spaces> =>
 	wait === undefined
 		? Effect.succeed(started(ask, turn, at))
-		: replyTo(caller, space, ask, turn, tool, wait, deadlineOf(wait));
+		: replyTo(caller, space, ask, turn, toolTells(tool), wait, deadlineOf(wait));
 
 /**
  * Names the ask a call opened or rejoined to its caller, through the wait's `opened`, when it gave
@@ -330,12 +362,90 @@ const opening = (
 		if (wait === undefined) return started(ask, turn, at);
 		const until = deadlineOf(wait);
 		yield* tellOpened(wait, aboutOf(ask), until);
-		return yield* replyTo(caller, space, ask, turn, tool, wait, until);
+		return yield* replyTo(caller, space, ask, turn, toolTells(tool), wait, until);
 	}).pipe(
 		Effect.catchTags({
 			ContentInvalid: invalid,
 			NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
 		}),
+	);
+
+/**
+ * A hook's call: opens its ask, rejoins it, or sends its next round, as the space decides, and waits
+ * for the person, always, as a blocking call: it never starts a task. Its caller is told which ask it
+ * is before the wait begins, as an opening's is, and is answered the hook's decision
+ * (`hookAnswer`), as `message`, however the wait ends. A call that may only continue, and would have
+ * opened a new ask, answers that it opened nothing, which its edge answers as no decision.
+ */
+const hooked = (
+	hook: Hook,
+	caller: Caller,
+	open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened>,
+	wait: Wait,
+) =>
+	Effect.gen(function* () {
+		const space = yield* spaceOf(caller);
+		const ask = yield* open(space);
+		const [turn] = latestTurn(ask);
+		const until = deadlineOf(wait);
+		yield* tellOpened(wait, aboutOf(ask), until);
+		return yield* replyTo(caller, space, ask, turn, hookTells(hook), wait, until);
+	}).pipe(
+		Effect.catchTags({
+			ContentInvalid: invalid,
+			NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+		}),
+	);
+
+/**
+ * Plan mode's hook: the plan Claude Code would leave plan mode with, put to the person as a review,
+ * round after round. It is answered the hook's decision (`planAnswer`).
+ */
+export const reviewPlan = (
+	caller: Caller,
+	input: PlanReviewInput,
+	client: string | undefined,
+	wait: Wait,
+	mode?: OpenMode,
+) =>
+	hooked(
+		"plan",
+		caller,
+		(space) =>
+			space
+				.plan({
+					input,
+					actor: caller.actor,
+					...(client === undefined ? {} : { client }),
+					...(mode === undefined ? {} : { mode }),
+				})
+				// The review it moves on was found open a moment before: one gone since is a broken race.
+				.pipe(Effect.catchTags({ AskNotFound: Effect.die, AskClosed: Effect.die })),
+		wait,
+	);
+
+/**
+ * The permission hook: a tool call Claude Code asks permission for, put to the person as a question
+ * offering Allow and Deny. It is answered the hook's decision (`permissionAnswer`).
+ */
+export const askPermission = (
+	caller: Caller,
+	input: PermissionInput,
+	client: string | undefined,
+	wait: Wait,
+	mode?: OpenMode,
+) =>
+	hooked(
+		"permission",
+		caller,
+		(space) =>
+			space.permission({
+				input,
+				actor: caller.actor,
+				...(client === undefined ? {} : { client }),
+				...(mode === undefined ? {} : { mode }),
+			}),
+		wait,
 	);
 
 export const askQuestion = (
@@ -455,12 +565,15 @@ const noAsk = (askId: string) => Effect.succeed(refused(404, "not_found", `No as
  * settled as an opening is: waited on, or started as a task. One on the person's move is done at
  * once, saying what changed, since their reply still reaches the task or call waiting on the ask,
  * or a blocking call whose wait ran out once it is made again.
+ *
+ * On a hook's ask, a move that hands it back is done at once too: the person's decision is the
+ * hook's, and reaches Claude Code only through the hook's call, which the agent makes again.
  */
 export const updateAsk = (caller: Caller, input: UpdateAskInput, wait: Wait | undefined) =>
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);
 		// A retried move rejoins the move it repeats, which a reply since may have followed.
-		const { ask, turn, handsBack } = yield* space.update(input);
+		const { ask, turn, handsBack, hook } = yield* space.update(input);
 		if (!handsBack) {
 			const done: AskOutcome = {
 				outcome: "done",
@@ -468,6 +581,10 @@ export const updateAsk = (caller: Caller, input: UpdateAskInput, wait: Wait | un
 				message: describeChange(ask, turn),
 			};
 			return done;
+		}
+		if (hook !== null) {
+			const sent: AskOutcome = { outcome: "done", ...aboutOf(ask), message: answerSent(ask, hook) };
+			return sent;
 		}
 		const move = ask.thread[turn - 1];
 		return yield* settle("update_ask", caller, space, ask, turn, move?.at ?? ask.updatedAt, wait);

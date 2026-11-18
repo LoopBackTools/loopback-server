@@ -29,6 +29,15 @@ const OpenRequest = Schema.Union([
 	opening("update", Contract.UpdateInput),
 ]);
 
+/** What a hook asks, as `HookRequest` has it. */
+const hooking = <Input extends Schema.Top>(input: Input) =>
+	Schema.Struct({
+		input,
+		client: Schema.optionalKey(Schema.String),
+		actor: Contract.Actor,
+		mode: Schema.optionalKey(Schema.Literals(["open", "continue"])),
+	});
+
 /** What a search looks for, as `SearchRequest` has it. */
 const SearchRequest = Schema.Struct({
 	query: Schema.optional(Schema.String),
@@ -40,6 +49,8 @@ const SearchRequest = Schema.Struct({
 
 const taking = {
 	open: Schema.Tuple([OpenRequest]),
+	plan: Schema.Tuple([hooking(Contract.PlanReviewInput)]),
+	permission: Schema.Tuple([hooking(Contract.PermissionInput)]),
 	update: Schema.Tuple([Contract.UpdateAskInput]),
 	close: Schema.Tuple([Id, Schema.String]),
 	takeReply: Schema.Tuple([Id, Count]),

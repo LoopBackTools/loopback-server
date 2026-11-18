@@ -8,6 +8,12 @@ export interface AlarmJob<R> {
 	 * asked.
 	 */
 	readonly run: Effect.Effect<number | null, never, R>;
+	/**
+	 * When it next must run, read from what the store keeps without doing anything, for a job whose
+	 * time can be: the alarm asks it once, when it would otherwise not know the job's time, so the job
+	 * never keeps an alarm set that no job needs.
+	 */
+	readonly next?: Effect.Effect<number | null, never, R>;
 }
 
 /** The alarm a store's storage keeps: one, whatever the jobs. */
@@ -24,7 +30,8 @@ export const RETRY_AFTER_MS = 10_000;
  * A store's one alarm, shared by its jobs. It keeps each job's next time in memory and sets the
  * storage alarm for the earliest of them, later as well as earlier, and deletes it when no job has
  * a time. When it fires it runs every job whose time has come, and every job that has not told it a
- * time since the object started, which is how a restarted object finds what it was woken for.
+ * time since the object started, which is how a restarted object finds what it was woken for. A job
+ * that can say its time without running (`next`) is asked for it as soon as another tells its own.
  */
 export class Alarm<R> {
 	readonly #storage: AlarmStorage;
@@ -51,7 +58,24 @@ export class Alarm<R> {
 	/** The job `job` next must run at `at` (ms since the epoch), or null: not until asked. */
 	async due(job: string, at: number | null): Promise<void> {
 		this.#times.set(job, at);
+		await this.#learn();
 		await this.#schedule();
+	}
+
+	/**
+	 * Learns the time of every job that can say it (`next`) and has not said one since the object
+	 * started. A job that dies saying it stays unknown.
+	 */
+	async #learn(): Promise<void> {
+		for (const job of this.#jobs()) {
+			if (this.#times.has(job.name) || job.next === undefined) continue;
+			// One job at a time: they share the store, in the order they are named.
+			// oxlint-disable-next-line no-await-in-loop
+			const exit = await this.#run(job.next.pipe(Effect.exit));
+			if (Exit.isSuccess(exit) && Exit.isSuccess(exit.value)) {
+				this.#times.set(job.name, exit.value.value);
+			}
+		}
 	}
 
 	/** Runs every job that is due, records the times they answer, and sets the alarm for the next. */

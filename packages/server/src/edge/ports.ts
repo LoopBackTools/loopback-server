@@ -88,11 +88,14 @@ export interface Refusal {
 	 * What the caller is refused. `"all"`, as a refusal without a kind is: every call. `"new asks"`:
 	 * only a call that would open a new ask, through `ask_question`, `request_review`,
 	 * `request_action` or `send_update`, as tools or as their routes (`PUT /api/v1/agent/questions`,
-	 * `/reviews`, `/actions` and `/updates`). Those calls still reach the core, asked only to
+	 * `/reviews`, `/actions` and `/updates`), or through the hooks' `review_plan` and
+	 * `ask_permission` (`/plans` and `/permissions`). Those calls still reach the core, asked only to
 	 * continue: one that rejoins the ask a retried call opened is served, its wait for the reply
-	 * included. Every other call is served as it is to a caller let in: moves on an ask, a review's
-	 * next round, another way to do an action and a change to an update among them, and closes of
-	 * one, tasks, uploads and every other route.
+	 * included, and so is a plan's next round. A hook's call that would open a new ask is answered
+	 * with no decision, not the refusal, so Claude Code's own prompt decides. Every other call is
+	 * served as it is to a caller let in: moves on an ask, a review's next round, another way to do an
+	 * action and a change to an update among them, and closes of one, tasks, uploads and every other
+	 * route.
 	 */
 	readonly kind?: "all" | "new asks";
 }
@@ -146,8 +149,8 @@ export interface MeterScope extends RequestScope {
  * Wraps a core in whatever a deployment records of the calls made through it.
  *
  * The core it returns passes every argument of every call on. For `askQuestion`, `requestReview`,
- * `requestAction` and `sendUpdate` that is all five, `mode` included: a wrapper that dropped the mode
- * would open every ask a refusal of new asks stops. `CoreRpc` requires them in position, so one that
+ * `requestAction`, `sendUpdate`, `reviewPlan` and `askPermission` that is all five, `mode` included:
+ * a wrapper that dropped the mode would open every ask a refusal of new asks stops. `CoreRpc` requires them in position, so one that
  * drops an argument doesn't compile. An outcome of `not_opened` means nothing was opened, so there is
  * nothing to record.
  *

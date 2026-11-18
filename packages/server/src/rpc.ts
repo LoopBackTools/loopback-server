@@ -7,6 +7,8 @@ import type {
 	CloseAskInput,
 	EventTicket,
 	Feed,
+	PermissionInput,
+	PlanReviewInput,
 	UploadType,
 	Problem,
 	QuestionInput,
@@ -66,8 +68,9 @@ export interface Wait {
 	 */
 	readonly progress: (step: number) => Promise<void>;
 	/**
-	 * Names the ask, once, as soon as `askQuestion`, `requestReview`, `requestAction` or
-	 * `sendUpdate` has opened it or rejoined it for a retried call, and before the wait begins: the
+	 * Names the ask, once, as soon as `askQuestion`, `requestReview`, `requestAction`, `sendUpdate`,
+	 * `reviewPlan` or `askPermission` has opened it, rejoined it for a retried call or, for a plan,
+	 * sent its next round, and before the wait begins: the
 	 * same `AskNamed` the call answers with. A blocking call answers only once the person replies or
 	 * its wait runs out, and a client that leaves first may end the request before then, so this is
 	 * how an edge, or a meter wrapping its core, learns at once which ask was opened. `sendUpdate`
@@ -367,11 +370,12 @@ export interface IssuedUpload {
  * without one starts a task. Every message is the wording agents are given, the same through every
  * edge.
  *
- * The four that open an ask take a `mode`: `undefined` or `"open"` opens. With `"continue"`, for a
- * caller its edge has refused new asks, a call only carries on what is started: it rejoins its ask,
- * and otherwise answers `not_opened`. A review's next round is no new ask: it is `updateAsk`, and so
- * are another way to do an action and a change to an update. A core older than the mode ignores it,
- * as it ignores any argument past its own, and opens the ask.
+ * The six that open an ask take a `mode`, the hooks' two among them: `undefined` or `"open"` opens.
+ * With `"continue"`, for a caller its edge has refused new asks, a call only carries on what is
+ * started: it rejoins its ask, and otherwise answers `not_opened`. A review's next round is no new
+ * ask: it is `updateAsk`, and so are another way to do an action and a change to an update, and a
+ * plan's next round is `reviewPlan`'s, which `"continue"` serves. A core older than the mode ignores
+ * it, as it ignores any argument past its own, and opens the ask.
  *
  * Their `client`, `wait` and `mode` are required in position, each `undefined` when there is none,
  * so a caller, or a wrapper such as a deployment's meter, passes every one on or doesn't compile. A
@@ -414,9 +418,43 @@ export interface AgentOperations {
 		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
 	/**
+	 * Plan mode's hook, through the Loopback plugin: the plan Claude Code would leave plan mode with,
+	 * put to the person as a review marked `plan`, keyed by the caller's actor and the session. The
+	 * same plan again rejoins the review; a changed one is its next round, on whoever's move, and on
+	 * the agent's after a request for changes it settles every note with the agent; otherwise it opens
+	 * a new review.
+	 *
+	 * Always blocking: it waits for the person, as long as `wait` allows, and never starts a task.
+	 * Its outcome's `message` is the hook's answer, `replied` or `waiting`: Claude Code's
+	 * PermissionRequest decision as JSON, or `""` for no decision. Only the person's approval allows.
+	 * `mode` is as the openings': with `"continue"` a first round answers `not_opened`, and a later
+	 * round, or a rejoin, is served.
+	 */
+	reviewPlan(
+		caller: Caller,
+		input: PlanReviewInput,
+		client: string | undefined,
+		wait: Wait,
+		mode: OpenMode | undefined,
+	): Promise<AskOutcome>;
+	/**
+	 * The permission hook, through the Loopback plugin: a tool call Claude Code asks permission for,
+	 * put to the person as a question offering Allow and Deny, keyed by the caller's actor, the
+	 * session, the tool and its input, so the same call again rejoins it. Always blocking, and
+	 * answered as `reviewPlan` is: its `message` is the hook's answer. Only the person's Allow allows.
+	 */
+	askPermission(
+		caller: Caller,
+		input: PermissionInput,
+		client: string | undefined,
+		wait: Wait,
+		mode: OpenMode | undefined,
+	): Promise<AskOutcome>;
+	/**
 	 * The agent's next move on an ask it opened. One that hands the move back to the person brings
 	 * their reply, waited on when a wait is given and otherwise started as a task; one on the
-	 * person's move is `done` at once. A retried move rejoins the move it repeats.
+	 * person's move is `done` at once, and so is one on a hook's ask, whose decision reaches Claude
+	 * Code only through the hook's call. A retried move rejoins the move it repeats.
 	 */
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait): Promise<AskOutcome>;
 	/** Closes an ask the agent opened, `done` at once; a task or call following it hears it closed. */

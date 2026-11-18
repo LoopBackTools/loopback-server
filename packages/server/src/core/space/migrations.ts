@@ -1,5 +1,5 @@
 import { SqliteMigrator } from "@effect/sql-sqlite-do";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { SqlClient, Migrator } from "effect/sql";
 import { AskStore } from "./store.ts";
 import { CLOSE_ASKS_READ_AS_CLOSED } from "./upgrades.ts";
@@ -35,7 +35,7 @@ export const BACKFILL_INBOX_ORDER = `
  * A store's schema, applied in order when its object starts, by both kinds of store: each leaves
  * empty the tables only the other uses. Never edit one that has shipped.
  */
-export const migrations = SqliteMigrator.layer({
+const schema = SqliteMigrator.layer({
 	loader: Migrator.fromRecord({
 		"0001_asks": Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
@@ -214,16 +214,54 @@ export const migrations = SqliteMigrator.layer({
 			const sql = yield* SqlClient.SqlClient;
 			// Search: one row per ask, keyed by its rowid, holding the words of what it shows and of
 			// its thread. Contentless, so no text is kept twice, and able to delete, so a row is replaced
-			// in place when the ask changes or closes. Every ask kept before it is indexed here, as this
-			// code reads it. Safe to run again, as it is when the migrations from 0013 on are run anew:
-			// each row is written over the one it had.
+			// in place when the ask changes or closes. Every ask kept before it is indexed, as this code
+			// reads it, once the schema is whole (`backfills`): this owes it. Safe to run again, as it is
+			// when the migrations from 0013 on are run anew: each row is written over the one it had.
 			yield* sql`CREATE VIRTUAL TABLE IF NOT EXISTS ask_text USING fts5(text, content='', contentless_delete=1, tokenize='porter unicode61')`;
 			// A search without words lists asks by when each last changed, which for a closed ask is
 			// when it closed: read newest first from this index, a page costs about a page of rows.
 			yield* sql`CREATE INDEX IF NOT EXISTS asks_by_changed ON asks (COALESCE(closed_at, updated_at))`;
-			yield* Effect.gen(function* () {
-				yield* (yield* AskStore).indexEvery;
-			}).pipe(Effect.provide(AskStore.layer));
+			yield* sql`CREATE TABLE IF NOT EXISTS owed_backfills (name TEXT PRIMARY KEY)`;
+			yield* sql`INSERT OR IGNORE INTO owed_backfills (name) VALUES ('ask_text')`;
+		}),
+		"0016_hooks": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// Which of the Loopback plugin's hooks opened an ask, if one did: `plan` for plan mode's
+			// review, `permission` for a permission prompt. Every ask kept before has none. Safe to run
+			// again, as it is when the migrations from 0013 on are run anew: the column is added once.
+			const held = yield* sql<{ readonly name: string }>`
+				SELECT name FROM pragma_table_info('asks') WHERE name = 'hook'
+			`;
+			if (held.length === 0) yield* sql`ALTER TABLE asks ADD COLUMN hook TEXT`;
+			// The open asks a hook opened, by when an agent last waited on them, which the space's alarm
+			// reads to close each nothing has waited on for an hour. Holds those alone.
+			yield* sql`
+				CREATE INDEX IF NOT EXISTS asks_open_hooks ON asks (last_waited_at)
+				WHERE hook IS NOT NULL AND status != 'closed'
+			`;
 		}),
 	}),
 });
+
+/**
+ * What a migration owes and leaves to code as it is now, run once the schema is whole: rows written
+ * by reading every ask through the store, as this code reads it. A migration that ran it itself would
+ * read through a store that may select columns a later migration adds, which a space opened before
+ * them hasn't got yet. Each is owed in `owed_backfills`, run once, and struck off; one owed again,
+ * by its migration run anew, runs again, and writes the same rows.
+ *
+ * - `ask_text`: every ask's row of the search index (`0015_ask_text`).
+ */
+const backfills = Layer.effectDiscard(
+	Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient;
+		const owed = yield* sql<{ readonly name: string }>`SELECT name FROM owed_backfills`;
+		if (owed.some((backfill) => backfill.name === "ask_text")) {
+			yield* (yield* AskStore).indexEvery;
+			yield* sql`DELETE FROM owed_backfills WHERE name = 'ask_text'`;
+		}
+	}),
+).pipe(Layer.provide(AskStore.layer));
+
+/** A store's schema, applied in order, then what its migrations owe, written as this code reads. */
+export const migrations = backfills.pipe(Layer.provide(schema));

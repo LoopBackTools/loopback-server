@@ -57,7 +57,9 @@ import {
 	checkUploads,
 	findAsk,
 	followed,
+	keepNew,
 	markedFor,
+	noteWaiting,
 	now,
 	view,
 } from "./asks.ts";
@@ -134,21 +136,6 @@ const secret = () =>
 		.replaceAll("+", "-")
 		.replaceAll("/", "_")
 		.replace(/=+$/, "");
-
-/**
- * How often an agent's waiting is written down: the reattach window is an hour, so ten minutes is
- * often enough, and a rejoin or a poll in between writes nothing.
- */
-export const NOTE_WAITING_EVERY_MS = 10 * 60_000;
-
-/** Writes down that an agent is waiting on the ask, unless that was done in the last ten minutes. */
-const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: string) {
-	const since =
-		record.lastWaitedAt === null ? Infinity : Date.parse(at) - Date.parse(record.lastWaitedAt);
-	if (since < NOTE_WAITING_EVERY_MS) return;
-	const store = yield* AskStore;
-	yield* store.touchWaited(record.id, at);
-});
 
 /**
  * How far ahead of a follow's lease its end is written to storage: a poll that falls inside it
@@ -303,6 +290,7 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			closedAt: null,
 			lastWaitedAt: at,
 			followedUntil: null,
+			hook: null,
 		}) as const;
 	let draft: (id: string) => AskRecord;
 	switch (request.kind) {
@@ -328,17 +316,7 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			break;
 		}
 	}
-	// Kept and indexed together: an ask is found by what it shows from the moment it opens.
-	const record = yield* store.transaction(
-		Effect.gen(function* () {
-			const kept = yield* store.insert(draft);
-			yield* store.index(kept.id);
-			return kept;
-		}),
-	);
-	const ask = yield* view(record);
-	yield* announce("ask.opened", ask);
-	return ask;
+	return yield* keepNew(draft);
 });
 
 /**

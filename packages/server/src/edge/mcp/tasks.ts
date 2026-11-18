@@ -34,6 +34,9 @@ export const OPENING_OPERATIONS = ["ask_question", "request_review", "request_ac
 /**
  * The tools that answer with a task: the ones that open an ask, and `update_ask`, whose move may
  * hand the ask back to the person and wait for their reply. A move that doesn't is answered inline.
+ *
+ * Never the hooks' `review_plan` and `ask_permission`: a hook reads its decision from the call's own
+ * text, so each blocks for the person and answers inline, even to a client declaring Tasks.
  */
 export const TASK_OPERATIONS = [...OPENING_OPERATIONS, "update_ask"] as const;
 

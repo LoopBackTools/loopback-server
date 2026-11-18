@@ -67,6 +67,12 @@ const list = async (
 	return listed.body;
 };
 
+/** Forgets that the space ran the search's migration and every one after it, so it runs them again. */
+const FROM_ASK_TEXT_ON = `
+	DELETE FROM effect_sql_migrations
+	WHERE migration_id >= (SELECT migration_id FROM effect_sql_migrations WHERE name = 'ask_text')
+`;
+
 /** Runs SQL against a space's storage. */
 const exec = (caller: Caller, query: string, ...bindings: SqlStorageValue[]) =>
 	runInDurableObject(stubOf(caller), (_, state) =>
@@ -143,17 +149,32 @@ describe("the index", () => {
 			version: 1,
 			answers: [{ question: "1", selected: ["Yes"], text: "Keep the old URL working" }],
 		});
-		// As a space kept it before search: no row in the index, and the migration not yet run.
+		// As a space kept it before search: no row in the index, and neither the migration nor any
+		// after it run yet. The migrator runs those newer than the newest it has run.
 		await exec(caller, "DROP TABLE ask_text");
-		await exec(caller, "DELETE FROM effect_sql_migrations WHERE name = 'ask_text'");
+		await exec(caller, FROM_ASK_TEXT_ON);
 		await evictDurableObject(stubOf(caller));
 		expect(await idsFound(caller, "rename")).toEqual([id]);
 		expect(await idsFound(caller, "url")).toEqual([id]);
 		// And run again over the rows it wrote, as the migrations from 0010 on may be.
-		await exec(caller, "DELETE FROM effect_sql_migrations WHERE name = 'ask_text'");
+		await exec(caller, FROM_ASK_TEXT_ON);
 		await evictDurableObject(stubOf(caller));
 		expect(await idsFound(caller, "rename")).toEqual([id]);
 		expect(await exec(caller, "SELECT count(*) AS n FROM ask_text_docsize")).toEqual([{ n: 1 }]);
+	});
+
+	it("indexes the asks of a space whose schema is older than the store reading them, once the schema is whole", async () => {
+		const caller = fresh();
+		const id = await ask(caller, asking("Rename the inbox to Loopback?"));
+		// As a space kept it before search and hooks: no index, and no column for the hook that
+		// opened an ask, which the store reads every ask with.
+		await exec(caller, "DROP TABLE ask_text");
+		await exec(caller, "DROP INDEX asks_open_hooks");
+		await exec(caller, "ALTER TABLE asks DROP COLUMN hook");
+		await exec(caller, FROM_ASK_TEXT_ON);
+		await evictDurableObject(stubOf(caller));
+		expect(await idsFound(caller, "rename")).toEqual([id]);
+		expect(await exec(caller, "SELECT name FROM owed_backfills")).toEqual([]);
 	});
 });
 
@@ -648,6 +669,7 @@ describe("renderSearch", () => {
 	const closed = (thread: readonly Entry[], title = "Billing copy"): ReviewAsk => ({
 		kind: "review",
 		id: "k3f9q2ab",
+		plan: false,
 		status: "closed",
 		closedAt: AT,
 		prompt: { title, content: [{ type: "markdown", text: "Flat." }] },

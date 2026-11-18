@@ -315,6 +315,14 @@ describe("an agent's credential", () => {
 		const question = `Called as an agent ${crypto.randomUUID()}?`;
 		// The question ask_question opens, which the calls after it move on and close.
 		let asked = "";
+		// What the hooks' calls name, and the session they are from.
+		const hooked = `As an agent ${crypto.randomUUID()}`;
+		const session = crypto.randomUUID();
+		const HOOK_ASKS: Readonly<Record<string, (ask: Ask) => boolean>> = {
+			review_plan: (ask) => ask.kind === "review" && ask.prompt.title === hooked,
+			ask_permission: (ask) =>
+				ask.kind === "question" && ask.prompt.questions[0]?.question === `Run "${hooked}"?`,
+		};
 		const calls: ReadonlyArray<readonly [string, () => Record<string, unknown>]> = [
 			["ask_question", () => ({ questions: [{ question }], project: "edge-test" })],
 			[
@@ -333,12 +341,34 @@ describe("an agent's credential", () => {
 			["open_inbox", () => ({})],
 			["create_upload", () => ({ contentType: "image/png" })],
 			["close_ask", () => ({ askId: asked, reason: "Settled it in the code." })],
+			[
+				"review_plan",
+				() => ({
+					plan: `# ${hooked}\n\nOne step.`,
+					planFile: "/p.md",
+					session,
+					cwd: "/w/edge-test",
+				}),
+			],
+			[
+				"ask_permission",
+				() => ({ tool: "Bash", input: JSON.stringify({ command: hooked }), session, cwd: "/w" }),
+			],
 		];
 		expect(calls.map(([name]) => name).toSorted()).toEqual(tools.toSorted());
+		const hookAnswers: Record<string, unknown> = {};
 		for (const [name, args] of calls) {
-			const answer = await callTool(name, args(), asAgent);
+			const call = callTool(name, args(), asAgent);
+			// A hook's call waits for the person, never as a task: they dismiss it, which decides nothing.
+			const asks = HOOK_ASKS[name];
+			if (asks !== undefined) {
+				const dismissed = await reply((await opened(asks)).id, { outcome: "dismissed" });
+				if (dismissed.status !== 200) throw new Error(`${name}: ${dismissed.status}`);
+			}
+			const answer = await call;
 			expect(answer.error, name).toBeUndefined();
 			expect(answer.result?.["isError"], `${name}: ${JSON.stringify(answer.result)}`).toBeFalsy();
+			if (asks !== undefined) hookAnswers[name] = answer.result?.["content"];
 			if (name === "ask_question") {
 				asked = (
 					await opened(
@@ -350,6 +380,10 @@ describe("an agent's credential", () => {
 		expect((await core().Asks_read(OWNER, { id: asked, owner: "owner" })).body).toMatchObject({
 			status: "closed",
 			blocking: "the release",
+		});
+		expect(hookAnswers).toEqual({
+			review_plan: [{ type: "text", text: "" }],
+			ask_permission: [{ type: "text", text: "" }],
 		});
 		// The person dismisses what the other tools opened, leaving the space as the test found it.
 		for (const title of ["Review me as an agent", "Sign in as an agent", "Told as an agent"]) {

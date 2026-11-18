@@ -2,6 +2,8 @@ import type {
 	ActionInput,
 	CloseAskInput,
 	Feed,
+	PermissionInput,
+	PlanReviewInput,
 	UploadType,
 	QuestionInput,
 	ReviewInput,
@@ -157,6 +159,27 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	sendUpdate(caller: Caller, input: UpdateInput, client?: string, wait?: Wait, mode?: OpenMode) {
 		return run(this.env, agent.sendUpdate(caller, input, client, wait, mode));
+	}
+
+	// Always blocking: a hook's call waits for the person, and is never a task.
+	reviewPlan(
+		caller: Caller,
+		input: PlanReviewInput,
+		client: string | undefined,
+		wait: Wait,
+		mode?: OpenMode,
+	) {
+		return run(this.env, agent.reviewPlan(caller, input, client, wait, mode));
+	}
+
+	askPermission(
+		caller: Caller,
+		input: PermissionInput,
+		client: string | undefined,
+		wait: Wait,
+		mode?: OpenMode,
+	) {
+		return run(this.env, agent.askPermission(caller, input, client, wait, mode));
 	}
 
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait) {

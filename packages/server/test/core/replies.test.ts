@@ -48,6 +48,7 @@ const question = (thread: readonly Entry[], text = "Q"): QuestionAsk => ({
 const review = (thread: readonly Entry[], title = "T"): ReviewAsk => ({
 	kind: "review",
 	id: "k3f9q2ab",
+	plan: false,
 	prompt: { title, content: [{ type: "markdown", text: "Loopback 0.1 is out." }] },
 	thread: [...thread],
 	...common,

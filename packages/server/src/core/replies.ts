@@ -48,7 +48,7 @@ export const shorten = (text: string, max: number, head: number, tail: number): 
 };
 
 /** A quote of the agent's own words, in quotation marks: shortened once it is over 80 characters. */
-const quoted = (text: string): string => `"${shorten(text, 80, 40, 30)}"`;
+export const quoted = (text: string): string => `"${shorten(text, 80, 40, 30)}"`;
 
 /** "2", "2 and 3", "1, 2 and 3". */
 const listed = (items: readonly string[]): string =>
@@ -69,13 +69,13 @@ const titleOf = (ask: Ask): string => {
 };
 
 /** Text on one line: every run of whitespace, line breaks among them, one space. */
-const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
 
 /** An ask's title, quoted on one line, shortened as a quote is. */
 const titled = (ask: Ask): string => quoted(oneLine(titleOf(ask)));
 
 /** An ask as a header line names it: its kind, its title quoted on one line, and its id. */
-const named = (ask: Ask): string => `${ask.kind} ${titled(ask)} (${ask.id})`;
+export const named = (ask: Ask): string => `${ask.kind} ${titled(ask)} (${ask.id})`;
 
 /** The answers of a reply in the order the ask asks its questions, with the question each answers. */
 const inOrder = (ask: QuestionAsk, reply: Answered) => {
@@ -195,7 +195,7 @@ const placeOf = (content: readonly Block[], on: Anchor): string => {
  * What a review showed at its version `version`: what it shows now, at its latest, or what a move
  * since replaced.
  */
-const contentAt = (review: ReviewAsk, version: number): readonly Block[] => {
+export const contentAt = (review: ReviewAsk, version: number): readonly Block[] => {
 	for (const entry of review.thread) {
 		if (entry.author !== "agent" || entry.replaced?.kind !== "review") continue;
 		if (entry.replaced.version === version) return entry.replaced.prompt.content;
@@ -204,11 +204,22 @@ const contentAt = (review: ReviewAsk, version: number): readonly Block[] => {
 };
 
 /**
+ * The move owed on a plan's review the person asked changes on: its next round is the revised plan,
+ * which plan mode sends through ExitPlanMode, and which settles every note with the agent.
+ */
+const revisePlan = (owed: readonly string[]): string =>
+	`Next: revise the plan${owed.length === 0 ? "" : ` for ${listNotes(owed)}`}, then call ExitPlanMode again.`;
+
+/** The move owed on a plan's review the person asked something back on. */
+const answerOnPlan = (review: Ask): string =>
+	`Next: update_ask (askId "${review.id}") with your answer in message, then call ExitPlanMode again.`;
+
+/**
  * A verdict on a review, landed as thread entry `seq`: its round, and only what is new in it, each
  * line by its note's number: each new note where it is, on the version the verdict named, and each
  * reply on a note already made, as what it answers. Then the person's comment, and, after a request
  * for changes, the move owed: the next round when they commented or left nothing to settle, and a
- * move on every note with the agent.
+ * move on every note with the agent; on a plan's review, the revised plan, through ExitPlanMode.
  */
 const verdictOn = (
 	review: ReviewAsk,
@@ -252,6 +263,7 @@ const verdictOn = (
 	];
 	if (verdict.outcome === "approved") return text.join("\n");
 	const { owed } = foldNotes(review.thread.slice(0, seq));
+	if (review.plan) return [...text, revisePlan(owed)].join("\n");
 	const round = hasWords(verdict.comment) || owed.length === 0;
 	const owes = owed.length === 0 ? "" : `done or a reply on ${listNotes(owed)}`;
 	const move = round
@@ -360,7 +372,9 @@ export const describeReply = (asked: Ask, seq: number): string => {
 		case "follow_up":
 			return [
 				`They asked back on ${named(ask)}: ${reply.question}`,
-				`Next: update_ask (askId "${ask.id}") with your answer in message. You can change ${changeable(ask)} in the same call.`,
+				ask.kind === "review" && ask.plan
+					? answerOnPlan(ask)
+					: `Next: update_ask (askId "${ask.id}") with your answer in message. You can change ${changeable(ask)} in the same call.`,
 			].join("\n");
 		case "dismissed":
 			return `Dismissed: ${named(ask)}. Carry on with your best judgement, or ask differently.`;
@@ -708,13 +722,15 @@ const nextFor = (ask: Ask): string[][] => {
 	if (ask.status !== "awaiting_agent") return [];
 	const asked = ask.thread.findLast((entry) => entry.author === "human");
 	const move = `Next: update_ask (askId "${ask.id}")`;
+	const plan = ask.kind === "review" && ask.plan;
 	switch (asked?.author === "human" ? asked.reply.outcome : undefined) {
 		case "follow_up":
-			return [[`${move} with your answer in message.`]];
+			return [[plan ? answerOnPlan(ask) : `${move} with your answer in message.`]];
 		case "cant_do":
 			return [[`${move} with another way, or close_ask.`]];
 		case "changes_requested": {
 			const { owed } = foldNotes(ask.thread);
+			if (plan) return [[revisePlan(owed)]];
 			const notes = owed.length === 0 ? "" : `, and done or a reply on ${listNotes(owed)}`;
 			return [[`${move} with the next round${notes}.`]];
 		}

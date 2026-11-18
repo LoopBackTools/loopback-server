@@ -9,6 +9,7 @@ import {
 	uploadsIn,
 } from "../domain/ask.ts";
 import { AskNotFound, ContentInvalid } from "../domain/errors.ts";
+import { HOOK_TTL_MS } from "../domain/hooks.ts";
 import { Host } from "./services.ts";
 import { AskStore, MarkStore, UploadStore } from "./store.ts";
 
@@ -107,4 +108,71 @@ export const checkBlocks = Effect.fnUntraced(function* (blocks: readonly Block[]
 	const problem = blocksProblem(blocks);
 	if (problem !== undefined) return yield* new ContentInvalid({ reason: problem });
 	yield* checkUploads(uploadsIn(blocks));
+});
+
+/**
+ * How often an agent's waiting is written down: the reattach window is an hour, so ten minutes is
+ * often enough, and a rejoin or a poll in between writes nothing.
+ */
+export const NOTE_WAITING_EVERY_MS = 10 * 60_000;
+
+/**
+ * How often an agent's waiting on a hook's ask is written down: it is closed an hour after it was
+ * last waited on, as written, so within a minute of that hour.
+ */
+const NOTE_HOOK_WAITING_EVERY_MS = 60_000;
+
+/**
+ * When the hooks job must next run: when the soonest open hook's ask nothing waits on now comes
+ * due, an hour after an agent last waited on it, in ms since the epoch; or null, when none will.
+ */
+export const nextHookDue = Effect.fnUntraced(function* () {
+	const store = yield* AskStore;
+	const host = yield* Host;
+	let soonest: number | null = null;
+	for (const { id, lastWaitedAt } of yield* store.openHooks) {
+		if (host.waiters(id) > 0) continue;
+		const due = (lastWaitedAt === null ? 0 : Date.parse(lastWaitedAt)) + HOOK_TTL_MS;
+		if (soonest === null || due < soonest) soonest = due;
+	}
+	return soonest;
+});
+
+/** Sets the hooks job's time to when the next hook's ask comes due, or to none. */
+const dueHooks = Effect.gen(function* () {
+	yield* (yield* Host).due("hooks", yield* nextHookDue());
+});
+
+/**
+ * Writes down that an agent is waiting on the ask, unless that was done within the last ten
+ * minutes, or the last minute for a hook's ask. A hook's ask is closed an hour after this last
+ * happened, so the hooks job is set to run when the next one comes due.
+ */
+export const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: string) {
+	const every = record.hook === null ? NOTE_WAITING_EVERY_MS : NOTE_HOOK_WAITING_EVERY_MS;
+	const since =
+		record.lastWaitedAt === null ? Infinity : Date.parse(at) - Date.parse(record.lastWaitedAt);
+	if (since >= every) yield* (yield* AskStore).touchWaited(record.id, at);
+	if (record.hook !== null) yield* dueHooks;
+});
+
+/**
+ * Keeps a new ask, which `draft` builds around the id the store draws, and its row of the search
+ * index together, so it is found by what it shows from the moment it opens; then tells every inbox.
+ * A hook's ask is closed an hour after it opened with nothing waiting on it, so the hooks job is
+ * set to run when the next one comes due.
+ */
+export const keepNew = Effect.fnUntraced(function* (draft: (id: string) => AskRecord) {
+	const store = yield* AskStore;
+	const record = yield* store.transaction(
+		Effect.gen(function* () {
+			const kept = yield* store.insert(draft);
+			yield* store.index(kept.id);
+			return kept;
+		}),
+	);
+	if (record.hook !== null) yield* dueHooks;
+	const ask = yield* view(record);
+	yield* announce("ask.opened", ask);
+	return ask;
 });

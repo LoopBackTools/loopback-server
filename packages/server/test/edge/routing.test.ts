@@ -171,7 +171,7 @@ describe("a call that needs no core", () => {
 		expect(inbox.status).toBe(200);
 		expect(await inbox.json()).toEqual({ url: `${ORIGIN}/w/default` });
 		const client = await connect({ edge });
-		expect((await client.listTools()).tools).toHaveLength(10);
+		expect((await client.listTools()).tools).toHaveLength(12);
 		const opened = await client.callTool({ name: "open_inbox", arguments: {} });
 		expect(opened.content).toEqual([{ type: "text", text: `${ORIGIN}/w/default` }]);
 		expect(opened.structuredContent).toBeUndefined();

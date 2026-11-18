@@ -385,17 +385,78 @@ describe("a client without tasks", () => {
 	});
 });
 
+describe("the hooks' tools", () => {
+	/** A PermissionRequest hook's decision, as Claude Code reads it. */
+	const decided = (decision: Record<string, unknown>) =>
+		JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
+
+	it("answer review_plan inline to a declaring client, with the hook's decision, never a task", async () => {
+		const plan = `# Plan: inline ${crypto.randomUUID()}\n\nOne step.`;
+		const call = callTool("review_plan", {
+			plan,
+			planFile: "/Users/ada/.claude/plans/inline.md",
+			session: crypto.randomUUID(),
+			cwd: "/Users/ada/edge-test",
+		});
+		const ask = await opened(
+			(open) =>
+				open.kind === "review" &&
+				open.prompt.content[0]?.type === "markdown" &&
+				open.prompt.content[0].text === plan,
+		);
+		expect(ask).toMatchObject({ plan: true, project: "edge-test", waiting: true });
+		await reply(ask.id, { outcome: "approved", version: 1, mode: "acceptEdits" });
+		const answer = await call;
+		expect(answer.error).toBeUndefined();
+		expect(answer.result).toMatchObject({ resultType: "complete" });
+		expect(answer.result).not.toHaveProperty("taskId");
+		expect(answer.result?.["isError"]).toBeUndefined();
+		expect(textIn(answer.result)).toBe(
+			decided({
+				behavior: "allow",
+				updatedInput: { plan, planFilePath: "/Users/ada/.claude/plans/inline.md" },
+				updatedPermissions: [{ type: "setMode", mode: "acceptEdits", destination: "session" }],
+			}),
+		);
+	});
+
+	it("answer ask_permission inline to a declaring client, with the hook's decision, never a task", async () => {
+		const command = `echo ${crypto.randomUUID()}`;
+		const call = callTool("ask_permission", {
+			tool: "Bash",
+			input: JSON.stringify({ command }),
+			session: crypto.randomUUID(),
+			cwd: "/Users/ada/edge-test",
+		});
+		const ask = await opened(
+			(open) =>
+				open.kind === "question" && open.prompt.questions[0]?.question === `Run "${command}"?`,
+		);
+		await reply(ask.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		});
+		const answer = await call;
+		expect(answer.result).toMatchObject({ resultType: "complete" });
+		expect(answer.result).not.toHaveProperty("taskId");
+		expect(textIn(answer.result)).toBe(decided({ behavior: "allow" }));
+	});
+});
+
 describe("the task tools", () => {
-	it("are the tools that wait for the person, and never send_update, which answers at once", () => {
+	it("are the tools that wait for the person, and never send_update, which answers at once, or a hook's", () => {
 		expect([...TASK_OPERATIONS].toSorted()).toEqual([...TASK_TOOLS].toSorted());
 		expect(TASK_OPERATIONS).not.toContain("send_update");
+		expect(TASK_OPERATIONS).not.toContain("review_plan");
+		expect(TASK_OPERATIONS).not.toContain("ask_permission");
 	});
 
 	it("publish no output schema: every tool answers in text, a tool that waits for the person among them", async () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
-		expect(tools).toHaveLength(10);
+		expect(tools).toHaveLength(12);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
 		for (const tool of tools) expect(tool.outputSchema, tool.name).toBeUndefined();

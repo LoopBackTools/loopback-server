@@ -129,6 +129,7 @@ const question = {
 const review = {
 	...question,
 	kind: "review",
+	plan: false,
 	prompt: { title: "Copy", content: [{ type: "markdown", text: "Hello." }] },
 };
 

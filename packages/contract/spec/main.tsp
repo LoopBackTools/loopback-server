@@ -62,8 +62,11 @@ enum Revisions {
 	 * with `request_action`: they mark it done, with a note if they like, or say they can't and why,
 	 * which hands the move back for another way. An agent tells the person something that needs no
 	 * answer with `send_update`, which answers at once: they mark it read, which closes it, and until
-	 * then the agent may change it in place with `update_ask`. Being built: not frozen until
-	 * released.
+	 * then the agent may change it in place with `update_ask`. The Loopback plugin's hooks put Claude
+	 * Code's plan mode and its permission prompts to the person: `review_plan` opens a review marked
+	 * `plan`, whose approval may choose the mode Claude Code works in next, and `ask_permission` a
+	 * question offering Allow and Deny. Each answers with the hook's decision, as JSON in text. Being
+	 * built: not frozen until released.
 	 */
 	r4: "4",
 }
@@ -104,6 +107,17 @@ union UploadType {
 	gif: "image/gif",
 	@added(Revisions.r4) mp4: "video/mp4",
 	@added(Revisions.r4) webm: "video/webm",
+}
+
+/**
+ * The mode Claude Code works in once the person approves its plan: asking before each edit and
+ * command, as by default; accepting edits; or deciding for itself, as `auto` does.
+ */
+@added(Revisions.r4)
+union PermissionMode {
+	`default`: "default",
+	acceptEdits: "acceptEdits",
+	auto: "auto",
 }
 
 // --- content --------------------------------------------------------------------------------------
@@ -464,6 +478,41 @@ model CloseAskInput {
 	@minLength(1) @maxLength(200) reason: string;
 }
 
+/**
+ * The plan Claude Code's plan mode would leave with, as the Loopback plugin's hook passes it on. A
+ * session's plan reviews are one thread: a changed plan is the open review's next round.
+ */
+@added(Revisions.r4)
+model PlanReviewInput {
+	/** `${tool_input.plan}` */
+	@minLength(1) plan: string;
+
+	/** `${tool_input.planFilePath}` */
+	@minLength(1) planFile: string;
+
+	/** `${session_id}` */
+	@minLength(1) session: string;
+
+	/** `${cwd}`: its last part names the project. */
+	@minLength(1) cwd: string;
+}
+
+/** A tool call Claude Code asks permission for, as the Loopback plugin's hook passes it on. */
+@added(Revisions.r4)
+model PermissionInput {
+	/** `${tool_name}` */
+	@minLength(1) tool: string;
+
+	/** `${tool_input}`: the tool's input as JSON. */
+	input: string;
+
+	/** `${session_id}` */
+	@minLength(1) session: string;
+
+	/** `${cwd}`: its last part names the project. */
+	@minLength(1) cwd: string;
+}
+
 /** A request for somewhere to upload an image or a video. */
 model UploadRequest {
 	contentType: UploadType;
@@ -544,6 +593,12 @@ model Approved {
 	@added(Revisions.r4) comment?: string;
 
 	@added(Revisions.r4) notes?: NewNote[];
+
+	/**
+	 * For a plan only: the mode Claude Code works in from here on, which the plan-mode hook sets for
+	 * the session. Left out, it works as it did before plan mode.
+	 */
+	@added(Revisions.r4) mode?: PermissionMode;
 }
 
 /**
@@ -970,6 +1025,12 @@ model ReviewAsk {
 
 	/** The id of the review this one revises. */
 	@removed(Revisions.r4) revises?: string;
+
+	/**
+	 * Whether it is a plan Claude Code's plan mode put to the person, through the Loopback plugin's
+	 * hook: its approval may choose the mode Claude Code works in next (`Approved.mode`).
+	 */
+	@added(Revisions.r4) plan: boolean;
 
 	...AskCommon;
 }
@@ -1413,7 +1474,7 @@ interface Asks {
 	 * header or number, with a choice or text, its choices among those that question offers and only
 	 * one unless it allows several; `approved` and `changes_requested` are for reviews, each new note
 	 * on a part of a block that version shows, and each reply on a note the review has, once, with
-	 * words or resolved; `done` and `cant_do` are for actions, and a `cant_do` says why; `read` is
+	 * words or resolved, and an approval's `mode` only for a plan; `done` and `cant_do` are for actions, and a `cant_do` says why; `read` is
 	 * for updates, which take no other reply but `dismissed`. Refused with 403 `reply.not_a_person`
 	 * for an agent's credential: only the person answers, so an agent can't answer its own ask. Name
 	 * the ask's `owner` as `read` does.
@@ -1522,6 +1583,12 @@ interface Uploads {
  *
  * A call that waits answers with the reply once the person gives it. One that has waited as long as
  * it may answers with no reply yet, and calling it again with the same arguments rejoins the same ask.
+ *
+ * Two operations are for the Loopback plugin's hooks, not for agents: `review_plan` puts the plan
+ * Claude Code's plan mode would leave with to the person, and `ask_permission` a tool call it asks
+ * permission for. Each waits for the person, as a blocking call, never a task, and answers with the
+ * hook's decision as its JSON, as text on either surface, or nothing for no decision, so Claude
+ * Code's own prompt decides.
  */
 @added(Revisions.r2)
 @tag("Agent")
@@ -1687,4 +1754,26 @@ interface Agent {
 	@post
 	@added(Revisions.r4)
 	createUpload(@body request: UploadRequest): UploadAnswer | Unauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
+	@summary("Plan-mode hook")
+	@doc("For the Loopback plugin's plan-mode hook. Agents show plans with request_review.")
+	@operationId("review_plan")
+	@route("/plans")
+	@put
+	@added(Revisions.r4)
+	reviewPlan(@body plan: PlanReviewInput): AgentText | AgentUnprocessable | Unauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
+	@summary("Permission hook")
+	@doc("For the Loopback plugin's permission hook. Agents ask with ask_question.")
+	@operationId("ask_permission")
+	@route("/permissions")
+	@put
+	@added(Revisions.r4)
+	askPermission(
+		@body permission: PermissionInput,
+	): AgentText | AgentUnprocessable | Unauthorized;
 }

@@ -182,6 +182,8 @@ to the rules in "What the agent sees".
 - **`open_inbox`**: Get the address of the person's Loopback inbox. Use it when they ask where their
   inbox is, or to point them at one ask by its askId. Open the address for them with the system's
   open command if you can; otherwise give it to them.
+- **`review_plan`**: For the Loopback plugin's plan-mode hook. Agents show plans with request_review.
+- **`ask_permission`**: For the Loopback plugin's permission hook. Agents ask with ask_question.
 
 ## Inputs
 
@@ -582,35 +584,60 @@ server.
 - **Input:** `plan` (`${tool_input.plan}`), `planFile` (`${tool_input.planFilePath}`), `session`
   (`${session_id}`), and `cwd`. The project is the last part of `cwd`. That misnames a worktree, and the
   gap is known.
-- **What it does:** it opens a review, titled from the plan's first heading, of one markdown block with
-  `filename` set to the plan file. A session's plan reviews are one thread. Calling again with a changed
-  plan sends the next round of the open review, and calling again with the same plan rejoins it.
+- **What it does:** it opens a review, titled from the plan's first heading ("Plan" when it has none),
+  of one markdown block with `filename` set to the plan file. A session's plan reviews are one thread,
+  keyed by the agent's actor and the session. Calling again with the same plan rejoins the review.
+  Calling again with a changed plan sends the open review's next round, as the agent's move: after a
+  request for changes it marks every note with the agent done, and hands the move back; on the
+  person's move it is the review's next version. Once a review is decided, a different plan opens a
+  new one.
 - **What it answers:**
-  - approved: allow, with `updatedInput` set to the plan and its file. An allow can't carry a message,
-    so any notes or comment the person left are appended to the plan in `updatedInput` under "Notes from
-    review". If they chose a mode for what follows (Claude Code's own choices, such as accept edits),
-    `updatedPermissions` sets it for the session;
-  - changes requested: deny, with the notes rendered as above as the message, so the agent revises the
-    plan and calls ExitPlanMode again;
-  - asked back: deny, with the question and how to answer (`update_ask` on that askId), then
-    ExitPlanMode again;
+  - approved: allow, with `updatedInput` set to the plan they approved and its file. An allow can't
+    carry a message, so their comment and notes are appended to the plan in `updatedInput` under
+    "## Notes from review": the comment as a paragraph, then each note as `- On "…": text`, or its
+    text alone when it is on the whole plan. If they chose a mode for what follows, `updatedPermissions`
+    sets it for the session (`{type: "setMode", mode, destination: "session"}`);
+  - changes requested: deny, with the request rendered as above as the message, its `Next:` line
+    `Next: revise the plan for n1 and n2, then call ExitPlanMode again.`;
+  - asked back: deny, with the question and `Next: update_ask (askId "…") with your answer in message,
+    then call ExitPlanMode again.` That `update_ask` answers at once (`Sent your answer on review "…"
+    (…). Next: call ExitPlanMode again for their decision.`): the decision comes back only through
+    the hook's call, so nothing else can take it first;
   - dismissed: no decision, so Claude Code shows its own prompt;
-  - no reply within the wait: deny, saying the plan is waiting in Loopback and calling ExitPlanMode
-    again keeps waiting.
+  - closed by an agent's `close_ask`, or expired: deny, "The plan review was closed in Loopback.";
+  - no reply within the wait: deny, "The plan is waiting in Loopback. Call ExitPlanMode again to keep
+    waiting."
 - The review is marked as a plan (`plan: true` on the ask), so the inbox offers the mode choice with
-  Approve, and the approval carries it (`mode`).
+  Approve, and the approval carries it (`mode`: `default`, `acceptEdits` or `auto`). `default` sets
+  nothing: it is how Claude Code works after plan mode without one. `dontAsk` and `bypassPermissions`
+  are never offered, since bypass can't be granted from afar, and the contract refuses any other
+  name, which would void the allow. A `mode` on any other review is refused with 422.
 
 **`ask_permission`**, called on PermissionRequest for other tools:
 
-- **Input:** `tool` (`${tool_name}`), `input` (the tool's input, as far as the hook can template it; see
-  the spike below), `session` and `cwd`.
-- **What it does:** it opens a question with two options, Allow and Deny, keyed so a retry rejoins it.
+- **Input:** `tool` (`${tool_name}`), `input` (`${tool_input}`: one string of the input's compact
+  JSON), `session` and `cwd`.
+- **What it does:** it opens a question with two options, Allow and Deny, keyed by the agent's actor,
+  the session, the tool and its input, so the same call again rejoins it. The server words it from the
+  input: its question names the tool and what it acts on (`Run "pnpm test"?` for a Bash command,
+  `Edit src/x.ts?` or `Write …?` for a file, from `cwd` when it is inside it, `Fetch <url>?` for
+  WebFetch, and `Use <tool> with <compact JSON, cut short>?` for anything else), and its context shows
+  the whole input: a command and its description, a Write's content, an Edit's change, or the input as
+  JSON.
 - **What it answers:**
-  - Allow: allow;
-  - Deny: deny, with their words as the message;
-  - no reply within the wait: deny, saying it's waiting in Loopback and running it again keeps waiting;
-  - dismissed, or a caller turned away: no decision, so Claude Code's own prompt shows.
+  - Allow: allow. Only the Allow choice allows: words alone never do;
+  - Deny, or words without Allow: deny, with their words as the message, or "Denied in Loopback.";
+  - asked back: deny, with the question and how to answer (`update_ask`, then the same call again);
+  - no reply within the wait: deny, "Waiting for permission in Loopback. Make the same call again to
+    keep waiting.";
+  - dismissed, closed by an agent's `close_ask`, expired, or a caller turned away: no decision, so
+    Claude Code's own prompt shows.
 - "Always allow" is left for later.
+
+**What a hook's ask shows is the hook's.** An agent's `update_ask` on one takes only `message`, and on
+a plan's review `notes`; anything that would change what it shows, or what blocks the agent, is refused
+with 422, so the person decides on the plan or the call Claude Code will act on. A plan's next round
+comes through ExitPlanMode.
 
 **How long they wait.** Both are blocking tools, and never answer with a task. A wait ends at the first of
 these:
@@ -623,8 +650,12 @@ So on hosted, each call waits up to 5 minutes, and then the agent calls again an
 short turn every few minutes while the person is away. Letting a wait outlive its credential would break
 the rule that the gate trusts only the token.
 
+A hook's call carries no `progressToken`, so the edge sends it no progress while it waits; the spike's
+20-minute wait held without any.
+
 An ask from a hook that no one has waited on for an hour closes as expired, so a late "Allow" can never
-reach a different call.
+reach a different call. The space's alarm closes it as the agent's close, its reason "Expired: nothing
+waited on it for an hour.", which is never an allow. A call waiting on it now keeps it open.
 
 Each tool answers with the hook's JSON as its text. Its description says it is for the Loopback plugin's
 hooks, and that agents use `request_review` and `ask_question`.
@@ -640,26 +671,34 @@ every reply needs a person's credential:
 - Hosted's agent tokens are already apart from its inbox's, and get the claim. The audience design is
   adding a role to the same tokens, so the two share it.
 
-**Spike first.** In a real Claude Code session against a local deployment, check before building on it:
+**What the spike found.** These were checked against Claude Code 2.1.327 before building, in print mode
+with a permission host: interactive sessions were rate-limited, so checks 5 and 6 hold for print mode,
+and the terminal's own dialog is for the plugin's real session to confirm.
 
-1. an `mcp_tool` hook runs on PermissionRequest;
-2. whether its call declares the Tasks extension (if it does, the edge still answers these two tools
-   inline);
-3. `${tool_input.plan}` substitutes a long multi-line plan intact;
-4. what `${tool_input}` gives for an object, and so what `ask_permission` can show for Bash, Edit, Write,
-   WebFetch and MCP tools;
-5. whether Claude Code's own prompt shows while the hook is running;
-6. allow with `updatedInput` leaves plan mode without the terminal dialog;
-7. a deny's message reaches the agent;
-8. an allow's `updatedInput.plan` is what the agent sees as its approved plan, notes included;
-9. `updatedPermissions` with `setMode` sets the mode after plan mode.
-
-The docs say a decision comes "from a command or HTTP hook", so step 1 may fail. If it does:
-
-- **plan mode** moves to PreToolUse on ExitPlanMode, which allows or denies the same way;
-- **`ask_permission`** leaves this round. PreToolUse fires on every call, including the ones the person
-  already allows, so it can't stand in. Whether the plugin should then hold a credential for a command
-  or HTTP hook, reversing 0.5, is decided then.
+1. **An `mcp_tool` hook on PermissionRequest decides.** Claude Code reads the tool's text as the hook's
+   JSON, with `hookSpecificOutput.hookEventName` `"PermissionRequest"`, and applies allow, deny,
+   `updatedInput` and `updatedPermissions`, for ExitPlanMode and for other tools alike. Text that holds
+   no decision (the spike tried a sentence and `{}`) leaves it to Claude Code's own prompt. The tools
+   answer nothing for no decision. PreToolUse isn't needed as a fallback.
+2. **No Tasks, no progress.** A hook's call never declares the Tasks extension, and carries no
+   `progressToken`, yet a silent 20-minute wait on it held: the hook's `timeout` is its limit, not
+   the idle abort an agent's own calls meet. The edge answers both tools inline whatever a client
+   declares, all the same.
+3. **`${tool_input.plan}` arrives intact:** a 31.9 KB plan of many lines, quotes, non-ASCII and literal
+   `${…}` included, as one string.
+4. **`${tool_input}` is one string**, exactly `JSON.stringify(tool_input)`: compact, keys in Claude
+   Code's order, nested objects kept. `ask_permission` parses it.
+5. **Both prompts race.** Claude Code raises its own prompt as the hook starts, and the first answer
+   wins. When its own answers first, the hook's call is not cancelled, and a late hook answer is
+   ignored, so the ask stays open until the hour's expiry closes it.
+6. **An allow with `updatedInput` leaves plan mode** without the prompt's answer. Without
+   `updatedPermissions` the session returns to the mode it had before plan mode.
+7. **A deny's `message` reaches the agent** word for word, as ExitPlanMode's error.
+8. **The agent sees `updatedInput.plan` as its approved plan**, notes included, and Claude Code
+   rewrites the plan file with it.
+9. **`setMode` sets the mode after plan mode.** Claude Code takes `acceptEdits`, `auto`, `dontAsk`,
+   and `bypassPermissions` only in a session launched with bypass available, and `default`, `manual`
+   and `plan`, which all mean the default. Any other name voids the whole decision, the allow with it.
 
 ## The plugin's other hooks
 
@@ -727,7 +766,8 @@ and upgraded:
 - a briefing becomes a closed review of one markdown block listing its sections and points, and each
   reply on a point becomes a note quoting the point's title. Briefings open at the deploy close.
 
-New: the columns `version`, `blocking` and `plan` on asks, a table of each person's snooze and archive,
+New: the columns `version`, `blocking` and `hook` on asks (`plan` for plan mode's review,
+`permission` for a permission prompt; a review reads `plan: true` from it), a table of each person's snooze and archive,
 and the FTS5 table. Migrations only add.
 
 ## Fitting the audience design

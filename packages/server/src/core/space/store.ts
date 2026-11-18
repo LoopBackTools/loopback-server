@@ -17,6 +17,7 @@ import * as Contract from "@loopbacktools/contract/schema";
 import { Context, Effect, Layer, Option, Result, type Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { type AskRecord, type EntryRecord, type Marks, toAsk } from "../domain/ask.ts";
+import type { Hook } from "../domain/hooks.ts";
 import { newId } from "../domain/ids.ts";
 import type { List, Paged } from "../domain/pages.ts";
 import { ftsQuery, indexedText } from "../domain/search.ts";
@@ -41,6 +42,7 @@ interface AskRow {
 	readonly closedAt: string | null;
 	readonly lastWaitedAt: string | null;
 	readonly followedUntil: string | null;
+	readonly hook: string | null;
 	/** The newest revision any of the ask was written at, its thread included. */
 	readonly revision: number;
 }
@@ -63,6 +65,12 @@ const parsedJson = (json: string): Result.Result<unknown, string> => {
 		return Result.fail("it is not JSON");
 	}
 };
+
+/** Which hook opened an ask, as stored, or why it can't be read. */
+const hookOf = (stored: string | null): Result.Result<Hook | null, string> =>
+	stored === null || stored === "plan" || stored === "permission"
+		? Result.succeed(stored)
+		: Result.fail(`it was opened by the hook "${stored}"`);
 
 /** A column holding a message as JSON, decoded. */
 const parsed = <A>(schema: Schema.Codec<A, unknown>, json: string): Result.Result<A, string> =>
@@ -100,6 +108,7 @@ const recordOf = (row: Upgraded): Result.Result<AskRecord, string> =>
 			closedAt: row.closedAt,
 			lastWaitedAt: row.lastWaitedAt,
 			followedUntil: row.followedUntil,
+			hook: yield* hookOf(row.hook),
 		};
 		switch (row.kind) {
 			case "question": {
@@ -299,6 +308,10 @@ export class AskStore extends Context.Service<
 		readonly endFollows: (at: string) => Effect.Effect<string[]>;
 		/** When the soonest following still running runs out, if any is. */
 		readonly nextFollowEnd: Effect.Effect<Option.Option<string>>;
+		/** Every open ask a hook opened, with when an agent last waited on it, the longest unwaited first. */
+		readonly openHooks: Effect.Effect<
+			ReadonlyArray<{ readonly id: string; readonly lastWaitedAt: string | null }>
+		>;
 		/** An ask's thread. One holding an entry this code can't read is a defect. */
 		readonly thread: (id: string) => Effect.Effect<EntryRecord[]>;
 		/** The threads of several asks, leaving out each ask whose thread this code can't read. */
@@ -394,7 +407,7 @@ export class AskStore extends Context.Service<
 				id, kind, key, status, prompt, version, blocking, project, client,
 				raised_by AS raisedBy, audience, created_at AS createdAt, updated_at AS updatedAt,
 				closed_at AS closedAt, last_waited_at AS lastWaitedAt, followed_until AS followedUntil,
-				revision
+				hook, revision
 			`);
 			// Each entry comes with the kind of ask it is on, which says whether it reads on its own.
 			const entryColumns = sql.literal(`
@@ -557,6 +570,7 @@ export class AskStore extends Context.Service<
 									closed_at: drawn.closedAt,
 									last_waited_at: drawn.lastWaitedAt,
 									followed_until: drawn.followedUntil,
+									hook: drawn.hook,
 									revision: REVISION,
 									state: drawn.status === "closed" ? 1 : 0,
 									sort_at: Date.parse(
@@ -602,6 +616,13 @@ export class AskStore extends Context.Service<
 					Effect.map((rows) => Option.fromNullishOr(rows[0]?.until)),
 					Effect.orDie,
 				),
+
+				// Read from `asks_open_hooks`, which holds the open hooks' asks alone, so it costs what they do.
+				openHooks: sql<{ readonly id: string; readonly lastWaitedAt: string | null }>`
+					SELECT id, last_waited_at AS lastWaitedAt FROM asks
+					WHERE hook IS NOT NULL AND status != 'closed'
+					ORDER BY last_waited_at
+				`.pipe(Effect.orDie),
 
 				thread,
 

@@ -39,7 +39,8 @@ export interface AgentCaller {
 	 * Present when the deployment refused the caller new asks. An operation that opens an ask then
 	 * asks the core only to continue what is started, and answers a call that would have opened a
 	 * new ask with this: the refusal, as the surface answers it. It is thrown, never handed to
-	 * `failed`, since it is the deployment's answer and not a failure.
+	 * `failed`, since it is the deployment's answer and not a failure. A hook's call answers no
+	 * decision instead, so Claude Code's own prompt decides.
 	 */
 	readonly refuseNewAsk?: () => never;
 }
@@ -151,6 +152,48 @@ const closing = (agent: AgentCaller, outcome: AskOutcome) => {
 			return unexpected(outcome);
 	}
 };
+
+/** No decision, as a hook's tool answers it: nothing, so Claude Code's own prompt decides. */
+const NO_DECISION = "";
+
+/** A hook's answer, as text, which is what its `mcp_tool` hook reads, and its route answers too. */
+const hookText = (text: string) =>
+	({ status: 200, contentType: "text/plain", body: text }) as const;
+
+/**
+ * A hook's call, answered as the contract declares: the hook's answer as text, on either surface,
+ * which is the JSON of Claude Code's decision, or nothing, for no decision. Its content is all the
+ * space can refuse.
+ */
+const decision = (agent: AgentCaller, outcome: AskOutcome) => {
+	switch (outcome.outcome) {
+		case "replied":
+		case "waiting":
+			return hookText(outcome.message);
+		case "not_opened":
+			return hookText(NO_DECISION);
+		case "refused":
+			if (outcome.status !== 422) return unexpected(outcome);
+			return refusal(agent, outcome.status, outcome);
+		case "started":
+		case "done":
+			return unexpected(outcome);
+	}
+};
+
+/**
+ * A hook's call, made on its core. Always blocking, and never a task. For a caller refused new asks
+ * the core is asked only to continue: a later round of a plan's review, or a rejoin, is served, and
+ * a call that would open a new ask opens nothing and is answered with no decision, so Claude Code's
+ * own prompt decides, rather than with the refusal, which the hook would only drop.
+ */
+const deciding = (
+	agent: AgentCaller,
+	decide: (core: CoreRpc, mode: OpenMode | undefined) => Promise<AskOutcome>,
+) =>
+	attempt(agent, async (core) =>
+		decision(agent, await decide(core, agent.refuseNewAsk === undefined ? undefined : "continue")),
+	);
 
 /**
  * Where to upload an image, and the command that does it. The address names the workspace, which
@@ -295,6 +338,15 @@ export const AGENT_OPERATIONS = {
 			? ({ status: 200, contentType: "text/plain", body: url } as const)
 			: ({ status: 200, contentType: "application/json", body: { url } } as const);
 	},
+	// The plugin's hooks: plan mode's plan, and a tool call's permission, for the person to decide.
+	review_plan: (agent, input) =>
+		deciding(agent, (core, mode) =>
+			core.reviewPlan(agent.caller, input, agent.client, agent.wait, mode),
+		),
+	ask_permission: (agent, input) =>
+		deciding(agent, (core, mode) =>
+			core.askPermission(agent.caller, input, agent.client, agent.wait, mode),
+		),
 	create_upload: (agent, input) =>
 		attempt(agent, async (core) => {
 			const ticket = ticketOf(

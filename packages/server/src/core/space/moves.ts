@@ -17,6 +17,7 @@ import {
 	checkSize,
 	equivalent,
 	fieldsProblem,
+	hookFieldsProblem,
 	replacedOf,
 	type Shown,
 	shownAfter,
@@ -24,6 +25,7 @@ import {
 	withShown,
 } from "../domain/ask.ts";
 import { ContentInvalid } from "../domain/errors.ts";
+import type { Hook } from "../domain/hooks.ts";
 import { announce, checkBlocks, checkUploads, findAsk, now, view } from "./asks.ts";
 import { Host } from "./services.ts";
 import { AskStore } from "./store.ts";
@@ -44,6 +46,8 @@ export interface Move {
 	 * task or call waiting on the ask.
 	 */
 	readonly handsBack: boolean;
+	/** The hook that opened the ask, when one did, whose call alone takes the person's decision. */
+	readonly hook: Hook | null;
 }
 
 /** What the agent said in a move, if it said anything: a message of only spaces says nothing. */
@@ -121,31 +125,15 @@ const repeats = Effect.fnUntraced(function* (
 	return undefined;
 });
 
-/**
- * Makes the agent's next move on an ask it opened: an answer to what the person asked back, a
- * change to what the ask shows, or both, and a change to what blocks the agent.
- *
- * On the agent's own move, it must answer what it owes, and it hands the move back to the person: the
- * agent waits for their reply to it. After they asked something back it answers in `message`; after
- * they asked for changes it moves on every note with it, done or with a reply (`movesProblem`), and
- * a change to the content is the review's next round; after they said they can't do an action, it
- * gives another way, in new steps or a new title, or in `message`. On the person's move it changes
- * the ask, or moves on notes the person has, and leaves the move theirs, and their reply goes to the
- * task or call waiting on the ask. An update is only ever on the person's move, and is changed in place
- * until they read it; then it is closed, as one they dismissed is. A change to what the ask shows
- * makes its next version, and the thread keeps the version it replaced, so a reply to it is refused
- * and can still be read.
- *
- * A move that repeats the agent's latest, before any reply to it reached the agent, is a retry: it
- * changes nothing, and rejoins that move, so the call takes the reply to it, whether the person has
- * given it yet or not, and even if that reply closed the ask.
- */
-export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput) {
+/** A move on an ask, by the agent through `update_ask`, or by the hook that opened it. */
+const moveOn = Effect.fnUntraced(function* (input: UpdateAskInput, by: "agent" | "hook") {
 	const store = yield* AskStore;
 	const at = yield* now;
 	const { record, turn, handsBack, made } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(input.askId);
+			const hooked = by === "agent" ? hookFieldsProblem(found.hook, input) : undefined;
+			if (hooked !== undefined) return yield* new ContentInvalid({ reason: hooked });
 			const thread = yield* store.thread(found.id);
 			const repeated = yield* repeats(found, thread, input);
 			if (repeated !== undefined) return { record: found, ...repeated, made: false };
@@ -221,8 +209,42 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 	);
 	const ask = yield* view(record);
 	if (made) yield* announce("ask.updated", ask);
-	const move: Move = { ask, turn, handsBack };
+	const move: Move = { ask, turn, handsBack, hook: record.hook };
 	return move;
+});
+
+/**
+ * Makes the agent's next move on an ask it opened: an answer to what the person asked back, a
+ * change to what the ask shows, or both, and a change to what blocks the agent.
+ *
+ * On the agent's own move, it must answer what it owes, and it hands the move back to the person: the
+ * agent waits for their reply to it. After they asked something back it answers in `message`; after
+ * they asked for changes it moves on every note with it, done or with a reply (`movesProblem`), and
+ * a change to the content is the review's next round; after they said they can't do an action, it
+ * gives another way, in new steps or a new title, or in `message`. On the person's move it changes
+ * the ask, or moves on notes the person has, and leaves the move theirs, and their reply goes to the
+ * task or call waiting on the ask. An update is only ever on the person's move, and is changed in place
+ * until they read it; then it is closed, as one they dismissed is. A change to what the ask shows
+ * makes its next version, and the thread keeps the version it replaced, so a reply to it is refused
+ * and can still be read.
+ *
+ * A move that repeats the agent's latest, before any reply to it reached the agent, is a retry: it
+ * changes nothing, and rejoins that move, so the call takes the reply to it, whether the person has
+ * given it yet or not, and even if that reply closed the ask.
+ *
+ * On an ask a hook opened, what it shows is the hook's: the agent's move may only say something, or
+ * move on a plan's notes (`hookFieldsProblem`).
+ */
+export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput) {
+	return yield* moveOn(input, "agent");
+});
+
+/**
+ * The next round of a plan's review, from plan mode's hook: the plan Claude Code would now leave
+ * with, made as the agent's move on the review (`update`), which only the hook may make.
+ */
+export const hookRound = Effect.fn("Space.hookRound")(function* (input: UpdateAskInput) {
+	return yield* moveOn(input, "hook");
 });
 
 /**

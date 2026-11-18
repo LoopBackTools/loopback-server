@@ -26,9 +26,9 @@ import {
  */
 
 /**
- * The most the serialised `tools/list` may weigh, in bytes: what it weighed when this was set, 22,782
- * bytes, and a tenth more, rounded up to a kilobyte of 1,000 bytes. A paragraph of 3.3 KB more fails
- * it. Raising it is a reviewed change.
+ * The most the serialised `tools/list` may weigh, in bytes: what it weighed when this was set, 23,104
+ * bytes with the hooks' two tools, and a tenth more, rounded up to a kilobyte of 1,000 bytes. A
+ * paragraph of 2.9 KB more fails it. Raising it is a reviewed change.
  */
 const TOOLS_BUDGET_BYTES = 26_000;
 

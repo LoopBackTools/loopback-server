@@ -19,6 +19,7 @@ import { readArguments } from "./arguments.ts";
 import { migrations } from "./migrations.ts";
 import { Alarm, type AlarmJob } from "./alarm.ts";
 import { PeopleStore } from "./groups-store.ts";
+import { hooksJob } from "./hooks.ts";
 import {
 	callCancelled,
 	followsJob,
@@ -176,7 +177,7 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/** The jobs this store's alarm runs. */
 	protected jobs(): readonly AlarmJob<StoreServices>[] {
-		return [followsJob];
+		return [followsJob, hooksJob];
 	}
 
 	/**

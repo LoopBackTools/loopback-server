@@ -93,6 +93,7 @@
 		{
 			"kind": "review",
 			"id": "k3f9q2ab",
+			"plan": false,
 			"status": "closed",
 			"version": 2,
 			"waiting": false,
@@ -146,6 +147,7 @@
 		{
 			"kind": "review",
 			"id": "k3fq2lab",
+			"plan": false,
 			"status": "closed",
 			"version": 3,
 			"blocking": "Shipping the pricing page",
@@ -498,6 +500,128 @@
 			"createdAt": "2026-11-18T16:00:00.000Z",
 			"updatedAt": "2026-11-18T16:00:00.000Z",
 			"snoozedUntil": "2026-11-19T09:00:00.000Z"
+		},
+		{
+			"kind": "review",
+			"id": "p7v2kq4m",
+			"status": "closed",
+			"version": 2,
+			"plan": true,
+			"waiting": false,
+			"project": "loopback",
+			"client": "claude-code 2.1.327",
+			"prompt": {
+				"title": "Plan: add farewell, tested",
+				"content": [
+					{
+						"type": "markdown",
+						"filename": "/Users/ada/.claude/plans/plan-farewell.md",
+						"text": "# Plan: add farewell, tested\n\n1. Write `farewell(name)` in greet.js.\n2. Test it with `pnpm test greet`."
+					}
+				]
+			},
+			"thread": [
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "changes_requested",
+						"version": 1,
+						"notes": [
+							{
+								"on": {
+									"block": 1,
+									"quote": "Test it."
+								},
+								"text": "Which tests?"
+							}
+						]
+					},
+					"at": "2026-11-18T14:01:00.000Z"
+				},
+				{
+					"author": "agent",
+					"notes": [
+						{
+							"id": "n1",
+							"done": true
+						}
+					],
+					"replaced": {
+						"kind": "review",
+						"version": 1,
+						"prompt": {
+							"title": "Plan: add farewell",
+							"content": [
+								{
+									"type": "markdown",
+									"filename": "/Users/ada/.claude/plans/plan-farewell.md",
+									"text": "# Plan: add farewell\n\n1. Write `farewell(name)` in greet.js.\n2. Test it."
+								}
+							]
+						}
+					},
+					"at": "2026-11-18T14:02:00.000Z"
+				},
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "approved",
+						"version": 2,
+						"comment": "Keep it short.",
+						"mode": "acceptEdits"
+					},
+					"at": "2026-11-18T14:03:00.000Z"
+				}
+			],
+			"createdAt": "2026-11-18T14:00:00.000Z",
+			"updatedAt": "2026-11-18T14:03:00.000Z",
+			"closedAt": "2026-11-18T14:03:00.000Z"
+		},
+		{
+			"kind": "question",
+			"id": "r4x9mz2c",
+			"status": "closed",
+			"version": 1,
+			"waiting": false,
+			"project": "loopback",
+			"client": "claude-code 2.1.327",
+			"prompt": {
+				"questions": [
+					{
+						"question": "Run \"pnpm test\"?",
+						"options": [
+							{
+								"label": "Allow"
+							},
+							{
+								"label": "Deny"
+							}
+						]
+					}
+				],
+				"context": "Run the tests\n\n```sh\npnpm test\n```"
+			},
+			"thread": [
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "answered",
+						"version": 1,
+						"answers": [
+							{
+								"question": "1",
+								"selected": [
+									"Allow"
+								]
+							}
+						]
+					},
+					"at": "2026-11-18T14:11:00.000Z"
+				}
+			],
+			"createdAt": "2026-11-18T14:10:00.000Z",
+			"updatedAt": "2026-11-18T14:11:00.000Z",
+			"closedAt": "2026-11-18T14:11:00.000Z"
 		},
 		{
 			"kind": "question",

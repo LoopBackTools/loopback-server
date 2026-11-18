@@ -507,6 +507,71 @@ describe('a refusal of "new asks"', () => {
 		expect(await asksIn(project)).toHaveLength(1);
 	});
 
+	it.each([true, false])(
+		"gives review_plan's first round and ask_permission no decision, so Claude Code's own prompt shows, and opens nothing (declaring tasks: %s)",
+		async (declare) => {
+			const { edge } = refusing(NEW_ASKS);
+			const project = crypto.randomUUID();
+			const session = crypto.randomUUID();
+			const cwd = `/Users/ada/${project}`;
+			const hooks = [
+				["review_plan", { plan: "# Plan\n\nPast the wall.", planFile: "/p.md", session, cwd }],
+				["ask_permission", { tool: "Bash", input: '{"command":"ls"}', session, cwd }],
+			] as const;
+			for (const [tool, input] of hooks) {
+				const answer = await callTool(tool, input, { edge, declare });
+				expect(answer.error, tool).toBeUndefined();
+				expect(withoutMeta(answer.result), tool).toEqual({
+					resultType: "complete",
+					content: [{ type: "text", text: "" }],
+				});
+			}
+			// Over HTTP the same: no decision, as text.
+			const planned = await api("/agent/plans", { ...json(hooks[0][1], "PUT"), edge });
+			expect(planned.status).toBe(200);
+			expect(planned.headers.get("Content-Type")).toMatch(/^text\/plain/);
+			expect(await planned.text()).toBe("");
+			expect(await asksIn(project)).toEqual([]);
+		},
+	);
+
+	it("serves a later round of a plan's review opened before the wall", async () => {
+		const project = crypto.randomUUID();
+		const input = {
+			plan: "# Plan: before the wall\n\nOne step.",
+			planFile: "/p.md",
+			session: crypto.randomUUID(),
+			cwd: `/Users/ada/${project}`,
+		};
+		// Waiting as long as a deployment lets it, so the reply reaches it however slowly it is found.
+		const first = callTool("review_plan", input, { declare: false });
+		const askId = (await opened((ask) => ask.project === project)).id;
+		await reply(askId, { outcome: "changes_requested", version: 1, comment: "Two steps." });
+		expect(textOf((await first).result ?? {})).toContain("Changes requested");
+
+		const { edge } = refusing(NEW_ASKS, {
+			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
+		});
+		const next = await callTool(
+			"review_plan",
+			{ ...input, plan: "# Plan: past the wall\n\nTwo steps." },
+			{ edge, declare: false },
+		);
+		expect(next.result?.["isError"]).toBeUndefined();
+		expect(textOf(next.result ?? {})).toBe(
+			JSON.stringify({
+				hookSpecificOutput: {
+					hookEventName: "PermissionRequest",
+					decision: {
+						behavior: "deny",
+						message: "The plan is waiting in Loopback. Call ExitPlanMode again to keep waiting.",
+					},
+				},
+			}),
+		);
+		expect(await asksIn(project)).toMatchObject([{ id: askId, version: 2 }]);
+	});
+
 	it("lists the same tools, with the same schemas, as a caller let in", async () => {
 		const { edge } = refusing(NEW_ASKS);
 		const refused = await connect({ edge });

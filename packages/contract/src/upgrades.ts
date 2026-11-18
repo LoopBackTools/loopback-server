@@ -310,9 +310,9 @@ const reviewOfBriefing = (ask: Fields, thread: readonly unknown[] | undefined): 
 
 /**
  * An ask as revision `revision` wrote it: a space's stored row with its prompt parsed, or the ask as
- * a message, thread and all. An ask from before versions is at its first, and a review from before
- * rounds revises no other. A briefing is the closed review revision 4 reads it as, read with its
- * thread (`upgradesWithThread`).
+ * a message, thread and all. An ask from before versions is at its first, a review from before
+ * rounds revises no other, and a review that doesn't say it is a plan's isn't one. A briefing is the
+ * closed review revision 4 reads it as, read with its thread (`upgradesWithThread`).
  *
  * A stored ask's revision is the newest any of it was written at, its thread included, so a question
  * opened at revision 3 and answered since is stamped 4 while its prompt is still the one revision 3
@@ -326,16 +326,23 @@ export const upgradeAsk = (ask: unknown, revision: number): unknown => {
 	const thread = Array.isArray(ask["thread"])
 		? ask["thread"].map((entry) => upgradeEntry(entry, revision))
 		: undefined;
-	if (upgradesWithThread(ask["kind"])) return reviewOfBriefing(ask, thread);
+	if (upgradesWithThread(ask["kind"])) return notAPlan(reviewOfBriefing(ask, thread));
 	const oneQuestion = ask["kind"] === "question" && isFields(prompt) && holdsOneQuestion(prompt);
 	const { revises: _, ...unrevised } = ask;
-	return {
+	return notAPlan({
 		...(revision < ROUNDS && ask["kind"] === "review" ? unrevised : ask),
 		...(oneQuestion ? { prompt: severalQuestions(prompt) } : {}),
 		...(revision < SEVERAL_QUESTIONS && !("version" in ask) ? { version: 1 } : {}),
 		...(thread === undefined ? {} : { thread }),
-	};
+	});
 };
+
+/**
+ * A review that doesn't say whether it is a plan's, as every review before plan mode's hook doesn't:
+ * none of them is. Only the plan-mode hook opens a plan's review.
+ */
+const notAPlan = (ask: Fields): Fields =>
+	ask["kind"] === "review" && !("plan" in ask) ? { ...ask, plan: false } : ask;
 
 /**
  * What an agent opened a question with, as revision `revision` wrote it: its one question becomes

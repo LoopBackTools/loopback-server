@@ -3,6 +3,41 @@
 	"source": "tools/list as the edge serves it to every caller (packages/server/test/edge/caching.test.ts holds the edge to this, and to the server's instructions in packages/server/test/edge/instructions.r4.txt)",
 	"tools": [
 		{
+			"name": "ask_permission",
+			"title": "Permission hook",
+			"description": "For the Loopback plugin's permission hook. Agents ask with ask_question.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"tool": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${tool_name}`"
+					},
+					"input": {
+						"type": "string",
+						"description": "`${tool_input}`: the tool's input as JSON."
+					},
+					"session": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${session_id}`"
+					},
+					"cwd": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${cwd}`: its last part names the project."
+					}
+				},
+				"required": ["tool", "input", "session", "cwd"],
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"additionalProperties": false
+			},
+			"annotations": {
+				"idempotentHint": true
+			}
+		},
+		{
 			"name": "ask_question",
 			"title": "Ask the person a question",
 			"description": "Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know: whenever you would otherwise ask in your reply, guess, or use a built-in question prompt. They can answer in their own words, ask you something back, or dismiss it.",
@@ -438,6 +473,42 @@
 					}
 				},
 				"required": ["title", "content", "project"],
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"additionalProperties": false
+			},
+			"annotations": {
+				"idempotentHint": true
+			}
+		},
+		{
+			"name": "review_plan",
+			"title": "Plan-mode hook",
+			"description": "For the Loopback plugin's plan-mode hook. Agents show plans with request_review.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"plan": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${tool_input.plan}`"
+					},
+					"planFile": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${tool_input.planFilePath}`"
+					},
+					"session": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${session_id}`"
+					},
+					"cwd": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${cwd}`: its last part names the project."
+					}
+				},
+				"required": ["plan", "planFile", "session", "cwd"],
 				"$schema": "https://json-schema.org/draft/2020-12/schema",
 				"additionalProperties": false
 			},

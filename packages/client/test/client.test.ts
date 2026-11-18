@@ -129,6 +129,7 @@ describe("an ask's owner", () => {
 	const hers: Ask = {
 		kind: "review",
 		prompt: { title: "Logo", content: [{ type: "image", uploadId: "u" }] },
+		plan: false,
 		id: "a",
 		status: "awaiting_human",
 		version: 1,

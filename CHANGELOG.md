@@ -341,6 +341,52 @@ at revision 4 only. Started here:
 - A move on the person's move says where their reply goes for either kind of client: "Still their
   move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make
   it again with its original arguments."
+- Plan mode and permission prompts in the inbox, through two tools the Loopback plugin's `mcp_tool`
+  hooks call (the plugin sets their timeout to 3,600 seconds). `review_plan`
+  (`PUT /api/v1/agent/plans`, `PlanReviewInput { plan, planFile, session, cwd }`) puts the plan
+  ExitPlanMode would leave with to the person as a review marked `plan` (`ReviewAsk.plan`, `false` on
+  every other review, older ones included), titled by its first heading, its one markdown block
+  named by the plan file, in the project the last part of `cwd` names. A session's plan reviews are
+  one thread: the same plan rejoins the review, and a changed one is its next round, which after a
+  request for changes marks every note with the agent done. `ask_permission`
+  (`PUT /api/v1/agent/permissions`, `PermissionInput { tool, input, session, cwd }`, `input` the
+  tool's input as JSON) puts a tool call to them as a question offering Allow and Deny, worded by the
+  server from the input (`Run "pnpm test"?`, `Edit src/x.ts?`), and keyed so the same call again
+  rejoins it.
+- Each answers `text/plain` on both surfaces: Claude Code's PermissionRequest decision as JSON, or
+  nothing for no decision. An approval is allow, with `updatedInput` the approved plan and its file,
+  their comment and notes under "## Notes from review", and `updatedPermissions` setting the mode
+  they chose. A request for changes, and a question asked back, are deny, with what the agent is
+  told as the message; a plan's says to revise it, or to answer with `update_ask`, and call
+  ExitPlanMode again. Allow is allow; Deny, or words without Allow, is deny with their words. A wait
+  with no reply is deny, saying calling again keeps waiting. A dismissal is no decision, and so is
+  an agent's close of a permission prompt; its close of a plan's review is deny. Neither is ever a
+  task, and both always block, waited on as an opening is.
+- `Approved` takes `mode`: `PermissionMode`, `default`, `acceptEdits` or `auto`, for a plan only
+  (422 on any other review). `default` sets no mode. `dontAsk` and `bypassPermissions` are never
+  offered.
+- What a hook's ask shows is the hook's: an agent's `update_ask` on one takes only `message`, and a
+  plan's `notes`, and is refused with 422 for anything else. One that hands a hook's ask back to the
+  person answers at once, `Sent your answer on … Next: call ExitPlanMode again for their decision.`
+  (or "make the same call again"), since the decision reaches Claude Code only through the hook.
+- A hook's ask that nothing has waited on for an hour is closed by the store's alarm, as the agent's
+  close, "Expired: nothing waited on it for an hour.", which is never an allow: Claude Code ignores a
+  hook's late answer once its own prompt has decided. It is the alarm's `hooks` job, beside
+  `follows`, and an agent's waiting on a hook's ask is written down every minute, not every ten. A
+  job may now say when it is next due without running (`AlarmJob.next`): the alarm asks it once,
+  so an alarm no job needs is deleted.
+- A refusal of new asks answers `review_plan`'s first round and `ask_permission` with no decision, so
+  Claude Code's own prompt shows, and serves a later round of an open plan's review.
+- `CoreRpc` gains `reviewPlan(caller, input, client, wait, mode)` and
+  `askPermission(caller, input, client, wait, mode)`, their wait required, and `Move` says which
+  hook opened its ask. Their outcome's `message` is the hook's answer.
+- Spaces gain migration `0016_hooks`: the column `hook` on asks (`plan` or `permission`), and
+  `asks_open_hooks`, a partial index of the open hooks' asks by when an agent last waited on them,
+  which the alarm reads. `0015_ask_text` no longer indexes the asks a space holds itself: it owes it,
+  in `owed_backfills`, and the space writes it once every migration has run, reading the asks as the
+  current code does. Inside the migration it read them through a store selecting columns a later
+  migration adds, which a space from before them hasn't got.
+- The tool list weighs 23,104 bytes with the hooks' two tools, and its budget stays 26,000.
 
 ### The shared edge
 
@@ -502,6 +548,8 @@ at revision 4 only. Started here:
   the reply as JSON text.
 - A cancelled task stays cancelled, even once the person replies. The ask stays open, and the
   agent gets the reply by asking again with the same arguments.
+- The hook tools, `review_plan` and `ask_permission`, never answer with a task, whatever the client
+  declares: a hook reads its decision from the call's own text.
 
 ### Release lines
 

@@ -284,7 +284,10 @@ is answered with the refusal's message as a tool error.
   leaving").
 - `"new asks"` refuses only a call that would open a new ask, through `ask_question`,
   `request_review`, `request_action` or `send_update`, as tools or as their routes
-  (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`). Each such call is served,
+  (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`), and through the hooks'
+  `review_plan`'s first round and `ask_permission` (`/plans` and `/permissions`). A hook's refused
+  call is answered with no decision, an empty text, not the refusal, so Claude Code's own prompt
+  shows; a later round of an open plan's review, and a call that rejoins its ask, are served. Each such call is served,
   its arguments or body read and checked, and asks the core with the mode `"continue"`. A call that
   rejoins the ask a retried call opened is served as ever, so a blocking agent whose wait ran out
   calls again and still gets its reply. A review's next round, after the person asked changes on it,
@@ -383,6 +386,15 @@ waiting on the ask, or a blocking call whose wait ran out once it is made again.
 `send_update`, `close_ask`, `search_asks`, `read_ask`, `create_upload` and `open_inbox` answer at
 once, never with a task, whatever the client declares. Nothing comes back from an update, and a task
 or call following an ask `close_ask` closes completes with "You closed it."
+
+The hook tools, `review_plan` and `ask_permission`, never answer with a task either, whatever the
+client declares: they are not in `TASK_OPERATIONS`. The Loopback plugin's `mcp_tool` hooks call them,
+and a hook reads its decision from the call's own text, so each blocks for the person, for as long as
+its wait allows, and answers the hook's JSON (see `docs/agent-tools.md`, "Plan mode and permission
+prompts"). The plugin sets the hooks' timeout to 3,600 seconds. Claude Code's hook calls declare no
+Tasks and carry no `progressToken`, so no progress is sent to them while they wait. An `update_ask`
+that hands a hook's ask back to the person answers at once, too: the decision reaches Claude Code only
+through the hook's next call.
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:
