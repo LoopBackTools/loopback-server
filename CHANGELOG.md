@@ -197,6 +197,9 @@ at revision 4 only. Started here:
   a point is its reply on the point's note. One still open comes up closed, `closedAt` its
   `updatedAt`, and is left out of the open asks. The contract's `upgradesWithThread` says which
   stored asks a store reads with their thread, to upgrade the two together.
+- Spaces gain migration `0013_close_asks_read_as_closed`: every briefing a space kept open is closed
+  in storage, `closed_at` its `updated_at` and its place in the inbox's order with it, so it is listed
+  among the closed asks, in the snapshot's `recent` and in history, as the closed review it reads as.
 - An agent's answer from before revision 4 holds what it showed beside it, its `content`, as
   markdown after its `message`: prose as it is, code and a diff fenced. An image is left out.
 - A verdict's replies are folded after its new notes, so a reply may resolve a note the same verdict

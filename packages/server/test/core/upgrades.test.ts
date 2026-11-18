@@ -7,7 +7,7 @@ import {
 } from "@loopbacktools/contract";
 import * as Contract from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { Effect, Schema } from "effect";
 import r1 from "../../../contract/revisions/1.examples.json" with { type: "json" };
 import r2 from "../../../contract/revisions/2.examples.json" with { type: "json" };
@@ -747,6 +747,43 @@ describe("a space's stored briefing from revision 3", () => {
 					},
 				]);
 				expect((yield* listedIn(space)).recent.map((recent) => recent.id)).toEqual(["old-b"]);
+			}),
+	);
+
+	it.live(
+		"left open by revision 3, is closed by the space's migration, and listed among the closed as the review it reads as",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+				yield* listedIn(space);
+				yield* storeRevision3Briefing(stub(), "kept-b", "awaiting_agent");
+				// As a space on revision 3 kept it: none of the migrations from the one that closes such
+				// asks on have run. Those after it, if any, must run again just as well.
+				const [closing] = yield* exec(
+					stub(),
+					"SELECT migration_id AS id FROM effect_sql_migrations WHERE name = 'close_asks_read_as_closed'",
+				);
+				expect(closing).toBeDefined();
+				yield* exec(
+					stub(),
+					"DELETE FROM effect_sql_migrations WHERE migration_id >= ?",
+					closing?.["id"],
+				);
+				yield* Effect.promise(() => evictDurableObject(stub()));
+				const { open, recent } = yield* listedIn(space);
+				expect(open).toEqual([]);
+				expect(recent.map((ask) => [ask.id, ask.kind, ask.status, ask.closedAt])).toEqual([
+					["kept-b", "review", "closed", T(2)],
+				]);
+				expect((yield* space.page("recent", null, 10)).items.map((ask) => ask.id)).toEqual([
+					"kept-b",
+				]);
+				expect(
+					yield* exec(
+						stub(),
+						"SELECT status, closed_at AS closedAt, revision FROM asks WHERE id = 'kept-b'",
+					),
+				).toEqual([{ status: "closed", closedAt: T(2), revision: 3 }]);
 			}),
 	);
 

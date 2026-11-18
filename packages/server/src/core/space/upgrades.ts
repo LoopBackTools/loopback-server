@@ -36,6 +36,21 @@ export const upgradeArguments = (
 	}
 };
 
+/**
+ * Closes in storage every briefing a space kept open, as closed when it was last updated. Revision 4
+ * reads a briefing as a closed review at its `updatedAt` (`upgradeAsk`), and lists open and closed
+ * asks by what their rows say, their place in the inbox's order (`state` and `sort_at`) included, so
+ * the row says so too: the lists then agree with a read, and a briefing open at the deploy is listed
+ * among the closed. Run once, as a migration; the row keeps the revision that wrote it, so it is
+ * still read as one.
+ */
+export const CLOSE_ASKS_READ_AS_CLOSED = `
+	UPDATE asks
+	SET status = 'closed', closed_at = updated_at, state = 1,
+		sort_at = CAST(ROUND((julianday(updated_at) - 2440587.5) * 86400000) AS INTEGER)
+	WHERE kind = 'briefing' AND status != 'closed'
+`;
+
 /** The revision whose Workers know `AskChanged`: the first with versions. */
 const VERSIONS = 4;
 

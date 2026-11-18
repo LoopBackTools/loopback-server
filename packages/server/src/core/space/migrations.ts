@@ -1,6 +1,7 @@
 import { SqliteMigrator } from "@effect/sql-sqlite-do";
 import { Effect } from "effect";
 import { SqlClient, Migrator } from "effect/sql";
+import { CLOSE_ASKS_READ_AS_CLOSED } from "./upgrades.ts";
 
 /**
  * Gives every review kept without content a note saying so. A space still on older code, reached
@@ -184,6 +185,12 @@ export const migrations = SqliteMigrator.layer({
 			yield* sql`ALTER TABLE asks ADD COLUMN version INTEGER NOT NULL DEFAULT 1`;
 			// What the agent can't carry on with until the person answers, when it said.
 			yield* sql`ALTER TABLE asks ADD COLUMN blocking TEXT`;
+		}),
+		"0013_close_asks_read_as_closed": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// Asks of a kind revision 4 reads as closed, whatever their rows say, are closed in storage
+			// too, so every list agrees with a read of them.
+			yield* sql.unsafe(CLOSE_ASKS_READ_AS_CLOSED);
 		}),
 	}),
 });
