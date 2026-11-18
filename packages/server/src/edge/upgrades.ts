@@ -1,0 +1,39 @@
+import { type AskPage, positionOf, REVISION_HEADER } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
+
+/**
+ * What a caller on an older revision sends and reads, served in that revision's shapes
+ * (docs/versioned-messages.md, rule 3). The core speaks the current revision only; a request is
+ * upgraded on its way in and an answer downgraded on its way out, here.
+ */
+
+/** The revision a request names in `Loopback-Revision`; the current one when it names none. */
+export const revisionOf = (request: Request): number => {
+	const named = Number(request.headers.get(REVISION_HEADER));
+	return Number.isInteger(named) && named > 0 ? named : REVISION;
+};
+
+/** The revision from which `before` is a cursor and `nextBefore` one: before it, each is a date. */
+const CURSOR_REVISION = 4;
+
+/**
+ * A history page's `before` as the core reads it. Up to revision 3 it is a date, "only asks closed
+ * before this moment", which is the cursor `<ms>_`; from revision 4 it is the cursor as sent. A date
+ * that is not one is left as sent, and the core refuses it.
+ */
+export const historyBefore = (before: string | undefined, revision: number): string | undefined => {
+	if (before === undefined || revision >= CURSOR_REVISION) return before;
+	const at = Date.parse(before);
+	return Number.isNaN(at) ? before : `${at}_`;
+};
+
+/**
+ * A history page as a caller on `revision` reads it. Up to revision 3 its `nextBefore` is the date
+ * its next page starts before, which is its position's moment.
+ */
+export const historyPage = (page: AskPage, revision: number): AskPage => {
+	if (revision >= CURSOR_REVISION || page.nextBefore === undefined) return page;
+	const position = positionOf(page.nextBefore);
+	if (position === undefined) return page;
+	return { ...page, nextBefore: new Date(position.at).toISOString() };
+};

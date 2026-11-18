@@ -12,6 +12,7 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { Effect, Schema } from "effect";
 import { Context } from "hono";
+import { AskPage as AskPageR3 } from "../../../contract/src/generated/schemas.r3.gen.ts";
 import { describe, expect, it } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import { handlersFor } from "../../src/edge/handlers.ts";
@@ -103,6 +104,43 @@ describe("the API", () => {
 			await api(`/asks?limit=2&before=${encodeURIComponent(page.nextBefore ?? "")}`)
 		).json();
 		expect(next.items.map((item) => item.id)).not.toContain(page.items[0]?.id);
+	});
+
+	it("serves a revision 3 caller's history in revision 3's shapes", async () => {
+		const closed: string[] = [];
+		for (const text of ["Old one?", "Old two?", "Old three?"]) {
+			const id = await question(text);
+			await reply(id, { outcome: "dismissed" });
+			closed.unshift(id);
+			await new Promise((resolve) => setTimeout(resolve, 5));
+		}
+		const asOf = { headers: { [REVISION_HEADER]: "3" } };
+		const now = encodeURIComponent(new Date().toISOString());
+		const answer = await api(`/asks?limit=2&before=${now}`, asOf);
+		expect(answer.status).toBe(200);
+		const page = Schema.decodeUnknownSync(AskPageR3)(await answer.json());
+		expect(page.items.map((item) => item.id)).toEqual(closed.slice(0, 2));
+		// A date, as revision 3 wrote it, and not a cursor.
+		expect(new Date(page.nextBefore ?? "").toISOString()).toBe(page.nextBefore);
+		const next = await api(
+			`/asks?limit=2&before=${encodeURIComponent(page.nextBefore ?? "")}`,
+			asOf,
+		);
+		expect(next.status).toBe(200);
+		const rest: { items: Ask[] } = await next.json();
+		expect(rest.items[0]?.id).toBe(closed[2]);
+	});
+
+	it("reads a current caller's cursor as it is", async () => {
+		for (const text of ["Cursor one?", "Cursor two?", "Cursor three?"]) {
+			await reply(await question(text), { outcome: "dismissed" });
+		}
+		const answer = await api("/asks?limit=2", {
+			headers: { [REVISION_HEADER]: String(Read.REVISION) },
+		});
+		expect(answer.status).toBe(200);
+		const page: { nextBefore?: string } = await answer.json();
+		expect(page.nextBefore).toMatch(/^\d+_.+$/);
 	});
 
 	it("serves the document as built: the contract's, naming the server's release", async () => {

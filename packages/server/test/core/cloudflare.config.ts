@@ -20,6 +20,10 @@ export default defineConfig({
 			// The core as dispatch reaches it: its default export, which takes no entrypoint.
 			CORE_DEFAULT: bindings.worker({ worker: name }),
 		},
-		exports: { Space: exports.durableObject({ storage: "sqlite" }) },
+		exports: {
+			Space: exports.durableObject({ storage: "sqlite" }),
+			// The same space with its SQL metered.
+			MeteredSpace: exports.durableObject({ storage: "sqlite" }),
+		},
 	},
 });

@@ -43,7 +43,17 @@ describe("the inbox", () => {
 		expect(state.recent.map((item) => item.id)).toEqual(["new"]);
 	});
 
-	it("keeps only the most recent closed asks", () => {
+	it("keeps where each list carries on from the snapshot", () => {
+		const state = applyEvent(initialInbox, {
+			type: "snapshot",
+			snapshot: { open: [], recent: [], nextOpen: "5_a", nextRecent: "4_b" },
+		});
+		expect(state.more).toEqual({ open: "5_a", recent: "4_b" });
+		const ended = applyEvent(state, { type: "snapshot", snapshot: { open: [], recent: [] } });
+		expect(ended.more).toEqual({});
+	});
+
+	it("keeps every closed ask it hears of", () => {
 		let state = applyEvent(initialInbox, { type: "snapshot", snapshot: { open: [], recent: [] } });
 		for (let index = 0; index <= RECENT_LIMIT; index += 1) {
 			state = applyEvent(state, {
@@ -51,7 +61,7 @@ describe("the inbox", () => {
 				ask: ask(`c${index}`, "2026-01-01", "closed"),
 			});
 		}
-		expect(state.recent).toHaveLength(RECENT_LIMIT);
+		expect(state.recent).toHaveLength(RECENT_LIMIT + 1);
 		expect(state.recent[0]?.id).toBe(`c${RECENT_LIMIT}`);
 	});
 

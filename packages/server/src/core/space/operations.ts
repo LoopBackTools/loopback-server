@@ -2,7 +2,6 @@ import {
 	type Actor,
 	type AgentEntry,
 	type Ask,
-	type AskPage,
 	type Block,
 	type BriefingAnswerInput,
 	type BriefingInput,
@@ -10,8 +9,10 @@ import {
 	answerEntries,
 	answersProblem,
 	type FollowUpInput,
+	cursorOf,
 	foldBriefing,
 	type ImageType,
+	type Position,
 	type QuestionInput,
 	type Reply,
 	type ReviewInput,
@@ -53,11 +54,9 @@ import {
 	type PollIntervals,
 	pollEvery,
 } from "../domain/polling.ts";
+import { askPosition, type List, PAGE_SIZE, type Paged } from "../domain/pages.ts";
 import { Host } from "./services.ts";
 import { AskStore, TicketStore, UploadStore } from "./store.ts";
-
-/** How many closed asks a snapshot carries. */
-export const RECENT_LIMIT = 50;
 
 /** How long an upload ticket stays usable. */
 export const UPLOAD_TTL_MS = 15 * 60 * 1000;
@@ -755,26 +754,37 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 
 export const get = (askId: string) => Effect.flatMap(findAsk(askId), view);
 
-/** Every open ask and the most recently closed. */
-export const snapshot = Effect.gen(function* () {
-	const store = yield* AskStore;
-	const current: Snapshot = {
-		open: yield* views(yield* store.open),
-		recent: yield* views((yield* store.closed(undefined, RECENT_LIMIT)).records),
-	};
-	return current;
-});
-
-/** A page of closed asks, newest first. */
-export const history = Effect.fn("Space.history")(function* (
-	before: string | undefined,
+/** A page of a list, newest first: the asks that come before `before`, or the newest when null. */
+export const page = Effect.fn("Space.page")(function* (
+	list: List,
+	before: Position | null,
 	limit: number,
 ) {
 	const store = yield* AskStore;
-	const { records, nextBefore } = yield* store.closed(before, limit);
-	const items = yield* views(records);
-	const page: AskPage = { items, ...(nextBefore === null ? {} : { nextBefore }) };
-	return page;
+	const { items, more } = yield* store.page(list, before, limit);
+	const asks: Paged<Ask> = { items: yield* views(items), more };
+	return asks;
+});
+
+/** Where a list carries on after `paged`, as a cursor; absent at its end. */
+const cursorAfter = (paged: Paged<Ask>, list: List) => {
+	const last = paged.items.at(-1);
+	return paged.more && last !== undefined ? cursorOf(askPosition(last, list)) : undefined;
+};
+
+/** What an inbox starts from: the newest open asks and the most recently closed, and where each list carries on. */
+export const snapshot = Effect.gen(function* () {
+	const opened = yield* page("open", null, PAGE_SIZE);
+	const recent = yield* page("recent", null, PAGE_SIZE);
+	const nextOpen = cursorAfter(opened, "open");
+	const nextRecent = cursorAfter(recent, "recent");
+	const current: Snapshot = {
+		open: [...opened.items],
+		recent: [...recent.items],
+		...(nextOpen === undefined ? {} : { nextOpen }),
+		...(nextRecent === undefined ? {} : { nextRecent }),
+	};
+	return current;
 });
 
 /** Issues a single-use ticket to upload one image. */
@@ -904,7 +914,7 @@ export const operations = {
 	reply,
 	get,
 	snapshot: () => snapshot,
-	history,
+	page,
 	createUpload,
 	claimUpload,
 	completeUpload,

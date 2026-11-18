@@ -11,6 +11,7 @@ import {
 	RESTART_REASON,
 	spaceClient,
 } from "../../src/core/space/rpc.ts";
+import { askPosition } from "../../src/core/domain/pages.ts";
 import { caller } from "./caller.ts";
 
 /**
@@ -345,10 +346,15 @@ describe("a space's stored asks", () => {
 				}
 				const [third, second, first] = closed;
 				yield* exec(stub(), "UPDATE asks SET prompt = '{}' WHERE id = ?", second);
-				const page = yield* space.history(undefined, 2);
+				const page = yield* space.page("recent", null, 2);
 				expect(page.items.map((ask) => ask.id)).toEqual([third]);
-				expect(page.nextBefore).toBeDefined();
-				const rest = yield* space.history(page.nextBefore, 2);
+				expect(page.more).toBe(true);
+				const last = page.items.at(-1);
+				const rest = yield* space.page(
+					"recent",
+					last === undefined ? null : askPosition(last, "recent"),
+					2,
+				);
 				expect(rest.items.map((ask) => ask.id)).toEqual([first]);
 			}),
 		COLD_START,

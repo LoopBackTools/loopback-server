@@ -88,7 +88,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	}
 
 	Asks_list(caller: Caller, input: Parameters<InboxOperations["Asks_list"]>[1]) {
-		return run(this.env, inbox.history(caller, input.before, input.limit));
+		return run(this.env, inbox.history(caller, input.before, input.open, input.limit));
 	}
 
 	Asks_read(caller: Caller, input: Parameters<InboxOperations["Asks_read"]>[1]) {

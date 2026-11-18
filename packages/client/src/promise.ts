@@ -21,6 +21,7 @@ export interface LoopbackPromiseClient {
 	readonly snapshot: () => Promise<Snapshot>;
 	readonly ask: (id: string) => Promise<Ask>;
 	readonly history: (page?: {
+		readonly open?: boolean;
 		readonly before?: string;
 		readonly limit?: number;
 	}) => Promise<AskPage>;

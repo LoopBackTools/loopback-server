@@ -1,0 +1,234 @@
+import type { QuestionInput } from "@loopbacktools/contract";
+import { describe, expect, it } from "@effect/vitest";
+import { runInDurableObject } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
+import { Effect } from "effect";
+import { askPosition, mergeNewest } from "../../src/core/domain/pages.ts";
+import { spaceClient } from "../../src/core/space/rpc.ts";
+import { BACKFILL_INBOX_ORDER } from "../../src/core/space/migrations.ts";
+import { core } from "./binding.ts";
+import { callerFor, caller } from "./caller.ts";
+import { populate, rowsDuring } from "./meter.ts";
+
+const OWNER = { id: "owner" };
+
+const question = (
+	text: string,
+): { actor: typeof OWNER; kind: "question"; input: QuestionInput } => ({
+	actor: OWNER,
+	kind: "question",
+	input: { question: text, options: [{ label: "Yes" }, { label: "No" }], project: "pages" },
+});
+
+const freshSpace = () => {
+	const stub = exports.Space.get(exports.Space.idFromName(crypto.randomUUID()));
+	return { stub, space: spaceClient(() => stub, caller) };
+};
+
+const freshMetered = () => {
+	const stub = exports.MeteredSpace.get(exports.MeteredSpace.idFromName(crypto.randomUUID()));
+	return { stub, space: spaceClient(() => stub, caller) };
+};
+
+describe("merging pages", () => {
+	it("merges sources newest first, ties broken by id, each ask once", () => {
+		const at = (id: string, ms: number) => ({ id, ms });
+		const merged = mergeNewest(
+			[
+				{ items: [at("b", 5), at("a", 5)], more: true },
+				{ items: [at("c", 5), at("b", 5)], more: false },
+			],
+			(x) => ({ at: x.ms, id: x.id }),
+			(x) => x.id,
+			2,
+		);
+		expect(merged.items.map((x) => x.id)).toEqual(["c", "b"]);
+		expect(merged.next).toEqual({ at: 5, id: "b" });
+	});
+
+	it("ends where nothing is left in any source", () => {
+		const merged = mergeNewest(
+			[
+				{ items: [{ id: "b", ms: 2 }], more: false },
+				{ items: [{ id: "a", ms: 1 }], more: false },
+			],
+			(x) => ({ at: x.ms, id: x.id }),
+			(x) => x.id,
+			2,
+		);
+		expect(merged.items.map((x) => x.id)).toEqual(["b", "a"]);
+		expect(merged.next).toBeNull();
+	});
+
+	it("leaves out what is older than where a source that has more stopped", () => {
+		// "a" has more past its last item at 9: anything of "b" older than 9 might come after those.
+		const merged = mergeNewest(
+			[
+				{
+					items: [
+						{ id: "x", ms: 10 },
+						{ id: "y", ms: 9 },
+					],
+					more: true,
+				},
+				{ items: [{ id: "z", ms: 3 }], more: false },
+			],
+			(x) => ({ at: x.ms, id: x.id }),
+			(x) => x.id,
+			5,
+		);
+		expect(merged.items.map((x) => x.id)).toEqual(["x", "y"]);
+		expect(merged.next).toEqual({ at: 9, id: "y" });
+	});
+});
+
+describe("the inbox's order", () => {
+	it.live("orders an old row by when it closed", () =>
+		Effect.gen(function* () {
+			const { stub } = freshSpace();
+			const row = yield* Effect.promise(() =>
+				runInDurableObject(stub, (_, state) => {
+					const sql = state.storage.sql;
+					sql.exec(
+						`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, closed_at)
+						 VALUES ('old', 'question', 'k', 'closed', '{}', '2026-01-01T00:00:00.000Z',
+							'2026-01-02T03:04:05.678Z', '2026-01-02T03:04:05.678Z')`,
+					);
+					sql.exec("UPDATE asks SET state = 0, sort_at = 0");
+					sql.exec(BACKFILL_INBOX_ORDER);
+					return sql.exec("SELECT state, sort_at FROM asks WHERE id = 'old'").one();
+				}),
+			);
+			expect(row).toEqual({ state: 1, sort_at: Date.parse("2026-01-02T03:04:05.678Z") });
+		}),
+	);
+
+	it.live("pages closed asks tied on one millisecond without skipping one", () =>
+		Effect.gen(function* () {
+			const { stub, space } = freshSpace();
+			const ids: string[] = [];
+			for (const text of ["One?", "Two?", "Three?"]) {
+				const ask = yield* space.open(question(text));
+				yield* space.reply(ask.id, { outcome: "dismissed" }, OWNER);
+				ids.push(ask.id);
+			}
+			const tied = "2026-03-04T05:06:07.008Z";
+			yield* Effect.promise(() =>
+				runInDurableObject(stub, (_, state) =>
+					state.storage.sql.exec(
+						"UPDATE asks SET closed_at = ?, sort_at = ?",
+						tied,
+						Date.parse(tied),
+					),
+				),
+			);
+			const first = yield* space.page("recent", null, 2);
+			expect(first.more).toBe(true);
+			const second = yield* space.page("recent", askPosition(first.items[1]!, "recent"), 2);
+			expect(second.more).toBe(false);
+			expect([...first.items, ...second.items].map((ask) => ask.id).toSorted()).toEqual(
+				ids.toSorted(),
+			);
+		}),
+	);
+
+	it.live("pages open asks newest created first, apart from the closed", () =>
+		Effect.gen(function* () {
+			const { space } = freshSpace();
+			const open: string[] = [];
+			for (const text of ["One?", "Two?", "Three?"]) {
+				open.unshift((yield* space.open(question(text))).id);
+				yield* Effect.sleep("5 millis");
+			}
+			const closing = yield* space.open(question("Closing?"));
+			yield* space.reply(closing.id, { outcome: "dismissed" }, OWNER);
+			const first = yield* space.page("open", null, 2);
+			expect(first.items.map((ask) => ask.id)).toEqual(open.slice(0, 2));
+			expect(first.more).toBe(true);
+			const second = yield* space.page("open", askPosition(first.items[1]!, "open"), 2);
+			expect(second.items.map((ask) => ask.id)).toEqual(open.slice(2));
+			expect(second.more).toBe(false);
+		}),
+	);
+});
+
+describe("the inbox's first page", () => {
+	it("starts an inbox from fifty open and fifty closed asks, and says where each carries on", async () => {
+		const callerIn = callerFor("pages", crypto.randomUUID());
+		const stub = exports.Space.get(exports.Space.idFromName(callerIn.space));
+		// Sixty of each, then read as an inbox does.
+		await runInDurableObject(stub, (_, state) => {
+			state.storage.transactionSync(() => {
+				for (let index = 0; index < 120; index += 1) {
+					const closed = index < 60;
+					const at = new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString();
+					state.storage.sql.exec(
+						`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, closed_at,
+							revision, state, sort_at)
+						 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, 4, ?, ?)`,
+						`ask-${String(index).padStart(3, "0")}`,
+						`key-${index}`,
+						closed ? "closed" : "awaiting_human",
+						JSON.stringify({ question: "Which?", options: [{ label: "A" }], multiple: false }),
+						at,
+						at,
+						closed ? at : null,
+						closed ? 1 : 0,
+						Date.parse(at),
+					);
+				}
+			});
+		});
+		const snapshot = await core().Snapshots_read(callerIn, {});
+		expect(snapshot.body.open).toHaveLength(50);
+		expect(snapshot.body.recent).toHaveLength(50);
+		expect(snapshot.body.nextOpen).toBeDefined();
+		expect(snapshot.body.nextRecent).toBeDefined();
+		const rest = await core().Asks_list(callerIn, {
+			open: true,
+			before: snapshot.body.nextOpen ?? "",
+		});
+		expect(rest.status).toBe(200);
+		if (rest.status !== 200) return;
+		expect(rest.body.items).toHaveLength(10);
+		expect(rest.body.nextBefore).toBeUndefined();
+		const closed = await core().Asks_list(callerIn, {
+			before: snapshot.body.nextRecent ?? "",
+		});
+		expect(closed.status === 200 && closed.body.items).toHaveLength(10);
+	});
+
+	it("refuses a cursor it didn't write", async () => {
+		const refused = await core().Asks_list(callerFor("pages"), { before: "yesterday" });
+		expect(refused).toEqual({
+			status: 422,
+			body: { code: "asks.cursor_invalid", message: expect.any(String) },
+		});
+	});
+});
+
+describe("what a page reads", () => {
+	it("reads one row past the page whatever the store holds", async () => {
+		const { stub, space } = freshMetered();
+		await populate(stub, { open: 0, closed: 1_000 });
+		const { lines } = await rowsDuring(stub, () =>
+			Effect.runPromise(space.page("recent", null, 50)),
+		);
+		const scan = lines.filter((line) => /FROM asks/.test(line.sql));
+		expect(scan.length).toBeGreaterThan(0);
+		expect(scan.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(51);
+	});
+
+	it("reads the same of a store ten times the size", async () => {
+		const { stub, space } = freshMetered();
+		await populate(stub, { open: 1_000, closed: 5_000 });
+		const open = await rowsDuring(stub, () => Effect.runPromise(space.page("open", null, 50)));
+		const more = await rowsDuring(stub, () =>
+			Effect.runPromise(space.page("recent", { at: Date.now(), id: "" }, 50)),
+		);
+		for (const { lines } of [open, more]) {
+			const scan = lines.filter((line) => /FROM asks/.test(line.sql));
+			expect(scan.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(51);
+		}
+	});
+});

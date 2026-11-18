@@ -298,3 +298,17 @@ describe("how agents sign in", () => {
 		expect(await client.agentSignIn()).toBe("token");
 	});
 });
+
+describe("paging", () => {
+	it("asks for a page of open asks after a cursor", async () => {
+		const { fetch, calls } = recording({
+			[`GET /api/v1/asks`]: () => Response.json({ items: [ask] }),
+		});
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+		const page = await client.history({ open: true, before: "5_a" });
+		expect(page.items.map((item) => item.id)).toEqual(["ask-1"]);
+		expect(calls.map((call) => call.url)).toEqual([
+			"https://lb.test/api/v1/asks?open=true&before=5_a",
+		]);
+	});
+});

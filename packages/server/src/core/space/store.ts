@@ -4,6 +4,7 @@ import type {
 	BriefingPrompt,
 	Entry,
 	ImageType,
+	Position,
 	QuestionPrompt,
 	ReviewPrompt,
 } from "@loopbacktools/contract";
@@ -11,6 +12,7 @@ import * as Contract from "@loopbacktools/contract/schema";
 import { Context, Effect, Layer, Option, Result, type Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { AskRecord, EntryRecord } from "../domain/ask.ts";
+import type { List, Paged } from "../domain/pages.ts";
 import { read } from "./read.ts";
 
 const { REVISION } = Contract;
@@ -103,12 +105,6 @@ const entryOf = (row: EntryRow): Result.Result<EntryRecord, string> =>
 				deliveredAt: row.deliveredAt,
 			}));
 
-/** A page of closed asks, and where the next one starts. */
-export interface ClosedPage {
-	readonly records: AskRecord[];
-	readonly nextBefore: string | null;
-}
-
 /**
  * Persistence for asks and their threads. Storage failing is a defect, not an error to handle.
  *
@@ -176,10 +172,16 @@ export class AskStore extends Context.Service<
 		 * to the agent.
 		 */
 		readonly takeBack: (call: string, since: string) => Effect.Effect<void>;
-		/** Every open ask, newest first. */
-		readonly open: Effect.Effect<AskRecord[]>;
-		/** Up to `limit` closed asks, newest first, closed before `before` when given. */
-		readonly closed: (before: string | undefined, limit: number) => Effect.Effect<ClosedPage>;
+		/**
+		 * Up to `limit` asks of a list, newest first: the open ones by when they were created, the
+		 * closed ones by when they closed. Starts before the position `before` names, or at the newest
+		 * when null. It reads one row past the page, which says whether the list carries on.
+		 */
+		readonly page: (
+			list: List,
+			before: Position | null,
+			limit: number,
+		) => Effect.Effect<Paged<AskRecord>>;
 		/** Records that an agent stopped following the reply to its turn `afterSeq`. */
 		readonly cancelTask: (askId: string, afterSeq: number, at: string) => Effect.Effect<void>;
 		readonly taskCancelledAt: (
@@ -282,6 +284,10 @@ export class AskStore extends Context.Service<
 						last_waited_at: record.lastWaitedAt,
 						followed_until: record.followedUntil,
 						revision: REVISION,
+						state: record.status === "closed" ? 1 : 0,
+						sort_at: Date.parse(
+							record.status === "closed" ? (record.closedAt ?? record.updatedAt) : record.createdAt,
+						),
 					})}`.pipe(Effect.asVoid, Effect.orDie),
 
 				setStatus: (id, status, at) =>
@@ -290,6 +296,12 @@ export class AskStore extends Context.Service<
 						SET status = ${status},
 							updated_at = ${at},
 							closed_at = ${status === "closed" ? at : null},
+							state = ${status === "closed" ? 1 : 0},
+							sort_at = ${
+								status === "closed"
+									? Date.parse(at)
+									: sql`CAST(ROUND((julianday(created_at) - 2440587.5) * 86400000) AS INTEGER)`
+							},
 							revision = MAX(revision, ${REVISION})
 						WHERE id = ${id}
 					`.pipe(Effect.asVoid, Effect.orDie),
@@ -423,34 +435,36 @@ export class AskStore extends Context.Service<
 						WHERE delivered_to = ${call} AND delivered_at >= ${since}
 					`.pipe(Effect.asVoid, Effect.orDie),
 
-				open: asks(sql<AskRow>`
-					SELECT ${columns} FROM asks
-					WHERE status != 'closed' AND revision <= ${REVISION}
-					ORDER BY created_at DESC
-				`),
-
-				// One row past the page says whether there is another, counted before any is left out.
-				closed: (before, limit) =>
-					(before === undefined
-						? sql<AskRow>`
-								SELECT ${columns} FROM asks
-								WHERE status = 'closed' AND revision <= ${REVISION}
-								ORDER BY closed_at DESC LIMIT ${limit + 1}
-							`
-						: sql<AskRow>`
-								SELECT ${columns} FROM asks
-								WHERE status = 'closed' AND revision <= ${REVISION} AND closed_at < ${before}
-								ORDER BY closed_at DESC LIMIT ${limit + 1}
-							`
-					).pipe(
-						Effect.orDie,
-						Effect.flatMap((rows) =>
-							Effect.map(readable(rows.slice(0, limit)), (records) => ({
-								records,
-								nextBefore: rows.length > limit ? (rows[limit - 1]?.closedAt ?? null) : null,
-							})),
-						),
-					),
+				// One row past the page says whether there is another, counted before any is left out. A page
+				// whose every ask can't be read carries on from where it stopped, so it never ends the list.
+				page: (list, before, limit) => {
+					const state = list === "open" ? 0 : 1;
+					const from = (position: Position | null) =>
+						position ?? { at: Number.MAX_SAFE_INTEGER, id: "" };
+					const scan = (position: Position | null): Effect.Effect<Paged<AskRecord>> => {
+						const { at, id } = from(position);
+						return sql<AskRow & { readonly sortAt: number }>`
+							SELECT ${columns}, sort_at AS sortAt FROM asks
+							WHERE state = ${state} AND (sort_at, id) < (${at}, ${id}) AND revision <= ${REVISION}
+							ORDER BY sort_at DESC, id DESC LIMIT ${limit + 1}
+						`.pipe(
+							Effect.orDie,
+							Effect.flatMap(
+								Effect.fnUntraced(function* (rows) {
+									const more = rows.length > limit;
+									const taken = rows.slice(0, limit);
+									const items = yield* readable(taken);
+									const last = taken.at(-1);
+									if (items.length === 0 && more && last !== undefined) {
+										return yield* scan({ at: last.sortAt, id: last.id });
+									}
+									return { items, more };
+								}),
+							),
+						);
+					};
+					return scan(before);
+				},
 
 				cancelTask: (askId, afterSeq, at) =>
 					sql`

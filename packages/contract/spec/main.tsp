@@ -548,18 +548,34 @@ model AgentReply {
 	message: string;
 }
 
-/** Open asks, newest first, and the most recently closed. */
+/**
+ * The newest open asks and the most recently closed, fifty of each, and where each list carries on.
+ * A cursor reads `<at>_<id>`: `at` is when the ask was created (open) or closed (closed), in ms
+ * since the epoch, then its id; `<at>_` alone means "before this moment".
+ */
 model Snapshot {
 	open: Ask[];
 	recent: Ask[];
+
+	/** Pass as `before`, with `open=true`, for the open asks past these. Absent at the end. */
+	@added(Revisions.r4)
+	nextOpen?: string;
+
+	/** Pass as `before` for the closed asks past these. Absent at the end. */
+	@added(Revisions.r4)
+	nextRecent?: string;
 }
 
-/** A page of closed asks, newest first. */
+/** A page of asks, newest first. */
 model AskPage {
 	items: Ask[];
 
-	/** Pass as `before` for the next page. Absent on the last page. */
-	nextBefore?: utcDateTime;
+	/**
+	 * Pass as `before` for the next page. Absent on the last page. Up to revision 3 it is the date
+	 * the next page starts before; from revision 4 it is a cursor, as a snapshot's.
+	 */
+	@typeChangedFrom(Revisions.r4, utcDateTime)
+	nextBefore?: string;
 }
 
 /**
@@ -686,13 +702,25 @@ interface Snapshots {
 @route("/asks")
 @useAuth(BearerAuth)
 interface Asks {
-	/** Closed asks, newest first, for paging back through history. */
-	@get list(
-		/** Only asks closed before this moment. */
-		@query before?: utcDateTime,
+	/**
+	 * Closed asks, most recently closed first, for paging back through history; with `open=true`,
+	 * open asks, newest created first. Refused with 422 and the code `asks.cursor_invalid` when
+	 * `before` is not a cursor this API wrote.
+	 */
+	@get
+	@returnTypeChangedFrom(Revisions.r4, AskPage | Unauthorized)
+	list(
+		/**
+		 * Only asks before this position: a cursor from a snapshot or a page. Up to revision 3, a
+		 * moment: only asks closed before it.
+		 */
+		@typeChangedFrom(Revisions.r4, utcDateTime) @query before?: string,
+
+		/** Page through the open asks instead of the closed. */
+		@added(Revisions.r4) @query open?: boolean,
 
 		@query @minValue(1) @maxValue(100) limit?: int32,
-	): AskPage | Unauthorized;
+	): AskPage | Unprocessable | Unauthorized;
 
 	@get read(@path id: string): Ask | NotFound | Unauthorized;
 

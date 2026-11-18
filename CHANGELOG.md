@@ -24,6 +24,15 @@ The three packages share one version.
 - A caller and an edge's `Access` carry `role`. The token gate makes every named token an `owner`;
   the JWT gate reads a `role` claim (`roleClaim`, a comma list, the highest counts) and otherwise
   makes the caller a `member`.
+- Every inbox list pages by position, `(at, id)`, from one index (`asks_inbox`): a snapshot carries
+  the newest fifty open and fifty closed asks and `nextOpen` and `nextRecent`, where each list
+  carries on; `GET /asks` takes a cursor as `before` (`nextBefore` is one) and `open=true` for the
+  open list, and refuses a cursor it did not write with 422 `asks.cursor_invalid`. A page reads one
+  row past itself, and asks tied on a millisecond are never skipped. A caller naming revision 1 to 3
+  in `Loopback-Revision` still sends and reads `before` and `nextBefore` as dates, which the edge
+  converts (`src/edge/upgrades.ts`).
+- The client's `InboxState` gains `more`, the cursors of the lists the snapshot left off, and
+  `history` takes `open`; the inbox keeps every closed ask it hears of instead of trimming to fifty.
 
 ### Contract revision 3
 

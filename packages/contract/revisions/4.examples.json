@@ -65,5 +65,131 @@
 				"canDecide": true
 			}
 		}
+	],
+	"Snapshot": [
+		{
+			"open": [
+				{
+					"kind": "question",
+					"id": "ask_q2",
+					"status": "awaiting_human",
+					"waiting": true,
+					"project": "loopback",
+					"client": "claude-code",
+					"raisedBy": {
+						"id": "user_1",
+						"name": "Ada"
+					},
+					"prompt": {
+						"question": "Which database should the cache use?",
+						"options": [
+							{
+								"label": "KV",
+								"description": "Eventually consistent, cheap reads."
+							},
+							{
+								"label": "D1"
+							}
+						],
+						"multiple": false,
+						"context": "Reads outnumber writes a hundred to one."
+					},
+					"thread": [
+						{
+							"author": "human",
+							"reply": {
+								"outcome": "follow_up",
+								"question": "How big is it?"
+							},
+							"by": {
+								"id": "user_2",
+								"name": "Bea"
+							},
+							"at": "2026-10-30T09:01:00.000Z"
+						},
+						{
+							"author": "agent",
+							"answer": "About 2 GB.",
+							"at": "2026-10-30T09:02:00.000Z"
+						}
+					],
+					"createdAt": "2026-10-30T09:00:00.000Z",
+					"updatedAt": "2026-10-30T09:02:00.000Z",
+					"owner": "user_1",
+					"audience": {
+						"workspace": false,
+						"groups": [
+							"group_1"
+						],
+						"canDecide": true
+					}
+				}
+			],
+			"recent": [],
+			"nextOpen": "1767262800000_ask_q2",
+			"nextRecent": "1767262700000_ask_q1"
+		}
+	],
+	"AskPage": [
+		{
+			"items": [
+				{
+					"kind": "question",
+					"id": "ask_q2",
+					"status": "awaiting_human",
+					"waiting": true,
+					"project": "loopback",
+					"client": "claude-code",
+					"raisedBy": {
+						"id": "user_1",
+						"name": "Ada"
+					},
+					"prompt": {
+						"question": "Which database should the cache use?",
+						"options": [
+							{
+								"label": "KV",
+								"description": "Eventually consistent, cheap reads."
+							},
+							{
+								"label": "D1"
+							}
+						],
+						"multiple": false,
+						"context": "Reads outnumber writes a hundred to one."
+					},
+					"thread": [
+						{
+							"author": "human",
+							"reply": {
+								"outcome": "follow_up",
+								"question": "How big is it?"
+							},
+							"by": {
+								"id": "user_2",
+								"name": "Bea"
+							},
+							"at": "2026-10-30T09:01:00.000Z"
+						},
+						{
+							"author": "agent",
+							"answer": "About 2 GB.",
+							"at": "2026-10-30T09:02:00.000Z"
+						}
+					],
+					"createdAt": "2026-10-30T09:00:00.000Z",
+					"updatedAt": "2026-10-30T09:02:00.000Z",
+					"owner": "user_1",
+					"audience": {
+						"workspace": false,
+						"groups": [
+							"group_1"
+						],
+						"canDecide": true
+					}
+				}
+			],
+			"nextBefore": "1767262800000_ask_q2"
+		}
 	]
 }

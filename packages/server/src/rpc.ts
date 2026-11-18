@@ -134,8 +134,8 @@ export interface InboxOperations {
 	Snapshots_read(caller: Caller, input: Record<string, never>): Promise<Answer<200, Snapshot>>;
 	Asks_list(
 		caller: Caller,
-		input: { readonly before?: string; readonly limit?: number },
-	): Promise<Answer<200, AskPage>>;
+		input: { readonly before?: string; readonly open?: boolean; readonly limit?: number },
+	): Promise<Answer<200, AskPage> | Refusal<422>>;
 	Asks_read(
 		caller: Caller,
 		input: { readonly id: string },

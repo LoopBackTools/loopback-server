@@ -42,7 +42,11 @@ const taking = {
 	reply: Schema.Tuple([Id, Contract.Reply, Contract.Actor]),
 	get: Schema.Tuple([Id]),
 	snapshot: Schema.Tuple([]),
-	history: Schema.Tuple([Schema.UndefinedOr(Schema.String), Count]),
+	page: Schema.Tuple([
+		Schema.Literals(["open", "recent"]),
+		Schema.NullOr(Schema.Struct({ at: Schema.Int, id: Schema.String })),
+		Count,
+	]),
 	createUpload: Schema.Tuple([Contract.ImageType]),
 	claimUpload: Schema.Tuple([Schema.String, Schema.String]),
 	completeUpload: Schema.Tuple([Id, Count]),

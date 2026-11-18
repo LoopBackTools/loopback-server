@@ -1,6 +1,7 @@
 import type { Caller } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
+import { revisionOf } from "./upgrades.ts";
 import { makeMcp } from "./mcp/server.ts";
 import type {
 	Admit,
@@ -82,6 +83,7 @@ export const callFor = (
 	signal: request.signal,
 	expiresAt: admitted?.expiresAt ?? Number.POSITIVE_INFINITY,
 	requestId: scope.requestId,
+	revision: revisionOf(request),
 	inbox: deployment.inbox,
 	budgets: deployment.budgets,
 });

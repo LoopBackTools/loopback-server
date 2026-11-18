@@ -6,12 +6,14 @@ import type {
 	ReviewInput,
 	ServerEvent,
 } from "@loopbacktools/contract";
+import { positionOf } from "@loopbacktools/contract";
 import { describe, expect, it } from "@effect/vitest";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Cause, Effect, Exit } from "effect";
 import { REATTACH_WINDOW_MS } from "../../src/core/domain/ask.ts";
 import { AskNotFound } from "../../src/core/domain/errors.ts";
+import { askPosition } from "../../src/core/domain/pages.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
 import { spaceClient } from "../../src/core/space/rpc.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
@@ -292,7 +294,7 @@ describe("asks", () => {
 
 	// 101 round trips into the space, one at a time: a second warm, several on a cold, busy runner.
 	it.effect(
-		"serves the space however many asks are open",
+		"serves the space however many asks are open, a page at a time",
 		() =>
 			Effect.gen(function* () {
 				const { space } = fresh();
@@ -303,7 +305,17 @@ describe("asks", () => {
 						input: { question: `Question ${n}?`, project: "loopback" },
 					});
 				}
-				expect((yield* space.snapshot()).open).toHaveLength(101);
+				const first = yield* space.snapshot();
+				expect(first.open).toHaveLength(50);
+				const seen = new Set(first.open.map((ask) => ask.id));
+				let cursor = first.nextOpen === undefined ? null : positionOf(first.nextOpen);
+				while (cursor !== null && cursor !== undefined) {
+					const next = yield* space.page("open", cursor, 50);
+					for (const ask of next.items) seen.add(ask.id);
+					const last = next.items.at(-1);
+					cursor = next.more && last !== undefined ? askPosition(last, "open") : null;
+				}
+				expect(seen.size).toBe(101);
 			}),
 		30_000,
 	);

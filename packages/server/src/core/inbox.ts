@@ -1,7 +1,8 @@
-import type { Problem, Reply } from "@loopbacktools/contract";
+import { cursorOf, type Problem, positionOf, type Reply } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import { fileKey, Files } from "./files.ts";
 import type { Answer, Caller, FileAnswer, Refusal } from "../rpc.ts";
+import { askPosition, PAGE_SIZE } from "./domain/pages.ts";
 import { UPLOAD_MAX_BYTES } from "./space/operations.ts";
 import { Spaces } from "./spaces.ts";
 
@@ -11,9 +12,6 @@ import { Spaces } from "./spaces.ts";
  */
 
 export const problem = (code: string, message: string): Problem => ({ code, message });
-
-/** How many closed asks a history page holds when the caller does not say. */
-const DEFAULT_PAGE = 20;
 
 const answer = <Status extends number, Body>(status: Status, body: Body): Answer<Status, Body> => ({
 	status,
@@ -53,10 +51,29 @@ export const snapshot = (caller: Caller) =>
 		return answer(200, yield* space.snapshot());
 	});
 
-export const history = (caller: Caller, before: string | undefined, limit: number | undefined) =>
+/**
+ * A page of a list: the closed asks, or with `open` the open ones. The cursor is decoded once, here,
+ * and one this API did not write is refused.
+ */
+export const history = (
+	caller: Caller,
+	before: string | undefined,
+	open: boolean | undefined,
+	limit: number | undefined,
+) =>
 	Effect.gen(function* () {
+		const position = before === undefined ? null : positionOf(before);
+		if (position === undefined) {
+			return refusal(422, "asks.cursor_invalid", "That is not a cursor this API gave out.");
+		}
+		const list = open === true ? "open" : "recent";
 		const space = yield* spaceOf(caller);
-		return answer(200, yield* space.history(before, limit ?? DEFAULT_PAGE));
+		const { items, more } = yield* space.page(list, position, limit ?? PAGE_SIZE);
+		const last = items.at(-1);
+		return answer(200, {
+			items: [...items],
+			...(more && last !== undefined ? { nextBefore: cursorOf(askPosition(last, list)) } : {}),
+		});
 	});
 
 export const read = (caller: Caller, id: string) =>

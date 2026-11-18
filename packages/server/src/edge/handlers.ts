@@ -6,6 +6,7 @@ import type { Operations } from "./generated/app.gen.ts";
 import type { Access } from "./ports.ts";
 import { problem, Refused } from "./problems.ts";
 import { noCore } from "./run.ts";
+import { historyBefore, historyPage } from "./upgrades.ts";
 import { waitOn } from "./wait.ts";
 
 /** Where the gate opened a gated operation's call, which it always has. */
@@ -64,7 +65,15 @@ export const HANDLERS = {
 		};
 	},
 	Snapshots_read: async (call, input) => (await coreOf(call)).Snapshots_read(call.caller, input),
-	Asks_list: async (call, input) => (await coreOf(call)).Asks_list(call.caller, input),
+	Asks_list: async (call, input) => {
+		const before = historyBefore(input.before, call.revision);
+		const answer = await (
+			await coreOf(call)
+		).Asks_list(call.caller, { ...input, ...(before === undefined ? {} : { before }) });
+		return answer.status === 200
+			? { ...answer, body: historyPage(answer.body, call.revision) }
+			: answer;
+	},
 	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, input),
 	Asks_reply: async (call, input) => (await coreOf(call)).Asks_reply(call.caller, input),
 	Files_read: async (call, input) => (await coreOf(call)).Files_read(call.caller, input),

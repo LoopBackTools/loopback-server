@@ -142,7 +142,7 @@ const idempotent: ReadonlySet<OperationName> = new Set<OperationName>([
 	"cancelTask",
 	"get",
 	"snapshot",
-	"history",
+	"page",
 	"findUpload",
 ]);
 

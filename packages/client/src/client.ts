@@ -82,11 +82,16 @@ const urgency: Readonly<Record<Update, number>> = { none: 0, available: 1, requi
 
 export interface LoopbackApi {
 	readonly whoami: Effect.Effect<Whoami, ApiError>;
-	/** Every open ask and the most recently closed. */
+	/** The newest open asks and the most recently closed, and where each list carries on. */
 	readonly snapshot: Effect.Effect<Snapshot, ApiError>;
 	readonly ask: (id: string) => Effect.Effect<Ask, ApiError>;
-	/** Closed asks, newest first, before `before` when given. */
+	/**
+	 * A page of closed asks, most recently closed first, or with `open` of open asks, newest first;
+	 * after the cursor `before` when given (a snapshot's `nextOpen` or `nextRecent`, or a page's
+	 * `nextBefore`).
+	 */
 	readonly history: (page?: {
+		readonly open?: boolean;
 		readonly before?: string;
 		readonly limit?: number;
 	}) => Effect.Effect<AskPage, ApiError>;
@@ -261,6 +266,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		ask: (id) => read(Ask)(`/asks/${encodeURIComponent(id)}`),
 		history: (page = {}) => {
 			const query = new URLSearchParams();
+			if (page.open !== undefined) query.set("open", String(page.open));
 			if (page.before !== undefined) query.set("before", page.before);
 			if (page.limit !== undefined) query.set("limit", String(page.limit));
 			const search = query.size === 0 ? "" : `?${query}`;

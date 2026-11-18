@@ -17,6 +17,17 @@ export const REPAIR_CONTENTLESS_REVIEWS = `
 	WHERE kind = 'review' AND json_extract(prompt, '$.content') IS NULL
 `;
 
+/**
+ * Puts every ask already stored in the inbox's order: `state` is 0 while it is open and 1 once
+ * closed, and `sort_at` is, in ms since the epoch, when it was created while open and when it was
+ * closed once closed.
+ */
+export const BACKFILL_INBOX_ORDER = `
+	UPDATE asks
+	SET state = CASE WHEN status = 'closed' THEN 1 ELSE 0 END,
+		sort_at = CAST(ROUND((julianday(CASE WHEN status = 'closed' THEN COALESCE(closed_at, updated_at) ELSE created_at END) - 2440587.5) * 86400000) AS INTEGER)
+`;
+
 /** The space's schema, applied in order when its object starts. Never edit one that has shipped. */
 export const migrations = SqliteMigrator.layer({
 	loader: Migrator.fromRecord({
@@ -128,6 +139,17 @@ export const migrations = SqliteMigrator.layer({
 				CREATE INDEX entries_by_delivered_to ON entries (delivered_to)
 				WHERE delivered_to IS NOT NULL
 			`;
+		}),
+		"0009_inbox_order": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// Each list of the inbox pages by position, `(sort_at, id)` within a state, from this one
+			// index: it serves the open list, the closed list and every page after the first.
+			yield* sql`ALTER TABLE asks ADD COLUMN state INTEGER NOT NULL DEFAULT 0`;
+			yield* sql`ALTER TABLE asks ADD COLUMN sort_at INTEGER NOT NULL DEFAULT 0`;
+			yield* sql.unsafe(BACKFILL_INBOX_ORDER);
+			yield* sql`DROP INDEX asks_by_status`;
+			yield* sql`DROP INDEX asks_by_closed_at`;
+			yield* sql`CREATE INDEX asks_inbox ON asks (state, sort_at, id)`;
 		}),
 	}),
 });
