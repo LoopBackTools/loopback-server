@@ -112,18 +112,18 @@ that into documentation. A needs the break this revision makes.
 
 Ten tools for agents:
 
-| Tool             | The agent's intent                                                     | Comes back                        |
-| ---------------- | ---------------------------------------------------------------------- | --------------------------------- |
-| `ask_question`   | I need a decision, a preference or a fact only they have.              | their answers, together           |
-| `request_review` | I made something they should approve or mark up.                       | a verdict, with notes             |
-| `request_action` | I need them to do something outside the inbox.                         | done, or can't and why            |
-| `send_update`    | They'd want to know this, and it needs no answer.                      | nothing                           |
-| `update_ask`     | My next move on an ask I opened: answer, revise, or change it.         | their next reply, when it's owed  |
-| `close_ask`      | An ask I opened no longer needs them.                                  | nothing                           |
-| `search_asks`    | What did they already decide? What's still open?                       | one line per ask                  |
-| `read_ask`       | Show me one ask in full.                                               | the ask and its thread            |
-| `create_upload`  | I need to show an image or a video.                                    | a one-time upload command         |
-| `open_inbox`     | Where do I send them?                                                  | the address                       |
+| Tool             | The agent's intent                                             | Comes back                       |
+| ---------------- | -------------------------------------------------------------- | -------------------------------- |
+| `ask_question`   | I need a decision, a preference or a fact only they have.      | their answers, together          |
+| `request_review` | I made something they should approve or mark up.               | a verdict, with notes            |
+| `request_action` | I need them to do something outside the inbox.                 | done, or can't and why           |
+| `send_update`    | They'd want to know this, and it needs no answer.              | nothing                          |
+| `update_ask`     | My next move on an ask I opened: answer, revise, or change it. | their next reply, when it's owed |
+| `close_ask`      | An ask I opened no longer needs them.                          | nothing                          |
+| `search_asks`    | What did they already decide? What's still open?               | one line per ask                 |
+| `read_ask`       | Show me one ask in full.                                       | the ask and its thread           |
+| `create_upload`  | I need to show an image or a video.                            | a one-time upload command        |
+| `open_inbox`     | Where do I send them?                                          | the address                      |
 
 Two more tools are for the plugin's hooks only: `review_plan` and `ask_permission` (see "Plan mode and
 permission prompts").
@@ -168,9 +168,9 @@ the rules in "What the agent sees".
   - send the next round of a review, or new steps for an action, after they asked for changes or said
     they couldn't;
   - change any open ask (its questions, options, content or steps) when what you know changes.
-  Say in `message` what you're answering or what changed. After changes were requested, settle every
-  open note: `done` once you have dealt with it, or a `reply` to keep talking about it. When it's their
-  move next, their reply reaches you the way the ask's first one did.
+    Say in `message` what you're answering or what changed. After changes were requested, settle every
+    open note: `done` once you have dealt with it, or a `reply` to keep talking about it. When it's their
+    move next, their reply reaches you the way the ask's first one did.
 - **`close_ask`**: Close an ask you opened that no longer needs the person: you settled it another way,
   it was overtaken, or it went stale. Say why in `reason`; they see it.
 - **`search_asks`**: Look up what the person has already said: their decisions, approvals and notes, and
@@ -349,18 +349,18 @@ Every ask is a thread. While it's open it is the person's move (`awaiting_human`
 (`awaiting_agent`), as now. What's new is that the agent can change an ask at any time, and that reviews
 and actions go round more than once.
 
-| Kind     | Person's move                                                    | Then                                                     |
-| -------- | ---------------------------------------------------------------- | -------------------------------------------------------- |
-| question | answer every question                                            | closed                                                   |
-|          | ask something back                                               | agent's move                                             |
-| review   | approve, with notes or a comment if they like                    | closed                                                   |
-|          | request changes: a comment, notes, or replies on open notes      | agent's move                                             |
-|          | ask something back                                               | agent's move                                             |
-| action   | done, with a note if they like                                   | closed                                                   |
-|          | can't, and why                                                   | agent's move: give another way, or close it              |
-|          | ask something back                                               | agent's move                                             |
-| update   | mark it read                                                     | closed                                                   |
-| any      | dismiss                                                          | closed, whoever's move it was                            |
+| Kind     | Person's move                                               | Then                                        |
+| -------- | ----------------------------------------------------------- | ------------------------------------------- |
+| question | answer every question                                       | closed                                      |
+|          | ask something back                                          | agent's move                                |
+| review   | approve, with notes or a comment if they like               | closed                                      |
+|          | request changes: a comment, notes, or replies on open notes | agent's move                                |
+|          | ask something back                                          | agent's move                                |
+| action   | done, with a note if they like                              | closed                                      |
+|          | can't, and why                                              | agent's move: give another way, or close it |
+|          | ask something back                                          | agent's move                                |
+| update   | mark it read                                                | closed                                      |
+| any      | dismiss                                                     | closed, whoever's move it was               |
 
 The replies that settle an ask are **final answers**: answering, approving, requesting changes, done,
 can't, read, and dismissing. Asking something back is not. Under the audience design (below), only someone
@@ -519,15 +519,15 @@ ids are `n1`, `n2`, …, and questions are named by their `header`, or by their 
 
 - **The tool list is the same for every caller, every plan and every moment.** It stays
   `listChanged: false`. Hook tools are always listed, and a caller turned away sees the same tools.
-  *Test:* `tools/list` is byte-identical for a caller let in, one refused all, and one refused new asks.
+  _Test:_ `tools/list` is byte-identical for a caller let in, one refused all, and one refused new asks.
 - **Descriptions, field descriptions and the server's instructions hold nothing variable.** No dates, no
   counts, nothing about the caller.
-  *Test:* a snapshot of `tools/list` and `instructions`, reviewed when it changes.
-- **The tool list has a budget.** *Test:* the serialised `tools/list` stays under a byte limit set when
+  _Test:_ a snapshot of `tools/list` and `instructions`, reviewed when it changes.
+- **The tool list has a budget.** _Test:_ the serialised `tools/list` stays under a byte limit set when
   this lands, with a little room above it. Raising the limit is a reviewed change, and the test is
   checked to fail by adding a paragraph.
 - **The plugin's session context varies only by project name** and stays under 1,500 characters.
-  *Test:* in the plugin's tests.
+  _Test:_ in the plugin's tests.
 - **Replies are deterministic.** The same reply polled again reads the same, byte for byte, as a task's
   result already does.
 - **Replies are deltas.** Only `read_ask` shows a whole ask.
@@ -538,6 +538,7 @@ ids are `n1`, `n2`, …, and questions are named by their `header`, or by their 
 ask indexes its title, questions, options, context, markdown content, steps and body, and every reply,
 note and agent message in its thread. A row costs several rows written in FTS5's own tables, and the
 audience design is cutting an ask from about 22 rows written to about 11. So the row is written only:
+
 - when the ask opens;
 - when what it shows changes;
 - when it closes.
@@ -608,6 +609,7 @@ server.
 
 **How long they wait.** Both are blocking tools, and never answer with a task. A wait ends at the first of
 these:
+
 - the caller's budget runs out (10 minutes on Free);
 - the caller's credential expires (a hosted agent token lives 5 minutes);
 - the hook's timeout, which the plugin sets to 3,600 seconds.
@@ -625,6 +627,7 @@ hooks, and that agents use `request_review` and `ask_question`.
 **Only a person can answer.** An agent that could reply to its own plan review, or to its own permission
 ask, could open the gate itself: a self-hosted agent can reach the person's token through its shell. So
 every reply needs a person's credential:
+
 - The edge's access says whether the caller is a person or an agent (`as`).
 - The reply route refuses agents with 403 `reply.not_a_person`.
 - Self-hosted tokens are each named as a person's or an agent's. That's a change to self-host's
@@ -647,6 +650,7 @@ every reply needs a person's credential:
 9. `updatedPermissions` with `setMode` sets the mode after plan mode.
 
 The docs say a decision comes "from a command or HTTP hook", so step 1 may fail. If it does:
+
 - **plan mode** moves to PreToolUse on ExitPlanMode, which allows or denies the same way;
 - **`ask_permission`** leaves this round. PreToolUse fires on every call, including the ones the person
   already allows, so it can't stand in. Whether the plugin should then hold a credential for a command
@@ -726,6 +730,7 @@ and the FTS5 table. Migrations only add.
 Another design, "audience", gives each person their own store for their agents' asks, and shares asks
 with groups through pointers in the workspace's store. It also lands in revision 4. This design is built
 first, on today's store, and is shaped so audience can move it afterwards:
+
 - **Search** sits beside the asks, so it moves into each person's store with them. An agent searches its
   own person's asks. The inbox's search across shared asks goes through the workspace's store, as
   audience's reads do.
