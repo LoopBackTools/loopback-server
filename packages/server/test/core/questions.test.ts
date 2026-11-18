@@ -401,7 +401,7 @@ describe("through the core, as an agent and an inbox reach it", () => {
 			status: "completed",
 			askId: opened.askId,
 			message: [
-				`Answered: question "Database" (${opened.askId}).`,
+				`Answered: question "Database and Region" (${opened.askId}).`,
 				'Database: "Postgres" (your recommendation)',
 				'Region: "eu-west". They wrote: "keep a US replica"',
 				"Comment: go ahead once both are set.",

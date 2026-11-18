@@ -44,23 +44,26 @@ export const shorten = (text: string, max: number, head: number, tail: number): 
 /** A quote of the agent's own words, in quotation marks: shortened once it is over 80 characters. */
 const quoted = (text: string): string => `"${shorten(text, 80, 40, 30)}"`;
 
+/** "2", "2 and 3", "1, 2 and 3". */
+const listed = (items: readonly string[]): string =>
+	items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+
 /**
- * An ask's title: a question's is its first question's header, or the question itself when it has
- * none.
+ * An ask's title. A question ask's is its questions' headers, as given, as a list ("Database and
+ * Region"), leaving out a question with none; with no header at all, it is the first question.
  */
 const titleOf = (ask: Ask): string => {
 	if (ask.kind !== "question") return ask.prompt.title;
-	const [first] = ask.prompt.questions;
-	return first?.header ?? first?.question ?? "";
+	const { questions } = ask.prompt;
+	const headers = questions.flatMap((question) =>
+		question.header === undefined ? [] : [question.header],
+	);
+	return headers.length > 0 ? listed(headers) : (questions[0]?.question ?? "");
 };
 
 /** An ask as a header line names it: its kind, its title quoted on one line, and its id. */
 const named = (ask: Ask): string =>
 	`${ask.kind} ${quoted(titleOf(ask).replace(/\s+/g, " ").trim())} (${ask.id})`;
-
-/** "2", "2 and 3", "1, 2 and 3". */
-const listed = (items: readonly string[]): string =>
-	items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
 /**
  * The answers to a question ask, one line for each question, in the order the ask asks them: the

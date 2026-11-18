@@ -222,7 +222,7 @@ describe("describeReply", () => {
 		);
 	});
 
-	it("names an ask of several questions by its first question's header, and each answer by its question's", () => {
+	it("names an ask of several questions by their headers, and each answer by its question's", () => {
 		const ask: QuestionAsk = {
 			...question([
 				human({
@@ -257,7 +257,7 @@ describe("describeReply", () => {
 		};
 		expect(last(ask)).toBe(
 			[
-				'Answered: question "Database" (q81mzdab).',
+				'Answered: question "Database and Region" (q81mzdab).',
 				'Database: "SQLite". They wrote: "Smaller"',
 				'Region: "eu-west", "us-east" (your recommendation)',
 				'Question 3. They wrote: "None"',
@@ -272,6 +272,38 @@ describe("describeReply", () => {
 		const ask = (frozen.Ask as unknown as QuestionAsk[]).find((each) => each.id === reply?.askId);
 		if (ask === undefined || reply === undefined) throw new Error("No frozen example.");
 		expect(describeReply(ask, 1)).toBe(reply.message);
+	});
+
+	it("titles a question ask by its headers as a list, leaving out a question with none", () => {
+		const titled = (...headers: (string | undefined)[]) => {
+			const ask: QuestionAsk = {
+				...question([human({ outcome: "dismissed" })]),
+				prompt: {
+					questions: headers.map((header, index) => ({
+						question: `Question ${index + 1}?`,
+						...(header === undefined ? {} : { header }),
+					})),
+				},
+			};
+			return last(ask).split("\n")[0]?.split(" (q81mzdab)")[0];
+		};
+		expect(titled("Database")).toBe('Dismissed: question "Database"');
+		expect(titled("Database", undefined, "Region", "Cache")).toBe(
+			'Dismissed: question "Database, Region and Cache"',
+		);
+		expect(titled(undefined, undefined)).toBe('Dismissed: question "Question 1?"');
+		// Six headers of twelve characters run past 80, and are shortened as any title is.
+		const six = [
+			"Sessionstore",
+			"Regionsfirst",
+			"Cachelayerab",
+			"Queuesbacked",
+			"Bucketimages",
+			"Secretsvault",
+		];
+		const listed = `${six.slice(0, -1).join(", ")} and Secretsvault`;
+		expect(Array.from(listed).length).toBeGreaterThan(80);
+		expect(titled(...six)).toBe(`Dismissed: question "${shorten(listed, 80, 40, 30)}"`);
 	});
 
 	it("names an ask by its title on one line, shortened as a quote is", () => {

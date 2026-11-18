@@ -380,7 +380,7 @@
 				],
 				"comment": "Go ahead once both are set."
 			},
-			"message": "Answered: question \"Database\" (q81mzdab).\nDatabase: \"D1\" (your recommendation)\nRegion: \"eu-west\". They wrote: \"keep a US replica\"\nQuestion 3. They wrote: \"No.\"\nComment: Go ahead once both are set."
+			"message": "Answered: question \"Database and Region\" (q81mzdab).\nDatabase: \"D1\" (your recommendation)\nRegion: \"eu-west\". They wrote: \"keep a US replica\"\nQuestion 3. They wrote: \"No.\"\nComment: Go ahead once both are set."
 		},
 		{
 			"askId": "k3f9q2ab",
