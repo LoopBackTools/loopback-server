@@ -33,15 +33,20 @@ export class Host extends Context.Service<
 		readonly broadcast: (eventFor: (reader: string | undefined) => AskEvent) => Effect.Effect<void>;
 		/**
 		 * Sends `eventFor(actor)` to each inbox socket held under one of `principals` whose reader
-		 * `admits`, once each, one frame per actor, as `broadcast` writes them: what the workspace's
-		 * store tells the people an ask in another person's store is shared with, or no longer is.
+		 * `admits`, once each, and keeps it for each such socket being accepted, as `broadcast` does:
+		 * what the workspace's store tells the people an ask in another person's store is shared with,
+		 * or no longer is. `eventFor` is asked once per person, and each event it answers is written
+		 * once, so it gives everyone who reads it alike the one event.
 		 */
 		readonly broadcastTo: (
 			principals: readonly string[],
 			admits: (reader: Me) => boolean,
 			eventFor: (actor: string) => ServerEvent,
 		) => Effect.Effect<void>;
-		/** Sends the event to the inboxes opened for the person `reader` names, and to no other. */
+		/**
+		 * Sends the event to the inboxes opened for the person `reader` names, and to no other, and
+		 * keeps it for each of theirs being accepted.
+		 */
 		readonly tell: (reader: string, event: ServerEvent) => Effect.Effect<void>;
 		/**
 		 * Closes the inbox sockets opened for each of `people`, whose groups changed, with 4001: each

@@ -11,6 +11,7 @@ import {
 	type Position,
 	principalsOf,
 	type Reply,
+	type ServerEvent,
 } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { closedBy, marked, type Marks } from "../domain/ask.ts";
@@ -162,17 +163,23 @@ const tellSharees = Effect.fnUntraced(function* (
 	const standing = { owner: head.owner, audience: head.audience };
 	if (ask !== null && reached.length > 0) {
 		const marks = yield* (yield* SharedMarkStore).on({ id: head.id, owner: head.owner });
+		// Everyone with no marks on it is given the one event, which is written once for them all.
+		const plain: ServerEvent = { type: "ask.updated", ask };
 		yield* host.broadcastTo(
 			reached,
 			(reader) => reader.id !== head.owner && permissionsOf(standing, reader).see,
-			(actor) => ({ type: "ask.updated", ask: marked(ask, marks.get(actor)) }),
+			(actor) => {
+				const theirs = marks.get(actor);
+				return theirs === undefined ? plain : { type: "ask.updated", ask: marked(ask, theirs) };
+			},
 		);
 	}
 	if (lost.length > 0) {
+		const removed: ServerEvent = { type: "ask.removed", askId: head.id, owner: head.owner };
 		yield* host.broadcastTo(
 			lost,
 			(reader) => !permissionsOf(standing, reader).see,
-			() => ({ type: "ask.removed", askId: head.id, owner: head.owner }),
+			() => removed,
 		);
 	}
 });

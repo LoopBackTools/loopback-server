@@ -1,17 +1,22 @@
-import { SqliteClient } from "@effect/sql-sqlite-do";
 import type { Group, ServerEvent } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { newGroupId } from "../../src/core/domain/ids.ts";
-import { GroupStore } from "../../src/core/space/groups-store.ts";
 import { type CallEnvelope, spaceClient } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { drain, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
+import {
+	drain,
+	groupsHolding,
+	inGroups,
+	personStub,
+	spaceClientFor,
+	workspaceStub,
+} from "./stores.ts";
 
 /**
  * A workspace's groups live in its store: its owners and admins make, rename, fill and remove them,
@@ -34,38 +39,6 @@ const fill = async (caller: Caller, id: string, members: readonly string[]): Pro
 	if (set.status !== 200) throw new Error(`Not set: ${JSON.stringify(set.body)}`);
 	return set.body;
 };
-
-/** `count` groups the caller makes, each holding `person` alone. */
-const groupsHolding = async (caller: Caller, person: string, count: number) => {
-	const ids: string[] = [];
-	for (let index = 1; index <= count; index += 1) {
-		const group = await made(caller, `Group ${index}`);
-		await fill(caller, group.id, [person]);
-		ids.push(group.id);
-	}
-	return ids;
-};
-
-/**
- * Runs `program` on the workspace's groups inside its Durable Object, its store drawing each new
- * group's id with `draw`.
- */
-const inGroups = <A>(
-	space: string,
-	program: (groups: GroupStore["Service"]) => Effect.Effect<A>,
-	draw: () => string = newGroupId,
-) =>
-	runInDurableObject(workspaceStub(space), (_object, state) =>
-		Effect.runPromise(
-			Effect.flatMap(GroupStore, program).pipe(
-				Effect.provide(
-					Layer.effect(GroupStore, GroupStore.make(draw)).pipe(
-						Layer.provide(SqliteClient.layer({ storage: state.storage })),
-					),
-				),
-			),
-		),
-	);
 
 /** The groups `person` is in, as the workspace's store reads them. */
 const groupsOf = (space: string, person: string) =>
@@ -395,11 +368,10 @@ describe("a workspace's groups", () => {
 
 	it("keeps the socket of someone in a hundred groups within its attachment budget", async () => {
 		const space = crypto.randomUUID();
-		const owner = callerFor("owner", space);
 		// An id as long as a login's might be; a token gate's are under 32 characters.
 		const person = `person-${"x".repeat(57)}`;
 		expect(person).toHaveLength(64);
-		await groupsHolding(owner, person, 100);
+		await groupsHolding(space, person, 100);
 		const theirs = await follow(callerFor(person, space));
 		const held = (await attachments(space)).find((attached) => attached.actor === person);
 		expect(held?.principals.filter((principal) => principal.startsWith("g:"))).toHaveLength(100);
@@ -411,7 +383,7 @@ describe("a workspace's groups", () => {
 	it("refuses to put anyone in more than a hundred groups", async () => {
 		const space = crypto.randomUUID();
 		const owner = callerFor("owner", space);
-		const [ofHis] = await groupsHolding(owner, "bo", 100);
+		const [ofHis] = await groupsHolding(space, "bo", 100);
 		const another = await made(owner, "One too many");
 		const tooMany = {
 			status: 422,

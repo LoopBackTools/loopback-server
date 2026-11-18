@@ -75,15 +75,17 @@ export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: str
 
 /**
  * Every inbox hears the ask, as no one in particular reads it, with its own person's marks on it: a
- * person's snooze or archive never shows to anyone else.
+ * person's snooze or archive never shows to anyone else. Everyone with no marks on it is given the
+ * one event, which is written once for them all.
  */
 export const announce = Effect.fnUntraced(function* (type: "ask.opened" | "ask.updated", ask: Ask) {
 	const host = yield* Host;
 	const marks = yield* (yield* MarkStore).on(ask.id);
-	yield* host.broadcast((reader) => ({
-		type,
-		ask: reader === undefined ? ask : marked(ask, marks.get(reader)),
-	}));
+	const plain = { type, ask };
+	yield* host.broadcast((reader) => {
+		const theirs = reader === undefined ? undefined : marks.get(reader);
+		return theirs === undefined ? plain : { type, ask: marked(ask, theirs) };
+	});
 });
 
 /**

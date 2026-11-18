@@ -223,6 +223,14 @@ The three packages share one version.
   inbox drops the ask it names, by its owner and id, from its lists and every page it loaded. A
   change in someone's groups sends none: the 4001 close and the reconnect's first frame take the
   asks out, and the client lets go of every loaded page on a snapshot.
+- A socket being opened misses nothing sent its person while its first frame is read, which in the
+  workspace's store waits on the people's stores: each frame is kept for it and sent once it is
+  held, after its first frame, but for an `ask.updated` about an ask the first frame has a later
+  copy of. One whose person's groups changed meanwhile is closed with 4001 and sent none of it, and
+  one sent more than 4 MiB of frames meanwhile is closed with 4001 ("Too much changed while it
+  opened."), to reconnect onto a fresh first frame.
+- A change is written once for everyone it reaches with no marks of their own on the ask, rather
+  than once per person, on every store's sockets.
 - The workspace's store learns its name from its first call by name and records it in `identity`,
   with no person, so its sockets, opened by ref, reach its people's stores. It finds each call's
   reader's groups itself.

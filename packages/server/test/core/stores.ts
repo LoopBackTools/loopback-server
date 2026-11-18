@@ -1,12 +1,15 @@
 // The core's two kinds of store as the tests reach them: a person's, holding the asks their agents
 // raise, and the workspace's, holding the asks from before them. Each call carries the envelope the
 // core Worker would send.
+import { SqliteClient } from "@effect/sql-sqlite-do";
 import type { Me } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
+import { newGroupId } from "../../src/core/domain/ids.ts";
 import { PAGE_SIZE } from "../../src/core/domain/pages.ts";
+import { GroupStore } from "../../src/core/space/groups-store.ts";
 import type { StoreName } from "../../src/core/space/names.ts";
 import {
 	type AskClient,
@@ -183,4 +186,54 @@ export const pointTo = async (
 			}
 		});
 	});
+};
+
+/**
+ * Runs `program` on the workspace's groups inside its Durable Object, its store drawing each new
+ * group's id with `draw`.
+ */
+export const inGroups = <A>(
+	space: string,
+	program: (groups: GroupStore["Service"]) => Effect.Effect<A>,
+	draw: () => string = newGroupId,
+) =>
+	runInDurableObject(workspaceStub(space), (_object, state) =>
+		Effect.runPromise(
+			Effect.flatMap(GroupStore, program).pipe(
+				Effect.provide(
+					Layer.effect(GroupStore, GroupStore.make(draw)).pipe(
+						Layer.provide(SqliteClient.layer({ storage: state.storage })),
+					),
+				),
+			),
+		),
+	);
+
+/** The `index`th of a run of group ids that sort as they are drawn: `ordered` and three letters. */
+const orderedGroupId = (index: number) => {
+	const letter = (place: number) => "abcdefghijklmnopqrstuvwxyz"[Math.floor(index / place) % 26];
+	return `ordered${letter(676)}${letter(26)}${letter(1)}`;
+};
+
+/**
+ * `count` groups made in the workspace's store directly, each holding `person` alone, in one call
+ * inside it rather than two calls through the core for each: what a test of a person in many
+ * groups starts from. Their ids sort in the order they were made, so the last made is the last of
+ * the person's groups. Answers the ids, in that order.
+ */
+export const groupsHolding = (space: string, person: string, count: number) => {
+	let drawn = 0;
+	return inGroups(
+		space,
+		(groups) =>
+			Effect.forEach(
+				Array.from({ length: count }, (_, index) => index + 1),
+				(index) =>
+					groups.create(`Group ${index}`).pipe(
+						Effect.tap((group) => groups.setMembers(group.id, [person])),
+						Effect.map((group) => group.id),
+					),
+			),
+		() => orderedGroupId(drawn++),
+	);
 };

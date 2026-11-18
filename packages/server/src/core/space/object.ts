@@ -2,6 +2,7 @@ import { SqliteClient } from "@effect/sql-sqlite-do";
 import {
 	type Ask,
 	type AskEvent,
+	askKey,
 	BUILD_HEADER,
 	groupPrincipal,
 	type Me,
@@ -12,6 +13,7 @@ import {
 	readerPrincipals,
 	REVISION_HEADER,
 	type ServerEvent,
+	type Snapshot,
 } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
@@ -111,6 +113,26 @@ const readerOf = (inbox: Inbox): Me => {
 	};
 };
 
+/**
+ * Whether the first frame a socket was sent, `first`, already has a later copy of the ask that an
+ * event kept for the socket while it opened tells of: one changed after the event's copy
+ * (`updatedAt`), which the event, sent after it, would set back until the ask's next change. An
+ * event about an ask the first frame has at the same moment is sent all the same, as nothing tells
+ * which is newer (who follows it, its audience and its marks change without `updatedAt`), and so is
+ * one about an ask it lacks, and an `ask.removed`: each is safe to hear twice, and a change after
+ * it brings a frame of its own.
+ */
+const coveredBy = (first: Snapshot) => {
+	const held = new Map(
+		[...first.open, ...first.recent].map((ask) => [askKey(ask), Date.parse(ask.updatedAt)]),
+	);
+	return (event: ServerEvent): boolean => {
+		if (event.type !== "ask.opened" && event.type !== "ask.updated") return false;
+		const at = held.get(askKey(event.ask));
+		return at !== undefined && at > Date.parse(event.ask.updatedAt);
+	};
+};
+
 /** An inbox socket upgrade refused for its ticket: none, unknown here, spent or expired. */
 const ticketRefused = () =>
 	Response.json(
@@ -134,10 +156,32 @@ const WAIT_PATH = /^\/wait\/([^/]+)\/(\d+)$/;
 const RECONNECT_ONTO_NEW_CODE = 1012;
 
 /**
- * The close code a workspace socket is closed with when its person's groups changed: it reconnects,
- * holding the groups they are in now, and starts afresh from its first frame.
+ * The close code an inbox socket is closed with when it must reconnect and start afresh from its
+ * first frame: its person's groups changed, and it reconnects holding the groups they are in now;
+ * or more was sent its person while it opened than it keeps (`ACCEPTING_CHARS`).
  */
-const GROUPS_CHANGED = 4001;
+const START_AFRESH = 4001;
+
+/**
+ * How much a socket being accepted keeps of what is sent its person meanwhile, in characters of
+ * JSON: four of the largest frames a relay sends whole (`RELAY_ASK_BYTES`), and thousands of the
+ * usual few kilobytes. Past it the socket is closed with `START_AFRESH` once it is held, and its
+ * reconnect reads a first frame that has it all.
+ */
+const ACCEPTING_CHARS = 4 * 1024 * 1024;
+
+/**
+ * An inbox socket being accepted, between reading its reader's groups and holding it: who it is
+ * for, the principals it will hold, and each frame sent its person meanwhile, kept in order, with
+ * the event it was written from. Past `ACCEPTING_CHARS` it keeps none, and says it overflowed.
+ */
+interface Accepting {
+	readonly reader: Me;
+	readonly principals: readonly string[];
+	readonly frames: { readonly event: ServerEvent; readonly frame: string }[];
+	chars: number;
+	overflowed: boolean;
+}
 
 /**
  * No one in particular: the reader of a call from code that sent no envelope, and the workspace's
@@ -224,6 +268,12 @@ export abstract class Store<R = never> extends DurableObject {
 	 * if the count moved meanwhile: a change that landed then found no socket of theirs to close.
 	 */
 	readonly #regroups = new Map<string, number>();
+	/**
+	 * The inbox sockets being accepted. Their first frame is read from the store, and in the
+	 * workspace's store from its people's stores, which takes a while: what is sent their person
+	 * meanwhile is kept here (`#keep`), and sent them once they are held, after their first frame.
+	 */
+	readonly #accepting = new Set<Accepting>();
 
 	constructor(ctx: DurableObjectState, env: unknown, kind: StoreKind<R>) {
 		super(ctx, env as never);
@@ -480,6 +530,12 @@ export abstract class Store<R = never> extends DurableObject {
 	 * minute. The socket keeps who it is for and the principals they hold, the groups this store
 	 * finds them in among them, so every change after its first frame, the store's page as they see
 	 * it, read as them, reaches it only when they may see the ask.
+	 *
+	 * Reading that page waits on the people's stores, in the workspace's store, and what is sent its
+	 * person meanwhile is kept for it (`#accepting`) and sent once it is held, after its first frame,
+	 * but for a change to an ask the first frame has a later copy of (`coveredBy`). One whose
+	 * person's groups changed meanwhile is closed instead, as an open socket would have been, and so
+	 * is one sent more than it keeps: each reconnects and starts afresh.
 	 */
 	async #acceptInbox(request: Request): Promise<Response> {
 		const secret = new URL(request.url).searchParams.get("ticket");
@@ -492,44 +548,66 @@ export abstract class Store<R = never> extends DurableObject {
 		);
 		if (redeemed === undefined) return ticketRefused();
 		const regroups = this.#regroups.get(redeemed) ?? 0;
-		// Read the store first: a socket is only accepted once there is something to send it.
-		const { reader, current } = await this.#runtime.runPromise(
-			Effect.flatMap(this.groupsOf(redeemed), (groups) => {
-				const theirs: Me = { id: redeemed, groups };
-				return Effect.map(this.#readAs(snapshot(this.#kind.page), theirs), (page) => ({
-					reader: theirs,
-					current: page,
-				}));
-			}),
-		);
-		const inboxes = this.#byPrincipal();
-		const { 0: client, 1: server } = new WebSocketPair();
-		this.ctx.acceptWebSocket(server);
-		const accepted: Inbox = {
-			kind: "inbox",
-			revision: REVISION,
-			build: this.#ownBuild ?? null,
-			actor: reader.id,
-			principals: readerPrincipals(reader),
+		const reader: Me = {
+			id: redeemed,
+			groups: await this.#runtime.runPromise(this.groupsOf(redeemed)),
 		};
-		server.serializeAttachment(accepted);
-		this.#hold(inboxes, server, accepted.principals);
-		const first: ServerEvent = { type: "snapshot", snapshot: current };
-		server.send(JSON.stringify(first));
-		// Their groups changed after this read them: it reconnects, as an open socket would have.
-		if ((this.#regroups.get(redeemed) ?? 0) !== regroups) {
-			this.#closeRegrouped(inboxes, server, accepted.principals);
+		const accepting: Accepting = {
+			reader,
+			principals: readerPrincipals(reader),
+			frames: [],
+			chars: 0,
+			overflowed: false,
+		};
+		this.#accepting.add(accepting);
+		try {
+			// Read the store first: a socket is only accepted once there is something to send it.
+			const current = await this.#runtime.runPromise(
+				this.#readAs(snapshot(this.#kind.page), reader),
+			);
+			const inboxes = this.#byPrincipal();
+			const { 0: client, 1: server } = new WebSocketPair();
+			this.ctx.acceptWebSocket(server);
+			const accepted: Inbox = {
+				kind: "inbox",
+				revision: REVISION,
+				build: this.#ownBuild ?? null,
+				actor: reader.id,
+				principals: accepting.principals,
+			};
+			server.serializeAttachment(accepted);
+			this.#hold(inboxes, server, accepted.principals);
+			const first: ServerEvent = { type: "snapshot", snapshot: current };
+			server.send(JSON.stringify(first));
+			if ((this.#regroups.get(redeemed) ?? 0) !== regroups) {
+				// Their groups changed after this read them: it reconnects, as an open socket would have.
+				this.#closeAfresh(inboxes, server, accepted.principals, "Your groups changed.");
+			} else if (accepting.overflowed) {
+				this.#closeAfresh(
+					inboxes,
+					server,
+					accepted.principals,
+					"Too much changed while it opened.",
+				);
+			} else {
+				const covered = coveredBy(current);
+				for (const { event, frame } of accepting.frames) {
+					if (!covered(event)) server.send(frame);
+				}
+			}
+			const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "")
+				.split(",")
+				.map((protocol) => protocol.trim());
+			return new Response(null, {
+				status: 101,
+				webSocket: client,
+				...(offered.includes(EVENTS_PROTOCOL)
+					? { headers: { "Sec-WebSocket-Protocol": EVENTS_PROTOCOL } }
+					: {}),
+			});
+		} finally {
+			this.#accepting.delete(accepting);
 		}
-		const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "")
-			.split(",")
-			.map((protocol) => protocol.trim());
-		return new Response(null, {
-			status: 101,
-			webSocket: client,
-			...(offered.includes(EVENTS_PROTOCOL)
-				? { headers: { "Sec-WebSocket-Protocol": EVENTS_PROTOCOL } }
-				: {}),
-		});
 	}
 
 	/**
@@ -727,7 +805,9 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/**
 	 * Sends `eventFor(actor)` to the inbox sockets held under one of `principals` whose reader
-	 * `admits`, each once, the frame written once for each person. One whose socket other code
+	 * `admits`, each once, and keeps it for each such socket being accepted (`#keep`). `eventFor` is
+	 * asked once for each person, and each event it answers is written once, so the people it gives
+	 * one event, those with no marks of their own, share one frame. One whose socket other code
 	 * accepted is closed instead: it reconnects onto this code, and hears from the server that it is
 	 * newer.
 	 */
@@ -737,7 +817,21 @@ export abstract class Store<R = never> extends DurableObject {
 		eventFor: (actor: string) => ServerEvent,
 	): Effect.Effect<void> {
 		return Effect.sync(() => {
-			const frames = new Map<string, string>();
+			const events = new Map<string, ServerEvent>();
+			const frames = new Map<ServerEvent, string>();
+			const written = (actor: string) => {
+				let event = events.get(actor);
+				if (event === undefined) {
+					event = eventFor(actor);
+					events.set(actor, event);
+				}
+				let frame = frames.get(event);
+				if (frame === undefined) {
+					frame = JSON.stringify(event);
+					frames.set(event, frame);
+				}
+				return { event, frame };
+			};
 			const inboxes = this.#byPrincipal();
 			const reached = new Set<WebSocket>();
 			for (const principal of principals) {
@@ -752,24 +846,40 @@ export abstract class Store<R = never> extends DurableObject {
 						continue;
 					}
 					if (!admits(readerOf(inbox))) continue;
-					let frame = frames.get(inbox.actor);
-					if (frame === undefined) {
-						frame = JSON.stringify(eventFor(inbox.actor));
-						frames.set(inbox.actor, frame);
-					}
 					try {
-						socket.send(frame);
+						socket.send(written(inbox.actor).frame);
 					} catch {
 						// A socket that is closing misses the frame; it gets a fresh snapshot on reconnect.
 					}
 				}
 			}
+			const wanted = new Set(principals);
+			for (const accepting of this.#accepting) {
+				if (!accepting.principals.some((principal) => wanted.has(principal))) continue;
+				if (admits(accepting.reader)) this.#keep(accepting, written(accepting.reader.id));
+			}
 		});
 	}
 
 	/**
+	 * Keeps a frame for a socket being accepted, to send once it is held; or, once what it keeps
+	 * would pass `ACCEPTING_CHARS`, lets go of all of it, and marks it to start afresh.
+	 */
+	#keep(accepting: Accepting, kept: { readonly event: ServerEvent; readonly frame: string }) {
+		if (accepting.overflowed) return;
+		accepting.chars += kept.frame.length;
+		if (accepting.chars > ACCEPTING_CHARS) {
+			accepting.overflowed = true;
+			accepting.frames.length = 0;
+			return;
+		}
+		accepting.frames.push(kept);
+	}
+
+	/**
 	 * Closes the inbox sockets opened for each of `people`, whose groups changed, with
-	 * `GROUPS_CHANGED`, and lets go of them: each reconnects holding the groups its person is in now.
+	 * `START_AFRESH`, and lets go of them: each reconnects holding the groups its person is in now.
+	 * One being accepted is closed by its accept, which counts the change (`#regroups`).
 	 */
 	#regrouped(people: readonly string[]): Effect.Effect<void> {
 		return Effect.sync(() => {
@@ -778,29 +888,39 @@ export abstract class Store<R = never> extends DurableObject {
 				this.#regroups.set(person, (this.#regroups.get(person) ?? 0) + 1);
 				// A set lets go of what it has passed as it is iterated.
 				for (const socket of inboxes.get(personPrincipal(person)) ?? []) {
-					this.#closeRegrouped(inboxes, socket, inboxOf(attachmentOf(socket))?.principals);
+					this.#closeAfresh(
+						inboxes,
+						socket,
+						inboxOf(attachmentOf(socket))?.principals,
+						"Your groups changed.",
+					);
 				}
 			}
 		});
 	}
 
-	/** Lets go of an inbox socket whose person's groups changed, and closes it with 4001. */
-	#closeRegrouped(
+	/**
+	 * Lets go of an inbox socket that must start afresh, and closes it with `START_AFRESH`, saying
+	 * why: it reconnects, and its first frame has everything as it now stands.
+	 */
+	#closeAfresh(
 		inboxes: Map<string, Set<WebSocket>>,
 		socket: WebSocket,
 		principals: readonly string[] | undefined,
+		reason: string,
 	) {
 		this.#release(inboxes, socket, principals);
 		try {
-			socket.close(GROUPS_CHANGED, "Your groups changed.");
+			socket.close(START_AFRESH, reason);
 		} catch {
 			// Already closing.
 		}
 	}
 
 	/**
-	 * Sends the event to the inbox sockets opened for the person `reader` names, and to no other. One
-	 * whose socket other code accepted is closed instead, as `#broadcast` does.
+	 * Sends the event to the inbox sockets opened for the person `reader` names, and to no other, and
+	 * keeps it for each of theirs being accepted (`#keep`). One whose socket other code accepted is
+	 * closed instead, as `#broadcastTo` does.
 	 */
 	#tell(reader: string, event: ServerEvent): Effect.Effect<void> {
 		return Effect.sync(() => {
@@ -820,6 +940,9 @@ export abstract class Store<R = never> extends DurableObject {
 				} catch {
 					// A socket that is closing misses the frame; it gets a fresh snapshot on reconnect.
 				}
+			}
+			for (const accepting of this.#accepting) {
+				if (accepting.reader.id === reader) this.#keep(accepting, { event, frame });
 			}
 		});
 	}

@@ -138,6 +138,15 @@ it the same way. From revision 4 a ticket without a feed is refused by the contr
   `{ type: "ask.removed", askId, owner }`, whole or not. Its owner never hears it on their
   workspace feed, whose page leaves out their own asks too. A change in someone's groups sends no
   `ask.removed`: the 4001 close and the reconnect's first frame do that work (RV-26).
+- **What changes while a socket opens is kept for it.** Its first frame is read after its groups,
+  and in the workspace's store that read waits on the people's stores (`findMany`), while other
+  calls run. Meanwhile every frame sent its person is kept for it, in order (`#accepting`), and
+  sent once it is held, after its first frame: but for an `ask.updated` about an ask the first
+  frame has a later copy of (by `updatedAt`), which would set it back. A socket whose groups
+  changed meanwhile is closed with 4001 and sent none of it, as it may hold asks they lost, and one
+  sent more than 4 MiB of frames meanwhile is closed with 4001 too ("Too much changed while it
+  opened."): each reconnects onto a fresh first frame. Everyone a change reaches with no marks of
+  their own on the ask is sent the one frame, written once.
 - **Each feed starts from its store's page.** A socket's first frame is its store's snapshot, the
   newest fifty open and fifty closed asks, as its reader may see them, with each list's cursor.
   The closed list leaves out the asks its reader archived. A page reads on past what it leaves out,
