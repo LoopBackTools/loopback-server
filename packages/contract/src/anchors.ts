@@ -15,8 +15,10 @@ import type {
 // rather than refused: only the server, which holds the exact shapes, has the last word.
 
 // Everything here reads text an agent sent, up to an ask's 256 KiB, on the space that holds it. Each
-// pass is linear in the text's length: a regular expression never scans ahead for a closing mark it
-// may not find, from every opening one, and pairing marks is done by hand, in one pass.
+// pass is linear in the text's length. A regular expression never scans ahead for a closing mark it
+// may not find, from every opening one, and never has two runs side by side that could take the same
+// character, nor a run before a mark it could take too: each such shape backtracks in time that grows
+// with the square of a line's length. Pairing marks, fences and a line's marks are read by hand.
 
 /**
  * Text held aside while markup is stripped around it, and put back after: code, and escapes. Each is
@@ -185,45 +187,158 @@ const dropComments = (text: string): string => {
 	return shown + text.slice(from);
 };
 
+/** A line of a fence: up to three spaces, a run of three or more backticks or tildes, and the rest. */
+const fenceOf = (
+	line: string,
+): { readonly mark: string; readonly length: number; readonly rest: string } | undefined => {
+	let at = 0;
+	while (at < 3 && line[at] === " ") at++;
+	const mark = line[at];
+	if (mark !== "`" && mark !== "~") return undefined;
+	let end = at;
+	while (line[end] === mark) end++;
+	return end - at >= 3 ? { mark, length: end - at, rest: line.slice(end) } : undefined;
+};
+
+/**
+ * Fenced code held aside as it is written, read a line at a time: from a fence to the next fence of
+ * the same mark, at least as long, with nothing after it. A backtick fence's opening line holds no
+ * other backtick, and one left open runs to the end.
+ */
+const holdFences = (lines: readonly string[], hold: (code: string) => string): string[] => {
+	const shown: string[] = [];
+	for (let index = 0; index < lines.length; index++) {
+		const line = lines[index] ?? "";
+		const opening = fenceOf(line);
+		if (opening === undefined || (opening.mark === "`" && opening.rest.includes("`"))) {
+			shown.push(line);
+			continue;
+		}
+		let end = index + 1;
+		for (; end < lines.length; end++) {
+			const closing = fenceOf(lines[end] ?? "");
+			if (
+				closing !== undefined &&
+				closing.mark === opening.mark &&
+				closing.length >= opening.length &&
+				isBlank(closing.rest)
+			) {
+				break;
+			}
+		}
+		shown.push(hold(lines.slice(index + 1, end).join("\n")));
+		index = end;
+	}
+	return shown;
+};
+
+/** Whether text is only spaces and tabs. */
+const isBlank = (text: string): boolean => {
+	for (const char of text) if (char !== " " && char !== "\t") return false;
+	return true;
+};
+
+/** Up to three spaces, as a line may start with before its block's mark. */
+const indent = (line: string): number => {
+	let at = 0;
+	while (at < 3 && line[at] === " ") at++;
+	return at;
+};
+
+/** A thematic break: three or more of one of `-`, `*` and `_`, spaced as they like. */
+const isBreak = (line: string): boolean => {
+	const at = indent(line);
+	const mark = line[at];
+	if (mark !== "-" && mark !== "*" && mark !== "_") return false;
+	let count = 0;
+	for (const char of line.slice(at)) {
+		if (char === mark) count++;
+		else if (char !== " " && char !== "\t") return false;
+	}
+	return count >= 3;
+};
+
+/** A setext heading's underline: a run of `=` or `-`, then nothing but spaces. */
+const isUnderline = (line: string): boolean => {
+	const at = indent(line);
+	const mark = line[at];
+	if (mark !== "=" && mark !== "-") return false;
+	let end = at;
+	while (line[end] === mark) end++;
+	return isBlank(line.slice(end));
+};
+
+/** A line's quote marks, `>`, however many and however spaced, dropped. */
+const unquoted = (line: string): string => {
+	let from = 0;
+	for (;;) {
+		let at = from;
+		while (line[at] === " " || line[at] === "\t") at++;
+		if (line[at] !== ">") return line.slice(from);
+		from = at + 1;
+		if (line[from] === " " || line[from] === "\t") from++;
+	}
+};
+
+const REFERENCE = /^ {0,3}\[[^[\]]+\]:[ \t]*\S/;
+const HEADING = /^ {0,3}#{1,6}(?:[ \t]+|$)/;
+const LIST_MARK = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/;
+const DELIMITER_CELL = /^:?-+:?$/;
+
+/** A table's delimiter row: cells of dashes, each with a colon at either end if it likes. */
+const isDelimiterRow = (line: string): boolean => {
+	if (!line.includes("|")) return false;
+	let cells = line.trim();
+	if (cells.startsWith("|")) cells = cells.slice(1);
+	if (cells.endsWith("|")) cells = cells.slice(0, -1);
+	return cells.split("|").every((cell) => DELIMITER_CELL.test(cell.trim()));
+};
+
+/**
+ * One line as it shows: without its quote, heading or list marks, a table's cells apart, and nothing
+ * of a thematic break, a setext underline, a reference's definition or a table's delimiter row.
+ */
+const shownLine = (line: string): string => {
+	const body = unquoted(line);
+	if (REFERENCE.test(body) || isBreak(body) || isUnderline(body)) return "";
+	const unmarked = body.replace(HEADING, "").replace(LIST_MARK, "");
+	if (isDelimiterRow(unmarked)) return "";
+	const row = unmarked.trimStart();
+	// A table's cells show apart: its pipes, a closing one too, as spaces.
+	return row.startsWith("|") ? row.slice(1).replaceAll("|", " ") : unmarked;
+};
+
 /**
  * Markdown as a reader sees it once it is rendered, for matching what they select against it: links
  * and images as their text, code without its backticks, no emphasis, heading, quote or list marks,
  * escapes and entities as what they show, and whitespace collapsed. A link's text and destination
- * hold no brackets or parentheses of their own here, so each is bounded by the next one.
+ * hold no brackets or parentheses of their own here, so each is bounded by the next one. Fences and
+ * a line's marks are read a line at a time, by hand.
  */
 export const plainText = (markdown: string): string => {
 	const held: string[] = [];
 	const hold = (text: string) => `\uE000${held.push(text) - 1}\uE001`;
-	// Fenced code shows as it is written: nothing in it is markup. One left open runs to the end.
-	let text = markdown
-		.replace(/\r\n?/g, "\n")
-		.replace(
-			/^ {0,3}(`{3,}|~{3,})[^\n]*\n([\s\S]*?)(?:\n {0,3}\1[`~]*[ \t]*$|$(?![\s\S]))/gm,
-			(_, _fence, code: string) => hold(code),
-		);
-	text = dropComments(holdCodeSpans(text, hold))
+	// Fenced code shows as it is written, and inline code too: nothing in either is markup.
+	const fenced = holdFences(markdown.replace(/\r\n?/g, "\n").split("\n"), hold).join("\n");
+	const inline = dropComments(holdCodeSpans(fenced, hold))
 		// A backslash before punctuation shows the punctuation alone.
 		.replace(/\\([!-/:-@[-`{-~])/g, (_, escaped: string) => hold(escaped))
 		.replace(/<((?:https?|mailto):[^<>\s]+)>/gi, (_, url: string) => hold(url))
 		// Tags that break a line show as a space between what they part; any other shows nothing.
 		.replace(/<\/?(?:br|p|div|li|ul|ol|tr|td|th|table|h[1-6]|hr|blockquote|pre)\b[^<>]*>/gi, " ")
-		.replace(/<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/gi, "")
+		.replace(/<\/?[a-z][a-z0-9-]*(?:[\s/][^<>]*)?>/gi, "")
 		.replace(/!\[([^[\]]*)\]\([^()]*\)/g, "$1")
 		.replace(/!\[([^[\]]*)\]\[[^[\]]*\]/g, "$1")
 		.replace(/\[([^[\]]+)\]\([^()]*\)/g, "$1")
-		.replace(/\[([^[\]]+)\]\[[^[\]]*\]/g, "$1")
-		.replace(/^ {0,3}\[[^[\]\n]+\]:[ \t]*\S.*$/gm, "")
-		.replace(/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/gm, "")
-		.replace(/^ {0,3}(?:=+|-+)[ \t]*$/gm, "")
-		.replace(/^ {0,3}#{1,6}(?:[ \t]+|$)/gm, "")
-		.replace(/^(?:[ \t]*>[ \t]?)+/gm, "")
-		.replace(/^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, "")
-		.replace(/^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$/gm, "")
-		// A table's cells show apart: its pipes, a closing one too, as spaces.
-		.replace(/^[ \t]*\|(.*)$/gm, (_, cells: string) => cells.replaceAll("|", " "));
-	text = decodeEntities(unemphasise(text));
+		.replace(/\[([^[\]]+)\]\[[^[\]]*\]/g, "$1");
+	const text = inline.split("\n").map(shownLine).join("\n");
 	// Held text can hold what looked like a held mark, so it is put back last, in one pass.
-	return collapse(text.replace(HELD, (_, index: string) => held[Number(index)] ?? ""));
+	return collapse(
+		decodeEntities(unemphasise(text)).replace(
+			HELD,
+			(_, index: string) => held[Number(index)] ?? "",
+		),
+	);
 };
 
 /** Text without the marks that differ most between one renderer and another, for a looser match. */

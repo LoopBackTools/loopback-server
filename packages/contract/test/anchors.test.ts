@@ -41,6 +41,44 @@ describe("plainText, pairing marks as CommonMark does", () => {
 		);
 	});
 
+	it("drops nested emphasis, and keeps bold and linked words as they read", () => {
+		expect(plainText("***both*** and **_nested_** and *a **b** c*")).toBe(
+			"both and nested and a b c",
+		);
+		expect(plainText("Read [the **pricing** page](https://example.com/p).")).toBe(
+			"Read the pricing page.",
+		);
+	});
+
+	it("reads each line's block marks: quotes, headings, lists, tables, breaks and fences", () => {
+		const markdown = [
+			"> # Title",
+			"",
+			"- [x] done",
+			"",
+			"| a | b |",
+			"| --- | :-: |",
+			"| 1 | 2 |",
+			"",
+			"***",
+			"",
+			"Setext",
+			"---",
+			"",
+			"[ref]: https://example.com",
+			"",
+			"```ts",
+			"**kept** as `written`",
+			"```",
+			"after",
+		].join("\n");
+		expect(plainText(markdown)).toBe("Title done a b 1 2 Setext **kept** as `written` after");
+	});
+
+	it("reads a line of backticks with a backtick after it as code, not a fence", () => {
+		expect(plainText("```a``` then **b**")).toBe("a then b");
+	});
+
 	it("drops a closed comment, and shows one left open", () => {
 		expect(plainText("<!-- hidden --> shown <!-- open")).toBe("shown <!-- open");
 	});
@@ -229,14 +267,60 @@ describe("reading a block as large as an ask", () => {
 		"&aaaa",
 		"| ",
 		"```a\n",
+		"~~~\n",
+		"- ",
+		"* ",
+		"1. ",
+		"> ",
+		" >",
+		"|-",
+		"|---",
+		" \n",
+		"#",
+		"&#1",
 	])(
 		"takes under 200 ms for %j over and over",
 		(pattern) => {
 			const text = filled(pattern);
 			expect(timed(() => plainText(text))).toBeLessThan(200);
 		},
-		60_000,
+		120_000,
 	);
+
+	// One line of a run of one character, as the passes that read a line at a time see it, and that
+	// same run before the one character that would make it markup.
+	it.each([
+		["a line of spaces", filled(" ")],
+		["a line of tabs", filled("\t")],
+		["spaces, then a dash", `${" ".repeat(LARGEST - 1)}-`],
+		["spaces, then a pipe", `${" ".repeat(LARGEST - 1)}|`],
+		["spaces, then a quote mark", `${" ".repeat(LARGEST - 1)}>`],
+		["a run of tildes", filled("~")],
+		["a run of backticks", filled("`")],
+		["a run of tildes, then a letter", `${"~".repeat(LARGEST - 1)}a`],
+		["a run of backticks, then a letter", `${"`".repeat(LARGEST - 1)}a`],
+		["a run of dashes, then a letter", `${"-".repeat(LARGEST - 1)}a`],
+		["a run of equals signs, then a letter", `${"=".repeat(LARGEST - 1)}a`],
+		["dashes and spaces, then a letter", `${"- ".repeat(LARGEST / 2 - 1)}a`],
+		["a tag left open, then slashes", `<a ${"/".repeat(LARGEST - 3)}`],
+		["a reference's start, then spaces", `[a]:${" ".repeat(LARGEST - 4)}`],
+	])(
+		"takes under 200 ms for %s",
+		(_, text) => {
+			expect(timed(() => plainText(text))).toBeLessThan(200);
+		},
+		120_000,
+	);
+
+	it("finds a diagram's node in its source under 200 ms", () => {
+		const diagram: Block = { type: "diagram", syntax: "mermaid", source: filled("a") };
+		const elapsed = timed(() =>
+			expect(anchorProblem(diagram, { block: 1, region: `${"a".repeat(99)}b` })).toBe(
+				`Block 1 has no node "${"a".repeat(99)}b".`,
+			),
+		);
+		expect(elapsed).toBeLessThan(200);
+	}, 120_000);
 
 	it("checks a quote against it under 200 ms", () => {
 		const block = markdown(`${filled("**a ")}the end`);
