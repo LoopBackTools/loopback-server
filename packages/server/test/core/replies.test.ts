@@ -340,7 +340,7 @@ describe("describeReply", () => {
 		const frozenUpdate = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "u5d2kq7a");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "u5d2kq7a");
 		if (frozenUpdate === undefined || told.length !== 2) throw new Error("No frozen example.");
-		expect([describeSent(frozenUpdate), describeChange(frozenUpdate, 1)]).toEqual(
+		expect([describeSent(frozenUpdate), describeChange(frozenUpdate, 1, null)]).toEqual(
 			told.map((reply) => reply.message),
 		);
 	});
@@ -551,10 +551,12 @@ describe("what the agent is told of an update", () => {
 			},
 			at: AT,
 		};
-		expect(describeChange(update([changed]), 1)).toBe(
+		expect(describeChange(update([changed]), 1, null)).toBe(
 			'Changed update "Migrating the sessions table" (u5d2kq7a), now version 2. Nothing comes back.',
 		);
-		expect(describeChange(update([{ author: "agent", message: "Halfway.", at: AT }]), 1)).toBe(
+		expect(
+			describeChange(update([{ author: "agent", message: "Halfway.", at: AT }]), 1, null),
+		).toBe(
 			'Sent your message on update "Migrating the sessions table" (u5d2kq7a). Nothing comes back.',
 		);
 	});

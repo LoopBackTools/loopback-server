@@ -20,6 +20,7 @@ import {
 	regionAt,
 	type ReviewAsk,
 } from "@loopbacktools/contract";
+import type { Hook } from "./domain/hooks.ts";
 
 /**
  * What agents are told, as docs/agent-tools.md ("What the agent sees") sets it out: one header line
@@ -392,16 +393,27 @@ export const describeReply = (asked: Ask, seq: number): string => {
 const STILL_COMING =
 	"Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments.";
 
+/**
+ * That a move on the person's move leaves a hook's ask theirs, and how their decision reaches the
+ * agent: only through the hook's call, which the agent can't make itself, but makes again by calling
+ * ExitPlanMode again for a plan, or by making the same tool call again for a permission.
+ */
+const STILL_THEIRS: Readonly<Record<Hook, string>> = {
+	plan: "Still their move: call ExitPlanMode again for their decision.",
+	permission: "Still their move: make the same tool call again for their decision.",
+};
+
 /** That nothing comes back from an update, however it is changed: its reading reaches no agent. */
 const NOTHING_COMES_BACK = "Nothing comes back.";
 
 /**
  * What the agent's move on the person's move at thread entry `turn` did, for the agent, in one
  * line: the version a change made, the message it sent, or the notes it moved on, and that the
- * person's reply still comes as it would have, or, on an update, that nothing comes back. Read from
+ * person's reply still comes as it would have, or, on an update, that nothing comes back. On an ask
+ * a `hook` opened, their decision comes back only through the hook's call, made again. Read from
  * the move as recorded, so a retry of it reads the same, even once the update has been read.
  */
-export const describeChange = (ask: Ask, turn: number): string => {
+export const describeChange = (ask: Ask, turn: number, hook: Hook | null): string => {
 	const entry = ask.thread[turn - 1];
 	if (entry?.author !== "agent") {
 		throw new Error(`Entry ${turn} of ask ${ask.id} is not the agent's move.`);
@@ -415,7 +427,9 @@ export const describeChange = (ask: Ask, turn: number): string => {
 				: moved.length > 0
 					? `Moved on ${moved.length === 1 ? "note" : "notes"} ${listNotes(moved)} of ${named(ask)}.`
 					: `Changed ${named(ask)}.`;
-	return `${did} ${ask.kind === "update" ? NOTHING_COMES_BACK : STILL_COMING}`;
+	const then =
+		ask.kind === "update" ? NOTHING_COMES_BACK : hook === null ? STILL_COMING : STILL_THEIRS[hook];
+	return `${did} ${then}`;
 };
 
 /** What the agent is told when it closes an ask. */

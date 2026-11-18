@@ -48,11 +48,12 @@ export const PERMISSION_WAITING =
 export const DENIED = "Denied in Loopback.";
 
 /**
- * The modes the server asks Claude Code to work in after plan mode, by setting the session's. The
- * person's `default` is how it works without one, so it sends none. `dontAsk` and
- * `bypassPermissions` are never offered: bypass can't be granted from afar.
+ * The modes the server asks Claude Code to work in after plan mode, by setting the session's: every
+ * one the person may choose. `default` is set too: left unset, the session goes back to the mode it
+ * had before plan mode, which may be `acceptEdits` or bypass. `dontAsk` and `bypassPermissions` are
+ * never offered: bypass can't be granted from afar.
  */
-const SET_MODES: ReadonlySet<string> = new Set(["acceptEdits", "auto"]);
+const SET_MODES: ReadonlySet<string> = new Set(["default", "acceptEdits", "auto"]);
 
 /**
  * The plan the person approved, as plan mode takes it back: the version they approved, from its file,
@@ -85,7 +86,7 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved) => {
  * person's reply, the agent's close (a reply of `null`), or no reply within the wait (`null`).
  *
  * - **Approved:** allow, with the approved plan and its notes as `updatedInput`, and the mode they
- *   chose, when it is one to set, for the session.
+ *   chose, if they chose one, set for the session. None chosen sets none.
  * - **Changes requested, or asked back:** deny, with what the agent is told of it as the message, so
  *   it revises the plan, or answers with `update_ask`, and calls ExitPlanMode again.
  * - **Dismissed:** no decision, so Claude Code's own prompt shows.

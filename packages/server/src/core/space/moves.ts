@@ -135,7 +135,9 @@ const moveOn = Effect.fnUntraced(function* (input: UpdateAskInput, by: "agent" |
 			const hooked = by === "agent" ? hookFieldsProblem(found.hook, input) : undefined;
 			if (hooked !== undefined) return yield* new ContentInvalid({ reason: hooked });
 			const thread = yield* store.thread(found.id);
-			const repeated = yield* repeats(found, thread, input);
+			// A hook's round is never a retry: its call rejoins an unchanged plan before it gets here,
+			// so a plan changed back to an earlier round's text is the next round, not that one again.
+			const repeated = by === "agent" ? yield* repeats(found, thread, input) : undefined;
 			if (repeated !== undefined) return { record: found, ...repeated, made: false };
 			if (found.status === "closed") {
 				return yield* askClosed(
@@ -241,7 +243,10 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 
 /**
  * The next round of a plan's review, from plan mode's hook: the plan Claude Code would now leave
- * with, made as the agent's move on the review (`update`), which only the hook may make.
+ * with, made as the agent's move on the review (`update`), which only the hook may make. It is
+ * never read as a retry of an earlier round: the hook's call rejoins the review when the plan is
+ * the one it shows, so a plan it reaches here with is always a new round, even one an earlier round
+ * showed word for word.
  */
 export const hookRound = Effect.fn("Space.hookRound")(function* (input: UpdateAskInput) {
 	return yield* moveOn(input, "hook");

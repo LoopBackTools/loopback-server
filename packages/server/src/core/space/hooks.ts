@@ -90,7 +90,8 @@ const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string) {
  * - **A changed plan** is the open review's next round, as the agent's move: on the agent's own move,
  *   after the person asked for changes, every note with the agent is done, and the move goes back to
  *   them; on the person's move, it is the review's next version, still theirs.
- * - **Otherwise** it opens a new review: when there is none, or the last was decided on another plan.
+ * - **Otherwise** it opens a new review: when there is none, or the last was decided on another plan,
+ *   even if the person decided it between this call finding it open and sending its next round.
  *
  * A call that may only continue (`mode: "continue"`) is served a rejoin or a next round, and
  * otherwise fails `NotOpened`, having written nothing.
@@ -118,14 +119,21 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 		}
 		if (review.status !== "closed") {
 			const owed = review.status === "awaiting_agent" ? foldNotes(thread).owed : [];
-			const { ask } = yield* hookRound({
+			const round = yield* hookRound({
 				askId: review.id,
 				title: shown.title,
 				content: shown.content,
 				...(owed.length === 0 ? {} : { notes: owed.map((id) => ({ id, done: true as const })) }),
-			});
-			yield* noteWaiting(review, at);
-			return ask;
+			}).pipe(
+				Effect.map(Option.some),
+				// The person decided the review since it was found open: the plan is a new review's, as
+				// it is after any decision.
+				Effect.catchTag("AskClosed", () => Effect.succeedNone),
+			);
+			if (Option.isSome(round)) {
+				yield* noteWaiting(review, at);
+				return round.value.ask;
+			}
 		}
 	}
 	if (request.mode === "continue") return yield* new NotOpened();

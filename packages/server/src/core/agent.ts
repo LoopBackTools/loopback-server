@@ -419,8 +419,9 @@ export const reviewPlan = (
 					...(client === undefined ? {} : { client }),
 					...(mode === undefined ? {} : { mode }),
 				})
-				// The review it moves on was found open a moment before: one gone since is a broken race.
-				.pipe(Effect.catchTags({ AskNotFound: Effect.die, AskClosed: Effect.die })),
+				// The review it moves on was found a moment before: one erased since is a broken race. One
+				// the person decided since is a new review's plan, which the space opens.
+				.pipe(Effect.catchTag("AskNotFound", Effect.die)),
 		wait,
 	);
 
@@ -578,7 +579,7 @@ export const updateAsk = (caller: Caller, input: UpdateAskInput, wait: Wait | un
 			const done: AskOutcome = {
 				outcome: "done",
 				...aboutOf(ask),
-				message: describeChange(ask, turn),
+				message: describeChange(ask, turn, hook),
 			};
 			return done;
 		}

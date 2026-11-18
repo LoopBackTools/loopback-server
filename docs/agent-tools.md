@@ -590,7 +590,7 @@ server.
   Calling again with a changed plan sends the open review's next round, as the agent's move: after a
   request for changes it marks every note with the agent done, and hands the move back; on the
   person's move it is the review's next version. Once a review is decided, a different plan opens a
-  new one.
+  new one, even when the person decided it while the call was sending its next round.
 - **What it answers:**
   - approved: allow, with `updatedInput` set to the plan they approved and its file. An allow can't
     carry a message, so their comment and notes are appended to the plan in `updatedInput` under
@@ -608,10 +608,12 @@ server.
   - no reply within the wait: deny, "The plan is waiting in Loopback. Call ExitPlanMode again to keep
     waiting."
 - The review is marked as a plan (`plan: true` on the ask), so the inbox offers the mode choice with
-  Approve, and the approval carries it (`mode`: `default`, `acceptEdits` or `auto`). `default` sets
-  nothing: it is how Claude Code works after plan mode without one. `dontAsk` and `bypassPermissions`
-  are never offered, since bypass can't be granted from afar, and the contract refuses any other
-  name, which would void the allow. A `mode` on any other review is refused with 422.
+  Approve, and the approval carries it (`mode`: `default`, `acceptEdits` or `auto`). Each is set,
+  `default` included: without `updatedPermissions`, the session goes back to the mode it had before
+  plan mode, which may be `acceptEdits` or bypass. An approval that chooses no mode sets none.
+  `dontAsk` and `bypassPermissions` are never offered, since bypass can't be granted from afar, and
+  the contract refuses any other name, which would void the allow. A `mode` on any other review is
+  refused with 422.
 
 **`ask_permission`**, called on PermissionRequest for other tools:
 
@@ -641,7 +643,10 @@ server.
 **What a hook's ask shows is the hook's.** An agent's `update_ask` on one takes only `message`, and on
 a plan's review `notes`; anything that would change what it shows, or what blocks the agent, is refused
 with 422, so the person decides on the plan or the call Claude Code will act on. A plan's next round
-comes through ExitPlanMode.
+comes through ExitPlanMode, and is never read as a retry of an earlier round, even one with the same
+text. The person's decision reaches the agent only through the hook's call, so an `update_ask` on
+their move answers "Still their move: call ExitPlanMode again for their decision." for a plan, and
+"…make the same tool call again…" for a permission, not "make it again with its original arguments".
 
 **How long they wait.** Both are blocking tools, and never answer with a task. A wait ends at the first of
 these:

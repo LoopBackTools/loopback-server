@@ -1,6 +1,11 @@
+import { SqliteClient } from "@effect/sql-sqlite-do";
 import type { Ask, PermissionInput, PlanReviewInput, Reply } from "@loopbacktools/contract";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { Effect, Layer, Option } from "effect";
 import { describe, expect, it } from "vitest";
+import { plan } from "../../src/core/space/hooks.ts";
+import { Host } from "../../src/core/space/services.ts";
+import { AskStore, MarkStore, UploadStore } from "../../src/core/space/store.ts";
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
@@ -63,6 +68,54 @@ const asksIn = async (caller: Caller) => {
 	const { body } = await core().Snapshots_read(caller, {});
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
+
+/**
+ * Runs a space operation inside the caller's own store, with a store that reads every hook's ask as it
+ * stood before the person decided it: open, as a call that found it a moment before their reply
+ * reads it. Everything else it reads and writes is the space's own.
+ */
+const inSpaceRacing = <A, E>(
+	caller: Caller,
+	program: Effect.Effect<A, E, AskStore | MarkStore | UploadStore | Host>,
+) =>
+	runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) => {
+		const sql = SqliteClient.layer({ storage: state.storage });
+		const stale = Layer.effect(
+			AskStore,
+			Effect.gen(function* () {
+				const store = yield* AskStore;
+				return AskStore.of({
+					...store,
+					findRetry: (key, since) =>
+						Effect.map(
+							store.findRetry(key, since),
+							Option.map((found) => ({ ...found, status: "awaiting_human" as const })),
+						),
+				});
+			}),
+		).pipe(Layer.provide(AskStore.layer));
+		const host = Layer.succeed(
+			Host,
+			Host.of({
+				broadcast: () => Effect.void,
+				tell: () => Effect.void,
+				wake: () => Effect.void,
+				leave: () => Effect.void,
+				waiters: () => 0,
+				due: () => Effect.void,
+				leases: new Map(),
+				ref: `p${state.id.toString()}`,
+				owner: () => caller.actor.id,
+			}),
+		);
+		return Effect.runPromise(
+			program.pipe(
+				Effect.provide(
+					Layer.mergeAll(stale, MarkStore.layer, UploadStore.layer, host).pipe(Layer.provide(sql)),
+				),
+			),
+		);
+	});
 
 /** The hook's answer an outcome carries: the text its tool answers with. */
 const answerOf = (outcome: AskOutcome): string => {
@@ -149,11 +202,21 @@ describe("review_plan", () => {
 		);
 	});
 
-	it("answers a plain approval as allow with the plan as it was, and sets no mode for the default", async () => {
+	it("sets the default mode when the person chooses it, so the session doesn't go back to the mode it had before plan mode", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const call = reviewPlan(caller, planned(PLAN));
 		const askId = await openedIn(caller);
 		await reply(caller, askId, { outcome: "approved", version: 1, mode: "default" });
+		expect(answerOf(await call)).toBe(
+			'{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow","updatedInput":{"plan":"# Plan: add farewell\\n\\n1. Write `farewell(name)` in greet.js.\\n2. Test it.","planFilePath":"/Users/ada/.claude/plans/plan-farewell.md"},"updatedPermissions":[{"type":"setMode","mode":"default","destination":"session"}]}}}',
+		);
+	});
+
+	it("answers a plain approval that chose no mode as allow with the plan as it was, and sets no mode", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, { outcome: "approved", version: 1 });
 		expect(answerOf(await call)).toBe(
 			decided({ behavior: "allow", updatedInput: { plan: PLAN, planFilePath: PLAN_FILE } }),
 		);
@@ -255,6 +318,71 @@ describe("review_plan", () => {
 			decided({ behavior: "allow", updatedInput: { plan: REVISED, planFilePath: PLAN_FILE } }),
 		);
 		expect(await asksIn(caller)).toEqual([askId]);
+	});
+
+	it("sends a plan changed back to an earlier round's text as the next round, never as a retry of that round", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await reviewPlan(caller, planned(PLAN), waiting(300));
+		const askId = (await asksIn(caller))[0] ?? "";
+		// On the person's move: A, then B, then A again, then B again, each the review's next round.
+		const rounds = [
+			[2, REVISED],
+			[3, PLAN],
+			[4, REVISED],
+		] as const;
+		for (const [version, plan] of rounds) {
+			expect(await reviewPlan(caller, planned(plan), waiting(300))).toMatchObject({
+				outcome: "waiting",
+				askId,
+			});
+			expect(await read(caller, askId), `round ${version}`).toMatchObject({
+				status: "awaiting_human",
+				version,
+				prompt: { content: [{ type: "markdown", text: plan, filename: PLAN_FILE }] },
+			});
+		}
+		const approved = reviewPlan(caller, planned(REVISED));
+		await reply(caller, askId, { outcome: "approved", version: 4 });
+		expect(answerOf(await approved)).toBe(
+			decided({ behavior: "allow", updatedInput: { plan: REVISED, planFilePath: PLAN_FILE } }),
+		);
+		expect(await asksIn(caller)).toEqual([askId]);
+	});
+
+	it("opens a new review for a changed plan when the person decided the one it found open a moment before", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await reviewPlan(caller, planned(PLAN), waiting(300));
+		const askId = (await asksIn(caller))[0] ?? "";
+		await reply(caller, askId, { outcome: "approved", version: 1 });
+		// The call read the review just before the person approved it, and sends its next round after.
+		const opened = await inSpaceRacing(
+			caller,
+			plan({ input: planned(REVISED), actor: caller.actor }),
+		);
+		expect(opened.id).not.toBe(askId);
+		expect(opened).toMatchObject({
+			kind: "review",
+			status: "awaiting_human",
+			version: 1,
+			prompt: { content: [{ type: "markdown", text: REVISED, filename: PLAN_FILE }] },
+		});
+		expect(await read(caller, askId)).toMatchObject({ status: "closed", version: 1 });
+		expect(await asksIn(caller)).toEqual([askId, opened.id].toSorted());
+	});
+
+	it("tells a message sent on the person's move to call ExitPlanMode again for their decision", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await reviewPlan(caller, planned(PLAN), waiting(300));
+		const askId = (await asksIn(caller))[0] ?? "";
+		expect(
+			await core().updateAsk(caller, { askId, message: "Step 2 runs the e2e suite." }),
+		).toEqual({
+			outcome: "done",
+			askId,
+			kind: "review",
+			client: "claude-code 2.1.327",
+			message: `Sent your message on review "Plan: add farewell" (${askId}). Still their move: call ExitPlanMode again for their decision.`,
+		});
 	});
 
 	it("answers a question asked back as deny, naming update_ask and the ask, then takes the decision on the next call", async () => {
@@ -640,6 +768,19 @@ describe("ask_permission", () => {
 			answers: [{ question: "1", selected: [], text: "allow" }],
 		});
 		expect(answerOf(await call)).toBe(decided({ behavior: "deny", message: "allow" }));
+	});
+
+	it("tells a message sent on the person's move to make the same tool call again for their decision", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await askPermission(caller, bash("pnpm test"), waiting(300));
+		const askId = (await asksIn(caller))[0] ?? "";
+		expect(await core().updateAsk(caller, { askId, message: "It only reads." })).toEqual({
+			outcome: "done",
+			askId,
+			kind: "question",
+			client: "claude-code 2.1.327",
+			message: `Sent your message on question "Run "pnpm test"?" (${askId}). Still their move: make the same tool call again for their decision.`,
+		});
 	});
 
 	it("answers a dismissal, and an agent's close, with no decision", async () => {
