@@ -195,7 +195,8 @@ const deliveries = (caller: Caller, askId: string) =>
 /**
  * What a hook's call on a plan is answered once the space gave it `ask`: the reply its wait takes,
  * the first after the agent's latest move on the ask, as the hook's decision, or null with none
- * yet.
+ * yet. It mirrors `hooked` in src/core/agent.ts (`latestTurn`, then `replyTo`'s `takeReply`, then
+ * `planAnswer`), since a reply can't be made to land inside a call made through the binding.
  */
 const handedTo = async (caller: Caller, ask: Ask): Promise<string | null> => {
 	const turn = ask.thread.findLastIndex((entry) => entry.author === "agent") + 1;
@@ -742,25 +743,61 @@ describe.each(MEANWHILE)(
 );
 
 /**
- * A store on which a moment passes before each write begins, as the runtime may yield there, so of
- * two calls made at once each reads what it acts on before either writes.
+ * Two of `call` at once, in the caller's own store, each reading what it acts on before either
+ * writes: a write waits until both calls have begun one, as the runtime may let them, and fails
+ * if one never does. Answers both calls' results, and how many writes were begun, asks kept new and
+ * moves made, so a test can see the second took the twin's way in its write, not a retry's before.
  */
-const slowToWrite = (store: Store): Store => ({
-	...store,
-	transaction: (effect) => Effect.andThen(Effect.sleep("20 millis"), store.transaction(effect)),
-});
-
-/** Two of `call` at once, in the caller's own store, each reading before either writes. */
-const twice = <A, E>(caller: Caller, call: Effect.Effect<A, E, InSpace>) =>
-	inSpace(caller, Effect.all([call, call], { concurrency: "unbounded" }), slowToWrite);
+const twice = async <A, E>(caller: Caller, call: Effect.Effect<A, E, InSpace>) => {
+	const kept = { writes: 0, asks: 0, moves: 0 };
+	let meet: () => void = () => {};
+	const met = new Promise<void>((resolve) => {
+		meet = resolve;
+	});
+	const meeting = Promise.race([
+		met,
+		pause(3_000).then(() => {
+			throw new Error("Only one of the two calls began a write.");
+		}),
+	]);
+	const results = await inSpace(
+		caller,
+		Effect.all([call, call], { concurrency: "unbounded" }),
+		(store) => ({
+			...store,
+			transaction: (effect) =>
+				Effect.andThen(
+					Effect.promise(() => {
+						kept.writes += 1;
+						if (kept.writes === 2) meet();
+						return meeting;
+					}),
+					store.transaction(effect),
+				),
+			insert: (draft) =>
+				Effect.suspend(() => {
+					kept.asks += 1;
+					return store.insert(draft);
+				}),
+			move: (...made) =>
+				Effect.suspend(() => {
+					kept.moves += 1;
+					return store.move(...made);
+				}),
+		}),
+	);
+	return { results, kept };
+};
 
 describe("two identical hook calls at once", () => {
 	it("open one plan's review, the second rejoining it, and both take the person's decision", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const [first, second] = await twice(
-			caller,
-			plan({ input: planned(PLAN), actor: caller.actor }),
-		);
+		const {
+			results: [first, second],
+			kept,
+		} = await twice(caller, plan({ input: planned(PLAN), actor: caller.actor }));
+		// Both began the write that opens a review, and only one opened one.
+		expect(kept).toEqual({ writes: 2, asks: 1, moves: 0 });
 		expect(second.id).toBe(first.id);
 		expect(await asksIn(caller)).toEqual([first.id]);
 		await reply(caller, first.id, { outcome: "approved", version: 1 });
@@ -775,10 +812,12 @@ describe("two identical hook calls at once", () => {
 		const caller = callerIn(crypto.randomUUID());
 		await reviewPlan(caller, planned(PLAN), waiting(300));
 		const askId = (await asksIn(caller))[0] ?? "";
-		const [first, second] = await twice(
-			caller,
-			plan({ input: planned(REVISED), actor: caller.actor }),
-		);
+		const {
+			results: [first, second],
+			kept,
+		} = await twice(caller, plan({ input: planned(REVISED), actor: caller.actor }));
+		// Both began the write that sends the round, and only one sent it.
+		expect(kept).toEqual({ writes: 2, asks: 0, moves: 1 });
 		expect([first.id, second.id]).toEqual([askId, askId]);
 		expect([first.version, second.version]).toEqual([2, 2]);
 		expect((await read(caller, askId)).thread).toMatchObject([{ author: "agent" }]);
@@ -809,10 +848,11 @@ describe("two identical hook calls at once", () => {
 
 	it("open one permission question, the second rejoining it", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const [first, second] = await twice(
-			caller,
-			permission({ input: bash("pnpm test"), actor: caller.actor }),
-		);
+		const {
+			results: [first, second],
+			kept,
+		} = await twice(caller, permission({ input: bash("pnpm test"), actor: caller.actor }));
+		expect(kept).toEqual({ writes: 2, asks: 1, moves: 0 });
 		expect(second.id).toBe(first.id);
 		expect(await asksIn(caller)).toEqual([first.id]);
 	});
@@ -821,7 +861,10 @@ describe("two identical hook calls at once", () => {
 describe("two identical openings at once", () => {
 	it("open one ask, the second rejoining it, as a retry does", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const [first, second] = await twice(
+		const {
+			results: [first, second],
+			kept,
+		} = await twice(
 			caller,
 			open({
 				kind: "review",
@@ -833,6 +876,7 @@ describe("two identical openings at once", () => {
 				actor: caller.actor,
 			}),
 		);
+		expect(kept).toEqual({ writes: 2, asks: 1, moves: 0 });
 		expect(second.id).toBe(first.id);
 		expect(await asksIn(caller)).toEqual([first.id]);
 	});
