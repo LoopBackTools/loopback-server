@@ -24,7 +24,7 @@ import {
 	projectOf,
 } from "../domain/hooks.ts";
 import type { AlarmJob } from "./alarm.ts";
-import { keepNew, nextHookDue, noteWaiting, now, view } from "./asks.ts";
+import { findAsk, keepNew, nextHookDue, noteWaiting, now, view } from "./asks.ts";
 import { close, hookRound } from "./moves.ts";
 import { Host } from "./services.ts";
 import { AskStore, type MarkStore } from "./store.ts";
@@ -89,7 +89,11 @@ const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string) {
  *   back: that answer is `update_ask`'s, and the call is told so again.
  * - **A changed plan** is the open review's next round, as the agent's move: on the agent's own move,
  *   after the person asked for changes, every note with the agent is done, and the move goes back to
- *   them; on the person's move, it is the review's next version, still theirs.
+ *   them; on the person's move, it is the review's next version, still theirs. The round is sent
+ *   only on the review as the call read it (`hookRound`): if the person replied, or the agent
+ *   moved, in between, the call rejoins the review as it stands instead, so their reply reaches the
+ *   hook, given or still to come, and is never refused or marked delivered unseen; the plan is a
+ *   later call's.
  * - **Otherwise** it opens a new review: when there is none, or the last was decided on another plan,
  *   even if the person decided it between this call finding it open and sending its next round.
  *
@@ -108,7 +112,8 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 	const found = yield* rejoinable(key, at);
 	if (Option.isSome(found) && found.value.kind === "review") {
 		const review = found.value;
-		const thread = (yield* store.thread(review.id)).map((row) => row.entry);
+		const rows = yield* store.thread(review.id);
+		const thread = rows.map((row) => row.entry);
 		const asked = thread.findLast((entry) => entry.author === "human");
 		const owesAnswer =
 			review.status === "awaiting_agent" &&
@@ -119,21 +124,30 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 		}
 		if (review.status !== "closed") {
 			const owed = review.status === "awaiting_agent" ? foldNotes(thread).owed : [];
-			const round = yield* hookRound({
-				askId: review.id,
-				title: shown.title,
-				content: shown.content,
-				...(owed.length === 0 ? {} : { notes: owed.map((id) => ({ id, done: true as const })) }),
-			}).pipe(
-				Effect.map(Option.some),
-				// The person decided the review since it was found open: the plan is a new review's, as
-				// it is after any decision.
-				Effect.catchTag("AskClosed", () => Effect.succeedNone),
+			const sent = yield* hookRound(
+				{
+					askId: review.id,
+					title: shown.title,
+					content: shown.content,
+					...(owed.length === 0 ? {} : { notes: owed.map((id) => ({ id, done: true as const })) }),
+				},
+				{ status: review.status, turn: rows.at(-1)?.seq ?? 0 },
+			).pipe(
+				Effect.flatMap((round) => Effect.as(noteWaiting(review, at), Option.some(round.ask))),
+				Effect.catchTags({
+					// The person decided the review since it was found open: the plan is a new review's,
+					// as it is after any decision.
+					AskClosed: () => Effect.succeedNone,
+					// The person replied, or the agent moved, since it was found: the call rejoins it as
+					// it stands, and is handed their reply, given or still to come. Decided since, it is
+					// handed their decision.
+					AskMoved: () =>
+						Effect.flatMap(findAsk(review.id), (moved) =>
+							Effect.map(rejoin(moved, at), Option.some),
+						),
+				}),
 			);
-			if (Option.isSome(round)) {
-				yield* noteWaiting(review, at);
-				return round.value.ask;
-			}
+			if (Option.isSome(sent)) return sent.value;
 		}
 	}
 	if (request.mode === "continue") return yield* new NotOpened();

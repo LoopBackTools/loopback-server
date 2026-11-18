@@ -1,6 +1,7 @@
 import {
 	type AgentEntry,
 	type Ask,
+	type AskStatus,
 	foldNotes,
 	hasWords,
 	movesProblem,
@@ -24,7 +25,7 @@ import {
 	statusAfter,
 	withShown,
 } from "../domain/ask.ts";
-import { ContentInvalid } from "../domain/errors.ts";
+import { AskMoved, ContentInvalid } from "../domain/errors.ts";
 import type { Hook } from "../domain/hooks.ts";
 import { announce, checkBlocks, checkUploads, findAsk, now, view } from "./asks.ts";
 import { Host } from "./services.ts";
@@ -34,6 +35,15 @@ import { AskStore } from "./store.ts";
  * The agent's own moves on an ask it opened, after opening it: `update`, which answers what the
  * person asked back or changes what the ask shows, and `close`.
  */
+
+/**
+ * An ask as a hook's call read it before deciding its round on it: whose move it was, and the
+ * thread entry it ended with, 0 for none.
+ */
+export interface AsRead {
+	readonly status: AskStatus;
+	readonly turn: number;
+}
 
 /** An agent's move on an ask, as recorded: the ask, its turn, and whether it handed the move back. */
 export interface Move {
@@ -125,8 +135,27 @@ const repeats = Effect.fnUntraced(function* (
 	return undefined;
 });
 
-/** A move on an ask, by the agent through `update_ask`, or by the hook that opened it. */
-const moveOn = Effect.fnUntraced(function* (input: UpdateAskInput, by: "agent" | "hook") {
+/**
+ * Fails `AskMoved` unless the ask is as a hook's call `read` it, whose move it is and the turn it
+ * ended with: the compare of a compare and set.
+ */
+const asRead =
+	(read: AsRead) =>
+	(found: AskRecord, thread: readonly EntryRecord[]): Effect.Effect<void, AskMoved> =>
+		found.status === read.status && (thread.at(-1)?.seq ?? 0) === read.turn
+			? Effect.void
+			: Effect.fail(new AskMoved({ askId: found.id }));
+
+/**
+ * A move on an ask, by the agent through `update_ask`, or by the hook that opened it. It is made
+ * only if `unmoved` passes the open ask as the move finds it, and otherwise fails as that does,
+ * having written nothing.
+ */
+const moveOn = Effect.fnUntraced(function* <E>(
+	input: UpdateAskInput,
+	by: "agent" | "hook",
+	unmoved: (found: AskRecord, thread: readonly EntryRecord[]) => Effect.Effect<void, E>,
+) {
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
@@ -146,6 +175,7 @@ const moveOn = Effect.fnUntraced(function* (input: UpdateAskInput, by: "agent" |
 					thread.map((row) => row.entry),
 				);
 			}
+			yield* unmoved(found, thread);
 			const misfit = fieldsProblem(found.kind, input);
 			if (misfit !== undefined) return yield* new ContentInvalid({ reason: misfit });
 			const message = said(input);
@@ -240,7 +270,8 @@ const moveOn = Effect.fnUntraced(function* (input: UpdateAskInput, by: "agent" |
  * move on a plan's notes (`hookFieldsProblem`).
  */
 export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput) {
-	return yield* moveOn(input, "agent");
+	// The agent moves on the ask as it stands.
+	return yield* moveOn(input, "agent", () => Effect.void);
 });
 
 /**
@@ -249,9 +280,18 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
  * never read as a retry of an earlier round: the hook's call rejoins the review when the plan is
  * the one it shows, so a plan it reaches here with is always a new round, even one an earlier round
  * showed word for word.
+ *
+ * The call decided the round on the review as it `read` it, and it is made only on that: a compare
+ * and set. If the person replied, or the agent moved, in between, it fails `AskMoved` and writes
+ * nothing, so it never refuses a round for notes or a question the call never saw, nor marks a
+ * reply delivered that no call was handed. A review decided in between fails `AskClosed`, as
+ * before.
  */
-export const hookRound = Effect.fn("Space.hookRound")(function* (input: UpdateAskInput) {
-	return yield* moveOn(input, "hook");
+export const hookRound = Effect.fn("Space.hookRound")(function* (
+	input: UpdateAskInput,
+	read: AsRead,
+) {
+	return yield* moveOn(input, "hook", asRead(read));
 });
 
 /**

@@ -1,9 +1,11 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
-import type { Ask, PermissionInput, PlanReviewInput, Reply } from "@loopbacktools/contract";
+import type { Actor, Ask, PermissionInput, PlanReviewInput, Reply } from "@loopbacktools/contract";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { Effect, Layer, Option } from "effect";
 import { describe, expect, it } from "vitest";
+import { planAnswer } from "../../src/core/hooks.ts";
 import { plan } from "../../src/core/space/hooks.ts";
+import { get, reply as replyIn, takeReply } from "../../src/core/space/operations.ts";
 import { Host } from "../../src/core/space/services.ts";
 import { AskStore, MarkStore, UploadStore } from "../../src/core/space/store.ts";
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
@@ -35,6 +37,12 @@ const reply = async (caller: Caller, askId: string, given: Reply) => {
 	const replied = await core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
 	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
 	return replied.body;
+};
+
+/** How the person's reply fared: taken, or refused with its status and code. */
+const replyFared = async (caller: Caller, askId: string, given: Reply): Promise<string> => {
+	const replied = await core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
+	return replied.status === 200 ? "taken" : `${replied.status} ${replied.body.code}`;
 };
 
 const read = async (caller: Caller, askId: string): Promise<Ask> => {
@@ -69,31 +77,27 @@ const asksIn = async (caller: Caller) => {
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
+/** An ask store, as a space's operations reach it. */
+type Store = Parameters<typeof AskStore.of>[0];
+
+/** What a space's operations need. */
+type InSpace = AskStore | MarkStore | UploadStore | Host;
+
+/** Runs an operation on the space as it is. */
+type AsIs = <B, F>(effect: Effect.Effect<B, F, InSpace>) => Effect.Effect<B, F>;
+
 /**
- * Runs a space operation inside the caller's own store, with a store that reads every hook's ask as it
- * stood before the person decided it: open, as a call that found it a moment before their reply
- * reads it. Everything else it reads and writes is the space's own.
+ * Runs a space operation inside the caller's own store, with its ask store as `wrap` makes it from
+ * the space's own, which `asIs` runs an operation on unwrapped. Everything else it reads and writes
+ * is the space's own.
  */
-const inSpaceRacing = <A, E>(
+const inSpace = <A, E>(
 	caller: Caller,
-	program: Effect.Effect<A, E, AskStore | MarkStore | UploadStore | Host>,
+	program: Effect.Effect<A, E, InSpace>,
+	wrap: (store: Store, asIs: AsIs) => Store = (store) => store,
 ) =>
 	runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) => {
 		const sql = SqliteClient.layer({ storage: state.storage });
-		const stale = Layer.effect(
-			AskStore,
-			Effect.gen(function* () {
-				const store = yield* AskStore;
-				return AskStore.of({
-					...store,
-					findRetry: (key, since) =>
-						Effect.map(
-							store.findRetry(key, since),
-							Option.map((found) => ({ ...found, status: "awaiting_human" as const })),
-						),
-				});
-			}),
-		).pipe(Layer.provide(AskStore.layer));
 		const host = Layer.succeed(
 			Host,
 			Host.of({
@@ -109,14 +113,83 @@ const inSpaceRacing = <A, E>(
 				searched: true,
 			}),
 		);
+		const others = Layer.mergeAll(MarkStore.layer, UploadStore.layer, host);
+		const asIs: AsIs = (effect) =>
+			effect.pipe(Effect.provide(Layer.mergeAll(AskStore.layer, others).pipe(Layer.provide(sql))));
+		const wrapped = Layer.effect(
+			AskStore,
+			Effect.gen(function* () {
+				return AskStore.of(wrap(yield* AskStore, asIs));
+			}),
+		).pipe(Layer.provide(AskStore.layer));
 		return Effect.runPromise(
-			program.pipe(
-				Effect.provide(
-					Layer.mergeAll(stale, MarkStore.layer, UploadStore.layer, host).pipe(Layer.provide(sql)),
-				),
-			),
+			program.pipe(Effect.provide(Layer.mergeAll(wrapped, others).pipe(Layer.provide(sql)))),
 		);
 	});
+
+/**
+ * Runs a space operation inside the caller's own store, with a store that reads every hook's ask as
+ * it stood before the person decided it: open, as a call that found it a moment before their reply
+ * reads it.
+ */
+const inSpaceRacing = <A, E>(caller: Caller, program: Effect.Effect<A, E, InSpace>) =>
+	inSpace(caller, program, (store) => ({
+		...store,
+		findRetry: (key, since) =>
+			Effect.map(
+				store.findRetry(key, since),
+				Option.map((found) => ({ ...found, status: "awaiting_human" as const })),
+			),
+	}));
+
+/**
+ * A store on which the person's reply `answer` to `askId` lands just before the operation's first
+ * write: after the operation read the ask, and before it wrote what it decided on what it read.
+ */
+const replyingFirst =
+	(askId: string, answer: Reply, by: Actor) =>
+	(store: Store, asIs: AsIs): Store => {
+		let landed = false;
+		return {
+			...store,
+			transaction: (effect) => {
+				if (landed) return store.transaction(effect);
+				landed = true;
+				return Effect.andThen(
+					Effect.orDie(asIs(replyIn(askId, answer, by))),
+					store.transaction(effect),
+				);
+			},
+		};
+	};
+
+/** Each turn of an ask's thread, and when the agent was handed it, if it was. */
+const deliveries = (caller: Caller, askId: string) =>
+	runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) =>
+		state.storage.sql
+			.exec(
+				"SELECT seq, delivered_at AS deliveredAt FROM entries WHERE ask_id = ? ORDER BY seq",
+				askId,
+			)
+			.toArray(),
+	);
+
+/**
+ * What a hook's call on a plan is answered once the space gave it `ask`: the reply its wait takes,
+ * the first after the agent's latest move on the ask, as the hook's decision, or null with none
+ * yet.
+ */
+const handedTo = async (caller: Caller, ask: Ask): Promise<string | null> => {
+	const turn = ask.thread.findLastIndex((entry) => entry.author === "agent") + 1;
+	const delivery = await inSpace(caller, takeReply(ask.id, turn));
+	// What it says is read from the ask as it stands once it holds the reply, as the call reads it.
+	return delivery === null ? null : planAnswer(await inSpace(caller, get(ask.id)), delivery);
+};
+
+/** The decision in a hook's answer, as Claude Code reads it. */
+const decisionOf = (answer: string | null): unknown =>
+	(JSON.parse(answer ?? "null") as { hookSpecificOutput?: { decision?: unknown } } | null)
+		?.hookSpecificOutput?.decision;
 
 /** The hook's answer an outcome carries: the text its tool answers with. */
 const answerOf = (outcome: AskOutcome): string => {
@@ -521,6 +594,94 @@ describe("review_plan", () => {
 		);
 	});
 });
+
+/**
+ * What the person sends while a hook's call sends a plan's next round: each on the version they
+ * saw, and what the hook is told of it.
+ */
+const MEANWHILE = [
+	{
+		sent: "a request for changes with a note",
+		answer: (version: number): Reply => ({
+			outcome: "changes_requested",
+			version,
+			notes: [{ on: { block: 1, quote: "in greet.js" }, text: "Use farewell.js." }],
+		}),
+		told: `"in greet.js": Use farewell.js.`,
+		// Once the round is in, a verdict on the version they saw is refused, and given on the round.
+		fared: ["409 ask.changed", "taken"],
+	},
+	{
+		sent: "a request for changes with only a comment",
+		answer: (version: number): Reply => ({
+			outcome: "changes_requested",
+			version,
+			comment: "Say which tests.",
+		}),
+		told: "Comment: Say which tests.",
+		fared: ["409 ask.changed", "taken"],
+	},
+	{
+		sent: "a question asked back",
+		answer: (): Reply => ({ outcome: "follow_up", question: "Why greet.js?" }),
+		told: ": Why greet.js?",
+		// A question asked back names no version: it lands on the round.
+		fared: ["taken"],
+	},
+] as const;
+
+describe.each(MEANWHILE)(
+	"a plan's next round, sent as the person sends $sent",
+	({ answer, told, fared }) => {
+		it("landing first: the call rejoins the review as it stands, sends no round, and is handed their reply", async () => {
+			const caller = callerIn(crypto.randomUUID());
+			await reviewPlan(caller, planned(PLAN), waiting(300));
+			const askId = (await asksIn(caller))[0] ?? "";
+			const sent = answer(1);
+			// The call read the review on the person's move, and they replied before it sent its round.
+			const raced = await inSpace(
+				caller,
+				plan({ input: planned(REVISED), actor: caller.actor }),
+				replyingFirst(askId, sent, caller.actor),
+			);
+			expect(raced).toMatchObject({
+				id: askId,
+				status: "awaiting_agent",
+				version: 1,
+				prompt: { content: [{ type: "markdown", text: PLAN }] },
+			});
+			expect(raced.thread).toMatchObject([{ author: "human", reply: sent }]);
+			// Still theirs to hand over: no round marked it delivered unseen.
+			expect(await deliveries(caller, askId)).toEqual([{ seq: 1, deliveredAt: null }]);
+			expect(decisionOf(await handedTo(caller, raced))).toEqual({
+				behavior: "deny",
+				message: expect.stringContaining(told),
+			});
+		});
+
+		it("landing after the round: what they sent on the version they saw is kept to the round, and reaches the call", async () => {
+			const caller = callerIn(crypto.randomUUID());
+			await reviewPlan(caller, planned(PLAN), waiting(300));
+			const askId = (await asksIn(caller))[0] ?? "";
+			const call = reviewPlan(caller, planned(REVISED));
+			await theirTurn(caller, askId, 1);
+			// Sent on version 1, the one they saw, and once more on the round if that was refused.
+			const sent = [await replyFared(caller, askId, answer(1))];
+			if (sent[0] !== "taken") sent.push(await replyFared(caller, askId, answer(2)));
+			expect(sent).toEqual(fared);
+			expect(decisionOf(answerOf(await call))).toEqual({
+				behavior: "deny",
+				message: expect.stringContaining(told),
+			});
+			// The round, then the one reply taken: a refused one left nothing.
+			expect((await read(caller, askId)).thread).toMatchObject([
+				{ author: "agent" },
+				{ author: "human" },
+			]);
+			expect(await asksIn(caller)).toEqual([askId]);
+		});
+	},
+);
 
 describe("ask_permission", () => {
 	it("opens a question offering Allow and Deny, titled by the tool and what it would do", async () => {

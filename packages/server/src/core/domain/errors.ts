@@ -26,6 +26,15 @@ export class SnoozeInvalid extends Schema.TaggedError<SnoozeInvalid>()("SnoozeIn
 	reason: Schema.String,
 }) {}
 
+/**
+ * The ask moved after a hook's call read it and before it wrote its round: the person replied, or
+ * the agent made a move, so a round decided on what the call read would be written over what it
+ * didn't see. Nothing was written; the call rejoins the ask as it stands.
+ */
+export class AskMoved extends Schema.TaggedError<AskMoved>()("AskMoved", {
+	askId: Schema.String,
+}) {}
+
 /** The move belongs to the other party: a reply while the agent owes an answer, or the reverse. */
 export class NotYourTurn extends Schema.TaggedError<NotYourTurn>()("NotYourTurn", {
 	askId: Schema.String,

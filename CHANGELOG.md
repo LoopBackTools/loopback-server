@@ -393,6 +393,13 @@ at revision 4 only. Started here:
   running (`AlarmJob.next`): the alarm asks it once, so an alarm no job needs is deleted.
 - A refusal of new asks answers `review_plan`'s first round and `ask_permission` with no decision, so
   Claude Code's own prompt shows, and serves a later round of an open plan's review.
+- A plan's next round is sent only on the review as the hook's call read it (`hookRound` compares
+  whose move it is and the turn the thread ended with, and sets the round only on a match). If the
+  person requests changes, comments or asks back while the call is sending it, the call rejoins the
+  review as it stands and is handed what they sent: no 422 for notes or a question it didn't see,
+  and no comment marked delivered unseen. Sent on the version they saw once the round is in, a
+  verdict is refused with 409 `ask.changed` and given on the round, and a question asked back
+  reaches the call waiting on it.
 - `CoreRpc` gains `reviewPlan(caller, input, client, wait, mode)` and
   `askPermission(caller, input, client, wait, mode)`, their wait required, and `Move` says which
   hook opened its ask. Their outcome's `message` is the hook's answer.

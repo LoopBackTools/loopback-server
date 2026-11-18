@@ -609,8 +609,12 @@ server.
   keyed by the agent's actor and the session. Calling again with the same plan rejoins the review.
   Calling again with a changed plan sends the open review's next round, as the agent's move: after a
   request for changes it marks every note with the agent done, and hands the move back; on the
-  person's move it is the review's next version. Once a review is decided, a different plan opens a
-  new one, even when the person decided it while the call was sending its next round.
+  person's move it is the review's next version. The round is sent only on the review as the call
+  read it, a compare and set: if the person replies, or the agent moves, while the call is sending
+  it, the call rejoins the review as it stands instead, and is handed their reply, never refused for
+  notes or a question it didn't see, and never marking a reply delivered unseen. The changed plan is
+  then the next call's round. Once a review is decided, a different plan opens a new one, even when
+  the person decided it while the call was sending its next round.
 - **What it answers:**
   - approved: allow, with `updatedInput` set to the plan they approved and its file. An allow can't
     carry a message, so their comment and notes are appended to the plan in `updatedInput` under
