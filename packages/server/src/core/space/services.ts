@@ -45,6 +45,11 @@ export class Host extends Context.Service<
 		 * workspace's store.
 		 */
 		readonly owner: () => string | undefined;
+		/**
+		 * Whether the store keeps a search index of its asks (`ask_text`): a person's store does, as
+		 * their agents and their inbox search it; the workspace's doesn't, as nothing searches it.
+		 */
+		readonly searched: boolean;
 	}
 >()("loopback/Host") {}
 

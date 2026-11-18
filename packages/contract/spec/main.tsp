@@ -1011,8 +1011,9 @@ model AskCommon {
 
 	/**
 	 * When the person reading the ask archived it: it is left out of their inbox's closed asks, the
-	 * snapshot's and every page after, and can still be read. Each person's own, so it shows only to
-	 * them.
+	 * snapshot's and every page after, and can still be read. A search finds it among the person's
+	 * own asks; one from before people had asks of their own is found by no search. Each person's
+	 * own, so it shows only to them.
 	 */
 	@added(Revisions.r4) archivedAt?: utcDateTime;
 }
@@ -1253,8 +1254,9 @@ model AskPage {
 
 	/**
 	 * Pass as `before` for the next page. Absent on the last page, and on a search by words, whose
-	 * best matches come in one page. Up to revision 3 it is the date the next page starts before;
-	 * from revision 4 it is a cursor, as a snapshot's.
+	 * best matches come in one page. A page that carries on may hold fewer asks than `limit`, or none.
+	 * Up to revision 3 it is the date the next page starts before; from revision 4 it is a cursor, as
+	 * a snapshot's.
 	 */
 	@typeChangedFrom(Revisions.r4, utcDateTime)
 	nextBefore?: string;
@@ -1430,8 +1432,9 @@ interface Asks {
 	 * Otherwise closed asks, the caller's and the workspace's, most recently closed first, for paging
 	 * back through history; with `open=true`, open asks, newest created first. Each ask carries the
 	 * caller's own `snoozedUntil` and `archivedAt`: the closed asks leave out those they archived, and
-	 * a search finds them. Refused with 422 and the code `asks.cursor_invalid` when `before` is not a
-	 * cursor this API wrote.
+	 * a search of their own asks finds them. A page reads on past the asks it leaves out, but only so
+	 * far: it may come back short, even empty, with `nextBefore`, and the list carries on from there.
+	 * Refused with 422 and the code `asks.cursor_invalid` when `before` is not a cursor this API wrote.
 	 */
 	@get
 	@returnTypeChangedFrom(Revisions.r4, AskPage | Unauthorized)

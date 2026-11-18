@@ -577,8 +577,8 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 
 /**
  * Records a person's reply, wakes the agent waiting for it, and tells every inbox. A reply that
- * closes the ask writes its row of the search index, with every turn of its thread: an open ask's
- * turns are found from its close on.
+ * closes the ask writes its row of the search index, with every turn of its thread, in a store that
+ * keeps one (`Host.searched`): an open ask's turns are found from its close on.
  */
 export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: Reply, by: Actor) {
 	const store = yield* AskStore;
@@ -591,7 +591,7 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 			yield* checkReply(found, thread, answer);
 			const next = statusAfter(answer);
 			yield* store.move(askId, [{ author: "human", reply: answer, by, at }], next, at, false);
-			if (next === "closed") yield* store.index(askId);
+			if (next === "closed" && host.searched) yield* store.index(askId);
 			return { record: found, status: next };
 		}),
 	);

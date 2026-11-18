@@ -313,9 +313,11 @@ at revision 4 only. Started here:
 - Spaces gain migration `0015_ask_text`: `ask_text`, an FTS5 table (`content=''`,
   `contentless_delete=1`, `tokenize='porter unicode61'`) of one row per ask, keyed by the ask's
   rowid, which keeps no text of its own. The row is written when the ask opens, when what it shows
-  changes, and when it closes, and at no other turn. The migration indexes every ask a space already
-  holds. It also adds `asks_by_changed`, an index on `COALESCE(closed_at, updated_at)`, so a list
-  without words reads about a page of rows, not every ask: a page of 10 among 200 asks read 11 rows,
+  changes, and when it closes, and at no other turn. The migration indexes every ask a person's store
+  already holds. The workspace's store, which nothing searches, keeps the table empty: a reply that
+  closes one of its asks writes no row, and it runs no backfill, which stays owed there. It also
+  adds `asks_by_changed`, an index on `COALESCE(closed_at, updated_at)`, so a list without words
+  reads about a page of rows, not every ask: a page of 10 among 200 asks read 11 rows,
   where reading closed and open asks apart had read 500. The search index and `asks_by_changed`
   each add rows to what an ask writes: see the row counts in `test/core/budget.test.ts`.
 - The tool list weighs 22,782 bytes with `search_asks` and `read_ask`, and its budget is 26,000.

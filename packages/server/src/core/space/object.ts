@@ -141,6 +141,8 @@ export interface StoreKind<R> {
 	readonly ref: string;
 	/** The person whose store it is, once it knows; never, for the workspace's store. */
 	readonly owner: () => string | undefined;
+	/** Whether it keeps a search index of its asks, and runs that index's backfill (`Host.searched`). */
+	readonly searched: boolean;
 }
 
 /**
@@ -220,6 +222,7 @@ export abstract class Store<R = never> extends DurableObject {
 				leases,
 				ref: this.#kind.ref,
 				owner: this.#kind.owner,
+				searched: this.#kind.searched,
 			}),
 		);
 		return ManagedRuntime.make(
@@ -230,7 +233,7 @@ export abstract class Store<R = never> extends DurableObject {
 				TicketStore.layer,
 				IdentityStore.layer,
 				this.#kind.layer,
-				migrations,
+				migrations(this.#kind.searched),
 			).pipe(
 				Layer.provide(sql),
 				Layer.merge(host),
@@ -660,6 +663,7 @@ export class Space extends Store<PeopleStore> {
 			layer: PeopleStore.layer,
 			ref: ctx.id.toString(),
 			owner: () => undefined,
+			searched: false,
 		});
 	}
 }

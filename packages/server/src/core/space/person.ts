@@ -70,6 +70,7 @@ export class Person extends Store<Workspace> {
 			layer: workspaceOf(ctx, env, known),
 			ref: personRef(ctx.id.toString()),
 			owner: () => known.name?.person,
+			searched: true,
 		});
 		this.#known = known;
 	}

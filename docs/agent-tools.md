@@ -776,7 +776,8 @@ These operations are for people, not agents. The UI session builds on them.
   then, and the agent still waits.
 - **Archive:** `POST /asks/{id}/archive`, and `DELETE` to unarchive. Only a closed ask can be archived.
   It drops out of the inbox's closed list, the snapshot's recent and every page after, and stays in
-  search.
+  search when it is one of the person's own asks. The workspace's store, which holds the asks from
+  before people had stores of their own, keeps no search index, so no search finds those.
 - **Snooze and archive belong to the person, not the ask.** On a shared ask, one person snoozing it
   mustn't hide it from another. They live in a table keyed by person and ask, and the ask is read with
   the reader's own `snoozedUntil` and `archivedAt`.

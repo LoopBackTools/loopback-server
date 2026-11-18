@@ -215,8 +215,10 @@ const schema = SqliteMigrator.layer({
 			// Search: one row per ask, keyed by its rowid, holding the words of what it shows and of
 			// its thread. Contentless, so no text is kept twice, and able to delete, so a row is replaced
 			// in place when the ask changes or closes. Every ask kept before it is indexed, as this code
-			// reads it, once the schema is whole (`backfills`): this owes it. Safe to run again, as it is
-			// when the migrations from 0013 on are run anew: each row is written over the one it had.
+			// reads it, once the schema is whole (`backfills`): this owes it. Only a person's store keeps
+			// the index; the workspace's, which nothing searches, leaves the table empty and the backfill
+			// owed. Safe to run again, as it is when the migrations from 0013 on are run anew: each row is
+			// written over the one it had.
 			yield* sql`CREATE VIRTUAL TABLE IF NOT EXISTS ask_text USING fts5(text, content='', contentless_delete=1, tokenize='porter unicode61')`;
 			// A search without words lists asks by when each last changed, which for a closed ask is
 			// when it closed: read newest first from this index, a page costs about a page of rows.
@@ -267,5 +269,10 @@ const backfills = Layer.effectDiscard(
 	}),
 ).pipe(Layer.provide(AskStore.layer));
 
-/** A store's schema, applied in order, then what its migrations owe, written as this code reads. */
-export const migrations = backfills.pipe(Layer.provide(schema));
+/**
+ * A store's schema, applied in order, then what its migrations owe, written as this code reads, in a
+ * store that keeps a search index (`searched`). The workspace's store keeps none, as nothing searches
+ * it, so it runs no backfill: what its migrations owe stays owed.
+ */
+export const migrations = (searched: boolean) =>
+	searched ? backfills.pipe(Layer.provide(schema)) : schema;

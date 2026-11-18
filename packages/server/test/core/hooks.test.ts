@@ -106,6 +106,7 @@ const inSpaceRacing = <A, E>(
 				leases: new Map(),
 				ref: `p${state.id.toString()}`,
 				owner: () => caller.actor.id,
+				searched: true,
 			}),
 		);
 		return Effect.runPromise(
