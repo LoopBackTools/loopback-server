@@ -114,6 +114,20 @@ The three packages share one version.
   `<workspace>.<spaceId>.<secret>` and `/api/v1/uploads/<workspace>/<spaceId>/<token>`, where
   `spaceId` is the core's id for the space. Revision 2's two-part forms are still read.
 
+### Contract revision 4
+
+Revision 4 reshapes the agent's tools on purpose, before anything launched, so a core serves edges
+at revision 4 only. Started here:
+
+- An agent's operations answer 200 as `text/plain` beside `AgentReply`: an MCP tool's result for a
+  reply is one block of text (a header line naming the ask and its id, only what is new, and one
+  `Next:` line when a move is owed), and over HTTP `AgentReply`'s `message` is the same text. A
+  completed task holds the same text as the blocking call.
+- New asks and uploads get short ids: eight characters of lowercase base32, unique within the store
+  that holds them.
+- `packages/contract/test/tools.r4.json` holds the tool list and the server's instructions as
+  reviewed. The edge serves exactly it to every caller, refused or not, under a byte budget.
+
 ### The shared edge
 
 - `createEdge` in `@loopbacktools/server/edge` serves the routes and the MCP tools. A deployment

@@ -366,10 +366,12 @@ describe("an agent over HTTP", () => {
 		await reply(ask.id, { outcome: "answered", selected: ["Yes"] });
 		const response = await asked;
 		expect(response.status).toBe(200);
+		// JSON over HTTP, for clients that parse: the reply, beside the text an MCP client is told.
+		expect(response.headers.get("Content-Type")).toMatch(/^application\/json\b/);
 		expect(await response.json()).toEqual({
 			askId: ask.id,
 			reply: { outcome: "answered", selected: ["Yes"] },
-			message: 'The person answered. They chose: "Yes".',
+			message: `Answered: question "Over HTTP?" (${ask.id}).\nQuestion 1: "Yes"`,
 		});
 	});
 
@@ -448,7 +450,7 @@ describe("an agent over HTTP", () => {
 		expect(answered.status).toBe(200);
 		expect(await answered.json()).toMatchObject({
 			reply: null,
-			message: expect.stringMatching(/^No reply yet\./),
+			message: expect.stringMatching(/^No reply yet: question "Before the token runs out\?" /),
 		});
 	});
 });

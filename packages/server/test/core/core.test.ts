@@ -112,7 +112,9 @@ describe("the core, through its binding", () => {
 		const outcome = await waiting;
 		expect(outcome).toMatchObject({ outcome: "replied", askId });
 		if (outcome.outcome !== "replied") return;
-		expect(outcome.message).toContain('They chose: "Red".');
+		expect(outcome.message).toBe(
+			`Answered: question "Which colour should the button be?" (${askId}).\nQuestion 1: "Red"`,
+		);
 		expect(steps.length).toBeGreaterThanOrEqual(1);
 	});
 
@@ -125,7 +127,7 @@ describe("the core, through its binding", () => {
 		expect(outcome).toMatchObject({ outcome: "waiting" });
 		if (outcome.outcome !== "waiting") return;
 		expect(outcome.message).toBe(
-			"No reply yet. Call ask_question again with the same arguments to keep waiting; it rejoins this ask.",
+			`No reply yet: question "Which colour should the button be?" (${outcome.askId}).\nNext: ask_question again with the same arguments, to keep waiting. It rejoins this ask.`,
 		);
 	});
 

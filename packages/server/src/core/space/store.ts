@@ -13,6 +13,7 @@ import * as Contract from "@loopbacktools/contract/schema";
 import { Context, Effect, Layer, Option, Result, type Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import type { AskRecord, EntryRecord } from "../domain/ask.ts";
+import { newId } from "../domain/ids.ts";
 import type { List, Paged } from "../domain/pages.ts";
 import { read } from "./read.ts";
 
@@ -111,6 +112,29 @@ const entryOf = (row: EntryRow): Result.Result<EntryRecord, string> =>
 				deliveredAt: row.deliveredAt,
 			}));
 
+/** How many ids in a row a store draws for one new row before it takes itself to be broken. */
+const DRAWS = 8;
+
+/**
+ * Keeps a new row under a new id, as `insert` writes the row `row` builds around it, answering whether
+ * it kept it. An id another row already has is drawn again: ids are short, so unique only within the
+ * store that holds them.
+ */
+const underNewId = <A extends { readonly id: string }>(
+	row: (id: string) => A,
+	insert: (row: A) => Effect.Effect<boolean>,
+	what: string,
+): Effect.Effect<A> =>
+	Effect.gen(function* () {
+		for (let draw = 0; draw < DRAWS; draw++) {
+			const drawn = row(newId());
+			if (yield* insert(drawn)) return drawn;
+		}
+		return yield* Effect.die(
+			new Error(`No id drawn for a new ${what} was free, in ${DRAWS} draws.`),
+		);
+	});
+
 /**
  * Persistence for asks and their threads. Storage failing is a defect, not an error to handle.
  *
@@ -129,7 +153,11 @@ export class AskStore extends Context.Service<
 		readonly findRetry: (key: string, since: string) => Effect.Effect<Option.Option<AskRecord>>;
 		/** Whether any review revises the ask `id`, at whatever revision it was written. */
 		readonly hasRevision: (id: string) => Effect.Effect<boolean>;
-		readonly insert: (record: AskRecord) => Effect.Effect<void>;
+		/**
+		 * Keeps a new ask under a new id, which it draws: `record` builds the ask around it. It answers
+		 * the ask as kept.
+		 */
+		readonly insert: (record: (id: string) => AskRecord) => Effect.Effect<AskRecord>;
 		readonly touchWaited: (id: string, at: string) => Effect.Effect<void>;
 		/** Shows a task's agent following the ask until `until`; `null` shows it gone. */
 		readonly followUntil: (id: string, until: string | null) => Effect.Effect<void>;
@@ -285,28 +313,40 @@ export class AskStore extends Context.Service<
 					),
 
 				insert: (record) =>
-					sql`INSERT INTO asks ${sql.insert({
-						id: record.id,
-						kind: record.kind,
-						key: record.key,
-						status: record.status,
-						prompt: JSON.stringify(record.prompt),
-						project: record.project,
-						client: record.client,
-						raised_by: record.raisedBy === null ? null : JSON.stringify(record.raisedBy),
-						audience: record.audience === null ? null : JSON.stringify(record.audience),
-						revises: record.kind === "review" ? record.revises : null,
-						created_at: record.createdAt,
-						updated_at: record.updatedAt,
-						closed_at: record.closedAt,
-						last_waited_at: record.lastWaitedAt,
-						followed_until: record.followedUntil,
-						revision: REVISION,
-						state: record.status === "closed" ? 1 : 0,
-						sort_at: Date.parse(
-							record.status === "closed" ? (record.closedAt ?? record.updatedAt) : record.createdAt,
-						),
-					})}`.pipe(Effect.asVoid, Effect.orDie),
+					underNewId(
+						record,
+						(drawn) =>
+							sql`
+								INSERT INTO asks ${sql.insert({
+									id: drawn.id,
+									kind: drawn.kind,
+									key: drawn.key,
+									status: drawn.status,
+									prompt: JSON.stringify(drawn.prompt),
+									project: drawn.project,
+									client: drawn.client,
+									raised_by: drawn.raisedBy === null ? null : JSON.stringify(drawn.raisedBy),
+									audience: drawn.audience === null ? null : JSON.stringify(drawn.audience),
+									revises: drawn.kind === "review" ? drawn.revises : null,
+									created_at: drawn.createdAt,
+									updated_at: drawn.updatedAt,
+									closed_at: drawn.closedAt,
+									last_waited_at: drawn.lastWaitedAt,
+									followed_until: drawn.followedUntil,
+									revision: REVISION,
+									state: drawn.status === "closed" ? 1 : 0,
+									sort_at: Date.parse(
+										drawn.status === "closed" ? (drawn.closedAt ?? drawn.updatedAt) : drawn.createdAt,
+									),
+								})}
+								ON CONFLICT (id) DO NOTHING
+								RETURNING id
+							`.pipe(
+								Effect.map((rows) => rows.length > 0),
+								Effect.orDie,
+							),
+						"ask",
+					),
 
 				touchWaited: (id, at) =>
 					sql`UPDATE asks SET last_waited_at = ${at} WHERE id = ${id}`.pipe(
@@ -562,7 +602,11 @@ export interface UploadRecord {
 export class UploadStore extends Context.Service<
 	UploadStore,
 	{
-		readonly insert: (record: UploadRecord) => Effect.Effect<void>;
+		/**
+		 * Keeps a new upload ticket under a new id, which it draws: `record` builds the ticket around
+		 * it. It answers the ticket as kept.
+		 */
+		readonly insert: (record: (id: string) => UploadRecord) => Effect.Effect<UploadRecord>;
 		readonly find: (id: string) => Effect.Effect<Option.Option<UploadRecord>>;
 		readonly findByToken: (tokenHash: string) => Effect.Effect<Option.Option<UploadRecord>>;
 		readonly setStatus: (
@@ -587,16 +631,28 @@ export class UploadStore extends Context.Service<
 				);
 			return UploadStore.of({
 				insert: (record) =>
-					sql`INSERT INTO uploads ${sql.insert({
-						id: record.id,
-						token_hash: record.tokenHash,
-						content_type: record.contentType,
-						max_bytes: record.maxBytes,
-						status: record.status,
-						size: record.size,
-						created_at: record.createdAt,
-						expires_at: record.expiresAt,
-					})}`.pipe(Effect.asVoid, Effect.orDie),
+					underNewId(
+						record,
+						(drawn) =>
+							sql`
+								INSERT INTO uploads ${sql.insert({
+									id: drawn.id,
+									token_hash: drawn.tokenHash,
+									content_type: drawn.contentType,
+									max_bytes: drawn.maxBytes,
+									status: drawn.status,
+									size: drawn.size,
+									created_at: drawn.createdAt,
+									expires_at: drawn.expiresAt,
+								})}
+								ON CONFLICT (id) DO NOTHING
+								RETURNING id
+							`.pipe(
+								Effect.map((rows) => rows.length > 0),
+								Effect.orDie,
+							),
+						"upload",
+					),
 				find: (id) => one(sql<UploadRecord>`SELECT ${columns} FROM uploads WHERE id = ${id}`),
 				findByToken: (tokenHash) =>
 					one(sql<UploadRecord>`SELECT ${columns} FROM uploads WHERE token_hash = ${tokenHash}`),

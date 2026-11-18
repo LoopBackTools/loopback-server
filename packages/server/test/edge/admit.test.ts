@@ -304,9 +304,9 @@ const openings = (project: string) => {
 const impatient = () =>
 	deploy({ budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }) });
 
-/** What a blocking ask_question answers when its wait ran out. */
-const CALL_AGAIN =
-	"No reply yet. Call ask_question again with the same arguments to keep waiting; it rejoins this ask.";
+/** What a blocking `ask_question` whose wait ran out is told, of the ask `askId` asking `question`. */
+const callAgain = (question: string, askId: string) =>
+	`No reply yet: question "${question}" (${askId}).\nNext: ask_question again with the same arguments, to keep waiting. It rejoins this ask.`;
 
 /** A valid call of every other tool. */
 const OTHER_TOOLS = [
@@ -354,9 +354,12 @@ const asksIn = async (project: string) => {
 	return [...body.open, ...body.recent].filter((ask) => ask.project === project);
 };
 
-/** The JSON a tool answered with as its text. */
-const jsonOf = (result: Record<string, unknown> | undefined): unknown =>
-	JSON.parse(textOf(result ?? {}));
+/** The ask a question opened in `project`, by its id. */
+const askIdIn = async (project: string): Promise<string> => {
+	const [ask, ...more] = await asksIn(project);
+	if (ask === undefined || more.length > 0) throw new Error(`Not one ask in ${project}.`);
+	return ask.id;
+};
 
 describe('a refusal of "new asks"', () => {
 	it("answers a new ask_question, request_review or send_briefing with its message, and makes no ask", async () => {
@@ -400,8 +403,8 @@ describe('a refusal of "new asks"', () => {
 		const input = { question: "Still waiting at the wall?", project };
 		// Let in, the call waits its budget and is told to call again.
 		const first = await callTool("ask_question", input, { edge: impatient(), declare: false });
-		const waited = jsonOf(first.result) as { readonly askId: string };
-		expect(waited).toEqual({ askId: waited.askId, reply: null, message: CALL_AGAIN });
+		const waited = { askId: await askIdIn(project) };
+		expect(textOf(first.result ?? {})).toBe(callAgain(input.question, waited.askId));
 
 		// Refused new asks, the same call rejoins the ask and waits for the person.
 		const { edge } = refusing(NEW_ASKS);
@@ -410,11 +413,9 @@ describe('a refusal of "new asks"', () => {
 		await reply(waited.askId, { outcome: "answered", selected: [], text: "Yes" });
 		const answered = await again;
 		expect(answered.result?.["isError"]).toBeUndefined();
-		expect(jsonOf(answered.result)).toEqual({
-			askId: waited.askId,
-			reply: { outcome: "answered", selected: [], text: "Yes" },
-			message: "The person answered. They wrote: Yes",
-		});
+		expect(textOf(answered.result ?? {})).toBe(
+			`Answered: question "${input.question}" (${waited.askId}).\nQuestion 1. They wrote: "Yes"`,
+		);
 		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([waited.askId]);
 	});
 
@@ -424,7 +425,11 @@ describe('a refusal of "new asks"', () => {
 		const first = await api("/agent/questions", { ...json(input, "PUT"), edge: impatient() });
 		expect(first.status).toBe(200);
 		const waited: { readonly askId: string } = await first.json();
-		expect(waited).toEqual({ askId: waited.askId, reply: null, message: CALL_AGAIN });
+		expect(waited).toEqual({
+			askId: waited.askId,
+			reply: null,
+			message: callAgain(input.question, waited.askId),
+		});
 
 		const { edge } = refusing(NEW_ASKS);
 		const again = api("/agent/questions", { ...json(input, "PUT"), edge });
@@ -435,7 +440,7 @@ describe('a refusal of "new asks"', () => {
 		expect(await answered.json()).toEqual({
 			askId: waited.askId,
 			reply: { outcome: "answered", selected: [], text: "Yes" },
-			message: "The person answered. They wrote: Yes",
+			message: `Answered: question "${input.question}" (${waited.askId}).\nQuestion 1. They wrote: "Yes"`,
 		});
 		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([waited.askId]);
 	});
@@ -460,9 +465,9 @@ describe('a refusal of "new asks"', () => {
 			{ edge, declare: false },
 		);
 		expect(revised.result?.["isError"]).toBeUndefined();
-		expect(jsonOf(revised.result)).toMatchObject({ reply: null });
 		const revision = (await asksIn(project)).find((ask) => ask.id !== reviewed.askId);
 		expect(revision).toMatchObject({ kind: "review", revises: reviewed.askId });
+		expect(textOf(revised.result ?? {})).toMatch(/^No reply yet: review "Warmer" /);
 
 		const nothing = await callTool(
 			"request_review",
@@ -491,9 +496,9 @@ describe('a refusal of "new asks"', () => {
 		const answering = callTool("answer_follow_up", { askId, answer: "The free asks'." }, { edge });
 		await opened((ask) => ask.id === askId && ask.status === "awaiting_human");
 		await reply(askId, { outcome: "answered", selected: ["Yes"], text: "Go on" });
-		expect((await answering).result).toMatchObject({
-			structuredContent: { askId, reply: { outcome: "answered", selected: ["Yes"] } },
-		});
+		expect(textOf((await answering).result ?? {})).toBe(
+			`Answered: question "Go on past the wall?" (${askId}).\nQuestion 1: "Yes". They wrote: "Go on"`,
+		);
 
 		// A briefing the person replied on, point by point, before the wall.
 		const briefing = await core().sendBriefing(OWNER, {
@@ -510,12 +515,9 @@ describe('a refusal of "new asks"', () => {
 		);
 		await opened((ask) => ask.id === briefing.askId && ask.status === "awaiting_human");
 		await reply(briefing.askId, { outcome: "responded", points: [{ point: "1", resolved: true }] });
-		expect((await answeringBriefing).result).toMatchObject({
-			structuredContent: {
-				askId: briefing.askId,
-				message: expect.stringContaining("every point is resolved"),
-			},
-		});
+		expect(textOf((await answeringBriefing).result ?? {})).toBe(
+			`Resolved: briefing "Past the wall" (${briefing.askId}).\nPoint 1 "First": resolved`,
+		);
 
 		const issued = await callTool("create_image_upload", { contentType: "image/png" }, { edge });
 		expect(issued.result).toMatchObject({
@@ -552,10 +554,9 @@ describe('a refusal of "new asks"', () => {
 		expect(done.error).toBeUndefined();
 		expect(done.result).toMatchObject({ taskId, status: "completed" });
 		const result = done.result?.["result"] as { readonly content?: unknown };
-		expect(JSON.parse(textOf(result))).toMatchObject({
-			askId: outcome.askId,
-			reply: { outcome: "answered", text: "Yes" },
-		});
+		expect(textOf(result)).toBe(
+			`Answered: question "Opened before the wall?" (${outcome.askId}).\nQuestion 1. They wrote: "Yes"`,
+		);
 		expect(calls.filter((call) => call === "followTask")).toHaveLength(2);
 	});
 

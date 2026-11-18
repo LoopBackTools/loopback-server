@@ -227,6 +227,7 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 	const { call, core, session } = request;
 	const client = clientOf(context);
 	return {
+		surface: "mcp",
 		access: call.access,
 		caller: call.caller,
 		core,

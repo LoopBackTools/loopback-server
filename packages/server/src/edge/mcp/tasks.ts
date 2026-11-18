@@ -38,7 +38,10 @@ const ARMS: Readonly<Record<TaskOperation, readonly ResponseArm[]>> = {
 	send_briefing: send_briefingResponses,
 };
 
-/** `<operationId>:<askId>:<turn>`, the core's task id behind the operation's name. Unguessable: askId is random. */
+/**
+ * `<operationId>:<askId>:<turn>`, the core's task id behind the operation's name. It reaches only the
+ * caller's own space, whose every ask the caller may already read.
+ */
 export const taskIdOf = (operationId: TaskOperation, coreTaskId: string): string =>
 	`${operationId}:${coreTaskId}`;
 
@@ -59,9 +62,9 @@ export const taskOf = (
  * A task's state as the Tasks extension serves it, from the core's view of it.
  *
  * Its retention is unlimited, `ttlMs: null`: the core keeps an ask until its space is erased, and
- * the task with it. Its completed result is what the blocking call answers for the same reply,
- * through the operation's own declared responses, with the `resultType` a blocking answer carries on
- * the wire.
+ * the task with it. Its completed result is what the blocking call answers on MCP for the same
+ * reply, the text alone, through the operation's own declared responses, with the `resultType` a
+ * blocking answer carries on the wire.
  */
 const detailed = async (
 	taskId: string,
@@ -84,10 +87,7 @@ const detailed = async (
 			const answer = await toolResult(
 				{ arms: ARMS[operationId], outputSchema: undefined },
 				operationId,
-				{
-					status: 200,
-					body: { askId: view.askId, reply: view.reply, message: view.message },
-				},
+				{ status: 200, contentType: "text/plain", body: view.message },
 			);
 			return { ...task, status: "completed", result: completed(answer) };
 		}

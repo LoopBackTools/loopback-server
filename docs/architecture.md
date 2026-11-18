@@ -347,7 +347,7 @@ once with a task, and polls it with `tasks/get`. A client that does not declare 
 reply, as before. An ask the space refuses is answered inline, as the blocking call answers it.
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
-  an opening as turn 0, and the ask id is random.
+  an opening as turn 0, and the ask id is random: eight characters of lowercase base32.
 - A task is bound to the caller's own store, which is what a token's person opens. A task id from
   another person's store, or another space, is answered as a task that never was.
 - The core keeps the task, so the edge stores nothing. Retention is the ask's: until the space is
@@ -356,8 +356,10 @@ reply, as before. An ask the space refuses is answered inline, as the blocking c
 - A refused caller's `tasks/*` are served, so an agent still collects the replies to asks it
   opened before.
 
-These three tools publish no `outputSchema`, because a tool that answers with a task cannot
-declare one. Every client, blocking ones included, reads the reply as JSON text.
+No tool that waits for the person publishes an `outputSchema`. Each answers an MCP client with one
+block of plain text: a header line naming the ask and its id, only what is new, and the move owed
+next (see `docs/agent-tools.md`, "What the agent sees"). A task completes with the same text as the
+blocking call. Over HTTP the same operations answer `AgentReply` JSON, whose `message` is that text.
 
 ## Release lines
 

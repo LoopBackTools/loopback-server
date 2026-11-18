@@ -72,11 +72,10 @@ describe("a declaring client", () => {
 		expect(done.result).toMatchObject({ resultType: "complete", taskId, status: "completed" });
 		const result = done.result?.["result"];
 		expect(result).toMatchObject({ resultType: "complete" });
-		expect(JSON.parse(textIn(result))).toEqual({
-			askId,
-			reply: { outcome: "answered", selected: [], text: "yes" },
-			message: "The person answered. They wrote: yes",
-		});
+		expect(result).not.toHaveProperty("structuredContent");
+		expect(textIn(result)).toBe(
+			`Answered: question "Follow me as a task?" (${askId}).\nQuestion 1. They wrote: "yes"`,
+		);
 	});
 
 	it("completes with exactly what the blocking call answers for the same reply", async () => {
@@ -88,7 +87,9 @@ describe("a declaring client", () => {
 		const blocking = await callTool("ask_question", input, { declare: false });
 		expect(blocking.result).toMatchObject({ resultType: "complete" });
 		expect(blocking.result).not.toHaveProperty("taskId");
-		expect(JSON.parse(textIn(blocking.result))).toMatchObject({ askId });
+		expect(textIn(blocking.result)).toBe(
+			`Answered: question "The same either way?" (${askId}).\nQuestion 1. They wrote: "yes"`,
+		);
 
 		const done = await rpc("tasks/get", { taskId });
 		expect(done.result).toMatchObject({ status: "completed" });
@@ -255,11 +256,9 @@ describe("a client without tasks", () => {
 		expect(answer.result).toMatchObject({ resultType: "complete" });
 		expect(answer.result).not.toHaveProperty("taskId");
 		expect(answer.result).not.toHaveProperty("isError");
-		expect(JSON.parse(textIn(answer.result))).toEqual({
-			askId: ask.id,
-			reply: { outcome: "answered", selected: [], text: "Still blocking" },
-			message: "The person answered. They wrote: Still blocking",
-		});
+		expect(textIn(answer.result)).toBe(
+			`Answered: question "${question}" (${ask.id}).\nQuestion 1. They wrote: "Still blocking"`,
+		);
 		const progress = answer.streamed.filter(
 			(message) => message["method"] === "notifications/progress",
 		);
@@ -276,20 +275,21 @@ describe("a client without tasks", () => {
 });
 
 describe("the task tools", () => {
-	it("publish no output schema, and every other tool keeps its own", async () => {
+	it("publish no output schema, as no tool that waits for the person does, and every other tool keeps its own", async () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
 		expect(tools).toHaveLength(7);
-		for (const tool of tools) {
-			expect(tool.outputSchema === undefined, tool.name).toBe(TASK_TOOLS.has(tool.name));
-		}
+		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
+		expect(tasked).toHaveLength(TASK_TOOLS.size);
+		for (const tool of tasked) expect(tool.outputSchema, tool.name).toBeUndefined();
+		// What waits answers in text; what answers at once answers with what its schema says.
 		expect(
 			tools
 				.filter((tool) => tool.outputSchema !== undefined)
 				.map((tool) => tool.name)
 				.toSorted(),
-		).toEqual(["answer_briefing", "answer_follow_up", "create_image_upload", "open_inbox"]);
+		).toEqual(["create_image_upload", "open_inbox"]);
 	});
 
 	it("are advertised with the Tasks extension", async () => {

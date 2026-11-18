@@ -37,6 +37,7 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 	const access = accessOf(call);
 	const { refusedNewAsks: refused } = call;
 	return {
+		surface: "http",
 		access,
 		caller: call.caller,
 		core: coreOnFirstUse(() => call.core(access.workspace)),

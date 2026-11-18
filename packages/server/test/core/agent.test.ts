@@ -198,7 +198,7 @@ describe("the agent's operations, through the binding", () => {
 			askId,
 			kind: "review",
 			reply: { outcome: "changes_requested", feedback: "Warmer, please." },
-			message: `Changes requested: Warmer, please.\n\nRevise the work, then call request_review again with revises: "${askId}".`,
+			message: `Changes requested: review "Tagline" (${askId}), round 1.\nComment: Warmer, please.\nNext: request_review (revises "${askId}") with the next round.`,
 		});
 	});
 
@@ -212,7 +212,7 @@ describe("the agent's operations, through the binding", () => {
 			status: "completed",
 			askId,
 			reply: { outcome: "follow_up", question: "Why?" },
-			message: `The person asked a question before deciding: Why?\n\nAnswer it with answer_follow_up (askId: "${askId}"). This ask stays open, and that call returns their decision.`,
+			message: `They asked back on review "Tagline" (${askId}): Why?\nNext: answer_follow_up (askId "${askId}") with your answer.`,
 		});
 		const answering = core().answerFollowUp(caller, { askId, answer: "Because." }, waiting());
 		await theirTurn(caller, askId, 2);
@@ -222,7 +222,7 @@ describe("the agent's operations, through the binding", () => {
 			askId,
 			kind: "review",
 			reply: { outcome: "approved", note: "Fine" },
-			message: "Approved, with a note: Fine",
+			message: `Approved: review "Tagline" (${askId}), round 1.\nComment: Fine`,
 		});
 	});
 
@@ -281,7 +281,7 @@ describe("the agent's operations, through the binding", () => {
 		expect(await briefing).toMatchObject({
 			outcome: "replied",
 			askId,
-			message: `The person replied on the briefing:\n- Point 2 (R2 keeps images): they wrote "Which bucket?"\n\nAnswer point 2 (R2 keeps images) with answer_briefing (askId: "${askId}"): each is owed an answer. You may answer other open points too, and break any point into sub-points.`,
+			message: `Replied: briefing "Where things are kept" (${askId}).\nPoint 2 "R2 keeps images": Which bucket?\nNext: answer_briefing (askId "${askId}") with an answer on point 2.`,
 		});
 
 		const answering = core().answerBriefing(
@@ -300,8 +300,7 @@ describe("the agent's operations, through the binding", () => {
 		expect(await answering).toMatchObject({
 			outcome: "replied",
 			askId,
-			message:
-				"The person replied on the briefing:\n- Point 1 (Sessions move to D1): resolved.\n- Point 2 (R2 keeps images): resolved.\n\nThe briefing is closed: every point is resolved. Act on what they said, or ask a new question if something is still unclear.",
+			message: `Resolved: briefing "Where things are kept" (${askId}).\nPoint 1 "Sessions move to D1": resolved\nPoint 2 "R2 keeps images": resolved`,
 		});
 	});
 
@@ -421,7 +420,7 @@ describe("the agent's operations, through the binding", () => {
 			status: "completed",
 			askId: opened.askId,
 			reply: { outcome: "answered", selected: ["Red"] },
-			message: 'The person answered. They chose: "Red".',
+			message: `Answered: question "Which colour should the button be?" (${opened.askId}).\nQuestion 1: "Red"`,
 		});
 	});
 
@@ -756,7 +755,7 @@ describe("a blocking call's caller, through the binding", () => {
 			askId,
 			kind: "question",
 			reply: { outcome: "answered", selected: ["Red"] },
-			message: 'The person answered. They chose: "Red".',
+			message: `Answered: question "Which colour should the button be?" (${askId}).\nQuestion 1: "Red"`,
 		});
 		const warned = warningsIn(logged, askId);
 		logged.mockRestore();
@@ -804,7 +803,7 @@ describe("a blocking call's caller, through the binding", () => {
 				askId,
 				kind: "question",
 				reply: { outcome: "answered", selected: ["Red"] },
-				message: 'The person answered. They chose: "Red".',
+				message: `Answered: question "Which colour should the button be?" (${askId}).\nQuestion 1: "Red"`,
 			});
 			expect(tried).toEqual([askId]);
 			const warned = warningsIn(logged, askId);
@@ -889,7 +888,7 @@ describe("a blocking call's caller, through the binding", () => {
 			askId,
 			kind: "question",
 			reply: { outcome: "answered", selected: ["Red"] },
-			message: 'The person answered. They chose: "Red".',
+			message: `Answered: question "Which colour should the button be?" (${askId}).\nQuestion 1: "Red"`,
 		});
 		// The first lap, then the reply landed and the caller was asked once more before it was handed over.
 		expect(staying.laps()).toEqual(["lap 0", "lap 1"]);
@@ -1205,7 +1204,7 @@ describe("a blocking call its caller cancels on another request", () => {
 		expect(await core().answerBriefing(caller, answers, waiting(1_000))).toMatchObject({
 			outcome: "replied",
 			askId,
-			message: expect.stringContaining("The briefing is closed: every point is resolved."),
+			message: expect.stringMatching(/^Resolved: briefing "Where things are kept"/),
 		});
 		expect(await asksIn(caller)).toEqual([askId]);
 	}, 20_000);

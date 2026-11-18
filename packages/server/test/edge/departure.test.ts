@@ -83,7 +83,23 @@ const watching = (budgets = TEST_BUDGETS) => {
 	return { edge: deploy({ meter: () => meter, budgets: () => budgets }), waits, laps };
 };
 
-/** How an agent asks a question through one surface, given the signal its request carries. */
+/**
+ * What the person wrote, as `ask_question` tells the agent of an answer in their own words with
+ * nothing chosen, read from what it was told: `null` for no reply yet. MCP tells it this text, and
+ * HTTP the same text as the reply's `message`.
+ */
+const wroteIn = (told: string): string | null => {
+	if (told.startsWith("No reply yet: question ")) return null;
+	const wrote =
+		/^Answered: question "[^\n]*" \([a-z2-7]{8}\)\.\nQuestion 1\. They wrote: "(.*)"$/s.exec(told);
+	if (wrote === null) throw new Error(`The agent was told no answer in their words: ${told}`);
+	return wrote[1] ?? "";
+};
+
+/**
+ * How an agent asks a question through one surface, given the signal its request carries: what the
+ * person wrote, as `wroteIn` reads it, or nothing when the call answered nothing.
+ */
 type Surface = (edge: Edge, question: string, signal?: AbortSignal) => Promise<unknown>;
 
 /** Sends `request` to `edge`, and answers with the reply its body carries, once it has all come. */
@@ -95,7 +111,10 @@ const send = async (edge: Edge, request: Request, read: (text: string) => unknow
 	return read(text);
 };
 
-/** The reply an MCP tool call's streamed answer carries, to the request `id`: `null` for none yet. */
+/**
+ * What the person wrote, as an MCP tool call's streamed answer to the request `id` tells it: `null`
+ * for no reply yet.
+ */
 const mcpReply = (text: string, id = 1): unknown => {
 	const answer = text
 		.split("\n")
@@ -104,7 +123,7 @@ const mcpReply = (text: string, id = 1): unknown => {
 		.find((message) => message.id === id);
 	const content = (answer?.result as { content?: { text?: string }[] } | undefined)?.content;
 	const said = content?.[0]?.text;
-	return said === undefined ? undefined : (JSON.parse(said) as { reply: unknown }).reply;
+	return said === undefined ? undefined : wroteIn(said);
 };
 
 type Era = "legacy" | "modern";
@@ -161,7 +180,7 @@ const overHttp: Surface = (edge, question, signal) =>
 			body: JSON.stringify({ question, project: "edge-test" }),
 			...(signal === undefined ? {} : { signal }),
 		}),
-		(text) => (JSON.parse(text) as { reply: unknown }).reply,
+		(text) => wroteIn((JSON.parse(text) as { message: string }).message),
 	);
 
 /**
@@ -188,7 +207,7 @@ const retryHears = async (ask: Surface, question: string, askId: string, said: s
 		deploy({ budgets: () => budgetsFor("free", { waitMs: 1_000, keepAliveMs: 1_000 }) }),
 		question,
 	);
-	expect(again).toEqual({ outcome: "answered", selected: [], text: said });
+	expect(again).toBe(said);
 	const snapshot = await core().Snapshots_read(OWNER, {});
 	const asked = [...snapshot.body.open, ...snapshot.body.recent].filter(
 		(each) => each.kind === "question" && each.prompt.question === question,
@@ -352,10 +371,6 @@ const askFrom = (client: Client, question: string, signal?: AbortSignal) =>
 		},
 	);
 
-/** The reply a tool call's result carries: `null` for none yet. */
-const replyIn = (result: { readonly content?: unknown }): unknown =>
-	(JSON.parse(textOf(result)) as { reply: unknown }).reply;
-
 /** Whether the inbox shows an agent waiting on the ask. */
 const someoneWaiting = async (askId: string) => {
 	const read = await core().Asks_read(OWNER, { id: askId, owner: "owner" });
@@ -382,7 +397,7 @@ const retryOverMcpHears = async (question: string, askId: string, said: string) 
 	);
 	const again = await askFrom(retrying, question);
 	await retrying.close();
-	expect(replyIn(again)).toEqual({ outcome: "answered", selected: [], text: said });
+	expect(wroteIn(textOf(again))).toBe(said);
 	expect(await asksFor(question)).toEqual([askId]);
 };
 
@@ -546,11 +561,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		await reply(open.id, { outcome: "answered", selected: [], text: "Once you asked again." });
 		const again = await askFrom(agent, question);
 		await agent.close();
-		expect(replyIn(again)).toEqual({
-			outcome: "answered",
-			selected: [],
-			text: "Once you asked again.",
-		});
+		expect(wroteIn(textOf(again))).toBe("Once you asked again.");
 		expect(await asksFor(question)).toEqual([open.id]);
 		// Both calls came in the one session, as two requests of it.
 		const calls = heard.filter((each) => each.body["method"] === "tools/call");
@@ -621,11 +632,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		);
 		await reply(open.id, { outcome: "answered", selected: [], text: "Just before you cancelled." });
 		// The reply was handed over and sent down the call's stream...
-		expect(mcpReply(await streamed, 7)).toEqual({
-			outcome: "answered",
-			selected: [],
-			text: "Just before you cancelled.",
-		});
+		expect(mcpReply(await streamed, 7)).toBe("Just before you cancelled.");
 		// ...but the client had already cancelled the call, so it dropped what came: its cancel arrives.
 		const cancelled = await post2025(edge, cancelling(7), { session });
 		expect(cancelled.status).toBe(202);
@@ -682,11 +689,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		// and is handed the reply at once.
 		expect(await someoneWaiting(open.id)).toBe(true);
 		await reply(open.id, { outcome: "answered", selected: [], text: "Here you are." });
-		expect(replyIn(await first)).toEqual({
-			outcome: "answered",
-			selected: [],
-			text: "Here you are.",
-		});
+		expect(wroteIn(textOf(await first))).toBe("Here you are.");
 		// Handed over once: the same question again is a new ask, not that reply again.
 		const again = await askFrom(
 			await agentOf2025(
@@ -694,7 +697,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 			),
 			question,
 		);
-		expect(replyIn(again)).toBeNull();
+		expect(wroteIn(textOf(again))).toBeNull();
 		const asks = await asksFor(question);
 		expect(asks).toHaveLength(2);
 		expect(asks).toContain(open.id);

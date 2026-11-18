@@ -35,6 +35,7 @@ describe("a core reached on first use", () => {
 describe("an agent's link to its inbox", () => {
 	/** An agent call from the owner's agent, which needs no core to link the inbox. */
 	const agent: AgentCaller = {
+		surface: "http",
 		access: { workspace: "acme", space: "default", actor: { id: "owner" }, role: "owner" },
 		caller: { space: "default", actor: { id: "owner" }, role: "owner" },
 		core: () => Promise.reject(new Error("Linking the inbox reaches no core.")),

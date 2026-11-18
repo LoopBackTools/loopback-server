@@ -63,10 +63,14 @@ const listingOf = async (serve: () => McpServer, mode: Era = "auto") => {
 };
 
 /**
- * The reply a tool that can answer with a task gave a client that waited. Such a tool publishes no
- * output schema, so its answer is the JSON in its text, and carries no `structuredContent`.
+ * What a tool that waits for the person told a client that waited: one block of text, and nothing
+ * structured beside it, since such a tool publishes no output schema.
  */
-const replyIn = (result: { readonly content?: unknown }): unknown => JSON.parse(textOf(result));
+const toldIn = (result: { readonly content?: unknown; readonly structuredContent?: unknown }) => {
+	expect(result.structuredContent).toBeUndefined();
+	expect(result.content).toEqual([{ type: "text", text: expect.any(String) }]);
+	return textOf(result);
+};
 
 /** Whether a value, and everything in it, is frozen. */
 const deeplyFrozen = (value: unknown): boolean =>
@@ -188,12 +192,9 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		await reply(ask.id, { outcome: "answered", selected: ["D1"], text: "Keep it simple" });
 		const result = await call;
 		expect(result.isError).toBeFalsy();
-		expect(replyIn(result)).toEqual({
-			askId: ask.id,
-			reply: { outcome: "answered", selected: ["D1"], text: "Keep it simple" },
-			message: 'The person answered. They chose: "D1". They wrote: Keep it simple',
-		});
-		expect(textOf(result)).toContain('They chose: \\"D1\\".');
+		expect(toldIn(result)).toBe(
+			`Answered: question "${question}" (${ask.id}).\nQuestion 1: "D1". They wrote: "Keep it simple"`,
+		);
 		expect(progress.length).toBeGreaterThan(1);
 		await client.close();
 	});
@@ -212,8 +213,9 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const ask = await opened((open) => open.kind === "review" && open.prompt.title === title);
 		await reply(ask.id, { outcome: "follow_up", question: "Is 0.1 the right number?" });
 		const followUp = await review;
-		expect(replyIn(followUp)).toMatchObject({ reply: { outcome: "follow_up" } });
-		expect(textOf(followUp)).toContain("answer_follow_up");
+		expect(toldIn(followUp)).toBe(
+			`They asked back on review "${title}" (${ask.id}): Is 0.1 the right number?\nNext: answer_follow_up (askId "${ask.id}") with your answer.`,
+		);
 
 		const answer = client.callTool({
 			name: "answer_follow_up",
@@ -221,11 +223,9 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 		await opened((open) => open.id === ask.id && open.status === "awaiting_human");
 		await reply(ask.id, { outcome: "approved", note: "Ship it" });
-		expect((await answer).structuredContent).toEqual({
-			askId: ask.id,
-			reply: { outcome: "approved", note: "Ship it" },
-			message: "Approved, with a note: Ship it",
-		});
+		expect(toldIn(await answer)).toBe(
+			`Approved: review "${title}" (${ask.id}), round 1.\nComment: Ship it`,
+		);
 		await client.close();
 	});
 
@@ -269,6 +269,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			arguments: { contentType: "image/png" },
 		});
 		const ticket = issued.structuredContent as UploadTicket;
+		expect(ticket.uploadId).toMatch(/^[a-z2-7]{8}$/);
 		// The workspace, the space's id in its core, then the token.
 		const token = ticket.uploadUrl.split("/").at(-1) ?? "";
 		expect(token).not.toBe("");
@@ -304,8 +305,11 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			},
 		});
 		const ask = await opened((open) => open.kind === "review" && open.prompt.title === title);
+		expect(ask.id).toMatch(/^[a-z2-7]{8}$/);
 		await reply(ask.id, { outcome: "dismissed" });
-		expect(replyIn(await review)).toMatchObject({ reply: { outcome: "dismissed" } });
+		expect(toldIn(await review)).toBe(
+			`Dismissed: review "${title}" (${ask.id}). Carry on with your best judgement, or ask differently.`,
+		);
 		await client.close();
 	});
 
@@ -341,19 +345,17 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const input = { question: `Within budget (${mode})?`, project: "edge-test" };
 		const first = await client.callTool({ name: "ask_question", arguments: input });
 		expect(first.isError ?? false).toBe(false);
-		const askId = (replyIn(first) as { askId: string }).askId;
-		expect(replyIn(first)).toEqual({
-			askId,
-			reply: null,
-			message:
-				"No reply yet. Call ask_question again with the same arguments to keep waiting; it rejoins this ask.",
-		});
+		const { id: askId } = await opened(
+			(open) => open.kind === "question" && open.prompt.question === input.question,
+		);
+		expect(toldIn(first)).toBe(
+			`No reply yet: question "${input.question}" (${askId}).\nNext: ask_question again with the same arguments, to keep waiting. It rejoins this ask.`,
+		);
 		await reply(askId, { outcome: "answered", selected: [], text: "Yes" });
 		const again = await client.callTool({ name: "ask_question", arguments: input });
-		expect(replyIn(again)).toMatchObject({
-			askId,
-			reply: { outcome: "answered", selected: [], text: "Yes" },
-		});
+		expect(toldIn(again)).toBe(
+			`Answered: question "${input.question}" (${askId}).\nQuestion 1. They wrote: "Yes"`,
+		);
 		await client.close();
 	});
 
@@ -424,10 +426,9 @@ describe("a blocking call", () => {
 		await reply(ask.id, { outcome: "answered", selected: [], text: "Still here." }, TOKENS.ada);
 		const result = await call;
 		expect(result.isError).toBeFalsy();
-		expect(replyIn(result)).toMatchObject({
-			askId: ask.id,
-			reply: { outcome: "answered", text: "Still here." },
-		});
+		expect(toldIn(result)).toBe(
+			`Answered: question "${question}" (${ask.id}).\nQuestion 1. They wrote: "Still here."`,
+		);
 		await client.close();
 	}, 15_000);
 
@@ -456,10 +457,9 @@ describe("a blocking call", () => {
 		});
 		expect(Date.now() - started).toBeLessThan(1_000);
 		expect(result.isError ?? false).toBe(false);
-		expect(replyIn(result)).toMatchObject({
-			reply: null,
-			message: expect.stringMatching(/^No reply yet\./),
-		});
+		expect(toldIn(result)).toMatch(
+			/^No reply yet: question "Before the token runs out, over MCP\?" \([a-z2-7]{8}\)\.\n/,
+		);
 		await client.close();
 	});
 });
@@ -558,8 +558,8 @@ describe("the tools' schemas, as the server is handed them", () => {
 					checked += 1;
 				}
 			}
-			// Every tool's input, and the output of each tool that publishes one: all but the three that
-			// answer with tasks.
+			// Every tool's input, and the output of each tool that publishes one: the two that answer at
+			// once, where every tool that waits for the person answers in text.
 			expect(checked).toBeGreaterThanOrEqual(11);
 		} finally {
 			vi.restoreAllMocks();

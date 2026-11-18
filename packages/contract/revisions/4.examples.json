@@ -252,5 +252,40 @@
 	"Feed": [
 		"own",
 		"workspace"
+	],
+	"AgentReply": [
+		{
+			"askId": "q81mzdab",
+			"reply": {
+				"outcome": "answered",
+				"selected": [
+					"D1"
+				],
+				"text": "Keep it simple."
+			},
+			"message": "Answered: question \"Which database should sessions live in?\" (q81mzdab).\nQuestion 1: \"D1\". They wrote: \"Keep it simple.\""
+		},
+		{
+			"askId": "k3f9q2ab",
+			"reply": {
+				"outcome": "follow_up",
+				"question": "Does this cover the mobile layout?"
+			},
+			"message": "They asked back on review \"Landing page\" (k3f9q2ab): Does this cover the mobile layout?\nNext: answer_follow_up (askId \"k3f9q2ab\") with your answer."
+		},
+		{
+			"askId": "q7c4ne2x",
+			"reply": null,
+			"message": "No reply yet: question \"Ship on Friday?\" (q7c4ne2x).\nNext: ask_question again with the same arguments, to keep waiting. It rejoins this ask."
+		}
+	],
+	"UploadTicket": [
+		{
+			"uploadId": "u4hx7c2m",
+			"uploadUrl": "https://loopback.example/api/v1/uploads/default/<spaceId>/<token>",
+			"expiresAt": "2026-11-18T12:15:00.000Z",
+			"maxBytes": 10485760,
+			"command": "curl -sS --fail-with-body -X PUT -H 'Content-Type: image/png' --data-binary @FILE 'https://loopback.example/api/v1/uploads/default/<spaceId>/<token>'"
+		}
 	]
 }

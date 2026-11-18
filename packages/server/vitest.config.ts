@@ -36,6 +36,7 @@ export default defineConfig({
 					name: "edge-workers",
 					include: [
 						"test/edge/admit.test.ts",
+						"test/edge/caching.test.ts",
 						"test/edge/cors.test.ts",
 						"test/edge/departure.test.ts",
 						"test/edge/http.test.ts",
@@ -59,6 +60,7 @@ export default defineConfig({
 					// The ones that need the Workers runtime run in a project of theirs.
 					exclude: [
 						"test/edge/admit.test.ts",
+						"test/edge/caching.test.ts",
 						"test/edge/cors.test.ts",
 						"test/edge/departure.test.ts",
 						"test/edge/gates.test.ts",

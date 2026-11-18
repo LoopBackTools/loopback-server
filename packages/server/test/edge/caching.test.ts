@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import snapshot from "../../../contract/test/tools.r4.json" with { type: "json" };
+import type { Refusal } from "../../src/edge/index.ts";
+import {
+	callTool,
+	connect,
+	deploy,
+	type Edge,
+	fetchEdge,
+	opened,
+	ORIGIN,
+	reply,
+	TOKENS,
+} from "./helpers.ts";
+
+/**
+ * What an agent's prompt cache holds steady, through the test Worker's real `/mcp`. A client keeps
+ * the tool list it fetched when its session started, and every tool definition sits in the cached
+ * prefix of its prompt, so the list must be the same for every caller, every plan and every moment,
+ * and as small as it can be. A tool's result is appended to the conversation, so it is short text,
+ * never the same reply twice over as JSON. See docs/agent-tools.md, "What the agent sees".
+ *
+ * `packages/contract/test/tools.r4.json` is the listing and the server's instructions, as reviewed:
+ * a change to either changes it, in the same commit.
+ */
+
+/**
+ * The most the serialised `tools/list` may weigh, in bytes: what it weighed when this was set, 16,973
+ * bytes, and a tenth more, rounded up to a kilobyte of 1,000 bytes. A paragraph of 2 KB more fails
+ * it. Raising it is a reviewed change.
+ */
+const TOOLS_BUDGET_BYTES = 19_000;
+
+/** A caller the deployment refused everything, as one past a hard limit is. */
+const REFUSED_ALL: Refusal = { status: 402, code: "plan.subscribe", message: "Subscribe." };
+
+/** A caller the deployment refused new asks only, as one past a weekly limit is. */
+const REFUSED_NEW_ASKS: Refusal = { ...REFUSED_ALL, kind: "new asks" };
+
+const refusing = (refusal: Refusal) => deploy({ admit: () => async () => refusal });
+
+/**
+ * The answer to `tools/list`, exactly as the edge sends it: the JSON text of its message, from the
+ * stream the request is answered on.
+ */
+const listed = async (edge?: Edge): Promise<string> => {
+	const response = await fetchEdge(
+		`${ORIGIN}/mcp`,
+		{
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${TOKENS.owner}`,
+				"Content-Type": "application/json",
+				Accept: "application/json, text/event-stream",
+				"MCP-Protocol-Version": "2026-07-28",
+				"Mcp-Method": "tools/list",
+			},
+			body: JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "tools/list",
+				params: {
+					_meta: {
+						"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+						"io.modelcontextprotocol/clientInfo": { name: "caching-test", version: "1.0.0" },
+						"io.modelcontextprotocol/clientCapabilities": {
+							extensions: { "io.modelcontextprotocol/tasks": {} },
+						},
+					},
+				},
+			}),
+		},
+		edge,
+	);
+	expect(response.status).toBe(200);
+	const body = await response.text();
+	const answers = (body.startsWith("{") ? [body] : body.split("\n"))
+		.map((line) => line.replace(/^data:\s*/, ""))
+		.filter((line) => line.startsWith('{"') && line.includes('"id":1'));
+	expect(answers).toHaveLength(1);
+	return answers[0] ?? "";
+};
+
+/** The tools in an answer to `tools/list`. */
+const toolsIn = (answer: string): unknown[] =>
+	(JSON.parse(answer) as { readonly result: { readonly tools: unknown[] } }).result.tools;
+
+describe("the tool list", () => {
+	it("is the same, byte for byte, for a caller let in, one refused all, and one refused new asks", async () => {
+		const admitted = await listed();
+		expect(toolsIn(admitted).length).toBeGreaterThan(0);
+		expect(await listed(refusing(REFUSED_ALL))).toBe(admitted);
+		expect(await listed(refusing(REFUSED_NEW_ASKS))).toBe(admitted);
+	});
+
+	it("is the reviewed snapshot, tools and instructions alike", async () => {
+		expect(toolsIn(await listed())).toEqual(snapshot.tools);
+		const client = await connect();
+		expect(client.getInstructions()).toBe(snapshot.instructions);
+		await client.close();
+	});
+
+	it("weighs no more than its budget", async () => {
+		const bytes = new TextEncoder().encode(JSON.stringify(toolsIn(await listed()))).byteLength;
+		expect(bytes).toBeLessThanOrEqual(TOOLS_BUDGET_BYTES);
+	});
+});
+
+describe("a tool's result for a reply", () => {
+	it("is one block of text, not JSON", async () => {
+		const question = `Short text for a reply ${crypto.randomUUID()}?`;
+		const call = callTool(
+			"ask_question",
+			{ question, options: [{ label: "Yes" }, { label: "No" }], project: "edge-test" },
+			{ declare: false },
+		);
+		const ask = await opened(
+			(open) => open.kind === "question" && open.prompt.question === question,
+		);
+		await reply(ask.id, { outcome: "answered", selected: ["Yes"] });
+		const answer = await call;
+		expect(answer.error).toBeUndefined();
+		const content = answer.result?.["content"] as readonly { type: string; text: string }[];
+		expect(content).toHaveLength(1);
+		expect(content[0]?.type).toBe("text");
+		const text = content[0]?.text ?? "";
+		expect(() => JSON.parse(text)).toThrow();
+		expect(text).toBe(`Answered: question "${question}" (${ask.id}).\nQuestion 1: "Yes"`);
+		expect(answer.result).not.toHaveProperty("structuredContent");
+	});
+});

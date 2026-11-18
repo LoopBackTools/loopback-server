@@ -1,0 +1,235 @@
+import type {
+	Ask,
+	BriefingAsk,
+	Entry,
+	QuestionAsk,
+	Reply,
+	ReviewAsk,
+} from "@loopbacktools/contract";
+import { describe, expect, it } from "vitest";
+import { describeReply, noReplyYet, shorten } from "../../src/core/replies.ts";
+
+/**
+ * What an agent is told when the person replies: one header line, only what is new, and one `Next:`
+ * line when a move is owed, as docs/agent-tools.md ("What the agent sees") gives them.
+ */
+
+const AT = "2026-11-18T09:00:00.000Z";
+
+const common = {
+	status: "closed",
+	waiting: false,
+	project: "loopback",
+	createdAt: AT,
+	updatedAt: AT,
+} as const;
+
+const human = (reply: Reply): Entry => ({ author: "human", reply, at: AT });
+
+const question = (thread: readonly Entry[], text = "Q"): QuestionAsk => ({
+	kind: "question",
+	id: "q81mzdab",
+	prompt: { question: text, options: [{ label: "D1" }, { label: "SQLite" }], multiple: false },
+	thread: [...thread],
+	...common,
+});
+
+const review = (thread: readonly Entry[], title = "T"): ReviewAsk => ({
+	kind: "review",
+	id: "k3f9q2ab",
+	prompt: { title, content: [{ type: "markdown", text: "Loopback 0.1 is out." }] },
+	thread: [...thread],
+	...common,
+});
+
+const briefing = (thread: readonly Entry[]): BriefingAsk => ({
+	kind: "briefing",
+	id: "b7d2x4ab",
+	prompt: {
+		title: "Storage",
+		sections: [
+			{
+				points: [
+					{ id: "1", title: "Sessions move to D1" },
+					{ id: "2", title: "R2 keeps images" },
+				],
+			},
+		],
+	},
+	thread: [...thread],
+	...common,
+});
+
+/** The reply at the end of an ask's thread, described. */
+const last = (ask: Ask) => describeReply(ask, ask.thread.length);
+
+describe("shorten", () => {
+	it("keeps a quote of 80 characters whole", () => {
+		const quote = "a".repeat(80);
+		expect(shorten(quote, 80, 40, 30)).toBe(quote);
+	});
+
+	it("cuts a quote of 81 characters to its first 40 and last 30 around an ellipsis", () => {
+		const quote = `${"h".repeat(40)}${"m".repeat(11)}${"t".repeat(30)}`;
+		expect(quote).toHaveLength(81);
+		expect(shorten(quote, 80, 40, 30)).toBe(`${"h".repeat(40)}…${"t".repeat(30)}`);
+	});
+
+	it("counts and cuts on code points, so a quote of emoji never splits a surrogate pair", () => {
+		const fifty = "😀".repeat(50);
+		// Fifty characters, though a hundred UTF-16 units.
+		expect(shorten(fifty, 80, 40, 30)).toBe(fifty);
+		expect(shorten(fifty, 45, 20, 10)).toBe(`${"😀".repeat(20)}…${"😀".repeat(10)}`);
+		for (const [max, head, tail] of [
+			[45, 20, 10],
+			[49, 21, 27],
+			[1, 1, 0],
+			[3, 0, 1],
+		] as const) {
+			const cut = shorten(fifty, max, head, tail);
+			expect(cut.isWellFormed(), `${max}, ${head}, ${tail}`).toBe(true);
+			expect(Array.from(cut)).toHaveLength(head + 1 + tail);
+		}
+	});
+});
+
+describe("describeReply", () => {
+	it("says a question was answered, with the choice and their words", () => {
+		const ask = question([
+			human({ outcome: "answered", selected: ["D1"], text: "Keep it simple" }),
+		]);
+		expect(last(ask)).toBe(
+			'Answered: question "Q" (q81mzdab).\nQuestion 1: "D1". They wrote: "Keep it simple"',
+		);
+	});
+
+	it("says a question was answered in their own words alone", () => {
+		const ask = question([human({ outcome: "answered", selected: [], text: "Neither" })]);
+		expect(last(ask)).toBe('Answered: question "Q" (q81mzdab).\nQuestion 1. They wrote: "Neither"');
+	});
+
+	it("says a review was approved, in round 1, with nothing else when there is no note", () => {
+		expect(last(review([human({ outcome: "approved" })]))).toBe(
+			'Approved: review "T" (k3f9q2ab), round 1.',
+		);
+	});
+
+	it("passes on an approval's note as their comment", () => {
+		expect(last(review([human({ outcome: "approved", note: "Ship it" })]))).toBe(
+			'Approved: review "T" (k3f9q2ab), round 1.\nComment: Ship it',
+		);
+	});
+
+	it("says changes were requested, and that the next round is owed", () => {
+		expect(
+			last(review([human({ outcome: "changes_requested", feedback: "Warmer, please." })])),
+		).toBe(
+			[
+				'Changes requested: review "T" (k3f9q2ab), round 1.',
+				"Comment: Warmer, please.",
+				'Next: request_review (revises "k3f9q2ab") with the next round.',
+			].join("\n"),
+		);
+	});
+
+	it("says the person asked back, and that an answer is owed", () => {
+		expect(last(question([human({ outcome: "follow_up", question: "Why?" })]))).toBe(
+			[
+				'They asked back on question "Q" (q81mzdab): Why?',
+				'Next: answer_follow_up (askId "q81mzdab") with your answer.',
+			].join("\n"),
+		);
+	});
+
+	it("says a question was dismissed, and to carry on", () => {
+		expect(last(question([human({ outcome: "dismissed" })]))).toBe(
+			'Dismissed: question "Q" (q81mzdab). Carry on with your best judgement, or ask differently.',
+		);
+	});
+
+	it("says a review was dismissed the same way", () => {
+		expect(last(review([human({ outcome: "dismissed" })]))).toBe(
+			'Dismissed: review "T" (k3f9q2ab). Carry on with your best judgement, or ask differently.',
+		);
+	});
+
+	it("names each point of a briefing the person replied on, and the points owed an answer", () => {
+		const ask = briefing([
+			human({
+				outcome: "responded",
+				points: [
+					{ point: "1", resolved: true },
+					{ point: "2", text: "Which bucket?" },
+				],
+			}),
+		]);
+		expect(last(ask)).toBe(
+			[
+				'Replied: briefing "Storage" (b7d2x4ab).',
+				'Point 1 "Sessions move to D1": resolved',
+				'Point 2 "R2 keeps images": Which bucket?',
+				'Next: answer_briefing (askId "b7d2x4ab") with an answer on point 2.',
+			].join("\n"),
+		);
+	});
+
+	it("says a briefing is resolved once the person resolves every point, with their last words", () => {
+		const ask = briefing([
+			human({
+				outcome: "responded",
+				points: [
+					{ point: "1", resolved: true },
+					{ point: "2", text: "Fine by me", resolved: true },
+				],
+			}),
+		]);
+		expect(last(ask)).toBe(
+			[
+				'Resolved: briefing "Storage" (b7d2x4ab).',
+				'Point 1 "Sessions move to D1": resolved',
+				'Point 2 "R2 keeps images" (resolved): Fine by me',
+			].join("\n"),
+		);
+	});
+
+	it("reads a reply as the ask stood when it landed, whatever came after", () => {
+		const asked = human({ outcome: "follow_up", question: "Why?" });
+		const then = describeReply(question([asked]), 1);
+		const later = question([
+			asked,
+			{ author: "agent", answer: "Because.", at: AT },
+			human({ outcome: "answered", selected: ["SQLite"] }),
+		]);
+		expect(describeReply(later, 1)).toBe(then);
+		expect(describeReply(later, 3)).toBe(
+			'Answered: question "Q" (q81mzdab).\nQuestion 1: "SQLite"',
+		);
+	});
+
+	it("names an ask by its title on one line, shortened as a quote is", () => {
+		const long = `Which of these ${"very ".repeat(20)}long options\nshould we take?`;
+		const header = last(question([human({ outcome: "dismissed" })], long)).split("\n")[0] ?? "";
+		const title = shorten(long.replace(/\s+/g, " "), 80, 40, 30);
+		expect(header).toBe(
+			`Dismissed: question "${title}" (q81mzdab). Carry on with your best judgement, or ask differently.`,
+		);
+		expect(Array.from(title)).toHaveLength(71);
+	});
+
+	it("refuses an entry that is not the person's reply", () => {
+		const ask = question([{ author: "agent", answer: "Because.", at: AT }]);
+		expect(() => describeReply(ask, 1)).toThrow();
+		expect(() => describeReply(ask, 2)).toThrow();
+	});
+});
+
+describe("noReplyYet", () => {
+	it("names the ask, and says to call the same tool again to keep waiting", () => {
+		expect(noReplyYet("ask_question", question([]))).toBe(
+			[
+				'No reply yet: question "Q" (q81mzdab).',
+				"Next: ask_question again with the same arguments, to keep waiting. It rejoins this ask.",
+			].join("\n"),
+		);
+	});
+});

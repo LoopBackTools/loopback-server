@@ -47,7 +47,10 @@ enum Revisions {
 
 	/**
 	 * Asks belong to the person whose agent raised them, who may share them with groups or the whole
-	 * workspace; lists page by position. Being built: not frozen until released.
+	 * workspace; lists page by position. An agent's operations answer an MCP client in short text,
+	 * `text/plain`: a header line, only what is new, and the move owed next. Over HTTP they answer
+	 * `AgentReply` as before, its `message` the same text. New asks and uploads get short ids, eight
+	 * characters of lowercase base32. Being built: not frozen until released.
 	 */
 	r4: "4",
 }
@@ -542,10 +545,32 @@ model AgentReply {
 	reply: Reply | null;
 
 	/**
-	 * What it means for you, in words: what the person said and what to do next, or how to keep
-	 * waiting.
+	 * What it means for you, in words: one line saying what happened, which ask it was and its id,
+	 * then only what is new, then the move owed next, if one is. Or that no reply has come yet, and
+	 * how to keep waiting. An MCP client is answered with this text alone.
 	 */
 	message: string;
+}
+
+/**
+ * What a call that waits for the person answers in plain text: `AgentReply`'s `message` alone. An
+ * agent's MCP tools answer with it, as one block of text, so a reply reaches the agent once and
+ * short, not as JSON with the same reply again in words.
+ */
+@added(Revisions.r4)
+model AgentText {
+	@header contentType: "text/plain";
+	@body text: string;
+}
+
+/**
+ * What a call that waits for the person answers: the reply and what it means, as JSON over HTTP, or
+ * what it means alone, as text, to an MCP client.
+ */
+@added(Revisions.r2)
+union AgentAnswer {
+	reply: AgentReply,
+	@added(Revisions.r4) text: AgentText,
 }
 
 /**
@@ -809,6 +834,8 @@ interface Uploads {
  * A call that waits answers with the reply once the person gives it. One that has waited as long as
  * it may answers with no reply yet, and calling it again with the same arguments rejoins the same ask.
  */
+#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
+#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 @added(Revisions.r2)
 @tag("Agent")
 @route("/agent")
@@ -819,14 +846,14 @@ interface Agent {
 	@operationId("ask_question")
 	@route("/questions")
 	@put
-	askQuestion(@body question: QuestionInput): AgentReply | Unprocessable | Unauthorized;
+	askQuestion(@body question: QuestionInput): AgentAnswer | Unprocessable | Unauthorized;
 
 	@summary("Show the person work for review")
 	@doc("Show the person something you made and wait for their verdict: copy, a plan, code, a diff or a screenshot. Use it when they say \"show me\", \"let me see\" or \"run it by me\", and before you finalise anything they should sign off. Put the work itself in content, not a description of it. They can approve (perhaps with a note), request changes, ask you a question first, or dismiss it. For an image, call create_image_upload first. Returns at once as a background task where your client supports it; otherwise waits for their verdict.")
 	@operationId("request_review")
 	@route("/reviews")
 	@put
-	requestReview(@body review: ReviewInput): AgentReply | Unprocessable | Unauthorized;
+	requestReview(@body review: ReviewInput): AgentAnswer | Unprocessable | Unauthorized;
 
 	@summary("Answer the person's question")
 	@doc("Answer a question the person asked back about one of your asks (a reply whose outcome is follow_up), then get their decision the same way the ask itself brings it. Include content when the answer involves something new to look at.")
@@ -835,14 +862,14 @@ interface Agent {
 	@put
 	answerFollowUp(
 		@body answer: FollowUpInput,
-	): AgentReply | NotFound | Conflict | Unprocessable | Unauthorized;
+	): AgentAnswer | NotFound | Conflict | Unprocessable | Unauthorized;
 
 	@summary("Brief the person, point by point")
 	@doc("Explain something that breaks into several points (findings, options, steps, a list of changes) so the person can reply on each point on its own: ask about one, push back on another, resolve the rest. Use it when they ask you to explain or walk them through something, instead of writing the list in your reply. Give each point a one-line title, which they see folded, and its detail beneath. Points are numbered for you, 1, 2, 3 and on, straight through every section, and their replies come back keyed to those numbers: answer them with answer_briefing. Returns at once as a background task where your client supports it; otherwise waits for their replies.")
 	@operationId("send_briefing")
 	@route("/briefings")
 	@put
-	sendBriefing(@body briefing: BriefingInput): AgentReply | Unprocessable | Unauthorized;
+	sendBriefing(@body briefing: BriefingInput): AgentAnswer | Unprocessable | Unauthorized;
 
 	@summary("Answer the person, point by point")
 	@doc("Answer the person's replies on a briefing: one answer for every point they wrote on without resolving it, and for any other open point you have more to say on. When a point needs drilling into, break it into sub-points, numbered beneath it (3.1, 3.2), which they can reply on in turn. Then get their next replies the same way the briefing brought these. The briefing closes once they resolve every point.")
@@ -851,7 +878,7 @@ interface Agent {
 	@put
 	answerBriefing(
 		@body answers: BriefingAnswerInput,
-	): AgentReply | NotFound | Conflict | Unprocessable | Unauthorized;
+	): AgentAnswer | NotFound | Conflict | Unprocessable | Unauthorized;
 
 	@summary("Open the person's inbox")
 	@doc("Get the address of the person's Loopback inbox: the live page where they read and answer everything agents ask, across all their projects. Use it when they ask where their inbox or dashboard is, or to point them at one ask by its askId. Open the address for them with the system's open command if you can; otherwise give it to them.")

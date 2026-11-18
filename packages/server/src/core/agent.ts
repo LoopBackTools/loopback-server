@@ -1,13 +1,11 @@
 import type {
 	Ask,
 	BriefingAnswerInput,
-	BriefingAsk,
 	BriefingInput,
 	FollowUpInput,
 	ImageType,
 	QuestionInput,
 	ReviewInput,
-	ToolReply,
 } from "@loopbacktools/contract";
 import { Data, Effect, Option } from "effect";
 import { type OpenMode, sha256 } from "./domain/ask.ts";
@@ -24,8 +22,8 @@ import type {
 } from "../rpc.ts";
 import type { Delivery, TaskState } from "./space/operations.ts";
 import type { PersonClient } from "./space/rpc.ts";
+import { describeReply, noReplyYet, type Tool, WAITING_FOR_THE_PERSON } from "./replies.ts";
 import { Spaces } from "./spaces.ts";
-import { describe, noReplyYet, type Tool, WAITING_FOR_THE_PERSON } from "./words.ts";
 
 /**
  * A task follows the reply to one of the agent's turns on an ask: `<askId>:<turn>`, where the turn
@@ -59,30 +57,22 @@ const aboutOf = (ask: Ask): AskNamed =>
 		? { askId: ask.id, kind: ask.kind }
 		: { askId: ask.id, kind: ask.kind, client: ask.client };
 
-const notYet = (tool: Tool, about: AskNamed): AskOutcome => ({
+const notYet = (tool: Tool, ask: Ask): AskOutcome => ({
 	outcome: "waiting",
-	...about,
-	message: noReplyYet(tool),
+	...aboutOf(ask),
+	message: noReplyYet(tool, ask),
 });
 
-/** A reply as the agent receives it: the contract's reply, and what it means in words. */
-const replied = (delivery: Delivery, briefing?: BriefingAsk): Replied => {
-	const reply: ToolReply = { askId: delivery.askId, reply: delivery.reply };
-	return {
-		askId: reply.askId,
-		reply: reply.reply,
-		message: describe(reply, briefing === undefined ? undefined : { briefing, seq: delivery.seq }),
-	};
-};
-
-/** The briefing a reply was given on, read only when the reply is one, to name its points. */
-const briefingFor = (
-	space: PersonClient,
-	reply: ToolReply | null,
-): Effect.Effect<BriefingAsk | undefined, AskNotFound> =>
-	reply?.reply.outcome === "responded"
-		? Effect.map(space.get(reply.askId), (ask: Ask) => (ask.kind === "briefing" ? ask : undefined))
-		: Effect.succeed(undefined);
+/**
+ * A reply as the agent receives it: the contract's reply, and what it says for the agent, read from
+ * the ask as it stands now, which holds the reply.
+ */
+const replied = (space: PersonClient, delivery: Delivery): Effect.Effect<Replied, AskNotFound> =>
+	Effect.map(space.get(delivery.askId), (ask) => ({
+		askId: delivery.askId,
+		reply: delivery.reply,
+		message: describeReply(ask, delivery.seq),
+	}));
 
 /**
  * The turn an opened ask is followed from: its opening for a new ask, and the agent's latest move
@@ -154,14 +144,14 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
 const replyTo = (
 	caller: Caller,
 	space: PersonClient,
-	about: AskNamed,
+	ask: Ask,
 	turn: number,
 	tool: Tool,
 	wait: Wait,
 	until: number,
 ): Effect.Effect<AskOutcome, never, Spaces> =>
 	Effect.gen(function* () {
-		const { askId } = about;
+		const askId = ask.id;
 		const spaces = yield* Spaces;
 		const call = wait.call === undefined ? undefined : yield* callKeyOf(caller, wait.call);
 		let step = 0;
@@ -184,7 +174,7 @@ const replyTo = (
 					const waiter = yield* spaces.wait(caller.space, caller.actor.id, askId, turn, call);
 					for (;;) {
 						const left = until - Date.now();
-						if (left <= 0) return notYet(tool, about);
+						if (left <= 0) return notYet(tool, ask);
 						yield* stillThere(false);
 						const said = yield* Effect.timeoutOption(waiter.next, Math.min(wait.keepAliveMs, left));
 						if (Option.isNone(said)) {
@@ -199,6 +189,9 @@ const replyTo = (
 						}
 						const delivery = yield* space.takeReply(askId, turn);
 						if (delivery !== null) {
+							// What the reply says is read before it is handed over: a call that fails reading
+							// it leaves the reply undelivered, for its retry.
+							const told = yield* replied(space, delivery);
 							// A caller can leave in the middle of a lap. Only one still there is handed the
 							// reply: the reply of one that has gone stays undelivered, for its retry.
 							yield* stillThere(true);
@@ -210,11 +203,7 @@ const replyTo = (
 									handingOver: true,
 								});
 							}
-							const outcome: AskOutcome = {
-								outcome: "replied",
-								...about,
-								...replied(delivery, yield* briefingFor(space, delivery)),
-							};
+							const outcome: AskOutcome = { outcome: "replied", ...aboutOf(ask), ...told };
 							return outcome;
 						}
 					}
@@ -229,7 +218,7 @@ const replyTo = (
 		}
 	}).pipe(
 		Effect.catchTag("CallerLeft", (left) =>
-			noteLeft(about.askId, left).pipe(Effect.as(notYet(tool, about))),
+			noteLeft(ask.id, left).pipe(Effect.as(notYet(tool, ask))),
 		),
 		Effect.catchTag("AskNotFound", Effect.die),
 	);
@@ -255,7 +244,7 @@ const settle = (
 ): Effect.Effect<AskOutcome, never, Spaces> =>
 	wait === undefined
 		? Effect.succeed(started(ask, turn, at))
-		: replyTo(caller, space, aboutOf(ask), turn, tool, wait, deadlineOf(wait));
+		: replyTo(caller, space, ask, turn, tool, wait, deadlineOf(wait));
 
 /**
  * Names the ask a call opened or rejoined to its caller, through the wait's `opened`, when it gave
@@ -326,7 +315,7 @@ const opening = (
 		if (wait === undefined) return started(ask, turn, at);
 		const until = deadlineOf(wait);
 		yield* tellOpened(wait, aboutOf(ask), until);
-		return yield* replyTo(caller, space, aboutOf(ask), turn, tool, wait, until);
+		return yield* replyTo(caller, space, ask, turn, tool, wait, until);
 	}).pipe(
 		Effect.catchTags({
 			ContentInvalid: invalid,
@@ -462,12 +451,12 @@ export const answerBriefing = (
 		}),
 	);
 
-/** A task as its agent polls it. */
+/** A task as its agent polls it, with the reply it completed with, as the agent receives it. */
 const taskView = (
 	taskId: string,
 	state: TaskState,
 	pollMs: PollIntervals,
-	briefing: BriefingAsk | undefined,
+	reply: Replied | null,
 ): Effect.Effect<TaskView> => {
 	const times = {
 		taskId,
@@ -481,9 +470,9 @@ const taskView = (
 		case "cancelled":
 			return Effect.succeed({ ...times, status: "cancelled" });
 		case "completed":
-			return state.reply === null
+			return reply === null
 				? Effect.die(new Error(`Task ${taskId} completed with no reply.`))
-				: Effect.succeed({ ...times, status: "completed", ...replied(state.reply, briefing) });
+				: Effect.succeed({ ...times, status: "completed", ...reply });
 	}
 };
 
@@ -504,7 +493,8 @@ const task = (
 			Effect.gen(function* () {
 				const space = yield* spaceOf(caller);
 				const state = yield* program(space, askId, turn);
-				return yield* taskView(taskId, state, pollMs, yield* briefingFor(space, state.reply));
+				const reply = state.reply === null ? null : yield* replied(space, state.reply);
+				return yield* taskView(taskId, state, pollMs, reply);
 			}).pipe(Effect.catchTag("AskNotFound", () => Effect.succeed(null))),
 	});
 

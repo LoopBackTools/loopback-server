@@ -10,6 +10,11 @@ import type { Access, Inbox } from "./ports.ts";
  * refusal before an operation runs. A call from a caller refused new asks does, with `refuseNewAsk`.
  */
 export interface AgentCaller {
+	/**
+	 * The surface the call came through, which says how a reply is answered: as the text an agent
+	 * reads, alone, on MCP, and as `AgentReply` JSON, with that text as its `message`, over HTTP.
+	 */
+	readonly surface: "mcp" | "http";
 	readonly access: Access;
 	/** The access's space and actor, as the core is told. */
 	readonly caller: Caller;
@@ -42,23 +47,32 @@ const unexpected = (outcome: AskOutcome): never => {
 	throw new Error(`The core answered "${outcome.outcome}" where the edge waits for every reply.`);
 };
 
-/** What a call that waited for the person answers: their reply, or no reply yet, and what it means. */
-const waited = (outcome: Extract<AskOutcome, { outcome: "replied" | "waiting" }>) =>
-	({
-		status: 200,
-		body: {
-			askId: outcome.askId,
-			reply: outcome.outcome === "replied" ? outcome.reply : null,
-			message: outcome.message,
-		},
-	}) as const;
+/**
+ * What a call that waited for the person answers: their reply, or no reply yet, and what it says for
+ * the agent. On MCP that text is the whole answer; over HTTP it is the `message` beside the reply.
+ */
+const waited = (
+	agent: AgentCaller,
+	outcome: Extract<AskOutcome, { outcome: "replied" | "waiting" }>,
+) =>
+	agent.surface === "mcp"
+		? ({ status: 200, contentType: "text/plain", body: outcome.message } as const)
+		: ({
+				status: 200,
+				contentType: "application/json",
+				body: {
+					askId: outcome.askId,
+					reply: outcome.outcome === "replied" ? outcome.reply : null,
+					message: outcome.message,
+				},
+			} as const);
 
 /** An opened ask, answered as the contract declares: its content is all the space can refuse. */
-const opened = (outcome: AskOutcome) => {
+const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 	switch (outcome.outcome) {
 		case "replied":
 		case "waiting":
-			return waited(outcome);
+			return waited(agent, outcome);
 		case "refused":
 			if (outcome.status !== 422) return unexpected(outcome);
 			return { status: 422, body: { code: outcome.code, message: outcome.message } } as const;
@@ -69,11 +83,11 @@ const opened = (outcome: AskOutcome) => {
 };
 
 /** A move on an ask that exists, answered as the contract declares. */
-const moved = (outcome: AskOutcome) => {
+const moved = (agent: AgentCaller, outcome: AskOutcome) => {
 	switch (outcome.outcome) {
 		case "replied":
 		case "waiting":
-			return waited(outcome);
+			return waited(agent, outcome);
 		case "refused":
 			return {
 				status: outcome.status,
@@ -133,11 +147,11 @@ const opening = async (
 ) => {
 	const refuse = agent.refuseNewAsk;
 	if (refuse === undefined) {
-		return attempt(agent, async (core) => opened(await open(core, undefined)));
+		return attempt(agent, async (core) => opened(agent, await open(core, undefined)));
 	}
 	const answer = await attempt(agent, async (core) => {
 		const outcome = await open(core, "continue");
-		return outcome.outcome === "not_opened" ? undefined : opened(outcome);
+		return outcome.outcome === "not_opened" ? undefined : opened(agent, outcome);
 	});
 	return answer ?? refuse();
 };
@@ -163,11 +177,11 @@ export const AGENT_OPERATIONS = {
 		),
 	answer_follow_up: (agent, input) =>
 		attempt(agent, async (core) =>
-			moved(await core.answerFollowUp(agent.caller, input, agent.wait)),
+			moved(agent, await core.answerFollowUp(agent.caller, input, agent.wait)),
 		),
 	answer_briefing: (agent, input) =>
 		attempt(agent, async (core) =>
-			moved(await core.answerBriefing(agent.caller, input, agent.wait)),
+			moved(agent, await core.answerBriefing(agent.caller, input, agent.wait)),
 		),
 	// An agent's asks are its person's, so a link to one names them as its owner.
 	open_inbox: (agent, input) => {

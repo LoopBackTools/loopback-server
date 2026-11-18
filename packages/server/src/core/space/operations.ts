@@ -342,42 +342,44 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			}
 		}
 	}
-	const head = {
-		id: crypto.randomUUID(),
-		key,
-		status: "awaiting_human",
-		project: request.input.project ?? null,
-		client: request.client ?? null,
-		raisedBy: request.actor,
-		// Shared with no one until its asker says otherwise.
-		audience: UNSHARED,
-		createdAt: at,
-		updatedAt: at,
-		closedAt: null,
-		lastWaitedAt: at,
-		followedUntil: null,
-	} as const;
-	let record: AskRecord;
+	// The store draws the ask's id as it keeps it.
+	const head = (id: string) =>
+		({
+			id,
+			key,
+			status: "awaiting_human",
+			project: request.input.project ?? null,
+			client: request.client ?? null,
+			raisedBy: request.actor,
+			// Shared with no one until its asker says otherwise.
+			audience: UNSHARED,
+			createdAt: at,
+			updatedAt: at,
+			closedAt: null,
+			lastWaitedAt: at,
+			followedUntil: null,
+		}) as const;
+	let draft: (id: string) => AskRecord;
 	switch (request.kind) {
-		case "question":
-			record = { ...head, kind: "question", prompt: questionPrompt(request.input) };
+		case "question": {
+			const prompt = questionPrompt(request.input);
+			draft = (id) => ({ ...head(id), kind: "question", prompt });
 			break;
-		case "review":
-			record = {
-				...head,
-				kind: "review",
-				prompt: reviewPrompt(request.input),
-				revises: request.input.revises ?? null,
-			};
+		}
+		case "review": {
+			const prompt = reviewPrompt(request.input);
+			const revises = request.input.revises ?? null;
+			draft = (id) => ({ ...head(id), kind: "review", prompt, revises });
 			break;
+		}
 		case "briefing": {
 			const prompt = yield* briefingPrompt(request.input);
 			yield* checkImages(blocksOf(request.input.sections.flatMap((section) => section.points)));
-			record = { ...head, kind: "briefing", prompt };
+			draft = (id) => ({ ...head(id), kind: "briefing", prompt });
 			break;
 		}
 	}
-	yield* store.insert(record);
+	const record = yield* store.insert(draft);
 	const ask = yield* view(record);
 	yield* announce("ask.opened", ask);
 	return ask;
@@ -853,24 +855,26 @@ export const createUpload = Effect.fn("Space.createUpload")(function* (contentTy
 	const host = yield* Host;
 	const at = yield* now;
 	const token = secret();
-	const issued: IssuedUpload = {
-		uploadId: crypto.randomUUID(),
-		spaceId: host.ref,
-		token,
+	const tokenHash = yield* sha256(token);
+	// The store draws the upload's id as it keeps the ticket.
+	const kept = yield* uploads.insert((id) => ({
+		id,
+		tokenHash,
 		contentType,
-		expiresAt: new Date(Date.parse(at) + UPLOAD_TTL_MS).toISOString(),
 		maxBytes: UPLOAD_MAX_BYTES,
-	};
-	yield* uploads.insert({
-		id: issued.uploadId,
-		tokenHash: yield* sha256(token),
-		contentType,
-		maxBytes: issued.maxBytes,
 		status: "pending",
 		size: null,
 		createdAt: at,
-		expiresAt: issued.expiresAt,
-	});
+		expiresAt: new Date(Date.parse(at) + UPLOAD_TTL_MS).toISOString(),
+	}));
+	const issued: IssuedUpload = {
+		uploadId: kept.id,
+		spaceId: host.ref,
+		token,
+		contentType,
+		expiresAt: kept.expiresAt,
+		maxBytes: kept.maxBytes,
+	};
 	return issued;
 });
 
