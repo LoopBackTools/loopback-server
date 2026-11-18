@@ -588,7 +588,9 @@ a7p2ldqx · action · loopback · open, their move · "Add STRIPE_KEY to the Loo
 - what it shows now, with each block rendered as text: markdown as written; code and diffs fenced;
   images and video as their caption and their regions' labels; diagrams as their source;
 - the thread, one line per turn;
-- the open notes.
+- a review's notes: while it is open, the open ones in full and the ids of those settled; once it is
+  closed, every note in full, with no move, an approval's included, so an agent picking the thread
+  back up after compaction reads what the person wrote.
 
 ## Plan mode and permission prompts
 

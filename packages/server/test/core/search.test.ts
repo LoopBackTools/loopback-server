@@ -789,7 +789,7 @@ describe("read_ask", () => {
 		);
 	});
 
-	it("shows a closed review's notes as settled, never open: an approval's, and those a dismissal left", async () => {
+	it("shows a closed review's notes with their text and no move, never as open: an approval's, and those a dismissal left", async () => {
 		const caller = fresh();
 		const review = async (title: string) => {
 			const opened = await core().requestReview(
@@ -816,8 +816,52 @@ describe("read_ask", () => {
 			const read = await core().readAsk(caller, { askId: id });
 			if (read.outcome !== "read") throw new Error(read.outcome);
 			expect(read.message, id).not.toContain("Open notes:");
-			expect(read.message.split("\n").at(-1), id).toBe("Settled: n1.");
+			expect(read.message, id).not.toContain("Settled:");
+			expect(read.message, id).not.toMatch(/Your move|Their move|Next:/);
+			expect(read.message.split("\n").slice(-2), id).toEqual([
+				"Notes:",
+				'n1 on "flat price": Make it $25.',
+			]);
 		}
+	});
+
+	it("gives back an approval's notes in full once the review is closed, for an agent picking the thread up", async () => {
+		const caller = fresh();
+		const opened = await core().requestReview(
+			caller,
+			{
+				title: "Billing copy",
+				content: [
+					{ type: "markdown", text: "A flat price of $20 a month.", filename: "copy.md" },
+					{ type: "code", code: "const LIMIT = 1_000_000;\n", filename: "src/plan.ts" },
+				],
+				project: "loopback",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
+		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		await replyTo(caller, opened.askId, {
+			outcome: "approved",
+			version: 1,
+			comment: "Ship it.",
+			notes: [
+				{ on: { block: 1, quote: "$20 a month" }, text: "Say per seat." },
+				{ on: { block: 2, lines: { start: 1, end: 1 } }, text: "Name the limit's unit." },
+			],
+		});
+		const read = await core().readAsk(caller, { askId: opened.askId });
+		if (read.outcome !== "read") throw new Error(read.outcome);
+		expect(read.message).toMatch(/: approved\.\n/);
+		expect(read.message).toContain(
+			[
+				"Notes:",
+				'n1 on copy.md "$20 a month": Say per seat.',
+				"n2 on src/plan.ts:1 `const LIMIT = 1_000_000;`: Name the limit's unit.",
+			].join("\n"),
+		);
+		expect(read.message).not.toMatch(/Your move|Their move|Settled:|Next:/);
 	});
 
 	it("is refused for an ask the space doesn't hold, with 404", async () => {

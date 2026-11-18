@@ -298,7 +298,8 @@ at revision 4 only. Started here:
   project, version, dates, what it came to or whose move it is and what blocks the agent; what it
   shows, block by block (markdown as written, code and diffs fenced, images and video as their
   caption and their regions' labels, diagrams as their source); its thread, one line per turn; a
-  review's open notes in full and the ids of those settled; and the `Next:` move when it is the
+  review's open notes in full and the ids of those settled, or once it is closed every note in full
+  under `Notes:`, with no move, an approval's included; and the `Next:` move when it is the
   agent's. On MCP it answers that text; over HTTP `AgentRead { ask, message }`. An ask the space
   doesn't hold is 404 `not_found`. Neither tool opens an ask, so a refusal of new asks lets both
   through.

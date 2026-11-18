@@ -697,8 +697,8 @@ const turnText = (ask: Ask, seq: number): string => {
 };
 
 /**
- * An open note in one line: where it is, what the person wrote, what was said on it since, and,
- * while the review is open, whose move it is.
+ * A note in one line: where it is, what the person wrote, what was said on it since, and, while the
+ * review is open, whose move it is.
  */
 const noteText = (review: ReviewAsk, note: NoteNode): string => {
 	const [first, ...since] = note.turns;
@@ -719,10 +719,17 @@ const noteText = (review: ReviewAsk, note: NoteNode): string => {
 	return `${note.id} ${placeOf(contentAt(review, note.version), note.on)}: ${[...said, ...move].join(" ")}`;
 };
 
-/** A review's notes: each open one in full, then the ids of those settled. */
+/**
+ * A review's notes: while it is open, each open one in full, then the ids of those settled; once it
+ * is closed, every one in full, with no move, since closing settled them all. An agent picking the
+ * thread back up reads what the person wrote, an approval's notes among them, here.
+ */
 const notesText = (ask: Ask): string[][] => {
 	if (ask.kind !== "review") return [];
 	const { notes } = foldNotes(ask.thread);
+	if (ask.status === "closed") {
+		return notes.length === 0 ? [] : [["Notes:", ...notes.map((note) => noteText(ask, note))]];
+	}
 	const open = notes.filter((note) => note.state !== "done");
 	const settled = notes.filter((note) => note.state === "done").map((note) => note.id);
 	return [
@@ -757,8 +764,9 @@ const nextFor = (ask: Ask): string[][] => {
  * What `read_ask` answers (docs/agent-tools.md, "Recall"): the ask in full, in plain text. A header
  * with its kind, title, id, project and version, when it opened, and when it closed and what it came
  * to or whose move it is, and what blocks the agent; what it shows now, block by block; its thread,
- * one line per turn; a review's open notes in full, and the ids of those settled; and the move owed,
- * when it is the agent's. Dates are short, and read against `now`.
+ * one line per turn; a review's open notes in full, and the ids of those settled, or once it is
+ * closed every note in full; and the move owed, when it is the agent's. Dates are short, and read
+ * against `now`.
  */
 export const renderAsk = (ask: Ask, now: string): string => {
 	const opened = `Opened ${dayOf(ask.createdAt, now)}`;
