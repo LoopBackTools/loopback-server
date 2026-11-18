@@ -47,7 +47,7 @@ const taking = {
 		Schema.NullOr(Schema.Struct({ at: Schema.Int, id: Schema.String })),
 		Count,
 	]),
-	createUpload: Schema.Tuple([Contract.ImageType]),
+	createUpload: Schema.Tuple([Contract.UploadType]),
 	claimUpload: Schema.Tuple([Schema.String, Schema.String]),
 	completeUpload: Schema.Tuple([Id, Count]),
 	findUpload: Schema.Tuple([Id]),

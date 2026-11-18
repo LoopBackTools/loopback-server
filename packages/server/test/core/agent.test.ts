@@ -395,7 +395,7 @@ describe("the agent's operations, through the binding", () => {
 			outcome: "refused",
 			status: 422,
 			code: "content.invalid",
-			message: 'No uploaded image "nope". Upload it with create_image_upload first.',
+			message: 'No uploaded image "nope". Upload it with create_upload first.',
 		});
 	});
 

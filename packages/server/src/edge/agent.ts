@@ -136,6 +136,10 @@ const ticketOf = (origin: string, workspace: string, issued: IssuedUpload): Uplo
 	};
 };
 
+/** A ticket as an MCP client reads it: the id, the command to run, and what to do with the id next. */
+const ticketText = (ticket: UploadTicket): string =>
+	`Upload ready (${ticket.uploadId}): run, with the file's path in place of FILE:\n${ticket.command}\nThen put uploadId "${ticket.uploadId}" in an image or video block. It expires in fifteen minutes.`;
+
 /**
  * A core reached through `reach` the first time it is asked for, and the same one, or the same
  * failure, every time after: an `AgentCaller`'s `core`.
@@ -225,13 +229,15 @@ export const AGENT_OPERATIONS = {
 			},
 		};
 	},
-	create_image_upload: (agent, input) =>
-		attempt(agent, async (core) => ({
-			status: 201,
-			body: ticketOf(
+	create_upload: (agent, input) =>
+		attempt(agent, async (core) => {
+			const ticket = ticketOf(
 				agent.origin,
 				agent.access.workspace,
 				await core.createUpload(agent.caller, input.contentType),
-			),
-		})),
+			);
+			return agent.surface === "mcp"
+				? ({ status: 201, contentType: "text/plain", body: ticketText(ticket) } as const)
+				: ({ status: 201, contentType: "application/json", body: ticket } as const);
+		}),
 } satisfies Tools<AgentCaller>;

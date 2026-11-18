@@ -1,4 +1,3 @@
-import type { UploadTicket } from "@loopbacktools/contract";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import {
 	createMcpHandler,
@@ -124,7 +123,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			"answer_briefing",
 			"ask_question",
 			"close_ask",
-			"create_image_upload",
+			"create_upload",
 			"open_inbox",
 			"request_review",
 			"send_briefing",
@@ -359,19 +358,26 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 	it("uploads an image at an address naming the workspace, and shows it in a review", async () => {
 		const client = await connectHere();
 		const issued = await client.callTool({
-			name: "create_image_upload",
+			name: "create_upload",
 			arguments: { contentType: "image/png" },
 		});
-		const ticket = issued.structuredContent as UploadTicket;
-		expect(ticket.uploadId).toMatch(/^[a-z2-7]{8}$/);
+		expect(issued.structuredContent).toBeUndefined();
+		const text = textOf(issued);
+		const uploadId = /^Upload ready \(([a-z2-7]{8})\)/.exec(text)?.[1] ?? "";
+		expect(uploadId).toMatch(/^[a-z2-7]{8}$/);
+		const uploadUrl = /@FILE '([^']+)'/.exec(text)?.[1] ?? "";
 		// The workspace, the space's id in its core, then the token.
-		const token = ticket.uploadUrl.split("/").at(-1) ?? "";
+		const token = uploadUrl.split("/").at(-1) ?? "";
 		expect(token).not.toBe("");
-		expect(ticket.uploadUrl).toBe(`${BASE}/uploads/default/${ownerRef}/${token}`);
-		expect(ticket.command).toBe(
-			`curl -sS --fail-with-body -X PUT -H 'Content-Type: image/png' --data-binary @FILE '${ticket.uploadUrl}'`,
+		expect(uploadUrl).toBe(`${BASE}/uploads/default/${ownerRef}/${token}`);
+		expect(text).toBe(
+			[
+				`Upload ready (${uploadId}): run, with the file's path in place of FILE:`,
+				`curl -sS --fail-with-body -X PUT -H 'Content-Type: image/png' --data-binary @FILE '${uploadUrl}'`,
+				`Then put uploadId "${uploadId}" in an image or video block. It expires in fifteen minutes.`,
+			].join("\n"),
 		);
-		const stored = await fetchEdge(ticket.uploadUrl, {
+		const stored = await fetchEdge(uploadUrl, {
 			method: "PUT",
 			body: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
 			headers: { "Content-Type": "image/png" },
@@ -387,14 +393,14 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			},
 		});
 		expect(missing.isError).toBe(true);
-		expect(textOf(missing)).toContain("create_image_upload");
+		expect(textOf(missing)).toContain("create_upload");
 
 		const title = `Screenshot (${mode})`;
 		const review = client.callTool({
 			name: "request_review",
 			arguments: {
 				title,
-				content: [{ type: "image", uploadId: ticket.uploadId }],
+				content: [{ type: "image", uploadId }],
 				project: "edge-test",
 			},
 		});
@@ -404,6 +410,22 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		expect(toldIn(await review)).toBe(
 			`Dismissed: review "${title}" (${ask.id}). Carry on with your best judgement, or ask differently.`,
 		);
+		await client.close();
+	});
+
+	it("issues a video ticket whose command declares the video's type", async () => {
+		const client = await connectHere();
+		const issued = await client.callTool({
+			name: "create_upload",
+			arguments: { contentType: "video/mp4" },
+		});
+		expect(issued.isError ?? false).toBe(false);
+		expect(textOf(issued)).toContain("-H 'Content-Type: video/mp4'");
+		const bad = await client.callTool({
+			name: "create_upload",
+			arguments: { contentType: "video/quicktime" },
+		});
+		expect(bad.isError).toBe(true);
 		await client.close();
 	});
 

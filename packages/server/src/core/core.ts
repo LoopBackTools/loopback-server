@@ -3,7 +3,7 @@ import type {
 	BriefingInput,
 	CloseAskInput,
 	Feed,
-	ImageType,
+	UploadType,
 	QuestionInput,
 	ReviewInput,
 	UpdateAskInput,
@@ -169,7 +169,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return run(this.env, agent.cancelCall(caller, call));
 	}
 
-	createUpload(caller: Caller, contentType: ImageType) {
+	createUpload(caller: Caller, contentType: UploadType) {
 		return run(this.env, agent.createUpload(caller, contentType));
 	}
 

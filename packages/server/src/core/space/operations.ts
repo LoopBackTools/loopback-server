@@ -10,10 +10,10 @@ import {
 	answersProblem,
 	foldBriefing,
 	hasWords,
-	type ImageType,
 	type Me,
 	permissionsOf,
 	type Position,
+	type UploadType,
 	type QuestionInput,
 	type Reply,
 	type ReviewInput,
@@ -77,8 +77,15 @@ export const UPLOAD_TTL_MS = 15 * 60 * 1000;
 /** How long an event ticket stays usable: long enough to open a socket, too short to be worth stealing. */
 export const TICKET_TTL_MS = 60 * 1000;
 
-/** The largest image an upload ticket accepts. */
-export const UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+/** The largest image an upload ticket accepts: 10 MB. */
+export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+
+/** The largest video an upload ticket accepts: 50 MB. */
+export const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
+
+/** The most an upload of this type may be: 10 MB for an image, 50 MB for a video. */
+export const uploadMaxBytes = (type: string): number =>
+	type.trim().toLowerCase().startsWith("video/") ? VIDEO_MAX_BYTES : IMAGE_MAX_BYTES;
 
 /** A question, review or briefing an agent is opening, with the MCP client that sent it when known. */
 export type OpenRequest = (
@@ -101,7 +108,7 @@ export interface IssuedUpload {
 	readonly uploadId: string;
 	readonly spaceId: string;
 	readonly token: string;
-	readonly contentType: ImageType;
+	readonly contentType: UploadType;
 	readonly expiresAt: string;
 	readonly maxBytes: number;
 }
@@ -119,7 +126,7 @@ export interface Delivery {
 /** An upload ticket that has been claimed for one upload. */
 export interface ClaimedUpload {
 	readonly uploadId: string;
-	readonly contentType: ImageType;
+	readonly contentType: UploadType;
 	readonly maxBytes: number;
 }
 
@@ -285,7 +292,7 @@ const checkUploads = Effect.fnUntraced(function* (uploadIds: readonly string[]) 
 		const upload = yield* uploads.find(uploadId);
 		if (Option.isNone(upload) || upload.value.status !== "stored") {
 			return yield* new ContentInvalid({
-				reason: `No uploaded image "${uploadId}". Upload it with create_image_upload first.`,
+				reason: `No uploaded image "${uploadId}". Upload it with create_upload first.`,
 			});
 		}
 	}
@@ -1008,8 +1015,8 @@ export const snapshot = Effect.fnUntraced(function* (reader: Me) {
 	return current;
 });
 
-/** Issues a single-use ticket to upload one image. */
-export const createUpload = Effect.fn("Space.createUpload")(function* (contentType: ImageType) {
+/** Issues a single-use ticket to upload one image or video. */
+export const createUpload = Effect.fn("Space.createUpload")(function* (contentType: UploadType) {
 	const uploads = yield* UploadStore;
 	const host = yield* Host;
 	const at = yield* now;
@@ -1020,7 +1027,7 @@ export const createUpload = Effect.fn("Space.createUpload")(function* (contentTy
 		id,
 		tokenHash,
 		contentType,
-		maxBytes: UPLOAD_MAX_BYTES,
+		maxBytes: uploadMaxBytes(contentType),
 		status: "pending",
 		size: null,
 		createdAt: at,

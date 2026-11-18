@@ -15,7 +15,7 @@ import { fileKey, Files } from "./files.ts";
 import type { Answer, Caller, FileAnswer, Refusal } from "../rpc.ts";
 import { type List, mergeNewest, PAGE_SIZE } from "./domain/pages.ts";
 import { routeOf } from "./domain/route.ts";
-import { UPLOAD_MAX_BYTES } from "./space/operations.ts";
+import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
 import type { AskClient } from "./space/rpc.ts";
 import { Spaces } from "./spaces.ts";
 
@@ -209,12 +209,16 @@ export const readFile = (caller: Caller, uploadId: string, owner: string | undef
 		return found;
 	}).pipe(Effect.catchTag("UploadNotFound", () => notFound(`No file ${uploadId}.`)));
 
-const tooLarge = (maxBytes: number) =>
-	refusal(413, "upload.too_large", `Images may be up to ${maxBytes} bytes.`);
+const tooLarge = () =>
+	refusal(
+		413,
+		"upload.too_large",
+		`Images may be up to ${IMAGE_MAX_BYTES} bytes and videos up to ${VIDEO_MAX_BYTES} bytes.`,
+	);
 
 /**
- * Stores an image against an upload ticket. The store is named by its ref, as the upload URL
- * does: a person's store, which issued the ticket. A ref this core did not mint, or the
+ * Stores an image or video against an upload ticket. The store is named by its ref, as the upload
+ * URL does: a person's store, which issued the ticket. A ref this core did not mint, or the
  * workspace's, which takes no uploads, is no upload. A body refused before it is read is let go,
  * so the stream the edge is sending it from ends instead of hanging.
  */
@@ -240,12 +244,13 @@ export const storeUpload = (input: {
 			}
 			const space = found.value.client;
 			if (!Number.isSafeInteger(length) || length <= 0 || body === null) {
-				return refusal(422, "upload.length_required", "Send the image with a Content-Length.");
+				return refusal(422, "upload.length_required", "Send the file with a Content-Length.");
 			}
-			// Refused before the ticket is claimed, so it stays good for an image that fits.
-			if (length > UPLOAD_MAX_BYTES) return tooLarge(UPLOAD_MAX_BYTES);
+			// Refused before the ticket is claimed, by the type the sender declares, so it stays good
+			// for a file that fits.
+			if (length > uploadMaxBytes(input.contentType)) return tooLarge();
 			const claimed = yield* space.claimUpload(input.token, input.contentType);
-			if (length > claimed.maxBytes) return tooLarge(claimed.maxBytes);
+			if (length > claimed.maxBytes) return tooLarge();
 			handed = true;
 			yield* files.put(fileKey(input.spaceId, claimed.uploadId), body, length, claimed.contentType);
 			return answer(201, yield* space.completeUpload(claimed.uploadId, length));
@@ -263,7 +268,7 @@ export const storeUpload = (input: {
 					refusal(
 						422,
 						"upload.incomplete",
-						"The image ended before, or ran past, its Content-Length.",
+						"The file ended before, or ran past, its Content-Length.",
 					),
 				),
 		}),

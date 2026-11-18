@@ -209,6 +209,71 @@ describe("the core, through its binding", () => {
 		).toMatchObject({ status: 201, body: { uploadId: issued.uploadId, size: 3 } });
 	});
 
+	it("limits an image to 10 MB and a video to 50 MB, each by its own ticket", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const IMAGE = 10_485_760;
+		const VIDEO = 52_428_800;
+		const image = await core().createUpload(caller, "image/png");
+		const video = await core().createUpload(caller, "video/mp4");
+		if (image.outcome !== "issued" || video.outcome !== "issued") throw new Error("setup");
+		expect([image.maxBytes, video.maxBytes]).toEqual([IMAGE, VIDEO]);
+		const store = (
+			ticket: typeof image,
+			contentType: string,
+			length: number,
+			body: ReadableStream<Uint8Array>,
+		) =>
+			core().Uploads_store(caller, {
+				spaceId: ticket.spaceId,
+				token: ticket.token,
+				"Content-Type": contentType,
+				length,
+				body,
+			});
+		// A length is refused before the body is read, so the limits are tried by length alone.
+		const over = await store(image, "image/png", IMAGE + 1, bytes(1));
+		expect(over).toMatchObject({ status: 413, body: { code: "upload.too_large" } });
+		if (over.status !== 413) return;
+		expect(over.body.message).toMatch(/image/i);
+		expect(over.body.message).toMatch(/video/i);
+		expect(await store(video, "video/mp4", VIDEO + 1, bytes(1))).toMatchObject({
+			status: 413,
+			body: { code: "upload.too_large" },
+		});
+		// Just under an image's limit but past an image's: the video ticket takes it past the length
+		// check (and stops at its short body), where the image ticket, still unspent, refuses it.
+		expect(await store(video, "video/mp4", VIDEO, bytes(1))).toMatchObject({
+			status: 422,
+			body: { code: "upload.incomplete" },
+		});
+		expect(await store(image, "image/png", IMAGE, bytes(1))).toMatchObject({
+			status: 422,
+			body: { code: "upload.incomplete" },
+		});
+	});
+
+	it("stores a video past an image's limit and serves it back as the video it is", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const issued = await core().createUpload(caller, "video/webm");
+		if (issued.outcome !== "issued") throw new Error(issued.outcome);
+		expect(issued.maxBytes).toBe(52_428_800);
+		const size = 10_485_761;
+		const stored = await core().Uploads_store(caller, {
+			spaceId: issued.spaceId,
+			token: issued.token,
+			"Content-Type": "video/webm",
+			length: size,
+			body: new Response(new Uint8Array(size)).body as ReadableStream<Uint8Array>,
+		});
+		expect(stored).toMatchObject({ status: 201, body: { uploadId: issued.uploadId, size } });
+		const file = await core().Files_read(caller, { uploadId: issued.uploadId, owner: "owner" });
+		if (file.status !== 200) throw new Error(String(file.status));
+		expect(file.contentType).toBe("video/webm");
+		expect(
+			(await new Response(file.body as ReadableStream<Uint8Array>).arrayBuffer()).byteLength,
+		).toBe(size);
+	});
+
 	it("accepts an inbox's socket by ticket, sending the space first", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const issued = await core().EventTickets_issue(caller, { feed: "own" });

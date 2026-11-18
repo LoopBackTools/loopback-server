@@ -174,7 +174,7 @@ describe("a call that needs no core", () => {
 		expect((await api("/agent/uploads", { ...uploads, edge })).status).toBe(201);
 		expect(routed).toEqual([["acme", ACME]]);
 		const upload = await client.callTool({
-			name: "create_image_upload",
+			name: "create_upload",
 			arguments: { contentType: "image/png" },
 		});
 		expect(upload.isError ?? false).toBe(false);

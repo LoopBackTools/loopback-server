@@ -342,7 +342,7 @@ describe("the task tools", () => {
 				.filter((tool) => tool.outputSchema !== undefined)
 				.map((tool) => tool.name)
 				.toSorted(),
-		).toEqual(["create_image_upload", "open_inbox"]);
+		).toEqual(["open_inbox"]);
 	});
 
 	it("are advertised with the Tasks extension", async () => {

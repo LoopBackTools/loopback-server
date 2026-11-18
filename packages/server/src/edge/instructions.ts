@@ -8,7 +8,7 @@ Use it whenever you need a decision, a preference, information only they have, o
 - ask_question for anything you would otherwise ask in chat. Offer choices when there are clear ones.
 - request_review when they say "show me", "let me see" or "run it by me", or before you finalise work they should approve: copy, a plan, code, a diff, a screenshot. Put the work itself in the content.
 - send_briefing when they ask you to explain or walk them through something that breaks into several points: findings, options, steps, a list of changes. They reply on each point on its own, instead of on a list in your reply.
-- create_image_upload first when the review includes an image.
+- create_upload first when the review includes an image or a video.
 - open_inbox when the person asks where their inbox or dashboard is, or to send them to an ask.
 
 People can take minutes to reply. Where your client supports background tasks, each of these returns at once: carry on with other work, raise more asks if you need to, and the person's reply reaches you when they give it. Otherwise the call waits for the reply.

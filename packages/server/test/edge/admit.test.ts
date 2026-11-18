@@ -314,7 +314,7 @@ const OTHER_TOOLS = [
 	["close_ask", { askId: "missing", reason: "Stale." }],
 	["answer_briefing", { askId: "missing", answers: [{ point: "1", answer: "Hello?" }] }],
 	["open_inbox", {}],
-	["create_image_upload", { contentType: "image/png" }],
+	["create_upload", { contentType: "image/png" }],
 ] as const;
 
 /**
@@ -503,7 +503,7 @@ describe('a refusal of "new asks"', () => {
 		expect(listed.tools).toEqual(expected.tools);
 	});
 
-	it("lets update_ask, close_ask, answer_briefing and create_image_upload through to the core", async () => {
+	it("lets update_ask, close_ask, answer_briefing and create_upload through to the core", async () => {
 		const { edge, calls } = refusing(NEW_ASKS);
 
 		// A question the person asked something back on, before the wall.
@@ -539,10 +539,8 @@ describe('a refusal of "new asks"', () => {
 			`Resolved: briefing "Past the wall" (${briefing.askId}).\nPoint 1 "First": resolved`,
 		);
 
-		const issued = await callTool("create_image_upload", { contentType: "image/png" }, { edge });
-		expect(issued.result).toMatchObject({
-			structuredContent: { uploadUrl: expect.stringContaining(`${ORIGIN}/api/v1/uploads/`) },
-		});
+		const issued = await callTool("create_upload", { contentType: "image/png" }, { edge });
+		expect(textOf(issued.result ?? {})).toContain(`${ORIGIN}/api/v1/uploads/`);
 
 		// An ask opened before the wall, closed after it.
 		const stale = await question("Close me past the wall?");

@@ -100,9 +100,6 @@ describe("the agent's tools, generated from the contract", () => {
 
 	it("answer every call that waits for the person in text, and publish no output schema for it", () => {
 		const published = listed.filter((tool) => tool.outputSchema !== undefined);
-		expect(published.map((tool) => tool.name).toSorted()).toEqual([
-			"create_image_upload",
-			"open_inbox",
-		]);
+		expect(published.map((tool) => tool.name).toSorted()).toEqual(["open_inbox"]);
 	});
 });

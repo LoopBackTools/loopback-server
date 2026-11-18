@@ -264,7 +264,7 @@ is answered with the refusal's message as a tool error.
   for changes. Anything else opens nothing and writes nothing, and the core answers `not_opened`,
   which the edge answers with the refusal. A client that declares the Tasks extension is answered
   inline, never with a task. Everything else is served as it is to a caller let in:
-  `update_ask`, `close_ask`, `answer_briefing`, `create_image_upload`, `open_inbox`, `tasks/*`, the event
+  `update_ask`, `close_ask`, `answer_briefing`, `create_upload`, `open_inbox`, `tasks/*`, the event
   socket, uploads and every other route. The tools are listed the same, with the same schemas.
 - A core from before the mode ignores it, as it ignores any argument past its own, and opens the
   ask: the wall leaks rather than strands a conversation. Cores are deployed before their edge, so

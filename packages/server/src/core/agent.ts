@@ -3,7 +3,7 @@ import type {
 	BriefingAnswerInput,
 	BriefingInput,
 	CloseAskInput,
-	ImageType,
+	UploadType,
 	QuestionInput,
 	ReviewInput,
 	UpdateAskInput,
@@ -554,7 +554,7 @@ export const cancelCall = (caller: Caller, call: string) =>
 		yield* space.cancelCall(yield* callKeyOf(caller, call));
 	});
 
-export const createUpload = (caller: Caller, contentType: ImageType) =>
+export const createUpload = (caller: Caller, contentType: UploadType) =>
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);
 		const issued: IssuedUpload = { outcome: "issued", ...(yield* space.createUpload(contentType)) };

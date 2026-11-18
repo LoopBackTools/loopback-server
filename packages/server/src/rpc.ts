@@ -8,7 +8,7 @@ import type {
 	CloseAskInput,
 	EventTicket,
 	Feed,
-	ImageType,
+	UploadType,
 	Problem,
 	QuestionInput,
 	Reply,
@@ -119,7 +119,7 @@ export type Refusal<Status extends number> = Answer<Status, Problem>;
 /** An uploaded image, streamed. */
 export interface FileAnswer {
 	readonly status: 200;
-	readonly contentType: ImageType;
+	readonly contentType: UploadType;
 	readonly body: ReadableStream<Uint8Array>;
 }
 
@@ -287,7 +287,7 @@ export interface IssuedUpload {
 	readonly uploadId: string;
 	readonly spaceId: string;
 	readonly token: string;
-	readonly contentType: ImageType;
+	readonly contentType: UploadType;
 	readonly expiresAt: string;
 	readonly maxBytes: number;
 }
@@ -351,7 +351,7 @@ export interface AgentOperations {
 	 * again.
 	 */
 	cancelCall(caller: Caller, call: string): Promise<void>;
-	createUpload(caller: Caller, contentType: ImageType): Promise<IssuedUpload>;
+	createUpload(caller: Caller, contentType: UploadType): Promise<IssuedUpload>;
 }
 
 /** Everything the core's `Core` entrypoint serves. */

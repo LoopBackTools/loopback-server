@@ -76,12 +76,15 @@ enum AskStatus {
 	closed,
 }
 
-/** Image formats an agent may upload for a review. */
-union ImageType {
+/** What an agent may upload to show in an ask: an image up to 10 MB, or a video up to 50 MB. */
+@renamedFrom(Revisions.r4, "ImageType")
+union UploadType {
 	png: "image/png",
 	jpeg: "image/jpeg",
 	webp: "image/webp",
 	gif: "image/gif",
+	@added(Revisions.r4) mp4: "video/mp4",
+	@added(Revisions.r4) webm: "video/webm",
 }
 
 // --- content --------------------------------------------------------------------------------------
@@ -335,22 +338,22 @@ model CloseAskInput {
 	@minLength(1) @maxLength(200) reason: string;
 }
 
-/** A request for somewhere to upload an image. */
+/** A request for somewhere to upload an image or a video. */
 model UploadRequest {
-	contentType: ImageType;
+	contentType: UploadType;
 }
 
-/** Where to upload an image, once, before it expires. */
+/** Where to upload an image or a video, once, before it expires. */
 model UploadTicket {
 	uploadId: string;
 
-	/** Send the image here with `PUT` and its `Content-Type`. No credentials needed. */
+	/** Send the file here with `PUT` and its `Content-Type`. No credentials needed. */
 	uploadUrl: string;
 
 	expiresAt: utcDateTime;
 	maxBytes: int32;
 
-	/** A ready-to-run command that performs the upload; replace `FILE` with the image's path. */
+	/** A ready-to-run command that performs the upload; replace `FILE` with the file's path. */
 	command: string;
 }
 
@@ -722,6 +725,28 @@ union AgentAnswer {
 	@added(Revisions.r4) text: AgentText,
 }
 
+/** An upload ticket as JSON over HTTP. */
+@added(Revisions.r4)
+model UploadTicketReply {
+	@statusCode statusCode: 201;
+	@body body: UploadTicket;
+}
+
+/** An upload ticket as text, for an MCP client: the upload id, the command to run, and the expiry. */
+@added(Revisions.r4)
+model UploadTicketText {
+	@statusCode statusCode: 201;
+	@header contentType: "text/plain";
+	@body text: string;
+}
+
+/** What `create_upload` answers: the ticket as JSON over HTTP, or in a few lines of text to an MCP client. */
+@added(Revisions.r4)
+union UploadAnswer {
+	ticket: UploadTicketReply,
+	text: UploadTicketText,
+}
+
 /**
  * The newest open asks and the most recently closed, fifty of each, and where each list carries on.
  * A cursor reads `<at>_<id>`: `at` is when the ask was created (open) or closed (closed), in ms
@@ -788,7 +813,7 @@ model Whoami {
 /** A stored upload. */
 model UploadReceipt {
 	uploadId: string;
-	contentType: ImageType;
+	contentType: UploadType;
 	size: int32;
 }
 
@@ -944,11 +969,11 @@ interface Asks {
 @useAuth(BearerAuth)
 interface Files {
 	/**
-	 * An uploaded image. Name the `owner` of an ask that shows it, as `Asks.read` does; leave it out
-	 * for an image an ask from before audiences shows.
+	 * An uploaded image or video. Name the `owner` of an ask that shows it, as `Asks.read` does;
+	 * leave it out for an image an ask from before audiences shows.
 	 */
 	@get read(@path uploadId: string, @added(Revisions.r4) @query owner?: string): {
-		@header contentType: ImageType;
+		@header contentType: UploadType;
 		@body body: bytes;
 	} | NotFound | Unauthorized;
 }
@@ -1002,7 +1027,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Show the person work for review")
-	@doc("Show the person something you made and wait for their verdict: copy, a plan, code, a diff or a screenshot. Use it when they say \"show me\", \"let me see\" or \"run it by me\", and before you finalise anything they should sign off. Put the work itself in content, not a description of it. They can approve (perhaps with a note), request changes, ask you a question first, or dismiss it. For an image, call create_image_upload first. Returns at once as a background task where your client supports it; otherwise waits for their verdict.")
+	@doc("Show the person something you made and wait for their verdict: copy, a plan, code, a diff or a screenshot. Use it when they say \"show me\", \"let me see\" or \"run it by me\", and before you finalise anything they should sign off. Put the work itself in content, not a description of it. They can approve (perhaps with a note), request changes, ask you a question first, or dismiss it. For an image or a video, call create_upload first. Returns at once as a background task where your client supports it; otherwise waits for their verdict.")
 	@operationId("request_review")
 	@route("/reviews")
 	@put
@@ -1074,9 +1099,22 @@ interface Agent {
 	@doc("Get a one-time URL for uploading an image, such as a screenshot, to show in request_review. Run the command it returns with the file's path, then put the uploadId in an image block. The URL expires after fifteen minutes.")
 	@operationId("create_image_upload")
 	@route("/uploads")
+	@sharedRoute
 	@post
+	@removed(Revisions.r4)
 	createImageUpload(@body request: UploadRequest): {
 		@statusCode statusCode: 201;
 		@body body: UploadTicket;
 	} | Unauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "An upload's ticket is UploadTicket as JSON, or its command and expiry as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An upload's ticket is UploadTicket as JSON, or its command and expiry as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
+	@summary("Upload an image or a video for an ask")
+	@doc("Get a one-time URL to upload an image or a video to show in an ask: a screenshot, a design export, a screen recording. Run the command it returns with the file's path, then put the `uploadId` in an image or video block. It expires after fifteen minutes.")
+	@operationId("create_upload")
+	@route("/uploads")
+	@sharedRoute
+	@post
+	@added(Revisions.r4)
+	createUpload(@body request: UploadRequest): UploadAnswer | Unauthorized;
 }

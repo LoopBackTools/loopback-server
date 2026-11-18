@@ -4,8 +4,8 @@ import {
 	type Audience,
 	type BriefingPrompt,
 	type Entry,
-	type ImageType,
 	type Position,
+	type UploadType,
 	type QuestionPrompt,
 	type ReviewPrompt,
 	upgradeAsk,
@@ -635,7 +635,7 @@ export class TicketStore extends Context.Service<
 export interface UploadRecord {
 	readonly id: string;
 	readonly tokenHash: string;
-	readonly contentType: ImageType;
+	readonly contentType: UploadType;
 	readonly maxBytes: number;
 	readonly status: "pending" | "claimed" | "stored";
 	readonly size: number | null;

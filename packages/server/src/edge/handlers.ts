@@ -114,8 +114,7 @@ export const HANDLERS = {
 	close_ask: async (call, input) => AGENT_OPERATIONS.close_ask(agentOf(call), input),
 	answer_briefing: async (call, input) => AGENT_OPERATIONS.answer_briefing(agentOf(call), input),
 	open_inbox: async (call, input) => AGENT_OPERATIONS.open_inbox(agentOf(call), input),
-	create_image_upload: async (call, input) =>
-		AGENT_OPERATIONS.create_image_upload(agentOf(call), input),
+	create_upload: async (call, input) => AGENT_OPERATIONS.create_upload(agentOf(call), input),
 } satisfies Operations<EdgeCall>;
 
 /** The factory the generated routes take: every request gets the same handlers. */
