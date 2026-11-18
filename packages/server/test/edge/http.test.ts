@@ -1260,6 +1260,33 @@ describe("a JWT-gated deployment", () => {
 		});
 	});
 
+	it("reads a person's workspace role apart from whether the token is theirs: an admin answers, an owner's agent doesn't", async () => {
+		const { edge, token } = await jwtDeployment();
+		const workspace = `roles-${crypto.randomUUID()}`;
+		const admin = await token({ workspace, role: "admin" });
+		const whoami = await api("/whoami", { edge, token: admin });
+		expect(await whoami.json()).toEqual({
+			space: workspace,
+			actor: { id: "person-1", name: "Ada" },
+			role: "admin",
+		});
+		const asked = await core().askQuestion(
+			{ space: workspace, actor: { id: "person-1" }, role: "admin" },
+			{ questions: [{ question: "Ship it on Friday?" }], project: "edge-test" },
+		);
+		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		const path = `/asks/${asked.askId}/reply?owner=person-1`;
+		const ownersAgent = await token({ workspace, role: "owner", kind: "agent" });
+		const refused = await api(path, {
+			edge,
+			token: ownersAgent,
+			...json({ outcome: "dismissed" }),
+		});
+		expect(refused.status).toBe(403);
+		const answered = await api(path, { edge, token: admin, ...json({ outcome: "dismissed" }) });
+		expect(answered.status).toBe(200);
+	});
+
 	it("refuses a request without a token, pointing MCP clients at its resource metadata", async () => {
 		const { edge } = await jwtDeployment();
 		for (const response of [
@@ -1400,19 +1427,19 @@ describe("a JWT-gated deployment", () => {
 		);
 		if (asked.outcome !== "started") throw new Error(asked.outcome);
 		const path = `/asks/${asked.askId}/reply?owner=person-1`;
-		for (const role of ["agent", undefined]) {
+		for (const kind of ["agent", undefined]) {
 			const refused = await api(path, {
 				edge,
-				token: await token({ workspace, role }),
+				token: await token({ workspace, kind }),
 				...json({ outcome: "dismissed" }),
 			});
-			expect(refused.status, String(role)).toBe(403);
+			expect(refused.status, String(kind)).toBe(403);
 			expect(await refused.json()).toEqual({
 				code: "reply.not_a_person",
 				message: "Only the person can answer an ask: this credential is an agent's.",
 			});
 		}
-		const agent = await token({ workspace, role: "agent" });
+		const agent = await token({ workspace, kind: "agent" });
 		expect((await api(`/asks/${asked.askId}?owner=person-1`, { edge, token: agent })).status).toBe(
 			200,
 		);

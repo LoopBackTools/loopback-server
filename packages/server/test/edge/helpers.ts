@@ -63,8 +63,9 @@ export const AUDIENCE = `${ORIGIN}/mcp`;
 /**
  * A deployment gated by a login's JWTs over a key set of its own, served locally, with a token
  * signer for `sub` in `workspace`, as the person unless its claims say otherwise: a token is a
- * person's only when its `role` claim says so, and an agent's otherwise. Any other port it is given
- * replaces the test Worker's.
+ * person's only when its `kind` claim says so, and an agent's otherwise. Its `role` claim is the
+ * person's role in the workspace alone, `member` when absent. Any other port it is given replaces
+ * the test Worker's.
  */
 export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 	const login = await generateKeyPair("EdDSA", { extractable: true });
@@ -78,11 +79,11 @@ export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 				issuer: ISSUER,
 				audience: ["https://app.login.test", AUDIENCE],
 				spaceClaim: "workspace",
-				as: (claims) => (claims["role"] === "person" ? "person" : "agent"),
+				as: (claims) => (claims["kind"] === "person" ? "person" : "agent"),
 			}),
 	});
 	const token = (claims: Record<string, unknown> = {}, subject = "person-1") =>
-		new SignJWT({ workspace: "acme", name: "Ada", role: "person", ...claims })
+		new SignJWT({ workspace: "acme", name: "Ada", kind: "person", ...claims })
 			.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
 			.setIssuer(ISSUER)
 			.setAudience(AUDIENCE)

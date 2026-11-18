@@ -17,7 +17,7 @@ const OPTIONS: JwtGateOptions = {
 	issuer: ISSUER,
 	audience: ["https://app.login.test", AUDIENCE],
 	spaceClaim: "workspace",
-	as: (claims) => (claims["role"] === "person" ? "person" : "agent"),
+	as: (claims) => (claims["kind"] === "person" ? "person" : "agent"),
 };
 
 /** A token from the login, for `sub` in `workspace`, with any claim or header overridden. */
@@ -31,7 +31,7 @@ const token = (
 		subject = "person-1" as string | null,
 	} = {},
 ) => {
-	let jwt = new SignJWT({ workspace: "acme", name: "Ada", role: "person", ...claims })
+	let jwt = new SignJWT({ workspace: "acme", name: "Ada", kind: "person", ...claims })
 		.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
 		.setIssuer(issuer)
 		.setAudience(audience)
@@ -109,7 +109,7 @@ describe("a JWT gate", () => {
 				return OPTIONS.as(claims);
 			},
 		};
-		const agent = await admit(await token({ role: "agent" }), options);
+		const agent = await admit(await token({ kind: "agent" }), options);
 		expect(Exit.isSuccess(agent) && agent.value.access).toEqual({
 			workspace: "acme",
 			space: "acme",
@@ -120,10 +120,10 @@ describe("a JWT gate", () => {
 		const person = await admit(await token(), options);
 		expect(Exit.isSuccess(person) && person.value.access.as).toBe("person");
 		expect(read).toEqual([
-			expect.objectContaining({ sub: "person-1", role: "agent", iss: ISSUER }),
-			expect.objectContaining({ sub: "person-1", role: "person", iss: ISSUER }),
+			expect.objectContaining({ sub: "person-1", kind: "agent", iss: ISSUER }),
+			expect.objectContaining({ sub: "person-1", kind: "person", iss: ISSUER }),
 		]);
-		const unsigned = new UnsecuredJWT({ workspace: "acme", role: "person" })
+		const unsigned = new UnsecuredJWT({ workspace: "acme", kind: "person" })
 			.setSubject("person-1")
 			.setIssuer(ISSUER)
 			.setAudience(AUDIENCE)
@@ -149,7 +149,7 @@ describe("a JWT gate", () => {
 			plan: "free",
 			workspace: "acme",
 			name: "Ada",
-			role: "person",
+			kind: "person",
 			sub: "person-1",
 			iss: ISSUER,
 			aud: AUDIENCE,
