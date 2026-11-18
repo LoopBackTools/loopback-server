@@ -60,12 +60,7 @@ export const markedFor = Effect.fnUntraced(function* (ask: Ask, reader: string) 
 export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: string) {
 	const store = yield* AskStore;
 	const host = yield* Host;
-	const ask = toAsk(
-		record,
-		yield* store.thread(record.id),
-		yield* isWaiting(record),
-		host.owner(),
-	);
+	const ask = toAsk(record, yield* store.thread(record.id), yield* isWaiting(record), host.owner());
 	return reader === undefined ? ask : yield* markedFor(ask, reader);
 });
 

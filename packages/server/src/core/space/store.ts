@@ -560,7 +560,9 @@ export class AskStore extends Context.Service<
 									revision: REVISION,
 									state: drawn.status === "closed" ? 1 : 0,
 									sort_at: Date.parse(
-										drawn.status === "closed" ? (drawn.closedAt ?? drawn.updatedAt) : drawn.createdAt,
+										drawn.status === "closed"
+											? (drawn.closedAt ?? drawn.updatedAt)
+											: drawn.createdAt,
 									),
 								})}
 								ON CONFLICT (id) DO NOTHING

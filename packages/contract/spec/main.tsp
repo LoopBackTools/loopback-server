@@ -1226,19 +1226,15 @@ model Unauthorized {
 	@body body: Problem;
 }
 
-/**
- * A credential that may not do this: an agent's, on what only the person may do, which is to answer
- * an ask, snooze it or archive it (`reply.not_a_person`). Revision 4 first answers it.
- *
- * An alias, where the other refusals are models: `reply` answers it from revision 4, which
- * `@returnTypeChangedFrom` says, but the versioning check refuses an operation of revision 1 naming a
- * model added in 4, and a model no revision adds is listed in every revision's document, frozen ones
- * included.
- */
-alias Forbidden = {
+// A credential that may not do this: an agent's, on what only the person may do, which is to answer
+// an ask, snooze it or archive it (`reply.not_a_person`). Undocumented, as the other refusals are, so
+// each operation's own description says when it answers it.
+@added(Revisions.r4)
+@error
+model Forbidden {
 	@statusCode statusCode: 403;
 	@body body: Problem;
-};
+}
 
 @error
 model NotFound {
@@ -1268,6 +1264,18 @@ model TooLarge {
 model Unprocessable {
 	@statusCode statusCode: 422;
 	@body body: Problem;
+}
+
+// What a reply answers: the ask it moved on, or why it was refused. The reply is older than
+// `Forbidden`, which it answers from revision 4, as `AgentAnswer` answers `text`. Not a doc comment:
+// a union's doc would describe each of its responses.
+union ReplyAnswer {
+	Ask,
+	NotFound,
+	Conflict,
+	Unprocessable,
+	Unauthorized,
+	@added(Revisions.r4) Forbidden,
 }
 
 // --- operations -----------------------------------------------------------------------------------
@@ -1369,15 +1377,11 @@ interface Asks {
 	 */
 	@route("/{id}/reply")
 	@post
-	@returnTypeChangedFrom(
-		Revisions.r4,
-		Ask | NotFound | Conflict | Unprocessable | Unauthorized
-	)
 	reply(
 		@path id: string,
 		@added(Revisions.r4) @query owner?: string,
 		@body reply: Reply,
-	): Ask | NotFound | Conflict | Unprocessable | Unauthorized | Forbidden;
+	): ReplyAnswer;
 
 	/**
 	 * Snooze an open ask until `until`, for the caller alone: their inbox hides it until then, and

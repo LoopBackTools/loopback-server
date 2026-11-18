@@ -67,7 +67,11 @@ export const rowsDuring = async (
 	};
 };
 
-const PROMPT = JSON.stringify({ question: "Which?", options: [{ label: "A" }, { label: "B" }], multiple: false });
+const PROMPT = JSON.stringify({
+	question: "Which?",
+	options: [{ label: "A" }, { label: "B" }],
+	multiple: false,
+});
 
 /**
  * Fills a store with `open` open and `closed` closed questions, unmetered: each is a row of its own

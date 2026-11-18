@@ -187,7 +187,11 @@ describe("the inbox's first page", () => {
 						`ask-${String(index).padStart(3, "0")}`,
 						`key-${index}`,
 						closed ? "closed" : "awaiting_human",
-						JSON.stringify({ question: "Which?", options: [{ label: "A" }, { label: "B" }], multiple: false }),
+						JSON.stringify({
+							question: "Which?",
+							options: [{ label: "A" }, { label: "B" }],
+							multiple: false,
+						}),
 						at,
 						at,
 						closed ? at : null,

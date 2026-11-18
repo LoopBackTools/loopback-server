@@ -38,6 +38,12 @@ try {
 }
 ```
 
+`token` is the person's own credential, as their inbox holds it: on a token-gated deployment, their
+`inbox` token in `LOOPBACK_TOKENS`, never their `agents` one. Only the person may `reply`, `snooze`,
+`wake`, `archive` or `unarchive`: an agent's credential is refused each of them with 403
+`reply.not_a_person`, an `ApiError`, so an agent can't answer its own ask. It may still read the
+snapshot and the asks, and follow the inbox live.
+
 Replies are one of:
 
 | `outcome`           | Fields                                                            | For                         |

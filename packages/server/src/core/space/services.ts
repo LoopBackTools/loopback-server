@@ -12,9 +12,7 @@ export class Host extends Context.Service<
 		 * it. `eventFor` is given the person each socket was opened for, by their actor's id, and
 		 * `undefined` for the change as no one in particular reads it, which says who may see it.
 		 */
-		readonly broadcast: (
-			eventFor: (reader: string | undefined) => AskEvent,
-		) => Effect.Effect<void>;
+		readonly broadcast: (eventFor: (reader: string | undefined) => AskEvent) => Effect.Effect<void>;
 		/** Sends the event to the inboxes opened for the person `reader` names, and to no other. */
 		readonly tell: (reader: string, event: ServerEvent) => Effect.Effect<void>;
 		/** Tells every agent waiting on the ask that a reply landed, for it to take. */
