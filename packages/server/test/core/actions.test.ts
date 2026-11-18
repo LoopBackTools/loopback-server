@@ -258,7 +258,7 @@ describe("an action", () => {
 			outcome: "done",
 			askId,
 			kind: "action",
-			message: `Changed action "Add STRIPE_KEY to the Loopback vault" (${askId}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments.`,
+			message: `Changed action "Add STRIPE_KEY to the Loopback vault" (${askId}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments.`,
 		});
 		expect(await read(caller, askId)).toMatchObject({
 			status: "awaiting_human",

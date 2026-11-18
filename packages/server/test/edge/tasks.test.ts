@@ -123,7 +123,7 @@ describe("a declaring client", () => {
 		expect(changed.result).toMatchObject({ resultType: "complete" });
 		expect(changed.result).not.toHaveProperty("taskId");
 		expect(textIn(changed.result)).toBe(
-			`Changed question "${question} As a task?" (${askId}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments.`,
+			`Changed question "${question} As a task?" (${askId}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments.`,
 		);
 
 		// After the person asks back, the answer hands the move back, and its reply comes on a task.

@@ -113,7 +113,7 @@ describe("update_ask on the person's move", () => {
 			outcome: "done",
 			askId,
 			kind: "question",
-			message: `Changed question "Database" (${askId}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments.`,
+			message: `Changed question "Database" (${askId}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments.`,
 		});
 		const ask = await read(caller, askId);
 		expect(ask).toMatchObject({
@@ -185,7 +185,7 @@ describe("update_ask on the person's move", () => {
 			outcome: "done",
 			askId,
 			kind: "question",
-			message: `Sent your message on question "Database" (${askId}). Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments.`,
+			message: `Sent your message on question "Database" (${askId}). Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments.`,
 		});
 		const ask = await read(caller, askId);
 		expect(ask).toMatchObject({ status: "awaiting_human", version: 1 });
@@ -200,7 +200,7 @@ describe("update_ask on the person's move", () => {
 			outcome: "done",
 			askId,
 			kind: "question",
-			message: `Changed question "Database" (${askId}). Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments.`,
+			message: `Changed question "Database" (${askId}). Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments.`,
 		});
 		const ask = await read(caller, askId);
 		expect(ask.version).toBe(1);
@@ -223,7 +223,7 @@ describe("update_ask on the person's move", () => {
 			}),
 		).toMatchObject({
 			outcome: "done",
-			message: `Changed review "Tagline, again" (${opened.askId}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments.`,
+			message: `Changed review "Tagline, again" (${opened.askId}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments.`,
 		});
 		const ask = await read(caller, opened.askId);
 		expect(ask).toMatchObject({

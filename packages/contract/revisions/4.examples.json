@@ -802,7 +802,7 @@
 		{
 			"askId": "q81mzdab",
 			"reply": null,
-			"message": "Changed question \"Database and Region\" (q81mzdab), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments."
+			"message": "Changed question \"Database and Region\" (q81mzdab), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments."
 		},
 		{
 			"askId": "k3f9q2ab",

@@ -332,11 +332,15 @@ at revision 4 only. Started here:
 - Each tool's description is a pointer: what it is for, one trigger for each case, and what comes
   back. What tells an agent how to fill a field moved into that field's description (`questions`,
   `options`, `blocking`, a review's `content`, the image and video blocks, a note's move), and
-  repeats of the instructions or of another tool's description are gone. The list weighs 21,526
-  bytes, down from 22,782, under the same budget.
+  repeats of the instructions or of another tool's description are gone. `request_review` names
+  both of its cases ("show me", "run it by me") and says it is instead of pasting the work in the
+  reply; changing an update is its own trigger in `update_ask`; and `recommended` asks for one
+  whenever the agent leans one way. The list weighs 21,724 bytes, down from 22,782, under the same
+  budget. `docs/agent-tools.md` gives every description word for word, and
+  `packages/contract/test/descriptions.test.ts` holds it to the list.
 - A move on the person's move says where their reply goes for either kind of client: "Still their
   move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make
-  it again with the same arguments."
+  it again with its original arguments."
 
 ### The shared edge
 

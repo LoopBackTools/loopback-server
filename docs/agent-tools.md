@@ -139,53 +139,49 @@ answers at once.
 ### Descriptions
 
 Each description is a pointer: the intent comes first, then one trigger for each case it covers, then
-what comes back, worded positively. These are the descriptions the build started from. Tests hold them
-to the rules in "What the agent sees". As built, they are the `@doc`s of the `Agent` operations in
-`packages/contract/spec/main.tsp`, reviewed in `packages/contract/test/tools.r4.json`: what tells an
-agent how to fill a field moved into that field's description, and what spans tools into the server's
-instructions, so each is said once.
+what comes back, worded positively. How to fill a field is said in that field's description, and what
+spans tools in the server's instructions, so each is said once. These are the descriptions, word for
+word. Tests hold them to the tool list as reviewed (`packages/contract/test/descriptions.test.ts`) and
+to the rules in "What the agent sees".
 
-- **`ask_question`**: Ask the person one or more questions and get their answers back together. Use it
-  for a decision, a preference or something only they know: whenever you would otherwise ask in your
-  reply, guess, or use a built-in question prompt. `questions` takes the same shape as Claude Code's
-  AskUserQuestion. Offer options when there are clear ones, and set `recommended` to the one you would
-  pick. Set `blocking` to what is stuck until they answer. They can answer in their own words, ask you
-  something back, or dismiss it. Their answers reach you when they give them.
-- **`request_review`**: Show the person work to approve or mark up: a plan, a doc, copy, code, a diff, a
-  screenshot, a design or a diagram. Use it when they say "show me", "let me see" or "run it by me", and
-  before you finalise anything they should sign off. Put the work itself in `content`. They approve it,
-  request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code,
-  a spot on an image, a node of a design. Each note comes back tied to what it's on. For an image or a
-  video, call `create_upload` first.
-- **`request_action`**: Ask the person to do something only they can, outside the inbox: grant access,
-  sign in somewhere, add a key where you can read it, approve a payment, run something on their machine.
-  Put what to do in `title`, as an instruction, and how in `steps`. They mark it done, with a note if
-  they have something to tell you, or say they can't and why. Have them put secrets where you can read
-  them (a password manager, an env file), not in their reply.
-- **`send_update`**: Tell the person something they don't need to answer: progress on long work, that
-  you have finished, something they would want to know while away. Nothing comes back. To change an
-  update you already sent, such as a progress line, call `update_ask` on it. For anything you need from
-  them, ask with `ask_question`, `request_review` or `request_action`.
+- **`ask_question`**: Ask the person one or more questions and get their answers back together. Use
+  it for a decision, a preference or something only they know: whenever you would otherwise ask in
+  your reply, guess, or use a built-in question prompt. They can answer in their own words, ask you
+  something back, or dismiss it.
+- **`request_review`**: Show the person work to approve or mark up (a plan, a doc, copy, code, a
+  diff, a screenshot, a design or a diagram) instead of pasting it in your reply. Use it when they
+  ask to see your work ("show me") or to approve it before you go on ("run it by me"), and before
+  you finalise anything they should sign off. They approve it, request changes, or ask you
+  something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a
+  node of a design. Each note comes back tied to what it's on.
+- **`request_action`**: Ask the person to do something only they can, outside the inbox: grant
+  access, sign in somewhere, add a key, approve a payment, run something on their machine. They mark
+  it done, with a note if they have something to tell you, or say they can't and why. Have them put
+  secrets where you can read them (a password manager, an env file), not in their reply.
+- **`send_update`**: Tell the person something that needs no answer: progress on long work, that you
+  have finished, something they would want to know while away. Nothing comes back.
 - **`update_ask`**: Your next move on an ask you opened. Use it to:
   - answer what the person asked back;
-  - send the next round of a review, or new steps for an action, after they asked for changes or said
-    they couldn't;
-  - change any open ask (its questions, options, content or steps) when what you know changes.
-    Say in `message` what you're answering or what changed. After changes were requested, settle every
-    open note: `done` once you have dealt with it, or a `reply` to keep talking about it. When it's their
-    move next, their reply reaches you the way the ask's first one did.
-- **`close_ask`**: Close an ask you opened that no longer needs the person: you settled it another way,
-  it was overtaken, or it went stale. Say why in `reason`; they see it.
-- **`search_asks`**: Look up what the person has already said: their decisions, approvals and notes, and
-  the asks still open, by words, project, or whether they're open. Use it before asking something they
-  may have answered, and to pick work back up after your context was compacted. One line per ask;
-  `read_ask` gives the whole of one.
-- **`read_ask`**: Read one ask in full: what was asked, every turn since, its open notes, and whose move
-  it is.
-- **`create_upload`**: Get a one-time URL to upload an image or a video to show in an ask: a screenshot,
-  a design export, a screen recording. Run the command it returns with the file's path, then put the
-  `uploadId` in an image or video block. It expires after fifteen minutes.
-- **`open_inbox`**: as now.
+  - send the next round of a review, or new steps for an action, after they asked for changes or
+    said they couldn't;
+  - change an update you sent, such as its progress line, or any open ask, when what you know
+    changes.
+
+  When it's their move next, their reply reaches you the way the ask's first one did.
+
+- **`close_ask`**: Close an ask you opened that no longer needs the person: you settled it another
+  way, or it no longer applies.
+- **`search_asks`**: Look up what the person has already said: their decisions, approvals and notes,
+  and the asks still open. Use it before asking something they may have answered, and to pick work
+  back up after your context was compacted. One line per ask.
+- **`read_ask`**: Read one ask in full: what was asked, every turn since, its open notes, and whose
+  move it is.
+- **`create_upload`**: Get a one-time URL to upload an image or a video to show in an ask: a
+  screenshot, a design export, a screen recording. It answers with the command that uploads the
+  file, and the uploadId to put in an image or video block.
+- **`open_inbox`**: Get the address of the person's Loopback inbox. Use it when they ask where their
+  inbox is, or to point them at one ask by its askId. Open the address for them with the system's
+  open command if you can; otherwise give it to them.
 
 ## Inputs
 
@@ -199,23 +195,24 @@ said once, in the server's instructions. Today four tools each carry the four-li
 ### `ask_question`
 
 ```
-questions   Question[1..6]
+questions   Question[1..6]: your questions, in the same shape as Claude Code's AskUserQuestion
 context?    markdown: background for every question
-blocking?   string ≤200: what you can't carry on with until they answer. Leave it out when you can.
+blocking?   string ≤200: what you can't carry on with until they answer, if anything is
 project
 
 Question
   question      markdown: the question
   header?       string ≤12: a short label, such as "Database". Replies name the question by it.
                 Unique within the ask when given.
-  options?      Choice[2..6]
+  options?      Choice[2..6]: the choices to offer, when there are clear ones
   multiSelect?  boolean
-  recommended?  string: the label of the option you'd pick. Must be one of options.
+  recommended?  string: the label of the option you'd pick; give one whenever you lean one way. Must
+                be one of options.
 
 Choice
   label         string 1..80
   description?  string
-  image?        string: an uploadId, for a picture choice
+  image?        string: an uploadId from create_upload, for a picture choice
 ```
 
 `questions`, `header`, `options`, `label`, `description` and `multiSelect` are AskUserQuestion's names, so
@@ -225,7 +222,7 @@ the plugin can say "ask with the same questions".
 
 ```
 title       string 1..200
-content     Block[1..]
+content     Block[1..]: the work itself, in order
 summary?    markdown: what to look at, or what changed
 blocking?   string ≤200
 project
@@ -378,7 +375,8 @@ The agent's moves:
   - It hands the move back, and waits (a task) for the next reply.
 - **`update_ask` on the person's move** changes the ask, and may carry a `message`. The move stays
   theirs, and the reply still reaches the task or call already waiting on the ask, or a blocking call
-  whose wait ran out once it is made again with the same arguments. The answer says so in one line. An update can be changed only while it's unread. Once the person has read it, it's closed, and
+  whose wait ran out once it is made again with its original arguments. The answer says so in one
+  line. An update can be changed only while it's unread. Once the person has read it, it's closed, and
   news goes in a new `send_update`, as the refusal says.
 - **`close_ask`** closes any open ask, with a reason the person sees. A task following it completes with
   one line: "You closed it."

@@ -222,7 +222,7 @@ model Question {
 	/** Whether the person may pick more than one choice. */
 	multiSelect?: boolean;
 
-	/** The label of the option you'd pick. Must be one of options. */
+	/** The label of the option you'd pick; give one whenever you lean one way. Must be one of options. */
 	recommended?: string;
 }
 
@@ -1540,7 +1540,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Show the person work for review")
-	@doc("Show the person work to approve or mark up: a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram. Use it when they ask to see your work, and before you finalise anything they should sign off. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on.")
+	@doc("Show the person work to approve or mark up (a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram) instead of pasting it in your reply. Use it when they ask to see your work (\"show me\") or to approve it before you go on (\"run it by me\"), and before you finalise anything they should sign off. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on.")
 	@operationId("request_review")
 	@route("/reviews")
 	@put
@@ -1581,7 +1581,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Make your next move on an ask")
-	@doc("Your next move on an ask you opened. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- change any open ask when what you know changes, an update you sent included.\n\nWhen it's their move next, their reply reaches you the way the ask's first one did.")
+	@doc("Your next move on an ask you opened. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- change an update you sent, such as its progress line, or any open ask, when what you know changes.\n\nWhen it's their move next, their reply reaches you the way the ask's first one did.")
 	@operationId("update_ask")
 	@route("/moves")
 	@put
