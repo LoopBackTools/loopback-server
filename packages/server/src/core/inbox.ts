@@ -229,12 +229,14 @@ export const reply = (caller: Caller, id: string, owner: string | undefined, giv
 					),
 				),
 			ReplyInvalid: (error) => Effect.succeed(refusal(422, "reply.invalid", error.reason)),
-			AskDenied: () =>
+			AskDenied: (error) =>
 				Effect.succeed(
 					refusal(
 						403,
 						"ask.denied",
-						"Only the asker, or someone they let decide, can give that reply.",
+						error.action === "dismiss"
+							? "Only the asker can dismiss this ask."
+							: "Only the asker, or someone they let decide, can answer this ask.",
 					),
 				),
 		}),

@@ -59,7 +59,9 @@ const ownerOnly =
 			const { person } = yield* StoreOwner;
 			if (reader.id !== person) {
 				return yield* Effect.die(
-					new Error("A person's store serves this to its own person alone."),
+					new Error(
+						`A person's store serves this to its own person alone: ${JSON.stringify(reader.id)} called the store of ${JSON.stringify(person)}.`,
+					),
 				);
 			}
 			return yield* operation(...args);

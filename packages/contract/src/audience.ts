@@ -93,19 +93,23 @@ export const readerPrincipals = (me: Me): readonly string[] => [
 ];
 
 /**
- * Whether a person with these permissions may give this reply: asking back needs `askBack`,
- * dismissing needs `dismiss`, and every other outcome is a final answer and needs `decide`.
+ * The permission a reply needs: asking back needs `askBack`, dismissing needs `dismiss`, and every
+ * other outcome is a final answer and needs `decide`.
  */
-export const allows = (permissions: Permissions, reply: Reply): boolean => {
+export const neededFor = (reply: Reply): "askBack" | "decide" | "dismiss" => {
 	switch (reply.outcome) {
 		case "follow_up":
-			return permissions.askBack;
+			return "askBack";
 		case "dismissed":
-			return permissions.dismiss;
+			return "dismiss";
 		default:
-			return permissions.decide;
+			return "decide";
 	}
 };
+
+/** Whether a person with these permissions may give this reply: the one it needs (`neededFor`). */
+export const allows = (permissions: Permissions, reply: Reply): boolean =>
+	permissions[neededFor(reply)];
 
 /** Whether a role may create, change and remove a workspace's groups. */
 export const mayManageGroups = (role: Role): boolean => role !== "member";

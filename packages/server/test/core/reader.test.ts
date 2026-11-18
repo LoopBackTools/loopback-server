@@ -12,7 +12,13 @@ import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import type { PersonClient } from "../../src/core/space/rpc.ts";
 import { personOperations } from "../../src/core/space/tables.ts";
-import { insertOldAsk, personClientFor, personStub, spaceClientFor } from "./stores.ts";
+import {
+	insertOldAsk,
+	personClientFor,
+	personStub,
+	spaceClientFor,
+	workspaceStub,
+} from "./stores.ts";
 
 /**
  * Every read of an ask names who reads it, and a store shows it only to someone who may see it:
@@ -55,7 +61,55 @@ const fresh = () => {
 					)
 					.toArray(),
 			),
+		/** A person's marks on an ask in ada's store, set in SQL. */
+		mark: (person: string, askId: string, marks: { snoozedUntil?: string; archivedAt?: string }) =>
+			runInDurableObject(personStub(space, ADA.id), (_object, state) => {
+				state.storage.sql.exec(
+					"INSERT INTO marks (person, ask_id, snoozed_until, archived_at) VALUES (?, ?, ?, ?)",
+					person,
+					askId,
+					marks.snoozedUntil ?? null,
+					marks.archivedAt ?? null,
+				);
+			}),
+		/** What a reply or a mark writes in ada's store: each ask's row, its turns, and every mark. */
+		written: () =>
+			runInDurableObject(personStub(space, ADA.id), (_object, state) => ({
+				asks: state.storage.sql
+					.exec("SELECT id, status, updated_at AS updatedAt FROM asks ORDER BY id")
+					.toArray(),
+				entries: state.storage.sql
+					.exec("SELECT ask_id AS askId, seq FROM entries ORDER BY ask_id, seq")
+					.toArray(),
+				marks: state.storage.sql
+					.exec(
+						`SELECT person, ask_id AS askId, snoozed_until AS snoozedUntil, archived_at AS archivedAt
+						FROM marks ORDER BY person, ask_id`,
+					)
+					.toArray(),
+			})),
 	};
+};
+
+/**
+ * An upload stored in the workspace's own store, written with SQL as one kept before people had
+ * stores of their own: no ask there records showing it, as nothing was backfilled.
+ */
+const oldUpload = async (space: string, type: UploadType): Promise<string> => {
+	const id = crypto.randomUUID();
+	const at = new Date().toISOString();
+	await runInDurableObject(workspaceStub(space), (_object, state) => {
+		state.storage.sql.exec(
+			`INSERT INTO uploads (id, token_hash, content_type, max_bytes, status, size, created_at, expires_at)
+			VALUES (?, ?, ?, 10485760, 'stored', 3, ?, ?)`,
+			id,
+			crypto.randomUUID(),
+			type,
+			at,
+			at,
+		);
+	});
+	return id;
 };
 
 const run = Effect.runPromise;
@@ -149,7 +203,44 @@ describe("reading an ask", () => {
 		const until = inAnHour();
 		await run(ada.snooze(askId, ADA.id, until));
 		expect(await run(ada.get(askId, ADA.id))).toMatchObject({ id: askId, snoozedUntil: until });
-		expect(failureOf(await exitOf(ada.get(askId, BO.id)))).toBe("died");
+		const reads: Readonly<Record<string, Effect.Effect<unknown, unknown>>> = {
+			get: ada.get(askId, BO.id),
+			page: ada.page("open", null, 10, BO.id),
+			search: ada.search({ limit: 10 }, BO.id),
+		};
+		for (const [name, read] of Object.entries(reads)) {
+			expect(deathsOf(await exitOf(read)), name).toEqual([
+				expect.stringContaining('A call read as "ada" asked for the marks of "bo".'),
+			]);
+		}
+	});
+
+	it("holds who a reply is by, and whose marks a call writes, to its reader, writing nothing otherwise", async () => {
+		const store = fresh();
+		const ada = store.as(ADA);
+		const open = await opens(ada, { kind: "question", input: question("Open?") });
+		const snoozed = await opens(ada, { kind: "question", input: question("Snoozed?") });
+		const archived = await opens(ada, { kind: "question", input: question("Archived?") });
+		const kept = await opens(ada, { kind: "question", input: question("Kept?") });
+		for (const id of [archived, kept]) await run(ada.reply(id, dismissed, { id: ADA.id }));
+		// bo's own marks, which a call naming bo would change: a snooze to wake, an archive to undo.
+		await store.mark(BO.id, snoozed, { snoozedUntil: inAnHour() });
+		await store.mark(BO.id, archived, { archivedAt: new Date().toISOString() });
+		const before = await store.written();
+		// Called as ada, each naming bo, as each would write for bo.
+		const calls: Readonly<Record<string, Effect.Effect<unknown, unknown>>> = {
+			reply: ada.reply(open, answered, { id: BO.id }),
+			snooze: ada.snooze(open, BO.id, inAnHour()),
+			wake: ada.wake(snoozed, BO.id),
+			archive: ada.archive(kept, BO.id),
+			unarchive: ada.unarchive(archived, BO.id),
+		};
+		for (const [name, call] of Object.entries(calls)) {
+			expect(deathsOf(await exitOf(call)), name).toEqual([
+				expect.stringContaining('A call read as "ada" asked for the marks of "bo".'),
+			]);
+		}
+		expect(await store.written()).toEqual(before);
 	});
 });
 
@@ -159,14 +250,15 @@ describe("replying to an ask", () => {
 		const askId = await opens(store.as(ADA), { kind: "question", input: question("Ship it?") });
 		await store.share(askId, workspace());
 		const bo = store.as(BO);
+		const asked = await run(bo.reply(askId, askBack("Which branch?"), { id: BO.id }));
+		expect(asked).toMatchObject({ id: askId, status: "awaiting_agent" });
+		// On the agent's turn, refused for what bo may not do, not for whose turn it is.
 		expect(failureOf(await exitOf(bo.reply(askId, answered, { id: BO.id })))).toBe(
 			"AskDenied decide",
 		);
 		expect(failureOf(await exitOf(bo.reply(askId, dismissed, { id: BO.id })))).toBe(
 			"AskDenied dismiss",
 		);
-		const asked = await run(bo.reply(askId, askBack("Which branch?"), { id: BO.id }));
-		expect(asked).toMatchObject({ id: askId, status: "awaiting_agent" });
 		// Refused before anything was written: the one turn is bo's ask back.
 		expect((await run(store.as(ADA).get(askId))).thread).toHaveLength(1);
 	});
@@ -303,6 +395,18 @@ describe("an upload", () => {
 		expect(await fileFor(store, BO, image)).toBe("succeeded");
 	});
 
+	it("serves the workspace's old uploads to anyone in it", async () => {
+		const space = crypto.randomUUID();
+		const uploads = [await oldUpload(space, "image/png"), await oldUpload(space, "video/mp4")];
+		for (const reader of [BO, CY]) {
+			for (const uploadId of uploads) {
+				expect(failureOf(await exitOf(spaceClientFor(space, reader).findUpload(uploadId)))).toBe(
+					"succeeded",
+				);
+			}
+		}
+	});
+
 	it("serves an upload no ask shows yet to its store's owner alone", async () => {
 		const store = fresh();
 		const image = await stored(store.as(ADA), "image/png");
@@ -426,7 +530,9 @@ describe("a person's store", () => {
 		expect([...asBo].filter(([, died]) => died.length === 0).map(([name]) => name)).toEqual([]);
 		for (const [name, died] of asBo) {
 			expect(died, name).toEqual([
-				expect.stringContaining("A person's store serves this to its own person alone."),
+				expect.stringContaining(
+					`A person's store serves this to its own person alone: "bo" called the store of "ada".`,
+				),
 			]);
 		}
 		const asAda = await callAs(ADA);

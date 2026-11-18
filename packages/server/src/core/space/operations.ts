@@ -4,6 +4,7 @@ import {
 	allows,
 	type Ask,
 	type AskPage,
+	neededFor,
 	type Position,
 	type UploadType,
 	type QuestionInput,
@@ -577,14 +578,6 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 	return state;
 });
 
-/** The permission a reply needs: to ask back, to dismiss, or else, a final answer, to decide. */
-const neededFor = (answer: Reply): AskDenied["action"] =>
-	answer.outcome === "follow_up"
-		? "askBack"
-		: answer.outcome === "dismissed"
-			? "dismiss"
-			: "decide";
-
 /**
  * Records a person's reply, wakes the agent waiting for it, and tells every inbox. A reply that
  * closes the ask writes its row of the search index, with every turn of its thread, in a store that
@@ -645,11 +638,11 @@ export const page = Effect.fn("Space.page")(function* (
 	limit: number,
 	reader?: string,
 ) {
-	const person = yield* marksFor(reader);
 	const store = yield* AskStore;
-	const { items, more, stoppedAt } = yield* store.page(list, before, limit, person);
+	const { items, more, stoppedAt } = yield* store.page(list, before, limit, reader);
 	const asks: Paged<Ask> = {
-		items: yield* views(items, person),
+		// `views` holds the reader to the call's, so a page naming anyone else dies, answering nothing.
+		items: yield* views(items, reader),
 		more,
 		...(stoppedAt === undefined ? {} : { stoppedAt }),
 	};

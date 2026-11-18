@@ -6,6 +6,7 @@ import {
 	cursorOf,
 	mayManageGroups,
 	type Me,
+	neededFor,
 	permissionsOf,
 	positionOf,
 	principalsOf,
@@ -87,6 +88,22 @@ describe("who may do what with an ask", () => {
 			dismiss: true,
 			share: false,
 		}));
+
+	it("names the permission each reply needs", () =>
+		expect(
+			(
+				[
+					{ outcome: "follow_up", question: "Why?" },
+					{ outcome: "dismissed" },
+					{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
+					{ outcome: "approved", version: 1 },
+					{ outcome: "changes_requested", version: 1, comment: "Shorter." },
+					{ outcome: "done", version: 1 },
+					{ outcome: "cant_do", version: 1, reason: "No access." },
+					{ outcome: "read", version: 1 },
+				] satisfies Reply[]
+			).map((reply) => neededFor(reply)),
+		).toEqual(["askBack", "dismiss", "decide", "decide", "decide", "decide", "decide", "decide"]));
 
 	it("needs the right permission for each reply", () => {
 		const sharee = { see: true, askBack: true, decide: false, dismiss: false, share: false };

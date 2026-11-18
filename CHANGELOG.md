@@ -125,8 +125,10 @@ The three packages share one version.
   is shared with, and claiming and completing an upload, whose URL is the credential.
 - A reply is held to the ask's audience (`allows`): someone it is shared with may ask back, give a
   final answer, revision 4's done, can't do and read among them, only when `canDecide` lets them,
-  and never dismiss it. A reply they may not give fails `AskDenied`, before anything is written,
-  and `POST /asks/{id}/reply` answers 403 `ask.denied` (revision 4). No one but the asker reaches
+  and never dismiss it, whoever's turn it is. A reply they may not give fails `AskDenied`, before
+  anything is written, and `POST /asks/{id}/reply` answers 403 `ask.denied` (revision 4): only the
+  asker can dismiss it, or only the asker or someone they let decide can answer it. `neededFor`, in
+  the contract beside `allows`, names the permission each reply needs. No one but the asker reaches
   another person's ask yet.
 - The person whose marks a call reads (`get`, `page`, `search`, snooze, wake, archive and
   unarchive) and who a reply is by must be the call's reader, or the call dies before it writes. An
