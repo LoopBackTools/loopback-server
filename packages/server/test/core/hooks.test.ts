@@ -869,6 +869,23 @@ describe("a hook's ask", () => {
 		expect(await waited.alarm).toBe(Date.parse(waited.last) + 60 * 60_000);
 	});
 
+	it("notes a call's waiting on it every minute, not every ten, as it closes an hour after the last", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await askPermission(caller, bash("pnpm lint"), waiting(300));
+		const askId = await openedIn(caller);
+		await waitedLast(caller, askId, 2);
+		// The same call again rejoins the ask, and waits on it.
+		await askPermission(caller, bash("pnpm lint"), waiting(300));
+		const last = await runInDurableObject(stubOf(caller), (_, state) =>
+			Date.parse(
+				state.storage.sql
+					.exec<{ last: string }>("SELECT last_waited_at AS last FROM asks WHERE id = ?", askId)
+					.one().last,
+			),
+		);
+		expect(Date.now() - last).toBeLessThan(60_000);
+	});
+
 	it("keeps the store's alarm set while an agent waits on it, and puts it off when it comes due with one waiting", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const call = askPermission(caller, bash("pnpm lint"), waiting(20_000));
