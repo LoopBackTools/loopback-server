@@ -163,6 +163,21 @@ describe("the index", () => {
 		expect(await exec(caller, "SELECT count(*) AS n FROM ask_text_docsize")).toEqual([{ n: 1 }]);
 	});
 
+	it("starts a space that ran search's migration before it owed its backfill, and owes nothing", async () => {
+		const caller = fresh();
+		const id = await ask(caller, asking("Rename the inbox to Loopback?"));
+		// As a space that ran search's migration when it indexed every ask itself, before hooks: no
+		// table of owed backfills, and the hooks' migration not yet run.
+		await exec(caller, "DROP TABLE owed_backfills");
+		await exec(
+			caller,
+			"DELETE FROM effect_sql_migrations WHERE migration_id >= (SELECT migration_id FROM effect_sql_migrations WHERE name = 'hooks')",
+		);
+		await evictDurableObject(stubOf(caller));
+		expect(await idsFound(caller, "rename")).toEqual([id]);
+		expect(await exec(caller, "SELECT name FROM owed_backfills")).toEqual([]);
+	});
+
 	it("indexes the asks of a space whose schema is older than the store reading them, once the schema is whole", async () => {
 		const caller = fresh();
 		const id = await ask(caller, asking("Rename the inbox to Loopback?"));

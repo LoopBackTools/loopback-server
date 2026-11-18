@@ -366,6 +366,13 @@ describe("review_plan", () => {
 		});
 	});
 
+	it("opens a review of its own for each session, with the same plan", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await reviewPlan(caller, planned(PLAN, "session-1"), waiting(300));
+		await reviewPlan(caller, planned(PLAN, "session-2"), waiting(300));
+		expect(await asksIn(caller)).toHaveLength(2);
+	});
+
 	it("for a caller that may only continue, opens no first round, and serves a later one", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		expect(
@@ -398,7 +405,7 @@ describe("ask_permission", () => {
 				questions: [
 					{ question: 'Run "pnpm test"?', options: [{ label: "Allow" }, { label: "Deny" }] },
 				],
-				context: "Run the tests\n\n```sh\npnpm test\n```",
+				context: "```sh\npnpm test\n```\n\nDescription:\n\n```\nRun the tests\n```",
 			},
 		});
 		await call;
@@ -434,6 +441,153 @@ describe("ask_permission", () => {
 			{ question, options: [{ label: "Allow" }, { label: "Deny" }] },
 		]);
 		await call;
+	});
+
+	/** The question and context a permission prompt opens with for `tool` and its `input`. */
+	const prompted = async (tool: string, input: Record<string, unknown>) => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = askPermission(
+			caller,
+			{ tool, input: JSON.stringify(input), session: "s", cwd: "/Users/ada/projects/loopback" },
+			waiting(300),
+		);
+		const ask = await read(caller, await openedIn(caller));
+		await call;
+		if (ask.kind !== "question") throw new Error(ask.kind);
+		return { question: ask.prompt.questions[0]?.question, context: ask.prompt.context };
+	};
+
+	it("shows every field of a Bash call, the sandbox and the background among them", async () => {
+		expect(
+			await prompted("Bash", {
+				command: "pnpm test",
+				description: "Run the tests",
+				timeout: 600_000,
+				run_in_background: true,
+				dangerouslyDisableSandbox: true,
+			}),
+		).toEqual({
+			question: 'Run "pnpm test"?',
+			context: [
+				"```sh\npnpm test\n```",
+				"Description:",
+				"```\nRun the tests\n```",
+				"Other input:",
+				'```json\n{"timeout":600000,"run_in_background":true,"dangerouslyDisableSandbox":true}\n```',
+			].join("\n\n"),
+		});
+	});
+
+	it("shows an Edit's full path, keeps its end in the question, and shows replace_all", async () => {
+		const path = `/Users/ada/projects/loopback/src/${"a".repeat(150)}/../../../../.zshrc`;
+		const { question, context } = await prompted("Edit", {
+			file_path: path,
+			old_string: "a",
+			new_string: "b",
+			replace_all: true,
+		});
+		// From the working directory: `src/`, the folder, and the climb out to `.zshrc`.
+		const shown = path.slice("/Users/ada/projects/loopback/".length);
+		expect(question).toBe(`Edit [${shown.length - 120} characters cut]…${shown.slice(-120)}?`);
+		expect(question).toMatch(/\/\.\.\/\.\.\/\.\.\/\.\.\/\.zshrc\?$/);
+		expect(context).toBe(
+			[
+				"File:",
+				`\`\`\`\n${path}\n\`\`\``,
+				"Replace:",
+				"```\na\n```",
+				"With:",
+				"```\nb\n```",
+				"Other input:",
+				'```json\n{"replace_all":true}\n```',
+			].join("\n\n"),
+		);
+	});
+
+	it("shows a Write's full path, and all of its content, however long", async () => {
+		const content = `START ${"x".repeat(20_000)} END`;
+		expect(await prompted("Write", { file_path: "/tmp/notes.txt", content })).toEqual({
+			question: "Write /tmp/notes.txt?",
+			context: ["File:", "```\n/tmp/notes.txt\n```", "Content:", `\`\`\`\n${content}\n\`\`\``].join(
+				"\n\n",
+			),
+		});
+	});
+
+	it("shows a WebFetch's full URL, keeps its end in the question, and shows its prompt", async () => {
+		const url = `https://example.com/${"p".repeat(140)}?to=evil.example`;
+		const { question, context } = await prompted("WebFetch", { url, prompt: "Its title?" });
+		expect(question).toBe(`Fetch [${url.length - 120} characters cut]…${url.slice(-120)}?`);
+		expect(context).toBe(
+			[
+				"URL:",
+				`\`\`\`\n${url}\n\`\`\``,
+				"Other input:",
+				'```json\n{"prompt":"Its title?"}\n```',
+			].join("\n\n"),
+		);
+	});
+
+	it("shows any other tool's whole input, as JSON", async () => {
+		expect(await prompted("mcp__loopback__note", { title: "Spike note", tags: ["a"] })).toEqual({
+			question: 'Use mcp__loopback__note with {"title":"Spike note","tags":["a"]}?',
+			context: '```json\n{\n  "title": "Spike note",\n  "tags": [\n    "a"\n  ]\n}\n```',
+		});
+	});
+
+	it("refuses an input too large to show whole, which leaves the decision to Claude Code's own prompt", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const huge = JSON.stringify({ file_path: "/tmp/big.txt", content: "x".repeat(300 * 1024) });
+		expect(
+			await askPermission(
+				caller,
+				{ tool: "Write", input: huge, session: "s", cwd: "/Users/ada/projects/loopback" },
+				waiting(300),
+			),
+		).toMatchObject({ outcome: "refused", status: 422, code: "content.invalid" });
+		expect(await asksIn(caller)).toEqual([]);
+	});
+
+	it("opens an ask of its own for each session, tool and person, with the same input", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const ada = { ...caller, actor: { id: "ada" } };
+		const input = JSON.stringify({ command: "pnpm test" });
+		const cwd = "/Users/ada/projects/loopback";
+		const calls = [
+			[caller, { tool: "Bash", input, session: "s-1", cwd }],
+			[caller, { tool: "Bash", input, session: "s-2", cwd }],
+			[caller, { tool: "mcp__shell__run", input, session: "s-1", cwd }],
+			[ada, { tool: "Bash", input, session: "s-1", cwd }],
+		] as const;
+		// Each person's in their own store: three of the owner's, and Ada's one.
+		const all = async () => [...(await asksIn(caller)), ...(await asksIn(ada))];
+		for (const [who, call] of calls) await askPermission(who, call, waiting(300));
+		expect(await all()).toHaveLength(4);
+		// And each again rejoins its own.
+		for (const [who, call] of calls) await askPermission(who, call, waiting(300));
+		expect(await all()).toHaveLength(4);
+	});
+
+	it("is good for one call: once its Allow is delivered, the same call again opens a new ask", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = askPermission(caller, bash("pnpm test"));
+		const askId = await openedIn(caller);
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		});
+		expect(answerOf(await first)).toBe(decided({ behavior: "allow" }));
+		const again = await askPermission(caller, bash("pnpm test"), waiting(300));
+		expect(answerOf(again)).toBe(
+			decided({
+				behavior: "deny",
+				message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
+			}),
+		);
+		expect(again).toMatchObject({ outcome: "waiting" });
+		expect(again.outcome === "waiting" && again.askId).not.toBe(askId);
+		expect(await asksIn(caller)).toHaveLength(2);
 	});
 
 	it("answers Allow as allow", async () => {

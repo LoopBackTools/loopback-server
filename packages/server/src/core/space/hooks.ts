@@ -171,9 +171,10 @@ export const permission = Effect.fn("Space.permission")(function* (
  * The hooks job: closes every hook's ask nothing has waited on for an hour (`HOOK_TTL_MS`), as the
  * agent's close whose reason is `EXPIRED`: never an allow. Claude Code neither cancels nor waits for
  * a hook's call once its own prompt has decided, and ignores a late answer, so a call that answered
- * in the terminal leaves its ask open, and this closes it before a late Allow could reach a different
- * call. It answers when the next one is due. One an agent is waiting on now is left: when its wait
- * ends, the job is set to run an hour after.
+ * in the terminal leaves its ask open. Until this closes it, a late Allow on it reaches the next
+ * identical call in the same session, as a retry would; once closed, it reaches nothing. It answers
+ * when the next one is due. One an agent is waiting on now is left: when its wait ends, the job is
+ * set to run an hour after.
  */
 export const hooksJob: AlarmJob<AskStore | MarkStore | Host> = {
 	name: "hooks",

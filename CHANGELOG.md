@@ -351,8 +351,10 @@ at revision 4 only. Started here:
   request for changes marks every note with the agent done. `ask_permission`
   (`PUT /api/v1/agent/permissions`, `PermissionInput { tool, input, session, cwd }`, `input` the
   tool's input as JSON) puts a tool call to them as a question offering Allow and Deny, worded by the
-  server from the input (`Run "pnpm test"?`, `Edit src/x.ts?`), and keyed so the same call again
-  rejoins it.
+  server from the input (`Run "pnpm test"?`, `Edit src/x.ts?`; a long subject keeps its end and says
+  how much was cut), with every field of the input in its context, uncut, and keyed so the same call
+  again rejoins it. An Allow is good for that call alone: once delivered, the same call opens a new
+  ask.
 - Each answers `text/plain` on both surfaces: Claude Code's PermissionRequest decision as JSON, or
   nothing for no decision. An approval is allow, with `updatedInput` the approved plan and its file,
   their comment and notes under "## Notes from review", and `updatedPermissions` setting the mode
@@ -371,10 +373,11 @@ at revision 4 only. Started here:
   (or "make the same call again"), since the decision reaches Claude Code only through the hook.
 - A hook's ask that nothing has waited on for an hour is closed by the store's alarm, as the agent's
   close, "Expired: nothing waited on it for an hour.", which is never an allow: Claude Code ignores a
-  hook's late answer once its own prompt has decided. It is the alarm's `hooks` job, beside
-  `follows`, and an agent's waiting on a hook's ask is written down every minute, not every ten. A
-  job may now say when it is next due without running (`AlarmJob.next`): the alarm asks it once,
-  so an alarm no job needs is deleted.
+  hook's late answer once its own prompt has decided. Until then, a late Allow on it reaches the next
+  identical call in the same session, as a retry would; once it has expired, it reaches nothing. It
+  is the alarm's `hooks` job, beside `follows`, and an agent's waiting on a hook's ask is written
+  down every minute, not every ten. A job may now say when it is next due without running
+  (`AlarmJob.next`): the alarm asks it once, so an alarm no job needs is deleted.
 - A refusal of new asks answers `review_plan`'s first round and `ask_permission` with no decision, so
   Claude Code's own prompt shows, and serves a later round of an open plan's review.
 - `CoreRpc` gains `reviewPlan(caller, input, client, wait, mode)` and

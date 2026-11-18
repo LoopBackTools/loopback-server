@@ -599,7 +599,7 @@
 						]
 					}
 				],
-				"context": "Run the tests\n\n```sh\npnpm test\n```"
+				"context": "```sh\npnpm test\n```\n\nDescription:\n\n```\nRun the tests\n```"
 			},
 			"thread": [
 				{

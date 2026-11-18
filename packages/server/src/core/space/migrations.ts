@@ -239,6 +239,10 @@ const schema = SqliteMigrator.layer({
 				CREATE INDEX IF NOT EXISTS asks_open_hooks ON asks (last_waited_at)
 				WHERE hook IS NOT NULL AND status != 'closed'
 			`;
+			// What a migration owes and leaves to the code as it is (`backfills`), read at every start. A
+			// space that ran search's migration before it owed its backfill, and indexed its asks itself,
+			// has none, and owes nothing.
+			yield* sql`CREATE TABLE IF NOT EXISTS owed_backfills (name TEXT PRIMARY KEY)`;
 		}),
 	}),
 });

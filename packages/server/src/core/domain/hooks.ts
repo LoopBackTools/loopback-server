@@ -19,7 +19,8 @@ export type Hook = "plan" | "permission";
 /**
  * How long a hook's ask stays open with nothing waiting on it: an hour. Claude Code neither cancels
  * nor waits for a hook's call once its own prompt has decided, and ignores a late answer, so an ask
- * no call has waited on that long is closed, and a late Allow can never reach a different call.
+ * no call has waited on that long is closed. Until then a late Allow on it reaches the next identical
+ * call in the same session, as a retry would; once it is closed, it reaches nothing.
  */
 export const HOOK_TTL_MS = 60 * 60 * 1000;
 
@@ -89,79 +90,104 @@ const fromCwd = (path: string, cwd: string): string => {
 };
 
 /**
- * The most a permission prompt's context shows of each part of a tool's input: enough to judge it
- * by, short enough that a large Write still fits an ask.
+ * Text on one line, cut to its last `max` characters when it is longer, saying how many were cut: the
+ * end of a path or a command is what decides where it acts. Only a question is cut so: its context
+ * shows the whole of it.
  */
-const SHOWN_MAX = 16_000;
+const lastOf = (text: string, max: number): string => {
+	const characters = Array.from(oneLine(text));
+	if (characters.length <= max) return characters.join("");
+	const cut = characters.length - max;
+	return `[${cut} ${cut === 1 ? "character" : "characters"} cut]…${characters.slice(cut).join("")}`;
+};
 
-/**
- * Text fenced as code, cut to `SHOWN_MAX` characters inside its fence: a fence longer than any run
- * of backticks the text holds.
- */
+/** Text fenced as code, whole: a fence longer than any run of backticks the text holds. */
 const fenced = (text: string, info = ""): string => {
-	const shown = clipped(text, SHOWN_MAX);
-	const longest = Math.max(0, ...(shown.match(/`+/g) ?? []).map((run) => run.length));
+	const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
 	const fence = "`".repeat(Math.max(3, longest + 1));
-	return `${fence}${info}\n${shown.replace(/\r?\n$/, "")}\n${fence}`;
+	return `${fence}${info}\n${text.replace(/\r?\n$/, "")}\n${fence}`;
 };
 
-/** A string field of a tool's input, when it has one. */
-const field = (input: unknown, name: string): string | undefined => {
-	if (typeof input !== "object" || input === null || Array.isArray(input)) return undefined;
-	const value: unknown = (input as Record<string, unknown>)[name];
-	return typeof value === "string" ? value : undefined;
-};
-
-/** A tool's input, parsed from the JSON the hook passes it as, or `undefined` when it isn't JSON. */
-const parsed = (input: string): unknown => {
+/** A tool's input, parsed from the JSON the hook passes it as, when it is a JSON object. */
+const fieldsOf = (input: string): Readonly<Record<string, unknown>> | undefined => {
 	try {
-		return JSON.parse(input) as unknown;
+		const parsed: unknown = JSON.parse(input);
+		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+			? (parsed as Record<string, unknown>)
+			: undefined;
 	} catch {
 		return undefined;
 	}
 };
 
 /**
- * What a tool call would do, as a permission prompt asks it, and everything it would do, as its
- * context. Its question names the tool and what it acts on: a Bash command (`Run "pnpm test"?`), an
- * Edit's or a Write's file, from the working directory when it is inside it (`Edit src/x.ts?`), a
- * WebFetch's URL, and otherwise the input's compact JSON, cut short. Its context is the whole input:
- * a Bash command and what it is for, a Write's content, an Edit's change, and any other input as
- * JSON.
+ * What a tool call would do, as a permission prompt asks it, and all of it, as its context. The
+ * person's Allow covers the whole input, so the context shows every field of it, whole.
+ *
+ * Its question names the tool and what it acts on: a Bash command (`Run "pnpm test"?`), an Edit's or
+ * a Write's file, from the working directory when it is inside it (`Edit src/x.ts?`), a WebFetch's
+ * URL, and otherwise the input's compact JSON. One too long for a question keeps its end, and says how
+ * much was cut.
+ *
+ * Its context shows a Bash command and what it is for, an Edit's or a Write's full path and its
+ * change or content, and a WebFetch's full URL, each whole; then every other field, as compact JSON
+ * ("Other input"). An input that isn't a JSON object is shown whole, as the hook passed it. Every part
+ * of the input is fenced, so nothing in it, such as an unclosed comment, can hide what follows it in
+ * the inbox. Nothing is cut: an input too large for an ask is refused as any is (`checkSize`), which
+ * leaves the decision to Claude Code's own prompt.
  */
 export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 	const { tool, cwd } = input;
-	const given = parsed(input.input);
-	const command = tool === "Bash" ? field(given, "command") : undefined;
-	const file = tool === "Edit" || tool === "Write" ? field(given, "file_path") : undefined;
-	const url = tool === "WebFetch" ? field(given, "url") : undefined;
+	const given = fieldsOf(input.input);
+	const shown = new Set<string>();
+	/** A string field of the input, marked shown when it is one. */
+	const take = (name: string): string | undefined => {
+		const value = given?.[name];
+		if (typeof value !== "string") return undefined;
+		shown.add(name);
+		return value;
+	};
+	const command = tool === "Bash" ? take("command") : undefined;
+	const about = command === undefined ? undefined : take("description");
+	const file = tool === "Edit" || tool === "Write" ? take("file_path") : undefined;
+	const content = tool === "Write" && file !== undefined ? take("content") : undefined;
+	const before = tool === "Edit" && file !== undefined ? take("old_string") : undefined;
+	const after = tool === "Edit" && file !== undefined ? take("new_string") : undefined;
+	const url = tool === "WebFetch" ? take("url") : undefined;
 	const compact = given === undefined ? input.input : JSON.stringify(given);
 	const asked =
 		command !== undefined
-			? `Run "${clipped(oneLine(command), 80)}"?`
+			? `Run "${lastOf(command, 80)}"?`
 			: file !== undefined
-				? `${tool} ${clipped(oneLine(fromCwd(file, cwd)), 120)}?`
+				? `${tool} ${lastOf(fromCwd(file, cwd), 120)}?`
 				: url !== undefined
-					? `Fetch ${clipped(oneLine(url), 120)}?`
-					: compact === "{}" || compact === ""
+					? `Fetch ${lastOf(url, 120)}?`
+					: compact === "{}" || compact.trim() === ""
 						? `Use ${tool}?`
-						: `Use ${tool} with ${clipped(oneLine(compact), 80)}?`;
-	const about = clipped(field(given, "description") ?? "", SHOWN_MAX);
-	const content = tool === "Write" ? field(given, "content") : undefined;
-	const before = tool === "Edit" ? field(given, "old_string") : undefined;
-	const after = tool === "Edit" ? field(given, "new_string") : undefined;
-	const context =
-		command !== undefined
-			? [...(about === "" ? [] : [about]), fenced(command, "sh")].join("\n\n")
-			: content !== undefined
-				? fenced(content)
-				: before !== undefined && after !== undefined
-					? ["Replace:", fenced(before), "With:", fenced(after)].join("\n\n")
-					: given === undefined
-						? fenced(input.input)
-						: fenced(JSON.stringify(given, null, 2), "json");
+						: `Use ${tool} with ${lastOf(compact, 80)}?`;
+	const rest =
+		given === undefined
+			? undefined
+			: Object.fromEntries(Object.entries(given).filter(([name]) => !shown.has(name)));
+	const parts =
+		given === undefined
+			? [fenced(input.input)]
+			: shown.size === 0
+				? [fenced(JSON.stringify(given, null, 2), "json")]
+				: [
+						...(command === undefined ? [] : [fenced(command, "sh")]),
+						...(about === undefined ? [] : ["Description:", fenced(about)]),
+						...(file === undefined ? [] : ["File:", fenced(file)]),
+						...(content === undefined ? [] : ["Content:", fenced(content)]),
+						...(before === undefined ? [] : ["Replace:", fenced(before)]),
+						...(after === undefined ? [] : ["With:", fenced(after)]),
+						...(url === undefined ? [] : ["URL:", fenced(url)]),
+						...(rest === undefined || Object.keys(rest).length === 0
+							? []
+							: ["Other input:", fenced(JSON.stringify(rest), "json")]),
+					];
 	return {
 		questions: [{ question: asked, options: [{ label: ALLOW }, { label: DENY }] }],
-		context,
+		context: parts.join("\n\n"),
 	};
 };

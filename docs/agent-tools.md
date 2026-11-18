@@ -621,9 +621,13 @@ server.
   the session, the tool and its input, so the same call again rejoins it. The server words it from the
   input: its question names the tool and what it acts on (`Run "pnpm test"?` for a Bash command,
   `Edit src/x.ts?` or `Write …?` for a file, from `cwd` when it is inside it, `Fetch <url>?` for
-  WebFetch, and `Use <tool> with <compact JSON, cut short>?` for anything else), and its context shows
-  the whole input: a command and its description, a Write's content, an Edit's change, or the input as
-  JSON.
+  WebFetch, and `Use <tool> with <compact JSON>?` for anything else). A subject too long for the
+  question keeps its end, where a path or a command decides where it acts, and says how much was cut.
+  The Allow covers the whole input, so its context shows all of it, uncut and fenced: a command and its
+  description, an Edit's or a Write's full path and its change or content, a WebFetch's full URL, then
+  every other field as compact JSON ("Other input", such as Bash's `dangerouslyDisableSandbox` or an
+  Edit's `replace_all`), or the input as JSON for any other tool. An input too large for an ask
+  (256 KiB) is refused, which leaves the decision to Claude Code's own prompt.
 - **What it answers:**
   - Allow: allow. Only the Allow choice allows: words alone never do;
   - Deny, or words without Allow: deny, with their words as the message, or "Denied in Loopback.";
@@ -653,9 +657,11 @@ the rule that the gate trusts only the token.
 A hook's call carries no `progressToken`, so the edge sends it no progress while it waits; the spike's
 20-minute wait held without any.
 
-An ask from a hook that no one has waited on for an hour closes as expired, so a late "Allow" can never
-reach a different call. The space's alarm closes it as the agent's close, its reason "Expired: nothing
-waited on it for an hour.", which is never an allow. A call waiting on it now keeps it open.
+An ask from a hook that no one has waited on for an hour closes as expired. Until then, a late "Allow"
+on it reaches the next identical call in the same session (the same tool and input, or the same plan),
+as a retry would; once it has expired, it reaches nothing. The space's alarm closes it as the agent's
+close, its reason "Expired: nothing waited on it for an hour.", which is never an allow. A call
+waiting on it now keeps it open.
 
 Each tool answers with the hook's JSON as its text. Its description says it is for the Loopback plugin's
 hooks, and that agents use `request_review` and `ask_question`.

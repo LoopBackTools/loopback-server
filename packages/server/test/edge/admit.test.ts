@@ -535,6 +535,37 @@ describe('a refusal of "new asks"', () => {
 		},
 	);
 
+	it("serves a rejoin of a permission prompt asked before the wall, which opens nothing", async () => {
+		const project = crypto.randomUUID();
+		const input = {
+			tool: "Bash",
+			input: JSON.stringify({ command: `echo ${project}` }),
+			session: crypto.randomUUID(),
+			cwd: `/Users/ada/${project}`,
+		};
+		const decided = (decision: Record<string, unknown>) =>
+			JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
+		const first = await callTool("ask_permission", input, { edge: impatient(), declare: false });
+		expect(textOf(first.result ?? {})).toBe(
+			decided({
+				behavior: "deny",
+				message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
+			}),
+		);
+		const askId = await askIdIn(project);
+
+		const { edge } = refusing(NEW_ASKS);
+		const again = callTool("ask_permission", input, { edge, declare: false });
+		await opened((ask) => ask.id === askId && ask.waiting);
+		await reply(askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		});
+		expect(textOf((await again).result ?? {})).toBe(decided({ behavior: "allow" }));
+		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([askId]);
+	});
+
 	it("serves a later round of a plan's review opened before the wall", async () => {
 		const project = crypto.randomUUID();
 		const input = {
