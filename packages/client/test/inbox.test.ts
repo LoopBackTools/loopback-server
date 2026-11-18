@@ -456,6 +456,57 @@ describe("an inbox's pages, through the client", () => {
 		stop();
 	});
 
+	it("keeps two owners' asks with one id apart", async () => {
+		const owned = (owner: string, ask: QuestionAsk): QuestionAsk => ({ ...ask, owner });
+		const adas = owned("ada", asked("a", 300));
+		const bos = owned("bo", asked("a", 200));
+		const own = feedOf({ open: [adas], recent: [] });
+		const workspace = feedOf({ open: [bos], recent: [] });
+		const owners = (asks: readonly Ask[]) => asks.map((item) => `${item.owner}/${item.id}`);
+		expect(owners(mergeInboxes(own, workspace, {}).open)).toEqual(["ada/a", "bo/a"]);
+		// A change to bo's "a" replaces his alone, and leaves ada's as it was.
+		const changed = applyEvent(workspace, {
+			type: "ask.updated",
+			ask: { ...bos, updatedAt: at(400) },
+		});
+		const merged = mergeInboxes(own, changed, {}).open;
+		expect(owners(merged)).toEqual(["ada/a", "bo/a"]);
+		expect(merged.map((item) => item.updatedAt)).toEqual([at(300), at(400)]);
+		// A sharee's workspace feed holds both: the change still reaches bo's alone.
+		const shared = applyEvent(feedOf({ open: [adas, bos], recent: [] }), {
+			type: "ask.updated",
+			ask: { ...bos, updatedAt: at(400) },
+		});
+		expect(shared.open.map((item) => `${item.owner}/${item.updatedAt}`)).toEqual([
+			`ada/${at(300)}`,
+			`bo/${at(400)}`,
+		]);
+
+		// One archived from a loaded page leaves only its own.
+		const shut = (ask: QuestionAsk, closed: number): Ask => ({
+			...ask,
+			status: "closed",
+			updatedAt: at(closed),
+			closedAt: at(closed),
+		});
+		const { client, stop } = await following(
+			{
+				own: { open: [], recent: [], nextRecent: "500_z" },
+				workspace: { open: [], recent: [] },
+			},
+			() => Response.json({ items: [shut(adas, 400), shut(bos, 300)] }),
+		);
+		await client.more("recent");
+		await until(() => client.inbox.getSnapshot().recent.length === 2);
+		feedSocket("workspace")?.receive({
+			type: "ask.updated",
+			ask: { ...shut(bos, 300), archivedAt: at(600) },
+		});
+		await until(() => client.inbox.getSnapshot().recent.length === 1);
+		expect(owners(client.inbox.getSnapshot().recent)).toEqual(["ada/a"]);
+		stop();
+	});
+
 	it("loads nothing when a list has no more", async () => {
 		const { client, calls, stop } = await following(
 			{ own: { open: [], recent: [] }, workspace: { open: [], recent: [] } },

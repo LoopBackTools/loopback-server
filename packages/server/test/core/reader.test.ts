@@ -26,7 +26,8 @@ import {
  * upload is read only by someone who may see an ask that shows it, and a person's store serves
  * everything else to its own person alone. Each store is called as the core and the workspace's
  * store call it: ada's, holding her agents' asks, read by ada and by bo and cy in her workspace.
- * An ask is shared by setting its audience in SQL, as no operation sets one yet.
+ * An ask is shared by setting its audience in SQL, which leaves the relay out: each store is called
+ * directly.
  */
 
 const ADA: Me = { id: "ada", groups: [] };
@@ -459,7 +460,7 @@ describe("an upload", () => {
 });
 
 /** The operations of a person's store that serve someone other than its person. */
-type Open = "get" | "reply" | "findUpload" | "claimUpload" | "completeUpload";
+type Open = "get" | "reply" | "findUpload" | "findMany" | "claimUpload" | "completeUpload";
 
 /** Every other operation of a person's store, called on `askId` as the person `reader` would. */
 const guarded = (
@@ -497,6 +498,8 @@ const guarded = (
 	cancelTask: (store) => store.cancelTask(askId, 0),
 	createUpload: (store) => store.createUpload("image/png"),
 	search: (store) => store.search({ limit: 10 }, reader),
+	setAudience: (store) =>
+		store.setAudience(askId, { workspace: true, groups: [], canDecide: false }, { id: reader }),
 });
 
 describe("a person's store", () => {
@@ -507,6 +510,7 @@ describe("a person's store", () => {
 			"get",
 			"reply",
 			"findUpload",
+			"findMany",
 			"claimUpload",
 			"completeUpload",
 		]);

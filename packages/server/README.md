@@ -65,8 +65,8 @@ workspaces answers with the people of the workspace that access opens, and no on
 { "owner": { "inbox": "<token>", "agents": "<token>" } }
 ```
 
-Generate each with `openssl rand -hex 32`. Only the inbox's token answers an ask, or snoozes or
-archives one, or changes the workspace's groups: an agent's is refused with 403
+Generate each with `openssl rand -hex 32`. Only the inbox's token answers an ask, snoozes, archives
+or shares one, or changes the workspace's groups: an agent's is refused with 403
 `reply.not_a_person`, so an agent can't approve its own plan or permission, nor change who sees
 what. It may do everything else. A gate behind a login, `jwtGate`, says which a token
 is with its required `as(claims)`.

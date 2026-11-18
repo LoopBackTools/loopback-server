@@ -1,4 +1,4 @@
-import type { Reply as ReplyBody } from "@loopbacktools/contract";
+import type { AskRef, Audience, Reply as ReplyBody } from "@loopbacktools/contract";
 import type {
 	Ask,
 	AskPage,
@@ -27,8 +27,8 @@ export type InboxStore = Store<InboxState>;
 export interface LoopbackPromiseClient {
 	readonly whoami: () => Promise<Whoami>;
 	readonly snapshot: () => Promise<Snapshot>;
-	/** One ask, addressed to its owner as `LoopbackApi.ask` is. */
-	readonly ask: (id: string, owner?: string) => Promise<Ask>;
+	/** One ask, named by its owner and id as `LoopbackApi.ask` names it: the ask, or a link's. */
+	readonly ask: (ref: AskRef) => Promise<Ask>;
 	/** The inbox's lists, and its search, a page at a time: see `LoopbackApi`. */
 	readonly list: (page?: {
 		readonly query?: string;
@@ -37,14 +37,15 @@ export interface LoopbackPromiseClient {
 		readonly before?: string;
 		readonly limit?: number;
 	}) => Promise<AskPage>;
-	readonly reply: (id: string, reply: ReplyBody, owner?: string) => Promise<Ask>;
+	readonly reply: (ref: AskRef, reply: ReplyBody) => Promise<Ask>;
 	/** This person's own snooze of an open ask, until `until`: see `LoopbackApi`. */
-	readonly snooze: (id: string, until: string, owner?: string) => Promise<Ask>;
-	readonly wake: (id: string, owner?: string) => Promise<Ask>;
+	readonly snooze: (ref: AskRef, until: string) => Promise<Ask>;
+	readonly wake: (ref: AskRef) => Promise<Ask>;
 	/** This person's own archive of a closed ask: see `LoopbackApi`. */
-	readonly archive: (id: string, owner?: string) => Promise<Ask>;
-	readonly unarchive: (id: string, owner?: string) => Promise<Ask>;
-	readonly file: (uploadId: string, owner?: string) => Promise<Blob>;
+	readonly archive: (ref: AskRef) => Promise<Ask>;
+	readonly unarchive: (ref: AskRef) => Promise<Ask>;
+	/** An upload, from the store of `shownBy`, an ask that shows it: see `LoopbackApi`. */
+	readonly file: (uploadId: string, shownBy: AskRef) => Promise<Blob>;
 	/** How an agent signs in to this deployment's MCP endpoint: see `LoopbackApi`. */
 	readonly agentSignIn: () => Promise<"oauth" | "token">;
 	readonly inbox: InboxStore;
@@ -62,6 +63,8 @@ export interface LoopbackPromiseClient {
 	readonly setMembers: (id: string, members: readonly string[]) => Promise<Group>;
 	/** Everyone a group can hold: see `AudienceApi.people`. */
 	readonly people: () => Promise<PeopleList>;
+	/** Shares one of this person's own asks: see `AudienceApi.setAudience`. */
+	readonly setAudience: (ref: AskRef, audience: Audience) => Promise<Ask>;
 	/** Whether Loopback has been updated under this client: see `Update`. */
 	readonly update: Store<Update>;
 }
@@ -112,14 +115,14 @@ export const createLoopbackClient = (config: LoopbackConfig): LoopbackPromiseCli
 	return {
 		whoami: () => settle(api.whoami),
 		snapshot: () => settle(api.snapshot),
-		ask: (id, owner) => settle(api.ask(id, owner)),
+		ask: (ref) => settle(api.ask(ref)),
 		list: (page) => settle(api.list(page)),
-		reply: (id, reply, owner) => settle(api.reply(id, reply, owner)),
-		snooze: (id, until, owner) => settle(api.snooze(id, until, owner)),
-		wake: (id, owner) => settle(api.wake(id, owner)),
-		archive: (id, owner) => settle(api.archive(id, owner)),
-		unarchive: (id, owner) => settle(api.unarchive(id, owner)),
-		file: (uploadId, owner) => settle(api.file(uploadId, owner)),
+		reply: (ref, reply) => settle(api.reply(ref, reply)),
+		snooze: (ref, until) => settle(api.snooze(ref, until)),
+		wake: (ref) => settle(api.wake(ref)),
+		archive: (ref) => settle(api.archive(ref)),
+		unarchive: (ref) => settle(api.unarchive(ref)),
+		file: (uploadId, shownBy) => settle(api.file(uploadId, shownBy)),
 		agentSignIn: () => settle(api.agentSignIn),
 		inbox,
 		more: (list) => settle(api.more(list)),
@@ -129,6 +132,7 @@ export const createLoopbackClient = (config: LoopbackConfig): LoopbackPromiseCli
 		removeGroup: (id) => settle(api.removeGroup(id)),
 		setMembers: (id, members) => settle(api.setMembers(id, members)),
 		people: () => settle(api.people),
+		setAudience: (ref, audience) => settle(api.setAudience(ref, audience)),
 		update,
 	};
 };

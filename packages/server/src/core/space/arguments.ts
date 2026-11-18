@@ -14,6 +14,25 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 /** A group's name, within the contract's limits. */
 const GroupName = Contract.GroupInput.fields.name;
 
+/** An ask as a person's store relays it to the workspace's store (`RelayedAsk`). */
+const RelayedAsk = Schema.Struct({
+	head: Schema.Struct({
+		id: Id,
+		owner: Id,
+		audience: Contract.Audience,
+		createdAt: Schema.String,
+		closedAt: Schema.NullOr(Schema.String),
+	}),
+	ask: Schema.NullOr(Contract.Ask),
+	dropped: Schema.Array(Schema.String),
+});
+
+/** A sharee's mark on another person's ask (`Mark`). */
+const Mark = Schema.Union([
+	Schema.Struct({ snooze: Schema.String }),
+	Schema.Literals(["wake", "archive", "unarchive"]),
+]);
+
 const opening = <const Kind extends string, Input extends Schema.Top>(kind: Kind, input: Input) =>
 	Schema.Struct({
 		kind: Schema.Literal(kind),
@@ -90,6 +109,13 @@ const taking = {
 	removeGroup: Schema.Tuple([Id]),
 	setMembers: Schema.Tuple([Id, Contract.GroupMembers.fields.members]),
 	unknownGroups: Schema.Tuple([Schema.Array(Id)]),
+	setAudience: Schema.Tuple([Id, Contract.Audience, Contract.Actor]),
+	findMany: Schema.Tuple([Schema.Array(Id)]),
+	applyShares: Schema.Tuple([Id, Schema.Array(RelayedAsk)]),
+	readTheirs: Schema.Tuple([Id, Id]),
+	replyTheirs: Schema.Tuple([Id, Id, Contract.Reply, Contract.Actor]),
+	fileTheirs: Schema.Tuple([Id, Id]),
+	markShared: Schema.Tuple([Id, Id, Mark]),
 };
 
 /** Each operation whose schema refuses something the operation itself accepts. */

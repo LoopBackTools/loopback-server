@@ -19,7 +19,7 @@ import { SqlClient } from "effect/sql";
 import { type AskRecord, type EntryRecord, type Marks, toAsk } from "../domain/ask.ts";
 import type { Hook } from "../domain/hooks.ts";
 import { newId } from "../domain/ids.ts";
-import type { List, Paged } from "../domain/pages.ts";
+import { type List, type Paged, SCAN_PAGES } from "../domain/pages.ts";
 import { type Reader, type StoreOwner, visible } from "../domain/reader.ts";
 import { ftsQuery, indexedText } from "../domain/search.ts";
 import { read } from "./read.ts";
@@ -275,12 +275,6 @@ const changedAt = (row: Pick<AskRow, "closedAt" | "updatedAt">): string =>
 const INDEX_PAGE = 200;
 
 /**
- * How many pages' rows, each a page and one more, a page of a list examines at most: its own, and
- * those it reads on through past the asks it leaves out (`AskStore.page`).
- */
-const SCAN_PAGES = 4;
-
-/**
  * Persistence for asks and their threads. Storage failing is a defect, not an error to handle.
  *
  * Every ask and entry is stamped with the revision of the contract it was written at. An ask's is the
@@ -302,6 +296,13 @@ export class AskStore extends Context.Service<
 			id: string,
 		) => Effect.Effect<Option.Option<AskRecord>, never, Reader | StoreOwner>;
 		/**
+		 * The asks with these ids that the reader may see, leaving out any this code can't read. The
+		 * ids travel as one parameter, so as many may be named as a page holds.
+		 */
+		readonly findMany: (
+			ids: readonly string[],
+		) => Effect.Effect<AskRecord[], never, Reader | StoreOwner>;
+		/**
 		 * The newest ask with this key, waited on since `since`, that a retry may rejoin: one still
 		 * open, or one closed holding a reply that never reached the agent. An update only while it's
 		 * open: no agent ever takes its reading, and the same update sent once it's closed is news.
@@ -317,6 +318,11 @@ export class AskStore extends Context.Service<
 		 */
 		readonly insert: (record: (id: string) => AskRecord) => Effect.Effect<AskRecord>;
 		readonly touchWaited: (id: string, at: string) => Effect.Effect<void>;
+		/**
+		 * Sets who the ask is shared with beyond its owner. It is no turn of the ask, so when it last
+		 * changed (`updated_at`) stays as it was, as a person's marks leave it.
+		 */
+		readonly setAudience: (id: string, audience: Audience) => Effect.Effect<void>;
 		/** Shows a task's agent following the ask until `until`; `null` shows it gone. */
 		readonly followUntil: (id: string, until: string | null) => Effect.Effect<void>;
 		/**
@@ -556,6 +562,18 @@ export class AskStore extends Context.Service<
 			return AskStore.of({
 				find: (id) => firstSeen(askById(id)),
 
+				findMany: (ids) =>
+					ids.length === 0
+						? Effect.succeed([])
+						: Effect.flatMap(
+								asks(sql<AskRow>`
+									SELECT ${columns} FROM asks
+									WHERE id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
+										AND revision <= ${REVISION}
+								`),
+								seen,
+							),
+
 				findRetry: (key, since) =>
 					firstSeen(
 						asks(sql<AskRow>`
@@ -625,6 +643,13 @@ export class AskStore extends Context.Service<
 						Effect.asVoid,
 						Effect.orDie,
 					),
+
+				setAudience: (id, audience) =>
+					sql`
+						UPDATE asks
+						SET audience = ${JSON.stringify(audience)}, revision = MAX(revision, ${REVISION})
+						WHERE id = ${id}
+					`.pipe(Effect.asVoid, Effect.orDie),
 
 				followUntil: (id, until) =>
 					sql`UPDATE asks SET followed_until = ${until} WHERE id = ${id}`.pipe(

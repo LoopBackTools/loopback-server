@@ -24,7 +24,7 @@ describe("the client", () => {
 			[`POST /api/v1/asks/ask-1/reply`]: () => Response.json({ ...ask, status: "closed" }),
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test/", token: "secret", fetch });
-		const closed = await client.reply("ask-1", {
+		const closed = await client.reply(ask, {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Tabs"] }],
@@ -50,7 +50,7 @@ describe("the client", () => {
 			fetch,
 		});
 		const error = await client
-			.reply("ask-1", { outcome: "dismissed" })
+			.reply({ id: "ask-1" }, { outcome: "dismissed" })
 			.catch((reason: unknown) => reason);
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 409, code: "ask.closed", message: "Already answered." });
@@ -141,50 +141,54 @@ describe("an ask's owner", () => {
 		audience: { workspace: false, groups: [], canDecide: false },
 	};
 
-	it("addresses an ask by its owner, found from the inbox it holds", async () => {
-		FakeSocket.opened.length = 0;
+	it("addresses an ask by the owner and id it is given", async () => {
 		const { calls, fetch } = recording({
-			"POST /api/v1/events/tickets": ticketing(),
-			"POST /api/v1/asks/a/reply": () => Response.json({ ...hers, status: "closed" }),
+			"POST /api/v1/asks/a/reply": () => Response.json({ ...hers, owner: "bo" }),
+			"GET /api/v1/asks/a": () => Response.json(hers),
+			"POST /api/v1/asks/a/snooze": () => Response.json(hers),
+			"DELETE /api/v1/asks/a/snooze": () => Response.json(hers),
+			"POST /api/v1/asks/a/archive": () => Response.json(hers),
+			"DELETE /api/v1/asks/a/archive": () => Response.json(hers),
 			"GET /api/v1/files/u": () => new Response(new Uint8Array([1, 2, 3])),
 		});
-		const client = createLoopbackClient({
-			baseUrl: "https://lb.test",
-			token: "secret",
-			fetch,
-			WebSocket: fakeSockets,
-		});
-		const stop = client.inbox.subscribe(() => undefined);
-		await until(() => FakeSocket.opened.length === 2);
-		feedSocket("own")?.receive({ type: "snapshot", snapshot: { open: [hers], recent: [] } });
-		await until(() => client.inbox.getSnapshot().open.length === 1);
-		await client.reply("a", { outcome: "approved", version: 1 });
-		await client.file("u");
-		expect(calls.map((call) => call.url).slice(-2)).toEqual([
-			"https://lb.test/api/v1/asks/a/reply?owner=ada",
-			"https://lb.test/api/v1/files/u?owner=ada",
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+		await client.reply({ id: "a", owner: "bo" }, { outcome: "approved", version: 1 });
+		// An ask from before owners, which names none, is addressed by its id alone.
+		await client.ask({ id: "a" });
+		await client.file("u", { id: "a", owner: "ada" });
+		// An ask is its own ref.
+		await client.ask(hers);
+		await client.snooze(hers, "2026-01-01T09:00:00.000Z");
+		await client.wake(hers);
+		await client.archive(hers);
+		await client.unarchive(hers);
+		expect(calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`)).toEqual([
+			"POST https://lb.test/api/v1/asks/a/reply?owner=bo",
+			"GET https://lb.test/api/v1/asks/a",
+			"GET https://lb.test/api/v1/files/u?owner=ada",
+			"GET https://lb.test/api/v1/asks/a?owner=ada",
+			"POST https://lb.test/api/v1/asks/a/snooze?owner=ada",
+			"DELETE https://lb.test/api/v1/asks/a/snooze?owner=ada",
+			"POST https://lb.test/api/v1/asks/a/archive?owner=ada",
+			"DELETE https://lb.test/api/v1/asks/a/archive?owner=ada",
 		]);
-		stop();
 	});
 
-	it("takes an owner it is given for an ask it hasn't loaded", async () => {
+	it("sets an ask's audience", async () => {
+		const audience = { workspace: true, groups: [], canDecide: false };
 		const { calls, fetch } = recording({
-			"POST /api/v1/asks/z/reply": () => Response.json({ ...hers, id: "z", owner: "bo" }),
-			"GET /api/v1/asks/z": () => Response.json({ ...hers, id: "z", owner: "bo" }),
-			"GET /api/v1/files/v": () => new Response(new Uint8Array([1])),
+			"PUT /api/v1/asks/a/audience": () => Response.json({ ...hers, audience }),
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		await client.reply("z", { outcome: "approved", version: 1 }, "bo");
-		await client.ask("z", "bo");
-		await client.file("v", "bo");
-		// An ask from before owners, which names none, is addressed by its id alone.
-		await client.ask("ask-1").catch(() => undefined);
-		expect(calls.map((call) => call.url)).toEqual([
-			"https://lb.test/api/v1/asks/z/reply?owner=bo",
-			"https://lb.test/api/v1/asks/z?owner=bo",
-			"https://lb.test/api/v1/files/v?owner=bo",
-			"https://lb.test/api/v1/asks/ask-1",
-		]);
+		expect(await client.setAudience({ id: "a", owner: "ada" }, audience)).toMatchObject({
+			id: "a",
+			audience,
+		});
+		expect(calls.map((call) => call.url)).toEqual(["https://lb.test/api/v1/asks/a/audience"]);
+		expect(calls[0]?.init?.method).toBe("PUT");
+		expect(new Headers(calls[0]?.init?.headers).get("Content-Type")).toBe("application/json");
+		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
+		expect(JSON.parse(calls[0]?.init?.body as string)).toEqual(audience);
 	});
 });
 
@@ -199,14 +203,14 @@ describe("a person's own marks on an ask", () => {
 			"DELETE /api/v1/asks/ask-1/snooze": () => Response.json(ask),
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		expect(await client.snooze("ask-1", until)).toMatchObject({ id: "ask-1", snoozedUntil: until });
+		expect(await client.snooze(ask, until)).toMatchObject({ id: "ask-1", snoozedUntil: until });
 		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze");
 		expect(calls[0]?.init?.method).toBe("POST");
 		expect(new Headers(calls[0]?.init?.headers).get("Content-Type")).toBe("application/json");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
 		expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({ until });
 
-		expect(await client.wake("ask-1")).not.toHaveProperty("snoozedUntil");
+		expect(await client.wake(ask)).not.toHaveProperty("snoozedUntil");
 		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze");
 		expect(calls[1]?.init?.method).toBe("DELETE");
 	});
@@ -217,10 +221,10 @@ describe("a person's own marks on an ask", () => {
 			"DELETE /api/v1/asks/ask-1/archive": () => Response.json(closed),
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		expect(await client.archive("ask-1")).toMatchObject({ id: "ask-1", archivedAt });
+		expect(await client.archive(closed)).toMatchObject({ id: "ask-1", archivedAt });
 		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/archive");
 		expect(calls[0]?.init?.method).toBe("POST");
-		expect(await client.unarchive("ask-1")).not.toHaveProperty("archivedAt");
+		expect(await client.unarchive(closed)).not.toHaveProperty("archivedAt");
 		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks/ask-1/archive");
 		expect(calls[1]?.init?.method).toBe("DELETE");
 	});
@@ -234,7 +238,7 @@ describe("a person's own marks on an ask", () => {
 				),
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		const error = await client.archive("ask-1").catch((reason: unknown) => reason);
+		const error = await client.archive({ id: "ask-1" }).catch((reason: unknown) => reason);
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 409, code: "ask.open" });
 	});

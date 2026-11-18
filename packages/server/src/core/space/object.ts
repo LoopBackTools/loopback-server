@@ -1,11 +1,13 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import {
+	type Ask,
 	type AskEvent,
 	BUILD_HEADER,
 	groupPrincipal,
 	type Me,
 	permissionsOf,
 	personPrincipal,
+	type Position,
 	principalsOf,
 	readerPrincipals,
 	REVISION_HEADER,
@@ -13,10 +15,12 @@ import {
 } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
-import { Cause, Effect, Exit, Layer, Logger, ManagedRuntime } from "effect";
+import { Cause, Effect, Exit, Layer, Logger, ManagedRuntime, Option } from "effect";
 import type { SqlClient } from "effect/sql";
+import type { List, Paged } from "../domain/pages.ts";
 import { Reader, StoreOwner } from "../domain/reader.ts";
 import { readArguments } from "./arguments.ts";
+import { sharedPage } from "./audience.ts";
 import { migrations } from "./migrations.ts";
 import { Alarm, type AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
@@ -29,7 +33,7 @@ import {
 	startWaiting,
 	stopWaiting,
 } from "./operations.ts";
-import { IdentityStore } from "./outbox-store.ts";
+import { IdentityStore, RelayStore } from "./outbox-store.ts";
 import {
 	buildOf,
 	type CallEnvelope,
@@ -37,13 +41,18 @@ import {
 	type ExitJson,
 	isLater,
 	LEFT_FRAME,
+	locationOf,
 	type OperationName,
 	Outdated,
+	personClient,
+	personName,
 	REPLY_FRAME,
 	RESTART_REASON,
 	type SpaceFailure,
+	storeStub,
 } from "./rpc.ts";
-import { Host } from "./services.ts";
+import { Host, Owners } from "./services.ts";
+import { SharedMarkStore, SharedStore } from "./shared-store.ts";
 import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
 import { spaceOperations } from "./tables.ts";
 import { downgradeFailure, upgradeArguments } from "./upgrades.ts";
@@ -136,8 +145,19 @@ const GROUPS_CHANGED = 4001;
  */
 const NO_ONE: Me = { id: "", groups: [] };
 
-/** What every store's operations need: its tables, its identity, and the object hosting them. */
-export type StoreServices = AskStore | MarkStore | UploadStore | TicketStore | IdentityStore | Host;
+/**
+ * What every store's operations need: its tables, its identity, its relay to the workspace's store,
+ * and the object hosting them. The workspace's store has a relay it never writes to, as `reply` and
+ * the follows job run in both kinds (RV-20).
+ */
+export type StoreServices =
+	| AskStore
+	| MarkStore
+	| UploadStore
+	| TicketStore
+	| IdentityStore
+	| RelayStore
+	| Host;
 
 /**
  * What everything a store runs needs: every store's services, its kind's own `R`, and who reads its
@@ -165,6 +185,17 @@ export interface StoreKind<R> {
 	readonly owner: () => string | undefined;
 	/** Whether it keeps a search index of its asks, and runs that index's backfill (`Host.searched`). */
 	readonly searched: boolean;
+	/**
+	 * A page of one of its lists for the call's reader: what its `page` operation serves, and what an
+	 * inbox socket's first frame is made from. A person's store's own asks; the workspace's old asks
+	 * merged with those shared with the reader.
+	 */
+	readonly page: (
+		list: List,
+		before: Position | null,
+		limit: number,
+		reader?: string,
+	) => Effect.Effect<Paged<Ask>, never, StoreServices | R | Reader | StoreOwner>;
 }
 
 /**
@@ -230,6 +261,15 @@ export abstract class Store<R = never> extends DurableObject {
 		return Effect.succeed([]);
 	}
 
+	/**
+	 * Who a call's reader is, as this store reads their asks: as the call says, in a person's store,
+	 * where the workspace's store says which groups a sharee is in. The workspace's store keeps its
+	 * groups, and finds the reader's itself.
+	 */
+	protected reading(reader: Me): Effect.Effect<Me, never, StoreServices | R> {
+		return Effect.succeed(reader);
+	}
+
 	/** Runs an effect in the store's runtime; one that fails or dies rejects with why. */
 	protected run<A, E>(effect: Effect.Effect<A, E, StoreServices | R>): Promise<A> {
 		return this.#runtime.runPromise(effect);
@@ -293,6 +333,7 @@ export abstract class Store<R = never> extends DurableObject {
 				UploadStore.layer,
 				TicketStore.layer,
 				IdentityStore.layer,
+				RelayStore.layer,
 				this.#kind.layer,
 				migrations(this.#kind.searched),
 			).pipe(
@@ -385,11 +426,14 @@ export abstract class Store<R = never> extends DurableObject {
 		const revision = envelope?.revision ?? 1;
 		return encodeExit(
 			await this.#runtime.runPromiseExit(
-				this.#readAs(
-					Effect.flatMap(readArguments(method, upgradeArguments(method, args, revision)), (read) =>
-						operation(...read),
-					).pipe(Effect.mapError((failure) => downgradeFailure(failure, revision))),
-					envelope?.reader ?? NO_ONE,
+				Effect.flatMap(this.reading(envelope?.reader ?? NO_ONE), (reader) =>
+					this.#readAs(
+						Effect.flatMap(
+							readArguments(method, upgradeArguments(method, args, revision)),
+							(read) => operation(...read),
+						).pipe(Effect.mapError((failure) => downgradeFailure(failure, revision))),
+						reader,
+					),
 				),
 			),
 		);
@@ -450,7 +494,7 @@ export abstract class Store<R = never> extends DurableObject {
 		const { reader, current } = await this.#runtime.runPromise(
 			Effect.flatMap(this.groupsOf(redeemed), (groups) => {
 				const theirs: Me = { id: redeemed, groups };
-				return Effect.map(this.#readAs(snapshot(), theirs), (page) => ({
+				return Effect.map(this.#readAs(snapshot(this.#kind.page), theirs), (page) => ({
 					reader: theirs,
 					current: page,
 				}));
@@ -761,25 +805,135 @@ export abstract class Store<R = never> extends DurableObject {
 	}
 }
 
+/** The name of the workspace whose store this is, as far as the store knows on this wake. */
+interface KnownSpace {
+	space: string | undefined;
+}
+
 /**
- * A workspace's own store, named by the workspace: the asks from before people had stores of
- * their own, which everyone in it sees, the registry of its people's stores, and its groups. Its
- * ref is its object id.
+ * How the workspace's store reaches its people's stores, for someone their asks are shared with: by
+ * the workspace's name and the person, made at the deployment's location, called as this code,
+ * reading as `reader`. A store that doesn't know its own name yet reaches none: a call needing one
+ * dies.
  */
-export class Space extends Store<PeopleStore | GroupStore> {
+const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
+	Layer.succeed(
+		Owners,
+		Owners.of({
+			of: (person, reader) => {
+				const space = known.space;
+				const namespace = (
+					ctx.exports as unknown as { readonly Person: DurableObjectNamespace<Store<unknown>> }
+				).Person;
+				return personClient(
+					() => {
+						if (space === undefined) {
+							throw new Error(
+								"The workspace's store reached a person's store before it knew its own name.",
+							);
+						}
+						return storeStub(namespace, personName(space, person), locationOf(env));
+					},
+					{
+						revision: REVISION,
+						build: buildOf(env),
+						reader,
+						store: { space: space ?? "", person },
+					},
+				);
+			},
+		}),
+	);
+
+/**
+ * A workspace's own store, named by the workspace: the asks from before people had stores of their
+ * own, which everyone in it sees, the registry of its people's stores, its groups, and the pointers
+ * to the asks its people share, by which it lists them for each reader and reaches them in their
+ * stores. Its ref is its object id.
+ *
+ * It learns its name from its first call by name, as a person's store does, and records it, which
+ * every later wake reads: its sockets, opened by ref, need it to reach its people's stores. It
+ * takes calls that name no store, by ref, as well. A call naming another store is a defect, and
+ * runs nothing. It finds each call's reader's groups itself (RV-28).
+ */
+export class Space extends Store<
+	PeopleStore | GroupStore | SharedStore | SharedMarkStore | Owners
+> {
+	readonly #known: KnownSpace;
+
 	constructor(ctx: DurableObjectState, env: unknown) {
+		const known: KnownSpace = { space: undefined };
 		super(ctx, env, {
 			operations: spaceOperations,
-			layer: Layer.mergeAll(PeopleStore.layer, GroupStore.layer),
+			layer: Layer.mergeAll(
+				PeopleStore.layer,
+				GroupStore.layer,
+				SharedStore.layer,
+				SharedMarkStore.layer,
+				ownersOf(ctx, env, known),
+			),
 			ref: ctx.id.toString(),
 			owner: () => undefined,
 			searched: false,
+			page: sharedPage,
 		});
+		this.#known = known;
+	}
+
+	/** Reads which workspace's store this is, once a wake, when it has been recorded. */
+	protected override async ready(): Promise<void> {
+		if (this.#known.space !== undefined) return;
+		const recorded = await this.run(
+			Effect.gen(function* () {
+				return yield* (yield* IdentityStore).read;
+			}),
+		);
+		if (Option.isSome(recorded) && recorded.value.person === undefined) {
+			this.#known.space = recorded.value.space;
+		}
+	}
+
+	/**
+	 * Learns which workspace's store this is from its first call by name, recording it, and refuses a
+	 * call meant for another store. A call by ref, which names none, is served as it comes.
+	 */
+	protected override async admit(store: CallEnvelope["store"]): Promise<void> {
+		await this.ready();
+		if (store === undefined) return;
+		if (this.#known.space === undefined && store.person === undefined) {
+			const { space } = store;
+			await this.run(
+				Effect.gen(function* () {
+					yield* (yield* IdentityStore).record({ space });
+				}),
+			);
+			this.#known.space = space;
+		}
+		if (store.space !== this.#known.space || store.person !== undefined) {
+			const known = JSON.stringify({ space: this.#known.space });
+			throw new Error(`A call meant for ${JSON.stringify(store)} reached the store of ${known}.`);
+		}
+	}
+
+	protected override forget(): void {
+		this.#known.space = undefined;
 	}
 
 	protected override groupsOf(person: string): Effect.Effect<readonly string[], never, GroupStore> {
-		return Effect.gen(function* () {
-			return yield* (yield* GroupStore).groupsOf(person);
-		});
+		return groupsIn(person);
+	}
+
+	/**
+	 * The call's reader, in the groups this store finds them in now, whatever the call said, read
+	 * from its groups as a socket's accept reads them (`groupsOf`).
+	 */
+	protected override reading(reader: Me): Effect.Effect<Me, never, GroupStore> {
+		return Effect.map(groupsIn(reader.id), (groups) => ({ id: reader.id, groups }));
 	}
 }
+
+/** The groups a person is in, as the workspace's store keeps them. */
+const groupsIn = (person: string) =>
+	Effect.gen(function* () {
+		return yield* (yield* GroupStore).groupsOf(person);
+	});

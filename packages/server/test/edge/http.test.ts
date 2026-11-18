@@ -35,7 +35,7 @@ import {
 	OPERATIONS,
 	type Operation,
 } from "../../src/rpc.ts";
-import { insertOldAsk } from "../core/stores.ts";
+import { drain, insertOldAsk, personStub } from "../core/stores.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
@@ -205,6 +205,41 @@ describe("the API", () => {
 		expect(rest.items[0]?.id).toBe(closed[2]);
 	});
 
+	it("lists a caller naming revision 3 only its own asks and the old ones", async () => {
+		const ada = { ...OWNER, actor: { id: "ada", name: "ada" } };
+		const asked = await core().askQuestion(ada, {
+			questions: [{ question: "Seen by everyone?" }],
+			project: "edge-test",
+		});
+		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		const old = await insertOldAsk("default", { question: "From before?" });
+		const share = async (workspace: boolean) => {
+			const set = await core().Asks_setAudience(ada, {
+				id: asked.askId,
+				workspace,
+				groups: [],
+				canDecide: false,
+			});
+			expect(set.status).toBe(200);
+			await drain(personStub("default", "ada"), "relay");
+		};
+		await share(true);
+		const openAsOf = async (revision: string) => {
+			const answer = await api("/snapshot", { headers: { [REVISION_HEADER]: revision } });
+			expect(answer.status).toBe(200);
+			return ((await answer.json()) as Snapshot).open.map((ask) => ask.id);
+		};
+		const mine = await question("And one of mine?");
+		const third = await openAsOf("3");
+		expect(third).toEqual(expect.arrayContaining([mine, old]));
+		expect(third).not.toContain(asked.askId);
+		expect(await openAsOf(String(Read.REVISION))).toEqual(
+			expect.arrayContaining([mine, old, asked.askId]),
+		);
+		// Unshared again, so no other test in this workspace lists it.
+		await share(false);
+	});
+
 	it("reads a current caller's cursor as it is", async () => {
 		for (const text of ["Cursor one?", "Cursor two?", "Cursor three?"]) {
 			await reply(await question(text), { outcome: "dismissed" });
@@ -283,6 +318,12 @@ describe("an agent's credential", () => {
 		message: "Only the person can change groups: this credential is an agent's.",
 	};
 
+	/** What an agent's credential is told when it tries to share an ask. */
+	const NOT_A_PERSON_FOR_SHARING = {
+		code: "reply.not_a_person",
+		message: "Only the person can share an ask: this credential is an agent's.",
+	};
+
 	/** The test Worker's deployment, with every core call it makes counted in `calls`. */
 	const counting = (calls: string[]) => deploy({ meter: () => (core) => counted(core, calls) });
 
@@ -301,6 +342,8 @@ describe("an agent's credential", () => {
 		Asks_wake: "person",
 		Asks_archive: "person",
 		Asks_unarchive: "person",
+		// Sharing an ask changes who sees it: the person's alone.
+		Asks_setAudience: "person",
 		Files_read: "either",
 		Groups_list: "either",
 		// Changing who is in a group changes who sees what: the person's alone.
@@ -341,6 +384,10 @@ describe("an agent's credential", () => {
 			`${BASE}/asks/${closed}/archive?owner=owner`,
 			{ method: "DELETE" },
 		],
+		Asks_setAudience: ({ open }) => [
+			`${BASE}/asks/${open}/audience`,
+			json({ workspace: true, groups: [], canDecide: false }, "PUT"),
+		],
 		Files_read: () => [`${BASE}/files/missing`, {}],
 		Groups_list: () => [`${BASE}/groups`, {}],
 		Groups_create: () => [`${BASE}/groups`, json({ name: "Backend" })],
@@ -367,6 +414,7 @@ describe("an agent's credential", () => {
 			"Asks_wake",
 			"Asks_archive",
 			"Asks_unarchive",
+			"Asks_setAudience",
 			"Groups_create",
 			"Groups_rename",
 			"Groups_remove",
@@ -393,7 +441,11 @@ describe("an agent's credential", () => {
 					? {
 							operation,
 							refused: true,
-							body: operation.startsWith("Groups_") ? NOT_A_PERSON_FOR_GROUPS : NOT_A_PERSON,
+							body: operation.startsWith("Groups_")
+								? NOT_A_PERSON_FOR_GROUPS
+								: operation === "Asks_setAudience"
+									? NOT_A_PERSON_FOR_SHARING
+									: NOT_A_PERSON,
 							reachedCore: false,
 						}
 					: { operation, refused: false },

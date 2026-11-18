@@ -111,5 +111,21 @@ export const neededFor = (reply: Reply): "askBack" | "decide" | "dismiss" => {
 export const allows = (permissions: Permissions, reply: Reply): boolean =>
 	permissions[neededFor(reply)];
 
+/**
+ * An ask as named outside the store that holds it: its id, and its owner when it has one. An ask's
+ * id is unique only within its store, so two people's asks can share one; an ask from before
+ * audiences, in the workspace's store, has no owner. An `Ask` is one.
+ */
+export interface AskRef {
+	readonly id: string;
+	readonly owner?: string | undefined;
+}
+
+/**
+ * One string per ask across a workspace's stores, for keying a map or a set of asks: its owner, or
+ * none, and its id, as a JSON array, so no owner and id run together into another's.
+ */
+export const askKey = (ref: AskRef): string => JSON.stringify([ref.owner ?? null, ref.id]);
+
 /** Whether a role may create, change and remove a workspace's groups. */
 export const mayManageGroups = (role: Role): boolean => role !== "member";

@@ -279,6 +279,52 @@ const schema = SqliteMigrator.layer({
 				CREATE INDEX IF NOT EXISTS group_members_by_group ON group_members (group_id, user_id)
 			`;
 		}),
+		"0019_shared": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// The workspace's store's pointers to the asks its people share: one for each principal an
+			// ask is shared with, its owner's own aside, at the ask's place in its list (`state` 0 while
+			// open, at when it opened; 1 once closed, at when it closed), named by its owner and id, as
+			// ids are unique only within a store. A page scans one principal's newest first. Safe to run
+			// again, as are the two tables after it.
+			yield* sql`
+				CREATE TABLE IF NOT EXISTS shared (
+					principal TEXT NOT NULL,
+					state INTEGER NOT NULL,
+					at INTEGER NOT NULL,
+					ask_id TEXT NOT NULL,
+					owner TEXT NOT NULL,
+					can_decide INTEGER NOT NULL,
+					PRIMARY KEY (principal, state, at, ask_id, owner)
+				) WITHOUT ROWID
+			`;
+			// A person's store's queue of the asks whose change it must relay to the workspace's store:
+			// one row each, its version raised by every change, with the principals it was dropped from.
+			yield* sql`
+				CREATE TABLE IF NOT EXISTS relay (
+					ask_id TEXT PRIMARY KEY,
+					version INTEGER NOT NULL,
+					dropped TEXT NOT NULL DEFAULT '[]'
+				) WITHOUT ROWID
+			`;
+			// Each person's own snooze and archive of an ask shared with them, kept in the workspace's
+			// store beside the pointers its pages scan, so leaving out what they archived costs a probe
+			// of this, never a call to the ask's owner. Their marks on their own asks stay in their
+			// store.
+			yield* sql`
+				CREATE TABLE IF NOT EXISTS shared_marks (
+					person TEXT NOT NULL,
+					owner TEXT NOT NULL,
+					ask_id TEXT NOT NULL,
+					snoozed_until TEXT,
+					archived_at TEXT,
+					PRIMARY KEY (person, owner, ask_id)
+				) WITHOUT ROWID
+			`;
+			// Every sharee's marks on one ask, which its frames carry.
+			yield* sql`
+				CREATE INDEX IF NOT EXISTS shared_marks_by_ask ON shared_marks (owner, ask_id)
+			`;
+		}),
 	}),
 });
 

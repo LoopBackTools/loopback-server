@@ -1,0 +1,74 @@
+import type { Ask } from "@loopbacktools/contract";
+import { describe, expect, it } from "vitest";
+import { firstBatch } from "../../src/core/domain/batches.ts";
+import { RELAY_ASK_BYTES, relayed } from "../../src/core/space/relay.ts";
+
+/**
+ * What a store sends its workspace's store at once: never more than a batch's count or bytes, and
+ * never nothing, so an item too large for any batch goes alone and the queue behind it moves on.
+ */
+
+const KiB = 1024;
+const MiB = 1024 * KiB;
+
+describe("a batch", () => {
+	it("takes the first item always, then as many as fit the count and the bytes", () => {
+		const limits = { count: 50, bytes: MiB };
+		const sized = (sizes: readonly number[]) => sizes.map((size, index) => ({ index, size }));
+		const take = (sizes: readonly number[]) =>
+			firstBatch(sized(sizes), (item) => item.size, limits).map((item) => item.index);
+		expect(take([600 * KiB, 300 * KiB, 200 * KiB])).toEqual([0, 1]);
+		expect(take([2 * MiB, KiB])).toEqual([0]);
+		expect(take(Array.from({ length: 60 }, () => KiB))).toEqual(
+			Array.from({ length: 50 }, (_, index) => index),
+		);
+		expect(take([])).toEqual([]);
+	});
+});
+
+describe("a relayed ask", () => {
+	/** Ada's review, shared with the workspace, showing `bytes` of text. */
+	const review = (bytes: number): Ask => ({
+		kind: "review",
+		prompt: { title: "Big", content: [{ type: "markdown", text: "x".repeat(bytes) }] },
+		plan: false,
+		id: "abcdefgh",
+		status: "closed",
+		version: 1,
+		waiting: false,
+		thread: [],
+		createdAt: "2026-11-18T10:00:00.000Z",
+		updatedAt: "2026-11-18T11:00:00.000Z",
+		closedAt: "2026-11-18T11:00:00.000Z",
+		owner: "ada",
+		audience: { workspace: true, groups: [], canDecide: false },
+	});
+
+	it("relays an ask past RELAY_ASK_BYTES by its head alone", () => {
+		const large = review(Math.ceil(1.1 * MiB));
+		expect(JSON.stringify(large).length).toBeGreaterThan(RELAY_ASK_BYTES);
+		expect(relayed(large, ["g:g1"])).toEqual({
+			head: {
+				id: "abcdefgh",
+				owner: "ada",
+				audience: { workspace: true, groups: [], canDecide: false },
+				createdAt: "2026-11-18T10:00:00.000Z",
+				closedAt: "2026-11-18T11:00:00.000Z",
+			},
+			ask: null,
+			dropped: ["g:g1"],
+		});
+		const small = review(10 * KiB);
+		expect(relayed(small, [])).toEqual({
+			head: {
+				id: "abcdefgh",
+				owner: "ada",
+				audience: { workspace: true, groups: [], canDecide: false },
+				createdAt: "2026-11-18T10:00:00.000Z",
+				closedAt: "2026-11-18T11:00:00.000Z",
+			},
+			ask: small,
+			dropped: [],
+		});
+	});
+});

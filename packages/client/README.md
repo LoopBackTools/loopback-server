@@ -28,7 +28,7 @@ const loopback = createLoopbackClient({
 const { open } = await loopback.snapshot();
 
 try {
-	await loopback.reply(open[0].id, {
+	await loopback.reply(open[0], {
 		outcome: "approved",
 		version: open[0].version,
 		comment: "Ship it",
@@ -40,9 +40,15 @@ try {
 
 `token` is the person's own credential, as their inbox holds it: on a token-gated deployment, their
 `inbox` token in `LOOPBACK_TOKENS`, never their `agents` one. Only the person may `reply`, `snooze`,
-`wake`, `archive` or `unarchive`: an agent's credential is refused each of them with 403
-`reply.not_a_person`, an `ApiError`, so an agent can't answer its own ask. It may still read the
+`wake`, `archive`, `unarchive` or `setAudience`: an agent's credential is refused each of them with
+403 `reply.not_a_person`, an `ApiError`, so an agent can't answer its own ask. It may still read the
 snapshot and the asks, and follow the inbox live.
+
+Every call on one ask names it by an `AskRef`, its `owner` and `id`: pass the ask itself, which is
+one, or the owner and id a link to it names (`/w/<space>/asks/<id>?owner=<owner>`). Ids are unique
+only within their owner's store, so two people's asks can share one; `askKey(ref)` is one string
+per ask, for keying a map of them. An ask from before audiences has no owner, and is named by its id
+alone.
 
 Replies are one of:
 
@@ -87,13 +93,13 @@ Briefings are gone. One a server kept from before revision 4 reads as a closed r
 listed in one markdown block, and each reply on a point a note quoting the point's title.
 
 Each person snoozes and archives asks in their own inbox, and no one else sees it: every ask
-they read carries their own `snoozedUntil` and `archivedAt`. `snooze(id, until)` hides an open ask
-until `until`, an ISO 8601 time in the future, while the agent still waits, and `wake(id)` brings it
-back. `archive(id)` takes a closed ask out of their closed asks, the snapshot's and every page
-after, and a search still finds it; `unarchive(id)` puts it back. Each takes the ask's `owner` last,
-as `reply` does. A snooze on a closed ask is refused with 409 `ask.closed`, a time
-that isn't in the future with 422 `snooze.invalid`, and an archive of an open ask with 409
-`ask.open`.
+they read carries their own `snoozedUntil` and `archivedAt`. `snooze(ask, until)` hides an open ask
+until `until`, an ISO 8601 time in the future, while the agent still waits, and `wake(ask)` brings
+it back. `archive(ask)` takes a closed ask out of their closed asks, the snapshot's and every page
+after, and a search of their own asks still finds it; `unarchive(ask)` puts it back. They mark an
+ask someone else shares with them the same way. A snooze on a closed ask is refused with 409
+`ask.closed`, a time that isn't in the future with 422 `snooze.invalid`, and an archive of an open
+ask with 409 `ask.open`.
 
 `list({ query, project, open, before, limit })` searches the person's own asks when given a
 `query` or a `project`: `query` is words, at most 500 characters, each matched as a word, in what an
@@ -115,10 +121,18 @@ agent's token. A person is in at most a hundred groups: a `setMembers` that woul
 more is refused with 422 `groups.too_many`, naming them, and changes nothing. A change to someone's
 groups closes their workspace feed, which reconnects and starts afresh.
 
+`setAudience(ask, { workspace, groups, canDecide })` shares one of the person's own asks: with the
+whole workspace, some of its groups, or no one, and whether those it reaches may give a final
+answer as well as ask back. It replaces the audience the ask had, keeping each group once. The
+people it reaches find it in their inbox; those it no longer reaches lose it. Another person's ask
+is refused with 404, and a group the workspace doesn't have with 422 `audience.unknown_group`.
+`permissionsOf(ask, me)` says what the person may do with any ask, as the server decides it.
+
 `agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`,
 as the server tells it, for a page that explains connecting one.
 
-`loopback.file(uploadId)` fetches an image a review shows, as a `Blob`.
+`loopback.file(uploadId, ask)` fetches an image or a video an ask shows, as a `Blob`, from the store
+of the ask that shows it.
 
 ### The live inbox
 

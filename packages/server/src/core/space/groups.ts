@@ -1,7 +1,9 @@
+import { groupPrincipal } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import { TooManyGroups } from "../domain/errors.ts";
 import { GroupStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
+import { SharedStore } from "./shared-store.ts";
 import { AskStore } from "./store.ts";
 
 /**
@@ -36,11 +38,17 @@ export const renameGroup = Effect.fn("Space.renameGroup")(function* (id: string,
 });
 
 /**
- * Removes a group, closing the workspace sockets of everyone who was in it. Answers whether there
- * was such a group.
+ * Removes a group, and the pointers to the asks shared with it before the group, in one statement
+ * and one transaction, so no page lists an ask by it; then closes the workspace sockets of everyone
+ * who was in it, whose reconnect starts from a page without them. An ask shared with it still names
+ * it, and shows no one by it. Answers whether there was such a group.
  */
 export const removeGroup = Effect.fn("Space.removeGroup")(function* (id: string) {
-	const removed = yield* (yield* GroupStore).remove(id);
+	const groups = yield* GroupStore;
+	const pointers = yield* SharedStore;
+	const removed = yield* (yield* AskStore).transaction(
+		Effect.andThen(pointers.dropPrincipal(groupPrincipal(id)), groups.remove(id)),
+	);
 	if (Option.isNone(removed)) return false;
 	yield* (yield* Host).regrouped(removed.value.members);
 	return true;

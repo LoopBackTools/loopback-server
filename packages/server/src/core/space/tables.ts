@@ -1,6 +1,15 @@
 import { Effect } from "effect";
 import { Reader, StoreOwner } from "../domain/reader.ts";
 import {
+	applyShares,
+	fileTheirs,
+	markShared,
+	readTheirs,
+	replyTheirs,
+	setAudience,
+	sharedPage,
+} from "./audience.ts";
+import {
 	createGroup,
 	listGroups,
 	removeGroup,
@@ -18,6 +27,7 @@ import {
 	claimUpload,
 	completeUpload,
 	createUpload,
+	findMany,
 	findUpload,
 	followTask,
 	get,
@@ -76,11 +86,11 @@ const ownerOnly =
 		});
 
 /**
- * What a person's store serves: everything an agent does, the search of its asks, and its uploads,
- * each to its own person alone (`ownerOnly`). Five serve anyone: reading an ask, replying to it and
- * reading an upload, each only as far as the ask's audience lets its reader (`visible`, `allows`),
- * for whoever an ask is shared with; and claiming and completing an upload, whose upload URL is the
- * credential.
+ * What a person's store serves: everything an agent does, the search of its asks, its uploads and
+ * setting an ask's audience, each to its own person alone (`ownerOnly`). Six serve anyone: reading
+ * an ask, reading several, replying to one and reading an upload, each only as far as the ask's
+ * audience lets its reader (`visible`, `allows`), for whoever an ask is shared with, through the
+ * workspace's store; and claiming and completing an upload, whose upload URL is the credential.
  */
 export const personOperations = {
 	reply,
@@ -106,14 +116,20 @@ export const personOperations = {
 	claimUpload,
 	completeUpload,
 	search: ownerOnly(search),
+	setAudience: ownerOnly(setAudience),
+	findMany,
 };
 
 /**
- * What the workspace's store serves: its old asks, the registry of its people's stores, the mark
- * that its erasure has begun, and its groups.
+ * What the workspace's store serves: its old asks, merged on each page with the asks its people
+ * share with the reader (`sharedPage`); the registry of its people's stores, the mark that its
+ * erasure has begun, and its groups; the pointers its people's stores relay (`applyShares`); and,
+ * for a sharee, another person's ask read, replied to, marked and its files found in that person's
+ * store.
  */
 export const spaceOperations = {
 	...askOperations,
+	page: sharedPage,
 	register,
 	people,
 	beginErase,
@@ -123,6 +139,11 @@ export const spaceOperations = {
 	removeGroup,
 	setMembers,
 	unknownGroups,
+	applyShares,
+	readTheirs,
+	replyTheirs,
+	fileTheirs,
+	markShared,
 };
 
 /** Every operation either store serves, by name. */

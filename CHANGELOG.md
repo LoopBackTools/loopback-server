@@ -73,8 +73,9 @@ The three packages share one version.
   for. A person's store learns whose it is on its first call, registers itself with the workspace's
   store and records its name; a call meant for another store is a defect.
 - `GET /asks/{id}`, `POST /asks/{id}/reply` and `GET /files/{uploadId}` take `owner` (revision 4):
-  the caller's own id reaches their store, and none the workspace's asks from before. Another
-  person's ask is not reached yet. A caller naming revision 1 to 3 sends none, and reaches its own.
+  the caller's own id reaches their store, none the workspace's asks from before, and another
+  person's id their ask through the workspace's store ("An ask's audience"). A caller naming
+  revision 1 to 3 sends none, and reaches its own.
 - The snapshot and `GET /asks` merge a page of the caller's store and one of the workspace's, newest
   first, ties included.
 - Erasing a workspace erases every person's store its registry names, and their files, before its
@@ -83,8 +84,7 @@ The three packages share one version.
   that stops anywhere is finished by the next.
 - An inbox link to an ask names its owner, `/w/<space>/asks/<askId>?owner=<owner>`
   (`InboxLink.owner`).
-- The client addresses `ask`, `reply` and `file` to the owner it finds in the asks it has read or
-  heard, and takes `owner` as an optional last argument for an ask it hasn't loaded.
+- The client names every ask it calls on by its owner and id ("An ask's audience").
 
 ### An inbox's two feeds
 
@@ -128,8 +128,7 @@ The three packages share one version.
   and never dismiss it, whoever's turn it is. A reply they may not give fails `AskDenied`, before
   anything is written, and `POST /asks/{id}/reply` answers 403 `ask.denied` (revision 4): only the
   asker can dismiss it, or only the asker or someone they let decide can answer it. `neededFor`, in
-  the contract beside `allows`, names the permission each reply needs. No one but the asker reaches
-  another person's ask yet.
+  the contract beside `allows`, names the permission each reply needs.
 - The person whose marks a call reads (`get`, `page`, `search`, snooze, wake, archive and
   unarchive) and who a reply is by must be the call's reader, or the call dies before it writes. An
   agent's read still names no one.
@@ -175,6 +174,54 @@ The three packages share one version.
   again, never a create or a remove.
 - The client gains `groups`, `createGroup`, `renameGroup`, `removeGroup`, `setMembers` and `people`,
   in `AudienceApi` and the promise client.
+
+### An ask's audience
+
+- The asker shares an ask: `PUT /asks/{id}/audience` (revision 4, `Asks_setAudience`) sets its
+  `Audience`, the whole workspace, some of its groups or no one, and `canDecide`, for one of the
+  caller's own asks, keeping each group once, in order. `Audience.groups` holds at most a hundred.
+  Another person's ask is refused with 404, a group the workspace doesn't have with 422
+  `audience.unknown_group`, naming it, and an agent's credential with 403 `reply.not_a_person`,
+  "Only the person can share an ask: this credential is an agent's.", before the core hears of it.
+  The asker's own inboxes hear the ask with its new audience. Setting it changes no `updatedAt`.
+- The people it reaches find it. The workspace's store keeps a pointer for each principal a shared
+  ask reaches (migration `0019_shared`: `shared`, keyed by principal, place, id and owner), and
+  each person's store relays its shared asks there: a `relay` row in the transaction of each change
+  to one, setting its audience, a reply, the agent's `update_ask`, a plan's next round, `close_ask`
+  and the hooks job's expiry, and after a change in whether an agent waits on it. The relay job
+  sends them in ask-id order, in batches of at most fifty asks and 1 MiB (`firstBatch`), an ask
+  past 1 MiB by its head alone, deletes each row only at the version it sent, and backs off from
+  10 s to five minutes when a batch isn't taken. A share undone and done again before the relay ran
+  keeps its pointer; one shared and undone before it ran leaves none. Removing a group drops its
+  pointers. Once the workspace's erasure has begun its store refuses them (`SpaceErasing`), and
+  the relay keeps its rows.
+- The workspace's page, its `page` and its sockets' first frame, merges its old asks with one scan
+  of the pointers per principal of its reader, the workspace and each group the store finds them in
+  on every call, never their own asks, each within RB-I1's bound of four pages' rows; then reads
+  each owner's asks it names from that owner's store as the reader, all at once (`findMany`), and
+  leaves out any a stale pointer names, keeping the merge's cursor, so a page may come back short.
+- A sharee reads another person's ask, replies to it and reads its images and videos through the
+  workspace's store, which reaches the owner's as them (`readTheirs`, `replyTheirs`, `fileTheirs`;
+  a reply is never retried). Their snooze and archive of it are kept in the workspace's store
+  (`shared_marks`), beside the pointers, so their closed list leaves out what they archived within
+  the same bound, and their workspace sockets hear a change to them.
+- The workspace's store learns its name from its first call by name and records it in `identity`,
+  with no person, so its sockets, opened by ref, reach its people's stores. It finds each call's
+  reader's groups itself.
+- Outside its store an ask is named by its owner and id: `AskRef` and `askKey` in the contract,
+  which the client re-exports. The core's merge of two stores' pages and the client's inbox
+  (`applyEvent`, `mergeInboxes`, its loaded pages) key asks by it, so two people's asks with one id
+  stay apart.
+- A caller naming revision 1 to 3 is listed only its own asks and the old ones, in its snapshot
+  and its `GET /asks` pages (`ownedFor`), as it names no owner and could open no other.
+- The client's calls on one ask take an `AskRef`, an ask or a link's owner and id: `ask(ref)`,
+  `reply(ref, reply)`, `snooze(ref, until)`, `wake(ref)`, `archive(ref)`, `unarchive(ref)`, and
+  `file(uploadId, shownBy)`. Its maps from id to owner go. `AudienceApi` and the promise client gain
+  `setAudience(ref, audience)`.
+- The core's RPC gains `Asks_setAudience`. A person's store serves `setAudience` to its own person
+  and `findMany` to anyone, as far as each ask's audience lets them; the workspace's store serves
+  `applyShares`, `readTheirs`, `replyTheirs`, `fileTheirs` and `markShared`. `SCAN_PAGES` is the
+  domain's (`domain/pages.ts`), and `StoreName` lives in `space/names.ts`, which imports nothing.
 
 ### Contract revision 3
 
@@ -347,10 +394,12 @@ at revision 4 only. Started here:
   only while the ask is open. A change to a person's marks is heard by their own sockets alone.
 - `CoreRpc` gains `Asks_snooze`, `Asks_wake`, `Asks_archive` and `Asks_unarchive`, and
   `operationsOf` hands them on. An inbox's socket's person is who its event ticket was issued to,
-  never whom the upgrade's headers name. Marks are kept in the store that holds the ask.
+  never whom the upgrade's headers name. A person's marks on their own asks, and everyone's on the
+  workspace's old asks, are kept in the store that holds the ask; a sharee's on another person's
+  ask in the workspace's store ("An ask's audience").
 - Spaces gain migration `0014_marks`: the table `marks`, keyed by person and ask.
-- The client gains `snooze(id, until, owner?)`, `wake(id, owner?)`, `archive(id, owner?)` and
-  `unarchive(id, owner?)`, each addressed to the ask's owner as `reply` is. The inbox
+- The client gains `snooze(ref, until)`, `wake(ref)`, `archive(ref)` and `unarchive(ref)`, each
+  naming the ask by its owner and id as `reply` does. The inbox
   leaves an archived ask out of `recent`, from the pages `more` loaded as from the feeds, shows it
   again once unarchived, and keeps `recent` most recently closed first. `more`
   asks for pages of fifty, and asks on while a page comes back short with more to come, until a

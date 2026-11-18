@@ -14,6 +14,15 @@ export type List = "open" | "recent";
 export const PAGE_SIZE = 50;
 
 /**
+ * How many pages' rows, each a page and one more, one scan behind a page of a list examines at
+ * most: its own, and those it reads on through past the rows it leaves out. Past them it stops
+ * short, with more to come from the last row it examined (RB-I1). A person's store runs one scan a
+ * page; the workspace's store one over its old asks and one for each principal of the page's
+ * reader.
+ */
+export const SCAN_PAGES = 4;
+
+/**
  * A page of a list, newest first, and whether the list carries on past it: from its last item, or
  * from `stoppedAt` when it stopped short, past asks it left out, at a row it did not show.
  */

@@ -1,4 +1,4 @@
-import { askPosition, type QuestionInput } from "@loopbacktools/contract";
+import { askKey, askPosition, type Me, type QuestionInput } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
@@ -10,7 +10,7 @@ import { BACKFILL_INBOX_ORDER } from "../../src/core/space/migrations.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { populate, rowsDuring } from "./meter.ts";
-import { personClientFor, personStub, workspaceStub } from "./stores.ts";
+import { personClientFor, personStub, pointTo, workspaceStub } from "./stores.ts";
 import type { MeteredSpace } from "./worker.ts";
 
 const OWNER = { id: "owner" };
@@ -328,6 +328,94 @@ describe("what a page reads", () => {
 			shown.push(...page.items.map((ask) => ask.id));
 		}
 		expect(page.more).toBe(false);
+		expect(new Set(shown).size).toBe(100);
+	});
+});
+
+describe("what the workspace's page reads", () => {
+	/**
+	 * A workspace's own store, its SQL metered, in a workspace of its own, as `reader` reads it: the
+	 * store that lists the asks shared with them, from a pointer per principal.
+	 */
+	const freshShared = () => {
+		const space = crypto.randomUUID();
+		const stub = exports.MeteredSpace.getByName(space);
+		const as = (reader: Me) =>
+			spaceClient(() => stub, { revision: REVISION, reader, store: { space } });
+		return { space, stub, as };
+	};
+
+	const BO: Me = { id: "bo", groups: [] };
+
+	/** `count` asks a minute apart, open, as pointers name them. */
+	const openAsks = (count: number) => {
+		const base = Date.now() - (count + 1) * 60_000;
+		return Array.from({ length: count }, (_, index) => ({
+			id: crypto.randomUUID(),
+			createdAt: new Date(base + index * 60_000).toISOString(),
+			closedAt: null,
+		}));
+	};
+
+	it("reads about one row past the page for each principal", async () => {
+		const { stub, as } = freshShared();
+		const group = await Effect.runPromise(as(BO).createGroup("g1"));
+		await Effect.runPromise(as(BO).setMembers(group.id, ["bo"]));
+		await pointTo(stub, "ada", "w", openAsks(1_000));
+		await pointTo(stub, "ada", `g:${group.id}`, openAsks(1_000));
+		const { lines } = await rowsDuring(stub, () =>
+			Effect.runPromise(as(BO).page("open", null, 50, BO.id)),
+		);
+		// One scan of `shared` for each of bo's principals, the workspace and g1, never his own.
+		const scans = lines.filter((line) => /FROM shared\s/.test(line.sql));
+		const principals = scans.flatMap((line) =>
+			line.bindings.filter(
+				(bound): bound is string =>
+					bound === "w" || (typeof bound === "string" && /^[gu]:/.test(bound)),
+			),
+		);
+		expect(principals.toSorted()).toEqual([`g:${group.id}`, "w"].toSorted());
+		expect(scans.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(2 * 51);
+	});
+
+	it("reads at most four pages' rows a principal for a sharee who archived a thousand shared asks, and stops short there", async () => {
+		const { space, stub, as } = freshShared();
+		const written = await populate(personStub(space, "ada"), {
+			open: 0,
+			closed: 1_100,
+			audience: { workspace: true, groups: [], canDecide: false },
+		});
+		await pointTo(stub, "ada", "w", written);
+		await runInDurableObject(stub, (object: MeteredSpace) => {
+			object.meter.exec(
+				`INSERT INTO shared_marks (person, owner, ask_id, archived_at)
+				 SELECT ?, owner, ask_id, ? FROM shared
+				 WHERE principal = 'w' AND state = 1 ORDER BY at DESC LIMIT 1000`,
+				BO.id,
+				new Date().toISOString(),
+			);
+		});
+		const { lines } = await rowsDuring(stub, () =>
+			Effect.runPromise(as(BO).page("recent", null, 50, BO.id)),
+		);
+		// Each of four pages of pointers examined is read once, with the mark that leaves each out,
+		// and the pointer it carries on from once more: the bound a person's store's page keeps.
+		const scans = lines.filter((line) => /FROM shared\s/.test(line.sql));
+		expect(scans.length).toBeGreaterThan(0);
+		expect(scans.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(4 * (2 * 51 + 1));
+		const first = await Effect.runPromise(as(BO).page("recent", null, 50, BO.id));
+		expect(first.items).toEqual([]);
+		expect(first.more).toBe(true);
+		// It carries on from the last pointer it examined, and bo's list is all there in the end.
+		const shown: string[] = [];
+		let page = first;
+		for (let pages = 0; page.more && pages < 10; pages += 1) {
+			const from = page.stoppedAt ?? askPosition(page.items.at(-1)!, "recent");
+			page = await Effect.runPromise(as(BO).page("recent", from, 50, BO.id));
+			shown.push(...page.items.map(askKey));
+		}
+		expect(page.more).toBe(false);
+		expect(shown).toHaveLength(100);
 		expect(new Set(shown).size).toBe(100);
 	});
 });

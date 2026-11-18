@@ -1,0 +1,174 @@
+import { askKey, type Audience, type Me, permissionsOf } from "@loopbacktools/contract";
+import { describe, expect, it } from "@effect/vitest";
+import { Effect, Schema } from "effect";
+import type { Caller } from "../../src/rpc.ts";
+import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
+import { drain, personStub, renameAsk } from "./stores.ts";
+
+/**
+ * Whatever a workspace's people share, each of them is listed exactly the asks they may see: their
+ * own, and those of everyone else whose audience names them, by the workspace or a group they're
+ * in. The lists are paged to their end, a few asks at a time, through the core, as an inbox reads
+ * them; and the check is `permissionsOf`, the one rule every part of a deployment refuses and draws
+ * by.
+ */
+
+const PEOPLE = ["ada", "bo", "cy"] as const;
+type Person = (typeof PEOPLE)[number];
+
+/** Who an ask is shared with: no one, the workspace, or some of the world's groups, by index. */
+const Sharing = Schema.Union([
+	Schema.Struct({ with: Schema.Literal("none") }),
+	Schema.Struct({ with: Schema.Literal("workspace"), canDecide: Schema.Boolean }),
+	Schema.Struct({
+		with: Schema.Literal("groups"),
+		groups: Schema.Array(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 }))),
+		canDecide: Schema.Boolean,
+	}),
+]);
+
+/**
+ * A workspace's people, its groups, and the asks they open: 0 to 3 groups with any of the three
+ * in each, and 0 to 12 asks, each by any of them, open or closed, shared or not, and some given the
+ * id of an earlier ask of someone else's (`twinOf`, by index), placed a second after it.
+ */
+const worldArbitrary = Schema.Struct({
+	groups: Schema.Array(Schema.Array(Schema.Literals(PEOPLE))).check(Schema.isMaxLength(3)),
+	asks: Schema.Array(
+		Schema.Struct({
+			asker: Schema.Literals(PEOPLE),
+			closed: Schema.Boolean,
+			sharing: Sharing,
+			twinOf: Schema.NullOr(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 11 }))),
+		}),
+	).check(Schema.isMaxLength(12)),
+});
+type World = typeof worldArbitrary.Type;
+
+/** A group the caller makes and fills, through the core. */
+const made = (caller: Caller, index: number, members: readonly string[]) =>
+	Effect.promise(async () => {
+		const created = await core().Groups_create(caller, { name: `Group ${index}` });
+		if (created.status !== 201) throw new Error(JSON.stringify(created.body));
+		const set = await core().Groups_setMembers(caller, {
+			id: created.body.id,
+			members: [...new Set(members)],
+		});
+		if (set.status !== 200) throw new Error(JSON.stringify(set.body));
+		return created.body.id;
+	});
+
+/** A question the caller's agent opens, and closes when `closed`: its id and when it last moved. */
+const opened = (caller: Caller, index: number, closed: boolean) =>
+	Effect.promise(async () => {
+		const outcome = await core().askQuestion(caller, {
+			questions: [{ question: `Ask ${index}?` }],
+			project: "property",
+		});
+		if (outcome.outcome !== "started") throw new Error(outcome.outcome);
+		if (closed) {
+			const done = await core().closeAsk(caller, { askId: outcome.askId, reason: "Closed." });
+			if (done.outcome !== "done") throw new Error(done.outcome);
+		}
+		const read = await core().Asks_read(caller, { id: outcome.askId, owner: caller.actor.id });
+		if (read.status !== 200) throw new Error(JSON.stringify(read.body));
+		return { id: outcome.askId, at: Date.parse(read.body.closedAt ?? read.body.createdAt) };
+	});
+
+/** Every ask of one of the caller's lists, paged through three at a time to its end. */
+const listed = (caller: Caller, list: "open" | "recent") =>
+	Effect.promise(async () => {
+		const keys: string[] = [];
+		let before: string | undefined;
+		for (let pages = 0; pages < 50; pages += 1) {
+			const page = await core().Asks_list(caller, {
+				limit: 3,
+				...(list === "open" ? { open: true } : {}),
+				...(before === undefined ? {} : { before }),
+			});
+			if (page.status !== 200) throw new Error(JSON.stringify(page.body));
+			keys.push(...page.body.items.map(askKey));
+			before = page.body.nextBefore;
+			if (before === undefined) return keys;
+		}
+		throw new Error("The list never ended.");
+	});
+
+/** Builds the world in a fresh workspace, through the core, and drains every store's relay. */
+const built = (world: World) =>
+	Effect.gen(function* () {
+		const space = crypto.randomUUID();
+		const callers = Object.fromEntries(
+			PEOPLE.map((person) => [person, callerFor(person, space)]),
+		) as Record<Person, Caller>;
+		const groupIds: string[] = [];
+		for (const [index, members] of world.groups.entries()) {
+			groupIds.push(yield* made(callers.ada, index, members));
+		}
+		const asks: { id: string; asker: Person; at: number; audience: Audience | null }[] = [];
+		for (const [index, spec] of world.asks.entries()) {
+			const ask = yield* opened(callers[spec.asker], index, spec.closed);
+			asks.push({ ...ask, asker: spec.asker, audience: null });
+		}
+		// Some take the id of an earlier ask of another person's, a second after every ask holding it.
+		for (const [index, spec] of world.asks.entries()) {
+			const twin = spec.twinOf === null ? undefined : asks[spec.twinOf];
+			const ask = asks[index];
+			if (twin === undefined || ask === undefined || spec.twinOf === null) continue;
+			if (spec.twinOf >= index) continue;
+			const holding = asks.filter((other) => other.id === twin.id);
+			if (holding.some((other) => other.asker === ask.asker)) continue;
+			const at = Math.max(...holding.map((other) => other.at)) + 1_000;
+			yield* Effect.promise(() => renameAsk(space, ask.asker, ask.id, twin.id, { at }));
+			ask.id = twin.id;
+			ask.at = at;
+		}
+		for (const [index, spec] of world.asks.entries()) {
+			const ask = asks[index];
+			if (ask === undefined || spec.sharing.with === "none") continue;
+			const audience: Audience =
+				spec.sharing.with === "workspace"
+					? { workspace: true, groups: [], canDecide: spec.sharing.canDecide }
+					: {
+							workspace: false,
+							groups: spec.sharing.groups.flatMap((group) => groupIds[group] ?? []),
+							canDecide: spec.sharing.canDecide,
+						};
+			const set = yield* Effect.promise(async () =>
+				core().Asks_setAudience(callers[ask.asker], { id: ask.id, ...audience }),
+			);
+			if (set.status !== 200) throw new Error(JSON.stringify(set.body));
+			ask.audience = set.body.audience ?? null;
+		}
+		for (const person of PEOPLE) {
+			yield* Effect.promise(() => drain(personStub(space, person), "relay"));
+		}
+		return { callers, groupIds, asks };
+	});
+
+describe("an ask's audience, whatever is shared", () => {
+	it.effect.prop(
+		"lists exactly the asks the check allows",
+		{ world: worldArbitrary },
+		({ world }) =>
+			Effect.gen(function* () {
+				const { callers, groupIds, asks } = yield* built(world);
+				for (const person of PEOPLE) {
+					const me: Me = {
+						id: person,
+						groups: groupIds.filter((_, index) => world.groups[index]?.includes(person)),
+					};
+					const keys = [
+						...(yield* listed(callers[person], "open")),
+						...(yield* listed(callers[person], "recent")),
+					];
+					const allowed = asks
+						.filter((ask) => permissionsOf({ owner: ask.asker, audience: ask.audience }, me).see)
+						.map((ask) => askKey({ id: ask.id, owner: ask.asker }));
+					expect(keys.toSorted(), person).toEqual(allowed.toSorted());
+				}
+			}),
+		{ timeout: 240_000, arbitrary: { runs: 20 } },
+	);
+});

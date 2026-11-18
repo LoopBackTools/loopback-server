@@ -328,6 +328,7 @@ describe("the core, through its binding", () => {
 			"Asks_list",
 			"Asks_read",
 			"Asks_reply",
+			"Asks_setAudience",
 			"Asks_snooze",
 			"Asks_unarchive",
 			"Asks_wake",

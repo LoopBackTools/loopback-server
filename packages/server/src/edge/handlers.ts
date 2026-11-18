@@ -1,3 +1,4 @@
+import type { Ask } from "@loopbacktools/contract";
 import type { CoreRpc } from "../rpc.ts";
 import { wrapTicket } from "./addresses.ts";
 import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "./agent.ts";
@@ -6,7 +7,7 @@ import type { Operations } from "./generated/app.gen.ts";
 import type { Access } from "./ports.ts";
 import { problem, Refused } from "./problems.ts";
 import { edgeRuntime, noCore, run } from "./run.ts";
-import { historyBefore, historyPage, ownerFor } from "./upgrades.ts";
+import { historyBefore, historyPage, ownedFor, ownerFor } from "./upgrades.ts";
 import { waitOn } from "./wait.ts";
 
 /** Where the gate opened a gated operation's call, which it always has. */
@@ -24,12 +25,15 @@ const ANSWERING = "Only the person can answer an ask: this credential is an agen
 /** What it is told when it tries to make, rename, fill or remove a group. */
 const CHANGING_GROUPS = "Only the person can change groups: this credential is an agent's.";
 
+/** What it is told when it tries to share an ask. */
+const SHARING = "Only the person can share an ask: this credential is an agent's.";
+
 /**
  * Runs what only the person may do, for a caller let in with the person's own credential: answering
- * an ask, snoozing it or archiving it, and changing the workspace's groups. Any other is refused
- * with 403 `reply.not_a_person` and `refused`, which says what it may not do, before the core hears
- * of it: an agent holding its own credential can't answer its own ask, approving its own plan or
- * permission, nor change who sees what.
+ * an ask, snoozing it, archiving it or sharing it, and changing the workspace's groups. Any other
+ * is refused with 403 `reply.not_a_person` and `refused`, which says what it may not do, before the
+ * core hears of it: an agent holding its own credential can't answer its own ask, approving its own
+ * plan or permission, nor change who sees what.
  */
 const asPerson = async <R>(call: EdgeCall, refused: string, serve: (core: CoreRpc) => Promise<R>) =>
 	accessOf(call).as === "person"
@@ -92,15 +96,26 @@ export const HANDLERS = {
 			body: { ...issued.body, ticket: wrapTicket(access.workspace, issued.body.ticket) },
 		};
 	},
-	Snapshots_read: async (call, input) => (await coreOf(call)).Snapshots_read(call.caller, input),
+	// A caller naming revision 3 or older is listed only the asks it can open (`ownedFor`).
+	Snapshots_read: async (call, input) => {
+		const answer = await (await coreOf(call)).Snapshots_read(call.caller, input);
+		const listed = (asks: readonly Ask[]) => [...ownedFor(asks, call.revision, call.caller)];
+		return {
+			...answer,
+			body: { ...answer.body, open: listed(answer.body.open), recent: listed(answer.body.recent) },
+		};
+	},
 	Asks_list: async (call, input) => {
 		const before = historyBefore(input.before, call.revision);
 		const answer = await (
 			await coreOf(call)
 		).Asks_list(call.caller, { ...input, ...(before === undefined ? {} : { before }) });
-		return answer.status === 200
-			? { ...answer, body: historyPage(answer.body, call.revision) }
-			: answer;
+		if (answer.status !== 200) return answer;
+		const page = historyPage(answer.body, call.revision);
+		return {
+			...answer,
+			body: { ...page, items: [...ownedFor(page.items, call.revision, call.caller)] },
+		};
 	},
 	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, owned(call, input)),
 	// Only the person answers an ask, or snoozes or archives it: an agent's credential is refused.
@@ -114,6 +129,9 @@ export const HANDLERS = {
 		asPerson(call, ANSWERING, (core) => core.Asks_archive(call.caller, owned(call, input))),
 	Asks_unarchive: (call, input) =>
 		asPerson(call, ANSWERING, (core) => core.Asks_unarchive(call.caller, owned(call, input))),
+	// Only the person shares an ask, and so changes who sees it: an agent's credential is refused.
+	Asks_setAudience: (call, input) =>
+		asPerson(call, SHARING, (core) => core.Asks_setAudience(call.caller, input)),
 	Files_read: async (call, input) =>
 		(await coreOf(call)).Files_read(call.caller, owned(call, input)),
 	Groups_list: async (call, input) => (await coreOf(call)).Groups_list(call.caller, input),

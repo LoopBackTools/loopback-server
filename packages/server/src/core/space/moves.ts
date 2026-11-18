@@ -29,6 +29,7 @@ import {
 import { AskMoved, ContentInvalid } from "../domain/errors.ts";
 import type { Hook } from "../domain/hooks.ts";
 import { announce, checkBlocks, checkUploads, findAsk, now, view } from "./asks.ts";
+import { relayChange, relayDue } from "./relay.ts";
 import { Host } from "./services.ts";
 import { AskStore, UploadStore } from "./store.ts";
 
@@ -156,7 +157,8 @@ const asRead =
 /**
  * A move on an ask, by the agent through `update_ask`, or by the hook that opened it. It is made
  * only if `unmoved` passes the open ask as the move finds it, and otherwise fails as that does,
- * having written nothing. A new version records the uploads it shows, as a new ask does.
+ * having written nothing. A new version records the uploads it shows, as a new ask does. A move on
+ * a shared ask queues its relay in the same transaction, and the relay is due once it commits.
  */
 const moveOn = Effect.fnUntraced(function* <E>(
 	input: UpdateAskInput,
@@ -247,9 +249,11 @@ const moveOn = Effect.fnUntraced(function* <E>(
 				status: "awaiting_human",
 				updatedAt: at,
 			};
+			yield* relayChange(updated);
 			return { record: updated, turn: kept?.seq ?? 0, handsBack: theirsNext, made: true };
 		}),
 	);
+	if (made) yield* relayDue;
 	const ask = yield* view(record);
 	if (made) yield* announce("ask.updated", ask);
 	const move: Move = { ask, turn, handsBack, hook: record.hook };
@@ -306,8 +310,10 @@ export const hookRound = Effect.fn("Space.hookRound")(function* (
 /**
  * Closes an ask the agent opened that no longer needs the person, with the reason they see. Every
  * agent waiting on one of its turns that the person hasn't replied to is woken, and told the agent
- * closed it. Closing it again with the same reason is a retry, and answers the ask as it was closed;
- * any other move on a closed ask is refused.
+ * closed it. Closing it again with the same reason is a retry, and answers the ask as it was
+ * closed; any other move on a closed ask is refused. The hooks job's expiry closes through it too.
+ * A close of a shared ask queues its relay in the same transaction, and the relay is due once it
+ * commits.
  */
 export const close = Effect.fn("Space.close")(function* (askId: string, reason: string) {
 	const store = yield* AskStore;
@@ -330,9 +336,11 @@ export const close = Effect.fn("Space.close")(function* (askId: string, reason: 
 			// Closed, it is found by every turn of its thread, in a store that keeps the index.
 			if (host.searched) yield* store.index(found.id);
 			const closed: AskRecord = { ...found, status: "closed", updatedAt: at, closedAt: at };
+			yield* relayChange(closed);
 			return { record: closed, made: true };
 		}),
 	);
+	if (made) yield* relayDue;
 	if (made) yield* host.wake(askId);
 	const ask = yield* view(record);
 	if (made) yield* announce("ask.updated", ask);

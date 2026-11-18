@@ -1,6 +1,8 @@
 import {
 	type Ask,
+	askKey,
 	askPosition,
+	type Audience,
 	cursorOf,
 	type Feed,
 	mayManageGroups,
@@ -12,6 +14,7 @@ import {
 	type Snapshot,
 } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
+import { type AskClosed, AskNotFound, type AskOpen, type SnoozeInvalid } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
 import type { Answer, AskSearch, Caller, FileAnswer, Refusal } from "../rpc.ts";
 import { type List, mergeNewest, PAGE_SIZE } from "./domain/pages.ts";
@@ -19,7 +22,8 @@ import { routeOf } from "./domain/route.ts";
 import { ftsQuery } from "./domain/search.ts";
 import { MAX_GROUPS_PER_PERSON } from "./space/groups.ts";
 import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
-import type { AskClient } from "./space/rpc.ts";
+import type { Mark } from "./space/audience.ts";
+import type { AskClient, SpaceClient } from "./space/rpc.ts";
 import { Spaces } from "./spaces.ts";
 
 /**
@@ -58,16 +62,25 @@ const storesOf = (caller: Caller) =>
 		};
 	});
 
-/** The store holding an ask, and its ref, which its images are kept under. */
-interface Holder {
-	readonly store: AskClient;
-	readonly ref: string;
-}
+/**
+ * Where the ask a single-ask call names is held, and the ref of the store its files are kept under:
+ * a store the caller reads it in directly, their own or the workspace's; or another person's,
+ * reached through the workspace's store, which reads it from its owner's as the caller.
+ */
+type Holder =
+	| { readonly to: "store"; readonly store: AskClient; readonly ref: string }
+	| {
+			readonly to: "theirs";
+			readonly workspace: SpaceClient;
+			readonly owner: string;
+			readonly ref: string;
+	  };
 
 /**
  * The store that holds the ask a single-ask call names by `owner`: the caller's own when they name
- * themselves, the workspace's when they name no one. Another person's ask is shared with no one
- * yet, so it is no ask the caller can reach.
+ * themselves, the workspace's when they name no one, and another person's, through the workspace's
+ * store, when they name someone else (RV-23). The owner is a routing hint: the owner's store says
+ * whether the caller may see the ask.
  */
 const holderOf = (caller: Caller, owner: string | undefined) =>
 	Effect.gen(function* () {
@@ -75,24 +88,54 @@ const holderOf = (caller: Caller, owner: string | undefined) =>
 		const route = routeOf(caller.actor.id, owner);
 		switch (route.to) {
 			case "own":
-				return Option.some<Holder>({
+				return {
+					to: "store",
 					store: spaces.person(caller.space, caller.actor.id, readerOf(caller)),
 					ref: spaces.refOf(caller.space, caller.actor.id),
-				});
+				} satisfies Holder as Holder;
 			case "old":
-				return Option.some<Holder>({
+				return {
+					to: "store",
 					store: spaces.workspace(caller.space, readerOf(caller)),
 					ref: spaces.refOf(caller.space),
-				});
+				} satisfies Holder as Holder;
 			case "theirs":
-				return Option.none<Holder>();
+				return {
+					to: "theirs",
+					workspace: spaces.workspace(caller.space, readerOf(caller)),
+					owner: route.owner,
+					ref: spaces.refOf(caller.space, route.owner),
+				} satisfies Holder as Holder;
 		}
 	});
 
 /**
+ * The caller's own mark on the ask the holder holds, answered as they now read it: in its store,
+ * or, for another person's ask, in the workspace's store (RV-3), which keeps none once its erasure
+ * has begun, when the ask is no ask the caller can reach (RV-33).
+ */
+const marking = (caller: Caller, holder: Holder, id: string, mark: Mark) => {
+	if (holder.to === "theirs") {
+		return holder.workspace
+			.markShared(holder.owner, id, mark)
+			.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new AskNotFound({ askId: id }))));
+	}
+	const { store } = holder;
+	const reader = caller.actor.id;
+	if (mark === "wake") return store.wake(id, reader);
+	if (mark === "archive") return store.archive(id, reader);
+	if (mark === "unarchive") return store.unarchive(id, reader);
+	return store.snooze(id, reader, mark.snooze);
+};
+
+/** A refusal a mark can't meet, as the mark it is: a defect, if it ever came. */
+const never = (error: AskClosed | AskOpen | SnoozeInvalid) => Effect.die(error);
+
+/**
  * A page of a list, merged from the caller's store and the workspace's, each read in parallel:
- * up to `limit` asks before `before`, newest first, and where the list carries on. Each ask carries
- * the caller's own marks, and the closed list leaves out the asks they archived.
+ * up to `limit` asks before `before`, newest first, and where the list carries on. The workspace's
+ * holds its old asks and those its people share with the caller. Each ask carries the caller's own
+ * marks, and the closed list leaves out the asks they archived.
  */
 const pageOf = (caller: Caller, list: List, before: Position | null, limit: number) =>
 	Effect.gen(function* () {
@@ -104,12 +147,8 @@ const pageOf = (caller: Caller, list: List, before: Position | null, limit: numb
 			],
 			{ concurrency: "unbounded" },
 		);
-		const merged = mergeNewest(
-			pages,
-			(ask: Ask) => askPosition(ask, list),
-			(ask) => ask.id,
-			limit,
-		);
+		// Two people's asks can share an id: each is kept by its owner and id (RV-1).
+		const merged = mergeNewest(pages, (ask: Ask) => askPosition(ask, list), askKey, limit);
 		return { items: merged.items, next: merged.next === null ? undefined : cursorOf(merged.next) };
 	});
 
@@ -199,8 +238,12 @@ export const list = (
 export const read = (caller: Caller, id: string, owner: string | undefined) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
-		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
-		return answer(200, yield* holder.value.store.get(id, caller.actor.id));
+		return answer(
+			200,
+			holder.to === "theirs"
+				? yield* holder.workspace.readTheirs(holder.owner, id)
+				: yield* holder.store.get(id, caller.actor.id),
+		);
 	}).pipe(Effect.catchTag("AskNotFound", () => notFound(`No ask ${id}.`)));
 
 /**
@@ -211,8 +254,12 @@ export const read = (caller: Caller, id: string, owner: string | undefined) =>
 export const reply = (caller: Caller, id: string, owner: string | undefined, given: Reply) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
-		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
-		return answer(200, yield* holder.value.store.reply(id, given, caller.actor));
+		return answer(
+			200,
+			holder.to === "theirs"
+				? yield* holder.workspace.replyTheirs(holder.owner, id, given, caller.actor)
+				: yield* holder.store.reply(id, given, caller.actor),
+		);
 	}).pipe(
 		Effect.catchTags({
 			AskNotFound: () => notFound(`No ask ${id}.`),
@@ -245,20 +292,21 @@ export const reply = (caller: Caller, id: string, owner: string | undefined, giv
 	);
 
 /**
- * The caller snoozes an open ask until `until`, for themselves alone: their inbox hides it until then,
- * and the agent still waits. `owner` names the ask's store, as `read` does.
+ * The caller snoozes an open ask until `until`, for themselves alone: their inbox hides it until
+ * then, and the agent still waits. `owner` names the ask's store, as `read` does; a snooze of
+ * another person's ask is kept in the workspace's store.
  */
 export const snooze = (caller: Caller, id: string, owner: string | undefined, until: string) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
-		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
-		return answer(200, yield* holder.value.store.snooze(id, caller.actor.id, until));
+		return answer(200, yield* marking(caller, holder, id, { snooze: until }));
 	}).pipe(
 		Effect.catchTags({
 			AskNotFound: () => notFound(`No ask ${id}.`),
 			AskClosed: () =>
 				Effect.succeed(refusal(409, "ask.closed", "Only an open ask can be snoozed.")),
 			SnoozeInvalid: (error) => Effect.succeed(refusal(422, "snooze.invalid", error.reason)),
+			AskOpen: never,
 		}),
 	);
 
@@ -266,9 +314,15 @@ export const snooze = (caller: Caller, id: string, owner: string | undefined, un
 export const wake = (caller: Caller, id: string, owner: string | undefined) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
-		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
-		return answer(200, yield* holder.value.store.wake(id, caller.actor.id));
-	}).pipe(Effect.catchTag("AskNotFound", () => notFound(`No ask ${id}.`)));
+		return answer(200, yield* marking(caller, holder, id, "wake"));
+	}).pipe(
+		Effect.catchTags({
+			AskNotFound: () => notFound(`No ask ${id}.`),
+			AskClosed: never,
+			AskOpen: never,
+			SnoozeInvalid: never,
+		}),
+	);
 
 /**
  * The caller archives a closed ask, for themselves alone: it is left out of their inbox's closed
@@ -277,12 +331,13 @@ export const wake = (caller: Caller, id: string, owner: string | undefined) =>
 export const archive = (caller: Caller, id: string, owner: string | undefined) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
-		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
-		return answer(200, yield* holder.value.store.archive(id, caller.actor.id));
+		return answer(200, yield* marking(caller, holder, id, "archive"));
 	}).pipe(
 		Effect.catchTags({
 			AskNotFound: () => notFound(`No ask ${id}.`),
 			AskOpen: () => Effect.succeed(refusal(409, "ask.open", "Only a closed ask can be archived.")),
+			AskClosed: never,
+			SnoozeInvalid: never,
 		}),
 	);
 
@@ -290,22 +345,65 @@ export const archive = (caller: Caller, id: string, owner: string | undefined) =
 export const unarchive = (caller: Caller, id: string, owner: string | undefined) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
-		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
-		return answer(200, yield* holder.value.store.unarchive(id, caller.actor.id));
-	}).pipe(Effect.catchTag("AskNotFound", () => notFound(`No ask ${id}.`)));
+		return answer(200, yield* marking(caller, holder, id, "unarchive"));
+	}).pipe(
+		Effect.catchTags({
+			AskNotFound: () => notFound(`No ask ${id}.`),
+			AskClosed: never,
+			AskOpen: never,
+			SnoozeInvalid: never,
+		}),
+	);
 
-/** An image, from the store of the ask that shows it, named by its `owner` as `read` names one. */
+/**
+ * An image or a video, from the store of the ask that shows it, named by its `owner` as `read`
+ * names one: another person's is found through the workspace's store, for a caller who may see an
+ * ask there that shows it, and read from under that person's store's ref.
+ */
 export const readFile = (caller: Caller, uploadId: string, owner: string | undefined) =>
 	Effect.gen(function* () {
 		const files = yield* Files;
 		const holder = yield* holderOf(caller, owner);
-		if (Option.isNone(holder)) return yield* notFound(`No file ${uploadId}.`);
-		const upload = yield* holder.value.store.findUpload(uploadId);
-		const body = yield* files.get(fileKey(holder.value.ref, uploadId));
+		const upload =
+			holder.to === "theirs"
+				? yield* holder.workspace.fileTheirs(holder.owner, uploadId)
+				: yield* holder.store.findUpload(uploadId);
+		const body = yield* files.get(fileKey(holder.ref, uploadId));
 		if (Option.isNone(body)) return yield* notFound(`No file ${uploadId}.`);
 		const found: FileAnswer = { status: 200, contentType: upload.contentType, body: body.value };
 		return found;
 	}).pipe(Effect.catchTag("UploadNotFound", () => notFound(`No file ${uploadId}.`)));
+
+/** The most groups an ask may be shared with, as the contract has it. */
+const MAX_AUDIENCE_GROUPS = 100;
+
+/**
+ * The caller shares one of their own asks: sets who it is shared with beyond them, in their own
+ * store, which relays it to the workspace's. The groups are checked first: more than the contract
+ * allows is refused with 422 `audience.too_many_groups`, and one the workspace doesn't have with
+ * 422 `audience.unknown_group`, naming it. An ask that isn't the caller's is no ask they can share.
+ * That the caller is the person, and not one of their agents, is the edge's to check.
+ */
+export const setAudience = (caller: Caller, id: string, audience: Audience) =>
+	Effect.gen(function* () {
+		if (audience.groups.length > MAX_AUDIENCE_GROUPS) {
+			return refusal(
+				422,
+				"audience.too_many_groups",
+				`Share an ask with at most ${MAX_AUDIENCE_GROUPS} groups.`,
+			);
+		}
+		const { own, workspace } = yield* storesOf(caller);
+		const unknown = yield* workspace.unknownGroups(audience.groups);
+		if (unknown.length > 0) {
+			return refusal(
+				422,
+				"audience.unknown_group",
+				`This workspace has no group ${unknown.join(", ")}.`,
+			);
+		}
+		return answer(200, yield* own.setAudience(id, audience, caller.actor));
+	}).pipe(Effect.catchTag("AskNotFound", () => notFound(`No ask ${id}.`)));
 
 /** The workspace's store, read by the caller. */
 const workspaceOf = (caller: Caller) =>

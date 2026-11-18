@@ -1,5 +1,6 @@
 // The harness's row meter, lifted into the test suite (test-only): it wraps `sql.exec` on a
 // store's own `SqlStorage` and keeps every cursor, so a test can read the rows a call was billed.
+import type { Audience } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runInDurableObject } from "cloudflare:test";
 import type { MeteredPerson, MeteredSpace } from "./worker.ts";
@@ -73,29 +74,43 @@ const PROMPT = JSON.stringify({
 	multiple: false,
 });
 
+/** An ask `populate` wrote: its id, and when it opened and, if closed, closed. */
+export interface Populated {
+	readonly id: string;
+	readonly createdAt: string;
+	readonly closedAt: string | null;
+}
+
 /**
- * Fills a store with `open` open and `closed` closed questions, unmetered: each is a row of its own
- * a minute after the last, the closed ones older than the open. The store's schema is applied
- * before any callback runs, as its constructor holds requests until then.
+ * Fills a store, of either kind, metered or not, with `open` open and `closed` closed questions,
+ * unmetered: each is a row of its own a minute after the last, the closed ones older than the open,
+ * shared with `audience` when given. The store's schema is applied before any callback runs, as its
+ * constructor holds requests until then. Answers what it wrote, oldest first.
  */
 export const populate = async (
-	stub: DurableObjectStub<MeteredSpace> | DurableObjectStub<MeteredPerson>,
-	{ open, closed }: { open: number; closed: number },
-) => {
+	stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>,
+	{ open, closed, audience }: { open: number; closed: number; audience?: Audience | undefined },
+): Promise<readonly Populated[]> => {
 	const base = Date.now() - (open + closed + 1) * 60_000;
-	await runInDurableObject(stub, (object: Metered, state) => {
+	return runInDurableObject(stub, (object, state) => {
+		// A metered store's own SQL counts what runs through it; this goes round it.
+		const exec =
+			(object as Partial<Metered>).meter?.exec ?? state.storage.sql.exec.bind(state.storage.sql);
+		const written: Populated[] = [];
 		state.storage.transactionSync(() => {
 			const insert = (index: number, isClosed: boolean) => {
+				const id = crypto.randomUUID();
 				const created = new Date(base + index * 60_000).toISOString();
 				const closedAt = isClosed ? new Date(base + index * 60_000 + 30_000).toISOString() : null;
-				object.meter.exec(
-					`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, closed_at,
-						revision, state, sort_at)
-					 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-					crypto.randomUUID(),
+				exec(
+					`INSERT INTO asks (id, kind, key, status, prompt, audience, created_at, updated_at,
+						closed_at, revision, state, sort_at)
+					 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					id,
 					crypto.randomUUID(),
 					isClosed ? "closed" : "awaiting_human",
 					PROMPT,
+					audience === undefined ? null : JSON.stringify(audience),
 					created,
 					closedAt ?? created,
 					closedAt,
@@ -103,9 +118,11 @@ export const populate = async (
 					isClosed ? 1 : 0,
 					Date.parse(closedAt ?? created),
 				);
+				written.push({ id, createdAt: created, closedAt });
 			};
 			for (let index = 0; index < closed; index += 1) insert(index, true);
 			for (let index = 0; index < open; index += 1) insert(closed + index, false);
 		});
+		return written;
 	});
 };

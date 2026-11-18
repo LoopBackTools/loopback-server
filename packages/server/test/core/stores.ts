@@ -3,17 +3,17 @@
 // core Worker would send.
 import type { Me } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
-import { runInDurableObject } from "cloudflare:test";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { PAGE_SIZE } from "../../src/core/domain/pages.ts";
+import type { StoreName } from "../../src/core/space/names.ts";
 import {
 	type AskClient,
 	type CallEnvelope,
 	personClient,
 	personName,
 	spaceClient,
-	type StoreName,
 } from "../../src/core/space/rpc.ts";
 
 /** A reader in no group, for a call that reads nothing of anyone's. */
@@ -87,4 +87,92 @@ export const insertOldAsk = async (
 		);
 	});
 	return id;
+};
+
+/**
+ * Gives an ask in `person`'s store the id `to`, and when `at` is given (ms), that moment as when it
+ * opened, last changed and, if closed, closed: `asks` and `entries` rewritten with raw SQL, as two
+ * people's agents drawing one id between them, or doing so at one moment, would leave them.
+ */
+export const renameAsk = async (
+	space: string,
+	person: string,
+	from: string,
+	to: string,
+	options: { readonly at?: number } = {},
+): Promise<void> => {
+	await runInDurableObject(personStub(space, person), (_object, state) => {
+		const { sql } = state.storage;
+		state.storage.transactionSync(() => {
+			// An entry names its ask, so the two move together, checked once both have.
+			sql.exec("PRAGMA defer_foreign_keys = ON");
+			sql.exec("UPDATE asks SET id = ? WHERE id = ?", to, from);
+			sql.exec("UPDATE entries SET ask_id = ? WHERE ask_id = ?", to, from);
+			const { at } = options;
+			if (at === undefined) return;
+			const moment = new Date(at).toISOString();
+			sql.exec(
+				`UPDATE asks SET created_at = ?1, updated_at = ?1,
+					closed_at = CASE WHEN closed_at IS NULL THEN NULL ELSE ?1 END, sort_at = ?2
+				WHERE id = ?3`,
+				moment,
+				at,
+				to,
+			);
+		});
+	});
+};
+
+/**
+ * Runs the store's alarm until `table` (`relay`, or the ask-events `outbox`) is empty, at most ten
+ * times, failing past that: what a test does before it reads what the relay or the outbox made, as
+ * none relies on whether the runtime runs a due alarm by itself.
+ */
+export const drain = async (
+	stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>,
+	table: "relay" | "outbox",
+): Promise<void> => {
+	const waiting = () =>
+		runInDurableObject(
+			stub,
+			(_object, state) =>
+				state.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`).one().n,
+		);
+	for (let run = 0; run < 10; run += 1) {
+		if ((await waiting()) === 0) return;
+		await runDurableObjectAlarm(stub);
+	}
+	const left = await waiting();
+	if (left > 0) throw new Error(`The store's ${table} still holds ${left} rows after ten alarms.`);
+};
+
+/**
+ * Writes pointers into a workspace's store with raw SQL, as the relay would have: one for each ask,
+ * held by `principal`, owned by `owner`, at when it opened, or closed once closed.
+ */
+export const pointTo = async (
+	stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>,
+	owner: string,
+	principal: string,
+	asks: readonly {
+		readonly id: string;
+		readonly createdAt: string;
+		readonly closedAt: string | null;
+	}[],
+): Promise<void> => {
+	await runInDurableObject(stub, (_object, state) => {
+		state.storage.transactionSync(() => {
+			for (const ask of asks) {
+				state.storage.sql.exec(
+					`INSERT OR IGNORE INTO shared (principal, state, at, ask_id, owner, can_decide)
+					VALUES (?, ?, ?, ?, ?, 0)`,
+					principal,
+					ask.closedAt === null ? 0 : 1,
+					Date.parse(ask.closedAt ?? ask.createdAt),
+					ask.id,
+					owner,
+				);
+			}
+		});
+	});
 };

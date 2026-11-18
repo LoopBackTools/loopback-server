@@ -943,8 +943,8 @@ model Audience {
 	/** Everyone in the workspace. */
 	workspace: boolean;
 
-	/** The ids of the groups it is shared with. */
-	groups: string[];
+	/** The ids of the groups it is shared with, each once, at most a hundred. */
+	@maxItems(100) groups: string[];
 
 	/** Whether the people it is shared with may give a final answer, not only ask back. */
 	canDecide: boolean;
@@ -1340,7 +1340,7 @@ model Unauthorized {
 }
 
 // A caller that may not do this: an agent's credential, on what only the person may do, which is to
-// answer an ask, snooze it or archive it, or to make, rename, fill or remove a group
+// answer an ask, snooze it, archive it or share it, or to make, rename, fill or remove a group
 // (`reply.not_a_person`); a member of the workspace, on changing its groups, which only its owners
 // and admins do (`groups.not_allowed`); or someone an ask is shared with, on a reply its audience
 // doesn't let them give (`ask.denied`). Undocumented, as the other refusals are, so each
@@ -1551,6 +1551,23 @@ interface Asks {
 	@route("/{id}/archive")
 	@delete
 	unarchive(@path id: string, @query owner?: string): Ask | NotFound | Unauthorized | Forbidden;
+
+	/**
+	 * Share one of the caller's own asks: who it is shared with beyond them, the whole workspace or
+	 * some of its groups, and whether those people may give a final answer as well as ask back. It
+	 * replaces the audience the ask had, keeping each group once, in order. The people it reaches find
+	 * it in their inbox, read from the caller's, and those it no longer reaches lose it. Refused with
+	 * 404 for an ask that isn't the caller's own, with 422 `audience.unknown_group` for a group the
+	 * workspace doesn't have, which the message names, and with 403 `reply.not_a_person` for an
+	 * agent's credential: only the person shares, so an agent can't change who sees its ask.
+	 */
+	@added(Revisions.r4)
+	@route("/{id}/audience")
+	@put
+	setAudience(
+		@path id: string,
+		@body audience: Audience,
+	): Ask | NotFound | Forbidden | Unprocessable | Unauthorized;
 }
 
 @route("/files")

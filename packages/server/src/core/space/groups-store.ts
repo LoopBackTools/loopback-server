@@ -24,6 +24,8 @@ export class PeopleStore extends Context.Service<
 		 * joins, so the list is everyone whose store the erasure must erase.
 		 */
 		readonly beginErase: (at: string) => Effect.Effect<readonly string[]>;
+		/** Whether the workspace's erasure has begun: from then on nothing more is written into it. */
+		readonly erasing: Effect.Effect<boolean>;
 	}
 >()("loopback/PeopleStore") {
 	static readonly layer = Layer.effect(
@@ -33,6 +35,7 @@ export class PeopleStore extends Context.Service<
 			const list = sql<{ readonly person: string }>`SELECT person FROM people ORDER BY person`.pipe(
 				Effect.map((rows) => rows.map((row) => row.person)),
 			);
+			const begun = sql`SELECT 1 FROM erasure LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
 			return PeopleStore.of({
 				register: (person) =>
 					Effect.gen(function* () {
@@ -40,8 +43,7 @@ export class PeopleStore extends Context.Service<
 							INSERT OR IGNORE INTO people (person)
 							SELECT ${person} WHERE NOT EXISTS (SELECT 1 FROM erasure)
 						`;
-						const begun = yield* sql`SELECT 1 FROM erasure LIMIT 1`;
-						return { erasing: begun.length > 0 };
+						return { erasing: yield* begun };
 					}).pipe(Effect.orDie),
 				list: list.pipe(Effect.orDie),
 				beginErase: (at) =>
@@ -56,6 +58,7 @@ export class PeopleStore extends Context.Service<
 							}),
 						)
 						.pipe(Effect.orDie),
+				erasing: begun.pipe(Effect.orDie),
 			});
 		}),
 	);

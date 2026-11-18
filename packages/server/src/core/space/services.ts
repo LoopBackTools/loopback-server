@@ -1,6 +1,24 @@
-import type { AskEvent, ServerEvent } from "@loopbacktools/contract";
+import type {
+	Actor,
+	Ask,
+	AskEvent,
+	Audience,
+	Me,
+	Reply,
+	ServerEvent,
+	UploadReceipt,
+} from "@loopbacktools/contract";
 import { Context, type Effect } from "effect";
-import type { SpaceErasing } from "../domain/errors.ts";
+import type {
+	AskChanged,
+	AskClosed,
+	AskDenied,
+	AskNotFound,
+	NotYourTurn,
+	ReplyInvalid,
+	SpaceErasing,
+	UploadNotFound,
+} from "../domain/errors.ts";
 
 /** What a store's operations need from the object that hosts them. */
 export class Host extends Context.Service<
@@ -58,6 +76,28 @@ export class Host extends Context.Service<
 	}
 >()("loopback/Host") {}
 
+/**
+ * An ask as a person's store relays it to its workspace's store, as it stands when the relay reads
+ * it, for the pointers the people it is shared with find it by.
+ */
+export interface RelayedAsk {
+	/** What the pointers need: the ask's id, owner, audience, and when it opened and closed. */
+	readonly head: {
+		readonly id: string;
+		readonly owner: string;
+		readonly audience: Audience;
+		readonly createdAt: string;
+		readonly closedAt: string | null;
+	};
+	/**
+	 * The ask whole, for its sharees' frames; null when it is too large to send whole
+	 * (`RELAY_ASK_BYTES`), when its pointers move and its sharees see it on their next page.
+	 */
+	readonly ask: Ask | null;
+	/** The principals it was dropped from since the last relay. */
+	readonly dropped: readonly string[];
+}
+
 /** What a person's store reaches of its workspace's store. */
 export class Workspace extends Context.Service<
 	Workspace,
@@ -67,5 +107,43 @@ export class Workspace extends Context.Service<
 		 * Refused once the workspace's erasure has begun.
 		 */
 		readonly register: (person: string) => Effect.Effect<void, SpaceErasing>;
+		/**
+		 * Moves the pointers of the person's asks named to where each now stands. Safe to send again.
+		 * Refused once the workspace's erasure has begun.
+		 */
+		readonly applyShares: (
+			person: string,
+			asks: readonly RelayedAsk[],
+		) => Effect.Effect<void, SpaceErasing>;
 	}
 >()("loopback/Workspace") {}
+
+/**
+ * What the workspace's store reaches of a person's store for someone their asks are shared with:
+ * the operations a person's store serves beyond its own person, each only as far as the ask's
+ * audience lets that reader. `personClient`'s are these, structurally, so this names no client.
+ */
+export interface OwnerStore {
+	/** The asks named that the reader may see, as no one in particular reads them. */
+	readonly findMany: (ids: readonly string[]) => Effect.Effect<readonly Ask[]>;
+	/** One ask, as no one in particular reads it, if the reader may see it. */
+	readonly get: (askId: string) => Effect.Effect<Ask, AskNotFound>;
+	readonly reply: (
+		askId: string,
+		answer: Reply,
+		by: Actor,
+	) => Effect.Effect<
+		Ask,
+		AskNotFound | AskClosed | NotYourTurn | AskChanged | ReplyInvalid | AskDenied
+	>;
+	/** An upload's type and size, if the reader may see an ask that shows it. */
+	readonly findUpload: (uploadId: string) => Effect.Effect<UploadReceipt, UploadNotFound>;
+}
+
+/** How the workspace's store reaches its people's stores: each by its person, read as `reader`. */
+export class Owners extends Context.Service<
+	Owners,
+	{
+		readonly of: (person: string, reader: Me) => OwnerStore;
+	}
+>()("loopback/Owners") {}

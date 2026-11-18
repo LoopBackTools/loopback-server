@@ -1,4 +1,4 @@
-import { askPosition, isNewer, positionOf, reaches } from "@loopbacktools/contract";
+import { askKey, askPosition, isNewer, positionOf, reaches } from "@loopbacktools/contract";
 import type { Ask, AskPage, Feed, ServerEvent, UnknownEvent } from "@loopbacktools/contract/schema";
 
 /** How many closed asks a snapshot carries: the size of a first page. */
@@ -55,7 +55,10 @@ const lastClosedFirst = (a: Ask, b: Ask) => {
 	return x < y ? 1 : x > y ? -1 : 0;
 };
 
-/** The inbox after one event. Pure, so any frontend can keep its own copy with it. */
+/**
+ * The inbox after one event. Pure, so any frontend can keep its own copy with it. An ask is matched
+ * by its owner and id (`askKey`), as two people's asks can share an id.
+ */
 export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => {
 	switch (event.type) {
 		case "snapshot":
@@ -73,8 +76,9 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 		case "ask.opened":
 		case "ask.updated": {
 			const { ask } = event;
-			const open = state.open.filter((item) => item.id !== ask.id);
-			const recent = state.recent.filter((item) => item.id !== ask.id);
+			const key = askKey(ask);
+			const open = state.open.filter((item) => askKey(item) !== key);
+			const recent = state.recent.filter((item) => askKey(item) !== key);
 			if (ask.status !== "closed") {
 				return { ...state, open: [...open, ask].toSorted(newestFirst), recent };
 			}
@@ -101,8 +105,9 @@ const newerCursor = (a: string | undefined, b: string | undefined) => {
 };
 
 /**
- * One inbox from both feeds and the pages loaded past them. Each ask is shown once: the copy with
- * the later `updatedAt`, a feed's over a page's when they tie, since a feed hears every change. It
+ * One inbox from both feeds and the pages loaded past them. Each ask, by its owner and id
+ * (`askKey`), is shown once: the copy with the later `updatedAt`, a feed's over a page's when they
+ * tie, since a feed hears every change. It
  * is in the open list while open and in `recent` once closed, wherever an older copy of it is. Each
  * list carries on from the last page loaded for it, once one is; until then from the newer of the
  * feeds' cursors, which is where neither has loaded past. A list stops there (`reaches`), as the
@@ -130,9 +135,10 @@ export const mergeInboxes = (
 		paged.recent?.items ?? [],
 	]) {
 		for (const ask of asks) {
-			const held = latest.get(ask.id);
+			const key = askKey(ask);
+			const held = latest.get(key);
 			if (held === undefined || Date.parse(ask.updatedAt) > Date.parse(held.updatedAt)) {
-				latest.set(ask.id, ask);
+				latest.set(key, ask);
 			}
 		}
 	}

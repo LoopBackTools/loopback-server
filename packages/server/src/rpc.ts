@@ -4,6 +4,7 @@ import type {
 	Ask,
 	AskKind,
 	AskPage,
+	Audience,
 	CloseAskInput,
 	EventTicket,
 	Feed,
@@ -193,6 +194,17 @@ export interface InboxOperations {
 		caller: Caller,
 		input: { readonly id: string; readonly owner?: string },
 	): Promise<Answer<200, Ask> | Refusal<404>>;
+	/**
+	 * Sets who one of the caller's own asks is shared with beyond them, its audience's fields beside
+	 * its id, as the route has them; each group is kept once, in order. Refused with 404 for an ask
+	 * that isn't the caller's own, and with 422 `audience.unknown_group` for a group the workspace
+	 * doesn't have, or `audience.too_many_groups` past a hundred. That the caller is the person, and
+	 * not one of their agents, is the edge's to check.
+	 */
+	Asks_setAudience(
+		caller: Caller,
+		input: { readonly id: string } & Audience,
+	): Promise<Answer<200, Ask> | Refusal<404 | 422>>;
 	/** `owner` names the store of an ask that shows the image, as for `Asks_read`. */
 	Files_read(
 		caller: Caller,
@@ -258,6 +270,7 @@ export const OPERATIONS = [
 	"Asks_wake",
 	"Asks_archive",
 	"Asks_unarchive",
+	"Asks_setAudience",
 	"Files_read",
 	"Groups_list",
 	"Groups_create",
@@ -289,6 +302,7 @@ export const operationsOf = (core: InboxOperations): InboxOperations => ({
 	Asks_wake: (caller, input) => core.Asks_wake(caller, input),
 	Asks_archive: (caller, input) => core.Asks_archive(caller, input),
 	Asks_unarchive: (caller, input) => core.Asks_unarchive(caller, input),
+	Asks_setAudience: (caller, input) => core.Asks_setAudience(caller, input),
 	Files_read: (caller, input) => core.Files_read(caller, input),
 	Groups_list: (caller, input) => core.Groups_list(caller, input),
 	Groups_create: (caller, input) => core.Groups_create(caller, input),

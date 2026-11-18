@@ -1,14 +1,18 @@
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Layer, Option } from "effect";
-import { type Space, Store } from "./object.ts";
+import type { Reader, StoreOwner } from "../domain/reader.ts";
+import type { AlarmJob } from "./alarm.ts";
+import type { StoreName } from "./names.ts";
+import { type Space, Store, type StoreServices } from "./object.ts";
+import { page } from "./operations.ts";
 import { IdentityStore } from "./outbox-store.ts";
+import { relayJob } from "./relay.ts";
 import {
 	buildOf,
 	type CallEnvelope,
 	locationOf,
 	personRef,
 	spaceClient,
-	type StoreName,
 	storeStub,
 } from "./rpc.ts";
 import { Workspace } from "./services.ts";
@@ -21,35 +25,38 @@ interface Known {
 
 /**
  * How a person's store reaches its workspace's store: by the workspace's name, made at the
- * deployment's location, called as this code, reading as the store's person.
+ * deployment's location, called as this code, reading as the store's person. It registers the
+ * person, and relays the asks they share.
  */
-const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) =>
-	Layer.succeed(
+const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
+	/** The workspace's store, as this store reaches it once it knows its name. */
+	const workspace = Effect.suspend(() => {
+		const name = known.name;
+		if (name === undefined) {
+			return Effect.die(new Error("A person's store reached its workspace before it knew it."));
+		}
+		const namespace = (ctx.exports as unknown as { readonly Space: DurableObjectNamespace<Space> })
+			.Space;
+		const envelope: CallEnvelope = {
+			revision: REVISION,
+			build: buildOf(env),
+			reader: { id: name.person, groups: [] },
+			store: { space: name.space },
+		};
+		return Effect.succeed(
+			spaceClient(() => storeStub(namespace, name.space, locationOf(env)), envelope),
+		);
+	});
+	return Layer.succeed(
 		Workspace,
 		Workspace.of({
 			register: (person) =>
-				Effect.suspend(() => {
-					const name = known.name;
-					if (name === undefined) {
-						return Effect.die(
-							new Error("A person's store reached its workspace before it knew it."),
-						);
-					}
-					const namespace = (
-						ctx.exports as unknown as { readonly Space: DurableObjectNamespace<Space> }
-					).Space;
-					const envelope: CallEnvelope = {
-						revision: REVISION,
-						build: buildOf(env),
-						reader: { id: name.person, groups: [] },
-						store: { space: name.space },
-					};
-					return spaceClient(() => storeStub(namespace, name.space, locationOf(env)), envelope)
-						.register(person)
-						.pipe(Effect.asVoid);
-				}),
+				Effect.flatMap(workspace, (space) => space.register(person)).pipe(Effect.asVoid),
+			applyShares: (person, asks) =>
+				Effect.flatMap(workspace, (space) => space.applyShares(person, asks)).pipe(Effect.asVoid),
 		}),
 	);
+};
 
 /**
  * One person's store in one workspace, named `[workspace, person]` (`personName`): the asks their
@@ -71,8 +78,14 @@ export class Person extends Store<Workspace> {
 			ref: personRef(ctx.id.toString()),
 			owner: () => known.name?.person,
 			searched: true,
+			page,
 		});
 		this.#known = known;
+	}
+
+	/** Every store's jobs, and the relay of the asks its person shares to the workspace's store. */
+	protected override jobs(): readonly AlarmJob<StoreServices | Workspace | Reader | StoreOwner>[] {
+		return [...super.jobs(), relayJob];
 	}
 
 	/** Reads whose store this is, once a wake, when it has been recorded. */

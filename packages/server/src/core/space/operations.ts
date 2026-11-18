@@ -67,6 +67,8 @@ import {
 	view,
 } from "./asks.ts";
 import { PeopleStore } from "./groups-store.ts";
+import type { RelayStore } from "./outbox-store.ts";
+import { relayChange, relayDue } from "./relay.ts";
 import { Host } from "./services.ts";
 import { AskStore, MarkStore, type SearchRequest, TicketStore, UploadStore } from "./store.ts";
 
@@ -170,12 +172,19 @@ const views = Effect.fnUntraced(function* (records: readonly AskRecord[], reader
 	});
 });
 
-/** Every inbox hears the ask as it now stands, since an agent started or stopped following it. */
+/**
+ * Every inbox hears the ask as it now stands, since an agent started or stopped following it, and
+ * so do the people it is shared with, by the relay. Whether an agent waits on it is a hint, written
+ * in no transaction, so its relay is queued after the change it tells of: after a crash between the
+ * two it is stale until the ask's next change (RV-8).
+ */
 const announceFollowing = (askId: string) =>
-	Effect.flatMap(findAsk(askId), view).pipe(
-		Effect.flatMap((ask) => announce("ask.updated", ask)),
-		Effect.ignoreCause({ log: true }),
-	);
+	Effect.gen(function* () {
+		const record = yield* findAsk(askId);
+		yield* relayChange(record);
+		yield* relayDue;
+		yield* announce("ask.updated", yield* view(record));
+	}).pipe(Effect.ignoreCause({ log: true }));
 
 /**
  * A poll on the ask's background task: it shows as followed until its next poll is due, with room
@@ -228,19 +237,20 @@ const stopFollowing = Effect.fnUntraced(function* (record: AskRecord, at: string
  * writes a stored end past every lease it takes, so by the time a stored end has come, the lease
  * behind it has run out. It runs as the store's own person, who sees every ask the store holds.
  */
-export const followsJob: AlarmJob<AskStore | MarkStore | Host | Reader | StoreOwner> = {
-	name: "follows",
-	run: Effect.gen(function* () {
-		const store = yield* AskStore;
-		const host = yield* Host;
-		for (const askId of yield* store.endFollows(yield* now)) {
-			host.leases.delete(askId);
-			if (host.waiters(askId) === 0) yield* announceFollowing(askId);
-		}
-		const next = yield* store.nextFollowEnd;
-		return Option.isSome(next) ? Date.parse(next.value) : null;
-	}),
-};
+export const followsJob: AlarmJob<AskStore | MarkStore | RelayStore | Host | Reader | StoreOwner> =
+	{
+		name: "follows",
+		run: Effect.gen(function* () {
+			const store = yield* AskStore;
+			const host = yield* Host;
+			for (const askId of yield* store.endFollows(yield* now)) {
+				host.leases.delete(askId);
+				if (host.waiters(askId) === 0) yield* announceFollowing(askId);
+			}
+			const next = yield* store.nextFollowEnd;
+			return Option.isSome(next) ? Date.parse(next.value) : null;
+		}),
+	};
 
 /**
  * Opens an ask, or rejoins the one a retried call opened, or that its twin, made at the same
@@ -581,7 +591,8 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 /**
  * Records a person's reply, wakes the agent waiting for it, and tells every inbox. A reply that
  * closes the ask writes its row of the search index, with every turn of its thread, in a store that
- * keeps one (`Host.searched`): an open ask's turns are found from its close on.
+ * keeps one (`Host.searched`): an open ask's turns are found from its close on. A reply to a shared
+ * ask queues its relay in the same transaction, and the relay is due once it commits.
  *
  * The person replying, `by`, is the call's reader (`marksFor`), and replies as the ask's audience
  * lets them (`allows`): someone it is shared with may ask back, and give a final answer only when
@@ -604,9 +615,11 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 			const next = statusAfter(answer);
 			yield* store.move(askId, [{ author: "human", reply: answer, by, at }], next, at, false);
 			if (next === "closed" && host.searched) yield* store.index(askId);
+			yield* relayChange(found);
 			return { record: found, status: next };
 		}),
 	);
+	yield* relayDue;
 	yield* host.wake(askId);
 	const ask = yield* view({
 		...record,
@@ -650,24 +663,43 @@ export const page = Effect.fn("Space.page")(function* (
 });
 
 /**
- * What an inbox's socket starts from: the store's newest open asks and its most recently closed,
- * those of them the call's reader may see (`page`), with their own marks and leaving out the closed
- * asks they archived, and where each list carries on.
+ * The asks named that the call's reader may see, as no one in particular reads them, with no one's
+ * marks: what the workspace's store reads of a person's store for a page of the asks shared with
+ * the reader, whose own marks on them it keeps itself. One the reader may not see, as one a stale
+ * pointer names, is left out.
  */
-export const snapshot = Effect.fnUntraced(function* () {
-	const { id } = yield* Reader;
-	const opened = yield* page("open", null, PAGE_SIZE, id);
-	const recent = yield* page("recent", null, PAGE_SIZE, id);
-	const nextOpen = cursorAfter(opened, "open");
-	const nextRecent = cursorAfter(recent, "recent");
-	const current: Snapshot = {
-		open: [...opened.items],
-		recent: [...recent.items],
-		...(nextOpen === undefined ? {} : { nextOpen }),
-		...(nextRecent === undefined ? {} : { nextRecent }),
-	};
-	return current;
+export const findMany = Effect.fn("Space.findMany")(function* (ids: readonly string[]) {
+	return yield* views(yield* (yield* AskStore).findMany(ids));
 });
+
+/**
+ * What an inbox's socket starts from: the newest open asks and the most recently closed, from the
+ * store's kind's page (`pageOf`), of those the call's reader may see, with their own marks and
+ * leaving out the closed asks they archived, and where each list carries on. A person's store's
+ * page is its own asks; the workspace's merges its old asks with those shared with the reader.
+ */
+export const snapshot = <R>(
+	pageOf: (
+		list: List,
+		before: Position | null,
+		limit: number,
+		reader?: string,
+	) => Effect.Effect<Paged<Ask>, never, R>,
+) =>
+	Effect.gen(function* () {
+		const { id } = yield* Reader;
+		const opened = yield* pageOf("open", null, PAGE_SIZE, id);
+		const recent = yield* pageOf("recent", null, PAGE_SIZE, id);
+		const nextOpen = cursorAfter(opened, "open");
+		const nextRecent = cursorAfter(recent, "recent");
+		const current: Snapshot = {
+			open: [...opened.items],
+			recent: [...recent.items],
+			...(nextOpen === undefined ? {} : { nextOpen }),
+			...(nextRecent === undefined ? {} : { nextRecent }),
+		};
+		return current;
+	});
 
 /**
  * Asks found by a search (`SearchRequest`): by words, the best matches first, in one page; without

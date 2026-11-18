@@ -18,6 +18,7 @@ import {
 	UploadNotFound,
 	UploadRejected,
 } from "../domain/errors.ts";
+import type { StoreName } from "./names.ts";
 import {
 	type askOperations,
 	type OperationName,
@@ -36,12 +37,6 @@ export type { OperationName };
 export interface Caller {
 	readonly revision: number;
 	readonly build?: string | undefined;
-}
-
-/** Which store a call is for: a workspace's own, or one of its people's when `person` is named. */
-export interface StoreName {
-	readonly space: string;
-	readonly person?: string;
 }
 
 /**
@@ -330,7 +325,8 @@ const SAFE_TWICE = ["get", "page", "snooze", "wake", "archive", "unarchive", "fi
 
 /**
  * The client for a person's store. An agent's moves are safe twice too, as a retried move rejoins
- * the one it repeats; an upload ticket or its claim is not.
+ * the one it repeats, and so is reading several asks for the workspace's store; an upload ticket or
+ * its claim is not.
  */
 export const personClient = storeClient(
 	personOperations,
@@ -347,13 +343,17 @@ export const personClient = storeClient(
 		"followTask",
 		"cancelTask",
 		"search",
+		"findMany",
 	]),
 );
 
 /**
  * The client for the workspace's store. Registering a person again changes nothing, and nor does
  * beginning an erasure already begun, renaming a group again or setting its members again. Making
- * a group again makes another, and removing one again finds none.
+ * a group again makes another, and removing one again finds none. Of what it serves for a sharee,
+ * reading another person's ask or its file and marking it are safe twice, and so is moving the
+ * pointers a relayed batch names, which are set as the batch says; a reply to another person's ask
+ * is not, as a reply never is.
  */
 export const spaceClient = storeClient(
 	spaceOperations,
@@ -366,5 +366,9 @@ export const spaceClient = storeClient(
 		"renameGroup",
 		"setMembers",
 		"unknownGroups",
+		"readTheirs",
+		"fileTheirs",
+		"markShared",
+		"applyShares",
 	]),
 );

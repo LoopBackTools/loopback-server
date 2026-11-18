@@ -1,4 +1,10 @@
-import { type AskPage, type Feed, positionOf, REVISION_HEADER } from "@loopbacktools/contract";
+import {
+	type Ask,
+	type AskPage,
+	type Feed,
+	positionOf,
+	REVISION_HEADER,
+} from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { Caller } from "../rpc.ts";
 
@@ -53,6 +59,17 @@ export const ownerFor = (
 	caller: Caller,
 ): string | undefined =>
 	owner === undefined && revision < OWNER_REVISION ? caller.actor.id : owner;
+
+/**
+ * The asks a caller on `revision` is listed: from revision 4 every ask it may see; up to revision 3
+ * only its own and those from before people had stores of their own, which name no owner. Such a
+ * caller names no owner on a single-ask call, which reaches its own store (`ownerFor`), so an ask
+ * another person shares with it is one it could never open, and isn't listed (RV-31).
+ */
+export const ownedFor = (asks: readonly Ask[], revision: number, caller: Caller): readonly Ask[] =>
+	revision >= OWNER_REVISION
+		? asks
+		: asks.filter((ask) => ask.owner === undefined || ask.owner === caller.actor.id);
 
 /** The revision from which an event ticket, and a socket opened with a token, names its feed. */
 const FEED_REVISION = 4;

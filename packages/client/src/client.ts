@@ -1,4 +1,7 @@
 import {
+	type AskRef,
+	askKey,
+	type Audience,
 	BUILD_HEADER,
 	type Problem,
 	RELOAD_CODE,
@@ -97,10 +100,12 @@ export interface LoopbackApi {
 	/** The newest open asks and the most recently closed, and where each list carries on. */
 	readonly snapshot: Effect.Effect<Snapshot, ApiError>;
 	/**
-	 * One ask. Its owner, the person whose store holds it, is found from the asks the client has read
-	 * or heard; pass `owner` for an ask it hasn't, as a link to one names it.
+	 * One ask, named by its id and its owner, the person whose store holds it: pass the ask itself,
+	 * which is its own ref, or the owner and id a link to one names. An ask from before audiences has
+	 * no owner, and is named by its id alone. Every call on one ask takes it so, as ids are unique
+	 * only within their owner's store.
 	 */
-	readonly ask: (id: string, owner?: string) => Effect.Effect<Ask, ApiError>;
+	readonly ask: (ref: AskRef) => Effect.Effect<Ask, ApiError>;
 	/**
 	 * With `query` or `project`, this person's own asks found by `query`, words each matched as a
 	 * word, in what was asked and every reply and note, by `project`, and by whether they're `open`:
@@ -117,28 +122,29 @@ export interface LoopbackApi {
 		readonly before?: string;
 		readonly limit?: number;
 	}) => Effect.Effect<AskPage, ApiError>;
-	/** A reply to an ask, addressed to its owner as `ask` is. */
-	readonly reply: (id: string, reply: ReplyBody, owner?: string) => Effect.Effect<Ask, ApiError>;
+	/** A reply to an ask, named as `ask` names it. */
+	readonly reply: (ref: AskRef, reply: ReplyBody) => Effect.Effect<Ask, ApiError>;
 	/**
 	 * Snoozes an open ask until `until`, an ISO 8601 time in the future, for this person alone: the
-	 * inbox hides it until then, and the agent still waits. Snoozing it again moves the time.
-	 * Addressed to its owner as `ask` is, as are `wake`, `archive` and `unarchive`.
+	 * inbox hides it until then, and the agent still waits. Snoozing it again moves the time. Named
+	 * as `ask` names it, as are `wake`, `archive` and `unarchive`. A snooze or an archive of an ask
+	 * someone else shares is kept in the workspace, and is this person's alone, as their own are.
 	 */
-	readonly snooze: (id: string, until: string, owner?: string) => Effect.Effect<Ask, ApiError>;
+	readonly snooze: (ref: AskRef, until: string) => Effect.Effect<Ask, ApiError>;
 	/** Wakes an ask this person snoozed. One they haven't is answered as it is. */
-	readonly wake: (id: string, owner?: string) => Effect.Effect<Ask, ApiError>;
+	readonly wake: (ref: AskRef) => Effect.Effect<Ask, ApiError>;
 	/**
 	 * Archives a closed ask for this person alone: it is left out of their recent asks, and can still
 	 * be read. Archiving it again keeps the first time.
 	 */
-	readonly archive: (id: string, owner?: string) => Effect.Effect<Ask, ApiError>;
+	readonly archive: (ref: AskRef) => Effect.Effect<Ask, ApiError>;
 	/** Unarchives an ask this person archived. One they haven't is answered as it is. */
-	readonly unarchive: (id: string, owner?: string) => Effect.Effect<Ask, ApiError>;
+	readonly unarchive: (ref: AskRef) => Effect.Effect<Ask, ApiError>;
 	/**
-	 * An uploaded image, for showing in a review: addressed to the owner of an ask the client has
-	 * read or heard that shows it, or to `owner` when given.
+	 * An uploaded image or video, for showing in an ask: read from the store of `shownBy`, an ask
+	 * that shows it, named as `ask` names it.
 	 */
-	readonly file: (uploadId: string, owner?: string) => Effect.Effect<Blob, ApiError>;
+	readonly file: (uploadId: string, shownBy: AskRef) => Effect.Effect<Blob, ApiError>;
 	/**
 	 * How an agent signs in to this deployment's MCP endpoint, `/mcp`: with OAuth, as behind a login,
 	 * or with the deployment's token. The server says which by serving the endpoint's protected
@@ -191,6 +197,13 @@ export interface AudienceApi {
 	readonly setMembers: (id: string, members: readonly string[]) => Effect.Effect<Group, ApiError>;
 	/** Everyone a group can hold, each once, as the deployment knows them. */
 	readonly people: Effect.Effect<PeopleList, ApiError>;
+	/**
+	 * Shares one of this person's own asks: who it is shared with beyond them, the whole workspace or
+	 * some of its groups, and whether they may give a final answer as well as ask back. Only the
+	 * person shares, with their own credential, and only their own asks: another's is refused with
+	 * 404, an agent's credential with 403, and a group the workspace doesn't have with 422.
+	 */
+	readonly setAudience: (ref: AskRef, audience: Audience) => Effect.Effect<Ask, ApiError>;
 }
 
 class SocketClosed extends Schema.TaggedError<SocketClosed>()("SocketClosed", {}) {}
@@ -216,11 +229,11 @@ const unfollowed: Followed = { own: initialInbox, workspace: initialInbox, paged
 
 /**
  * What the inbox is made from after a feed's event or a loaded page. A snapshot on either feed lets
- * go of every loaded page, as the lists start afresh from it. A page is kept only when it carries on
- * from where its list does now: one loaded before a snapshot, or twice, is let go. An ask the person
- * archived leaves the loaded pages of `recent` as it leaves the feeds', since archiving leaves its
- * `updatedAt` as it was and the page's copy would otherwise still show; once unarchived, the feed
- * that heard it shows it again.
+ * go of every loaded page, as the lists start afresh from it. A page is kept only when it carries
+ * on from where its list does now: one loaded before a snapshot, or twice, is let go. An ask the
+ * person archived leaves the loaded pages of `recent` as it leaves the feeds', since archiving
+ * leaves its `updatedAt` as it was and the page's copy would otherwise still show; once unarchived,
+ * the feed that heard it shows it again. Asks are matched by their owner and id (`askKey`).
  */
 const follow = (followed: Followed, next: FeedEvent | LoadedPage): Followed => {
 	if ("page" in next) {
@@ -241,38 +254,32 @@ const follow = (followed: Followed, next: FeedEvent | LoadedPage): Followed => {
 			next.type === "snapshot"
 				? {}
 				: next.type === "ask.updated" && next.ask.archivedAt !== undefined
-					? withoutRecent(followed.paged, next.ask.id)
+					? withoutRecent(followed.paged, next.ask)
 					: followed.paged,
 	};
 };
 
 /** The loaded pages without one ask among those of `recent`. */
-const withoutRecent = (paged: PagedAsks, id: string): PagedAsks => {
+const withoutRecent = (paged: PagedAsks, ref: AskRef): PagedAsks => {
 	const recent = paged.recent;
-	if (recent === undefined || !recent.items.some((ask) => ask.id === id)) return paged;
-	return { ...paged, recent: { ...recent, items: recent.items.filter((ask) => ask.id !== id) } };
+	const key = askKey(ref);
+	if (recent === undefined || !recent.items.some((ask) => askKey(ask) === key)) return paged;
+	return {
+		...paged,
+		recent: { ...recent, items: recent.items.filter((ask) => askKey(ask) !== key) },
+	};
 };
 
 /** A frame as the contract says it is, or none for one that isn't a frame at all. */
 const decodeFrame = Schema.decodeUnknownOption(ServerEvent);
 
-/** The uploads an ask shows: every image block in it, wherever it sits. */
-const imagesIn = (value: unknown, found: string[] = []): string[] => {
-	if (Array.isArray(value)) {
-		for (const item of value) imagesIn(item, found);
-	} else if (typeof value === "object" && value !== null) {
-		const record = value as Readonly<Record<string, unknown>>;
-		if (record["type"] === "image" && typeof record["uploadId"] === "string") {
-			found.push(record["uploadId"]);
-		}
-		for (const inner of Object.values(record)) imagesIn(inner, found);
-	}
-	return found;
-};
-
 /** `?owner=` for a call naming an ask's owner, or nothing for an ask from before owners. */
-const ownerQuery = (owner: string | undefined) =>
+const ownerQuery = ({ owner }: AskRef) =>
 	owner === undefined ? "" : `?${new URLSearchParams({ owner }).toString()}`;
+
+/** Where one ask is served, named by its owner and id, and what follows: `/asks/<id>…`. */
+const askPath = (ref: AskRef, after = "") =>
+	`/asks/${encodeURIComponent(ref.id)}${after}${ownerQuery(ref)}`;
 
 export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 	const base = config.baseUrl.replace(/\/+$/, "");
@@ -304,24 +311,6 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		firstBuild ??= build;
 		return Date.parse(build) > Date.parse(firstBuild) ? "available" : "none";
 	};
-
-	/**
-	 * Whose store holds each ask the client has read or heard of, and whose ask shows each image:
-	 * what a call on one ask, or a file, is addressed to. An ask from before owners names none, and
-	 * is addressed by its id alone.
-	 */
-	const owners = new Map<string, string>();
-	const imageOwners = new Map<string, string>();
-	const learn = (asks: readonly Ask[]) => {
-		for (const ask of asks) {
-			if (ask.owner === undefined) continue;
-			owners.set(ask.id, ask.owner);
-			for (const uploadId of imagesIn(ask)) imageOwners.set(uploadId, ask.owner);
-		}
-	};
-	/** `effect`, learning the owners of the asks it reads. */
-	const learning = <A, E>(effect: Effect.Effect<A, E>, asksOf: (value: A) => readonly Ask[]) =>
-		Effect.tap(effect, (value) => Effect.sync(() => learn(asksOf(value))));
 
 	/** A response body that is not what the contract says it is. */
 	const unreadable = (response: Response) => () =>
@@ -414,11 +403,6 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 					// A frame of a type this client doesn't know, from a newer revision, is skipped.
 					const event = decodeFrame(frame);
 					if (Option.isNone(event) || event.value.type === "unknown") return;
-					learn(
-						event.value.type === "snapshot"
-							? [...event.value.snapshot.open, ...event.value.snapshot.recent]
-							: [event.value.ask],
-					);
 					live = true;
 					Queue.offerUnsafe(queue, { ...event.value, feed });
 				});
@@ -470,7 +454,7 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		if (page.before !== undefined) query.set("before", page.before);
 		if (page.limit !== undefined) query.set("limit", String(page.limit));
 		const search = query.size === 0 ? "" : `?${query}`;
-		return learning(read(AskPage)(`/asks${search}`), (asks) => asks.items);
+		return read(AskPage)(`/asks${search}`);
 	};
 
 	/**
@@ -496,60 +480,17 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 
 	return {
 		whoami: read(Whoami)("/whoami"),
-		snapshot: learning(read(Snapshot)("/snapshot"), (snapshot) => [
-			...snapshot.open,
-			...snapshot.recent,
-		]),
-		ask: (id, owner) =>
-			learning(
-				read(Ask)(`/asks/${encodeURIComponent(id)}${ownerQuery(owner ?? owners.get(id))}`),
-				(ask) => [ask],
-			),
+		snapshot: read(Snapshot)("/snapshot"),
+		ask: (ref) => read(Ask)(askPath(ref)),
 		list,
-		reply: (id, reply, owner) =>
-			learning(
-				read(Ask)(`/asks/${encodeURIComponent(id)}/reply${ownerQuery(owner ?? owners.get(id))}`, {
-					method: "POST",
-					body: JSON.stringify(reply),
-					headers: { "Content-Type": "application/json" },
-				}),
-				(ask) => [ask],
-			),
-		snooze: (id, until, owner) =>
-			learning(
-				read(Ask)(`/asks/${encodeURIComponent(id)}/snooze${ownerQuery(owner ?? owners.get(id))}`, {
-					method: "POST",
-					body: JSON.stringify({ until }),
-					headers: { "Content-Type": "application/json" },
-				}),
-				(ask) => [ask],
-			),
-		wake: (id, owner) =>
-			learning(
-				read(Ask)(`/asks/${encodeURIComponent(id)}/snooze${ownerQuery(owner ?? owners.get(id))}`, {
-					method: "DELETE",
-				}),
-				(ask) => [ask],
-			),
-		archive: (id, owner) =>
-			learning(
-				read(Ask)(`/asks/${encodeURIComponent(id)}/archive${ownerQuery(owner ?? owners.get(id))}`, {
-					method: "POST",
-				}),
-				(ask) => [ask],
-			),
-		unarchive: (id, owner) =>
-			learning(
-				read(Ask)(`/asks/${encodeURIComponent(id)}/archive${ownerQuery(owner ?? owners.get(id))}`, {
-					method: "DELETE",
-				}),
-				(ask) => [ask],
-			),
-		file: (uploadId, owner) =>
+		reply: (ref, reply) => read(Ask)(askPath(ref, "/reply"), sending("POST", reply)),
+		snooze: (ref, until) => read(Ask)(askPath(ref, "/snooze"), sending("POST", { until })),
+		wake: (ref) => read(Ask)(askPath(ref, "/snooze"), { method: "DELETE" }),
+		archive: (ref) => read(Ask)(askPath(ref, "/archive"), { method: "POST" }),
+		unarchive: (ref) => read(Ask)(askPath(ref, "/archive"), { method: "DELETE" }),
+		file: (uploadId, shownBy) =>
 			Effect.flatMap(
-				request(
-					`/files/${encodeURIComponent(uploadId)}${ownerQuery(owner ?? imageOwners.get(uploadId))}`,
-				),
+				request(`/files/${encodeURIComponent(uploadId)}${ownerQuery(shownBy)}`),
 				(response) =>
 					Effect.tryPromise({ try: () => response.blob(), catch: unreadable(response) }),
 			),
@@ -593,6 +534,9 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		setMembers: (id, members) =>
 			read(Group)(`/groups/${encodeURIComponent(id)}/members`, sending("PUT", { members })),
 		people: read(PeopleList)("/people"),
+		// The route names no owner: only the person's own ask can be shared.
+		setAudience: (ref, audience) =>
+			read(Ask)(`/asks/${encodeURIComponent(ref.id)}/audience`, sending("PUT", audience)),
 	};
 };
 

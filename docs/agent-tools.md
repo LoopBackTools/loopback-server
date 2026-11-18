@@ -796,7 +796,13 @@ These operations are for people, not agents. The UI session builds on them.
   before people had stores of their own, keeps no search index, so no search finds those.
 - **Snooze and archive belong to the person, not the ask.** On a shared ask, one person snoozing it
   mustn't hide it from another. They live in a table keyed by person and ask, and the ask is read with
-  the reader's own `snoozedUntil` and `archivedAt`.
+  the reader's own `snoozedUntil` and `archivedAt`. A person's marks on their own asks are kept in
+  their store, in `marks`. Their marks on an ask someone else shares with them are kept in the
+  workspace's store, in `shared_marks`, by the ask's owner and id, beside the pointers their shared
+  list is scanned from, so the list leaves out what they archived without asking the owner.
+- **Asks are named by owner and id.** Every call on one ask names its `owner` (`?owner=`), as the ask
+  says, and the client names an ask by an `AskRef`, its owner and id: ids are unique only within the
+  store that holds them.
 - **Search:** `GET /asks` takes `query`, `project` and `open`, beside `before` and `limit`. With a
   `query` or a `project` it is the same operation as `search_asks`, of the caller's own store; without
   either it pages through the inbox's lists.
@@ -827,14 +833,20 @@ Another design, "audience", gives each person their own store for their agents' 
 with groups through pointers in the workspace's store. It also lands in revision 4. This design was built
 first, on the store before audience's, and now sits on audience's stores:
 
-- **Search** sits beside the asks, in each person's store with them. An agent searches its own person's
-  asks, and the inbox's search the caller's own store. A search of the asks shared with you is still to
-  be decided.
-- **Snooze and archive** belong to the person (above), kept in the store that holds the ask. Reading an
-  update is a final answer, so it closes the update for everyone, as answering a question does.
+- **Search** stays in each person's store, beside the asks it finds. An agent searches its own
+  person's asks, and the inbox's search the caller's own store. The workspace's store keeps no index
+  of the asks shared with you: searching across a workspace is later work, designed as a reader of
+  the asks queue (C12).
+- **Snooze and archive** belong to the person (above). Of their own asks, they are kept in their
+  store; of an ask someone else shares with them, in the workspace's store (`shared_marks`), beside
+  the pointers their shared list is scanned from, so leaving out what they archived stays inside a
+  page's bound (RV-3). Reading an update is a final answer, so it closes the update for everyone, as
+  answering a question does.
 - **Final answers** are listed in "Threads, turns and rounds", for audience's `permissionsOf`.
-- **Ids** are unique within the store that holds the ask, which is all a pointer needs, since it names
-  the owner.
+- **Ids** are unique within the store that holds the ask, so two people's asks can share one. Outside
+  its store an ask is named by its owner and id (`AskRef`, `askKey`): a pointer, the merge of two
+  stores' pages, a sharee's marks and the client's calls all use the pair (RV-1). An agent reaches
+  only its person's store, so it keeps bare ids.
 - **Both share revision 4,** and one revision ships them.
 
 ## Hosted and self-hosted

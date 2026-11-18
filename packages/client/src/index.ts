@@ -3,6 +3,7 @@ export type * from "@loopbacktools/contract/schema";
 // What a frontend sends with a reply.
 export type { Reply as ReplyBody } from "@loopbacktools/contract";
 export type {
+	AskRef,
 	Me,
 	NoteNode,
 	NoteState,
@@ -15,6 +16,7 @@ export type {
 export {
 	allows,
 	anchorProblem,
+	askKey,
 	cursorOf,
 	EVERYONE,
 	groupPrincipal,

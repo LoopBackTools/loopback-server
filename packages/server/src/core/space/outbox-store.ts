@@ -1,11 +1,12 @@
 import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
-import type { StoreName } from "./rpc.ts";
+import type { StoreName } from "./names.ts";
 
 /**
- * Persistence for whose store a person's store is: the workspace and the person, recorded on its
- * first call, in one row, so every later wake knows without being told. The workspace's store
- * records none. Storage failing is a defect.
+ * Persistence for whose store a store is, recorded on its first call by name, in one row, so every
+ * later wake knows without being told: the workspace and the person, for a person's store; the
+ * workspace alone, for the workspace's store, which is no one's, kept with an empty person. Storage
+ * failing is a defect.
  */
 export class IdentityStore extends Context.Service<
 	IdentityStore,
@@ -24,17 +25,92 @@ export class IdentityStore extends Context.Service<
 					SELECT space, person FROM identity LIMIT 1
 				`.pipe(
 					Effect.map((rows) =>
-						Option.map(Option.fromNullishOr(rows[0]), ({ space, person }) => ({ space, person })),
+						Option.map(Option.fromNullishOr(rows[0]), ({ space, person }): StoreName =>
+							person === "" ? { space } : { space, person },
+						),
 					),
 					Effect.orDie,
 				),
 				record: ({ space, person }) =>
-					person === undefined
-						? Effect.die(new Error("Only a person's store records whose it is."))
-						: sql`
-								INSERT INTO identity (space, person)
-								SELECT ${space}, ${person} WHERE NOT EXISTS (SELECT 1 FROM identity)
-							`.pipe(Effect.asVoid, Effect.orDie),
+					sql`
+						INSERT INTO identity (space, person)
+						SELECT ${space}, ${person ?? ""} WHERE NOT EXISTS (SELECT 1 FROM identity)
+					`.pipe(Effect.asVoid, Effect.orDie),
+			});
+		}),
+	);
+}
+
+/** One ask a person's store holds for its relay to send: at which version, and whom it dropped. */
+export interface RelayRow {
+	readonly askId: string;
+	readonly version: number;
+	readonly dropped: readonly string[];
+}
+
+/**
+ * Persistence for a store's relay to its workspace's store: one row for each ask whose change the
+ * people it is shared with must hear of, kept until the relay has sent it. Every store has one;
+ * only a person's store writes to it (`relayChange`). Storage failing is a defect.
+ */
+export class RelayStore extends Context.Service<
+	RelayStore,
+	{
+		/**
+		 * Queues the ask: one row for it, whatever it held, its version raised so a send of an older
+		 * one leaves it, and `dropped`, the principals it no longer reaches, merged into those it held.
+		 */
+		readonly enqueue: (askId: string, dropped: readonly string[]) => Effect.Effect<void>;
+		/** Up to `limit` of the asks queued, in order of their ids. */
+		readonly next: (limit: number) => Effect.Effect<readonly RelayRow[]>;
+		/** Forgets the ask's row, if it is still at the version sent: one queued since stays. */
+		readonly done: (askId: string, version: number) => Effect.Effect<void>;
+		/** Whether any ask is queued. */
+		readonly waiting: Effect.Effect<boolean>;
+	}
+>()("loopback/RelayStore") {
+	static readonly layer = Layer.effect(
+		RelayStore,
+		Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			return RelayStore.of({
+				// The principals travel as one JSON parameter, and are merged as a set, in order.
+				enqueue: (askId, dropped) =>
+					sql`
+						INSERT INTO relay (ask_id, version, dropped)
+						VALUES (${askId}, 1, ${JSON.stringify([...new Set(dropped)].toSorted())})
+						ON CONFLICT (ask_id) DO UPDATE SET
+							version = relay.version + 1,
+							dropped = (
+								SELECT json_group_array(value) FROM (
+									SELECT value FROM json_each(relay.dropped)
+									UNION SELECT value FROM json_each(excluded.dropped)
+									ORDER BY value
+								)
+							)
+					`.pipe(Effect.asVoid, Effect.orDie),
+				next: (limit) =>
+					sql<{ readonly askId: string; readonly version: number; readonly dropped: string }>`
+						SELECT ask_id AS askId, version, dropped FROM relay ORDER BY ask_id LIMIT ${limit}
+					`.pipe(
+						Effect.map((rows) =>
+							rows.map((row) => ({
+								askId: row.askId,
+								version: row.version,
+								dropped: JSON.parse(row.dropped) as readonly string[],
+							})),
+						),
+						Effect.orDie,
+					),
+				done: (askId, version) =>
+					sql`DELETE FROM relay WHERE ask_id = ${askId} AND version = ${version}`.pipe(
+						Effect.asVoid,
+						Effect.orDie,
+					),
+				waiting: sql`SELECT 1 FROM relay LIMIT 1`.pipe(
+					Effect.map((rows) => rows.length > 0),
+					Effect.orDie,
+				),
 			});
 		}),
 	);

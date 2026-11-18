@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { describe, expect } from "vitest";
 import {
 	allows,
+	askKey,
 	cursorOf,
 	mayManageGroups,
 	type Me,
@@ -184,4 +185,37 @@ describe("a list's cursor", () => {
 			undefined,
 			undefined,
 		]));
+});
+
+describe("an ask named outside its store", () => {
+	it("names an ask by its owner and id, and one from before audiences by its id", () => {
+		const keys = [
+			askKey({ id: "a", owner: "x" }),
+			askKey({ id: "a", owner: "y" }),
+			askKey({ id: "a" }),
+			askKey({ id: "a", owner: undefined }),
+		];
+		expect(new Set(keys).size).toBe(3);
+		expect(keys[2]).toBe(keys[3]);
+		// Pairs a key joined by `/` or `,`, or quoted without escaping, would run together: each names
+		// one ask, as an owner named "null" does apart from no owner.
+		const runTogether = [
+			[
+				{ id: "c", owner: "a/b" },
+				{ id: "b/c", owner: "a" },
+			],
+			[
+				{ id: "c", owner: "a,b" },
+				{ id: "b,c", owner: "a" },
+			],
+			[
+				{ id: "c", owner: 'a","b' },
+				{ id: 'b","c', owner: "a" },
+			],
+			[{ id: "a", owner: "null" }, { id: "a" }],
+		] as const;
+		for (const [one, other] of runTogether) {
+			expect(askKey(one), JSON.stringify([one, other])).not.toBe(askKey(other));
+		}
+	});
 });

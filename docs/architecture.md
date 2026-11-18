@@ -40,14 +40,16 @@ Two Durable Object classes hold asks, on one base class (`Store`, `src/core/spac
 migration record, one alarm and the same wait and inbox sockets. Each runs the whole schema and
 leaves empty the tables only the other uses.
 
-| Store                        | Named                             | Ref                 | Holds                                                                                                    |
-| ---------------------------- | --------------------------------- | ------------------- | -------------------------------------------------------------------------------------------------------- |
-| `Person` (`space/person.ts`) | `JSON.stringify([space, person])` | `p` + its object id | the asks that person's agents raise, their threads, uploads, waits and inbox sockets                     |
-| `Space` (`space/object.ts`)  | the space                         | its object id       | the workspace's asks from before people had stores of their own, and the registry of its people's stores |
+| Store                        | Named                             | Ref                 | Holds                                                                                                                                                           |
+| ---------------------------- | --------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Person` (`space/person.ts`) | `JSON.stringify([space, person])` | `p` + its object id | the asks that person's agents raise, their threads, uploads, waits and inbox sockets                                                                            |
+| `Space` (`space/object.ts`)  | the space                         | its object id       | the workspace's asks from before people had stores of their own, the registry of its people's stores, its groups, and the pointers to the asks its people share |
 
 Every ask in a person's store names that person as its `owner` and carries its `audience`, which is
 `UNSHARED` when it opens; an ask in the workspace's store names neither, and everyone in the
-workspace sees it. Ask ids are UUIDs, unique across the workspace.
+workspace sees it. Ask ids are eight characters, unique only within their store, so two people's
+asks can share one: outside its store an ask is named by its owner and id (`AskRef`, `askKey` in
+the contract), and every merge of two stores' asks keys them so.
 
 - **Refs.** Upload addresses, file keys (`spaces/<ref>/uploads/<uploadId>`) and event tickets
   (`<ref>.<secret>`) carry the store's ref, so nothing routes them by table. A ref, like the
@@ -61,7 +63,9 @@ workspace sees it. Ask ids are UUIDs, unique across the workspace.
   first call: it registers the person with the workspace's store (`register`, into its `people`
   table), then records its name in `identity`, which every later wake reads once. A call meant for
   another store is a defect, and runs nothing. A call by ref names no store, and reaches only a
-  store that knows whose it is.
+  store that knows whose it is. The workspace's store learns its own name the same way, from its
+  first call by name, and records it in `identity` with no person: its sockets, opened by ref, need
+  it to reach its people's stores. It takes calls by ref as well.
 - **The registry.** Erasing a workspace (`erase`) first marks its erasure as begun in the
   workspace's store (`beginErase`, a row in `erasure`), and from then on the store refuses to
   register anyone (`SpaceErasing`), so a person's store that would learn whose it is fails its call
@@ -73,19 +77,21 @@ workspace sees it. Ask ids are UUIDs, unique across the workspace.
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:
 
-| Call                                         | Store                                                                                                                        |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| every agent operation, its waits and uploads | the caller's own: an agent's actor is its person                                                                             |
-| `Snapshots_read`, `Asks_list`                | the caller's own and the workspace's, a page of each in parallel, merged (`mergeNewest`)                                     |
-| `Asks_read`, `Asks_reply`, `Files_read`      | by `owner` (`routeOf`): the caller's own id reaches their store; none, the workspace's; anyone else's, not yet reached (404) |
-| `EventTickets_issue`, the event socket       | by `feed`: `own`, the caller's own; `workspace`, the workspace's                                                             |
-| `Uploads_store`, a ticketed socket           | the store its address or ticket names by ref                                                                                 |
+| Call                                               | Store                                                                                                                                                                         |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| every agent operation, its waits and uploads       | the caller's own: an agent's actor is its person                                                                                                                              |
+| `Snapshots_read`, `Asks_list`                      | the caller's own and the workspace's, a page of each in parallel, merged (`mergeNewest`)                                                                                      |
+| `Asks_read`, `Asks_reply`, `Files_read`, the marks | by `owner` (`routeOf`): the caller's own id reaches their store; none, the workspace's; anyone else's, the workspace's store, which reaches that person's store as the caller |
+| `Asks_setAudience`                                 | the caller's own, its groups checked in the workspace's first                                                                                                                 |
+| `EventTickets_issue`, the event socket             | by `feed`: `own`, the caller's own; `workspace`, the workspace's                                                                                                              |
+| `Uploads_store`, a ticketed socket                 | the store its address or ticket names by ref                                                                                                                                  |
 
 A caller naming revision 3 or older sends no `owner`, and its single-ask calls reach its own store
-(`ownerFor`, `src/edge/upgrades.ts`). An inbox link to an ask names its owner,
-`/w/<space>/asks/<askId>?owner=<owner>`, and the client finds an ask's owner, and the owner of
-an ask that shows an image, from the asks it has read or heard, so `reply(id, …)` and
-`file(uploadId)` keep their shape; a link to an ask it hasn't loaded passes `owner`.
+(`ownerFor`, `src/edge/upgrades.ts`); its snapshot and `GET /asks` pages leave out every ask whose
+owner is someone else (`ownedFor`), as it could open none of them. An inbox link to an ask names
+its owner, `/w/<space>/asks/<askId>?owner=<owner>`. The client's calls on one ask take an `AskRef`,
+which an ask is, or a link's owner and id, and `file(uploadId, shownBy)` the ref of an ask that
+shows the upload: it keeps no map from id to owner, as ids collide across stores.
 
 ### Live updates
 
@@ -128,7 +134,7 @@ it the same way. From revision 4 a ticket without a feed is refused by the contr
   but examines at most four pages' rows (`AskStore.page`): past them it stops short, and its cursor
   is the last row it examined, so a page's cost never grows with how much its reader archived.
 - **The client merges the feeds** (`mergeInboxes`, `packages/client/src/inbox.ts`) into the one
-  `InboxState` the UI reads. Each feed is kept with `applyEvent`. Each ask shows once, the copy with
+  `InboxState` the UI reads. Each feed is kept with `applyEvent`. Each ask, by `askKey`, shows once, the copy with
   the later `updatedAt` (a feed's over a loaded page's on a tie), in `open` while open and `recent`
   once closed. The inbox is `live` once both feeds are, and `reconnecting` while either is. Each
   list carries on (`more`) from the newer of the feeds' cursors, where neither has loaded past, and
@@ -138,6 +144,61 @@ it the same way. From revision 4 a ticket without a feed is refused by the contr
   point waits for the page that holds it, so a list never skips what lies between. A feed's
   snapshot lets go of the loaded pages, and a page that no longer carries on from where its list
   does is let go when it lands.
+
+## An ask's audience
+
+The asker shares an ask by setting its audience (`PUT /asks/{id}/audience`, `Asks_setAudience`):
+the whole workspace, some of its groups, or no one, and whether those it reaches may give a final
+answer (`canDecide`) as well as ask back. Only the person does, with their own credential, and only
+on their own ask: the core checks the groups with the workspace's store (`unknownGroups`, 422
+`audience.unknown_group`), then sets it in the asker's store (`setAudience`, `space/audience.ts`),
+which keeps each group once, in order, and tells the asker's own inboxes. Who may do what with it
+is `permissionsOf`, in the contract, and the asker's store is the truth: every read of it there,
+by anyone, is held to it.
+
+- **Pointers.** The workspace's store lists a shared ask from `shared`: one pointer for each
+  principal it reaches (`w`, `g:<group>`; never `u:<owner>`, whose own feed has it), keyed
+  `(principal, state, at, ask_id, owner)`: `state` 0 at when it opened while open, 1 at when it
+  closed once closed, and the owner beside the id, as ids are unique only within a store. Setting a
+  pointer moves the open one to where the ask closed, or keeps one where there was none
+  (`SharedStore.set`); `can_decide` is written only when it changed. Removing a group drops its
+  pointers in one statement before the group goes.
+- **The relay.** A person's store writes a `relay` row in the transaction of each change to a
+  shared ask, or one that stopped reaching someone: setting its audience, a reply, the agent's move
+  (`update`, a plan's next round) and a close (`close_ask`, and the hooks job's expiry); and after a
+  change in whether an agent waits on it, which no transaction writes (RV-8). One row per ask: each
+  change raises its version and merges the principals it dropped. Once the change commits the relay
+  job (`relayJob`, `space/relay.ts`) is due: it reads up to fifty rows in ask-id order, reads each
+  ask as it then stands, and sends the head of them that fits a batch (`firstBatch`: the first
+  always, then up to fifty asks and 1 MiB of JSON) to the workspace's store (`applyShares`). An ask
+  past 1 MiB, its thread holding every version it replaced, goes by its head alone (`ask: null`):
+  its pointers move, and its people see it on their next page. Each row is deleted only at the
+  version sent. A batch not taken stays, and is sent again 10 s on, doubling to five minutes. There
+  `applyShares` sets each current principal's pointer and drops each dropped principal the ask no
+  longer reaches, so a share undone and done again before the relay ran keeps its pointer. Once the
+  workspace's erasure has begun it refuses (`SpaceErasing`), and the relay keeps its rows. The relay
+  is not the ask-events port: it runs in self-host too.
+- **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
+  sockets' first frame) merges its old asks, leaving out those the reader archived, with one scan of
+  `shared` per principal the reader holds beyond themselves: the workspace, and each group the
+  store finds them in on every call. Each scan leaves out the reader's own asks and, on the closed
+  list, those they archived, and examines at most four pages' rows (`SCAN_PAGES`), as a person's
+  store's page does, so a page's cost is about a page per principal, never what was archived.
+  `mergeNewest` merges them by position, each ask once by `askKey`. Then each owner's asks it names
+  are read from that owner's store as the reader (`findMany`), all owners at once: a stale pointer,
+  which the owner no longer shows them, is left out, and the page keeps the merge's cursor, so it may
+  come back short. The core merges that page with the reader's own store's, by `askKey`.
+- **One shared ask.** A sharee reads, replies to and reads the files of another person's ask through
+  the workspace's store (`readTheirs`, `replyTheirs`, `fileTheirs`), which calls the owner's store
+  as them, holding the groups it found; the owner's store applies the audience. A reply is never
+  retried, a read is. The file is read from under the owner's store's ref.
+- **A sharee's marks** on another person's ask, their snooze and archive, live in the workspace's
+  store (`shared_marks`, by person, owner and id), beside the pointers the page scans, so leaving
+  out what they archived is a probe there and never a call to the owner (RV-3). `markShared` reads
+  the ask from its owner first (one they may not see is no ask; a snooze needs it open, an archive
+  closed), tells the reader's workspace sockets once their marks changed, and refuses once the
+  erasure has begun. Marks on a person's own asks stay in their store, and everyone's marks on the
+  workspace's old asks in its `marks`.
 
 ## The ports
 
@@ -220,14 +281,16 @@ for the person's own credential alone, `as: "person"`:
 - replying to an ask, `POST /api/v1/asks/{id}/reply`;
 - snoozing and waking it, `POST` and `DELETE /api/v1/asks/{id}/snooze`;
 - archiving and unarchiving it, `POST` and `DELETE /api/v1/asks/{id}/archive`;
+- sharing it, `PUT /api/v1/asks/{id}/audience`;
 - making, renaming, filling and removing a group, `POST /api/v1/groups`, `PUT` and `DELETE
   /api/v1/groups/{id}`, and `PUT /api/v1/groups/{id}/members`: who is in a group decides who sees
   an ask shared with it.
 
 An agent's credential is refused them with 403 `reply.not_a_person`, before the core hears of the
 call, with a message that names what it may not do (`asPerson`): "Only the person can answer an
-ask: this credential is an agent's." for an ask, and "Only the person can change groups: this
-credential is an agent's." for a group. Everything else serves either: the snapshot, the asks and
+ask: this credential is an agent's." for an ask, "Only the person can share an ask: this credential
+is an agent's." for sharing one, and "Only the person can change groups: this credential is an
+agent's." for a group. Everything else serves either: the snapshot, the asks and
 a read of one, `whoami`, event tickets, files, the groups and the people a group can hold, and
 every agent tool, over MCP and `/api/v1/agent/*`. The core never sees `as`: the edge decides it.
 Who may manage groups at all is the core's to say, by the caller's role: only the workspace's

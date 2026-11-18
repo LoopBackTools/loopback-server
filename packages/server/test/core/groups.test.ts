@@ -11,7 +11,7 @@ import { type CallEnvelope, spaceClient } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { spaceClientFor, workspaceStub } from "./stores.ts";
+import { drain, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
 
 /**
  * A workspace's groups live in its store: its owners and admins make, rename, fill and remove them,
@@ -436,5 +436,41 @@ describe("a workspace's groups", () => {
 		// A group he is in already adds no one, so it is set.
 		if (ofHis === undefined) throw new Error("No group of his.");
 		expect((await fill(owner, ofHis, ["ada", "bo"])).members).toEqual(["ada", "bo"]);
+	});
+
+	it("drops a removed group's pointers", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const group = await made(ada, "Backend");
+		await fill(ada, group.id, ["bo"]);
+		const asked = await core().askQuestion(ada, {
+			questions: [{ question: "Seen by the backend?" }],
+			project: "groups",
+		});
+		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		const audience = { workspace: false, groups: [group.id], canDecide: false };
+		expect((await core().Asks_setAudience(ada, { id: asked.askId, ...audience })).status).toBe(200);
+		await drain(personStub(space, "ada"), "relay");
+		const pointers = () =>
+			runInDurableObject(workspaceStub(space), (_object, state) =>
+				state.storage.sql
+					.exec<{ principal: string }>("SELECT principal FROM shared")
+					.toArray()
+					.map((row) => row.principal),
+			);
+		const listedFor = async () => {
+			const page = await core().Asks_list(bo, { open: true });
+			if (page.status !== 200) throw new Error(JSON.stringify(page.body));
+			return page.body.items.map((ask) => ask.id);
+		};
+		expect(await pointers()).toEqual([`g:${group.id}`]);
+		expect(await listedFor()).toEqual([asked.askId]);
+		expect((await core().Groups_remove(ada, { id: group.id })).status).toBe(204);
+		expect(await pointers()).toEqual([]);
+		expect(await listedFor()).toEqual([]);
+		// The ask still names the group it was shared with, which no one is in now.
+		const read = await core().Asks_read(ada, { id: asked.askId, owner: "ada" });
+		expect(read).toMatchObject({ status: 200, body: { audience } });
 	});
 });

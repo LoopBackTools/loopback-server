@@ -1,0 +1,310 @@
+import {
+	type Actor,
+	type Ask,
+	askKey,
+	askPosition,
+	type Audience,
+	EVERYONE,
+	groupPrincipal,
+	personPrincipal,
+	type Position,
+	principalsOf,
+	type Reply,
+} from "@loopbacktools/contract";
+import { Effect } from "effect";
+import { closedBy, marked, type Marks } from "../domain/ask.ts";
+import { AskClosed, AskOpen, SnoozeInvalid, SpaceErasing } from "../domain/errors.ts";
+import { type List, mergeNewest, type Paged } from "../domain/pages.ts";
+import { marksFor, Reader, StoreOwner } from "../domain/reader.ts";
+import { announce, findAsk, markedFor, now, view } from "./asks.ts";
+import { PeopleStore } from "./groups-store.ts";
+import { page } from "./operations.ts";
+import { relayChange, relayDue } from "./relay.ts";
+import { Host, Owners, type RelayedAsk } from "./services.ts";
+import { type Pointer, SharedMarkStore, SharedStore } from "./shared-store.ts";
+import { AskStore } from "./store.ts";
+
+/**
+ * An ask's audience: who its asker shares it with beyond themselves, and how the people it reaches
+ * find it. The asker sets it in their own store, which relays each shared ask to the workspace's
+ * store; there a pointer for each principal it reaches lists it, and the asker's store, fetched
+ * from as the reader, says whether they may see it. A sharee reads it, replies to it, reads its
+ * files and keeps their own snooze and archive of it through the workspace's store. See
+ * docs/architecture.md, "An ask's audience".
+ */
+
+/**
+ * Sets who one of the store's person's asks is shared with, keeping each group once, in order, and
+ * queues its relay with the principals it no longer reaches, in one transaction; then has the relay
+ * send it, tells the person's own inboxes, and answers it as they read it. Only the store's person
+ * shares (`ownerOnly`), so it is never anyone else's ask; `by` is them, and must be the call's
+ * reader. The groups are the core's to check before it calls.
+ */
+export const setAudience = Effect.fn("Space.setAudience")(function* (
+	askId: string,
+	audience: Audience,
+	by: Actor,
+) {
+	yield* marksFor(by.id);
+	const store = yield* AskStore;
+	const { person } = yield* StoreOwner;
+	const kept: Audience = {
+		workspace: audience.workspace,
+		groups: [...new Set(audience.groups)].toSorted(),
+		canDecide: audience.canDecide,
+	};
+	const record = yield* store.transaction(
+		Effect.gen(function* () {
+			const found = yield* findAsk(askId);
+			const reached = new Set(principalsOf({ owner: person, audience: kept }));
+			const dropped = principalsOf({ owner: person, audience: found.audience }).filter(
+				(principal) => !reached.has(principal),
+			);
+			yield* store.setAudience(found.id, kept);
+			const shared = { ...found, audience: kept };
+			yield* relayChange(shared, dropped);
+			return shared;
+		}),
+	);
+	yield* relayDue;
+	const ask = yield* view(record);
+	yield* announce("ask.updated", ask);
+	return yield* markedFor(ask, by.id);
+});
+
+/**
+ * Moves the pointers of the person's asks named, each to where it now stands, as its store relayed
+ * it: one for each principal it reaches, its owner's own aside, whose own feed has it; and none for
+ * each it was dropped from that it no longer reaches, as a share undone and done again before the
+ * relay ran must keep its pointer. Only the person's own store relays their asks, as them. Refused
+ * as `SpaceErasing` once the workspace's erasure has begun, writing nothing.
+ */
+export const applyShares = Effect.fn("Space.applyShares")(function* (
+	person: string,
+	asks: readonly RelayedAsk[],
+) {
+	const reader = yield* Reader;
+	if (reader.id !== person) {
+		return yield* Effect.die(
+			new Error(
+				`Only a person's own store relays their asks: ${JSON.stringify(reader.id)} relayed ${JSON.stringify(person)}'s.`,
+			),
+		);
+	}
+	if (yield* (yield* PeopleStore).erasing) return yield* new SpaceErasing();
+	const shared = yield* SharedStore;
+	for (const { head, dropped } of asks) {
+		if (head.owner !== person) {
+			return yield* Effect.die(
+				new Error(`${JSON.stringify(person)} relayed an ask of ${JSON.stringify(head.owner)}'s.`),
+			);
+		}
+		const createdAt = Date.parse(head.createdAt);
+		const closedAt = head.closedAt === null ? null : Date.parse(head.closedAt);
+		const own = personPrincipal(head.owner);
+		const reached = principalsOf({ owner: head.owner, audience: head.audience }).filter(
+			(principal) => principal !== own,
+		);
+		for (const principal of reached) {
+			yield* shared.set({
+				principal,
+				askId: head.id,
+				owner: head.owner,
+				createdAt,
+				closedAt,
+				canDecide: head.audience.canDecide,
+			});
+		}
+		for (const principal of new Set(dropped)) {
+			if (principal === own || reached.includes(principal)) continue;
+			yield* shared.drop(principal, head.id, head.owner, createdAt, closedAt);
+		}
+	}
+	return null;
+});
+
+/** The ask as the person `reader` names reads it, with their marks on it from `shared_marks`. */
+const theirMarks = Effect.fnUntraced(function* (ask: Ask, owner: string, reader: string) {
+	const ref = { id: ask.id, owner: ask.owner ?? owner };
+	const marks = yield* (yield* SharedMarkStore).of(reader, [ref]);
+	return marked(ask, marks.get(askKey(ref)));
+});
+
+/**
+ * Another person's ask, read from their store as the call's reader, whose groups it holds: one they
+ * may not see is no ask. It carries the reader's own marks. Safe to run twice.
+ */
+export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string, askId: string) {
+	const reader = yield* Reader;
+	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
+	return yield* theirMarks(ask, owner, reader.id);
+});
+
+/**
+ * The call's reader replies to another person's ask in its owner's store, which holds the reply to
+ * the ask's audience (`allows`) and to whose turn it is. `by` is the reader. It answers the ask
+ * with the reader's own marks. Not safe to run twice, as no reply is.
+ */
+export const replyTheirs = Effect.fn("Space.replyTheirs")(function* (
+	owner: string,
+	askId: string,
+	answer: Reply,
+	by: Actor,
+) {
+	yield* marksFor(by.id);
+	const reader = yield* Reader;
+	const ask = yield* (yield* Owners).of(owner, reader).reply(askId, answer, by);
+	return yield* theirMarks(ask, owner, reader.id);
+});
+
+/**
+ * An upload in another person's store, for the call's reader: its type and size, if they may see an
+ * ask there that shows it. The core reads its file under the owner's store's ref. Safe to run
+ * twice.
+ */
+export const fileTheirs = Effect.fn("Space.fileTheirs")(function* (
+	owner: string,
+	uploadId: string,
+) {
+	const reader = yield* Reader;
+	return yield* (yield* Owners).of(owner, reader).findUpload(uploadId);
+});
+
+/** A reader's snooze or archive of an ask in another person's store, as the owner shows it. */
+export type Mark = { readonly snooze: string } | "wake" | "archive" | "unarchive";
+
+/**
+ * The call's reader snoozes, wakes, archives or unarchives an ask in another person's store, for
+ * themselves alone: kept in the workspace's store (`shared_marks`), beside the pointers its pages
+ * scan, so a page leaves out what they archived without asking the owner. The ask is read from its
+ * owner as the reader first: one they may not see is no ask, a snooze needs it open and an archive
+ * closed. Their workspace sockets hear it once their marks changed. It answers the ask as they read
+ * it. Refused as `SpaceErasing` once the workspace's erasure has begun, writing nothing. Safe to
+ * run twice, as a person's own marks are.
+ */
+export const markShared = Effect.fn("Space.markShared")(function* (
+	owner: string,
+	askId: string,
+	mark: Mark,
+) {
+	if (yield* (yield* PeopleStore).erasing) return yield* new SpaceErasing();
+	const reader = yield* Reader;
+	const marks = yield* SharedMarkStore;
+	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
+	const ref = { id: ask.id, owner: ask.owner ?? owner };
+	const at = yield* now;
+	let changed: boolean;
+	if (mark === "wake") changed = yield* marks.wake(reader.id, ref);
+	else if (mark === "unarchive") changed = yield* marks.unarchive(reader.id, ref);
+	else if (mark === "archive") {
+		if (ask.status !== "closed") return yield* new AskOpen({ askId: ask.id });
+		changed = yield* marks.archive(reader.id, ref, at);
+	} else {
+		if (ask.status === "closed") {
+			return yield* new AskClosed({
+				askId: ask.id,
+				kind: ask.kind,
+				closedBy: closedBy(ask.thread),
+			});
+		}
+		const wakes = Date.parse(mark.snooze);
+		if (Number.isNaN(wakes) || wakes <= Date.parse(at)) {
+			return yield* new SnoozeInvalid({ reason: "Snooze it until a time in the future." });
+		}
+		changed = yield* marks.snooze(reader.id, ref, new Date(wakes).toISOString());
+	}
+	const shown = yield* theirMarks(ask, owner, reader.id);
+	if (changed) yield* (yield* Host).tell(reader.id, { type: "ask.updated", ask: shown });
+	return shown;
+});
+
+/** One item of the workspace's page as it is merged: an old ask of its own, or a pointer. */
+type Listed =
+	| { readonly position: Position; readonly key: string; readonly ask: Ask }
+	| { readonly position: Position; readonly key: string; readonly pointer: Pointer };
+
+/**
+ * The workspace's page of a list for its reader: its own old asks, from before people had stores
+ * of their own, and the asks shared with the reader, merged newest first. The old asks are the
+ * store's page (`page`), leaving out those the reader archived. The shared asks are one scan of the
+ * pointers for each principal the reader holds beyond themselves, the workspace and each of their
+ * groups, each a page within RB-I1's bound, leaving out the reader's own asks, which their own feed
+ * has, and, on the closed list, those they archived. The merge keeps each ask once (`askKey`). Then
+ * each owner's asks it names are read from that owner's store, all owners at once, as the reader:
+ * one a stale pointer names, which the owner no longer shows them or which has moved on from this
+ * list, is left out, and the page keeps the merge's cursor, so it may come back short (RV-14).
+ * Each shared ask carries the reader's own marks, when the call names them.
+ */
+export const sharedPage = Effect.fn("Space.sharedPage")(function* (
+	list: List,
+	before: Position | null,
+	limit: number,
+	reader?: string,
+) {
+	const me = yield* Reader;
+	const person = yield* marksFor(reader);
+	const old = yield* page(list, before, limit, reader);
+	const pointers = yield* SharedStore;
+	const scans = yield* Effect.forEach([EVERYONE, ...me.groups.map(groupPrincipal)], (principal) =>
+		pointers.scan(principal, list, before, limit, me.id),
+	);
+	const sources: Paged<Listed>[] = [
+		{
+			...old,
+			items: old.items.map((ask) => ({
+				position: askPosition(ask, list),
+				key: askKey(ask),
+				ask,
+			})),
+		},
+		...scans.map((scanned) => ({
+			...scanned,
+			items: scanned.items.map((pointer) => ({
+				position: { at: pointer.at, id: pointer.askId },
+				key: askKey({ id: pointer.askId, owner: pointer.owner }),
+				pointer,
+			})),
+		})),
+	];
+	const merged = mergeNewest(
+		sources,
+		(item) => item.position,
+		(item) => item.key,
+		limit,
+	);
+	const byOwner = new Map<string, string[]>();
+	for (const item of merged.items) {
+		if (!("pointer" in item)) continue;
+		const ids = byOwner.get(item.pointer.owner);
+		if (ids === undefined) byOwner.set(item.pointer.owner, [item.pointer.askId]);
+		else ids.push(item.pointer.askId);
+	}
+	const owners = yield* Owners;
+	const fetched = yield* Effect.forEach(
+		[...byOwner],
+		([owner, ids]) => owners.of(owner, me).findMany(ids),
+		{ concurrency: "unbounded" },
+	);
+	const found = new Map(fetched.flat().map((ask) => [askKey(ask), ask]));
+	const marks =
+		person === undefined
+			? new Map<string, Marks>()
+			: yield* (yield* SharedMarkStore).of(
+					person,
+					merged.items.flatMap((item) =>
+						"pointer" in item ? [{ id: item.pointer.askId, owner: item.pointer.owner }] : [],
+					),
+				);
+	const items = merged.items.flatMap((item) => {
+		if ("ask" in item) return [item.ask];
+		const ask = found.get(item.key);
+		if (ask === undefined || (ask.status === "closed") !== (list === "recent")) return [];
+		return [marked(ask, marks.get(item.key))];
+	});
+	const shown: Paged<Ask> = {
+		items,
+		more: merged.next !== null,
+		...(merged.next === null ? {} : { stoppedAt: merged.next }),
+	};
+	return shown;
+});
