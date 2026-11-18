@@ -603,6 +603,7 @@ describe("searching", () => {
 		expect(await listing({ open: false })).toBeLessThanOrEqual(30);
 		expect(await listing({ open: true })).toBeLessThanOrEqual(30);
 		expect(await listing({ project: "loopback" })).toBeLessThanOrEqual(30);
+		// Two hundred asks opened and 190 replied to, each a call into the store: 4 s in a full run.
 	}, 20_000);
 
 	it("holds to its limit, ten when not given", async () => {

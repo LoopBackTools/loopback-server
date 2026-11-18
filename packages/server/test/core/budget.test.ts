@@ -215,18 +215,19 @@ describe("what following writes", () => {
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
 		const start = Date.now();
-		let writes = 0;
 		let working = 0;
-		await atTime(start, async () => {
-			for (let poll = 0; poll < 35; poll += 1) {
-				vi.setSystemTime(start + poll * 2_000);
-				const { lines } = await rowsDuring(fresh.stub, async () => {
+		// Metered once over every poll, so each poll is the one call into the store it makes: three
+		// each, metering each apart, ran past five seconds on a loaded machine.
+		const { lines } = await rowsDuring(fresh.stub, () =>
+			atTime(start, async () => {
+				for (let poll = 0; poll < 35; poll += 1) {
+					vi.setSystemTime(start + poll * 2_000);
 					const state = await Effect.runPromise(fresh.space.followTask(ask.id, 0, POLL_INTERVALS));
 					if (state.status === "working") working += 1;
-				});
-				writes += lines.filter((line) => /UPDATE asks SET followed_until/.test(line.sql)).length;
-			}
-		});
+				}
+			}),
+		);
+		const writes = lines.filter((line) => /UPDATE asks SET followed_until/.test(line.sql)).length;
 		// The polls ran, and were seen to follow the ask.
 		expect(working).toBe(35);
 		expect(writes).toBeGreaterThan(0);

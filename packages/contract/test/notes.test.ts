@@ -169,10 +169,12 @@ describe("foldNotes", () => {
 });
 
 describe("verdictProblem", () => {
-	it("checks a verdict of many quoted notes on a block as large as an ask under 200 ms", () => {
-		// 256 KiB of unclosed emphasis, read once for every note on it, not once per note.
+	it("checks a verdict of many quoted notes on a block as large as an ask under a second", () => {
+		// 256 KiB of unclosed emphasis, read once for every note on it, not once per note. Read once,
+		// the verdict takes about 80 ms, and well under a second on a machine loaded past its cores;
+		// read once per note, it took 2.7 s.
 		const block = { type: "markdown", text: `${"**a ".repeat(65_000)}the end` } as const;
-		const notes: NewNote[] = Array.from({ length: 100 }, (_, index) => ({
+		const notes: NewNote[] = Array.from({ length: 200 }, (_, index) => ({
 			on: { block: 1, quote: index % 2 === 0 ? "a a a" : "a the end" },
 			text: "this",
 		}));
@@ -180,6 +182,6 @@ describe("verdictProblem", () => {
 		expect(
 			verdictProblem([block], foldNotes([]), { outcome: "changes_requested", version: 1, notes }),
 		).toBeNull();
-		expect(performance.now() - start).toBeLessThan(200);
+		expect(performance.now() - start).toBeLessThan(1_000);
 	}, 60_000);
 });

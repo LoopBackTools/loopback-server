@@ -203,11 +203,20 @@ const departuresIn = (logged: MockInstance<typeof console.log>, askId: string): 
 		.map((line) => String(line.message))
 		.filter((message) => message.includes(`The caller left ask ${askId}`));
 
+/**
+ * How long a retry's deployment waits at most. A retry takes the reply on its wait's first look,
+ * which a loaded machine has taken over a second to reach; a retry that opened a second ask instead
+ * waits this out and says so, inside its test's timeout (`RETRY_TEST_MS`).
+ */
+const RETRY_WAIT_MS = 5_000;
+
+/** A test whose agent retries: room for a retry that wrongly waits out `RETRY_WAIT_MS`. */
+const RETRY_TEST_MS = 20_000;
+
 /** The retry of `question` hears `said`, and the space holds the one ask `askId` for it. */
 const retryHears = async (ask: Surface, question: string, askId: string, said: string) => {
-	// On a deployment that waits a second at most, so a retry that opened a second ask says so.
 	const again = await ask(
-		deploy({ budgets: () => budgetsFor("free", { waitMs: 1_000, keepAliveMs: 1_000 }) }),
+		deploy({ budgets: () => budgetsFor("free", { waitMs: RETRY_WAIT_MS, keepAliveMs: 1_000 }) }),
 		question,
 	);
 	expect(again).toBe(said);
@@ -223,152 +232,168 @@ describe.each<[string, Surface]>([
 	["over MCP, 2025 era", overMcp("legacy")],
 	["over MCP, 2026-07-28", overMcp("modern")],
 ])("an agent that leaves mid-wait, %s", (_surface, ask) => {
-	it("is seen gone by its wait as soon as its request's signal aborts, and a reply that lands once the wait ended is kept for its retry", async () => {
-		const { edge, waits } = watching();
-		const question = `Still there? ${crypto.randomUUID()}`;
-		const leaving = new AbortController();
-		const logged = vi.spyOn(console, "log");
-		const first = ask(edge, question, leaving.signal);
-		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
-		);
-		const [wait] = waits;
-		if (wait === undefined) throw new Error("The edge handed the core no wait.");
-		const named: AskNamed = { askId: open.id, kind: "question" };
-		await expect(wait.progress(100)).resolves.toBeUndefined();
-		await expect(Promise.resolve().then(() => wait.opened?.(named))).resolves.toBeUndefined();
+	it(
+		"is seen gone by its wait as soon as its request's signal aborts, and a reply that lands once the wait ended is kept for its retry",
+		async () => {
+			const { edge, waits } = watching();
+			const question = `Still there? ${crypto.randomUUID()}`;
+			const leaving = new AbortController();
+			const logged = vi.spyOn(console, "log");
+			const first = ask(edge, question, leaving.signal);
+			const open = await opened(
+				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
+			);
+			const [wait] = waits;
+			if (wait === undefined) throw new Error("The edge handed the core no wait.");
+			const named: AskNamed = { askId: open.id, kind: "question" };
+			await expect(wait.progress(100)).resolves.toBeUndefined();
+			await expect(Promise.resolve().then(() => wait.opened?.(named))).resolves.toBeUndefined();
 
-		leaving.abort();
-		await expect(wait.progress(101)).rejects.toBeInstanceOf(CallerGone);
-		await expect(Promise.resolve().then(() => wait.opened?.(named))).rejects.toBeInstanceOf(
-			CallerGone,
-		);
-		// The core's next lap finds the caller gone too, and the wait ends. Over MCP the SDK has already
-		// closed the call's stream, so the call answering says nothing of the wait: the core's note does.
-		expect((await first) ?? null).toBeNull();
-		await until(() => departuresIn(logged, open.id).length === 1, "noted the caller left");
-		// The person replies with no one waiting, however many laps later: it waits for the retry.
-		await reply(open.id, {
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: [], text: "Once you had gone." }],
-		});
-		await retryHears(ask, question, open.id, "Once you had gone.");
-		const left = departuresIn(logged, open.id);
-		logged.mockRestore();
-		expect(left).toEqual([
-			expect.stringMatching(/while it waited: The caller has gone: its request's signal aborted/),
-		]);
-	});
+			leaving.abort();
+			await expect(wait.progress(101)).rejects.toBeInstanceOf(CallerGone);
+			await expect(Promise.resolve().then(() => wait.opened?.(named))).rejects.toBeInstanceOf(
+				CallerGone,
+			);
+			// The core's next lap finds the caller gone too, and the wait ends. Over MCP the SDK has already
+			// closed the call's stream, so the call answering says nothing of the wait: the core's note does.
+			expect((await first) ?? null).toBeNull();
+			await until(() => departuresIn(logged, open.id).length === 1, "noted the caller left");
+			// The person replies with no one waiting, however many laps later: it waits for the retry.
+			await reply(open.id, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "Once you had gone." }],
+			});
+			await retryHears(ask, question, open.id, "Once you had gone.");
+			const left = departuresIn(logged, open.id);
+			logged.mockRestore();
+			expect(left).toEqual([
+				expect.stringMatching(/while it waited: The caller has gone: its request's signal aborted/),
+			]);
+		},
+		RETRY_TEST_MS,
+	);
 
-	it("leaves a reply that lands after it left for its retry, which rejoins the one ask and gets it", async () => {
-		const { edge, laps } = watching(LONG_LAPS);
-		const question = `Gone, then answered? ${crypto.randomUUID()}`;
-		const leaving = new AbortController();
-		const logged = vi.spyOn(console, "log");
-		const first = ask(edge, question, leaving.signal);
-		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
-		);
-		// The wait has told its first lap, and its next is half a minute off.
-		await until(() => laps.length === 1, "told the caller the first lap");
-		// The client leaves. Nothing breaks the core's callbacks into this request: only the signal says.
-		leaving.abort();
-		// So it is the core's check as it hands the reply over that finds the caller gone.
-		await reply(open.id, {
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: [], text: "After you left." }],
-		});
-		// The first call never gets the reply: over HTTP it answers none yet, and over MCP the SDK has
-		// closed the stream of a request whose signal aborted, so it answers nothing.
-		expect((await first) ?? null).toBeNull();
-		await retryHears(ask, question, open.id, "After you left.");
-		// The core notes it, naming the request's signal as what said the caller had gone.
-		const left = departuresIn(logged, open.id);
-		logged.mockRestore();
-		expect(left).toEqual([
-			expect.stringMatching(
-				/at lap 1, as its reply was about to be handed over: The caller has gone: its request's signal aborted/,
-			),
-		]);
-	});
+	it(
+		"leaves a reply that lands after it left for its retry, which rejoins the one ask and gets it",
+		async () => {
+			const { edge, laps } = watching(LONG_LAPS);
+			const question = `Gone, then answered? ${crypto.randomUUID()}`;
+			const leaving = new AbortController();
+			const logged = vi.spyOn(console, "log");
+			const first = ask(edge, question, leaving.signal);
+			const open = await opened(
+				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
+			);
+			// The wait has told its first lap, and its next is half a minute off.
+			await until(() => laps.length === 1, "told the caller the first lap");
+			// The client leaves. Nothing breaks the core's callbacks into this request: only the signal says.
+			leaving.abort();
+			// So it is the core's check as it hands the reply over that finds the caller gone.
+			await reply(open.id, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "After you left." }],
+			});
+			// The first call never gets the reply: over HTTP it answers none yet, and over MCP the SDK has
+			// closed the stream of a request whose signal aborted, so it answers nothing.
+			expect((await first) ?? null).toBeNull();
+			await retryHears(ask, question, open.id, "After you left.");
+			// The core notes it, naming the request's signal as what said the caller had gone.
+			const left = departuresIn(logged, open.id);
+			logged.mockRestore();
+			expect(left).toEqual([
+				expect.stringMatching(
+					/at lap 1, as its reply was about to be handed over: The caller has gone: its request's signal aborted/,
+				),
+			]);
+		},
+		RETRY_TEST_MS,
+	);
 });
 
 describe.each<Era>(["legacy", "modern"])("an agent over MCP (%s era)", (era) => {
-	it("whose response stream is cancelled while its request's signal stays quiet leaves the reply for its retry", async () => {
-		// A runtime stops streaming to a client that has gone by cancelling the response's body, which
-		// leaves the request's signal alone: the SDK ends the call, and the edge hears it.
-		const { edge, laps } = watching(LONG_LAPS);
-		const question = `Stream gone, then answered? ${crypto.randomUUID()}`;
-		const logged = vi.spyOn(console, "log");
-		const ctx = createExecutionContext();
-		const request = mcpRequest(era, question);
-		const response = await edge.fetch(request, env, ctx);
-		const body = response.body;
-		if (body === null) throw new Error("The call answered with no stream.");
-		const reader = body.getReader();
-		const reading = reader.read();
-		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
-		);
-		// The wait has told its first lap, and its next is half a minute off.
-		await until(() => laps.length === 1, "told the caller the first lap");
-		await reader.cancel();
-		await reading;
-		expect(request.signal.aborted).toBe(false);
-		await reply(open.id, {
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: [], text: "After the stream went." }],
-		});
-		await waitOnExecutionContext(ctx);
-		await retryHears(overMcp(era), question, open.id, "After the stream went.");
-		// The core notes it, naming the SDK's end of the call as what said the caller had gone.
-		const left = departuresIn(logged, open.id);
-		logged.mockRestore();
-		expect(left).toEqual([
-			expect.stringMatching(
-				/at lap 1, as its reply was about to be handed over: The caller has gone: the MCP SDK ended its call/,
-			),
-		]);
-	});
+	it(
+		"whose response stream is cancelled while its request's signal stays quiet leaves the reply for its retry",
+		async () => {
+			// A runtime stops streaming to a client that has gone by cancelling the response's body, which
+			// leaves the request's signal alone: the SDK ends the call, and the edge hears it.
+			const { edge, laps } = watching(LONG_LAPS);
+			const question = `Stream gone, then answered? ${crypto.randomUUID()}`;
+			const logged = vi.spyOn(console, "log");
+			const ctx = createExecutionContext();
+			const request = mcpRequest(era, question);
+			const response = await edge.fetch(request, env, ctx);
+			const body = response.body;
+			if (body === null) throw new Error("The call answered with no stream.");
+			const reader = body.getReader();
+			const reading = reader.read();
+			const open = await opened(
+				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
+			);
+			// The wait has told its first lap, and its next is half a minute off.
+			await until(() => laps.length === 1, "told the caller the first lap");
+			await reader.cancel();
+			await reading;
+			expect(request.signal.aborted).toBe(false);
+			await reply(open.id, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "After the stream went." }],
+			});
+			await waitOnExecutionContext(ctx);
+			await retryHears(overMcp(era), question, open.id, "After the stream went.");
+			// The core notes it, naming the SDK's end of the call as what said the caller had gone.
+			const left = departuresIn(logged, open.id);
+			logged.mockRestore();
+			expect(left).toEqual([
+				expect.stringMatching(
+					/at lap 1, as its reply was about to be handed over: The caller has gone: the MCP SDK ended its call/,
+				),
+			]);
+		},
+		RETRY_TEST_MS,
+	);
 });
 
 describe("an agent over MCP's 2025 era", () => {
-	it("is seen gone when it left before the SDK was handed its request, whose own signal never hears", async () => {
-		// The SDK's 2025-era server listens for its request's abort only once it has built the server
-		// and connected it, so a client gone by then never aborts the signal the SDK gives the call.
-		const leaving = new AbortController();
-		const edge = deploy({
-			admit: () => async () => {
-				leaving.abort();
-				return undefined;
-			},
-		});
-		const question = `Gone before the SDK knew? ${crypto.randomUUID()}`;
-		const logged = vi.spyOn(console, "log");
-		const first = overMcp("legacy")(edge, question, leaving.signal);
-		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
-		);
-		await pause(100);
-		await reply(open.id, {
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: [], text: "After you left." }],
-		});
-		expect((await first) ?? null).toBeNull();
-		await retryHears(overMcp("legacy"), question, open.id, "After you left.");
-		// The first lap found it gone, from the request's signal: the SDK's never aborted.
-		const left = departuresIn(logged, open.id);
-		logged.mockRestore();
-		expect(left).toEqual([
-			expect.stringMatching(
-				/at lap 0, while it waited: The caller has gone: its request's signal aborted/,
-			),
-		]);
-	});
+	it(
+		"is seen gone when it left before the SDK was handed its request, whose own signal never hears",
+		async () => {
+			// The SDK's 2025-era server listens for its request's abort only once it has built the server
+			// and connected it, so a client gone by then never aborts the signal the SDK gives the call.
+			const leaving = new AbortController();
+			const edge = deploy({
+				admit: () => async () => {
+					leaving.abort();
+					return undefined;
+				},
+			});
+			const question = `Gone before the SDK knew? ${crypto.randomUUID()}`;
+			const logged = vi.spyOn(console, "log");
+			const first = overMcp("legacy")(edge, question, leaving.signal);
+			const open = await opened(
+				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
+			);
+			await pause(100);
+			await reply(open.id, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "After you left." }],
+			});
+			expect((await first) ?? null).toBeNull();
+			await retryHears(overMcp("legacy"), question, open.id, "After you left.");
+			// The first lap found it gone, from the request's signal: the SDK's never aborted.
+			const left = departuresIn(logged, open.id);
+			logged.mockRestore();
+			expect(left).toEqual([
+				expect.stringMatching(
+					/at lap 0, while it waited: The caller has gone: its request's signal aborted/,
+				),
+			]);
+		},
+		RETRY_TEST_MS,
+	);
 });
 
 /**
@@ -407,12 +432,12 @@ const asksFor = async (question: string) => {
 
 /**
  * The agent's retry of `question`, on a 2025-era client of its own, hears `said`, and the space holds
- * the one ask `askId` for it. The retry's deployment waits a second at most, so a retry that opened
- * a second ask says so.
+ * the one ask `askId` for it. The retry's deployment waits `RETRY_WAIT_MS` at most, so a retry that
+ * opened a second ask says so.
  */
 const retryOverMcpHears = async (question: string, askId: string, said: string) => {
 	const retrying = await agentOf2025(
-		deploy({ budgets: () => budgetsFor("free", { waitMs: 1_000, keepAliveMs: 1_000 }) }),
+		deploy({ budgets: () => budgetsFor("free", { waitMs: RETRY_WAIT_MS, keepAliveMs: 1_000 }) }),
 	);
 	const again = await askFrom(retrying, question);
 	await retrying.close();

@@ -274,11 +274,13 @@ describe("anchorProblem", () => {
 /**
  * A block may be as large as an ask: 256 KiB. Reading one is linear in its length, whatever an agent
  * puts in it, so a note on a pathological block costs what one on prose does. Prose of 64 KiB takes
- * about a millisecond; 200 ms over 256 KiB leaves room for a slow machine and still fails a pass that
- * is quadratic, which took 3.3 s over 125 KiB of unclosed emphasis.
+ * about a millisecond, and each block here 15 to 85 ms, or up to 400 ms on a machine loaded past its
+ * cores. A second (`LINEAR_MS`) leaves room for that machine and still fails a pass that is
+ * quadratic, which took 3.3 s over 125 KiB of unclosed emphasis, so about 14 s over 256 KiB.
  */
 describe("reading a block as large as an ask", () => {
 	const LARGEST = 256 * 1024;
+	const LINEAR_MS = 1_000;
 	const filled = (pattern: string) => pattern.repeat(Math.floor(LARGEST / pattern.length));
 	const timed = (work: () => unknown) => {
 		const start = performance.now();
@@ -314,10 +316,10 @@ describe("reading a block as large as an ask", () => {
 		"#",
 		"&#1",
 	])(
-		"takes under 200 ms for %j over and over",
+		"takes under a second for %j over and over",
 		(pattern) => {
 			const text = filled(pattern);
-			expect(timed(() => plainText(text))).toBeLessThan(200);
+			expect(timed(() => plainText(text))).toBeLessThan(LINEAR_MS);
 		},
 		120_000,
 	);
@@ -340,28 +342,28 @@ describe("reading a block as large as an ask", () => {
 		["a tag left open, then slashes", `<a ${"/".repeat(LARGEST - 3)}`],
 		["a reference's start, then spaces", `[a]:${" ".repeat(LARGEST - 4)}`],
 	])(
-		"takes under 200 ms for %s",
+		"takes under a second for %s",
 		(_, text) => {
-			expect(timed(() => plainText(text))).toBeLessThan(200);
+			expect(timed(() => plainText(text))).toBeLessThan(LINEAR_MS);
 		},
 		120_000,
 	);
 
-	it("finds a diagram's node in its source under 200 ms", () => {
+	it("finds a diagram's node in its source under a second", () => {
 		const diagram: Block = { type: "diagram", syntax: "mermaid", source: filled("a") };
 		const elapsed = timed(() =>
 			expect(anchorProblem(diagram, { block: 1, region: `${"a".repeat(99)}b` })).toBe(
 				`Block 1 has no node "${"a".repeat(99)}b".`,
 			),
 		);
-		expect(elapsed).toBeLessThan(200);
+		expect(elapsed).toBeLessThan(LINEAR_MS);
 	}, 120_000);
 
-	it("checks a quote against it under 200 ms", () => {
+	it("checks a quote against it under a second", () => {
 		const block = markdown(`${filled("**a ")}the end`);
 		const elapsed = timed(() =>
 			expect(anchorProblem(block, { block: 1, quote: "a the end" })).toBeNull(),
 		);
-		expect(elapsed).toBeLessThan(200);
+		expect(elapsed).toBeLessThan(LINEAR_MS);
 	}, 60_000);
 });

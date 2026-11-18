@@ -632,8 +632,12 @@ describe("a blocking call's caller, through the binding", () => {
 		const left = await core().askQuestion(caller, colour, undefined, waiting(300), undefined);
 		if (left.outcome !== "waiting") throw new Error(left.outcome);
 
+		// Each caller below leaves at its first lap, so its call ends there, however long opening its
+		// wait takes: a budget of 300 ms, which opening the wait can use up on a loaded machine,
+		// left some without a first lap.
 		for (const mode of [undefined, "continue"] as const) {
-			const rejoining = recording(300);
+			const rejoining = recording();
+			rejoining.leave();
 			expect(
 				await core().askQuestion(caller, colour, undefined, rejoining.wait, mode),
 				String(mode),
@@ -670,7 +674,8 @@ describe("a blocking call's caller, through the binding", () => {
 		const reviewed = await core().requestReview(caller, tagline, undefined, undefined, undefined);
 		if (reviewed.outcome !== "started") throw new Error(reviewed.outcome);
 		await reply(caller, reviewed.askId, { outcome: "follow_up", question: "Why?" });
-		const answering = recording(300);
+		const answering = recording();
+		answering.leave();
 		expect(
 			await core().updateAsk(
 				caller,

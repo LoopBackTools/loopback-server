@@ -802,11 +802,12 @@ describe("an agent over HTTP", () => {
 			answers: [{ question: "1", selected: [], text: "Here" }],
 		});
 
-		// Called again with the same arguments, on a deployment that waits a second at most, so a
-		// retry that opened a second ask would say so rather than wait out the test.
+		// Called again with the same arguments, on a deployment that waits five seconds at most: the
+		// retry takes the reply on its wait's first look, which a loaded machine has taken over a
+		// second to reach, and a retry that opened a second ask would say so inside the test's timeout.
 		const again = await api("/agent/questions", {
 			...json(body, "PUT"),
-			edge: deploy({ budgets: () => budgetsFor("free", { waitMs: 1_000, keepAliveMs: 1_000 }) }),
+			edge: deploy({ budgets: () => budgetsFor("free", { waitMs: 5_000, keepAliveMs: 1_000 }) }),
 		});
 		expect(again.status).toBe(200);
 		expect(await again.json()).toMatchObject({
@@ -818,7 +819,7 @@ describe("an agent over HTTP", () => {
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === text,
 		);
 		expect(asked.map((each) => each.id)).toEqual([ask.id]);
-	});
+	}, 20_000);
 
 	it("is refused with the contract's status and code", async () => {
 		const response = await api(
