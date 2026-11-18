@@ -168,6 +168,23 @@ describe("a message from a newer revision", () => {
 		});
 	});
 
+	it("of a kind it doesn't know keeps the reader's own snooze and archive, so a list can hide it", () => {
+		expect(
+			Schema.decodeUnknownSync(Ask)({
+				...question,
+				kind: "poll",
+				status: "closed",
+				closedAt: "2026-10-30T09:02:00.000Z",
+				snoozedUntil: "2026-10-31T09:00:00.000Z",
+				archivedAt: "2026-10-30T09:03:00.000Z",
+			}),
+		).toMatchObject({
+			kind: "unknown",
+			snoozedUntil: "2026-10-31T09:00:00.000Z",
+			archivedAt: "2026-10-30T09:03:00.000Z",
+		});
+	});
+
 	it("with a status this reader doesn't know reads as an unknown ask, closed so it asks nothing", () => {
 		expect(Schema.decodeUnknownSync(Ask)({ ...question, status: "snoozed" })).toMatchObject({
 			kind: "unknown",

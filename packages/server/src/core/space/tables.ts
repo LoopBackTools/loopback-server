@@ -1,3 +1,4 @@
+import { archive, snooze, unarchive, wake } from "./marks.ts";
 import { close, update } from "./moves.ts";
 import {
 	beginErase,
@@ -25,10 +26,21 @@ import {
  */
 
 /**
- * What both stores serve: reading and replying to the asks they hold, their images, and the event
- * socket's tickets, each of which the store that issued it spends as the socket opens.
+ * What both stores serve: reading and replying to the asks they hold, each person's own snooze and
+ * archive of them, their images, and the event socket's tickets, each of which the store that
+ * issued it spends as the socket opens.
  */
-export const askOperations = { reply, get, page, findUpload, issueTicket };
+export const askOperations = {
+	reply,
+	get,
+	page,
+	snooze,
+	wake,
+	archive,
+	unarchive,
+	findUpload,
+	issueTicket,
+};
 
 /** What a person's store serves: everything an agent does, and its uploads. */
 export const personOperations = {

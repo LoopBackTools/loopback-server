@@ -1,0 +1,350 @@
+import type { Ask, Feed, QuestionInput, ServerEvent, Snapshot } from "@loopbacktools/contract";
+import { describe, expect, it } from "vitest";
+import type { Caller } from "../../src/rpc.ts";
+import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
+import { insertOldAsk } from "./stores.ts";
+
+/**
+ * Snooze and archive, through the binding as an edge reaches the core. They belong to the person,
+ * not the ask: on a shared ask, one person snoozing it or archiving it mustn't hide it from another.
+ * Every read of an ask carries the reader's own `snoozedUntil` and `archivedAt`: the snapshot, a
+ * read, history, and each frame an inbox's socket hears. See docs/agent-tools.md, "The inbox API".
+ *
+ * An ask both people read is one from before people had stores of their own, which the workspace's
+ * store holds and everyone in it sees: each person's marks on it are their own. An ask Ada's agent
+ * raises is in her store, and named by her as its owner.
+ */
+
+/** Two people in one space, each reading it through their own inbox. */
+const sharing = () => {
+	const space = crypto.randomUUID();
+	const ada: Caller = callerFor("ada", space);
+	const ben: Caller = callerFor("ben", space);
+	return { space, ada, ben };
+};
+
+/** An ask in the workspace's store, which everyone in it reads: open, or closed when `closed`. */
+const shared = (space: string, closed = false) =>
+	insertOldAsk(space, {
+		question: "Which colour should the button be?",
+		...(closed ? { closedAt: new Date().toISOString() } : {}),
+	});
+
+const colour: QuestionInput = {
+	questions: [
+		{
+			question: "Which colour should the button be?",
+			options: [{ label: "Red" }, { label: "Blue" }],
+		},
+	],
+	project: "loopback",
+};
+
+/** A question opened in the caller's space, not waited on. */
+const ask = async (caller: Caller, input: QuestionInput = colour) => {
+	const opened = await core().askQuestion(caller, input);
+	if (opened.outcome !== "started") throw new Error(opened.outcome);
+	return opened.askId;
+};
+
+/** A question opened and dismissed: a closed ask. Each asks something else, so none rejoins another. */
+const closedAsk = async (caller: Caller, question = "Which colour should the button be?") => {
+	const askId = await ask(caller, { questions: [{ question }], project: "loopback" });
+	const dismissed = await core().Asks_reply(caller, {
+		id: askId,
+		owner: caller.actor.id,
+		reply: { outcome: "dismissed" },
+	});
+	if (dismissed.status !== 200) throw new Error(JSON.stringify(dismissed));
+	return askId;
+};
+
+const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+const snapshotOf = async (caller: Caller): Promise<Snapshot> => {
+	const read = await core().Snapshots_read(caller, {});
+	if (read.status !== 200) throw new Error(JSON.stringify(read));
+	return read.body;
+};
+
+/** An ask as the caller reads it: one of theirs when `owner` names them, else the workspace's. */
+const readAs = async (caller: Caller, askId: string, owner?: string): Promise<Ask> => {
+	const read = await core().Asks_read(caller, {
+		id: askId,
+		...(owner === undefined ? {} : { owner }),
+	});
+	if (read.status !== 200) throw new Error(JSON.stringify(read));
+	return read.body;
+};
+
+const historyOf = async (caller: Caller): Promise<readonly Ask[]> => {
+	const page = await core().Asks_list(caller, { limit: 100 });
+	if (page.status !== 200) throw new Error(JSON.stringify(page));
+	return page.body.items;
+};
+
+const find = (asks: readonly Ask[], askId: string): Ask => {
+	const found = asks.find((item) => item.id === askId);
+	if (found === undefined) throw new Error(`No ask ${askId} among ${asks.length}.`);
+	return found;
+};
+
+/**
+ * An inbox's event socket, opened with a ticket issued to `caller` onto one of their feeds (the
+ * workspace's, by default, where an ask everyone reads is), and the frames it hears.
+ */
+const inbox = async (
+	caller: Caller,
+	headers: Record<string, string> = {},
+	feed: Feed = "workspace",
+) => {
+	const issued = await core().EventTickets_issue(caller, { feed });
+	if (issued.status !== 201) throw new Error(String(issued.status));
+	const [spaceId, secret] = issued.body.ticket.split(".");
+	const upgrade = await core().fetch(
+		new Request(`http://core/spaces/id/${spaceId}/events?ticket=${secret}`, {
+			headers: { ...headers, Upgrade: "websocket" },
+		}),
+	);
+	expect(upgrade.status).toBe(101);
+	const socket = upgrade.webSocket;
+	if (socket === null) throw new Error("No socket.");
+	const frames: ServerEvent[] = [];
+	const listeners = new Set<() => void>();
+	socket.addEventListener("message", (event) => {
+		frames.push(JSON.parse(String(event.data)) as ServerEvent);
+		for (const listener of listeners) listener();
+	});
+	socket.accept();
+	/** Resolves once `count` frames have arrived. */
+	const until = (count: number) =>
+		new Promise<ServerEvent[]>((resolve) => {
+			const check = () => {
+				if (frames.length >= count) {
+					listeners.delete(check);
+					resolve(frames.slice());
+				}
+			};
+			listeners.add(check);
+			check();
+		});
+	return { socket, frames, until };
+};
+
+/** The ask a frame carries, for an `ask.opened` or `ask.updated` frame. */
+const askIn = (frame: ServerEvent | undefined): Ask => {
+	if (frame === undefined || frame.type === "snapshot") throw new Error(JSON.stringify(frame));
+	return frame.ask;
+};
+
+describe("a person's snooze", () => {
+	it("shows to the person who snoozed the ask, in their snapshot and reads, and to no one else", async () => {
+		const { space, ada, ben } = sharing();
+		const askId = await shared(space);
+		const until = inAnHour();
+		const snoozed = await core().Asks_snooze(ada, { id: askId, until });
+		expect(snoozed).toMatchObject({ status: 200, body: { id: askId, snoozedUntil: until } });
+
+		expect(find((await snapshotOf(ada)).open, askId).snoozedUntil).toBe(until);
+		expect(find((await snapshotOf(ben)).open, askId)).not.toHaveProperty("snoozedUntil");
+		expect((await readAs(ada, askId)).snoozedUntil).toBe(until);
+		expect(await readAs(ben, askId)).not.toHaveProperty("snoozedUntil");
+	});
+
+	it("moves to the later time when snoozed again, and the agent still waits", async () => {
+		const { ada } = sharing();
+		const askId = await ask(ada);
+		await core().Asks_snooze(ada, { id: askId, owner: "ada", until: inAnHour() });
+		const later = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+		const again = await core().Asks_snooze(ada, { id: askId, owner: "ada", until: later });
+		expect(again).toMatchObject({ status: 200, body: { snoozedUntil: later } });
+		expect(find((await snapshotOf(ada)).open, askId)).toMatchObject({
+			status: "awaiting_human",
+			snoozedUntil: later,
+		});
+	});
+
+	it("is refused for a time that isn't in the future, with 422", async () => {
+		const { ada } = sharing();
+		const askId = await ask(ada);
+		const past = new Date(Date.now() - 60 * 1000).toISOString();
+		expect(await core().Asks_snooze(ada, { id: askId, owner: "ada", until: past })).toEqual({
+			status: 422,
+			body: { code: "snooze.invalid", message: "Snooze it until a time in the future." },
+		});
+		expect(await readAs(ada, askId, "ada")).not.toHaveProperty("snoozedUntil");
+	});
+
+	it("is refused on a closed ask, with 409", async () => {
+		const { ada } = sharing();
+		const askId = await closedAsk(ada);
+		expect(await core().Asks_snooze(ada, { id: askId, owner: "ada", until: inAnHour() })).toEqual({
+			status: 409,
+			body: { code: "ask.closed", message: "Only an open ask can be snoozed." },
+		});
+	});
+
+	it("ends when the person wakes the ask, and waking one not snoozed changes nothing", async () => {
+		const { ada } = sharing();
+		const askId = await ask(ada);
+		await core().Asks_snooze(ada, { id: askId, owner: "ada", until: inAnHour() });
+		const woken = await core().Asks_wake(ada, { id: askId, owner: "ada" });
+		expect(woken).toMatchObject({ status: 200, body: { id: askId } });
+		expect(woken.body).not.toHaveProperty("snoozedUntil");
+		expect(await readAs(ada, askId, "ada")).not.toHaveProperty("snoozedUntil");
+		const again = await core().Asks_wake(ada, { id: askId, owner: "ada" });
+		expect(again).toEqual({ status: 200, body: await readAs(ada, askId, "ada") });
+	});
+
+	it("stops showing once the ask closes", async () => {
+		const { ada } = sharing();
+		const askId = await ask(ada);
+		await core().Asks_snooze(ada, { id: askId, owner: "ada", until: inAnHour() });
+		const dismissed = await core().Asks_reply(ada, {
+			id: askId,
+			owner: "ada",
+			reply: { outcome: "dismissed" },
+		});
+		expect(dismissed.status).toBe(200);
+		expect(dismissed.body).not.toHaveProperty("snoozedUntil");
+		expect(find((await snapshotOf(ada)).recent, askId)).not.toHaveProperty("snoozedUntil");
+	});
+});
+
+describe("a person's archive", () => {
+	it("is refused on an open ask, with 409", async () => {
+		const { ada } = sharing();
+		const askId = await ask(ada);
+		expect(await core().Asks_archive(ada, { id: askId, owner: "ada" })).toEqual({
+			status: 409,
+			body: { code: "ask.open", message: "Only a closed ask can be archived." },
+		});
+		expect(await readAs(ada, askId, "ada")).not.toHaveProperty("archivedAt");
+	});
+
+	it("takes the ask out of the archiver's closed asks alone, snapshot and history, and leaves it in their reads", async () => {
+		const { space, ada, ben } = sharing();
+		const askId = await shared(space, true);
+		const archived = await core().Asks_archive(ada, { id: askId });
+		expect(archived).toMatchObject({ status: 200, body: { id: askId, status: "closed" } });
+		const archivedAt = archived.status === 200 ? archived.body.archivedAt : undefined;
+		expect(archivedAt).toEqual(expect.any(String));
+
+		expect((await snapshotOf(ada)).recent.map((item) => item.id)).not.toContain(askId);
+		expect(find((await snapshotOf(ben)).recent, askId)).not.toHaveProperty("archivedAt");
+		expect((await readAs(ada, askId)).archivedAt).toBe(archivedAt);
+		expect((await historyOf(ada)).map((item) => item.id)).not.toContain(askId);
+		expect(find(await historyOf(ben), askId)).not.toHaveProperty("archivedAt");
+		expect(await readAs(ben, askId)).not.toHaveProperty("archivedAt");
+	});
+
+	it("keeps the first time when the ask is archived again", async () => {
+		const { ada } = sharing();
+		const askId = await closedAsk(ada);
+		const first = await core().Asks_archive(ada, { id: askId, owner: "ada" });
+		const again = await core().Asks_archive(ada, { id: askId, owner: "ada" });
+		expect(again).toEqual(first);
+	});
+
+	it("is undone by unarchiving, back among the recent asks, and unarchiving one not archived changes nothing", async () => {
+		const { ada } = sharing();
+		const askId = await closedAsk(ada);
+		await core().Asks_archive(ada, { id: askId, owner: "ada" });
+		const unarchived = await core().Asks_unarchive(ada, { id: askId, owner: "ada" });
+		expect(unarchived).toMatchObject({ status: 200, body: { id: askId } });
+		expect(unarchived.body).not.toHaveProperty("archivedAt");
+		expect((await snapshotOf(ada)).recent.map((item) => item.id)).toContain(askId);
+		const again = await core().Asks_unarchive(ada, { id: askId, owner: "ada" });
+		expect(again).toEqual({ status: 200, body: await readAs(ada, askId, "ada") });
+	});
+
+	it("leaves the snapshot's fifty recent asks fifty, of those the reader hasn't archived", async () => {
+		const { ada } = sharing();
+		const closed: string[] = [];
+		for (let index = 0; index < 51; index += 1) {
+			closed.push(await closedAsk(ada, `Is ${index} the one?`));
+		}
+		const newest = closed.at(-1) ?? "";
+		await core().Asks_archive(ada, { id: newest, owner: "ada" });
+		const { recent } = await snapshotOf(ada);
+		// Asks closed in the same millisecond come in either order, so only which are there is held.
+		expect(recent.map((item) => item.id).toSorted()).toEqual(closed.slice(0, 50).toSorted());
+	});
+});
+
+describe("marks on an ask the space doesn't hold", () => {
+	it("are each refused with 404", async () => {
+		const { ada } = sharing();
+		const refused = { status: 404, body: { code: "not_found", message: "No ask nope." } };
+		expect(await core().Asks_snooze(ada, { id: "nope", until: inAnHour() })).toEqual(refused);
+		expect(await core().Asks_wake(ada, { id: "nope" })).toEqual(refused);
+		expect(await core().Asks_archive(ada, { id: "nope" })).toEqual(refused);
+		expect(await core().Asks_unarchive(ada, { id: "nope" })).toEqual(refused);
+	});
+});
+
+describe("an inbox's socket", () => {
+	it("starts from the space as its own person reads it", async () => {
+		const { space, ada, ben } = sharing();
+		const askId = await shared(space);
+		const until = inAnHour();
+		await core().Asks_snooze(ada, { id: askId, until });
+		const [adas, bens] = [await inbox(ada), await inbox(ben)];
+		const [first] = await adas.until(1);
+		const [theirs] = await bens.until(1);
+		if (first?.type !== "snapshot" || theirs?.type !== "snapshot") throw new Error("No snapshot.");
+		expect(find(first.snapshot.open, askId).snoozedUntil).toBe(until);
+		expect(find(theirs.snapshot.open, askId)).not.toHaveProperty("snoozedUntil");
+		adas.socket.close();
+		bens.socket.close();
+	});
+
+	it("hears its own person's marks change, and no one else's", async () => {
+		const { space, ada, ben } = sharing();
+		const askId = await shared(space);
+		const [adas, bens] = [await inbox(ada), await inbox(ben)];
+		await adas.until(1);
+		await bens.until(1);
+		const until = inAnHour();
+		await core().Asks_snooze(ada, { id: askId, until });
+		expect(askIn((await adas.until(2))[1])).toMatchObject({ id: askId, snoozedUntil: until });
+		// Ben's next frame is the reply's change, which every inbox hears: never Ada's snooze.
+		await core().Asks_reply(ben, { id: askId, reply: { outcome: "follow_up", question: "Why?" } });
+		const [, benHeard] = await bens.until(2);
+		expect(askIn(benHeard)).not.toHaveProperty("snoozedUntil");
+		expect(askIn(benHeard).thread).toHaveLength(1);
+		adas.socket.close();
+		bens.socket.close();
+	});
+
+	it("hears every change to an ask with its own person's marks", async () => {
+		const { space, ada, ben } = sharing();
+		const askId = await shared(space);
+		const until = inAnHour();
+		await core().Asks_snooze(ada, { id: askId, until });
+		const [adas, bens] = [await inbox(ada), await inbox(ben)];
+		await adas.until(1);
+		await bens.until(1);
+		await core().Asks_reply(ben, { id: askId, reply: { outcome: "follow_up", question: "Why?" } });
+		const [, adaHeard] = await adas.until(2);
+		const [, benHeard] = await bens.until(2);
+		expect(askIn(adaHeard)).toMatchObject({ id: askId, snoozedUntil: until });
+		expect(askIn(adaHeard).thread).toHaveLength(1);
+		expect(askIn(benHeard)).toMatchObject({ id: askId });
+		expect(askIn(benHeard)).not.toHaveProperty("snoozedUntil");
+		adas.socket.close();
+		bens.socket.close();
+	});
+
+	it("reads as the person its ticket was issued to, whatever the upgrade's headers say", async () => {
+		const { space, ada, ben } = sharing();
+		const askId = await shared(space);
+		await core().Asks_snooze(ben, { id: askId, until: inAnHour() });
+		const posing = await inbox(ada, { "Loopback-Reader": "ben" });
+		const [first] = await posing.until(1);
+		if (first?.type !== "snapshot") throw new Error("No snapshot.");
+		expect(find(first.snapshot.open, askId)).not.toHaveProperty("snoozedUntil");
+		posing.socket.close();
+	});
+});

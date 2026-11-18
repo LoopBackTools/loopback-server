@@ -324,9 +324,13 @@ describe("the core, through its binding", () => {
 	it("hands an edge the contract's operations and nothing else, each through the binding", async () => {
 		const operations = operationsOf(core());
 		expect(Object.keys(operations).toSorted()).toEqual([
+			"Asks_archive",
 			"Asks_list",
 			"Asks_read",
 			"Asks_reply",
+			"Asks_snooze",
+			"Asks_unarchive",
+			"Asks_wake",
 			"EventTickets_issue",
 			"Files_read",
 			"Session_whoami",

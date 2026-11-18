@@ -80,6 +80,14 @@ agent may change it in place, as its next version, so show the version the inbox
 Briefings are gone. One a server kept from before revision 4 reads as a closed review: its points
 listed in one markdown block, and each reply on a point a note quoting the point's title.
 
+Each person snoozes and archives asks in their own inbox, and no one else sees it: every ask
+they read carries their own `snoozedUntil` and `archivedAt`. `snooze(id, until)` hides an open ask
+until `until`, an ISO 8601 time in the future, while the agent still waits, and `wake(id)` brings it
+back. `archive(id)` takes a closed ask out of their recent asks, and keeps it in history;
+`unarchive(id)` puts it back. A snooze on a closed ask is refused with 409 `ask.closed`, a time
+that isn't in the future with 422 `snooze.invalid`, and an archive of an open ask with 409
+`ask.open`.
+
 `agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`,
 as the server tells it, for a page that explains connecting one.
 
@@ -122,10 +130,11 @@ function Inbox() {
 ```
 
 `InboxState` holds `status` (`connecting`, `live` once both feeds are, or `reconnecting` while
-either is), `open` (newest first), `recent` (most recently closed first) and `more`, where each list
-carries on. `loopback.more("open")` or `loopback.more("recent")` loads the list's next page into the
-inbox, and does nothing for a list with no more. `awaitingHuman(state)` picks the asks waiting on
-the person.
+either is), `open` (newest first), `recent` (most recently closed first, but for those the person
+archived) and `more`, where each list carries on. A snoozed ask stays in `open` with its
+`snoozedUntil`, for the page to hide until then. `loopback.more("open")` or `loopback.more("recent")`
+loads the list's next page into the inbox, and does nothing for a list with no more.
+`awaitingHuman(state)` picks the asks waiting on the person.
 
 ### Updates
 

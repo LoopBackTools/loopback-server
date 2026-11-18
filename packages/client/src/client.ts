@@ -111,6 +111,21 @@ export interface LoopbackApi {
 	/** A reply to an ask, addressed to its owner as `ask` is. */
 	readonly reply: (id: string, reply: ReplyBody, owner?: string) => Effect.Effect<Ask, ApiError>;
 	/**
+	 * Snoozes an open ask until `until`, an ISO 8601 time in the future, for this person alone: the
+	 * inbox hides it until then, and the agent still waits. Snoozing it again moves the time.
+	 * Addressed to its owner as `ask` is, as are `wake`, `archive` and `unarchive`.
+	 */
+	readonly snooze: (id: string, until: string, owner?: string) => Effect.Effect<Ask, ApiError>;
+	/** Wakes an ask this person snoozed. One they haven't is answered as it is. */
+	readonly wake: (id: string, owner?: string) => Effect.Effect<Ask, ApiError>;
+	/**
+	 * Archives a closed ask for this person alone: it is left out of their recent asks, and can still
+	 * be read. Archiving it again keeps the first time.
+	 */
+	readonly archive: (id: string, owner?: string) => Effect.Effect<Ask, ApiError>;
+	/** Unarchives an ask this person archived. One they haven't is answered as it is. */
+	readonly unarchive: (id: string, owner?: string) => Effect.Effect<Ask, ApiError>;
+	/**
 	 * An uploaded image, for showing in a review: addressed to the owner of an ask the client has
 	 * read or heard that shows it, or to `owner` when given.
 	 */
@@ -428,6 +443,36 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 					method: "POST",
 					body: JSON.stringify(reply),
 					headers: { "Content-Type": "application/json" },
+				}),
+				(ask) => [ask],
+			),
+		snooze: (id, until, owner) =>
+			learning(
+				read(Ask)(`/asks/${encodeURIComponent(id)}/snooze${ownerQuery(owner ?? owners.get(id))}`, {
+					method: "POST",
+					body: JSON.stringify({ until }),
+					headers: { "Content-Type": "application/json" },
+				}),
+				(ask) => [ask],
+			),
+		wake: (id, owner) =>
+			learning(
+				read(Ask)(`/asks/${encodeURIComponent(id)}/snooze${ownerQuery(owner ?? owners.get(id))}`, {
+					method: "DELETE",
+				}),
+				(ask) => [ask],
+			),
+		archive: (id, owner) =>
+			learning(
+				read(Ask)(`/asks/${encodeURIComponent(id)}/archive${ownerQuery(owner ?? owners.get(id))}`, {
+					method: "POST",
+				}),
+				(ask) => [ask],
+			),
+		unarchive: (id, owner) =>
+			learning(
+				read(Ask)(`/asks/${encodeURIComponent(id)}/archive${ownerQuery(owner ?? owners.get(id))}`, {
+					method: "DELETE",
 				}),
 				(ask) => [ask],
 			),

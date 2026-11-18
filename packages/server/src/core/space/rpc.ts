@@ -4,10 +4,12 @@ import {
 	AskChanged,
 	AskClosed,
 	AskNotFound,
+	AskOpen,
 	ContentInvalid,
 	NotOpened,
 	NotYourTurn,
 	ReplyInvalid,
+	SnoozeInvalid,
 	SpaceErasing,
 	TicketInvalid,
 	UploadExpired,
@@ -152,10 +154,12 @@ export const RESTART_REASON = "Newer code called this space: restarting onto it.
 export const SpaceFailure = Schema.Union([
 	AskNotFound,
 	AskClosed,
+	AskOpen,
 	AskChanged,
 	NotYourTurn,
 	NotOpened,
 	ReplyInvalid,
+	SnoozeInvalid,
 	ContentInvalid,
 	TicketInvalid,
 	UploadNotFound,
@@ -315,10 +319,10 @@ export const storeClient =
 		) as unknown as StoreClient<Ops>;
 
 /**
- * Reads, and writes that leave a store as the first run did, which every store serves. A reply or
- * an event ticket is not: a second run is refused, or issues another.
+ * Reads, and writes that leave a store as the first run did, a person's marks among them, which
+ * every store serves. A reply or an event ticket is not: a second run is refused, or issues another.
  */
-const SAFE_TWICE = ["get", "page", "findUpload"] as const;
+const SAFE_TWICE = ["get", "page", "snooze", "wake", "archive", "unarchive", "findUpload"] as const;
 
 /**
  * The client for a person's store. An agent's moves are safe twice too, as a retried move rejoins

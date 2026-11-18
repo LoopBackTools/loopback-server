@@ -87,6 +87,13 @@ export const HANDLERS = {
 	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, owned(call, input)),
 	Asks_reply: async (call, input) =>
 		(await coreOf(call)).Asks_reply(call.caller, owned(call, input)),
+	Asks_snooze: async (call, input) =>
+		(await coreOf(call)).Asks_snooze(call.caller, owned(call, input)),
+	Asks_wake: async (call, input) => (await coreOf(call)).Asks_wake(call.caller, owned(call, input)),
+	Asks_archive: async (call, input) =>
+		(await coreOf(call)).Asks_archive(call.caller, owned(call, input)),
+	Asks_unarchive: async (call, input) =>
+		(await coreOf(call)).Asks_unarchive(call.caller, owned(call, input)),
 	Files_read: async (call, input) =>
 		(await coreOf(call)).Files_read(call.caller, owned(call, input)),
 	// The address names the workspace whose core holds the upload; its token is the credential. A

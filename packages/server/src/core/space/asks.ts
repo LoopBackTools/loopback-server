@@ -1,13 +1,21 @@
 import type { Ask, Block } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
-import { type AskRecord, blocksProblem, type Shows, toAsk, uploadsIn } from "../domain/ask.ts";
+import {
+	type AskRecord,
+	blocksProblem,
+	marked,
+	type Shows,
+	toAsk,
+	uploadsIn,
+} from "../domain/ask.ts";
 import { AskNotFound, ContentInvalid } from "../domain/errors.ts";
 import { Host } from "./services.ts";
-import { AskStore, UploadStore } from "./store.ts";
+import { AskStore, MarkStore, UploadStore } from "./store.ts";
 
 /**
  * What every operation on a space's asks shares: the time, finding an ask, showing it as the wire
- * has it, telling every inbox it changed, and checking the uploads it shows are held.
+ * has it to the person reading it, telling every inbox it changed, and checking the uploads it shows
+ * are held.
  */
 
 export const now = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString());
@@ -39,16 +47,39 @@ const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
 	return host.waiters(record.id) > 0 || followed(host, record, yield* now);
 });
 
-/** The ask in its wire shape, with its thread, its owner and whether an agent is waiting on it. */
-export const view = Effect.fnUntraced(function* (record: AskRecord) {
-	const store = yield* AskStore;
-	const host = yield* Host;
-	return toAsk(record, yield* store.thread(record.id), yield* isWaiting(record), host.owner());
+/** The ask as the person `reader` names reads it, with their own marks on it. */
+export const markedFor = Effect.fnUntraced(function* (ask: Ask, reader: string) {
+	const marks = yield* MarkStore;
+	return marked(ask, (yield* marks.of(reader, [ask.id])).get(ask.id));
 });
 
+/**
+ * The ask in its wire shape, with its thread, its owner and whether an agent is waiting on it: as the
+ * person `reader` names reads it, with their own marks, or as no one in particular does, with none.
+ */
+export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: string) {
+	const store = yield* AskStore;
+	const host = yield* Host;
+	const ask = toAsk(
+		record,
+		yield* store.thread(record.id),
+		yield* isWaiting(record),
+		host.owner(),
+	);
+	return reader === undefined ? ask : yield* markedFor(ask, reader);
+});
+
+/**
+ * Every inbox hears the ask, as no one in particular reads it, with its own person's marks on it: a
+ * person's snooze or archive never shows to anyone else.
+ */
 export const announce = Effect.fnUntraced(function* (type: "ask.opened" | "ask.updated", ask: Ask) {
 	const host = yield* Host;
-	yield* host.broadcast({ type, ask });
+	const marks = yield* (yield* MarkStore).on(ask.id);
+	yield* host.broadcast((reader) => ({
+		type,
+		ask: reader === undefined ? ask : marked(ask, marks.get(reader)),
+	}));
 });
 
 /**

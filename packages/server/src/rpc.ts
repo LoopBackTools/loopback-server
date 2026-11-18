@@ -156,6 +156,28 @@ export interface InboxOperations {
 		caller: Caller,
 		input: { readonly id: string; readonly owner?: string; readonly reply: Reply },
 	): Promise<Answer<200, Ask> | Refusal<404 | 409 | 422>>;
+	/**
+	 * The caller's own snooze of an open ask, until `until`, which must be in the future. Each person
+	 * reading an ask, by their actor's id, has their own snooze and archive of it. `owner` names the
+	 * ask's store, as for `Asks_read`, here and on the three below.
+	 */
+	Asks_snooze(
+		caller: Caller,
+		input: { readonly id: string; readonly owner?: string; readonly until: string },
+	): Promise<Answer<200, Ask> | Refusal<404 | 409 | 422>>;
+	Asks_wake(
+		caller: Caller,
+		input: { readonly id: string; readonly owner?: string },
+	): Promise<Answer<200, Ask> | Refusal<404>>;
+	/** The caller's own archive of a closed ask. */
+	Asks_archive(
+		caller: Caller,
+		input: { readonly id: string; readonly owner?: string },
+	): Promise<Answer<200, Ask> | Refusal<404 | 409>>;
+	Asks_unarchive(
+		caller: Caller,
+		input: { readonly id: string; readonly owner?: string },
+	): Promise<Answer<200, Ask> | Refusal<404>>;
 	/** `owner` names the store of an ask that shows the image, as for `Asks_read`. */
 	Files_read(
 		caller: Caller,
@@ -188,6 +210,10 @@ export const OPERATIONS = [
 	"Asks_list",
 	"Asks_read",
 	"Asks_reply",
+	"Asks_snooze",
+	"Asks_wake",
+	"Asks_archive",
+	"Asks_unarchive",
 	"Files_read",
 	"Uploads_store",
 ] as const satisfies readonly Operation[];
@@ -210,6 +236,10 @@ export const operationsOf = (core: InboxOperations): InboxOperations => ({
 	Asks_list: (caller, input) => core.Asks_list(caller, input),
 	Asks_read: (caller, input) => core.Asks_read(caller, input),
 	Asks_reply: (caller, input) => core.Asks_reply(caller, input),
+	Asks_snooze: (caller, input) => core.Asks_snooze(caller, input),
+	Asks_wake: (caller, input) => core.Asks_wake(caller, input),
+	Asks_archive: (caller, input) => core.Asks_archive(caller, input),
+	Asks_unarchive: (caller, input) => core.Asks_unarchive(caller, input),
 	Files_read: (caller, input) => core.Files_read(caller, input),
 	Uploads_store: (caller, input) => core.Uploads_store(caller, input),
 });

@@ -31,14 +31,19 @@ export interface UnknownAsk<Status extends string = string> {
 	readonly createdAt: string;
 	readonly updatedAt: string;
 	readonly closedAt?: string;
+	/** Until when the person reading it snoozed it, so an inbox hides it as it hides any other. */
+	readonly snoozedUntil?: string;
+	/** When the person reading it archived it, so an inbox leaves it out as it does any other. */
+	readonly archivedAt?: string;
 }
 
 const Actor = Schema.Struct({ id: Schema.String, name: Schema.optionalKey(Schema.String) });
 
 /**
  * What an unknown ask is read for: what every ask has had in every revision, which a list of asks
- * shows and sorts by. Only the identity, status and times are required, so an ask from a newer
- * revision that has dropped anything else still reads as one.
+ * shows and sorts by, and the reader's own marks on it, which say whether a list shows it at all.
+ * Only the identity, status and times are required, so an ask from a newer revision that has dropped
+ * anything else still reads as one.
  */
 const AskFields = Schema.Struct({
 	kind: Schema.String,
@@ -52,6 +57,8 @@ const AskFields = Schema.Struct({
 	createdAt: Schema.String,
 	updatedAt: Schema.String,
 	closedAt: Schema.optionalKey(Schema.String),
+	snoozedUntil: Schema.optionalKey(Schema.String),
+	archivedAt: Schema.optionalKey(Schema.String),
 });
 
 /** The union member for an ask this reader can't read, given the statuses it knows. */
@@ -72,6 +79,8 @@ export const unknownAsk = <Status extends string>(statuses: Schema.Codec<Status>
 				createdAt: Schema.String,
 				updatedAt: Schema.String,
 				closedAt: Schema.optionalKey(Schema.String),
+				snoozedUntil: Schema.optionalKey(Schema.String),
+				archivedAt: Schema.optionalKey(Schema.String),
 			}),
 			{
 				decode: SchemaGetter.transform(({ kind, status, waiting, ...rest }) => ({

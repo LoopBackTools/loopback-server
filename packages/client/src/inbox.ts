@@ -12,9 +12,12 @@ export interface InboxState {
 	 * both feeds is `live` once both are, and `reconnecting` while either is.
 	 */
 	readonly status: "connecting" | "live" | "reconnecting";
-	/** Open asks, newest first. */
+	/**
+	 * Open asks, newest first. One the person snoozed is among them, with `snoozedUntil`: hide it
+	 * until then.
+	 */
 	readonly open: readonly Ask[];
-	/** Closed asks, most recently closed first. */
+	/** Closed asks, most recently closed first, but for those the person archived. */
 	readonly recent: readonly Ask[];
 	/**
 	 * Where each list carries on, as a cursor to pass to `history` (with `open: true` for the open
@@ -47,6 +50,11 @@ export const initialInbox: InboxState = { status: "connecting", open: [], recent
 const newestFirst = (a: Ask, b: Ask) =>
 	a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0;
 
+const lastClosedFirst = (a: Ask, b: Ask) => {
+	const [x, y] = [a.closedAt ?? "", b.closedAt ?? ""];
+	return x < y ? 1 : x > y ? -1 : 0;
+};
+
 /** The inbox after one event. Pure, so any frontend can keep its own copy with it. */
 export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => {
 	switch (event.type) {
@@ -67,9 +75,13 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 			const { ask } = event;
 			const open = state.open.filter((item) => item.id !== ask.id);
 			const recent = state.recent.filter((item) => item.id !== ask.id);
-			return ask.status === "closed"
-				? { ...state, open, recent: [ask, ...recent] }
-				: { ...state, open: [...open, ask].toSorted(newestFirst), recent };
+			if (ask.status !== "closed") {
+				return { ...state, open: [...open, ask].toSorted(newestFirst), recent };
+			}
+			// One the person archived leaves their recent asks, as it leaves the snapshot's, and one
+			// they unarchived comes back where it closed.
+			if (ask.archivedAt !== undefined) return { ...state, open, recent };
+			return { ...state, open, recent: [ask, ...recent].toSorted(lastClosedFirst) };
 		}
 	}
 };

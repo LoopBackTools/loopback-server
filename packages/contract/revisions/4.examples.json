@@ -449,6 +449,58 @@
 		},
 		{
 			"kind": "question",
+			"id": "q4n8vz3e",
+			"status": "closed",
+			"version": 1,
+			"waiting": false,
+			"project": "loopback",
+			"prompt": {
+				"questions": [
+					{
+						"question": "Ship the redesign on Friday?"
+					}
+				]
+			},
+			"thread": [
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "answered",
+						"version": 1,
+						"answers": [
+							{
+								"question": "1",
+								"selected": [],
+								"text": "Yes."
+							}
+						]
+					},
+					"at": "2026-11-18T15:40:00.000Z"
+				}
+			],
+			"createdAt": "2026-11-18T15:35:00.000Z",
+			"updatedAt": "2026-11-18T15:40:00.000Z",
+			"closedAt": "2026-11-18T15:40:00.000Z",
+			"archivedAt": "2026-11-18T16:00:00.000Z"
+		},
+		{
+			"kind": "action",
+			"id": "a7m3wq2c",
+			"status": "awaiting_human",
+			"version": 1,
+			"blocking": "Deploying to production",
+			"waiting": true,
+			"project": "loopback",
+			"prompt": {
+				"title": "Add the Stripe key to the vault"
+			},
+			"thread": [],
+			"createdAt": "2026-11-18T16:00:00.000Z",
+			"updatedAt": "2026-11-18T16:00:00.000Z",
+			"snoozedUntil": "2026-11-19T09:00:00.000Z"
+		},
+		{
+			"kind": "question",
 			"id": "ask_q2",
 			"status": "awaiting_human",
 			"waiting": true,

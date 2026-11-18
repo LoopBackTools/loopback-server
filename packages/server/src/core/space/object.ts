@@ -5,6 +5,7 @@ import {
 	groupPrincipal,
 	type Me,
 	permissionsOf,
+	personPrincipal,
 	principalsOf,
 	readerPrincipals,
 	REVISION_HEADER,
@@ -41,7 +42,7 @@ import {
 	type SpaceFailure,
 } from "./rpc.ts";
 import { Host } from "./services.ts";
-import { AskStore, TicketStore, UploadStore } from "./store.ts";
+import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
 import { spaceOperations } from "./tables.ts";
 import { downgradeFailure, upgradeArguments } from "./upgrades.ts";
 
@@ -122,7 +123,7 @@ const WAIT_PATH = /^\/wait\/([^/]+)\/(\d+)$/;
 const RECONNECT_ONTO_NEW_CODE = 1012;
 
 /** What every store's operations need: its tables, its identity, and the object hosting them. */
-export type StoreServices = AskStore | UploadStore | TicketStore | IdentityStore | Host;
+export type StoreServices = AskStore | MarkStore | UploadStore | TicketStore | IdentityStore | Host;
 
 /** The operations a store serves, by name, each needing every store's services and its own `R`. */
 export type OperationTable<R> = Readonly<
@@ -209,7 +210,8 @@ export abstract class Store<R = never> extends DurableObject {
 		const host = Layer.succeed(
 			Host,
 			Host.of({
-				broadcast: (event) => this.#broadcast(event),
+				broadcast: (eventFor) => this.#broadcast(eventFor),
+				tell: (reader, event) => this.#tell(reader, event),
 				wake: (askId) => this.#wake(askId),
 				leave: (call) => this.#leave(call),
 				waiters: (askId) => this.#waiters(askId).length,
@@ -222,6 +224,7 @@ export abstract class Store<R = never> extends DurableObject {
 		return ManagedRuntime.make(
 			Layer.mergeAll(
 				AskStore.layer,
+				MarkStore.layer,
 				UploadStore.layer,
 				TicketStore.layer,
 				IdentityStore.layer,
@@ -579,13 +582,15 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/**
 	 * Sends an ask's change to the inbox sockets that may see the ask: those held under one of its
-	 * principals (`principalsOf`) whose reader `permissionsOf` lets see it, each once. One whose
-	 * socket other code accepted is closed instead: it reconnects onto this code, and hears from the
-	 * server that it is newer. Wait sockets hear only the reply frame.
+	 * principals (`principalsOf`) whose reader `permissionsOf` lets see it, each once, as its own
+	 * person is to hear it, the frame written once for each person. One whose socket other code
+	 * accepted is closed instead: it reconnects onto this code, and hears from the server that it is
+	 * newer. Wait sockets hear only the reply frame.
 	 */
-	#broadcast(event: AskEvent): Effect.Effect<void> {
+	#broadcast(eventFor: (reader: string | undefined) => AskEvent): Effect.Effect<void> {
 		return Effect.sync(() => {
-			const frame = JSON.stringify(event);
+			const event = eventFor(undefined);
+			const frames = new Map<string, string>();
 			const inboxes = this.#byPrincipal();
 			const reached = new Set<WebSocket>();
 			for (const principal of principalsOf(event.ask)) {
@@ -600,11 +605,42 @@ export abstract class Store<R = never> extends DurableObject {
 						continue;
 					}
 					if (!permissionsOf(event.ask, readerOf(inbox)).see) continue;
+					let frame = frames.get(inbox.actor);
+					if (frame === undefined) {
+						frame = JSON.stringify(eventFor(inbox.actor));
+						frames.set(inbox.actor, frame);
+					}
 					try {
 						socket.send(frame);
 					} catch {
 						// A socket that is closing misses the frame; it gets a fresh snapshot on reconnect.
 					}
+				}
+			}
+		});
+	}
+
+	/**
+	 * Sends the event to the inbox sockets opened for the person `reader` names, and to no other. One
+	 * whose socket other code accepted is closed instead, as `#broadcast` does.
+	 */
+	#tell(reader: string, event: ServerEvent): Effect.Effect<void> {
+		return Effect.sync(() => {
+			const frame = JSON.stringify(event);
+			const inboxes = this.#byPrincipal();
+			for (const socket of inboxes.get(personPrincipal(reader)) ?? []) {
+				const attached = attachmentOf(socket) as Accepted | null;
+				const inbox = inboxOf(attached);
+				if (inbox === undefined || this.#acceptedByOther(attached)) {
+					this.#release(inboxes, socket, inbox?.principals);
+					this.#reconnect(socket);
+					continue;
+				}
+				if (inbox.actor !== reader) continue;
+				try {
+					socket.send(frame);
+				} catch {
+					// A socket that is closing misses the frame; it gets a fresh snapshot on reconnect.
 				}
 			}
 		});

@@ -414,6 +414,29 @@ export const toAsk = (
 };
 
 /**
+ * One person's own marks on an ask: until when they snoozed it, and when they archived it. Another
+ * person reading the same ask has marks of their own, or none.
+ */
+export interface Marks {
+	readonly snoozedUntil: string | null;
+	readonly archivedAt: string | null;
+}
+
+/**
+ * The ask as the person whose marks these are reads it, from its wire shape as no one in particular
+ * reads it. A snooze holds back only an open ask, so a closed one shows none.
+ */
+export const marked = (ask: Ask, marks: Marks | undefined): Ask => {
+	if (marks === undefined) return ask;
+	const { snoozedUntil, archivedAt } = marks;
+	return {
+		...ask,
+		...(snoozedUntil === null || ask.status === "closed" ? {} : { snoozedUntil }),
+		...(archivedAt === null ? {} : { archivedAt }),
+	};
+};
+
+/**
  * Who closed a closed ask, from its thread: the agent, when its last turn is the agent's close, and
  * otherwise the person, whose reply closed it.
  */

@@ -1,4 +1,4 @@
-import type { AskEvent } from "@loopbacktools/contract";
+import type { AskEvent, ServerEvent } from "@loopbacktools/contract";
 import { Context, type Effect } from "effect";
 import type { SpaceErasing } from "../domain/errors.ts";
 
@@ -8,9 +8,15 @@ export class Host extends Context.Service<
 	{
 		/**
 		 * Sends an ask's change to every inbox socket that may see the ask: those held under one of
-		 * its principals whose reader `permissionsOf` lets see it.
+		 * its principals whose reader `permissionsOf` lets see it, each as its own person is to hear
+		 * it. `eventFor` is given the person each socket was opened for, by their actor's id, and
+		 * `undefined` for the change as no one in particular reads it, which says who may see it.
 		 */
-		readonly broadcast: (event: AskEvent) => Effect.Effect<void>;
+		readonly broadcast: (
+			eventFor: (reader: string | undefined) => AskEvent,
+		) => Effect.Effect<void>;
+		/** Sends the event to the inboxes opened for the person `reader` names, and to no other. */
+		readonly tell: (reader: string, event: ServerEvent) => Effect.Effect<void>;
 		/** Tells every agent waiting on the ask that a reply landed, for it to take. */
 		readonly wake: (askId: string) => Effect.Effect<void>;
 		/**

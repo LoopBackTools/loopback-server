@@ -16,7 +16,7 @@ import {
 import * as Contract from "@loopbacktools/contract/schema";
 import { Context, Effect, Layer, Option, Result, type Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import type { AskRecord, EntryRecord } from "../domain/ask.ts";
+import type { AskRecord, EntryRecord, Marks } from "../domain/ask.ts";
 import { newId } from "../domain/ids.ts";
 import type { List, Paged } from "../domain/pages.ts";
 import { read } from "./read.ts";
@@ -322,12 +322,14 @@ export class AskStore extends Context.Service<
 		/**
 		 * Up to `limit` asks of a list, newest first: the open ones by when they were created, the
 		 * closed ones by when they closed. Starts before the position `before` names, or at the newest
-		 * when null. It reads one row past the page, which says whether the list carries on.
+		 * when null. It reads one row past the page, which says whether the list carries on. The closed
+		 * list leaves out those the person `unarchivedBy` names archived, when it names one.
 		 */
 		readonly page: (
 			list: List,
 			before: Position | null,
 			limit: number,
+			unarchivedBy?: string,
 		) => Effect.Effect<Paged<AskRecord>>;
 		/** Records that an agent stopped following the reply to its turn `afterSeq`. */
 		readonly cancelTask: (askId: string, afterSeq: number, at: string) => Effect.Effect<void>;
@@ -604,16 +606,28 @@ export class AskStore extends Context.Service<
 
 				// One row past the page says whether there is another, counted before any is left out. A page
 				// whose every ask can't be read carries on from where it stopped, so it never ends the list.
-				// An ask whose upgrade reads it closed is not open, so the open list leaves it out.
-				page: (list, before, limit) => {
+				// An ask whose upgrade reads it closed is not open, so the open list leaves it out. An ask
+				// the reader archived is left out of the closed list in the query, so the page is still
+				// full without it.
+				page: (list, before, limit, unarchivedBy) => {
 					const state = list === "open" ? 0 : 1;
 					const from = (position: Position | null) =>
 						position ?? { at: Number.MAX_SAFE_INTEGER, id: "" };
+					const unarchived =
+						list === "open" || unarchivedBy === undefined
+							? sql.literal("1")
+							: sql`NOT EXISTS (
+									SELECT 1 FROM marks
+									WHERE marks.person = ${unarchivedBy}
+										AND marks.ask_id = asks.id
+										AND marks.archived_at IS NOT NULL
+								)`;
 					const scan = (position: Position | null): Effect.Effect<Paged<AskRecord>> => {
 						const { at, id } = from(position);
 						return sql<AskRow & { readonly sortAt: number }>`
 							SELECT ${columns}, sort_at AS sortAt FROM asks
 							WHERE state = ${state} AND (sort_at, id) < (${at}, ${id}) AND revision <= ${REVISION}
+								AND ${unarchived}
 							ORDER BY sort_at DESC, id DESC LIMIT ${limit + 1}
 						`.pipe(
 							Effect.orDie,
@@ -655,6 +669,104 @@ export class AskStore extends Context.Service<
 
 				transaction: (effect) =>
 					sql.withTransaction(effect).pipe(Effect.catchTag("SqlError", Effect.die)),
+			});
+		}),
+	);
+}
+
+/** A row of marks: one person's on one ask. */
+interface MarkRow extends Marks {
+	readonly person: string;
+	readonly askId: string;
+}
+
+/**
+ * Persistence for each person's own marks on asks: until when they snoozed one, and when they archived
+ * one. A person is named by their actor's id. A row left with neither mark is deleted. Each write
+ * answers whether it changed anything.
+ */
+export class MarkStore extends Context.Service<
+	MarkStore,
+	{
+		/** The person's marks on each of the asks named that has any, by ask. */
+		readonly of: (person: string, askIds: readonly string[]) => Effect.Effect<Map<string, Marks>>;
+		/** Every person's marks on the ask, by person. */
+		readonly on: (askId: string) => Effect.Effect<Map<string, Marks>>;
+		/** Snoozes the ask for the person until `until`, moving the time of a snooze already set. */
+		readonly snooze: (person: string, askId: string, until: string) => Effect.Effect<boolean>;
+		readonly wake: (person: string, askId: string) => Effect.Effect<boolean>;
+		/** Archives the ask for the person at `at`, unless they already have: then the first time stays. */
+		readonly archive: (person: string, askId: string, at: string) => Effect.Effect<boolean>;
+		readonly unarchive: (person: string, askId: string) => Effect.Effect<boolean>;
+	}
+>()("loopback/MarkStore") {
+	static readonly layer = Layer.effect(
+		MarkStore,
+		Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			const columns = sql.literal(`
+				person, ask_id AS askId, snoozed_until AS snoozedUntil, archived_at AS archivedAt
+			`);
+			const marksOf = (row: MarkRow): Marks => ({
+				snoozedUntil: row.snoozedUntil,
+				archivedAt: row.archivedAt,
+			});
+			const changed = (statement: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
+				statement.pipe(
+					Effect.map((rows) => rows.length > 0),
+					Effect.orDie,
+				);
+			/** Forgets the person's row on the ask once it holds neither mark. */
+			const tidy = (person: string, askId: string) =>
+				sql`
+					DELETE FROM marks
+					WHERE person = ${person} AND ask_id = ${askId}
+						AND snoozed_until IS NULL AND archived_at IS NULL
+				`.pipe(Effect.asVoid, Effect.orDie);
+			return MarkStore.of({
+				// The ids travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
+				of: (person, askIds) =>
+					askIds.length === 0
+						? Effect.succeed(new Map())
+						: sql<MarkRow>`
+								SELECT ${columns} FROM marks
+								WHERE person = ${person}
+									AND ask_id IN (SELECT value FROM json_each(${JSON.stringify(askIds)}))
+							`.pipe(
+								Effect.map((rows) => new Map(rows.map((row) => [row.askId, marksOf(row)]))),
+								Effect.orDie,
+							),
+				on: (askId) =>
+					sql<MarkRow>`SELECT ${columns} FROM marks WHERE ask_id = ${askId}`.pipe(
+						Effect.map((rows) => new Map(rows.map((row) => [row.person, marksOf(row)]))),
+						Effect.orDie,
+					),
+				snooze: (person, askId, until) =>
+					changed(sql`
+						INSERT INTO marks (person, ask_id, snoozed_until) VALUES (${person}, ${askId}, ${until})
+						ON CONFLICT (person, ask_id) DO UPDATE SET snoozed_until = excluded.snoozed_until
+						WHERE snoozed_until IS NOT excluded.snoozed_until
+						RETURNING 1
+					`),
+				wake: (person, askId) =>
+					changed(sql`
+						UPDATE marks SET snoozed_until = NULL
+						WHERE person = ${person} AND ask_id = ${askId} AND snoozed_until IS NOT NULL
+						RETURNING 1
+					`).pipe(Effect.tap(() => tidy(person, askId))),
+				archive: (person, askId, at) =>
+					changed(sql`
+						INSERT INTO marks (person, ask_id, archived_at) VALUES (${person}, ${askId}, ${at})
+						ON CONFLICT (person, ask_id) DO UPDATE SET archived_at = excluded.archived_at
+						WHERE archived_at IS NULL
+						RETURNING 1
+					`),
+				unarchive: (person, askId) =>
+					changed(sql`
+						UPDATE marks SET archived_at = NULL
+						WHERE person = ${person} AND ask_id = ${askId} AND archived_at IS NOT NULL
+						RETURNING 1
+					`).pipe(Effect.tap(() => tidy(person, askId))),
 			});
 		}),
 	);

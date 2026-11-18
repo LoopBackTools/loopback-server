@@ -187,6 +187,58 @@ describe("an ask's owner", () => {
 	});
 });
 
+describe("a person's own marks on an ask", () => {
+	const until = "2026-01-01T09:00:00.000Z";
+	const closed: Ask = { ...ask, status: "closed", closedAt: "2026-01-01T00:05:00.000Z" };
+	const archivedAt = "2026-01-01T00:10:00.000Z";
+
+	it("snooze it until a time, with POST /asks/<id>/snooze, and wake it with DELETE", async () => {
+		const { calls, fetch } = recording({
+			"POST /api/v1/asks/ask-1/snooze": () => Response.json({ ...ask, snoozedUntil: until }),
+			"DELETE /api/v1/asks/ask-1/snooze": () => Response.json(ask),
+		});
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+		expect(await client.snooze("ask-1", until)).toMatchObject({ id: "ask-1", snoozedUntil: until });
+		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze");
+		expect(calls[0]?.init?.method).toBe("POST");
+		expect(new Headers(calls[0]?.init?.headers).get("Content-Type")).toBe("application/json");
+		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
+		expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({ until });
+
+		expect(await client.wake("ask-1")).not.toHaveProperty("snoozedUntil");
+		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze");
+		expect(calls[1]?.init?.method).toBe("DELETE");
+	});
+
+	it("archive it with POST /asks/<id>/archive, and unarchive it with DELETE", async () => {
+		const { calls, fetch } = recording({
+			"POST /api/v1/asks/ask-1/archive": () => Response.json({ ...closed, archivedAt }),
+			"DELETE /api/v1/asks/ask-1/archive": () => Response.json(closed),
+		});
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+		expect(await client.archive("ask-1")).toMatchObject({ id: "ask-1", archivedAt });
+		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/archive");
+		expect(calls[0]?.init?.method).toBe("POST");
+		expect(await client.unarchive("ask-1")).not.toHaveProperty("archivedAt");
+		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks/ask-1/archive");
+		expect(calls[1]?.init?.method).toBe("DELETE");
+	});
+
+	it("reject with the server's problem when it refuses one", async () => {
+		const { fetch } = recording({
+			"POST /api/v1/asks/ask-1/archive": () =>
+				Response.json(
+					{ code: "ask.open", message: "Only a closed ask can be archived." },
+					{ status: 409 },
+				),
+		});
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+		const error = await client.archive("ask-1").catch((reason: unknown) => reason);
+		expect(error).toBeInstanceOf(ApiError);
+		expect(error).toMatchObject({ status: 409, code: "ask.open" });
+	});
+});
+
 describe("a message from a newer revision of the contract", () => {
 	it("of a kind of ask the client doesn't know reads as unknown, and the rest as they are", async () => {
 		const { fetch } = recording({

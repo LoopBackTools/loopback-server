@@ -76,6 +76,46 @@ describe("the inbox", () => {
 		expect(state.recent[0]?.id).toBe(`c${RECENT_LIMIT}`);
 	});
 
+	it("keeps a snoozed ask among the open ones, with when it wakes, for the page to hide until then", () => {
+		let state = applyEvent(initialInbox, {
+			type: "snapshot",
+			snapshot: { open: [ask("a", "2026-01-02")], recent: [] },
+		});
+		state = applyEvent(state, {
+			type: "ask.updated",
+			ask: { ...ask("a", "2026-01-02"), snoozedUntil: "2026-01-03T09:00:00.000Z" },
+		});
+		expect(state.open).toMatchObject([{ id: "a", snoozedUntil: "2026-01-03T09:00:00.000Z" }]);
+	});
+
+	it("leaves an ask the person archived out of recent, as the snapshot does, and puts it back where it closed once unarchived", () => {
+		const closed = (id: string, closedAt: string): QuestionAsk => ({
+			...ask(id, "2026-01-01", "closed"),
+			closedAt,
+		});
+		let state = applyEvent(initialInbox, {
+			type: "snapshot",
+			snapshot: {
+				open: [],
+				recent: [
+					closed("newest", "2026-01-03T00:00:00.000Z"),
+					closed("middle", "2026-01-02T00:00:00.000Z"),
+					closed("oldest", "2026-01-01T00:00:00.000Z"),
+				],
+			},
+		});
+		state = applyEvent(state, {
+			type: "ask.updated",
+			ask: { ...closed("middle", "2026-01-02T00:00:00.000Z"), archivedAt: "2026-01-04" },
+		});
+		expect(state.recent.map((item) => item.id)).toEqual(["newest", "oldest"]);
+		state = applyEvent(state, {
+			type: "ask.updated",
+			ask: closed("middle", "2026-01-02T00:00:00.000Z"),
+		});
+		expect(state.recent.map((item) => item.id)).toEqual(["newest", "middle", "oldest"]);
+	});
+
 	it("marks a dropped connection until the next snapshot", () => {
 		const live = applyEvent(initialInbox, { type: "snapshot", snapshot: { open: [], recent: [] } });
 		expect(applyEvent(live, { type: "disconnected" }).status).toBe("reconnecting");

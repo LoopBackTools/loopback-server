@@ -1,9 +1,13 @@
 {
 	"revision": 4,
 	"methods": [
+		"Asks_archive",
 		"Asks_list",
 		"Asks_read",
 		"Asks_reply",
+		"Asks_snooze",
+		"Asks_unarchive",
+		"Asks_wake",
 		"EventTickets_issue",
 		"Files_read",
 		"Session_whoami",

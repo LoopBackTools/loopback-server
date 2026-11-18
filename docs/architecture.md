@@ -330,7 +330,10 @@ What the edge hands out carries the workspace, so it can route to the core with 
 workspace is a routing hint and never a credential: the edge hands it to `cores.of` with `null` for
 `access`, and the core checks the secret.
 
-- An event ticket is `<workspace>.<store ref>.<secret>`, the workspace escaped.
+- An event ticket is `<workspace>.<store ref>.<secret>`, the workspace escaped. It is issued to the
+  person who asked for it, and the store opens the socket for them, never for whoever the upgrade's
+  headers name: the socket hears every ask as they read it, with their own `snoozedUntil` and
+  `archivedAt`, and alone hears their marks change.
 - An upload address is `/api/v1/uploads/<workspace>/<store ref>/<token>`.
 
 An upload address names a person's store, which issues it (see "The stores"). An event ticket

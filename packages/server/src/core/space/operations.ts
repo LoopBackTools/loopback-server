@@ -22,6 +22,8 @@ import {
 	checkReply,
 	checkSize,
 	fingerprint,
+	marked,
+	type Marks,
 	type OpenMode,
 	questionPrompt,
 	REATTACH_WINDOW_MS,
@@ -48,10 +50,19 @@ import {
 } from "../domain/polling.ts";
 import { cursorAfter, type List, PAGE_SIZE, type Paged } from "../domain/pages.ts";
 import type { AlarmJob } from "./alarm.ts";
-import { announce, checkBlocks, checkUploads, findAsk, followed, now, view } from "./asks.ts";
+import {
+	announce,
+	checkBlocks,
+	checkUploads,
+	findAsk,
+	followed,
+	markedFor,
+	now,
+	view,
+} from "./asks.ts";
 import { PeopleStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
-import { AskStore, TicketStore, UploadStore } from "./store.ts";
+import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
 
 /** How long an upload ticket stays usable. */
 export const UPLOAD_TTL_MS = 15 * 60 * 1000;
@@ -145,16 +156,24 @@ const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: string) 
  */
 const FOLLOW_STORED_AHEAD_MS = 60_000;
 
-/** The asks in their wire shape, leaving out any whose thread can't be read. */
-const views = Effect.fnUntraced(function* (records: readonly AskRecord[]) {
+/**
+ * The asks in their wire shape, leaving out any whose thread can't be read: as the person `reader`
+ * names reads them, with their own marks, or as no one in particular does, with none.
+ */
+const views = Effect.fnUntraced(function* (records: readonly AskRecord[], reader?: string) {
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
-	const threads = yield* store.threads(records.map((record) => record.id));
+	const ids = records.map((record) => record.id);
+	const threads = yield* store.threads(ids);
+	const marks =
+		reader === undefined ? new Map<string, Marks>() : yield* (yield* MarkStore).of(reader, ids);
 	return records.flatMap((record) => {
 		const thread = threads.get(record.id);
 		const waiting = host.waiters(record.id) > 0 || followed(host, record, at);
-		return thread === undefined ? [] : [toAsk(record, thread, waiting, host.owner())];
+		return thread === undefined
+			? []
+			: [marked(toAsk(record, thread, waiting, host.owner()), marks.get(record.id))];
 	});
 });
 
@@ -216,7 +235,7 @@ const stopFollowing = Effect.fnUntraced(function* (record: AskRecord, at: string
  * writes a stored end past every lease it takes, so by the time a stored end has come, the lease
  * behind it has run out.
  */
-export const followsJob: AlarmJob<AskStore | Host> = {
+export const followsJob: AlarmJob<AskStore | MarkStore | Host> = {
 	name: "follows",
 	run: Effect.gen(function* () {
 		const store = yield* AskStore;
@@ -593,30 +612,42 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 		closedAt: status === "closed" ? at : null,
 	});
 	yield* announce("ask.updated", ask);
-	return ask;
+	return yield* markedFor(ask, by.id);
 });
 
-export const get = (askId: string) => Effect.flatMap(findAsk(askId), view);
+/**
+ * One ask, as the person `reader` names reads it, with their own marks, or as no one in particular
+ * does, as an agent reads it, with none.
+ */
+export const get = Effect.fn("Space.get")(function* (askId: string, reader?: string) {
+	return yield* view(yield* findAsk(askId), reader);
+});
 
-/** A page of a list, newest first: the asks that come before `before`, or the newest when null. */
+/**
+ * A page of a list, newest first: the asks that come before `before`, or the newest when null. Read
+ * as the person `reader` names reads them, each carries their own marks, and the closed list leaves
+ * out the asks they archived; read for no one in particular, none carries marks.
+ */
 export const page = Effect.fn("Space.page")(function* (
 	list: List,
 	before: Position | null,
 	limit: number,
+	reader?: string,
 ) {
 	const store = yield* AskStore;
-	const { items, more } = yield* store.page(list, before, limit);
-	const asks: Paged<Ask> = { items: yield* views(items), more };
+	const { items, more } = yield* store.page(list, before, limit, reader);
+	const asks: Paged<Ask> = { items: yield* views(items, reader), more };
 	return asks;
 });
 
 /**
  * What an inbox's socket starts from: the store's newest open asks and its most recently closed,
- * those of them `reader` may see, and where each list carries on.
+ * those of them `reader` may see, with their own marks and leaving out the closed asks they
+ * archived, and where each list carries on.
  */
 export const snapshot = Effect.fnUntraced(function* (reader: Me) {
-	const opened = yield* page("open", null, PAGE_SIZE);
-	const recent = yield* page("recent", null, PAGE_SIZE);
+	const opened = yield* page("open", null, PAGE_SIZE, reader.id);
+	const recent = yield* page("recent", null, PAGE_SIZE, reader.id);
 	const nextOpen = cursorAfter(opened, "open");
 	const nextRecent = cursorAfter(recent, "recent");
 	const sees = (ask: Ask) => permissionsOf(ask, reader).see;

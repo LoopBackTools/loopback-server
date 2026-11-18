@@ -27,6 +27,7 @@ import {
 	uploadPath,
 } from "../../src/edge/index.ts";
 import type { AskNamed, Caller, CoreRpc } from "../../src/rpc.ts";
+import { insertOldAsk } from "../core/stores.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
@@ -955,6 +956,70 @@ describe("a JWT-gated deployment", () => {
 		expect(frame.type).toBe("snapshot");
 		expect(frame.snapshot.open.map((item) => item.id)).not.toContain(asked.askId);
 		socket.webSocket?.close();
+	});
+
+	it("keeps each person's snooze and archive to them, over the routes", async () => {
+		const { edge, token } = await jwtDeployment();
+		const workspace = `marks-${crypto.randomUUID()}`;
+		const ada = await token({ workspace }, "ada");
+		const ben = await token({ workspace }, "ben");
+		// An ask both read: one from before people had stores of their own, which everyone sees.
+		const asked = { askId: await insertOldAsk(workspace, { question: "Snooze me?" }) };
+		const path = `/asks/${asked.askId}`;
+		const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+		const snoozed = await api(`${path}/snooze`, { edge, token: ada, ...json({ until }) });
+		expect(snoozed.status).toBe(200);
+		expect(await snoozed.json()).toMatchObject({ id: asked.askId, snoozedUntil: until });
+		expect(await (await api(path, { edge, token: ada })).json()).toMatchObject({
+			snoozedUntil: until,
+		});
+		expect(await (await api(path, { edge, token: ben })).json()).not.toHaveProperty("snoozedUntil");
+		const past = await api(`${path}/snooze`, {
+			edge,
+			token: ada,
+			...json({ until: new Date(Date.now() - 60 * 1000).toISOString() }),
+		});
+		expect(past.status).toBe(422);
+		expect(await past.json()).toMatchObject({ code: "snooze.invalid" });
+		const malformed = await api(`${path}/snooze`, {
+			edge,
+			token: ada,
+			...json({ until: "tomorrow" }),
+		});
+		expect(malformed.status).toBe(400);
+		const woken = await api(`${path}/snooze`, { edge, token: ada, method: "DELETE" });
+		expect(woken.status).toBe(200);
+		expect(await woken.json()).not.toHaveProperty("snoozedUntil");
+
+		const early = await api(`${path}/archive`, { edge, token: ada, method: "POST" });
+		expect(early.status).toBe(409);
+		expect(await early.json()).toEqual({
+			code: "ask.open",
+			message: "Only a closed ask can be archived.",
+		});
+		const dismissed = await api(`${path}/reply`, {
+			edge,
+			token: ada,
+			...json({ outcome: "dismissed" }),
+		});
+		expect(dismissed.status).toBe(200);
+		const archived = await api(`${path}/archive`, { edge, token: ada, method: "POST" });
+		expect(archived.status).toBe(200);
+		expect(await archived.json()).toMatchObject({
+			status: "closed",
+			archivedAt: expect.any(String),
+		});
+		const recentOf = async (as: string) =>
+			((await (await api("/snapshot", { edge, token: as })).json()) as Snapshot).recent.map(
+				(item) => item.id,
+			);
+		expect(await recentOf(ada)).not.toContain(asked.askId);
+		expect(await recentOf(ben)).toContain(asked.askId);
+		const unarchived = await api(`${path}/archive`, { edge, token: ada, method: "DELETE" });
+		expect(unarchived.status).toBe(200);
+		expect(await unarchived.json()).not.toHaveProperty("archivedAt");
+		expect(await recentOf(ada)).toContain(asked.askId);
 	});
 
 	it("serves protected resource metadata naming its login, at both well-known paths", async () => {

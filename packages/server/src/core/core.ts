@@ -108,6 +108,22 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return run(this.env, inbox.reply(caller, input.id, input.owner, input.reply));
 	}
 
+	Asks_snooze(caller: Caller, input: Parameters<InboxOperations["Asks_snooze"]>[1]) {
+		return run(this.env, inbox.snooze(caller, input.id, input.owner, input.until));
+	}
+
+	Asks_wake(caller: Caller, input: Parameters<InboxOperations["Asks_wake"]>[1]) {
+		return run(this.env, inbox.wake(caller, input.id, input.owner));
+	}
+
+	Asks_archive(caller: Caller, input: Parameters<InboxOperations["Asks_archive"]>[1]) {
+		return run(this.env, inbox.archive(caller, input.id, input.owner));
+	}
+
+	Asks_unarchive(caller: Caller, input: Parameters<InboxOperations["Asks_unarchive"]>[1]) {
+		return run(this.env, inbox.unarchive(caller, input.id, input.owner));
+	}
+
 	Files_read(caller: Caller, input: Parameters<InboxOperations["Files_read"]>[1]) {
 		return run(this.env, inbox.readFile(caller, input.uploadId, input.owner));
 	}

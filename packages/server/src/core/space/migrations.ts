@@ -192,5 +192,22 @@ export const migrations = SqliteMigrator.layer({
 			// too, so every list agrees with a read of them.
 			yield* sql.unsafe(CLOSE_ASKS_READ_AS_CLOSED);
 		}),
+		"0014_marks": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// Each person's own snooze and archive of an ask, so one person's never hides a shared ask
+			// from another. A row with neither is deleted. Safe to run again, as it is when the
+			// migrations from 0013 on are run anew.
+			yield* sql`
+				CREATE TABLE IF NOT EXISTS marks (
+					person TEXT,
+					ask_id TEXT,
+					snoozed_until TEXT,
+					archived_at TEXT,
+					PRIMARY KEY (person, ask_id)
+				) WITHOUT ROWID
+			`;
+			// Every inbox hears a change to an ask with its own person's marks on it.
+			yield* sql`CREATE INDEX IF NOT EXISTS marks_by_ask ON marks (ask_id)`;
+		}),
 	}),
 });

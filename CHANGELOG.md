@@ -252,6 +252,28 @@ at revision 4 only. Started here:
   `opened`, once it is sent or rejoined, as an opening's does, and a meter counts it as any opened
   ask. It then answers `done`, naming the update.
 - The tool list weighs 21,444 bytes with `send_update`, and its budget is 24,000.
+- Each person snoozes and archives asks in their own inbox. `POST /api/v1/asks/{id}/snooze`
+  (`Snooze { until }`, a time in the future) snoozes an open ask, and `DELETE` wakes it; the inbox
+  hides it until then, and the agent still waits. `POST /api/v1/asks/{id}/archive` archives a closed
+  ask, and `DELETE` unarchives it; it is left out of the inbox's closed asks, the snapshot's and
+  every page of `GET /api/v1/asks` after, and can still be read. Each takes the ask's `owner` as a
+  reply does. A snooze is refused on a closed ask with 409 `ask.closed` and for a time that isn't in the
+  future with 422 `snooze.invalid`, and an archive on an open ask with 409 `ask.open` ("Only a closed
+  ask can be archived."). Waking an ask not snoozed and unarchiving one not archived answer the ask
+  as it is, and archiving one again keeps the first time.
+- They belong to the person, not the ask: on a shared ask, one person's snooze or archive never
+  hides it from another. Every read of an ask carries the reader's own `snoozedUntil` and
+  `archivedAt`, each left out when unset: the snapshot, a read, history, and every `ask.opened` and
+  `ask.updated` frame, each inbox's socket hearing the ask as its own person reads it. A snooze shows
+  only while the ask is open. A change to a person's marks is heard by their own sockets alone.
+- `CoreRpc` gains `Asks_snooze`, `Asks_wake`, `Asks_archive` and `Asks_unarchive`, and
+  `operationsOf` hands them on. An inbox's socket's person is who its event ticket was issued to,
+  never whom the upgrade's headers name. Marks are kept in the store that holds the ask.
+- Spaces gain migration `0014_marks`: the table `marks`, keyed by person and ask.
+- The client gains `snooze(id, until, owner?)`, `wake(id, owner?)`, `archive(id, owner?)` and
+  `unarchive(id, owner?)`, each addressed to the ask's owner as `reply` is. The inbox
+  leaves an archived ask out of `recent`, and keeps `recent` most recently closed first. An ask of a
+  kind the client doesn't know keeps the reader's `snoozedUntil` and `archivedAt`.
 
 ### The shared edge
 

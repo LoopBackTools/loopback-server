@@ -16,6 +16,16 @@ export class AskClosed extends Schema.TaggedError<AskClosed>()("AskClosed", {
 	closedBy: Schema.Literals(["human", "agent"]),
 }) {}
 
+/** The ask is still open, so the person can't archive it: only a closed ask can be. */
+export class AskOpen extends Schema.TaggedError<AskOpen>()("AskOpen", {
+	askId: Schema.String,
+}) {}
+
+/** A snooze until a time that isn't in the future. */
+export class SnoozeInvalid extends Schema.TaggedError<SnoozeInvalid>()("SnoozeInvalid", {
+	reason: Schema.String,
+}) {}
+
 /** The move belongs to the other party: a reply while the agent owes an answer, or the reverse. */
 export class NotYourTurn extends Schema.TaggedError<NotYourTurn>()("NotYourTurn", {
 	askId: Schema.String,

@@ -941,6 +941,19 @@ model AskCommon {
 	createdAt: utcDateTime;
 	updatedAt: utcDateTime;
 	closedAt?: utcDateTime;
+
+	/**
+	 * Until when the person reading the ask snoozed it: the inbox hides it until then, and the agent
+	 * still waits. Each person's own, so it shows only to them, and only while the ask is open.
+	 */
+	@added(Revisions.r4) snoozedUntil?: utcDateTime;
+
+	/**
+	 * When the person reading the ask archived it: it is left out of their inbox's closed asks, the
+	 * snapshot's and every page after, and can still be read. Each person's own, so it shows only to
+	 * them.
+	 */
+	@added(Revisions.r4) archivedAt?: utcDateTime;
 }
 
 /** A question an agent asked. */
@@ -1062,10 +1075,18 @@ union UploadAnswer {
 	text: UploadTicketText,
 }
 
+/** How long the person snoozes an ask for. */
+@added(Revisions.r4)
+model Snooze {
+	/** When the inbox shows the ask again: a time in the future. */
+	until: utcDateTime;
+}
+
 /**
- * The newest open asks and the most recently closed, fifty of each, and where each list carries on.
- * A cursor reads `<at>_<id>`: `at` is when the ask was created (open) or closed (closed), in ms
- * since the epoch, then its id; `<at>_` alone means "before this moment".
+ * The newest open asks and the most recently closed the caller hasn't archived, fifty of each, and
+ * where each list carries on. Each ask carries the caller's own `snoozedUntil` and `archivedAt`. A
+ * cursor reads `<at>_<id>`: `at` is when the ask was created (open) or closed (closed), in ms since
+ * the epoch, then its id; `<at>_` alone means "before this moment".
  */
 model Snapshot {
 	open: Ask[];
@@ -1223,7 +1244,10 @@ interface EventTickets {
 @route("/snapshot")
 @useAuth(BearerAuth)
 interface Snapshots {
-	/** Every open ask and the fifty most recently closed: what an inbox starts from. */
+	/**
+	 * Every open ask and the fifty most recently closed the caller hasn't archived: what an inbox
+	 * starts from.
+	 */
 	@get read(): Snapshot | Unauthorized;
 }
 
@@ -1232,8 +1256,9 @@ interface Snapshots {
 interface Asks {
 	/**
 	 * Closed asks, most recently closed first, for paging back through history; with `open=true`,
-	 * open asks, newest created first. Refused with 422 and the code `asks.cursor_invalid` when
-	 * `before` is not a cursor this API wrote.
+	 * open asks, newest created first. Each ask carries the caller's own `snoozedUntil` and
+	 * `archivedAt`, and the closed asks leave out those they archived. Refused with 422 and the code
+	 * `asks.cursor_invalid` when `before` is not a cursor this API wrote.
 	 */
 	@get
 	@returnTypeChangedFrom(Revisions.r4, AskPage | Unauthorized)
@@ -1278,6 +1303,48 @@ interface Asks {
 		@added(Revisions.r4) @query owner?: string,
 		@body reply: Reply,
 	): Ask | NotFound | Conflict | Unprocessable | Unauthorized;
+
+	/**
+	 * Snooze an open ask until `until`, for the caller alone: their inbox hides it until then, and
+	 * the agent still waits. Snoozing it again moves the time. Refused with 409 when the ask is
+	 * closed, and with 422 when `until` isn't in the future. Name the ask's `owner` as `read` does.
+	 */
+	@added(Revisions.r4)
+	@route("/{id}/snooze")
+	@post
+	snooze(
+		@path id: string,
+		@query owner?: string,
+		@body snooze: Snooze,
+	): Ask | NotFound | Conflict | Unprocessable | Unauthorized;
+
+	/**
+	 * Wake an ask the caller snoozed. One they haven't snoozed is answered as it is. Name the ask's
+	 * `owner` as `read` does.
+	 */
+	@added(Revisions.r4)
+	@route("/{id}/snooze")
+	@delete
+	wake(@path id: string, @query owner?: string): Ask | NotFound | Unauthorized;
+
+	/**
+	 * Archive a closed ask, for the caller alone: it is left out of their inbox's closed asks, and
+	 * can still be read. Archiving it again keeps the first time. Refused with 409 when the ask is
+	 * open. Name the ask's `owner` as `read` does.
+	 */
+	@added(Revisions.r4)
+	@route("/{id}/archive")
+	@post
+	archive(@path id: string, @query owner?: string): Ask | NotFound | Conflict | Unauthorized;
+
+	/**
+	 * Unarchive an ask the caller archived. One they haven't archived is answered as it is. Name the
+	 * ask's `owner` as `read` does.
+	 */
+	@added(Revisions.r4)
+	@route("/{id}/archive")
+	@delete
+	unarchive(@path id: string, @query owner?: string): Ask | NotFound | Unauthorized;
 }
 
 @route("/files")

@@ -85,13 +85,17 @@ const holderOf = (caller: Caller, owner: string | undefined) =>
 
 /**
  * A page of a list, merged from the caller's store and the workspace's, each read in parallel:
- * up to `limit` asks before `before`, newest first, and where the list carries on.
+ * up to `limit` asks before `before`, newest first, and where the list carries on. Each ask carries
+ * the caller's own marks, and the closed list leaves out the asks they archived.
  */
 const pageOf = (caller: Caller, list: List, before: Position | null, limit: number) =>
 	Effect.gen(function* () {
 		const { own, workspace } = yield* storesOf(caller);
 		const pages = yield* Effect.all(
-			[own.page(list, before, limit), workspace.page(list, before, limit)],
+			[
+				own.page(list, before, limit, caller.actor.id),
+				workspace.page(list, before, limit, caller.actor.id),
+			],
 			{ concurrency: "unbounded" },
 		);
 		const merged = mergeNewest(
@@ -167,7 +171,7 @@ export const read = (caller: Caller, id: string, owner: string | undefined) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
 		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
-		return answer(200, yield* holder.value.store.get(id));
+		return answer(200, yield* holder.value.store.get(id, caller.actor.id));
 	}).pipe(Effect.catchTag("AskNotFound", () => notFound(`No ask ${id}.`)));
 
 export const reply = (caller: Caller, id: string, owner: string | undefined, given: Reply) =>
@@ -195,6 +199,56 @@ export const reply = (caller: Caller, id: string, owner: string | undefined, giv
 			ReplyInvalid: (error) => Effect.succeed(refusal(422, "reply.invalid", error.reason)),
 		}),
 	);
+
+/**
+ * The caller snoozes an open ask until `until`, for themselves alone: their inbox hides it until then,
+ * and the agent still waits. `owner` names the ask's store, as `read` does.
+ */
+export const snooze = (caller: Caller, id: string, owner: string | undefined, until: string) =>
+	Effect.gen(function* () {
+		const holder = yield* holderOf(caller, owner);
+		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
+		return answer(200, yield* holder.value.store.snooze(id, caller.actor.id, until));
+	}).pipe(
+		Effect.catchTags({
+			AskNotFound: () => notFound(`No ask ${id}.`),
+			AskClosed: () =>
+				Effect.succeed(refusal(409, "ask.closed", "Only an open ask can be snoozed.")),
+			SnoozeInvalid: (error) => Effect.succeed(refusal(422, "snooze.invalid", error.reason)),
+		}),
+	);
+
+/** The caller wakes an ask they snoozed. */
+export const wake = (caller: Caller, id: string, owner: string | undefined) =>
+	Effect.gen(function* () {
+		const holder = yield* holderOf(caller, owner);
+		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
+		return answer(200, yield* holder.value.store.wake(id, caller.actor.id));
+	}).pipe(Effect.catchTag("AskNotFound", () => notFound(`No ask ${id}.`)));
+
+/**
+ * The caller archives a closed ask, for themselves alone: it is left out of their inbox's closed
+ * asks, and can still be read.
+ */
+export const archive = (caller: Caller, id: string, owner: string | undefined) =>
+	Effect.gen(function* () {
+		const holder = yield* holderOf(caller, owner);
+		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
+		return answer(200, yield* holder.value.store.archive(id, caller.actor.id));
+	}).pipe(
+		Effect.catchTags({
+			AskNotFound: () => notFound(`No ask ${id}.`),
+			AskOpen: () => Effect.succeed(refusal(409, "ask.open", "Only a closed ask can be archived.")),
+		}),
+	);
+
+/** The caller unarchives an ask they archived. */
+export const unarchive = (caller: Caller, id: string, owner: string | undefined) =>
+	Effect.gen(function* () {
+		const holder = yield* holderOf(caller, owner);
+		if (Option.isNone(holder)) return yield* notFound(`No ask ${id}.`);
+		return answer(200, yield* holder.value.store.unarchive(id, caller.actor.id));
+	}).pipe(Effect.catchTag("AskNotFound", () => notFound(`No ask ${id}.`)));
 
 /** An image, from the store of the ask that shows it, named by its `owner` as `read` names one. */
 export const readFile = (caller: Caller, uploadId: string, owner: string | undefined) =>

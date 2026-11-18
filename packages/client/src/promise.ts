@@ -27,6 +27,12 @@ export interface LoopbackPromiseClient {
 		readonly limit?: number;
 	}) => Promise<AskPage>;
 	readonly reply: (id: string, reply: ReplyBody, owner?: string) => Promise<Ask>;
+	/** This person's own snooze of an open ask, until `until`: see `LoopbackApi`. */
+	readonly snooze: (id: string, until: string, owner?: string) => Promise<Ask>;
+	readonly wake: (id: string, owner?: string) => Promise<Ask>;
+	/** This person's own archive of a closed ask: see `LoopbackApi`. */
+	readonly archive: (id: string, owner?: string) => Promise<Ask>;
+	readonly unarchive: (id: string, owner?: string) => Promise<Ask>;
 	readonly file: (uploadId: string, owner?: string) => Promise<Blob>;
 	/** How an agent signs in to this deployment's MCP endpoint: see `LoopbackApi`. */
 	readonly agentSignIn: () => Promise<"oauth" | "token">;
@@ -89,6 +95,10 @@ export const createLoopbackClient = (config: LoopbackConfig): LoopbackPromiseCli
 		ask: (id, owner) => settle(api.ask(id, owner)),
 		history: (page) => settle(api.history(page)),
 		reply: (id, reply, owner) => settle(api.reply(id, reply, owner)),
+		snooze: (id, until, owner) => settle(api.snooze(id, until, owner)),
+		wake: (id, owner) => settle(api.wake(id, owner)),
+		archive: (id, owner) => settle(api.archive(id, owner)),
+		unarchive: (id, owner) => settle(api.unarchive(id, owner)),
 		file: (uploadId, owner) => settle(api.file(uploadId, owner)),
 		agentSignIn: () => settle(api.agentSignIn),
 		inbox,
