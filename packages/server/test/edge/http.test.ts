@@ -640,12 +640,18 @@ describe("an agent over HTTP", () => {
 		expect(await missing.json()).toEqual({ code: "not_found", message: 'No ask "missing".' });
 	});
 
-	it("refuses a search for more than fifty asks, as the contract's validator does", async () => {
+	it("refuses a search for more than fifty asks, or by more than 500 characters, as the contract's validator does", async () => {
 		const refused = await api("/agent/asks?limit=51");
 		expect(refused.status).toBe(400);
 		expect(await refused.json()).toMatchObject({ code: "request.invalid" });
 		expect((await api("/agent/asks?limit=50")).status).toBe(200);
 		expect((await api("/agent/asks?limit=0")).status).toBe(400);
+		for (const path of ["/agent/asks", "/asks"]) {
+			const long = await api(`${path}?query=${"x".repeat(501)}`);
+			expect(long.status, path).toBe(400);
+			expect(await long.json(), path).toMatchObject({ code: "request.invalid" });
+			expect((await api(`${path}?query=${"x".repeat(500)}`)).status, path).toBe(200);
+		}
 	});
 
 	it("finds the person's inbox", async () => {

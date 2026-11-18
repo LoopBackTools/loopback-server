@@ -417,6 +417,14 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		expect(textOf(tooMany)).toMatch(
 			/^Input validation error: Invalid arguments for tool search_asks: limit/,
 		);
+		const tooLong = await client.callTool({
+			name: "search_asks",
+			arguments: { query: "x".repeat(501) },
+		});
+		expect(tooLong.isError).toBe(true);
+		expect(textOf(tooLong)).toMatch(
+			/^Input validation error: Invalid arguments for tool search_asks: query/,
+		);
 		await client.close();
 	});
 

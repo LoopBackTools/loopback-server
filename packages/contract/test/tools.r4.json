@@ -465,7 +465,8 @@
 				"properties": {
 					"query": {
 						"description": "Words to look for, in what was asked and in every reply and note.",
-						"type": "string"
+						"type": "string",
+						"maxLength": 500
 					},
 					"project": {
 						"description": "Only the asks of this project.",

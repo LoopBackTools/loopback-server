@@ -91,18 +91,19 @@ const waitAndLeave = async (stub: Fresh["stub"], askId: string) => {
 };
 
 describe("what an ask writes", () => {
-	it("writes five rows to open an ask", async () => {
+	it("writes six rows to open an ask", async () => {
 		const fresh = await metered();
 		const rows = await written(
 			fresh,
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 			[/INSERT INTO asks/],
 		);
-		// The row, its id, its key, its place in the inbox, and its row of the search index.
-		expect(rows).toBe(5);
+		// The row, its id, its key, its place in the inbox, its place by when it last changed, and its
+		// row of the search index.
+		expect(rows).toBe(6);
 	});
 
-	it("writes five rows for a reply that closes it", async () => {
+	it("writes six rows for a reply that closes it", async () => {
 		const fresh = await metered();
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
@@ -116,12 +117,12 @@ describe("what an ask writes", () => {
 			),
 			[/INSERT INTO entries/, /UPDATE asks/],
 		);
-		// The entry and its key, the ask and its place in the inbox, and its row of the search index,
-		// written anew as it closes.
-		expect(rows).toBe(5);
+		// The entry and its key, the ask, its place in the inbox and by when it last changed, and its
+		// row of the search index, written anew as it closes.
+		expect(rows).toBe(6);
 	});
 
-	it("writes three rows for an ask back", async () => {
+	it("writes four rows for an ask back", async () => {
 		const fresh = await metered();
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
@@ -130,10 +131,11 @@ describe("what an ask writes", () => {
 			/INSERT INTO entries/,
 			/UPDATE asks/,
 		]);
-		expect(rows).toBe(3);
+		// The entry and its key, the ask, and its place by when it last changed.
+		expect(rows).toBe(4);
 	});
 
-	it("writes three rows for an agent's answer, its waiting stamped in the same write", async () => {
+	it("writes four rows for an agent's answer, its waiting stamped in the same write", async () => {
 		const fresh = await metered();
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
@@ -152,7 +154,8 @@ describe("what an ask writes", () => {
 			}),
 			[/INSERT INTO entries/, /UPDATE asks/],
 		);
-		expect(rows).toBe(3);
+		// The entry and its key, the ask, and its place by when it last changed.
+		expect(rows).toBe(4);
 		expect(answeredAt).not.toBe("");
 		expect(await column(fresh.stub, ask.id, "last_waited_at")).toBe(answeredAt);
 	});
@@ -233,7 +236,7 @@ describe("what following writes", () => {
 });
 
 describe("an ask's life", () => {
-	it("writes at most thirteen rows for an ask's life as the measurements define it", async () => {
+	it("writes at most fifteen rows for an ask's life as the measurements define it", async () => {
 		const fresh = await metered();
 		const mine = { actor: OWNER, kind: "question", input: colour, client: "test 1.0" } as const;
 		const { rowsWritten, lines } = await rowsDuring(fresh.stub, async () => {
@@ -260,7 +263,8 @@ describe("an ask's life", () => {
 		]) {
 			expect(lines.filter((line) => statement.test(line.sql))).not.toHaveLength(0);
 		}
-		// Eleven, and the ask's row of the search index, written as it opens and as it closes.
-		expect(rowsWritten).toBeLessThanOrEqual(13);
+		// Eleven, the ask's row of the search index, written as it opens and as it closes, and its place
+		// by when it last changed, moved as it opens and as it closes.
+		expect(rowsWritten).toBeLessThanOrEqual(15);
 	});
 });

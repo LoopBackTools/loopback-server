@@ -101,10 +101,11 @@ export interface LoopbackApi {
 	/**
 	 * With `query` or `project`, this person's own asks found by `query`, words each matched as a
 	 * word, in what was asked and every reply and note, by `project`, and by whether they're `open`:
-	 * the best matches first, or with no words, the newest first, by when each last changed. The same
-	 * search an agent's `search_asks` makes. Otherwise a page of closed asks, most recently closed
-	 * first, or with `open` of open asks, newest first. Either carries on after the cursor `before`
-	 * when given (a snapshot's `nextOpen` or `nextRecent`, or a page's `nextBefore`).
+	 * those matching any of the words, the best matches first, or with no words, the newest first, by
+	 * when each last changed. The same search an agent's `search_asks` makes. Otherwise a page of
+	 * closed asks, most recently closed first, or with `open` of open asks, newest first. Either
+	 * carries on after the cursor `before` when given (a snapshot's `nextOpen` or `nextRecent`, or a
+	 * page's `nextBefore`). A `query` may be at most 500 characters.
 	 */
 	readonly list: (page?: {
 		readonly query?: string;

@@ -74,10 +74,11 @@ const exec = (caller: Caller, query: string, ...bindings: SqlStorageValue[]) =>
 	);
 
 describe("ftsQuery", () => {
-	it("quotes each word, doubling a quote inside it, and joins them with spaces", () => {
-		expect(ftsQuery("  Postgres   eu-west ")).toBe('"Postgres" "eu-west"');
-		expect(ftsQuery('say "hi"')).toBe('"say" """hi"""');
-		expect(ftsQuery("NEAR(a b)")).toBe('"NEAR(a" "b)"');
+	it("quotes each word, doubling a quote inside it, and looks for any of them", () => {
+		expect(ftsQuery("  Postgres   eu-west ")).toBe('"Postgres" OR "eu-west"');
+		expect(ftsQuery('say "hi"')).toBe('"say" OR """hi"""');
+		expect(ftsQuery("NEAR(a b)")).toBe('"NEAR(a" OR "b)"');
+		expect(ftsQuery("a OR b")).toBe('"a" OR "OR" OR "b"');
 		expect(ftsQuery(" \n\t ")).toBe("");
 	});
 });
@@ -185,7 +186,11 @@ const meter = async (caller: Caller, work: () => Promise<unknown>) => {
 			delete (state.storage.sql as { exec?: unknown }).exec;
 		});
 	}
-	const lines = metered.map(({ sql, cursor }) => ({ sql, rowsWritten: cursor.rowsWritten }));
+	const lines = metered.map(({ sql, cursor }) => ({
+		sql,
+		rowsWritten: cursor.rowsWritten,
+		rowsRead: cursor.rowsRead,
+	}));
 	metered = [];
 	return lines;
 };
@@ -261,10 +266,11 @@ describe("writing the index", () => {
 
 	/**
 	 * Rows written, as each statement's cursor counts them for billing. Before search, a question
-	 * ask cost 11, open to answer: 5 to open it and 6 to answer it. FTS5 also writes its segments when
-	 * the transaction commits, outside any statement, which no cursor counts.
+	 * ask cost 11, open to answer: 5 to open it and 6 to answer it. Search adds the FTS5 row's 2, and
+	 * `asks_by_changed`'s 2: one as the ask is kept, one as it closes. FTS5 also writes its segments
+	 * when the transaction commits, outside any statement, which no cursor counts.
 	 */
-	it("costs a question ask, open to answer, 13 rows written: the index's 2 and no more", async () => {
+	it("costs a question ask, open to answer, 15 rows written: the FTS5 row's 2, the listing index's 2, and no more", async () => {
 		const caller = fresh();
 		await core().Snapshots_read(caller, {});
 		let id = "";
@@ -280,8 +286,8 @@ describe("writing the index", () => {
 		);
 		const index = [...opened, ...answered].filter((line) => /\bask_text\b/.test(line.sql));
 		expect(index.map((line) => line.rowsWritten)).toEqual([1, 1]);
-		expect(written(opened)).toBeLessThanOrEqual(6);
-		expect(written(answered)).toBeLessThanOrEqual(7);
+		expect(written(opened)).toBeLessThanOrEqual(7);
+		expect(written(answered)).toBeLessThanOrEqual(8);
 	});
 });
 
@@ -312,7 +318,17 @@ describe("searching", () => {
 		const id = await ask(caller, asking("Should the worker retry failed deploys?"));
 		await ask(caller, asking("Which colour for the button?"));
 		expect(await idsFound(caller, "deploy retries")).toEqual([id]);
-		expect(await idsFound(caller, "deploy colour")).toEqual([]);
+	});
+
+	it("finds asks matching any of the words, the one matching most of them first", async () => {
+		const caller = fresh();
+		const retries = await ask(caller, asking("Should the worker retry failed deploys?"));
+		const colour = await ask(caller, asking("Which colour for the button?"));
+		// Three words, and only one of them in any ask.
+		expect(await idsFound(caller, "what about retries")).toEqual([retries]);
+		// Both asks match; the one matching three words ranks above the one matching one.
+		expect(await idsFound(caller, "retry button colour")).toEqual([colour, retries]);
+		expect(await idsFound(caller, "failed worker deploys colour")).toEqual([retries, colour]);
 	});
 
 	// Every word that holds a letter or a number is looked for; one that holds neither matches nothing.
@@ -399,6 +415,29 @@ describe("searching", () => {
 		await replyTo(caller, closed, { outcome: "dismissed" });
 		const found = await search(caller, { query: "deploy", open: false, limit: 1 });
 		expect(found.asks.map((each) => each.id)).toEqual([closed]);
+	});
+
+	it("lists a page without words for about a page of rows read, however many asks the space holds", async () => {
+		const caller = fresh();
+		// The open asks are the oldest, under every closed one, as asks left unanswered end up.
+		const opened: string[] = [];
+		for (let index = 0; index < 200; index++) {
+			opened.push(await ask(caller, asking(`Ask ${index}?`)));
+		}
+		for (const id of opened.slice(10)) await replyTo(caller, id, { outcome: "dismissed" });
+		/** The rows the statement listing the asks read. */
+		const listing = async (input: Parameters<typeof search>[1]) => {
+			const lines = await meter(caller, () => search(caller, { ...input, limit: 10 }));
+			const read = lines.filter((line) =>
+				/^\s*SELECT\b[\s\S]*\bFROM asks\s+WHERE revision\b/.test(line.sql),
+			);
+			expect(read).toHaveLength(1);
+			return read[0]?.rowsRead ?? Infinity;
+		};
+		expect(await listing({})).toBeLessThanOrEqual(30);
+		expect(await listing({ open: false })).toBeLessThanOrEqual(30);
+		expect(await listing({ open: true })).toBeLessThanOrEqual(30);
+		expect(await listing({ project: "loopback" })).toBeLessThanOrEqual(30);
 	});
 
 	it("holds to its limit, ten when not given", async () => {

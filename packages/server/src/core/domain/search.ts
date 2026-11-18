@@ -6,18 +6,20 @@ import { type Ask, type Block, type Entry, plainText } from "@loopbacktools/cont
  */
 
 /**
- * A search's words as an FTS5 query that looks for each of them: each whitespace-separated word
- * quoted, a quote inside it doubled, joined by spaces, which FTS5 reads as all of them. Nothing in a
- * quoted string is syntax, so `NEAR(a b)`, `-x` or `col:x` are looked for as the words they hold. A
- * word that holds no letter or number tokenizes to nothing, and FTS5 drops it from the query. No
- * words at all is the empty query, which looks for nothing.
+ * A search's words as an FTS5 query that looks for any of them: each whitespace-separated word
+ * quoted, a quote inside it doubled, joined by ` OR `. Ranked by bm25, an ask matching more of the
+ * words, and rarer ones, comes first, so a question asked in plain words ("what did they decide
+ * about billing") finds the asks closest to it. Nothing in a quoted string is syntax, so `NEAR(a b)`,
+ * `-x`, `col:x` or a word `OR` are looked for as the words they hold. A word that holds no letter or
+ * number tokenizes to nothing, and matches nothing. No words at all is the empty query, which looks
+ * for nothing.
  */
 export const ftsQuery = (text: string): string =>
 	text
 		.split(/\s+/)
 		.filter((word) => word !== "")
 		.map((word) => `"${word.replaceAll('"', '""')}"`)
-		.join(" ");
+		.join(" OR ");
 
 /**
  * What a block shows that is found by words: markdown as it reads, and the captions and region

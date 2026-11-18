@@ -261,9 +261,6 @@ export interface SearchRequest {
 const changedAt = (row: Pick<AskRow, "closedAt" | "updatedAt">): string =>
 	row.closedAt ?? row.updatedAt;
 
-/** How two ISO 8601 times sort: before (-1), the same (0), or after (1). */
-const later = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-
 /** How many asks the index is written for at once, when a space indexes every ask it holds. */
 const INDEX_PAGE = 200;
 
@@ -361,9 +358,10 @@ export class AskStore extends Context.Service<
 			unarchivedBy?: string,
 		) => Effect.Effect<Paged<AskRecord>>;
 		/**
-		 * Asks found by a search: by words, the best matches first, ranked by bm25 with a tie broken
-		 * newest first, in one page; without words, the newest first, by when each last changed, with
-		 * where the next page starts. Words are never read as FTS5 syntax (`ftsQuery`).
+		 * Asks found by a search: by words, those matching any of them, the best matches first, ranked
+		 * by bm25 with a tie broken newest first, in one page; without words, the newest first, by when
+		 * each last changed, with where the next page starts. Words are never read as FTS5 syntax
+		 * (`ftsQuery`).
 		 */
 		readonly search: (request: SearchRequest) => Effect.Effect<RecordPage>;
 		/**
@@ -745,36 +743,28 @@ export class AskStore extends Context.Service<
 						`.pipe(Effect.orDie);
 						return { records: yield* matching(rows, open), nextBefore: null };
 					}
-					// Without words, the closed asks and the open ones are each read newest first from
-					// their own index, one row past the page, and merged here: one sort over both would
-					// read every ask the space holds.
-					const closed =
-						open === true
-							? []
-							: yield* sql<AskRow>`
-									SELECT ${columns} FROM asks
-									WHERE status = 'closed' AND revision <= ${REVISION} AND ${inProject(project)}
-										AND ${before === undefined ? sql.literal("1") : sql`closed_at < ${before}`}
-									ORDER BY closed_at DESC LIMIT ${limit + 1}
-								`.pipe(Effect.orDie);
-					const opened =
-						open === false
-							? []
-							: yield* sql<AskRow>`
-									SELECT ${columns} FROM asks
-									WHERE status != 'closed' AND revision <= ${REVISION} AND ${inProject(project)}
-										AND ${before === undefined ? sql.literal("1") : sql`updated_at < ${before}`}
-									ORDER BY updated_at DESC LIMIT ${limit + 1}
-								`.pipe(Effect.orDie);
-					const newest = [...opened, ...closed].toSorted(
-						(a, b) => later(changedAt(b), changedAt(a)) || later(b.createdAt, a.createdAt),
-					);
-					const page = newest.slice(0, limit);
+					// Without words, newest first, by when each last changed, one row past the page.
+					// Read down `asks_by_changed`, a page costs about a page of rows, whatever the
+					// space holds. Only open asks are read from the inbox's index (`state` 0) instead:
+					// they are few, and an old one may sit below any number of newer closed asks. The
+					// `+` keeps the planner off any index on `status` for closed asks, which it would
+					// sort every one of.
+					const wanted =
+						open === undefined
+							? sql.literal("1")
+							: sql.literal(open ? "state = 0" : "+status = 'closed'");
+					const rows = yield* sql<AskRow>`
+						SELECT ${columns} FROM asks
+						WHERE revision <= ${REVISION} AND ${inProject(project)} AND ${wanted}
+							AND ${before === undefined ? sql.literal("1") : sql`COALESCE(closed_at, updated_at) < ${before}`}
+						ORDER BY COALESCE(closed_at, updated_at) DESC LIMIT ${limit + 1}
+					`.pipe(Effect.orDie);
+					const page = rows.slice(0, limit);
 					const last = page.at(-1);
 					return {
 						records: yield* matching(page, open),
 						// Counted before any is left out, as a closed page's is.
-						nextBefore: newest.length > limit && last !== undefined ? changedAt(last) : null,
+						nextBefore: rows.length > limit && last !== undefined ? changedAt(last) : null,
 					};
 				}),
 

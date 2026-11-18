@@ -40,7 +40,9 @@ The three packages share one version.
   `setStatus`): `state` and `sort_at`, which the inbox's index holds, are written only when the ask
   closes, so a reply that closes it writes four rows, an ask back or an agent's answer three, and
   opening an ask four, against about twenty-two for a typical ask's life before and eleven now. An
-  agent's answer stamps its waiting in the same write.
+  agent's answer stamps its waiting in the same write. Revision 4's search adds to each: its row of
+  the search index as an ask opens and closes, and its place in `asks_by_changed` at every turn, so
+  the life is fifteen.
 - An agent's waiting is stamped at most every ten minutes, not every minute: the reattach window is
   an hour.
 - A task's following is kept in the store's memory and written to storage at most once a minute,
@@ -278,12 +280,14 @@ at revision 4 only. Started here:
   10 when not given) looks up what the person already said, and what is still open. Each word of
   `query` is matched as a word, never read as FTS5 syntax, in what each ask shows (its title,
   questions, choices, context, markdown, captions, steps and body) and every reply, note and agent
-  message in its thread; an open ask's turns are found from its close on. The best matches come
-  first, ranked by bm25, a tie newest first; with no words, the newest come first, by when each last
+  message in its thread; an open ask's turns are found from its close on. An ask matching any of the
+  words is found, so a question in plain words finds the asks closest to it: the best matches come
+  first, ranked by bm25, a tie newest first. With no words, the newest come first, by when each last
   changed, which for a closed ask is when it closed. On MCP it answers one line per ask, such as
   `k3f9q2ab · review · loopback · 17 Nov · "Billing copy": approved`, an open one saying whose move
-  it is; over HTTP `AgentSearch { asks, message }`. A `limit` past 50 is refused by the validator:
-  400 `request.invalid` over HTTP, an input validation error on MCP.
+  it is; over HTTP `AgentSearch { asks, message }`. A `limit` past 50, or a `query` past 500
+  characters, is refused by the validator: 400 `request.invalid` over HTTP, an input validation
+  error on MCP.
 - `read_ask` (`GET /api/v1/agent/asks/{askId}`) reads one ask in full: a header with its kind,
   project, version, dates, what it came to or whose move it is and what blocks the agent; what it
   shows, block by block (markdown as written, code and diffs fenced, images and video as their
@@ -295,17 +299,20 @@ at revision 4 only. Started here:
 - `GET /api/v1/asks` with `query` or `project` is the same search, for the inbox, of the caller's
   own store: every ask carries the caller's own marks, archived asks among them. Without `open` it
   lists open asks and closed ones. A search by words comes in one page, with no `nextBefore`; one
-  without words reads `before` as the moment its cursor names, and its `nextBefore` is `<ms>_`.
-  Without either, `GET /api/v1/asks` pages through the inbox's lists as before. The client's
-  `history` is `list({ query, project, open, before, limit })`.
+  without words reads `before` as the moment its cursor names, and its `nextBefore` is `<ms>_`. Its
+  `query` is at most 500 characters too. Without either, `GET /api/v1/asks` pages through the
+  inbox's lists as before. The client's `history` is `list({ query, project, open, before, limit })`.
 - `CoreRpc` gains `searchAsks(caller, input)` and `readAsk(caller, { askId })`, and `Asks_list`
   takes the search's fields. A person's store gains the `search` operation; the workspace's has none.
 - Spaces gain migration `0015_ask_text`: `ask_text`, an FTS5 table (`content=''`,
   `contentless_delete=1`, `tokenize='porter unicode61'`) of one row per ask, keyed by the ask's
   rowid, which keeps no text of its own. The row is written when the ask opens, when what it shows
-  changes, and when it closes, and at no other turn: a question ask's life costs 13 rows written,
-  up from 11. The migration indexes every ask a space already holds.
-- The tool list weighs 22,766 bytes with `search_asks` and `read_ask`, and its budget is 26,000.
+  changes, and when it closes, and at no other turn. The migration indexes every ask a space already
+  holds. It also adds `asks_by_changed`, an index on `COALESCE(closed_at, updated_at)`, so a list
+  without words reads about a page of rows, not every ask: a page of 10 among 200 asks read 11 rows,
+  where reading closed and open asks apart had read 500. The search index and `asks_by_changed`
+  each add rows to what an ask writes: see the row counts in `test/core/budget.test.ts`.
+- The tool list weighs 22,782 bytes with `search_asks` and `read_ask`, and its budget is 26,000.
 
 ### The shared edge
 

@@ -218,6 +218,9 @@ export const migrations = SqliteMigrator.layer({
 			// code reads it. Safe to run again, as it is when the migrations from 0013 on are run anew:
 			// each row is written over the one it had.
 			yield* sql`CREATE VIRTUAL TABLE IF NOT EXISTS ask_text USING fts5(text, content='', contentless_delete=1, tokenize='porter unicode61')`;
+			// A search without words lists asks by when each last changed, which for a closed ask is
+			// when it closed: read newest first from this index, a page costs about a page of rows.
+			yield* sql`CREATE INDEX IF NOT EXISTS asks_by_changed ON asks (COALESCE(closed_at, updated_at))`;
 			yield* Effect.gen(function* () {
 				yield* (yield* AskStore).indexEvery;
 			}).pipe(Effect.provide(AskStore.layer));

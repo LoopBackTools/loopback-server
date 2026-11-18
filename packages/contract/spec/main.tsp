@@ -1292,11 +1292,11 @@ interface Snapshots {
 @useAuth(BearerAuth)
 interface Asks {
 	/**
-	 * With `query` or `project`, the caller's own asks found by words or by project: the best matches
-	 * first, ranked by how well they match, in one page, or with no words to look for, the newest
-	 * first, by when each last changed. The same search an agent makes with `search_asks`. Otherwise
-	 * closed asks, the caller's and the workspace's, most recently closed first, for paging back
-	 * through history; with `open=true`, open asks, newest created first. Each ask carries the
+	 * With `query` or `project`, the caller's own asks found by words or by project: by words, those
+	 * matching any of them, the best matches first, in one page, or with no words to look for, the
+	 * newest first, by when each last changed. The same search an agent makes with `search_asks`.
+	 * Otherwise closed asks, the caller's and the workspace's, most recently closed first, for paging
+	 * back through history; with `open=true`, open asks, newest created first. Each ask carries the
 	 * caller's own `snoozedUntil` and `archivedAt`: the closed asks leave out those they archived, and
 	 * a search finds them. Refused with 422 and the code `asks.cursor_invalid` when `before` is not a
 	 * cursor this API wrote.
@@ -1306,9 +1306,10 @@ interface Asks {
 	list(
 		/**
 		 * Words to look for, in what was asked and in every reply and note, each matched as a word
-		 * and never read as query syntax. An open ask's turns are found from its close on.
+		 * and never read as query syntax: asks matching any of them, those matching more first. An
+		 * open ask's turns are found from its close on.
 		 */
-		@added(Revisions.r4) @query query?: string,
+		@added(Revisions.r4) @query @maxLength(500) query?: string,
 
 		/** Only the asks of this project. */
 		@added(Revisions.r4) @query project?: string,
@@ -1532,7 +1533,7 @@ interface Agent {
 	@added(Revisions.r4)
 	searchAsks(
 		/** Words to look for, in what was asked and in every reply and note. */
-		@query query?: string,
+		@query @maxLength(500) query?: string,
 
 		/** Only the asks of this project. */
 		@query project?: string,
