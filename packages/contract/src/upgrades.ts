@@ -18,6 +18,7 @@
  * on a point a note quoting the point's title, and each answer on one a reply on its note.
  */
 
+import { escapeMarkup } from "./anchors.ts";
 import { noteId } from "./notes.ts";
 import { hasWords } from "./words.ts";
 
@@ -168,13 +169,17 @@ const pointsIn = (written: unknown): BriefingPoint[] =>
 	Array.isArray(written) ? written.flatMap((point) => pointOf(point) ?? []) : [];
 
 /**
- * A point as the review's block lists it: `**3. Its title**`, its detail and what it showed, then
- * each point beneath it.
+ * A point's heading in the review's block: `**3. Its title**`, the title shown as it was written, so
+ * a note's quote of it is in the block as the person reads it.
  */
+const pointHeading = (point: BriefingPoint): string =>
+	`**${point.id}. ${escapeMarkup(point.title)}**`;
+
+/** A point as the review's block lists it: its heading, its detail and what it showed, then each point beneath it. */
 const pointText = (point: BriefingPoint): string[] => {
 	const detail = point.detail?.trim() ?? "";
 	return [
-		`**${point.id}. ${point.title}**`,
+		pointHeading(point),
 		...(detail === "" ? [] : [detail]),
 		...point.shown,
 		...point.points.flatMap(pointText),
@@ -205,7 +210,7 @@ const reviewThread = (
 			if (note !== undefined) return { ...rest, notes: [{ id: note, reply: message }] };
 			return {
 				...rest,
-				message: point === undefined ? message : `**${point.id}. ${point.title}**\n\n${message}`,
+				message: point === undefined ? message : `${pointHeading(point)}\n\n${message}`,
 			};
 		}
 		const { reply } = entry;
@@ -282,7 +287,7 @@ const reviewOfBriefing = (ask: Fields, thread: readonly unknown[] | undefined): 
 	const text = listed
 		.flatMap((section) => [
 			...(typeof section.title === "string" && hasWords(section.title)
-				? [`## ${section.title}`]
+				? [`## ${escapeMarkup(section.title)}`]
 				: []),
 			...section.points.flatMap(pointText),
 		])

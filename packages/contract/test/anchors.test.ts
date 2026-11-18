@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorProblem, type Block, plainText } from "../src/index.ts";
+import { anchorProblem, type Block, escapeMarkup, plainText } from "../src/index.ts";
 
 /**
  * What a note is on: a passage, lines, a region or a spot of one block of a review, as the person
@@ -81,6 +81,25 @@ describe("plainText, pairing marks as CommonMark does", () => {
 
 	it("drops a closed comment, and shows one left open", () => {
 		expect(plainText("<!-- hidden --> shown <!-- open")).toBe("shown <!-- open");
+	});
+});
+
+describe("escapeMarkup", () => {
+	it.each([
+		"Return Promise<void> from the handler",
+		"See [the docs](https://x.y)",
+		"![img](x.png) shows it",
+		"Escape &amp; entities, & keep &",
+		"Match \\<T>, not <T>",
+		"Not <!-- a comment --> here",
+		"Not <https://x.y> a link",
+	])("writes %j so plainText reads it back as written", (text) => {
+		expect(plainText(escapeMarkup(text))).toBe(text);
+	});
+
+	it("keeps code spans as they are, and escapes around them", () => {
+		expect(escapeMarkup("`Array<T>` beside Array<T>")).toBe("`Array<T>` beside Array\\<T>");
+		expect(plainText(escapeMarkup("`Array<T>` beside Array<T>"))).toBe("Array<T> beside Array<T>");
 	});
 });
 

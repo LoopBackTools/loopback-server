@@ -134,12 +134,19 @@ const unemphasise = (text: string): string =>
 		.map(unemphasiseParagraph)
 		.join("");
 
+/** A code span: where it starts and ends, its backticks included, and where its code does. */
+interface CodeSpan {
+	readonly start: number;
+	readonly end: number;
+	readonly code: string;
+}
+
 /**
- * Code spans held aside, as CommonMark finds them: a run of backticks, up to the next run of as
- * many. A run with no such run after it shows as it is. Each run's partner is found by walking the
+ * The code spans of a paragraph, as CommonMark finds them: a run of backticks, up to the next run of
+ * as many. A run with no such run after it shows as it is. Each run's partner is found by walking the
  * runs once, from the end.
  */
-const holdCodeSpans = (text: string, hold: (code: string) => string): string => {
+const codeSpans = (text: string): CodeSpan[] => {
 	const runs = Array.from(text.matchAll(/`+/g), (match) => ({
 		start: match.index,
 		end: match.index + match[0].length,
@@ -153,8 +160,7 @@ const holdCodeSpans = (text: string, hold: (code: string) => string): string => 
 		partner[index] = nextOfLength.get(length) ?? -1;
 		nextOfLength.set(length, index);
 	}
-	let shown = "";
-	let from = 0;
+	const spans: CodeSpan[] = [];
 	for (let index = 0; index < runs.length;) {
 		const opening = runs[index];
 		const closing = runs[partner[index] ?? -1];
@@ -165,11 +171,37 @@ const holdCodeSpans = (text: string, hold: (code: string) => string): string => 
 		const code = text.slice(opening.end, closing.start);
 		const padded =
 			code.length > 1 && code.startsWith(" ") && code.endsWith(" ") && code.trim() !== "";
-		shown += text.slice(from, opening.start) + hold(padded ? code.slice(1, -1) : code);
-		from = closing.end;
+		spans.push({ start: opening.start, end: closing.end, code: padded ? code.slice(1, -1) : code });
 		index = (partner[index] ?? index) + 1;
 	}
+	return spans;
+};
+
+/** Code spans held aside, their code as it shows. */
+const holdCodeSpans = (text: string, hold: (code: string) => string): string => {
+	let shown = "";
+	let from = 0;
+	for (const span of codeSpans(text)) {
+		shown += text.slice(from, span.start) + hold(span.code);
+		from = span.end;
+	}
 	return shown + text.slice(from);
+};
+
+/**
+ * Text written into a line of markdown so it shows as it is written: outside its code spans, each
+ * backslash, `<`, `&` and `[` is escaped, so no tag, entity, link or image takes it, and `plainText`
+ * reads each back as the character it was. Code spans are kept as they are.
+ */
+export const escapeMarkup = (text: string): string => {
+	const escaped = (part: string) => part.replace(/[\\<&[]/g, "\\$&");
+	let written = "";
+	let from = 0;
+	for (const span of codeSpans(text)) {
+		written += escaped(text.slice(from, span.start)) + text.slice(span.start, span.end);
+		from = span.end;
+	}
+	return written + escaped(text.slice(from));
 };
 
 /** HTML comments dropped. One left open hides nothing: it shows as it is. */
@@ -320,9 +352,12 @@ export const plainText = (markdown: string): string => {
 	const hold = (text: string) => `\uE000${held.push(text) - 1}\uE001`;
 	// Fenced code shows as it is written, and inline code too: nothing in either is markup.
 	const fenced = holdFences(markdown.replace(/\r\n?/g, "\n").split("\n"), hold).join("\n");
-	const inline = dropComments(holdCodeSpans(fenced, hold))
-		// A backslash before punctuation shows the punctuation alone.
-		.replace(/\\([!-/:-@[-`{-~])/g, (_, escaped: string) => hold(escaped))
+	const inline = dropComments(
+		// A backslash before punctuation shows the punctuation alone, so an escaped `<` opens no comment.
+		holdCodeSpans(fenced, hold).replace(/\\([!-/:-@[-`{-~])/g, (_, escaped: string) =>
+			hold(escaped),
+		),
+	)
 		.replace(/<((?:https?|mailto):[^<>\s]+)>/gi, (_, url: string) => hold(url))
 		// Tags that break a line show as a space between what they part; any other shows nothing.
 		.replace(/<\/?(?:br|p|div|li|ul|ol|tr|td|th|table|h[1-6]|hr|blockquote|pre)\b[^<>]*>/gi, " ")

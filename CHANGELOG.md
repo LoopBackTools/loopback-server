@@ -197,6 +197,10 @@ at revision 4 only. Started here:
   a point is its reply on the point's note. One still open comes up closed, `closedAt` its
   `updatedAt`, and is left out of the open asks. The contract's `upgradesWithThread` says which
   stored asks a store reads with their thread, to upgrade the two together.
+- A point's title, and a section's, is written into that block as it was written: `escapeMarkup`
+  in the contract escapes `\`, `<`, `&` and `[` outside code spans, so a generic such as
+  `Promise<void>`, a link or an entity shows as typed, and a note quoting the title fits the block.
+  `plainText` reads an escape before it drops comments, so an escaped `<!--` opens none.
 - Spaces gain migration `0013_close_asks_read_as_closed`: every briefing a space kept open is closed
   in storage, `closed_at` its `updated_at` and its place in the inbox's order with it, so it is listed
   among the closed asks, in the snapshot's `recent` and in history, as the closed review it reads as.

@@ -1,6 +1,7 @@
 import {
 	anchorProblem,
 	foldNotes,
+	plainText,
 	upgradeAsk,
 	upgradeEntry,
 	upgradeReply,
@@ -361,6 +362,37 @@ describe("a briefing from before revision 4", () => {
 		});
 		if (block === undefined) throw new Error("No block.");
 		for (const note of tree.notes) expect(anchorProblem(block, note.on)).toBeNull();
+	});
+
+	it.each([
+		["a tag-like generic", "Return Promise<void> from the handler"],
+		["a generic beside code", "Use Array<T> here, not `Array<T>`"],
+		["a link", "See [the docs](https://x.y)"],
+		["an image", "![img](x.png) shows it"],
+		["an entity", "Escape &amp; entities"],
+		["a backslash before a tag", "Match \\<T>, not <T>"],
+	])("shows a title holding %s as written, and its note's quote fits the block", (_, title) => {
+		const { block, tree } = reviewed(
+			upgradeAsk(
+				{
+					...storage,
+					prompt: { title: "Titles", sections: [{ points: [{ id: "1", title }] }] },
+					thread: [
+						{
+							author: "human",
+							reply: { outcome: "responded", points: [{ point: "1", text: "Why?" }] },
+							at: T(1),
+						},
+					],
+				},
+				3,
+			),
+		);
+		if (block?.type !== "markdown") throw new Error("Its block isn't markdown.");
+		expect(tree.notes.map((note) => note.on)).toEqual([{ block: 1, quote: title }]);
+		expect(anchorProblem(block, { block: 1, quote: title })).toBeNull();
+		// The person reads it as the agent wrote it: only code spans lose their backticks.
+		expect(plainText(block.text)).toBe(`1. ${title.replaceAll("`", "")}`);
 	});
 
 	it("lists its sections and points in one markdown block, sub-points beneath their parent", () => {
