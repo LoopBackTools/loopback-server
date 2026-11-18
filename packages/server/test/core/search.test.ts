@@ -11,7 +11,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { ftsQuery } from "../../src/core/domain/search.ts";
 import { renderAsk, renderSearch } from "../../src/core/replies.ts";
-import type { Caller } from "../../src/rpc.ts";
+import type { Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { personStub } from "./stores.ts";
@@ -356,6 +356,72 @@ describe("searching", () => {
 		});
 		expect(await idsFound(caller, "postgres")).toEqual([id]);
 		expect(await idsFound(caller, "POSTGRES")).toEqual([id]);
+	});
+
+	it("finds a hook's ask, an action and an update once each closes, by what it came to", async () => {
+		const caller = fresh();
+		const short: Wait = { budgetMs: 300, keepAliveMs: 100, progress: async () => {} };
+		const cwd = "/Users/ada/projects/loopback";
+
+		// A permission prompt, denied in words; a plan, approved with a comment.
+		const command = JSON.stringify({ command: "pnpm deploy" });
+		const prompt = await core().askPermission(
+			caller,
+			{ tool: "Bash", input: command, session: "s", cwd },
+			undefined,
+			short,
+			undefined,
+		);
+		const plan = await core().reviewPlan(
+			caller,
+			{ plan: "# Plan: ship it\n\n1. Deploy.", planFile: "/tmp/plan.md", session: "s", cwd },
+			undefined,
+			short,
+			undefined,
+		);
+		const action = await core().requestAction(
+			caller,
+			{ title: "Add STRIPE_KEY to the vault", project: "loopback" },
+			undefined,
+			undefined,
+			undefined,
+		);
+		const update = await core().sendUpdate(
+			caller,
+			{ title: "Deployed", body: "The rollout reached the canary fleet.", project: "loopback" },
+			undefined,
+			undefined,
+			undefined,
+		);
+		const ids = [prompt, plan, action, update].map((outcome) => {
+			if (!("askId" in outcome)) throw new Error(JSON.stringify(outcome));
+			return outcome.askId;
+		});
+		const [promptId = "", planId = "", actionId = "", updateId = ""] = ids;
+		// What only their replies hold isn't found while they're open.
+		for (const words of ["pipeline", "rehearsal", "sandbox"]) {
+			expect(await idsFound(caller, words), words).toEqual([]);
+		}
+
+		await replyTo(caller, promptId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Deny"], text: "Use the staging pipeline." }],
+		});
+		await replyTo(caller, planId, {
+			outcome: "approved",
+			version: 1,
+			comment: "After the rehearsal.",
+		});
+		await replyTo(caller, actionId, { outcome: "done", version: 1, note: "Item Stripe sandbox." });
+		await replyTo(caller, updateId, { outcome: "read", version: 1 });
+
+		const closed = async (words: string) =>
+			(await search(caller, { query: words, open: false })).asks.map((found) => found.id);
+		expect(await closed("pipeline")).toEqual([promptId]);
+		expect(await closed("rehearsal")).toEqual([planId]);
+		expect(await closed("sandbox")).toEqual([actionId]);
+		expect(await closed("canary")).toEqual([updateId]);
 	});
 
 	it("finds an open ask by the words of its question, stemmed", async () => {

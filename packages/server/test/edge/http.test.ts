@@ -27,7 +27,13 @@ import {
 	unwrapTicket,
 	uploadPath,
 } from "../../src/edge/index.ts";
-import type { AskNamed, Caller, CoreRpc } from "../../src/rpc.ts";
+import {
+	type AskNamed,
+	type Caller,
+	type CoreRpc,
+	OPERATIONS,
+	type Operation,
+} from "../../src/rpc.ts";
 import { insertOldAsk } from "../core/stores.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
@@ -222,6 +228,101 @@ describe("an agent's credential", () => {
 
 	/** The test Worker's deployment, with every core call it makes counted in `calls`. */
 	const counting = (calls: string[]) => deploy({ meter: () => (core) => counted(core, calls) });
+
+	/**
+	 * Who may call each of the inbox's operations: only the person, or the person and their agents.
+	 * Every operation is here, or this doesn't compile, so a new one is classified before it ships.
+	 */
+	const WHO_MAY = {
+		Session_whoami: "either",
+		EventTickets_issue: "either",
+		Snapshots_read: "either",
+		Asks_list: "either",
+		Asks_read: "either",
+		Asks_reply: "person",
+		Asks_snooze: "person",
+		Asks_wake: "person",
+		Asks_archive: "person",
+		Asks_unarchive: "person",
+		Files_read: "either",
+		// The URL is the credential, whoever's token comes with it.
+		Uploads_store: "either",
+	} as const satisfies Record<Operation, "person" | "either">;
+
+	/** A request for each operation, on an open ask and a closed one: its URL and how it's sent. */
+	const REQUESTS: {
+		readonly [Op in Operation]: (asks: {
+			readonly open: string;
+			readonly closed: string;
+		}) => readonly [url: string, init: RequestInit];
+	} = {
+		Session_whoami: () => [`${BASE}/whoami`, {}],
+		EventTickets_issue: () => [`${BASE}/events/tickets?feed=own`, { method: "POST" }],
+		Snapshots_read: () => [`${BASE}/snapshot`, {}],
+		Asks_list: () => [`${BASE}/asks?open=true`, {}],
+		Asks_read: ({ open }) => [`${BASE}/asks/${open}?owner=owner`, {}],
+		Asks_reply: ({ open }) => [
+			`${BASE}/asks/${open}/reply?owner=owner`,
+			json({ outcome: "dismissed" }),
+		],
+		Asks_snooze: ({ open }) => [
+			`${BASE}/asks/${open}/snooze?owner=owner`,
+			json({ until: new Date(Date.now() + 60 * 60 * 1000).toISOString() }),
+		],
+		Asks_wake: ({ open }) => [`${BASE}/asks/${open}/snooze?owner=owner`, { method: "DELETE" }],
+		Asks_archive: ({ closed }) => [
+			`${BASE}/asks/${closed}/archive?owner=owner`,
+			{ method: "POST" },
+		],
+		Asks_unarchive: ({ closed }) => [
+			`${BASE}/asks/${closed}/archive?owner=owner`,
+			{ method: "DELETE" },
+		],
+		Files_read: () => [`${BASE}/files/missing`, {}],
+		Uploads_store: () => [
+			`${ORIGIN}${uploadPath({ workspace: "default", spaceId, token: "not-a-ticket" })}`,
+			{ method: "PUT", body: png, headers: { "Content-Type": "image/png" } },
+		],
+	};
+
+	it("is refused, with 403 reply.not_a_person before the core hears of it, every operation only the person may call, and no other", async () => {
+		const open = await question("Answer me as the person only?");
+		const closed = await question("Archive me as the person only?");
+		expect((await reply(closed, { outcome: "dismissed" })).status).toBe(200);
+		const personOnly = OPERATIONS.filter((operation) => WHO_MAY[operation] === "person");
+		expect(personOnly).toEqual([
+			"Asks_reply",
+			"Asks_snooze",
+			"Asks_wake",
+			"Asks_archive",
+			"Asks_unarchive",
+		]);
+		const heard = [];
+		for (const operation of OPERATIONS) {
+			const [url, init] = REQUESTS[operation]({ open, closed });
+			const headers = new Headers(init.headers);
+			headers.set("Authorization", `Bearer ${TOKENS.owner.agents}`);
+			const calls: string[] = [];
+			const answered = await fetchEdge(url, { ...init, headers }, counting(calls));
+			const refused = answered.status === 403;
+			heard.push({
+				operation,
+				refused,
+				...(refused ? { body: await answered.json(), reachedCore: calls.length > 0 } : {}),
+			});
+		}
+		// Each person-only operation refused before the core hears of it; every other let through.
+		expect(heard).toEqual(
+			OPERATIONS.map((operation) =>
+				WHO_MAY[operation] === "person"
+					? { operation, refused: true, body: NOT_A_PERSON, reachedCore: false }
+					: { operation, refused: false },
+			),
+		);
+		expect((await core().Asks_read(OWNER, { id: open, owner: "owner" })).body).toMatchObject({
+			status: "awaiting_human",
+		});
+	});
 
 	it("is refused a reply with 403 reply.not_a_person, before the core hears of it, and the person's inbox is answered", async () => {
 		const askId = await question("May I approve my own plan?");

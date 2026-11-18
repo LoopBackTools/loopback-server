@@ -106,6 +106,10 @@ describe("a deployment's tokens", () => {
 	const good = "c".repeat(31) + "d";
 	const other = "i".repeat(31) + "j";
 	const pair = { inbox: good, agents: other };
+	/** A token besides the two a person has. */
+	const besides = "k".repeat(32);
+	/** The owner's agents token, beside an inbox token two people share. */
+	const owners = "k".repeat(31) + "l";
 	it.each([
 		["an empty map", "{}", "LOOPBACK_TOKENS has no one in it"],
 		["a list instead of a map", JSON.stringify([pair]), "LOOPBACK_TOKENS must be a JSON object"],
@@ -124,7 +128,7 @@ describe("a deployment's tokens", () => {
 		],
 		[
 			"a token besides the two",
-			JSON.stringify({ ada: { ...pair, admin: "k".repeat(32) } }),
+			JSON.stringify({ ada: { ...pair, admin: besides } }),
 			'"ada" something besides',
 		],
 		[
@@ -159,12 +163,12 @@ describe("a deployment's tokens", () => {
 		],
 		[
 			"two people sharing an inbox token",
-			JSON.stringify({ ada: pair, owner: { inbox: good, agents: "k".repeat(31) + "l" } }),
+			JSON.stringify({ ada: pair, owner: { inbox: good, agents: owners } }),
 			'the inbox token for "ada" and the inbox token for "owner"',
 		],
 		[
 			"one person's agents token another's inbox token",
-			JSON.stringify({ ada: pair, owner: { inbox: other, agents: "k".repeat(31) + "l" } }),
+			JSON.stringify({ ada: pair, owner: { inbox: other, agents: owners } }),
 			'the agents token for "ada" and the inbox token for "owner"',
 		],
 	])(
@@ -179,7 +183,8 @@ describe("a deployment's tokens", () => {
 				expect(message).toContain(SHAPE);
 				expect(message).not.toContain(good);
 				expect(message).not.toContain(other);
-				expect(message).not.toContain("k".repeat(32));
+				expect(message).not.toContain(besides);
+				expect(message).not.toContain(owners);
 				expect(message).not.toContain("short-but-not-32-chars");
 				expect(message).not.toContain("a".repeat(40));
 			}

@@ -1,4 +1,11 @@
-import type { ActionInput, QuestionInput, Reply, ReviewInput } from "@loopbacktools/contract";
+import type {
+	ActionInput,
+	PermissionInput,
+	PlanReviewInput,
+	QuestionInput,
+	Reply,
+	ReviewInput,
+} from "@loopbacktools/contract";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, type MockInstance, vi } from "vitest";
 import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
@@ -39,6 +46,22 @@ const tagline: ReviewInput = {
 };
 
 const access: ActionInput = { title: "Grant me access to the repo", project: "loopback" };
+
+/** Plan mode's plan, as its hook passes it on. */
+const farewell: PlanReviewInput = {
+	plan: "# Plan: add farewell\n\n1. Write `farewell(name)` in greet.js.",
+	planFile: "/Users/ada/.claude/plans/plan-farewell.md",
+	session: "session-1",
+	cwd: "/Users/ada/projects/loopback",
+};
+
+/** A tool call Claude Code asks permission for, as its hook passes it on. */
+const runTests: PermissionInput = {
+	tool: "Bash",
+	input: JSON.stringify({ command: "pnpm test" }),
+	session: "session-1",
+	cwd: "/Users/ada/projects/loopback",
+};
 
 /** The space's one open ask, once a call still in flight has opened it. */
 const openedIn = async (caller: Caller): Promise<string> => {
@@ -164,7 +187,10 @@ const asksIn = async (caller: Caller) => {
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
-/** The calls that open an ask, each with the client `claude-code 2.1.0`, and the kind it opens. */
+/**
+ * The calls that open an ask and wait for the person, each with the client `claude-code 2.1.0`, and
+ * the kind it opens: the three openings, and the two the plugin's hooks make.
+ */
 const OPENINGS: readonly (readonly [
 	tool: string,
 	open: (caller: Caller, wait: Wait) => Promise<AskOutcome>,
@@ -184,6 +210,16 @@ const OPENINGS: readonly (readonly [
 		"request_action",
 		(caller, wait) => core().requestAction(caller, access, "claude-code 2.1.0", wait, undefined),
 		"action",
+	],
+	[
+		"review_plan",
+		(caller, wait) => core().reviewPlan(caller, farewell, "claude-code 2.1.0", wait, undefined),
+		"review",
+	],
+	[
+		"ask_permission",
+		(caller, wait) => core().askPermission(caller, runTests, "claude-code 2.1.0", wait, undefined),
+		"question",
 	],
 ];
 
