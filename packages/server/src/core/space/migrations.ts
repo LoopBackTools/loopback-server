@@ -189,8 +189,11 @@ const schema = SqliteMigrator.layer({
 		"0013_close_asks_read_as_closed": Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
 			// Asks of a kind revision 4 reads as closed, whatever their rows say, are closed in storage
-			// too, so every list agrees with a read of them.
-			yield* sql.unsafe(CLOSE_ASKS_READ_AS_CLOSED);
+			// too, so every list agrees with a read of them, and their threads end with the agent's
+			// close, so no note on them is left open.
+			for (const [statement, bindings] of CLOSE_ASKS_READ_AS_CLOSED) {
+				yield* sql.unsafe(statement, bindings);
+			}
 		}),
 		"0014_marks": Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;

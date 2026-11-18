@@ -716,8 +716,10 @@ describe("a space's stored review from revision 3", () => {
 	);
 });
 
-/** A briefing as revision 3 stored it, at `status`, with the first two turns of `storage`'s thread. */
-const storeRevision3Briefing = (stub: DurableObjectStub, id: string, status: string) =>
+/**
+ * A briefing as revision 3 stored it, at `status`, with the first `turns` of `storage`'s thread.
+ */
+const storeRevision3Briefing = (stub: DurableObjectStub, id: string, status: string, turns = 2) =>
 	Effect.gen(function* () {
 		yield* exec(
 			stub,
@@ -733,7 +735,7 @@ const storeRevision3Briefing = (stub: DurableObjectStub, id: string, status: str
 		);
 		// In the inbox's order, as migration 0009 put every ask kept before it.
 		yield* exec(stub, BACKFILL_INBOX_ORDER);
-		for (const [index, entry] of storage.thread.slice(0, 2).entries()) {
+		for (const [index, entry] of storage.thread.slice(0, turns).entries()) {
 			yield* exec(
 				stub,
 				`INSERT INTO entries (ask_id, seq, author, body, revision) VALUES (?, ?, ?, ?, 3)`,
@@ -826,6 +828,53 @@ describe("a space's stored briefing from revision 3", () => {
 						"SELECT status, closed_at AS closedAt, revision FROM asks WHERE id = 'kept-b'",
 					),
 				).toEqual([{ status: "closed", closedAt: T(2), revision: 3 }]);
+			}),
+	);
+
+	it.live(
+		"left open by revision 3 with notes on it, reads after the upgrade with none open or owed, as the agent's close settles them",
+		() =>
+			Effect.gen(function* () {
+				// In the owner's store, where its agent reads it.
+				const { person: stub, own: space, name } = fresh();
+				yield* listedIn(space);
+				// n1 is with the person, the agent having answered it, and n2 with the agent.
+				yield* storeRevision3Briefing(stub(), "owed-b", "awaiting_agent", 3);
+				expect(foldNotes((yield* space.get("owed-b")).thread)).toMatchObject({
+					owed: ["n2"],
+					open: ["n1", "n2"],
+				});
+				// As at the upgrade: the migrations from the one that closes such asks on run again.
+				const upgrade = Effect.gen(function* () {
+					const [closing] = yield* exec(
+						stub(),
+						"SELECT migration_id AS id FROM effect_sql_migrations WHERE name = 'close_asks_read_as_closed'",
+					);
+					yield* exec(
+						stub(),
+						"DELETE FROM effect_sql_migrations WHERE migration_id >= ?",
+						closing?.["id"],
+					);
+					yield* Effect.promise(() => evictDurableObject(stub()));
+				});
+				yield* upgrade;
+				const closed = yield* space.get("owed-b");
+				expect(closed).toMatchObject({ kind: "review", status: "closed", closedAt: T(2) });
+				expect(closed.thread.at(-1)).toEqual({
+					author: "agent",
+					closed: "Closed by the upgrade: briefings are reviews now.",
+					at: T(2),
+				});
+				expect(foldNotes(closed.thread)).toMatchObject({ owed: [], open: [] });
+				const read = yield* Effect.promise(async () =>
+					core().readAsk(callerFor(OWNER.id, name), { askId: "owed-b" }),
+				);
+				if (read.outcome !== "read") throw new Error(read.outcome);
+				expect(read.message).not.toContain("Open notes:");
+				expect(read.message).toContain('Notes:\nn1 on "R2 keeps `images`": Which bucket?');
+				// Run again, the migration finds nothing open, and closes it no second time.
+				yield* upgrade;
+				expect((yield* space.get("owed-b")).thread).toHaveLength(4);
 			}),
 	);
 

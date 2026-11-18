@@ -207,6 +207,9 @@ at revision 4 only. Started here:
 - Spaces gain migration `0013_close_asks_read_as_closed`: every briefing a space kept open is closed
   in storage, `closed_at` its `updated_at` and its place in the inbox's order with it, so it is listed
   among the closed asks, in the snapshot's `recent` and in history, as the closed review it reads as.
+  Its thread ends with the agent's close at that moment, "Closed by the upgrade: briefings are
+  reviews now.", so none of its notes is left open, or owed by the agent, and `read_ask` lists none
+  as open. A reply in it the agent never took stays its to take.
 - An agent's answer from before revision 4 holds what it showed beside it, its `content`, as
   markdown after its `message`: prose as it is, code and a diff fenced. An image is left out.
 - A verdict's replies are folded after its new notes, so a reply may resolve a note the same verdict

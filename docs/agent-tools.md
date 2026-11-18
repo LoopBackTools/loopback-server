@@ -799,7 +799,9 @@ and upgraded:
 - an `answered` reply's `selected`/`text` becomes `answers[0]`;
 - a review's `revises` link is dropped;
 - a briefing becomes a closed review of one markdown block listing its sections and points, and each
-  reply on a point becomes a note quoting the point's title. Briefings open at the deploy close.
+  reply on a point becomes a note quoting the point's title. Briefings open at the deploy close, as
+  the agent's close ("Closed by the upgrade: briefings are reviews now."), which settles their
+  notes.
 
 New: the columns `version`, `blocking` and `hook` on asks (`plan` for plan mode's review,
 `permission` for a permission prompt; a review reads `plan: true` from it), a table of each person's
