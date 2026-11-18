@@ -406,12 +406,14 @@ at revision 4 only. Started here:
 - A refusal of new asks answers `review_plan`'s first round and `ask_permission` with no decision, so
   Claude Code's own prompt shows, and serves a later round of an open plan's review.
 - A plan's next round is sent only on the review as the hook's call read it (`hookRound` compares
-  whose move it is and the turn the thread ended with, and sets the round only on a match). If the
-  person requests changes, comments or asks back while the call is sending it, the call rejoins the
-  review as it stands and is handed what they sent: no 422 for notes or a question it didn't see,
-  and no comment marked delivered unseen. Sent on the version they saw once the round is in, a
-  verdict is refused with 409 `ask.changed` and given on the round, and a question asked back
-  reaches the call waiting on it.
+  whose move it is, the version it shows and the turn the thread ended with, and sets the round
+  only on a match). If the person requests changes, comments or asks back while the call is sending
+  it, the call rejoins the review as it stands and is handed what they sent: no 422 for notes or a
+  question it didn't see, and no comment marked delivered unseen. Sent on the version they saw once
+  the round is in, a verdict is refused with 409 `ask.changed` and given on the round, and a
+  question asked back reaches the call waiting on it. A twin call's round that lands between the
+  call's read of the review and its read of the thread moves the version, so the call rejoins that
+  round rather than being refused with 422.
 - Two identical calls made at once open one ask between them: `keepNew` makes the lookup a retry
   rejoins by, the same fingerprint, again in the write that keeps the new ask, and a call that
   finds its twin's ask there rejoins it, keeping nothing. So two `review_plan` calls with the same

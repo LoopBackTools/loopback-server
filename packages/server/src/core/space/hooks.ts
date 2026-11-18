@@ -125,7 +125,7 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 					content: shown.content,
 					...(owed.length === 0 ? {} : { notes: owed.map((id) => ({ id, done: true as const })) }),
 				},
-				{ status: review.status, turn: rows.at(-1)?.seq ?? 0 },
+				{ status: review.status, version: review.version, turn: rows.at(-1)?.seq ?? 0 },
 			).pipe(
 				Effect.flatMap((round) => Effect.as(noteWaiting(review, at), Option.some(round.ask))),
 				Effect.catchTags({

@@ -163,6 +163,24 @@ const replyingFirst =
 		};
 	};
 
+/**
+ * A store on which `twin`, a call made a moment earlier, runs to its end between the operation's
+ * read of the ask a retry rejoins and its read of that ask's thread.
+ */
+const twinBetweenReads =
+	(twin: Effect.Effect<unknown, unknown, InSpace>) =>
+	(store: Store, asIs: AsIs): Store => {
+		let ran = false;
+		return {
+			...store,
+			thread: (id) => {
+				if (ran) return store.thread(id);
+				ran = true;
+				return Effect.andThen(Effect.orDie(asIs(twin)), store.thread(id));
+			},
+		};
+	};
+
 /** Each turn of an ask's thread, and when the agent was handed it, if it was. */
 const deliveries = (caller: Caller, askId: string) =>
 	runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) =>
@@ -731,6 +749,22 @@ describe("two identical hook calls at once", () => {
 		});
 		expect([await handedTo(caller, first), await handedTo(caller, second)]).toEqual([allow, allow]);
 		expect(await asksIn(caller)).toEqual([askId]);
+	});
+
+	it("send one round when the twin's round lands between the call's two reads, the call rejoining it", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await reviewPlan(caller, planned(PLAN), waiting(300));
+		const askId = (await asksIn(caller))[0] ?? "";
+		const call = plan({ input: planned(REVISED), actor: caller.actor });
+		// The call read the review at version 1, then its thread once the twin's round was in.
+		const rejoined = await inSpace(caller, call, twinBetweenReads(call));
+		expect(rejoined).toMatchObject({
+			id: askId,
+			status: "awaiting_human",
+			version: 2,
+			prompt: { content: [{ type: "markdown", text: REVISED }] },
+		});
+		expect((await read(caller, askId)).thread).toMatchObject([{ author: "agent" }]);
 	});
 
 	it("open one permission question, the second rejoining it", async () => {

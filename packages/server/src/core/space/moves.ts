@@ -37,11 +37,15 @@ import { AskStore } from "./store.ts";
  */
 
 /**
- * An ask as a hook's call read it before deciding its round on it: whose move it was, and the
- * thread entry it ended with, 0 for none.
+ * An ask as a hook's call read it before deciding its round on it: whose move it was and the
+ * version it showed, from its record, and the thread entry it ended with, 0 for none, from its
+ * thread. The two are read apart, so the compare holds each: what the ask shows never changes
+ * without its version, and a thread only grows, so an ask that matches all three is the one the
+ * call decided on.
  */
 export interface AsRead {
 	readonly status: AskStatus;
+	readonly version: number;
 	readonly turn: number;
 }
 
@@ -136,13 +140,15 @@ const repeats = Effect.fnUntraced(function* (
 });
 
 /**
- * Fails `AskMoved` unless the ask is as a hook's call `read` it, whose move it is and the turn it
- * ended with: the compare of a compare and set.
+ * Fails `AskMoved` unless the ask is as a hook's call `read` it, whose move it is, the version it
+ * shows and the turn it ended with: the compare of a compare and set.
  */
 const asRead =
 	(read: AsRead) =>
 	(found: AskRecord, thread: readonly EntryRecord[]): Effect.Effect<void, AskMoved> =>
-		found.status === read.status && (thread.at(-1)?.seq ?? 0) === read.turn
+		found.status === read.status &&
+		found.version === read.version &&
+		(thread.at(-1)?.seq ?? 0) === read.turn
 			? Effect.void
 			: Effect.fail(new AskMoved({ askId: found.id }));
 
@@ -282,10 +288,10 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
  * showed word for word.
  *
  * The call decided the round on the review as it `read` it, and it is made only on that: a compare
- * and set. If the person replied, or the agent moved, in between, it fails `AskMoved` and writes
- * nothing, so it never refuses a round for notes or a question the call never saw, nor marks a
- * reply delivered that no call was handed. A review decided in between fails `AskClosed`, as
- * before.
+ * and set. If the person replied, the agent moved, or a twin of the call sent the round, in
+ * between, it fails `AskMoved` and writes nothing, so it never refuses a round for notes or a
+ * question the call never saw, nor marks a reply delivered that no call was handed. A review
+ * decided in between fails `AskClosed`, as before.
  */
 export const hookRound = Effect.fn("Space.hookRound")(function* (
 	input: UpdateAskInput,
