@@ -353,6 +353,23 @@ describe("an inbox's socket", () => {
 		bens.socket.close();
 	});
 
+	it("hears an agent's change to its person's own ask, on their own feed, with their snooze on it", async () => {
+		const { ada } = sharing();
+		const askId = await ask(ada);
+		const until = inAnHour();
+		await core().Asks_snooze(ada, { id: askId, owner: "ada", until });
+		const own = await inbox(ada, {}, "own");
+		const [first] = await own.until(1);
+		if (first?.type !== "snapshot") throw new Error("No snapshot.");
+		expect(find(first.snapshot.open, askId).snoozedUntil).toBe(until);
+		await core().updateAsk(ada, { askId, message: "Red matches the brand." });
+		const [, heard] = await own.until(2);
+		expect(heard?.type).toBe("ask.updated");
+		expect(askIn(heard)).toMatchObject({ id: askId, snoozedUntil: until });
+		expect(askIn(heard).thread).toHaveLength(1);
+		own.socket.close();
+	});
+
 	it("reads as its own person whatever their id holds: another script, or spaces around it", async () => {
 		const space = crypto.randomUUID();
 		const li: Caller = callerFor("李", space);
