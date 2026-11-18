@@ -12,9 +12,9 @@ allowBuilds:
 
 catalog:
   # toolchain
-  typescript: 7.0.2
-  oxlint: 1.90.0
-  oxlint-tsgolint: 7.0.2005
+  typescript: 7.1.0-beta
+  oxlint: 1.94.0
+  tsrs: 0.25.0-ts7.1.0-beta
   oxfmt: 0.75.0
   vitest: 5.0.5
   "@effect/vitest": 4.1.4
