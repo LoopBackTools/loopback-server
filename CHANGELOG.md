@@ -32,7 +32,7 @@ The three packages share one version.
   in `Loopback-Revision` still sends and reads `before` and `nextBefore` as dates, which the edge
   converts (`src/edge/upgrades.ts`).
 - The client's `InboxState` gains `more`, the cursors of the lists the snapshot left off, and
-  `history` takes `open`; the inbox keeps every closed ask it hears of instead of trimming to fifty.
+  `list` takes `open`; the inbox keeps every closed ask it hears of instead of trimming to fifty.
 
 ### Rows an ask writes
 
@@ -48,8 +48,8 @@ The three packages share one version.
 - A task's following is kept in the store's memory and written to storage at most once a minute,
   a minute past its lease, however often the agent polls. After a restart a store goes by the stored
   end, so it shows an agent following for up to a minute after it has gone.
-- The follow alarm and a revision's lookup read only the asks they are about, through two partial
-  indexes (`asks_following`, `asks_by_revises`), not every ask.
+- The follow alarm reads only the asks it is about, through a partial index (`asks_following`), not
+  every ask.
 - A store has one alarm and many jobs (`space/alarm.ts`): it is set for the earliest of the jobs'
   times, later as well as earlier, deleted when none has one, and runs every job that is due, or
   every job after a restart. A job that dies is logged and runs again in ten seconds. Following is

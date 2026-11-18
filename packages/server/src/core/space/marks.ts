@@ -64,8 +64,9 @@ export const wake = Effect.fn("Space.wake")(function* (askId: string, reader: st
 });
 
 /**
- * Archives a closed ask for the person: it is left out of their snapshot's recent asks, and stays in
- * history. Archiving it again keeps the first time. Only a closed ask can be archived.
+ * Archives a closed ask for the person: it is left out of their inbox's closed asks, the snapshot's
+ * and every page after, and can still be read, and found by a search of their own asks. Archiving
+ * it again keeps the first time. Only a closed ask can be archived.
  */
 export const archive = Effect.fn("Space.archive")(function* (askId: string, reader: string) {
 	const store = yield* AskStore;
