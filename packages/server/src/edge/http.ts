@@ -16,6 +16,7 @@ import type { Admitted, EdgeEnv, Refusal } from "./ports.ts";
 import { problem, Refused } from "./problems.ts";
 import { answerUnhandled, edgeRuntime, noCore, run } from "./run.ts";
 import { forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
+import { feedFor, revisionOf } from "./upgrades.ts";
 import { VERSION } from "./generated/version.gen.ts";
 
 declare module "./generated/runtime.gen.ts" {
@@ -280,6 +281,22 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		);
 	});
 
+	// A caller naming revision 3 or older asks for an event ticket naming no feed, and means its own
+	// (`feedFor`). It is named here, before the contract's validator, which requires one from
+	// revision 4. The request is rebuilt with it; issuing a ticket waits on nothing, so its signal is
+	// not needed.
+	app.use("/api/v1/events/tickets", async (c, next) => {
+		if (c.req.method === "POST" && c.req.query("feed") === undefined) {
+			const feed = feedFor(null, revisionOf(c.req.raw));
+			if (feed !== undefined) {
+				const url = new URL(c.req.url);
+				url.searchParams.set("feed", feed);
+				c.req.raw = new Request(url, c.req.raw);
+			}
+		}
+		await next();
+	});
+
 	app.get("/api/v1/events", async (c) => {
 		if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
 			return c.json(problem("events.upgrade_required", "Connect with a WebSocket."), 426);
@@ -298,7 +315,8 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 				return ticketRefused("The event ticket is not valid.");
 			}
 		}
-		// A client the gate lets in by its header is issued a ticket for its own space, spent at once.
+		// A client the gate lets in by its header is issued a ticket for the feed it names, `?feed=`,
+		// spent at once. One naming revision 3 or older names none, and follows its own.
 		const admitted = await authenticate(c);
 		if (Result.isFailure(admitted)) {
 			return admitted.failure.status === 401
@@ -307,9 +325,16 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		}
 		const refused = await admitRoute(c, admitted.success);
 		if (refused !== undefined) return refusedWith(refused);
+		const feed = feedFor(c.req.query("feed") ?? null, revisionOf(c.req.raw));
+		if (feed === undefined) {
+			return c.json(
+				problem("events.feed_required", "Name the feed to follow: feed=own or feed=workspace."),
+				400,
+			);
+		}
 		const call = callOf(c, admitted.success);
 		const core = await call.core(admitted.success.access.workspace);
-		const issued = await core.EventTickets_issue(call.caller, {});
+		const issued = await core.EventTickets_issue(call.caller, { feed });
 		return forwardUpgrade(core, c.req.raw, issued.body.ticket);
 	});
 

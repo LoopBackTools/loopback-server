@@ -51,7 +51,6 @@ const taking = {
 	completeUpload: Schema.Tuple([Id, Count]),
 	findUpload: Schema.Tuple([Id]),
 	issueTicket: Schema.Tuple([Id]),
-	redeemTicket: Schema.Tuple([Schema.String]),
 	register: Schema.Tuple([Id]),
 	people: Schema.Tuple([]),
 	beginErase: Schema.Tuple([]),

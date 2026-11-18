@@ -1,6 +1,8 @@
 import {
 	type Ask,
+	askPosition,
 	cursorOf,
+	type Feed,
 	type Me,
 	type Position,
 	type Problem,
@@ -11,7 +13,7 @@ import {
 import { Effect, Option } from "effect";
 import { fileKey, Files } from "./files.ts";
 import type { Answer, Caller, FileAnswer, Refusal } from "../rpc.ts";
-import { askPosition, type List, mergeNewest, PAGE_SIZE } from "./domain/pages.ts";
+import { type List, mergeNewest, PAGE_SIZE } from "./domain/pages.ts";
 import { routeOf } from "./domain/route.ts";
 import { UPLOAD_MAX_BYTES } from "./space/operations.ts";
 import type { AskClient } from "./space/rpc.ts";
@@ -104,11 +106,15 @@ const pageOf = (caller: Caller, list: List, before: Position | null, limit: numb
 export const whoami = (caller: Caller) =>
 	Effect.succeed(answer(200, { space: caller.space, actor: caller.actor, role: caller.role }));
 
-/** A ticket onto the caller's own store's events: their own asks, live. */
-export const issueTicket = (caller: Caller) =>
+/**
+ * A ticket onto one of the caller's two feeds: `own`, their store's asks, or `workspace`, the
+ * workspace's asks from before people had stores of their own. An inbox follows both. The store it
+ * names spends it as the socket opens, and keeps who the socket is for.
+ */
+export const issueTicket = (caller: Caller, feed: Feed) =>
 	Effect.gen(function* () {
-		const { own } = yield* storesOf(caller);
-		const issued = yield* own.issueTicket(caller.actor.id);
+		const stores = yield* storesOf(caller);
+		const issued = yield* stores[feed].issueTicket(caller.actor.id);
 		return answer(201, {
 			ticket: `${issued.spaceId}.${issued.secret}`,
 			expiresAt: issued.expiresAt,
@@ -262,8 +268,10 @@ const refused = (status: number, code: string, message: string) =>
 	Response.json(problem(code, message), { status });
 
 /**
- * Hands an inbox's WebSocket upgrade to the store its ticket names once the ticket is spent there,
- * which the store answers with itself as it stands. Nothing else reaches a store from outside.
+ * Hands an inbox's WebSocket upgrade, with its ticket, to the store the ticket names by ref. The
+ * store spends the ticket itself, keeps who it was issued to with the socket, and answers with
+ * itself as they see it; it refuses a ticket it did not issue. Nothing else reaches a store from
+ * outside.
  */
 export const connect = (request: Request) =>
 	Effect.gen(function* () {
@@ -274,20 +282,11 @@ export const connect = (request: Request) =>
 		const ref = EVENTS_PATH.exec(url.pathname)?.[1];
 		if (ref === undefined) return refused(404, "not_found", "No such route.");
 		const spaces = yield* Spaces;
-		const store = spaces.byRef(ref);
-		const secret = url.searchParams.get("ticket");
-		if (Option.isNone(store) || secret === null) {
+		if (Option.isNone(spaces.byRef(ref)) || !url.searchParams.has("ticket")) {
 			return refused(401, "auth.unauthorized", "The event ticket is not valid.");
 		}
-		yield* store.value.client.redeemTicket(secret);
 		return yield* spaces.connect(ref, request);
-	}).pipe(
-		Effect.catchTag("TicketInvalid", () =>
-			Effect.succeed(
-				refused(401, "auth.unauthorized", "The event ticket is not valid, or was already used."),
-			),
-		),
-	);
+	});
 
 /**
  * Deletes everything a workspace holds, every person's store and its own, each with its files,

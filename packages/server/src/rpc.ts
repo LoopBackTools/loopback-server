@@ -6,6 +6,7 @@ import type {
 	BriefingAnswerInput,
 	BriefingInput,
 	EventTicket,
+	Feed,
 	FollowUpInput,
 	ImageType,
 	Problem,
@@ -127,9 +128,13 @@ export interface FileAnswer {
  */
 export interface InboxOperations {
 	Session_whoami(caller: Caller, input: Record<string, never>): Promise<Answer<200, Whoami>>;
+	/**
+	 * `feed` is which of the caller's two feeds the ticket opens: `own`, their store's asks, or
+	 * `workspace`, the workspace's. An inbox follows both.
+	 */
 	EventTickets_issue(
 		caller: Caller,
-		input: Record<string, never>,
+		input: { readonly feed: Feed },
 	): Promise<Answer<201, EventTicket>>;
 	Snapshots_read(caller: Caller, input: Record<string, never>): Promise<Answer<200, Snapshot>>;
 	Asks_list(
@@ -335,8 +340,10 @@ export interface AgentOperations {
 /** Everything the core's `Core` entrypoint serves. */
 export interface CoreRpc extends InboxOperations, AgentOperations {
 	/**
-	 * WebSocket upgrades only: an inbox's events, at `/spaces/id/<spaceId>/events?ticket=<secret>`,
-	 * sent the space as it stands first. Anything that isn't an upgrade is answered 426.
+	 * WebSocket upgrades only: an inbox's events on one feed, at
+	 * `/spaces/id/<store ref>/events?ticket=<secret>`, which the store spends, keeping who the socket
+	 * is for, and sends the store as they see it first. Anything that isn't an upgrade is answered
+	 * 426.
 	 */
 	fetch(request: Request): Promise<Response>;
 	/** Deletes a space's asks, tickets and files, for a host removing a tenant. */

@@ -93,7 +93,7 @@ describe("a call reaches its workspace's core", () => {
 	});
 
 	it("handing out an event ticket that names the caller's workspace", async () => {
-		const response = await api("/events/tickets", { method: "POST", edge });
+		const response = await api("/events/tickets?feed=own", { method: "POST", edge });
 		expect(response.status).toBe(201);
 		const issued: { ticket: string } = await response.json();
 		expect(unwrapTicket(issued.ticket)?.workspace).toBe("acme");
@@ -109,7 +109,7 @@ describe("a call reaches its workspace's core", () => {
 	});
 
 	it("for an event socket, the workspace its ticket names", async () => {
-		const issued = await core().EventTickets_issue(OWNER, {});
+		const issued = await core().EventTickets_issue(OWNER, { feed: "own" });
 		const response = await fetchEdge(
 			`${BASE}/events`,
 			{
@@ -129,7 +129,7 @@ describe("a call reaches its workspace's core", () => {
 
 	it("for an event socket opened with the caller's token, the caller's workspace", async () => {
 		const response = await fetchEdge(
-			`${BASE}/events`,
+			`${BASE}/events?feed=own`,
 			{
 				headers: {
 					Upgrade: "websocket",

@@ -72,9 +72,13 @@ describe("the core's spaces", () => {
 		const { layer, made } = restarting(new Error(RESTART_REASON));
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
+			const space = crypto.randomUUID();
+			const { secret } = yield* spaceClientFor(space).issueTicket("anyone");
 			const response = yield* spaces.connect(
-				spaces.refOf(crypto.randomUUID()),
-				new Request("https://space/events", { headers: { Upgrade: "websocket" } }),
+				spaces.refOf(space),
+				new Request(`https://space/events?ticket=${encodeURIComponent(secret)}`, {
+					headers: { Upgrade: "websocket" },
+				}),
 			);
 			expect(response.status).toBe(101);
 			expect(made()).toBe(2);

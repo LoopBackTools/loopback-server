@@ -322,7 +322,7 @@ const OTHER_TOOLS = [
  */
 const OTHER_ROUTES: readonly (readonly [string, RequestInit])[] = [
 	["/whoami", {}],
-	["/events/tickets", { method: "POST" }],
+	["/events/tickets?feed=own", { method: "POST" }],
 	["/snapshot", {}],
 	["/asks", {}],
 	["/asks/missing", {}],
@@ -585,7 +585,7 @@ describe('a refusal of "new asks"', () => {
 		);
 		expect(stored.status).toBe(201);
 
-		const events = await api("/events", { ...UPGRADE, edge });
+		const events = await api("/events?feed=own", { ...UPGRADE, edge });
 		expect(events.status).toBe(101);
 		events.webSocket?.accept();
 		events.webSocket?.close();

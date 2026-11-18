@@ -46,6 +46,7 @@ import {
 	question,
 	reply,
 	ownerRef,
+	spaceId,
 	TOKENS,
 	withoutMeta,
 } from "./helpers.ts";
@@ -606,13 +607,35 @@ describe("a deployment's ports", () => {
 
 describe("the event ticket", () => {
 	it("names the workspace", async () => {
-		const response = await api("/events/tickets", { method: "POST" });
+		const response = await api("/events/tickets?feed=own", { method: "POST" });
 		expect(response.status).toBe(201);
 		const issued: { ticket: string } = await response.json();
 		expect(issued.ticket.split(".")).toHaveLength(3);
 		const wrapped = unwrapTicket(issued.ticket);
 		expect(wrapped?.workspace).toBe("default");
 		expect(wrapped?.ticket).toMatch(new RegExp(`^${ownerRef}\\.[^.]+$`));
+	});
+
+	it("names the store of the feed it opens, which a caller naming revision 4 must name", async () => {
+		const workspace = await api("/events/tickets?feed=workspace", { method: "POST" });
+		expect(workspace.status).toBe(201);
+		const issued: { ticket: string } = await workspace.json();
+		expect(unwrapTicket(issued.ticket)?.ticket).toMatch(new RegExp(`^${spaceId}\\.[^.]+$`));
+		const unnamed = await api("/events/tickets", { method: "POST" });
+		expect(unnamed.status).toBe(400);
+		expect(await unnamed.json()).toMatchObject({ code: "request.invalid" });
+	});
+
+	it("issues a revision 3 caller a ticket for its own feed", async () => {
+		const response = await api("/events/tickets", {
+			method: "POST",
+			headers: { [REVISION_HEADER]: "3" },
+		});
+		expect(response.status).toBe(201);
+		const issued: { ticket: string } = await response.json();
+		const store = unwrapTicket(issued.ticket)?.ticket.split(".")[0];
+		expect(store?.startsWith("p")).toBe(true);
+		expect(store).toBe(ownerRef);
 	});
 });
 
@@ -728,7 +751,7 @@ describe("a JWT-gated deployment", () => {
 		expect((await api(file, { edge, token: acme })).status).toBe(200);
 		expect((await api(file, { edge, token: globex })).status).toBe(404);
 
-		const socket = await api("/events", {
+		const socket = await api("/events?feed=own", {
 			edge,
 			token: globex,
 			headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },

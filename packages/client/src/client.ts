@@ -9,6 +9,7 @@ import {
 	Ask,
 	AskPage,
 	EventTicket,
+	type Feed,
 	REVISION,
 	ServerEvent,
 	Snapshot,
@@ -21,13 +22,21 @@ import {
 	Exit,
 	Layer,
 	Option,
+	PubSub,
 	Queue,
 	Schedule,
 	Schema,
 	Stream,
 	SubscriptionRef,
 } from "effect";
-import { applyEvent, type InboxEvent, type InboxState, initialInbox } from "./inbox.ts";
+import {
+	applyEvent,
+	type FeedEvent,
+	type InboxState,
+	initialInbox,
+	mergeInboxes,
+	type PagedAsks,
+} from "./inbox.ts";
 
 /** A request Loopback refused, or one that never reached it (`status` 0). */
 export class ApiError extends Schema.TaggedError<ApiError>()("ApiError", {
@@ -112,9 +121,15 @@ export interface LoopbackApi {
 	 * resource metadata only when it is OAuth.
 	 */
 	readonly agentSignIn: Effect.Effect<"oauth" | "token", ApiError>;
-	/** The event socket's frames, reconnecting for as long as the stream runs. */
-	readonly events: Stream.Stream<InboxEvent>;
-	/** The inbox, kept current from `events`: one state per change. */
+	/**
+	 * The frames of both of the inbox's feeds, each from a socket of its own and named with its
+	 * feed, each socket reconnecting for as long as the stream runs.
+	 */
+	readonly events: Stream.Stream<FeedEvent>;
+	/**
+	 * The inbox, kept current from both feeds of `events`, merged (`mergeInboxes`), and from the
+	 * pages `more` loads: one state per change.
+	 */
 	readonly inbox: Stream.Stream<InboxState>;
 	/**
 	 * Whether Loopback has been updated under this client, as every response says, the one each
@@ -123,7 +138,59 @@ export interface LoopbackApi {
 	readonly update: Stream.Stream<Update>;
 }
 
+/** What revision 4 adds to the client, beside `LoopbackApi`, whose members stay as they were. */
+export interface AudienceApi {
+	/**
+	 * Loads the next page of one of the inbox's lists, from where its `more` says it carries on, and
+	 * folds it into `inbox`, which then carries on from the page's end. Nothing is loaded for a list
+	 * with no more, or while nothing follows `inbox`. A snapshot on either feed starts the lists
+	 * afresh, letting go of the pages loaded before it, and a page that lands once its list carries
+	 * on from elsewhere is let go too.
+	 */
+	readonly more: (list: "open" | "recent") => Effect.Effect<void, ApiError>;
+}
+
 class SocketClosed extends Schema.TaggedError<SocketClosed>()("SocketClosed", {}) {}
+
+/** A page `more` loaded, and the cursor it was loaded from. */
+interface LoadedPage {
+	readonly list: "open" | "recent";
+	readonly before: string;
+	readonly page: AskPage;
+}
+
+/** What the inbox is made from: each feed's state, and the pages loaded past them. */
+interface Followed {
+	readonly own: InboxState;
+	readonly workspace: InboxState;
+	readonly paged: PagedAsks;
+}
+
+const unfollowed: Followed = { own: initialInbox, workspace: initialInbox, paged: {} };
+
+/**
+ * What the inbox is made from after a feed's event or a loaded page. A snapshot on either feed lets
+ * go of every loaded page, as the lists start afresh from it. A page is kept only when it carries on
+ * from where its list does now: one loaded before a snapshot, or twice, is let go.
+ */
+const follow = (followed: Followed, next: FeedEvent | LoadedPage): Followed => {
+	if ("page" in next) {
+		const merged = mergeInboxes(followed.own, followed.workspace, followed.paged);
+		if (merged.more?.[next.list] !== next.before) return followed;
+		const loaded = followed.paged[next.list];
+		const { nextBefore } = next.page;
+		const page: AskPage = {
+			items: [...(loaded?.items ?? []), ...next.page.items],
+			...(nextBefore === undefined ? {} : { nextBefore }),
+		};
+		return { ...followed, paged: { ...followed.paged, [next.list]: page } };
+	}
+	return {
+		...followed,
+		[next.feed]: applyEvent(followed[next.feed], next),
+		paged: next.type === "snapshot" ? {} : followed.paged,
+	};
+};
 
 /** A frame as the contract says it is, or none for one that isn't a frame at all. */
 const decodeFrame = Schema.decodeUnknownOption(ServerEvent);
@@ -146,7 +213,7 @@ const imagesIn = (value: unknown, found: string[] = []): string[] => {
 const ownerQuery = (owner: string | undefined) =>
 	owner === undefined ? "" : `?${new URLSearchParams({ owner }).toString()}`;
 
-export const make = (config: LoopbackConfig): LoopbackApi => {
+export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 	const base = config.baseUrl.replace(/\/+$/, "");
 	// The globals are looked up per call, so a polyfill or stub installed after this runs is used.
 	const fetcher: typeof globalThis.fetch =
@@ -220,9 +287,9 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 			});
 			yield* raise(heard(response));
 			if (response.ok) return response;
-			const problem: Partial<Problem> = yield* Effect.promise(() =>
+			const problem = (yield* Effect.promise(() =>
 				response.json().catch(() => ({})),
-			);
+			)) as Partial<Problem>;
 			if (response.status === 409 && problem.code === RELOAD_CODE) yield* raise("required");
 			return yield* new ApiError({
 				status: response.status,
@@ -251,63 +318,99 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 			);
 
 	/**
-	 * One connection: its frames, then a failure when it closes. Only a connection that was live
-	 * reports the drop: the retry's backoff starts over whenever the stream emits, so one that never
-	 * connected must emit nothing for the next attempt to wait longer.
+	 * One connection to a feed: its frames, then a failure when it closes. Only a connection that was
+	 * live reports the drop: the retry's backoff starts over whenever the stream emits, so one that
+	 * never connected must emit nothing for the next attempt to wait longer.
 	 */
-	const connection = Stream.callback<InboxEvent, SocketClosed>((queue) =>
-		Effect.gen(function* () {
-			const Socket = socketClass();
-			const { ticket } = yield* Effect.mapError(
-				read(EventTicket)("/events/tickets", { method: "POST" }),
-				() => new SocketClosed(),
-			);
-			const url = `${base.replace(/^http/, "ws")}/api/v1/events`;
-			const closed = yield* Deferred.make<void>();
-			const socket = yield* Effect.acquireRelease(
-				Effect.try({
-					try: () => new Socket(url, [EVENTS_PROTOCOL, `${TICKET_PROTOCOL_PREFIX}${ticket}`]),
-					catch: () => new SocketClosed(),
-				}),
-				(open) => Effect.sync(() => open.close()),
-			);
-			let live = false;
-			socket.addEventListener("message", (message) => {
-				if (typeof message.data !== "string" || message.data === "pong") return;
-				let frame: unknown;
-				try {
-					frame = JSON.parse(message.data);
-				} catch {
-					return;
-				}
-				// A frame of a type this client doesn't know, from a newer revision, is skipped.
-				const event = decodeFrame(frame);
-				if (Option.isNone(event) || event.value.type === "unknown") return;
-				learn(
-					event.value.type === "snapshot"
-						? [...event.value.snapshot.open, ...event.value.snapshot.recent]
-						: [event.value.ask],
+	const connection = (feed: Feed) =>
+		Stream.callback<FeedEvent, SocketClosed>((queue) =>
+			Effect.gen(function* () {
+				const Socket = socketClass();
+				const { ticket } = yield* Effect.mapError(
+					read(EventTicket)(`/events/tickets?${new URLSearchParams({ feed }).toString()}`, {
+						method: "POST",
+					}),
+					() => new SocketClosed(),
 				);
-				live = true;
-				Queue.offerUnsafe(queue, event.value);
-			});
-			const close = () => Deferred.doneUnsafe(closed, Exit.void);
-			socket.addEventListener("close", close);
-			socket.addEventListener("error", close);
-			const ping = setInterval(() => {
-				if (socket.readyState === Socket.OPEN) socket.send("ping");
-			}, PING_MS);
-			yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(ping)));
-			yield* Deferred.await(closed);
-			if (live) Queue.offerUnsafe(queue, { type: "disconnected" });
-			return yield* new SocketClosed();
-		}),
+				const url = `${base.replace(/^http/, "ws")}/api/v1/events`;
+				const closed = yield* Deferred.make<void>();
+				const socket = yield* Effect.acquireRelease(
+					Effect.try({
+						try: () => new Socket(url, [EVENTS_PROTOCOL, `${TICKET_PROTOCOL_PREFIX}${ticket}`]),
+						catch: () => new SocketClosed(),
+					}),
+					(open) => Effect.sync(() => open.close()),
+				);
+				let live = false;
+				socket.addEventListener("message", (message) => {
+					if (typeof message.data !== "string" || message.data === "pong") return;
+					let frame: unknown;
+					try {
+						frame = JSON.parse(message.data);
+					} catch {
+						return;
+					}
+					// A frame of a type this client doesn't know, from a newer revision, is skipped.
+					const event = decodeFrame(frame);
+					if (Option.isNone(event) || event.value.type === "unknown") return;
+					learn(
+						event.value.type === "snapshot"
+							? [...event.value.snapshot.open, ...event.value.snapshot.recent]
+							: [event.value.ask],
+					);
+					live = true;
+					Queue.offerUnsafe(queue, { ...event.value, feed });
+				});
+				const close = () => Deferred.doneUnsafe(closed, Exit.void);
+				socket.addEventListener("close", close);
+				socket.addEventListener("error", close);
+				const ping = setInterval(() => {
+					if (socket.readyState === Socket.OPEN) socket.send("ping");
+				}, PING_MS);
+				yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(ping)));
+				yield* Deferred.await(closed);
+				if (live) Queue.offerUnsafe(queue, { type: "disconnected", feed });
+				return yield* new SocketClosed();
+			}),
+		);
+
+	/** A feed's frames, reconnecting for as long as the stream runs. */
+	const followFeed = (feed: Feed) =>
+		connection(feed).pipe(
+			Stream.retry(RECONNECT),
+			Stream.catch(() => Stream.empty),
+		);
+
+	const events = Stream.merge(followFeed("own"), followFeed("workspace"));
+
+	/** The pages `more` loads, for every inbox being followed to fold in. */
+	const loaded = Effect.runSync(PubSub.unbounded<LoadedPage>());
+	/** The inbox as it last stood, which `more` carries on from; none while nothing follows it. */
+	let latest = initialInbox;
+
+	const inbox = Stream.merge(events, Stream.fromPubSub(loaded)).pipe(
+		Stream.scan(() => unfollowed, follow),
+		Stream.map(({ own, workspace, paged }) => mergeInboxes(own, workspace, paged)),
+		Stream.tap((state) =>
+			Effect.sync(() => {
+				latest = state;
+			}),
+		),
+		Stream.ensuring(
+			Effect.sync(() => {
+				latest = initialInbox;
+			}),
+		),
 	);
 
-	const events = connection.pipe(
-		Stream.retry(RECONNECT),
-		Stream.catch(() => Stream.empty),
-	);
+	const history: LoopbackApi["history"] = (page = {}) => {
+		const query = new URLSearchParams();
+		if (page.open !== undefined) query.set("open", String(page.open));
+		if (page.before !== undefined) query.set("before", page.before);
+		if (page.limit !== undefined) query.set("limit", String(page.limit));
+		const search = query.size === 0 ? "" : `?${query}`;
+		return learning(read(AskPage)(`/asks${search}`), (asks) => asks.items);
+	};
 
 	return {
 		whoami: read(Whoami)("/whoami"),
@@ -320,14 +423,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 				read(Ask)(`/asks/${encodeURIComponent(id)}${ownerQuery(owner ?? owners.get(id))}`),
 				(ask) => [ask],
 			),
-		history: (page = {}) => {
-			const query = new URLSearchParams();
-			if (page.open !== undefined) query.set("open", String(page.open));
-			if (page.before !== undefined) query.set("before", page.before);
-			if (page.limit !== undefined) query.set("limit", String(page.limit));
-			const search = query.size === 0 ? "" : `?${query}`;
-			return learning(read(AskPage)(`/asks${search}`), (asks) => asks.items);
-		},
+		history,
 		reply: (id, reply, owner) =>
 			learning(
 				read(Ask)(`/asks/${encodeURIComponent(id)}/reply${ownerQuery(owner ?? owners.get(id))}`, {
@@ -369,13 +465,22 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 			),
 		),
 		events,
-		inbox: events.pipe(Stream.scan(() => initialInbox, applyEvent)),
+		inbox,
 		update: SubscriptionRef.changes(updates).pipe(Stream.changes),
+		more: (list) =>
+			Effect.suspend(() => {
+				const before = latest.more?.[list];
+				if (before === undefined) return Effect.void;
+				return history({ ...(list === "open" ? { open: true } : {}), before }).pipe(
+					Effect.flatMap((page) => PubSub.publish(loaded, { list, before, page })),
+					Effect.asVoid,
+				);
+			}),
 	};
 };
 
 /** The Loopback client as an Effect service. */
-export class LoopbackClient extends Context.Service<LoopbackClient, LoopbackApi>()(
+export class LoopbackClient extends Context.Service<LoopbackClient, LoopbackApi & AudienceApi>()(
 	"@loopbacktools/client/LoopbackClient",
 ) {
 	static readonly layer = (config: LoopbackConfig) => Layer.succeed(LoopbackClient, make(config));

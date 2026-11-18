@@ -1,4 +1,4 @@
-import { type AskPage, positionOf, REVISION_HEADER } from "@loopbacktools/contract";
+import { type AskPage, type Feed, positionOf, REVISION_HEADER } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { Caller } from "../rpc.ts";
 
@@ -53,3 +53,16 @@ export const ownerFor = (
 	caller: Caller,
 ): string | undefined =>
 	owner === undefined && revision < OWNER_REVISION ? caller.actor.id : owner;
+
+/** The revision from which an event ticket, and a socket opened with a token, names its feed. */
+const FEED_REVISION = 4;
+
+/**
+ * The feed an event ticket opens, or a socket a caller opens with its token, as the core reads it:
+ * `own` or `workspace` as named. Up to revision 3 a caller names none, and means its own, the feed
+ * there was; from revision 4 none, or one that is no feed, is `undefined`, which the edge refuses.
+ */
+export const feedFor = (feed: string | null, revision: number): Feed | undefined => {
+	if (feed === "own" || feed === "workspace") return feed;
+	return feed === null && revision < FEED_REVISION ? "own" : undefined;
+};

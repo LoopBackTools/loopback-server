@@ -15,7 +15,6 @@ import {
 	open,
 	page,
 	people,
-	redeemTicket,
 	register,
 	reply,
 	takeReply,
@@ -28,9 +27,9 @@ import {
 
 /**
  * What both stores serve: reading and replying to the asks they hold, their images, and the event
- * socket's tickets.
+ * socket's tickets, each of which the store that issued it spends as the socket opens.
  */
-export const askOperations = { reply, get, page, findUpload, issueTicket, redeemTicket };
+export const askOperations = { reply, get, page, findUpload, issueTicket };
 
 /** What a person's store serves: everything an agent does, and its uploads. */
 export const personOperations = {

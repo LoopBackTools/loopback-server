@@ -25,3 +25,20 @@ export const positionOf = (cursor: string): Position | undefined => {
 /** Whether `a` comes before `b` in a list: later first, and for the same moment, the greater id. */
 export const isNewer = (a: Position, b: Position): boolean =>
 	a.at !== b.at ? a.at > b.at : a.id > b.id;
+
+/** What an ask's position is read from: its id and its times, as every revision's asks carry them. */
+export interface Placed {
+	readonly id: string;
+	readonly createdAt: string;
+	readonly updatedAt: string;
+	readonly closedAt?: string | undefined;
+}
+
+/**
+ * Where an ask stands in a list: when it was created, in the open list, and when it closed, in the
+ * list of closed asks (`recent`).
+ */
+export const askPosition = (ask: Placed, list: "open" | "recent"): Position => ({
+	at: Date.parse(list === "open" ? ask.createdAt : (ask.closedAt ?? ask.updatedAt)),
+	id: ask.id,
+});

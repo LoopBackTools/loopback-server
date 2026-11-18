@@ -78,7 +78,7 @@ Which store each call reaches, routed in the core Worker's entrypoint (`core/inb
 | every agent operation, its waits and uploads | the caller's own: an agent's actor is its person                                                                             |
 | `Snapshots_read`, `Asks_list`                | the caller's own and the workspace's, a page of each in parallel, merged (`mergeNewest`)                                     |
 | `Asks_read`, `Asks_reply`, `Files_read`      | by `owner` (`routeOf`): the caller's own id reaches their store; none, the workspace's; anyone else's, not yet reached (404) |
-| `EventTickets_issue`, the event socket       | the caller's own                                                                                                             |
+| `EventTickets_issue`, the event socket       | by `feed`: `own`, the caller's own; `workspace`, the workspace's                                                             |
 | `Uploads_store`, a ticketed socket           | the store its address or ticket names by ref                                                                                 |
 
 A caller naming revision 3 or older sends no `owner`, and its single-ask calls reach its own store
@@ -86,6 +86,40 @@ A caller naming revision 3 or older sends no `owner`, and its single-ask calls r
 `/w/<space>/asks/<askId>?owner=<owner>`, and the client finds an ask's owner, and the owner of
 an ask that shows an image, from the asks it has read or heard, so `reply(id, …)` and
 `file(uploadId)` keep their shape; a link to an ask it hasn't loaded passes `owner`.
+
+### Live updates
+
+An inbox follows two feeds, each on a socket of its own: `own`, its person's store, and
+`workspace`, the workspace's store. A ticket is for one feed (`POST /events/tickets?feed=`), issued
+by that feed's store and named by its ref. A client that opens its socket with its token names the
+feed as `/api/v1/events?feed=`. A caller naming revision 3 or older names none, and follows its own
+(`feedFor`, `src/edge/upgrades.ts`); an edge from before feeds names none to the core, which reads
+it the same way. From revision 4 a ticket without a feed is refused by the contract (400
+`request.invalid`), and a socket without one with 400 `events.feed_required`.
+
+- **The ticket is spent by its store.** The core Worker hands the upgrade to the store the ticket
+  names (`inbox.connect`), and the store redeems `?ticket=` itself, in its `fetch`. A ticket another
+  store issued, or one spent or past its minute, is refused there with 401, unspent where it was
+  issued. Nothing outside a store redeems a ticket.
+- **The socket keeps who it is for.** Its attachment is `{ kind: "inbox", revision, build, actor,
+  principals }`: the ticket's actor, and the principals they hold (`readerPrincipals`; groups are
+  none yet). A wait socket's is `{ kind: "wait", askId, revision, build }`.
+- **A change goes only to the sockets that may see it.** A store keeps its inbox sockets in a map
+  from each principal to the sockets that hold it. A change to an ask goes to the sockets under the
+  ask's principals (`principalsOf`), each once, whose reader `permissionsOf` lets see it: a
+  person's ask reaches its owner's sockets, and an ask from before audiences everyone's in the
+  workspace. Hibernation keeps the sockets and not the map, so the map is built from the sockets'
+  attachments on its first use after a wake; a closing socket leaves it. An inbox socket another
+  build accepted is closed with 1012 as it is found, so it reconnects onto this code.
+- **Each feed starts from its store's page.** A socket's first frame is its store's snapshot, the
+  newest fifty open and fifty closed asks, as its reader may see them, with each list's cursor.
+- **The client merges the feeds** (`mergeInboxes`, `packages/client/src/inbox.ts`) into the one
+  `InboxState` the UI reads. Each feed is kept with `applyEvent`. Each ask shows once, the copy with
+  the later `updatedAt` (a feed's over a loaded page's on a tie), in `open` while open and `recent`
+  once closed. The inbox is `live` once both feeds are, and `reconnecting` while either is. Each
+  list carries on (`more`) from the newer of the feeds' cursors, where neither has loaded past, and
+  from the last page `more(list)` loaded once there is one. A feed's snapshot lets go of the loaded
+  pages, and a page that no longer carries on from where its list does is let go when it lands.
 
 ## The ports
 
@@ -295,7 +329,8 @@ workspace is a routing hint and never a credential: the edge hands it to `cores.
 - An event ticket is `<workspace>.<store ref>.<secret>`, the workspace escaped.
 - An upload address is `/api/v1/uploads/<workspace>/<store ref>/<token>`.
 
-The store ref is a person's store's (see "The stores"), which issues both.
+An upload address names a person's store, which issues it (see "The stores"). An event ticket
+names the store of the feed it opens, which issues it and spends it (see "Live updates").
 
 Revision 2 had two parts, `<store ref>.<secret>` and `/uploads/<store ref>/<token>`. They are still
 read, with the first part taken as the workspace. Only deployments with one core ever issued them,

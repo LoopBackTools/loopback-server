@@ -36,10 +36,10 @@ export const ticketRefused = (message: string) =>
 const UPGRADE_HEADERS: ReadonlySet<string> = new Set(["upgrade", "connection"]);
 
 /**
- * Hands an inbox's socket upgrade to the core, with the core's own ticket, `<spaceId>.<secret>`. The
- * core spends the ticket and answers with the space's own socket, sending the space as it stands
- * first. It takes nothing else from outside: of the client's headers, it is passed the upgrade's
- * own, never a cookie or a token.
+ * Hands an inbox's socket upgrade to the core, with the core's own ticket, `<store ref>.<secret>`.
+ * The store the ticket names spends it and answers with its own socket, onto the feed the ticket
+ * was issued for, sending the store as the ticket's holder sees it first. It takes nothing else
+ * from outside: of the client's headers, it is passed the upgrade's own, never a cookie or a token.
  */
 export const forwardUpgrade = (core: CoreRpc, request: Request, ticket: string) => {
 	const parts = split(ticket);

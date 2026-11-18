@@ -1,10 +1,10 @@
-import type { QuestionInput } from "@loopbacktools/contract";
+import { askPosition, type QuestionInput } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
-import { askPosition, mergeNewest } from "../../src/core/domain/pages.ts";
+import { mergeNewest } from "../../src/core/domain/pages.ts";
 import { spaceClient } from "../../src/core/space/rpc.ts";
 import { BACKFILL_INBOX_ORDER } from "../../src/core/space/migrations.ts";
 import { core } from "./binding.ts";

@@ -58,8 +58,11 @@ describe("erasing a space", () => {
 		const doomedFiles = [await store("doomed", "one"), await store("doomed", "two")];
 		const keptFile = await store("kept", "one");
 
+		const { secret } = await Effect.runPromise(spaceClientFor("doomed").issueTicket("anyone"));
 		const upgrade = await workspaceStub("doomed").fetch(
-			new Request("https://loopback.test/", { headers: { Upgrade: "websocket" } }),
+			new Request(`https://loopback.test/?ticket=${encodeURIComponent(secret)}`, {
+				headers: { Upgrade: "websocket" },
+			}),
 		);
 		const socket = upgrade.webSocket!;
 		const closed = new Promise<string>((resolve) => {

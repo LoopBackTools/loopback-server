@@ -1,10 +1,11 @@
-import type {
-	BriefingInput,
-	PointReply,
-	QuestionInput,
-	Reply,
-	ReviewInput,
-	ServerEvent,
+import {
+	askPosition,
+	type BriefingInput,
+	type PointReply,
+	type QuestionInput,
+	type Reply,
+	type ReviewInput,
+	type ServerEvent,
 } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
@@ -12,7 +13,6 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "c
 import { Cause, Effect, Exit } from "effect";
 import { REATTACH_WINDOW_MS } from "../../src/core/domain/ask.ts";
 import { AskNotFound } from "../../src/core/domain/errors.ts";
-import { askPosition } from "../../src/core/domain/pages.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
 import { personClient } from "../../src/core/space/rpc.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
@@ -76,9 +76,10 @@ const framesOf = <F>(socket: WebSocket, read: (data: string) => F) => {
 	return { socket, frames, until };
 };
 
-/** An inbox's event socket on the space. */
-const connect = async (stub: DurableObjectStub) => {
-	const response = await stub.fetch("http://space/events", {
+/** The owner's inbox's event socket on their store, opened with a ticket the store issued. */
+const connect = async (stub: DurableObjectStub, space: ReturnType<typeof fresh>["space"]) => {
+	const { secret } = await Effect.runPromise(space.issueTicket(OWNER.id));
+	const response = await stub.fetch(`http://space/events?ticket=${encodeURIComponent(secret)}`, {
 		headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },
 	});
 	expect(response.status).toBe(101);
@@ -143,7 +144,7 @@ describe("waiting", () => {
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			const inbox = yield* Effect.promise(() => connect(stub));
+			const inbox = yield* Effect.promise(() => connect(stub, space));
 			const waiter = yield* Effect.promise(() => waitOn(stub, ask.id));
 			expect((yield* space.get(ask.id)).waiting).toBe(true);
 			waiter.socket.close(1000, "The agent stopped waiting.");
@@ -208,7 +209,7 @@ describe("waiting", () => {
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			const inbox = yield* Effect.promise(() => connect(stub));
+			const inbox = yield* Effect.promise(() => connect(stub, space));
 			const waiter = yield* Effect.promise(() => waitOn(stub, ask.id));
 			const other = yield* space.open({ actor: OWNER, kind: "review", input: copy });
 			const frames = yield* Effect.promise(() => inbox.until(3));
@@ -513,7 +514,7 @@ describe("presence", () => {
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			const inbox = yield* Effect.promise(() => connect(stub));
+			const inbox = yield* Effect.promise(() => connect(stub, space));
 			yield* space.followTask(ask.id, 0, POLL_INTERVALS);
 			expect((yield* space.get(ask.id)).waiting).toBe(true);
 			yield* followUntil(stub, ask.id, Date.now() - 1_000);
@@ -852,7 +853,7 @@ describe("event socket", () => {
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const existing = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			const { socket, until } = yield* Effect.promise(() => connect(stub));
+			const { socket, until } = yield* Effect.promise(() => connect(stub, space));
 			const [first] = yield* Effect.promise(() => until(1));
 			expect(first).toMatchObject({ type: "snapshot", snapshot: { open: [{ id: existing.id }] } });
 

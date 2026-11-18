@@ -37,6 +37,7 @@ export {
 } from "@loopbacktools/contract";
 export {
 	ApiError,
+	type AudienceApi,
 	EVENTS_PROTOCOL,
 	LoopbackClient,
 	type LoopbackApi,
@@ -48,9 +49,12 @@ export {
 export {
 	applyEvent,
 	awaitingHuman,
+	type FeedEvent,
 	type InboxEvent,
 	type InboxState,
 	initialInbox,
+	mergeInboxes,
+	type PagedAsks,
 	RECENT_LIMIT,
 } from "./inbox.ts";
 export {

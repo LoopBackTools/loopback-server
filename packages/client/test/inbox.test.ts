@@ -1,6 +1,15 @@
-import type { Ask, QuestionAsk } from "@loopbacktools/contract/schema";
+import type { Ask, QuestionAsk, Snapshot } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
-import { applyEvent, awaitingHuman, initialInbox, RECENT_LIMIT } from "../src/index.ts";
+import {
+	applyEvent,
+	awaitingHuman,
+	createLoopbackClient,
+	type InboxState,
+	initialInbox,
+	mergeInboxes,
+	RECENT_LIMIT,
+} from "../src/index.ts";
+import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
 
 const ask = (
 	id: string,
@@ -80,5 +89,189 @@ describe("the inbox", () => {
 			},
 		});
 		expect(awaitingHuman(state).map((item) => item.id)).toEqual(["mine"]);
+	});
+});
+
+/** A moment `ms` milliseconds into the epoch, as an ask's times are written. */
+const at = (ms: number) => new Date(ms).toISOString();
+
+/** An open question created at `created` and last changed at `updated`, in ms. */
+const asked = (id: string, created: number, updated = created): QuestionAsk => ({
+	...ask(id, at(created)),
+	updatedAt: at(updated),
+});
+
+/** A feed's inbox once its snapshot has come. */
+const feedOf = (snapshot: Snapshot): InboxState =>
+	applyEvent(initialInbox, { type: "snapshot", snapshot });
+
+const ids = (asks: readonly Ask[]) => asks.map((item) => item.id);
+
+describe("an inbox's two feeds", () => {
+	it("merges both feeds into one inbox, newest first, each ask once", () => {
+		const own = feedOf({ open: [asked("a", 3, 9), asked("c", 1)], recent: [] });
+		const workspace = feedOf({ open: [asked("b", 2), asked("a", 3, 4)], recent: [] });
+		const merged = mergeInboxes(own, workspace, {});
+		expect(ids(merged.open)).toEqual(["a", "b", "c"]);
+		expect(merged.open[0]?.updatedAt).toBe(at(9));
+		// Whichever feed holds the later copy, it is the one shown.
+		expect(mergeInboxes(workspace, own, {}).open[0]?.updatedAt).toBe(at(9));
+	});
+
+	it("shows an ask once it closes, wherever an older copy of it is", () => {
+		const own = feedOf({ open: [], recent: [{ ...asked("a", 3, 9), status: "closed" }] });
+		const workspace = feedOf({ open: [asked("a", 3, 4)], recent: [] });
+		const merged = mergeInboxes(own, workspace, { open: { items: [asked("a", 3, 4)] } });
+		expect(ids(merged.open)).toEqual([]);
+		expect(ids(merged.recent)).toEqual(["a"]);
+	});
+
+	it("is live once both feeds are, and reconnecting while either is", () => {
+		const own = feedOf({ open: [], recent: [] });
+		const workspace = feedOf({ open: [], recent: [] });
+		expect(mergeInboxes(own, initialInbox, {}).status).toBe("connecting");
+		expect(mergeInboxes(own, workspace, {}).status).toBe("live");
+		const dropped = applyEvent(own, { type: "disconnected" });
+		expect(mergeInboxes(dropped, workspace, {}).status).toBe("reconnecting");
+		const back = applyEvent(dropped, { type: "snapshot", snapshot: { open: [], recent: [] } });
+		expect(mergeInboxes(back, workspace, {}).status).toBe("live");
+	});
+
+	it("pages on from the newer of the feeds' cursors", () => {
+		const own = feedOf({ open: [], recent: [], nextOpen: "9_a" });
+		const workspace = feedOf({ open: [], recent: [], nextOpen: "7_b", nextRecent: "5_c" });
+		expect(mergeInboxes(own, workspace, {}).more).toEqual({ open: "9_a", recent: "5_c" });
+		expect(mergeInboxes(workspace, own, {}).more?.open).toBe("9_a");
+		const ended = feedOf({ open: [], recent: [] });
+		expect(mergeInboxes(ended, workspace, {}).more?.open).toBe("7_b");
+		expect(mergeInboxes(ended, ended, {}).more).toEqual({});
+	});
+
+	it("pages on from a loaded page's cursor, and no further once one ends the list", () => {
+		const own = feedOf({ open: [asked("a", 10)], recent: [], nextOpen: "10_a" });
+		const workspace = feedOf({ open: [], recent: [] });
+		const loaded = { items: [asked("b", 8)], nextBefore: "8_b" };
+		const merged = mergeInboxes(own, workspace, { open: loaded });
+		expect(ids(merged.open)).toEqual(["a", "b"]);
+		expect(merged.more?.open).toBe("8_b");
+		expect(mergeInboxes(own, workspace, { open: { items: [] } }).more?.open).toBeUndefined();
+	});
+});
+
+describe("an inbox's pages, through the client", () => {
+	/** A client following both feeds, its sockets open and each feed's snapshot heard. */
+	const following = async (
+		snapshots: { readonly own: Snapshot; readonly workspace: Snapshot },
+		pages: (url: URL) => Response | Promise<Response>,
+	) => {
+		FakeSocket.opened.length = 0;
+		const { calls, fetch } = recording({
+			"POST /api/v1/events/tickets": ticketing(),
+			"GET /api/v1/asks": pages,
+		});
+		const client = createLoopbackClient({
+			baseUrl: "https://lb.test",
+			token: "secret",
+			fetch,
+			WebSocket: fakeSockets,
+		});
+		const stop = client.inbox.subscribe(() => undefined);
+		await until(() => FakeSocket.opened.length === 2);
+		feedSocket("own")?.receive({ type: "snapshot", snapshot: snapshots.own });
+		feedSocket("workspace")?.receive({ type: "snapshot", snapshot: snapshots.workspace });
+		await until(() => client.inbox.getSnapshot().status === "live");
+		return { client, calls, stop };
+	};
+
+	it("folds a loaded page in and carries on from it", async () => {
+		const { client, calls, stop } = await following(
+			{
+				own: { open: [asked("a", 10)], recent: [], nextOpen: "9_a" },
+				workspace: { open: [], recent: [], nextOpen: "7_b" },
+			},
+			() => Response.json({ items: [asked("c", 8), asked("d", 6)], nextBefore: "6_d" }),
+		);
+		expect(client.inbox.getSnapshot().more?.open).toBe("9_a");
+		await client.more("open");
+		expect(calls.at(-1)?.url).toBe("https://lb.test/api/v1/asks?open=true&before=9_a");
+		await until(() => client.inbox.getSnapshot().open.length === 3);
+		expect(ids(client.inbox.getSnapshot().open)).toEqual(["a", "c", "d"]);
+		expect(client.inbox.getSnapshot().more?.open).toBe("6_d");
+		stop();
+	});
+
+	it("shows once, in its place, an ask changed live past the loaded page that a page then holds", async () => {
+		const { client, stop } = await following(
+			{
+				own: { open: [asked("a", 10)], recent: [], nextOpen: "10_a" },
+				workspace: { open: [], recent: [] },
+			},
+			() => Response.json({ items: [asked("y", 7), asked("z", 5, 5), asked("x", 4)] }),
+		);
+		// An agent answers on z, which is past the page the inbox holds.
+		feedSocket("own")?.receive({ type: "ask.updated", ask: asked("z", 5, 12) });
+		await until(() => client.inbox.getSnapshot().open.length === 2);
+		expect(client.inbox.getSnapshot().more?.open).toBe("10_a");
+		await client.more("open");
+		await until(() => client.inbox.getSnapshot().open.length === 4);
+		const { open, more } = client.inbox.getSnapshot();
+		expect(ids(open)).toEqual(["a", "y", "z", "x"]);
+		// The copy heard live is newer than the page's, and is the one shown.
+		expect(open[2]?.updatedAt).toBe(at(12));
+		expect(more).toEqual({});
+		stop();
+	});
+
+	it("lets go of its pages when a feed starts afresh, and of a page that no longer carries on", async () => {
+		let release = () => {};
+		const held = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let pages = 0;
+		const { client, stop } = await following(
+			{
+				own: { open: [asked("a", 10)], recent: [], nextOpen: "10_a" },
+				workspace: { open: [], recent: [] },
+			},
+			async () => {
+				pages += 1;
+				if (pages === 2) await held;
+				return Response.json({ items: [asked(`p${pages}`, 8)], nextBefore: `8_p${pages}` });
+			},
+		);
+		await client.more("open");
+		await until(() => client.inbox.getSnapshot().open.length === 2);
+		// The own feed reconnects, and its snapshot starts the lists afresh.
+		feedSocket("own")?.receive({
+			type: "snapshot",
+			snapshot: { open: [asked("b", 12)], recent: [], nextOpen: "12_b" },
+		});
+		await until(() => ids(client.inbox.getSnapshot().open).join() === "b");
+		expect(client.inbox.getSnapshot().more?.open).toBe("12_b");
+
+		// A page asked for from there lands once the lists have started afresh from elsewhere.
+		const loading = client.more("open");
+		await until(() => pages === 2);
+		feedSocket("own")?.receive({
+			type: "snapshot",
+			snapshot: { open: [asked("c", 14)], recent: [], nextOpen: "14_c" },
+		});
+		await until(() => ids(client.inbox.getSnapshot().open).join() === "c");
+		release();
+		await loading;
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		expect(ids(client.inbox.getSnapshot().open)).toEqual(["c"]);
+		expect(client.inbox.getSnapshot().more?.open).toBe("14_c");
+		stop();
+	});
+
+	it("loads nothing when a list has no more", async () => {
+		const { client, calls, stop } = await following(
+			{ own: { open: [], recent: [] }, workspace: { open: [], recent: [] } },
+			() => Response.json({ items: [] }),
+		);
+		await client.more("recent");
+		expect(calls.filter((call) => call.url.includes("/asks"))).toEqual([]);
+		stop();
 	});
 });

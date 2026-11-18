@@ -583,11 +583,22 @@ model AskPage {
  * cannot. Offer it as the subprotocol `loopback.ticket.<ticket>` alongside `loopback.v1`. It works
  * once, within a minute, so a copy that turns up in a log is of no use to anyone. The ticket is an
  * opaque string: hand it back as you got it. It reads `<workspace>.<spaceId>.<secret>`, where
- * `spaceId` is the core's id for the space, not its name.
+ * `spaceId` is the core's id for the store of the feed it opens, not its name.
  */
 model EventTicket {
 	ticket: string;
 	expiresAt: utcDateTime;
+}
+
+/**
+ * Which of an inbox's two feeds an event ticket opens: `own`, the asks the caller's agents raise,
+ * or `workspace`, the asks from before people had stores of their own. An inbox follows both, and
+ * merges them.
+ */
+@added(Revisions.r4)
+enum Feed {
+	own,
+	workspace,
 }
 
 /** Who the caller is. */
@@ -685,8 +696,11 @@ interface Session {
 @route("/events/tickets")
 @useAuth(BearerAuth)
 interface EventTickets {
-	/** A one-time pass onto the event socket, `/api/v1/events`. */
-	@post issue(): {
+	/**
+	 * A one-time pass onto the event socket, `/api/v1/events`, for one feed. A caller naming revision
+	 * 3 or older names none, and is given one for its own feed.
+	 */
+	@post issue(@added(Revisions.r4) @query feed: Feed): {
 		@statusCode statusCode: 201;
 		@body body: EventTicket;
 	} | Unauthorized;

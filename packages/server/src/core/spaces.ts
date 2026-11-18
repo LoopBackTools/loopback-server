@@ -71,7 +71,7 @@ export class Spaces extends Context.Service<
 		readonly refOf: (space: string, person?: string) => string;
 		/** A store by its ref. None when the ref is not one this core minted. */
 		readonly byRef: (ref: string) => Option.Option<StoreByRef>;
-		/** Hands an inbox's WebSocket upgrade to the store with this ref. */
+		/** Hands an inbox's WebSocket upgrade, ticket and all, to the store with this ref. */
 		readonly connect: (ref: string, request: Request) => Effect.Effect<Response>;
 		/**
 		 * Opens an agent's wait on an ask in its person's store, closed when its scope closes. The
@@ -170,8 +170,9 @@ export class Spaces extends Context.Service<
 							: { kind: "space", client: spaceClient(found.stub, envelope(NO_READER)) },
 					);
 				},
-				// An inbox's upgrade is safe to hand over again: one the old instance refused ran nothing, and
-				// the inbox reconnects either way.
+				// An inbox's upgrade is safe to hand over again: one the old instance refused ran nothing, one
+				// whose ticket it spent before it reset is refused as spent, and the inbox reconnects either
+				// way, with a fresh ticket.
 				connect: (ref, request) =>
 					Effect.suspend(() => {
 						const found = stubByRef(ref);

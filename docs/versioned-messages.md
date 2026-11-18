@@ -108,8 +108,9 @@ logic changes as well as shapes. A tab only has to read the messages.
   contract made only to carry what the headers already do.
 - **A socket accepted by other code is closed, not sent frames.** Each socket keeps the revision and
   build that accepted it as its attachment, through hibernation. A space woken on new code closes
-  any socket another build accepted with `1012` the next time it broadcasts, instead of sending it
-  frames its page may not read. The inbox reconnects, and its ticket says the server is newer.
+  any inbox socket another build accepted with `1012` as soon as it finds it, which is the first
+  time it uses its sockets after waking, instead of sending it frames its page may not read. The
+  inbox reconnects, and its ticket says the server is newer.
 - **The SDK's `update`** is `none`, `available` once a later build of the same revision answers, or
   `required` once a later revision answers or the server refuses the client as newer. It never goes
   back.

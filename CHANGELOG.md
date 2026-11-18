@@ -84,6 +84,27 @@ The three packages share one version.
 - The client addresses `ask`, `reply` and `file` to the owner it finds in the asks it has read or
   heard, and takes `owner` as an optional last argument for an ask it hasn't loaded.
 
+### An inbox's two feeds
+
+- An inbox follows two feeds, each on a socket of its own: `own`, its person's store, and
+  `workspace`, the workspace's store, so the asks from before people had stores of their own show
+  live again. `POST /events/tickets` takes `feed` (revision 4, required; `Feed` is `own` or
+  `workspace`), and a socket opened with a token takes `?feed=`, or is refused with 400
+  `events.feed_required`. A caller naming revision 1 to 3 names none and follows its own feed, as
+  does an edge from before feeds calling the core.
+- A store spends its own tickets as the socket opens: one it did not issue is refused there with 401. `redeemTicket` is no longer a store operation.
+- Each inbox socket keeps who it is for and the principals they hold as its attachment, through
+  hibernation, and a store sends a change only to the sockets under the ask's principals that
+  `permissionsOf` lets see it, from a map of principals to sockets built from the attachments after
+  a wake. A socket's first frame is its store's page as its reader sees it. An inbox socket another
+  build accepted is closed as soon as the store finds it, not at its next change.
+- The client opens both feeds and merges them into one `InboxState` (`mergeInboxes`): each ask once,
+  the later copy winning, `live` once both feeds are. `events` yields `FeedEvent`s, each naming its
+  `feed`. `AudienceApi.more(list)`, which `make` returns beside `LoopbackApi`, and the promise
+  client's `more`, load a list's next page into the inbox from where `more` says it carries on, and
+  a page and a live change to the same ask show it once.
+- `askPosition`, where an ask stands in a list, is the contract's (`@loopbacktools/contract`).
+
 ### Contract revision 3
 
 - Event tickets and upload addresses carry the workspace: three parts,

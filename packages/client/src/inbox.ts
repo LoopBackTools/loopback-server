@@ -1,4 +1,5 @@
-import type { Ask, ServerEvent, UnknownEvent } from "@loopbacktools/contract/schema";
+import { askPosition, isNewer, positionOf } from "@loopbacktools/contract";
+import type { Ask, AskPage, Feed, ServerEvent, UnknownEvent } from "@loopbacktools/contract/schema";
 
 /** How many closed asks a snapshot carries: the size of a first page. */
 export const RECENT_LIMIT = 50;
@@ -7,7 +8,8 @@ export const RECENT_LIMIT = 50;
 export interface InboxState {
 	/**
 	 * `connecting` until the first snapshot arrives, `live` while the socket is up, and
-	 * `reconnecting` after it drops, until the next snapshot replaces everything.
+	 * `reconnecting` after it drops, until the next snapshot replaces everything. An inbox following
+	 * both feeds is `live` once both are, and `reconnecting` while either is.
 	 */
 	readonly status: "connecting" | "live" | "reconnecting";
 	/** Open asks, newest first. */
@@ -16,7 +18,8 @@ export interface InboxState {
 	readonly recent: readonly Ask[];
 	/**
 	 * Where each list carries on, as a cursor to pass to `history` (with `open: true` for the open
-	 * list); a list absent here has no more. Set by each snapshot.
+	 * list); a list absent here has no more. Set by each snapshot, and by each page the client's
+	 * `more` loads.
 	 */
 	readonly more?: { readonly open?: string; readonly recent?: string };
 }
@@ -26,6 +29,18 @@ export interface InboxState {
  * a type this client doesn't know is skipped before it gets here.
  */
 export type InboxEvent = Exclude<ServerEvent, UnknownEvent> | { readonly type: "disconnected" };
+
+/** An event, with the feed it came on: an inbox follows both, each on a socket of its own. */
+export type FeedEvent = InboxEvent & { readonly feed: Feed };
+
+/** The pages loaded past each list's snapshot, newest first, and where each list carries on. */
+export interface PagedAsks {
+	readonly open?: AskPage;
+	readonly recent?: AskPage;
+}
+
+/** The two lists an inbox pages through. */
+type List = "open" | "recent";
 
 export const initialInbox: InboxState = { status: "connecting", open: [], recent: [] };
 
@@ -57,6 +72,80 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 				: { ...state, open: [...open, ask].toSorted(newestFirst), recent };
 		}
 	}
+};
+
+/** A list in order, newest first by position: created for the open list, closed for the rest. */
+const inOrder = (asks: readonly Ask[], list: List) =>
+	asks.toSorted((a, b) => {
+		const [pa, pb] = [askPosition(a, list), askPosition(b, list)];
+		return isNewer(pa, pb) ? -1 : isNewer(pb, pa) ? 1 : 0;
+	});
+
+/** The newer of two cursors: the one a list carries on from to load what neither has loaded. */
+const newerCursor = (a: string | undefined, b: string | undefined) => {
+	if (a === undefined || b === undefined) return a ?? b;
+	const [pa, pb] = [positionOf(a), positionOf(b)];
+	return pa !== undefined && pb !== undefined && isNewer(pb, pa) ? b : a;
+};
+
+/**
+ * One inbox from both feeds and the pages loaded past them. Each ask is shown once: the copy with
+ * the later `updatedAt`, a feed's over a page's when they tie, since a feed hears every change. It
+ * is in the open list while open and in `recent` once closed, wherever an older copy of it is. Each
+ * list carries on from the last page loaded for it, once one is; until then from the newer of the
+ * feeds' cursors, which is where neither has loaded past. An ask a feed heard of past that point
+ * shows in its place, and a page that holds it later does not show it twice.
+ */
+export const mergeInboxes = (
+	own: InboxState,
+	workspace: InboxState,
+	paged: PagedAsks,
+): InboxState => {
+	const status =
+		own.status === "live" && workspace.status === "live"
+			? "live"
+			: own.status === "reconnecting" || workspace.status === "reconnecting"
+				? "reconnecting"
+				: "connecting";
+	const latest = new Map<string, Ask>();
+	for (const asks of [
+		own.open,
+		own.recent,
+		workspace.open,
+		workspace.recent,
+		paged.open?.items ?? [],
+		paged.recent?.items ?? [],
+	]) {
+		for (const ask of asks) {
+			const held = latest.get(ask.id);
+			if (held === undefined || Date.parse(ask.updatedAt) > Date.parse(held.updatedAt)) {
+				latest.set(ask.id, ask);
+			}
+		}
+	}
+	const asks = [...latest.values()];
+	const moreOf = (list: List) => {
+		const page = paged[list];
+		return page === undefined
+			? newerCursor(own.more?.[list], workspace.more?.[list])
+			: page.nextBefore;
+	};
+	const [open, recent] = [moreOf("open"), moreOf("recent")];
+	return {
+		status,
+		open: inOrder(
+			asks.filter((ask) => ask.status !== "closed"),
+			"open",
+		),
+		recent: inOrder(
+			asks.filter((ask) => ask.status === "closed"),
+			"recent",
+		),
+		more: {
+			...(open === undefined ? {} : { open }),
+			...(recent === undefined ? {} : { recent }),
+		},
+	};
 };
 
 /** Open asks waiting on the person rather than on an agent. */

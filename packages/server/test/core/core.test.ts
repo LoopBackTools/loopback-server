@@ -201,7 +201,7 @@ describe("the core, through its binding", () => {
 
 	it("accepts an inbox's socket by ticket, sending the space first", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const issued = await core().EventTickets_issue(caller, {});
+		const issued = await core().EventTickets_issue(caller, { feed: "own" });
 		if (issued.status !== 201) throw new Error(String(issued.status));
 		const [spaceId, secret] = issued.body.ticket.split(".");
 		const upgrade = await core().fetch(

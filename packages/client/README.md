@@ -58,7 +58,9 @@ as the server tells it, for a page that explains connecting one.
 ### The live inbox
 
 `loopback.inbox` is an external store. It connects when its first listener subscribes and
-disconnects after its last one leaves.
+disconnects after its last one leaves. It follows two feeds, each on a socket of its own: the
+person's own asks, and the workspace's asks from before people had stores of their own. It merges
+them into one inbox, each ask once.
 
 ```tsx
 import type { Ask } from "@loopbacktools/client";
@@ -88,8 +90,11 @@ function Inbox() {
 }
 ```
 
-`InboxState` holds `status` (`connecting`, `live` or `reconnecting`), `open` (newest first) and
-`recent` (most recently closed first). `awaitingHuman(state)` picks the asks waiting on the person.
+`InboxState` holds `status` (`connecting`, `live` once both feeds are, or `reconnecting` while
+either is), `open` (newest first), `recent` (most recently closed first) and `more`, where each list
+carries on. `loopback.more("open")` or `loopback.more("recent")` loads the list's next page into the
+inbox, and does nothing for a list with no more. `awaitingHuman(state)` picks the asks waiting on
+the person.
 
 ### Updates
 
@@ -122,9 +127,10 @@ program.pipe(
 );
 ```
 
-`events` is the raw stream of socket frames, and `applyEvent` is the reducer `inbox` is built on,
-for anyone keeping their own state. `update` is the stream of `Update`s, starting with the current
-one.
+`events` is the raw stream of both feeds' socket frames, each named with its `feed`. `applyEvent`
+is the reducer `inbox` keeps each feed with, and `mergeInboxes(own, workspace, paged)` makes the one
+inbox from them and the pages `more` loaded, for anyone keeping their own state. `update` is the
+stream of `Update`s, starting with the current one.
 
 ## Types
 

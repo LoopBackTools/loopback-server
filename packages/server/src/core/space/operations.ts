@@ -11,6 +11,8 @@ import {
 	type FollowUpInput,
 	foldBriefing,
 	type ImageType,
+	type Me,
+	permissionsOf,
 	type Position,
 	type QuestionInput,
 	type Reply,
@@ -826,15 +828,19 @@ export const page = Effect.fn("Space.page")(function* (
 	return asks;
 });
 
-/** What an inbox starts from: the newest open asks and the most recently closed, and where each list carries on. */
-export const snapshot = Effect.gen(function* () {
+/**
+ * What an inbox's socket starts from: the store's newest open asks and its most recently closed,
+ * those of them `reader` may see, and where each list carries on.
+ */
+export const snapshot = Effect.fnUntraced(function* (reader: Me) {
 	const opened = yield* page("open", null, PAGE_SIZE);
 	const recent = yield* page("recent", null, PAGE_SIZE);
 	const nextOpen = cursorAfter(opened, "open");
 	const nextRecent = cursorAfter(recent, "recent");
+	const sees = (ask: Ask) => permissionsOf(ask, reader).see;
 	const current: Snapshot = {
-		open: [...opened.items],
-		recent: [...recent.items],
+		open: opened.items.filter(sees),
+		recent: recent.items.filter(sees),
 		...(nextOpen === undefined ? {} : { nextOpen }),
 		...(nextRecent === undefined ? {} : { nextRecent }),
 	};
@@ -946,7 +952,10 @@ export const issueTicket = Effect.fn("Space.issueTicket")(function* (actorId: st
 	return issued;
 });
 
-/** Spends an event ticket: who it was issued to, or `TicketInvalid` when it is unknown, used or expired. */
+/**
+ * Spends an event ticket, as the store that issued it opens its socket: who it was issued to, or
+ * `TicketInvalid` when it is unknown here, used or expired.
+ */
 export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSecret: string) {
 	const tickets = yield* TicketStore;
 	const at = yield* now;

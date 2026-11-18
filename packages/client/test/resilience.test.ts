@@ -3,15 +3,18 @@ import { Cause, Effect, Exit, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { ApiError, make } from "../src/index.ts";
 
-/** A socket whose connection is always refused: an error, then a close, once listeners are on. */
+/**
+ * A socket whose connection is always refused: an error, then a close, once listeners are on. Each
+ * attempt is kept as the ticket it offered.
+ */
 const refusing = () => {
-	const attempts: number[] = [];
+	const attempts: string[] = [];
 	class Refused extends EventTarget {
 		static readonly OPEN = 1;
 		readyState = 0;
-		constructor() {
+		constructor(_url: string, protocols: string[]) {
 			super();
-			attempts.push(attempts.length);
+			attempts.push(protocols[1] ?? "");
 			queueMicrotask(() => {
 				this.readyState = 3;
 				this.dispatchEvent(new Event("error"));
@@ -26,12 +29,21 @@ const refusing = () => {
 
 const notFetching = (() => Promise.reject(new Error("no network"))) as typeof globalThis.fetch;
 
-/** A server that hands out event tickets, and nothing else. */
-const ticketing = (async () =>
+/** A server that hands out event tickets, each naming the feed it was asked for, and nothing else. */
+const ticketing = (async (input: string) =>
 	Response.json(
-		{ ticket: "space.pass", expiresAt: "2026-01-01T00:01:00.000Z" },
+		{
+			ticket: `${new URL(input).searchParams.get("feed")}.pass`,
+			expiresAt: "2026-01-01T00:01:00.000Z",
+		},
 		{ status: 201 },
 	)) as typeof globalThis.fetch;
+
+/** How many attempts were made on each feed. */
+const perFeed = (attempts: readonly string[]) => ({
+	own: attempts.filter((ticket) => ticket === "loopback.ticket.own.pass").length,
+	workspace: attempts.filter((ticket) => ticket === "loopback.ticket.workspace.pass").length,
+});
 
 /** Lets the test clock's moves and the socket's microtasks play out. */
 const advance = (millis: number) =>
@@ -54,9 +66,10 @@ describe("the client, when things go wrong", () => {
 			});
 			const following = yield* Effect.forkChild(Stream.runDrain(client.events));
 			// Retries start at half a second and double, with jitter of at most a fifth either way,
-			// so two seconds hold the first attempt and two retries, never a third.
+			// so two seconds hold each feed's first attempt and two retries, never a third.
 			yield* advance(2_000);
-			expect(socket.attempts).toHaveLength(3);
+			expect(perFeed(socket.attempts)).toEqual({ own: 3, workspace: 3 });
+			expect(socket.attempts).toHaveLength(6);
 			yield* Fiber.interrupt(following);
 		}),
 	);

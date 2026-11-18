@@ -31,6 +31,11 @@ export interface LoopbackPromiseClient {
 	/** How an agent signs in to this deployment's MCP endpoint: see `LoopbackApi`. */
 	readonly agentSignIn: () => Promise<"oauth" | "token">;
 	readonly inbox: InboxStore;
+	/**
+	 * Loads the next page of one of the inbox's lists and folds it into `inbox`: see
+	 * `AudienceApi.more`.
+	 */
+	readonly more: (list: "open" | "recent") => Promise<void>;
 	/** Whether Loopback has been updated under this client: see `Update`. */
 	readonly update: Store<Update>;
 }
@@ -87,6 +92,7 @@ export const createLoopbackClient = (config: LoopbackConfig): LoopbackPromiseCli
 		file: (uploadId, owner) => settle(api.file(uploadId, owner)),
 		agentSignIn: () => settle(api.agentSignIn),
 		inbox,
+		more: (list) => settle(api.more(list)),
 		update,
 	};
 };

@@ -1,0 +1,84 @@
+import type { ServerEvent } from "@loopbacktools/contract/schema";
+
+/** A WebSocket the test drives by hand. */
+export class FakeSocket extends EventTarget {
+	static readonly OPEN = 1;
+	static readonly opened: FakeSocket[] = [];
+	readonly url: string;
+	readonly protocols: string[];
+	readyState = FakeSocket.OPEN;
+	readonly sent: string[] = [];
+	closed = false;
+
+	constructor(url: string, protocols: string[]) {
+		super();
+		this.url = url;
+		this.protocols = protocols;
+		FakeSocket.opened.push(this);
+	}
+
+	send(data: string) {
+		this.sent.push(data);
+	}
+
+	close() {
+		this.closed = true;
+	}
+
+	receive(frame: ServerEvent | Record<string, unknown>) {
+		this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(frame) }));
+	}
+
+	drop() {
+		this.readyState = 3;
+		this.dispatchEvent(new Event("close"));
+	}
+}
+
+/** The first socket opened for `feed`, by the ticket it offers (`ticketing`'s). */
+export const feedSocket = (feed: "own" | "workspace") =>
+	FakeSocket.opened.find((socket) => socket.protocols[1]?.startsWith(`loopback.ticket.${feed}.`));
+
+/** The fake as the client's `WebSocket` option takes it. */
+export const fakeSockets = FakeSocket as unknown as typeof globalThis.WebSocket;
+
+/**
+ * A `fetch` answering `"<METHOD> <path>"` from `responses`, and 404 otherwise, with every call it
+ * was given.
+ */
+export const recording = (
+	responses: Record<string, (url: URL) => Response | Promise<Response>>,
+) => {
+	const calls: { url: string; init: RequestInit | undefined }[] = [];
+	const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+		calls.push({ url, init });
+		const parsed = new URL(url);
+		const respond = responses[`${init?.method ?? "GET"} ${parsed.pathname}`];
+		return respond === undefined ? new Response("{}", { status: 404 }) : respond(parsed);
+	};
+	return { calls, fetch: fetch as typeof globalThis.fetch };
+};
+
+/** A server's event ticket for the feed a ticket request names: `<feed>.pass<n>` for the nth. */
+export const ticketing = () => {
+	let issued = 0;
+	return (url: URL) => {
+		issued += 1;
+		return Response.json(
+			{
+				ticket: `${url.searchParams.get("feed") ?? "none"}.pass${issued}`,
+				expiresAt: "2026-01-01T00:01:00.000Z",
+			},
+			{ status: 201 },
+		);
+	};
+};
+
+export const until = async (condition: () => boolean) => {
+	for (let attempt = 0; attempt < 200; attempt += 1) {
+		if (condition()) return;
+		await new Promise((resolve) => setTimeout(resolve, 10));
+	}
+	throw new Error("condition never held");
+};

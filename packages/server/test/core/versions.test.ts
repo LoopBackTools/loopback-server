@@ -3,7 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
-import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
+import { askPosition, BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
 import {
 	buildOf,
 	type Caller,
@@ -12,7 +12,6 @@ import {
 	personClient,
 	RESTART_REASON,
 } from "../../src/core/space/rpc.ts";
-import { askPosition } from "../../src/core/domain/pages.ts";
 import { caller } from "./caller.ts";
 import { personStub } from "./stores.ts";
 
@@ -176,10 +175,13 @@ describe("a space called by older code", () => {
 });
 
 describe("a space's inboxes", () => {
-	/** An inbox's socket onto the space, and the frames and close it hears. */
-	const listen = async (stub: DurableObjectStub) => {
-		const response = await stub.fetch(
-			new Request("https://space/events", { headers: { Upgrade: "websocket" } }),
+	/** The owner's inbox's socket onto their store, and the frames and close it hears. */
+	const listen = async (stub: ReturnType<typeof freshSpace>) => {
+		const { secret } = await Effect.runPromise(clientOf(stub).issueTicket(OWNER.id));
+		const response = await stub().fetch(
+			new Request(`https://space/events?ticket=${encodeURIComponent(secret)}`, {
+				headers: { Upgrade: "websocket" },
+			}),
 		);
 		const socket = response.webSocket;
 		if (socket === null) throw new Error("no socket");
@@ -197,7 +199,7 @@ describe("a space's inboxes", () => {
 		() =>
 			Effect.gen(function* () {
 				const stub = freshSpace();
-				const theirs = yield* Effect.promise(() => listen(stub()));
+				const theirs = yield* Effect.promise(() => listen(stub));
 				// As if accepted before a deploy, then kept through hibernation.
 				yield* Effect.promise(() =>
 					runInDurableObject(stub(), (_, state) => {
@@ -206,7 +208,7 @@ describe("a space's inboxes", () => {
 						}
 					}),
 				);
-				const ours = yield* Effect.promise(() => listen(stub()));
+				const ours = yield* Effect.promise(() => listen(stub));
 				yield* clientOf(stub).open(question("Who hears this?"));
 				expect(yield* Effect.promise(() => theirs.closed)).toBe(1012);
 				expect(theirs.frames.some((frame) => frame.includes("ask.opened"))).toBe(false);

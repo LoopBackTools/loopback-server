@@ -1,7 +1,8 @@
 import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
-import { type Ask, REVISION, type ServerEvent } from "@loopbacktools/contract/schema";
+import { type Ask, REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { ApiError, createLoopbackClient, type InboxState, type Update } from "../src/index.ts";
+import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
 
 const ask: Ask = {
 	kind: "question",
@@ -12,61 +13,6 @@ const ask: Ask = {
 	thread: [],
 	createdAt: "2026-01-01T00:00:00.000Z",
 	updatedAt: "2026-01-01T00:00:00.000Z",
-};
-
-/** A WebSocket the test drives by hand. */
-class FakeSocket extends EventTarget {
-	static readonly OPEN = 1;
-	static readonly opened: FakeSocket[] = [];
-	readonly url: string;
-	readonly protocols: string[];
-	readyState = FakeSocket.OPEN;
-	readonly sent: string[] = [];
-	closed = false;
-
-	constructor(url: string, protocols: string[]) {
-		super();
-		this.url = url;
-		this.protocols = protocols;
-		FakeSocket.opened.push(this);
-	}
-
-	send(data: string) {
-		this.sent.push(data);
-	}
-
-	close() {
-		this.closed = true;
-	}
-
-	receive(frame: ServerEvent | Record<string, unknown>) {
-		this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(frame) }));
-	}
-
-	drop() {
-		this.readyState = 3;
-		this.dispatchEvent(new Event("close"));
-	}
-}
-
-const recording = (responses: Record<string, () => Response>) => {
-	const calls: { url: string; init: RequestInit | undefined }[] = [];
-	const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
-		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-		calls.push({ url, init });
-		const path = new URL(url).pathname;
-		const respond = responses[`${init?.method ?? "GET"} ${path}`];
-		return respond === undefined ? new Response("{}", { status: 404 }) : respond();
-	};
-	return { calls, fetch: fetch as typeof globalThis.fetch };
-};
-
-const until = async (condition: () => boolean) => {
-	for (let attempt = 0; attempt < 200; attempt += 1) {
-		if (condition()) return;
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
-	throw new Error("condition never held");
 };
 
 describe("the client", () => {
@@ -102,48 +48,70 @@ describe("the client", () => {
 		expect(error).toMatchObject({ status: 409, code: "ask.closed", message: "Already answered." });
 	});
 
-	it("follows the inbox live, and reconnects when the socket drops", async () => {
+	it("opens one socket for each feed, each with a ticket for it", async () => {
 		FakeSocket.opened.length = 0;
-		let issued = 0;
-		const { calls, fetch } = recording({
-			[`POST /api/v1/events/tickets`]: () => {
-				issued += 1;
-				return Response.json(
-					{ ticket: `space.pass${issued}`, expiresAt: "2026-01-01T00:01:00.000Z" },
-					{ status: 201 },
-				);
-			},
-		});
+		const { calls, fetch } = recording({ "POST /api/v1/events/tickets": ticketing() });
 		const client = createLoopbackClient({
 			baseUrl: "https://lb.test",
 			token: "secret",
 			fetch,
-			WebSocket: FakeSocket as unknown as typeof globalThis.WebSocket,
+			WebSocket: fakeSockets,
+		});
+		const stop = client.inbox.subscribe(() => undefined);
+		await until(() => FakeSocket.opened.length === 2);
+		expect(calls.map((call) => call.url).toSorted()).toEqual([
+			"https://lb.test/api/v1/events/tickets?feed=own",
+			"https://lb.test/api/v1/events/tickets?feed=workspace",
+		]);
+		for (const call of calls) {
+			expect(new Headers(call.init?.headers).get("Authorization")).toBe("Bearer secret");
+		}
+		// Each socket opens with its own feed's one-time ticket; the token goes only in a header.
+		expect(FakeSocket.opened.map((socket) => socket.url)).toEqual([
+			"wss://lb.test/api/v1/events",
+			"wss://lb.test/api/v1/events",
+		]);
+		for (const feed of ["own", "workspace"] as const) {
+			expect(feedSocket(feed)?.protocols).toEqual([
+				"loopback.v1",
+				expect.stringMatching(new RegExp(`^loopback\\.ticket\\.${feed}\\.pass\\d$`)),
+			]);
+		}
+		stop();
+	});
+
+	it("follows the inbox live, and reconnects a feed whose socket drops", async () => {
+		FakeSocket.opened.length = 0;
+		const { fetch } = recording({ "POST /api/v1/events/tickets": ticketing() });
+		const client = createLoopbackClient({
+			baseUrl: "https://lb.test",
+			token: "secret",
+			fetch,
+			WebSocket: fakeSockets,
 		});
 		const states: InboxState[] = [];
 		const stop = client.inbox.subscribe(() => states.push(client.inbox.getSnapshot()));
-		await until(() => FakeSocket.opened.length === 1);
-		const first = FakeSocket.opened[0];
-		expect(first?.url).toBe("wss://lb.test/api/v1/events");
-		// The socket opens with a one-time ticket; the token goes only in a header.
-		expect(first?.protocols).toEqual(["loopback.v1", "loopback.ticket.space.pass1"]);
-		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
-
-		first?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
-		first?.receive({ type: "ask.opened", ask });
+		await until(() => FakeSocket.opened.length === 2);
+		const own = feedSocket("own");
+		const workspace = feedSocket("workspace");
+		own?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
+		workspace?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
+		own?.receive({ type: "ask.opened", ask });
 		await until(() => client.inbox.getSnapshot().open.length === 1);
 		expect(client.inbox.getSnapshot().status).toBe("live");
 
-		first?.drop();
+		own?.drop();
 		await until(() => client.inbox.getSnapshot().status === "reconnecting");
-		await until(() => FakeSocket.opened.length === 2);
-		expect(FakeSocket.opened[1]?.protocols).toEqual(["loopback.v1", "loopback.ticket.space.pass2"]);
-		FakeSocket.opened[1]?.receive({ type: "snapshot", snapshot: { open: [], recent: [ask] } });
+		await until(() => FakeSocket.opened.length === 3);
+		const again = FakeSocket.opened[2];
+		expect(again?.protocols[1]).toMatch(/^loopback\.ticket\.own\.pass\d+$/);
+		const closed: Ask = { ...ask, status: "closed" };
+		again?.receive({ type: "snapshot", snapshot: { open: [], recent: [closed] } });
 		await until(() => client.inbox.getSnapshot().recent.length === 1);
 		expect(client.inbox.getSnapshot()).toMatchObject({ status: "live", open: [] });
 
 		stop();
-		await until(() => FakeSocket.opened[1]?.closed === true);
+		await until(() => again?.closed === true && workspace?.closed === true);
 		expect(states.length).toBeGreaterThan(3);
 	});
 });
@@ -166,11 +134,7 @@ describe("an ask's owner", () => {
 	it("addresses an ask by its owner, found from the inbox it holds", async () => {
 		FakeSocket.opened.length = 0;
 		const { calls, fetch } = recording({
-			"POST /api/v1/events/tickets": () =>
-				Response.json(
-					{ ticket: "space.pass", expiresAt: "2026-01-01T00:01:00.000Z" },
-					{ status: 201 },
-				),
+			"POST /api/v1/events/tickets": ticketing(),
 			"POST /api/v1/asks/a/reply": () => Response.json({ ...hers, status: "closed" }),
 			"GET /api/v1/files/u": () => new Response(new Uint8Array([1, 2, 3])),
 		});
@@ -178,11 +142,11 @@ describe("an ask's owner", () => {
 			baseUrl: "https://lb.test",
 			token: "secret",
 			fetch,
-			WebSocket: FakeSocket as unknown as typeof globalThis.WebSocket,
+			WebSocket: fakeSockets,
 		});
 		const stop = client.inbox.subscribe(() => undefined);
-		await until(() => FakeSocket.opened.length === 1);
-		FakeSocket.opened[0]?.receive({ type: "snapshot", snapshot: { open: [hers], recent: [] } });
+		await until(() => FakeSocket.opened.length === 2);
+		feedSocket("own")?.receive({ type: "snapshot", snapshot: { open: [hers], recent: [] } });
 		await until(() => client.inbox.getSnapshot().open.length === 1);
 		await client.reply("a", { outcome: "approved" });
 		await client.file("u");
@@ -228,22 +192,17 @@ describe("a message from a newer revision of the contract", () => {
 
 	it("on the event socket, of a type the client doesn't know, is skipped", async () => {
 		FakeSocket.opened.length = 0;
-		const { fetch } = recording({
-			[`POST /api/v1/events/tickets`]: () =>
-				Response.json(
-					{ ticket: "space.pass", expiresAt: "2026-01-01T00:01:00.000Z" },
-					{ status: 201 },
-				),
-		});
+		const { fetch } = recording({ "POST /api/v1/events/tickets": ticketing() });
 		const client = createLoopbackClient({
 			baseUrl: "https://lb.test",
 			token: "secret",
 			fetch,
-			WebSocket: FakeSocket as unknown as typeof globalThis.WebSocket,
+			WebSocket: fakeSockets,
 		});
 		const stop = client.inbox.subscribe(() => undefined);
-		await until(() => FakeSocket.opened.length === 1);
-		const socket = FakeSocket.opened[0];
+		await until(() => FakeSocket.opened.length === 2);
+		feedSocket("workspace")?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
+		const socket = feedSocket("own");
 		socket?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
 		socket?.receive({ type: "ask.deleted", id: "ask-1" });
 		socket?.receive({ type: "ask.opened", ask });
@@ -336,11 +295,11 @@ describe("an update to Loopback under the client", () => {
 		const client = createLoopbackClient({
 			baseUrl: "https://lb.test",
 			fetch,
-			WebSocket: FakeSocket as unknown as typeof globalThis.WebSocket,
+			WebSocket: fakeSockets,
 		});
 		const following = client.inbox.subscribe(() => undefined);
 		const stop = client.update.subscribe(() => undefined);
-		await until(() => FakeSocket.opened.length === 1);
+		await until(() => FakeSocket.opened.length >= 1);
 		await until(() => client.update.getSnapshot() !== "none");
 		expect(client.update.getSnapshot()).toBe("required");
 		stop();
