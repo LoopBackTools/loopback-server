@@ -239,7 +239,7 @@ describe("describeReply", () => {
 					{
 						author: "agent",
 						message: "Because D1 is new.",
-						revised: { kind: "question", version: 1, prompt: before.prompt },
+						replaced: { kind: "question", version: 1, prompt: before.prompt },
 						at: AT,
 					},
 					human({

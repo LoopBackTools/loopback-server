@@ -260,7 +260,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 		expect(changed.isError).toBeFalsy();
 		expect(toldIn(changed)).toBe(
-			`Changed question "${question}" (${ask.id}), now version 2. Their reply reaches you through the call that opened it.`,
+			`Changed question "${question}" (${ask.id}), now version 2. Still their move: their reply reaches you where you're already waiting.`,
 		);
 		const stale = await reply(ask.id, {
 			outcome: "answered",

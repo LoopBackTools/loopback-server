@@ -38,7 +38,7 @@ import {
 	questionPrompt,
 	REATTACH_WINDOW_MS,
 	equivalent,
-	revisedOf,
+	replacedOf,
 	reviewPrompt,
 	sha256,
 	type Shown,
@@ -455,7 +455,7 @@ const repeats = Effect.fnUntraced(function* (
 	}
 	if (blockingAfter(record.blocking, input) !== record.blocking) return undefined;
 	// What the ask showed before the move: the version it replaced, or else what it shows still.
-	const before: Shown = move.revised ?? record;
+	const before: Shown = move.replaced ?? record;
 	const after = yield* Effect.option(shownAfter(before, input));
 	if (Option.isNone(after) || !equivalent(after.value.prompt, record.prompt)) return undefined;
 	return { turn: row.seq, handsBack: handedBack(record, thread, index) };
@@ -514,11 +514,11 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 			yield* checkSize({ prompt: shown.prompt, message });
 			if (shown.kind === "question") yield* checkUploads(choiceImages(shown.prompt.questions));
 			if (shown.kind === "review") yield* checkImages(shown.prompt.content);
-			const revised = changed ? revisedOf(found, found.version) : undefined;
+			const replaced = changed ? replacedOf(found, found.version) : undefined;
 			const entry: AgentEntry = {
 				author: "agent",
 				...(message === undefined ? {} : { message }),
-				...(revised === undefined ? {} : { revised }),
+				...(replaced === undefined ? {} : { replaced }),
 				at,
 			};
 			// Answering what the person asked shows the agent had it.

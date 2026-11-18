@@ -138,15 +138,15 @@ export const YOU_CLOSED_IT = "You closed it.";
  */
 const asItStood = (ask: Ask, seq: number): Ask => {
 	for (const entry of ask.thread.slice(seq)) {
-		if (entry.author !== "agent" || entry.revised === undefined) continue;
-		const { revised } = entry;
-		if (ask.kind === "question" && revised.kind === "question") {
-			return { ...ask, version: revised.version, prompt: revised.prompt };
+		if (entry.author !== "agent" || entry.replaced === undefined) continue;
+		const { replaced } = entry;
+		if (ask.kind === "question" && replaced.kind === "question") {
+			return { ...ask, version: replaced.version, prompt: replaced.prompt };
 		}
-		if (ask.kind === "review" && revised.kind === "review") {
-			return { ...ask, version: revised.version, prompt: revised.prompt };
+		if (ask.kind === "review" && replaced.kind === "review") {
+			return { ...ask, version: replaced.version, prompt: replaced.prompt };
 		}
-		throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a ${revised.kind}'s version.`);
+		throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a ${replaced.kind}'s version.`);
 	}
 	return ask;
 };
@@ -204,8 +204,8 @@ export const describeReply = (asked: Ask, seq: number): string => {
 	}
 };
 
-/** Where the reply to an ask the agent changed on the person's move reaches it. */
-const STILL_COMING = "Their reply reaches you through the call that opened it.";
+/** That a move on the person's move leaves it theirs, and where their reply still reaches the agent. */
+const STILL_COMING = "Still their move: their reply reaches you where you're already waiting.";
 
 /**
  * What the agent's move on the person's move at thread entry `turn` did, for the agent, in one
@@ -218,8 +218,8 @@ export const describeChange = (ask: Ask, turn: number): string => {
 		throw new Error(`Entry ${turn} of ask ${ask.id} is not the agent's move.`);
 	}
 	const did =
-		entry.revised !== undefined
-			? `Changed ${named(ask)}, now version ${entry.revised.version + 1}.`
+		entry.replaced !== undefined
+			? `Changed ${named(ask)}, now version ${entry.replaced.version + 1}.`
 			: entry.message !== undefined
 				? `Sent your message on ${named(ask)}.`
 				: `Changed ${named(ask)}.`;

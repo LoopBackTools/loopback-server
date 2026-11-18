@@ -280,8 +280,8 @@ export const withShown = (record: AskRecord, shown: Shown): AskRecord => {
 	return record;
 };
 
-/** The ask as it stood at its version `version`, as the thread keeps a version a move replaced. */
-export const revisedOf = (shown: Shown, version: number): Revised | undefined => {
+/** The ask as it stood at its version `version`, as a move that replaces it keeps it. */
+export const replacedOf = (shown: Shown, version: number): Revised | undefined => {
 	switch (shown.kind) {
 		case "question":
 			return { kind: "question", version, prompt: shown.prompt };

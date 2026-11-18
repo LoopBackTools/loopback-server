@@ -502,7 +502,7 @@ describe("an agent over HTTP", () => {
 		expect(await changed.json()).toEqual({
 			askId,
 			reply: null,
-			message: `Changed question "Change me while they answer?" (${askId}), now version 2. Their reply reaches you through the call that opened it.`,
+			message: `Changed question "Change me while they answer?" (${askId}), now version 2. Still their move: their reply reaches you where you're already waiting.`,
 		});
 
 		const stale = await reply(askId, {

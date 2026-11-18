@@ -118,7 +118,7 @@
 				{
 					"author": "agent",
 					"message": "It does now: one column on every screen.",
-					"revised": {
+					"replaced": {
 						"kind": "review",
 						"version": 1,
 						"prompt": {
@@ -446,7 +446,7 @@
 		{
 			"askId": "q81mzdab",
 			"reply": null,
-			"message": "Changed question \"Database and Region\" (q81mzdab), now version 2. Their reply reaches you through the call that opened it."
+			"message": "Changed question \"Database and Region\" (q81mzdab), now version 2. Still their move: their reply reaches you where you're already waiting."
 		},
 		{
 			"askId": "k3f9q2ab",

@@ -531,9 +531,9 @@ model RevisedReview {
 }
 
 /**
- * An ask as it stood at a version the agent's move replaced, as the move's entry keeps it: what the
- * person saw until then. The ask shows the version the move made, unless a later move replaced that
- * too, whose entry then holds it.
+ * An ask as it stood at a version an agent's move replaced, kept as that move's `replaced`: what the
+ * person saw until then. The latest version is the ask's own prompt, and each earlier one is in the
+ * `replaced` of the move that superseded it.
  */
 @added(Revisions.r4)
 union Revised {
@@ -555,8 +555,8 @@ model AgentEntry {
 	/** Anything the agent showed beside its answer on a point of a briefing. */
 	content?: Block[];
 
-	// When the move changed what the ask shows: the version it replaced (see `Revised`).
-	@added(Revisions.r4) revised?: Revised;
+	// When the move changed what the ask shows: the version this move replaced (see `Revised`).
+	@added(Revisions.r4) replaced?: Revised;
 
 	/** Why the agent closed the ask, when this move closed it. */
 	@added(Revisions.r4) closed?: string;
