@@ -667,12 +667,13 @@ describe("retries", () => {
 			expect(second.id).not.toBe(first.id);
 			expect(first.raisedBy).toEqual(ada);
 			expect(second.raisedBy).toEqual(bea);
+			// The store's person answers, as the call's reader: a reply names who gave it.
 			const answered = yield* space.reply(
 				second.id,
 				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
-				ada,
+				OWNER,
 			);
-			expect(answered.thread).toMatchObject([{ author: "human", by: ada }]);
+			expect(answered.thread).toMatchObject([{ author: "human", by: OWNER }]);
 		}),
 	);
 

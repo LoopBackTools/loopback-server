@@ -201,6 +201,11 @@ export const read = (caller: Caller, id: string, owner: string | undefined) =>
 		return answer(200, yield* holder.value.store.get(id, caller.actor.id));
 	}).pipe(Effect.catchTag("AskNotFound", () => notFound(`No ask ${id}.`)));
 
+/**
+ * The caller replies to an ask, as its audience lets them: someone it is shared with who may not
+ * give that reply is refused with 403 `ask.denied`. A caller naming revision 3 or older never meets
+ * it: it reaches only its own asks and the old ones, where every reply is allowed.
+ */
 export const reply = (caller: Caller, id: string, owner: string | undefined, given: Reply) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
@@ -224,6 +229,14 @@ export const reply = (caller: Caller, id: string, owner: string | undefined, giv
 					),
 				),
 			ReplyInvalid: (error) => Effect.succeed(refusal(422, "reply.invalid", error.reason)),
+			AskDenied: () =>
+				Effect.succeed(
+					refusal(
+						403,
+						"ask.denied",
+						"Only the asker, or someone they let decide, can give that reply.",
+					),
+				),
 		}),
 	);
 

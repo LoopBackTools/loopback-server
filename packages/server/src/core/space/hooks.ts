@@ -22,6 +22,7 @@ import {
 	planPrompt,
 	projectOf,
 } from "../domain/hooks.ts";
+import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
 import { close, hookRound } from "./moves.ts";
@@ -197,9 +198,10 @@ export const permission = Effect.fn("Space.permission")(function* (
  * in the terminal leaves its ask open. Until this closes it, a late Allow on it reaches the next
  * identical call in the same session, as a retry would; once closed, it reaches nothing. It answers
  * when the next one is due. One that comes due while an agent is waiting on it is left, and noted as
- * waited on now, so it comes due an hour on: the alarm stays set while any hook's ask is open.
+ * waited on now, so it comes due an hour on: the alarm stays set while any hook's ask is open. It
+ * runs as the store's own person, who sees every ask the store holds.
  */
-export const hooksJob: AlarmJob<AskStore | MarkStore | Host> = {
+export const hooksJob: AlarmJob<AskStore | MarkStore | Host | Reader | StoreOwner> = {
 	name: "hooks",
 	run: Effect.gen(function* () {
 		const store = yield* AskStore;

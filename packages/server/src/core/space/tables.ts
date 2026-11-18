@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { Reader, StoreOwner } from "../domain/reader.ts";
 import { permission, plan } from "./hooks.ts";
 import { archive, snooze, unarchive, wake } from "./marks.ts";
 import { close, update } from "./moves.ts";
@@ -30,7 +32,8 @@ import {
 /**
  * What both stores serve: reading and replying to the asks they hold, each person's own snooze and
  * archive of them, their images, and the event socket's tickets, each of which the store that
- * issued it spends as the socket opens.
+ * issued it spends as the socket opens. The workspace's store serves them to everyone in it, and a
+ * person's store most of them to its own person alone (`personOperations`).
  */
 export const askOperations = {
 	reply,
@@ -44,23 +47,55 @@ export const askOperations = {
 	issueTicket,
 };
 
-/** What a person's store serves: everything an agent does, the search of its asks, and its uploads. */
+/**
+ * An operation a person's store serves to its own person alone: the call's reader must be the
+ * store's person, and a call read as anyone else dies, running nothing.
+ */
+const ownerOnly =
+	<A extends readonly unknown[], X, E, R>(operation: (...args: A) => Effect.Effect<X, E, R>) =>
+	(...args: A): Effect.Effect<X, E, R | Reader | StoreOwner> =>
+		Effect.gen(function* () {
+			const reader = yield* Reader;
+			const { person } = yield* StoreOwner;
+			if (reader.id !== person) {
+				return yield* Effect.die(
+					new Error("A person's store serves this to its own person alone."),
+				);
+			}
+			return yield* operation(...args);
+		});
+
+/**
+ * What a person's store serves: everything an agent does, the search of its asks, and its uploads,
+ * each to its own person alone (`ownerOnly`). Five serve anyone: reading an ask, replying to it and
+ * reading an upload, each only as far as the ask's audience lets its reader (`visible`, `allows`),
+ * for whoever an ask is shared with; and claiming and completing an upload, whose upload URL is the
+ * credential.
+ */
 export const personOperations = {
-	...askOperations,
-	open,
-	plan,
-	permission,
-	update,
-	close,
-	takeReply,
-	markDelivered,
-	cancelCall,
-	followTask,
-	cancelTask,
-	createUpload,
+	reply,
+	get,
+	page: ownerOnly(page),
+	snooze: ownerOnly(snooze),
+	wake: ownerOnly(wake),
+	archive: ownerOnly(archive),
+	unarchive: ownerOnly(unarchive),
+	findUpload,
+	issueTicket: ownerOnly(issueTicket),
+	open: ownerOnly(open),
+	plan: ownerOnly(plan),
+	permission: ownerOnly(permission),
+	update: ownerOnly(update),
+	close: ownerOnly(close),
+	takeReply: ownerOnly(takeReply),
+	markDelivered: ownerOnly(markDelivered),
+	cancelCall: ownerOnly(cancelCall),
+	followTask: ownerOnly(followTask),
+	cancelTask: ownerOnly(cancelTask),
+	createUpload: ownerOnly(createUpload),
 	claimUpload,
 	completeUpload,
-	search,
+	search: ownerOnly(search),
 };
 
 /**

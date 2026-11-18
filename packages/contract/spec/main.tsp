@@ -1338,9 +1338,10 @@ model Unauthorized {
 	@body body: Problem;
 }
 
-// A credential that may not do this: an agent's, on what only the person may do, which is to answer
-// an ask, snooze it or archive it (`reply.not_a_person`). Undocumented, as the other refusals are, so
-// each operation's own description says when it answers it.
+// A caller that may not do this: an agent's credential, on what only the person may do, which is to
+// answer an ask, snooze it or archive it (`reply.not_a_person`); or someone an ask is shared with, on
+// a reply its audience doesn't let them give (`ask.denied`). Undocumented, as the other refusals are,
+// so each operation's own description says when it answers it.
 @added(Revisions.r4)
 @error
 model Forbidden {
@@ -1486,7 +1487,10 @@ interface Asks {
 	 * with words or resolved, and an approval's `mode` only for a plan; `done` and `cant_do` are for
 	 * actions, and a `cant_do` says why; `read` is for updates, which take no other reply but
 	 * `dismissed`. Refused with 403 `reply.not_a_person` for an agent's credential: only the person
-	 * answers, so an agent can't answer its own ask. Name the ask's `owner` as `read` does.
+	 * answers, so an agent can't answer its own ask. Refused with 403 `ask.denied` when the caller
+	 * isn't the asker and the ask's audience doesn't let them give that reply: someone it is shared
+	 * with may ask back, give a final answer only when `canDecide` lets them, and never dismiss it.
+	 * Name the ask's `owner` as `read` does.
 	 */
 	@route("/{id}/reply")
 	@post

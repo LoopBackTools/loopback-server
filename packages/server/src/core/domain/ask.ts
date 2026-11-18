@@ -370,6 +370,23 @@ export const uploadsIn = (blocks: readonly Block[]): Shows[] =>
 	);
 
 /**
+ * The uploads an ask shows, which a read of the file is tied to: a question's picture choices, and
+ * a review's and an update's image and video blocks. An action shows none.
+ */
+export const uploadsShown = (shown: Shown): readonly string[] => {
+	switch (shown.kind) {
+		case "question":
+			return choiceImages(shown.prompt.questions).map((each) => each.uploadId);
+		case "review":
+			return uploadsIn(shown.prompt.content).map((each) => each.uploadId);
+		case "update":
+			return uploadsIn(shown.prompt.content ?? []).map((each) => each.uploadId);
+		case "action":
+			return [];
+	}
+};
+
+/**
  * Why a set of blocks can't be shown, if it can't: an image that gives its width without its height,
  * or the other way round, or regions without either, which they're measured in, or whose regions
  * share an id or reach past its width or height. Without the width and height a spot can't be placed

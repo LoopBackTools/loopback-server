@@ -56,6 +56,16 @@ export class ReplyInvalid extends Schema.TaggedError<ReplyInvalid>()("ReplyInval
 }) {}
 
 /**
+ * Someone the ask is shared with tried what its audience doesn't let them: a final answer when the
+ * asker didn't let them decide, or a dismissal or a share, which are the asker's alone. `action` is
+ * the permission it needed (`Permissions`). Nothing was written.
+ */
+export class AskDenied extends Schema.TaggedError<AskDenied>()("AskDenied", {
+	askId: Schema.String,
+	action: Schema.Literals(["askBack", "decide", "dismiss", "share"]),
+}) {}
+
+/**
  * A call that may only continue (`OpenMode` `"continue"`) would have opened a new ask, so it opened
  * nothing and wrote nothing.
  */

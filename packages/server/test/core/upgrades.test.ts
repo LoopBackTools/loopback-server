@@ -525,13 +525,13 @@ const OWNER = { id: "owner" };
 
 /**
  * A workspace of its own: its store, which holds the asks from before people had stores of their
- * own, as revision 3's were kept, and the owner's.
+ * own, as revision 3's were kept, read by the owner, who replies there; and the owner's.
  */
 const fresh = () => {
 	const name = crypto.randomUUID();
 	return {
 		stub: () => workspaceStub(name),
-		space: spaceClientFor(name),
+		space: spaceClientFor(name, { id: OWNER.id, groups: [] }),
 		person: () => personStub(name, OWNER.id),
 		own: personClientFor(name, OWNER.id),
 		name,

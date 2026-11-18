@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { askClosed, type AskRecord } from "../domain/ask.ts";
 import { AskOpen, SnoozeInvalid } from "../domain/errors.ts";
+import { marksFor } from "../domain/reader.ts";
 import { findAsk, now, view } from "./asks.ts";
 import { Host } from "./services.ts";
 import { AskStore, MarkStore } from "./store.ts";
@@ -9,7 +10,8 @@ import { AskStore, MarkStore } from "./store.ts";
  * A person's own snooze and archive of an ask. They belong to the person, not the ask: on a shared
  * ask, one person snoozing it or archiving it mustn't hide it from another. Each answers the ask as
  * the person now reads it, and once it changes their marks, their own inboxes hear it, and no one
- * else's. Each is safe to run again. See docs/agent-tools.md, "The inbox API".
+ * else's. Each is safe to run again. The person must be the call's reader (`marksFor`), which is
+ * held before anything is written. See docs/agent-tools.md, "The inbox API".
  */
 
 /**
@@ -17,6 +19,7 @@ import { AskStore, MarkStore } from "./store.ts";
  * changed: anyone else's marks are as they were, so no one else's inbox has anything to hear.
  */
 const marked = Effect.fnUntraced(function* (record: AskRecord, reader: string, changed: boolean) {
+	// `view` holds the reader to the call's.
 	const ask = yield* view(record, reader);
 	if (changed) yield* (yield* Host).tell(reader, { type: "ask.updated", ask });
 	return ask;
@@ -31,6 +34,7 @@ export const snooze = Effect.fn("Space.snooze")(function* (
 	reader: string,
 	until: string,
 ) {
+	yield* marksFor(reader);
 	const store = yield* AskStore;
 	const marks = yield* MarkStore;
 	const at = yield* now;
@@ -58,6 +62,7 @@ export const snooze = Effect.fn("Space.snooze")(function* (
 
 /** Wakes an ask the person snoozed. One they haven't snoozed is answered as it is. */
 export const wake = Effect.fn("Space.wake")(function* (askId: string, reader: string) {
+	yield* marksFor(reader);
 	const marks = yield* MarkStore;
 	const record = yield* findAsk(askId);
 	return yield* marked(record, reader, yield* marks.wake(reader, record.id));
@@ -69,6 +74,7 @@ export const wake = Effect.fn("Space.wake")(function* (askId: string, reader: st
  * it again keeps the first time. Only a closed ask can be archived.
  */
 export const archive = Effect.fn("Space.archive")(function* (askId: string, reader: string) {
+	yield* marksFor(reader);
 	const store = yield* AskStore;
 	const marks = yield* MarkStore;
 	const at = yield* now;
@@ -84,6 +90,7 @@ export const archive = Effect.fn("Space.archive")(function* (askId: string, read
 
 /** Unarchives an ask the person archived. One they haven't archived is answered as it is. */
 export const unarchive = Effect.fn("Space.unarchive")(function* (askId: string, reader: string) {
+	yield* marksFor(reader);
 	const marks = yield* MarkStore;
 	const record = yield* findAsk(askId);
 	return yield* marked(record, reader, yield* marks.unarchive(reader, record.id));

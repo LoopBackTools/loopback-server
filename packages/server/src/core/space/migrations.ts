@@ -248,6 +248,20 @@ const schema = SqliteMigrator.layer({
 			// has none, and owes nothing.
 			yield* sql`CREATE TABLE IF NOT EXISTS owed_backfills (name TEXT PRIMARY KEY)`;
 		}),
+		"0017_ask_uploads": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// Which asks show each upload, so a file is read only by someone who may see one of them.
+			// Keyed by the upload, which a read of the file looks it up by. Nothing is backfilled: an
+			// ask opened before is in the workspace's store, whose uploads are everyone's, or in a
+			// person's store no deployment has run yet. Safe to run again.
+			yield* sql`
+				CREATE TABLE IF NOT EXISTS ask_uploads (
+					upload_id TEXT NOT NULL,
+					ask_id TEXT NOT NULL,
+					PRIMARY KEY (upload_id, ask_id)
+				) WITHOUT ROWID
+			`;
+		}),
 	}),
 });
 

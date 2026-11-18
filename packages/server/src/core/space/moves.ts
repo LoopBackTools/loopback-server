@@ -23,13 +23,14 @@ import {
 	type Shown,
 	shownAfter,
 	statusAfter,
+	uploadsShown,
 	withShown,
 } from "../domain/ask.ts";
 import { AskMoved, ContentInvalid } from "../domain/errors.ts";
 import type { Hook } from "../domain/hooks.ts";
 import { announce, checkBlocks, checkUploads, findAsk, now, view } from "./asks.ts";
 import { Host } from "./services.ts";
-import { AskStore } from "./store.ts";
+import { AskStore, UploadStore } from "./store.ts";
 
 /**
  * The agent's own moves on an ask it opened, after opening it: `update`, which answers what the
@@ -155,7 +156,7 @@ const asRead =
 /**
  * A move on an ask, by the agent through `update_ask`, or by the hook that opened it. It is made
  * only if `unmoved` passes the open ask as the move finds it, and otherwise fails as that does,
- * having written nothing.
+ * having written nothing. A new version records the uploads it shows, as a new ask does.
  */
 const moveOn = Effect.fnUntraced(function* <E>(
 	input: UpdateAskInput,
@@ -163,6 +164,7 @@ const moveOn = Effect.fnUntraced(function* <E>(
 	unmoved: (found: AskRecord, thread: readonly EntryRecord[]) => Effect.Effect<void, E>,
 ) {
 	const store = yield* AskStore;
+	const uploads = yield* UploadStore;
 	const host = yield* Host;
 	const at = yield* now;
 	const { record, turn, handsBack, made } = yield* store.transaction(
@@ -234,8 +236,9 @@ const moveOn = Effect.fnUntraced(function* <E>(
 				version,
 				blocking,
 			});
-			// What the ask shows changed, so its row of the search index, if the store keeps one, is
-			// written anew.
+			// What the ask shows changed: the uploads its new version shows are recorded with it, and its
+			// row of the search index, if the store keeps one, is written anew.
+			if (changed) yield* uploads.show(uploadsShown(shown), found.id);
 			if (changed && host.searched) yield* store.index(found.id);
 			const updated: AskRecord = {
 				...withShown(found, shown),

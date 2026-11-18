@@ -15,6 +15,7 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Effect, Exit, Layer, Logger, ManagedRuntime } from "effect";
 import type { SqlClient } from "effect/sql";
+import { Reader, StoreOwner } from "../domain/reader.ts";
 import { readArguments } from "./arguments.ts";
 import { migrations } from "./migrations.ts";
 import { Alarm, type AlarmJob } from "./alarm.ts";
@@ -123,12 +124,27 @@ const WAIT_PATH = /^\/wait\/([^/]+)\/(\d+)$/;
 /** The close code an inbox reconnects after when the space is now on other code: Service Restart. */
 const RECONNECT_ONTO_NEW_CODE = 1012;
 
+/**
+ * No one in particular: the reader of a call from code that sent no envelope, and the workspace's
+ * store's own, as its alarm reads it, who sees its old asks as everyone does.
+ */
+const NO_ONE: Me = { id: "", groups: [] };
+
 /** What every store's operations need: its tables, its identity, and the object hosting them. */
 export type StoreServices = AskStore | MarkStore | UploadStore | TicketStore | IdentityStore | Host;
 
-/** The operations a store serves, by name, each needing every store's services and its own `R`. */
+/**
+ * What everything a store runs needs: every store's services, its kind's own `R`, and who reads its
+ * asks, in the store of which person, which each run provides.
+ */
+type Runs<R> = StoreServices | R | Reader | StoreOwner;
+
+/**
+ * The operations a store serves, by name, each needing every store's services, its own `R`, and
+ * the call's reader in the store's person's store.
+ */
 export type OperationTable<R> = Readonly<
-	Record<string, (...args: never[]) => Effect.Effect<unknown, SpaceFailure, StoreServices | R>>
+	Record<string, (...args: never[]) => Effect.Effect<unknown, SpaceFailure, Runs<R>>>
 >;
 
 /** What a kind of store is: what it serves, what it serves with, and how it is named. */
@@ -155,7 +171,7 @@ export interface StoreKind<R> {
 export abstract class Store<R = never> extends DurableObject {
 	readonly #kind: StoreKind<R>;
 	#runtime: ManagedRuntime.ManagedRuntime<StoreServices | R, never>;
-	#alarm: Alarm<StoreServices>;
+	#alarm: Alarm<Runs<R>>;
 	/** The deploy this object's code is from. */
 	readonly #ownBuild: string | undefined;
 	/** Set once newer code has called: from then on everything is refused until the restart. */
@@ -177,8 +193,8 @@ export abstract class Store<R = never> extends DurableObject {
 		void ctx.blockConcurrencyWhile(() => this.#runtime.runPromise(Effect.void));
 	}
 
-	/** The jobs this store's alarm runs. */
-	protected jobs(): readonly AlarmJob<StoreServices>[] {
+	/** The jobs this store's alarm runs, as the store's own person (`#asItsOwn`). */
+	protected jobs(): readonly AlarmJob<Runs<R>>[] {
 		return [followsJob, hooksJob];
 	}
 
@@ -199,12 +215,36 @@ export abstract class Store<R = never> extends DurableObject {
 		return this.#runtime.runPromise(effect);
 	}
 
-	#newAlarm(): Alarm<StoreServices> {
+	#newAlarm(): Alarm<Runs<R>> {
 		return new Alarm(
 			this.ctx.storage,
 			() => this.jobs(),
-			(effect) => this.#runtime.runPromiseExit(effect),
+			(effect) => this.#runtime.runPromiseExit(this.#asItsOwn(effect)),
 		);
+	}
+
+	/**
+	 * Runs `effect` as `reader` reads this store: the store's person, once it knows them, owns every
+	 * ask it holds, and the workspace's store has none.
+	 */
+	#readAs<A, E>(
+		effect: Effect.Effect<A, E, Runs<R>>,
+		reader: Me,
+	): Effect.Effect<A, E, StoreServices | R> {
+		return effect.pipe(
+			Effect.provideService(Reader, reader),
+			Effect.provideService(StoreOwner, { person: this.#kind.owner() ?? null }),
+		);
+	}
+
+	/**
+	 * Runs `effect` as the store's own person, who sees every ask it holds: what the store does of
+	 * itself, as its alarm's jobs, and its agents' waits, which the core opens for the person whose
+	 * store it is. The workspace's store reads as no one in particular, who sees its old asks.
+	 */
+	#asItsOwn<A, E>(effect: Effect.Effect<A, E, Runs<R>>): Effect.Effect<A, E, StoreServices | R> {
+		const person = this.#kind.owner();
+		return this.#readAs(effect, person === undefined ? NO_ONE : { id: person, groups: [] });
 	}
 
 	#build(): ManagedRuntime.ManagedRuntime<StoreServices | R, never> {
@@ -300,7 +340,8 @@ export abstract class Store<R = never> extends DurableObject {
 	 * Exit, encoded for the trip back. Arguments older code passed are upgraded first, and a failure
 	 * it can't read is answered as one it can: a caller that names no revision is from before callers
 	 * named one, revision 1. Code from before calls carried an envelope passes only its version, or
-	 * nothing.
+	 * nothing. The operation runs as the envelope's reader reads this store; with no envelope, as no
+	 * one in particular.
 	 */
 	async call(
 		method: OperationName,
@@ -319,13 +360,16 @@ export abstract class Store<R = never> extends DurableObject {
 		}
 		const operation = operations[method] as (
 			...args: readonly unknown[]
-		) => Effect.Effect<unknown, SpaceFailure, StoreServices | R>;
+		) => Effect.Effect<unknown, SpaceFailure, Runs<R>>;
 		const revision = envelope?.revision ?? 1;
 		return encodeExit(
 			await this.#runtime.runPromiseExit(
-				Effect.flatMap(readArguments(method, upgradeArguments(method, args, revision)), (read) =>
-					operation(...read),
-				).pipe(Effect.mapError((failure) => downgradeFailure(failure, revision))),
+				this.#readAs(
+					Effect.flatMap(readArguments(method, upgradeArguments(method, args, revision)), (read) =>
+						operation(...read),
+					).pipe(Effect.mapError((failure) => downgradeFailure(failure, revision))),
+					envelope?.reader ?? NO_ONE,
+				),
 			),
 		);
 	}
@@ -367,7 +411,8 @@ export abstract class Store<R = never> extends DurableObject {
 	 * Accepts an inbox's event socket for whoever its ticket, `?ticket=`, was issued to: this store
 	 * spends it here, and refuses a ticket it did not issue, one already spent and one past its
 	 * minute. The socket keeps who it is for and the principals they hold, so every change after its
-	 * first frame, the store's page as they see it, reaches it only when they may see the ask.
+	 * first frame, the store's page as they see it, read as them, reaches it only when they may see
+	 * the ask.
 	 */
 	async #acceptInbox(request: Request): Promise<Response> {
 		const secret = new URL(request.url).searchParams.get("ticket");
@@ -382,7 +427,7 @@ export abstract class Store<R = never> extends DurableObject {
 		// The groups a reader is in are not known here yet: they read as in none.
 		const reader: Me = { id: redeemed, groups: [] };
 		// Read the store first: a socket is only accepted once there is something to send it.
-		const current = await this.#runtime.runPromise(snapshot(reader));
+		const current = await this.#runtime.runPromise(this.#readAs(snapshot(), reader));
 		const inboxes = this.#byPrincipal();
 		const { 0: client, 1: server } = new WebSocketPair();
 		this.ctx.acceptWebSocket(server);
@@ -417,7 +462,7 @@ export abstract class Store<R = never> extends DurableObject {
 	 * A wait for a named blocking call, `call` (a hash of who called and the name), is also tagged
 	 * with it, so the call's cancel reaches it. One whose call was cancelled already, before its wait
 	 * opened, is told so at once. It is tagged before it is checked, so a cancel that lands meanwhile
-	 * finds it either way.
+	 * finds it either way. The core opens a wait for the person whose store it is, as whom it runs.
 	 */
 	async #acceptWait(askId: string, afterSeq: number, call?: string): Promise<Response> {
 		const { 0: client, 1: server } = new WebSocketPair();
@@ -433,8 +478,10 @@ export abstract class Store<R = never> extends DurableObject {
 		};
 		server.serializeAttachment(accepted);
 		const started = await this.#runtime.runPromiseExit(
-			startWaiting(askId, afterSeq).pipe(
-				Effect.catchTag("AskNotFound", () => Effect.succeed("missing" as const)),
+			this.#asItsOwn(
+				startWaiting(askId, afterSeq).pipe(
+					Effect.catchTag("AskNotFound", () => Effect.succeed("missing" as const)),
+				),
 			),
 		);
 		if (Exit.isFailure(started) || started.value === "missing") {
@@ -465,7 +512,7 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/**
 	 * A socket closed. An inbox's is no longer sent changes. A wait's closing is what tells inboxes
-	 * its agent has stopped waiting.
+	 * its agent has stopped waiting, as the store's own person, whose agent it was.
 	 */
 	override async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void> {
 		// Completes the close on compatibility dates before automatic replies to a close (2026-04-07).
@@ -482,7 +529,7 @@ export abstract class Store<R = never> extends DurableObject {
 			return;
 		}
 		await this.ready();
-		await this.#runtime.runPromise(stopWaiting(accepted.askId));
+		await this.#runtime.runPromise(this.#asItsOwn(stopWaiting(accepted.askId)));
 	}
 
 	/**

@@ -7,9 +7,11 @@ import {
 	type Shows,
 	toAsk,
 	uploadsIn,
+	uploadsShown,
 } from "../domain/ask.ts";
 import { AskNotFound, ContentInvalid } from "../domain/errors.ts";
 import { HOOK_TTL_MS } from "../domain/hooks.ts";
+import { marksFor, type Reader, type StoreOwner } from "../domain/reader.ts";
 import { Host } from "./services.ts";
 import { AskStore, MarkStore, UploadStore } from "./store.ts";
 
@@ -48,8 +50,12 @@ const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
 	return host.waiters(record.id) > 0 || followed(host, record, yield* now);
 });
 
-/** The ask as the person `reader` names reads it, with their own marks on it. */
+/**
+ * The ask as the person `reader` names reads it, with their own marks on it. They must be the call's
+ * reader (`marksFor`).
+ */
 export const markedFor = Effect.fnUntraced(function* (ask: Ask, reader: string) {
+	yield* marksFor(reader);
 	const marks = yield* MarkStore;
 	return marked(ask, (yield* marks.of(reader, [ask.id])).get(ask.id));
 });
@@ -57,12 +63,14 @@ export const markedFor = Effect.fnUntraced(function* (ask: Ask, reader: string) 
 /**
  * The ask in its wire shape, with its thread, its owner and whether an agent is waiting on it: as the
  * person `reader` names reads it, with their own marks, or as no one in particular does, with none.
+ * A person named must be the call's reader (`marksFor`).
  */
 export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: string) {
+	const person = yield* marksFor(reader);
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const ask = toAsk(record, yield* store.thread(record.id), yield* isWaiting(record), host.owner());
-	return reader === undefined ? ask : yield* markedFor(ask, reader);
+	return person === undefined ? ask : yield* markedFor(ask, person);
 });
 
 /**
@@ -166,10 +174,11 @@ export const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string
 });
 
 /**
- * Keeps a new ask, which `draft` builds around the id the store draws, and its row of the search
- * index together, in a store that keeps one (`Host.searched`), so it is found by what it shows from
- * the moment it opens; then tells every inbox. A hook's ask is closed an hour after it opened with
- * nothing waiting on it, so the hooks job is set to run when the next one comes due.
+ * Keeps a new ask, which `draft` builds around the id the store draws, with the uploads it shows,
+ * which a read of their files is tied to, and its row of the search index together, in a store
+ * that keeps one (`Host.searched`), so it is found by what it shows from the moment it opens; then
+ * tells every inbox. A hook's ask is closed an hour after it opened with nothing waiting on it, so
+ * the hooks job is set to run when the next one comes due.
  *
  * A call looks for the ask a retry of it would rejoin before it decides to open one, and opens one
  * in a write of its own, so an identical call made at the same moment, its twin, may have opened
@@ -179,15 +188,17 @@ export const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string
  */
 export const keepNew = Effect.fnUntraced(function* (
 	draft: (id: string) => AskRecord,
-	twin: Effect.Effect<Option.Option<AskRecord>, never, AskStore>,
+	twin: Effect.Effect<Option.Option<AskRecord>, never, AskStore | Reader | StoreOwner>,
 ) {
 	const store = yield* AskStore;
+	const uploads = yield* UploadStore;
 	const host = yield* Host;
 	const { record, opened } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* twin;
 			if (Option.isSome(found)) return { record: found.value, opened: false };
 			const kept = yield* store.insert(draft);
+			yield* uploads.show(uploadsShown(kept), kept.id);
 			if (host.searched) yield* store.index(kept.id);
 			return { record: kept, opened: true };
 		}),

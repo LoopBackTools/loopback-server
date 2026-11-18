@@ -4,6 +4,7 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "c
 import { Effect, Layer, Option } from "effect";
 import { describe, expect, it } from "vitest";
 import { planAnswer } from "../../src/core/hooks.ts";
+import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { permission, plan } from "../../src/core/space/hooks.ts";
 import { get, open, reply as replyIn, takeReply } from "../../src/core/space/operations.ts";
 import { Host } from "../../src/core/space/services.ts";
@@ -80,16 +81,16 @@ const asksIn = async (caller: Caller) => {
 /** An ask store, as a space's operations reach it. */
 type Store = Parameters<typeof AskStore.of>[0];
 
-/** What a space's operations need. */
-type InSpace = AskStore | MarkStore | UploadStore | Host;
+/** What a space's operations need, the reader and the store's person among it. */
+type InSpace = AskStore | MarkStore | UploadStore | Host | Reader | StoreOwner;
 
 /** Runs an operation on the space as it is. */
 type AsIs = <B, F>(effect: Effect.Effect<B, F, InSpace>) => Effect.Effect<B, F>;
 
 /**
- * Runs a space operation inside the caller's own store, with its ask store as `wrap` makes it from
- * the space's own, which `asIs` runs an operation on unwrapped. Everything else it reads and writes
- * is the space's own.
+ * Runs a space operation inside the caller's own store, read as the caller, its person, with its ask
+ * store as `wrap` makes it from the space's own, which `asIs` runs an operation on unwrapped.
+ * Everything else it reads and writes is the space's own.
  */
 const inSpace = <A, E>(
 	caller: Caller,
@@ -113,7 +114,13 @@ const inSpace = <A, E>(
 				searched: true,
 			}),
 		);
-		const others = Layer.mergeAll(MarkStore.layer, UploadStore.layer, host);
+		const others = Layer.mergeAll(
+			MarkStore.layer,
+			UploadStore.layer,
+			host,
+			Layer.succeed(Reader, { id: caller.actor.id, groups: [] }),
+			Layer.succeed(StoreOwner, { person: caller.actor.id }),
+		);
 		const asIs: AsIs = (effect) =>
 			effect.pipe(Effect.provide(Layer.mergeAll(AskStore.layer, others).pipe(Layer.provide(sql))));
 		const wrapped = Layer.effect(

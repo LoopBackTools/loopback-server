@@ -3,6 +3,7 @@ import { Data, Effect, type Exit, Schedule, Schema } from "effect";
 import {
 	AskChanged,
 	AskClosed,
+	AskDenied,
 	AskNotFound,
 	AskOpen,
 	ContentInvalid,
@@ -159,6 +160,7 @@ export const SpaceFailure = Schema.Union([
 	NotYourTurn,
 	NotOpened,
 	ReplyInvalid,
+	AskDenied,
 	SnoozeInvalid,
 	ContentInvalid,
 	TicketInvalid,

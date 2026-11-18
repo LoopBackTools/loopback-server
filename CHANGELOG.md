@@ -110,6 +110,33 @@ The three packages share one version.
 - `askPosition`, where an ask stands in a list, and `reaches`, whether a list that stops at a
   position holds another, are the contract's (`@loopbacktools/contract`).
 
+### Who reads an ask
+
+- Every read of an ask names who reads it. `AskStore.find`, `findRetry`, `page` and `search`
+  need `Reader` and `StoreOwner` (`domain/reader.ts`), so an operation that skips them does not
+  compile, and keep only what `visible` lets the reader see: `permissionsOf` on the store's person,
+  as the ask's owner, and the ask's audience. A page leaves out what the reader may not see as it
+  leaves out what they archived, within the same bound; a search doesn't read on to make up for it.
+  A store's call reads as its envelope's reader, its alarm's jobs and its agents' waits as its own
+  person, and an inbox socket's first frame as the ticket's actor, which `page` now filters.
+- A person's store serves its operations to its own person alone (`ownerOnly`), every agent tool's
+  and hook's among them: a call read as anyone else is a defect. Five serve anyone: reading an ask,
+  replying to it and reading an upload, which the workspace's store is to call for whoever an ask
+  is shared with, and claiming and completing an upload, whose URL is the credential.
+- A reply is held to the ask's audience (`allows`): someone it is shared with may ask back, give a
+  final answer, revision 4's done, can't do and read among them, only when `canDecide` lets them,
+  and never dismiss it. A reply they may not give fails `AskDenied`, before anything is written,
+  and `POST /asks/{id}/reply` answers 403 `ask.denied` (revision 4). No one but the asker reaches
+  another person's ask yet.
+- The person whose marks a call reads (`get`, `page`, `search`, snooze, wake, archive and
+  unarchive) and who a reply is by must be the call's reader, or the call dies before it writes. An
+  agent's read still names no one.
+- A store records which asks show each upload (`ask_uploads`, migration `0017_ask_uploads`): a
+  question's picture choices and a review's or an update's images and videos, as the ask opens and
+  as an agent's move makes a new version. A file is served only to someone who may see an ask that
+  shows it, or, for one no ask shows yet, to the store's person. The workspace's store's files are
+  everyone's, as its asks are. Nothing is backfilled.
+
 ### Contract revision 3
 
 - Event tickets and upload addresses carry the workspace: three parts,

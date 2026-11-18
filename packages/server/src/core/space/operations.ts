@@ -1,10 +1,9 @@
 import {
 	type ActionInput,
 	type Actor,
+	allows,
 	type Ask,
 	type AskPage,
-	type Me,
-	permissionsOf,
 	type Position,
 	type UploadType,
 	type QuestionInput,
@@ -35,6 +34,7 @@ import {
 	updatePrompt,
 } from "../domain/ask.ts";
 import {
+	AskDenied,
 	AskNotFound,
 	NotOpened,
 	SpaceErasing,
@@ -50,6 +50,7 @@ import {
 	pollEvery,
 } from "../domain/polling.ts";
 import { cursorAfter, type List, PAGE_SIZE, type Paged } from "../domain/pages.ts";
+import { marksFor, permissionsFor, Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import {
 	announce,
@@ -147,16 +148,18 @@ const FOLLOW_STORED_AHEAD_MS = 60_000;
 
 /**
  * The asks in their wire shape, leaving out any whose thread can't be read: as the person `reader`
- * names reads them, with their own marks, or as no one in particular does, with none.
+ * names reads them, with their own marks, or as no one in particular does, with none. A person
+ * named must be the call's reader (`marksFor`).
  */
 const views = Effect.fnUntraced(function* (records: readonly AskRecord[], reader?: string) {
+	const person = yield* marksFor(reader);
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
 	const ids = records.map((record) => record.id);
 	const threads = yield* store.threads(ids);
 	const marks =
-		reader === undefined ? new Map<string, Marks>() : yield* (yield* MarkStore).of(reader, ids);
+		person === undefined ? new Map<string, Marks>() : yield* (yield* MarkStore).of(person, ids);
 	return records.flatMap((record) => {
 		const thread = threads.get(record.id);
 		const waiting = host.waiters(record.id) > 0 || followed(host, record, at);
@@ -222,9 +225,9 @@ const stopFollowing = Effect.fnUntraced(function* (record: AskRecord, at: string
  * The follows job: ends every following that ran out, tells inboxes about each, and answers when
  * the next one runs out. It never ends a following the store holds a live lease for, since `follow`
  * writes a stored end past every lease it takes, so by the time a stored end has come, the lease
- * behind it has run out.
+ * behind it has run out. It runs as the store's own person, who sees every ask the store holds.
  */
-export const followsJob: AlarmJob<AskStore | MarkStore | Host> = {
+export const followsJob: AlarmJob<AskStore | MarkStore | Host | Reader | StoreOwner> = {
 	name: "follows",
 	run: Effect.gen(function* () {
 		const store = yield* AskStore;
@@ -574,18 +577,35 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 	return state;
 });
 
+/** The permission a reply needs: to ask back, to dismiss, or else, a final answer, to decide. */
+const neededFor = (answer: Reply): AskDenied["action"] =>
+	answer.outcome === "follow_up"
+		? "askBack"
+		: answer.outcome === "dismissed"
+			? "dismiss"
+			: "decide";
+
 /**
  * Records a person's reply, wakes the agent waiting for it, and tells every inbox. A reply that
  * closes the ask writes its row of the search index, with every turn of its thread, in a store that
  * keeps one (`Host.searched`): an open ask's turns are found from its close on.
+ *
+ * The person replying, `by`, is the call's reader (`marksFor`), and replies as the ask's audience
+ * lets them (`allows`): someone it is shared with may ask back, and give a final answer only when
+ * its asker let them decide, and never dismiss it. A reply they may not give fails `AskDenied`
+ * before anything is written, whoever's turn it is.
  */
 export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: Reply, by: Actor) {
+	yield* marksFor(by.id);
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
 	const { record, status } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
+			if (!allows(yield* permissionsFor(found), answer)) {
+				return yield* new AskDenied({ askId: found.id, action: neededFor(answer) });
+			}
 			const thread = (yield* store.thread(askId)).map((row) => row.entry);
 			yield* checkReply(found, thread, answer);
 			const next = statusAfter(answer);
@@ -614,9 +634,10 @@ export const get = Effect.fn("Space.get")(function* (askId: string, reader?: str
 });
 
 /**
- * A page of a list, newest first: the asks that come before `before`, or the newest when null. Read
- * as the person `reader` names reads them, each carries their own marks, and the closed list leaves
- * out the asks they archived; read for no one in particular, none carries marks.
+ * A page of a list, newest first: the asks that come before `before`, or the newest when null, of
+ * those the call's reader may see. Read as the person `reader` names reads them, each carries their
+ * own marks, and the closed list leaves out the asks they archived; read for no one in particular,
+ * none carries marks. A person named must be the call's reader (`marksFor`).
  */
 export const page = Effect.fn("Space.page")(function* (
 	list: List,
@@ -624,10 +645,11 @@ export const page = Effect.fn("Space.page")(function* (
 	limit: number,
 	reader?: string,
 ) {
+	const person = yield* marksFor(reader);
 	const store = yield* AskStore;
-	const { items, more, stoppedAt } = yield* store.page(list, before, limit, reader);
+	const { items, more, stoppedAt } = yield* store.page(list, before, limit, person);
 	const asks: Paged<Ask> = {
-		items: yield* views(items, reader),
+		items: yield* views(items, person),
 		more,
 		...(stoppedAt === undefined ? {} : { stoppedAt }),
 	};
@@ -636,18 +658,18 @@ export const page = Effect.fn("Space.page")(function* (
 
 /**
  * What an inbox's socket starts from: the store's newest open asks and its most recently closed,
- * those of them `reader` may see, with their own marks and leaving out the closed asks they
- * archived, and where each list carries on.
+ * those of them the call's reader may see (`page`), with their own marks and leaving out the closed
+ * asks they archived, and where each list carries on.
  */
-export const snapshot = Effect.fnUntraced(function* (reader: Me) {
-	const opened = yield* page("open", null, PAGE_SIZE, reader.id);
-	const recent = yield* page("recent", null, PAGE_SIZE, reader.id);
+export const snapshot = Effect.fnUntraced(function* () {
+	const { id } = yield* Reader;
+	const opened = yield* page("open", null, PAGE_SIZE, id);
+	const recent = yield* page("recent", null, PAGE_SIZE, id);
 	const nextOpen = cursorAfter(opened, "open");
 	const nextRecent = cursorAfter(recent, "recent");
-	const sees = (ask: Ask) => permissionsOf(ask, reader).see;
 	const current: Snapshot = {
-		open: opened.items.filter(sees),
-		recent: recent.items.filter(sees),
+		open: [...opened.items],
+		recent: [...recent.items],
 		...(nextOpen === undefined ? {} : { nextOpen }),
 		...(nextRecent === undefined ? {} : { nextRecent }),
 	};
@@ -743,11 +765,31 @@ export const completeUpload = Effect.fn("Space.completeUpload")(function* (
 	return receipt;
 });
 
-/** A stored upload's type and size. */
+/**
+ * Whether the call's reader may read an upload's file. In the workspace's store every upload is
+ * everyone's, as its asks are. In a person's store, the person may read every upload it holds,
+ * one no ask shows yet among them; anyone else, only one shown by an ask they may see.
+ */
+const mayRead = Effect.fnUntraced(function* (uploadId: string) {
+	const { person } = yield* StoreOwner;
+	if (person === null || (yield* Reader).id === person) return true;
+	const store = yield* AskStore;
+	for (const askId of yield* (yield* UploadStore).asksShowing(uploadId)) {
+		if (Option.isSome(yield* store.find(askId))) return true;
+	}
+	return false;
+});
+
+/**
+ * A stored upload's type and size, for a reader who may read it (`mayRead`): to anyone else, it is
+ * no upload.
+ */
 export const findUpload = Effect.fn("Space.findUpload")(function* (uploadId: string) {
 	const uploads = yield* UploadStore;
 	const found = yield* uploads.find(uploadId);
-	if (Option.isNone(found) || found.value.status !== "stored") return yield* new UploadNotFound();
+	if (Option.isNone(found) || found.value.status !== "stored" || !(yield* mayRead(uploadId))) {
+		return yield* new UploadNotFound();
+	}
 	const receipt: UploadReceipt = {
 		uploadId,
 		contentType: found.value.contentType,

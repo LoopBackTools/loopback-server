@@ -20,6 +20,7 @@ import { type AskRecord, type EntryRecord, type Marks, toAsk } from "../domain/a
 import type { Hook } from "../domain/hooks.ts";
 import { newId } from "../domain/ids.ts";
 import type { List, Paged } from "../domain/pages.ts";
+import { type Reader, type StoreOwner, visible } from "../domain/reader.ts";
 import { ftsQuery, indexedText } from "../domain/search.ts";
 import { read } from "./read.ts";
 
@@ -288,17 +289,28 @@ const SCAN_PAGES = 4;
  * left out of every list and found by no lookup, so nothing here rewrites it. Everything read is
  * decoded, and a row that doesn't decode is passed over the same way, and logged, rather than
  * handed on. See docs/design/versioned-messages.md.
+ *
+ * Every read that answers with an ask reads it as someone: the call's `Reader`, in the store whose
+ * person `StoreOwner` names. It keeps only the asks they may see (`visible`), so an operation that
+ * reads an ask without saying who reads it does not compile.
  */
 export class AskStore extends Context.Service<
 	AskStore,
 	{
-		readonly find: (id: string) => Effect.Effect<Option.Option<AskRecord>>;
+		/** The ask with this id, if the reader may see it. */
+		readonly find: (
+			id: string,
+		) => Effect.Effect<Option.Option<AskRecord>, never, Reader | StoreOwner>;
 		/**
 		 * The newest ask with this key, waited on since `since`, that a retry may rejoin: one still
 		 * open, or one closed holding a reply that never reached the agent. An update only while it's
 		 * open: no agent ever takes its reading, and the same update sent once it's closed is news.
+		 * Only one the reader may see.
 		 */
-		readonly findRetry: (key: string, since: string) => Effect.Effect<Option.Option<AskRecord>>;
+		readonly findRetry: (
+			key: string,
+			since: string,
+		) => Effect.Effect<Option.Option<AskRecord>, never, Reader | StoreOwner>;
 		/**
 		 * Keeps a new ask under a new id, which it draws: `record` builds the ask around it. It answers
 		 * the ask as kept.
@@ -368,27 +380,32 @@ export class AskStore extends Context.Service<
 		 * Up to `limit` asks of a list, newest first: the open ones by when they were created, the
 		 * closed ones by when they closed. Starts before the position `before` names, or at the newest
 		 * when null. It reads one row past the page, which says whether the list carries on. The closed
-		 * list leaves out those the person `unarchivedBy` names archived, when it names one. A page
-		 * that leaves out so many it runs out of rows to examine (`SCAN_PAGES`) comes back short, with
-		 * more to come from `stoppedAt`, the last row it examined.
+		 * list leaves out those the person `unarchivedBy` names archived, when it names one, and both
+		 * leave out those the reader may not see. A page that leaves out so many it runs out of rows
+		 * to examine (`SCAN_PAGES`) comes back short, with more to come from `stoppedAt`, the last row
+		 * it examined.
 		 */
 		readonly page: (
 			list: List,
 			before: Position | null,
 			limit: number,
 			unarchivedBy?: string,
-		) => Effect.Effect<Paged<AskRecord>>;
+		) => Effect.Effect<Paged<AskRecord>, never, Reader | StoreOwner>;
 		/**
 		 * Asks found by a search: by words, those matching any of them, the best matches first, ranked
 		 * by bm25 with a tie broken newest first, in one page; without words, the newest first, by when
 		 * each last changed, with where the next page starts. Words are never read as FTS5 syntax
-		 * (`ftsQuery`).
+		 * (`ftsQuery`). It leaves out the asks the reader may not see, and reads no more to make up for
+		 * them.
 		 */
-		readonly search: (request: SearchRequest) => Effect.Effect<RecordPage>;
+		readonly search: (
+			request: SearchRequest,
+		) => Effect.Effect<RecordPage, never, Reader | StoreOwner>;
 		/**
 		 * Writes the ask's row of the search index, keyed by the ask's rowid, from what it shows and
 		 * every turn of its thread, as this code reads them, replacing the row it had. The index is
-		 * contentless, so the row keeps no text, only what finds it.
+		 * contentless, so the row keeps no text, only what finds it. It answers no one, so it reads
+		 * the ask's row itself, whoever may see it.
 		 */
 		readonly index: (id: string) => Effect.Effect<void>;
 		/**
@@ -464,15 +481,17 @@ export class AskStore extends Context.Service<
 			});
 			const asks = (statement: Effect.Effect<ReadonlyArray<AskRow>, unknown>) =>
 				statement.pipe(Effect.orDie, Effect.flatMap(readable));
-			const first = <A>(effect: Effect.Effect<A[]>) =>
+			const first = <A, R>(effect: Effect.Effect<A[], never, R>) =>
 				Effect.map(effect, (rows) => Option.fromNullishOr(rows[0]));
-
-			const find = (id: string) =>
-				first(
-					asks(
-						sql<AskRow>`SELECT ${columns} FROM asks WHERE id = ${id} AND revision <= ${REVISION}`,
-					),
-				);
+			/** The records the reader may see, in the order given: the one check every read makes. */
+			const seen = (records: readonly AskRecord[]) =>
+				Effect.filter(records, (record) => visible(record));
+			/** The first of the records read, if the reader may see it. */
+			const firstSeen = (records: Effect.Effect<AskRecord[]>) =>
+				Effect.flatMap(records, (found) => first(seen(found.slice(0, 1))));
+			/** The ask with this id as stored, whoever reads it. */
+			const askById = (id: string) =>
+				asks(sql<AskRow>`SELECT ${columns} FROM asks WHERE id = ${id} AND revision <= ${REVISION}`);
 
 			// An operation must see its whole thread, so one it can't read is a defect.
 			const thread = Effect.fnUntraced(function* (id: string) {
@@ -521,19 +540,24 @@ export class AskStore extends Context.Service<
 			const inProject = (project: string | undefined) =>
 				project === undefined ? sql.literal("1") : sql`asks.project = ${project}`;
 
-			/** The records among `rows` this code can read, open or closed as the search asked. */
+			/**
+			 * The records among `rows` this code can read and the reader may see, open or closed as the
+			 * search asked.
+			 */
 			const matching = (rows: ReadonlyArray<AskRow>, open: boolean | undefined) =>
-				Effect.map(readable(rows), (records) =>
-					open === undefined
-						? records
-						: records.filter((record) => (record.status !== "closed") === open),
+				Effect.flatMap(readable(rows), (records) =>
+					seen(
+						open === undefined
+							? records
+							: records.filter((record) => (record.status !== "closed") === open),
+					),
 				);
 
 			return AskStore.of({
-				find,
+				find: (id) => firstSeen(askById(id)),
 
 				findRetry: (key, since) =>
-					first(
+					firstSeen(
 						asks(sql<AskRow>`
 							SELECT ${columns} FROM asks
 							WHERE key = ${key}
@@ -709,11 +733,12 @@ export class AskStore extends Context.Service<
 					`.pipe(Effect.asVoid, Effect.orDie),
 
 				// A page reads a page's rows and one more, newest first, and keeps those it may show: not an
-				// ask that can't be read, nor one whose upgrade reads it closed, from the open list, nor one
-				// the reader archived, from the closed list. It reads on past those until it has a page and
-				// one more, the one that says the list carries on, but examines no more than `SCAN_PAGES`
-				// pages' rows: past them it stops short, with more to come, at the last row it examined. So
-				// what a page reads never grows with what it leaves out, however much the reader archived.
+				// ask that can't be read, nor one the reader may not see, nor one whose upgrade reads it
+				// closed, from the open list, nor one the reader archived, from the closed list. It reads on
+				// past those until it has a page and one more, the one that says the list carries on, but
+				// examines no more than `SCAN_PAGES` pages' rows: past them it stops short, with more to
+				// come, at the last row it examined. So what a page reads never grows with what it leaves
+				// out, however much the reader archived or may not see.
 				page: (list, before, limit, unarchivedBy) => {
 					const state = list === "open" ? 0 : 1;
 					const archived =
@@ -730,7 +755,7 @@ export class AskStore extends Context.Service<
 						from: Position,
 						kept: readonly AskRecord[],
 						examined: number,
-					): Effect.Effect<Paged<AskRecord>> =>
+					): Effect.Effect<Paged<AskRecord>, never, Reader | StoreOwner> =>
 						sql<AskRow & { readonly sortAt: number; readonly archived: number }>`
 							SELECT ${columns}, sort_at AS sortAt, ${archived} AS archived FROM asks
 							WHERE state = ${state} AND (sort_at, id) < (${from.at}, ${from.id})
@@ -740,7 +765,9 @@ export class AskStore extends Context.Service<
 							Effect.orDie,
 							Effect.flatMap(
 								Effect.fnUntraced(function* (rows) {
-									const shown = yield* readable(rows.filter((row) => row.archived === 0));
+									const shown = yield* seen(
+										yield* readable(rows.filter((row) => row.archived === 0)),
+									);
 									const records = new Map(shown.map((record) => [record.id, record]));
 									const items = [...kept];
 									for (const row of rows) {
@@ -809,7 +836,7 @@ export class AskStore extends Context.Service<
 				}),
 
 				index: Effect.fnUntraced(function* (id) {
-					const record = yield* find(id);
+					const record = yield* first(askById(id));
 					if (Option.isNone(record)) return;
 					yield* writeIndex(record.value, yield* thread(id));
 				}),
@@ -1006,7 +1033,10 @@ export interface UploadRecord {
 	readonly expiresAt: string;
 }
 
-/** Persistence for upload tickets and the uploads they produce. */
+/**
+ * Persistence for upload tickets and the uploads they produce, and for which asks show each upload,
+ * which says who may read its file.
+ */
 export class UploadStore extends Context.Service<
 	UploadStore,
 	{
@@ -1022,6 +1052,14 @@ export class UploadStore extends Context.Service<
 			status: UploadRecord["status"],
 			size: number | null,
 		) => Effect.Effect<void>;
+		/**
+		 * Records that the ask shows each of the uploads named: in what it opened with, or in a version
+		 * a move made of it. Kept once each, and never forgotten, as its thread keeps every version it
+		 * showed. Writes nothing for none.
+		 */
+		readonly show: (uploadIds: readonly string[], askId: string) => Effect.Effect<void>;
+		/** Every ask that shows the upload. */
+		readonly asksShowing: (uploadId: string) => Effect.Effect<readonly string[]>;
 	}
 >()("loopback/UploadStore") {
 	static readonly layer = Layer.effect(
@@ -1067,6 +1105,21 @@ export class UploadStore extends Context.Service<
 				setStatus: (id, status, size) =>
 					sql`UPDATE uploads SET status = ${status}, size = ${size} WHERE id = ${id}`.pipe(
 						Effect.asVoid,
+						Effect.orDie,
+					),
+				// The ids travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
+				show: (uploadIds, askId) =>
+					uploadIds.length === 0
+						? Effect.void
+						: sql`
+								INSERT OR IGNORE INTO ask_uploads (upload_id, ask_id)
+								SELECT value, ${askId} FROM json_each(${JSON.stringify(uploadIds)})
+							`.pipe(Effect.asVoid, Effect.orDie),
+				asksShowing: (uploadId) =>
+					sql<{ readonly askId: string }>`
+						SELECT ask_id AS askId FROM ask_uploads WHERE upload_id = ${uploadId}
+					`.pipe(
+						Effect.map((rows) => rows.map((row) => row.askId)),
 						Effect.orDie,
 					),
 			});

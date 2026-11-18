@@ -161,11 +161,14 @@ export interface InboxOperations {
 		caller: Caller,
 		input: { readonly id: string; readonly owner?: string },
 	): Promise<Answer<200, Ask> | Refusal<404>>;
-	/** `owner` names the ask's store, as for `Asks_read`. */
+	/**
+	 * `owner` names the ask's store, as for `Asks_read`. A reply the ask's audience doesn't let the
+	 * caller give is refused with 403 `ask.denied`.
+	 */
 	Asks_reply(
 		caller: Caller,
 		input: { readonly id: string; readonly owner?: string; readonly reply: Reply },
-	): Promise<Answer<200, Ask> | Refusal<404 | 409 | 422>>;
+	): Promise<Answer<200, Ask> | Refusal<403 | 404 | 409 | 422>>;
 	/**
 	 * The caller's own snooze of an open ask, until `until`, which must be in the future. Each person
 	 * reading an ask, by their actor's id, has their own snooze and archive of it. `owner` names the
