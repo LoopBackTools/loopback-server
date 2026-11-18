@@ -1,6 +1,7 @@
 import {
 	answerBriefing,
 	answerFollowUp,
+	beginErase,
 	cancelCall,
 	cancelTask,
 	claimUpload,
@@ -47,8 +48,11 @@ export const personOperations = {
 	completeUpload,
 };
 
-/** What the workspace's store serves: its old asks, and the registry of its people's stores. */
-export const spaceOperations = { ...askOperations, register, people };
+/**
+ * What the workspace's store serves: its old asks, the registry of its people's stores, and the
+ * mark that its erasure has begun.
+ */
+export const spaceOperations = { ...askOperations, register, people, beginErase };
 
 /** Every operation either store serves, by name. */
 export type Operations = typeof personOperations & typeof spaceOperations;

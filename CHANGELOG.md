@@ -75,7 +75,10 @@ The three packages share one version.
   person's ask is not reached yet. A caller naming revision 1 to 3 sends none, and reaches its own.
 - The snapshot and `GET /asks` merge a page of the caller's store and one of the workspace's, newest
   first, ties included.
-- Erasing a workspace erases every person's store its registry names, and their files.
+- Erasing a workspace erases every person's store its registry names, and their files, before its
+  own store and registry. It marks the erasure as begun first, and the workspace's store registers
+  no one new until it is done (`SpaceErasing`), so a call landing meanwhile records nothing. A run
+  that stops anywhere is finished by the next.
 - An inbox link to an ask names its owner, `/w/<space>/asks/<askId>?owner=<owner>`
   (`InboxLink.owner`).
 - The client addresses `ask`, `reply` and `file` to the owner it finds in the asks it has read or

@@ -93,7 +93,7 @@ describe("the core's spaces", () => {
 			const spaces = yield* Spaces;
 			const name = crypto.randomUUID();
 			yield* Effect.promise(() => insertOldAsk(name));
-			yield* spaces.erase(name);
+			yield* spaces.erase(name, () => Effect.void);
 			expect(made()).toBe(3);
 			expect((yield* spaceClientFor(name).page("open", null, 50)).items).toEqual([]);
 		}).pipe(Effect.provide(layer));
@@ -105,7 +105,7 @@ describe("the core's spaces", () => {
 		);
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
-			const exit = yield* Effect.exit(spaces.erase(crypto.randomUUID()));
+			const exit = yield* Effect.exit(spaces.erase(crypto.randomUUID(), () => Effect.void));
 			expect(Exit.hasDies(exit)).toBe(true);
 			expect(made()).toBe(1);
 		}).pipe(Effect.provide(layer));

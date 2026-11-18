@@ -290,13 +290,13 @@ export const connect = (request: Request) =>
 	);
 
 /**
- * Deletes everything a workspace holds, every person's store and its own, files included.
- * Running it again finishes what a failed run left.
+ * Deletes everything a workspace holds, every person's store and its own, each with its files,
+ * before the workspace's store and its registry of people go. Running it again finishes what a
+ * failed run left, wherever it stopped, as the registry stays until the last.
  */
 export const erase = (space: string) =>
 	Effect.gen(function* () {
 		const spaces = yield* Spaces;
 		const files = yield* Files;
-		const erased = yield* spaces.erase(space);
-		yield* Effect.forEach(erased, (ref) => files.erase(ref), { discard: true });
+		yield* spaces.erase(space, (ref) => files.erase(ref));
 	});

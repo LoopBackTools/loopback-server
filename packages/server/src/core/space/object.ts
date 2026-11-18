@@ -126,8 +126,8 @@ export abstract class Store<R = never> extends DurableObject {
 	/** Forgets what the store knew of itself, once it is erased. */
 	protected forget(): void {}
 
-	/** Runs an effect in the store's runtime; one that dies rejects with its defect. */
-	protected run<A>(effect: Effect.Effect<A, never, StoreServices | R>): Promise<A> {
+	/** Runs an effect in the store's runtime; one that fails or dies rejects with why. */
+	protected run<A, E>(effect: Effect.Effect<A, E, StoreServices | R>): Promise<A> {
 		return this.#runtime.runPromise(effect);
 	}
 

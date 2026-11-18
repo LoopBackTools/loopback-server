@@ -43,6 +43,7 @@ import {
 	ContentInvalid,
 	NotOpened,
 	NotYourTurn,
+	SpaceErasing,
 	TicketInvalid,
 	UploadExpired,
 	UploadNotFound,
@@ -954,13 +955,26 @@ export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSec
 	return { actorId: taken.value.actorId };
 });
 
-/** Adds a person to the workspace's registry of its people's stores. Answers null, as JSON can. */
+/**
+ * Adds a person to the workspace's registry of its people's stores, and answers null, as JSON can;
+ * or, once the workspace's erasure has begun, refuses them as `SpaceErasing`, so their store learns
+ * nothing it would keep past the erasure.
+ */
 export const register = Effect.fn("Space.register")(function* (person: string) {
-	yield* (yield* PeopleStore).register(person);
+	const { erasing } = yield* (yield* PeopleStore).register(person);
+	if (erasing) return yield* new SpaceErasing();
 	return null;
 });
 
 /** Everyone the workspace's registry names: each person whose store has taken a call. */
 export const people = Effect.fn("Space.people")(function* () {
 	return yield* (yield* PeopleStore).list;
+});
+
+/**
+ * Begins the workspace's erasure: records it, so the registry takes no one new, and answers
+ * everyone it holds, whose stores the erasure must erase. Beginning again answers the same.
+ */
+export const beginErase = Effect.fn("Space.beginErase")(function* () {
+	return yield* (yield* PeopleStore).beginErase(yield* now);
 });

@@ -7,6 +7,7 @@ import {
 	NotOpened,
 	NotYourTurn,
 	ReplyInvalid,
+	SpaceErasing,
 	TicketInvalid,
 	UploadExpired,
 	UploadNotFound,
@@ -158,6 +159,7 @@ export const SpaceFailure = Schema.Union([
 	UploadNotFound,
 	UploadExpired,
 	UploadRejected,
+	SpaceErasing,
 ]);
 export type SpaceFailure = typeof SpaceFailure.Type;
 
@@ -335,8 +337,11 @@ export const personClient = storeClient(
 	]),
 );
 
-/** The client for the workspace's store. Registering a person again changes nothing. */
+/**
+ * The client for the workspace's store. Registering a person again changes nothing, and nor does
+ * beginning an erasure already begun.
+ */
 export const spaceClient = storeClient(
 	spaceOperations,
-	new Set<keyof typeof spaceOperations>([...SAFE_TWICE, "register", "people"]),
+	new Set<keyof typeof spaceOperations>([...SAFE_TWICE, "register", "people", "beginErase"]),
 );

@@ -32,6 +32,12 @@ export class ContentInvalid extends Schema.TaggedError<ContentInvalid>()("Conten
 	reason: Schema.String,
 }) {}
 
+/**
+ * The workspace is being erased: its store registers no one new until it is done, so no person's
+ * store can join the registry the erasure is working through.
+ */
+export class SpaceErasing extends Schema.TaggedError<SpaceErasing>()("SpaceErasing", {}) {}
+
 /** No event ticket matches: it was never issued, has been used, or has expired. */
 export class TicketInvalid extends Schema.TaggedError<TicketInvalid>()("TicketInvalid", {}) {}
 

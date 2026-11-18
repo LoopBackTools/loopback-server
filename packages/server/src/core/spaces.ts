@@ -87,10 +87,18 @@ export class Spaces extends Context.Service<
 			call?: string,
 		) => Effect.Effect<Waiter, AskNotFound | SpaceUnavailable, Scope.Scope>;
 		/**
-		 * Deletes a workspace's stores, its people's and its own, and closes the inboxes watching them:
-		 * the refs of the stores it erased, whose files go too.
+		 * Deletes a workspace's stores, its people's and its own, and closes the inboxes watching
+		 * them, running `alongside` with each store's ref, for what is kept beside it (its files),
+		 * before the workspace's store, and its registry of people, goes. It first marks the
+		 * workspace's erasure as begun, so no one new registers, and then lists the registry: whoever
+		 * it lists is erased, and whoever comes after is refused until it is done. Each step is safe
+		 * to run again, and the mark and the registry stay until the last, so a run that stops
+		 * anywhere is finished by the next.
 		 */
-		readonly erase: (space: string) => Effect.Effect<readonly string[]>;
+		readonly erase: (
+			space: string,
+			alongside: (ref: string) => Effect.Effect<void>,
+		) => Effect.Effect<void>;
 	}
 >()("loopback/Spaces") {
 	/**
@@ -113,6 +121,10 @@ export class Spaces extends Context.Service<
 			const workspaceStub = (space: string) => storeStub(namespaces.space(), space, location);
 			const personStub = (space: string, person: string) =>
 				storeStub(namespaces.person(), personName(space, person), location);
+			const refOf = (space: string, person?: string) =>
+				person === undefined
+					? namespaces.space().idFromName(space).toString()
+					: personRef(namespaces.person().idFromName(personName(space, person)).toString());
 			/** A store's stub by its ref, if it is one; an id another core minted throws. */
 			const stubByRef = (
 				ref: string,
@@ -142,10 +154,7 @@ export class Spaces extends Context.Service<
 					spaceClient(() => workspaceStub(space), envelope(reader, { space })),
 				person: (space, person, reader) =>
 					personClient(() => personStub(space, person), envelope(reader, { space, person })),
-				refOf: (space, person) =>
-					person === undefined
-						? namespaces.space().idFromName(space).toString()
-						: personRef(namespaces.person().idFromName(personName(space, person)).toString()),
+				refOf,
 				byRef: (ref) => {
 					let found: ReturnType<typeof stubByRef>;
 					try {
@@ -215,27 +224,24 @@ export class Spaces extends Context.Service<
 							}),
 						})),
 					),
-				// Erasing again is safe: it deletes whatever a first run left, or nothing. Each person's
-				// store goes first, then the workspace's, which holds the registry, so a run that stops
-				// partway finds every store still left on the next.
-				erase: (space) =>
+				// Erasing again is safe: it deletes whatever a first run left, or nothing.
+				erase: (space, alongside) =>
 					Effect.gen(function* () {
 						const people = yield* spaceClient(
 							() => workspaceStub(space),
 							envelope(NO_READER, { space }),
-						).people();
+						).beginErase();
 						yield* Effect.forEach(
 							people,
-							(person) => callSpace(() => personStub(space, person).erase(), true),
+							(person) =>
+								Effect.andThen(
+									callSpace(() => personStub(space, person).erase(), true),
+									alongside(refOf(space, person)),
+								),
 							{ concurrency: "unbounded", discard: true },
 						);
+						yield* alongside(refOf(space));
 						yield* callSpace(() => workspaceStub(space).erase(), true);
-						return [
-							namespaces.space().idFromName(space).toString(),
-							...people.map((person) =>
-								personRef(namespaces.person().idFromName(personName(space, person)).toString()),
-							),
-						];
 					}),
 			});
 		});

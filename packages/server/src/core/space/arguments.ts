@@ -54,6 +54,7 @@ const taking = {
 	redeemTicket: Schema.Tuple([Schema.String]),
 	register: Schema.Tuple([Id]),
 	people: Schema.Tuple([]),
+	beginErase: Schema.Tuple([]),
 };
 
 /** Each operation whose schema refuses something the operation itself accepts. */

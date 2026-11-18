@@ -62,9 +62,13 @@ workspace sees it. Ask ids are UUIDs, unique across the workspace.
   table), then records its name in `identity`, which every later wake reads once. A call meant for
   another store is a defect, and runs nothing. A call by ref names no store, and reaches only a
   store that knows whose it is.
-- **The registry.** Erasing a workspace (`erase`) erases each person its registry names, then its
-  own store, then the files under every one of their refs. A run that stops partway leaves the
-  registry for the next to finish from.
+- **The registry.** Erasing a workspace (`erase`) first marks its erasure as begun in the
+  workspace's store (`beginErase`, a row in `erasure`), and from then on the store refuses to
+  register anyone (`SpaceErasing`), so a person's store that would learn whose it is fails its call
+  and records nothing. It then lists the registry, erases each person's store and their files, then
+  the workspace's files, and the workspace's store last, which takes the mark and the registry with
+  it. Every step is safe to run again, and the mark and the registry stay until the end, so a run
+  that stops anywhere is finished by the next.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:

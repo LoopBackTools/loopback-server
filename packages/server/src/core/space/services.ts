@@ -1,5 +1,6 @@
 import type { ServerEvent } from "@loopbacktools/contract";
 import { Context, type Effect } from "effect";
+import type { SpaceErasing } from "../domain/errors.ts";
 
 /** What a store's operations need from the object that hosts them. */
 export class Host extends Context.Service<
@@ -44,7 +45,10 @@ export class Host extends Context.Service<
 export class Workspace extends Context.Service<
 	Workspace,
 	{
-		/** Adds the person to the workspace's registry of its people's stores. Safe to send again. */
-		readonly register: (person: string) => Effect.Effect<void>;
+		/**
+		 * Adds the person to the workspace's registry of its people's stores. Safe to send again.
+		 * Refused once the workspace's erasure has begun.
+		 */
+		readonly register: (person: string) => Effect.Effect<void, SpaceErasing>;
 	}
 >()("loopback/Workspace") {}

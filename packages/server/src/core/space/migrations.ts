@@ -172,6 +172,8 @@ export const migrations = SqliteMigrator.layer({
 			yield* sql`CREATE TABLE identity (space TEXT NOT NULL, person TEXT NOT NULL)`;
 			// The workspace's store's registry of its people's stores, so erasing it erases theirs.
 			yield* sql`CREATE TABLE people (person TEXT PRIMARY KEY) WITHOUT ROWID`;
+			// When the workspace's erasure began: while it is recorded, the registry takes no one new.
+			yield* sql`CREATE TABLE erasure (began_at TEXT NOT NULL)`;
 		}),
 	}),
 });

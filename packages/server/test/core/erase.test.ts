@@ -1,11 +1,21 @@
 import { describe, expect, it } from "@effect/vitest";
+import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { Effect } from "effect";
-import { fileKey, filesOf } from "../../src/core/files.ts";
+import { Effect, Exit } from "effect";
+import { fileKey, Files, filesOf } from "../../src/core/files.ts";
+import type { Space } from "../../src/core/space/object.ts";
+import type { Person } from "../../src/core/space/person.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
+import { Spaces, type StoreNamespaces } from "../../src/core/spaces.ts";
 import { core } from "./binding.ts";
-import { callerFor } from "./caller.ts";
-import { insertOldAsk, spaceClientFor, workspaceStub } from "./stores.ts";
+import { caller, callerFor } from "./caller.ts";
+import {
+	insertOldAsk,
+	personClientFor,
+	personStub,
+	spaceClientFor,
+	workspaceStub,
+} from "./stores.ts";
 
 /** Stores a file where an upload to the workspace's store would have put it. */
 const store = async (space: string, uploadId: string) => {
@@ -120,5 +130,190 @@ describe("erasing a space", () => {
 		expect((await files("bo")).objects).toEqual([]);
 		expect((await core().Asks_read(ada, { id: asked.askId, owner: "ada" })).status).toBe(404);
 		expect((await core().Asks_read(bo, { id: theirs.askId, owner: "bo" })).status).toBe(404);
+	});
+});
+
+/** The core's own namespaces, as a core Worker binds them. */
+const bound: StoreNamespaces = {
+	space: () => exports.Space as unknown as DurableObjectNamespace<Space>,
+	person: () => exports.Person as unknown as DurableObjectNamespace<Person>,
+};
+
+/**
+ * A namespace whose stubs run `before` ahead of the first call named `method`, and `after` once
+ * the first `erase` resolves: a call landing at that moment of an erasure.
+ */
+const landing = <T extends Rpc.DurableObjectBranded>(
+	real: DurableObjectNamespace<T>,
+	hooks: {
+		readonly method?: string;
+		readonly before?: () => Promise<unknown>;
+		readonly after?: (name: string) => Promise<unknown>;
+	},
+) => {
+	let fired = false;
+	const namespace = new Proxy(real, {
+		get: (target, key) => {
+			if (key !== "getByName") {
+				const value: unknown = Reflect.get(target, key);
+				return typeof value === "function" ? value.bind(target) : value;
+			}
+			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+				const stub = target.getByName(name, options) as unknown as {
+					call: (...args: unknown[]) => Promise<unknown>;
+					erase: () => Promise<void>;
+				};
+				return {
+					call: async (...args: unknown[]) => {
+						if (!fired && args[0] === hooks.method && hooks.before !== undefined) {
+							fired = true;
+							await hooks.before();
+						}
+						return stub.call(...args);
+					},
+					fetch: (request: Request) => (stub as unknown as DurableObjectStub).fetch(request),
+					erase: async () => {
+						await stub.erase();
+						if (!fired && hooks.after !== undefined) {
+							fired = true;
+							await hooks.after(name);
+						}
+					},
+				};
+			};
+		},
+	});
+	return { namespace: () => namespace, fired: () => fired };
+};
+
+/** Whose store a person's store has recorded it is: none once erased and never learned again. */
+const identityOf = (space: string, person: string) =>
+	runInDurableObject(personStub(space, person), (_object, state) =>
+		state.storage.sql.exec("SELECT space, person FROM identity").toArray(),
+	);
+
+const question = (text: string) =>
+	({
+		actor: { id: "late" },
+		kind: "question",
+		input: { question: text, project: "erase-test" },
+	}) as const;
+
+describe("erasing a space partway", () => {
+	it("refuses anyone new once the workspace's erasure has begun", async () => {
+		const space = crypto.randomUUID();
+		await core().askQuestion(callerFor("ada", space), {
+			question: "Ada's?",
+			project: "erase-test",
+		});
+		const workspace = spaceClientFor(space);
+		// Whoever registered before the mark is listed, and erased.
+		expect(await Effect.runPromise(workspace.beginErase())).toEqual(["ada"]);
+		const refused = await Effect.runPromiseExit(workspace.register("cy"));
+		expect(Exit.isFailure(refused) && JSON.stringify(refused.cause)).toContain("SpaceErasing");
+		// A newcomer's store, which would register on its first call, refuses the call instead.
+		const first = await Effect.runPromiseExit(personClientFor(space, "cy").page("open", null, 1));
+		expect(Exit.hasDies(first)).toBe(true);
+		expect(await identityOf(space, "cy")).toEqual([]);
+		expect(await Effect.runPromise(workspace.people())).toEqual(["ada"]);
+
+		await core().erase(space);
+		expect(await Effect.runPromise(workspace.people())).toEqual([]);
+		// Once the erasure is done, the workspace takes people again.
+		await Effect.runPromise(personClientFor(space, "cy").page("open", null, 1));
+		expect(await Effect.runPromise(workspace.people())).toEqual(["cy"]);
+	});
+
+	it.live("erases a person who registered just before the erasure began", () => {
+		const space = crypto.randomUUID();
+		let asked = "";
+		const hooked = landing(bound.space(), {
+			method: "beginErase",
+			before: async () => {
+				asked = (await Effect.runPromise(personClientFor(space, "late").open(question("Late?"))))
+					.id;
+			},
+		});
+		return Effect.gen(function* () {
+			const spaces = yield* Spaces;
+			yield* spaces.erase(space, (yield* Files).erase);
+			expect(hooked.fired()).toBe(true);
+			expect(yield* spaceClientFor(space).people()).toEqual([]);
+			const gone = yield* Effect.exit(personClientFor(space, "late").get(asked));
+			expect(Exit.isFailure(gone) && JSON.stringify(gone.cause)).toContain("AskNotFound");
+		}).pipe(
+			Effect.provide(Spaces.layer({ ...bound, space: hooked.namespace }, caller, undefined)),
+			Effect.provide(Files.layer(env.FILES)),
+		);
+	});
+
+	it.live("leaves no store outside the registry when a call lands mid-erase", () => {
+		const space = crypto.randomUUID();
+		let landed: Exit.Exit<unknown, unknown> | undefined;
+		const hooked = landing(bound.person(), {
+			// As the store is erased, its agent calls again, as one with a live token can.
+			after: async () => {
+				landed = await Effect.runPromiseExit(
+					personClientFor(space, "ada").open({ ...question("Mid-erase?"), actor: { id: "ada" } }),
+				);
+			},
+		});
+		return Effect.gen(function* () {
+			yield* Effect.promise(async () => {
+				await core().askQuestion(callerFor("ada", space), {
+					question: "Before?",
+					project: "erase-test",
+				});
+			});
+			const spaces = yield* Spaces;
+			yield* spaces.erase(space, (yield* Files).erase);
+			expect(hooked.fired()).toBe(true);
+			expect(landed !== undefined && Exit.hasDies(landed)).toBe(true);
+			// The store holds nothing a later erasure would have to find: it never learned whose it is.
+			expect(yield* Effect.promise(() => identityOf(space, "ada"))).toEqual([]);
+			expect(yield* spaceClientFor(space).people()).toEqual([]);
+		}).pipe(
+			Effect.provide(Spaces.layer({ ...bound, person: hooked.namespace }, caller, undefined)),
+			Effect.provide(Files.layer(env.FILES)),
+		);
+	});
+
+	it.live("finishes on a second run what a first left at a person's files", () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const adaFiles = () => env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
+		return Effect.gen(function* () {
+			const upload = yield* Effect.promise(() => core().createUpload(ada, "image/png"));
+			const stored = yield* Effect.promise(
+				async () =>
+					(
+						await core().Uploads_store(ada, {
+							spaceId: upload.spaceId,
+							token: upload.token,
+							"Content-Type": "image/png",
+							length: 3,
+							body: bytes(1, 2, 3),
+						})
+					).status,
+			);
+			expect(stored).toBe(201);
+			const spaces = yield* Spaces;
+			const files = yield* Files;
+			// R2 fails as the first run reaches ada's files.
+			const first = yield* Effect.exit(
+				spaces.erase(space, (ref) =>
+					ref === refOf(space, "ada") ? Effect.die(new Error("R2 is down.")) : files.erase(ref),
+				),
+			);
+			expect(Exit.hasDies(first)).toBe(true);
+			expect((yield* Effect.promise(adaFiles)).objects).toHaveLength(1);
+
+			yield* Effect.promise(() => core().erase(space));
+			expect((yield* Effect.promise(adaFiles)).objects).toEqual([]);
+			expect(yield* spaceClientFor(space).people()).toEqual([]);
+		}).pipe(
+			Effect.provide(Spaces.layer(bound, caller, undefined)),
+			Effect.provide(Files.layer(env.FILES)),
+		);
 	});
 });

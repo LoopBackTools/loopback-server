@@ -106,11 +106,13 @@ export class Person extends Store<Workspace> {
 	/**
 	 * Learns whose store this is: registers it with the workspace's store, then records its name, so
 	 * a store that stopped between the two registers again. Nothing else runs meanwhile, and a call
-	 * that was waiting finds it learned.
+	 * that was waiting finds it learned. While the workspace is being erased, its store refuses the
+	 * registration, and this store learns nothing: the call fails, and the next one tries again.
 	 */
 	async #learn(name: Required<StoreName>): Promise<void> {
-		await this.ctx.blockConcurrencyWhile(async () => {
-			if (this.#known.name !== undefined) return;
+		// A throw out of `blockConcurrencyWhile` resets the object, so a refusal is handed out instead.
+		const refused = await this.ctx.blockConcurrencyWhile(async () => {
+			if (this.#known.name !== undefined) return undefined;
 			// The workspace's store is reached by this name.
 			this.#known.name = name;
 			try {
@@ -120,11 +122,13 @@ export class Person extends Store<Workspace> {
 						yield* (yield* IdentityStore).record(name);
 					}),
 				);
+				return undefined;
 			} catch (failed) {
 				this.#known.name = undefined;
-				throw failed;
+				return { failed };
 			}
 		});
+		if (refused !== undefined) throw refused.failed;
 	}
 
 	protected override forget(): void {
