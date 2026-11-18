@@ -509,8 +509,9 @@ describe("review_plan", () => {
 			// No call waits as they ask for changes: none is handed the request.
 			await reply(caller, askId, requested);
 			expect(await deliveries(caller, askId)).toEqual([{ seq: 1, deliveredAt: null }]);
-			// A changed plan's call rejoins the review and is handed it, sending no round over it.
-			const handed = await reviewPlan(caller, planned(REVISED), waiting(300));
+			// A changed plan's call rejoins the review and is handed it, sending no round over it. The
+			// reply is already there, so it comes back at once; the budget only spares a loaded run.
+			const handed = await reviewPlan(caller, planned(REVISED), waiting());
 			expect(decisionOf(answerOf(handed))).toEqual({
 				behavior: "deny",
 				message: expect.stringContaining(told),

@@ -21,7 +21,7 @@ export default defineConfig({
 					// connection to workerd closes with 1009, "Message is too large") once their module
 					// graphs are large enough. With a slot for every file, no file starts in a runtime
 					// another has used. Raise this past the number of test files as they grow.
-					maxWorkers: 20,
+					maxWorkers: 32,
 				},
 			},
 			// The edge's HTTP surface runs in the Workers runtime, against the edge and the core in one
@@ -49,7 +49,7 @@ export default defineConfig({
 					setupFiles: ["./test/edge/setup.ts"],
 					// A slot for every file, as the core's project has, and the same number, so the two
 					// share a group.
-					maxWorkers: 20,
+					maxWorkers: 32,
 				},
 			},
 			// The edge's modules use no Workers API (jose runs on Node too), so their tests run on Node.
