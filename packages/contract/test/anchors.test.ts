@@ -30,6 +30,22 @@ describe("plainText", () => {
 	});
 });
 
+describe("plainText, pairing marks as CommonMark does", () => {
+	it("never pairs emphasis across a blank line", () => {
+		expect(plainText("a *b\n\nc* d and **e** f")).toBe("a *b c* d and e f");
+	});
+
+	it("pairs code spans by their runs of backticks, and shows an unpaired run as it is", () => {
+		expect(plainText("`` a ` b `` and `**not bold**`, then ` lone")).toBe(
+			"a ` b and **not bold**, then ` lone",
+		);
+	});
+
+	it("drops a closed comment, and shows one left open", () => {
+		expect(plainText("<!-- hidden --> shown <!-- open")).toBe("shown <!-- open");
+	});
+});
+
 describe("anchorProblem", () => {
 	it("takes a quote of bold or linked words, as they read", () => {
 		expect(
@@ -110,6 +126,35 @@ describe("anchorProblem", () => {
 		);
 	});
 
+	it("refuses a spot naming a region other than the smallest holding it, or one that doesn't hold it", () => {
+		const card: Block = {
+			type: "image",
+			uploadId: "u4hx7c2m",
+			width: 1000,
+			height: 1000,
+			regions: [
+				{ id: "card", label: "Pricing card", x: 0, y: 0, width: 600, height: 600 },
+				{ id: "cta", label: "Pricing card › CTA", x: 100, y: 100, width: 200, height: 200 },
+			],
+		};
+		const inCta = { x: 0.15, y: 0.15 };
+		expect(anchorProblem(card, { block: 1, point: inCta, region: "cta" })).toBeNull();
+		expect(anchorProblem(card, { block: 1, point: inCta, region: "card" })).toBe(
+			'The spot is in region "cta" of block 1, the smallest that holds it, not "card".',
+		);
+		expect(anchorProblem(card, { block: 1, point: { x: 0.5, y: 0.5 }, region: "cta" })).toBe(
+			'The spot is in region "card" of block 1, the smallest that holds it, not "cta".',
+		);
+		expect(anchorProblem(card, { block: 1, point: { x: 0.9, y: 0.9 }, region: "cta" })).toBe(
+			'The spot isn\'t in region "cta" of block 1.',
+		);
+		// Without the width and height its regions are measured in, a spot can't be placed in one.
+		const { width: _, height: __, ...unmeasured } = card;
+		expect(
+			anchorProblem(unmeasured, { block: 1, point: { x: 0.9, y: 0.9 }, region: "cta" }),
+		).toBeNull();
+	});
+
 	it("refuses a spot outside the image", () => {
 		const image: Block = { type: "image", uploadId: "u4hx7c2m" };
 		expect(anchorProblem(image, { block: 1, point: { x: 0.32, y: 0.6 } })).toBeNull();
@@ -151,4 +196,53 @@ describe("anchorProblem", () => {
 			),
 		).toBe("A note is on a quote, lines, a region or a spot: one of them.");
 	});
+});
+
+/**
+ * A block may be as large as an ask: 256 KiB. Reading one is linear in its length, whatever an agent
+ * puts in it, so a note on a pathological block costs what one on prose does. Prose of 64 KiB takes
+ * about a millisecond; 200 ms over 256 KiB leaves room for a slow machine and still fails a pass that
+ * is quadratic, which took 3.3 s over 125 KiB of unclosed emphasis.
+ */
+describe("reading a block as large as an ask", () => {
+	const LARGEST = 256 * 1024;
+	const filled = (pattern: string) => pattern.repeat(Math.floor(LARGEST / pattern.length));
+	const timed = (work: () => unknown) => {
+		const start = performance.now();
+		work();
+		return performance.now() - start;
+	};
+
+	it.each([
+		"**a ",
+		"*a ",
+		"__a ",
+		"_a ",
+		"~~a ",
+		"`a ``",
+		"[a](",
+		"![a](",
+		"[a\n",
+		"<!--a",
+		"<br a",
+		"<http:a",
+		"&aaaa",
+		"| ",
+		"```a\n",
+	])(
+		"takes under 200 ms for %j over and over",
+		(pattern) => {
+			const text = filled(pattern);
+			expect(timed(() => plainText(text))).toBeLessThan(200);
+		},
+		60_000,
+	);
+
+	it("checks a quote against it under 200 ms", () => {
+		const block = markdown(`${filled("**a ")}the end`);
+		const elapsed = timed(() =>
+			expect(anchorProblem(block, { block: 1, quote: "a the end" })).toBeNull(),
+		);
+		expect(elapsed).toBeLessThan(200);
+	}, 60_000);
 });

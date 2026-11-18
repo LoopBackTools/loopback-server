@@ -14,6 +14,10 @@ import type {
 // taken as a reader decodes them, so a block from a newer revision (an `unknown` one) is let through
 // rather than refused: only the server, which holds the exact shapes, has the last word.
 
+// Everything here reads text an agent sent, up to an ask's 256 KiB, on the space that holds it. Each
+// pass is linear in the text's length: a regular expression never scans ahead for a closing mark it
+// may not find, from every opening one, and pairing marks is done by hand, in one pass.
+
 /**
  * Text held aside while markup is stripped around it, and put back after: code, and escapes. Each is
  * held as its number between two private-use characters, which no markup matches.
@@ -31,7 +35,7 @@ const ENTITIES: Readonly<Record<string, string>> = {
 
 /** HTML's character references, as a page shows them. */
 const decodeEntities = (text: string): string =>
-	text.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (whole, name: string) => {
+	text.replace(/&(#x[0-9a-f]{1,8}|#\d{1,8}|[a-z]{1,32});/gi, (whole, name: string) => {
 		if (name.startsWith("#")) {
 			const code =
 				name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
@@ -45,59 +49,178 @@ const decodeEntities = (text: string): string =>
 /** Runs of whitespace as one space, the ends trimmed, in one normal form. */
 const collapse = (text: string): string => text.normalize("NFC").replace(/\s+/g, " ").trim();
 
-/** Emphasis, strong and strikethrough, with their delimiters dropped, nested ones included. */
-const unemphasise = (text: string): string => {
-	let before: string;
-	let after = text;
-	do {
-		before = after;
-		after = after
-			.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, "$1")
-			.replace(/(?<![\p{L}\p{N}_])__(?=\S)([\s\S]*?\S)__(?![\p{L}\p{N}_])/gu, "$1")
-			.replace(/~~(?=\S)([\s\S]*?\S)~~/g, "$1")
-			.replace(/\*(?=\S)([\s\S]*?\S)\*/g, "$1")
-			.replace(/(?<![\p{L}\p{N}_])_(?=\S)([\s\S]*?\S)_(?![\p{L}\p{N}_])/gu, "$1");
-	} while (after !== before);
-	return after;
+const SPACE = /\s/;
+const PUNCTUATION = /[\p{P}\p{S}]/u;
+
+/** Whether a character beside a run of marks is space: the start and end of the text count as space. */
+const isSpace = (char: string | undefined): boolean => char === undefined || SPACE.test(char);
+
+const isPunctuation = (char: string | undefined): boolean =>
+	char !== undefined && PUNCTUATION.test(char);
+
+/** A run of one emphasis mark, and how much of it is still unpaired. */
+interface Run {
+	readonly start: number;
+	readonly end: number;
+	/** Marks still unpaired, counted from the end of an opening run or the start of a closing one. */
+	remaining: number;
+	/** Marks a closing run has paired, from its start. */
+	paired: number;
+}
+
+/**
+ * One paragraph with its emphasis, strong and strikethrough marks dropped, paired as CommonMark and
+ * GFM pair them: a run of `*`, `_` or `~` opens or closes by what flanks it, `_` never inside a word,
+ * and a closing run takes the nearest open run of its mark. Two tildes pair with two, one with one.
+ * Unpaired marks stay, as they show. Each run is opened and closed at most once, so this is linear.
+ */
+const unemphasiseParagraph = (text: string): string => {
+	const dropped = new Uint8Array(text.length);
+	const open = new Map<string, Run[]>();
+	let index = 0;
+	while (index < text.length) {
+		const mark = text[index];
+		if (mark !== "*" && mark !== "_" && mark !== "~") {
+			index++;
+			continue;
+		}
+		let end = index + 1;
+		while (text[end] === mark) end++;
+		const before = text[index - 1];
+		const after = text[end];
+		const left =
+			!isSpace(after) && (!isPunctuation(after) || isSpace(before) || isPunctuation(before));
+		const right =
+			!isSpace(before) && (!isPunctuation(before) || isSpace(after) || isPunctuation(after));
+		const opens = mark === "_" ? left && (!right || isPunctuation(before)) : left;
+		const closes = mark === "_" ? right && (!left || isPunctuation(after)) : right;
+		const length = end - index;
+		const run: Run = { start: index, end, remaining: length, paired: 0 };
+		index = end;
+		// Strikethrough is one or two tildes, paired with as many; a longer run shows as it is.
+		if (mark === "~" && length > 2) continue;
+		const key = mark === "~" ? `~${length}` : mark;
+		const stack = open.get(key) ?? [];
+		open.set(key, stack);
+		for (let opener = closes ? stack.at(-1) : undefined; opener !== undefined;) {
+			const take = mark === "~" ? length : run.remaining >= 2 && opener.remaining >= 2 ? 2 : 1;
+			dropped.fill(1, opener.start + opener.remaining - take, opener.start + opener.remaining);
+			dropped.fill(1, run.start + run.paired, run.start + run.paired + take);
+			opener.remaining -= take;
+			run.remaining -= take;
+			run.paired += take;
+			if (opener.remaining === 0) stack.pop();
+			opener = run.remaining > 0 ? stack.at(-1) : undefined;
+		}
+		if (opens && run.remaining > 0 && run.paired === 0) stack.push(run);
+	}
+	let kept = "";
+	let from = 0;
+	for (let at = 0; at <= text.length; at++) {
+		if (at === text.length || dropped[at] === 1) {
+			kept += text.slice(from, at);
+			from = at + 1;
+		}
+	}
+	return kept;
+};
+
+/** Emphasis dropped paragraph by paragraph: marks never pair across a blank line. */
+const unemphasise = (text: string): string =>
+	text
+		.split(/(\n[ \t]*\n)/)
+		.map(unemphasiseParagraph)
+		.join("");
+
+/**
+ * Code spans held aside, as CommonMark finds them: a run of backticks, up to the next run of as
+ * many. A run with no such run after it shows as it is. Each run's partner is found by walking the
+ * runs once, from the end.
+ */
+const holdCodeSpans = (text: string, hold: (code: string) => string): string => {
+	const runs = Array.from(text.matchAll(/`+/g), (match) => ({
+		start: match.index,
+		end: match.index + match[0].length,
+	}));
+	const partner = Array.from({ length: runs.length }, () => -1);
+	const nextOfLength = new Map<number, number>();
+	for (let index = runs.length - 1; index >= 0; index--) {
+		const run = runs[index];
+		if (run === undefined) continue;
+		const length = run.end - run.start;
+		partner[index] = nextOfLength.get(length) ?? -1;
+		nextOfLength.set(length, index);
+	}
+	let shown = "";
+	let from = 0;
+	for (let index = 0; index < runs.length;) {
+		const opening = runs[index];
+		const closing = runs[partner[index] ?? -1];
+		if (opening === undefined || closing === undefined) {
+			index++;
+			continue;
+		}
+		const code = text.slice(opening.end, closing.start);
+		const padded =
+			code.length > 1 && code.startsWith(" ") && code.endsWith(" ") && code.trim() !== "";
+		shown += text.slice(from, opening.start) + hold(padded ? code.slice(1, -1) : code);
+		from = closing.end;
+		index = (partner[index] ?? index) + 1;
+	}
+	return shown + text.slice(from);
+};
+
+/** HTML comments dropped. One left open hides nothing: it shows as it is. */
+const dropComments = (text: string): string => {
+	let shown = "";
+	let from = 0;
+	for (;;) {
+		const opening = text.indexOf("<!--", from);
+		if (opening === -1) break;
+		const closing = text.indexOf("-->", opening + 4);
+		if (closing === -1) break;
+		shown += text.slice(from, opening);
+		from = closing + 3;
+	}
+	return shown + text.slice(from);
 };
 
 /**
  * Markdown as a reader sees it once it is rendered, for matching what they select against it: links
  * and images as their text, code without its backticks, no emphasis, heading, quote or list marks,
- * escapes and entities as what they show, and whitespace collapsed.
+ * escapes and entities as what they show, and whitespace collapsed. A link's text and destination
+ * hold no brackets or parentheses of their own here, so each is bounded by the next one.
  */
 export const plainText = (markdown: string): string => {
 	const held: string[] = [];
 	const hold = (text: string) => `\uE000${held.push(text) - 1}\uE001`;
+	// Fenced code shows as it is written: nothing in it is markup. One left open runs to the end.
 	let text = markdown
 		.replace(/\r\n?/g, "\n")
-		// Fenced code shows as it is written, and inline code too: nothing in either is markup.
 		.replace(
 			/^ {0,3}(`{3,}|~{3,})[^\n]*\n([\s\S]*?)(?:\n {0,3}\1[`~]*[ \t]*$|$(?![\s\S]))/gm,
 			(_, _fence, code: string) => hold(code),
-		)
-		.replace(/(`+)(?!`)([\s\S]*?[^`])\1(?!`)/g, (_, _ticks, code: string) =>
-			hold(/^ [\s\S]* $/.test(code) && code.trim() !== "" ? code.slice(1, -1) : code),
-		)
+		);
+	text = dropComments(holdCodeSpans(text, hold))
 		// A backslash before punctuation shows the punctuation alone.
 		.replace(/\\([!-/:-@[-`{-~])/g, (_, escaped: string) => hold(escaped))
-		.replace(/<!--[\s\S]*?-->/g, "")
-		.replace(/<((?:https?|mailto):[^>\s]+)>/gi, (_, url: string) => hold(url))
+		.replace(/<((?:https?|mailto):[^<>\s]+)>/gi, (_, url: string) => hold(url))
 		// Tags that break a line show as a space between what they part; any other shows nothing.
-		.replace(/<\/?(?:br|p|div|li|ul|ol|tr|td|th|table|h[1-6]|hr|blockquote|pre)\b[^>]*>/gi, " ")
-		.replace(/<\/?[a-z][a-z0-9-]*(?:\s[^>]*)?\/?>/gi, "")
-		.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-		.replace(/!\[([^\]]*)\]\[[^\]]*\]/g, "$1")
-		.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-		.replace(/\[([^\]]+)\]\[[^\]]*\]/g, "$1")
-		.replace(/^ {0,3}\[[^\]]+\]:\s*\S.*$/gm, "")
+		.replace(/<\/?(?:br|p|div|li|ul|ol|tr|td|th|table|h[1-6]|hr|blockquote|pre)\b[^<>]*>/gi, " ")
+		.replace(/<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/gi, "")
+		.replace(/!\[([^[\]]*)\]\([^()]*\)/g, "$1")
+		.replace(/!\[([^[\]]*)\]\[[^[\]]*\]/g, "$1")
+		.replace(/\[([^[\]]+)\]\([^()]*\)/g, "$1")
+		.replace(/\[([^[\]]+)\]\[[^[\]]*\]/g, "$1")
+		.replace(/^ {0,3}\[[^[\]\n]+\]:[ \t]*\S.*$/gm, "")
 		.replace(/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/gm, "")
 		.replace(/^ {0,3}(?:=+|-+)[ \t]*$/gm, "")
 		.replace(/^ {0,3}#{1,6}(?:[ \t]+|$)/gm, "")
 		.replace(/^(?:[ \t]*>[ \t]?)+/gm, "")
 		.replace(/^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?/gm, "")
 		.replace(/^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)+\|?[ \t]*$/gm, "")
-		.replace(/^[ \t]*\|(.*?)\|?[ \t]*$/gm, (_, cells: string) => cells.replaceAll("|", " "));
+		// A table's cells show apart: its pipes, a closing one too, as spaces.
+		.replace(/^[ \t]*\|(.*)$/gm, (_, cells: string) => cells.replaceAll("|", " "));
 	text = decodeEntities(unemphasise(text));
 	// Held text can hold what looked like a held mark, so it is put back last, in one pass.
 	return collapse(text.replace(HELD, (_, index: string) => held[Number(index)] ?? ""));
@@ -105,14 +228,6 @@ export const plainText = (markdown: string): string => {
 
 /** Text without the marks that differ most between one renderer and another, for a looser match. */
 const loose = (text: string): string => collapse(text.replace(/[*_~`|\\]/g, ""));
-
-/** Whether a quote appears in any of these texts, as shown. */
-const quotes = (texts: readonly string[], quote: string): boolean => {
-	const exact = collapse(quote);
-	if (exact === "") return false;
-	const near = loose(quote);
-	return texts.some((text) => collapse(text).includes(exact) || loose(text).includes(near));
-};
 
 /** The text a block shows, in each form a quote of it may be matched against. */
 const shownText = (block: Block): string[] => {
@@ -131,6 +246,29 @@ const shownText = (block: Block): string[] => {
 		default:
 			return [];
 	}
+};
+
+/**
+ * What each block shows, in the forms a quote is matched against, worked out once for each block, so
+ * a verdict with many notes on one large block reads it once. Blocks are messages, never changed in
+ * place, so a block is its own key.
+ */
+const shownForms = new WeakMap<
+	Block,
+	readonly { readonly exact: string; readonly near: string }[]
+>();
+
+/** Whether a quote appears in what a block shows. */
+const quotes = (block: Block, quote: string): boolean => {
+	const exact = collapse(quote);
+	if (exact === "") return false;
+	const near = loose(quote);
+	let forms = shownForms.get(block);
+	if (forms === undefined) {
+		forms = shownText(block).map((text) => ({ exact: collapse(text), near: loose(text) }));
+		shownForms.set(block, forms);
+	}
+	return forms.some((form) => form.exact.includes(exact) || form.near.includes(near));
 };
 
 /** The lines of code, the closing newline starting none. */
@@ -288,12 +426,27 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 		if (!fraction(point.x) || !fraction(point.y)) {
 			return "A spot is a fraction of the width and of the height, each from 0 to 1.";
 		}
+		// A spot that names its region names the smallest that holds it, as the agent acts on that
+		// region's id. Only an image that gives the width and height its regions are measured in can
+		// place a spot in one.
+		if (
+			block.type === "image" &&
+			region !== undefined &&
+			block.width !== undefined &&
+			block.height !== undefined
+		) {
+			const holding = regionAt(block, point);
+			if (holding === undefined) return `The spot isn't in region "${region}" of block ${number}.`;
+			if (holding.id !== region) {
+				return `The spot is in region "${holding.id}" of block ${number}, the smallest that holds it, not "${region}".`;
+			}
+		}
 	}
 	if (time !== undefined) {
 		if (block.type !== "video") return `A time is for a video, and block ${number} is ${kind}.`;
 		if (!Number.isFinite(time) || time < 0) return "A time is seconds into the video, from 0.";
 	}
-	if (quote !== undefined && !quotes(shownText(block), quote)) {
+	if (quote !== undefined && !quotes(block, quote)) {
 		return `The quote isn't in block ${number}.`;
 	}
 	return null;

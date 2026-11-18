@@ -5,6 +5,7 @@ import {
 	type NewNote,
 	type NoteMove,
 	type NoteReply,
+	verdictProblem,
 } from "../src/index.ts";
 
 /**
@@ -136,4 +137,20 @@ describe("foldNotes", () => {
 		];
 		expect(foldNotes(thread)).toEqual({ notes: [], owed: [], open: [] });
 	});
+});
+
+describe("verdictProblem", () => {
+	it("checks a verdict of many quoted notes on a block as large as an ask under 200 ms", () => {
+		// 256 KiB of unclosed emphasis, read once for every note on it, not once per note.
+		const block = { type: "markdown", text: `${"**a ".repeat(65_000)}the end` } as const;
+		const notes: NewNote[] = Array.from({ length: 100 }, (_, index) => ({
+			on: { block: 1, quote: index % 2 === 0 ? "a a a" : "a the end" },
+			text: "this",
+		}));
+		const start = performance.now();
+		expect(
+			verdictProblem([block], foldNotes([]), { outcome: "changes_requested", version: 1, notes }),
+		).toBeNull();
+		expect(performance.now() - start).toBeLessThan(200);
+	}, 60_000);
 });

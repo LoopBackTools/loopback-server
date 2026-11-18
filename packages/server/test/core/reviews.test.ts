@@ -423,6 +423,54 @@ describe("the person's reply on a review", () => {
 		}
 	});
 
+	it("refuses a spot naming a region other than the smallest holding it, as the agent would act on it", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const shot = await uploaded(caller, "image/png");
+		const { askId } = await reviewed(
+			{
+				title: "Pricing card",
+				content: [
+					{
+						type: "image",
+						uploadId: shot,
+						width: 1000,
+						height: 1000,
+						regions: [
+							{ id: "card", label: "Pricing card", x: 0, y: 0, width: 1000, height: 1000 },
+							{ id: "cta", label: "Pricing card › CTA", x: 100, y: 100, width: 200, height: 200 },
+						],
+					},
+				],
+				project: "loopback",
+			},
+			caller,
+		);
+		const on = { block: 1, point: { x: 0.15, y: 0.15 } };
+		expect(
+			await core().Asks_reply(caller, {
+				id: askId,
+				reply: {
+					outcome: "changes_requested",
+					version: 1,
+					notes: [{ on: { ...on, region: "card" }, text: "too orange" }],
+				},
+			}),
+		).toEqual({
+			status: 422,
+			body: {
+				code: "reply.invalid",
+				message: 'The spot is in region "cta" of block 1, the smallest that holds it, not "card".',
+			},
+		});
+		expect(
+			await reply(caller, askId, {
+				outcome: "changes_requested",
+				version: 1,
+				notes: [{ on: { ...on, region: "cta" }, text: "too orange" }],
+			}),
+		).toMatchObject({ status: "awaiting_agent" });
+	});
+
 	it("refuses a request for changes that says nothing, and a reply on a note it doesn't have", async () => {
 		const { caller, askId } = await reviewed(tagline);
 		expect(
