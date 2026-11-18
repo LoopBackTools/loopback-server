@@ -17,6 +17,7 @@ import {
 	people,
 	register,
 	reply,
+	search,
 	takeReply,
 } from "./operations.ts";
 
@@ -42,7 +43,7 @@ export const askOperations = {
 	issueTicket,
 };
 
-/** What a person's store serves: everything an agent does, and its uploads. */
+/** What a person's store serves: everything an agent does, the search of its asks, and its uploads. */
 export const personOperations = {
 	...askOperations,
 	open,
@@ -56,6 +57,7 @@ export const personOperations = {
 	createUpload,
 	claimUpload,
 	completeUpload,
+	search,
 };
 
 /**

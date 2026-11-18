@@ -139,9 +139,16 @@ export interface InboxOperations {
 		input: { readonly feed: Feed },
 	): Promise<Answer<201, EventTicket>>;
 	Snapshots_read(caller: Caller, input: Record<string, never>): Promise<Answer<200, Snapshot>>;
+	/**
+	 * With words to look for, or a project, the caller's own asks, found as `AskSearch` finds them, a
+	 * page of `limit` at most (20 when not given): the same search as an agent's `searchAsks`.
+	 * Otherwise a page of the inbox's closed asks, or with `open` its open ones, the caller's and the
+	 * workspace's merged, from the cursor `before` (50 when `limit` is not given). Each ask carries the
+	 * caller's own marks. A `before` this API did not write is refused with 422.
+	 */
 	Asks_list(
 		caller: Caller,
-		input: { readonly before?: string; readonly open?: boolean; readonly limit?: number },
+		input: AskSearch & { readonly before?: string; readonly limit?: number },
 	): Promise<Answer<200, AskPage> | Refusal<422>>;
 	/**
 	 * `owner` is the person whose store holds the ask, as the ask names it: the caller's own reaches
@@ -243,6 +250,35 @@ export const operationsOf = (core: InboxOperations): InboxOperations => ({
 	Files_read: (caller, input) => core.Files_read(caller, input),
 	Uploads_store: (caller, input) => core.Uploads_store(caller, input),
 });
+
+/**
+ * What a search of a space's asks looks for, each part optional. `query` is words, each matched as a
+ * word, never read as FTS5 syntax, in what each ask shows and every turn of its thread: an open ask's
+ * turns are found from its close on. The best matches come first, ranked by bm25, a tie newest first.
+ * With no words, the newest come first, by when each last changed: a closed ask, when it closed.
+ */
+export interface AskSearch {
+	readonly query?: string;
+	readonly project?: string;
+	/** Only open asks (`true`), or only closed ones (`false`). */
+	readonly open?: boolean;
+}
+
+/** What an agent's search found: the asks, as `AskSearch` orders them, and one line for each. */
+export interface Found {
+	readonly asks: readonly Ask[];
+	readonly message: string;
+}
+
+/** One ask an agent read in full, and the whole of it in words; or none its space holds. */
+export type AskRead =
+	| { readonly outcome: "read"; readonly ask: Ask; readonly message: string }
+	| {
+			readonly outcome: "refused";
+			readonly status: 404;
+			readonly code: "not_found";
+			readonly message: string;
+	  };
 
 /**
  * A reply as the agent receives it: the contract's reply, and what it means in words. The reply is
@@ -384,6 +420,13 @@ export interface AgentOperations {
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait): Promise<AskOutcome>;
 	/** Closes an ask the agent opened, `done` at once; a task or call following it hears it closed. */
 	closeAsk(caller: Caller, input: CloseAskInput): Promise<AskOutcome>;
+	/**
+	 * Finds asks in the caller's space, `limit` at most (10 when not given), as no one in particular
+	 * reads them: an agent's search, the same as the inbox's `Asks_list`.
+	 */
+	searchAsks(caller: Caller, input: AskSearch & { readonly limit?: number }): Promise<Found>;
+	/** One ask in the caller's space, in full, as no one in particular reads it. */
+	readAsk(caller: Caller, input: { readonly askId: string }): Promise<AskRead>;
 	/** One poll of a task, `null` for a task the caller's space does not hold. */
 	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals): Promise<TaskView | null>;
 	/** Stops following a task, leaving its ask open; `null` for a task the space does not hold. */

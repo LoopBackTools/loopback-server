@@ -393,7 +393,7 @@ describe("the task tools", () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
-		expect(tools).toHaveLength(8);
+		expect(tools).toHaveLength(10);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
 		for (const tool of tasked) expect(tool.outputSchema, tool.name).toBeUndefined();

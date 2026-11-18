@@ -315,6 +315,8 @@ const callAgain = (question: string, askId: string) =>
 const OTHER_TOOLS = [
 	["update_ask", { askId: "missing", message: "Hello?" }],
 	["close_ask", { askId: "missing", reason: "Stale." }],
+	["search_asks", { query: "anything" }],
+	["read_ask", { askId: "missing" }],
 	["open_inbox", {}],
 	["create_upload", { contentType: "image/png" }],
 ] as const;
@@ -333,6 +335,8 @@ const OTHER_ROUTES: readonly (readonly [string, RequestInit])[] = [
 	["/files/missing", {}],
 	["/agent/moves", json({ askId: "missing", message: "Hello?" }, "PUT")],
 	["/agent/closes", json({ askId: "missing", reason: "Stale." }, "PUT")],
+	["/agent/asks?query=anything", {}],
+	["/agent/asks/missing", {}],
 	["/agent/inbox", {}],
 	["/agent/uploads", json({ contentType: "image/png" })],
 ];
@@ -509,7 +513,7 @@ describe('a refusal of "new asks"', () => {
 		expect(listed.tools).toEqual(expected.tools);
 	});
 
-	it("lets update_ask, close_ask and create_upload through to the core, a review's next round among them", async () => {
+	it("lets update_ask, close_ask, create_upload, search_asks and read_ask through to the core, a review's next round among them", async () => {
 		const { edge, calls } = refusing(NEW_ASKS);
 
 		// A question the person asked something back on, before the wall.
@@ -555,7 +559,15 @@ describe('a refusal of "new asks"', () => {
 			`Closed question "Close me past the wall?" (${stale}).`,
 		);
 
-		expect(calls).toEqual(expect.arrayContaining(["updateAsk", "closeAsk", "createUpload"]));
+		// What the person already said, and one ask in full, are read past the wall too.
+		const found = await callTool("search_asks", { query: "close me past the wall" }, { edge });
+		expect(textOf(found.result ?? {})).toContain(`${stale} · question · edge-test · `);
+		const read = await callTool("read_ask", { askId: stale }, { edge });
+		expect(textOf(read.result ?? {})).toContain(`question "Close me past the wall?" (${stale})`);
+
+		expect(calls).toEqual(
+			expect.arrayContaining(["updateAsk", "closeAsk", "createUpload", "searchAsks", "readAsk"]),
+		);
 	});
 
 	it("passes a 2025-era client's cancel of a call on to the core, as a call that rejoined its ask waits", async () => {

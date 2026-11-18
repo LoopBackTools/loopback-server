@@ -21,7 +21,10 @@ export interface LoopbackPromiseClient {
 	readonly snapshot: () => Promise<Snapshot>;
 	/** One ask, addressed to its owner as `LoopbackApi.ask` is. */
 	readonly ask: (id: string, owner?: string) => Promise<Ask>;
-	readonly history: (page?: {
+	/** The inbox's lists, and its search, a page at a time: see `LoopbackApi`. */
+	readonly list: (page?: {
+		readonly query?: string;
+		readonly project?: string;
 		readonly open?: boolean;
 		readonly before?: string;
 		readonly limit?: number;
@@ -93,7 +96,7 @@ export const createLoopbackClient = (config: LoopbackConfig): LoopbackPromiseCli
 		whoami: () => settle(api.whoami),
 		snapshot: () => settle(api.snapshot),
 		ask: (id, owner) => settle(api.ask(id, owner)),
-		history: (page) => settle(api.history(page)),
+		list: (page) => settle(api.list(page)),
 		reply: (id, reply, owner) => settle(api.reply(id, reply, owner)),
 		snooze: (id, until, owner) => settle(api.snooze(id, until, owner)),
 		wake: (id, owner) => settle(api.wake(id, owner)),

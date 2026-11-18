@@ -120,6 +120,8 @@ export const HANDLERS = {
 	send_update: async (call, input) => AGENT_OPERATIONS.send_update(agentOf(call), input),
 	update_ask: async (call, input) => AGENT_OPERATIONS.update_ask(agentOf(call), input),
 	close_ask: async (call, input) => AGENT_OPERATIONS.close_ask(agentOf(call), input),
+	search_asks: async (call, input) => AGENT_OPERATIONS.search_asks(agentOf(call), input),
+	read_ask: async (call, input) => AGENT_OPERATIONS.read_ask(agentOf(call), input),
 	open_inbox: async (call, input) => AGENT_OPERATIONS.open_inbox(agentOf(call), input),
 	create_upload: async (call, input) => AGENT_OPERATIONS.create_upload(agentOf(call), input),
 } satisfies Operations<EdgeCall>;

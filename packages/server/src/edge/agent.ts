@@ -242,6 +242,32 @@ export const AGENT_OPERATIONS = {
 		),
 	close_ask: (agent, input) =>
 		attempt(agent, async (core) => closing(agent, await core.closeAsk(agent.caller, input))),
+	// A search and a read open nothing, so no refusal of new asks stops them.
+	search_asks: (agent, input) =>
+		attempt(agent, async (core) => {
+			const found = await core.searchAsks(agent.caller, input);
+			return agent.surface === "mcp"
+				? ({ status: 200, contentType: "text/plain", body: found.message } as const)
+				: ({
+						status: 200,
+						contentType: "application/json",
+						body: { asks: [...found.asks], message: found.message },
+					} as const);
+		}),
+	read_ask: (agent, input) =>
+		attempt(agent, async (core) => {
+			const read = await core.readAsk(agent.caller, input);
+			if (read.outcome === "refused") {
+				return { status: 404, body: { code: read.code, message: read.message } } as const;
+			}
+			return agent.surface === "mcp"
+				? ({ status: 200, contentType: "text/plain", body: read.message } as const)
+				: ({
+						status: 200,
+						contentType: "application/json",
+						body: { ask: read.ask, message: read.message },
+					} as const);
+		}),
 	// An agent's asks are its person's, so a link to one names them as its owner.
 	open_inbox: (agent, input) => {
 		const link = {

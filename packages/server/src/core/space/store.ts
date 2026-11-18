@@ -16,9 +16,10 @@ import {
 import * as Contract from "@loopbacktools/contract/schema";
 import { Context, Effect, Layer, Option, Result, type Schema } from "effect";
 import { SqlClient } from "effect/sql";
-import type { AskRecord, EntryRecord, Marks } from "../domain/ask.ts";
+import { type AskRecord, type EntryRecord, type Marks, toAsk } from "../domain/ask.ts";
 import { newId } from "../domain/ids.ts";
 import type { List, Paged } from "../domain/pages.ts";
+import { ftsQuery, indexedText } from "../domain/search.ts";
 import { read } from "./read.ts";
 
 const { REVISION } = Contract;
@@ -238,6 +239,34 @@ export interface Revision {
 	readonly blocking: string | null;
 }
 
+/** A page of asks, and where the next one starts, if one does. */
+export interface RecordPage {
+	readonly records: AskRecord[];
+	readonly nextBefore: string | null;
+}
+
+/**
+ * What a search of the asks looks for (`AskSearch` in the core's RPC), at most `limit` of them, and
+ * only those that last changed before `before`, when given.
+ */
+export interface SearchRequest {
+	readonly query?: string | undefined;
+	readonly project?: string | undefined;
+	readonly open?: boolean | undefined;
+	readonly limit: number;
+	readonly before?: string | undefined;
+}
+
+/** When an ask last changed: when it closed, for a closed ask. Asks without words are listed by it. */
+const changedAt = (row: Pick<AskRow, "closedAt" | "updatedAt">): string =>
+	row.closedAt ?? row.updatedAt;
+
+/** How two ISO 8601 times sort: before (-1), the same (0), or after (1). */
+const later = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** How many asks the index is written for at once, when a space indexes every ask it holds. */
+const INDEX_PAGE = 200;
+
 /**
  * Persistence for asks and their threads. Storage failing is a defect, not an error to handle.
  *
@@ -331,6 +360,23 @@ export class AskStore extends Context.Service<
 			limit: number,
 			unarchivedBy?: string,
 		) => Effect.Effect<Paged<AskRecord>>;
+		/**
+		 * Asks found by a search: by words, the best matches first, ranked by bm25 with a tie broken
+		 * newest first, in one page; without words, the newest first, by when each last changed, with
+		 * where the next page starts. Words are never read as FTS5 syntax (`ftsQuery`).
+		 */
+		readonly search: (request: SearchRequest) => Effect.Effect<RecordPage>;
+		/**
+		 * Writes the ask's row of the search index, keyed by the ask's rowid, from what it shows and
+		 * every turn of its thread, as this code reads them, replacing the row it had. The index is
+		 * contentless, so the row keeps no text, only what finds it.
+		 */
+		readonly index: (id: string) => Effect.Effect<void>;
+		/**
+		 * Writes the index's row of every ask this code can read, a page at a time: what a space kept
+		 * before search, indexed. Running it again writes the same rows.
+		 */
+		readonly indexEvery: Effect.Effect<void>;
 		/** Records that an agent stopped following the reply to its turn `afterSeq`. */
 		readonly cancelTask: (askId: string, afterSeq: number, at: string) => Effect.Effect<void>;
 		readonly taskCancelledAt: (
@@ -402,13 +448,70 @@ export class AskStore extends Context.Service<
 			const first = <A>(effect: Effect.Effect<A[]>) =>
 				Effect.map(effect, (rows) => Option.fromNullishOr(rows[0]));
 
-			return AskStore.of({
-				find: (id) =>
-					first(
-						asks(
-							sql<AskRow>`SELECT ${columns} FROM asks WHERE id = ${id} AND revision <= ${REVISION}`,
-						),
+			const find = (id: string) =>
+				first(
+					asks(
+						sql<AskRow>`SELECT ${columns} FROM asks WHERE id = ${id} AND revision <= ${REVISION}`,
 					),
+				);
+
+			// An operation must see its whole thread, so one it can't read is a defect.
+			const thread = Effect.fnUntraced(function* (id: string) {
+				const rows = yield* sql<EntryRow>`
+					SELECT ${entryColumns} FROM ${entryRows}
+					WHERE entries.ask_id = ${id} ORDER BY entries.seq
+				`.pipe(Effect.orDie);
+				const [ask] = upgradesWithThread(rows[0]?.askKind) ? yield* askRows([id]) : [];
+				const entries = threadOf(rows, ask);
+				if (Result.isSuccess(entries)) return entries.success;
+				return yield* Effect.die(
+					new Error(`The thread of ask ${id} can't be read: ${entries.failure}.`),
+				);
+			});
+
+			const threads = Effect.fnUntraced(function* (ids: readonly string[]) {
+				const rows = byAsk(yield* entriesOn(ids));
+				const whole = [...rows].flatMap(([id, entries]) =>
+					upgradesWithThread(entries[0]?.askKind) ? [id] : [],
+				);
+				const asksRead = new Map((yield* askRows(whole)).map((row) => [row.id, row]));
+				const byId = new Map<string, EntryRecord[]>();
+				for (const id of ids) {
+					const each = threadOf(rows.get(id) ?? [], asksRead.get(id));
+					if (Result.isSuccess(each)) byId.set(id, each.success);
+					else
+						yield* Effect.logError(
+							`Ask ${id} can't be read, so it is left out: its thread can't, as ${each.failure}.`,
+						);
+				}
+				return byId;
+			});
+
+			/**
+			 * Writes the ask's row of the index from what it shows and its thread. `INSERT OR REPLACE`,
+			 * which a contentless-delete table takes, replaces the row it had: a plain `INSERT` of a rowid
+			 * it holds would keep both rows' words.
+			 */
+			const writeIndex = (record: AskRecord, entries: readonly EntryRecord[]) =>
+				sql`
+					INSERT OR REPLACE INTO ask_text (rowid, text)
+					SELECT rowid, ${indexedText(toAsk(record, entries, false, undefined))} FROM asks WHERE id = ${record.id}
+				`.pipe(Effect.asVoid, Effect.orDie);
+
+			/** Where a search narrows its asks to a project, when it names one. */
+			const inProject = (project: string | undefined) =>
+				project === undefined ? sql.literal("1") : sql`asks.project = ${project}`;
+
+			/** The records among `rows` this code can read, open or closed as the search asked. */
+			const matching = (rows: ReadonlyArray<AskRow>, open: boolean | undefined) =>
+				Effect.map(readable(rows), (records) =>
+					open === undefined
+						? records
+						: records.filter((record) => (record.status !== "closed") === open),
+				);
+
+			return AskStore.of({
+				find,
 
 				findRetry: (key, since) =>
 					first(
@@ -500,37 +603,9 @@ export class AskStore extends Context.Service<
 					Effect.orDie,
 				),
 
-				// An operation must see its whole thread, so one it can't read is a defect.
-				thread: Effect.fnUntraced(function* (id) {
-					const rows = yield* sql<EntryRow>`
-						SELECT ${entryColumns} FROM ${entryRows}
-						WHERE entries.ask_id = ${id} ORDER BY entries.seq
-					`.pipe(Effect.orDie);
-					const [ask] = upgradesWithThread(rows[0]?.askKind) ? yield* askRows([id]) : [];
-					const thread = threadOf(rows, ask);
-					if (Result.isSuccess(thread)) return thread.success;
-					return yield* Effect.die(
-						new Error(`The thread of ask ${id} can't be read: ${thread.failure}.`),
-					);
-				}),
+				thread,
 
-				threads: Effect.fnUntraced(function* (ids) {
-					const rows = byAsk(yield* entriesOn(ids));
-					const whole = [...rows].flatMap(([id, entries]) =>
-						upgradesWithThread(entries[0]?.askKind) ? [id] : [],
-					);
-					const asksRead = new Map((yield* askRows(whole)).map((row) => [row.id, row]));
-					const threads = new Map<string, EntryRecord[]>();
-					for (const id of ids) {
-						const thread = threadOf(rows.get(id) ?? [], asksRead.get(id));
-						if (Result.isSuccess(thread)) threads.set(id, thread.success);
-						else
-							yield* Effect.logError(
-								`Ask ${id} can't be read, so it is left out: its thread can't, as ${thread.failure}.`,
-							);
-					}
-					return threads;
-				}),
+				threads,
 
 				move: (askId, turn, status, at, waited, revision) =>
 					Effect.gen(function* () {
@@ -649,6 +724,85 @@ export class AskStore extends Context.Service<
 					};
 					return scan(before);
 				},
+
+				search: Effect.fnUntraced(function* ({ query, project, open, limit, before }) {
+					const words = ftsQuery(query ?? "");
+					if (words !== "") {
+						const status =
+							open === undefined
+								? sql.literal("1")
+								: sql.literal(open ? "asks.status != 'closed'" : "asks.status = 'closed'");
+						const earlier =
+							before === undefined
+								? sql.literal("1")
+								: sql`COALESCE(asks.closed_at, asks.updated_at) < ${before}`;
+						const rows = yield* sql<AskRow>`
+							SELECT ${columns} FROM ask_text JOIN asks ON asks.rowid = ask_text.rowid
+							WHERE ask_text MATCH ${words} AND asks.revision <= ${REVISION}
+								AND ${inProject(project)} AND ${status} AND ${earlier}
+							ORDER BY bm25(ask_text), COALESCE(asks.closed_at, asks.updated_at) DESC
+							LIMIT ${limit}
+						`.pipe(Effect.orDie);
+						return { records: yield* matching(rows, open), nextBefore: null };
+					}
+					// Without words, the closed asks and the open ones are each read newest first from
+					// their own index, one row past the page, and merged here: one sort over both would
+					// read every ask the space holds.
+					const closed =
+						open === true
+							? []
+							: yield* sql<AskRow>`
+									SELECT ${columns} FROM asks
+									WHERE status = 'closed' AND revision <= ${REVISION} AND ${inProject(project)}
+										AND ${before === undefined ? sql.literal("1") : sql`closed_at < ${before}`}
+									ORDER BY closed_at DESC LIMIT ${limit + 1}
+								`.pipe(Effect.orDie);
+					const opened =
+						open === false
+							? []
+							: yield* sql<AskRow>`
+									SELECT ${columns} FROM asks
+									WHERE status != 'closed' AND revision <= ${REVISION} AND ${inProject(project)}
+										AND ${before === undefined ? sql.literal("1") : sql`updated_at < ${before}`}
+									ORDER BY updated_at DESC LIMIT ${limit + 1}
+								`.pipe(Effect.orDie);
+					const newest = [...opened, ...closed].toSorted(
+						(a, b) => later(changedAt(b), changedAt(a)) || later(b.createdAt, a.createdAt),
+					);
+					const page = newest.slice(0, limit);
+					const last = page.at(-1);
+					return {
+						records: yield* matching(page, open),
+						// Counted before any is left out, as a closed page's is.
+						nextBefore: newest.length > limit && last !== undefined ? changedAt(last) : null,
+					};
+				}),
+
+				index: Effect.fnUntraced(function* (id) {
+					const record = yield* find(id);
+					if (Option.isNone(record)) return;
+					yield* writeIndex(record.value, yield* thread(id));
+				}),
+
+				indexEvery: Effect.gen(function* () {
+					let after = 0;
+					for (;;) {
+						const rows = yield* sql<AskRow & { readonly position: number }>`
+							SELECT rowid AS position, ${columns} FROM asks
+							WHERE rowid > ${after} AND revision <= ${REVISION}
+							ORDER BY rowid LIMIT ${INDEX_PAGE}
+						`.pipe(Effect.orDie);
+						const last = rows.at(-1);
+						if (last === undefined) return;
+						after = last.position;
+						const records = yield* readable(rows);
+						const ofEach = yield* threads(records.map((record) => record.id));
+						for (const record of records) {
+							const entries = ofEach.get(record.id);
+							if (entries !== undefined) yield* writeIndex(record, entries);
+						}
+					}
+				}),
 
 				cancelTask: (askId, afterSeq, at) =>
 					sql`

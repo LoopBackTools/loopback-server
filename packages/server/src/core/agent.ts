@@ -8,14 +8,17 @@ import type {
 	UpdateAskInput,
 	UpdateInput,
 } from "@loopbacktools/contract";
-import { Data, Effect, Option } from "effect";
+import { Clock, Data, Effect, Option } from "effect";
 import { type OpenMode, sha256 } from "./domain/ask.ts";
 import type { AskClosed, AskNotFound, ContentInvalid, NotOpened } from "./domain/errors.ts";
 import { POLL_INTERVALS, type PollIntervals, pollEvery } from "./domain/polling.ts";
 import type {
 	AskNamed,
 	AskOutcome,
+	AskRead,
+	AskSearch,
 	Caller,
+	Found,
 	IssuedUpload,
 	Replied,
 	TaskView,
@@ -29,6 +32,8 @@ import {
 	describeReply,
 	describeSent,
 	noReplyYet,
+	renderAsk,
+	renderSearch,
 	type Tool,
 	WAITING_FOR_THE_PERSON,
 } from "./replies.ts";
@@ -485,6 +490,48 @@ export const closeAsk = (caller: Caller, input: CloseAskInput) =>
 			AskNotFound: () => noAsk(input.askId),
 			AskClosed: closedAsk,
 		}),
+	);
+
+/** How many asks an agent's search finds when it doesn't say. */
+const SEARCH_LIMIT = 10;
+
+/** The time now, as the renderings date asks against it. */
+const today = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString());
+
+/**
+ * Finds asks in the caller's space, as no one in particular reads them, and says what each is in one
+ * line: what the person already decided, and what is still open.
+ */
+export const searchAsks = (caller: Caller, input: AskSearch & { readonly limit?: number }) =>
+	Effect.gen(function* () {
+		const space = yield* spaceOf(caller);
+		const { query, project, open, limit } = input;
+		const { items } = yield* space.search({
+			query,
+			project,
+			open,
+			limit: limit ?? SEARCH_LIMIT,
+		});
+		const found: Found = { asks: items, message: renderSearch(items, yield* today) };
+		return found;
+	});
+
+/** One ask in the caller's space, in full: what it shows, its thread, its open notes, whose move. */
+export const readAsk = (caller: Caller, input: { readonly askId: string }) =>
+	Effect.gen(function* () {
+		const space = yield* spaceOf(caller);
+		const ask = yield* space.get(input.askId);
+		const read: AskRead = { outcome: "read", ask, message: renderAsk(ask, yield* today) };
+		return read;
+	}).pipe(
+		Effect.catchTag("AskNotFound", () =>
+			Effect.succeed<AskRead>({
+				outcome: "refused",
+				status: 404,
+				code: "not_found",
+				message: `No ask "${input.askId}".`,
+			}),
+		),
 	);
 
 /** A task as its agent polls it, with the reply it completed with, as the agent receives it. */

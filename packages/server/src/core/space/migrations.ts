@@ -1,6 +1,7 @@
 import { SqliteMigrator } from "@effect/sql-sqlite-do";
 import { Effect } from "effect";
 import { SqlClient, Migrator } from "effect/sql";
+import { AskStore } from "./store.ts";
 import { CLOSE_ASKS_READ_AS_CLOSED } from "./upgrades.ts";
 
 /**
@@ -208,6 +209,18 @@ export const migrations = SqliteMigrator.layer({
 			`;
 			// Every inbox hears a change to an ask with its own person's marks on it.
 			yield* sql`CREATE INDEX IF NOT EXISTS marks_by_ask ON marks (ask_id)`;
+		}),
+		"0015_ask_text": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// Search: one row per ask, keyed by its rowid, holding the words of what it shows and of
+			// its thread. Contentless, so no text is kept twice, and able to delete, so a row is replaced
+			// in place when the ask changes or closes. Every ask kept before it is indexed here, as this
+			// code reads it. Safe to run again, as it is when the migrations from 0013 on are run anew:
+			// each row is written over the one it had.
+			yield* sql`CREATE VIRTUAL TABLE IF NOT EXISTS ask_text USING fts5(text, content='', contentless_delete=1, tokenize='porter unicode61')`;
+			yield* Effect.gen(function* () {
+				yield* (yield* AskStore).indexEvery;
+			}).pipe(Effect.provide(AskStore.layer));
 		}),
 	}),
 });

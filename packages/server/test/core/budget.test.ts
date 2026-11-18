@@ -91,18 +91,18 @@ const waitAndLeave = async (stub: Fresh["stub"], askId: string) => {
 };
 
 describe("what an ask writes", () => {
-	it("writes four rows to open an ask", async () => {
+	it("writes five rows to open an ask", async () => {
 		const fresh = await metered();
 		const rows = await written(
 			fresh,
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 			[/INSERT INTO asks/],
 		);
-		// The row, its id, its key, and its place in the inbox.
-		expect(rows).toBe(4);
+		// The row, its id, its key, its place in the inbox, and its row of the search index.
+		expect(rows).toBe(5);
 	});
 
-	it("writes four rows for a reply that closes it", async () => {
+	it("writes five rows for a reply that closes it", async () => {
 		const fresh = await metered();
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
@@ -116,8 +116,9 @@ describe("what an ask writes", () => {
 			),
 			[/INSERT INTO entries/, /UPDATE asks/],
 		);
-		// The entry and its key, the ask and its place in the inbox.
-		expect(rows).toBe(4);
+		// The entry and its key, the ask and its place in the inbox, and its row of the search index,
+		// written anew as it closes.
+		expect(rows).toBe(5);
 	});
 
 	it("writes three rows for an ask back", async () => {
@@ -232,7 +233,7 @@ describe("what following writes", () => {
 });
 
 describe("an ask's life", () => {
-	it("writes at most eleven rows for an ask's life as the measurements define it", async () => {
+	it("writes at most thirteen rows for an ask's life as the measurements define it", async () => {
 		const fresh = await metered();
 		const mine = { actor: OWNER, kind: "question", input: colour, client: "test 1.0" } as const;
 		const { rowsWritten, lines } = await rowsDuring(fresh.stub, async () => {
@@ -259,6 +260,7 @@ describe("an ask's life", () => {
 		]) {
 			expect(lines.filter((line) => statement.test(line.sql))).not.toHaveLength(0);
 		}
-		expect(rowsWritten).toBeLessThanOrEqual(11);
+		// Eleven, and the ask's row of the search index, written as it opens and as it closes.
+		expect(rowsWritten).toBeLessThanOrEqual(13);
 	});
 });

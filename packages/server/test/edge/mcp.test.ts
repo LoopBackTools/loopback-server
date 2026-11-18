@@ -36,6 +36,7 @@ import {
 	opened,
 	ORIGIN,
 	OWNER,
+	question as openQuestion,
 	reply,
 	ownerRef,
 	textOf,
@@ -124,8 +125,10 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			"close_ask",
 			"create_upload",
 			"open_inbox",
+			"read_ask",
 			"request_action",
 			"request_review",
+			"search_asks",
 			"send_update",
 			"update_ask",
 		]);
@@ -159,7 +162,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			});
 			return server;
 		}, mode);
-		expect(expected).toHaveLength(8);
+		expect(expected).toHaveLength(10);
 		const client = await connectHere();
 		// The first listing may be the one that converts; the second is answered from what it kept.
 		expect((await client.listTools()).tools).toEqual(expected);
@@ -385,6 +388,38 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		await client.close();
 	});
 
+	it("searches the person's asks, one line each, and reads one in full, as text", async () => {
+		const client = await connectHere();
+		const marker = `marker${crypto.randomUUID().replaceAll("-", "")}`;
+		const askId = await openQuestion(`Where is ${marker} (${mode})?`);
+		const found = await client.callTool({
+			name: "search_asks",
+			arguments: { query: marker, open: true },
+		});
+		expect(found.isError).toBeFalsy();
+		expect(toldIn(found)).toBe(
+			`1 ask:\n${askId} · question · edge-test · open, their move · "Where is ${marker} (${mode})?"`,
+		);
+		const read = await client.callTool({ name: "read_ask", arguments: { askId } });
+		expect(read.isError).toBeFalsy();
+		expect(toldIn(read).split("\n").slice(0, 2)).toEqual([
+			`question "Where is ${marker} (${mode})?" (${askId}) · edge-test · version 1`,
+			expect.stringMatching(/^Opened \d{1,2} [A-Z][a-z]{2}; open, their move\.$/),
+		]);
+		const missing = await client.callTool({ name: "read_ask", arguments: { askId: "missing" } });
+		expect(missing.isError).toBe(true);
+		expect(JSON.parse(textOf(missing))).toEqual({
+			code: "not_found",
+			message: 'No ask "missing".',
+		});
+		const tooMany = await client.callTool({ name: "search_asks", arguments: { limit: 51 } });
+		expect(tooMany.isError).toBe(true);
+		expect(textOf(tooMany)).toMatch(
+			/^Input validation error: Invalid arguments for tool search_asks: limit/,
+		);
+		await client.close();
+	});
+
 	it("gives the address of the inbox, or of one ask in it", async () => {
 		const client = await connectHere();
 		const inbox = await client.callTool({ name: "open_inbox", arguments: {} });
@@ -583,7 +618,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const client = await connectHere({
 			edge: deploy({ cores: (bound) => ({ of: () => rpcOf(bound.OLD_CORE) }) }),
 		});
-		expect((await client.listTools()).tools).toHaveLength(8);
+		expect((await client.listTools()).tools).toHaveLength(10);
 		// A call that needs no core is answered as ever.
 		const inbox = await client.callTool({ name: "open_inbox", arguments: {} });
 		expect(inbox.structuredContent).toEqual({ url: `${ORIGIN}/w/default` });
@@ -697,7 +732,7 @@ describe("the tools' schemas", () => {
 					outputs.add(config.outputSchema as StandardSchemaWithJSON);
 				}
 			}
-			expect(inputs.size).toBe(8);
+			expect(inputs.size).toBe(10);
 			expect(outputs.size).toBeGreaterThan(0);
 			const conversions = [...inputs].map((schema) =>
 				vi.spyOn(schema["~standard"].jsonSchema, "input"),

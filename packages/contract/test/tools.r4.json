@@ -177,6 +177,26 @@
 			}
 		},
 		{
+			"name": "read_ask",
+			"title": "Read one ask in full",
+			"description": "Read one ask in full: what was asked, every turn since, its open notes, and whose move it is.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"askId": {
+						"type": "string"
+					}
+				},
+				"required": ["askId"],
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
+				"idempotentHint": true
+			}
+		},
+		{
 			"name": "request_action",
 			"title": "Ask the person to do something",
 			"description": "Ask the person to do something only they can, outside the inbox: grant access, sign in somewhere, add a key where you can read it, approve a payment, run something on their machine. Put what to do in `title`, as an instruction, and how in `steps`. They mark it done, with a note if they have something to tell you, or say they can't and why. Have them put secrets where you can read them (a password manager, an env file), not in their reply.",
@@ -433,6 +453,40 @@
 				"additionalProperties": false
 			},
 			"annotations": {
+				"idempotentHint": true
+			}
+		},
+		{
+			"name": "search_asks",
+			"title": "Search the person's asks",
+			"description": "Look up what the person has already said: their decisions, approvals and notes, and the asks still open, by words, project, or whether they're open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. One line per ask; `read_ask` gives the whole of one.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"query": {
+						"description": "Words to look for, in what was asked and in every reply and note.",
+						"type": "string"
+					},
+					"project": {
+						"description": "Only the asks of this project.",
+						"type": "string"
+					},
+					"open": {
+						"description": "Only open asks (true), or only closed ones (false).",
+						"type": "boolean"
+					},
+					"limit": {
+						"default": 10,
+						"type": "integer",
+						"minimum": 1,
+						"maximum": 50
+					}
+				},
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": true,
 				"idempotentHint": true
 			}
 		},

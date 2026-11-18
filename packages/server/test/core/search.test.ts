@@ -1,0 +1,740 @@
+import type {
+	Ask,
+	AskPage,
+	Entry,
+	QuestionAsk,
+	QuestionInput,
+	Reply,
+	ReviewAsk,
+} from "@loopbacktools/contract";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { ftsQuery } from "../../src/core/domain/search.ts";
+import { renderAsk, renderSearch } from "../../src/core/replies.ts";
+import type { Caller } from "../../src/rpc.ts";
+import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
+import { personStub } from "./stores.ts";
+
+/**
+ * Recall: an agent looks up what the person already decided, and picks a thread back up after its
+ * context was compacted, through `search_asks` and `read_ask`; the inbox searches with `GET /asks`,
+ * the same search. Each space keeps one row per ask in a contentless FTS5 table, written when the ask
+ * opens, when what it shows changes, and when it closes. See docs/agent-tools.md, "Recall".
+ */
+
+const OWNER = { id: "owner", name: "Owner" };
+
+const fresh = (): Caller => callerFor(OWNER.id);
+
+/** The caller's own store, which holds their agents' asks and searches them. */
+const stubOf = (caller: Caller) => personStub(caller.space, caller.actor.id);
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A question opened in the caller's space, not waited on. */
+const ask = async (caller: Caller, input: QuestionInput) => {
+	const opened = await core().askQuestion(caller, input, undefined, undefined, undefined);
+	if (opened.outcome !== "started") throw new Error(opened.outcome);
+	return opened.askId;
+};
+
+const asking = (question: string, project = "loopback"): QuestionInput => ({
+	questions: [{ question, options: [{ label: "Yes" }, { label: "No" }] }],
+	project,
+});
+
+const replyTo = async (caller: Caller, id: string, reply: Reply) => {
+	const replied = await core().Asks_reply(caller, { id, owner: caller.actor.id, reply });
+	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
+	return replied.body;
+};
+
+/** What `search_asks` finds: the asks, and the lines the agent reads. */
+const search = (caller: Caller, input: Parameters<ReturnType<typeof core>["searchAsks"]>[1] = {}) =>
+	core().searchAsks(caller, input);
+
+const idsFound = async (caller: Caller, query: string) =>
+	(await search(caller, { query })).asks.map((found) => found.id);
+
+/** What the inbox's `GET /asks` answers. */
+const list = async (
+	caller: Caller,
+	input: Parameters<ReturnType<typeof core>["Asks_list"]>[1],
+): Promise<AskPage> => {
+	const listed = await core().Asks_list(caller, input);
+	if (listed.status !== 200) throw new Error(JSON.stringify(listed));
+	return listed.body;
+};
+
+/** Runs SQL against a space's storage. */
+const exec = (caller: Caller, query: string, ...bindings: SqlStorageValue[]) =>
+	runInDurableObject(stubOf(caller), (_, state) =>
+		state.storage.sql.exec(query, ...bindings).toArray(),
+	);
+
+describe("ftsQuery", () => {
+	it("quotes each word, doubling a quote inside it, and joins them with spaces", () => {
+		expect(ftsQuery("  Postgres   eu-west ")).toBe('"Postgres" "eu-west"');
+		expect(ftsQuery('say "hi"')).toBe('"say" """hi"""');
+		expect(ftsQuery("NEAR(a b)")).toBe('"NEAR(a" "b)"');
+		expect(ftsQuery(" \n\t ")).toBe("");
+	});
+});
+
+describe("the index", () => {
+	it("is contentless and deletes, so no text is kept twice and a row is replaced in place", async () => {
+		const caller = fresh();
+		await core().Snapshots_read(caller, {});
+		const tables = await exec(
+			caller,
+			"SELECT name, sql FROM sqlite_master WHERE name LIKE 'ask_text%' ORDER BY name",
+		);
+		expect(tables.map((table) => table["name"])).toEqual([
+			"ask_text",
+			"ask_text_config",
+			"ask_text_data",
+			"ask_text_docsize",
+			"ask_text_idx",
+		]);
+		expect(tables[0]?.["sql"]).toBe(
+			"CREATE VIRTUAL TABLE ask_text USING fts5(text, content='', contentless_delete=1, tokenize='porter unicode61')",
+		);
+	});
+
+	it("finds an ask's thread once it closes, and not while it is open", async () => {
+		const caller = fresh();
+		const id = await ask(caller, {
+			questions: [{ question: "Which database?", options: [{ label: "D1" }, { label: "SQLite" }] }],
+			project: "loopback",
+		});
+		await replyTo(caller, id, { outcome: "follow_up", question: "Would Postgres do?" });
+		expect(await idsFound(caller, "postgres")).toEqual([]);
+		await core().updateAsk(caller, { askId: id, message: "Postgres would, managed." });
+		await replyTo(caller, id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Postgres, then." }],
+		});
+		expect(await idsFound(caller, "postgres")).toEqual([id]);
+		expect(await idsFound(caller, "managed")).toEqual([id]);
+	});
+
+	it("keeps the words an ask shows now, and drops those a change replaced", async () => {
+		const caller = fresh();
+		const id = await ask(caller, asking("Ship the billing page?"));
+		expect(await idsFound(caller, "billing")).toEqual([id]);
+		await core().updateAsk(caller, {
+			askId: id,
+			questions: [
+				{ question: "Ship the pricing page?", options: [{ label: "Yes" }, { label: "No" }] },
+			],
+		});
+		expect(await idsFound(caller, "billing")).toEqual([]);
+		expect(await idsFound(caller, "pricing")).toEqual([id]);
+	});
+
+	it("indexes the asks a space kept before it, once, however often its migration runs", async () => {
+		const caller = fresh();
+		const id = await ask(caller, asking("Rename the inbox to Loopback?"));
+		await replyTo(caller, id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Yes"], text: "Keep the old URL working" }],
+		});
+		// As a space kept it before search: no row in the index, and the migration not yet run.
+		await exec(caller, "DROP TABLE ask_text");
+		await exec(caller, "DELETE FROM effect_sql_migrations WHERE name = 'ask_text'");
+		await evictDurableObject(stubOf(caller));
+		expect(await idsFound(caller, "rename")).toEqual([id]);
+		expect(await idsFound(caller, "url")).toEqual([id]);
+		// And run again over the rows it wrote, as the migrations from 0010 on may be.
+		await exec(caller, "DELETE FROM effect_sql_migrations WHERE name = 'ask_text'");
+		await evictDurableObject(stubOf(caller));
+		expect(await idsFound(caller, "rename")).toEqual([id]);
+		expect(await exec(caller, "SELECT count(*) AS n FROM ask_text_docsize")).toEqual([{ n: 1 }]);
+	});
+});
+
+/** Every statement a space runs while it is metered, with the rows each wrote. */
+let metered: {
+	readonly sql: string;
+	readonly cursor: SqlStorageCursor<Record<string, SqlStorageValue>>;
+}[] = [];
+
+/**
+ * Meters a space's statements while `work` runs, by wrapping its storage's `exec`, the one the
+ * space's SQL client calls: the rows each statement wrote, as its cursor counts them for billing.
+ */
+const meter = async (caller: Caller, work: () => Promise<unknown>) => {
+	await runInDurableObject(stubOf(caller), (_, state) => {
+		const sql = state.storage.sql;
+		const exec = sql.exec.bind(sql);
+		metered = [];
+		const wrapped = (query: string, ...bindings: SqlStorageValue[]) => {
+			const cursor = exec(query, ...bindings);
+			metered.push({ sql: query, cursor });
+			return cursor;
+		};
+		(sql as unknown as { exec: typeof wrapped }).exec = wrapped;
+	});
+	try {
+		await work();
+	} finally {
+		await runInDurableObject(stubOf(caller), (_, state) => {
+			delete (state.storage.sql as { exec?: unknown }).exec;
+		});
+	}
+	const lines = metered.map(({ sql, cursor }) => ({ sql, rowsWritten: cursor.rowsWritten }));
+	metered = [];
+	return lines;
+};
+
+const written = (lines: readonly { readonly rowsWritten: number }[]) =>
+	lines.reduce((sum, line) => sum + line.rowsWritten, 0);
+
+/** The statements that wrote the index. */
+const indexWrites = (lines: readonly { readonly sql: string }[]) =>
+	lines.filter((line) => /INSERT\s+OR\s+REPLACE\s+INTO\s+ask_text\b/i.test(line.sql)).length;
+
+describe("writing the index", () => {
+	it("happens when an ask opens, when what it shows changes, and when it closes, and at no other turn", async () => {
+		const caller = fresh();
+		let id = "";
+		const opened = await meter(caller, async () => {
+			id = await ask(caller, asking("Turn on billing?"));
+		});
+		const askedBack = await meter(caller, () =>
+			replyTo(caller, id, { outcome: "follow_up", question: "Which plan?" }),
+		);
+		const answeredBack = await meter(caller, () =>
+			core().updateAsk(caller, { askId: id, message: "The paid one." }),
+		);
+		const blocking = await meter(caller, () =>
+			core().updateAsk(caller, { askId: id, blocking: "The launch." }),
+		);
+		const changed = await meter(caller, () =>
+			core().updateAsk(caller, {
+				askId: id,
+				questions: [
+					{ question: "Turn on paid billing?", options: [{ label: "Yes" }, { label: "No" }] },
+				],
+			}),
+		);
+		const answered = await meter(caller, () =>
+			replyTo(caller, id, {
+				outcome: "answered",
+				version: 2,
+				answers: [{ question: "1", selected: ["Yes"] }],
+			}),
+		);
+		expect([opened, askedBack, answeredBack, blocking, changed, answered].map(indexWrites)).toEqual(
+			[1, 0, 0, 0, 1, 1],
+		);
+
+		const review = await core().requestReview(
+			caller,
+			{
+				title: "Billing copy",
+				content: [{ type: "markdown", text: "Flat $20." }],
+				project: "loopback",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
+		if (review.outcome !== "started") throw new Error(review.outcome);
+		const sentBack = await meter(caller, () =>
+			replyTo(caller, review.askId, { outcome: "changes_requested", version: 1, comment: "$25." }),
+		);
+		const nextRound = await meter(caller, () =>
+			core().updateAsk(caller, {
+				askId: review.askId,
+				content: [{ type: "markdown", text: "Flat $25." }],
+			}),
+		);
+		const closed = await meter(caller, () =>
+			core().closeAsk(caller, { askId: review.askId, reason: "Settled in the call." }),
+		);
+		expect([sentBack, nextRound, closed].map(indexWrites)).toEqual([0, 1, 1]);
+	});
+
+	/**
+	 * Rows written, as each statement's cursor counts them for billing. Before search, a question
+	 * ask cost 11, open to answer: 5 to open it and 6 to answer it. FTS5 also writes its segments when
+	 * the transaction commits, outside any statement, which no cursor counts.
+	 */
+	it("costs a question ask, open to answer, 13 rows written: the index's 2 and no more", async () => {
+		const caller = fresh();
+		await core().Snapshots_read(caller, {});
+		let id = "";
+		const opened = await meter(caller, async () => {
+			id = await ask(caller, asking("Which region should the database live in?"));
+		});
+		const answered = await meter(caller, () =>
+			replyTo(caller, id, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["Yes"], text: "eu-west, with a US replica" }],
+			}),
+		);
+		const index = [...opened, ...answered].filter((line) => /\bask_text\b/.test(line.sql));
+		expect(index.map((line) => line.rowsWritten)).toEqual([1, 1]);
+		expect(written(opened)).toBeLessThanOrEqual(6);
+		expect(written(answered)).toBeLessThanOrEqual(7);
+	});
+});
+
+describe("searching", () => {
+	it("finds a closed ask by what was answered", async () => {
+		const caller = fresh();
+		const id = await ask(caller, {
+			questions: [
+				{
+					question: "Which database?",
+					header: "Database",
+					options: [{ label: "Postgres" }, { label: "D1" }],
+				},
+			],
+			project: "loopback",
+		});
+		await replyTo(caller, id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "Database", selected: ["Postgres"] }],
+		});
+		expect(await idsFound(caller, "postgres")).toEqual([id]);
+		expect(await idsFound(caller, "POSTGRES")).toEqual([id]);
+	});
+
+	it("finds an open ask by the words of its question, stemmed", async () => {
+		const caller = fresh();
+		const id = await ask(caller, asking("Should the worker retry failed deploys?"));
+		await ask(caller, asking("Which colour for the button?"));
+		expect(await idsFound(caller, "deploy retries")).toEqual([id]);
+		expect(await idsFound(caller, "deploy colour")).toEqual([]);
+	});
+
+	// Every word that holds a letter or a number is looked for; one that holds neither matches nothing.
+	it.each([
+		['"', false],
+		["*", false],
+		["(", false],
+		["-x", true],
+		["NEAR(a b)", true],
+		["a AND", true],
+		["col:x", true],
+		['x" OR "y', true],
+		["^start", true],
+		["a + b", true],
+	])("matches %j as words, never as FTS5 syntax, and never fails", async (query, words) => {
+		const caller = fresh();
+		const id = await ask(caller, asking(`Is ${query} a fair thing to search for?`));
+		const found = await search(caller, { query });
+		expect(found.asks.map((each) => each.id)).toEqual(words ? [id] : []);
+		expect(found.message).toMatch(words ? /^1 ask:\n/ : /^No asks match\.$/);
+		const listed = await list(caller, { query });
+		expect(listed.items.map((each) => each.id)).toEqual(words ? [id] : []);
+	});
+
+	it("lists the newest first, by when each last changed, without a query", async () => {
+		const caller = fresh();
+		const first = await ask(caller, asking("First?"));
+		await pause(5);
+		const second = await ask(caller, asking("Second?"));
+		await pause(5);
+		const third = await ask(caller, asking("Third?"));
+		await pause(5);
+		await replyTo(caller, first, { outcome: "dismissed" });
+		for (const query of [undefined, "", "   "]) {
+			const input = query === undefined ? {} : { query };
+			expect((await search(caller, input)).asks.map((each) => each.id)).toEqual([
+				first,
+				third,
+				second,
+			]);
+			// The inbox's search lists so with a project: without one, it pages through its lists.
+			expect(
+				(await list(caller, { ...input, project: "loopback" })).items.map((each) => each.id),
+			).toEqual([first, third, second]);
+		}
+	});
+
+	it("ranks the best match first, and breaks a tie newest first", async () => {
+		const caller = fresh();
+		// The same words, asked in two projects, which the index doesn't hold: a tie.
+		const once = await ask(caller, asking("Is the cache warm, or should we wait?", "loopback"));
+		await pause(5);
+		const often = await ask(caller, {
+			questions: [{ question: "Cache, cache, cache: which cache?", header: "Cache" }],
+			project: "loopback",
+		});
+		await pause(5);
+		const same = await ask(caller, asking("Is the cache warm, or should we wait?", "orchard"));
+		expect(await idsFound(caller, "cache")).toEqual([often, same, once]);
+	});
+
+	it("narrows to a project, and to open or closed asks", async () => {
+		const caller = fresh();
+		const open = await ask(caller, asking("Open in loopback?"));
+		const closed = await ask(caller, asking("Closed in loopback?"));
+		await replyTo(caller, closed, { outcome: "dismissed" });
+		const elsewhere = await ask(caller, asking("Open elsewhere?", "orchard"));
+		const ids = async (input: Parameters<typeof search>[1]) =>
+			(await search(caller, input)).asks.map((each) => each.id).toSorted();
+		expect(await ids({ project: "loopback" })).toEqual([open, closed].toSorted());
+		expect(await ids({ open: true })).toEqual([open, elsewhere].toSorted());
+		expect(await ids({ open: false })).toEqual([closed]);
+		expect(await ids({ query: "open", project: "orchard" })).toEqual([elsewhere]);
+		expect(await ids({ query: "elsewhere", open: false })).toEqual([]);
+		expect(await ids({ query: "closed", open: false })).toEqual([closed]);
+	});
+
+	it("fills its limit with the asks it narrows to, however many better matches it leaves out", async () => {
+		const caller = fresh();
+		for (const index of [1, 2, 3]) {
+			await ask(caller, asking(`Deploy, deploy, deploy: deploy ${index}?`));
+		}
+		const closed = await ask(caller, asking("Did the deploy go out?"));
+		await replyTo(caller, closed, { outcome: "dismissed" });
+		const found = await search(caller, { query: "deploy", open: false, limit: 1 });
+		expect(found.asks.map((each) => each.id)).toEqual([closed]);
+	});
+
+	it("holds to its limit, ten when not given", async () => {
+		const caller = fresh();
+		for (let index = 0; index < 12; index++) await ask(caller, asking(`Question ${index}?`));
+		expect((await search(caller)).asks).toHaveLength(10);
+		expect((await search(caller, { limit: 3 })).asks).toHaveLength(3);
+		expect((await search(caller, { query: "question", limit: 11 })).asks).toHaveLength(11);
+	});
+
+	it("pages back through the inbox's history by cursor, leaving out archived asks a search finds", async () => {
+		const caller = fresh();
+		const ids: string[] = [];
+		for (let index = 0; index < 5; index++) {
+			const id = await ask(caller, asking(`Closed ${index}?`));
+			await pause(5);
+			await replyTo(caller, id, { outcome: "dismissed" });
+			ids.unshift(id);
+		}
+		await ask(caller, asking("Still open?"));
+		const archived = await core().Asks_archive(caller, {
+			id: ids[1] ?? "",
+			owner: caller.actor.id,
+		});
+		expect(archived.status).toBe(200);
+		const page = await list(caller, { open: false, limit: 2 });
+		expect(page.items.map((each) => each.id)).toEqual([ids[0], ids[2]]);
+		expect(page.nextBefore).toMatch(/^\d+_.+$/);
+		const rest = await list(caller, { open: false, limit: 5, before: page.nextBefore ?? "" });
+		expect(rest.items.map((each) => each.id)).toEqual(ids.slice(3));
+		expect(rest).not.toHaveProperty("nextBefore");
+		// A search finds the archived one, with the reader's own archive on it.
+		const found = await list(caller, { project: "loopback", open: false, limit: 10 });
+		expect(found.items.find((each) => each.id === ids[1])?.archivedAt).toEqual(expect.any(String));
+	});
+});
+
+describe("search_asks", () => {
+	it("answers one line per ask, with what each came to or whose move it is", async () => {
+		const caller = fresh();
+		const action = await core().requestAction(
+			caller,
+			{ title: "Add STRIPE_KEY to the Loopback vault", project: "loopback" },
+			undefined,
+			undefined,
+			undefined,
+		);
+		if (action.outcome !== "started") throw new Error(action.outcome);
+		await pause(5);
+		const question = await ask(caller, {
+			questions: [
+				{
+					question: "Which database?",
+					header: "Database",
+					options: [{ label: "Postgres" }, { label: "D1" }],
+				},
+				{
+					question: "Which region?",
+					header: "Region",
+					options: [{ label: "eu-west" }, { label: "us-east" }],
+				},
+			],
+			project: "loopback",
+		});
+		await replyTo(caller, question, {
+			outcome: "answered",
+			version: 1,
+			answers: [
+				{ question: "Database", selected: ["Postgres"] },
+				{ question: "Region", selected: ["eu-west"] },
+			],
+		});
+		await pause(5);
+		const review = await core().requestReview(
+			caller,
+			{
+				title: "Billing copy",
+				content: [{ type: "markdown", text: "Flat $20." }],
+				project: "loopback",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
+		if (review.outcome !== "started") throw new Error(review.outcome);
+		const approved = await replyTo(caller, review.askId, { outcome: "approved", version: 1 });
+		const day = (at: string | undefined) =>
+			new Date(at ?? "").toLocaleDateString("en-GB", {
+				day: "numeric",
+				month: "short",
+				timeZone: "UTC",
+			});
+		const answeredAt = (await core().Asks_read(caller, { id: question, owner: caller.actor.id }))
+			.body;
+		expect((await search(caller)).message).toBe(
+			[
+				"3 asks:",
+				`${review.askId} · review · loopback · ${day(approved.closedAt)} · "Billing copy": approved`,
+				`${question} · question · loopback · ${day("closedAt" in answeredAt ? answeredAt.closedAt : undefined)} · "Database and Region": Postgres; eu-west`,
+				`${action.askId} · action · loopback · open, their move · "Add STRIPE_KEY to the Loopback vault"`,
+			].join("\n"),
+		);
+	});
+
+	it("says so when nothing matches", async () => {
+		const caller = fresh();
+		await ask(caller, asking("Anything?"));
+		expect(await search(caller, { query: "nothing-like-it" })).toEqual({
+			asks: [],
+			message: "No asks match.",
+		});
+	});
+});
+
+describe("read_ask", () => {
+	it("reads a review in full: its header, what it shows, its thread, its open notes and whose move it is", async () => {
+		const caller = fresh();
+		const opened = await core().requestReview(
+			caller,
+			{
+				title: "Billing copy",
+				summary: "The pricing card.",
+				content: [
+					{
+						type: "markdown",
+						text: "A flat price of $20 a month.\n\nCancel any time.",
+						filename: "copy.md",
+					},
+					{
+						type: "code",
+						code: "const LIMIT = 1_000_000;\n",
+						language: "ts",
+						filename: "src/plan.ts",
+						startLine: 42,
+					},
+				],
+				blocking: "The pricing page.",
+				project: "loopback",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
+		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		const id = opened.askId;
+		await replyTo(caller, id, {
+			outcome: "changes_requested",
+			version: 1,
+			comment: "Tighten it.",
+			notes: [
+				{ on: { block: 1, quote: "flat price of $20" }, text: "Make it $25." },
+				{ on: { block: 2, lines: { start: 42, end: 42 } }, text: "Why a constant?" },
+			],
+		});
+		const read = await core().readAsk(caller, { askId: id });
+		if (read.outcome !== "read") throw new Error(read.outcome);
+		expect(read.ask.id).toBe(id);
+		const lines = read.message.split("\n");
+		expect(lines[0]).toBe(`review "Billing copy" (${id}) · loopback · version 1`);
+		expect(lines[1]).toMatch(/^Opened \d{1,2} [A-Z][a-z]{2}; open, your move\.$/);
+		expect(read.message).toContain("Blocking: The pricing page.");
+		expect(read.message).toContain("Summary:\nThe pricing card.");
+		expect(read.message).toContain(
+			"markdown 1, copy.md:\nA flat price of $20 a month.\n\nCancel any time.",
+		);
+		expect(read.message).toContain(
+			"code 2, src/plan.ts from line 42:\n```ts\nconst LIMIT = 1_000_000;\n```",
+		);
+		expect(read.message).toMatch(
+			/\n\d{1,2} [A-Z][a-z]{2} · They asked for changes on version 1, with notes n1 and n2\. Comment: Tighten it\.\n/,
+		);
+		expect(read.message).toContain(
+			[
+				"Open notes:",
+				'n1 on copy.md "flat price of $20": Make it $25. Your move.',
+				"n2 on src/plan.ts:42 `const LIMIT = 1_000_000;`: Why a constant? Your move.",
+			].join("\n"),
+		);
+		expect(lines.at(-1)).toBe(
+			`Next: update_ask (askId "${id}") with the next round, and done or a reply on n1 and n2.`,
+		);
+	});
+
+	it("is refused for an ask the space doesn't hold, with 404", async () => {
+		expect(await core().readAsk(fresh(), { askId: "missing" })).toEqual({
+			outcome: "refused",
+			status: 404,
+			code: "not_found",
+			message: 'No ask "missing".',
+		});
+	});
+});
+
+const AT = "2026-11-17T09:30:00.000Z";
+
+const common = {
+	version: 1,
+	waiting: false,
+	project: "loopback",
+	createdAt: "2026-11-16T08:00:00.000Z",
+	updatedAt: AT,
+} as const;
+
+const human = (reply: Reply): Entry => ({ author: "human", reply, at: AT });
+
+describe("renderSearch", () => {
+	const closed = (thread: readonly Entry[], title = "Billing copy"): ReviewAsk => ({
+		kind: "review",
+		id: "k3f9q2ab",
+		status: "closed",
+		closedAt: AT,
+		prompt: { title, content: [{ type: "markdown", text: "Flat." }] },
+		thread: [...thread],
+		...common,
+	});
+
+	it("dates a closed ask by when it closed, short, with its year only when it isn't this one", () => {
+		const approved = closed([human({ outcome: "approved", version: 1 })]);
+		expect(renderSearch([approved], "2026-12-01T00:00:00.000Z")).toBe(
+			'1 ask:\nk3f9q2ab · review · loopback · 17 Nov · "Billing copy": approved',
+		);
+		expect(renderSearch([approved], "2027-01-02T00:00:00.000Z")).toBe(
+			'1 ask:\nk3f9q2ab · review · loopback · 17 Nov 2026 · "Billing copy": approved',
+		);
+	});
+
+	it("says in a few words what each closed ask came to, and shortens a long title", () => {
+		const now = "2026-11-18T00:00:00.000Z";
+		const outcome = (ask: Ask) => renderSearch([ask], now).split(": ").slice(-1)[0];
+		expect(
+			outcome(closed([human({ outcome: "changes_requested", version: 1, comment: "No." })])),
+		).toBe("changes requested");
+		expect(outcome(closed([human({ outcome: "dismissed" })]))).toBe("dismissed");
+		expect(outcome(closed([{ author: "agent", closed: "Overtaken.", at: AT }]))).toBe("closed");
+		const words: QuestionAsk = {
+			kind: "question",
+			id: "q81mzdab",
+			status: "closed",
+			closedAt: AT,
+			prompt: { questions: [{ question: "Which database?" }] },
+			thread: [
+				human({
+					outcome: "answered",
+					version: 1,
+					answers: [
+						{
+							question: "1",
+							selected: [],
+							text: "Postgres, managed, in eu-west with a US replica for reads",
+						},
+					],
+				}),
+			],
+			...common,
+		};
+		// Their words, when they chose nothing: over 40 characters, the first 20 and the last 15.
+		expect(outcome(words)).toBe('"Postgres, managed, i…plica for reads"');
+		const long = closed([human({ outcome: "approved", version: 1 })], "x".repeat(100));
+		expect(renderSearch([long], now)).toContain(`"${"x".repeat(40)}…${"x".repeat(30)}"`);
+	});
+
+	it("says whose move an open ask is, and leaves out a project it doesn't have", () => {
+		const { project: _, ...noProject } = common;
+		const open: QuestionAsk = {
+			kind: "question",
+			id: "q81mzdab",
+			status: "awaiting_agent",
+			prompt: { questions: [{ question: "Which database?" }] },
+			thread: [human({ outcome: "follow_up", question: "Which one is cheaper?" })],
+			...noProject,
+		};
+		expect(renderSearch([open], AT)).toBe(
+			'1 ask:\nq81mzdab · question · open, your move · "Which database?"',
+		);
+	});
+});
+
+describe("renderAsk", () => {
+	it("reads a question in full, its answers one line per turn", () => {
+		const question: QuestionAsk = {
+			kind: "question",
+			id: "q81mzdab",
+			status: "closed",
+			closedAt: AT,
+			prompt: {
+				context: "We need **one** store.",
+				questions: [
+					{
+						question: "Which database?",
+						header: "Database",
+						options: [{ label: "Postgres", description: "Managed." }, { label: "D1" }],
+						recommended: "Postgres",
+					},
+					{
+						question: "Which regions?",
+						options: [{ label: "eu-west" }, { label: "us-east" }],
+						multiSelect: true,
+					},
+				],
+			},
+			thread: [
+				human({ outcome: "follow_up", question: "What does the replica\ncost?" }),
+				{ author: "agent", message: "About $20 a month.", at: AT },
+				human({
+					outcome: "answered",
+					version: 1,
+					answers: [
+						{ question: "Database", selected: ["Postgres"] },
+						{ question: "2", selected: ["eu-west", "us-east"], text: "US for reads" },
+					],
+					comment: "Go ahead.",
+				}),
+			],
+			...common,
+		};
+		expect(renderAsk(question, "2026-11-18T00:00:00.000Z")).toBe(
+			[
+				'question "Database" (q81mzdab) · loopback · version 1',
+				"Opened 16 Nov; closed 17 Nov: Postgres; eu-west, us-east.",
+				"",
+				"Context:",
+				"We need **one** store.",
+				"",
+				"Question 1, Database: Which database?",
+				"- Postgres (your recommendation): Managed.",
+				"- D1",
+				"",
+				"Question 2 (pick any): Which regions?",
+				"- eu-west",
+				"- us-east",
+				"",
+				"Thread:",
+				"17 Nov · They asked back: What does the replica cost?",
+				"17 Nov · You wrote: About $20 a month.",
+				'17 Nov · They answered: Database: "Postgres" (your recommendation); Question 2: "eu-west", "us-east". They wrote: "US for reads"; Comment: Go ahead.',
+			].join("\n"),
+		);
+	});
+});

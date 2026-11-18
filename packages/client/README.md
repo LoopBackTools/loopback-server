@@ -83,10 +83,20 @@ listed in one markdown block, and each reply on a point a note quoting the point
 Each person snoozes and archives asks in their own inbox, and no one else sees it: every ask
 they read carries their own `snoozedUntil` and `archivedAt`. `snooze(id, until)` hides an open ask
 until `until`, an ISO 8601 time in the future, while the agent still waits, and `wake(id)` brings it
-back. `archive(id)` takes a closed ask out of their recent asks, and keeps it in history;
-`unarchive(id)` puts it back. A snooze on a closed ask is refused with 409 `ask.closed`, a time
+back. `archive(id)` takes a closed ask out of their closed asks, the snapshot's and every page
+after, and a search still finds it; `unarchive(id)` puts it back. Each takes the ask's `owner` last,
+as `reply` does. A snooze on a closed ask is refused with 409 `ask.closed`, a time
 that isn't in the future with 422 `snooze.invalid`, and an archive of an open ask with 409
 `ask.open`.
+
+`list({ query, project, open, before, limit })` searches the person's own asks when given a
+`query` or a `project`: `query` is words, each matched as a word, in what an ask shows and every
+reply and note in its thread (an open ask's turns are found from its close on); `project` and
+`open` narrow it. The best matches come first, in one page. With no words the newest come first, by
+when each last changed, and `nextBefore` is where the next page starts. Without either it pages
+through the inbox's lists, the person's and the workspace's merged: `list()` the closed asks, as the
+snapshot's `recent` carries on, and `list({ open: true })` the open ones. Every ask carries the
+person's own marks; a search finds archived asks, and the closed list leaves them out.
 
 `agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`,
 as the server tells it, for a page that explains connecting one.

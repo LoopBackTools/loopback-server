@@ -109,11 +109,14 @@ describe("the API", () => {
 		for (const text of ["One?", "Two?", "Three?"]) {
 			await reply(await question(text), { outcome: "dismissed" });
 		}
-		const page: { items: Ask[]; nextBefore?: string } = await (await api("/asks?limit=2")).json();
+		const page: { items: Ask[]; nextBefore?: string } = await (
+			await api("/asks?open=false&limit=2")
+		).json();
 		expect(page.items).toHaveLength(2);
+		expect(page.items.map((item) => item.status)).toEqual(["closed", "closed"]);
 		expect(page.nextBefore).toBeDefined();
 		const next: { items: Ask[] } = await (
-			await api(`/asks?limit=2&before=${encodeURIComponent(page.nextBefore ?? "")}`)
+			await api(`/asks?open=false&limit=2&before=${encodeURIComponent(page.nextBefore ?? "")}`)
 		).json();
 		expect(next.items.map((item) => item.id)).not.toContain(page.items[0]?.id);
 	});
@@ -168,6 +171,26 @@ describe("the API", () => {
 		expect(await replied.json()).toMatchObject({ id: askId, status: "closed" });
 		// A current caller names the owner, or reaches only the asks from before owners.
 		expect((await api(`/asks/${askId}`)).status).toBe(404);
+	});
+
+	it("searches asks by words, project and whether they're open", async () => {
+		const marker = `marker${crypto.randomUUID().replaceAll("-", "")}`;
+		const open = await question(`Is ${marker} still open?`);
+		const closed = await question(`Was ${marker} settled?`);
+		await reply(closed, { outcome: "dismissed" });
+		const ids = async (query: string) => {
+			const response = await api(`/asks?${query}`);
+			expect(response.status, query).toBe(200);
+			const page: { items: Ask[]; nextBefore?: string } = await response.json();
+			return page.items.map((item) => item.id).toSorted();
+		};
+		expect(await ids(`query=${marker}`)).toEqual([open, closed].toSorted());
+		expect(await ids(`query=${marker}&open=true`)).toEqual([open]);
+		expect(await ids(`query=${marker}&open=false&project=edge-test`)).toEqual([closed]);
+		expect(await ids(`query=${marker}&project=elsewhere`)).toEqual([]);
+		const garbled = await api("/asks?open=maybe");
+		expect(garbled.status).toBe(400);
+		expect(await garbled.json()).toMatchObject({ code: "request.invalid" });
 	});
 
 	it("serves the document as built: the contract's, naming the server's release", async () => {
@@ -591,6 +614,38 @@ describe("an agent over HTTP", () => {
 		});
 		expect(fresh.status).toBe(200);
 		expect(await fresh.json()).toMatchObject({ id: askId, status: "closed", version: 2 });
+	});
+
+	it("searches the person's asks, and reads one in full, as JSON with the words an agent reads", async () => {
+		const marker = `marker${crypto.randomUUID().replaceAll("-", "")}`;
+		const askId = await question(`Can ${marker} be found?`);
+		const found = await api(`/agent/asks?query=${marker}`);
+		expect(found.status).toBe(200);
+		const body: { asks: Ask[]; message: string } = await found.json();
+		expect(body.asks.map((each) => each.id)).toEqual([askId]);
+		expect(body.message).toBe(
+			`1 ask:\n${askId} · question · edge-test · open, their move · "Can ${marker} be found?"`,
+		);
+
+		const read = await api(`/agent/asks/${askId}`);
+		expect(read.status).toBe(200);
+		const whole: { ask: Ask; message: string } = await read.json();
+		expect(whole.ask.id).toBe(askId);
+		expect(whole.message.split("\n")[0]).toBe(
+			`question "Can ${marker} be found?" (${askId}) · edge-test · version 1`,
+		);
+
+		const missing = await api("/agent/asks/missing");
+		expect(missing.status).toBe(404);
+		expect(await missing.json()).toEqual({ code: "not_found", message: 'No ask "missing".' });
+	});
+
+	it("refuses a search for more than fifty asks, as the contract's validator does", async () => {
+		const refused = await api("/agent/asks?limit=51");
+		expect(refused.status).toBe(400);
+		expect(await refused.json()).toMatchObject({ code: "request.invalid" });
+		expect((await api("/agent/asks?limit=50")).status).toBe(200);
+		expect((await api("/agent/asks?limit=0")).status).toBe(400);
 	});
 
 	it("finds the person's inbox", async () => {

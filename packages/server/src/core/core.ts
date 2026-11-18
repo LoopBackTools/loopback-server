@@ -97,7 +97,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	}
 
 	Asks_list(caller: Caller, input: Parameters<InboxOperations["Asks_list"]>[1]) {
-		return run(this.env, inbox.history(caller, input.before, input.open, input.limit));
+		return run(this.env, inbox.list(caller, input));
 	}
 
 	Asks_read(caller: Caller, input: Parameters<InboxOperations["Asks_read"]>[1]) {
@@ -165,6 +165,14 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	closeAsk(caller: Caller, input: CloseAskInput) {
 		return run(this.env, agent.closeAsk(caller, input));
+	}
+
+	searchAsks(caller: Caller, input: Parameters<CoreRpc["searchAsks"]>[1]) {
+		return run(this.env, agent.searchAsks(caller, input));
+	}
+
+	readAsk(caller: Caller, input: Parameters<CoreRpc["readAsk"]>[1]) {
+		return run(this.env, agent.readAsk(caller, input));
 	}
 
 	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals) {

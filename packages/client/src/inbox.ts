@@ -20,7 +20,7 @@ export interface InboxState {
 	/** Closed asks, most recently closed first, but for those the person archived. */
 	readonly recent: readonly Ask[];
 	/**
-	 * Where each list carries on, as a cursor to pass to `history` (with `open: true` for the open
+	 * Where each list carries on, as a cursor to pass to `list` (with `open: true` for the open
 	 * list); a list absent here has no more. Set by each snapshot, and by each page the client's
 	 * `more` loads.
 	 */

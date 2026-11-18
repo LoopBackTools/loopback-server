@@ -384,6 +384,12 @@ describe("a space's stored asks", () => {
 					2,
 				);
 				expect(rest.items.map((ask) => ask.id)).toEqual([first]);
+				// A search without words pages through them the same way.
+				const found = yield* space.search({ open: false, limit: 2 });
+				expect(found.items.map((ask) => ask.id)).toEqual([third]);
+				expect(found.nextBefore).toBeDefined();
+				const after = yield* space.search({ open: false, limit: 2, before: found.nextBefore });
+				expect(after.items.map((ask) => ask.id)).toEqual([first]);
 			}),
 		COLD_START,
 	);

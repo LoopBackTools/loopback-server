@@ -207,6 +207,8 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 				version,
 				blocking,
 			});
+			// What the ask shows changed, so its row of the search index is written anew.
+			if (changed) yield* store.index(found.id);
 			const updated: AskRecord = {
 				...withShown(found, shown),
 				version,
@@ -247,6 +249,8 @@ export const close = Effect.fn("Space.close")(function* (askId: string, reason: 
 			// Closing the ask shows the agent had every reply on it.
 			yield* store.markAllDelivered(found.id, at);
 			yield* store.move(found.id, [{ author: "agent", closed: reason, at }], "closed", at, false);
+			// Closed, it is found by every turn of its thread.
+			yield* store.index(found.id);
 			const closed: AskRecord = { ...found, status: "closed", updatedAt: at, closedAt: at };
 			return { record: closed, made: true };
 		}),

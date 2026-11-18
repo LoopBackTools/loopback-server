@@ -786,7 +786,8 @@ describe("a space's stored briefing from revision 3", () => {
 		"left open by revision 3, is closed by the space's migration, and listed among the closed as the review it reads as",
 		() =>
 			Effect.gen(function* () {
-				const { stub, space } = fresh();
+				// In the owner's store, which a search reads.
+				const { person: stub, own: space } = fresh();
 				yield* listedIn(space);
 				yield* storeRevision3Briefing(stub(), "kept-b", "awaiting_agent");
 				// As a space on revision 3 kept it: none of the migrations from the one that closes such
@@ -810,6 +811,15 @@ describe("a space's stored briefing from revision 3", () => {
 				expect((yield* space.page("recent", null, 10)).items.map((ask) => ask.id)).toEqual([
 					"kept-b",
 				]);
+				expect(
+					(yield* space.search({ open: false, limit: 10 })).items.map((ask) => ask.id),
+				).toEqual(["kept-b"]);
+				// Indexed when the migrations ran again, as every ask kept before search is.
+				expect(
+					(yield* space.search({ query: "where things are kept", limit: 10 })).items.map(
+						(ask) => ask.id,
+					),
+				).toEqual(["kept-b"]);
 				expect(
 					yield* exec(
 						stub(),

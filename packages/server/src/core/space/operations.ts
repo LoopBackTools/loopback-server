@@ -2,6 +2,7 @@ import {
 	type ActionInput,
 	type Actor,
 	type Ask,
+	type AskPage,
 	type Me,
 	permissionsOf,
 	type Position,
@@ -62,7 +63,7 @@ import {
 } from "./asks.ts";
 import { PeopleStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
-import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
+import { AskStore, MarkStore, type SearchRequest, TicketStore, UploadStore } from "./store.ts";
 
 /** How long an upload ticket stays usable. */
 export const UPLOAD_TTL_MS = 15 * 60 * 1000;
@@ -327,7 +328,14 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			break;
 		}
 	}
-	const record = yield* store.insert(draft);
+	// Kept and indexed together: an ask is found by what it shows from the moment it opens.
+	const record = yield* store.transaction(
+		Effect.gen(function* () {
+			const kept = yield* store.insert(draft);
+			yield* store.index(kept.id);
+			return kept;
+		}),
+	);
 	const ask = yield* view(record);
 	yield* announce("ask.opened", ask);
 	return ask;
@@ -589,7 +597,11 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 	return state;
 });
 
-/** Records a person's reply, wakes the agent waiting for it, and tells every inbox. */
+/**
+ * Records a person's reply, wakes the agent waiting for it, and tells every inbox. A reply that
+ * closes the ask writes its row of the search index, with every turn of its thread: an open ask's
+ * turns are found from its close on.
+ */
 export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: Reply, by: Actor) {
 	const store = yield* AskStore;
 	const host = yield* Host;
@@ -601,6 +613,7 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 			yield* checkReply(found, thread, answer);
 			const next = statusAfter(answer);
 			yield* store.move(askId, [{ author: "human", reply: answer, by, at }], next, at, false);
+			if (next === "closed") yield* store.index(askId);
 			return { record: found, status: next };
 		}),
 	);
@@ -658,6 +671,23 @@ export const snapshot = Effect.fnUntraced(function* (reader: Me) {
 		...(nextRecent === undefined ? {} : { nextRecent }),
 	};
 	return current;
+});
+
+/**
+ * Asks found by a search (`SearchRequest`): by words, the best matches first, in one page; without
+ * words, the newest first, by when each last changed, with where the next page starts. As the person
+ * `reader` names reads them, with their own marks, and the asks they archived among them; or as no one
+ * in particular does, as an agent searches. What the inbox's search and an agent's both run.
+ */
+export const search = Effect.fn("Space.search")(function* (
+	request: SearchRequest,
+	reader?: string,
+) {
+	const store = yield* AskStore;
+	const { records, nextBefore } = yield* store.search(request);
+	const items = yield* views(records, reader);
+	const found: AskPage = { items, ...(nextBefore === null ? {} : { nextBefore }) };
+	return found;
 });
 
 /** Issues a single-use ticket to upload one image or video. */

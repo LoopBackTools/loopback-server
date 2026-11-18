@@ -239,6 +239,37 @@ describe("a person's own marks on an ask", () => {
 	});
 });
 
+describe("searching asks", () => {
+	it("sends the words, the project, whether open and the page with GET /asks, and reads the page", async () => {
+		const closed: Ask = { ...ask, status: "closed", closedAt: "2026-01-01T00:05:00.000Z" };
+		const { calls, fetch } = recording({
+			"GET /api/v1/asks": () =>
+				Response.json({ items: [closed], nextBefore: "2026-01-01T00:05:00.000Z" }),
+		});
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+		expect(
+			await client.list({
+				query: "tabs & spaces",
+				project: "loopback",
+				open: false,
+				before: "2026-02-01T00:00:00.000Z",
+				limit: 5,
+			}),
+		).toEqual({ items: [closed], nextBefore: "2026-01-01T00:05:00.000Z" });
+		const url = new URL(calls[0]?.url ?? "");
+		expect(url.pathname).toBe("/api/v1/asks");
+		expect(Object.fromEntries(url.searchParams)).toEqual({
+			query: "tabs & spaces",
+			project: "loopback",
+			open: "false",
+			before: "2026-02-01T00:00:00.000Z",
+			limit: "5",
+		});
+		await client.list();
+		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks");
+	});
+});
+
 describe("a message from a newer revision of the contract", () => {
 	it("of a kind of ask the client doesn't know reads as unknown, and the rest as they are", async () => {
 		const { fetch } = recording({
@@ -391,7 +422,7 @@ describe("paging", () => {
 			[`GET /api/v1/asks`]: () => Response.json({ items: [ask] }),
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		const page = await client.history({ open: true, before: "5_a" });
+		const page = await client.list({ open: true, before: "5_a" });
 		expect(page.items.map((item) => item.id)).toEqual(["ask-1"]);
 		expect(calls.map((call) => call.url)).toEqual([
 			"https://lb.test/api/v1/asks?open=true&before=5_a",

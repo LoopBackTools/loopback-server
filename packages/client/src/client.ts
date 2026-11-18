@@ -99,11 +99,16 @@ export interface LoopbackApi {
 	 */
 	readonly ask: (id: string, owner?: string) => Effect.Effect<Ask, ApiError>;
 	/**
-	 * A page of closed asks, most recently closed first, or with `open` of open asks, newest first;
-	 * after the cursor `before` when given (a snapshot's `nextOpen` or `nextRecent`, or a page's
-	 * `nextBefore`).
+	 * With `query` or `project`, this person's own asks found by `query`, words each matched as a
+	 * word, in what was asked and every reply and note, by `project`, and by whether they're `open`:
+	 * the best matches first, or with no words, the newest first, by when each last changed. The same
+	 * search an agent's `search_asks` makes. Otherwise a page of closed asks, most recently closed
+	 * first, or with `open` of open asks, newest first. Either carries on after the cursor `before`
+	 * when given (a snapshot's `nextOpen` or `nextRecent`, or a page's `nextBefore`).
 	 */
-	readonly history: (page?: {
+	readonly list: (page?: {
+		readonly query?: string;
+		readonly project?: string;
 		readonly open?: boolean;
 		readonly before?: string;
 		readonly limit?: number;
@@ -416,8 +421,10 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		),
 	);
 
-	const history: LoopbackApi["history"] = (page = {}) => {
+	const list: LoopbackApi["list"] = (page = {}) => {
 		const query = new URLSearchParams();
+		if (page.query !== undefined) query.set("query", page.query);
+		if (page.project !== undefined) query.set("project", page.project);
 		if (page.open !== undefined) query.set("open", String(page.open));
 		if (page.before !== undefined) query.set("before", page.before);
 		if (page.limit !== undefined) query.set("limit", String(page.limit));
@@ -436,7 +443,7 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 				read(Ask)(`/asks/${encodeURIComponent(id)}${ownerQuery(owner ?? owners.get(id))}`),
 				(ask) => [ask],
 			),
-		history,
+		list,
 		reply: (id, reply, owner) =>
 			learning(
 				read(Ask)(`/asks/${encodeURIComponent(id)}/reply${ownerQuery(owner ?? owners.get(id))}`, {
@@ -510,12 +517,12 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		events,
 		inbox,
 		update: SubscriptionRef.changes(updates).pipe(Stream.changes),
-		more: (list) =>
+		more: (which) =>
 			Effect.suspend(() => {
-				const before = latest.more?.[list];
+				const before = latest.more?.[which];
 				if (before === undefined) return Effect.void;
-				return history({ ...(list === "open" ? { open: true } : {}), before }).pipe(
-					Effect.flatMap((page) => PubSub.publish(loaded, { list, before, page })),
+				return list({ ...(which === "open" ? { open: true } : {}), before }).pipe(
+					Effect.flatMap((page) => PubSub.publish(loaded, { list: which, before, page })),
 					Effect.asVoid,
 				);
 			}),

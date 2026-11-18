@@ -1033,9 +1033,9 @@ model AgentReply {
 }
 
 /**
- * What a call that waits for the person answers in plain text: `AgentReply`'s `message` alone. An
- * agent's MCP tools answer with it, as one block of text, so a reply reaches the agent once and
- * short, not as JSON with the same reply again in words.
+ * What an agent's operation answers in plain text: the `message` of the JSON it answers over HTTP,
+ * alone. An agent's MCP tools answer with it, as one block of text, so a reply reaches the agent once
+ * and short, not as JSON with the same reply again in words.
  */
 @added(Revisions.r4)
 model AgentText {
@@ -1051,6 +1051,39 @@ model AgentText {
 union AgentAnswer {
 	reply: AgentReply,
 	@added(Revisions.r4) text: AgentText,
+}
+
+/** What `search_asks` answers over HTTP: the asks found, and the same in words. */
+@added(Revisions.r4)
+model AgentSearch {
+	/** The asks found: the best matches first, or with no words to look for, the newest first. */
+	asks: Ask[];
+
+	/** The asks found, one line each, as an MCP client is answered. */
+	message: string;
+}
+
+/** What `search_asks` answers: the asks as JSON over HTTP, or one line each as text to an MCP client. */
+@added(Revisions.r4)
+union SearchAnswer {
+	found: AgentSearch,
+	text: AgentText,
+}
+
+/** What `read_ask` answers over HTTP: the ask, and the whole of it in words. */
+@added(Revisions.r4)
+model AgentRead {
+	ask: Ask;
+
+	/** The ask in full, in plain text, as an MCP client is answered. */
+	message: string;
+}
+
+/** What `read_ask` answers: the ask as JSON over HTTP, or in full as text to an MCP client. */
+@added(Revisions.r4)
+union ReadAnswer {
+	read: AgentRead,
+	text: AgentText,
 }
 
 /** An upload ticket as JSON over HTTP. */
@@ -1101,13 +1134,17 @@ model Snapshot {
 	nextRecent?: string;
 }
 
-/** A page of asks, newest first. */
+/**
+ * A page of asks, newest first: of a search, the best matches first, or with no words to look for,
+ * the newest first, by when each last changed, which for a closed ask is when it closed.
+ */
 model AskPage {
 	items: Ask[];
 
 	/**
-	 * Pass as `before` for the next page. Absent on the last page. Up to revision 3 it is the date
-	 * the next page starts before; from revision 4 it is a cursor, as a snapshot's.
+	 * Pass as `before` for the next page. Absent on the last page, and on a search by words, whose
+	 * best matches come in one page. Up to revision 3 it is the date the next page starts before;
+	 * from revision 4 it is a cursor, as a snapshot's.
 	 */
 	@typeChangedFrom(Revisions.r4, utcDateTime)
 	nextBefore?: string;
@@ -1255,22 +1292,39 @@ interface Snapshots {
 @useAuth(BearerAuth)
 interface Asks {
 	/**
-	 * Closed asks, most recently closed first, for paging back through history; with `open=true`,
-	 * open asks, newest created first. Each ask carries the caller's own `snoozedUntil` and
-	 * `archivedAt`, and the closed asks leave out those they archived. Refused with 422 and the code
-	 * `asks.cursor_invalid` when `before` is not a cursor this API wrote.
+	 * With `query` or `project`, the caller's own asks found by words or by project: the best matches
+	 * first, ranked by how well they match, in one page, or with no words to look for, the newest
+	 * first, by when each last changed. The same search an agent makes with `search_asks`. Otherwise
+	 * closed asks, the caller's and the workspace's, most recently closed first, for paging back
+	 * through history; with `open=true`, open asks, newest created first. Each ask carries the
+	 * caller's own `snoozedUntil` and `archivedAt`: the closed asks leave out those they archived, and
+	 * a search finds them. Refused with 422 and the code `asks.cursor_invalid` when `before` is not a
+	 * cursor this API wrote.
 	 */
 	@get
 	@returnTypeChangedFrom(Revisions.r4, AskPage | Unauthorized)
 	list(
 		/**
-		 * Only asks before this position: a cursor from a snapshot or a page. Up to revision 3, a
-		 * moment: only asks closed before it.
+		 * Words to look for, in what was asked and in every reply and note, each matched as a word
+		 * and never read as query syntax. An open ask's turns are found from its close on.
+		 */
+		@added(Revisions.r4) @query query?: string,
+
+		/** Only the asks of this project. */
+		@added(Revisions.r4) @query project?: string,
+
+		/**
+		 * Page through the open asks instead of the closed. A search finds only open asks (true), or
+		 * only closed ones (false).
+		 */
+		@added(Revisions.r4) @query open?: boolean,
+
+		/**
+		 * Only asks before this position: a cursor from a snapshot or a page. A search reads it as the
+		 * moment it names: only asks that last changed before it. Up to revision 3, a moment: only
+		 * asks closed before it.
 		 */
 		@typeChangedFrom(Revisions.r4, utcDateTime) @query before?: string,
-
-		/** Page through the open asks instead of the closed. */
-		@added(Revisions.r4) @query open?: boolean,
 
 		@query @minValue(1) @maxValue(100) limit?: int32,
 	): AskPage | Unprocessable | Unauthorized;
@@ -1467,6 +1521,37 @@ interface Agent {
 	@put
 	@added(Revisions.r4)
 	closeAsk(@body close: CloseAskInput): AgentAnswer | NotFound | Conflict | Unauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "What search_asks answers is AgentSearch as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What search_asks answers is AgentSearch as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
+	@summary("Search the person's asks")
+	@doc("Look up what the person has already said: their decisions, approvals and notes, and the asks still open, by words, project, or whether they're open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. One line per ask; `read_ask` gives the whole of one.")
+	@operationId("search_asks")
+	@route("/asks")
+	@get
+	@added(Revisions.r4)
+	searchAsks(
+		/** Words to look for, in what was asked and in every reply and note. */
+		@query query?: string,
+
+		/** Only the asks of this project. */
+		@query project?: string,
+
+		/** Only open asks (true), or only closed ones (false). */
+		@query open?: boolean,
+
+		@query @minValue(1) @maxValue(50) limit?: int32 = 10,
+	): SearchAnswer | Unauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "What read_ask answers is AgentRead as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What read_ask answers is AgentRead as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
+	@summary("Read one ask in full")
+	@doc("Read one ask in full: what was asked, every turn since, its open notes, and whose move it is.")
+	@operationId("read_ask")
+	@route("/asks/{askId}")
+	@get
+	@added(Revisions.r4)
+	readAsk(@path askId: string): ReadAnswer | NotFound | Unauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."

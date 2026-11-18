@@ -29,6 +29,15 @@ const OpenRequest = Schema.Union([
 	opening("update", Contract.UpdateInput),
 ]);
 
+/** What a search looks for, as `SearchRequest` has it. */
+const SearchRequest = Schema.Struct({
+	query: Schema.optional(Schema.String),
+	project: Schema.optional(Schema.String),
+	open: Schema.optional(Schema.Boolean),
+	limit: Count,
+	before: Schema.optional(Schema.String),
+});
+
 const taking = {
 	open: Schema.Tuple([OpenRequest]),
 	update: Schema.Tuple([Contract.UpdateAskInput]),
@@ -49,6 +58,7 @@ const taking = {
 		Count,
 		Schema.optional(Id),
 	]),
+	search: Schema.Tuple([SearchRequest, Schema.optional(Id)]),
 	snooze: Schema.Tuple([Id, Id, Schema.String]),
 	wake: Schema.Tuple([Id, Id]),
 	archive: Schema.Tuple([Id, Id]),

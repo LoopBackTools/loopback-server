@@ -340,6 +340,7 @@ export const personClient = storeClient(
 		"cancelCall",
 		"followTask",
 		"cancelTask",
+		"search",
 	]),
 );
 

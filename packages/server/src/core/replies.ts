@@ -13,6 +13,7 @@ import {
 	foldNotes,
 	hasWords,
 	listNotes,
+	type NoteNode,
 	noteId,
 	type QuestionAsk,
 	questionKey,
@@ -67,9 +68,30 @@ const titleOf = (ask: Ask): string => {
 	return headers.length > 0 ? listed(headers) : (questions[0]?.question ?? "");
 };
 
+/** Text on one line: every run of whitespace, line breaks among them, one space. */
+const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+
+/** An ask's title, quoted on one line, shortened as a quote is. */
+const titled = (ask: Ask): string => quoted(oneLine(titleOf(ask)));
+
 /** An ask as a header line names it: its kind, its title quoted on one line, and its id. */
-const named = (ask: Ask): string =>
-	`${ask.kind} ${quoted(titleOf(ask).replace(/\s+/g, " ").trim())} (${ask.id})`;
+const named = (ask: Ask): string => `${ask.kind} ${titled(ask)} (${ask.id})`;
+
+/** The answers of a reply in the order the ask asks its questions, with the question each answers. */
+const inOrder = (ask: QuestionAsk, reply: Answered) => {
+	const { questions } = ask.prompt;
+	const keys = questions.map(questionKey);
+	const order = (key: string) => {
+		const index = keys.indexOf(key);
+		return index === -1 ? keys.length : index;
+	};
+	return reply.answers
+		.toSorted((a, b) => order(a.question) - order(b.question))
+		.map((answer) => {
+			const index = keys.indexOf(answer.question);
+			return { answer, index, question: questions[index] };
+		});
+};
 
 /**
  * The answers to a question ask, one line for each question, in the order the ask asks them: the
@@ -77,28 +99,18 @@ const named = (ask: Ask): string =>
  * agent recommended marked; then their words. Then their comment on the whole, if they made one.
  */
 const answersOf = (ask: QuestionAsk, reply: Answered): string[] => {
-	const { questions } = ask.prompt;
-	const keys = questions.map(questionKey);
-	const order = (key: string) => {
-		const index = keys.indexOf(key);
-		return index === -1 ? keys.length : index;
-	};
-	const lines = reply.answers
-		.toSorted((a, b) => order(a.question) - order(b.question))
-		.map((answer) => {
-			const index = keys.indexOf(answer.question);
-			const question = questions[index];
-			const name = question?.header ?? `Question ${index === -1 ? answer.question : index + 1}`;
-			const chose = answer.selected
-				.map((label) =>
-					label === question?.recommended ? `"${label}" (your recommendation)` : `"${label}"`,
-				)
-				.join(", ");
-			return [
-				chose === "" ? name : `${name}: ${chose}`,
-				...(hasWords(answer.text) ? [`They wrote: "${answer.text}"`] : []),
-			].join(". ");
-		});
+	const lines = inOrder(ask, reply).map(({ answer, index, question }) => {
+		const name = question?.header ?? `Question ${index === -1 ? answer.question : index + 1}`;
+		const chose = answer.selected
+			.map((label) =>
+				label === question?.recommended ? `"${label}" (your recommendation)` : `"${label}"`,
+			)
+			.join(", ");
+		return [
+			chose === "" ? name : `${name}: ${chose}`,
+			...(hasWords(answer.text) ? [`They wrote: "${answer.text}"`] : []),
+		].join(". ");
+	});
 	return [...lines, ...(hasWords(reply.comment) ? [`Comment: ${reply.comment}`] : [])];
 };
 
@@ -399,3 +411,340 @@ export const noReplyYet = (tool: Tool, ask: Ask): string =>
 		`No reply yet: ${named(ask)}.`,
 		`Next: ${tool} again with the same arguments, to keep waiting. It rejoins this ask.`,
 	].join("\n");
+
+/** Months as a short date names them. */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A day, short, in UTC: "17 Nov", and "17 Nov 2025" when it isn't in the year of `now`. */
+const dayOf = (at: string, now: string): string => {
+	const day = new Date(at);
+	const year = day.getUTCFullYear();
+	const sameYear = year === new Date(now).getUTCFullYear();
+	return `${day.getUTCDate()} ${MONTHS[day.getUTCMonth()] ?? ""}${sameYear ? "" : ` ${year}`}`;
+};
+
+/** Whose move an open ask is, from the agent's side: theirs while it waits on the person. */
+const whoseMove = (ask: Ask): string =>
+	ask.status === "awaiting_agent" ? "your move" : "their move";
+
+/**
+ * What a question's answers chose, in a few words: for each question, in order, the choices picked,
+ * or, when none was, their words, quoted and shortened to 40 characters.
+ */
+const choicesOf = (ask: QuestionAsk, reply: Answered): string =>
+	inOrder(ask, reply)
+		.map(({ answer }) =>
+			answer.selected.length > 0
+				? answer.selected.join(", ")
+				: `"${shorten(oneLine(answer.text ?? ""), 40, 20, 15)}"`,
+		)
+		.join("; ");
+
+/**
+ * What a closed ask came to, in a few words, from the turn that closed it: an answered question's
+ * choices; approved, or changes requested; done, or can't; read; dismissed. One its agent closed, or
+ * that an upgrade from an earlier revision closed, is closed.
+ */
+const cameTo = (ask: Ask): string => {
+	const seq = ask.thread.length;
+	const last = ask.thread[seq - 1];
+	if (last?.author !== "human") return "closed";
+	const { reply } = last;
+	switch (reply.outcome) {
+		case "answered": {
+			const stood = asItStood(ask, seq);
+			return stood.kind === "question" ? choicesOf(stood, reply) : "answered";
+		}
+		case "approved":
+			return "approved";
+		case "changes_requested":
+			return "changes requested";
+		case "done":
+			return "done";
+		case "cant_do":
+			return "can't";
+		case "read":
+			return "read";
+		case "dismissed":
+			return "dismissed";
+		case "follow_up":
+			return "closed";
+	}
+};
+
+/**
+ * One ask as a search lists it: its id, kind and project; when it closed, or that it is open and
+ * whose move it is; its title; and what a closed one came to.
+ */
+const searchLine = (ask: Ask, now: string): string => {
+	const closed = ask.status === "closed";
+	const line = [
+		ask.id,
+		ask.kind,
+		...(ask.project === undefined ? [] : [ask.project]),
+		closed ? dayOf(ask.closedAt ?? ask.updatedAt, now) : `open, ${whoseMove(ask)}`,
+		titled(ask),
+	].join(" · ");
+	return closed ? `${line}: ${cameTo(ask)}` : line;
+};
+
+/**
+ * What `search_asks` answers (docs/agent-tools.md, "Recall"): how many asks it found, then one line
+ * for each, in the order found. Dates are short, and read against `now`.
+ */
+export const renderSearch = (asks: readonly Ask[], now: string): string =>
+	asks.length === 0
+		? "No asks match."
+		: [
+				`${asks.length} ${asks.length === 1 ? "ask" : "asks"}:`,
+				...asks.map((ask) => searchLine(ask, now)),
+			].join("\n");
+
+/**
+ * Text fenced as code, with `info` after the opening fence: a fence longer than any run of backticks
+ * the text holds, so nothing in it closes the fence early.
+ */
+const fenced = (text: string, info: string): string => {
+	let longest = 0;
+	let run = 0;
+	for (const char of text) {
+		run = char === "`" ? run + 1 : 0;
+		if (run > longest) longest = run;
+	}
+	const fence = "`".repeat(Math.max(3, longest + 1));
+	return `${fence}${info}\n${text.replace(/\r?\n$/, "")}\n${fence}`;
+};
+
+/**
+ * A block as text, under a line naming it as notes cite it ("code 2"): markdown as written, code and
+ * diffs fenced, images and video as their caption and their regions' labels, diagrams as their source.
+ */
+const blockText = (block: Block, index: number): string[] => {
+	const name = `${block.type} ${index + 1}`;
+	const caption = (text: string | undefined) =>
+		text === undefined ? "" : `: ${quoted(oneLine(text))}`;
+	switch (block.type) {
+		case "markdown":
+			return [`${name}${block.filename === undefined ? "" : `, ${block.filename}`}:`, block.text];
+		case "code": {
+			const file = block.filename === undefined ? "" : `, ${block.filename}`;
+			const from = block.startLine === undefined ? "" : ` from line ${block.startLine}`;
+			return [`${name}${file}${from}:`, fenced(block.code, block.language ?? "")];
+		}
+		case "diff":
+			return [
+				`${name}${block.filename === undefined ? "" : `, ${block.filename}`}:`,
+				fenced(block.diff, "diff"),
+			];
+		case "image": {
+			const regions = (block.regions ?? []).map(
+				(region) => `${quoted(oneLine(region.label))} (${region.id})`,
+			);
+			return [
+				`${name}${caption(block.caption)}.${regions.length === 0 ? "" : ` Regions: ${regions.join(", ")}.`}`,
+			];
+		}
+		case "video":
+			return [`${name}${caption(block.caption)}.`];
+		case "diagram":
+			return [
+				`${name} (${block.syntax})${caption(block.caption)}:`,
+				fenced(block.source, block.syntax),
+			];
+	}
+};
+
+/** A titled section of markdown as written, when there is any. */
+const titledText = (title: string, text: string | undefined): string[][] =>
+	text === undefined ? [] : [[`${title}:`, text]];
+
+/** What an ask shows now, section by section. */
+const shownText = (ask: Ask): string[][] => {
+	switch (ask.kind) {
+		case "question":
+			return [
+				...titledText("Context", ask.prompt.context),
+				...ask.prompt.questions.map((question, index) => {
+					const header = question.header === undefined ? "" : `, ${question.header}`;
+					const any = question.multiSelect === true ? " (pick any)" : "";
+					return [
+						`Question ${index + 1}${header}${any}: ${question.question}`,
+						...(question.options ?? []).map((option) => {
+							const marks = [
+								...(option.label === question.recommended ? ["your recommendation"] : []),
+								...(option.image === undefined ? [] : ["a picture"]),
+							];
+							const marked = marks.length === 0 ? "" : ` (${marks.join(", ")})`;
+							const about = option.description === undefined ? "" : `: ${option.description}`;
+							return `- ${option.label}${marked}${about}`;
+						}),
+					];
+				}),
+			];
+		case "review":
+			return [...titledText("Summary", ask.prompt.summary), ...ask.prompt.content.map(blockText)];
+		case "action":
+			return titledText("Steps", ask.prompt.steps);
+		case "update":
+			return [...titledText("Body", ask.prompt.body), ...(ask.prompt.content ?? []).map(blockText)];
+	}
+};
+
+/** "note n1", "notes n1 and n2". */
+const notesNamed = (ids: readonly string[]): string =>
+	`${ids.length === 1 ? "note" : "notes"} ${listNotes(ids)}`;
+
+/** A sentence as written, with a full stop when it ends without one. */
+const sentence = (text: string): string => (/[.!?…"')\]`]$/.test(text) ? text : `${text}.`);
+
+/** What one turn of a thread did, at thread entry `seq`, in one line. */
+const turnText = (ask: Ask, seq: number): string => {
+	const entry = ask.thread[seq - 1];
+	if (entry === undefined) return "";
+	if (entry.author === "agent") {
+		if (entry.closed !== undefined) return `You closed it: ${entry.closed}`;
+		const moves = entry.notes ?? [];
+		const done = moves.filter((move) => move.done === true).map((move) => move.id);
+		const replied = moves.filter((move) => move.reply !== undefined).map((move) => move.id);
+		const did = [
+			...(entry.replaced === undefined ? [] : [`made version ${entry.replaced.version + 1}`]),
+			...(done.length === 0 ? [] : [`done on ${listNotes(done)}`]),
+			...(replied.length === 0 ? [] : [`replied on ${listNotes(replied)}`]),
+		];
+		if (did.length === 0) {
+			return entry.message === undefined
+				? "You changed what blocks you."
+				: `You wrote: ${entry.message}`;
+		}
+		return `You ${did.join(", ")}${entry.message === undefined ? "." : `: ${entry.message}`}`;
+	}
+	const { reply } = entry;
+	const comment = hasWords("comment" in reply ? reply.comment : undefined)
+		? ` Comment: ${"comment" in reply ? reply.comment : ""}`
+		: "";
+	switch (reply.outcome) {
+		case "answered": {
+			const stood = asItStood(ask, seq);
+			return stood.kind === "question"
+				? `They answered: ${answersOf(stood, reply).join("; ")}`
+				: "They answered.";
+		}
+		case "approved":
+		case "changes_requested": {
+			const before = foldNotes(ask.thread.slice(0, seq - 1)).notes.length;
+			const made = (reply.notes ?? []).map((_, index) => noteId(before + index));
+			const replies =
+				reply.outcome === "changes_requested" ? (reply.replies ?? []).map((item) => item.note) : [];
+			const about = [
+				...(made.length === 0 ? [] : [notesNamed(made)]),
+				...(replies.length === 0
+					? []
+					: [`${replies.length === 1 ? "a reply" : "replies"} on ${listNotes(replies)}`]),
+			];
+			const said =
+				reply.outcome === "approved"
+					? `They approved version ${reply.version}`
+					: `They asked for changes on version ${reply.version}`;
+			return `${said}${about.length === 0 ? "" : `, with ${about.join(", and ")}`}.${comment}`;
+		}
+		case "done":
+			return `They marked it done.${hasWords(reply.note) ? ` They wrote: "${reply.note}"` : ""}`;
+		case "cant_do":
+			return `They can't: "${reply.reason}"`;
+		case "read":
+			return "They read it.";
+		case "follow_up":
+			return `They asked back: ${reply.question}`;
+		case "dismissed":
+			return "They dismissed it.";
+	}
+};
+
+/**
+ * An open note in one line: where it is, what the person wrote, what was said on it since, and,
+ * while the review is open, whose move it is.
+ */
+const noteText = (review: ReviewAsk, note: NoteNode): string => {
+	const [first, ...since] = note.turns;
+	const said = [
+		first?.author === "human" ? (first.text ?? "") : "",
+		...since.flatMap((turn) =>
+			turn.author === "agent"
+				? turn.reply === undefined
+					? []
+					: [`You: ${turn.reply}`]
+				: hasWords(turn.text)
+					? [`They: ${turn.text ?? ""}`]
+					: [],
+		),
+	].map((words) => sentence(oneLine(words)));
+	const move =
+		review.status === "closed" ? [] : [note.state === "with_agent" ? "Your move." : "Their move."];
+	return `${note.id} ${placeOf(contentAt(review, note.version), note.on)}: ${[...said, ...move].join(" ")}`;
+};
+
+/** A review's notes: each open one in full, then the ids of those settled. */
+const notesText = (ask: Ask): string[][] => {
+	if (ask.kind !== "review") return [];
+	const { notes } = foldNotes(ask.thread);
+	const open = notes.filter((note) => note.state !== "done");
+	const settled = notes.filter((note) => note.state === "done").map((note) => note.id);
+	return [
+		...(open.length === 0 ? [] : [["Open notes:", ...open.map((note) => noteText(ask, note))]]),
+		...(settled.length === 0 ? [] : [[`Settled: ${listNotes(settled)}.`]]),
+	];
+};
+
+/** The move the agent owes on an ask that is its move, as a `Next:` line. */
+const nextFor = (ask: Ask): string[][] => {
+	if (ask.status !== "awaiting_agent") return [];
+	const asked = ask.thread.findLast((entry) => entry.author === "human");
+	const move = `Next: update_ask (askId "${ask.id}")`;
+	switch (asked?.author === "human" ? asked.reply.outcome : undefined) {
+		case "follow_up":
+			return [[`${move} with your answer in message.`]];
+		case "cant_do":
+			return [[`${move} with another way, or close_ask.`]];
+		case "changes_requested": {
+			const { owed } = foldNotes(ask.thread);
+			const notes = owed.length === 0 ? "" : `, and done or a reply on ${listNotes(owed)}`;
+			return [[`${move} with the next round${notes}.`]];
+		}
+		default:
+			return [[`${move}.`]];
+	}
+};
+
+/**
+ * What `read_ask` answers (docs/agent-tools.md, "Recall"): the ask in full, in plain text. A header
+ * with its kind, title, id, project and version, when it opened, and when it closed and what it came
+ * to or whose move it is, and what blocks the agent; what it shows now, block by block; its thread,
+ * one line per turn; a review's open notes in full, and the ids of those settled; and the move owed,
+ * when it is the agent's. Dates are short, and read against `now`.
+ */
+export const renderAsk = (ask: Ask, now: string): string => {
+	const opened = `Opened ${dayOf(ask.createdAt, now)}`;
+	const header = [
+		[
+			`${ask.kind} ${titled(ask)} (${ask.id})`,
+			...(ask.project === undefined ? [] : [ask.project]),
+			`version ${ask.version}`,
+		].join(" · "),
+		ask.status === "closed"
+			? `${opened}; closed ${dayOf(ask.closedAt ?? ask.updatedAt, now)}: ${cameTo(ask)}.`
+			: `${opened}; open, ${whoseMove(ask)}.`,
+		...(ask.blocking === undefined ? [] : [`Blocking: ${ask.blocking}`]),
+	];
+	const thread = ask.thread.map(
+		(entry, index) => `${dayOf(entry.at, now)} · ${oneLine(turnText(ask, index + 1))}`,
+	);
+	return [
+		header,
+		...shownText(ask),
+		...(thread.length === 0 ? [] : [["Thread:", ...thread]]),
+		...notesText(ask),
+		...nextFor(ask),
+	]
+		.map((lines) => lines.join("\n"))
+		.join("\n\n");
+};

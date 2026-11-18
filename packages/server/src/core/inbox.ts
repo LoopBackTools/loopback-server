@@ -12,9 +12,10 @@ import {
 } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import { fileKey, Files } from "./files.ts";
-import type { Answer, Caller, FileAnswer, Refusal } from "../rpc.ts";
+import type { Answer, AskSearch, Caller, FileAnswer, Refusal } from "../rpc.ts";
 import { type List, mergeNewest, PAGE_SIZE } from "./domain/pages.ts";
 import { routeOf } from "./domain/route.ts";
+import { ftsQuery } from "./domain/search.ts";
 import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
 import type { AskClient } from "./space/rpc.ts";
 import { Spaces } from "./spaces.ts";
@@ -25,6 +26,9 @@ import { Spaces } from "./spaces.ts";
  */
 
 export const problem = (code: string, message: string): Problem => ({ code, message });
+
+/** How many asks a page of the inbox's search holds when the caller does not say. */
+const DEFAULT_PAGE = 20;
 
 const answer = <Status extends number, Body>(status: Status, body: Body): Answer<Status, Body> => ({
 	status,
@@ -145,22 +149,45 @@ export const snapshot = (caller: Caller) =>
 	});
 
 /**
- * A page of a list: the closed asks, or with `open` the open ones. The cursor is decoded once, here,
- * and one this API did not write is refused.
+ * The inbox's lists, and its search. With words to look for, or a project, it is the search an
+ * agent's `search_asks` makes, of the caller's own store alone: by words, the best matches first,
+ * in one page; without, the newest first, by when each last changed, a page at a time. Otherwise it
+ * is a page of one of the inbox's lists, the caller's store's and the workspace's merged: the closed
+ * asks, or with `open` the open ones. Each ask carries the caller's own marks. The cursor is decoded
+ * once, here, and one this API did not write is refused; a search reads it as the moment it names,
+ * and carries on from the moment its page ends at.
  */
-export const history = (
+export const list = (
 	caller: Caller,
-	before: string | undefined,
-	open: boolean | undefined,
-	limit: number | undefined,
+	input: AskSearch & { readonly before?: string; readonly limit?: number },
 ) =>
 	Effect.gen(function* () {
+		const { query, project, open, before, limit } = input;
 		const position = before === undefined ? null : positionOf(before);
 		if (position === undefined) {
 			return refusal(422, "asks.cursor_invalid", "That is not a cursor this API gave out.");
 		}
-		const list = open === true ? "open" : "recent";
-		const paged = yield* pageOf(caller, list, position, limit ?? PAGE_SIZE);
+		if (ftsQuery(query ?? "") !== "" || project !== undefined) {
+			const { own } = yield* storesOf(caller);
+			const found = yield* own.search(
+				{
+					query,
+					project,
+					open,
+					limit: limit ?? DEFAULT_PAGE,
+					...(position === null ? {} : { before: new Date(position.at).toISOString() }),
+				},
+				caller.actor.id,
+			);
+			return answer(200, {
+				items: found.items,
+				...(found.nextBefore === undefined
+					? {}
+					: { nextBefore: cursorOf({ at: Date.parse(found.nextBefore), id: "" }) }),
+			});
+		}
+		const which = open === true ? "open" : "recent";
+		const paged = yield* pageOf(caller, which, position, limit ?? PAGE_SIZE);
 		return answer(200, {
 			items: paged.items,
 			...(paged.next === undefined ? {} : { nextBefore: paged.next }),
