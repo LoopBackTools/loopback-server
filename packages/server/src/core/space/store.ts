@@ -274,6 +274,12 @@ const changedAt = (row: Pick<AskRow, "closedAt" | "updatedAt">): string =>
 const INDEX_PAGE = 200;
 
 /**
+ * How many pages' rows, each a page and one more, a page of a list examines at most: its own, and
+ * those it reads on through past the asks it leaves out (`AskStore.page`).
+ */
+const SCAN_PAGES = 4;
+
+/**
  * Persistence for asks and their threads. Storage failing is a defect, not an error to handle.
  *
  * Every ask and entry is stamped with the revision of the contract it was written at. An ask's is the
@@ -362,7 +368,9 @@ export class AskStore extends Context.Service<
 		 * Up to `limit` asks of a list, newest first: the open ones by when they were created, the
 		 * closed ones by when they closed. Starts before the position `before` names, or at the newest
 		 * when null. It reads one row past the page, which says whether the list carries on. The closed
-		 * list leaves out those the person `unarchivedBy` names archived, when it names one.
+		 * list leaves out those the person `unarchivedBy` names archived, when it names one. A page
+		 * that leaves out so many it runs out of rows to examine (`SCAN_PAGES`) comes back short, with
+		 * more to come from `stoppedAt`, the last row it examined.
 		 */
 		readonly page: (
 			list: List,
@@ -700,50 +708,59 @@ export class AskStore extends Context.Service<
 						WHERE delivered_to = ${call} AND delivered_at >= ${since}
 					`.pipe(Effect.asVoid, Effect.orDie),
 
-				// One row past the page says whether there is another, counted before any is left out. A page
-				// whose every ask can't be read carries on from where it stopped, so it never ends the list.
-				// An ask whose upgrade reads it closed is not open, so the open list leaves it out. An ask
-				// the reader archived is left out of the closed list in the query, so the page is still
-				// full without it.
+				// A page reads a page's rows and one more, newest first, and keeps those it may show: not an
+				// ask that can't be read, nor one whose upgrade reads it closed, from the open list, nor one
+				// the reader archived, from the closed list. It reads on past those until it has a page and
+				// one more, the one that says the list carries on, but examines no more than `SCAN_PAGES`
+				// pages' rows: past them it stops short, with more to come, at the last row it examined. So
+				// what a page reads never grows with what it leaves out, however much the reader archived.
 				page: (list, before, limit, unarchivedBy) => {
 					const state = list === "open" ? 0 : 1;
-					const from = (position: Position | null) =>
-						position ?? { at: Number.MAX_SAFE_INTEGER, id: "" };
-					const unarchived =
+					const archived =
 						list === "open" || unarchivedBy === undefined
-							? sql.literal("1")
-							: sql`NOT EXISTS (
+							? sql.literal("0")
+							: sql`EXISTS (
 									SELECT 1 FROM marks
 									WHERE marks.person = ${unarchivedBy}
 										AND marks.ask_id = asks.id
 										AND marks.archived_at IS NOT NULL
 								)`;
-					const scan = (position: Position | null): Effect.Effect<Paged<AskRecord>> => {
-						const { at, id } = from(position);
-						return sql<AskRow & { readonly sortAt: number }>`
-							SELECT ${columns}, sort_at AS sortAt FROM asks
-							WHERE state = ${state} AND (sort_at, id) < (${at}, ${id}) AND revision <= ${REVISION}
-								AND ${unarchived}
-							ORDER BY sort_at DESC, id DESC LIMIT ${limit + 1}
+					const size = limit + 1;
+					const scan = (
+						from: Position,
+						kept: readonly AskRecord[],
+						examined: number,
+					): Effect.Effect<Paged<AskRecord>> =>
+						sql<AskRow & { readonly sortAt: number; readonly archived: number }>`
+							SELECT ${columns}, sort_at AS sortAt, ${archived} AS archived FROM asks
+							WHERE state = ${state} AND (sort_at, id) < (${from.at}, ${from.id})
+								AND revision <= ${REVISION}
+							ORDER BY sort_at DESC, id DESC LIMIT ${size}
 						`.pipe(
 							Effect.orDie,
 							Effect.flatMap(
 								Effect.fnUntraced(function* (rows) {
-									const more = rows.length > limit;
-									const taken = rows.slice(0, limit);
-									const items = (yield* readable(taken)).filter(
-										(record) => list !== "open" || record.status !== "closed",
-									);
-									const last = taken.at(-1);
-									if (items.length === 0 && more && last !== undefined) {
-										return yield* scan({ at: last.sortAt, id: last.id });
+									const shown = yield* readable(rows.filter((row) => row.archived === 0));
+									const records = new Map(shown.map((record) => [record.id, record]));
+									const items = [...kept];
+									for (const row of rows) {
+										const record = records.get(row.id);
+										if (record === undefined) continue;
+										if (list === "open" && record.status === "closed") continue;
+										if (items.length === limit) return { items, more: true };
+										items.push(record);
 									}
-									return { items, more };
+									const last = rows.at(-1);
+									if (rows.length < size || last === undefined) return { items, more: false };
+									const stop = { at: last.sortAt, id: last.id };
+									if (examined + rows.length >= SCAN_PAGES * size) {
+										return { items, more: true, stoppedAt: stop };
+									}
+									return yield* scan(stop, items, examined + rows.length);
 								}),
 							),
 						);
-					};
-					return scan(before);
+					return scan(before ?? { at: Number.MAX_SAFE_INTEGER, id: "" }, [], 0);
 				},
 
 				search: Effect.fnUntraced(function* ({ query, project, open, limit, before }) {

@@ -626,8 +626,12 @@ export const page = Effect.fn("Space.page")(function* (
 	reader?: string,
 ) {
 	const store = yield* AskStore;
-	const { items, more } = yield* store.page(list, before, limit, reader);
-	const asks: Paged<Ask> = { items: yield* views(items, reader), more };
+	const { items, more, stoppedAt } = yield* store.page(list, before, limit, reader);
+	const asks: Paged<Ask> = {
+		items: yield* views(items, reader),
+		more,
+		...(stoppedAt === undefined ? {} : { stoppedAt }),
+	};
 	return asks;
 });
 

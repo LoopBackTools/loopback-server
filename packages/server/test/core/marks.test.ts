@@ -271,6 +271,22 @@ describe("a person's archive", () => {
 		// Asks closed in the same millisecond come in either order, so only which are there is held.
 		expect(recent.map((item) => item.id).toSorted()).toEqual(closed.slice(0, 50).toSorted());
 	});
+	it("pages on past the asks the reader archived, a page that ran out of rows to examine coming back short, skipping none", async () => {
+		const { ada } = sharing();
+		for (let index = 0; index < 14; index += 1) await closedAsk(ada, `Is ${index} the one?`);
+		const listed = (await historyOf(ada)).map((item) => item.id);
+		for (const id of listed.slice(0, 12)) await core().Asks_archive(ada, { id, owner: "ada" });
+		// A page of two examines at most four pages of three rows: the twelve archived, and no more.
+		const first = await core().Asks_list(ada, { limit: 2 });
+		if (first.status !== 200) throw new Error(JSON.stringify(first));
+		expect(first.body.items).toEqual([]);
+		const before = first.body.nextBefore ?? "";
+		expect(before).not.toBe("");
+		const rest = await core().Asks_list(ada, { limit: 2, before });
+		if (rest.status !== 200) throw new Error(JSON.stringify(rest));
+		expect(rest.body.items.map((item) => item.id)).toEqual(listed.slice(12));
+		expect(rest.body).not.toHaveProperty("nextBefore");
+	});
 });
 
 describe("marks on an ask the space doesn't hold", () => {

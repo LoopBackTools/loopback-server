@@ -226,19 +226,48 @@ describe("an inbox's pages, through the client", () => {
 	};
 
 	it("folds a loaded page in and carries on from it", async () => {
+		const full = Array.from({ length: 50 }, (_, index) => asked(`p${index}`, 98 - index));
 		const { client, calls, stop } = await following(
 			{
-				own: { open: [asked("a", 10)], recent: [], nextOpen: "9_a" },
-				workspace: { open: [], recent: [], nextOpen: "7_b" },
+				own: { open: [asked("a", 100)], recent: [], nextOpen: "99_a" },
+				workspace: { open: [], recent: [], nextOpen: "70_b" },
 			},
-			() => Response.json({ items: [asked("c", 8), asked("d", 6)], nextBefore: "6_d" }),
+			() => Response.json({ items: full, nextBefore: "49_p49" }),
 		);
-		expect(client.inbox.getSnapshot().more?.open).toBe("9_a");
+		expect(client.inbox.getSnapshot().more?.open).toBe("99_a");
 		await client.more("open");
-		expect(calls.at(-1)?.url).toBe("https://lb.test/api/v1/asks?open=true&before=9_a");
-		await until(() => client.inbox.getSnapshot().open.length === 3);
-		expect(ids(client.inbox.getSnapshot().open)).toEqual(["a", "c", "d"]);
-		expect(client.inbox.getSnapshot().more?.open).toBe("6_d");
+		expect(calls.at(-1)?.url).toBe("https://lb.test/api/v1/asks?open=true&before=99_a&limit=50");
+		await until(() => client.inbox.getSnapshot().open.length === 51);
+		expect(ids(client.inbox.getSnapshot().open)).toEqual(["a", ...ids(full)]);
+		expect(client.inbox.getSnapshot().more?.open).toBe("49_p49");
+		stop();
+	});
+
+	it("asks on while a page comes back short with more to come, until a page's worth has come", async () => {
+		// The server stopped looking past asks it left out: nothing to show down to 80, then one down
+		// to 60, then the rest of a page's worth.
+		const rest = Array.from({ length: 49 }, (_, index) => asked(`r${index}`, 59 - index));
+		const pages: Record<string, { items: Ask[]; nextBefore?: string }> = {
+			"99_a": { items: [], nextBefore: "80_" },
+			"80_": { items: [asked("b", 70)], nextBefore: "60_x" },
+			"60_x": { items: rest, nextBefore: "11_r48" },
+		};
+		const { client, calls, stop } = await following(
+			{
+				own: { open: [asked("a", 100)], recent: [], nextOpen: "99_a" },
+				workspace: { open: [], recent: [] },
+			},
+			(url) => Response.json(pages[url.searchParams.get("before") ?? ""] ?? { items: [] }),
+		);
+		await client.more("open");
+		expect(calls.filter((call) => call.url.includes("/asks")).map((call) => call.url)).toEqual([
+			"https://lb.test/api/v1/asks?open=true&before=99_a&limit=50",
+			"https://lb.test/api/v1/asks?open=true&before=80_&limit=50",
+			"https://lb.test/api/v1/asks?open=true&before=60_x&limit=50",
+		]);
+		await until(() => client.inbox.getSnapshot().open.length === 51);
+		expect(ids(client.inbox.getSnapshot().open)).toEqual(["a", "b", ...ids(rest)]);
+		expect(client.inbox.getSnapshot().more?.open).toBe("11_r48");
 		stop();
 	});
 
@@ -281,7 +310,7 @@ describe("an inbox's pages, through the client", () => {
 			async () => {
 				pages += 1;
 				if (pages === 2) await held;
-				return Response.json({ items: [asked(`p${pages}`, 8)], nextBefore: `8_p${pages}` });
+				return Response.json({ items: [asked(`p${pages}`, 8)] });
 			},
 		);
 		await client.more("open");
@@ -365,8 +394,7 @@ describe("an inbox's pages, through the client", () => {
 			},
 		);
 		/** What each list must show: every ask down to where it carries on, each once. */
-		const shown = (list: List) => {
-			const state = client.inbox.getSnapshot();
+		const shown = (list: List, state: InboxState = client.inbox.getSnapshot()) => {
 			const end = state.more?.[list];
 			const position = end === undefined ? undefined : positionOf(end);
 			const expected = every(list).filter(
@@ -380,15 +408,18 @@ describe("an inbox's pages, through the client", () => {
 		expect(ids(client.inbox.getSnapshot().open)).toEqual(["o20", "w19", "w18", "w17"]);
 		shown("open");
 		shown("recent");
-		// Two pages of each list load the rest.
-		for (let load = 0; load < 2; load += 1) {
-			const before = client.inbox.getSnapshot();
-			await client.more("open");
-			await client.more("recent");
-			await until(() => client.inbox.getSnapshot().open.length > before.open.length);
-			await until(() => client.inbox.getSnapshot().recent.length > before.recent.length);
-			shown("open");
-			shown("recent");
+		// One call of `more` loads the rest of each list, two pages of five: each comes back short of
+		// a page's worth with more to come, so the client asks on. Every state on the way skips none.
+		const states: InboxState[] = [];
+		const watching = client.inbox.subscribe(() => states.push(client.inbox.getSnapshot()));
+		await client.more("open");
+		await client.more("recent");
+		await until(() => Object.keys(client.inbox.getSnapshot().more ?? {}).length === 0);
+		watching();
+		expect(states.length).toBeGreaterThanOrEqual(4);
+		for (const state of states) {
+			shown("open", state);
+			shown("recent", state);
 		}
 		const { open, recent, more } = client.inbox.getSnapshot();
 		expect(ids(open)).toEqual(ids(every("open")));

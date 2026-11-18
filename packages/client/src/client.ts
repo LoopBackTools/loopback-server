@@ -163,8 +163,10 @@ export interface LoopbackApi {
 export interface AudienceApi {
 	/**
 	 * Loads the next page of one of the inbox's lists, from where its `more` says it carries on, and
-	 * folds it into `inbox`, which then carries on from the page's end. Nothing is loaded for a list
-	 * with no more, and a page loaded while nothing follows `inbox` is let go. A snapshot on either
+	 * folds it into `inbox`, which then carries on from the page's end. A page that comes back short
+	 * with more to come is followed by the next, until a page's worth has come or the list ends.
+	 * Nothing is loaded for a list with no more, and a page loaded while nothing follows `inbox` is
+	 * let go. A snapshot on either
 	 * feed starts the lists afresh, letting go of the pages loaded before it, and a page that lands
 	 * once its list carries on from elsewhere is let go too.
 	 */
@@ -172,6 +174,9 @@ export interface AudienceApi {
 }
 
 class SocketClosed extends Schema.TaggedError<SocketClosed>()("SocketClosed", {}) {}
+
+/** How many asks `more` loads at a time: a page, as the server serves one. */
+const PAGE = 50;
 
 /** A page `more` loaded, and the cursor it was loaded from. */
 interface LoadedPage {
@@ -433,6 +438,27 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		return learning(read(AskPage)(`/asks${search}`), (asks) => asks.items);
 	};
 
+	/**
+	 * Loads a list's pages from `before`, folding each into `inbox`, until a page's worth of asks has
+	 * come (`PAGE`) or the list ends. A page that comes back short with more to come stopped looking
+	 * on the server, past asks it left out, such as those the person archived, so it asks on from
+	 * where that page stopped.
+	 */
+	const loadFrom = (
+		which: "open" | "recent",
+		before: string,
+		gathered: number,
+	): Effect.Effect<void, ApiError> =>
+		list({ ...(which === "open" ? { open: true } : {}), before, limit: PAGE }).pipe(
+			Effect.tap((page) => PubSub.publish(loaded, { list: which, before, page })),
+			Effect.flatMap((page) => {
+				const count = gathered + page.items.length;
+				return page.nextBefore === undefined || count >= PAGE
+					? Effect.void
+					: loadFrom(which, page.nextBefore, count);
+			}),
+		);
+
 	return {
 		whoami: read(Whoami)("/whoami"),
 		snapshot: learning(read(Snapshot)("/snapshot"), (snapshot) => [
@@ -521,11 +547,7 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		more: (which) =>
 			Effect.suspend(() => {
 				const before = latest.more?.[which];
-				if (before === undefined) return Effect.void;
-				return list({ ...(which === "open" ? { open: true } : {}), before }).pipe(
-					Effect.flatMap((page) => PubSub.publish(loaded, { list: which, before, page })),
-					Effect.asVoid,
-				);
+				return before === undefined ? Effect.void : loadFrom(which, before, 0);
 			}),
 	};
 };

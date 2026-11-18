@@ -113,12 +113,16 @@ it the same way. From revision 4 a ticket without a feed is refused by the contr
   build accepted is closed with 1012 as it is found, so it reconnects onto this code.
 - **Each feed starts from its store's page.** A socket's first frame is its store's snapshot, the
   newest fifty open and fifty closed asks, as its reader may see them, with each list's cursor.
+  The closed list leaves out the asks its reader archived. A page reads on past what it leaves out,
+  but examines at most four pages' rows (`AskStore.page`): past them it stops short, and its cursor
+  is the last row it examined, so a page's cost never grows with how much its reader archived.
 - **The client merges the feeds** (`mergeInboxes`, `packages/client/src/inbox.ts`) into the one
   `InboxState` the UI reads. Each feed is kept with `applyEvent`. Each ask shows once, the copy with
   the later `updatedAt` (a feed's over a loaded page's on a tie), in `open` while open and `recent`
   once closed. The inbox is `live` once both feeds are, and `reconnecting` while either is. Each
   list carries on (`more`) from the newer of the feeds' cursors, where neither has loaded past, and
-  from the last page `more(list)` loaded once there is one. Each list stops there (`reaches`, in
+  from the last page `more(list)` loaded once there is one. A page that comes back short with more
+  to come stopped short on the server, so `more(list)` asks on until a page's worth has come. Each list stops there (`reaches`, in
   the contract), as `mergeNewest` does on the server: an ask a feed holds or hears of past that
   point waits for the page that holds it, so a list never skips what lies between. A feed's
   snapshot lets go of the loaded pages, and a page that no longer carries on from where its list

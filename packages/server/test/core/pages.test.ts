@@ -11,6 +11,7 @@ import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { populate, rowsDuring } from "./meter.ts";
 import { personClientFor, personStub, workspaceStub } from "./stores.ts";
+import type { MeteredSpace } from "./worker.ts";
 
 const OWNER = { id: "owner" };
 
@@ -97,6 +98,33 @@ describe("merging pages", () => {
 		);
 		expect(merged.items.map((x) => x.id)).toEqual(["x", "y"]);
 		expect(merged.next).toEqual({ at: 9, id: "y" });
+	});
+	it("ends a page where a source stopped short of its page, past asks it left out", () => {
+		// "a" examined all it may down to 6 and found only 9 to show: the page ends at 6, not at 9.
+		const merged = mergeNewest(
+			[
+				{ items: [{ id: "x", ms: 9 }], more: true, stoppedAt: { at: 6, id: "w" } },
+				{
+					items: [
+						{ id: "y", ms: 8 },
+						{ id: "z", ms: 3 },
+					],
+					more: false,
+				},
+			],
+			(x) => ({ at: x.ms, id: x.id }),
+			(x) => x.id,
+			5,
+		);
+		expect(merged.items.map((x) => x.id)).toEqual(["x", "y"]);
+		expect(merged.next).toEqual({ at: 6, id: "w" });
+		const empty = mergeNewest(
+			[{ items: [], more: true, stoppedAt: { at: 6, id: "w" } }],
+			(x: { id: string; ms: number }) => ({ at: x.ms, id: x.id }),
+			(x) => x.id,
+			5,
+		);
+		expect(empty).toEqual({ items: [], next: { at: 6, id: "w" } });
 	});
 });
 
@@ -253,5 +281,53 @@ describe("what a page reads", () => {
 			expect(scan.length).toBeGreaterThan(0);
 			expect(scan.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(51);
 		}
+	});
+
+	it("reads one row past the page for a reader, whatever the store holds", async () => {
+		const { stub, space } = freshMetered();
+		await populate(stub, { open: 1_000, closed: 5_000 });
+		for (const list of ["open", "recent"] as const) {
+			const { lines } = await rowsDuring(stub, () =>
+				Effect.runPromise(space.page(list, null, 50, OWNER.id)),
+			);
+			const scan = lines.filter((line) => /FROM asks/.test(line.sql));
+			expect(
+				scan.reduce((n, line) => n + line.rowsRead, 0),
+				list,
+			).toBeLessThanOrEqual(51);
+		}
+	});
+
+	it("reads at most four pages' rows for a reader who archived a thousand asks newer than the page, and stops short there", async () => {
+		const { stub, space } = freshMetered();
+		await populate(stub, { open: 0, closed: 1_100 });
+		await runInDurableObject(stub, (object: MeteredSpace) => {
+			object.meter.exec(
+				`INSERT INTO marks (person, ask_id, archived_at)
+				 SELECT ?, id, ? FROM asks WHERE state = 1 ORDER BY sort_at DESC LIMIT 1000`,
+				OWNER.id,
+				new Date().toISOString(),
+			);
+		});
+		const { lines } = await rowsDuring(stub, () =>
+			Effect.runPromise(space.page("recent", null, 50, OWNER.id)),
+		);
+		// Each of four pages of rows examined is read once, with the mark that leaves each row out,
+		// and the row it carries on from once more.
+		const scan = lines.filter((line) => /FROM asks/.test(line.sql));
+		expect(scan.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(4 * (2 * 51 + 1));
+		const first = await Effect.runPromise(space.page("recent", null, 50, OWNER.id));
+		expect(first.items).toEqual([]);
+		expect(first.more).toBe(true);
+		// It carries on from the last row it examined, and the reader's list is all there in the end.
+		const shown: string[] = [];
+		let page = first;
+		for (let pages = 0; page.more && pages < 10; pages += 1) {
+			const from = page.stoppedAt ?? askPosition(page.items.at(-1)!, "recent");
+			page = await Effect.runPromise(space.page("recent", from, 50, OWNER.id));
+			shown.push(...page.items.map((ask) => ask.id));
+		}
+		expect(page.more).toBe(false);
+		expect(new Set(shown).size).toBe(100);
 	});
 });

@@ -374,16 +374,22 @@ describe("a space's stored asks", () => {
 				}
 				const [third, second, first] = closed;
 				yield* exec(stub(), "UPDATE asks SET prompt = '{}' WHERE id = ?", second);
-				const page = yield* space.page("recent", null, 2);
+				// A page reads on past the ask it can't read, to fill itself and to say the list goes on.
+				expect((yield* space.page("recent", null, 2)).items.map((ask) => ask.id)).toEqual([
+					third,
+					first,
+				]);
+				const page = yield* space.page("recent", null, 1);
 				expect(page.items.map((ask) => ask.id)).toEqual([third]);
 				expect(page.more).toBe(true);
 				const last = page.items.at(-1);
 				const rest = yield* space.page(
 					"recent",
 					last === undefined ? null : askPosition(last, "recent"),
-					2,
+					1,
 				);
 				expect(rest.items.map((ask) => ask.id)).toEqual([first]);
+				expect(rest.more).toBe(false);
 				// A search without words pages through them the same way.
 				const found = yield* space.search({ open: false, limit: 2 });
 				expect(found.items.map((ask) => ask.id)).toEqual([third]);

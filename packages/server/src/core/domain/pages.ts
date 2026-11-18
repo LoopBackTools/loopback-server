@@ -13,18 +13,23 @@ export type List = "open" | "recent";
 /** How many asks a page holds when the caller does not say, and a snapshot's first page of each list. */
 export const PAGE_SIZE = 50;
 
-/** A page of a list, newest first, and whether the list carries on past it. */
+/**
+ * A page of a list, newest first, and whether the list carries on past it: from its last item, or
+ * from `stoppedAt` when it stopped short, past asks it left out, at a row it did not show.
+ */
 export interface Paged<A> {
 	readonly items: readonly A[];
 	readonly more: boolean;
+	readonly stoppedAt?: Position;
 }
 
 /**
  * The newest `limit` of several newest-first sources, each ask once (an earlier source's copy wins),
  * and the position the next page starts before, or null at the end.
  *
- * A source that has more stopped at its last item, and what it holds past that may be newer than
- * anything another source offers beyond it, so the page ends at the newest such stop.
+ * A source that has more stopped where it says (its last item, or `stoppedAt`), and what it holds
+ * past that may be newer than anything another source offers beyond it, so the page ends at the
+ * newest such stop, even short of `limit`.
  */
 export const mergeNewest = <A>(
 	sources: readonly Paged<A>[],
@@ -46,23 +51,27 @@ export const mergeNewest = <A>(
 		return isNewer(pa, pb) ? -1 : isNewer(pb, pa) ? 1 : 0;
 	});
 	let reliable = all;
-	let cut = false;
+	let edge: Position | null = null;
 	for (const source of sources) {
-		const last = source.items.at(-1);
-		if (!source.more || last === undefined) continue;
-		const stop = positionOf(last);
-		const kept = reliable.filter((item) => reaches(stop, positionOf(item)));
-		if (kept.length < reliable.length) cut = true;
-		reliable = kept;
+		const stop = stopOf(source, positionOf);
+		if (stop === undefined) continue;
+		reliable = reliable.filter((item) => reaches(stop, positionOf(item)));
+		if (edge === null || isNewer(stop, edge)) edge = stop;
 	}
 	const items = reliable.slice(0, limit);
-	const carriesOn = cut || reliable.length > limit || sources.some((source) => source.more);
 	const last = items.at(-1);
-	return { items, next: carriesOn && last !== undefined ? positionOf(last) : null };
+	return { items, next: reliable.length > limit && last !== undefined ? positionOf(last) : edge };
+};
+
+/** Where a page that carries on stopped: at `stoppedAt`, or its last item; none at a list's end. */
+const stopOf = <A>(paged: Paged<A>, positionOf: (item: A) => Position): Position | undefined => {
+	if (!paged.more) return undefined;
+	const last = paged.items.at(-1);
+	return paged.stoppedAt ?? (last === undefined ? undefined : positionOf(last));
 };
 
 /** Where a list carries on after `paged`, as a cursor; absent at its end. */
 export const cursorAfter = (paged: Paged<Ask>, list: List): string | undefined => {
-	const last = paged.items.at(-1);
-	return paged.more && last !== undefined ? cursorOf(askPosition(last, list)) : undefined;
+	const stop = stopOf(paged, (ask) => askPosition(ask, list));
+	return stop === undefined ? undefined : cursorOf(stop);
 };

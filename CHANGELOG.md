@@ -259,7 +259,9 @@ at revision 4 only. Started here:
   (`Snooze { until }`, a time in the future) snoozes an open ask, and `DELETE` wakes it; the inbox
   hides it until then, and the agent still waits. `POST /api/v1/asks/{id}/archive` archives a closed
   ask, and `DELETE` unarchives it; it is left out of the inbox's closed asks, the snapshot's and
-  every page of `GET /api/v1/asks` after, and can still be read. Each takes the ask's `owner` as a
+  every page of `GET /api/v1/asks` after, and can still be read. A page reads on past the asks its
+  reader archived, but examines at most four pages' rows: past them it comes back short, its cursor
+  at the last row it examined, so what a page reads never grows with what the reader archived. Each takes the ask's `owner` as a
   reply does. A snooze is refused on a closed ask with 409 `ask.closed` and for a time that isn't in the
   future with 422 `snooze.invalid`, and an archive on an open ask with 409 `ask.open` ("Only a closed
   ask can be archived."). Waking an ask not snoozed and unarchiving one not archived answer the ask
@@ -275,7 +277,9 @@ at revision 4 only. Started here:
 - Spaces gain migration `0014_marks`: the table `marks`, keyed by person and ask.
 - The client gains `snooze(id, until, owner?)`, `wake(id, owner?)`, `archive(id, owner?)` and
   `unarchive(id, owner?)`, each addressed to the ask's owner as `reply` is. The inbox
-  leaves an archived ask out of `recent`, and keeps `recent` most recently closed first. An ask of a
+  leaves an archived ask out of `recent`, and keeps `recent` most recently closed first. `more`
+  asks for pages of fifty, and asks on while a page comes back short with more to come, until a
+  page's worth has come. An ask of a
   kind the client doesn't know keeps the reader's `snoozedUntil` and `archivedAt`.
 - Search. `search_asks` (`GET /api/v1/agent/asks`: `query?`, `project?`, `open?`, `limit` 1 to 50,
   10 when not given) looks up what the person already said, and what is still open. Each word of
