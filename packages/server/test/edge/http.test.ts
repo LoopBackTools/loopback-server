@@ -687,10 +687,29 @@ describe("an agent over HTTP", () => {
 			json({ askId: "missing", message: "Hello?" }, "PUT"),
 		);
 		expect(response.status).toBe(404);
+		expect(response.headers.get("Content-Type")).toMatch(/^application\/json\b/);
 		expect(await response.json()).toEqual({ code: "not_found", message: 'No ask "missing".' });
 		const closing = await api("/agent/closes", json({ askId: "missing", reason: "Gone." }, "PUT"));
 		expect(closing.status).toBe(404);
 		expect(await closing.json()).toEqual({ code: "not_found", message: 'No ask "missing".' });
+		// What an MCP client is told as text alone is the problem's message here, beside its code.
+		const unshown = await api(
+			"/agent/reviews",
+			json(
+				{
+					title: "A missing image",
+					content: [{ type: "image", uploadId: "nope" }],
+					project: "edge-test",
+				},
+				"PUT",
+			),
+		);
+		expect(unshown.status).toBe(422);
+		expect(unshown.headers.get("Content-Type")).toMatch(/^application\/json\b/);
+		expect(await unshown.json()).toEqual({
+			code: "content.invalid",
+			message: 'No uploaded image "nope". Upload it with create_upload first.',
+		});
 	});
 
 	it("changes an ask, so the person's answer to the version it replaced is refused with 409 ask.changed, and closes it", async () => {
@@ -714,7 +733,7 @@ describe("an agent over HTTP", () => {
 		expect(await changed.json()).toEqual({
 			askId,
 			reply: null,
-			message: `Changed question "Change me while they answer?" (${askId}), now version 2. Still their move: their reply reaches you where you're already waiting.`,
+			message: `Changed question "Change me while they answer?" (${askId}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments.`,
 		});
 
 		const stale = await reply(askId, {
@@ -805,6 +824,7 @@ describe("an agent over HTTP", () => {
 	it("finds the person's inbox", async () => {
 		const response = await api("/agent/inbox?askId=ask-1");
 		expect(response.status).toBe(200);
+		expect(response.headers.get("Content-Type")).toMatch(/^application\/json\b/);
 		expect(await response.json()).toEqual({
 			url: "https://loopback.test/w/default/asks/ask-1?owner=owner",
 		});

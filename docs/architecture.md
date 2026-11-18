@@ -372,15 +372,17 @@ and their `cores.of` ignores the workspace.
 
 ## MCP Tasks
 
-`ask_question`, `request_review` and `request_action` open an ask and wait for the person, and so
-does `update_ask` when its move hands the ask back to them. A client that declares the Tasks
+Four tools wait for the person: `ask_question`, `request_review` and `request_action`, which open an
+ask, and `update_ask` when its move hands the ask back to them. A client that declares the Tasks
 extension (`io.modelcontextprotocol/tasks`) on its request is answered at once with a task, and
 polls it with `tasks/get`. A client that does not declare it blocks for the reply, as before. An ask
 the space refuses is answered inline, as the blocking call answers it, and so is a move on the
-person's move, which brings no reply of its own: their reply reaches the call already waiting for
-it. `close_ask` answers at once, and a task or call following the ask completes with "You closed
-it." `send_update` opens an ask too, but nothing comes back from an update, so it answers at once,
-never with a task, whatever the client declares.
+person's move, which brings no reply of its own: their reply reaches the task or call already
+waiting on the ask, or a blocking call whose wait ran out once it is made again.
+
+`send_update`, `close_ask`, `search_asks`, `read_ask`, `create_upload` and `open_inbox` answer at
+once, never with a task, whatever the client declares. Nothing comes back from an update, and a task
+or call following an ask `close_ask` closes completes with "You closed it."
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:
@@ -393,10 +395,12 @@ never with a task, whatever the client declares.
 - A refused caller's `tasks/*` are served, so an agent still collects the replies to asks it
   opened before.
 
-No tool that waits for the person publishes an `outputSchema`. Each answers an MCP client with one
-block of plain text: a header line naming the ask and its id, only what is new, and the move owed
-next (see `docs/agent-tools.md`, "What the agent sees"). A task completes with the same text as the
-blocking call. Over HTTP the same operations answer `AgentReply` JSON, whose `message` is that text.
+No tool publishes an `outputSchema`. Each answers an MCP client with one block of plain text: a
+reply as a header line naming the ask and its id, only what is new, and the move owed next (see
+`docs/agent-tools.md`, "What the agent sees"); `open_inbox` as the address alone; and a refusal (404,
+409 or 422) as its message alone, as a tool error (`isError: true`). A task completes with the same
+text as the blocking call. Over HTTP the same operations answer JSON: `AgentReply`, whose `message`
+is that text, `InboxLink`, or the refusal's `Problem` (`{ code, message }`).
 
 ## Release lines
 

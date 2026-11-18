@@ -367,8 +367,14 @@ export const describeReply = (asked: Ask, seq: number): string => {
 	}
 };
 
-/** That a move on the person's move leaves it theirs, and where their reply still reaches the agent. */
-const STILL_COMING = "Still their move: their reply reaches you where you're already waiting.";
+/**
+ * That a move on the person's move leaves it theirs, and where their reply still reaches the agent:
+ * the task following the ask, or the blocking call waiting on it. A blocking call whose wait ran out
+ * was told to make it again with the same arguments, which rejoins the ask, or the move, it waited
+ * on; this says so again, since a client of either kind reads the same line.
+ */
+const STILL_COMING =
+	"Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments.";
 
 /** That nothing comes back from an update, however it is changed: its reading reaches no agent. */
 const NOTHING_COMES_BACK = "Nothing comes back.";

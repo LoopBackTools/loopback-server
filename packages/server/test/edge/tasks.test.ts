@@ -123,7 +123,7 @@ describe("a declaring client", () => {
 		expect(changed.result).toMatchObject({ resultType: "complete" });
 		expect(changed.result).not.toHaveProperty("taskId");
 		expect(textIn(changed.result)).toBe(
-			`Changed question "${question} As a task?" (${askId}), now version 2. Still their move: their reply reaches you where you're already waiting.`,
+			`Changed question "${question} As a task?" (${askId}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments.`,
 		);
 
 		// After the person asks back, the answer hands the move back, and its reply comes on a task.
@@ -211,7 +211,9 @@ describe("a declaring client", () => {
 		const plain = await callTool("request_review", args, { declare: false });
 		expect(declared.result).toMatchObject({ resultType: "complete", isError: true });
 		expect(declared.result).not.toHaveProperty("taskId");
-		expect(JSON.parse(textIn(declared.result))).toMatchObject({ code: "content.invalid" });
+		expect(textIn(declared.result)).toBe(
+			'No uploaded image "nope". Upload it with create_upload first.',
+		);
 		expect(withoutMeta(declared.result)).toEqual(withoutMeta(plain.result));
 	});
 
@@ -389,21 +391,14 @@ describe("the task tools", () => {
 		expect(TASK_OPERATIONS).not.toContain("send_update");
 	});
 
-	it("publish no output schema, as no tool that waits for the person does, and every other tool keeps its own", async () => {
+	it("publish no output schema: every tool answers in text, a tool that waits for the person among them", async () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
 		expect(tools).toHaveLength(10);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
-		for (const tool of tasked) expect(tool.outputSchema, tool.name).toBeUndefined();
-		// What waits answers in text; what answers at once answers with what its schema says.
-		expect(
-			tools
-				.filter((tool) => tool.outputSchema !== undefined)
-				.map((tool) => tool.name)
-				.toSorted(),
-		).toEqual(["open_inbox"]);
+		for (const tool of tools) expect(tool.outputSchema, tool.name).toBeUndefined();
 	});
 
 	it("are advertised with the Tasks extension", async () => {

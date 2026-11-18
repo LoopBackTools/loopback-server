@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import snapshot from "../../../contract/test/tools.r4.json" with { type: "json" };
 import type { Refusal } from "../../src/edge/index.ts";
+import instructions from "./instructions.r4.txt?raw";
 import {
 	callTool,
 	connect,
@@ -20,8 +21,8 @@ import {
  * and as small as it can be. A tool's result is appended to the conversation, so it is short text,
  * never the same reply twice over as JSON. See docs/agent-tools.md, "What the agent sees".
  *
- * `packages/contract/test/tools.r4.json` is the listing and the server's instructions, as reviewed:
- * a change to either changes it, in the same commit.
+ * `packages/contract/test/tools.r4.json` is the listing as reviewed, and `instructions.r4.txt` beside
+ * this file the server's instructions: a change to either changes its file, in the same commit.
  */
 
 /**
@@ -93,16 +94,35 @@ describe("the tool list", () => {
 		expect(await listed(refusing(REFUSED_NEW_ASKS))).toBe(admitted);
 	});
 
-	it("is the reviewed snapshot, tools and instructions alike", async () => {
+	it("is the reviewed snapshot", async () => {
 		expect(toolsIn(await listed())).toEqual(snapshot.tools);
-		const client = await connect();
-		expect(client.getInstructions()).toBe(snapshot.instructions);
-		await client.close();
 	});
 
 	it("weighs no more than its budget", async () => {
 		const bytes = new TextEncoder().encode(JSON.stringify(toolsIn(await listed()))).byteLength;
 		expect(bytes).toBeLessThanOrEqual(TOOLS_BUDGET_BYTES);
+	});
+});
+
+/**
+ * The digits of a date, such as 2026-11-18, or of a count, such as 50: what the instructions never
+ * hold, since a date or a count is what changes.
+ */
+const VARIES = /\d{4}-\d{2}-\d{2}|\b\d{2,}\b/;
+
+describe("the server's instructions", () => {
+	it("are the reviewed snapshot, instructions.r4.txt, word for word", async () => {
+		const client = await connect();
+		expect(client.getInstructions()).toBe(instructions);
+		await client.close();
+	});
+
+	it("hold no date and no count", async () => {
+		const client = await connect();
+		const served = client.getInstructions() ?? "";
+		expect(served).not.toBe("");
+		expect(served).not.toMatch(VARIES);
+		await client.close();
 	});
 });
 

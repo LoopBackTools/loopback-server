@@ -98,8 +98,9 @@ describe("the agent's tools, generated from the contract", () => {
 		expect(listed).toEqual(snapshot);
 	});
 
-	it("answer every call that waits for the person in text, and publish no output schema for it", () => {
+	it("answer every call in text, and publish no output schema", () => {
+		expect(listed.length).toBeGreaterThan(0);
 		const published = listed.filter((tool) => tool.outputSchema !== undefined);
-		expect(published.map((tool) => tool.name).toSorted()).toEqual(["open_inbox"]);
+		expect(published.map((tool) => tool.name)).toEqual([]);
 	});
 });

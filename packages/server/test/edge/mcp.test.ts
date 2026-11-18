@@ -17,6 +17,7 @@ import {
 	type Admitted,
 	budgetsFor,
 	type Gate,
+	INSTRUCTIONS,
 	NotConfigured,
 	RetryLater,
 	rpcOf,
@@ -113,7 +114,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		await expect(connectHere({ token: "f".repeat(64) })).rejects.toThrow();
 	});
 
-	it("offers the contract's tools and says when to use them", async () => {
+	it("offers the contract's tools, and says what spans them", async () => {
 		const client = await connectHere();
 		expect(client.getServerVersion()).toMatchObject({
 			name: "loopback",
@@ -132,8 +133,8 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			"send_update",
 			"update_ask",
 		]);
-		expect(client.getInstructions()).toContain("ask_question");
-		expect(client.getInstructions()).toContain("request_review");
+		// Word for word in test/edge/caching.test.ts; here, in either era.
+		expect(client.getInstructions()).toBe(INSTRUCTIONS);
 		// Background tasks, for a client that declares them; a call from any other waits.
 		expect(client.getServerCapabilities()?.extensions).toEqual({
 			"io.modelcontextprotocol/tasks": {},
@@ -309,10 +310,8 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		);
 		// Two hundred pass the schema, and reach the space, which holds no such upload.
 		const held = await shown(200);
-		expect(JSON.parse(textOf(held))).toEqual({
-			code: "content.invalid",
-			message: 'No uploaded image "u4hx7c2m". Upload it with create_upload first.',
-		});
+		expect(held.isError).toBe(true);
+		expect(textOf(held)).toBe('No uploaded image "u4hx7c2m". Upload it with create_upload first.');
 		const snapshot = await core().Snapshots_read(OWNER, {});
 		expect(
 			snapshot.body.open.filter((open) => open.kind === "review" && open.prompt.title === title),
@@ -347,7 +346,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 		expect(changed.isError).toBeFalsy();
 		expect(toldIn(changed)).toBe(
-			`Changed question "${question}" (${ask.id}), now version 2. Still their move: their reply reaches you where you're already waiting.`,
+			`Changed question "${question}" (${ask.id}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments.`,
 		);
 		const stale = await reply(ask.id, {
 			outcome: "answered",
@@ -385,6 +384,13 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		expect(closed.isError).toBeFalsy();
 		expect(toldIn(closed)).toBe(`Closed question "${question}" (${ask.id}).`);
 		expect(toldIn(await asking)).toBe("You closed it.");
+		const again = await client.callTool({
+			name: "update_ask",
+			arguments: { askId: ask.id, message: "One more thing." },
+		});
+		expect(again.isError).toBe(true);
+		expect(textOf(again)).toBe("That ask is closed. Open a new ask for anything still to settle.");
+		expect(again.structuredContent).toBeUndefined();
 		await client.close();
 	});
 
@@ -408,10 +414,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		]);
 		const missing = await client.callTool({ name: "read_ask", arguments: { askId: "missing" } });
 		expect(missing.isError).toBe(true);
-		expect(JSON.parse(textOf(missing))).toEqual({
-			code: "not_found",
-			message: 'No ask "missing".',
-		});
+		expect(textOf(missing)).toBe('No ask "missing".');
 		const tooMany = await client.callTool({ name: "search_asks", arguments: { limit: 51 } });
 		expect(tooMany.isError).toBe(true);
 		expect(textOf(tooMany)).toMatch(
@@ -431,9 +434,11 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 	it("gives the address of the inbox, or of one ask in it", async () => {
 		const client = await connectHere();
 		const inbox = await client.callTool({ name: "open_inbox", arguments: {} });
-		expect(inbox.structuredContent).toEqual({ url: `${ORIGIN}/w/default` });
+		expect(inbox.isError ?? false).toBe(false);
+		expect(textOf(inbox)).toBe(`${ORIGIN}/w/default`);
+		expect(inbox.structuredContent).toBeUndefined();
 		const one = await client.callTool({ name: "open_inbox", arguments: { askId: "a b" } });
-		expect(one.structuredContent).toEqual({ url: `${ORIGIN}/w/default/asks/a%20b?owner=owner` });
+		expect(textOf(one)).toBe(`${ORIGIN}/w/default/asks/a%20b?owner=owner`);
 		await client.close();
 	});
 
@@ -476,10 +481,8 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			arguments: { askId: "missing", message: "Hello?" },
 		});
 		expect(result.isError).toBe(true);
-		expect(JSON.parse(textOf(result))).toEqual({
-			code: "not_found",
-			message: 'No ask "missing".',
-		});
+		expect(textOf(result)).toBe('No ask "missing".');
+		expect(result.structuredContent).toBeUndefined();
 		await client.close();
 	});
 
@@ -629,7 +632,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		expect((await client.listTools()).tools).toHaveLength(10);
 		// A call that needs no core is answered as ever.
 		const inbox = await client.callTool({ name: "open_inbox", arguments: {} });
-		expect(inbox.structuredContent).toEqual({ url: `${ORIGIN}/w/default` });
+		expect(textOf(inbox)).toBe(`${ORIGIN}/w/default`);
 		const asked = await client.callTool({
 			name: "ask_question",
 			arguments: { questions: [{ question: `Behind (${mode})?` }], project: "edge-test" },
@@ -732,29 +735,22 @@ describe("the tools' schemas", () => {
 			const client = await connect();
 			await client.listTools();
 			// The schemas the generated tools hand the server: the ones it converts to JSON Schema.
+			// Every tool answers in text, so none hands it an output schema.
 			const inputs = new Set<StandardSchemaWithJSON>();
-			const outputs = new Set<StandardSchemaWithJSON>();
-			for (const [, config] of registered.mock.calls) {
+			for (const [name, config] of registered.mock.calls) {
 				if (config.inputSchema !== undefined)
 					inputs.add(config.inputSchema as StandardSchemaWithJSON);
-				if (config.outputSchema !== undefined) {
-					outputs.add(config.outputSchema as StandardSchemaWithJSON);
-				}
+				expect(config.outputSchema, name).toBeUndefined();
 			}
 			expect(inputs.size).toBe(10);
-			expect(outputs.size).toBeGreaterThan(0);
 			const conversions = [...inputs].map((schema) =>
 				vi.spyOn(schema["~standard"].jsonSchema, "input"),
-			);
-			const outputConversions = [...outputs].map((schema) =>
-				vi.spyOn(schema["~standard"].jsonSchema, "output"),
 			);
 			await client.listTools();
 			await client.listTools();
 			const count = (spies: readonly { mock: { calls: readonly unknown[] } }[]) =>
 				spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
 			expect(count(conversions)).toBe(0);
-			expect(count(outputConversions)).toBe(0);
 			await client.close();
 		} finally {
 			vi.restoreAllMocks();
@@ -823,9 +819,9 @@ describe("the tools' schemas, as the server is handed them", () => {
 					checked += 1;
 				}
 			}
-			// Every tool's input, and the output of each tool that publishes one: the two that answer at
-			// once, where every tool that waits for the person answers in text.
-			expect(checked).toBeGreaterThanOrEqual(11);
+			// Each registration's input, and nothing else: no tool publishes an output schema, since every
+			// tool answers in text.
+			expect(checked).toBe(given.mock.calls.length);
 		} finally {
 			vi.restoreAllMocks();
 		}

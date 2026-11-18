@@ -453,7 +453,8 @@ const noAsk = (askId: string) => Effect.succeed(refused(404, "not_found", `No as
 /**
  * The agent's next move on an ask it opened. One on its own move hands the move back, and is
  * settled as an opening is: waited on, or started as a task. One on the person's move is done at
- * once, saying what changed, since their reply still reaches the call already waiting for it.
+ * once, saying what changed, since their reply still reaches the task or call waiting on the ask,
+ * or a blocking call whose wait ran out once it is made again.
  */
 export const updateAsk = (caller: Caller, input: UpdateAskInput, wait: Wait | undefined) =>
 	Effect.gen(function* () {

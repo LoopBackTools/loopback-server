@@ -54,9 +54,12 @@ describe("an agent's link to its inbox", () => {
 	};
 
 	it("links an ask in the inbox with its owner", () => {
+		// Over HTTP, as this caller came, the address is the body's `url`.
 		const linked = AGENT_OPERATIONS.open_inbox(agent, { askId: "ask-1" });
-		expect(linked.body.url).toBe("https://loopback.test/w/default/asks/ask-1?owner=owner");
+		expect(linked.body).toEqual({ url: "https://loopback.test/w/default/asks/ask-1?owner=owner" });
 		// The inbox itself names no owner.
-		expect(AGENT_OPERATIONS.open_inbox(agent, {}).body.url).toBe("https://loopback.test/w/default");
+		expect(AGENT_OPERATIONS.open_inbox(agent, {}).body).toEqual({
+			url: "https://loopback.test/w/default",
+		});
 	});
 });

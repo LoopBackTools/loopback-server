@@ -48,8 +48,9 @@ enum Revisions {
 	/**
 	 * Asks belong to the person whose agent raised them, who may share them with groups or the whole
 	 * workspace; lists page by position. An agent's operations answer an MCP client in short text,
-	 * `text/plain`: a header line, only what is new, and the move owed next. Over HTTP they answer
-	 * `AgentReply` as before, its `message` the same text. New asks and uploads get short ids, eight
+	 * `text/plain`: a header line, only what is new, and the move owed next; a refusal is its message
+	 * alone, and `open_inbox` the address alone. Over HTTP they answer `AgentReply` as before, its
+	 * `message` the same text, and a refusal its `Problem`. New asks and uploads get short ids, eight
 	 * characters of lowercase base32. An agent makes its own next move on an ask with `update_ask`,
 	 * which answers what the person asked back or changes what the ask shows, as a new version, and
 	 * closes it with `close_ask`. A review goes round after round: the person leaves notes on any
@@ -137,7 +138,7 @@ model DiffBlock {
 	filename?: string;
 }
 
-/** An image uploaded beforehand through an upload ticket. */
+/** An image, uploaded first with `create_upload`. */
 model ImageBlock {
 	type: "image";
 	@minLength(1) uploadId: string;
@@ -170,7 +171,7 @@ model Region {
 	@minValueExclusive(0) height: float64;
 }
 
-/** A video uploaded beforehand through an upload ticket, such as a screen recording. */
+/** A video, such as a screen recording, uploaded first with `create_upload`. */
 @added(Revisions.r4)
 model VideoBlock {
 	type: "video";
@@ -202,7 +203,7 @@ model Choice {
 	@minLength(1) @maxLength(80) label: string;
 	description?: string;
 
-	/** An uploadId, for a picture choice. */
+	/** An uploadId from `create_upload`, for a picture choice. */
 	@added(Revisions.r4) image?: string;
 }
 
@@ -215,6 +216,7 @@ model Question {
 	/** A short label, such as "Database". Replies name the question by it. Unique within the ask when given. */
 	@minLength(1) @maxLength(12) header?: string;
 
+	/** The choices to offer, when there are clear ones. */
 	@minItems(2) @maxItems(6) options?: Choice[];
 
 	/** Whether the person may pick more than one choice. */
@@ -260,12 +262,13 @@ model QuestionInput {
 	/** Whether the person may pick more than one choice. */
 	@removed(Revisions.r4) multiple?: boolean;
 
+	/** Your questions, in the same shape as Claude Code's AskUserQuestion. */
 	@added(Revisions.r4) @minItems(1) @maxItems(6) questions: Question[];
 
 	/** Background for every question, as markdown. */
 	context?: string;
 
-	/** What you can't carry on with until they answer. Leave it out when you can. */
+	/** What you can't carry on with until they answer, if anything is. */
 	@added(Revisions.r4) @maxLength(200) blocking?: string;
 
 	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
@@ -280,9 +283,9 @@ model ReviewInput {
 	@minLength(1) @maxLength(200) title: string;
 
 	/**
-	 * What is being reviewed, in order. For a design, upload the frame exported at 1x, and send an
-	 * image block with its width and height and a region for each part worth naming: its node id,
-	 * its name as the label, and its position and size within the frame.
+	 * The work itself, in order. For a design, upload the frame exported at 1x, and send an image
+	 * block with its width and height and a region for each part worth naming: its node id, its name
+	 * as the label, and its position and size within the frame.
 	 */
 	@minItems(1) content: Block[];
 
@@ -292,7 +295,7 @@ model ReviewInput {
 	/** The id of the review this one revises, after changes were requested. */
 	@removed(Revisions.r4) revises?: string;
 
-	/** What you can't carry on with until they answer. Leave it out when you can. */
+	/** What you can't carry on with until they answer, if anything is. */
 	@added(Revisions.r4) @maxLength(200) blocking?: string;
 
 	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
@@ -311,7 +314,7 @@ model ActionInput {
 	/** How, as markdown. */
 	steps?: string;
 
-	/** What you can't carry on with until they answer. Leave it out when you can. */
+	/** What you can't carry on with until they answer, if anything is. */
 	@maxLength(200) blocking?: string;
 
 	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
@@ -399,10 +402,7 @@ model FollowUpInput {
 	content?: Block[];
 }
 
-/**
- * Your move on one open note of a review: `done` once you have dealt with it, or a `reply` to keep
- * talking about it. Exactly one of the two.
- */
+/** Your move on one open note of a review: exactly one of `done` or `reply`. */
 @added(Revisions.r4)
 model NoteMove {
 	/** The note, such as `n2`. */
@@ -1108,6 +1108,49 @@ union UploadAnswer {
 	text: UploadTicketText,
 }
 
+// A refusal as an MCP client reads it: the problem's `message` alone, as text, which the tool's result
+// marks an error. Over HTTP the same refusal is its `Problem`, as JSON. Undocumented, as the other
+// refusals are, so each operation's own description says when it answers it.
+@added(Revisions.r4)
+@error
+model RefusalText<Status> {
+	@statusCode statusCode: Status;
+	@header contentType: "text/plain";
+	@body text: string;
+}
+
+// What an agent's call is refused with: the problem as JSON over HTTP, or, from revision 4, its
+// message alone as text to an MCP client, as `AgentAnswer` answers `text`. Each is added with the
+// first operation that answers it, so no revision declares one it doesn't use. Not doc comments: a
+// union's doc would describe each of its responses.
+@added(Revisions.r4)
+union AgentNotFound {
+	NotFound,
+	RefusalText<404>,
+}
+
+@added(Revisions.r4)
+union AgentConflict {
+	Conflict,
+	RefusalText<409>,
+}
+
+@added(Revisions.r2)
+union AgentUnprocessable {
+	Unprocessable,
+	@added(Revisions.r4) RefusalText<422>,
+}
+
+/**
+ * The address of the person's inbox: `InboxLink` as JSON over HTTP, or the URL alone as text to an
+ * MCP client.
+ */
+@added(Revisions.r2)
+union InboxAnswer {
+	link: InboxLink,
+	@added(Revisions.r4) text: AgentText,
+}
+
 /** How long the person snoozes an ask for. */
 @added(Revisions.r4)
 model Snooze {
@@ -1472,9 +1515,10 @@ interface Uploads {
 
 /**
  * What an agent does: put something in front of the person and wait for their reply, or tell them
- * something that needs none, answer what they asked back, upload an image to show them, and find
- * their inbox. Each operation is also an MCP tool, named by its operation id, with its summary as
- * the title and its description word for word.
+ * something that needs none; make its next move on an ask, or close it; look up what the person
+ * already said; upload an image or a video to show them; and find their inbox. Each operation is
+ * also an MCP tool, named by its operation id, with its summary as the title and its description
+ * word for word. A tool answers in text, and a refusal with its message alone, as a tool error.
  *
  * A call that waits answers with the reply once the person gives it. One that has waited as long as
  * it may answers with no reply yet, and calling it again with the same arguments rejoins the same ask.
@@ -1484,43 +1528,43 @@ interface Uploads {
 @route("/agent")
 @useAuth(BearerAuth)
 interface Agent {
-	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
-	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
+	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Ask the person a question")
-	@doc("Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know: whenever you would otherwise ask in your reply, guess, or use a built-in question prompt. `questions` takes the same shape as Claude Code's AskUserQuestion. Offer options when there are clear ones, and set `recommended` to the one you would pick. Set `blocking` to what is stuck until they answer. They can answer in their own words, ask you something back, or dismiss it. Their answers reach you when they give them.")
+	@doc("Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know: whenever you would otherwise ask in your reply, guess, or use a built-in question prompt. They can answer in their own words, ask you something back, or dismiss it.")
 	@operationId("ask_question")
 	@route("/questions")
 	@put
-	askQuestion(@body question: QuestionInput): AgentAnswer | Unprocessable | Unauthorized;
+	askQuestion(@body question: QuestionInput): AgentAnswer | AgentUnprocessable | Unauthorized;
 
-	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
-	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
+	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Show the person work for review")
-	@doc("Show the person work to approve or mark up: a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram. Use it when they say \"show me\", \"let me see\" or \"run it by me\", and before you finalise anything they should sign off. Put the work itself in `content`. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on. For an image or a video, call `create_upload` first.")
+	@doc("Show the person work to approve or mark up: a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram. Use it when they ask to see your work, and before you finalise anything they should sign off. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on.")
 	@operationId("request_review")
 	@route("/reviews")
 	@put
-	requestReview(@body review: ReviewInput): AgentAnswer | Unprocessable | Unauthorized;
+	requestReview(@body review: ReviewInput): AgentAnswer | AgentUnprocessable | Unauthorized;
 
-	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
-	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
+	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Ask the person to do something")
-	@doc("Ask the person to do something only they can, outside the inbox: grant access, sign in somewhere, add a key where you can read it, approve a payment, run something on their machine. Put what to do in `title`, as an instruction, and how in `steps`. They mark it done, with a note if they have something to tell you, or say they can't and why. Have them put secrets where you can read them (a password manager, an env file), not in their reply.")
+	@doc("Ask the person to do something only they can, outside the inbox: grant access, sign in somewhere, add a key, approve a payment, run something on their machine. They mark it done, with a note if they have something to tell you, or say they can't and why. Have them put secrets where you can read them (a password manager, an env file), not in their reply.")
 	@operationId("request_action")
 	@route("/actions")
 	@put
 	@added(Revisions.r4)
-	requestAction(@body action: ActionInput): AgentAnswer | Unprocessable | Unauthorized;
+	requestAction(@body action: ActionInput): AgentAnswer | AgentUnprocessable | Unauthorized;
 
-	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
-	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
+	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Tell the person something")
-	@doc("Tell the person something they don't need to answer: progress on long work, that you have finished, something they would want to know while away. Nothing comes back. To change an update you already sent, such as a progress line, call `update_ask` on it. For anything you need from them, ask with `ask_question`, `request_review` or `request_action`.")
+	@doc("Tell the person something that needs no answer: progress on long work, that you have finished, something they would want to know while away. Nothing comes back.")
 	@operationId("send_update")
 	@route("/updates")
 	@put
 	@added(Revisions.r4)
-	sendUpdate(@body update: UpdateInput): AgentAnswer | Unprocessable | Unauthorized;
+	sendUpdate(@body update: UpdateInput): AgentAnswer | AgentUnprocessable | Unauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
@@ -1534,30 +1578,32 @@ interface Agent {
 		@body answer: FollowUpInput,
 	): AgentAnswer | NotFound | Conflict | Unprocessable | Unauthorized;
 
-	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
-	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
+	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Make your next move on an ask")
-	@doc("Your next move on an ask you opened. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- change any open ask (its questions, options, content or steps) when what you know changes.\n\nSay in `message` what you're answering or what changed. After changes were requested, settle every open note: `done` once you have dealt with it, or a `reply` to keep talking about it. When it's their move next, their reply reaches you the way the ask's first one did.")
+	@doc("Your next move on an ask you opened. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- change any open ask when what you know changes, an update you sent included.\n\nWhen it's their move next, their reply reaches you the way the ask's first one did.")
 	@operationId("update_ask")
 	@route("/moves")
 	@put
 	@added(Revisions.r4)
-	updateAsk(@body move: UpdateAskInput): AgentAnswer | NotFound | Conflict | Unprocessable | Unauthorized;
+	updateAsk(
+		@body move: UpdateAskInput,
+	): AgentAnswer | AgentNotFound | AgentConflict | AgentUnprocessable | Unauthorized;
 
-	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
-	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
+	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Close an ask you opened")
-	@doc("Close an ask you opened that no longer needs the person: you settled it another way, it was overtaken, or it went stale. Say why in `reason`; they see it.")
+	@doc("Close an ask you opened that no longer needs the person: you settled it another way, or it no longer applies.")
 	@operationId("close_ask")
 	@route("/closes")
 	@put
 	@added(Revisions.r4)
-	closeAsk(@body close: CloseAskInput): AgentAnswer | NotFound | Conflict | Unauthorized;
+	closeAsk(@body close: CloseAskInput): AgentAnswer | AgentNotFound | AgentConflict | Unauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "What search_asks answers is AgentSearch as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What search_asks answers is AgentSearch as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Search the person's asks")
-	@doc("Look up what the person has already said: their decisions, approvals and notes, and the asks still open, by words, project, or whether they're open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. One line per ask; `read_ask` gives the whole of one.")
+	@doc("Look up what the person has already said: their decisions, approvals and notes, and the asks still open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. One line per ask.")
 	@operationId("search_asks")
 	@route("/asks")
 	@get
@@ -1575,15 +1621,15 @@ interface Agent {
 		@query @minValue(1) @maxValue(50) limit?: int32 = 10,
 	): SearchAnswer | Unauthorized;
 
-	#suppress "typespec-hono/unvalidated-response-media-type" "What read_ask answers is AgentRead as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
-	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What read_ask answers is AgentRead as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
+	#suppress "typespec-hono/unvalidated-response-media-type" "What read_ask answers is AgentRead as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What read_ask answers is AgentRead as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Read one ask in full")
 	@doc("Read one ask in full: what was asked, every turn since, its open notes, and whose move it is.")
 	@operationId("read_ask")
 	@route("/asks/{askId}")
 	@get
 	@added(Revisions.r4)
-	readAsk(@path askId: string): ReadAnswer | NotFound | Unauthorized;
+	readAsk(@path askId: string): ReadAnswer | AgentNotFound | Unauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
@@ -1607,15 +1653,17 @@ interface Agent {
 		@body answers: BriefingAnswerInput,
 	): AgentAnswer | NotFound | Conflict | Unprocessable | Unauthorized;
 
+	#suppress "typespec-hono/unvalidated-response-media-type" "What open_inbox answers is InboxLink as JSON, or its URL alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What open_inbox answers is InboxLink as JSON, or its URL alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Open the person's inbox")
-	@doc("Get the address of the person's Loopback inbox: the live page where they read and answer everything agents ask, across all their projects. Use it when they ask where their inbox or dashboard is, or to point them at one ask by its askId. Open the address for them with the system's open command if you can; otherwise give it to them.")
+	@doc("Get the address of the person's Loopback inbox. Use it when they ask where their inbox is, or to point them at one ask by its askId. Open the address for them with the system's open command if you can; otherwise give it to them.")
 	@operationId("open_inbox")
 	@route("/inbox")
 	@get
 	openInbox(
 		/** An ask to open directly. Leave it out for the inbox itself. */
 		@query askId?: string,
-	): InboxLink | Unauthorized;
+	): InboxAnswer | Unauthorized;
 
 	@summary("Upload an image for a review")
 	@doc("Get a one-time URL for uploading an image, such as a screenshot, to show in request_review. Run the command it returns with the file's path, then put the uploadId in an image block. The URL expires after fifteen minutes.")
@@ -1632,7 +1680,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An upload's ticket is UploadTicket as JSON, or its command and expiry as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An upload's ticket is UploadTicket as JSON, or its command and expiry as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Upload an image or a video for an ask")
-	@doc("Get a one-time URL to upload an image or a video to show in an ask: a screenshot, a design export, a screen recording. Run the command it returns with the file's path, then put the `uploadId` in an image or video block. It expires after fifteen minutes.")
+	@doc("Get a one-time URL to upload an image or a video to show in an ask: a screenshot, a design export, a screen recording. It answers with the command that uploads the file, and the uploadId to put in an image or video block.")
 	@operationId("create_upload")
 	@route("/uploads")
 	@sharedRoute

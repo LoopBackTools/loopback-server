@@ -429,14 +429,20 @@ describe("send_update through the edge", () => {
 		});
 	});
 
-	it("answers content the space refuses with 422", async () => {
+	it("answers content the space refuses with 422: its message alone to MCP, its problem over HTTP", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		expect(
-			await AGENT_OPERATIONS.send_update(agentCaller(caller), {
-				...deployed,
-				content: [{ type: "image", uploadId: "missing1" }],
-			}),
-		).toMatchObject({ status: 422, body: { code: "content.invalid" } });
+		const unshown = { ...deployed, content: [{ type: "image" as const, uploadId: "missing1" }] };
+		const message = 'No uploaded image "missing1". Upload it with create_upload first.';
+		expect(await AGENT_OPERATIONS.send_update(agentCaller(caller, "mcp"), unshown)).toEqual({
+			status: 422,
+			contentType: "text/plain",
+			body: message,
+		});
+		expect(await AGENT_OPERATIONS.send_update(agentCaller(caller, "http"), unshown)).toEqual({
+			status: 422,
+			contentType: "application/json",
+			body: { code: "content.invalid", message },
+		});
 	});
 });
 

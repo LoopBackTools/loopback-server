@@ -1,12 +1,11 @@
 {
 	"revision": 4,
-	"source": "tools/list and the server's instructions, as the edge serves them to every caller (packages/server/test/edge/caching.test.ts holds the edge to this)",
-	"instructions": "Loopback puts what you need from the person you are working for in front of them, in a live inbox, and hands their reply back to you as the tool result.\n\nUse it whenever you need a decision, a preference, information only they have, or their sign-off. Use it instead of guessing, instead of asking in your reply, and instead of your client's built-in question prompt: the person works across many projects at once and answers everything from this one inbox.\n- ask_question for anything you would otherwise ask in chat. Offer choices when there are clear ones.\n- request_review when they say \"show me\", \"let me see\" or \"run it by me\", or before you finalise work they should approve: copy, a plan, code, a diff, a screenshot. Put the work itself in the content.\n- create_upload first when the review includes an image or a video.\n- open_inbox when the person asks where their inbox or dashboard is, or to send them to an ask.\n\nPeople can take minutes to reply. Where your client supports background tasks, each of these returns at once: carry on with other work, raise more asks if you need to, and the person's reply reaches you when they give it. Otherwise the call waits for the reply.\n\nA reply whose outcome is follow_up is a question back to you: answer it with update_ask, which brings their decision the same way. After changes_requested, send the next round with update_ask, with done or a reply on each note they wrote.\n\nEvery ask names its project: the name of the folder the repository you are working in is checked out in, the main checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or of the working directory outside one. Use the same name every time.",
+	"source": "tools/list as the edge serves it to every caller (packages/server/test/edge/caching.test.ts holds the edge to this, and to the server's instructions in packages/server/test/edge/instructions.r4.txt)",
 	"tools": [
 		{
 			"name": "ask_question",
 			"title": "Ask the person a question",
-			"description": "Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know: whenever you would otherwise ask in your reply, guess, or use a built-in question prompt. `questions` takes the same shape as Claude Code's AskUserQuestion. Offer options when there are clear ones, and set `recommended` to the one you would pick. Set `blocking` to what is stuck until they answer. They can answer in their own words, ask you something back, or dismiss it. Their answers reach you when they give them.",
+			"description": "Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know: whenever you would otherwise ask in your reply, guess, or use a built-in question prompt. They can answer in their own words, ask you something back, or dismiss it.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -29,6 +28,7 @@
 									"maxLength": 12
 								},
 								"options": {
+									"description": "The choices to offer, when there are clear ones.",
 									"minItems": 2,
 									"maxItems": 6,
 									"type": "array",
@@ -44,7 +44,7 @@
 												"type": "string"
 											},
 											"image": {
-												"description": "An uploadId, for a picture choice.",
+												"description": "An uploadId from `create_upload`, for a picture choice.",
 												"type": "string"
 											}
 										},
@@ -65,14 +65,15 @@
 							"required": ["question"],
 							"additionalProperties": false,
 							"description": "One question, with the choices it offers."
-						}
+						},
+						"description": "Your questions, in the same shape as Claude Code's AskUserQuestion."
 					},
 					"context": {
 						"description": "Background for every question, as markdown.",
 						"type": "string"
 					},
 					"blocking": {
-						"description": "What you can't carry on with until they answer. Leave it out when you can.",
+						"description": "What you can't carry on with until they answer, if anything is.",
 						"type": "string",
 						"maxLength": 200
 					},
@@ -93,7 +94,7 @@
 		{
 			"name": "close_ask",
 			"title": "Close an ask you opened",
-			"description": "Close an ask you opened that no longer needs the person: you settled it another way, it was overtaken, or it went stale. Say why in `reason`; they see it.",
+			"description": "Close an ask you opened that no longer needs the person: you settled it another way, or it no longer applies.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -119,7 +120,7 @@
 		{
 			"name": "create_upload",
 			"title": "Upload an image or a video for an ask",
-			"description": "Get a one-time URL to upload an image or a video to show in an ask: a screenshot, a design export, a screen recording. Run the command it returns with the file's path, then put the `uploadId` in an image or video block. It expires after fifteen minutes.",
+			"description": "Get a one-time URL to upload an image or a video to show in an ask: a screenshot, a design export, a screen recording. It answers with the command that uploads the file, and the uploadId to put in an image or video block.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -147,7 +148,7 @@
 		{
 			"name": "open_inbox",
 			"title": "Open the person's inbox",
-			"description": "Get the address of the person's Loopback inbox: the live page where they read and answer everything agents ask, across all their projects. Use it when they ask where their inbox or dashboard is, or to point them at one ask by its askId. Open the address for them with the system's open command if you can; otherwise give it to them.",
+			"description": "Get the address of the person's Loopback inbox. Use it when they ask where their inbox is, or to point them at one ask by its askId. Open the address for them with the system's open command if you can; otherwise give it to them.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -158,18 +159,6 @@
 				},
 				"$schema": "https://json-schema.org/draft/2020-12/schema",
 				"additionalProperties": false
-			},
-			"outputSchema": {
-				"type": "object",
-				"properties": {
-					"url": {
-						"type": "string"
-					}
-				},
-				"required": ["url"],
-				"$schema": "https://json-schema.org/draft/2020-12/schema",
-				"additionalProperties": false,
-				"description": "Where the person reads and answers everything agents ask."
 			},
 			"annotations": {
 				"readOnlyHint": true,
@@ -199,7 +188,7 @@
 		{
 			"name": "request_action",
 			"title": "Ask the person to do something",
-			"description": "Ask the person to do something only they can, outside the inbox: grant access, sign in somewhere, add a key where you can read it, approve a payment, run something on their machine. Put what to do in `title`, as an instruction, and how in `steps`. They mark it done, with a note if they have something to tell you, or say they can't and why. Have them put secrets where you can read them (a password manager, an env file), not in their reply.",
+			"description": "Ask the person to do something only they can, outside the inbox: grant access, sign in somewhere, add a key, approve a payment, run something on their machine. They mark it done, with a note if they have something to tell you, or say they can't and why. Have them put secrets where you can read them (a password manager, an env file), not in their reply.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -214,7 +203,7 @@
 						"type": "string"
 					},
 					"blocking": {
-						"description": "What you can't carry on with until they answer. Leave it out when you can.",
+						"description": "What you can't carry on with until they answer, if anything is.",
 						"type": "string",
 						"maxLength": 200
 					},
@@ -235,7 +224,7 @@
 		{
 			"name": "request_review",
 			"title": "Show the person work for review",
-			"description": "Show the person work to approve or mark up: a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram. Use it when they say \"show me\", \"let me see\" or \"run it by me\", and before you finalise anything they should sign off. Put the work itself in `content`. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on. For an image or a video, call `create_upload` first.",
+			"description": "Show the person work to approve or mark up: a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram. Use it when they ask to see your work, and before you finalise anything they should sign off. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -384,7 +373,7 @@
 									},
 									"required": ["type", "uploadId"],
 									"additionalProperties": false,
-									"description": "An image uploaded beforehand through an upload ticket."
+									"description": "An image, uploaded first with `create_upload`."
 								},
 								{
 									"type": "object",
@@ -403,7 +392,7 @@
 									},
 									"required": ["type", "uploadId"],
 									"additionalProperties": false,
-									"description": "A video uploaded beforehand through an upload ticket, such as a screen recording."
+									"description": "A video, such as a screen recording, uploaded first with `create_upload`."
 								},
 								{
 									"type": "object",
@@ -431,14 +420,14 @@
 							],
 							"description": "One piece of what is shown to the person."
 						},
-						"description": "What is being reviewed, in order. For a design, upload the frame exported at 1x, and send an\nimage block with its width and height and a region for each part worth naming: its node id,\nits name as the label, and its position and size within the frame."
+						"description": "The work itself, in order. For a design, upload the frame exported at 1x, and send an image\nblock with its width and height and a region for each part worth naming: its node id, its name\nas the label, and its position and size within the frame."
 					},
 					"summary": {
 						"description": "What changed, or what to look at.",
 						"type": "string"
 					},
 					"blocking": {
-						"description": "What you can't carry on with until they answer. Leave it out when you can.",
+						"description": "What you can't carry on with until they answer, if anything is.",
 						"type": "string",
 						"maxLength": 200
 					},
@@ -459,7 +448,7 @@
 		{
 			"name": "search_asks",
 			"title": "Search the person's asks",
-			"description": "Look up what the person has already said: their decisions, approvals and notes, and the asks still open, by words, project, or whether they're open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. One line per ask; `read_ask` gives the whole of one.",
+			"description": "Look up what the person has already said: their decisions, approvals and notes, and the asks still open. Use it before asking something they may have answered, and to pick work back up after your context was compacted. One line per ask.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -494,7 +483,7 @@
 		{
 			"name": "send_update",
 			"title": "Tell the person something",
-			"description": "Tell the person something they don't need to answer: progress on long work, that you have finished, something they would want to know while away. Nothing comes back. To change an update you already sent, such as a progress line, call `update_ask` on it. For anything you need from them, ask with `ask_question`, `request_review` or `request_action`.",
+			"description": "Tell the person something that needs no answer: progress on long work, that you have finished, something they would want to know while away. Nothing comes back.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -648,7 +637,7 @@
 									},
 									"required": ["type", "uploadId"],
 									"additionalProperties": false,
-									"description": "An image uploaded beforehand through an upload ticket."
+									"description": "An image, uploaded first with `create_upload`."
 								},
 								{
 									"type": "object",
@@ -667,7 +656,7 @@
 									},
 									"required": ["type", "uploadId"],
 									"additionalProperties": false,
-									"description": "A video uploaded beforehand through an upload ticket, such as a screen recording."
+									"description": "A video, such as a screen recording, uploaded first with `create_upload`."
 								},
 								{
 									"type": "object",
@@ -713,7 +702,7 @@
 		{
 			"name": "update_ask",
 			"title": "Make your next move on an ask",
-			"description": "Your next move on an ask you opened. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- change any open ask (its questions, options, content or steps) when what you know changes.\n\nSay in `message` what you're answering or what changed. After changes were requested, settle every open note: `done` once you have dealt with it, or a `reply` to keep talking about it. When it's their move next, their reply reaches you the way the ask's first one did.",
+			"description": "Your next move on an ask you opened. Use it to:\n- answer what the person asked back;\n- send the next round of a review, or new steps for an action, after they asked for changes or said they couldn't;\n- change any open ask when what you know changes, an update you sent included.\n\nWhen it's their move next, their reply reaches you the way the ask's first one did.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -746,6 +735,7 @@
 									"maxLength": 12
 								},
 								"options": {
+									"description": "The choices to offer, when there are clear ones.",
 									"minItems": 2,
 									"maxItems": 6,
 									"type": "array",
@@ -761,7 +751,7 @@
 												"type": "string"
 											},
 											"image": {
-												"description": "An uploadId, for a picture choice.",
+												"description": "An uploadId from `create_upload`, for a picture choice.",
 												"type": "string"
 											}
 										},
@@ -939,7 +929,7 @@
 									},
 									"required": ["type", "uploadId"],
 									"additionalProperties": false,
-									"description": "An image uploaded beforehand through an upload ticket."
+									"description": "An image, uploaded first with `create_upload`."
 								},
 								{
 									"type": "object",
@@ -958,7 +948,7 @@
 									},
 									"required": ["type", "uploadId"],
 									"additionalProperties": false,
-									"description": "A video uploaded beforehand through an upload ticket, such as a screen recording."
+									"description": "A video, such as a screen recording, uploaded first with `create_upload`."
 								},
 								{
 									"type": "object",
@@ -1024,7 +1014,7 @@
 							},
 							"required": ["id"],
 							"additionalProperties": false,
-							"description": "Your move on one open note of a review: `done` once you have dealt with it, or a `reply` to keep\ntalking about it. Exactly one of the two."
+							"description": "Your move on one open note of a review: exactly one of `done` or `reply`."
 						}
 					}
 				},

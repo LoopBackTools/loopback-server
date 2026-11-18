@@ -173,7 +173,8 @@ describe("a call that needs no core", () => {
 		const client = await connect({ edge });
 		expect((await client.listTools()).tools).toHaveLength(10);
 		const opened = await client.callTool({ name: "open_inbox", arguments: {} });
-		expect(opened.structuredContent).toEqual({ url: `${ORIGIN}/w/default` });
+		expect(opened.content).toEqual([{ type: "text", text: `${ORIGIN}/w/default` }]);
+		expect(opened.structuredContent).toBeUndefined();
 		expect(routed).toEqual([]);
 		// A call that needs its core reaches it, once, over either.
 		const uploads = json({ contentType: "image/png" });

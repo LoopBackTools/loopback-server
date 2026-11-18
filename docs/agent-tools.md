@@ -1,7 +1,7 @@
 # Agent tools, revision 4
 
-**Status:** design, 2026-11-18. Not built. This revision breaks the agent tools on purpose: nothing has
-launched, so the tools are reshaped rather than grown.
+**Status:** built on `revision-4`, not deployed. This revision breaks the agent tools on purpose:
+nothing has launched, so the tools are reshaped rather than grown.
 
 ## Why
 
@@ -139,8 +139,11 @@ answers at once.
 ### Descriptions
 
 Each description is a pointer: the intent comes first, then one trigger for each case it covers, then
-what comes back, worded positively. These are the descriptions the build starts from. Tests hold them to
-the rules in "What the agent sees".
+what comes back, worded positively. These are the descriptions the build started from. Tests hold them
+to the rules in "What the agent sees". As built, they are the `@doc`s of the `Agent` operations in
+`packages/contract/spec/main.tsp`, reviewed in `packages/contract/test/tools.r4.json`: what tells an
+agent how to fill a field moved into that field's description, and what spans tools into the server's
+instructions, so each is said once.
 
 - **`ask_question`**: Ask the person one or more questions and get their answers back together. Use it
   for a decision, a preference or something only they know: whenever you would otherwise ask in your
@@ -374,16 +377,17 @@ The agent's moves:
     optional.
   - It hands the move back, and waits (a task) for the next reply.
 - **`update_ask` on the person's move** changes the ask, and may carry a `message`. The move stays
-  theirs, and the reply still reaches the agent on the task it already has. The answer says so in one
-  line. An update can be changed only while it's unread. Once the person has read it, it's closed, and
+  theirs, and the reply still reaches the task or call already waiting on the ask, or a blocking call
+  whose wait ran out once it is made again with the same arguments. The answer says so in one line. An update can be changed only while it's unread. Once the person has read it, it's closed, and
   news goes in a new `send_update`, as the refusal says.
 - **`close_ask`** closes any open ask, with a reason the person sees. A task following it completes with
   one line: "You closed it."
 - **On a closed ask,** both are refused (409), told to open a new ask.
 
 **Versions.** Every change to what an ask shows (its questions, content, steps or body) makes a new
-version, counting from 1. A review's versions are its rounds. The ask carries `version`, and the thread
-holds each version as the agent's entry that made it, so the inbox can show what changed. A person's
+version, counting from 1. A review's versions are its rounds. The ask carries `version` and shows its
+latest version; each earlier one is kept as the `replaced` of the agent's entry whose move superseded
+it, so the inbox can show what changed. A person's
 reply names the version they answered, and one on an older version is refused with 409 `ask.changed`, so
 an answer can never land on options that were changed under it.
 
@@ -422,8 +426,8 @@ regions exist, and the quote appears in the block's text.
 
 The server numbers notes `n1`, `n2`, … within an ask, in the order they arrive. Each note keeps the
 version it was made on, and its own turns. Where every note stands is folded from the thread, never
-stored, the way briefing points are today (`packages/contract/src/briefing.ts`, which becomes
-`notes.ts`), so the server and every frontend read a thread the same way:
+stored (`foldNotes`, in `packages/contract/src/notes.ts`), so the server and every frontend read a
+thread the same way:
 
 - **with the agent**: the person wrote on it last, and didn't resolve it;
 - **with the person**: the agent replied last;
@@ -436,10 +440,11 @@ on the version they were made on. The inbox can try to place them in the new ver
 
 ### Replies are short text
 
-The MCP result of every tool is one block of plain text, written for the agent. The HTTP routes keep
-JSON, with the structured reply beside the same text, for clients that parse. This replaces
-`{ askId, reply, message }` as a tool's JSON text. In the contract, the agent operations answer
-`text/plain` to MCP. How to declare one operation that answers JSON over HTTP and text as a tool is the
+The MCP result of every tool is one block of plain text, written for the agent. This replaces
+`{ askId, reply, message }` as a tool's JSON text. A refusal is its message alone, as a tool error
+(`isError: true`), and `open_inbox` answers the address as one line. The HTTP routes keep JSON, with
+the structured reply beside the same text, for clients that parse, and a refusal's `Problem`. In the
+contract, the agent operations answer `text/plain` to MCP, refusals included. How to declare one operation that answers JSON over HTTP and text as a tool is the
 builder's to settle with the two emitters (`typespec-http-mcp` already answers a `text/plain` string body
 as the text itself).
 
@@ -522,7 +527,9 @@ ids are `n1`, `n2`, …, and questions are named by their `header`, or by their 
   _Test:_ `tools/list` is byte-identical for a caller let in, one refused all, and one refused new asks.
 - **Descriptions, field descriptions and the server's instructions hold nothing variable.** No dates, no
   counts, nothing about the caller.
-  _Test:_ a snapshot of `tools/list` and `instructions`, reviewed when it changes.
+  _Test:_ snapshots of `tools/list` (`packages/contract/test/tools.r4.json`) and `instructions`
+  (`packages/server/test/edge/instructions.r4.txt`), reviewed when they change. The instructions
+  hold no digits that read as a date or a count.
 - **The tool list has a budget.** _Test:_ the serialised `tools/list` stays under a byte limit set when
   this lands, with a little room above it. Raising the limit is a reviewed change, and the test is
   checked to fail by adding a paragraph.

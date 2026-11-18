@@ -315,9 +315,9 @@ export type AskOutcome =
 	/** The wait ran out, or its caller went: calling again with the same input rejoins the ask. */
 	| ({ readonly outcome: "waiting"; readonly message: string } & AskNamed)
 	/**
-	 * A move that brings no reply: a change on the person's move, whose reply still reaches the call
-	 * already waiting for it, a close, or an update sent, from which nothing comes back. What it did,
-	 * in words.
+	 * A move that brings no reply: a change on the person's move, whose reply still reaches the task
+	 * or call waiting on the ask, a close, or an update sent, from which nothing comes back. What it
+	 * did, in words.
 	 */
 	| ({ readonly outcome: "done"; readonly message: string } & AskNamed)
 	/**

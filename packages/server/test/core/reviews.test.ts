@@ -376,7 +376,7 @@ describe("a review, round after round", () => {
 			outcome: "done",
 			askId,
 			kind: "review",
-			message: `Moved on note n1 of review "Tagline" (${askId}). Still their move: their reply reaches you where you're already waiting.`,
+			message: `Moved on note n1 of review "Tagline" (${askId}). Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with the same arguments.`,
 		});
 		expect(
 			await core().updateAsk(

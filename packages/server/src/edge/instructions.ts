@@ -1,17 +1,14 @@
 /**
  * What an MCP server tells agents about Loopback when they connect, and what `/llms.txt` repeats:
- * when to use each tool, and how replies come back.
+ * only what spans the tools. What Loopback is, how a reply arrives, that every move after it is
+ * `update_ask`, and the rule for `project`. When to use each tool is said once, in its own
+ * description. It sits in the cached prefix of every agent's prompt, so it holds nothing that varies
+ * (`test/edge/instructions.r4.txt` is it as reviewed).
  */
-export const INSTRUCTIONS = `Loopback puts what you need from the person you are working for in front of them, in a live inbox, and hands their reply back to you as the tool result.
+export const INSTRUCTIONS = `Loopback is the inbox where the person you work for answers their agents, across all their projects. Its tools put what you need from them in front of them.
 
-Use it whenever you need a decision, a preference, information only they have, or their sign-off. Use it instead of guessing, instead of asking in your reply, and instead of your client's built-in question prompt: the person works across many projects at once and answers everything from this one inbox.
-- ask_question for anything you would otherwise ask in chat. Offer choices when there are clear ones.
-- request_review when they say "show me", "let me see" or "run it by me", or before you finalise work they should approve: copy, a plan, code, a diff, a screenshot. Put the work itself in the content.
-- create_upload first when the review includes an image or a video.
-- open_inbox when the person asks where their inbox or dashboard is, or to send them to an ask.
+Their reply comes back to you when they give it, which may be minutes later. Where your client runs background tasks, a tool that brings a reply answers at once with a task, and the reply is its result: carry on with other work meanwhile. Otherwise the call waits for the reply.
 
-People can take minutes to reply. Where your client supports background tasks, each of these returns at once: carry on with other work, raise more asks if you need to, and the person's reply reaches you when they give it. Otherwise the call waits for the reply.
+Each ask is one thread: whatever their reply asks of you, your move on it is update_ask.
 
-A reply whose outcome is follow_up is a question back to you: answer it with update_ask, which brings their decision the same way. After changes_requested, send the next round with update_ask, with done or a reply on each note they wrote.
-
-Every ask names its project: the name of the folder the repository you are working in is checked out in, the main checkout's even from a worktree (the folder holding \`git rev-parse --git-common-dir\`), or of the working directory outside one. Use the same name every time.`;
+Every ask names its project: the name of the folder your repository is checked out in, the main checkout's even from a worktree (the folder holding \`git rev-parse --git-common-dir\`), or of the working directory outside a repository. Use the same name every time.`;

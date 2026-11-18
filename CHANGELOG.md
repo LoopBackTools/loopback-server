@@ -127,8 +127,9 @@ at revision 4 only. Started here:
   completed task holds the same text as the blocking call.
 - New asks and uploads get short ids: eight characters of lowercase base32, unique within the store
   that holds them.
-- `packages/contract/test/tools.r4.json` holds the tool list and the server's instructions as
-  reviewed. The edge serves exactly it to every caller, refused or not, under a byte budget.
+- `packages/contract/test/tools.r4.json` holds the tool list as reviewed, and
+  `packages/server/test/edge/instructions.r4.txt` the server's instructions. The edge serves exactly
+  them to every caller, refused or not, the list under a byte budget.
 - `ask_question` takes `questions`, one to six, each with an optional `header`, `options`,
   `multiSelect` and `recommended` (AskUserQuestion's names), and an optional `blocking`. A choice may
   show a picture (`image`, an uploadId). `QuestionPrompt` is `{ questions, context? }`.
@@ -145,7 +146,7 @@ at revision 4 only. Started here:
   back, it answers in `message` and hands the move back, and its reply comes as an opening's does,
   waited on or as a task. On the person's move it changes the ask (a question's `questions` and
   `context`, a review's `title`, `summary` and `content`, and `blocking`, which `""` clears) and
-  answers at once, in one line: their reply still reaches the call already waiting for it. A change
+  answers at once, in one line: their reply still reaches the task or call waiting on the ask. A change
   to what an ask shows makes its next version; the move's thread entry keeps the version it
   replaced, in `replaced`, so an answer to it is refused with 409 `ask.changed` and can still be
   read. A field for another kind of ask is refused, naming the kinds it is for, and so is a move
@@ -319,6 +320,23 @@ at revision 4 only. Started here:
   ("Only the person can answer an ask: this credential is an agent's."), so an agent can't approve
   its own plan or permission. It may still read the snapshot and the asks, take an event ticket,
   read files, and call every agent tool. Revisions 1 to 3 are unchanged.
+- Every agent tool answers MCP in text. A refusal (404, 409 or 422) is its message alone, as a tool
+  error, where it was `{ code, message }` as JSON text; `open_inbox` answers its address as one
+  line, and no longer publishes an output schema, so no tool does. Over HTTP both stay JSON. The
+  contract declares each as `text/plain` beside `application/json`: `RefusalText` in the unions
+  `AgentNotFound`, `AgentConflict` and `AgentUnprocessable`, and `AgentText` in `InboxAnswer`.
+- The server's instructions say only what spans the tools: what Loopback is, that a reply arrives
+  when the person gives it (as a task's result where the client runs tasks), that every move after
+  it is `update_ask`, and the rule for `project`. When to use each tool is in its description alone.
+  They hold no date or count, which a test checks.
+- Each tool's description is a pointer: what it is for, one trigger for each case, and what comes
+  back. What tells an agent how to fill a field moved into that field's description (`questions`,
+  `options`, `blocking`, a review's `content`, the image and video blocks, a note's move), and
+  repeats of the instructions or of another tool's description are gone. The list weighs 21,526
+  bytes, down from 22,782, under the same budget.
+- A move on the person's move says where their reply goes for either kind of client: "Still their
+  move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make
+  it again with the same arguments."
 
 ### The shared edge
 

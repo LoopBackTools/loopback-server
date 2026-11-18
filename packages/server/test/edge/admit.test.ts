@@ -162,7 +162,7 @@ describe("a caller admission turns away", () => {
 			);
 			expect(asked.error).toBeUndefined();
 			expect(withoutMeta(asked.result)).toEqual(REFUSED_CALL);
-			// A tool that needs no core, and publishes an output schema, is refused the same way.
+			// A tool that needs no core is refused the same way.
 			const inbox = await callTool("open_inbox", {}, { edge, declare });
 			expect(withoutMeta(inbox.result)).toEqual(REFUSED_CALL);
 			expect(calls).toEqual([]);
@@ -242,7 +242,10 @@ describe("admission", () => {
 		const refusedTool = await callTool("open_inbox", {}, { edge, token: over });
 		expect(withoutMeta(refusedTool.result)).toEqual(REFUSED_CALL);
 		const admittedTool = await callTool("open_inbox", {}, { edge, token: free });
-		expect(admittedTool.result).toMatchObject({ structuredContent: { url: expect.any(String) } });
+		expect(admittedTool.result).toMatchObject({
+			content: [{ type: "text", text: expect.stringMatching(/^https:\/\//) }],
+		});
+		expect(admittedTool.result).not.toHaveProperty("isError");
 
 		// Once for each request, on every surface.
 		expect(seen).toEqual(["over", "free", "over", "free"]);

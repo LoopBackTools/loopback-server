@@ -41,7 +41,7 @@ export interface Move {
 	/**
 	 * Whether the move handed the ask back to the person, made on the agent's own move: its reply to
 	 * the move is what the agent now waits for. A move on the person's move leaves their reply to the
-	 * call already waiting for it.
+	 * task or call waiting on the ask.
 	 */
 	readonly handsBack: boolean;
 }
@@ -131,7 +131,7 @@ const repeats = Effect.fnUntraced(function* (
  * a change to the content is the review's next round; after they said they can't do an action, it
  * gives another way, in new steps or a new title, or in `message`. On the person's move it changes
  * the ask, or moves on notes the person has, and leaves the move theirs, and their reply goes to the
- * call already waiting for it. An update is only ever on the person's move, and is changed in place
+ * task or call waiting on the ask. An update is only ever on the person's move, and is changed in place
  * until they read it; then it is closed, as one they dismissed is. A change to what the ask shows
  * makes its next version, and the thread keeps the version it replaced, so a reply to it is refused
  * and can still be read.

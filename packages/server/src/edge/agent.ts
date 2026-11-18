@@ -11,8 +11,9 @@ import type { Access, Inbox } from "./ports.ts";
  */
 export interface AgentCaller {
 	/**
-	 * The surface the call came through, which says how a reply is answered: as the text an agent
-	 * reads, alone, on MCP, and as `AgentReply` JSON, with that text as its `message`, over HTTP.
+	 * The surface the call came through, which says how the call is answered: on MCP as the text an
+	 * agent reads, alone, a refusal's message included; over HTTP as JSON, such as `AgentReply` with
+	 * that text as its `message`, or a refusal's `Problem`.
 	 */
 	readonly surface: "mcp" | "http";
 	readonly access: Access;
@@ -68,6 +69,23 @@ const waited = (
 				},
 			} as const);
 
+/**
+ * A refusal, as the surface the call came through answers it: on MCP its message alone, as text,
+ * which the tool's result marks an error, and over HTTP its problem, as JSON.
+ */
+const refusal = <S extends 404 | 409 | 422>(
+	agent: AgentCaller,
+	status: S,
+	refused: { readonly code: string; readonly message: string },
+) =>
+	agent.surface === "mcp"
+		? ({ status, contentType: "text/plain", body: refused.message } as const)
+		: ({
+				status,
+				contentType: "application/json",
+				body: { code: refused.code, message: refused.message },
+			} as const);
+
 /** An opened ask, answered as the contract declares: its content is all the space can refuse. */
 const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 	switch (outcome.outcome) {
@@ -76,7 +94,7 @@ const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 			return waited(agent, outcome);
 		case "refused":
 			if (outcome.status !== 422) return unexpected(outcome);
-			return { status: 422, body: { code: outcome.code, message: outcome.message } } as const;
+			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "done":
 		case "not_opened":
@@ -94,7 +112,7 @@ const sent = (agent: AgentCaller, outcome: AskOutcome) => {
 			return waited(agent, outcome);
 		case "refused":
 			if (outcome.status !== 422) return unexpected(outcome);
-			return { status: 422, body: { code: outcome.code, message: outcome.message } } as const;
+			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "replied":
 		case "waiting":
@@ -111,10 +129,7 @@ const moved = (agent: AgentCaller, outcome: AskOutcome) => {
 		case "done":
 			return waited(agent, outcome);
 		case "refused":
-			return {
-				status: outcome.status,
-				body: { code: outcome.code, message: outcome.message },
-			} as const;
+			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "not_opened":
 			return unexpected(outcome);
@@ -128,10 +143,7 @@ const closing = (agent: AgentCaller, outcome: AskOutcome) => {
 			return waited(agent, outcome);
 		case "refused":
 			if (outcome.status === 422) return unexpected(outcome);
-			return {
-				status: outcome.status,
-				body: { code: outcome.code, message: outcome.message },
-			} as const;
+			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "replied":
 		case "waiting":
@@ -257,9 +269,7 @@ export const AGENT_OPERATIONS = {
 	read_ask: (agent, input) =>
 		attempt(agent, async (core) => {
 			const read = await core.readAsk(agent.caller, input);
-			if (read.outcome === "refused") {
-				return { status: 404, body: { code: read.code, message: read.message } } as const;
-			}
+			if (read.outcome === "refused") return refusal(agent, read.status, read);
 			return agent.surface === "mcp"
 				? ({ status: 200, contentType: "text/plain", body: read.message } as const)
 				: ({
@@ -268,23 +278,22 @@ export const AGENT_OPERATIONS = {
 						body: { ask: read.ask, message: read.message },
 					} as const);
 		}),
-	// An agent's asks are its person's, so a link to one names them as its owner.
+	// The address alone, as one line, on MCP; `InboxLink` over HTTP. An agent's asks are its
+	// person's, so a link to one names them as its owner.
 	open_inbox: (agent, input) => {
 		const link = {
 			origin: agent.origin,
 			workspace: agent.access.workspace,
 			space: agent.access.space,
 		};
-		return {
-			status: 200,
-			body: {
-				url: agent.inbox.url(
-					input.askId === undefined
-						? link
-						: { ...link, askId: input.askId, owner: agent.caller.actor.id },
-				),
-			},
-		};
+		const url = agent.inbox.url(
+			input.askId === undefined
+				? link
+				: { ...link, askId: input.askId, owner: agent.caller.actor.id },
+		);
+		return agent.surface === "mcp"
+			? ({ status: 200, contentType: "text/plain", body: url } as const)
+			: ({ status: 200, contentType: "application/json", body: { url } } as const);
 	},
 	create_upload: (agent, input) =>
 		attempt(agent, async (core) => {

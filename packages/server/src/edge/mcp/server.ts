@@ -108,12 +108,13 @@ type ToolConfig<InputArgs, OutputArgs> = Omit<
 
 /**
  * The MCP server the edge builds for each request, as the SDK requires, which converts each tool's
- * schemas to JSON Schema once per isolate rather than once per request.
+ * input schema to JSON Schema once per isolate rather than once per request.
  *
- * `McpServer` converts a tool's input and output schemas each time it lists them, and keeps the
- * result only for the life of the server, which here is one request: every `tools/list` would
- * convert all seven tools' schemas again, on CPU a request is billed for. So each schema is
- * registered as its stand-in, which converts once and keeps the result for every server after.
+ * `McpServer` converts a tool's schemas each time it lists them, and keeps the result only for the
+ * life of the server, which here is one request: every `tools/list` would convert every tool's
+ * schema again, on CPU a request is billed for. So each input schema is registered as its stand-in,
+ * which converts once and keeps the result for every server after. No tool publishes an output
+ * schema, since every tool answers in text.
  *
  * The tool emitter should do this itself: work out each tool schema's JSON Schema once per module
  * and keep it. When the emitted schemas carry their own, this override is deleted, and the edge
@@ -135,9 +136,6 @@ export class LoopbackMcpServer extends McpServer {
 				...(config.inputSchema === undefined
 					? {}
 					: { inputSchema: standInFor(config.inputSchema) }),
-				...(config.outputSchema === undefined
-					? {}
-					: { outputSchema: standInFor(config.outputSchema) }),
 			},
 			cb,
 		);

@@ -417,6 +417,7 @@ describe("searching", () => {
 		expect(found.asks.map((each) => each.id)).toEqual([closed]);
 	});
 
+	// Four hundred calls fill the space, which under a full run's load can take past the default.
 	it("lists a page without words for about a page of rows read, however many asks the space holds", async () => {
 		const caller = fresh();
 		// The open asks are the oldest, under every closed one, as asks left unanswered end up.
@@ -438,7 +439,7 @@ describe("searching", () => {
 		expect(await listing({ open: false })).toBeLessThanOrEqual(30);
 		expect(await listing({ open: true })).toBeLessThanOrEqual(30);
 		expect(await listing({ project: "loopback" })).toBeLessThanOrEqual(30);
-	});
+	}, 20_000);
 
 	it("holds to its limit, ten when not given", async () => {
 		const caller = fresh();
