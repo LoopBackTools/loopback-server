@@ -180,7 +180,9 @@ at revision 4 only. Started here:
 - Blocks: markdown takes `filename`, code `startLine`, an image `width`, `height` and up to 200
   `regions` (`{ id, label, x, y, width, height }`, ids unique, within the image), and there are
   `video` (`uploadId`, `caption?`) and `diagram` (`syntax: mermaid | dot`, `source`, `caption?`)
-  blocks. An image block must show an image upload and a video block a video.
+  blocks. An image block must show an image upload and a video block a video. Regions are measured
+  in the block's `width` and `height`, so an image gives both or neither, and regions without both
+  are refused with 422.
 - Any ask may be dismissed whoever's move it is.
 - What the agent is told of a verdict names its round and only what is new: each new note where it
   is, as the agent would cite it, and each reply on a note already made, then the move owed.
@@ -244,9 +246,11 @@ at revision 4 only. Started here:
   `message`. A retried call rejoins the update it sent while it's unread, for an hour after it was
   sent; the same update sent again once the first is read or closed is news, and opens a new one. A
   refusal of new asks refuses a new one, and lets one that rejoins its update through.
-- The person marks an update read with `Read { outcome: "read" }`, which closes it, and may dismiss
-  it. Nothing else fits one: `follow_up` on an update is refused with 422, and so is `read` on any
-  other kind of ask. Nothing goes back to the agent.
+- The person marks an update read with `Read { outcome: "read", version }`, which closes it, and may
+  dismiss it. A read names the version read, as every verdict does, and one on a version the agent
+  has since changed is refused with 409 `ask.changed`. Nothing else fits an update: `follow_up` on
+  one is refused with 422, and so is `read` on any other kind of ask. Nothing goes back to the
+  agent.
 - While it's unread the agent's `update_ask` changes it in place, its `title`, `body` or `content`
   making its next version, still the person's to read, answered at once with
   `Changed update "T" (id), now version N. Nothing comes back.` Once the person has read or
@@ -287,14 +291,17 @@ at revision 4 only. Started here:
   page's worth has come. An ask of a
   kind the client doesn't know keeps the reader's `snoozedUntil` and `archivedAt`.
 - Search. `search_asks` (`GET /api/v1/agent/asks`: `query?`, `project?`, `open?`, `limit` 1 to 50,
-  10 when not given) looks up what the person already said, and what is still open. Each word of
-  `query` is matched as a word, never read as FTS5 syntax, in what each ask shows (its title,
-  questions, choices, context, markdown, captions, steps and body) and every reply, note and agent
-  message in its thread; an open ask's turns are found from its close on. An ask matching any of the
-  words is found, so a question in plain words finds the asks closest to it: the best matches come
-  first, ranked by bm25, a tie newest first. With no words, the newest come first, by when each last
-  changed, which for a closed ask is when it closed. On MCP it answers one line per ask, such as
-  `k3f9q2ab · review · loopback · 17 Nov · "Billing copy": approved`, an open one saying whose move
+  10 when not given) looks up what the person already said, and what is still open. `query` is split
+  into words where the index's `unicode61` tokenizer splits them, at anything that isn't a letter, a
+  number or a combining mark, so `orange,overall`, `NEAR(orange)` and `plan.ts:42` each look for the
+  words they hold; a query of punctuation alone finds nothing. Each word is matched as a word, never
+  read as FTS5 syntax, in what each ask shows (its title, questions, choices, context, markdown,
+  captions, steps and body) and every reply, note and agent message in its thread; an open ask's
+  turns are found from its close on. An ask matching any of the words is found, so a question in
+  plain words finds the asks closest to it: the best matches come first, ranked by bm25, a tie
+  newest first. With no words, the newest come first, by when each last changed, which for a closed
+  ask is when it closed. On MCP it answers one line per ask, such as
+  `k3fq2lab · review · loopback · 17 Nov · "Billing copy": approved`, an open one saying whose move
   it is; over HTTP `AgentSearch { asks, message }`. A `limit` past 50, or a `query` past 500
   characters, is refused by the validator: 400 `request.invalid` over HTTP, an input validation
   error on MCP.
@@ -352,7 +359,10 @@ at revision 4 only. Started here:
   `packages/contract/test/descriptions.test.ts` holds it to the list.
 - A move on the person's move says where their reply goes for either kind of client: "Still their
   move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make
-  it again with its original arguments."
+  it again with its original arguments." On a hook's ask, whose decision reaches the agent only
+  through the hook's call, it says "Still their move: call ExitPlanMode again for their decision."
+  for a plan, and "Still their move: make the same tool call again for their decision." for a
+  permission.
 - Plan mode and permission prompts in the inbox, through two tools the Loopback plugin's `mcp_tool`
   hooks call (the plugin sets their timeout to 3,600 seconds). `review_plan`
   (`PUT /api/v1/agent/plans`, `PlanReviewInput { plan, planFile, session, cwd }`) puts the plan
@@ -377,8 +387,9 @@ at revision 4 only. Started here:
   an agent's close of a permission prompt; its close of a plan's review is deny. Neither is ever a
   task, and both always block, waited on as an opening is.
 - `Approved` takes `mode`: `PermissionMode`, `default`, `acceptEdits` or `auto`, for a plan only
-  (422 on any other review). `default` sets no mode. `dontAsk` and `bypassPermissions` are never
-  offered.
+  (422 on any other review). Each is set for the session, `default` included: left unset, the
+  session goes back to the mode it had before plan mode, which may be `acceptEdits` or bypass. An
+  approval that chooses no mode sets none. `dontAsk` and `bypassPermissions` are never offered.
 - What a hook's ask shows is the hook's: an agent's `update_ask` on one takes only `message`, and a
   plan's `notes`, and is refused with 422 for anything else. One that hands a hook's ask back to the
   person answers at once, `Sent your answer on … Next: call ExitPlanMode again for their decision.`
@@ -417,7 +428,8 @@ at revision 4 only. Started here:
   in `owed_backfills`, and the space writes it once every migration has run, reading the asks as the
   current code does. Inside the migration it read them through a store selecting columns a later
   migration adds, which a space from before them hasn't got.
-- The tool list weighs 23,104 bytes with the hooks' two tools, and its budget stays 26,000.
+- The tool list weighs 23,218 bytes with the hooks' two tools, its field descriptions saying an
+  image's regions need its width and height, and its budget stays 26,000.
 
 ### The shared edge
 

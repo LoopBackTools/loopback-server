@@ -460,10 +460,13 @@ The MCP result of every tool is one block of plain text, written for the agent. 
 `{ askId, reply, message }` as a tool's JSON text. A refusal is its message alone, as a tool error
 (`isError: true`), and `open_inbox` answers the address as one line. The HTTP routes keep JSON, with
 the structured reply beside the same text, for clients that parse, and a refusal's `Problem`. In the
-contract, each agent operation answers a union of two responses: its JSON over HTTP (`AgentReply`,
-`AgentSearch`, `AgentRead`, `InboxLink` or the upload ticket), and `AgentText`, a `text/plain` body, to
-MCP. Each refusal is likewise `Problem` or `RefusalText<status>`. One handler serves both, answering by
-the surface the call came through, and `typespec-http-mcp` answers a `text/plain` body as the tool's
+contract, each agent operation but the hook tools answers a union of two responses: its JSON over
+HTTP (`AgentReply`, `AgentSearch`, `AgentRead`, `InboxLink` or the upload ticket), and `AgentText`,
+a `text/plain` body, to MCP. The hook tools, `review_plan` and `ask_permission`, answer `AgentText`
+alone, on both surfaces: the hook's decision as JSON in a `text/plain` body, or nothing for no
+decision, which Claude Code reads as the hook's output. Each refusal, the hook tools' included, is
+`Problem` over HTTP or `RefusalText<status>` to MCP. One handler serves both, answering by the
+surface the call came through, and `typespec-http-mcp` answers a `text/plain` body as the tool's
 text, a status of 400 or more as a tool error.
 
 The shape, every time:
