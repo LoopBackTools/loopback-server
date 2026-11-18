@@ -270,7 +270,8 @@ describe("a person's archive", () => {
 		const { recent } = await snapshotOf(ada);
 		// Asks closed in the same millisecond come in either order, so only which are there is held.
 		expect(recent.map((item) => item.id).toSorted()).toEqual(closed.slice(0, 50).toSorted());
-	});
+		// Fifty-one asks opened and dismissed, each two calls into the store: over 5 s in a full run.
+	}, 20_000);
 	it("pages on past the asks the reader archived, a page that ran out of rows to examine coming back short, skipping none", async () => {
 		const { ada } = sharing();
 		for (let index = 0; index < 14; index += 1) await closedAsk(ada, `Is ${index} the one?`);
