@@ -9,7 +9,6 @@
 		"Session_whoami",
 		"Snapshots_read",
 		"Uploads_store",
-		"answerBriefing",
 		"askQuestion",
 		"cancelCall",
 		"cancelTask",
@@ -20,7 +19,6 @@
 		"followTask",
 		"requestReview",
 		"revision",
-		"sendBriefing",
 		"updateAsk"
 	]
 }

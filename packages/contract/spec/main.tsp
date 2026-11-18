@@ -54,21 +54,23 @@ enum Revisions {
 	 * which answers what the person asked back or changes what the ask shows, as a new version, and
 	 * closes it with `close_ask`. A review goes round after round: the person leaves notes on any
 	 * part of what it shows, and a request for changes hands the move to the agent, whose
-	 * `update_ask` sends the next round and settles each note. Being built: not frozen until released.
+	 * `update_ask` sends the next round and settles each note. Briefings are gone: what the person
+	 * wants to talk about, they leave a note on. A briefing kept from an earlier revision reads as a
+	 * closed review, its points listed in one markdown block and each reply on a point a note quoting
+	 * the point's title. Being built: not frozen until released.
 	 */
 	r4: "4",
 }
 
 // --- vocabulary -----------------------------------------------------------------------------------
 
-/**
- * What an agent is asking for: an answer to a question, a verdict on something it produced, or the
- * person's word on each point of something it explained.
- */
+/** What an agent is asking for: an answer to a question, or a verdict on something it produced. */
 enum AskKind {
 	question,
 	review,
-	briefing,
+
+	/** The person's word on each point of something the agent explained. */
+	@removed(Revisions.r4) briefing,
 }
 
 /** Where an ask stands. While it is open, it is either the person's move or the agent's. */
@@ -209,6 +211,7 @@ model Question {
 }
 
 /** One point of a briefing: a line the person sees folded, and what opens beneath it. */
+@removed(Revisions.r4)
 model BriefingPoint {
 	/** The point in one line, shown while it is folded. */
 	@minLength(1) @maxLength(200) title: string;
@@ -221,6 +224,7 @@ model BriefingPoint {
 }
 
 /** A list of points under an optional heading. */
+@removed(Revisions.r4)
 model BriefingSection {
 	title?: string;
 	@minItems(1) points: BriefingPoint[];
@@ -287,6 +291,7 @@ model ReviewInput {
  * they wrote on until every point is resolved. Points are numbered for you, straight through every
  * section: at most fifty. All of it together may be at most 256 KiB.
  */
+@removed(Revisions.r4)
 model BriefingInput {
 	@minLength(1) @maxLength(200) title: string;
 
@@ -301,6 +306,7 @@ model BriefingInput {
 }
 
 /** Your answer on one point of a briefing. */
+@removed(Revisions.r4)
 model PointAnswer {
 	/** The point's id, such as `3` or `3.1`. */
 	@minLength(1) point: string;
@@ -322,6 +328,7 @@ model PointAnswer {
  * Your answers on a briefing, one per point: every point the person wrote on without resolving it,
  * and any other open point you have more to say on. All of it together may be at most 256 KiB.
  */
+@removed(Revisions.r4)
 model BriefingAnswerInput {
 	@minLength(1) askId: string;
 	@minItems(1) answers: PointAnswer[];
@@ -576,6 +583,7 @@ model Dismissed {
 }
 
 /** The person on one point of a briefing: words, resolved, or both. */
+@removed(Revisions.r4)
 model PointReply {
 	@minLength(1) point: string;
 
@@ -590,14 +598,15 @@ model PointReply {
  * Replies on the points of a briefing. The agent answers every point written on and left unresolved;
  * the briefing closes once every point is resolved.
  */
+@removed(Revisions.r4)
 model Responded {
 	outcome: "responded";
 	@minItems(1) points: PointReply[];
 }
 
 /**
- * What a person replies. A `follow_up` hands the move to the agent; so does a `changes_requested`,
- * and a `responded` that leaves any point unresolved. Every other reply closes the ask.
+ * What a person replies. A `follow_up` hands the move to the agent, and so does a
+ * `changes_requested`. Every other reply closes the ask.
  */
 union Reply {
 	answered: Answered,
@@ -605,7 +614,7 @@ union Reply {
 	changes_requested: ChangesRequested,
 	follow_up: FollowUp,
 	dismissed: Dismissed,
-	responded: Responded,
+	@removed(Revisions.r4) responded: Responded,
 }
 
 // --- asks -----------------------------------------------------------------------------------------
@@ -627,6 +636,7 @@ model ReviewPrompt {
 }
 
 /** A point of a briefing as it is shown, with the id replies name it by. */
+@removed(Revisions.r4)
 model Point {
 	/** `3` for the third point of the briefing, `3.1` for the first beneath it. */
 	id: string;
@@ -635,12 +645,14 @@ model Point {
 }
 
 /** A list of a briefing's points as it is shown. */
+@removed(Revisions.r4)
 model BriefingPromptSection {
 	title?: string;
 	points: Point[];
 }
 
 /** A briefing as it is shown to the person, before any sub-points the agent adds while answering. */
+@removed(Revisions.r4)
 model BriefingPrompt {
 	title: string;
 	summary?: string;
@@ -696,7 +708,7 @@ union Revised {
 
 /**
  * A move the agent made: an answer to what the person asked back, a change to what the ask shows, a
- * move on a review's notes, a close, or an answer on one point of a briefing.
+ * move on a review's notes, or a close.
  */
 model AgentEntry {
 	author: "agent";
@@ -709,7 +721,7 @@ model AgentEntry {
 	@added(Revisions.r4) notes?: NoteMove[];
 
 	/** Anything the agent showed beside its answer on a point of a briefing. */
-	content?: Block[];
+	@removed(Revisions.r4) content?: Block[];
 
 	// When the move changed what the ask shows: the version this move replaced (see `Revised`).
 	@added(Revisions.r4) replaced?: Revised;
@@ -718,10 +730,10 @@ model AgentEntry {
 	@added(Revisions.r4) closed?: string;
 
 	/** The briefing point this answers. */
-	point?: string;
+	@removed(Revisions.r4) point?: string;
 
 	/** Sub-points the answer broke the point into, with their ids. */
-	points?: Point[];
+	@removed(Revisions.r4) points?: Point[];
 
 	at: utcDateTime;
 }
@@ -819,6 +831,7 @@ model ReviewAsk {
 }
 
 /** Points an agent explained, for the person to reply on one at a time. */
+@removed(Revisions.r4)
 model BriefingAsk {
 	kind: "briefing";
 	prompt: BriefingPrompt;
@@ -829,7 +842,7 @@ model BriefingAsk {
 union Ask {
 	question: QuestionAsk,
 	review: ReviewAsk,
-	briefing: BriefingAsk,
+	@removed(Revisions.r4) briefing: BriefingAsk,
 }
 
 /** What a blocking MCP tool returns: the reply that ended its wait. */
@@ -1105,10 +1118,8 @@ interface Asks {
 	 * fit: `answered` is for questions, and answers each of them once, by its header or number, with
 	 * a choice or text, its choices among those that question offers and only one unless it allows
 	 * several; `approved` and `changes_requested` are for reviews, each new note on a part of a block
-	 * that version shows, and each reply on a note the review has, once, with words or resolved;
-	 * `responded` is for briefings, names each of their points at most once with words or resolved,
-	 * and either resolves every point or leaves the agent a point to answer. A briefing takes no
-	 * `follow_up`. Name the ask's `owner` as `read` does.
+	 * that version shows, and each reply on a note the review has, once, with words or resolved.
+	 * Name the ask's `owner` as `read` does.
 	 */
 	@route("/{id}/reply")
 	@post
@@ -1226,6 +1237,7 @@ interface Agent {
 	@operationId("send_briefing")
 	@route("/briefings")
 	@put
+	@removed(Revisions.r4)
 	sendBriefing(@body briefing: BriefingInput): AgentAnswer | Unprocessable | Unauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
@@ -1235,6 +1247,7 @@ interface Agent {
 	@operationId("answer_briefing")
 	@route("/briefing-answers")
 	@put
+	@removed(Revisions.r4)
 	answerBriefing(
 		@body answers: BriefingAnswerInput,
 	): AgentAnswer | NotFound | Conflict | Unprocessable | Unauthorized;

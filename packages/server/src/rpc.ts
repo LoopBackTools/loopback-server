@@ -3,8 +3,6 @@ import type {
 	Ask,
 	AskKind,
 	AskPage,
-	BriefingAnswerInput,
-	BriefingInput,
 	CloseAskInput,
 	EventTicket,
 	Feed,
@@ -66,11 +64,11 @@ export interface Wait {
 	 */
 	readonly progress: (step: number) => Promise<void>;
 	/**
-	 * Names the ask, once, as soon as `askQuestion`, `requestReview` or `sendBriefing` has opened it or
-	 * rejoined it for a retried call, and before the wait begins: the same `AskNamed` the call answers
-	 * with. A blocking call answers only once the person replies or its wait runs out, and a client
-	 * that leaves first may end the request before then, so this is how an edge, or a meter wrapping
-	 * its core, learns at once which ask was opened. A call given no wait answers at once, naming the
+	 * Names the ask, once, as soon as `askQuestion` or `requestReview` has opened it or rejoined it for
+	 * a retried call, and before the wait begins: the same `AskNamed` the call answers with. A
+	 * blocking call answers only once the person replies or its wait runs out, and a client that
+	 * leaves first may end the request before then, so this is how an edge, or a meter wrapping its
+	 * core, learns at once which ask was opened. A call given no wait answers at once, naming the
 	 * ask, and never calls it, and neither does a move on an ask already open, nor a call that opens
 	 * nothing.
 	 *
@@ -253,13 +251,13 @@ export type AskOutcome =
 	| ({ readonly outcome: "done"; readonly message: string } & AskNamed)
 	/**
 	 * The space would not take it, and says why, with the status and problem code the contract
-	 * answers a refused agent operation with: 404 for no such ask, 409 for an ask that is closed or
-	 * the person's move, 422 for content that doesn't fit.
+	 * answers a refused agent operation with: 404 for no such ask, 409 for an ask that is closed, 422
+	 * for content that doesn't fit.
 	 */
 	| {
 			readonly outcome: "refused";
 			readonly status: 404 | 409 | 422;
-			readonly code: "not_found" | "ask.closed" | "ask.human_turn" | "content.invalid";
+			readonly code: "not_found" | "ask.closed" | "content.invalid";
 			readonly message: string;
 	  }
 	/**
@@ -298,10 +296,10 @@ export interface IssuedUpload {
  * without one starts a task. Every message is the wording agents are given, the same through every
  * edge.
  *
- * The three that open an ask take a `mode`: `undefined` or `"open"` opens. With `"continue"`, for a
+ * The two that open an ask take a `mode`: `undefined` or `"open"` opens. With `"continue"`, for a
  * caller its edge has refused new asks, a call only carries on what is started: it rejoins its ask,
- * and otherwise answers `not_opened`. A review's next round is no new ask: it is `updateAsk`. A core older than the mode ignores it, as it ignores any argument past its own, and
- * opens the ask.
+ * and otherwise answers `not_opened`. A review's next round is no new ask: it is `updateAsk`. A core
+ * older than the mode ignores it, as it ignores any argument past its own, and opens the ask.
  *
  * Their `client`, `wait` and `mode` are required in position, each `undefined` when there is none,
  * so a caller, or a wrapper such as a deployment's meter, passes every one on or doesn't compile. A
@@ -322,13 +320,6 @@ export interface AgentOperations {
 		wait: Wait | undefined,
 		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
-	sendBriefing(
-		caller: Caller,
-		input: BriefingInput,
-		client: string | undefined,
-		wait: Wait | undefined,
-		mode: OpenMode | undefined,
-	): Promise<AskOutcome>;
 	/**
 	 * The agent's next move on an ask it opened. One that hands the move back to the person brings
 	 * their reply, waited on when a wait is given and otherwise started as a task; one on the
@@ -337,7 +328,6 @@ export interface AgentOperations {
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait): Promise<AskOutcome>;
 	/** Closes an ask the agent opened, `done` at once; a task or call following it hears it closed. */
 	closeAsk(caller: Caller, input: CloseAskInput): Promise<AskOutcome>;
-	answerBriefing(caller: Caller, input: BriefingAnswerInput, wait?: Wait): Promise<AskOutcome>;
 	/** One poll of a task, `null` for a task the caller's space does not hold. */
 	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals): Promise<TaskView | null>;
 	/** Stops following a task, leaving its ask open; `null` for a task the space does not hold. */

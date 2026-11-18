@@ -120,17 +120,15 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 		const { tools } = await client.listTools();
 		expect(tools.map((tool) => tool.name).toSorted()).toEqual([
-			"answer_briefing",
 			"ask_question",
 			"close_ask",
 			"create_upload",
 			"open_inbox",
 			"request_review",
-			"send_briefing",
 			"update_ask",
 		]);
 		expect(client.getInstructions()).toContain("ask_question");
-		expect(client.getInstructions()).toContain("send_briefing");
+		expect(client.getInstructions()).toContain("request_review");
 		// Background tasks, for a client that declares them; a call from any other waits.
 		expect(client.getServerCapabilities()?.extensions).toEqual({
 			"io.modelcontextprotocol/tasks": {},
@@ -159,7 +157,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			});
 			return server;
 		}, mode);
-		expect(expected).toHaveLength(8);
+		expect(expected).toHaveLength(6);
 		const client = await connectHere();
 		// The first listing may be the one that converts; the second is answered from what it kept.
 		expect((await client.listTools()).tools).toEqual(expected);
@@ -583,7 +581,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const client = await connectHere({
 			edge: deploy({ cores: (bound) => ({ of: () => rpcOf(bound.OLD_CORE) }) }),
 		});
-		expect((await client.listTools()).tools).toHaveLength(8);
+		expect((await client.listTools()).tools).toHaveLength(6);
 		// A call that needs no core is answered as ever.
 		const inbox = await client.callTool({ name: "open_inbox", arguments: {} });
 		expect(inbox.structuredContent).toEqual({ url: `${ORIGIN}/w/default` });
@@ -697,7 +695,7 @@ describe("the tools' schemas", () => {
 					outputs.add(config.outputSchema as StandardSchemaWithJSON);
 				}
 			}
-			expect(inputs.size).toBe(8);
+			expect(inputs.size).toBe(6);
 			expect(outputs.size).toBeGreaterThan(0);
 			const conversions = [...inputs].map((schema) =>
 				vi.spyOn(schema["~standard"].jsonSchema, "input"),

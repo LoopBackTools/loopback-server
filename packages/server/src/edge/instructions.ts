@@ -7,12 +7,11 @@ export const INSTRUCTIONS = `Loopback puts what you need from the person you are
 Use it whenever you need a decision, a preference, information only they have, or their sign-off. Use it instead of guessing, instead of asking in your reply, and instead of your client's built-in question prompt: the person works across many projects at once and answers everything from this one inbox.
 - ask_question for anything you would otherwise ask in chat. Offer choices when there are clear ones.
 - request_review when they say "show me", "let me see" or "run it by me", or before you finalise work they should approve: copy, a plan, code, a diff, a screenshot. Put the work itself in the content.
-- send_briefing when they ask you to explain or walk them through something that breaks into several points: findings, options, steps, a list of changes. They reply on each point on its own, instead of on a list in your reply.
 - create_upload first when the review includes an image or a video.
 - open_inbox when the person asks where their inbox or dashboard is, or to send them to an ask.
 
 People can take minutes to reply. Where your client supports background tasks, each of these returns at once: carry on with other work, raise more asks if you need to, and the person's reply reaches you when they give it. Otherwise the call waits for the reply.
 
-A reply whose outcome is follow_up is a question back to you: answer it with update_ask, which brings their decision the same way. After changes_requested, send the next round with update_ask, with done or a reply on each note they wrote. Replies on a briefing come back keyed to its points: answer every point they wrote on with answer_briefing, which brings their next replies the same way, until every point is resolved.
+A reply whose outcome is follow_up is a question back to you: answer it with update_ask, which brings their decision the same way. After changes_requested, send the next round with update_ask, with done or a reply on each note they wrote.
 
 Every ask names its project: the name of the folder the repository you are working in is checked out in, the main checkout's even from a worktree (the folder holding \`git rev-parse --git-common-dir\`), or of the working directory outside one. Use the same name every time.`;

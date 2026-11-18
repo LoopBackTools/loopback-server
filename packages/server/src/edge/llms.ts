@@ -17,7 +17,7 @@ export const llmsTxt = (origin: string, signIn: AgentSignIn, inbox: string): str
 	const oauth = signIn === "oauth";
 	return `# Loopback
 
-> Loopback is the inbox where the person you work for answers you. You ask a question, put work in front of them for review, or walk them through something point by point; they answer from their inbox at ${inbox}, across all their projects, and the reply comes back to you as the tool result. This deployment's MCP server is ${mcp}, over streamable HTTP, and ${oauth ? "agents sign in to it with OAuth, as the person, so there is no token to configure" : "agents send its token as a bearer header: the token the deployment was set up with, which only the person has"}.
+> Loopback is the inbox where the person you work for answers you. You ask a question, or put work in front of them for review; they answer from their inbox at ${inbox}, across all their projects, and the reply comes back to you as the tool result. This deployment's MCP server is ${mcp}, over streamable HTTP, and ${oauth ? "agents sign in to it with OAuth, as the person, so there is no token to configure" : "agents send its token as a bearer header: the token the deployment was set up with, which only the person has"}.
 
 ## Connect Claude Code
 

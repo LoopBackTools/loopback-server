@@ -1,4 +1,4 @@
-import type { BriefingInput, QuestionInput, Reply, ReviewInput } from "@loopbacktools/contract";
+import type { QuestionInput, Reply, ReviewInput } from "@loopbacktools/contract";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, type MockInstance, vi } from "vitest";
 import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
@@ -35,12 +35,6 @@ const colour: QuestionInput = {
 const tagline: ReviewInput = {
 	title: "Tagline",
 	content: [{ type: "markdown", text: "Ask anything." }],
-	project: "loopback",
-};
-
-const storage: BriefingInput = {
-	title: "Where things are kept",
-	sections: [{ points: [{ title: "Sessions move to D1" }, { title: "R2 keeps images" }] }],
 	project: "loopback",
 };
 
@@ -168,7 +162,7 @@ const asksIn = async (caller: Caller) => {
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
-/** The three calls that open an ask, each with the client `claude-code 2.1.0`, and the kind it opens. */
+/** The two calls that open an ask, each with the client `claude-code 2.1.0`, and the kind it opens. */
 const OPENINGS: readonly (readonly [
 	tool: string,
 	open: (caller: Caller, wait: Wait) => Promise<AskOutcome>,
@@ -183,11 +177,6 @@ const OPENINGS: readonly (readonly [
 		"request_review",
 		(caller, wait) => core().requestReview(caller, tagline, "claude-code 2.1.0", wait, undefined),
 		"review",
-	],
-	[
-		"send_briefing",
-		(caller, wait) => core().sendBriefing(caller, storage, "claude-code 2.1.0", wait, undefined),
-		"briefing",
 	],
 ];
 
@@ -260,9 +249,9 @@ describe("the agent's operations, through the binding", () => {
 			kind: "question",
 			client: "claude-code 2.1.0",
 		});
-		const briefing = await core().sendBriefing(caller, storage, undefined, waiting(300));
-		expect(briefing).toMatchObject({ outcome: "waiting", kind: "briefing" });
-		expect(briefing).not.toHaveProperty("client");
+		const review = await core().requestReview(caller, tagline, undefined, waiting(300));
+		expect(review).toMatchObject({ outcome: "waiting", kind: "review" });
+		expect(review).not.toHaveProperty("client");
 	});
 
 	it("starts an answer to a follow-up as a task on the agent's turn", async () => {
@@ -282,60 +271,6 @@ describe("the agent's operations, through the binding", () => {
 		});
 	});
 
-	it("carries a briefing point by point, naming each point by its title", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const briefing = core().sendBriefing(caller, storage, undefined, waiting());
-		const askId = await openedIn(caller);
-		await reply(caller, askId, {
-			outcome: "responded",
-			points: [{ point: "2", text: "Which bucket?" }],
-		});
-		expect(await briefing).toMatchObject({
-			outcome: "replied",
-			askId,
-			message: `Replied: briefing "Where things are kept" (${askId}).\nPoint 2 "R2 keeps images": Which bucket?\nNext: answer_briefing (askId "${askId}") with an answer on point 2.`,
-		});
-
-		const answering = core().answerBriefing(
-			caller,
-			{ askId, answers: [{ point: "2", answer: "The images bucket." }] },
-			waiting(),
-		);
-		await theirTurn(caller, askId, 2);
-		await reply(caller, askId, {
-			outcome: "responded",
-			points: [
-				{ point: "1", resolved: true },
-				{ point: "2", resolved: true },
-			],
-		});
-		expect(await answering).toMatchObject({
-			outcome: "replied",
-			askId,
-			message: `Resolved: briefing "Where things are kept" (${askId}).\nPoint 1 "Sessions move to D1": resolved\nPoint 2 "R2 keeps images": resolved`,
-		});
-	});
-
-	it("starts an answer to a briefing as a task on the agent's turn", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().sendBriefing(caller, storage);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
-		await reply(caller, opened.askId, {
-			outcome: "responded",
-			points: [{ point: "1", text: "Why?" }],
-		});
-		const answered = await core().answerBriefing(caller, {
-			askId: opened.askId,
-			answers: [{ point: "1", answer: "Queries." }],
-		});
-		expect(answered).toMatchObject({
-			outcome: "started",
-			askId: opened.askId,
-			taskId: `${opened.askId}:2`,
-			turn: 2,
-		});
-	});
-
 	it("refuses what the space won't take, with the contract's status and code, in the words agents already know", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		expect(await core().updateAsk(caller, { askId: "missing", message: "Hello?" })).toEqual({
@@ -343,17 +278,6 @@ describe("the agent's operations, through the binding", () => {
 			status: 404,
 			code: "not_found",
 			message: 'No ask "missing".',
-		});
-		expect(
-			await core().answerBriefing(caller, {
-				askId: "missing",
-				answers: [{ point: "1", answer: "Hello?" }],
-			}),
-		).toEqual({
-			outcome: "refused",
-			status: 404,
-			code: "not_found",
-			message: 'No briefing "missing".',
 		});
 
 		const question = await core().askQuestion(caller, colour);
@@ -368,25 +292,6 @@ describe("the agent's operations, through the binding", () => {
 			status: 409,
 			code: "ask.closed",
 			message: "That ask is closed. Open a new ask for anything still to settle.",
-		});
-
-		const briefing = await core().sendBriefing(caller, storage);
-		if (briefing.outcome !== "started") throw new Error(briefing.outcome);
-		const early = { askId: briefing.askId, answers: [{ point: "1", answer: "Hello?" }] };
-		expect(await core().answerBriefing(caller, early)).toEqual({
-			outcome: "refused",
-			status: 409,
-			code: "ask.human_turn",
-			message:
-				"The person has not replied on that briefing since your last answers, so there is nothing to answer yet.",
-		});
-		await reply(caller, briefing.askId, { outcome: "dismissed" });
-		expect(await core().answerBriefing(caller, early)).toEqual({
-			outcome: "refused",
-			status: 409,
-			code: "ask.closed",
-			message:
-				"The person closed that briefing. Act on what they said, or ask a new question if something is still unclear.",
 		});
 
 		expect(
@@ -582,9 +487,6 @@ describe("the agent's operations, through the binding", () => {
 				"continue",
 			),
 		).toEqual({ outcome: "not_opened" });
-		expect(await core().sendBriefing(caller, storage, undefined, undefined, "continue")).toEqual({
-			outcome: "not_opened",
-		});
 		expect(await asks()).toEqual(before);
 	});
 
@@ -1260,33 +1162,4 @@ describe("a blocking call its caller cancels on another request", () => {
 			"agent",
 		]);
 	});
-
-	it("stops an answer to a briefing waiting, and its retry rejoins the answers and gets the replies", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().sendBriefing(caller, storage);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
-		const { askId } = opened;
-		await reply(caller, askId, { outcome: "responded", points: [{ point: "2", text: "Which?" }] });
-		const answers = { askId, answers: [{ point: "2", answer: "The images bucket." }] };
-		const calling = named("session-1:40");
-		const answering = core().answerBriefing(caller, answers, calling.wait);
-		await theirTurn(caller, askId, 2);
-		await until(() => calling.laps().length === 1, "told the caller the first lap");
-		await core().cancelCall(caller, "session-1:40");
-		expect(await answering).toMatchObject({ outcome: "waiting", askId });
-		expect(calling.laps()).toEqual(["lap 0"]);
-		await reply(caller, askId, {
-			outcome: "responded",
-			points: [
-				{ point: "1", resolved: true },
-				{ point: "2", resolved: true },
-			],
-		});
-		expect(await core().answerBriefing(caller, answers, waiting(1_000))).toMatchObject({
-			outcome: "replied",
-			askId,
-			message: expect.stringMatching(/^Resolved: briefing "Where things are kept"/),
-		});
-		expect(await asksIn(caller)).toEqual([askId]);
-	}, 20_000);
 });

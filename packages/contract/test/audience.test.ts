@@ -98,9 +98,6 @@ describe("who may do what with an ask", () => {
 			}),
 		).toBe(false);
 		expect(allows(sharee, { outcome: "dismissed" })).toBe(false);
-		expect(allows(sharee, { outcome: "responded", points: [{ point: "1", resolved: true }] })).toBe(
-			false,
-		);
 	});
 
 	it("lets owners and admins manage groups", () =>

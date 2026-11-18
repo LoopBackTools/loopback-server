@@ -1,7 +1,7 @@
 # Architecture
 
-Loopback is an inbox for coding agents. An agent asks a question, requests a review or sends a
-briefing, and a person answers from the inbox. This repository holds what every deployment of
+Loopback is an inbox for coding agents. An agent asks a question or requests a review, and a person
+answers from the inbox. This repository holds what every deployment of
 Loopback shares. A deployment is a Worker that composes it with its own gate, cores and inbox.
 
 ## The packages
@@ -148,10 +148,10 @@ every time.
 - `meter` (optional): wraps a core in whatever the deployment records of the calls made through it.
   Its scope names the `workspace` whose core it wraps and who the gate let in, `admitted`, which is
   `null` for an upload or a socket opened with a ticket, beside the request's id and `waitUntil`.
-  The core it returns passes every argument of every call on: for `askQuestion`, `requestReview`
-  and `sendBriefing`, all five, `mode` included, or a refusal of new asks stops nothing that goes
-  through it. `CoreRpc` requires each of them in position (`client`, `wait` and `mode`, each
-  possibly `undefined`), so a wrapper that drops one doesn't compile. It passes `cancelCall` on too,
+  The core it returns passes every argument of every call on: for `askQuestion` and `requestReview`,
+  all five, `mode` included, or a refusal of new asks stops nothing that goes through it. `CoreRpc`
+  requires each of them in position (`client`, `wait` and `mode`, each possibly `undefined`), so a
+  wrapper that drops one doesn't compile. It passes `cancelCall` on too,
   or a cancel that a 2025-era MCP client sends without leaving never reaches the call (see below). An outcome of `not_opened`
   means nothing was opened, so the meter records nothing for it. A meter counts an opened ask
   through the `wait` it passes on, adding an `opened` callback that records the ask and then calls
@@ -230,9 +230,9 @@ race between the reply going down the call's stream and the cancel the client se
 cancel leaves the reply handed over, as the MCP spec lets a receiver ignore a cancel of a request it
 has answered: the client may have used the answer. So the retry with the same arguments rejoins the
 ask and gets the reply, whenever the person replied. An agent's move on the ask, answering a
-follow-up or a briefing, or closing it, shows it had the replies before it, and no cancel takes
-those back. A retry of `update_ask` or `answer_briefing` rejoins the move it repeats while no reply
-to it has reached the agent, so it gets that reply even once it closed the ask.
+follow-up or the notes on a review, or closing it, shows it had the replies before it, and no cancel
+takes those back. A retry of `update_ask` rejoins the move it repeats while no reply to it has
+reached the agent, so it gets that reply even once it closed the ask.
 
 A 2026-07-28 client cancels a call by closing its stream, which the signals above hear. A
 2025-era client connected before it was given a session names none, and is served as before.
@@ -255,17 +255,16 @@ is answered with the refusal's message as a tool error.
   client's cancel of a call is passed on to the core, since it opens nothing and only stops a call
   that may have begun before the refusal, keeping its reply (see "A caller that cancels without
   leaving").
-- `"new asks"` refuses only a call that would open a new ask, through `ask_question`,
-  `request_review` or `send_briefing`, as tools or as their routes (`PUT /api/v1/agent/questions`,
-  `/reviews` and `/briefings`). Each such call is served, its arguments or body read and checked,
+- `"new asks"` refuses only a call that would open a new ask, through `ask_question` or
+  `request_review`, as tools or as their routes (`PUT /api/v1/agent/questions` and `/reviews`). Each such call is served, its arguments or body read and checked,
   and asks the core with the mode `"continue"`. A call that rejoins the ask a retried call opened is
   served as ever, so a blocking agent whose wait ran out calls again and still gets its reply. A
   review's next round, after the person asked changes on it, is no new ask: it is `update_ask` on the
   same review. Anything else opens nothing and writes nothing, and the core answers `not_opened`,
   which the edge answers with the refusal. A client that declares the Tasks extension is answered
   inline, never with a task. Everything else is served as it is to a caller let in:
-  `update_ask`, `close_ask`, `answer_briefing`, `create_upload`, `open_inbox`, `tasks/*`, the event
-  socket, uploads and every other route. The tools are listed the same, with the same schemas.
+  `update_ask`, `close_ask`, `create_upload`, `open_inbox`, `tasks/*`, the event socket, uploads
+  and every other route. The tools are listed the same, with the same schemas.
 - A core from before the mode ignores it, as it ignores any argument past its own, and opens the
   ask: the wall leaks rather than strands a conversation. Cores are deployed before their edge, so
   an edge that asks for the mode meets a core that knows it.
@@ -341,8 +340,8 @@ and their `cores.of` ignores the workspace.
 
 ## MCP Tasks
 
-`ask_question`, `request_review` and `send_briefing` open an ask and wait for the person, and so
-does `update_ask` when its move hands the ask back to them. A client that declares the Tasks
+`ask_question` and `request_review` open an ask and wait for the person, and so does `update_ask`
+when its move hands the ask back to them. A client that declares the Tasks
 extension (`io.modelcontextprotocol/tasks`) on its request is answered at once with a task, and
 polls it with `tasks/get`. A client that does not declare it blocks for the reply, as before. An ask
 the space refuses is answered inline, as the blocking call answers it, and so is a move on the

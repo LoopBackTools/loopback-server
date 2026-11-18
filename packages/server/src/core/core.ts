@@ -1,6 +1,4 @@
 import type {
-	BriefingAnswerInput,
-	BriefingInput,
 	CloseAskInput,
 	Feed,
 	UploadType,
@@ -135,26 +133,12 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return run(this.env, agent.requestReview(caller, input, client, wait, mode));
 	}
 
-	sendBriefing(
-		caller: Caller,
-		input: BriefingInput,
-		client?: string,
-		wait?: Wait,
-		mode?: OpenMode,
-	) {
-		return run(this.env, agent.sendBriefing(caller, input, client, wait, mode));
-	}
-
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait) {
 		return run(this.env, agent.updateAsk(caller, input, wait));
 	}
 
 	closeAsk(caller: Caller, input: CloseAskInput) {
 		return run(this.env, agent.closeAsk(caller, input));
-	}
-
-	answerBriefing(caller: Caller, input: BriefingAnswerInput, wait?: Wait) {
-		return run(this.env, agent.answerBriefing(caller, input, wait));
 	}
 
 	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals) {

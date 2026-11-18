@@ -1,6 +1,5 @@
 import { close, update } from "./moves.ts";
 import {
-	answerBriefing,
 	beginErase,
 	cancelCall,
 	cancelTask,
@@ -37,7 +36,6 @@ export const personOperations = {
 	open,
 	update,
 	close,
-	answerBriefing,
 	takeReply,
 	markDelivered,
 	cancelCall,

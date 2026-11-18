@@ -10,11 +10,11 @@ import type {
 } from "./generated/schemas.gen.ts";
 import { hasWords } from "./words.ts";
 
-// A review's notes, and where each stands, are never stored: they are folded from its thread, as a
-// briefing's points are. The server checks the person's replies and the agent's moves with this fold,
-// and every frontend renders with it, so the two can't disagree about what a turn means. Folding takes
-// messages as a reader decodes them, so a reply from a newer revision (an `unknown` one) is folded
-// past rather than refused. See docs/agent-tools.md, "How notes are kept".
+// A review's notes, and where each stands, are never stored: they are folded from its thread. The
+// server checks the person's replies and the agent's moves with this fold, and every frontend renders
+// with it, so the two can't disagree about what a turn means. Folding takes messages as a reader
+// decodes them, so a reply from a newer revision (an `unknown` one) is folded past rather than
+// refused. See docs/agent-tools.md, "How notes are kept".
 
 /**
  * Where a note stands: with the agent while the person wrote on it last without resolving it, with
@@ -73,8 +73,10 @@ export const noteId = (index: number): string => `n${index + 1}`;
 
 /**
  * Where every note of a review stands, from its thread. A verdict's new notes are numbered on from
- * the notes before them, each on the version its verdict named. Replies and moves on a note the
- * thread doesn't hold change nothing.
+ * the notes before them, each on the version its verdict named, and its replies follow them, so a
+ * reply may resolve a note the same verdict made. None the person sends does, since each names a note
+ * made before it, but one an older revision wrote may, once upgraded (`upgradeAsk`). Replies and
+ * moves on a note the thread doesn't hold change nothing.
  */
 export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 	const notes: Building[] = [];
@@ -84,6 +86,17 @@ export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 			const { reply } = entry;
 			if (reply.outcome !== "approved" && reply.outcome !== "changes_requested") continue;
 			const by = entry.by === undefined ? {} : { by: entry.by };
+			for (const made of reply.notes ?? []) {
+				const note: Building = {
+					id: noteId(notes.length),
+					version: reply.version,
+					on: made.on,
+					state: "with_agent",
+					turns: [{ author: "human", text: made.text, resolved: false, ...by, at: entry.at }],
+				};
+				notes.push(note);
+				byId.set(note.id, note);
+			}
 			const replies = reply.outcome === "changes_requested" ? (reply.replies ?? []) : [];
 			for (const item of replies) {
 				const note = byId.get(item.note);
@@ -99,17 +112,6 @@ export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 				// Words sent with a resolve are closing words: the note is done all the same.
 				if (resolved) note.state = "done";
 				else if (hasWords(item.text)) note.state = "with_agent";
-			}
-			for (const made of reply.notes ?? []) {
-				const note: Building = {
-					id: noteId(notes.length),
-					version: reply.version,
-					on: made.on,
-					state: "with_agent",
-					turns: [{ author: "human", text: made.text, resolved: false, ...by, at: entry.at }],
-				};
-				notes.push(note);
-				byId.set(note.id, note);
 			}
 		} else {
 			for (const move of entry.notes ?? []) {

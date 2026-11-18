@@ -449,6 +449,7 @@ describe("the person's reply on a review", () => {
 		expect(
 			await core().Asks_reply(caller, {
 				id: askId,
+				owner: "owner",
 				reply: {
 					outcome: "changes_requested",
 					version: 1,

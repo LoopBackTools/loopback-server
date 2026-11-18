@@ -25,14 +25,12 @@ const opening = <const Kind extends string, Input extends Schema.Top>(kind: Kind
 const OpenRequest = Schema.Union([
 	opening("question", Contract.QuestionInput),
 	opening("review", Contract.ReviewInput),
-	opening("briefing", Contract.BriefingInput),
 ]);
 
 const taking = {
 	open: Schema.Tuple([OpenRequest]),
 	update: Schema.Tuple([Contract.UpdateAskInput]),
 	close: Schema.Tuple([Id, Schema.String]),
-	answerBriefing: Schema.Tuple([Contract.BriefingAnswerInput]),
 	takeReply: Schema.Tuple([Id, Count]),
 	// Code from before a call could be cancelled on another request names no call.
 	markDelivered: Schema.Tuple([Id, Count, Schema.optional(Id)]),

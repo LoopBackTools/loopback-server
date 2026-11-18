@@ -4,12 +4,9 @@ import {
 	type Approved,
 	type Ask,
 	type Block,
-	type BriefingAsk,
 	type ChangesRequested,
 	findNote,
-	findPoint,
 	firstLine,
-	foldBriefing,
 	foldNotes,
 	hasWords,
 	listNotes,
@@ -17,7 +14,6 @@ import {
 	type QuestionAsk,
 	questionKey,
 	regionAt,
-	type Responded,
 	type ReviewAsk,
 } from "@loopbacktools/contract";
 
@@ -32,12 +28,7 @@ import {
  */
 
 /** The tools an agent waits through, named in what it is told to call next. */
-export type Tool =
-	| "ask_question"
-	| "request_review"
-	| "send_briefing"
-	| "update_ask"
-	| "answer_briefing";
+export type Tool = "ask_question" | "request_review" | "update_ask";
 
 /** What a background task says while it waits. */
 export const WAITING_FOR_THE_PERSON = "Waiting for the person to reply in Loopback.";
@@ -105,39 +96,6 @@ const answersOf = (ask: QuestionAsk, reply: Answered): string[] => {
 			].join(". ");
 		});
 	return [...lines, ...(hasWords(reply.comment) ? [`Comment: ${reply.comment}`] : [])];
-};
-
-/**
- * Replies on a briefing's points, each named with its title, and the points owed an answer. The
- * briefing is read as it stood once this reply landed: the thread up to and including entry `seq`.
- */
-const respondedOn = (briefing: BriefingAsk, seq: number, reply: Responded): string => {
-	const tree = foldBriefing(briefing.prompt, briefing.thread.slice(0, seq));
-	const point = (id: string) => {
-		const title = findPoint(tree, id)?.title;
-		return title === undefined ? `Point ${id}` : `Point ${id} ${quoted(title)}`;
-	};
-	const lines = reply.points.map((item) => {
-		// As the fold reads it: words on or beneath a point resolved in the same reply are closing
-		// words, and its record of this turn on the point says so.
-		const turn = findPoint(tree, item.point)?.turns.at(-1);
-		const resolved = turn?.author === "human" ? turn.resolved : item.resolved === true;
-		const which = point(item.point);
-		const words = hasWords(item.text) ? item.text : undefined;
-		if (!resolved) return words === undefined ? which : `${which}: ${words}`;
-		return words === undefined ? `${which}: resolved` : `${which} (resolved): ${words}`;
-	});
-	if (tree.resolved) return [`Resolved: ${named(briefing)}.`, ...lines].join("\n");
-	const owed = tree.owed.length === 1 ? "point" : "points";
-	return [
-		`Replied: ${named(briefing)}.`,
-		...lines,
-		...(tree.owed.length === 0
-			? []
-			: [
-					`Next: answer_briefing (askId "${briefing.id}") with an answer on ${owed} ${listed(tree.owed)}.`,
-				]),
-	].join("\n");
 };
 
 /** "1 note", "3 notes", "1 reply". */
@@ -344,13 +302,6 @@ export const describeReply = (asked: Ask, seq: number): string => {
 			].join("\n");
 		case "dismissed":
 			return `Dismissed: ${named(ask)}. Carry on with your best judgement, or ask differently.`;
-		case "responded":
-			if (ask.kind !== "briefing") {
-				throw new Error(
-					`Ask ${ask.id} is a ${ask.kind}, and holds replies on a briefing's points.`,
-				);
-			}
-			return respondedOn(ask, seq, reply);
 	}
 };
 

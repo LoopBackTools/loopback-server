@@ -80,13 +80,11 @@ export interface Refusal {
 	readonly retryAfterSeconds?: number;
 	/**
 	 * What the caller is refused. `"all"`, as a refusal without a kind is: every call. `"new asks"`:
-	 * only a call that would open a new ask, through `ask_question`, `request_review` or
-	 * `send_briefing`, as tools or as their routes (`PUT /api/v1/agent/questions`, `/reviews` and
-	 * `/briefings`). Those calls still reach the core, asked only to continue: one that rejoins the
-	 * ask a retried call opened is served, its wait for the reply included, and so is the revision of
-	 * a review its caller raised and the person asked changes on. Every other call is served as it is
-	 * to a caller let in: moves on an ask and closes of one, briefing answers, tasks, uploads and every
-	 * other route.
+	 * only a call that would open a new ask, through `ask_question` or `request_review`, as tools or
+	 * as their routes (`PUT /api/v1/agent/questions` and `/reviews`). Those calls still reach the
+	 * core, asked only to continue: one that rejoins the ask a retried call opened is served, its wait
+	 * for the reply included. Every other call is served as it is to a caller let in: moves on an ask,
+	 * a review's next round among them, and closes of one, tasks, uploads and every other route.
 	 */
 	readonly kind?: "all" | "new asks";
 }
@@ -139,11 +137,10 @@ export interface MeterScope extends RequestScope {
 /**
  * Wraps a core in whatever a deployment records of the calls made through it.
  *
- * The core it returns passes every argument of every call on. For `askQuestion`, `requestReview`
- * and `sendBriefing` that is all five, `mode` included: a wrapper that dropped the mode would open
- * every ask a refusal of new asks stops. `CoreRpc` requires them in position, so one that drops an
- * argument doesn't compile. An outcome of `not_opened` means nothing was opened, so there is nothing
- * to record.
+ * The core it returns passes every argument of every call on. For `askQuestion` and `requestReview`
+ * that is all five, `mode` included: a wrapper that dropped the mode would open every ask a refusal
+ * of new asks stops. `CoreRpc` requires them in position, so one that drops an argument doesn't
+ * compile. An outcome of `not_opened` means nothing was opened, so there is nothing to record.
  *
  * A meter counts an opened ask through the wait it passes on, not the call's return. A blocking call
  * returns only when the person replies or its wait runs out, and a client that leaves before then

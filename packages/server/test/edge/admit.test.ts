@@ -270,11 +270,6 @@ const openingInputs = (project: string): { readonly [K in Opening]: Record<strin
 		content: [{ type: "markdown", text: "This." }],
 		project,
 	},
-	send_briefing: {
-		title: "May I brief you?",
-		sections: [{ title: "One", points: [{ title: "First" }] }],
-		project,
-	},
 });
 
 /** The method and path the API serves an operation at, as the contract's document says. */
@@ -312,7 +307,6 @@ const callAgain = (question: string, askId: string) =>
 const OTHER_TOOLS = [
 	["update_ask", { askId: "missing", message: "Hello?" }],
 	["close_ask", { askId: "missing", reason: "Stale." }],
-	["answer_briefing", { askId: "missing", answers: [{ point: "1", answer: "Hello?" }] }],
 	["open_inbox", {}],
 	["create_upload", { contentType: "image/png" }],
 ] as const;
@@ -331,10 +325,6 @@ const OTHER_ROUTES: readonly (readonly [string, RequestInit])[] = [
 	["/files/missing", {}],
 	["/agent/moves", json({ askId: "missing", message: "Hello?" }, "PUT")],
 	["/agent/closes", json({ askId: "missing", reason: "Stale." }, "PUT")],
-	[
-		"/agent/briefing-answers",
-		json({ askId: "missing", answers: [{ point: "1", answer: "Hello?" }] }, "PUT"),
-	],
 	["/agent/inbox", {}],
 	["/agent/uploads", json({ contentType: "image/png" })],
 ];
@@ -364,7 +354,7 @@ const askIdIn = async (project: string): Promise<string> => {
 };
 
 describe('a refusal of "new asks"', () => {
-	it("answers a new ask_question, request_review or send_briefing with its message, and makes no ask", async () => {
+	it("answers a new ask_question or request_review with its message, and makes no ask", async () => {
 		const { edge } = refusing(NEW_ASKS);
 		const project = crypto.randomUUID();
 		const before = await asksNow();
@@ -511,7 +501,7 @@ describe('a refusal of "new asks"', () => {
 		expect(listed.tools).toEqual(expected.tools);
 	});
 
-	it("lets update_ask, close_ask, answer_briefing and create_upload through to the core", async () => {
+	it("lets update_ask, close_ask and create_upload through to the core, a review's next round among them", async () => {
 		const { edge, calls } = refusing(NEW_ASKS);
 
 		// A question the person asked something back on, before the wall.
@@ -528,23 +518,23 @@ describe('a refusal of "new asks"', () => {
 			`Answered: question "Go on past the wall?" (${askId}).\nQuestion 1: "Yes". They wrote: "Go on"`,
 		);
 
-		// A briefing the person replied on, point by point, before the wall.
-		const briefing = await core().sendBriefing(OWNER, {
+		// A review the person asked changes on before the wall: its next round is a move, not an ask.
+		const review = await core().requestReview(OWNER, {
 			title: "Past the wall",
-			sections: [{ title: "One", points: [{ title: "First" }] }],
+			content: [{ type: "markdown", text: "One wall." }],
 			project: "edge-test",
 		});
-		if (briefing.outcome !== "started") throw new Error(`The briefing was ${briefing.outcome}.`);
-		await reply(briefing.askId, { outcome: "responded", points: [{ point: "1", text: "Why?" }] });
-		const answeringBriefing = callTool(
-			"answer_briefing",
-			{ askId: briefing.askId, answers: [{ point: "1", answer: "Because." }] },
+		if (review.outcome !== "started") throw new Error(`The review was ${review.outcome}.`);
+		await reply(review.askId, { outcome: "changes_requested", version: 1, comment: "Two." });
+		const revising = callTool(
+			"update_ask",
+			{ askId: review.askId, content: [{ type: "markdown", text: "Two walls." }] },
 			{ edge },
 		);
-		await opened((ask) => ask.id === briefing.askId && ask.status === "awaiting_human");
-		await reply(briefing.askId, { outcome: "responded", points: [{ point: "1", resolved: true }] });
-		expect(textOf((await answeringBriefing).result ?? {})).toBe(
-			`Resolved: briefing "Past the wall" (${briefing.askId}).\nPoint 1 "First": resolved`,
+		await opened((ask) => ask.id === review.askId && ask.status === "awaiting_human");
+		await reply(review.askId, { outcome: "approved", version: 2 });
+		expect(textOf((await revising).result ?? {})).toBe(
+			`Approved: review "Past the wall" (${review.askId}), round 2.`,
 		);
 
 		const issued = await callTool("create_upload", { contentType: "image/png" }, { edge });
@@ -557,9 +547,7 @@ describe('a refusal of "new asks"', () => {
 			`Closed question "Close me past the wall?" (${stale}).`,
 		);
 
-		expect(calls).toEqual(
-			expect.arrayContaining(["updateAsk", "closeAsk", "answerBriefing", "createUpload"]),
-		);
+		expect(calls).toEqual(expect.arrayContaining(["updateAsk", "closeAsk", "createUpload"]));
 	});
 
 	it("passes a 2025-era client's cancel of a call on to the core, as a call that rejoined its ask waits", async () => {

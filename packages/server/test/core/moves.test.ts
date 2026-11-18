@@ -1,6 +1,5 @@
 import type {
 	Ask,
-	BriefingInput,
 	Question,
 	QuestionAnswer,
 	QuestionInput,
@@ -50,12 +49,6 @@ const sessions: QuestionInput = { questions: [database], project: "loopback" };
 const tagline: ReviewInput = {
 	title: "Tagline",
 	content: [{ type: "markdown", text: "Ask anything." }],
-	project: "loopback",
-};
-
-const storage: BriefingInput = {
-	title: "Where things are kept",
-	sections: [{ points: [{ title: "Sessions move to D1" }] }],
 	project: "loopback",
 };
 
@@ -558,27 +551,5 @@ describe("a move that doesn't fit", () => {
 				questions: [database, { ...withD1, question: "Which cache?" }],
 			}),
 		).toEqual(invalid('Questions 1 and 2 share the header "Database". Give each its own.'));
-	});
-
-	it("leaves a briefing to answer_briefing, even in the words of its last answer there", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const briefing = await started(
-			core().sendBriefing(caller, storage, undefined, undefined, undefined),
-		);
-		const refused = invalid("This is a briefing: answer it with answer_briefing, on each point.");
-		expect(
-			await core().updateAsk(caller, { askId: briefing.askId, message: "More detail." }),
-		).toEqual(refused);
-		await reply(caller, briefing.askId, {
-			outcome: "responded",
-			points: [{ point: "1", text: "Why D1?" }],
-		});
-		await core().answerBriefing(caller, {
-			askId: briefing.askId,
-			answers: [{ point: "1", answer: "It is the cheapest." }],
-		});
-		expect(
-			await core().updateAsk(caller, { askId: briefing.askId, message: "It is the cheapest." }),
-		).toEqual(refused);
 	});
 });

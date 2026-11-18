@@ -1,13 +1,22 @@
-import { upgradeAsk, upgradeReply } from "@loopbacktools/contract";
+import {
+	anchorProblem,
+	foldNotes,
+	upgradeAsk,
+	upgradeEntry,
+	upgradeReply,
+} from "@loopbacktools/contract";
 import * as Contract from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import r1 from "../../../contract/revisions/1.examples.json" with { type: "json" };
 import r2 from "../../../contract/revisions/2.examples.json" with { type: "json" };
 import r3 from "../../../contract/revisions/3.examples.json" with { type: "json" };
 import { describeReply } from "../../src/core/replies.ts";
+import { BACKFILL_INBOX_ORDER } from "../../src/core/space/migrations.ts";
 import type { CallEnvelope } from "../../src/core/space/rpc.ts";
+import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
 import { listedIn, personClientFor, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
 
 /**
@@ -118,6 +127,321 @@ describe("the frozen review of revision 1", () => {
 				reply: { outcome: "changes_requested", version: 1, comment: "Shorter headline." },
 			}),
 		);
+	});
+});
+
+/** A moment of the stored asks below, `minute` minutes past 09:00. */
+const T = (minute: number) => `2026-11-01T09:${String(minute).padStart(2, "0")}:00.000Z`;
+
+/** Every briefing a frozen message holds, as it was frozen. */
+const briefingsIn = (value: unknown): Message[] => {
+	if (Array.isArray(value)) return value.flatMap(briefingsIn);
+	if (typeof value !== "object" || value === null) return [];
+	const record = value as Message;
+	const here = record["kind"] === "briefing" && "prompt" in record ? [record] : [];
+	return [...here, ...Object.values(record).flatMap(briefingsIn)];
+};
+
+interface FrozenPoint {
+	readonly id: string;
+	readonly title: string;
+	readonly detail?: string;
+}
+
+/** Every point of a frozen briefing, the sub-points the agent added while answering included. */
+const pointsOf = (briefing: Message): FrozenPoint[] => {
+	const prompt = briefing["prompt"] as {
+		readonly sections: readonly { readonly points: readonly FrozenPoint[] }[];
+	};
+	const thread = (briefing["thread"] ?? []) as readonly { readonly points?: FrozenPoint[] }[];
+	return [
+		...prompt.sections.flatMap((section) => section.points),
+		...thread.flatMap((entry) => entry.points ?? []),
+	];
+};
+
+/** An upgraded ask as the latest revision decodes it. */
+const decoded = (ask: unknown) => Schema.decodeUnknownSync(Contract.Ask)(ask);
+
+/** The one block of a review, and its notes as its thread leaves them. */
+const reviewed = (ask: unknown) => {
+	const review = decoded(ask);
+	if (review.kind !== "review") throw new Error(`It reads as a ${review.kind}.`);
+	return { review, block: review.prompt.content[0], tree: foldNotes(review.thread) };
+};
+
+describe("the frozen briefings of revisions 1 to 3", () => {
+	const frozen = [1, 2, 3].flatMap((revision) =>
+		briefingsIn(EXAMPLES[revision]).map((briefing) => ({ revision, briefing })),
+	);
+
+	it("are there to upgrade", () => {
+		expect(frozen.length).toBeGreaterThan(0);
+	});
+
+	it("read as closed reviews of one markdown block holding every point's title", () => {
+		for (const { revision, briefing } of frozen) {
+			const { review, block } = reviewed(upgradeAsk(briefing, revision));
+			const prompt = briefing["prompt"] as { readonly title: string; readonly summary?: string };
+			expect(review).toMatchObject({
+				status: "closed",
+				version: 1,
+				prompt: { title: prompt.title, summary: prompt.summary },
+				closedAt: briefing["closedAt"] ?? briefing["updatedAt"],
+			});
+			expect(review.prompt.content).toHaveLength(1);
+			if (block?.type !== "markdown") throw new Error("Its block isn't markdown.");
+			for (const point of pointsOf(briefing)) {
+				expect(block.text).toContain(`**${point.id}. ${point.title}**`);
+				expect(block.text).toContain(point.detail ?? "");
+			}
+		}
+	});
+
+	it("hold each reply on a point as a note quoting the point's title, and the answer as a reply on it", () => {
+		const briefing = frozen.find(({ briefing }) => briefing["id"] === "ask_b1");
+		if (briefing === undefined) throw new Error("No frozen briefing ask_b1.");
+		const { review, block, tree } = reviewed(upgradeAsk(briefing.briefing, briefing.revision));
+		expect(review.thread).toEqual([
+			{
+				author: "human",
+				reply: {
+					outcome: "changes_requested",
+					version: 1,
+					notes: [
+						{ on: { block: 1, quote: "Spaces update within five minutes" }, text: "Why five?" },
+					],
+				},
+				at: "2026-10-30T13:01:00.000Z",
+			},
+			{
+				author: "agent",
+				notes: [{ id: "n1", reply: "That is Cloudflare's default delay." }],
+				at: "2026-10-30T13:02:00.000Z",
+			},
+		]);
+		expect(tree.notes.map((note) => [note.id, note.state])).toEqual([["n1", "with_person"]]);
+		if (block === undefined) throw new Error("No block.");
+		for (const note of tree.notes) expect(anchorProblem(block, note.on)).toBeNull();
+		// What a point showed beside its detail follows it, as markdown.
+		expect(block).toEqual({
+			type: "markdown",
+			text: [
+				"## Build",
+				"**1. Vite builds the app**",
+				"Into dist.",
+				"```\nvite build\n```",
+				"**2. Wrangler uploads it**",
+				"**3. Spaces update within five minutes**",
+				"**3.1. It can be configured**",
+			].join("\n\n"),
+		});
+	});
+});
+
+describe("the agent's answer from before revision 4", () => {
+	it("holds what it showed beside it as markdown after its message, as the frozen review of revision 1 has it", () => {
+		const review = reviewsIn(r1).find((found) => found["id"] === "ask_r1");
+		if (review === undefined) throw new Error("No frozen review ask_r1.");
+		expect((upgradeAsk(review, 1) as { readonly thread: unknown[] }).thread[1]).toEqual({
+			author: "agent",
+			message: "Shortened.\n\nNow six words.",
+			at: "2026-10-30T11:02:00.000Z",
+		});
+	});
+
+	it("fences code and a diff by more backticks than they hold, and leaves out an image", () => {
+		expect(
+			upgradeEntry(
+				{
+					author: "agent",
+					answer: "Here.",
+					content: [
+						{ type: "code", code: "a ``` b", language: "ts" },
+						{ type: "diff", diff: "-a\n+b" },
+						{ type: "image", uploadId: "u1" },
+					],
+					at: T(1),
+				},
+				3,
+			),
+		).toEqual({
+			author: "agent",
+			message: "Here.\n\n````ts\na ``` b\n````\n\n```diff\n-a\n+b\n```",
+			at: T(1),
+		});
+	});
+});
+
+/**
+ * A briefing as revision 3 wrote it: the person resolves point 1 and asks on point 2, the agent
+ * answers point 2 with a sub-point, the person asks on that, the agent answers, and the person
+ * resolves point 2, which resolves 2.1 beneath it, and point 3.
+ */
+const storage = {
+	kind: "briefing",
+	id: "b7d2x4ab",
+	status: "closed",
+	waiting: false,
+	project: "loopback",
+	prompt: {
+		title: "Where things are kept",
+		summary: "Three stores, one each.",
+		sections: [
+			{
+				title: "Databases",
+				points: [
+					{ id: "1", title: "Sessions move to D1", detail: "One table, keyed by space." },
+					{ id: "2", title: "R2 keeps `images`" },
+				],
+			},
+			{ points: [{ id: "3", title: "KV keeps nothing" }] },
+		],
+	},
+	thread: [
+		{
+			author: "human",
+			reply: {
+				outcome: "responded",
+				points: [
+					{ point: "1", resolved: true },
+					{ point: "2", text: "Which bucket?" },
+				],
+			},
+			by: { id: "owner" },
+			at: T(1),
+		},
+		{
+			author: "agent",
+			answer: "The uploads bucket.",
+			point: "2",
+			points: [{ id: "2.1", title: "Its name is set per deployment", detail: "In its config." }],
+			at: T(2),
+		},
+		{
+			author: "human",
+			reply: { outcome: "responded", points: [{ point: "2.1", text: "Where, exactly?" }] },
+			at: T(3),
+		},
+		{ author: "agent", answer: "In cloudflare.config.ts.", point: "2.1", at: T(4) },
+		{
+			author: "human",
+			reply: {
+				outcome: "responded",
+				points: [
+					{ point: "2", resolved: true },
+					{ point: "3", resolved: true },
+				],
+			},
+			at: T(5),
+		},
+	],
+	createdAt: T(0),
+	updatedAt: T(5),
+	closedAt: T(5),
+};
+
+describe("a briefing from before revision 4", () => {
+	it("holds its first reply on point 2 as note n1, quoting point 2's title", () => {
+		const { review, block, tree } = reviewed(upgradeAsk(storage, 3));
+		expect(review.thread[0]).toEqual({
+			author: "human",
+			reply: {
+				outcome: "changes_requested",
+				version: 1,
+				notes: [{ on: { block: 1, quote: "R2 keeps `images`" }, text: "Which bucket?" }],
+			},
+			by: { id: "owner" },
+			at: T(1),
+		});
+		expect(tree.notes[0]).toMatchObject({
+			id: "n1",
+			version: 1,
+			on: { block: 1, quote: "R2 keeps `images`" },
+		});
+		if (block === undefined) throw new Error("No block.");
+		for (const note of tree.notes) expect(anchorProblem(block, note.on)).toBeNull();
+	});
+
+	it("lists its sections and points in one markdown block, sub-points beneath their parent", () => {
+		const { block } = reviewed(upgradeAsk(storage, 3));
+		expect(block).toEqual({
+			type: "markdown",
+			text: [
+				"## Databases",
+				"**1. Sessions move to D1**",
+				"One table, keyed by space.",
+				"**2. R2 keeps `images`**",
+				"**2.1. Its name is set per deployment**",
+				"In its config.",
+				"**3. KV keeps nothing**",
+			].join("\n\n"),
+		});
+	});
+
+	it("holds the agent's answers as replies on their notes, and a resolve as resolving them all", () => {
+		const { review, tree } = reviewed(upgradeAsk(storage, 3));
+		expect(review.thread.slice(1)).toEqual([
+			{ author: "agent", notes: [{ id: "n1", reply: "The uploads bucket." }], at: T(2) },
+			{
+				author: "human",
+				reply: {
+					outcome: "changes_requested",
+					version: 1,
+					notes: [
+						{ on: { block: 1, quote: "Its name is set per deployment" }, text: "Where, exactly?" },
+					],
+				},
+				at: T(3),
+			},
+			{ author: "agent", notes: [{ id: "n2", reply: "In cloudflare.config.ts." }], at: T(4) },
+			{
+				author: "human",
+				reply: {
+					outcome: "changes_requested",
+					version: 1,
+					replies: [
+						{ note: "n1", resolved: true },
+						{ note: "n2", resolved: true },
+					],
+				},
+				at: T(5),
+			},
+		]);
+		expect(tree.notes.map((note) => [note.id, note.state])).toEqual([
+			["n1", "done"],
+			["n2", "done"],
+		]);
+	});
+
+	it("resolves a note made in the same reply that resolves its point", () => {
+		const { tree } = reviewed(
+			upgradeAsk(
+				{
+					...storage,
+					thread: [
+						{
+							author: "human",
+							reply: {
+								outcome: "responded",
+								points: [{ point: "3", text: "Good.", resolved: true }],
+							},
+							at: T(1),
+						},
+					],
+				},
+				3,
+			),
+		);
+		expect(tree.notes.map((note) => [note.id, note.state, note.on.quote])).toEqual([
+			["n1", "done", "KV keeps nothing"],
+		]);
+	});
+
+	it("comes up closed while it was open, closed when it was last updated", () => {
+		const open = { ...storage, status: "awaiting_agent", closedAt: undefined, thread: [] };
+		const { review } = reviewed(upgradeAsk(open, 3));
+		expect(review).toMatchObject({ status: "closed", closedAt: T(5), thread: [] });
 	});
 });
 
@@ -356,6 +680,130 @@ describe("a space's stored review from revision 3", () => {
 						'Next: update_ask (askId "old-r") with the next round.',
 					].join("\n"),
 				);
+			}),
+	);
+});
+
+/** A briefing as revision 3 stored it, at `status`, with the first two turns of `storage`'s thread. */
+const storeRevision3Briefing = (stub: DurableObjectStub, id: string, status: string) =>
+	Effect.gen(function* () {
+		yield* exec(
+			stub,
+			`INSERT INTO asks (id, kind, key, status, prompt, project, created_at, updated_at, closed_at, last_waited_at, revision)
+			VALUES (?, 'briefing', 'k', ?, ?, 'loopback', ?, ?, ?, ?, 3)`,
+			id,
+			status,
+			JSON.stringify(storage.prompt),
+			T(0),
+			T(2),
+			status === "closed" ? T(2) : null,
+			T(2),
+		);
+		// In the inbox's order, as migration 0009 put every ask kept before it.
+		yield* exec(stub, BACKFILL_INBOX_ORDER);
+		for (const [index, entry] of storage.thread.slice(0, 2).entries()) {
+			yield* exec(
+				stub,
+				`INSERT INTO entries (ask_id, seq, author, body, revision) VALUES (?, ?, ?, ?, 3)`,
+				id,
+				index + 1,
+				entry.author,
+				JSON.stringify(entry),
+			);
+		}
+	});
+
+describe("a space's stored briefing from revision 3", () => {
+	it.live(
+		"reads as a closed review, its replies notes and the agent's answers replies on them",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+				yield* listedIn(space);
+				yield* storeRevision3Briefing(stub(), "old-b", "closed");
+				const ask = yield* space.get("old-b");
+				expect(ask).toMatchObject({
+					kind: "review",
+					status: "closed",
+					version: 1,
+					closedAt: T(2),
+					prompt: { title: "Where things are kept", summary: "Three stores, one each." },
+					thread: [
+						{
+							author: "human",
+							reply: {
+								outcome: "changes_requested",
+								version: 1,
+								notes: [{ on: { block: 1, quote: "R2 keeps `images`" }, text: "Which bucket?" }],
+							},
+						},
+						{ author: "agent", notes: [{ id: "n1", reply: "The uploads bucket." }] },
+					],
+				});
+				expect(ask.kind === "review" && ask.prompt.content).toEqual([
+					{
+						type: "markdown",
+						text: expect.stringContaining("**2.1. Its name is set per deployment**"),
+					},
+				]);
+				expect((yield* listedIn(space)).recent.map((recent) => recent.id)).toEqual(["old-b"]);
+			}),
+	);
+
+	it.live("comes up closed while it was open, and takes no reply and no move", () =>
+		Effect.gen(function* () {
+			// In the owner's store, where an agent's move can reach it.
+			const { person: stub, own: space } = fresh();
+			yield* listedIn(space);
+			yield* storeRevision3Briefing(stub(), "open-b", "awaiting_human");
+			expect(yield* space.get("open-b")).toMatchObject({
+				kind: "review",
+				status: "closed",
+				closedAt: T(2),
+			});
+			expect((yield* listedIn(space)).open).toEqual([]);
+			const replied = yield* Effect.flip(
+				space.reply("open-b", { outcome: "approved", version: 1 }, OWNER),
+			);
+			expect(replied._tag).toBe("AskClosed");
+			const moved = yield* Effect.flip(space.update({ askId: "open-b", message: "More." }));
+			expect(moved._tag).toBe("AskClosed");
+			expect((yield* space.get("open-b")).thread).toHaveLength(2);
+		}),
+	);
+
+	it.live(
+		"reads the same through the core's binding, as an edge reads it, and takes nothing there",
+		() =>
+			Effect.gen(function* () {
+				// In the owner's store, where an agent's move can reach it.
+				const { person: stub, own, name } = fresh();
+				yield* listedIn(own);
+				yield* storeRevision3Briefing(stub(), "edge-b", "awaiting_agent");
+				const person = callerFor(OWNER.id, name);
+				const read = yield* Effect.promise(async () =>
+					core().Asks_read(person, { id: "edge-b", owner: OWNER.id }),
+				);
+				expect(read.status).toBe(200);
+				const { review, tree } = reviewed(read.body);
+				expect(review).toMatchObject({ id: "edge-b", status: "closed", closedAt: T(2) });
+				expect(tree.notes.map((note) => [note.id, note.state, note.on.quote])).toEqual([
+					["n1", "with_person", "R2 keeps `images`"],
+				]);
+				const snapshot = yield* Effect.promise(async () => core().Snapshots_read(person, {}));
+				expect(snapshot.body.open).toEqual([]);
+				const replied = yield* Effect.promise(async () =>
+					core().Asks_reply(person, {
+						id: "edge-b",
+						owner: OWNER.id,
+						reply: { outcome: "approved", version: 1 },
+					}),
+				);
+				expect(replied).toMatchObject({ status: 409, body: { code: "ask.closed" } });
+				const moved = yield* Effect.promise(async () =>
+					core().updateAsk(person, { askId: "edge-b", message: "More." }),
+				);
+				expect(moved).toMatchObject({ outcome: "refused", status: 409, code: "ask.closed" });
 			}),
 	);
 });

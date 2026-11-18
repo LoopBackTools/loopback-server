@@ -182,6 +182,27 @@ at revision 4 only. Started here:
   is, as the agent would cite it, and each reply on a note already made, then the move owed.
 - Reviews and verdicts of revisions 1 to 3 are still read: a review revises none, and an approval's
   `note` or a request for changes' `feedback` is a `comment`, on version 1.
+- Briefings are gone: notes on a review replace them. `send_briefing` and `answer_briefing` (and
+  their routes, `/agent/briefings` and `/agent/briefing-answers`), `CoreRpc`'s `sendBriefing` and
+  `answerBriefing`, the `briefing` kind of ask, the `responded` reply, the briefing models, and
+  `AgentEntry`'s `point`, `points` and `content` are removed, and so are `foldBriefing`,
+  `numberBriefing`, `respondedProblem`, `answersProblem`, `answerEntries`, `findPoint`,
+  `MAX_TOP_POINTS` and `MAX_POINT_DEPTH` from the contract and the client. `AskOutcome`'s refusals
+  lose `ask.human_turn`, which only an early answer on a briefing met.
+- A briefing a space stored earlier reads as a closed review: its title and summary, and one markdown
+  block listing each section's title as a heading and each point as `**3. Its title**` with its
+  detail, the sub-points the agent added beneath their parent. Each reply on its points is a verdict
+  on version 1: the first words on a point a note quoting the point's title, later words a reply on
+  that note, and a resolve a resolve of the notes on that point and beneath it. The agent's answer on
+  a point is its reply on the point's note. One still open comes up closed, `closedAt` its
+  `updatedAt`, and is left out of the open asks. The contract's `upgradesWithThread` says which
+  stored asks a store reads with their thread, to upgrade the two together.
+- An agent's answer from before revision 4 holds what it showed beside it, its `content`, as
+  markdown after its `message`: prose as it is, code and a diff fenced. An image is left out.
+- A verdict's replies are folded after its new notes, so a reply may resolve a note the same verdict
+  made, as an upgraded briefing's do.
+- The tool list's byte budget is 18,000, down from 33,000: the list weighs 15,777 bytes without the
+  briefing tools.
 
 ### The shared edge
 
@@ -197,12 +218,12 @@ at revision 4 only. Started here:
   answered with the refusal's message, and a 2025-era client's cancel of a call is still passed on
   to the core (see the shared edge's cancels below).
 - A `Refusal` has a `kind`: `"all"`, which a refusal without one is, or `"new asks"`, which refuses
-  only a call that would open a new ask, through `ask_question`, `request_review` or
-  `send_briefing`, as tools or as their routes, and never answers them with a task. Those calls
-  reach the core asked only to continue, so a blocking call that rejoins its ask still waits for
-  and gets the reply; anything else opens nothing and is answered with the refusal, at its status on
-  a route. A review's next round is `update_ask`, which no refusal of new asks stops. Every other tool,
-  `tasks/*` and every other route are served, so a conversation already started carries on.
+  only a call that would open a new ask, through `ask_question` or `request_review`, as tools or as
+  their routes, and never answers them with a task. Those calls reach the core asked only to
+  continue, so a blocking call that rejoins its ask still waits for and gets the reply; anything
+  else opens nothing and is answered with the refusal, at its status on a route. A review's next
+  round is `update_ask`, which no refusal of new asks stops. Every other tool, `tasks/*` and every
+  other route are served, so a conversation already started carries on.
 - An admitted caller carries the verified token's `claims`.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from
   an upload address or event ticket, for which an adapter never makes or repairs a core. Only
@@ -258,7 +279,7 @@ at revision 4 only. Started here:
 
 ### The core
 
-- `askQuestion`, `requestReview` and `sendBriefing` take a fifth argument, `mode` (`OpenMode`):
+- `askQuestion` and `requestReview` take a fifth argument, `mode` (`OpenMode`):
   `undefined` or `"open"` opens, and `"continue"` only rejoins the ask a retried call opened, or
   opens the revision of a review its caller raised and the person asked changes on, which has none
   yet. Any other call answers the new outcome `{ outcome: "not_opened" }` and writes nothing. A core
@@ -273,10 +294,10 @@ at revision 4 only. Started here:
   the space's restart reason. A call that may have run, as a reply, still fails, and an overloaded
   space is still never retried. Handing an inbox's socket to its space, and erasing a space, are
   retried the same way.
-- `Wait` gains an optional `opened(named: AskNamed)`. `askQuestion`, `requestReview` and
-  `sendBriefing` call it once, with the `AskNamed` the call will answer with, as soon as the ask is
-  open or a retried call has rejoined it, and before the wait begins, so a deployment's `meter` can
-  count the ask even when its client leaves before the call returns. It crosses the binding as
+- `Wait` gains an optional `opened(named: AskNamed)`. `askQuestion` and `requestReview` call it
+  once, with the `AskNamed` the call will answer with, as soon as the ask is open or a retried call
+  has rejoined it, and before the wait begins, so a deployment's `meter` can count the ask even when
+  its client leaves before the call returns. It crosses the binding as
   `progress` does, as a function in the argument. A call without a wait never calls it. The core
   waits for it for at most `keepAliveMs`, and never past the wait's budget, which counts the time.
   One that throws or rejects, or is still running then, is logged as a warning and the call carries
@@ -307,26 +328,25 @@ at revision 4 only. Started here:
   replied within a lap of the cancel, laps after it, or with no one waiting. A call is kept under a
   hash of the caller's actor and its name, so one person's cancel never reaches another's call, and
   a cancel is kept for the reattach window. Each one is noted in the INFO line above, as "The caller
-  cancelled the call on another request." An agent's move on an ask, answering a follow-up or a
-  briefing, makes every reply on it the agent's for good: no cancel takes one back. A core from before
-  `call` ignores it. A wrapper of `CoreRpc`, such as a deployment's `meter`, passes `cancelCall` on.
+  cancelled the call on another request." An agent's move on an ask, answering a follow-up, makes
+  every reply on it the agent's for good: no cancel takes one back. A core from before `call` ignores
+  it. A wrapper of `CoreRpc`, such as a deployment's `meter`, passes `cancelCall` on.
 
 - `answerFollowUp` called again with the agent's last answer rejoins that answer, as long as no reply
-  to it has reached the agent, as `answerBriefing` already did: it records nothing, and the call takes
-  the person's reply to the answer, even one that closed the ask. Before, a retry once the person had
-  decided was refused as `ask.closed`, and one once they had asked back again recorded the answer a
-  second time and marked their new question handed over to no one.
+  to it has reached the agent: it records nothing, and the call takes the person's reply to the
+  answer, even one that closed the ask. Before, a retry once the person had decided was refused as
+  `ask.closed`, and one once they had asked back again recorded the answer a second time and marked
+  their new question handed over to no one.
 
 - Spaces gain migration `0008_call_cancellations`: the `call_cancellations` table, and
   `entries.delivered_to`, the call a reply was handed to.
 
 ### MCP Tasks
 
-- `ask_question`, `request_review` and `send_briefing` answer with a task when the client declares
-  the Tasks extension. The task id is `<operation>:<askId>:<turn>`, and it is bound to the caller's
-  space.
-- These three tools no longer publish an `outputSchema` or return `structuredContent`. Every
-  client reads the reply as JSON text.
+- `ask_question` and `request_review` answer with a task when the client declares the Tasks
+  extension. The task id is `<operation>:<askId>:<turn>`, and it is bound to the caller's space.
+- These tools no longer publish an `outputSchema` or return `structuredContent`. Every client reads
+  the reply as JSON text.
 - A cancelled task stays cancelled, even once the person replies. The ask stays open, and the
   agent gets the reply by asking again with the same arguments.
 

@@ -65,11 +65,9 @@ const notesMoved = (input: UpdateAskInput): NoteMove[] =>
  * Whether the agent's move at `index` of the thread handed the ask back: the entry before it is a
  * reply of the person's that left the move with the agent.
  */
-const handedBack = (record: AskRecord, thread: readonly EntryRecord[], index: number): boolean => {
+const handedBack = (thread: readonly EntryRecord[], index: number): boolean => {
 	const before = thread[index - 1]?.entry;
-	if (before?.author !== "human") return false;
-	const earlier = thread.slice(0, index - 1).map((row) => row.entry);
-	return statusAfter(record, earlier, before.reply) === "awaiting_agent";
+	return before?.author === "human" && statusAfter(before.reply) === "awaiting_agent";
 };
 
 /**
@@ -88,10 +86,7 @@ const repeats = Effect.fnUntraced(function* (
 	thread: readonly EntryRecord[],
 	input: UpdateAskInput,
 ) {
-	// A briefing's moves are answer_briefing's, whatever words they hold.
-	if (record.kind === "briefing" || fieldsProblem(record.kind, input) !== undefined) {
-		return undefined;
-	}
+	if (fieldsProblem(record.kind, input) !== undefined) return undefined;
 	const message = said(input);
 	const moved = notesMoved(input);
 	// What the ask showed right after the move looked at: as it stands, for the latest.
@@ -117,7 +112,7 @@ const repeats = Effect.fnUntraced(function* (
 			Option.isSome(made) &&
 			equivalent(made.value.prompt, after.prompt)
 		) {
-			return { turn: row.seq, handsBack: handedBack(record, thread, index) };
+			return { turn: row.seq, handsBack: handedBack(thread, index) };
 		}
 		after = before;
 		latest = false;
@@ -151,11 +146,6 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 			const repeated = yield* repeats(found, thread, input);
 			if (repeated !== undefined) return { record: found, ...repeated, made: false };
 			if (found.status === "closed") return yield* new AskClosed({ askId: found.id });
-			if (found.kind === "briefing") {
-				return yield* new ContentInvalid({
-					reason: "This is a briefing: answer it with answer_briefing, on each point.",
-				});
-			}
 			const misfit = fieldsProblem(found.kind, input);
 			if (misfit !== undefined) return yield* new ContentInvalid({ reason: misfit });
 			const message = said(input);

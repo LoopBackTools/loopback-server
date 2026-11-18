@@ -1,7 +1,5 @@
 import type {
 	Ask,
-	BriefingAnswerInput,
-	BriefingInput,
 	CloseAskInput,
 	UploadType,
 	QuestionInput,
@@ -52,7 +50,7 @@ const taskOf = (
 /** The refusals an agent's move can meet, each with the status and code the contract declares. */
 const refused = (
 	status: 404 | 409 | 422,
-	code: "not_found" | "ask.closed" | "ask.human_turn" | "content.invalid",
+	code: "not_found" | "ask.closed" | "content.invalid",
 	message: string,
 ): AskOutcome => ({ outcome: "refused", status, code, message });
 
@@ -372,26 +370,6 @@ export const requestReview = (
 		wait,
 	);
 
-export const sendBriefing = (
-	caller: Caller,
-	input: BriefingInput,
-	client: string | undefined,
-	wait: Wait | undefined,
-	mode?: OpenMode,
-) =>
-	opening(
-		"send_briefing",
-		caller,
-		(space) =>
-			space.open({
-				kind: "briefing",
-				input,
-				...raisedBy(caller, client),
-				...(mode === undefined ? {} : { mode }),
-			}),
-		wait,
-	);
-
 /** The refusal of a move on an ask that is closed: what's left to settle needs a new ask. */
 const closedAsk = () =>
 	Effect.succeed(
@@ -440,48 +418,6 @@ export const closeAsk = (caller: Caller, input: CloseAskInput) =>
 		Effect.catchTags({
 			AskNotFound: () => noAsk(input.askId),
 			AskClosed: closedAsk,
-		}),
-	);
-
-export const answerBriefing = (
-	caller: Caller,
-	input: BriefingAnswerInput,
-	wait: Wait | undefined,
-) =>
-	Effect.gen(function* () {
-		const space = yield* spaceOf(caller);
-		// A retried move rejoins the turn it first took, which may no longer be the last.
-		const { ask, turn } = yield* space.answerBriefing(input);
-		const answer = ask.thread[turn - 1];
-		return yield* settle(
-			"answer_briefing",
-			caller,
-			space,
-			ask,
-			turn,
-			answer?.at ?? ask.updatedAt,
-			wait,
-		);
-	}).pipe(
-		Effect.catchTags({
-			AskNotFound: () => Effect.succeed(refused(404, "not_found", `No briefing "${input.askId}".`)),
-			AskClosed: () =>
-				Effect.succeed(
-					refused(
-						409,
-						"ask.closed",
-						"The person closed that briefing. Act on what they said, or ask a new question if something is still unclear.",
-					),
-				),
-			NotYourTurn: () =>
-				Effect.succeed(
-					refused(
-						409,
-						"ask.human_turn",
-						"The person has not replied on that briefing since your last answers, so there is nothing to answer yet.",
-					),
-				),
-			ContentInvalid: invalid,
 		}),
 	);
 

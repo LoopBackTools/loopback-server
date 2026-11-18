@@ -819,22 +819,20 @@ describe("what the edge sends", () => {
 			],
 			project: "edge-test",
 		});
-		expect(review.outcome).toBe("started");
-		const briefing = await core().sendBriefing(OWNER, {
-			title: "How it reads",
-			sections: [{ title: "One", points: [{ title: "First" }, { title: "Second" }] }],
-			project: "edge-test",
+		if (review.outcome !== "started") throw new Error(review.outcome);
+		await reply(review.askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: { block: 2, lines: { start: 1, end: 1 } }, text: "Why one?" }],
 		});
-		if (briefing.outcome !== "started") throw new Error(briefing.outcome);
-		await reply(briefing.askId, { outcome: "responded", points: [{ point: "1", text: "Why?" }] });
 
 		const snapshot = Schema.decodeUnknownSync(Read.Snapshot)(await (await api("/snapshot")).json());
 		expect(new Set(snapshot.open.map((item) => item.kind))).toEqual(
-			new Set(["question", "review", "briefing"]),
+			new Set(["question", "review"]),
 		);
 		expect(unknownsIn(snapshot)).toEqual([]);
 		const one = Schema.decodeUnknownSync(Read.Ask)(
-			await (await api(`/asks/${briefing.askId}?owner=owner`)).json(),
+			await (await api(`/asks/${review.askId}?owner=owner`)).json(),
 		);
 		expect(unknownsIn(one)).toEqual([]);
 		expect(

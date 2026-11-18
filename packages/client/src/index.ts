@@ -3,23 +3,18 @@ export type * from "@loopbacktools/contract/schema";
 // What a frontend sends with a reply.
 export type { Reply as ReplyBody } from "@loopbacktools/contract";
 export type {
-	BriefingTree,
 	Me,
 	NoteNode,
 	NoteState,
 	NoteTree,
 	NoteTurn,
 	Permissions,
-	PointNode,
-	PointState,
-	PointTurn,
 	Position,
 	Shareable,
 } from "@loopbacktools/contract";
 export {
 	allows,
 	anchorProblem,
-	answerEntries,
 	cursorOf,
 	EVERYONE,
 	groupPrincipal,
@@ -30,19 +25,12 @@ export {
 	positionOf,
 	principalsOf,
 	readerPrincipals,
-	answersProblem,
 	findNote,
-	findPoint,
-	foldBriefing,
 	foldNotes,
 	hasWords,
-	MAX_POINT_DEPTH,
-	MAX_TOP_POINTS,
-	numberBriefing,
 	plainText,
 	questionKey,
 	regionAt,
-	respondedProblem,
 	UNSHARED,
 	verdictProblem,
 } from "@loopbacktools/contract";

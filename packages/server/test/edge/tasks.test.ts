@@ -24,7 +24,7 @@ import {
  */
 
 /** The tools that answer with a task when the request declares the extension. */
-const TASK_TOOLS = new Set(["ask_question", "request_review", "send_briefing", "update_ask"]);
+const TASK_TOOLS = new Set(["ask_question", "request_review", "update_ask"]);
 
 /** The text a tool's result carries, its blocks joined. */
 const textIn = (result: unknown): string => {
@@ -161,13 +161,13 @@ describe("a declaring client", () => {
 
 	it("cancels a task and leaves its ask open for the person", async () => {
 		const { taskId, askId } = taskOf(
-			await callTool("send_briefing", {
+			await callTool("request_review", {
 				title: "Stop following me",
-				sections: [{ points: [{ title: "One point", detail: "Its detail." }] }],
+				content: [{ type: "markdown", text: "One point, and its detail." }],
 				project: "edge-test",
 			}),
 		);
-		expect(taskId).toMatch(/^send_briefing:[^:]+:0$/);
+		expect(taskId).toMatch(/^request_review:[^:]+:0$/);
 		const cancelled = await rpc("tasks/cancel", { taskId });
 		expect(cancelled.error).toBeUndefined();
 		expect(withoutMeta(cancelled.result)).toEqual({ resultType: "complete" });
@@ -332,7 +332,7 @@ describe("the task tools", () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
-		expect(tools).toHaveLength(8);
+		expect(tools).toHaveLength(6);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
 		for (const tool of tasked) expect(tool.outputSchema, tool.name).toBeUndefined();

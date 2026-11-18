@@ -1,7 +1,6 @@
 import type {
 	Ask,
 	Block,
-	BriefingAsk,
 	Entry,
 	NewNote,
 	QuestionAsk,
@@ -42,24 +41,6 @@ const review = (thread: readonly Entry[], title = "T"): ReviewAsk => ({
 	kind: "review",
 	id: "k3f9q2ab",
 	prompt: { title, content: [{ type: "markdown", text: "Loopback 0.1 is out." }] },
-	thread: [...thread],
-	...common,
-});
-
-const briefing = (thread: readonly Entry[]): BriefingAsk => ({
-	kind: "briefing",
-	id: "b7d2x4ab",
-	prompt: {
-		title: "Storage",
-		sections: [
-			{
-				points: [
-					{ id: "1", title: "Sessions move to D1" },
-					{ id: "2", title: "R2 keeps images" },
-				],
-			},
-		],
-	},
 	thread: [...thread],
 	...common,
 });
@@ -175,45 +156,6 @@ describe("describeReply", () => {
 	it("says a review was dismissed the same way", () => {
 		expect(last(review([human({ outcome: "dismissed" })]))).toBe(
 			'Dismissed: review "T" (k3f9q2ab). Carry on with your best judgement, or ask differently.',
-		);
-	});
-
-	it("names each point of a briefing the person replied on, and the points owed an answer", () => {
-		const ask = briefing([
-			human({
-				outcome: "responded",
-				points: [
-					{ point: "1", resolved: true },
-					{ point: "2", text: "Which bucket?" },
-				],
-			}),
-		]);
-		expect(last(ask)).toBe(
-			[
-				'Replied: briefing "Storage" (b7d2x4ab).',
-				'Point 1 "Sessions move to D1": resolved',
-				'Point 2 "R2 keeps images": Which bucket?',
-				'Next: answer_briefing (askId "b7d2x4ab") with an answer on point 2.',
-			].join("\n"),
-		);
-	});
-
-	it("says a briefing is resolved once the person resolves every point, with their last words", () => {
-		const ask = briefing([
-			human({
-				outcome: "responded",
-				points: [
-					{ point: "1", resolved: true },
-					{ point: "2", text: "Fine by me", resolved: true },
-				],
-			}),
-		]);
-		expect(last(ask)).toBe(
-			[
-				'Resolved: briefing "Storage" (b7d2x4ab).',
-				'Point 1 "Sessions move to D1": resolved',
-				'Point 2 "R2 keeps images" (resolved): Fine by me',
-			].join("\n"),
 		);
 	});
 

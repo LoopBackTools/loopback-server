@@ -331,7 +331,6 @@ export const personClient = storeClient(
 		"open",
 		"update",
 		"close",
-		"answerBriefing",
 		"takeReply",
 		"markDelivered",
 		"cancelCall",

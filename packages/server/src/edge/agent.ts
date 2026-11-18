@@ -197,20 +197,12 @@ export const AGENT_OPERATIONS = {
 		opening(agent, (core, mode) =>
 			core.requestReview(agent.caller, input, agent.client, agent.wait, mode),
 		),
-	send_briefing: (agent, input) =>
-		opening(agent, (core, mode) =>
-			core.sendBriefing(agent.caller, input, agent.client, agent.wait, mode),
-		),
 	update_ask: (agent, input) =>
 		attempt(agent, async (core) =>
 			moved(agent, await core.updateAsk(agent.caller, input, agent.wait)),
 		),
 	close_ask: (agent, input) =>
 		attempt(agent, async (core) => closing(agent, await core.closeAsk(agent.caller, input))),
-	answer_briefing: (agent, input) =>
-		attempt(agent, async (core) =>
-			moved(agent, await core.answerBriefing(agent.caller, input, agent.wait)),
-		),
 	// An agent's asks are its person's, so a link to one names them as its owner.
 	open_inbox: (agent, input) => {
 		const link = {

@@ -3,9 +3,10 @@ import { Effect } from "effect";
 import { SqlClient, Migrator } from "effect/sql";
 
 /**
- * Gives every review kept without content a note saying so. A space still on code from before
- * briefings, reached during a deploy by a Worker that knew them, kept a briefing as a review with
- * no content: a record the contract refuses, which no inbox could show and no reply could return.
+ * Gives every review kept without content a note saying so. A space still on older code, reached
+ * during a deploy by a Worker that knew a kind of ask the space didn't, kept that ask as a review
+ * with no content: a record the contract refuses, which no inbox could show and no reply could
+ * return. See docs/versioned-messages.md.
  */
 export const REPAIR_CONTENTLESS_REVIEWS = `
 	UPDATE asks

@@ -1,7 +1,6 @@
 export * from "./generated/requests.gen.ts";
 export * from "./generated/vocabularies.gen.ts";
 export * from "./anchors.ts";
-export * from "./briefing.ts";
 export * from "./notes.ts";
 export * from "./questions.ts";
 export * from "./upgrades.ts";

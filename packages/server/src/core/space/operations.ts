@@ -1,14 +1,6 @@
 import {
 	type Actor,
-	type AgentEntry,
 	type Ask,
-	type Block,
-	type BriefingAnswerInput,
-	type BriefingInput,
-	type BriefingPoint,
-	answerEntries,
-	answersProblem,
-	foldBriefing,
 	type Me,
 	permissionsOf,
 	type Position,
@@ -23,9 +15,7 @@ import {
 import { Clock, Effect, Option } from "effect";
 import {
 	type AskRecord,
-	briefingPrompt,
 	choiceImages,
-	type EntryRecord,
 	checkReply,
 	checkSize,
 	fingerprint,
@@ -38,11 +28,8 @@ import {
 	toAsk,
 } from "../domain/ask.ts";
 import {
-	AskClosed,
 	AskNotFound,
-	ContentInvalid,
 	NotOpened,
-	NotYourTurn,
 	SpaceErasing,
 	TicketInvalid,
 	UploadExpired,
@@ -78,11 +65,10 @@ export const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 export const uploadMaxBytes = (type: string): number =>
 	type.trim().toLowerCase().startsWith("video/") ? VIDEO_MAX_BYTES : IMAGE_MAX_BYTES;
 
-/** A question, review or briefing an agent is opening, with the MCP client that sent it when known. */
+/** A question or a review an agent is opening, with the MCP client that sent it when known. */
 export type OpenRequest = (
 	| { readonly kind: "question"; readonly input: QuestionInput }
 	| { readonly kind: "review"; readonly input: ReviewInput }
-	| { readonly kind: "briefing"; readonly input: BriefingInput }
 ) & {
 	readonly client?: string;
 	/** Whose agent is asking. A retried call is only recognised as the same person's. */
@@ -235,10 +221,6 @@ export const followsJob: AlarmJob<AskStore | Host> = {
 	}),
 };
 
-/** Everything a set of briefing points shows. */
-const blocksOf = (points: readonly BriefingPoint[]): Block[] =>
-	points.flatMap((point) => point.content ?? []);
-
 /**
  * Opens an ask, or rejoins the one a retried call opened. A retry is the same question or review,
  * from the same client and project, while the ask is still open or holds a reply that never
@@ -277,7 +259,7 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			key,
 			status: "awaiting_human",
 			version: 1,
-			blocking: (request.kind === "briefing" ? undefined : request.input.blocking) ?? null,
+			blocking: request.input.blocking ?? null,
 			project: request.input.project ?? null,
 			client: request.client ?? null,
 			raisedBy: request.actor,
@@ -302,110 +284,11 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			draft = (id) => ({ ...head(id), kind: "review", prompt });
 			break;
 		}
-		case "briefing": {
-			const prompt = yield* briefingPrompt(request.input);
-			yield* checkBlocks(blocksOf(request.input.sections.flatMap((section) => section.points)));
-			draft = (id) => ({ ...head(id), kind: "briefing", prompt });
-			break;
-		}
 	}
 	const record = yield* store.insert(draft);
 	const ask = yield* view(record);
 	yield* announce("ask.opened", ask);
 	return ask;
-});
-
-/** Whether a recorded agent entry is this answer, as a retried move would send it again. */
-const sameAnswer = (entry: AgentEntry, answer: BriefingAnswerInput["answers"][number]) =>
-	entry.point === answer.point &&
-	entry.message === answer.answer &&
-	JSON.stringify(entry.content ?? []) === JSON.stringify(answer.content ?? []) &&
-	JSON.stringify((entry.points ?? []).map(({ id: _, ...point }) => point)) ===
-		JSON.stringify(answer.points ?? []);
-
-/** The agent's move on a briefing as recorded, and its turn: the thread entry the move ended with. */
-export interface BriefingMove {
-	readonly ask: Ask;
-	readonly turn: number;
-}
-
-/**
- * The turn a retried move rejoins, if it is one: the agent's latest move is this same move, and
- * nothing the person sent since has reached the agent. Once any reply after the move has reached it,
- * the agent has seen past the move, so the same words again are a new move, never a retry.
- */
-const rejoins = (
-	thread: readonly EntryRecord[],
-	answers: BriefingAnswerInput["answers"],
-): number | undefined => {
-	const last = thread.findLastIndex((row) => row.entry.author === "agent");
-	if (last + 1 < answers.length) return undefined;
-	const move = thread.slice(last + 1 - answers.length, last + 1);
-	const same = move.every((row, n) => {
-		const answer = answers[n];
-		return row.entry.author === "agent" && answer !== undefined && sameAnswer(row.entry, answer);
-	});
-	if (!same) return undefined;
-	const since = thread.slice(last + 1);
-	return since.every((row) => row.deliveredAt === null) ? thread[last]?.seq : undefined;
-};
-
-/**
- * Records the agent's answers on a briefing, one thread entry per point, numbering any sub-points,
- * and hands the move back to the person. A move sent again before its reply reached the agent is a
- * retry: it rejoins the move it repeats, and changes nothing.
- */
-export const answerBriefing = Effect.fn("Space.answerBriefing")(function* (
-	input: BriefingAnswerInput,
-) {
-	const store = yield* AskStore;
-	const at = yield* now;
-	const { record, turn, made } = yield* store.transaction(
-		Effect.gen(function* () {
-			const found = yield* findAsk(input.askId);
-			if (found.kind !== "briefing") {
-				return yield* new ContentInvalid({
-					reason: `This is a ${found.kind}, not a briefing: answer_briefing answers only briefings.`,
-				});
-			}
-			const thread = yield* store.thread(found.id);
-			const rejoined = rejoins(thread, input.answers);
-			if (rejoined !== undefined) return { record: found, turn: rejoined, made: false };
-			if (found.status === "closed") return yield* new AskClosed({ askId: found.id });
-			if (found.status === "awaiting_human") {
-				return yield* new NotYourTurn({ askId: found.id, turn: "human" });
-			}
-			yield* checkSize(input.answers);
-			yield* checkBlocks(
-				input.answers.flatMap((answer) => [
-					...(answer.content ?? []),
-					...blocksOf(answer.points ?? []),
-				]),
-			);
-			const tree = foldBriefing(
-				found.prompt,
-				thread.map((row) => row.entry),
-			);
-			const problem = answersProblem(tree, input.answers);
-			if (problem !== null) return yield* new ContentInvalid({ reason: problem });
-			// Answering the person's replies shows the agent had them.
-			yield* store.markAllDelivered(found.id, at);
-			const moved = yield* store.move(
-				found.id,
-				answerEntries(tree, input.answers, at),
-				"awaiting_human",
-				at,
-				true,
-			);
-			const last = moved.at(-1)?.seq ?? 0;
-			const updated: AskRecord = { ...found, status: "awaiting_human", updatedAt: at };
-			return { record: updated, turn: last, made: true };
-		}),
-	);
-	const ask = yield* view(record);
-	if (made) yield* announce("ask.updated", ask);
-	const move: BriefingMove = { ask, turn };
-	return move;
 });
 
 /**
@@ -674,7 +557,7 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 			const found = yield* findAsk(askId);
 			const thread = (yield* store.thread(askId)).map((row) => row.entry);
 			yield* checkReply(found, thread, answer);
-			const next = statusAfter(found, thread, answer);
+			const next = statusAfter(answer);
 			yield* store.move(askId, [{ author: "human", reply: answer, by, at }], next, at, false);
 			return { record: found, status: next };
 		}),
