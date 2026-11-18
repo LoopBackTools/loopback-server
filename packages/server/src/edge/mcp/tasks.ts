@@ -12,6 +12,7 @@ import {
 } from "../generated/mcp-runtime.gen.ts";
 import {
 	ask_questionResponses,
+	request_actionResponses,
 	request_reviewResponses,
 	update_askResponses,
 } from "../generated/schemas.gen.ts";
@@ -25,7 +26,7 @@ import {
  */
 
 /** The tools that open an ask and wait for the person. */
-export const OPENING_OPERATIONS = ["ask_question", "request_review"] as const;
+export const OPENING_OPERATIONS = ["ask_question", "request_review", "request_action"] as const;
 
 /**
  * The tools that answer with a task: the ones that open an ask, and `update_ask`, whose move may
@@ -42,6 +43,7 @@ const isTaskOperation = (operationId: string): operationId is TaskOperation =>
 const ARMS: Readonly<Record<TaskOperation, readonly ResponseArm[]>> = {
 	ask_question: ask_questionResponses,
 	request_review: request_reviewResponses,
+	request_action: request_actionResponses,
 	update_ask: update_askResponses,
 };
 
@@ -184,6 +186,8 @@ const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOut
 			return core.askQuestion(agent.caller, call.input, agent.client, undefined, undefined);
 		case "request_review":
 			return core.requestReview(agent.caller, call.input, agent.client, undefined, undefined);
+		case "request_action":
+			return core.requestAction(agent.caller, call.input, agent.client, undefined, undefined);
 		case "update_ask":
 			return core.updateAsk(agent.caller, call.input, undefined);
 		default:

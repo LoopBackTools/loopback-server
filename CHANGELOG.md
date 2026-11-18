@@ -210,6 +210,25 @@ at revision 4 only. Started here:
   made, as an upgraded briefing's do.
 - The tool list's byte budget is 18,000, down from 33,000: the list weighs 15,777 bytes without the
   briefing tools.
+- `request_action` (`PUT /api/v1/agent/actions`, `ActionInput`: `title`, `steps?`, `blocking?`,
+  `project`) asks the person to do something only they can, outside the inbox. It opens an `action`
+  ask (`ActionAsk`, its prompt `ActionPrompt { title, steps? }`), and its reply comes as the other
+  opening tools' do: waited on, or followed as a task. A refusal of new asks refuses a new one, and
+  lets one that rejoins its ask through.
+- The person answers an action `Done { version, note? }`, which closes it, or
+  `CantDo { version, reason }`, which hands the move to the agent. Both name the version they are
+  on, and one on another version is refused with 409 `ask.changed`; a `cant_do` without words in
+  its `reason` is refused with 422, as are `done` and `cant_do` on any other kind of ask.
+- After a can't the agent's `update_ask` gives another way, in new `steps` or a new `title` (the
+  action's next version) or in `message`, and hands the move back; or `close_ask` closes it. A move
+  that gives none of them is refused. `update_ask` takes `steps` for an action, and `title` and
+  `blocking` for one as for a review. `Revised` gains `RevisedAction`.
+- What the agent is told: `Done: action "T" (id).`, with `They wrote: "…".` after it when their
+  note says something; and `Can't: action "T" (id). They wrote: "…".` with
+  `Next: update_ask (askId "id") with another way, or close_ask.`
+- `CoreRpc` gains `requestAction(caller, input, client, wait, mode)`, its arguments required in
+  position as `askQuestion`'s are.
+- The tool list weighs 17,138 bytes with `request_action`, and its budget is 19,000.
 
 ### The shared edge
 
@@ -225,12 +244,13 @@ at revision 4 only. Started here:
   answered with the refusal's message, and a 2025-era client's cancel of a call is still passed on
   to the core (see the shared edge's cancels below).
 - A `Refusal` has a `kind`: `"all"`, which a refusal without one is, or `"new asks"`, which refuses
-  only a call that would open a new ask, through `ask_question` or `request_review`, as tools or as
-  their routes, and never answers them with a task. Those calls reach the core asked only to
-  continue, so a blocking call that rejoins its ask still waits for and gets the reply; anything
-  else opens nothing and is answered with the refusal, at its status on a route. A review's next
-  round is `update_ask`, which no refusal of new asks stops. Every other tool, `tasks/*` and every
-  other route are served, so a conversation already started carries on.
+  only a call that would open a new ask, through `ask_question`, `request_review` or
+  `request_action`, as tools or as their routes, and never answers them with a task. Those calls
+  reach the core asked only to continue, so a blocking call that rejoins its ask still waits for and
+  gets the reply; anything else opens nothing and is answered with the refusal, at its status on a
+  route. A review's next round is `update_ask`, which no refusal of new asks stops, and so is
+  another way to do an action. Every other tool, `tasks/*` and every other route are served, so a
+  conversation already started carries on.
 - An admitted caller carries the verified token's `claims`.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from
   an upload address or event ticket, for which an adapter never makes or repairs a core. Only

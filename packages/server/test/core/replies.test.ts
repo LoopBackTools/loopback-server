@@ -1,4 +1,5 @@
 import type {
+	ActionAsk,
 	Ask,
 	Block,
 	Entry,
@@ -41,6 +42,17 @@ const review = (thread: readonly Entry[], title = "T"): ReviewAsk => ({
 	kind: "review",
 	id: "k3f9q2ab",
 	prompt: { title, content: [{ type: "markdown", text: "Loopback 0.1 is out." }] },
+	thread: [...thread],
+	...common,
+});
+
+const action = (
+	thread: readonly Entry[],
+	title = "Add STRIPE_KEY to the Loopback vault",
+): ActionAsk => ({
+	kind: "action",
+	id: "a7p2ldqx",
+	prompt: { title, steps: "Open the vault, then add an item." },
 	thread: [...thread],
 	...common,
 });
@@ -254,6 +266,51 @@ describe("describeReply", () => {
 				'Question 3. They wrote: "None"',
 				"Comment: Thanks.",
 			].join("\n"),
+		);
+	});
+
+	it("says an action was done, quoting their note, as the spec's line", () => {
+		expect(last(action([human({ outcome: "done", version: 1, note: "item Stripe test" })]))).toBe(
+			'Done: action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx). They wrote: "item Stripe test".',
+		);
+	});
+
+	it("says an action was done, and nothing more, when their note says nothing", () => {
+		for (const note of [undefined, "", " \n "]) {
+			const done = human({ outcome: "done", version: 1, ...(note === undefined ? {} : { note }) });
+			expect(last(action([done])), JSON.stringify(note)).toBe(
+				'Done: action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx).',
+			);
+		}
+	});
+
+	it("says they can't do an action, why, and that another way or a close is owed", () => {
+		expect(
+			last(action([human({ outcome: "cant_do", version: 1, reason: "no access to that vault" })])),
+		).toBe(
+			[
+				`Can't: action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx). They wrote: "no access to that vault".`,
+				'Next: update_ask (askId "a7p2ldqx") with another way, or close_ask.',
+			].join("\n"),
+		);
+	});
+
+	it("says the person asked back on an action, and that the steps may change with the answer", () => {
+		expect(last(action([human({ outcome: "follow_up", question: "Which vault?" })]))).toBe(
+			[
+				'They asked back on action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx): Which vault?',
+				'Next: update_ask (askId "a7p2ldqx") with your answer in message. You can change the steps in the same call.',
+			].join("\n"),
+		);
+	});
+
+	it("says of the frozen revision 4 action, can't and then done, what its examples say", () => {
+		const frozenAction = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "a7p2ldqx");
+		const told = frozen.AgentReply.filter((reply) => reply.askId === "a7p2ldqx");
+		if (frozenAction === undefined || told.length !== 2) throw new Error("No frozen example.");
+		// The can't names the action as it stood then, and done the version it was done on.
+		expect([1, 3].map((seq) => describeReply(frozenAction, seq))).toEqual(
+			told.map((reply) => reply.message),
 		);
 	});
 

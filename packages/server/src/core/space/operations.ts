@@ -1,4 +1,5 @@
 import {
+	type ActionInput,
 	type Actor,
 	type Ask,
 	type Me,
@@ -14,6 +15,7 @@ import {
 } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
 import {
+	actionPrompt,
 	type AskRecord,
 	choiceImages,
 	checkReply,
@@ -65,10 +67,14 @@ export const VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 export const uploadMaxBytes = (type: string): number =>
 	type.trim().toLowerCase().startsWith("video/") ? VIDEO_MAX_BYTES : IMAGE_MAX_BYTES;
 
-/** A question or a review an agent is opening, with the MCP client that sent it when known. */
+/**
+ * A question, a review or an action an agent is opening, with the MCP client that sent it when
+ * known.
+ */
 export type OpenRequest = (
 	| { readonly kind: "question"; readonly input: QuestionInput }
 	| { readonly kind: "review"; readonly input: ReviewInput }
+	| { readonly kind: "action"; readonly input: ActionInput }
 ) & {
 	readonly client?: string;
 	/** Whose agent is asking. A retried call is only recognised as the same person's. */
@@ -222,8 +228,8 @@ export const followsJob: AlarmJob<AskStore | Host> = {
 };
 
 /**
- * Opens an ask, or rejoins the one a retried call opened. A retry is the same question or review,
- * from the same client and project, while the ask is still open or holds a reply that never
+ * Opens an ask, or rejoins the one a retried call opened. A retry is the same question, review or
+ * action, from the same client and project, while the ask is still open or holds a reply that never
  * reached the agent, and only if an agent waited on it within the reattach window.
  *
  * A call that may only continue (`mode: "continue"`) rejoins as any call does, and otherwise fails
@@ -282,6 +288,11 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 		case "review": {
 			const prompt = reviewPrompt(request.input);
 			draft = (id) => ({ ...head(id), kind: "review", prompt });
+			break;
+		}
+		case "action": {
+			const prompt = actionPrompt(request.input);
+			draft = (id) => ({ ...head(id), kind: "action", prompt });
 			break;
 		}
 	}

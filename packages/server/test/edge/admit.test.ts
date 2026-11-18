@@ -270,6 +270,7 @@ const openingInputs = (project: string): { readonly [K in Opening]: Record<strin
 		content: [{ type: "markdown", text: "This." }],
 		project,
 	},
+	request_action: { title: "Grant me access", steps: "Settings, then Members.", project },
 });
 
 /** The method and path the API serves an operation at, as the contract's document says. */
@@ -354,7 +355,7 @@ const askIdIn = async (project: string): Promise<string> => {
 };
 
 describe('a refusal of "new asks"', () => {
-	it("answers a new ask_question or request_review with its message, and makes no ask", async () => {
+	it("answers a new ask_question, request_review or request_action with its message, and makes no ask", async () => {
 		const { edge } = refusing(NEW_ASKS);
 		const project = crypto.randomUUID();
 		const before = await asksNow();
@@ -376,7 +377,7 @@ describe('a refusal of "new asks"', () => {
 		expect(await asksIn(project)).toEqual([]);
 	});
 
-	it("answers a task-capable client's new ask_question at once with its message, never as a task", async () => {
+	it("answers a task-capable client's new ask at once with its message, never as a task", async () => {
 		const { edge } = refusing(NEW_ASKS);
 		const project = crypto.randomUUID();
 		const before = await asksNow();

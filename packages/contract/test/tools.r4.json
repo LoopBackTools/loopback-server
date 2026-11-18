@@ -177,6 +177,42 @@
 			}
 		},
 		{
+			"name": "request_action",
+			"title": "Ask the person to do something",
+			"description": "Ask the person to do something only they can, outside the inbox: grant access, sign in somewhere, add a key where you can read it, approve a payment, run something on their machine. Put what to do in `title`, as an instruction, and how in `steps`. They mark it done, with a note if they have something to tell you, or say they can't and why. Have them put secrets where you can read them (a password manager, an env file), not in their reply.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"title": {
+						"type": "string",
+						"minLength": 1,
+						"maxLength": 200,
+						"description": "What to do, as an instruction, such as \"Add STRIPE_KEY to the Loopback vault\"."
+					},
+					"steps": {
+						"description": "How, as markdown.",
+						"type": "string"
+					},
+					"blocking": {
+						"description": "What you can't carry on with until they answer. Leave it out when you can.",
+						"type": "string",
+						"maxLength": 200
+					},
+					"project": {
+						"type": "string",
+						"minLength": 1,
+						"description": "The name of the folder your repository is checked out in (the main checkout's, from a worktree)."
+					}
+				},
+				"required": ["title", "project"],
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"additionalProperties": false
+			},
+			"annotations": {
+				"idempotentHint": true
+			}
+		},
+		{
 			"name": "request_review",
 			"title": "Show the person work for review",
 			"description": "Show the person work to approve or mark up: a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram. Use it when they say \"show me\", \"let me see\" or \"run it by me\", and before you finalise anything they should sign off. Put the work itself in `content`. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on. For an image or a video, call `create_upload` first.",
@@ -479,7 +515,7 @@
 						"type": "string"
 					},
 					"title": {
-						"description": "For a review: its title.",
+						"description": "For a review or an action: its title.",
 						"type": "string",
 						"minLength": 1,
 						"maxLength": 200
@@ -677,8 +713,12 @@
 							"description": "One piece of what is shown to the person."
 						}
 					},
+					"steps": {
+						"description": "For an action: how to do it, as markdown, replacing the steps.",
+						"type": "string"
+					},
 					"blocking": {
-						"description": "For a question or a review: what you can't carry on with until they answer. Send \"\" to clear it.",
+						"description": "For a question, a review or an action: what you can't carry on with until they answer. Send \"\" to clear it.",
 						"type": "string",
 						"maxLength": 200
 					},

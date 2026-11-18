@@ -255,12 +255,14 @@ is answered with the refusal's message as a tool error.
   client's cancel of a call is passed on to the core, since it opens nothing and only stops a call
   that may have begun before the refusal, keeping its reply (see "A caller that cancels without
   leaving").
-- `"new asks"` refuses only a call that would open a new ask, through `ask_question` or
-  `request_review`, as tools or as their routes (`PUT /api/v1/agent/questions` and `/reviews`). Each such call is served, its arguments or body read and checked,
-  and asks the core with the mode `"continue"`. A call that rejoins the ask a retried call opened is
+- `"new asks"` refuses only a call that would open a new ask, through `ask_question`,
+  `request_review` or `request_action`, as tools or as their routes (`PUT /api/v1/agent/questions`,
+  `/reviews` and `/actions`). Each such call is served, its arguments or body read and checked, and
+  asks the core with the mode `"continue"`. A call that rejoins the ask a retried call opened is
   served as ever, so a blocking agent whose wait ran out calls again and still gets its reply. A
   review's next round, after the person asked changes on it, is no new ask: it is `update_ask` on the
-  same review. Anything else opens nothing and writes nothing, and the core answers `not_opened`,
+  same review, and so is another way to do an action the person can't. Anything else opens nothing
+  and writes nothing, and the core answers `not_opened`,
   which the edge answers with the refusal. A client that declares the Tasks extension is answered
   inline, never with a task. Everything else is served as it is to a caller let in:
   `update_ask`, `close_ask`, `create_upload`, `open_inbox`, `tasks/*`, the event socket, uploads
@@ -340,8 +342,8 @@ and their `cores.of` ignores the workspace.
 
 ## MCP Tasks
 
-`ask_question` and `request_review` open an ask and wait for the person, and so does `update_ask`
-when its move hands the ask back to them. A client that declares the Tasks
+`ask_question`, `request_review` and `request_action` open an ask and wait for the person, and so
+does `update_ask` when its move hands the ask back to them. A client that declares the Tasks
 extension (`io.modelcontextprotocol/tasks`) on its request is answered at once with a task, and
 polls it with `tasks/get`. A client that does not declare it blocks for the reply, as before. An ask
 the space refuses is answered inline, as the blocking call answers it, and so is a move on the

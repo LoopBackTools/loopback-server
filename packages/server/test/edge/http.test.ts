@@ -431,6 +431,26 @@ describe("an agent over HTTP", () => {
 		});
 	});
 
+	it("waits for the person to do what it asked, and hears that it's done", async () => {
+		const title = `Sign in to the dashboard ${crypto.randomUUID()}`;
+		const asked = api(
+			"/agent/actions",
+			json({ title, steps: "Use the team account.", project: "edge-test" }, "PUT"),
+		);
+		const ask = await opened((open) => open.kind === "action" && open.prompt.title === title);
+		expect(ask).toMatchObject({ version: 1, prompt: { steps: "Use the team account." } });
+		const done = await reply(ask.id, { outcome: "done", version: 1, note: "signed in" });
+		expect(done.status).toBe(200);
+		expect(await done.json()).toMatchObject({ kind: "action", status: "closed" });
+		const response = await asked;
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual({
+			askId: ask.id,
+			reply: { outcome: "done", version: 1, note: "signed in" },
+			message: `Done: action "${title}" (${ask.id}). They wrote: "signed in".`,
+		});
+	});
+
 	it("gets a reply that landed after its client left by calling again, which rejoins the ask", async () => {
 		const text = `Still yours after leaving? ${crypto.randomUUID()}`;
 		const body = { questions: [{ question: text }], project: "edge-test" };

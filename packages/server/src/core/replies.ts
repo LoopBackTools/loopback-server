@@ -1,10 +1,13 @@
 import {
+	type ActionAsk,
 	type Anchor,
 	type Answered,
 	type Approved,
 	type Ask,
 	type Block,
+	type CantDo,
 	type ChangesRequested,
+	type Done,
 	findNote,
 	firstLine,
 	foldNotes,
@@ -28,7 +31,7 @@ import {
  */
 
 /** The tools an agent waits through, named in what it is told to call next. */
-export type Tool = "ask_question" | "request_review" | "update_ask";
+export type Tool = "ask_question" | "request_review" | "request_action" | "update_ask";
 
 /** What a background task says while it waits. */
 export const WAITING_FOR_THE_PERSON = "Waiting for the person to reply in Loopback.";
@@ -52,7 +55,8 @@ const listed = (items: readonly string[]): string =>
 
 /**
  * An ask's title. A question ask's is its questions' headers, as given, as a list ("Database and
- * Region"), leaving out a question with none; with no header at all, it is the first question.
+ * Region"), leaving out a question with none; with no header at all, it is the first question. A
+ * review's and an action's is its own `title`.
  */
 const titleOf = (ask: Ask): string => {
 	if (ask.kind !== "question") return ask.prompt.title;
@@ -244,6 +248,21 @@ const verdictOn = (
 	return [...text, `Next: update_ask (askId "${review.id}")${move}.`].join("\n");
 };
 
+/**
+ * The person on an action: done, with their note quoted when it says something; or can't, with why,
+ * quoted, and the move owed: another way, or a close.
+ */
+const outcomeOf = (action: ActionAsk, reply: Done | CantDo): string => {
+	if (reply.outcome === "done") {
+		const note = hasWords(reply.note) ? ` They wrote: "${reply.note}".` : "";
+		return `Done: ${named(action)}.${note}`;
+	}
+	return [
+		`Can't: ${named(action)}. They wrote: "${reply.reason}".`,
+		`Next: update_ask (askId "${action.id}") with another way, or close_ask.`,
+	].join("\n");
+};
+
 /** What the agent is told when its wait ends because it closed the ask itself. */
 export const YOU_CLOSED_IT = "You closed it.";
 
@@ -261,13 +280,25 @@ const asItStood = (ask: Ask, seq: number): Ask => {
 		if (ask.kind === "review" && replaced.kind === "review") {
 			return { ...ask, version: replaced.version, prompt: replaced.prompt };
 		}
+		if (ask.kind === "action" && replaced.kind === "action") {
+			return { ...ask, version: replaced.version, prompt: replaced.prompt };
+		}
 		throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a ${replaced.kind}'s version.`);
 	}
 	return ask;
 };
 
 /** What the agent may change in the same call as its answer to what the person asked back. */
-const changeable = (ask: Ask): string => (ask.kind === "question" ? "the options" : "the content");
+const changeable = (ask: Ask): string => {
+	switch (ask.kind) {
+		case "question":
+			return "the options";
+		case "review":
+			return "the content";
+		case "action":
+			return "the steps";
+	}
+};
 
 /**
  * What ended the agent's wait at thread entry `seq`, for the agent: the person's reply, or the
@@ -295,6 +326,12 @@ export const describeReply = (asked: Ask, seq: number): string => {
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a verdict on a review.`);
 			}
 			return verdictOn(ask, seq, reply);
+		case "done":
+		case "cant_do":
+			if (ask.kind !== "action") {
+				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a reply on an action.`);
+			}
+			return outcomeOf(ask, reply);
 		case "follow_up":
 			return [
 				`They asked back on ${named(ask)}: ${reply.question}`,

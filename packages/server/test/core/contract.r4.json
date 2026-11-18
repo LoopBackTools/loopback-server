@@ -17,6 +17,7 @@
 		"erase",
 		"fetch",
 		"followTask",
+		"requestAction",
 		"requestReview",
 		"revision",
 		"updateAsk"

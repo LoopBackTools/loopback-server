@@ -1,4 +1,5 @@
 import {
+	type ActionPrompt,
 	type Actor,
 	type AskStatus,
 	type Audience,
@@ -106,6 +107,10 @@ const recordOf = (row: Upgraded): Result.Result<AskRecord, string> =>
 			case "review": {
 				const prompt = yield* read(Contract.ReviewPrompt, row.prompt);
 				return { ...head, kind: "review", prompt: prompt as ReviewPrompt } as const;
+			}
+			case "action": {
+				const prompt = yield* read(Contract.ActionPrompt, row.prompt);
+				return { ...head, kind: "action", prompt: prompt as ActionPrompt } as const;
 			}
 			default:
 				return yield* Result.fail(`it is of the kind "${row.kind}"`);

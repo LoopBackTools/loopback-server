@@ -25,6 +25,7 @@ const opening = <const Kind extends string, Input extends Schema.Top>(kind: Kind
 const OpenRequest = Schema.Union([
 	opening("question", Contract.QuestionInput),
 	opening("review", Contract.ReviewInput),
+	opening("action", Contract.ActionInput),
 ]);
 
 const taking = {

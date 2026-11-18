@@ -1,4 +1,4 @@
-import type { QuestionInput, Reply, ReviewInput } from "@loopbacktools/contract";
+import type { ActionInput, QuestionInput, Reply, ReviewInput } from "@loopbacktools/contract";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, type MockInstance, vi } from "vitest";
 import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
@@ -37,6 +37,8 @@ const tagline: ReviewInput = {
 	content: [{ type: "markdown", text: "Ask anything." }],
 	project: "loopback",
 };
+
+const access: ActionInput = { title: "Grant me access to the repo", project: "loopback" };
 
 /** The space's one open ask, once a call still in flight has opened it. */
 const openedIn = async (caller: Caller): Promise<string> => {
@@ -162,7 +164,7 @@ const asksIn = async (caller: Caller) => {
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
-/** The two calls that open an ask, each with the client `claude-code 2.1.0`, and the kind it opens. */
+/** The calls that open an ask, each with the client `claude-code 2.1.0`, and the kind it opens. */
 const OPENINGS: readonly (readonly [
 	tool: string,
 	open: (caller: Caller, wait: Wait) => Promise<AskOutcome>,
@@ -177,6 +179,11 @@ const OPENINGS: readonly (readonly [
 		"request_review",
 		(caller, wait) => core().requestReview(caller, tagline, "claude-code 2.1.0", wait, undefined),
 		"review",
+	],
+	[
+		"request_action",
+		(caller, wait) => core().requestAction(caller, access, "claude-code 2.1.0", wait, undefined),
+		"action",
 	],
 ];
 

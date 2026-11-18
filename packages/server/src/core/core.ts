@@ -1,4 +1,5 @@
 import type {
+	ActionInput,
 	CloseAskInput,
 	Feed,
 	UploadType,
@@ -131,6 +132,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	requestReview(caller: Caller, input: ReviewInput, client?: string, wait?: Wait, mode?: OpenMode) {
 		return run(this.env, agent.requestReview(caller, input, client, wait, mode));
+	}
+
+	requestAction(caller: Caller, input: ActionInput, client?: string, wait?: Wait, mode?: OpenMode) {
+		return run(this.env, agent.requestAction(caller, input, client, wait, mode));
 	}
 
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait) {

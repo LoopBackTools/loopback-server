@@ -24,7 +24,7 @@ import {
  */
 
 /** The tools that answer with a task when the request declares the extension. */
-const TASK_TOOLS = new Set(["ask_question", "request_review", "update_ask"]);
+const TASK_TOOLS = new Set(["ask_question", "request_review", "request_action", "update_ask"]);
 
 /** The text a tool's result carries, its blocks joined. */
 const textIn = (result: unknown): string => {
@@ -142,6 +142,44 @@ describe("a declaring client", () => {
 		expect(done.result).toMatchObject({ status: "completed" });
 		expect(textIn(done.result?.["result"])).toBe(
 			`Answered: question "${question} As a task?" (${askId}).\nQuestion 1. They wrote: "yes"`,
+		);
+	});
+
+	it("follows a request_action as a task: a can't hands the move back, and new steps bring done", async () => {
+		const title = `Add STRIPE_KEY to the vault ${crypto.randomUUID()}`;
+		const { taskId, askId } = taskOf(
+			await callTool("request_action", {
+				title,
+				steps: "Open the Loopback vault and add an item.",
+				project: "edge-test",
+			}),
+		);
+		expect(taskId).toBe(`request_action:${askId}:0`);
+
+		expect(
+			(await reply(askId, { outcome: "cant_do", version: 1, reason: "no access to that vault" }))
+				.status,
+		).toBe(200);
+		const cant = await rpc("tasks/get", { taskId });
+		expect(cant.result).toMatchObject({ status: "completed" });
+		expect(textIn(cant.result?.["result"])).toBe(
+			[
+				`Can't: action "${title}" (${askId}). They wrote: "no access to that vault".`,
+				`Next: update_ask (askId "${askId}") with another way, or close_ask.`,
+			].join("\n"),
+		);
+
+		const another = taskOf(
+			await callTool("update_ask", { askId, steps: "Use the Personal vault, and share it." }),
+		);
+		expect(another.taskId).toBe(`update_ask:${askId}:2`);
+		expect(
+			(await reply(askId, { outcome: "done", version: 2, note: "item Stripe test" })).status,
+		).toBe(200);
+		const done = await rpc("tasks/get", { taskId: another.taskId });
+		expect(done.result).toMatchObject({ status: "completed" });
+		expect(textIn(done.result?.["result"])).toBe(
+			`Done: action "${title}" (${askId}). They wrote: "item Stripe test".`,
 		);
 	});
 
@@ -332,7 +370,7 @@ describe("the task tools", () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
-		expect(tools).toHaveLength(6);
+		expect(tools).toHaveLength(7);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
 		for (const tool of tasked) expect(tool.outputSchema, tool.name).toBeUndefined();

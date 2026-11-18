@@ -40,13 +40,15 @@ try {
 
 Replies are one of:
 
-| `outcome`           | Fields                                                            | For                |
-| ------------------- | ----------------------------------------------------------------- | ------------------ |
-| `answered`          | `version`, `answers: { question, selected, text? }[]`, `comment?` | questions          |
-| `approved`          | `version`, `comment?`, `notes?`                                   | reviews            |
-| `changes_requested` | `version`, `comment?`, `notes?`, `replies?`: at least one         | reviews            |
-| `follow_up`         | `question` — keeps the ask open                                   | questions, reviews |
-| `dismissed`         |                                                                   | questions, reviews |
+| `outcome`           | Fields                                                            | For                         |
+| ------------------- | ----------------------------------------------------------------- | --------------------------- |
+| `answered`          | `version`, `answers: { question, selected, text? }[]`, `comment?` | questions                   |
+| `approved`          | `version`, `comment?`, `notes?`                                   | reviews                     |
+| `changes_requested` | `version`, `comment?`, `notes?`, `replies?`: at least one         | reviews                     |
+| `done`              | `version`, `note?`                                                | actions                     |
+| `cant_do`           | `version`, `reason` — hands the action back to the agent          | actions                     |
+| `follow_up`         | `question` — keeps the ask open                                   | questions, reviews, actions |
+| `dismissed`         |                                                                   | any ask                     |
 
 A question ask holds one to six questions (`ask.prompt.questions`), answered together: one answer
 for each, naming it by `questionKey(question, index)`, its header or its number from 1, with a
@@ -62,6 +64,12 @@ is matched against. `replies` are `{ note, text?, resolved? }` on notes already 
 note stands is folded from the thread by `foldNotes(ask.thread)`: with the agent, with the person,
 or done, and `verdictProblem` says why a verdict would be refused before it is sent. A request for
 changes hands the move to the agent; an approval closes the review.
+
+An action is something only the person can do, outside the inbox: `ask.prompt.title` says what, as
+an instruction, and `ask.prompt.steps`, when given, how. `done` closes it, with a `note` if they
+have something to tell the agent. `cant_do` says why they can't, and hands the move to the agent,
+which gives another way as the action's next version, or closes it. Both name the version they are
+on, as an answer does.
 
 Briefings are gone. One a server kept from before revision 4 reads as a closed review: its points
 listed in one markdown block, and each reply on a point a note quoting the point's title.
@@ -87,6 +95,7 @@ const titleOf = (ask: Ask) => {
 		case "question":
 			return ask.prompt.questions[0]?.header ?? ask.prompt.questions[0]?.question;
 		case "review":
+		case "action":
 			return ask.prompt.title;
 		case "unknown":
 			return "Reload to see this ask";

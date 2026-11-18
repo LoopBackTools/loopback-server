@@ -127,10 +127,11 @@ const repeats = Effect.fnUntraced(function* (
  * On the agent's own move, it must answer what it owes, and it hands the move back to the person: the
  * agent waits for their reply to it. After they asked something back it answers in `message`; after
  * they asked for changes it moves on every note with it, done or with a reply (`movesProblem`), and
- * a change to the content is the review's next round. On the person's move it changes the ask, or
- * moves on notes the person has, and leaves the move theirs, and their reply goes to the call already
- * waiting for it. A change to what the ask shows makes its next version, and the thread keeps the
- * version it replaced, so a reply to it is refused and can still be read.
+ * a change to the content is the review's next round; after they said they can't do an action, it
+ * gives another way, in new steps or a new title, or in `message`. On the person's move it changes
+ * the ask, or moves on notes the person has, and leaves the move theirs, and their reply goes to the
+ * call already waiting for it. A change to what the ask shows makes its next version, and the thread
+ * keeps the version it replaced, so a reply to it is refused and can still be read.
  *
  * A move that repeats the agent's latest, before any reply to it reached the agent, is a retry: it
  * changes nothing, and rejoins that move, so the call takes the reply to it, whether the person has
@@ -154,12 +155,18 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 			const blocking = blockingAfter(found.blocking, input);
 			const changed = !equivalent(shown.prompt, found.prompt);
 			// On their own move the agent owes what the person's last reply asked of it: an answer to
-			// what they asked back, or a move on every note they wrote.
+			// what they asked back, a move on every note they wrote, or another way to do an action
+			// they can't: new steps or a new title, as its next version, or a message.
 			const theirsNext = found.status === "awaiting_agent";
 			const asked = thread.findLast((row) => row.entry.author === "human")?.entry;
-			const askedBack = asked?.author === "human" && asked.reply.outcome === "follow_up";
-			if (theirsNext && askedBack && message === undefined) {
+			const owed = asked?.author === "human" ? asked.reply.outcome : undefined;
+			if (theirsNext && owed === "follow_up" && message === undefined) {
 				return yield* new ContentInvalid({ reason: "Answer what they asked in message." });
+			}
+			if (theirsNext && owed === "cant_do" && !changed && message === undefined) {
+				return yield* new ContentInvalid({
+					reason: "Give them another way: new steps or a new title, or say it in message.",
+				});
 			}
 			if (found.kind === "review") {
 				const tree = foldNotes(thread.map((row) => row.entry));

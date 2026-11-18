@@ -1,4 +1,5 @@
 import type {
+	ActionInput,
 	Actor,
 	Ask,
 	AskKind,
@@ -64,8 +65,8 @@ export interface Wait {
 	 */
 	readonly progress: (step: number) => Promise<void>;
 	/**
-	 * Names the ask, once, as soon as `askQuestion` or `requestReview` has opened it or rejoined it for
-	 * a retried call, and before the wait begins: the same `AskNamed` the call answers with. A
+	 * Names the ask, once, as soon as `askQuestion`, `requestReview` or `requestAction` has opened it
+	 * or rejoined it for a retried call, and before the wait begins: the same `AskNamed` the call answers with. A
 	 * blocking call answers only once the person replies or its wait runs out, and a client that
 	 * leaves first may end the request before then, so this is how an edge, or a meter wrapping its
 	 * core, learns at once which ask was opened. A call given no wait answers at once, naming the
@@ -296,10 +297,11 @@ export interface IssuedUpload {
  * without one starts a task. Every message is the wording agents are given, the same through every
  * edge.
  *
- * The two that open an ask take a `mode`: `undefined` or `"open"` opens. With `"continue"`, for a
+ * The three that open an ask take a `mode`: `undefined` or `"open"` opens. With `"continue"`, for a
  * caller its edge has refused new asks, a call only carries on what is started: it rejoins its ask,
- * and otherwise answers `not_opened`. A review's next round is no new ask: it is `updateAsk`. A core
- * older than the mode ignores it, as it ignores any argument past its own, and opens the ask.
+ * and otherwise answers `not_opened`. A review's next round is no new ask: it is `updateAsk`, and so
+ * is another way to do an action. A core older than the mode ignores it, as it ignores any argument
+ * past its own, and opens the ask.
  *
  * Their `client`, `wait` and `mode` are required in position, each `undefined` when there is none,
  * so a caller, or a wrapper such as a deployment's meter, passes every one on or doesn't compile. A
@@ -316,6 +318,14 @@ export interface AgentOperations {
 	requestReview(
 		caller: Caller,
 		input: ReviewInput,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode: OpenMode | undefined,
+	): Promise<AskOutcome>;
+	/** Asks the person to do something outside the inbox, answered done or can't. */
+	requestAction(
+		caller: Caller,
+		input: ActionInput,
 		client: string | undefined,
 		wait: Wait | undefined,
 		mode: OpenMode | undefined,

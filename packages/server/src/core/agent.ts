@@ -1,4 +1,5 @@
 import type {
+	ActionInput,
 	Ask,
 	CloseAskInput,
 	UploadType,
@@ -363,6 +364,26 @@ export const requestReview = (
 		(space) =>
 			space.open({
 				kind: "review",
+				input,
+				...raisedBy(caller, client),
+				...(mode === undefined ? {} : { mode }),
+			}),
+		wait,
+	);
+
+export const requestAction = (
+	caller: Caller,
+	input: ActionInput,
+	client: string | undefined,
+	wait: Wait | undefined,
+	mode?: OpenMode,
+) =>
+	opening(
+		"request_action",
+		caller,
+		(space) =>
+			space.open({
+				kind: "action",
 				input,
 				...raisedBy(caller, client),
 				...(mode === undefined ? {} : { mode }),

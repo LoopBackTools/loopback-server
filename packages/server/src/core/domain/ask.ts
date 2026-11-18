@@ -1,4 +1,6 @@
 import {
+	type ActionInput,
+	type ActionPrompt,
 	type Actor,
 	type Ask,
 	type AskKind,
@@ -28,6 +30,7 @@ export type AskRecord = AskHead &
 	(
 		| { readonly kind: "question"; readonly prompt: QuestionPrompt }
 		| { readonly kind: "review"; readonly prompt: ReviewPrompt }
+		| { readonly kind: "action"; readonly prompt: ActionPrompt }
 	);
 
 interface AskHead {
@@ -75,7 +78,8 @@ export const REATTACH_WINDOW_MS = 60 * 60 * 1000;
  * Whether a call that opens an ask may open a new one. `"open"`, as a call without a mode is: it
  * opens one, or rejoins the ask a retried call opened. `"continue"`: it only carries on what is
  * already started, and rejoins the ask a retried call opened, as any call does. Any other call opens
- * nothing and writes nothing. A review's next round is no new ask: it is `update_ask` on the review.
+ * nothing and writes nothing. A review's next round is no new ask: it is `update_ask` on the review,
+ * and so is another way to do an action the person can't.
  */
 export type OpenMode = "open" | "continue";
 
@@ -164,10 +168,17 @@ export const reviewPrompt = (
 	...(input.summary === undefined ? {} : { summary: input.summary }),
 });
 
+/** An action as it opens, or as a move changes it: what to do, and how, when it says. */
+export const actionPrompt = (input: Pick<ActionInput, "title" | "steps">): ActionPrompt => ({
+	title: input.title,
+	...(input.steps === undefined ? {} : { steps: input.steps }),
+});
+
 /** What an ask shows, by its kind: what a move on it may change. */
 export type Shown =
 	| { readonly kind: "question"; readonly prompt: QuestionPrompt }
-	| { readonly kind: "review"; readonly prompt: ReviewPrompt };
+	| { readonly kind: "review"; readonly prompt: ReviewPrompt }
+	| { readonly kind: "action"; readonly prompt: ActionPrompt };
 
 /**
  * The kinds of ask each field of a move is for. Every field but the ask's id and the message is
@@ -176,14 +187,18 @@ export type Shown =
 const FIELD_KINDS = {
 	questions: ["question"],
 	context: ["question"],
-	title: ["review"],
+	title: ["review", "action"],
 	summary: ["review"],
 	content: ["review"],
-	blocking: ["question", "review"],
+	steps: ["action"],
+	blocking: ["question", "review", "action"],
 	notes: ["review"],
 } as const satisfies Readonly<
 	Record<Exclude<keyof UpdateAskInput, "askId" | "message">, readonly AskKind[]>
 >;
+
+/** A kind of ask with its article, as a refusal names it: "a question", "an action". */
+const aKind = (kind: AskKind): string => `${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}`;
 
 /** Kinds of ask named in the plural, as a refusal lists them: "questions and reviews". */
 const kindsNamed = (kinds: readonly AskKind[]): string => {
@@ -200,7 +215,7 @@ export const fieldsProblem = (kind: AskKind, input: UpdateAskInput): string | un
 		readonly AskKind[],
 	][]) {
 		if (input[field] !== undefined && !kinds.includes(kind)) {
-			return `"${field}" is for ${kindsNamed(kinds)}, and this ask is a ${kind}.`;
+			return `"${field}" is for ${kindsNamed(kinds)}, and this ask is ${aKind(kind)}.`;
 		}
 	}
 	return undefined;
@@ -240,6 +255,16 @@ export const shownAfter = (
 				}),
 			});
 		}
+		case "action": {
+			const steps = input.steps ?? shown.prompt.steps;
+			return Effect.succeed({
+				kind: "action",
+				prompt: actionPrompt({
+					title: input.title ?? shown.prompt.title,
+					...(steps === undefined ? {} : { steps }),
+				}),
+			});
+		}
 	}
 };
 
@@ -252,8 +277,12 @@ export const withShown = (record: AskRecord, shown: Shown): AskRecord => {
 	if (record.kind === "question" && shown.kind === "question") {
 		return { ...record, prompt: shown.prompt };
 	}
-	if (record.kind === "review" && shown.kind === "review")
+	if (record.kind === "review" && shown.kind === "review") {
 		return { ...record, prompt: shown.prompt };
+	}
+	if (record.kind === "action" && shown.kind === "action") {
+		return { ...record, prompt: shown.prompt };
+	}
 	return record;
 };
 
@@ -264,6 +293,8 @@ export const replacedOf = (shown: Shown, version: number): Revised => {
 			return { kind: "question", version, prompt: shown.prompt };
 		case "review":
 			return { kind: "review", version, prompt: shown.prompt };
+		case "action":
+			return { kind: "action", version, prompt: shown.prompt };
 	}
 };
 
@@ -344,15 +375,19 @@ export const toAsk = (
 			return { kind: "question", prompt: record.prompt, ...common };
 		case "review":
 			return { kind: "review", prompt: record.prompt, ...common };
+		case "action":
+			return { kind: "action", prompt: record.prompt, ...common };
 	}
 };
 
 /**
- * Where an ask stands once a reply lands: open for the agent after a follow-up or a request for
- * changes, closed otherwise.
+ * Where an ask stands once a reply lands: open for the agent after a follow-up, a request for
+ * changes or a can't, closed otherwise.
  */
 export const statusAfter = (reply: Reply): AskStatus =>
-	reply.outcome === "follow_up" || reply.outcome === "changes_requested"
+	reply.outcome === "follow_up" ||
+	reply.outcome === "changes_requested" ||
+	reply.outcome === "cant_do"
 		? "awaiting_agent"
 		: "closed";
 
@@ -397,10 +432,10 @@ const answersProblem = (
 
 /**
  * Whether a person may make this reply now. The rules the contract cannot state as a schema:
- * whose turn it is, which outcomes fit which kind, that an answer or a verdict is to the version the
- * ask is at, that answers fit every question, and that a verdict's notes fit what that version shows
- * and its replies the notes the review has. Any ask may be dismissed even while the agent owes a
- * move, so one whose agent has gone never stays open for good.
+ * whose turn it is, which outcomes fit which kind, that an answer, a verdict, a done or a can't is to
+ * the version the ask is at, that answers fit every question, that a verdict's notes fit what that
+ * version shows and its replies the notes the review has, and that a can't says why. Any ask may be
+ * dismissed even while the agent owes a move, so one whose agent has gone never stays open for good.
  */
 export const checkReply = (
 	record: AskRecord,
@@ -420,7 +455,7 @@ export const checkReply = (
 		case "changes_requested": {
 			if (record.kind !== "review") {
 				return invalid(
-					`"${reply.outcome}" is a reply to a review, and this ask is a ${record.kind}.`,
+					`"${reply.outcome}" is a reply to a review, and this ask is ${aKind(record.kind)}.`,
 				);
 			}
 			if (reply.version !== record.version) {
@@ -432,13 +467,29 @@ export const checkReply = (
 		}
 		case "answered": {
 			if (record.kind !== "question") {
-				return invalid(`"answered" is a reply to a question, and this ask is a ${record.kind}.`);
+				return invalid(
+					`"answered" is a reply to a question, and this ask is ${aKind(record.kind)}.`,
+				);
 			}
 			if (reply.version !== record.version) {
 				return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
 			}
 			const problem = answersProblem(record.prompt.questions, reply.answers);
 			return problem === undefined ? Effect.void : invalid(problem);
+		}
+		case "done":
+		case "cant_do": {
+			if (record.kind !== "action") {
+				return invalid(
+					`"${reply.outcome}" is a reply to an action, and this ask is ${aKind(record.kind)}.`,
+				);
+			}
+			if (reply.version !== record.version) {
+				return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
+			}
+			return reply.outcome === "cant_do" && !hasWords(reply.reason)
+				? invalid("Say why they can't.")
+				: Effect.void;
 		}
 	}
 };
