@@ -3,7 +3,16 @@ import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
-import { Ask, AskPage, REVISION, REVISIONS, ServerEvent, Snapshot } from "../src/schema.ts";
+import {
+	AgentEntry,
+	Ask,
+	AskPage,
+	Revised,
+	REVISION,
+	REVISIONS,
+	ServerEvent,
+	Snapshot,
+} from "../src/schema.ts";
 import { upgradeAsk, upgradeReply } from "../src/upgrades.ts";
 
 /**
@@ -132,6 +141,35 @@ const review = {
 	plan: false,
 	prompt: { title: "Copy", content: [{ type: "markdown", text: "Hello." }] },
 };
+
+describe("what an agent's move replaced", () => {
+	/** An ask of each kind as it stood at `version`. */
+	const replaced = (version: number) => [
+		{
+			kind: "question",
+			version,
+			prompt: { questions: [{ question: "Ship it?" }] },
+		},
+		{
+			kind: "review",
+			version,
+			prompt: { title: "Copy", content: [{ type: "markdown", text: "Hello." }] },
+		},
+		{ kind: "action", version, prompt: { title: "Add STRIPE_KEY" } },
+		{ kind: "update", version, prompt: { title: "Deployed" } },
+	];
+
+	it("names a version of at least 1, as an ask's version is, and refuses 0 of every kind", () => {
+		for (const stood of replaced(1)) {
+			expect(Schema.decodeUnknownSync(Revised)(stood), stood.kind).toEqual(stood);
+		}
+		for (const stood of replaced(0)) {
+			expect(() => Schema.decodeUnknownSync(Revised)(stood), stood.kind).toThrow();
+			const move = { author: "agent", replaced: stood, at: "2026-10-30T09:02:00.000Z" };
+			expect(() => Schema.decodeUnknownSync(AgentEntry)(move), stood.kind).toThrow();
+		}
+	});
+});
 
 describe("revision 4's examples", () => {
 	/** Every id an ask or an upload is named by, anywhere in `value`: an ask's, `askId`, `uploadId`. */

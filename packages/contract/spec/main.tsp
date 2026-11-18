@@ -857,7 +857,7 @@ model HumanEntry {
 @added(Revisions.r4)
 model RevisedQuestion {
 	kind: "question";
-	version: int32;
+	@minValue(1) version: int32;
 	prompt: QuestionPrompt;
 }
 
@@ -865,7 +865,7 @@ model RevisedQuestion {
 @added(Revisions.r4)
 model RevisedReview {
 	kind: "review";
-	version: int32;
+	@minValue(1) version: int32;
 	prompt: ReviewPrompt;
 }
 
@@ -873,7 +873,7 @@ model RevisedReview {
 @added(Revisions.r4)
 model RevisedAction {
 	kind: "action";
-	version: int32;
+	@minValue(1) version: int32;
 	prompt: ActionPrompt;
 }
 
@@ -881,7 +881,7 @@ model RevisedAction {
 @added(Revisions.r4)
 model RevisedUpdate {
 	kind: "update";
-	version: int32;
+	@minValue(1) version: int32;
 	prompt: UpdatePrompt;
 }
 

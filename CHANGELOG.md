@@ -149,8 +149,9 @@ at revision 4 only. Started here:
   answers at once, in one line: their reply still reaches the task or call waiting on the ask. A change
   to what an ask shows makes its next version; the move's thread entry keeps the version it
   replaced, in `replaced`, so an answer to it is refused with 409 `ask.changed` and can still be
-  read. A field for another kind of ask is refused, naming the kinds it is for, and so is a move
-  that changes nothing and says nothing. A retried move rejoins the move it repeats.
+  read; that version is at least 1, as an ask's is, in each kind of `Revised`. A field for another
+  kind of ask is refused, naming the kinds it is for, and so is a move that changes nothing and says
+  nothing. A retried move rejoins the move it repeats.
 - `close_ask` (`PUT /api/v1/agent/closes`, `{ askId, reason }`) closes an ask the agent opened, with
   the reason in its thread as `closed`. A task or call following the ask completes with "You closed
   it.", and `AgentReply.reply` is `null`.
