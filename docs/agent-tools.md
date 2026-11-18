@@ -7,10 +7,10 @@ nothing has launched, so the tools are reshaped rather than grown.
 
 Loopback's tools work, but agents misuse them and people find the replies hard to work with:
 
-- **Briefings don't work.** `send_briefing` proved unusable in practice. Resolved points stay on screen, every
-  point's replies pile up, and there is no comment on the whole. The thread grows instead of shrinking.
-  Agents reach for it to report rather than to ask. Part of that is ours: the plugin's session-start hook
-  tells agents to use it whenever they are asked to explain something.
+- **Briefings don't work.** `send_briefing` proved unusable in practice. Resolved points stay on screen,
+  every point's replies pile up, and there is no comment on the whole. The thread grows instead of
+  shrinking. Agents reach for it to report rather than to ask. Part of that is ours: the plugin's
+  session-start hook tells agents to use it whenever they are asked to explain something.
 - **Asks can't change.** An agent can't fix an ask's options once it has sent it, and can't close an ask
   that's settled or stale.
 - **One question per ask.** Three decisions are three asks and three separate Sends.
@@ -132,9 +132,13 @@ These go: `send_briefing`, `answer_briefing`, `answer_follow_up` (folded into `u
 `create_image_upload` (renamed `create_upload`). `request_review` loses `revises`: a revision is now the
 next round of the same review.
 
-`ask_question`, `request_review` and `request_action` run as background tasks for clients that declare the
-Tasks extension. So does `update_ask` when its move hands the turn back to the person. Every other tool
-answers at once.
+`ask_question`, `request_review` and `request_action` run as background tasks for clients that declare
+the Tasks extension. So does `update_ask` when its move hands the turn back to the person. Every other
+tool answers at once. A caller refused new asks (hosted's "new asks" wall) is answered inline by every
+tool, `update_ask` included, and never with a task, whatever its client declares: a task would open
+its ask before the call could learn it may only continue what is started. A call that would open a new
+ask is answered with the refusal (a hook's call, with no decision); one that rejoins its ask, and every
+other move, is served as for any caller, a blocking call bringing the reply as it would have.
 
 ### Descriptions
 
@@ -217,8 +221,8 @@ Choice
   image?        string: an uploadId from create_upload, for a picture choice
 ```
 
-`questions`, `header`, `options`, `label`, `description` and `multiSelect` are AskUserQuestion's names, so
-the plugin can say "ask with the same questions".
+`questions`, `header`, `options`, `label`, `description` and `multiSelect` are AskUserQuestion's names,
+so the plugin can say "ask with the same questions".
 
 ### `request_review`
 
@@ -341,8 +345,8 @@ for any design tool:
    and its position (`worldX` and `worldY` less the artboard's) and size.
 3. Send an image block with the artboard's width and height and those regions.
 
-A note on the CTA comes back as `n3 on "Pricing card › CTA" (3F:12): too orange`, and the agent edits node
-`3F:12` in Paper. A clip of a prototype goes up as a video block from Paper's `mp4` export.
+A note on the CTA comes back as `n3 on "Pricing card › CTA" (3F:12): too orange`, and the agent edits
+node `3F:12` in Paper. A clip of a prototype goes up as a video block from Paper's `mp4` export.
 
 **Diagrams** are stored as source, and the inbox draws them. A note on a node names the node's id in the
 source (Mermaid's node id, or dot's node name).
@@ -367,8 +371,9 @@ and actions go round more than once.
 | any      | dismiss                                                     | closed, whoever's move it was               |
 
 The replies that settle an ask are **final answers**: answering, approving, requesting changes, done,
-can't, read, and dismissing. Asking something back is not. Under the audience design (below), only someone
-the asker let decide may give a final answer on a shared ask, and anyone it's shared with may ask back.
+can't, read, and dismissing. Asking something back is not. Under the audience design (below), only
+someone the asker let decide may give a final answer on a shared ask, and anyone it's shared with may
+ask back.
 
 The agent's moves:
 
@@ -451,9 +456,11 @@ The MCP result of every tool is one block of plain text, written for the agent. 
 `{ askId, reply, message }` as a tool's JSON text. A refusal is its message alone, as a tool error
 (`isError: true`), and `open_inbox` answers the address as one line. The HTTP routes keep JSON, with
 the structured reply beside the same text, for clients that parse, and a refusal's `Problem`. In the
-contract, the agent operations answer `text/plain` to MCP, refusals included. How to declare one operation that answers JSON over HTTP and text as a tool is the
-builder's to settle with the two emitters (`typespec-http-mcp` already answers a `text/plain` string body
-as the text itself).
+contract, each agent operation answers a union of two responses: its JSON over HTTP (`AgentReply`,
+`AgentSearch`, `AgentRead`, `InboxLink` or the upload ticket), and `AgentText`, a `text/plain` body, to
+MCP. Each refusal is likewise `Problem` or `RefusalText<status>`. One handler serves both, answering by
+the surface the call came through, and `typespec-http-mcp` answers a `text/plain` body as the tool's
+text, a status of 400 or more as a tool error.
 
 The shape, every time:
 
@@ -524,8 +531,9 @@ Anchors render as the agent would cite them:
 ### Ids are short
 
 Ask ids are 8 characters of lowercase base32 (40 random bits), unique within the store that holds them,
-and new asks get them. Upload ids get the same. Every reply and every move repeats an id, and a UUID is 36 characters. Note
-ids are `n1`, `n2`, …, and questions are named by their `header`, or by their number when they have none.
+and new asks get them. Upload ids get the same. Every reply and every move repeats an id, and a UUID is
+36 characters. Note ids are `n1`, `n2`, …, and questions are named by their `header`, or by their number
+when they have none.
 
 ### Caching rules, and the tests that hold them
 
@@ -658,8 +666,8 @@ text. The person's decision reaches the agent only through the hook's call, so a
 their move answers "Still their move: call ExitPlanMode again for their decision." for a plan, and
 "…make the same tool call again…" for a permission, not "make it again with its original arguments".
 
-**How long they wait.** Both are blocking tools, and never answer with a task. A wait ends at the first of
-these:
+**How long they wait.** Both are blocking tools, and never answer with a task. A wait ends at the first
+of these:
 
 - the caller's budget runs out (10 minutes on Free);
 - the caller's credential expires (a hosted agent token lives 5 minutes);
@@ -767,12 +775,14 @@ These operations are for people, not agents. The UI session builds on them.
 - **Snooze:** `POST /asks/{id}/snooze { until }`, and `DELETE` to wake it. The inbox hides the ask until
   then, and the agent still waits.
 - **Archive:** `POST /asks/{id}/archive`, and `DELETE` to unarchive. Only a closed ask can be archived.
-  It drops out of the snapshot's recent list, and stays in history and search.
+  It drops out of the inbox's closed list, the snapshot's recent and every page after, and stays in
+  search.
 - **Snooze and archive belong to the person, not the ask.** On a shared ask, one person snoozing it
   mustn't hide it from another. They live in a table keyed by person and ask, and the ask is read with
   the reader's own `snoozedUntil` and `archivedAt`.
-- **Search:** `GET /asks` takes `query`, `project` and `open`, beside `before` and `limit`. It is the
-  same operation as `search_asks`.
+- **Search:** `GET /asks` takes `query`, `project` and `open`, beside `before` and `limit`. With a
+  `query` or a `project` it is the same operation as `search_asks`, of the caller's own store; without
+  either it pages through the inbox's lists.
 - **Priority** isn't stored. The inbox sorts by `blocking` and age. Every ask carries `blocking` when
   the agent gave it.
 - The client SDK (`packages/client`) gains all of these, and decodes the new kinds, replies and blocks.
@@ -789,20 +799,20 @@ and upgraded:
   reply on a point becomes a note quoting the point's title. Briefings open at the deploy close.
 
 New: the columns `version`, `blocking` and `hook` on asks (`plan` for plan mode's review,
-`permission` for a permission prompt; a review reads `plan: true` from it), a table of each person's snooze and archive,
-and the FTS5 table. Migrations only add.
+`permission` for a permission prompt; a review reads `plan: true` from it), a table of each person's
+snooze and archive, and the FTS5 table. Migrations only add.
 
 ## Fitting the audience design
 
 Another design, "audience", gives each person their own store for their agents' asks, and shares asks
-with groups through pointers in the workspace's store. It also lands in revision 4. This design is built
-first, on today's store, and is shaped so audience can move it afterwards:
+with groups through pointers in the workspace's store. It also lands in revision 4. This design was built
+first, on the store before audience's, and now sits on audience's stores:
 
-- **Search** sits beside the asks, so it moves into each person's store with them. An agent searches its
-  own person's asks. The inbox's search across shared asks goes through the workspace's store, as
-  audience's reads do.
-- **Snooze and archive** belong to the person (above). Reading an update is a final answer, so it closes
-  the update for everyone, as answering a question does.
+- **Search** sits beside the asks, in each person's store with them. An agent searches its own person's
+  asks, and the inbox's search the caller's own store. A search of the asks shared with you is still to
+  be decided.
+- **Snooze and archive** belong to the person (above), kept in the store that holds the ask. Reading an
+  update is a final answer, so it closes the update for everyone, as answering a question does.
 - **Final answers** are listed in "Threads, turns and rounds", for audience's `permissionsOf`.
 - **Ids** are unique within the store that holds the ask, which is all a pointer needs, since it names
   the owner.
@@ -816,8 +826,8 @@ Neither is deployed here. When they are:
 - **The weekly count** covers every ask opened, updates, actions and the hooks' asks included: they all
   cost the same to keep and show.
 - **The "new asks" wall** refuses `request_action`, `send_update`, `review_plan`'s first round and
-  `ask_permission`. It lets through `update_ask`, `close_ask`, the search and read tools, and later rounds
-  of a plan. A refused `ask_permission` gives no decision, so Claude Code's own prompt shows.
+  `ask_permission`. It lets through `update_ask`, `close_ask`, the search and read tools, and later
+  rounds of a plan. A refused `ask_permission` gives no decision, so Claude Code's own prompt shows.
 - **The self-hosted repo** (`loopback`) vendors the new server and carries the plugin's hooks.
 
 ## Docs
@@ -829,7 +839,6 @@ Neither is deployed here. When they are:
 
 ## Left to the builder
 
-- How the two emitters declare text to MCP and JSON over HTTP for one operation.
 - How the fold is shared between briefing points and notes while briefings are being upgraded away.
 - The FTS5 tokenizer: `porter unicode61` unless tests show otherwise.
 - The order of work. The hook spike comes before the hook tools are built. The contract comes first; then
