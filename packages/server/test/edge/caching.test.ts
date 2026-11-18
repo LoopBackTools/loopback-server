@@ -26,8 +26,8 @@ import {
  */
 
 /**
- * The most the serialised `tools/list` may weigh, in bytes: what it weighed when this was last set,
- * 23,218 bytes with the hooks' two tools, and a tenth more, rounded up to a kilobyte of 1,000 bytes.
+ * The most the serialised `tools/list` may weigh, in bytes: what it weighs, 23,213 bytes with the
+ * hooks' two tools, and a tenth more, rounded up to a kilobyte of 1,000 bytes.
  * A paragraph of 2.8 KB more fails it. Raising it is a reviewed change.
  */
 const TOOLS_BUDGET_BYTES = 26_000;

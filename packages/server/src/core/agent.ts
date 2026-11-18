@@ -635,7 +635,7 @@ export const searchAsks = (caller: Caller, input: AskSearch & { readonly limit?:
 		return found;
 	});
 
-/** One ask in the caller's space, in full: what it shows, its thread, its open notes, whose move. */
+/** One ask in the caller's space, in full: what it shows, its thread, its notes, whose move. */
 export const readAsk = (caller: Caller, input: { readonly askId: string }) =>
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);

@@ -178,8 +178,8 @@ to the rules in "What the agent sees".
 - **`search_asks`**: Look up what the person has already said: their decisions, approvals and notes,
   and the asks still open. Use it before asking something they may have answered, and to pick work
   back up after your context was compacted. One line per ask.
-- **`read_ask`**: Read one ask in full: what was asked, every turn since, its open notes, and whose
-  move it is.
+- **`read_ask`**: Read one ask in full: what was asked, every turn since, its notes, and whose move
+  it is.
 - **`create_upload`**: Get a one-time URL to upload an image or a video to show in an ask: a
   screenshot, a design export, a screen recording. It answers with the command that uploads the
   file, and the uploadId to put in an image or video block.

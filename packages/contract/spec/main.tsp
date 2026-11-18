@@ -1700,7 +1700,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "What read_ask answers is AgentRead as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What read_ask answers is AgentRead as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Read one ask in full")
-	@doc("Read one ask in full: what was asked, every turn since, its open notes, and whose move it is.")
+	@doc("Read one ask in full: what was asked, every turn since, its notes, and whose move it is.")
 	@operationId("read_ask")
 	@route("/asks/{askId}")
 	@get

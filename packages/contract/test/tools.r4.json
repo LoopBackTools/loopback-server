@@ -203,7 +203,7 @@
 		{
 			"name": "read_ask",
 			"title": "Read one ask in full",
-			"description": "Read one ask in full: what was asked, every turn since, its open notes, and whose move it is.",
+			"description": "Read one ask in full: what was asked, every turn since, its notes, and whose move it is.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {

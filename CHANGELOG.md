@@ -432,8 +432,9 @@ at revision 4 only. Started here:
   in `owed_backfills`, and the space writes it once every migration has run, reading the asks as the
   current code does. Inside the migration it read them through a store selecting columns a later
   migration adds, which a space from before them hasn't got.
-- The tool list weighs 23,218 bytes with the hooks' two tools, its field descriptions saying an
-  image's regions need its width and height, and its budget stays 26,000.
+- The tool list weighs 23,213 bytes with the hooks' two tools, its field descriptions saying an
+  image's regions need its width and height, and `read_ask`'s description saying it reads an ask's
+  notes, not only its open ones, which a closed review shows in full. Its budget stays 26,000.
 
 ### The shared edge
 
