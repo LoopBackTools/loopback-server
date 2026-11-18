@@ -433,10 +433,14 @@ const handedBack = (record: AskRecord, thread: readonly EntryRecord[], index: nu
 };
 
 /**
- * The move a retried `update_ask` repeats, if it repeats one: the agent's latest move, which this
- * one would have made, the ask as it stood before it changed by these fields into the ask as it
- * stands, and nothing the person sent since has reached the agent. Once a reply after the move has
- * reached it, the agent has seen past the move, so the same move again is a new one.
+ * The move a retried `update_ask` repeats, if it repeats one: one of the agent's moves since the last
+ * reply of the person's that reached it, which this one would have made. It said the same, and the
+ * ask as it stood before it, changed by these fields, is the ask as it stood right after it: the
+ * version the next move replaced, or the ask as it stands for the latest move. What blocks the agent
+ * isn't kept per move, so only the latest move is held to it. The latest such move is the one
+ * rejoined, so the call takes the reply to it, even after the agent changed the ask on the person's
+ * move since. Once a reply after a move has reached the agent, it has seen past the move, so the same
+ * move again is a new one, and a close of the agent's own ends every move before it.
  */
 const repeats = Effect.fnUntraced(function* (
 	record: AskRecord,
@@ -444,21 +448,38 @@ const repeats = Effect.fnUntraced(function* (
 	input: UpdateAskInput,
 ) {
 	// A briefing's moves are answer_briefing's, whatever words they hold.
-	if (record.kind === "briefing") return undefined;
-	const index = thread.findLastIndex((row) => row.entry.author === "agent");
-	const row = thread[index];
-	const move = row?.entry;
-	if (row === undefined || move?.author !== "agent" || move.closed !== undefined) return undefined;
-	if (!thread.slice(index + 1).every((later) => later.deliveredAt === null)) return undefined;
-	if (said(input) !== move.message || fieldsProblem(record.kind, input) !== undefined) {
+	if (record.kind === "briefing" || fieldsProblem(record.kind, input) !== undefined) {
 		return undefined;
 	}
-	if (blockingAfter(record.blocking, input) !== record.blocking) return undefined;
-	// What the ask showed before the move: the version it replaced, or else what it shows still.
-	const before: Shown = move.replaced ?? record;
-	const after = yield* Effect.option(shownAfter(before, input));
-	if (Option.isNone(after) || !equivalent(after.value.prompt, record.prompt)) return undefined;
-	return { turn: row.seq, handsBack: handedBack(record, thread, index) };
+	const message = said(input);
+	// What the ask showed right after the move looked at: as it stands, for the latest.
+	let after: Shown = record;
+	let latest = true;
+	for (let index = thread.length - 1; index >= 0; index--) {
+		const row = thread[index];
+		if (row === undefined) continue;
+		const { entry } = row;
+		if (entry.author === "human") {
+			if (row.deliveredAt !== null) return undefined;
+			continue;
+		}
+		if (entry.closed !== undefined) return undefined;
+		// What the ask showed before the move: the version it replaced, or else what it showed after.
+		const before: Shown = entry.replaced ?? after;
+		const made = yield* Effect.option(shownAfter(before, input));
+		const blocks = !latest || blockingAfter(record.blocking, input) === record.blocking;
+		if (
+			entry.message === message &&
+			blocks &&
+			Option.isSome(made) &&
+			equivalent(made.value.prompt, after.prompt)
+		) {
+			return { turn: row.seq, handsBack: handedBack(record, thread, index) };
+		}
+		after = before;
+		latest = false;
+	}
+	return undefined;
 });
 
 /**

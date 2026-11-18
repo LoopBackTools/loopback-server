@@ -6,6 +6,7 @@ import type {
 	QuestionInput,
 	Reply,
 	ReviewInput,
+	UpdateAskInput,
 } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
@@ -343,6 +344,59 @@ describe("a retried update_ask", () => {
 		const ask = await read(caller, askId);
 		expect(ask.version).toBe(2);
 		expect(ask.thread).toHaveLength(1);
+	});
+
+	it("rejoins a hand back the agent retries after changing the ask since, never undoing that change", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await started(
+			core().requestReview(caller, tagline, undefined, undefined, undefined),
+		);
+		const { askId } = opened;
+		await reply(caller, askId, { outcome: "follow_up", question: "Is it short enough?" });
+		const handBack = {
+			askId,
+			message: "Shorter now.",
+			content: [{ type: "markdown", text: "Ask." }],
+		} satisfies UpdateAskInput;
+		// A blocking call hands the move back, as version 2, and its wait runs out.
+		expect(await core().updateAsk(caller, handBack, waiting(300))).toMatchObject({
+			outcome: "waiting",
+			message: expect.stringContaining("Next: update_ask again with the same arguments"),
+		});
+		// On the person's move, the agent changes the content again: version 3.
+		const latest = [{ type: "markdown", text: "Ask anything." }] as const;
+		await core().updateAsk(caller, { askId, content: [...latest] });
+		// It calls again with the same arguments, as it was told to, and rejoins its hand back.
+		expect(await core().updateAsk(caller, handBack)).toMatchObject({
+			outcome: "started",
+			taskId: `${askId}:2`,
+			turn: 2,
+		});
+		const ask = await read(caller, askId);
+		expect(ask).toMatchObject({ version: 3, prompt: { content: latest } });
+		expect(ask.thread.map((entry) => (entry.author === "agent" ? entry.message : "human"))).toEqual(
+			["human", "Shorter now.", undefined],
+		);
+		await reply(caller, askId, { outcome: "approved" });
+		expect(await core().followTask(caller, `${askId}:2`)).toMatchObject({
+			status: "completed",
+			reply: { outcome: "approved" },
+		});
+	});
+
+	it("rejoins a hand back whose fields a later move left alone, without saying it twice", async () => {
+		const { caller, askId } = await asked();
+		await reply(caller, askId, { outcome: "follow_up", question: "Why?" });
+		const handBack = { askId, message: "Because." };
+		expect(await core().updateAsk(caller, handBack)).toMatchObject({ turn: 2 });
+		await core().updateAsk(caller, { askId, questions: [withD1] });
+		expect(await core().updateAsk(caller, handBack)).toMatchObject({
+			outcome: "started",
+			turn: 2,
+		});
+		const ask = await read(caller, askId);
+		expect(ask.version).toBe(2);
+		expect(ask.thread.map((entry) => entry.author)).toEqual(["human", "agent", "agent"]);
 	});
 
 	it("is a new move once the person's reply to the last reached the agent", async () => {
