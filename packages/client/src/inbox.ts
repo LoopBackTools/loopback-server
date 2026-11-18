@@ -87,6 +87,15 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 			if (ask.archivedAt !== undefined) return { ...state, open, recent };
 			return { ...state, open, recent: [ask, ...recent].toSorted(lastClosedFirst) };
 		}
+		case "ask.removed": {
+			// One shared with the person that no longer is leaves wherever it was.
+			const key = askKey({ id: event.askId, owner: event.owner });
+			return {
+				...state,
+				open: state.open.filter((item) => askKey(item) !== key),
+				recent: state.recent.filter((item) => askKey(item) !== key),
+			};
+		}
 	}
 };
 

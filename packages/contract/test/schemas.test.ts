@@ -43,7 +43,10 @@ const upgraded = (name: string, message: unknown, revision: number): unknown => 
 		case "AskPage":
 			return { ...record, items: (record["items"] as unknown[]).map(ask) };
 		case "ServerEvent": {
-			if (record["type"] !== "snapshot") return { ...record, ask: ask(record["ask"]) };
+			// A frame naming an ask by its owner and id, `ask.removed`, holds none to upgrade.
+			if (record["type"] !== "snapshot") {
+				return "ask" in record ? { ...record, ask: ask(record["ask"]) } : message;
+			}
 			const snapshot = record["snapshot"] as Message;
 			return {
 				...record,

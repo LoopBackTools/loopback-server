@@ -507,6 +507,91 @@ describe("an inbox's pages, through the client", () => {
 		stop();
 	});
 
+	/** Bo's ask, as one shared with the person reaches them on their workspace feed. */
+	const his = (ask: QuestionAsk): Ask => ({ ...ask, owner: "bo" });
+
+	/** A closed question, closed at `closed`, in ms. */
+	const closedOne = (id: string, closed: number): QuestionAsk => ({
+		...asked(id, closed - 100, closed),
+		status: "closed",
+		closedAt: at(closed),
+	});
+
+	it("drops an ask the server removes, wherever it was", async () => {
+		const { client, stop } = await following(
+			{
+				own: { open: [], recent: [] },
+				workspace: {
+					open: [his(asked("o", 30))],
+					recent: [his(closedOne("r", 500))],
+					nextOpen: "30_o",
+				},
+			},
+			() => Response.json({ items: [his(asked("p", 20))] }),
+		);
+		await client.more("open");
+		await until(() => ids(client.inbox.getSnapshot().open).join() === "o,p");
+		expect(ids(client.inbox.getSnapshot().recent)).toEqual(["r"]);
+		// Bo unshares the open ask the feed holds, the closed one, and the one a loaded page holds.
+		for (const askId of ["o", "r", "p"]) {
+			feedSocket("workspace")?.receive({ type: "ask.removed", askId, owner: "bo" });
+		}
+		await until(() => {
+			const { open, recent } = client.inbox.getSnapshot();
+			return open.length === 0 && recent.length === 0;
+		});
+		stop();
+	});
+
+	it("drops only the ask the server removes, by its owner and id", async () => {
+		const owners = (asks: readonly Ask[]) => asks.map((item) => `${item.owner}/${item.id}`);
+		const adas: Ask = { ...asked("a", 300), owner: "ada" };
+		const bos = his(asked("a", 200));
+		const held = feedOf({ open: [adas, bos], recent: [{ ...closedOne("a", 500), owner: "ada" }] });
+		const removed = applyEvent(held, { type: "ask.removed", askId: "a", owner: "bo" });
+		expect(owners(removed.open)).toEqual(["ada/a"]);
+		expect(owners(removed.recent)).toEqual(["ada/a"]);
+
+		// So does a loaded page.
+		const { client, stop } = await following(
+			{
+				own: { open: [], recent: [] },
+				workspace: { open: [], recent: [], nextOpen: "400_z" },
+			},
+			() => Response.json({ items: [adas, bos] }),
+		);
+		await client.more("open");
+		await until(() => client.inbox.getSnapshot().open.length === 2);
+		feedSocket("workspace")?.receive({ type: "ask.removed", askId: "a", owner: "bo" });
+		await until(() => client.inbox.getSnapshot().open.length === 1);
+		expect(owners(client.inbox.getSnapshot().open)).toEqual(["ada/a"]);
+		stop();
+	});
+
+	it("lets go of a removed group's asks, loaded pages included, when the workspace feed starts again", async () => {
+		const { client, stop } = await following(
+			{
+				own: { open: [], recent: [] },
+				workspace: { open: [his(asked("o", 30))], recent: [], nextOpen: "30_o" },
+			},
+			() => Response.json({ items: [his(asked("p", 20))], nextBefore: "20_p" }),
+		);
+		await client.more("open");
+		await until(() => ids(client.inbox.getSnapshot().open).join() === "o,p");
+		expect(client.inbox.getSnapshot().more?.open).toBe("20_p");
+		// The group they saw both by is removed: the workspace feed is closed, and reconnects.
+		feedSocket("workspace")?.drop();
+		await until(() => client.inbox.getSnapshot().status === "reconnecting");
+		await until(() => FakeSocket.opened.length === 3);
+		const again = FakeSocket.opened[2];
+		expect(again?.protocols[1]).toMatch(/^loopback\.ticket\.workspace\.pass\d+$/);
+		// Its first frame lacks them, and starts the lists afresh.
+		again?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
+		await until(() => client.inbox.getSnapshot().status === "live");
+		expect(client.inbox.getSnapshot()).toMatchObject({ open: [], recent: [], more: {} });
+		stop();
+	});
+
 	it("loads nothing when a list has no more", async () => {
 		const { client, calls, stop } = await following(
 			{ own: { open: [], recent: [] }, workspace: { open: [], recent: [] } },

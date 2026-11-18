@@ -31,6 +31,16 @@ export class Host extends Context.Service<
 		 * `undefined` for the change as no one in particular reads it, which says who may see it.
 		 */
 		readonly broadcast: (eventFor: (reader: string | undefined) => AskEvent) => Effect.Effect<void>;
+		/**
+		 * Sends `eventFor(actor)` to each inbox socket held under one of `principals` whose reader
+		 * `admits`, once each, one frame per actor, as `broadcast` writes them: what the workspace's
+		 * store tells the people an ask in another person's store is shared with, or no longer is.
+		 */
+		readonly broadcastTo: (
+			principals: readonly string[],
+			admits: (reader: Me) => boolean,
+			eventFor: (actor: string) => ServerEvent,
+		) => Effect.Effect<void>;
 		/** Sends the event to the inboxes opened for the person `reader` names, and to no other. */
 		readonly tell: (reader: string, event: ServerEvent) => Effect.Effect<void>;
 		/**

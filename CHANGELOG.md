@@ -214,6 +214,15 @@ The three packages share one version.
   snooze and archive of it are kept in the workspace's store (`shared_marks`), beside the pointers,
   so their closed list leaves out what they archived within the same bound, and their workspace
   sockets hear a change to them.
+- The people an ask is shared with hear its changes live, on their workspace feed: once the relay
+  has moved its pointers, the workspace's store sends `ask.updated` to each of their sockets that
+  may see it (`Host.broadcastTo`), each frame carrying that reader's own snooze and archive, and
+  never to its owner, whose own feed tells them. An ask relayed by its head alone sends none. One
+  unshared from someone, whole or not, sends their sockets `ask.removed` (revision 4's
+  `AskRemovedEvent`, `{ type, askId, owner }`) when they may no longer see it, and the client's
+  inbox drops the ask it names, by its owner and id, from its lists and every page it loaded. A
+  change in someone's groups sends none: the 4001 close and the reconnect's first frame take the
+  asks out, and the client lets go of every loaded page on a snapshot.
 - The workspace's store learns its name from its first call by name and records it in `identity`,
   with no person, so its sockets, opened by ref, reach its people's stores. It finds each call's
   reader's groups itself.

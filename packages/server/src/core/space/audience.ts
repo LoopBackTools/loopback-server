@@ -6,6 +6,7 @@ import {
 	type Audience,
 	EVERYONE,
 	groupPrincipal,
+	permissionsOf,
 	personPrincipal,
 	type Position,
 	principalsOf,
@@ -85,6 +86,9 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
  * each it was dropped from that it no longer reaches, as a share undone and done again before the
  * relay ran must keep its pointer. Only the person's own store relays their asks, as them. Refused
  * as `SpaceErasing` once the workspace's erasure has begun, writing nothing.
+ *
+ * Then it tells the workspace sockets of the people each reaches (`tellSharees`): those who may see
+ * it hear it changed, and those it was dropped from who no longer may see it hear it is gone.
  */
 export const applyShares = Effect.fn("Space.applyShares")(function* (
 	person: string,
@@ -106,7 +110,8 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 			...new Set(asks.flatMap(({ head }) => head.audience.groups)),
 		])).map(groupPrincipal),
 	);
-	for (const { head, dropped } of asks) {
+	for (const relayed of asks) {
+		const { head, dropped } = relayed;
 		if (head.owner !== person) {
 			return yield* Effect.die(
 				new Error(`${JSON.stringify(person)} relayed an ask of ${JSON.stringify(head.owner)}'s.`),
@@ -128,12 +133,48 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 				canDecide: head.audience.canDecide,
 			});
 		}
-		for (const principal of new Set(dropped)) {
-			if (principal === own || reached.includes(principal)) continue;
+		const lost = [...new Set(dropped)].filter(
+			(principal) => principal !== own && !reached.includes(principal),
+		);
+		for (const principal of lost) {
 			yield* shared.drop(principal, head.id, head.owner, createdAt, closedAt);
 		}
+		yield* tellSharees(relayed, reached, lost);
 	}
 	return null;
+});
+
+/**
+ * Tells the workspace sockets of the people a relayed ask reaches where it now stands. One sent
+ * whole goes as `ask.updated` to each socket under the principals it reaches (`reached`) whose
+ * reader may see it, each with that reader's own marks on it (`shared_marks`). One sent by its head
+ * alone (RV-24) is too large for a frame: its readers see the change on their next page. Whole or
+ * not, each socket under a principal it was dropped from (`lost`) whose reader may no longer see
+ * it hears `ask.removed`, which names it by its owner and id and needs only its head. Its owner
+ * hears neither here: they may always see it, and their own feed tells them of their ask.
+ */
+const tellSharees = Effect.fnUntraced(function* (
+	{ head, ask }: RelayedAsk,
+	reached: readonly string[],
+	lost: readonly string[],
+) {
+	const host = yield* Host;
+	const standing = { owner: head.owner, audience: head.audience };
+	if (ask !== null && reached.length > 0) {
+		const marks = yield* (yield* SharedMarkStore).on({ id: head.id, owner: head.owner });
+		yield* host.broadcastTo(
+			reached,
+			(reader) => reader.id !== head.owner && permissionsOf(standing, reader).see,
+			(actor) => ({ type: "ask.updated", ask: marked(ask, marks.get(actor)) }),
+		);
+	}
+	if (lost.length > 0) {
+		yield* host.broadcastTo(
+			lost,
+			(reader) => !permissionsOf(standing, reader).see,
+			() => ({ type: "ask.removed", askId: head.id, owner: head.owner }),
+		);
+	}
 });
 
 /**

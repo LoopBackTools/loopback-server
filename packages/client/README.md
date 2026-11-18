@@ -174,11 +174,12 @@ function Inbox() {
 `InboxState` holds `status` (`connecting`, `live` once both feeds are, or `reconnecting` while
 either is), `open` (newest first), `recent` (most recently closed first, but for those the person
 archived) and `more`, where each list carries on. A snoozed ask stays in `open` with its
-`snoozedUntil`, for the page to hide until then. `loopback.more("open")` or `loopback.more("recent")`
-loads the list's next page into the inbox, and does nothing for a list with no more. A page the
-server stopped short, past many asks the person archived, can hold few asks or none and still carry
-on, so `more` asks on until fifty have come or the list ends, and a list short of a screen with
-`more` set is one to load.
+`snoozedUntil`, for the page to hide until then. An ask someone stops sharing with the person
+leaves it, from the pages `more` loaded too, as the server says (`ask.removed`).
+`loopback.more("open")` or `loopback.more("recent")` loads the list's next page into the inbox, and
+does nothing for a list with no more. A page the server stopped short, past many asks the person
+archived, can hold few asks or none and still carry on, so `more` asks on until fifty have come or
+the list ends, and a list short of a screen with `more` set is one to load.
 `awaitingHuman(state)` picks the asks waiting on the person.
 
 ### Updates

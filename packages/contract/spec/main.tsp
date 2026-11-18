@@ -1317,10 +1317,25 @@ model AskEvent {
 	ask: Ask;
 }
 
+/**
+ * An ask the inbox held left it: one shared with the person that no longer is, by its owner. An
+ * inbox drops the ask with this owner and id from everything it holds, the pages it loaded
+ * included.
+ */
+@added(Revisions.r4)
+model AskRemovedEvent {
+	type: "ask.removed";
+	askId: string;
+
+	/** The person whose store holds it; absent for an ask from before audiences. */
+	owner?: string;
+}
+
 /** A frame on the event socket. */
 union ServerEvent {
 	snapshot: SnapshotEvent,
 	ask: AskEvent,
+	@added(Revisions.r4) removed: AskRemovedEvent,
 }
 
 // --- errors ---------------------------------------------------------------------------------------

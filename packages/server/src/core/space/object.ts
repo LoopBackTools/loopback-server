@@ -314,6 +314,8 @@ export abstract class Store<R = never> extends DurableObject {
 			Host,
 			Host.of({
 				broadcast: (eventFor) => this.#broadcast(eventFor),
+				broadcastTo: (principals, admits, eventFor) =>
+					this.#broadcastTo(principals, admits, eventFor),
 				tell: (reader, event) => this.#tell(reader, event),
 				regrouped: (people) => this.#regrouped(people),
 				wake: (askId) => this.#wake(askId),
@@ -709,18 +711,36 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/**
 	 * Sends an ask's change to the inbox sockets that may see the ask: those held under one of its
-	 * principals (`principalsOf`) whose reader `permissionsOf` lets see it, each once, as its own
-	 * person is to hear it, the frame written once for each person. One whose socket other code
-	 * accepted is closed instead: it reconnects onto this code, and hears from the server that it is
-	 * newer. Wait sockets hear only the reply frame.
+	 * principals (`principalsOf`) whose reader `permissionsOf` lets see it, as its own person is to
+	 * hear it (`#broadcastTo`). Wait sockets hear only the reply frame.
 	 */
 	#broadcast(eventFor: (reader: string | undefined) => AskEvent): Effect.Effect<void> {
+		return Effect.suspend(() => {
+			const { ask } = eventFor(undefined);
+			return this.#broadcastTo(
+				principalsOf(ask),
+				(reader) => permissionsOf(ask, reader).see,
+				eventFor,
+			);
+		});
+	}
+
+	/**
+	 * Sends `eventFor(actor)` to the inbox sockets held under one of `principals` whose reader
+	 * `admits`, each once, the frame written once for each person. One whose socket other code
+	 * accepted is closed instead: it reconnects onto this code, and hears from the server that it is
+	 * newer.
+	 */
+	#broadcastTo(
+		principals: readonly string[],
+		admits: (reader: Me) => boolean,
+		eventFor: (actor: string) => ServerEvent,
+	): Effect.Effect<void> {
 		return Effect.sync(() => {
-			const event = eventFor(undefined);
 			const frames = new Map<string, string>();
 			const inboxes = this.#byPrincipal();
 			const reached = new Set<WebSocket>();
-			for (const principal of principalsOf(event.ask)) {
+			for (const principal of principals) {
 				for (const socket of inboxes.get(principal) ?? []) {
 					if (reached.has(socket)) continue;
 					reached.add(socket);
@@ -731,7 +751,7 @@ export abstract class Store<R = never> extends DurableObject {
 						this.#reconnect(socket);
 						continue;
 					}
-					if (!permissionsOf(event.ask, readerOf(inbox)).see) continue;
+					if (!admits(readerOf(inbox))) continue;
 					let frame = frames.get(inbox.actor);
 					if (frame === undefined) {
 						frame = JSON.stringify(eventFor(inbox.actor));

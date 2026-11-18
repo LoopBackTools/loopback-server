@@ -1135,5 +1135,12 @@
 			],
 			"canDecide": true
 		}
+	],
+	"ServerEvent": [
+		{
+			"type": "ask.removed",
+			"askId": "qcachetw",
+			"owner": "user_1"
+		}
 	]
 }

@@ -1,14 +1,23 @@
-import type { Feed, QuestionInput, ServerEvent } from "@loopbacktools/contract";
+import {
+	type Ask,
+	askKey,
+	type Audience,
+	type Feed,
+	type QuestionInput,
+	type ServerEvent,
+	UNSHARED,
+} from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Caller } from "../../src/rpc.ts";
+import { RELAY_ASK_BYTES } from "../../src/core/space/relay.ts";
 import { buildOf } from "../../src/core/space/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { insertOldAsk, personClientFor, personStub } from "./stores.ts";
+import { drain, insertOldAsk, personClientFor, personStub, renameAsk } from "./stores.ts";
 
 /**
  * An inbox follows two feeds, its person's store and the workspace's, each on a socket that keeps
@@ -49,8 +58,38 @@ const listen = (socket: WebSocket) => {
 			}, 1_000);
 			check();
 		});
-	return { socket, frames, closed, until };
+	/** The first frame `matches`, once it has come, failing if none has within two seconds. */
+	const heard = (matches: (frame: ServerEvent) => boolean) =>
+		new Promise<ServerEvent>((resolve, reject) => {
+			const check = () => {
+				const found = frames.find(matches);
+				if (found === undefined) return;
+				listeners.delete(check);
+				clearTimeout(timer);
+				resolve(found);
+			};
+			const timer = setTimeout(() => {
+				listeners.delete(check);
+				reject(new Error(`No such frame came; heard ${JSON.stringify(frames.map(typeOf))}.`));
+			}, 2_000);
+			listeners.add(check);
+			check();
+		});
+	/** How the socket closed within a second, or that it is still open. */
+	const closedSoon = () =>
+		Promise.race([
+			closed,
+			new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1_000)),
+		]);
+	return { socket, frames, closed, until, heard, closedSoon };
 };
+
+/** The id of the ask a frame is about, if it is about one. */
+const idOf = (frame: ServerEvent) =>
+	frame.type === "snapshot" ? undefined : "ask" in frame ? frame.ask.id : frame.askId;
+
+/** A frame's type, and the ask it is about, for a failure to say what came. */
+const typeOf = (frame: ServerEvent) => [frame.type, idOf(frame)].filter(Boolean).join(" ");
 
 /** An inbox's socket upgrade through the core, at the store with `ref`, offering `secret`. */
 const upgradeAt = (ref: string, secret: string) =>
@@ -219,5 +258,310 @@ describe("an inbox's socket", () => {
 		await ask(ada);
 		expect(await inbox.closed).toBe(1012);
 		expect(inbox.frames).toHaveLength(1);
+	});
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+/**
+ * Holds the stores' clock a day ahead, so the relay a change makes due now is set a day out in real
+ * time, and runs only when a test runs the store's alarm (RV-17).
+ */
+const holdTheRelay = () => {
+	const now = Date.now();
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(now + 24 * 60 * 60_000);
+};
+
+/** Shared with the whole workspace. */
+const everyone: Audience = { workspace: true, groups: [], canDecide: false };
+
+/** Shared with these groups, and the whole workspace when `workspace` says so. */
+const withGroups = (groups: readonly string[], workspace = false): Audience => ({
+	workspace,
+	groups: [...groups],
+	canDecide: false,
+});
+
+/** A group the caller makes and fills, through the core. */
+const made = async (caller: Caller, name: string, members: readonly string[]) => {
+	const created = await core().Groups_create(caller, { name });
+	if (created.status !== 201) throw new Error(`Not made: ${JSON.stringify(created.body)}`);
+	const set = await core().Groups_setMembers(caller, {
+		id: created.body.id,
+		members: [...members],
+	});
+	if (set.status !== 200) throw new Error(`Not filled: ${JSON.stringify(set.body)}`);
+	return created.body.id;
+};
+
+/** The caller sets the audience of their own ask, which must take it. */
+const share = async (caller: Caller, id: string, audience: Audience) => {
+	const set = await core().Asks_setAudience(caller, { id, owner: caller.actor.id, ...audience });
+	if (set.status !== 200) throw new Error(`Not shared: ${JSON.stringify(set.body)}`);
+};
+
+/** Runs the caller's store's relay until it has sent everything it holds (RV-17). */
+const relayedFrom = (caller: Caller) => drain(personStub(caller.space, caller.actor.id), "relay");
+
+/** A frame telling of a change to the ask `id` of `owner`'s, that `also` holds of. */
+const updated =
+	(id: string, owner: string, also: (ask: Ask) => boolean = () => true) =>
+	(frame: ServerEvent) =>
+		frame.type === "ask.updated" && askKey(frame.ask) === askKey({ id, owner }) && also(frame.ask);
+
+/** Whether a frame is about the ask `id`, whatever it says of it. */
+const about = (id: string) => (frame: ServerEvent) => idOf(frame) === id;
+
+/** The asks a first frame holds, open and closed, by their owner and id. */
+const keysOf = (frame: ServerEvent | undefined) => {
+	if (frame?.type !== "snapshot") throw new Error(`First heard ${frame?.type}.`);
+	return [...frame.snapshot.open, ...frame.snapshot.recent].map(askKey);
+};
+
+/**
+ * A review the caller's agent asks for and changes four times, a quarter of a megabyte a version,
+ * until its thread, which keeps every version it replaced, is too large to relay whole.
+ */
+const tooLargeToSend = async (caller: Caller) => {
+	const page = (letter: string) => [{ type: "markdown" as const, text: letter.repeat(250 * 1024) }];
+	const opened = await core().requestReview(caller, {
+		title: "Long",
+		content: page("a"),
+		project: "sockets",
+	});
+	if (opened.outcome !== "started") throw new Error(`Not opened: ${opened.outcome}.`);
+	for (const letter of ["b", "c", "d", "e"]) {
+		expect(
+			await core().updateAsk(caller, { askId: opened.askId, content: page(letter) }),
+		).toMatchObject({ outcome: "done" });
+	}
+	const read = await core().Asks_read(caller, { id: opened.askId, owner: caller.actor.id });
+	expect(JSON.stringify(read.body).length).toBeGreaterThan(RELAY_ASK_BYTES);
+	return opened.askId;
+};
+
+/**
+ * A shared ask's changes reach the people it is shared with on their workspace feed, as its owner's
+ * store relays it to the workspace's store, each with their own marks; one they can no longer see
+ * leaves their inbox. Its owner hears it on their own feed alone. Each test drives the relay with
+ * `drain` (RV-17) before it waits for a frame the relay makes.
+ */
+describe("a shared ask's inboxes", () => {
+	it("tells the people an ask is shared with of its changes, and its owner on her own feed alone", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const askId = await ask(ada);
+		await share(ada, askId, everyone);
+		await relayedFrom(ada);
+		const own = await follow(ada, "own");
+		const hers = await follow(ada, "workspace");
+		const bos = await follow(bo, "workspace");
+		await Promise.all([own.until(1), hers.until(1), bos.until(1)]);
+		// Ada asks back, and her agent answers with update_ask.
+		const askedBack = await core().Asks_reply(ada, {
+			id: askId,
+			owner: "ada",
+			reply: { outcome: "follow_up", question: "Which red?" },
+		});
+		expect(askedBack.status).toBe(200);
+		expect(
+			await core().updateAsk(ada, { askId, message: "The darker one, for the logo." }),
+		).toMatchObject({ outcome: "started" });
+		await relayedFrom(ada);
+		const answered = updated(askId, "ada", (each) => each.thread.at(-1)?.author === "agent");
+		await bos.heard(answered);
+		await settle();
+		expect(own.frames.filter(answered)).toHaveLength(1);
+		// She is in the workspace, and her workspace socket hears nothing of her own ask.
+		expect(hers.frames.filter(about(askId))).toEqual([]);
+		for (const each of [own, hers, bos]) each.socket.close();
+	});
+
+	it("gives each sharee's frame their own snooze, and no one else's", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const cy = callerFor("cy", space);
+		const askId = await ask(ada);
+		await share(ada, askId, everyone);
+		await relayedFrom(ada);
+		const wakes = new Date(Date.now() + 60 * 60_000).toISOString();
+		const snoozed = await core().Asks_snooze(bo, { id: askId, owner: "ada", until: wakes });
+		expect(snoozed.status).toBe(200);
+		const bos = await follow(bo, "workspace");
+		const cys = await follow(cy, "workspace");
+		await Promise.all([bos.until(1), cys.until(1)]);
+		expect(
+			await core().updateAsk(ada, {
+				askId,
+				questions: [
+					{
+						question: "Red or blue, for the logo?",
+						options: [{ label: "Red" }, { label: "Blue" }],
+					},
+				],
+			}),
+		).toMatchObject({ outcome: "done" });
+		await relayedFrom(ada);
+		const changed = updated(askId, "ada", (each) => each.version === 2);
+		const [his, theirs] = await Promise.all([bos.heard(changed), cys.heard(changed)]);
+		expect(his).toMatchObject({ ask: { snoozedUntil: wakes } });
+		expect(theirs.type === "ask.updated" && theirs.ask).not.toHaveProperty("snoozedUntil");
+		for (const each of [bos, cys]) each.socket.close();
+	});
+
+	it("tells a sharee's open inbox when an ask is unshared, by its owner and id, and never its owner", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const askId = await ask(ada);
+		await share(ada, askId, everyone);
+		await relayedFrom(ada);
+		const hers = await follow(ada, "workspace");
+		const bos = await follow(bo, "workspace");
+		await Promise.all([hers.until(1), bos.until(1)]);
+		await share(ada, askId, UNSHARED);
+		await relayedFrom(ada);
+		expect(await bos.heard(about(askId))).toEqual({ type: "ask.removed", askId, owner: "ada" });
+		await settle();
+		expect(bos.frames.filter(about(askId))).toHaveLength(1);
+		expect(hers.frames.filter(about(askId))).toEqual([]);
+		for (const each of [hers, bos]) each.socket.close();
+	});
+
+	it("says nothing when an unshared group leaves them another way in", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const g1 = await made(ada, "g1", ["bo"]);
+		const askId = await ask(ada);
+		await share(ada, askId, withGroups([g1], true));
+		await relayedFrom(ada);
+		const bos = await follow(bo, "workspace");
+		await bos.until(1);
+		await share(ada, askId, everyone);
+		await relayedFrom(ada);
+		await bos.heard(updated(askId, "ada", (each) => each.audience?.groups.length === 0));
+		await settle();
+		expect(bos.frames.filter((frame) => frame.type === "ask.removed")).toEqual([]);
+		bos.socket.close();
+	});
+
+	it("sends no frame for an ask relayed by its head alone, and frames the asks after it", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const review = await tooLargeToSend(ada);
+		// The relay sends its asks in id order: the question's comes after the review's.
+		const question = "zzzzzzzz";
+		await renameAsk(space, "ada", await ask(ada), question);
+		const bos = await follow(bo, "workspace");
+		await bos.until(1);
+		// Both are queued before the relay runs, so it sends them in one batch, the review first.
+		holdTheRelay();
+		await share(ada, review, everyone);
+		await share(ada, question, everyone);
+		await relayedFrom(ada);
+		vi.useRealTimers();
+		await bos.heard(updated(question, "ada"));
+		await settle();
+		expect(bos.frames.filter(about(review))).toEqual([]);
+		// Its pointer moved all the same: the next page has it.
+		const again = await follow(bo, "workspace");
+		expect(keysOf((await again.until(1))[0])).toContain(askKey({ id: review, owner: "ada" }));
+		for (const each of [bos, again]) each.socket.close();
+	});
+
+	it("tells a sharee's open inbox when an ask too large to send whole is unshared", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const review = await tooLargeToSend(ada);
+		await share(ada, review, everyone);
+		await relayedFrom(ada);
+		const bos = await follow(bo, "workspace");
+		expect(keysOf((await bos.until(1))[0])).toContain(askKey({ id: review, owner: "ada" }));
+		await share(ada, review, UNSHARED);
+		await relayedFrom(ada);
+		expect(await bos.heard(about(review))).toEqual({
+			type: "ask.removed",
+			askId: review,
+			owner: "ada",
+		});
+		bos.socket.close();
+	});
+
+	it("takes a removed group's asks out of its members' inboxes through the reconnect", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const g1 = await made(ada, "g1", ["bo"]);
+		const askId = await ask(ada);
+		await share(ada, askId, withGroups([g1]));
+		await relayedFrom(ada);
+		const bos = await follow(bo, "workspace");
+		expect(keysOf((await bos.until(1))[0])).toContain(askKey({ id: askId, owner: "ada" }));
+		expect((await core().Groups_remove(ada, { id: g1 })).status).toBe(204);
+		expect(await bos.closedSoon()).toBe(4001);
+		expect(bos.frames.filter((frame) => frame.type === "ask.removed")).toEqual([]);
+		const again = await follow(bo, "workspace");
+		expect(keysOf((await again.until(1))[0])).not.toContain(askKey({ id: askId, owner: "ada" }));
+		again.socket.close();
+	});
+
+	it("keeps an ask for a member of a removed group who still sees it another way", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const g1 = await made(ada, "g1", ["bo"]);
+		const askId = await ask(ada);
+		await share(ada, askId, withGroups([g1], true));
+		await relayedFrom(ada);
+		const bos = await follow(bo, "workspace");
+		await bos.until(1);
+		expect((await core().Groups_remove(ada, { id: g1 })).status).toBe(204);
+		expect(await bos.closedSoon()).toBe(4001);
+		const again = await follow(bo, "workspace");
+		expect(keysOf((await again.until(1))[0])).toContain(askKey({ id: askId, owner: "ada" }));
+		again.socket.close();
+	});
+
+	it("gives someone removed from a group a fresh page without its asks", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const g1 = await made(ada, "g1", ["bo"]);
+		const askId = await ask(ada);
+		await share(ada, askId, withGroups([g1]));
+		await relayedFrom(ada);
+		const bos = await follow(bo, "workspace");
+		expect(keysOf((await bos.until(1))[0])).toContain(askKey({ id: askId, owner: "ada" }));
+		expect((await core().Groups_setMembers(ada, { id: g1, members: [] })).status).toBe(200);
+		expect(await bos.closedSoon()).toBe(4001);
+		const again = await follow(bo, "workspace");
+		expect(keysOf((await again.until(1))[0])).not.toContain(askKey({ id: askId, owner: "ada" }));
+		again.socket.close();
+	});
+
+	it("lets someone in a hundred groups hear a change shared with the last", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const groups: string[] = [];
+		for (let index = 1; index <= 100; index += 1) groups.push(await made(ada, `g${index}`, ["bo"]));
+		const askId = await ask(ada);
+		const bos = await follow(bo, "workspace");
+		await bos.until(1);
+		const last = groups.slice(-1);
+		await share(ada, askId, withGroups(last));
+		await relayedFrom(ada);
+		expect(await bos.heard(updated(askId, "ada"))).toMatchObject({
+			ask: { audience: { groups: last } },
+		});
+		bos.socket.close();
 	});
 });

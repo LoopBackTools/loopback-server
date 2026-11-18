@@ -129,6 +129,15 @@ it the same way. From revision 4 a ticket without a feed is refused by the contr
   workspace. Hibernation keeps the sockets and not the map, so the map is built from the sockets'
   attachments on its first use after a wake; a closing socket leaves it. An inbox socket another
   build accepted is closed with 1012 as it is found, so it reconnects onto this code.
+- **A shared ask reaches its people through the workspace's store.** Its owner's store tells only
+  its owner's sockets; the relay carries it to the workspace's store, where `applyShares`, once it
+  has moved the pointers, sends it to the workspace sockets under the principals it reaches whose
+  reader may see it and isn't its owner (`Host.broadcastTo`), each frame carrying that reader's own
+  snooze and archive (`shared_marks`). An ask relayed by its head alone, past 1 MiB, sends no such
+  frame. Each socket under a principal it was dropped from whose reader may no longer see it hears
+  `{ type: "ask.removed", askId, owner }`, whole or not. Its owner never hears it on their
+  workspace feed, whose page leaves out their own asks too. A change in someone's groups sends no
+  `ask.removed`: the 4001 close and the reconnect's first frame do that work (RV-26).
 - **Each feed starts from its store's page.** A socket's first frame is its store's snapshot, the
   newest fifty open and fifty closed asks, as its reader may see them, with each list's cursor.
   The closed list leaves out the asks its reader archived. A page reads on past what it leaves out,
@@ -144,7 +153,8 @@ it the same way. From revision 4 a ticket without a feed is refused by the contr
   come. Each list stops there (`reaches`, in the contract), as `mergeNewest` does on the server: an
   ask a feed holds or hears of past that point waits for the page that holds it, so a list never
   skips what lies between. A feed's snapshot lets go of the loaded pages, and a page that no longer
-  carries on from where its list does is let go when it lands.
+  carries on from where its list does is let go when it lands. An `ask.removed` frame drops the ask
+  it names, by its owner and id, from the feed's lists and from every loaded page.
 
 ## An ask's audience
 

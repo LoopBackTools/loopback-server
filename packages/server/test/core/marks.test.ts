@@ -134,7 +134,9 @@ const inbox = async (
 
 /** The ask a frame carries, for an `ask.opened` or `ask.updated` frame. */
 const askIn = (frame: ServerEvent | undefined): Ask => {
-	if (frame === undefined || frame.type === "snapshot") throw new Error(JSON.stringify(frame));
+	if (frame?.type !== "ask.opened" && frame?.type !== "ask.updated") {
+		throw new Error(JSON.stringify(frame));
+	}
 	return frame.ask;
 };
 

@@ -135,6 +135,7 @@ const relayedBy = (space: string, person: string) =>
 		const batches: (readonly RelayedAsk[])[] = [];
 		const host = Host.of({
 			broadcast: () => Effect.void,
+			broadcastTo: () => Effect.void,
 			tell: () => Effect.void,
 			regrouped: () => Effect.void,
 			wake: () => Effect.void,
