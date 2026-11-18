@@ -869,6 +869,37 @@ describe("a hook's ask", () => {
 		expect(await waited.alarm).toBe(Date.parse(waited.last) + 60 * 60_000);
 	});
 
+	it("keeps the store's alarm set while an agent waits on it, and puts it off when it comes due with one waiting", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const call = askPermission(caller, bash("pnpm lint"), waiting(20_000));
+		const askId = await openedIn(caller);
+		const stateOf = () =>
+			runInDurableObject(stubOf(caller), async (_, state) => ({
+				alarm: await state.storage.getAlarm(),
+				last: state.storage.sql
+					.exec<{ last: string }>("SELECT last_waited_at AS last FROM asks WHERE id = ?", askId)
+					.one().last,
+				waiters: state.getWebSockets().length,
+			}));
+		for (let tries = 0; tries < 50 && (await stateOf()).waiters === 0; tries++) await pause(100);
+		const waited = await stateOf();
+		expect(waited.waiters).toBeGreaterThan(0);
+		expect(waited.alarm).toBe(Date.parse(waited.last) + 60 * 60_000);
+
+		// An hour on from when it was last noted, with the agent still waiting: the store restarts,
+		// as a deploy restarts it, and its alarm runs.
+		await waitedLast(caller, askId, 61);
+		await evictDurableObject(stubOf(caller));
+		expect(await runDurableObjectAlarm(stubOf(caller))).toBe(true);
+		expect((await read(caller, askId)).status).toBe("awaiting_human");
+		const put = await stateOf();
+		expect(Date.now() - Date.parse(put.last)).toBeLessThan(60_000);
+		expect(put.alarm).toBe(Date.parse(put.last) + 60 * 60_000);
+
+		await reply(caller, askId, { outcome: "dismissed" });
+		await call;
+	});
+
 	it("closes as expired after an hour with no one waiting, and is never an allow", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		await askPermission(caller, bash("pnpm test"), waiting(300));

@@ -383,8 +383,10 @@ at revision 4 only. Started here:
   hook's late answer once its own prompt has decided. Until then, a late Allow on it reaches the next
   identical call in the same session, as a retry would; once it has expired, it reaches nothing. It
   is the alarm's `hooks` job, beside `follows`, and an agent's waiting on a hook's ask is written
-  down every minute, not every ten. A job may now say when it is next due without running
-  (`AlarmJob.next`): the alarm asks it once, so an alarm no job needs is deleted.
+  down every minute, not every ten. One that comes due while an agent waits on it is noted as waited
+  on then and put off an hour, so the alarm stays set while any hook's ask is open, even past a
+  restart that lost a wait without closing it. A job may now say when it is next due without
+  running (`AlarmJob.next`): the alarm asks it once, so an alarm no job needs is deleted.
 - A refusal of new asks answers `review_plan`'s first round and `ask_permission` with no decision, so
   Claude Code's own prompt shows, and serves a later round of an open plan's review.
 - `CoreRpc` gains `reviewPlan(caller, input, client, wait, mode)` and

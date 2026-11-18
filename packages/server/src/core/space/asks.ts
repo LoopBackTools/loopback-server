@@ -123,15 +123,15 @@ export const NOTE_WAITING_EVERY_MS = 10 * 60_000;
 const NOTE_HOOK_WAITING_EVERY_MS = 60_000;
 
 /**
- * When the hooks job must next run: when the soonest open hook's ask nothing waits on now comes
- * due, an hour after an agent last waited on it, in ms since the epoch; or null, when none will.
+ * When the hooks job must next run: when the soonest open hook's ask comes due, an hour after an
+ * agent last waited on it, in ms since the epoch; or null, when none is open. One an agent waits on
+ * now counts too: the job finds it waited on and puts it off, so the alarm stays set while any
+ * hook's ask is open, even past a restart that lost its wait without closing it.
  */
 export const nextHookDue = Effect.fnUntraced(function* () {
 	const store = yield* AskStore;
-	const host = yield* Host;
 	let soonest: number | null = null;
-	for (const { id, lastWaitedAt } of yield* store.openHooks) {
-		if (host.waiters(id) > 0) continue;
+	for (const { lastWaitedAt } of yield* store.openHooks) {
 		const due = (lastWaitedAt === null ? 0 : Date.parse(lastWaitedAt)) + HOOK_TTL_MS;
 		if (soonest === null || due < soonest) soonest = due;
 	}

@@ -181,19 +181,23 @@ export const permission = Effect.fn("Space.permission")(function* (
  * a hook's call once its own prompt has decided, and ignores a late answer, so a call that answered
  * in the terminal leaves its ask open. Until this closes it, a late Allow on it reaches the next
  * identical call in the same session, as a retry would; once closed, it reaches nothing. It answers
- * when the next one is due. One an agent is waiting on now is left: when its wait ends, the job is
- * set to run an hour after.
+ * when the next one is due. One that comes due while an agent is waiting on it is left, and noted as
+ * waited on now, so it comes due an hour on: the alarm stays set while any hook's ask is open.
  */
 export const hooksJob: AlarmJob<AskStore | MarkStore | Host> = {
 	name: "hooks",
 	run: Effect.gen(function* () {
 		const store = yield* AskStore;
 		const host = yield* Host;
-		const at = Date.parse(yield* now);
+		const stamp = yield* now;
+		const at = Date.parse(stamp);
 		let soonest: number | null = null;
 		for (const { id, lastWaitedAt } of yield* store.openHooks) {
-			if (host.waiters(id) > 0) continue;
-			const due = (lastWaitedAt === null ? 0 : Date.parse(lastWaitedAt)) + HOOK_TTL_MS;
+			let due = (lastWaitedAt === null ? 0 : Date.parse(lastWaitedAt)) + HOOK_TTL_MS;
+			if (due <= at && host.waiters(id) > 0) {
+				yield* store.touchWaited(id, stamp);
+				due = at + HOOK_TTL_MS;
+			}
 			if (due <= at) {
 				yield* close(id, EXPIRED).pipe(
 					Effect.catchTags({ AskNotFound: () => Effect.void, AskClosed: () => Effect.void }),
