@@ -259,9 +259,9 @@ is answered with the refusal's message as a tool error.
   `request_review` or `send_briefing`, as tools or as their routes (`PUT /api/v1/agent/questions`,
   `/reviews` and `/briefings`). Each such call is served, its arguments or body read and checked,
   and asks the core with the mode `"continue"`. A call that rejoins the ask a retried call opened is
-  served as ever, so a blocking agent whose wait ran out calls again and still gets its reply. So is
-  the revision of a review its caller raised and the person asked changes on, once for each request
-  for changes. Anything else opens nothing and writes nothing, and the core answers `not_opened`,
+  served as ever, so a blocking agent whose wait ran out calls again and still gets its reply. A
+  review's next round, after the person asked changes on it, is no new ask: it is `update_ask` on the
+  same review. Anything else opens nothing and writes nothing, and the core answers `not_opened`,
   which the edge answers with the refusal. A client that declares the Tasks extension is answered
   inline, never with a task. Everything else is served as it is to a caller let in:
   `update_ask`, `close_ask`, `answer_briefing`, `create_upload`, `open_inbox`, `tasks/*`, the event

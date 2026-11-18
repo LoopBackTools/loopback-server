@@ -157,7 +157,7 @@ describe("an ask's owner", () => {
 		await until(() => FakeSocket.opened.length === 2);
 		feedSocket("own")?.receive({ type: "snapshot", snapshot: { open: [hers], recent: [] } });
 		await until(() => client.inbox.getSnapshot().open.length === 1);
-		await client.reply("a", { outcome: "approved" });
+		await client.reply("a", { outcome: "approved", version: 1 });
 		await client.file("u");
 		expect(calls.map((call) => call.url).slice(-2)).toEqual([
 			"https://lb.test/api/v1/asks/a/reply?owner=ada",
@@ -173,7 +173,7 @@ describe("an ask's owner", () => {
 			"GET /api/v1/files/v": () => new Response(new Uint8Array([1])),
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		await client.reply("z", { outcome: "approved" }, "bo");
+		await client.reply("z", { outcome: "approved", version: 1 }, "bo");
 		await client.ask("z", "bo");
 		await client.file("v", "bo");
 		// An ask from before owners, which names none, is addressed by its id alone.

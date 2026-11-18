@@ -163,9 +163,9 @@ const attempt = async <A>(agent: AgentCaller, work: (core: CoreRpc) => Promise<A
 
 /**
  * Opens an ask with `open`, answered as the contract declares. For a caller refused new asks the
- * core is asked only to continue: a call that rejoins its ask, or revises a review the person asked
- * changes on, is served as ever, waits included, and one that would open a new ask opens nothing and
- * is answered with the refusal. That answer is given outside `attempt`, so it is never a failure.
+ * core is asked only to continue: a call that rejoins its ask is served as ever, waits included, and
+ * one that would open a new ask opens nothing and is answered with the refusal. A review's next
+ * round is `update_ask`, which no refusal of new asks stops. That answer is given outside `attempt`, so it is never a failure.
  */
 const opening = async (
 	agent: AgentCaller,

@@ -28,7 +28,11 @@ const loopback = createLoopbackClient({
 const { open } = await loopback.snapshot();
 
 try {
-	await loopback.reply(open[0].id, { outcome: "approved", note: "Ship it" });
+	await loopback.reply(open[0].id, {
+		outcome: "approved",
+		version: open[0].version,
+		comment: "Ship it",
+	});
 } catch (error) {
 	if (error instanceof ApiError) console.log(error.status, error.code, error.message);
 }
@@ -39,8 +43,8 @@ Replies are one of:
 | `outcome`           | Fields                                                            | For                           |
 | ------------------- | ----------------------------------------------------------------- | ----------------------------- |
 | `answered`          | `version`, `answers: { question, selected, text? }[]`, `comment?` | questions                     |
-| `approved`          | `note?`                                                           | reviews                       |
-| `changes_requested` | `feedback`                                                        | reviews                       |
+| `approved`          | `version`, `comment?`, `notes?`                                   | reviews                       |
+| `changes_requested` | `version`, `comment?`, `notes?`, `replies?`: at least one         | reviews                       |
 | `follow_up`         | `question` — keeps the ask open                                   | questions, reviews            |
 | `responded`         | `points: { point, text?, resolved? }[]`                           | briefings                     |
 | `dismissed`         |                                                                   | questions, reviews, briefings |
@@ -49,6 +53,16 @@ A question ask holds one to six questions (`ask.prompt.questions`), answered tog
 for each, naming it by `questionKey(question, index)`, its header or its number from 1, with a
 choice or some text. `version` is the ask's own; an answer to another version is refused with 409
 `ask.changed`, and the ask should be read again.
+
+A review goes round after round: each version is a round, and a verdict names the one it is on.
+`notes` are new notes, `{ on, text }`, each on one part of a block that version shows: `on` names
+the block, counting from 1, and a `quote` of its text as shown, `lines` of code or a diff, a
+`region` of an image or a diagram's node, a `point` on an image or a video, or a `time` in a video.
+`anchorProblem(block, on)` says why one wouldn't fit, and `plainText(markdown)` is the text a quote
+is matched against. `replies` are `{ note, text?, resolved? }` on notes already made. Where every
+note stands is folded from the thread by `foldNotes(ask.thread)`: with the agent, with the person,
+or done, and `verdictProblem` says why a verdict would be refused before it is sent. A request for
+changes hands the move to the agent; an approval closes the review.
 
 A briefing's points, and where each stands, are folded from its prompt and thread by
 `foldBriefing(ask.prompt, ask.thread)`: the tree an inbox renders, the points that need the person,

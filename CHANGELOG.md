@@ -155,9 +155,33 @@ at revision 4 only. Started here:
   and messages of revisions 1 to 3 are read with their `answer` as `message`.
 - `CoreRpc` gains `updateAsk(caller, input, wait?)` and `closeAsk(caller, input)`, and loses
   `answerFollowUp`. `AskOutcome` gains `done`, a move that brings no reply, with what it did in
-  words, and `Replied.reply` is `null` for a close. An answer from a Worker still on revision 3 to a
-  version since changed is refused as `ReplyInvalid` ("The question changed; reload."), which it can
-  read.
+  words, and `Replied.reply` is `null` for a close. An answer or a verdict from a Worker still on
+  revision 3 to a version since changed is refused as `ReplyInvalid` ("It changed while you were
+  answering; reload."), which it can read.
+- A review goes round after round, each version a round. `changes_requested` hands the move to the
+  agent (`awaiting_agent`), and its `update_ask` sends the next round. `request_review` and
+  `ReviewAsk` lose `revises`, `request_review` takes `blocking`, and the mode `"continue"` only
+  rejoins: a review's next round is no new ask.
+- `Approved` is `{ version, comment?, notes? }` and `ChangesRequested` `{ version, comment?, notes?,
+  replies? }`, at least one of the last three. A verdict on another version is refused with 409
+  `ask.changed`. A `NewNote` is `{ on: Anchor, text }`; an `Anchor` names a block, counting from 1,
+  and a `quote` of its text as shown, `lines` (`{ start, end, side? }`), a `region` (an image's
+  region or a diagram's node), a `point` (`{ x, y }`, fractions) or a `time`. Each is checked against
+  the block in the version the verdict names; a quote is matched against the text as rendered, so
+  bold and linked words fit. A `NoteReply` is `{ note, text?, resolved? }`.
+- Notes are numbered `n1`, `n2`, … in the order they arrive, and where each stands (with the agent,
+  with the person, or done) is folded from the thread by `foldNotes` in the contract, never stored.
+  `update_ask` takes `notes`, a `NoteMove` (`done` or a `reply`) for each; on its own move after a
+  request for changes, every note with the agent needs one. `AgentEntry` keeps them as `notes`.
+- Blocks: markdown takes `filename`, code `startLine`, an image `width`, `height` and up to 200
+  `regions` (`{ id, label, x, y, width, height }`, ids unique, within the image), and there are
+  `video` (`uploadId`, `caption?`) and `diagram` (`syntax: mermaid | dot`, `source`, `caption?`)
+  blocks. An image block must show an image upload and a video block a video.
+- Any ask may be dismissed whoever's move it is.
+- What the agent is told of a verdict names its round and only what is new: each new note where it
+  is, as the agent would cite it, and each reply on a note already made, then the move owed.
+- Reviews and verdicts of revisions 1 to 3 are still read: a review revises none, and an approval's
+  `note` or a request for changes' `feedback` is a `comment`, on version 1.
 
 ### The shared edge
 
@@ -176,8 +200,8 @@ at revision 4 only. Started here:
   only a call that would open a new ask, through `ask_question`, `request_review` or
   `send_briefing`, as tools or as their routes, and never answers them with a task. Those calls
   reach the core asked only to continue, so a blocking call that rejoins its ask still waits for
-  and gets the reply, and the revision of a review the person asked changes on is opened; anything
-  else opens nothing and is answered with the refusal, at its status on a route. Every other tool,
+  and gets the reply; anything else opens nothing and is answered with the refusal, at its status on
+  a route. A review's next round is `update_ask`, which no refusal of new asks stops. Every other tool,
   `tasks/*` and every other route are served, so a conversation already started carries on.
 - An admitted caller carries the verified token's `claims`.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from

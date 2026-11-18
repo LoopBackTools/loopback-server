@@ -1,4 +1,4 @@
-import type { QuestionInput, ReviewInput } from "@loopbacktools/contract";
+import type { QuestionInput } from "@loopbacktools/contract";
 import { describe, expect, it, vi } from "@effect/vitest";
 import { runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
@@ -18,12 +18,6 @@ const colour: QuestionInput = {
 			options: [{ label: "Red" }, { label: "Blue" }],
 		},
 	],
-	project: "budget",
-};
-
-const copy: ReviewInput = {
-	title: "Landing page copy",
-	content: [{ type: "markdown", text: "Ask your agent anything." }],
 	project: "budget",
 };
 
@@ -234,30 +228,6 @@ describe("what following writes", () => {
 		);
 		expect(lines.filter((line) => /followed_until/.test(line.sql))).not.toHaveLength(0);
 		expect(rowsRead).toBeLessThanOrEqual(6);
-	});
-
-	it("reads only reviews that revise when it looks for a revision", async () => {
-		const fresh = await metered();
-		await populate(fresh.stub, { open: 1_000, closed: 0 });
-		const first = await Effect.runPromise(
-			fresh.space.open({ actor: OWNER, kind: "review", input: copy }),
-		);
-		await Effect.runPromise(
-			fresh.space.reply(first.id, { outcome: "changes_requested", feedback: "Warmer." }, OWNER),
-		);
-		const { lines } = await rowsDuring(fresh.stub, () =>
-			Effect.runPromise(
-				fresh.space.open({
-					actor: OWNER,
-					kind: "review",
-					input: { ...copy, revises: first.id },
-					mode: "continue",
-				}),
-			),
-		);
-		const looked = lines.filter((line) => /FROM asks WHERE revises/.test(line.sql));
-		expect(looked).not.toHaveLength(0);
-		expect(looked.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(2);
 	});
 });
 

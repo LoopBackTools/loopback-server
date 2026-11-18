@@ -33,7 +33,6 @@ interface AskRow {
 	readonly client: string | null;
 	readonly raisedBy: string | null;
 	readonly audience: string | null;
-	readonly revises: string | null;
 	readonly createdAt: string;
 	readonly updatedAt: string;
 	readonly closedAt: string | null;
@@ -102,12 +101,7 @@ const askOf = (written: AskRow): Result.Result<AskRecord, string> =>
 			}
 			case "review": {
 				const prompt = yield* read(Contract.ReviewPrompt, row.prompt);
-				return {
-					...head,
-					kind: "review",
-					prompt: prompt as ReviewPrompt,
-					revises: row.revises,
-				} as const;
+				return { ...head, kind: "review", prompt: prompt as ReviewPrompt } as const;
 			}
 			case "briefing": {
 				const prompt = yield* read(Contract.BriefingPrompt, row.prompt);
@@ -186,8 +180,6 @@ export class AskStore extends Context.Service<
 		readonly find: (id: string) => Effect.Effect<Option.Option<AskRecord>>;
 		/** The newest ask with this key, still open or holding an undelivered reply, waited on since `since`. */
 		readonly findRetry: (key: string, since: string) => Effect.Effect<Option.Option<AskRecord>>;
-		/** Whether any review revises the ask `id`, at whatever revision it was written. */
-		readonly hasRevision: (id: string) => Effect.Effect<boolean>;
 		/**
 		 * Keeps a new ask under a new id, which it draws: `record` builds the ask around it. It answers
 		 * the ask as kept.
@@ -296,7 +288,7 @@ export class AskStore extends Context.Service<
 			// Rows from a later revision are left out by every query, never read.
 			const columns = sql.literal(`
 				id, kind, key, status, prompt, version, blocking, project, client,
-				raised_by AS raisedBy, audience, revises, created_at AS createdAt, updated_at AS updatedAt,
+				raised_by AS raisedBy, audience, created_at AS createdAt, updated_at AS updatedAt,
 				closed_at AS closedAt, last_waited_at AS lastWaitedAt, followed_until AS followedUntil,
 				revision
 			`);
@@ -344,12 +336,6 @@ export class AskStore extends Context.Service<
 						`),
 					),
 
-				hasRevision: (id) =>
-					sql`SELECT 1 FROM asks WHERE revises = ${id} LIMIT 1`.pipe(
-						Effect.map((rows) => rows.length > 0),
-						Effect.orDie,
-					),
-
 				insert: (record) =>
 					underNewId(
 						record,
@@ -367,7 +353,6 @@ export class AskStore extends Context.Service<
 									client: drawn.client,
 									raised_by: drawn.raisedBy === null ? null : JSON.stringify(drawn.raisedBy),
 									audience: drawn.audience === null ? null : JSON.stringify(drawn.audience),
-									revises: drawn.kind === "review" ? drawn.revises : null,
 									created_at: drawn.createdAt,
 									updated_at: drawn.updatedAt,
 									closed_at: drawn.closedAt,

@@ -9,6 +9,7 @@ import {
 	type BriefingPrompt,
 	type Entry,
 	foldBriefing,
+	foldNotes,
 	hasWords,
 	MAX_TOP_POINTS,
 	numberBriefing,
@@ -23,6 +24,7 @@ import {
 	type ReviewInput,
 	type ReviewPrompt,
 	type UpdateAskInput,
+	verdictProblem,
 } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { AskChanged, AskClosed, ContentInvalid, NotYourTurn, ReplyInvalid } from "./errors.ts";
@@ -31,7 +33,7 @@ import { AskChanged, AskClosed, ContentInvalid, NotYourTurn, ReplyInvalid } from
 export type AskRecord = AskHead &
 	(
 		| { readonly kind: "question"; readonly prompt: QuestionPrompt }
-		| { readonly kind: "review"; readonly prompt: ReviewPrompt; readonly revises: string | null }
+		| { readonly kind: "review"; readonly prompt: ReviewPrompt }
 		| { readonly kind: "briefing"; readonly prompt: BriefingPrompt }
 	);
 
@@ -79,9 +81,8 @@ export const REATTACH_WINDOW_MS = 60 * 60 * 1000;
 /**
  * Whether a call that opens an ask may open a new one. `"open"`, as a call without a mode is: it
  * opens one, or rejoins the ask a retried call opened. `"continue"`: it only carries on what is
- * already started. It rejoins the ask a retried call opened, as any call does, or opens the revision
- * of a review its caller raised and the person asked changes on, which has none yet. Any other call
- * opens nothing and writes nothing.
+ * already started, and rejoins the ask a retried call opened, as any call does. Any other call opens
+ * nothing and writes nothing. A review's next round is no new ask: it is `update_ask` on the review.
  */
 export type OpenMode = "open" | "continue";
 
@@ -155,10 +156,10 @@ export const questionPrompt = (
 };
 
 /** The pictures a question ask's choices show. */
-export const choiceImages = (questions: readonly Question[]): string[] =>
+export const choiceImages = (questions: readonly Question[]): Shows[] =>
 	questions.flatMap((question) =>
-		(question.options ?? []).flatMap((option) =>
-			option.image === undefined ? [] : [option.image],
+		(question.options ?? []).flatMap((option): Shows[] =>
+			option.image === undefined ? [] : [{ uploadId: option.image, kind: "image" }],
 		),
 	);
 
@@ -292,9 +293,51 @@ export const replacedOf = (shown: Shown, version: number): Revised | undefined =
 	}
 };
 
-/** The uploads a set of blocks shows. */
-export const imagesIn = (blocks: readonly Block[]): string[] =>
-	blocks.flatMap((block) => (block.type === "image" ? [block.uploadId] : []));
+/** An upload an ask shows, and the kind of upload what shows it takes. */
+export interface Shows {
+	readonly uploadId: string;
+	readonly kind: "image" | "video";
+}
+
+/** The uploads a set of blocks shows: images in image blocks, and videos in video blocks. */
+export const uploadsIn = (blocks: readonly Block[]): Shows[] =>
+	blocks.flatMap((block): Shows[] =>
+		block.type === "image" || block.type === "video"
+			? [{ uploadId: block.uploadId, kind: block.type }]
+			: [],
+	);
+
+/**
+ * Why a set of blocks can't be shown, if it can't: an image that gives its width without its height,
+ * or the other way round, or whose regions share an id or reach past its width or height. The
+ * contract holds the rest: how many regions, and how long an id or a label may be.
+ */
+export const blocksProblem = (blocks: readonly Block[]): string | undefined => {
+	for (const [index, block] of blocks.entries()) {
+		if (block.type !== "image") continue;
+		const number = index + 1;
+		const { width, height } = block;
+		if ((width === undefined) !== (height === undefined)) {
+			const given = width === undefined ? "height" : "width";
+			const missing = width === undefined ? "width" : "height";
+			return `Block ${number} gives its ${given} without its ${missing}: give both, or neither.`;
+		}
+		const ids = new Set<string>();
+		for (const region of block.regions ?? []) {
+			if (ids.has(region.id)) {
+				return `Block ${number} has two regions with the id "${region.id}". Give each its own.`;
+			}
+			ids.add(region.id);
+			if (width !== undefined && region.x + region.width > width) {
+				return `Region "${region.id}" of block ${number} reaches past the image's width, ${width}.`;
+			}
+			if (height !== undefined && region.y + region.height > height) {
+				return `Region "${region.id}" of block ${number} reaches past the image's height, ${height}.`;
+			}
+		}
+	}
+	return undefined;
+};
 
 /**
  * The ask in its wire shape. `owner` is the person whose store holds it, which it names; an ask in
@@ -326,27 +369,24 @@ export const toAsk = (
 		case "question":
 			return { kind: "question", prompt: record.prompt, ...common };
 		case "review":
-			return {
-				kind: "review",
-				prompt: record.prompt,
-				...(record.revises === null ? {} : { revises: record.revises }),
-				...common,
-			};
+			return { kind: "review", prompt: record.prompt, ...common };
 		case "briefing":
 			return { kind: "briefing", prompt: record.prompt, ...common };
 	}
 };
 
 /**
- * Where an ask stands once a reply lands: open for the agent after a follow-up, or after replies on a
- * briefing that leave a point unresolved; closed otherwise.
+ * Where an ask stands once a reply lands: open for the agent after a follow-up or a request for
+ * changes, or after replies on a briefing that leave a point unresolved; closed otherwise.
  */
 export const statusAfter = (
 	record: AskRecord,
 	thread: readonly Entry[],
 	reply: Reply,
 ): AskStatus => {
-	if (reply.outcome === "follow_up") return "awaiting_agent";
+	if (reply.outcome === "follow_up" || reply.outcome === "changes_requested") {
+		return "awaiting_agent";
+	}
 	if (reply.outcome !== "responded" || record.kind !== "briefing") return "closed";
 	const after = foldBriefing(record.prompt, [...thread, { author: "human", reply, at: "" }]);
 	return after.resolved ? "closed" : "awaiting_agent";
@@ -393,9 +433,10 @@ const answersProblem = (
 
 /**
  * Whether a person may make this reply now. The rules the contract cannot state as a schema:
- * whose turn it is, which outcomes fit which kind, that an answer is to the version the ask is at
- * and fits every question, and that replies on a briefing fit its points. A briefing may be
- * dismissed even while the agent owes an answer, so one whose agent has gone never stays open for
+ * whose turn it is, which outcomes fit which kind, that an answer or a verdict is to the version the
+ * ask is at, that answers fit every question, that a verdict's notes fit what that version shows and
+ * its replies the notes the review has, and that replies on a briefing fit its points. Any ask may
+ * be dismissed even while the agent owes a move, so one whose agent has gone never stays open for
  * good.
  */
 export const checkReply = (
@@ -404,10 +445,7 @@ export const checkReply = (
 	reply: Reply,
 ): Effect.Effect<void, AskClosed | NotYourTurn | AskChanged | ReplyInvalid> => {
 	if (record.status === "closed") return Effect.fail(new AskClosed({ askId: record.id }));
-	if (
-		record.status === "awaiting_agent" &&
-		!(record.kind === "briefing" && reply.outcome === "dismissed")
-	) {
+	if (record.status === "awaiting_agent" && reply.outcome !== "dismissed") {
 		return Effect.fail(new NotYourTurn({ askId: record.id, turn: "agent" }));
 	}
 	const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
@@ -426,10 +464,19 @@ export const checkReply = (
 			return problem === null ? Effect.void : invalid(problem);
 		}
 		case "approved":
-		case "changes_requested":
-			return record.kind === "review"
-				? Effect.void
-				: invalid(`"${reply.outcome}" is a reply to a review, and this ask is a ${record.kind}.`);
+		case "changes_requested": {
+			if (record.kind !== "review") {
+				return invalid(
+					`"${reply.outcome}" is a reply to a review, and this ask is a ${record.kind}.`,
+				);
+			}
+			if (reply.version !== record.version) {
+				return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
+			}
+			// The version the verdict names is the one the ask is at, so its notes are on what it shows.
+			const problem = verdictProblem(record.prompt.content, foldNotes(thread), reply);
+			return problem === null ? Effect.void : invalid(problem);
+		}
 		case "answered": {
 			if (record.kind !== "question") {
 				return invalid(`"answered" is a reply to a question, and this ask is a ${record.kind}.`);

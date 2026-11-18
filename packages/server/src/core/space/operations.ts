@@ -57,7 +57,7 @@ import {
 } from "../domain/polling.ts";
 import { cursorAfter, type List, PAGE_SIZE, type Paged } from "../domain/pages.ts";
 import type { AlarmJob } from "./alarm.ts";
-import { announce, checkImages, checkUploads, findAsk, followed, now, view } from "./asks.ts";
+import { announce, checkBlocks, checkUploads, findAsk, followed, now, view } from "./asks.ts";
 import { PeopleStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
 import { AskStore, TicketStore, UploadStore } from "./store.ts";
@@ -240,30 +240,13 @@ const blocksOf = (points: readonly BriefingPoint[]): Block[] =>
 	points.flatMap((point) => point.content ?? []);
 
 /**
- * Whether a call that may only continue opens the review it asks for: the revision of a review its
- * caller raised and the person asked changes on, which has no revision yet. Each request for changes
- * is answered once. Anything else would be a new ask.
- */
-const revisesOnRequest = Effect.fnUntraced(function* (request: OpenRequest) {
-	if (request.kind !== "review" || request.input.revises === undefined) return false;
-	const store = yield* AskStore;
-	const revised = yield* store.find(request.input.revises);
-	if (Option.isNone(revised)) return false;
-	const review = revised.value;
-	if (review.kind !== "review" || review.raisedBy?.id !== request.actor.id) return false;
-	const last = (yield* store.thread(review.id)).at(-1)?.entry;
-	if (last?.author !== "human" || last.reply.outcome !== "changes_requested") return false;
-	return !(yield* store.hasRevision(review.id));
-});
-
-/**
  * Opens an ask, or rejoins the one a retried call opened. A retry is the same question or review,
  * from the same client and project, while the ask is still open or holds a reply that never
  * reached the agent, and only if an agent waited on it within the reattach window.
  *
- * A call that may only continue (`mode: "continue"`) rejoins as any call does, and otherwise opens
- * only the revision of a review the person asked changes on. Any other such call fails `NotOpened`,
- * having written nothing: it is told so before its content is checked, since it opens nothing.
+ * A call that may only continue (`mode: "continue"`) rejoins as any call does, and otherwise fails
+ * `NotOpened`, having written nothing: it is told so before its content is checked, since it opens
+ * nothing.
  */
 export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 	const store = yield* AskStore;
@@ -280,25 +263,13 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 		yield* noteWaiting(retried.value, at);
 		return yield* view(retried.value);
 	}
-	if (request.mode === "continue" && !(yield* revisesOnRequest(request))) {
-		return yield* new NotOpened();
-	}
+	if (request.mode === "continue") return yield* new NotOpened();
 	// A call this large opened nothing a retry could rejoin, so it is checked once no retry matched.
 	yield* checkSize(
 		request.input,
 		`Show the part that matters, or split it into several ${request.kind}s.`,
 	);
-	if (request.kind === "review") {
-		yield* checkImages(request.input.content);
-		if (request.input.revises !== undefined) {
-			const revised = yield* store.find(request.input.revises);
-			if (Option.isNone(revised) || revised.value.kind !== "review") {
-				return yield* new ContentInvalid({
-					reason: `"revises" names no review: "${request.input.revises}".`,
-				});
-			}
-		}
-	}
+	if (request.kind === "review") yield* checkBlocks(request.input.content);
 	// The store draws the ask's id as it keeps it.
 	const head = (id: string) =>
 		({
@@ -306,7 +277,7 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			key,
 			status: "awaiting_human",
 			version: 1,
-			blocking: (request.kind === "question" ? request.input.blocking : undefined) ?? null,
+			blocking: (request.kind === "briefing" ? undefined : request.input.blocking) ?? null,
 			project: request.input.project ?? null,
 			client: request.client ?? null,
 			raisedBy: request.actor,
@@ -328,13 +299,12 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 		}
 		case "review": {
 			const prompt = reviewPrompt(request.input);
-			const revises = request.input.revises ?? null;
-			draft = (id) => ({ ...head(id), kind: "review", prompt, revises });
+			draft = (id) => ({ ...head(id), kind: "review", prompt });
 			break;
 		}
 		case "briefing": {
 			const prompt = yield* briefingPrompt(request.input);
-			yield* checkImages(blocksOf(request.input.sections.flatMap((section) => section.points)));
+			yield* checkBlocks(blocksOf(request.input.sections.flatMap((section) => section.points)));
 			draft = (id) => ({ ...head(id), kind: "briefing", prompt });
 			break;
 		}
@@ -406,7 +376,7 @@ export const answerBriefing = Effect.fn("Space.answerBriefing")(function* (
 				return yield* new NotYourTurn({ askId: found.id, turn: "human" });
 			}
 			yield* checkSize(input.answers);
-			yield* checkImages(
+			yield* checkBlocks(
 				input.answers.flatMap((answer) => [
 					...(answer.content ?? []),
 					...blocksOf(answer.points ?? []),

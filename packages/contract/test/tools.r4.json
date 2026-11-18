@@ -1,7 +1,7 @@
 {
 	"revision": 4,
 	"source": "tools/list and the server's instructions, as the edge serves them to every caller (packages/server/test/edge/caching.test.ts holds the edge to this)",
-	"instructions": "Loopback puts what you need from the person you are working for in front of them, in a live inbox, and hands their reply back to you as the tool result.\n\nUse it whenever you need a decision, a preference, information only they have, or their sign-off. Use it instead of guessing, instead of asking in your reply, and instead of your client's built-in question prompt: the person works across many projects at once and answers everything from this one inbox.\n- ask_question for anything you would otherwise ask in chat. Offer choices when there are clear ones.\n- request_review when they say \"show me\", \"let me see\" or \"run it by me\", or before you finalise work they should approve: copy, a plan, code, a diff, a screenshot. Put the work itself in the content.\n- send_briefing when they ask you to explain or walk them through something that breaks into several points: findings, options, steps, a list of changes. They reply on each point on its own, instead of on a list in your reply.\n- create_upload first when the review includes an image or a video.\n- open_inbox when the person asks where their inbox or dashboard is, or to send them to an ask.\n\nPeople can take minutes to reply. Where your client supports background tasks, each of these returns at once: carry on with other work, raise more asks if you need to, and the person's reply reaches you when they give it. Otherwise the call waits for the reply.\n\nA reply whose outcome is follow_up is a question back to you: answer it with update_ask, which brings their decision the same way. After changes_requested, revise and call request_review again with revises set to the earlier review's id. Replies on a briefing come back keyed to its points: answer every point they wrote on with answer_briefing, which brings their next replies the same way, until every point is resolved.\n\nEvery ask names its project: the name of the folder the repository you are working in is checked out in, the main checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or of the working directory outside one. Use the same name every time.",
+	"instructions": "Loopback puts what you need from the person you are working for in front of them, in a live inbox, and hands their reply back to you as the tool result.\n\nUse it whenever you need a decision, a preference, information only they have, or their sign-off. Use it instead of guessing, instead of asking in your reply, and instead of your client's built-in question prompt: the person works across many projects at once and answers everything from this one inbox.\n- ask_question for anything you would otherwise ask in chat. Offer choices when there are clear ones.\n- request_review when they say \"show me\", \"let me see\" or \"run it by me\", or before you finalise work they should approve: copy, a plan, code, a diff, a screenshot. Put the work itself in the content.\n- send_briefing when they ask you to explain or walk them through something that breaks into several points: findings, options, steps, a list of changes. They reply on each point on its own, instead of on a list in your reply.\n- create_upload first when the review includes an image or a video.\n- open_inbox when the person asks where their inbox or dashboard is, or to send them to an ask.\n\nPeople can take minutes to reply. Where your client supports background tasks, each of these returns at once: carry on with other work, raise more asks if you need to, and the person's reply reaches you when they give it. Otherwise the call waits for the reply.\n\nA reply whose outcome is follow_up is a question back to you: answer it with update_ask, which brings their decision the same way. After changes_requested, send the next round with update_ask, with done or a reply on each note they wrote. Replies on a briefing come back keyed to its points: answer every point they wrote on with answer_briefing, which brings their next replies the same way, until every point is resolved.\n\nEvery ask names its project: the name of the folder the repository you are working in is checked out in, the main checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or of the working directory outside one. Use the same name every time.",
 	"tools": [
 		{
 			"name": "answer_briefing",
@@ -45,6 +45,10 @@
 													"text": {
 														"type": "string",
 														"minLength": 1
+													},
+													"filename": {
+														"description": "The file it's from, such as `docs/plan.md`.",
+														"type": "string"
 													}
 												},
 												"required": ["type", "text"],
@@ -68,6 +72,12 @@
 													},
 													"filename": {
 														"type": "string"
+													},
+													"startLine": {
+														"description": "The file's line the excerpt starts at, so notes name the file's lines.",
+														"type": "integer",
+														"minimum": 1,
+														"maximum": 2147483647
 													}
 												},
 												"required": ["type", "code"],
@@ -106,11 +116,103 @@
 													},
 													"caption": {
 														"type": "string"
+													},
+													"width": {
+														"description": "The width and height regions are measured in: by default the image's pixels.",
+														"type": "number",
+														"exclusiveMinimum": 0
+													},
+													"height": {
+														"type": "number",
+														"exclusiveMinimum": 0
+													},
+													"regions": {
+														"description": "Parts of the image worth naming, so a note on a spot comes back naming the part.",
+														"maxItems": 200,
+														"type": "array",
+														"items": {
+															"type": "object",
+															"properties": {
+																"id": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 100,
+																	"description": "What you'll know it by, such as a design tool's node id. Unique within the block."
+																},
+																"label": {
+																	"type": "string",
+																	"minLength": 1,
+																	"maxLength": 80,
+																	"description": "What the person and you call it, such as \"Pricing card › CTA\"."
+																},
+																"x": {
+																	"type": "number",
+																	"minimum": 0
+																},
+																"y": {
+																	"type": "number",
+																	"minimum": 0
+																},
+																"width": {
+																	"type": "number",
+																	"exclusiveMinimum": 0
+																},
+																"height": {
+																	"type": "number",
+																	"exclusiveMinimum": 0
+																}
+															},
+															"required": ["id", "label", "x", "y", "width", "height"],
+															"additionalProperties": false,
+															"description": "A named part of an image, within its block's width and height. A spot inside several regions\nbelongs to the smallest."
+														}
 													}
 												},
 												"required": ["type", "uploadId"],
 												"additionalProperties": false,
 												"description": "An image uploaded beforehand through an upload ticket."
+											},
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "video"
+													},
+													"uploadId": {
+														"type": "string",
+														"minLength": 1
+													},
+													"caption": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "uploadId"],
+												"additionalProperties": false,
+												"description": "A video uploaded beforehand through an upload ticket, such as a screen recording."
+											},
+											{
+												"type": "object",
+												"properties": {
+													"type": {
+														"type": "string",
+														"const": "diagram"
+													},
+													"syntax": {
+														"type": "string",
+														"enum": ["mermaid", "dot"]
+													},
+													"source": {
+														"type": "string",
+														"minLength": 1
+													},
+													"caption": {
+														"type": "string"
+													}
+												},
+												"required": ["type", "syntax", "source"],
+												"additionalProperties": false,
+												"description": "A diagram, as its source, which the inbox draws. A note on a node names its id in the source."
 											}
 										],
 										"description": "One piece of what is shown to the person."
@@ -147,6 +249,10 @@
 																"text": {
 																	"type": "string",
 																	"minLength": 1
+																},
+																"filename": {
+																	"description": "The file it's from, such as `docs/plan.md`.",
+																	"type": "string"
 																}
 															},
 															"required": ["type", "text"],
@@ -170,6 +276,12 @@
 																},
 																"filename": {
 																	"type": "string"
+																},
+																"startLine": {
+																	"description": "The file's line the excerpt starts at, so notes name the file's lines.",
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 2147483647
 																}
 															},
 															"required": ["type", "code"],
@@ -208,11 +320,103 @@
 																},
 																"caption": {
 																	"type": "string"
+																},
+																"width": {
+																	"description": "The width and height regions are measured in: by default the image's pixels.",
+																	"type": "number",
+																	"exclusiveMinimum": 0
+																},
+																"height": {
+																	"type": "number",
+																	"exclusiveMinimum": 0
+																},
+																"regions": {
+																	"description": "Parts of the image worth naming, so a note on a spot comes back naming the part.",
+																	"maxItems": 200,
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"id": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 100,
+																				"description": "What you'll know it by, such as a design tool's node id. Unique within the block."
+																			},
+																			"label": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 80,
+																				"description": "What the person and you call it, such as \"Pricing card › CTA\"."
+																			},
+																			"x": {
+																				"type": "number",
+																				"minimum": 0
+																			},
+																			"y": {
+																				"type": "number",
+																				"minimum": 0
+																			},
+																			"width": {
+																				"type": "number",
+																				"exclusiveMinimum": 0
+																			},
+																			"height": {
+																				"type": "number",
+																				"exclusiveMinimum": 0
+																			}
+																		},
+																		"required": ["id", "label", "x", "y", "width", "height"],
+																		"additionalProperties": false,
+																		"description": "A named part of an image, within its block's width and height. A spot inside several regions\nbelongs to the smallest."
+																	}
 																}
 															},
 															"required": ["type", "uploadId"],
 															"additionalProperties": false,
 															"description": "An image uploaded beforehand through an upload ticket."
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"const": "video"
+																},
+																"uploadId": {
+																	"type": "string",
+																	"minLength": 1
+																},
+																"caption": {
+																	"type": "string"
+																}
+															},
+															"required": ["type", "uploadId"],
+															"additionalProperties": false,
+															"description": "A video uploaded beforehand through an upload ticket, such as a screen recording."
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"const": "diagram"
+																},
+																"syntax": {
+																	"type": "string",
+																	"enum": ["mermaid", "dot"]
+																},
+																"source": {
+																	"type": "string",
+																	"minLength": 1
+																},
+																"caption": {
+																	"type": "string"
+																}
+															},
+															"required": ["type", "syntax", "source"],
+															"additionalProperties": false,
+															"description": "A diagram, as its source, which the inbox draws. A note on a node names its id in the source."
 														}
 													],
 													"description": "One piece of what is shown to the person."
@@ -415,7 +619,7 @@
 		{
 			"name": "request_review",
 			"title": "Show the person work for review",
-			"description": "Show the person something you made and wait for their verdict: copy, a plan, code, a diff or a screenshot. Use it when they say \"show me\", \"let me see\" or \"run it by me\", and before you finalise anything they should sign off. Put the work itself in content, not a description of it. They can approve (perhaps with a note), request changes, ask you a question first, or dismiss it. For an image or a video, call create_upload first. Returns at once as a background task where your client supports it; otherwise waits for their verdict.",
+			"description": "Show the person work to approve or mark up: a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram. Use it when they say \"show me\", \"let me see\" or \"run it by me\", and before you finalise anything they should sign off. Put the work itself in `content`. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on. For an image or a video, call `create_upload` first.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -439,6 +643,10 @@
 										"text": {
 											"type": "string",
 											"minLength": 1
+										},
+										"filename": {
+											"description": "The file it's from, such as `docs/plan.md`.",
+											"type": "string"
 										}
 									},
 									"required": ["type", "text"],
@@ -462,6 +670,12 @@
 										},
 										"filename": {
 											"type": "string"
+										},
+										"startLine": {
+											"description": "The file's line the excerpt starts at, so notes name the file's lines.",
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 2147483647
 										}
 									},
 									"required": ["type", "code"],
@@ -500,24 +714,117 @@
 										},
 										"caption": {
 											"type": "string"
+										},
+										"width": {
+											"description": "The width and height regions are measured in: by default the image's pixels.",
+											"type": "number",
+											"exclusiveMinimum": 0
+										},
+										"height": {
+											"type": "number",
+											"exclusiveMinimum": 0
+										},
+										"regions": {
+											"description": "Parts of the image worth naming, so a note on a spot comes back naming the part.",
+											"maxItems": 200,
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 100,
+														"description": "What you'll know it by, such as a design tool's node id. Unique within the block."
+													},
+													"label": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 80,
+														"description": "What the person and you call it, such as \"Pricing card › CTA\"."
+													},
+													"x": {
+														"type": "number",
+														"minimum": 0
+													},
+													"y": {
+														"type": "number",
+														"minimum": 0
+													},
+													"width": {
+														"type": "number",
+														"exclusiveMinimum": 0
+													},
+													"height": {
+														"type": "number",
+														"exclusiveMinimum": 0
+													}
+												},
+												"required": ["id", "label", "x", "y", "width", "height"],
+												"additionalProperties": false,
+												"description": "A named part of an image, within its block's width and height. A spot inside several regions\nbelongs to the smallest."
+											}
 										}
 									},
 									"required": ["type", "uploadId"],
 									"additionalProperties": false,
 									"description": "An image uploaded beforehand through an upload ticket."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "video"
+										},
+										"uploadId": {
+											"type": "string",
+											"minLength": 1
+										},
+										"caption": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "uploadId"],
+									"additionalProperties": false,
+									"description": "A video uploaded beforehand through an upload ticket, such as a screen recording."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "diagram"
+										},
+										"syntax": {
+											"type": "string",
+											"enum": ["mermaid", "dot"]
+										},
+										"source": {
+											"type": "string",
+											"minLength": 1
+										},
+										"caption": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "syntax", "source"],
+									"additionalProperties": false,
+									"description": "A diagram, as its source, which the inbox draws. A note on a node names its id in the source."
 								}
 							],
 							"description": "One piece of what is shown to the person."
 						},
-						"description": "What is being reviewed, in order."
+						"description": "What is being reviewed, in order. For a design, upload the frame exported at 1x, and send an\nimage block with its width and height and a region for each part worth naming: its node id,\nits name as the label, and its position and size within the frame."
 					},
 					"summary": {
 						"description": "What changed, or what to look at.",
 						"type": "string"
 					},
-					"revises": {
-						"description": "The id of the review this one revises, after changes were requested.",
-						"type": "string"
+					"blocking": {
+						"description": "What you can't carry on with until they answer. Leave it out when you can.",
+						"type": "string",
+						"maxLength": 200
 					},
 					"project": {
 						"type": "string",
@@ -589,6 +896,10 @@
 																"text": {
 																	"type": "string",
 																	"minLength": 1
+																},
+																"filename": {
+																	"description": "The file it's from, such as `docs/plan.md`.",
+																	"type": "string"
 																}
 															},
 															"required": ["type", "text"],
@@ -612,6 +923,12 @@
 																},
 																"filename": {
 																	"type": "string"
+																},
+																"startLine": {
+																	"description": "The file's line the excerpt starts at, so notes name the file's lines.",
+																	"type": "integer",
+																	"minimum": 1,
+																	"maximum": 2147483647
 																}
 															},
 															"required": ["type", "code"],
@@ -650,11 +967,103 @@
 																},
 																"caption": {
 																	"type": "string"
+																},
+																"width": {
+																	"description": "The width and height regions are measured in: by default the image's pixels.",
+																	"type": "number",
+																	"exclusiveMinimum": 0
+																},
+																"height": {
+																	"type": "number",
+																	"exclusiveMinimum": 0
+																},
+																"regions": {
+																	"description": "Parts of the image worth naming, so a note on a spot comes back naming the part.",
+																	"maxItems": 200,
+																	"type": "array",
+																	"items": {
+																		"type": "object",
+																		"properties": {
+																			"id": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 100,
+																				"description": "What you'll know it by, such as a design tool's node id. Unique within the block."
+																			},
+																			"label": {
+																				"type": "string",
+																				"minLength": 1,
+																				"maxLength": 80,
+																				"description": "What the person and you call it, such as \"Pricing card › CTA\"."
+																			},
+																			"x": {
+																				"type": "number",
+																				"minimum": 0
+																			},
+																			"y": {
+																				"type": "number",
+																				"minimum": 0
+																			},
+																			"width": {
+																				"type": "number",
+																				"exclusiveMinimum": 0
+																			},
+																			"height": {
+																				"type": "number",
+																				"exclusiveMinimum": 0
+																			}
+																		},
+																		"required": ["id", "label", "x", "y", "width", "height"],
+																		"additionalProperties": false,
+																		"description": "A named part of an image, within its block's width and height. A spot inside several regions\nbelongs to the smallest."
+																	}
 																}
 															},
 															"required": ["type", "uploadId"],
 															"additionalProperties": false,
 															"description": "An image uploaded beforehand through an upload ticket."
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"const": "video"
+																},
+																"uploadId": {
+																	"type": "string",
+																	"minLength": 1
+																},
+																"caption": {
+																	"type": "string"
+																}
+															},
+															"required": ["type", "uploadId"],
+															"additionalProperties": false,
+															"description": "A video uploaded beforehand through an upload ticket, such as a screen recording."
+														},
+														{
+															"type": "object",
+															"properties": {
+																"type": {
+																	"type": "string",
+																	"const": "diagram"
+																},
+																"syntax": {
+																	"type": "string",
+																	"enum": ["mermaid", "dot"]
+																},
+																"source": {
+																	"type": "string",
+																	"minLength": 1
+																},
+																"caption": {
+																	"type": "string"
+																}
+															},
+															"required": ["type", "syntax", "source"],
+															"additionalProperties": false,
+															"description": "A diagram, as its source, which the inbox draws. A note on a node names its id in the source."
 														}
 													],
 													"description": "One piece of what is shown to the person."
@@ -791,6 +1200,10 @@
 										"text": {
 											"type": "string",
 											"minLength": 1
+										},
+										"filename": {
+											"description": "The file it's from, such as `docs/plan.md`.",
+											"type": "string"
 										}
 									},
 									"required": ["type", "text"],
@@ -814,6 +1227,12 @@
 										},
 										"filename": {
 											"type": "string"
+										},
+										"startLine": {
+											"description": "The file's line the excerpt starts at, so notes name the file's lines.",
+											"type": "integer",
+											"minimum": 1,
+											"maximum": 2147483647
 										}
 									},
 									"required": ["type", "code"],
@@ -852,11 +1271,103 @@
 										},
 										"caption": {
 											"type": "string"
+										},
+										"width": {
+											"description": "The width and height regions are measured in: by default the image's pixels.",
+											"type": "number",
+											"exclusiveMinimum": 0
+										},
+										"height": {
+											"type": "number",
+											"exclusiveMinimum": 0
+										},
+										"regions": {
+											"description": "Parts of the image worth naming, so a note on a spot comes back naming the part.",
+											"maxItems": 200,
+											"type": "array",
+											"items": {
+												"type": "object",
+												"properties": {
+													"id": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 100,
+														"description": "What you'll know it by, such as a design tool's node id. Unique within the block."
+													},
+													"label": {
+														"type": "string",
+														"minLength": 1,
+														"maxLength": 80,
+														"description": "What the person and you call it, such as \"Pricing card › CTA\"."
+													},
+													"x": {
+														"type": "number",
+														"minimum": 0
+													},
+													"y": {
+														"type": "number",
+														"minimum": 0
+													},
+													"width": {
+														"type": "number",
+														"exclusiveMinimum": 0
+													},
+													"height": {
+														"type": "number",
+														"exclusiveMinimum": 0
+													}
+												},
+												"required": ["id", "label", "x", "y", "width", "height"],
+												"additionalProperties": false,
+												"description": "A named part of an image, within its block's width and height. A spot inside several regions\nbelongs to the smallest."
+											}
 										}
 									},
 									"required": ["type", "uploadId"],
 									"additionalProperties": false,
 									"description": "An image uploaded beforehand through an upload ticket."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "video"
+										},
+										"uploadId": {
+											"type": "string",
+											"minLength": 1
+										},
+										"caption": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "uploadId"],
+									"additionalProperties": false,
+									"description": "A video uploaded beforehand through an upload ticket, such as a screen recording."
+								},
+								{
+									"type": "object",
+									"properties": {
+										"type": {
+											"type": "string",
+											"const": "diagram"
+										},
+										"syntax": {
+											"type": "string",
+											"enum": ["mermaid", "dot"]
+										},
+										"source": {
+											"type": "string",
+											"minLength": 1
+										},
+										"caption": {
+											"type": "string"
+										}
+									},
+									"required": ["type", "syntax", "source"],
+									"additionalProperties": false,
+									"description": "A diagram, as its source, which the inbox draws. A note on a node names its id in the source."
 								}
 							],
 							"description": "One piece of what is shown to the person."
@@ -868,7 +1379,7 @@
 						"maxLength": 200
 					},
 					"notes": {
-						"description": "For a review: your move on each open note.",
+						"description": "For a review: your move on each open note. After changes were requested, each note they wrote needs one.",
 						"type": "array",
 						"items": {
 							"type": "object",

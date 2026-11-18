@@ -14,6 +14,7 @@ import type {
 	Point as ReadPoint,
 	Responded,
 } from "./generated/schemas.gen.ts";
+import { hasWords } from "./words.ts";
 
 // A briefing's points, and where each stands, are never stored: they are folded from its prompt and
 // its thread. The server validates with this fold and every frontend renders with it, so the two
@@ -82,10 +83,6 @@ export interface BriefingTree {
 	/** Whether every point, at every depth, is resolved: then the briefing is over. */
 	readonly resolved: boolean;
 }
-
-/** Whether a reply says anything: text that is more than whitespace. */
-export const hasWords = (text: string | undefined): boolean =>
-	text !== undefined && text.trim() !== "";
 
 const pointOf = (id: string, point: BriefingPoint): Point => ({
 	id,

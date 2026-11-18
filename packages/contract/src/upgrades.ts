@@ -9,7 +9,9 @@
  * Revision 4 asks several questions at once: a question's single `question`, `options` and
  * `multiple` become `questions[0]`, and an answer's `selected` and `text` become the answer to it,
  * question "1", on the ask's first version. What the agent said in its turn, its `answer`, is its
- * `message`.
+ * `message`. A review's verdict names the version it is on, its first, and says what it says in a
+ * `comment`: an approval's `note`, or a request for changes' `feedback`. A review revises no other:
+ * its next round is its own next version, so its `revises` is gone.
  */
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -39,15 +41,32 @@ const severalQuestions = (written: Fields): Fields => {
 	};
 };
 
+/** The revision whose verdicts on a review name its version, and say their words in `comment`. */
+const ROUNDS = 4;
+
+/**
+ * A verdict on a review from before revision 4, on the review's first version, its words moved from
+ * `field` into `comment`. One that already names a version is left as it was.
+ */
+const verdictOnFirst = (verdict: Fields, field: "note" | "feedback"): Fields => {
+	if ("version" in verdict) return verdict;
+	const { [field]: words, ...rest } = verdict;
+	return { ...rest, version: 1, ...(words === undefined ? {} : { comment: words }) };
+};
+
 /**
  * A reply the person gave, as revision `revision` wrote it. An answer from before revision 4 is to
- * the one question its ask held, named "1", on the ask's first version. Every other reply is left as
- * it was.
+ * the one question its ask held, named "1", on the ask's first version; an approval's note and a
+ * request for changes' feedback are comments, on the review's first version. Every other reply is
+ * left as it was.
  */
 export const upgradeReply = (reply: unknown, revision: number): unknown => {
-	if (revision >= SEVERAL_QUESTIONS || !isFields(reply) || reply["outcome"] !== "answered") {
-		return reply;
+	if (!isFields(reply)) return reply;
+	if (revision < ROUNDS && reply["outcome"] === "approved") return verdictOnFirst(reply, "note");
+	if (revision < ROUNDS && reply["outcome"] === "changes_requested") {
+		return verdictOnFirst(reply, "feedback");
 	}
+	if (revision >= SEVERAL_QUESTIONS || reply["outcome"] !== "answered") return reply;
 	if (!Array.isArray(reply["selected"])) return reply;
 	// Anything else it holds stays where it was, for the reader to refuse as it would have.
 	const { selected, text, ...rest } = reply;
@@ -79,7 +98,8 @@ export const upgradeEntry = (entry: unknown, revision: number): unknown => {
 
 /**
  * An ask as revision `revision` wrote it: a space's stored row with its prompt parsed, or the ask as
- * a message, thread and all. An ask from before versions is at its first.
+ * a message, thread and all. An ask from before versions is at its first, and a review from before
+ * rounds revises no other.
  *
  * A stored ask's revision is the newest any of it was written at, its thread included, so a question
  * opened at revision 3 and answered since is stamped 4 while its prompt is still the one revision 3
@@ -90,8 +110,9 @@ export const upgradeAsk = (ask: unknown, revision: number): unknown => {
 	if (!isFields(ask)) return ask;
 	const { prompt, thread } = ask;
 	const oneQuestion = ask["kind"] === "question" && isFields(prompt) && holdsOneQuestion(prompt);
+	const { revises: _, ...unrevised } = ask;
 	return {
-		...ask,
+		...(revision < ROUNDS && ask["kind"] === "review" ? unrevised : ask),
 		...(oneQuestion ? { prompt: severalQuestions(prompt) } : {}),
 		...(revision < SEVERAL_QUESTIONS && !("version" in ask) ? { version: 1 } : {}),
 		...(Array.isArray(thread)

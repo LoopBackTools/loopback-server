@@ -98,11 +98,32 @@ describe.each([1, 2, 3])("revision %i's frozen examples", (revision) => {
 	});
 });
 
+/** Every review a frozen message holds, as it was frozen. */
+const reviewsIn = (value: unknown): Message[] => {
+	if (Array.isArray(value)) return value.flatMap(reviewsIn);
+	if (typeof value !== "object" || value === null) return [];
+	const record = value as Message;
+	const here = record["kind"] === "review" && "prompt" in record ? [record] : [];
+	return [...here, ...Object.values(record).flatMap(reviewsIn)];
+};
+
+describe("the frozen review of revision 1", () => {
+	it("revises no other review, and its request for changes is a comment on its first version", () => {
+		const review = reviewsIn(r1).find((found) => "revises" in found);
+		if (review === undefined) throw new Error("No frozen review revises another.");
+		const upgraded = upgradeAsk(review, 1) as Message;
+		expect(upgraded).not.toHaveProperty("revises");
+		expect(upgraded["thread"]).toContainEqual(
+			expect.objectContaining({
+				reply: { outcome: "changes_requested", version: 1, comment: "Shorter headline." },
+			}),
+		);
+	});
+});
+
 describe("upgradeReply", () => {
-	it("leaves every reply that isn't an answer as it was", () => {
+	it("leaves every reply that isn't an answer or a verdict as it was", () => {
 		const replies = [
-			{ outcome: "approved", note: "Ship it." },
-			{ outcome: "changes_requested", feedback: "Shorter." },
 			{ outcome: "follow_up", question: "Why?" },
 			{ outcome: "dismissed" },
 			{ outcome: "responded", points: [{ point: "1", resolved: true }] },
@@ -110,6 +131,28 @@ describe("upgradeReply", () => {
 		for (const revision of [1, 2, 3]) {
 			for (const reply of replies) expect(upgradeReply(reply, revision)).toBe(reply);
 		}
+	});
+
+	it("puts a verdict from before revision 4 on the review's first version, its words a comment", () => {
+		for (const revision of [1, 2, 3]) {
+			expect(upgradeReply({ outcome: "approved", note: "Ship it." }, revision)).toEqual({
+				outcome: "approved",
+				version: 1,
+				comment: "Ship it.",
+			});
+			expect(upgradeReply({ outcome: "approved" }, revision)).toEqual({
+				outcome: "approved",
+				version: 1,
+			});
+			expect(
+				upgradeReply({ outcome: "changes_requested", feedback: "Shorter." }, revision),
+			).toEqual({ outcome: "changes_requested", version: 1, comment: "Shorter." });
+		}
+	});
+
+	it("leaves a verdict written at revision 4 as it was", () => {
+		const verdict = { outcome: "changes_requested", version: 2, comment: "Shorter." };
+		expect(upgradeReply(verdict, 4)).toBe(verdict);
 	});
 
 	it("leaves an answer written at revision 4 as it was", () => {
@@ -270,8 +313,81 @@ describe("a space's stored rows from revision 3", () => {
 	);
 });
 
+describe("a space's stored review from revision 3", () => {
+	it.live(
+		"reads as revision 4: revising no other, its request for changes a comment on round 1",
+		() =>
+			Effect.gen(function* () {
+				const { stub, space } = fresh();
+				yield* listedIn(space);
+				yield* exec(
+					stub(),
+					`INSERT INTO asks (id, kind, key, status, prompt, project, revises, created_at, updated_at, closed_at, last_waited_at, revision)
+				VALUES ('old-r', 'review', 'k', 'closed', ?, 'loopback', 'older', ?, ?, ?, ?, 3)`,
+					JSON.stringify({
+						title: "Tagline",
+						content: [{ type: "markdown", text: "Ask anything." }],
+					}),
+					"2026-11-01T09:00:00.000Z",
+					"2026-11-01T09:01:00.000Z",
+					"2026-11-01T09:01:00.000Z",
+					"2026-11-01T09:00:00.000Z",
+				);
+				yield* exec(
+					stub(),
+					`INSERT INTO entries (ask_id, seq, author, body, revision) VALUES ('old-r', 1, 'human', ?, 3)`,
+					JSON.stringify({
+						author: "human",
+						reply: { outcome: "changes_requested", feedback: "Warmer." },
+						at: "2026-11-01T09:01:00.000Z",
+					}),
+				);
+				const ask = yield* space.get("old-r");
+				expect(ask).not.toHaveProperty("revises");
+				expect(ask).toMatchObject({
+					kind: "review",
+					version: 1,
+					thread: [{ reply: { outcome: "changes_requested", version: 1, comment: "Warmer." } }],
+				});
+				expect(describeReply(ask, 1)).toBe(
+					[
+						'Changes requested: review "Tagline" (old-r), round 1.',
+						"Comment: Warmer.",
+						'Next: update_ask (askId "old-r") with the next round.',
+					].join("\n"),
+				);
+			}),
+	);
+});
+
 describe("a space called by a Worker still on revision 3", () => {
 	const revision3 = (space: string) => envelopeAt(3, space);
+
+	it.live("takes its approval of a review as one on the review's first version", () =>
+		Effect.gen(function* () {
+			const { person: stub, own: space, name } = fresh();
+			const review = yield* space.open({
+				actor: OWNER,
+				kind: "review",
+				input: {
+					title: "Tagline",
+					content: [{ type: "markdown", text: "Ask anything." }],
+					project: "loopback",
+				},
+			});
+			yield* Effect.promise((): Promise<unknown> =>
+				stub().call(
+					"reply",
+					[review.id, { outcome: "approved", note: "Ship it." }, OWNER],
+					revision3(name),
+				),
+			);
+			expect(yield* space.get(review.id)).toMatchObject({
+				status: "closed",
+				thread: [{ reply: { outcome: "approved", version: 1, comment: "Ship it." } }],
+			});
+		}),
+	);
 
 	it.live("opens its question as revision 4, and takes its answer to it", () =>
 		Effect.gen(function* () {
@@ -358,7 +474,9 @@ describe("a space called by a Worker still on revision 3, once the agent changed
 					),
 				);
 				expect(JSON.stringify(answered)).toContain('"_tag":"ReplyInvalid"');
-				expect(JSON.stringify(answered)).toContain('"reason":"The question changed; reload."');
+				expect(JSON.stringify(answered)).toContain(
+					'"reason":"It changed while you were answering; reload."',
+				);
 				expect(JSON.stringify(answered)).not.toContain("AskChanged");
 				// A Worker on this revision is told the ask changed, as it is.
 				const current = yield* Effect.promise((): Promise<unknown> =>

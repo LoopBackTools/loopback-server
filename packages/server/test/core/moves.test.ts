@@ -377,10 +377,10 @@ describe("a retried update_ask", () => {
 		expect(ask.thread.map((entry) => (entry.author === "agent" ? entry.message : "human"))).toEqual(
 			["human", "Shorter now.", undefined],
 		);
-		await reply(caller, askId, { outcome: "approved" });
+		await reply(caller, askId, { outcome: "approved", version: 3 });
 		expect(await core().followTask(caller, `${askId}:2`)).toMatchObject({
 			status: "completed",
-			reply: { outcome: "approved" },
+			reply: { outcome: "approved", version: 3 },
 		});
 	});
 
@@ -530,14 +530,14 @@ describe("a move that doesn't fit", () => {
 		expect((await read(caller, review.askId)).version).toBe(1);
 	});
 
-	it("refuses moves on a review's notes, which it has none of yet", async () => {
+	it("refuses a move on a note the review doesn't have", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const review = await started(
 			core().requestReview(caller, tagline, undefined, undefined, undefined),
 		);
 		expect(
 			await core().updateAsk(caller, { askId: review.askId, notes: [{ id: "n1", done: true }] }),
-		).toEqual(invalid('This review has no notes to move on: leave out "notes".'));
+		).toEqual(invalid('This review has no note "n1".'));
 	});
 
 	it("refuses a move that changes nothing and says nothing", async () => {

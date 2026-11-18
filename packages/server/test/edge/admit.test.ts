@@ -461,7 +461,7 @@ describe('a refusal of "new asks"', () => {
 		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([waited.askId]);
 	});
 
-	it("lets a review revise one the person asked changes on, and refuses one revising nothing", async () => {
+	it("lets the next round of a review the person asked changes on through, as update_ask", async () => {
 		const project = crypto.randomUUID();
 		const content = [{ type: "markdown" as const, text: "Ask anything." }];
 		const reviewed = await core().requestReview(OWNER, {
@@ -470,28 +470,36 @@ describe('a refusal of "new asks"', () => {
 			project,
 		});
 		if (reviewed.outcome !== "started") throw new Error(`The review was ${reviewed.outcome}.`);
-		await reply(reviewed.askId, { outcome: "changes_requested", feedback: "Warmer." });
+		await reply(reviewed.askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: { block: 1, quote: "anything" }, text: "warmer" }],
+		});
 
 		const { edge } = refusing(NEW_ASKS, {
 			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
 		});
-		const revised = await callTool(
-			"request_review",
-			{ title: "Warmer", content, project, revises: reviewed.askId },
+		const next = await callTool(
+			"update_ask",
+			{
+				askId: reviewed.askId,
+				content: [{ type: "markdown", text: "Ask us anything." }],
+				notes: [{ id: "n1", done: true }],
+			},
 			{ edge, declare: false },
 		);
-		expect(revised.result?.["isError"]).toBeUndefined();
-		const revision = (await asksIn(project)).find((ask) => ask.id !== reviewed.askId);
-		expect(revision).toMatchObject({ kind: "review", revises: reviewed.askId });
-		expect(textOf(revised.result ?? {})).toMatch(/^No reply yet: review "Warmer" /);
+		expect(next.result?.["isError"]).toBeUndefined();
+		expect(textOf(next.result ?? {})).toMatch(/^No reply yet: review "Before the wall" /);
+		expect(await asksIn(project)).toMatchObject([{ id: reviewed.askId, version: 2 }]);
 
-		const nothing = await callTool(
+		// A new review is a new ask, which the wall refuses.
+		const fresh = await callTool(
 			"request_review",
-			{ title: "Revising nothing", content, project, revises: "missing" },
+			{ title: "After the wall", content, project },
 			{ edge, declare: false },
 		);
-		expect(withoutMeta(nothing.result)).toEqual(answeredWith("M"));
-		expect(await asksIn(project)).toHaveLength(2);
+		expect(withoutMeta(fresh.result)).toEqual(answeredWith("M"));
+		expect(await asksIn(project)).toHaveLength(1);
 	});
 
 	it("lists the same tools, with the same schemas, as a caller let in", async () => {

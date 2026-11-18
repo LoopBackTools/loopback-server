@@ -5,6 +5,10 @@ export type { Reply as ReplyBody } from "@loopbacktools/contract";
 export type {
 	BriefingTree,
 	Me,
+	NoteNode,
+	NoteState,
+	NoteTree,
+	NoteTurn,
 	Permissions,
 	PointNode,
 	PointState,
@@ -14,6 +18,7 @@ export type {
 } from "@loopbacktools/contract";
 export {
 	allows,
+	anchorProblem,
 	answerEntries,
 	cursorOf,
 	EVERYONE,
@@ -26,15 +31,20 @@ export {
 	principalsOf,
 	readerPrincipals,
 	answersProblem,
+	findNote,
 	findPoint,
 	foldBriefing,
+	foldNotes,
 	hasWords,
 	MAX_POINT_DEPTH,
 	MAX_TOP_POINTS,
 	numberBriefing,
+	plainText,
 	questionKey,
+	regionAt,
 	respondedProblem,
 	UNSHARED,
+	verdictProblem,
 } from "@loopbacktools/contract";
 export {
 	ApiError,

@@ -1,0 +1,542 @@
+import type { Ask, Block, Reply, ReviewInput, UpdateAskInput } from "@loopbacktools/contract";
+import { describe, expect, it } from "vitest";
+import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
+import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
+
+/**
+ * Reviews that go round after round, through the binding as an edge reaches the core: the person
+ * requests changes with notes on what the review shows, the agent sends the next round with
+ * `update_ask` and a move on every note, and only what is new comes back each round. The person's
+ * side answers through the same binding, as the inbox's edge would. See docs/agent-tools.md,
+ * "Content blocks", "Notes" and "What the agent sees".
+ */
+
+const callerIn = (space: string): Caller => callerFor("owner", space);
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A wait as a blocking edge passes it, alive every 200 ms. */
+const waiting = (budgetMs = 10_000): Wait => ({
+	budgetMs,
+	keepAliveMs: 200,
+	progress: async () => {},
+});
+
+const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
+	new ReadableStream({
+		type: "bytes",
+		start(controller) {
+			controller.enqueue(new Uint8Array(values));
+			controller.close();
+		},
+	});
+
+/** An upload of this type, stored in the caller's space. */
+const uploaded = async (caller: Caller, type: "image/png" | "video/mp4") => {
+	const issued = await core().createUpload(caller, type);
+	if (issued.outcome !== "issued") throw new Error(issued.outcome);
+	const stored = await core().Uploads_store(caller, {
+		spaceId: issued.spaceId,
+		token: issued.token,
+		"Content-Type": type,
+		length: 3,
+		body: bytes(1, 2, 3),
+	});
+	if (stored.status !== 201) throw new Error(JSON.stringify(stored));
+	return issued.uploadId;
+};
+
+const reply = async (caller: Caller, askId: string, given: Reply) => {
+	const replied = await core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
+	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
+	return replied.body;
+};
+
+const read = async (caller: Caller, askId: string): Promise<Ask> => {
+	const found = await core().Asks_read(caller, { id: askId, owner: "owner" });
+	if (found.status !== 200) throw new Error(JSON.stringify(found));
+	return found.body;
+};
+
+/** An outcome that must be a started task: the ask opened, or the move made, without a wait. */
+const started = async (outcome: Promise<AskOutcome>) => {
+	const settled = await outcome;
+	if (settled.outcome !== "started") throw new Error(JSON.stringify(settled));
+	return settled;
+};
+
+/** Waits until the agent's move on an ask is recorded, so the person's reply comes after it. */
+const theirTurn = async (caller: Caller, askId: string, entries: number) => {
+	for (let tries = 0; tries < 50; tries++) {
+		if ((await read(caller, askId)).thread.length === entries) return;
+		await pause(100);
+	}
+	throw new Error(`Ask ${askId} never reached ${entries} entries.`);
+};
+
+const invalid = (message: string) =>
+	({ outcome: "refused", status: 422, code: "content.invalid", message }) as const;
+
+/** A review opened in a space of its own, followed as a task. */
+const reviewed = async (input: ReviewInput, caller = callerIn(crypto.randomUUID())) => {
+	const opened = await started(
+		core().requestReview(caller, input, undefined, undefined, undefined),
+	);
+	return { caller, ...opened };
+};
+
+describe("a review, round after round", () => {
+	it("brings each round's notes as the spec's text, takes each next round with update_ask, and is approved in round 3", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const screenshot = await uploaded(caller, "image/png");
+		const round1: Block[] = [
+			{ type: "markdown", text: "Billing is **a flat price of $20** a month, whatever you use." },
+			{
+				type: "code",
+				filename: "src/plan.ts",
+				startLine: 40,
+				code: 'import { plans } from "./plans";\n\nconst LIMIT = 1_000_000\n',
+			},
+			{
+				type: "image",
+				uploadId: screenshot,
+				width: 1200,
+				height: 800,
+				regions: [
+					{ id: "3F:1", label: "Pricing card", x: 600, y: 100, width: 500, height: 600 },
+					{ id: "3F:12", label: "Pricing card › CTA", x: 700, y: 550, width: 300, height: 100 },
+				],
+			},
+		];
+		const { askId, taskId } = await reviewed(
+			{ title: "Billing copy", content: round1, project: "loopback" },
+			caller,
+		);
+
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			comment: "tighten it overall.",
+			notes: [
+				{ on: { block: 1, quote: "a flat price of $20" }, text: "make it $25" },
+				{ on: { block: 2, lines: { start: 42, end: 42 } }, text: "why a constant?" },
+				{ on: { block: 3, point: { x: 0.7, y: 0.75 }, region: "3F:12" }, text: "too orange" },
+			],
+		});
+		// The move is the agent's now: the person waits on the next round.
+		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_agent", version: 1 });
+		expect(await core().followTask(caller, taskId)).toMatchObject({
+			status: "completed",
+			message: [
+				`Changes requested: review "Billing copy" (${askId}), round 1. 3 notes:`,
+				'n1 on "a flat price of $20": make it $25',
+				"n2 on src/plan.ts:42 `const LIMIT = 1_000_000`: why a constant?",
+				'n3 on "Pricing card › CTA" (3F:12): too orange',
+				"Comment: tighten it overall.",
+				`Next: update_ask (askId "${askId}") with the next round, and done or a reply on n1, n2 and n3.`,
+			].join("\n"),
+		});
+
+		const round2: Block[] = [
+			{ type: "image", uploadId: screenshot, width: 1200, height: 800 },
+			{ type: "markdown", text: "Billing is **$25 a month**, whatever you use." },
+		];
+		const second = core().updateAsk(
+			caller,
+			{
+				askId,
+				content: round2,
+				notes: [
+					{ id: "n1", done: true },
+					{ id: "n2", reply: "Plans read it once, at boot." },
+					{ id: "n3", done: true },
+				],
+			},
+			waiting(),
+		);
+		await theirTurn(caller, askId, 2);
+		const round2Ask = await read(caller, askId);
+		expect(round2Ask).toMatchObject({
+			status: "awaiting_human",
+			version: 2,
+			prompt: { content: round2 },
+		});
+		expect(round2Ask.thread[1]).toEqual({
+			author: "agent",
+			notes: [
+				{ id: "n1", done: true },
+				{ id: "n2", reply: "Plans read it once, at boot." },
+				{ id: "n3", done: true },
+			],
+			replaced: {
+				kind: "review",
+				version: 1,
+				prompt: { title: "Billing copy", content: round1 },
+			},
+			at: expect.any(String),
+		});
+
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 2,
+			notes: [{ on: { block: 1, point: { x: 0.32, y: 0.6 } }, text: "this gap" }],
+			replies: [{ note: "n2", text: "fine, keep it.", resolved: true }],
+		});
+		expect(await second).toMatchObject({
+			outcome: "replied",
+			askId,
+			message: [
+				`Changes requested: review "Billing copy" (${askId}), round 2. 1 new note, 1 reply:`,
+				"n2, on your reply: fine, keep it.",
+				"n4 on image 1 at 32% across, 60% down: this gap",
+				`Next: update_ask (askId "${askId}"), with done or a reply on n4.`,
+			].join("\n"),
+		});
+
+		const round3: Block[] = [
+			{ type: "image", uploadId: screenshot, width: 1200, height: 760 },
+			{ type: "markdown", text: "Billing is **$25 a month**, whatever you use." },
+		];
+		const third = core().updateAsk(
+			caller,
+			{ askId, content: round3, notes: [{ id: "n4", done: true }] },
+			waiting(),
+		);
+		await theirTurn(caller, askId, 4);
+		await reply(caller, askId, { outcome: "approved", version: 3 });
+		expect(await third).toMatchObject({
+			outcome: "replied",
+			message: `Approved: review "Billing copy" (${askId}), round 3.`,
+		});
+		expect(await read(caller, askId)).toMatchObject({ status: "closed", version: 3 });
+	});
+
+	it("names a spot inside two nested regions by the smaller", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const shot = await uploaded(caller, "image/png");
+		const { askId, taskId } = await reviewed(
+			{
+				title: "Pricing card",
+				content: [
+					{
+						type: "image",
+						uploadId: shot,
+						width: 1000,
+						height: 1000,
+						regions: [
+							{ id: "card", label: "Pricing card", x: 0, y: 0, width: 1000, height: 1000 },
+							{ id: "cta", label: "Pricing card › CTA", x: 100, y: 100, width: 200, height: 200 },
+						],
+					},
+				],
+				project: "loopback",
+			},
+			caller,
+		);
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: { block: 1, point: { x: 0.15, y: 0.15 } }, text: "too orange" }],
+		});
+		expect(await core().followTask(caller, taskId)).toMatchObject({
+			message: [
+				`Changes requested: review "Pricing card" (${askId}), round 1. 1 note:`,
+				'n1 on "Pricing card › CTA" (cta): too orange',
+				`Next: update_ask (askId "${askId}"), with done or a reply on n1.`,
+			].join("\n"),
+		});
+	});
+
+	it("refuses a move on its own turn that leaves a note they wrote unmoved", async () => {
+		const { caller, askId } = await reviewed({
+			title: "Tagline",
+			content: [{ type: "markdown", text: "Ask **anything**, from anywhere." }],
+			project: "loopback",
+		});
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [
+				{ on: { block: 1, quote: "Ask anything" }, text: "warmer" },
+				{ on: { block: 1, quote: "from anywhere" }, text: "true?" },
+				{ on: { block: 1 }, text: "shorter" },
+			],
+		});
+		const partly: UpdateAskInput = {
+			askId,
+			content: [{ type: "markdown", text: "Ask us anything." }],
+			notes: [{ id: "n1", done: true }],
+		};
+		expect(await core().updateAsk(caller, partly, undefined)).toEqual(
+			invalid("Move on every note they wrote: n2 and n3 are missing."),
+		);
+		expect(
+			await core().updateAsk(
+				caller,
+				{
+					...partly,
+					notes: [
+						{ id: "n1", done: true },
+						{ id: "n9", done: true },
+					],
+				},
+				undefined,
+			),
+		).toEqual(invalid('This review has no note "n9".'));
+		expect(
+			await core().updateAsk(
+				caller,
+				{ ...partly, notes: [{ id: "n1", done: true, reply: "Done." }] },
+				undefined,
+			),
+		).toEqual(invalid("Move on n1 with done or a reply: one of the two."));
+		// Nothing was made of any of them.
+		expect((await read(caller, askId)).thread).toHaveLength(1);
+
+		const whole = await core().updateAsk(
+			caller,
+			{
+				...partly,
+				notes: [
+					{ id: "n1", done: true },
+					{ id: "n2", reply: "It is: it runs on the edge." },
+					{ id: "n3", done: true },
+				],
+			},
+			undefined,
+		);
+		expect(whole).toMatchObject({ outcome: "started", askId, turn: 2 });
+		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", version: 2 });
+	});
+
+	it("rejoins a retried move on its notes, moving on none of them twice", async () => {
+		const { caller, askId } = await reviewed({
+			title: "Tagline",
+			content: [{ type: "markdown", text: "Ask anything." }],
+			project: "loopback",
+		});
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: { block: 1, quote: "anything" }, text: "warmer" }],
+		});
+		const move: UpdateAskInput = {
+			askId,
+			content: [{ type: "markdown", text: "Ask us anything." }],
+			notes: [{ id: "n1", reply: "Warmer how?" }],
+		};
+		const first = await core().updateAsk(caller, move, undefined);
+		const again = await core().updateAsk(caller, move, undefined);
+		expect(again).toEqual(first);
+		expect((await read(caller, askId)).thread).toHaveLength(2);
+	});
+
+	it("brings notes left with an approval, owing nothing", async () => {
+		const { caller, askId, taskId } = await reviewed({
+			title: "Tagline",
+			content: [{ type: "markdown", text: "Ask anything, from anywhere." }],
+			project: "loopback",
+		});
+		await reply(caller, askId, {
+			outcome: "approved",
+			version: 1,
+			comment: "Ship it.",
+			notes: [{ on: { block: 1, quote: "from anywhere" }, text: "drop this next time" }],
+		});
+		expect(await core().followTask(caller, taskId)).toMatchObject({
+			message: [
+				`Approved: review "Tagline" (${askId}), round 1. 1 note:`,
+				'n1 on "from anywhere": drop this next time',
+				"Comment: Ship it.",
+			].join("\n"),
+		});
+		expect(await read(caller, askId)).toMatchObject({ status: "closed" });
+	});
+
+	it("says what a move on notes alone did, on the person's move", async () => {
+		const { caller, askId } = await reviewed({
+			title: "Tagline",
+			content: [{ type: "markdown", text: "Ask anything." }],
+			project: "loopback",
+		});
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: { block: 1, quote: "anything" }, text: "warmer" }],
+		});
+		await core().updateAsk(
+			caller,
+			{ askId, notes: [{ id: "n1", reply: "Warmer how?" }] },
+			undefined,
+		);
+		expect(
+			await core().updateAsk(caller, { askId, notes: [{ id: "n1", done: true }] }, undefined),
+		).toEqual({
+			outcome: "done",
+			askId,
+			kind: "review",
+			message: `Moved on note n1 of review "Tagline" (${askId}). Still their move: their reply reaches you where you're already waiting.`,
+		});
+		expect(
+			await core().updateAsk(
+				caller,
+				{ askId, notes: [{ id: "n1", reply: "One more thing." }] },
+				undefined,
+			),
+		).toEqual(invalid("Note n1 is done already."));
+	});
+});
+
+describe("the person's reply on a review", () => {
+	const tagline: ReviewInput = {
+		title: "Tagline",
+		content: [
+			{ type: "markdown", text: "Read [the *pricing* page](https://example.com/p) first." },
+		],
+		project: "loopback",
+	};
+
+	it("takes a note on linked and emphasised words, as they read", async () => {
+		const { caller, askId } = await reviewed(tagline);
+		const ask = await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: { block: 1, quote: "the pricing page first" }, text: "which page?" }],
+		});
+		expect(ask.status).toBe("awaiting_agent");
+	});
+
+	it("refuses a note whose quote isn't in its block, or on a block the review doesn't have", async () => {
+		const { caller, askId } = await reviewed(tagline);
+		for (const [on, reason] of [
+			[{ block: 1, quote: "no such words" }, "The quote isn't in block 1."],
+			[{ block: 2 }, "This review has no block 2."],
+		] as const) {
+			expect(
+				await core().Asks_reply(caller, {
+					id: askId,
+					owner: "owner",
+					reply: { outcome: "changes_requested", version: 1, notes: [{ on, text: "hm" }] },
+				}),
+			).toEqual({ status: 422, body: { code: "reply.invalid", message: reason } });
+		}
+	});
+
+	it("refuses a request for changes that says nothing, and a reply on a note it doesn't have", async () => {
+		const { caller, askId } = await reviewed(tagline);
+		expect(
+			await core().Asks_reply(caller, {
+				id: askId,
+				owner: "owner",
+				reply: { outcome: "changes_requested", version: 1 },
+			}),
+		).toEqual({
+			status: 422,
+			body: {
+				code: "reply.invalid",
+				message: "Say what to change: a comment, a note, or a reply on a note.",
+			},
+		});
+		expect(
+			await core().Asks_reply(caller, {
+				id: askId,
+				owner: "owner",
+				reply: { outcome: "changes_requested", version: 1, replies: [{ note: "n1", text: "?" }] },
+			}),
+		).toEqual({ status: 422, body: { code: "reply.invalid", message: 'No note "n1".' } });
+	});
+
+	it("refuses a verdict on a round the agent has since replaced with 409 ask.changed", async () => {
+		const { caller, askId } = await reviewed(tagline);
+		await core().updateAsk(
+			caller,
+			{ askId, content: [{ type: "markdown", text: "Ask us anything." }] },
+			undefined,
+		);
+		const stale = await core().Asks_reply(caller, {
+			id: askId,
+			owner: "owner",
+			reply: { outcome: "approved", version: 1 },
+		});
+		expect(stale).toMatchObject({ status: 409, body: { code: "ask.changed" } });
+		expect(await reply(caller, askId, { outcome: "approved", version: 2 })).toMatchObject({
+			status: "closed",
+		});
+	});
+});
+
+describe("what a review shows", () => {
+	const image = (
+		uploadId: string,
+		regions: NonNullable<Extract<Block, { type: "image" }>["regions"]>,
+	) => ({ type: "image", uploadId, width: 1200, height: 800, regions }) satisfies Block;
+
+	it("refuses two regions sharing an id", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const shot = await uploaded(caller, "image/png");
+		const twice = { id: "3F:12", label: "CTA", x: 0, y: 0, width: 10, height: 10 };
+		expect(
+			await core().requestReview(caller, {
+				title: "Card",
+				content: [image(shot, [twice, { ...twice, label: "CTA again" }])],
+				project: "loopback",
+			}),
+		).toEqual(invalid('Block 1 has two regions with the id "3F:12". Give each its own.'));
+	});
+
+	it("refuses a region reaching past the image's width", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const shot = await uploaded(caller, "image/png");
+		expect(
+			await core().requestReview(caller, {
+				title: "Card",
+				content: [
+					image(shot, [{ id: "cta", label: "CTA", x: 1100, y: 0, width: 101, height: 10 }]),
+				],
+				project: "loopback",
+			}),
+		).toEqual(invalid('Region "cta" of block 1 reaches past the image\'s width, 1200.'));
+	});
+
+	it("refuses an image block naming a video, and a video block naming an image", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const clip = await uploaded(caller, "video/mp4");
+		const shot = await uploaded(caller, "image/png");
+		expect(
+			await core().requestReview(caller, {
+				title: "Clip",
+				content: [{ type: "image", uploadId: clip }],
+				project: "loopback",
+			}),
+		).toEqual(invalid(`"${clip}" is a video: show it in a video block.`));
+		expect(
+			await core().requestReview(caller, {
+				title: "Shot",
+				content: [{ type: "video", uploadId: shot }],
+				project: "loopback",
+			}),
+		).toEqual(invalid(`"${shot}" is an image: show it in an image block.`));
+		const shown = await core().requestReview(caller, {
+			title: "Both",
+			content: [
+				{ type: "video", uploadId: clip, caption: "The checkout, start to end" },
+				{ type: "diagram", syntax: "mermaid", source: "flowchart LR\n  App --> Stripe" },
+			],
+			project: "loopback",
+		});
+		expect(shown).toMatchObject({ outcome: "started", kind: "review" });
+	});
+
+	it("refuses an image naming the width of its regions without their height", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const shot = await uploaded(caller, "image/png");
+		expect(
+			await core().requestReview(caller, {
+				title: "Card",
+				content: [{ type: "image", uploadId: shot, width: 1200 }],
+				project: "loopback",
+			}),
+		).toEqual(invalid("Block 1 gives its width without its height: give both, or neither."));
+	});
+});

@@ -122,11 +122,11 @@ describe("waiting", () => {
 			const ask = yield* space.open({ actor: OWNER, kind: "review", input: copy });
 			const waiter = yield* Effect.promise(() => waitOn(stub, ask.id));
 			expect((yield* space.get(ask.id)).waiting).toBe(true);
-			yield* space.reply(ask.id, { outcome: "approved", note: "Ship it" }, OWNER);
+			yield* space.reply(ask.id, { outcome: "approved", version: 1, comment: "Ship it" }, OWNER);
 			expect(yield* Effect.promise(() => waiter.until(1))).toEqual(["reply"]);
 			expect(yield* space.takeReply(ask.id, 0)).toEqual({
 				askId: ask.id,
-				reply: { outcome: "approved", note: "Ship it" },
+				reply: { outcome: "approved", version: 1, comment: "Ship it" },
 				seq: 1,
 			});
 			waiter.socket.close();
@@ -181,7 +181,7 @@ describe("waiting", () => {
 			const waiter = yield* Effect.promise(() => waitOn(stub, ask.id));
 			yield* Effect.promise(() => evictDurableObject(stub));
 			expect((yield* space.get(ask.id)).waiting).toBe(true);
-			yield* space.reply(ask.id, { outcome: "approved" }, OWNER);
+			yield* space.reply(ask.id, { outcome: "approved", version: 1 }, OWNER);
 			expect(yield* Effect.promise(() => waiter.until(1))).toEqual(["reply"]);
 			waiter.socket.close();
 		}),
@@ -377,7 +377,7 @@ describe("asks", () => {
 			const again = yield* space.update({ askId: ask.id, message: "It matches the docs." });
 			expect(again).toMatchObject({ turn: 2, handsBack: true });
 			expect(again.ask.thread).toHaveLength(2);
-			const approved = yield* space.reply(ask.id, { outcome: "approved" }, OWNER);
+			const approved = yield* space.reply(ask.id, { outcome: "approved", version: 1 }, OWNER);
 			expect(approved.status).toBe("closed");
 			expect(approved.thread.map((entry) => entry.author)).toEqual(["human", "agent", "human"]);
 		}),
@@ -389,12 +389,16 @@ describe("asks", () => {
 			const ask = yield* space.open({ actor: OWNER, kind: "review", input: copy });
 			yield* space.reply(ask.id, { outcome: "follow_up", question: "Which page?" }, OWNER);
 			expect(
-				failureTag(yield* Effect.exit(space.reply(ask.id, { outcome: "approved" }, OWNER))),
+				failureTag(
+					yield* Effect.exit(space.reply(ask.id, { outcome: "approved", version: 1 }, OWNER)),
+				),
 			).toEqual(["NotYourTurn"]);
 			yield* space.update({ askId: ask.id, message: "The home page." });
 			yield* space.reply(ask.id, { outcome: "dismissed" }, OWNER);
 			expect(
-				failureTag(yield* Effect.exit(space.reply(ask.id, { outcome: "approved" }, OWNER))),
+				failureTag(
+					yield* Effect.exit(space.reply(ask.id, { outcome: "approved", version: 1 }, OWNER)),
+				),
 			).toEqual(["AskClosed"]);
 			expect(
 				failureTag(yield* Effect.exit(space.update({ askId: ask.id, message: "More." }))),
@@ -431,7 +435,9 @@ describe("asks", () => {
 					answers: [{ question: "1", selected: [], text: " " }],
 				}),
 			).toEqual(["ReplyInvalid"]);
-			expect(yield* refused(question.id, { outcome: "approved" })).toEqual(["ReplyInvalid"]);
+			expect(yield* refused(question.id, { outcome: "approved", version: 1 })).toEqual([
+				"ReplyInvalid",
+			]);
 			expect(
 				yield* refused(review.id, {
 					outcome: "answered",
@@ -761,77 +767,33 @@ describe("a call that may only continue", () => {
 		}),
 	);
 
-	it.effect("revises a review the person asked changes on, once", () =>
-		Effect.gen(function* () {
-			const { space } = fresh();
-			const first = yield* space.open({ actor: OWNER, kind: "review", input: copy });
-			yield* space.reply(first.id, { outcome: "changes_requested", feedback: "Warmer." }, OWNER);
-			const revision = { ...copy, title: "Warmer copy", revises: first.id };
-			const revised = yield* space.open({
-				actor: OWNER,
-				kind: "review",
-				input: revision,
-				mode: "continue",
-			});
-			expect(revised).toMatchObject({
-				kind: "review",
-				revises: first.id,
-				status: "awaiting_human",
-			});
-			// The same call again rejoins the revision.
-			const rejoined = yield* space.open({
-				actor: OWNER,
-				kind: "review",
-				input: revision,
-				mode: "continue",
-			});
-			expect(rejoined.id).toBe(revised.id);
-			// Another revision of the same request for changes would be a new ask.
-			const again = yield* Effect.exit(
-				space.open({
-					actor: OWNER,
-					kind: "review",
-					input: { ...revision, title: "Warmer still" },
-					mode: "continue",
-				}),
-			);
-			expect(failureTag(again)).toEqual(["NotOpened"]);
-			expect(yield* asksIn(space)).toEqual([first.id, revised.id].toSorted());
-		}),
-	);
-
 	it.effect(
-		"opens no revision of a review no one asked changes on, of someone else's, or of nothing",
+		"opens no new review after the person asked changes on one: its next round is update_ask",
 		() =>
 			Effect.gen(function* () {
 				const { space } = fresh();
-				const approved = yield* space.open({ actor: OWNER, kind: "review", input: copy });
-				yield* space.reply(approved.id, { outcome: "approved" }, OWNER);
-				const open = yield* space.open({
-					actor: OWNER,
-					kind: "review",
-					input: { ...copy, title: "Still open" },
+				const first = yield* space.open({ actor: OWNER, kind: "review", input: copy });
+				yield* space.reply(
+					first.id,
+					{ outcome: "changes_requested", version: 1, comment: "Warmer." },
+					OWNER,
+				);
+				const exit = yield* Effect.exit(
+					space.open({
+						actor: OWNER,
+						kind: "review",
+						input: { ...copy, title: "Warmer copy" },
+						mode: "continue",
+					}),
+				);
+				expect(failureTag(exit)).toEqual(["NotOpened"]);
+				expect(yield* asksIn(space)).toEqual([first.id]);
+				// The next round is the same review's next version, which no wall refuses.
+				const next = yield* space.update({ askId: first.id, title: "Warmer copy" });
+				expect(next).toMatchObject({
+					handsBack: true,
+					ask: { version: 2, status: "awaiting_human" },
 				});
-				const theirs = yield* space.open({
-					actor: { id: "person-2" },
-					kind: "review",
-					input: { ...copy, title: "Theirs" },
-				});
-				yield* space.reply(theirs.id, { outcome: "changes_requested", feedback: "No." }, OWNER);
-				const question = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-				const before = yield* asksIn(space);
-				for (const revises of [approved.id, open.id, theirs.id, question.id, "missing"]) {
-					const exit = yield* Effect.exit(
-						space.open({
-							actor: OWNER,
-							kind: "review",
-							input: { ...copy, title: `Revising ${revises}`, revises },
-							mode: "continue",
-						}),
-					);
-					expect(failureTag(exit), revises).toEqual(["NotOpened"]);
-				}
-				expect(yield* asksIn(space)).toEqual(before);
 			}),
 	);
 });
@@ -914,7 +876,11 @@ describe("event socket", () => {
 
 			const review = yield* space.open({ actor: OWNER, kind: "review", input: copy });
 			const waiter = yield* Effect.promise(() => waitOn(stub, review.id));
-			yield* space.reply(review.id, { outcome: "changes_requested", feedback: "Shorter." }, OWNER);
+			yield* space.reply(
+				review.id,
+				{ outcome: "changes_requested", version: 1, comment: "Shorter." },
+				OWNER,
+			);
 			yield* Effect.promise(() => waiter.until(1));
 
 			const frames = yield* Effect.promise(() => until(4));
@@ -925,7 +891,8 @@ describe("event socket", () => {
 			]);
 			expect(frames[1]).toMatchObject({ ask: { id: review.id, status: "awaiting_human" } });
 			expect(frames[2]).toMatchObject({ ask: { id: review.id, waiting: true } });
-			expect(frames[3]).toMatchObject({ ask: { id: review.id, status: "closed" } });
+			// A request for changes hands the move to the agent.
+			expect(frames[3]).toMatchObject({ ask: { id: review.id, status: "awaiting_agent" } });
 			socket.close();
 			waiter.socket.close();
 		}),
@@ -1187,19 +1154,28 @@ describe("briefings", () => {
 			}),
 	);
 
-	it.effect("keeps questions and reviews to today's turn rule", () =>
-		Effect.gen(function* () {
-			const { space } = fresh();
-			for (const opening of [
-				{ actor: OWNER, kind: "review", input: copy } as const,
-				{ actor: OWNER, kind: "question", input: colour } as const,
-			]) {
-				const ask = yield* space.open(opening);
-				yield* space.reply(ask.id, { outcome: "follow_up", question: "Why?" }, OWNER);
-				const exit = yield* Effect.exit(space.reply(ask.id, { outcome: "dismissed" }, OWNER));
-				expect(failureTag(exit)).toEqual(["NotYourTurn"]);
-			}
-		}),
+	it.effect(
+		"lets questions and reviews be dismissed on the agent's move too, and nothing else",
+		() =>
+			Effect.gen(function* () {
+				const { space } = fresh();
+				for (const opening of [
+					{ actor: OWNER, kind: "review", input: copy } as const,
+					{ actor: OWNER, kind: "question", input: colour } as const,
+				]) {
+					const ask = yield* space.open(opening);
+					yield* space.reply(ask.id, { outcome: "follow_up", question: "Why?" }, OWNER);
+					const again = yield* Effect.exit(
+						space.reply(ask.id, { outcome: "follow_up", question: "And?" }, OWNER),
+					);
+					expect(failureTag(again)).toEqual(["NotYourTurn"]);
+					const dismissed = yield* space.reply(ask.id, { outcome: "dismissed" }, OWNER);
+					expect(dismissed.status).toBe("closed");
+					// The agent's move on it now meets the close.
+					const moved = yield* Effect.exit(space.update({ askId: ask.id, message: "Because." }));
+					expect(failureTag(moved)).toEqual(["AskClosed"]);
+				}
+			}),
 	);
 
 	it.effect("hands over replies the person sent before dismissing, then the dismissal", () =>

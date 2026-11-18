@@ -1,7 +1,9 @@
 import type {
 	Ask,
+	Block,
 	BriefingAsk,
 	Entry,
+	NewNote,
 	QuestionAsk,
 	Reply,
 	ReviewAsk,
@@ -120,26 +122,31 @@ describe("describeReply", () => {
 		expect(last(ask)).toBe('Answered: question "Q" (q81mzdab).\nQuestion 1. They wrote: "Neither"');
 	});
 
-	it("says a review was approved, in round 1, with nothing else when there is no note", () => {
-		expect(last(review([human({ outcome: "approved" })]))).toBe(
+	it("says a review was approved, in its round, with nothing else when there is no comment", () => {
+		expect(last(review([human({ outcome: "approved", version: 1 })]))).toBe(
+			'Approved: review "T" (k3f9q2ab), round 1.',
+		);
+		expect(last(review([human({ outcome: "approved", version: 1, comment: " " })]))).toBe(
 			'Approved: review "T" (k3f9q2ab), round 1.',
 		);
 	});
 
-	it("passes on an approval's note as their comment", () => {
-		expect(last(review([human({ outcome: "approved", note: "Ship it" })]))).toBe(
+	it("passes on an approval's comment", () => {
+		expect(last(review([human({ outcome: "approved", version: 1, comment: "Ship it" })]))).toBe(
 			'Approved: review "T" (k3f9q2ab), round 1.\nComment: Ship it',
 		);
 	});
 
 	it("says changes were requested, and that the next round is owed", () => {
 		expect(
-			last(review([human({ outcome: "changes_requested", feedback: "Warmer, please." })])),
+			last(
+				review([human({ outcome: "changes_requested", version: 1, comment: "Warmer, please." })]),
+			),
 		).toBe(
 			[
 				'Changes requested: review "T" (k3f9q2ab), round 1.',
 				"Comment: Warmer, please.",
-				'Next: request_review (revises "k3f9q2ab") with the next round.',
+				'Next: update_ask (askId "k3f9q2ab") with the next round.',
 			].join("\n"),
 		);
 	});
@@ -323,6 +330,15 @@ describe("describeReply", () => {
 		expect(describeReply(review, 3)).toBe(closed.message);
 	});
 
+	it("says of the frozen revision 4 review, round after round, what its examples say", () => {
+		const review = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "k3fq2lab");
+		const told = frozen.AgentReply.filter((reply) => reply.askId === "k3fq2lab");
+		if (review === undefined || told.length !== 3) throw new Error("No frozen example.");
+		expect([1, 3, 5].map((seq) => describeReply(review, seq))).toEqual(
+			told.map((reply) => reply.message),
+		);
+	});
+
 	it("titles a question ask by its headers as a list, leaving out a question with none", () => {
 		const titled = (...headers: (string | undefined)[]) => {
 			const ask: QuestionAsk = {
@@ -369,6 +385,122 @@ describe("describeReply", () => {
 		const ask = question([{ author: "agent", message: "Because.", at: AT }]);
 		expect(() => describeReply(ask, 1)).toThrow();
 		expect(() => describeReply(ask, 2)).toThrow();
+	});
+});
+
+describe("notes, as the agent reads them", () => {
+	const shown: Block[] = [
+		{
+			type: "markdown",
+			filename: "docs/plan.md",
+			text: "Sessions **move** to D1. Then every session is read at the edge, close to whoever is signed in, wherever they are.",
+		},
+		{
+			type: "code",
+			filename: "src/plan.ts",
+			startLine: 42,
+			code: "\tconst LIMIT = 1_000_000\nconst PLANS = ['free', 'paid']\nexport { LIMIT }",
+		},
+		{
+			type: "diff",
+			filename: "src/plan.ts",
+			diff: "@@ -40,3 +40,3 @@\n export const PLANS = {\n-\tfree: 50,\n+\tfree: 100,\n };",
+		},
+		{
+			type: "image",
+			uploadId: "u4hx7c2m",
+			width: 1200,
+			height: 800,
+			regions: [
+				{ id: "3F:12", label: "Pricing card › CTA", x: 700, y: 550, width: 300, height: 100 },
+			],
+		},
+		{ type: "diagram", syntax: "mermaid", source: "flowchart LR\n  App --> Stripe" },
+		{ type: "video", uploadId: "v5nq2ezt" },
+		{ type: "code", code: `const message = "${"x".repeat(80)}"` },
+	];
+
+	const marked = (thread: readonly Entry[]): ReviewAsk => ({
+		...review(thread),
+		status: "awaiting_agent",
+		prompt: { title: "Plan", content: shown },
+	});
+
+	it("places each note as the agent would cite it", () => {
+		const notes: NewNote[] = [
+			{ on: { block: 1, quote: "Sessions move\n to D1" }, text: "yes" },
+			{
+				on: {
+					block: 1,
+					quote:
+						"Then every session is read at the edge, close to whoever is signed in, wherever they are.",
+				},
+				text: "true?",
+			},
+			{ on: { block: 2, lines: { start: 42, end: 44 } }, text: "split this" },
+			{ on: { block: 3, lines: { start: 41, end: 41 } }, text: "why 100?" },
+			{ on: { block: 3, lines: { start: 41, end: 41, side: "old" } }, text: "was 50 wrong?" },
+			{ on: { block: 4, point: { x: 0.7, y: 0.75 }, region: "3F:12" }, text: "too orange" },
+			{ on: { block: 4, point: { x: 0.32, y: 0.6 } }, text: "this gap" },
+			{ on: { block: 5, region: "Stripe" }, text: "which account?" },
+			{ on: { block: 6, time: 42 }, text: "it stalls" },
+			{ on: { block: 7, lines: { start: 1, end: 1 } }, text: "shorter" },
+			{ on: { block: 4 }, text: "darker" },
+		];
+		const ask = marked([human({ outcome: "changes_requested", version: 1, notes })]);
+		expect(last(ask).split("\n")).toEqual([
+			'Changes requested: review "Plan" (k3f9q2ab), round 1. 11 notes:',
+			'n1 on docs/plan.md "Sessions move to D1": yes',
+			'n2 on docs/plan.md "Then every session is read at the edge, … signed in, wherever they are.": true?',
+			"n3 on src/plan.ts:42-44 `const LIMIT = 1_000_000`: split this",
+			"n4 on src/plan.ts:41 `free: 100,`: why 100?",
+			"n5 on src/plan.ts, removed line 41 `free: 50,`: was 50 wrong?",
+			'n6 on "Pricing card › CTA" (3F:12): too orange',
+			"n7 on image 4 at 32% across, 60% down: this gap",
+			'n8 on diagram 5, node "Stripe": which account?',
+			"n9 at 0:42 in video 6: it stalls",
+			`n10 on code 7, line 1 \`const message = "${"x".repeat(43)}\`: shorter`,
+			"n11 on image 4: darker",
+			'Next: update_ask (askId "k3f9q2ab"), with done or a reply on n1, n2, n3, n4, n5, n6, n7, n8, n9, n10 and n11.',
+		]);
+	});
+
+	it("names the replies on notes already made by what each answers, and owes a move on those left with the agent", () => {
+		const notes: NewNote[] = [
+			{ on: { block: 1, quote: "Sessions move to D1" }, text: "yes" },
+			{ on: { block: 4 }, text: "darker" },
+			{ on: { block: 6, time: 42 }, text: "it stalls" },
+		];
+		const ask = marked([
+			human({ outcome: "changes_requested", version: 1, notes }),
+			{
+				author: "agent",
+				notes: [
+					{ id: "n1", done: true },
+					{ id: "n2", reply: "Darker how?" },
+					{ id: "n3", reply: "On which device?" },
+				],
+				at: AT,
+			},
+			human({
+				outcome: "changes_requested",
+				version: 1,
+				replies: [
+					{ note: "n3", text: "a phone" },
+					{ note: "n1", text: "still moving?" },
+					{ note: "n2", resolved: true },
+				],
+			}),
+		]);
+		expect(last(ask)).toBe(
+			[
+				'Changes requested: review "Plan" (k3f9q2ab), round 1. 3 replies:',
+				"n1, reopened: still moving?",
+				"n2, resolved.",
+				"n3, on your reply: a phone",
+				'Next: update_ask (askId "k3f9q2ab"), with done or a reply on n1 and n3.',
+			].join("\n"),
+		);
 	});
 });
 

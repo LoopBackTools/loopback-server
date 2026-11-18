@@ -1,13 +1,24 @@
 import {
+	type Anchor,
 	type Answered,
+	type Approved,
 	type Ask,
+	type Block,
 	type BriefingAsk,
+	type ChangesRequested,
+	findNote,
 	findPoint,
+	firstLine,
 	foldBriefing,
+	foldNotes,
 	hasWords,
+	listNotes,
+	noteId,
 	type QuestionAsk,
 	questionKey,
+	regionAt,
 	type Responded,
+	type ReviewAsk,
 } from "@loopbacktools/contract";
 
 /**
@@ -129,6 +140,152 @@ const respondedOn = (briefing: BriefingAsk, seq: number, reply: Responded): stri
 	].join("\n");
 };
 
+/** "1 note", "3 notes", "1 reply". */
+const counted = (count: number, one: string, many: string): string =>
+	`${count} ${count === 1 ? one : many}`;
+
+/** A fraction of a width or a height, as a whole percentage: "32%". */
+const percent = (fraction: number): string => `${Math.round(fraction * 100)}%`;
+
+/** Seconds into a video as a clock reads them: "0:42", "1:05:09". */
+const clock = (seconds: number): string => {
+	const whole = Math.floor(seconds);
+	const [hours, minutes, rest] = [
+		Math.floor(whole / 3600),
+		Math.floor(whole / 60) % 60,
+		whole % 60,
+	];
+	const ss = String(rest).padStart(2, "0");
+	return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${ss}` : `${minutes}:${ss}`;
+};
+
+/** A line of code as a note names it: trimmed, and no more than its first 60 characters. */
+const codeLine = (line: string): string => Array.from(line.trim()).slice(0, 60).join("");
+
+/**
+ * Where a note is, as the agent would cite it (docs/agent-tools.md, "What the agent sees"): a quote
+ * after the block's file when it has one, a file's lines counted from the block's startLine with the
+ * first of them, a diff's new lines or its removed ones, a region by its label and id (the smallest
+ * holding a spot on an image, when the spot names none), a spot by how far across and down it is, a
+ * diagram's node, or a moment of a video. `content` is what the version the note is on shows.
+ */
+const placeOf = (content: readonly Block[], on: Anchor): string => {
+	const block = content[on.block - 1];
+	if (block === undefined) return `on block ${on.block}`;
+	const numbered = `${block.type} ${on.block}`;
+	const file =
+		block.type === "image" || block.type === "video" || block.type === "diagram"
+			? undefined
+			: block.filename;
+	const spot =
+		on.point === undefined ? "" : `${percent(on.point.x)} across, ${percent(on.point.y)} down`;
+	if (on.quote !== undefined) {
+		// A selection across lines is quoted on one, as the agent's line for the note is one.
+		const quote = on.quote.replace(/\s+/g, " ").trim();
+		return `on ${file === undefined ? "" : `${file} `}${quoted(quote)}`;
+	}
+	if (on.lines !== undefined && (block.type === "code" || block.type === "diff")) {
+		const { start, end } = on.lines;
+		const span = start === end ? `${start}` : `${start}-${end}`;
+		const lines = start === end ? "line" : "lines";
+		const first = firstLine(block, on.lines);
+		const code = first === undefined ? "" : ` \`${codeLine(first)}\``;
+		if (block.type === "diff" && on.lines.side === "old") {
+			return `on ${file ?? numbered}, removed ${lines} ${span}${code}`;
+		}
+		return `${file === undefined ? `on ${numbered}, ${lines} ${span}` : `on ${file}:${span}`}${code}`;
+	}
+	if (block.type === "diagram" && on.region !== undefined) {
+		return `on ${numbered}, node ${quoted(on.region)}`;
+	}
+	if (block.type === "image") {
+		const region =
+			on.region !== undefined
+				? block.regions?.find((each) => each.id === on.region)
+				: on.point === undefined
+					? undefined
+					: regionAt(block, on.point);
+		if (region !== undefined) return `on ${quoted(region.label)} (${region.id})`;
+		if (on.point !== undefined) return `on ${numbered} at ${spot}`;
+	}
+	if (block.type === "video") {
+		if (on.time !== undefined) {
+			return `at ${clock(on.time)} in ${numbered}${spot === "" ? "" : `, ${spot}`}`;
+		}
+		if (on.point !== undefined) return `on ${numbered} at ${spot}`;
+	}
+	return `on ${file ?? numbered}`;
+};
+
+/**
+ * What a review showed at its version `version`: what it shows now, at its latest, or what a move
+ * since replaced.
+ */
+const contentAt = (review: ReviewAsk, version: number): readonly Block[] => {
+	for (const entry of review.thread) {
+		if (entry.author !== "agent" || entry.replaced?.kind !== "review") continue;
+		if (entry.replaced.version === version) return entry.replaced.prompt.content;
+	}
+	return review.prompt.content;
+};
+
+/**
+ * A verdict on a review, landed as thread entry `seq`: its round, and only what is new in it, each
+ * line by its note's number: each new note where it is, on the version the verdict named, and each
+ * reply on a note already made, as what it answers. Then the person's comment, and, after a request
+ * for changes, the move owed: the next round when they commented or left nothing to settle, and a
+ * move on every note with the agent.
+ */
+const verdictOn = (
+	review: ReviewAsk,
+	seq: number,
+	verdict: Approved | ChangesRequested,
+): string => {
+	const before = foldNotes(review.thread.slice(0, seq - 1));
+	const content = contentAt(review, verdict.version);
+	const made = verdict.notes ?? [];
+	const replies = verdict.outcome === "changes_requested" ? (verdict.replies ?? []) : [];
+	const lines: (readonly [order: number, line: string])[] = made.map((note, index) => {
+		const order = before.notes.length + index;
+		return [order, `${noteId(order)} ${placeOf(content, note.on)}: ${note.text}`] as const;
+	});
+	for (const item of replies) {
+		const note = findNote(before, item.note);
+		const order = note === undefined ? Infinity : before.notes.indexOf(note);
+		const last = note?.turns.at(-1);
+		const line = !hasWords(item.text)
+			? `${item.note}, resolved.`
+			: last?.author === "agent" && !last.done
+				? `${item.note}, on your reply: ${item.text}`
+				: note?.state === "done" && item.resolved !== true
+					? `${item.note}, reopened: ${item.text}`
+					: `${item.note}: ${item.text}`;
+		lines.push([order, line]);
+	}
+	const earlier = before.notes.length > 0;
+	const counts = [
+		...(made.length === 0
+			? []
+			: [counted(made.length, earlier ? "new note" : "note", earlier ? "new notes" : "notes")]),
+		...(replies.length === 0 ? [] : [counted(replies.length, "reply", "replies")]),
+	];
+	const said = verdict.outcome === "approved" ? "Approved" : "Changes requested";
+	const listing = counts.length === 0 ? "" : ` ${counts.join(", ")}:`;
+	const text = [
+		`${said}: ${named(review)}, round ${verdict.version}.${listing}`,
+		...lines.toSorted(([a], [b]) => a - b).map(([, line]) => line),
+		...(hasWords(verdict.comment) ? [`Comment: ${verdict.comment}`] : []),
+	];
+	if (verdict.outcome === "approved") return text.join("\n");
+	const { owed } = foldNotes(review.thread.slice(0, seq));
+	const round = hasWords(verdict.comment) || owed.length === 0;
+	const owes = owed.length === 0 ? "" : `done or a reply on ${listNotes(owed)}`;
+	const move = round
+		? ` with the next round${owes === "" ? "" : `, and ${owes}`}`
+		: `, with ${owes}`;
+	return [...text, `Next: update_ask (askId "${review.id}")${move}.`].join("\n");
+};
+
 /** What the agent is told when its wait ends because it closed the ask itself. */
 export const YOU_CLOSED_IT = "You closed it.";
 
@@ -158,9 +315,7 @@ const changeable = (ask: Ask): string => (ask.kind === "question" ? "the options
  * What ended the agent's wait at thread entry `seq`, for the agent: the person's reply, or the
  * agent's own close of the ask. The ask is read as it stood when the reply landed, at the version it
  * was at then, so the same reply reads the same, byte for byte, however often it is asked for, and
- * however the ask was changed since.
- *
- * Every review is in its first round: a revision is a review of its own.
+ * however the ask was changed since. A review's versions are its rounds.
  */
 export const describeReply = (asked: Ask, seq: number): string => {
 	const entry = asked.thread[seq - 1];
@@ -177,16 +332,11 @@ export const describeReply = (asked: Ask, seq: number): string => {
 			}
 			return [`Answered: ${named(ask)}.`, ...answersOf(ask, reply)].join("\n");
 		case "approved":
-			return [
-				`Approved: ${named(ask)}, round 1.`,
-				...(reply.note === undefined ? [] : [`Comment: ${reply.note}`]),
-			].join("\n");
 		case "changes_requested":
-			return [
-				`Changes requested: ${named(ask)}, round 1.`,
-				`Comment: ${reply.feedback}`,
-				`Next: request_review (revises "${ask.id}") with the next round.`,
-			].join("\n");
+			if (ask.kind !== "review") {
+				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a verdict on a review.`);
+			}
+			return verdictOn(ask, seq, reply);
 		case "follow_up":
 			return [
 				`They asked back on ${named(ask)}: ${reply.question}`,
@@ -209,20 +359,23 @@ const STILL_COMING = "Still their move: their reply reaches you where you're alr
 
 /**
  * What the agent's move on the person's move at thread entry `turn` did, for the agent, in one
- * line: the version a change made, or the message it sent, and that the person's reply still comes
- * as it would have. Read from the move as recorded, so a retry of it reads the same.
+ * line: the version a change made, the message it sent, or the notes it moved on, and that the
+ * person's reply still comes as it would have. Read from the move as recorded, so a retry of it reads the same.
  */
 export const describeChange = (ask: Ask, turn: number): string => {
 	const entry = ask.thread[turn - 1];
 	if (entry?.author !== "agent") {
 		throw new Error(`Entry ${turn} of ask ${ask.id} is not the agent's move.`);
 	}
+	const moved = (entry.notes ?? []).map((move) => move.id);
 	const did =
 		entry.replaced !== undefined
 			? `Changed ${named(ask)}, now version ${entry.replaced.version + 1}.`
 			: entry.message !== undefined
 				? `Sent your message on ${named(ask)}.`
-				: `Changed ${named(ask)}.`;
+				: moved.length > 0
+					? `Moved on ${moved.length === 1 ? "note" : "notes"} ${listNotes(moved)} of ${named(ask)}.`
+					: `Changed ${named(ask)}.`;
 	return `${did} ${STILL_COMING}`;
 };
 

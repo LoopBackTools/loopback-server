@@ -278,8 +278,8 @@ const INLINE: typeof TASK_POLICY = { ...TASK_POLICY, decide: () => "inline" };
  * ask and reaches no core. Its client's cancels still reach the core, passed on before this server
  * is built (`servingSessions`). A refusal of new asks is answered so only by a call that would open a
  * new ask, which its handler learns from the core, asked only to continue, and never as a task:
- * a call that rejoins its ask, or revises a review the person asked changes on, and every other
- * tool, are served as for any caller, so a conversation already started carries on. The message is
+ * a call that rejoins its ask, and every other tool, `update_ask` with a review's next round
+ * included, are served as for any caller, so a conversation already started carries on. The message is
  * the deployment's own words for the person, not a failure, so it is passed on as it is.
  */
 const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {

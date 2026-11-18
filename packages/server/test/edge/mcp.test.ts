@@ -225,10 +225,95 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			arguments: { askId: ask.id, message: "Yes: it is the first release." },
 		});
 		await opened((open) => open.id === ask.id && open.status === "awaiting_human");
-		await reply(ask.id, { outcome: "approved", note: "Ship it" });
+		await reply(ask.id, { outcome: "approved", version: 1, comment: "Ship it" });
 		expect(toldIn(await answer)).toBe(
 			`Approved: review "${title}" (${ask.id}), round 1.\nComment: Ship it`,
 		);
+		await client.close();
+	});
+
+	it("runs a review round after round, with notes on what it shows, through update_ask", async () => {
+		const client = await connectHere();
+		const title = `Billing copy (${mode}) ${crypto.randomUUID()}`;
+		const review = client.callTool({
+			name: "request_review",
+			arguments: {
+				title,
+				content: [{ type: "markdown", text: "Billing is **a flat price of $20** a month." }],
+				project: "edge-test",
+			},
+		});
+		const ask = await opened((open) => open.kind === "review" && open.prompt.title === title);
+		await reply(ask.id, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [{ on: { block: 1, quote: "a flat price of $20" }, text: "make it $25" }],
+		});
+		expect(toldIn(await review)).toBe(
+			[
+				`Changes requested: review "${title}" (${ask.id}), round 1. 1 note:`,
+				'n1 on "a flat price of $20": make it $25',
+				`Next: update_ask (askId "${ask.id}"), with done or a reply on n1.`,
+			].join("\n"),
+		);
+
+		const round2 = client.callTool({
+			name: "update_ask",
+			arguments: {
+				askId: ask.id,
+				content: [{ type: "markdown", text: "Billing is **$25 a month**." }],
+				notes: [{ id: "n1", done: true }],
+			},
+		});
+		await opened((open) => open.id === ask.id && open.status === "awaiting_human");
+		await reply(ask.id, { outcome: "approved", version: 2 });
+		expect(toldIn(await round2)).toBe(`Approved: review "${title}" (${ask.id}), round 2.`);
+		await client.close();
+	});
+
+	it("refuses an image naming more than 200 regions, as the tool's input schema says, and opens nothing", async () => {
+		const client = await connectHere();
+		const title = `Regions (${mode}) ${crypto.randomUUID()}`;
+		const region = (index: number) => ({
+			id: `r${index}`,
+			label: `Part ${index}`,
+			x: index,
+			y: 0,
+			width: 1,
+			height: 1,
+		});
+		const shown = (count: number) =>
+			client.callTool({
+				name: "request_review",
+				arguments: {
+					title,
+					content: [
+						{
+							type: "image",
+							uploadId: "u4hx7c2m",
+							width: 1000,
+							height: 10,
+							regions: Array.from({ length: count }, (_, index) => region(index)),
+						},
+					],
+					project: "edge-test",
+				},
+			});
+		const refused = await shown(201);
+		expect(refused.isError).toBe(true);
+		expect(textOf(refused)).toMatch(
+			/^Input validation error: Invalid arguments for tool request_review: content\.0/,
+		);
+		// Two hundred pass the schema, and reach the space, which holds no such upload.
+		const held = await shown(200);
+		expect(JSON.parse(textOf(held))).toEqual({
+			code: "content.invalid",
+			message: 'No uploaded image "u4hx7c2m". Upload it with create_upload first.',
+		});
+		const snapshot = await core().Snapshots_read(OWNER, {});
+		expect(
+			snapshot.body.open.filter((open) => open.kind === "review" && open.prompt.title === title),
+		).toEqual([]);
 		await client.close();
 	});
 

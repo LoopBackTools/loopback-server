@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import {
+	type Entry,
+	foldNotes,
+	type NewNote,
+	type NoteMove,
+	type NoteReply,
+} from "../src/index.ts";
+
+/**
+ * Where every note of a review stands, folded from its thread, never stored: the server checks
+ * moves with it and every inbox renders with it. A note is with the agent while the person wrote on
+ * it last without resolving it, with the person once the agent replied, and done once the agent
+ * marked it done or the person resolved it. See docs/agent-tools.md, "How notes are kept".
+ */
+
+const AT = "2026-11-18T09:00:00.000Z";
+
+const flat: NewNote = { on: { block: 1, quote: "a flat price of $20" }, text: "make it $25" };
+const limit: NewNote = { on: { block: 2, lines: { start: 42, end: 42 } }, text: "why a constant?" };
+
+const changes = (
+	version: number,
+	notes: readonly NewNote[],
+	replies: readonly NoteReply[] = [],
+): Entry => ({
+	author: "human",
+	reply: {
+		outcome: "changes_requested",
+		version,
+		...(notes.length === 0 ? {} : { notes: [...notes] }),
+		...(replies.length === 0 ? {} : { replies: [...replies] }),
+	},
+	at: AT,
+});
+
+const moved = (...notes: NoteMove[]): Entry => ({ author: "agent", notes, at: AT });
+
+const stateOf = (thread: readonly Entry[], id: string) =>
+	foldNotes(thread).notes.find((note) => note.id === id)?.state;
+
+describe("foldNotes", () => {
+	it("numbers the notes the person wrote, on the version they named, with the agent and owed", () => {
+		expect(foldNotes([changes(1, [flat, limit])])).toEqual({
+			notes: [
+				{
+					id: "n1",
+					version: 1,
+					on: flat.on,
+					state: "with_agent",
+					turns: [{ author: "human", text: "make it $25", resolved: false, at: AT }],
+				},
+				{
+					id: "n2",
+					version: 1,
+					on: limit.on,
+					state: "with_agent",
+					turns: [{ author: "human", text: "why a constant?", resolved: false, at: AT }],
+				},
+			],
+			owed: ["n1", "n2"],
+			open: ["n1", "n2"],
+		});
+	});
+
+	it("puts a note with the person once the agent replies on it", () => {
+		const thread = [changes(1, [flat]), moved({ id: "n1", reply: "It's $20 on purpose." })];
+		expect(foldNotes(thread)).toMatchObject({
+			notes: [
+				{
+					state: "with_person",
+					turns: [
+						{ author: "human" },
+						{ author: "agent", reply: "It's $20 on purpose.", done: false },
+					],
+				},
+			],
+			owed: [],
+			open: ["n1"],
+		});
+	});
+
+	it("marks a note done when the agent says so, and it leaves the open notes", () => {
+		const thread = [
+			changes(1, [flat, limit]),
+			moved({ id: "n1", done: true }, { id: "n2", done: true }),
+		];
+		expect(foldNotes(thread)).toMatchObject({ owed: [], open: [] });
+		expect(stateOf(thread, "n1")).toBe("done");
+	});
+
+	it("reopens a done note with the agent when the person writes on it again", () => {
+		const thread = [
+			changes(1, [flat]),
+			moved({ id: "n1", done: true }),
+			changes(2, [], [{ note: "n1", text: "still $20 in the footer" }]),
+		];
+		expect(stateOf(thread, "n1")).toBe("with_agent");
+		expect(foldNotes(thread).owed).toEqual(["n1"]);
+	});
+
+	it("makes a note done when the person resolves it, closing words and all", () => {
+		const thread = [
+			changes(1, [flat, limit]),
+			moved({ id: "n1", reply: "Why $25?" }, { id: "n2", done: true }),
+			changes(2, [], [{ note: "n1", text: "fine, keep it.", resolved: true }]),
+		];
+		expect(stateOf(thread, "n1")).toBe("done");
+		expect(foldNotes(thread)).toMatchObject({ owed: [], open: [] });
+	});
+
+	it("numbers later notes on from the earlier, on the version their reply named", () => {
+		const thread = [changes(1, [flat]), moved({ id: "n1", done: true }), changes(2, [limit])];
+		expect(foldNotes(thread).notes.map(({ id, version }) => ({ id, version }))).toEqual([
+			{ id: "n1", version: 1 },
+			{ id: "n2", version: 2 },
+		]);
+	});
+
+	it("keeps an approval's notes, as notes the agent reads", () => {
+		const approved: Entry = {
+			author: "human",
+			reply: { outcome: "approved", version: 3, notes: [flat], comment: "Ship it." },
+			at: AT,
+		};
+		expect(foldNotes([approved]).notes).toMatchObject([
+			{ id: "n1", version: 3, state: "with_agent" },
+		]);
+	});
+
+	it("passes over every other reply, and moves on notes it doesn't hold", () => {
+		const thread: Entry[] = [
+			{ author: "human", reply: { outcome: "follow_up", question: "Why?" }, at: AT },
+			moved({ id: "n7", done: true }),
+			{ author: "human", reply: { outcome: "dismissed" }, at: AT },
+		];
+		expect(foldNotes(thread)).toEqual({ notes: [], owed: [], open: [] });
+	});
+});

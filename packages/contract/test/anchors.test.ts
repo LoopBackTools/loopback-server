@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import { anchorProblem, type Block, plainText } from "../src/index.ts";
+
+/**
+ * What a note is on: a passage, lines, a region or a spot of one block of a review, as the person
+ * points at it. A quote is selected from the block as the inbox renders it, so it holds no markup,
+ * and is matched against the block's text with its markup stripped. See docs/agent-tools.md, "Notes".
+ */
+
+const markdown = (text: string): Block => ({ type: "markdown", text });
+
+describe("plainText", () => {
+	it("drops the markup a reader never sees, and collapses whitespace", () => {
+		expect(plainText("a **flat** price of $20")).toBe("a flat price of $20");
+		expect(
+			plainText(
+				"## Billing\n\nSee [the pricing page](https://example.com/p) for `PLANS`.\n\n- one\n- two",
+			),
+		).toBe("Billing See the pricing page for PLANS. one two");
+		expect(plainText("snake_case stays, *emphasis* goes, ~~struck~~ too")).toBe(
+			"snake_case stays, emphasis goes, struck too",
+		);
+		expect(plainText("> quoted\n\n![a chart](https://example.com/c.png)")).toBe("quoted a chart");
+	});
+
+	it("keeps what only looks like markup: a lone star, an escaped one, an entity", () => {
+		expect(plainText("2 * 3 = 6, a \\*literal\\* star & 4 &lt; 5")).toBe(
+			"2 * 3 = 6, a *literal* star & 4 < 5",
+		);
+	});
+});
+
+describe("anchorProblem", () => {
+	it("takes a quote of bold or linked words, as they read", () => {
+		expect(
+			anchorProblem(markdown("a **flat** price of $20"), { block: 1, quote: "a flat price" }),
+		).toBeNull();
+		expect(
+			anchorProblem(markdown("Read [the *pricing* page](https://example.com/p)\nfirst."), {
+				block: 1,
+				quote: "the pricing page first",
+			}),
+		).toBeNull();
+	});
+
+	it("refuses a quote the block doesn't hold", () => {
+		expect(
+			anchorProblem(markdown("a **flat** price of $20"), { block: 1, quote: "no such words" }),
+		).toBe("The quote isn't in block 1.");
+	});
+
+	it("takes lines a code block numbers from its startLine, and refuses lines outside it", () => {
+		const code: Block = { type: "code", code: "one\ntwo\nthree", startLine: 41 };
+		expect(anchorProblem(code, { block: 2, lines: { start: 41, end: 43 } })).toBeNull();
+		expect(anchorProblem(code, { block: 2, lines: { start: 41, end: 44 } })).toBe(
+			"Block 2 has lines 41 to 43.",
+		);
+		expect(anchorProblem(code, { block: 2, lines: { start: 40, end: 42 } })).toBe(
+			"Block 2 has lines 41 to 43.",
+		);
+		expect(anchorProblem(code, { block: 2, lines: { start: 43, end: 42 } })).toBe(
+			"Lines run from the first to the last: 43 is after 42.",
+		);
+		// Without a startLine, the first line is line 1, and a closing newline starts no line.
+		const plain: Block = { type: "code", code: "one\ntwo\n" };
+		expect(anchorProblem(plain, { block: 1, lines: { start: 1, end: 2 } })).toBeNull();
+		expect(anchorProblem(plain, { block: 1, lines: { start: 3, end: 3 } })).toBe(
+			"Block 1 has lines 1 to 2.",
+		);
+	});
+
+	it("takes a diff's lines on the side the diff numbers them, the new side when none is named", () => {
+		const diff: Block = {
+			type: "diff",
+			diff: [
+				"--- a/src/plan.ts",
+				"+++ b/src/plan.ts",
+				"@@ -40,3 +40,3 @@",
+				" export const PLANS = {",
+				"-\tfree: 50,",
+				"+\tfree: 100,",
+				" };",
+			].join("\n"),
+		};
+		expect(anchorProblem(diff, { block: 1, lines: { start: 41, end: 41 } })).toBeNull();
+		expect(
+			anchorProblem(diff, { block: 1, lines: { start: 41, end: 41, side: "old" } }),
+		).toBeNull();
+		expect(anchorProblem(diff, { block: 1, lines: { start: 43, end: 43 } })).toBe(
+			"Block 1 has no new line 43.",
+		);
+		expect(anchorProblem(markdown("Prose."), { block: 1, lines: { start: 1, end: 1 } })).toBe(
+			"Lines are for code and diffs, and block 1 is markdown.",
+		);
+	});
+
+	it("refuses a region the image doesn't name", () => {
+		const image: Block = {
+			type: "image",
+			uploadId: "u4hx7c2m",
+			width: 1200,
+			height: 800,
+			regions: [
+				{ id: "3F:12", label: "Pricing card › CTA", x: 700, y: 550, width: 300, height: 100 },
+			],
+		};
+		expect(anchorProblem(image, { block: 3, region: "3F:12" })).toBeNull();
+		expect(anchorProblem(image, { block: 3, region: "3F:99" })).toBe(
+			'Block 3 has no region "3F:99".',
+		);
+	});
+
+	it("refuses a spot outside the image", () => {
+		const image: Block = { type: "image", uploadId: "u4hx7c2m" };
+		expect(anchorProblem(image, { block: 1, point: { x: 0.32, y: 0.6 } })).toBeNull();
+		for (const point of [
+			{ x: 1.2, y: 0.5 },
+			{ x: 0.5, y: -0.1 },
+		]) {
+			expect(anchorProblem(image, { block: 1, point })).toBe(
+				"A spot is a fraction of the width and of the height, each from 0 to 1.",
+			);
+		}
+	});
+
+	it("takes a node a diagram's source names, and a moment and spot of a video", () => {
+		const diagram: Block = {
+			type: "diagram",
+			syntax: "mermaid",
+			source: "flowchart LR\n  App --> Stripe[Stripe checkout]",
+		};
+		expect(anchorProblem(diagram, { block: 3, region: "Stripe" })).toBeNull();
+		expect(anchorProblem(diagram, { block: 3, region: "Strip" })).toBe(
+			'Block 3 has no node "Strip".',
+		);
+		const video: Block = { type: "video", uploadId: "v5nq2ezt" };
+		expect(anchorProblem(video, { block: 4, time: 42, point: { x: 0.5, y: 0.5 } })).toBeNull();
+		expect(anchorProblem(video, { block: 4, time: -1 })).toBe(
+			"A time is seconds into the video, from 0.",
+		);
+		expect(anchorProblem(diagram, { block: 3, time: 4 })).toBe(
+			"A time is for a video, and block 3 is a diagram.",
+		);
+	});
+
+	it("refuses an anchor that points two ways at once", () => {
+		expect(
+			anchorProblem(
+				{ type: "code", code: "const LIMIT = 1_000_000" },
+				{ block: 1, quote: "LIMIT", lines: { start: 1, end: 1 } },
+			),
+		).toBe("A note is on a quote, lines, a region or a spot: one of them.");
+	});
+});

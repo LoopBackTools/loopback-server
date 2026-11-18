@@ -13,6 +13,6 @@ Use it whenever you need a decision, a preference, information only they have, o
 
 People can take minutes to reply. Where your client supports background tasks, each of these returns at once: carry on with other work, raise more asks if you need to, and the person's reply reaches you when they give it. Otherwise the call waits for the reply.
 
-A reply whose outcome is follow_up is a question back to you: answer it with update_ask, which brings their decision the same way. After changes_requested, revise and call request_review again with revises set to the earlier review's id. Replies on a briefing come back keyed to its points: answer every point they wrote on with answer_briefing, which brings their next replies the same way, until every point is resolved.
+A reply whose outcome is follow_up is a question back to you: answer it with update_ask, which brings their decision the same way. After changes_requested, send the next round with update_ask, with done or a reply on each note they wrote. Replies on a briefing come back keyed to its points: answer every point they wrote on with answer_briefing, which brings their next replies the same way, until every point is resolved.
 
 Every ask names its project: the name of the folder the repository you are working in is checked out in, the main checkout's even from a worktree (the folder holding \`git rev-parse --git-common-dir\`), or of the working directory outside one. Use the same name every time.`;

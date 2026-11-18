@@ -1,4 +1,12 @@
-import { type AgentEntry, type Ask, hasWords, type UpdateAskInput } from "@loopbacktools/contract";
+import {
+	type AgentEntry,
+	type Ask,
+	foldNotes,
+	hasWords,
+	movesProblem,
+	type NoteMove,
+	type UpdateAskInput,
+} from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import {
 	type AskRecord,
@@ -15,7 +23,7 @@ import {
 	withShown,
 } from "../domain/ask.ts";
 import { AskClosed, ContentInvalid } from "../domain/errors.ts";
-import { announce, checkImages, checkUploads, findAsk, now, view } from "./asks.ts";
+import { announce, checkBlocks, checkUploads, findAsk, now, view } from "./asks.ts";
 import { Host } from "./services.ts";
 import { AskStore } from "./store.ts";
 
@@ -42,6 +50,18 @@ const said = (input: UpdateAskInput): string | undefined =>
 	hasWords(input.message) ? input.message : undefined;
 
 /**
+ * The moves on notes a move makes, as sent and as they are kept: once checked (`movesProblem`), each
+ * is done or a reply. A retry is matched against them as sent, so a move that isn't one never passes
+ * as a retry of one that was.
+ */
+const notesMoved = (input: UpdateAskInput): NoteMove[] =>
+	(input.notes ?? []).map(({ id, done, reply }) => ({
+		id,
+		...(done === undefined ? {} : { done }),
+		...(reply === undefined ? {} : { reply }),
+	}));
+
+/**
  * Whether the agent's move at `index` of the thread handed the ask back: the entry before it is a
  * reply of the person's that left the move with the agent.
  */
@@ -56,11 +76,12 @@ const handedBack = (record: AskRecord, thread: readonly EntryRecord[], index: nu
  * The move a retried `update_ask` repeats, if it repeats one: one of the agent's moves since the last
  * reply of the person's that reached it, which this one would have made. It said the same, and the
  * ask as it stood before it, changed by these fields, is the ask as it stood right after it: the
- * version the next move replaced, or the ask as it stands for the latest move. What blocks the agent
- * isn't kept per move, so only the latest move is held to it. The latest such move is the one
- * rejoined, so the call takes the reply to it, even after the agent changed the ask on the person's
- * move since. Once a reply after a move has reached the agent, it has seen past the move, so the same
- * move again is a new one, and a close of the agent's own ends every move before it.
+ * version the next move replaced, or the ask as it stands for the latest move, and it moved on the
+ * same notes the same way. What blocks the agent isn't kept per move, so only the latest move is held
+ * to it. The latest such move is the one rejoined, so the call takes the reply to it, even after the
+ * agent changed the ask on the person's move since. Once a reply after a move has reached the agent,
+ * it has seen past the move, so the same move again is a new one, and a close of the agent's own ends
+ * every move before it.
  */
 const repeats = Effect.fnUntraced(function* (
 	record: AskRecord,
@@ -72,6 +93,7 @@ const repeats = Effect.fnUntraced(function* (
 		return undefined;
 	}
 	const message = said(input);
+	const moved = notesMoved(input);
 	// What the ask showed right after the move looked at: as it stands, for the latest.
 	let after: Shown = record;
 	let latest = true;
@@ -90,6 +112,7 @@ const repeats = Effect.fnUntraced(function* (
 		const blocks = !latest || blockingAfter(record.blocking, input) === record.blocking;
 		if (
 			entry.message === message &&
+			equivalent(entry.notes ?? [], moved) &&
 			blocks &&
 			Option.isSome(made) &&
 			equivalent(made.value.prompt, after.prompt)
@@ -106,11 +129,13 @@ const repeats = Effect.fnUntraced(function* (
  * Makes the agent's next move on an ask it opened: an answer to what the person asked back, a
  * change to what the ask shows, or both, and a change to what blocks the agent.
  *
- * On the agent's own move, after the person asked something back, it must answer in `message`, and
- * it hands the move back to them: the agent waits for their reply to it. On the person's move it
- * changes the ask and leaves the move theirs, and their reply goes to the call already waiting for
- * it. A change to what the ask shows makes its next version, and the thread keeps the version it
- * replaced, so a reply to it is refused and can still be read.
+ * On the agent's own move, it must answer what it owes, and it hands the move back to the person: the
+ * agent waits for their reply to it. After they asked something back it answers in `message`; after
+ * they asked for changes it moves on every note with it, done or with a reply (`movesProblem`), and
+ * a change to the content is the review's next round. On the person's move it changes the ask, or
+ * moves on notes the person has, and leaves the move theirs, and their reply goes to the call already
+ * waiting for it. A change to what the ask shows makes its next version, and the thread keeps the
+ * version it replaced, so a reply to it is refused and can still be read.
  *
  * A move that repeats the agent's latest, before any reply to it reached the agent, is a retry: it
  * changes nothing, and rejoins that move, so the call takes the reply to it, whether the person has
@@ -133,40 +158,45 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 			}
 			const misfit = fieldsProblem(found.kind, input);
 			if (misfit !== undefined) return yield* new ContentInvalid({ reason: misfit });
-			if (input.notes !== undefined && input.notes.length > 0) {
-				return yield* new ContentInvalid({
-					reason: 'This review has no notes to move on: leave out "notes".',
-				});
-			}
 			const message = said(input);
+			const moved = notesMoved(input);
 			const shown = yield* shownAfter(found, input);
 			const blocking = blockingAfter(found.blocking, input);
 			const changed = !equivalent(shown.prompt, found.prompt);
-			// On their own move the agent owes an answer to what the person asked back.
+			// On their own move the agent owes what the person's last reply asked of it: an answer to
+			// what they asked back, or a move on every note they wrote.
 			const theirsNext = found.status === "awaiting_agent";
-			if (theirsNext && message === undefined) {
+			const asked = thread.findLast((row) => row.entry.author === "human")?.entry;
+			const askedBack = asked?.author === "human" && asked.reply.outcome === "follow_up";
+			if (theirsNext && askedBack && message === undefined) {
 				return yield* new ContentInvalid({ reason: "Answer what they asked in message." });
 			}
-			if (!changed && blocking === found.blocking && message === undefined) {
+			if (found.kind === "review") {
+				const tree = foldNotes(thread.map((row) => row.entry));
+				const problem = movesProblem(tree, input.notes ?? [], theirsNext);
+				if (problem !== null) return yield* new ContentInvalid({ reason: problem });
+			}
+			if (!changed && blocking === found.blocking && message === undefined && moved.length === 0) {
 				return yield* new ContentInvalid({
 					reason: "This move changes nothing and says nothing: send what changed, or a message.",
 				});
 			}
-			yield* checkSize({ prompt: shown.prompt, message });
+			yield* checkSize({ prompt: shown.prompt, message, notes: moved });
 			if (shown.kind === "question") yield* checkUploads(choiceImages(shown.prompt.questions));
-			if (shown.kind === "review") yield* checkImages(shown.prompt.content);
+			if (shown.kind === "review") yield* checkBlocks(shown.prompt.content);
 			const replaced = changed ? replacedOf(found, found.version) : undefined;
 			const entry: AgentEntry = {
 				author: "agent",
 				...(message === undefined ? {} : { message }),
+				...(moved.length === 0 ? {} : { notes: moved }),
 				...(replaced === undefined ? {} : { replaced }),
 				at,
 			};
-			// Answering what the person asked shows the agent had it.
+			// Answering what the person asked, or the changes they asked for, shows the agent had it.
 			if (theirsNext) yield* store.markAllDelivered(found.id, at);
 			const version = changed ? found.version + 1 : found.version;
 			// The move, what it made of the ask and, on the agent's own move, its waiting, in one write.
-			const [moved] = yield* store.move(found.id, [entry], "awaiting_human", at, theirsNext, {
+			const [kept] = yield* store.move(found.id, [entry], "awaiting_human", at, theirsNext, {
 				prompt: shown.prompt,
 				version,
 				blocking,
@@ -178,7 +208,7 @@ export const update = Effect.fn("Space.update")(function* (input: UpdateAskInput
 				status: "awaiting_human",
 				updatedAt: at,
 			};
-			return { record: updated, turn: moved?.seq ?? 0, handsBack: theirsNext, made: true };
+			return { record: updated, turn: kept?.seq ?? 0, handsBack: theirsNext, made: true };
 		}),
 	);
 	const ask = yield* view(record);

@@ -1,6 +1,6 @@
 import type { Ask, Block } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
-import { type AskRecord, imagesIn, toAsk } from "../domain/ask.ts";
+import { type AskRecord, blocksProblem, type Shows, toAsk, uploadsIn } from "../domain/ask.ts";
 import { AskNotFound, ContentInvalid } from "../domain/errors.ts";
 import { Host } from "./services.ts";
 import { AskStore, UploadStore } from "./store.ts";
@@ -51,18 +51,34 @@ export const announce = Effect.fnUntraced(function* (type: "ask.opened" | "ask.u
 	yield* host.broadcast({ type, ask });
 });
 
-/** Every image an ask shows, in its blocks or as a picture choice, must be an upload this space holds. */
-export const checkUploads = Effect.fnUntraced(function* (uploadIds: readonly string[]) {
+/**
+ * Every upload an ask shows, in its blocks or as a picture choice, must be one this space holds, of
+ * the kind what shows it takes: an image in an image block or a choice, a video in a video block.
+ */
+export const checkUploads = Effect.fnUntraced(function* (shown: readonly Shows[]) {
 	const uploads = yield* UploadStore;
-	for (const uploadId of uploadIds) {
+	for (const { uploadId, kind } of shown) {
 		const upload = yield* uploads.find(uploadId);
 		if (Option.isNone(upload) || upload.value.status !== "stored") {
 			return yield* new ContentInvalid({
-				reason: `No uploaded image "${uploadId}". Upload it with create_upload first.`,
+				reason: `No uploaded ${kind} "${uploadId}". Upload it with create_upload first.`,
+			});
+		}
+		const held = upload.value.contentType.startsWith("video/") ? "video" : "image";
+		if (held !== kind) {
+			return yield* new ContentInvalid({
+				reason: `"${uploadId}" is ${held === "video" ? "a video" : "an image"}: show it in ${held === "video" ? "a video" : "an image"} block.`,
 			});
 		}
 	}
 });
 
-/** Every image the blocks show must be an upload this space holds. */
-export const checkImages = (blocks: readonly Block[]) => checkUploads(imagesIn(blocks));
+/**
+ * What a set of blocks shows must be fit to show: every upload one this space holds, of the kind
+ * its block takes, and every image's regions within it (`blocksProblem`).
+ */
+export const checkBlocks = Effect.fnUntraced(function* (blocks: readonly Block[]) {
+	const problem = blocksProblem(blocks);
+	if (problem !== undefined) return yield* new ContentInvalid({ reason: problem });
+	yield* checkUploads(uploadsIn(blocks));
+});

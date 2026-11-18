@@ -1,0 +1,210 @@
+import { anchorProblem } from "./anchors.ts";
+import type {
+	Actor,
+	Anchor,
+	Approved,
+	Block,
+	ChangesRequested,
+	Entry,
+	NoteMove,
+} from "./generated/schemas.gen.ts";
+import { hasWords } from "./words.ts";
+
+// A review's notes, and where each stands, are never stored: they are folded from its thread, as a
+// briefing's points are. The server checks the person's replies and the agent's moves with this fold,
+// and every frontend renders with it, so the two can't disagree about what a turn means. Folding takes
+// messages as a reader decodes them, so a reply from a newer revision (an `unknown` one) is folded
+// past rather than refused. See docs/agent-tools.md, "How notes are kept".
+
+/**
+ * Where a note stands: with the agent while the person wrote on it last without resolving it, with
+ * the person once the agent replied on it, and done once the agent marked it done or the person
+ * resolved it. Words from the person on a done note reopen it.
+ */
+export type NoteState = "with_agent" | "with_person" | "done";
+
+/** One turn on one note: the person's words or resolve, or the agent's reply or done. */
+export type NoteTurn =
+	| {
+			readonly author: "human";
+			readonly text?: string;
+			readonly resolved: boolean;
+			readonly by?: Actor;
+			readonly at: string;
+	  }
+	| {
+			readonly author: "agent";
+			readonly reply?: string;
+			readonly done: boolean;
+			readonly at: string;
+	  };
+
+/** A note as it stands. Its first turn is the note itself, as the person wrote it. */
+export interface NoteNode {
+	/** `n1` for the ask's first note, numbered in the order notes arrive. */
+	readonly id: string;
+	/** The version of the review the note is on: the version its reply named. */
+	readonly version: number;
+	readonly on: Anchor;
+	readonly state: NoteState;
+	readonly turns: readonly NoteTurn[];
+}
+
+/** A review's notes as its thread leaves them. */
+export interface NoteTree {
+	readonly notes: readonly NoteNode[];
+	/** The notes the agent owes a move on, in order: those with it. */
+	readonly owed: readonly string[];
+	/** The notes not done, in order. */
+	readonly open: readonly string[];
+}
+
+/** A note while the fold is building it. */
+interface Building {
+	readonly id: string;
+	readonly version: number;
+	readonly on: Anchor;
+	state: NoteState;
+	readonly turns: NoteTurn[];
+}
+
+/** The id of a review's note at `index`, counting from 0: `n1` for the first. */
+export const noteId = (index: number): string => `n${index + 1}`;
+
+/**
+ * Where every note of a review stands, from its thread. A verdict's new notes are numbered on from
+ * the notes before them, each on the version its verdict named. Replies and moves on a note the
+ * thread doesn't hold change nothing.
+ */
+export const foldNotes = (thread: readonly Entry[]): NoteTree => {
+	const notes: Building[] = [];
+	const byId = new Map<string, Building>();
+	for (const entry of thread) {
+		if (entry.author === "human") {
+			const { reply } = entry;
+			if (reply.outcome !== "approved" && reply.outcome !== "changes_requested") continue;
+			const by = entry.by === undefined ? {} : { by: entry.by };
+			const replies = reply.outcome === "changes_requested" ? (reply.replies ?? []) : [];
+			for (const item of replies) {
+				const note = byId.get(item.note);
+				if (note === undefined) continue;
+				const resolved = item.resolved === true;
+				note.turns.push({
+					author: "human",
+					...(item.text === undefined ? {} : { text: item.text }),
+					resolved,
+					...by,
+					at: entry.at,
+				});
+				// Words sent with a resolve are closing words: the note is done all the same.
+				if (resolved) note.state = "done";
+				else if (hasWords(item.text)) note.state = "with_agent";
+			}
+			for (const made of reply.notes ?? []) {
+				const note: Building = {
+					id: noteId(notes.length),
+					version: reply.version,
+					on: made.on,
+					state: "with_agent",
+					turns: [{ author: "human", text: made.text, resolved: false, ...by, at: entry.at }],
+				};
+				notes.push(note);
+				byId.set(note.id, note);
+			}
+		} else {
+			for (const move of entry.notes ?? []) {
+				const note = byId.get(move.id);
+				if (note === undefined) continue;
+				if (move.done === true) {
+					note.turns.push({ author: "agent", done: true, at: entry.at });
+					note.state = "done";
+				} else if (move.reply !== undefined) {
+					note.turns.push({ author: "agent", reply: move.reply, done: false, at: entry.at });
+					note.state = "with_person";
+				}
+			}
+		}
+	}
+	return {
+		notes,
+		owed: notes.filter((note) => note.state === "with_agent").map((note) => note.id),
+		open: notes.filter((note) => note.state !== "done").map((note) => note.id),
+	};
+};
+
+/** A review's note by its id. */
+export const findNote = (tree: NoteTree, id: string): NoteNode | undefined =>
+	tree.notes.find((note) => note.id === id);
+
+/** "n2", "n2 and n3", "n1, n2 and n3". */
+export const listNotes = (ids: readonly string[]): string =>
+	ids.length <= 1 ? (ids[0] ?? "") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`;
+
+/**
+ * Why the person's verdict on a review doesn't fit it, or null when it does. `content` is what the
+ * version the verdict names shows, and `tree` the review's notes before it. A request for changes
+ * says something: a comment, a note, or a reply on a note. Each new note has words, on a block that
+ * version shows, anchored to a part of it the block has. Each reply names a note the review has,
+ * once, with words or resolved.
+ */
+export const verdictProblem = (
+	content: readonly Block[],
+	tree: NoteTree,
+	verdict: Approved | ChangesRequested,
+): string | null => {
+	const made = verdict.notes ?? [];
+	const replies = verdict.outcome === "changes_requested" ? (verdict.replies ?? []) : [];
+	if (
+		verdict.outcome === "changes_requested" &&
+		!hasWords(verdict.comment) &&
+		made.length === 0 &&
+		replies.length === 0
+	) {
+		return "Say what to change: a comment, a note, or a reply on a note.";
+	}
+	for (const note of made) {
+		if (!hasWords(note.text)) return "Write something in each note.";
+		const block = content[note.on.block - 1];
+		if (block === undefined) return `This review has no block ${note.on.block}.`;
+		const problem = anchorProblem(block, note.on);
+		if (problem !== null) return problem;
+	}
+	const seen = new Set<string>();
+	for (const item of replies) {
+		if (findNote(tree, item.note) === undefined) return `No note "${item.note}".`;
+		if (seen.has(item.note)) return `Note ${item.note} appears twice.`;
+		seen.add(item.note);
+		if (!hasWords(item.text) && item.resolved !== true) {
+			return `Say something on ${item.note}, or resolve it.`;
+		}
+	}
+	return null;
+};
+
+/**
+ * Why the agent's moves on a review's notes don't fit, or null when they do. Each names a note the
+ * review has, once, with done or a reply, and not one already done. On the agent's own move, after
+ * the person wrote on notes (`owed`), every note with the agent has a move.
+ */
+export const movesProblem = (
+	tree: NoteTree,
+	moves: readonly NoteMove[],
+	owed: boolean,
+): string | null => {
+	const seen = new Set<string>();
+	for (const move of moves) {
+		const note = findNote(tree, move.id);
+		if (note === undefined) return `This review has no note "${move.id}".`;
+		if (seen.has(move.id)) return `Note ${move.id} appears twice.`;
+		seen.add(move.id);
+		if ((move.done === true) === hasWords(move.reply)) {
+			return `Move on ${move.id} with done or a reply: one of the two.`;
+		}
+		if (note.state === "done") return `Note ${move.id} is done already.`;
+	}
+	if (!owed) return null;
+	const missing = tree.owed.filter((id) => !seen.has(id));
+	return missing.length === 0
+		? null
+		: `Move on every note they wrote: ${listNotes(missing)} ${missing.length === 1 ? "is" : "are"} missing.`;
+};

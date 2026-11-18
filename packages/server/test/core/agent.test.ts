@@ -192,17 +192,21 @@ const OPENINGS: readonly (readonly [
 ];
 
 describe("the agent's operations, through the binding", () => {
-	it("brings a review's verdict, and says how to revise", async () => {
+	it("brings a review's verdict, and says to send the next round", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const review = core().requestReview(caller, tagline, undefined, waiting());
 		const askId = await openedIn(caller);
-		await reply(caller, askId, { outcome: "changes_requested", feedback: "Warmer, please." });
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			comment: "Warmer, please.",
+		});
 		expect(await review).toEqual({
 			outcome: "replied",
 			askId,
 			kind: "review",
-			reply: { outcome: "changes_requested", feedback: "Warmer, please." },
-			message: `Changes requested: review "Tagline" (${askId}), round 1.\nComment: Warmer, please.\nNext: request_review (revises "${askId}") with the next round.`,
+			reply: { outcome: "changes_requested", version: 1, comment: "Warmer, please." },
+			message: `Changes requested: review "Tagline" (${askId}), round 1.\nComment: Warmer, please.\nNext: update_ask (askId "${askId}") with the next round.`,
 		});
 	});
 
@@ -220,12 +224,12 @@ describe("the agent's operations, through the binding", () => {
 		});
 		const answering = core().updateAsk(caller, { askId, message: "Because." }, waiting());
 		await theirTurn(caller, askId, 2);
-		await reply(caller, askId, { outcome: "approved", note: "Fine" });
+		await reply(caller, askId, { outcome: "approved", version: 1, comment: "Fine" });
 		expect(await answering).toEqual({
 			outcome: "replied",
 			askId,
 			kind: "review",
-			reply: { outcome: "approved", note: "Fine" },
+			reply: { outcome: "approved", version: 1, comment: "Fine" },
 			message: `Approved: review "Tagline" (${askId}), round 1.\nComment: Fine`,
 		});
 	});
@@ -535,7 +539,7 @@ describe("the agent's operations, through the binding", () => {
 		});
 	});
 
-	it("asked only to continue, rejoins an ask its wait left, revises a review, and opens nothing new", async () => {
+	it("asked only to continue, rejoins an ask its wait left, and opens nothing new", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const left = await core().askQuestion(caller, colour, undefined, waiting(300));
 		if (left.outcome !== "waiting") throw new Error(left.outcome);
@@ -553,19 +557,6 @@ describe("the agent's operations, through the binding", () => {
 			askId: left.askId,
 			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 		});
-
-		// A review the person asked changes on is revised, as work they asked for.
-		const reviewed = await core().requestReview(caller, tagline);
-		if (reviewed.outcome !== "started") throw new Error(reviewed.outcome);
-		await reply(caller, reviewed.askId, { outcome: "changes_requested", feedback: "Warmer." });
-		const revised = await core().requestReview(
-			caller,
-			{ ...tagline, title: "Warmer tagline", revises: reviewed.askId },
-			undefined,
-			undefined,
-			"continue",
-		);
-		expect(revised).toMatchObject({ outcome: "started", kind: "review" });
 
 		// Anything new opens nothing, and says so.
 		const asks = async () => {
@@ -585,7 +576,7 @@ describe("the agent's operations, through the binding", () => {
 		expect(
 			await core().requestReview(
 				caller,
-				{ ...tagline, revises: "missing" },
+				{ ...tagline, title: "Warmer tagline" },
 				undefined,
 				undefined,
 				"continue",

@@ -52,7 +52,9 @@ enum Revisions {
 	 * `AgentReply` as before, its `message` the same text. New asks and uploads get short ids, eight
 	 * characters of lowercase base32. An agent makes its own next move on an ask with `update_ask`,
 	 * which answers what the person asked back or changes what the ask shows, as a new version, and
-	 * closes it with `close_ask`. Being built: not frozen until released.
+	 * closes it with `close_ask`. A review goes round after round: the person leaves notes on any
+	 * part of what it shows, and a request for changes hands the move to the agent, whose
+	 * `update_ask` sends the next round and settles each note. Being built: not frozen until released.
 	 */
 	r4: "4",
 }
@@ -93,6 +95,9 @@ union UploadType {
 model MarkdownBlock {
 	type: "markdown";
 	@minLength(1) text: string;
+
+	/** The file it's from, such as `docs/plan.md`. */
+	@added(Revisions.r4) filename?: string;
 }
 
 /** Source code, shown highlighted. */
@@ -104,6 +109,9 @@ model CodeBlock {
 	language?: string;
 
 	filename?: string;
+
+	/** The file's line the excerpt starts at, so notes name the file's lines. */
+	@added(Revisions.r4) @minValue(1) startLine?: int32;
 }
 
 /** A unified diff, as `git diff` prints it. */
@@ -118,6 +126,49 @@ model ImageBlock {
 	type: "image";
 	@minLength(1) uploadId: string;
 	caption?: string;
+
+	/** The width and height regions are measured in: by default the image's pixels. */
+	@added(Revisions.r4) @minValueExclusive(0) width?: float64;
+
+	@added(Revisions.r4) @minValueExclusive(0) height?: float64;
+
+	/** Parts of the image worth naming, so a note on a spot comes back naming the part. */
+	@added(Revisions.r4) @maxItems(200) regions?: Region[];
+}
+
+/**
+ * A named part of an image, within its block's width and height. A spot inside several regions
+ * belongs to the smallest.
+ */
+@added(Revisions.r4)
+model Region {
+	/** What you'll know it by, such as a design tool's node id. Unique within the block. */
+	@minLength(1) @maxLength(100) id: string;
+
+	/** What the person and you call it, such as "Pricing card › CTA". */
+	@minLength(1) @maxLength(80) label: string;
+
+	@minValue(0) x: float64;
+	@minValue(0) y: float64;
+	@minValueExclusive(0) width: float64;
+	@minValueExclusive(0) height: float64;
+}
+
+/** A video uploaded beforehand through an upload ticket, such as a screen recording. */
+@added(Revisions.r4)
+model VideoBlock {
+	type: "video";
+	@minLength(1) uploadId: string;
+	caption?: string;
+}
+
+/** A diagram, as its source, which the inbox draws. A note on a node names its id in the source. */
+@added(Revisions.r4)
+model DiagramBlock {
+	type: "diagram";
+	syntax: "mermaid" | "dot";
+	@minLength(1) source: string;
+	caption?: string;
 }
 
 /** One piece of what is shown to the person. */
@@ -126,6 +177,8 @@ union Block {
 	code: CodeBlock,
 	diff: DiffBlock,
 	image: ImageBlock,
+	@added(Revisions.r4) video: VideoBlock,
+	@added(Revisions.r4) diagram: DiagramBlock,
 }
 
 /** A choice offered with a question. */
@@ -208,14 +261,21 @@ model QuestionInput {
 model ReviewInput {
 	@minLength(1) @maxLength(200) title: string;
 
-	/** What is being reviewed, in order. */
+	/**
+	 * What is being reviewed, in order. For a design, upload the frame exported at 1x, and send an
+	 * image block with its width and height and a region for each part worth naming: its node id,
+	 * its name as the label, and its position and size within the frame.
+	 */
 	@minItems(1) content: Block[];
 
 	/** What changed, or what to look at. */
 	summary?: string;
 
 	/** The id of the review this one revises, after changes were requested. */
-	revises?: string;
+	@removed(Revisions.r4) revises?: string;
+
+	/** What you can't carry on with until they answer. Leave it out when you can. */
+	@added(Revisions.r4) @maxLength(200) blocking?: string;
 
 	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
 	@minLength(1) project: string;
@@ -325,7 +385,7 @@ model UpdateAskInput {
 	/** For a question or a review: what you can't carry on with until they answer. Send "" to clear it. */
 	@maxLength(200) blocking?: string;
 
-	/** For a review: your move on each open note. */
+	/** For a review: your move on each open note. After changes were requested, each note they wrote needs one. */
 	notes?: NoteMove[];
 }
 
@@ -402,16 +462,106 @@ model QuestionAnswer {
 	text?: string;
 }
 
-/** A review approved, with an optional note. */
+/**
+ * A review approved, with a comment and notes if they like. The agent reads them, and owes no move:
+ * the review is closed.
+ */
 model Approved {
 	outcome: "approved";
-	note?: string;
+
+	/** The version of the review approved: its round. One on an older version is refused with 409 `ask.changed`. */
+	@added(Revisions.r4) @minValue(1) version: int32;
+
+	@removed(Revisions.r4) note?: string;
+
+	/** A word on the review as a whole. */
+	@added(Revisions.r4) comment?: string;
+
+	@added(Revisions.r4) notes?: NewNote[];
 }
 
-/** A review sent back with feedback. */
+/**
+ * A review sent back: a comment on the whole, new notes, or replies on notes already made, at least
+ * one of the three. The move is the agent's then: its next round, and a move on every note with it.
+ */
 model ChangesRequested {
 	outcome: "changes_requested";
-	@minLength(1) feedback: string;
+
+	/** The version of the review sent back: its round. One on an older version is refused with 409 `ask.changed`. */
+	@added(Revisions.r4) @minValue(1) version: int32;
+
+	@removed(Revisions.r4) @minLength(1) feedback: string;
+
+	/** A word on the review as a whole. */
+	@added(Revisions.r4) comment?: string;
+
+	@added(Revisions.r4) notes?: NewNote[];
+	@added(Revisions.r4) replies?: NoteReply[];
+}
+
+/**
+ * A note the person leaves on one part of what a review shows. The server numbers notes `n1`, `n2`,
+ * … within the ask, in the order they arrive, and folds where each stands from the thread.
+ */
+@added(Revisions.r4)
+model NewNote {
+	on: Anchor;
+	@minLength(1) text: string;
+}
+
+/** The person on a note already made: words, resolved, or both. Words on a done note reopen it. */
+@added(Revisions.r4)
+model NoteReply {
+	/** The note, such as `n2`. */
+	@minLength(1) note: string;
+
+	text?: string;
+
+	/** Whether they are done with the note. */
+	resolved?: boolean;
+}
+
+/**
+ * What a note is on: one block of the version the note is on, and the part of it pointed at. Text
+ * notes carry `quote`, line notes `lines`, and image notes `point`, plus `region` when the spot falls
+ * in one. A note on the whole block carries none of them.
+ */
+@added(Revisions.r4)
+model Anchor {
+	/** The block, counting from 1, in the version the note is on. */
+	@minValue(1) block: int32;
+
+	/** The words selected, exactly as shown. */
+	@minLength(1) @maxLength(1000) quote?: string;
+
+	/** Lines of a code block or a diff, as the block numbers them. */
+	lines?: LineRange;
+
+	/** A region's id, or a diagram node's id. */
+	@minLength(1) @maxLength(100) region?: string;
+
+	/** A spot on an image or a frame of video. */
+	point?: Spot;
+
+	/** Seconds into a video. */
+	@minValue(0) time?: float64;
+}
+
+/** Lines of a code block or a diff, as the block numbers them, from `start` to `end`. */
+@added(Revisions.r4)
+model LineRange {
+	@minValue(1) start: int32;
+	@minValue(1) end: int32;
+
+	/** For a diff: the old file's lines or the new file's. The new, when left out. */
+	side?: "old" | "new";
+}
+
+/** A spot on an image or a frame of video, as fractions of its width and height. */
+@added(Revisions.r4)
+model Spot {
+	@minValue(0) @maxValue(1) x: float64;
+	@minValue(0) @maxValue(1) y: float64;
 }
 
 /** A question asked back before deciding. The ask stays open until the agent answers. */
@@ -446,8 +596,8 @@ model Responded {
 }
 
 /**
- * What a person replies. A `follow_up` hands the move to the agent; so does a `responded` that
- * leaves any point unresolved. Every other reply closes the ask.
+ * What a person replies. A `follow_up` hands the move to the agent; so does a `changes_requested`,
+ * and a `responded` that leaves any point unresolved. Every other reply closes the ask.
  */
 union Reply {
 	answered: Answered,
@@ -546,7 +696,7 @@ union Revised {
 
 /**
  * A move the agent made: an answer to what the person asked back, a change to what the ask shows, a
- * close, or an answer on one point of a briefing.
+ * move on a review's notes, a close, or an answer on one point of a briefing.
  */
 model AgentEntry {
 	author: "agent";
@@ -554,6 +704,9 @@ model AgentEntry {
 
 	/** What the agent said: its answer to what they asked, or what changed, as markdown. */
 	@added(Revisions.r4) message?: string;
+
+	/** The agent's move on each note it moved on: done, or a reply. */
+	@added(Revisions.r4) notes?: NoteMove[];
 
 	/** Anything the agent showed beside its answer on a point of a briefing. */
 	content?: Block[];
@@ -660,7 +813,7 @@ model ReviewAsk {
 	prompt: ReviewPrompt;
 
 	/** The id of the review this one revises. */
-	revises?: string;
+	@removed(Revisions.r4) revises?: string;
 
 	...AskCommon;
 }
@@ -947,11 +1100,12 @@ interface Asks {
 
 	/**
 	 * Reply to an ask. Refused with 409 when the ask is closed or it is the agent's turn, except that
-	 * a briefing may be dismissed during the agent's turn, and with 409 `ask.changed` when an answer
-	 * names a version of the ask other than its own. Refused with 422 when the reply does not fit:
-	 * `answered` is for questions, and answers each of them once, by its header or number, with a
-	 * choice or text, its choices among those that question offers and only one unless it allows
-	 * several; `approved` and `changes_requested` are for reviews;
+	 * any ask may be dismissed whoever's turn it is, and with 409 `ask.changed` when an answer or a
+	 * verdict names a version of the ask other than its own. Refused with 422 when the reply does not
+	 * fit: `answered` is for questions, and answers each of them once, by its header or number, with
+	 * a choice or text, its choices among those that question offers and only one unless it allows
+	 * several; `approved` and `changes_requested` are for reviews, each new note on a part of a block
+	 * that version shows, and each reply on a note the review has, once, with words or resolved;
 	 * `responded` is for briefings, names each of their points at most once with words or resolved,
 	 * and either resolves every point or leaves the agent a point to answer. A briefing takes no
 	 * `follow_up`. Name the ask's `owner` as `read` does.
@@ -1027,7 +1181,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Show the person work for review")
-	@doc("Show the person something you made and wait for their verdict: copy, a plan, code, a diff or a screenshot. Use it when they say \"show me\", \"let me see\" or \"run it by me\", and before you finalise anything they should sign off. Put the work itself in content, not a description of it. They can approve (perhaps with a note), request changes, ask you a question first, or dismiss it. For an image or a video, call create_upload first. Returns at once as a background task where your client supports it; otherwise waits for their verdict.")
+	@doc("Show the person work to approve or mark up: a plan, a doc, copy, code, a diff, a screenshot, a design or a diagram. Use it when they say \"show me\", \"let me see\" or \"run it by me\", and before you finalise anything they should sign off. Put the work itself in `content`. They approve it, request changes, or ask you something, and can leave notes on any part of it: a passage, lines of code, a spot on an image, a node of a design. Each note comes back tied to what it's on. For an image or a video, call `create_upload` first.")
 	@operationId("request_review")
 	@route("/reviews")
 	@put

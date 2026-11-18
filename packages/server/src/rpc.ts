@@ -300,8 +300,7 @@ export interface IssuedUpload {
  *
  * The three that open an ask take a `mode`: `undefined` or `"open"` opens. With `"continue"`, for a
  * caller its edge has refused new asks, a call only carries on what is started: it rejoins its ask,
- * or opens the revision of a review the person asked changes on, and otherwise answers
- * `not_opened`. A core older than the mode ignores it, as it ignores any argument past its own, and
+ * and otherwise answers `not_opened`. A review's next round is no new ask: it is `updateAsk`. A core older than the mode ignores it, as it ignores any argument past its own, and
  * opens the ask.
  *
  * Their `client`, `wait` and `mode` are required in position, each `undefined` when there is none,

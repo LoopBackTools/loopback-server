@@ -80,7 +80,10 @@ describe("the API", () => {
 
 	it("answers 422 for a reply that does not fit, 400 for one the contract refuses", async () => {
 		const askId = await question("Fit me?");
-		const misfit = await api(`/asks/${askId}/reply?owner=owner`, json({ outcome: "approved" }));
+		const misfit = await api(
+			`/asks/${askId}/reply?owner=owner`,
+			json({ outcome: "approved", version: 1 }),
+		);
 		expect(misfit.status).toBe(422);
 		expect(await misfit.json()).toMatchObject({ code: "reply.invalid" });
 		const malformed = await api(`/asks/${askId}/reply?owner=owner`, json({ outcome: "maybe" }));
