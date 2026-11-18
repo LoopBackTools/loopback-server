@@ -14,6 +14,7 @@ import type {
 	ReviewInput,
 	Snapshot,
 	UploadReceipt,
+	Role,
 	Whoami,
 } from "@loopbacktools/contract";
 
@@ -25,12 +26,13 @@ import type {
  */
 
 /**
- * Who is calling: the space the edge's gate opened, and the person acting in it. The core has no
- * public address and trusts its callers to have established both.
+ * Who is calling: the space the edge's gate opened, the person acting in it and their role there.
+ * The core has no public address and trusts its callers to have established all three.
  */
 export interface Caller {
 	readonly space: string;
 	readonly actor: Actor;
+	readonly role: Role;
 }
 
 /**

@@ -25,7 +25,7 @@ import {
 	unwrapTicket,
 	uploadPath,
 } from "../../src/edge/index.ts";
-import type { AskNamed, CoreRpc } from "../../src/rpc.ts";
+import type { AskNamed, Caller, CoreRpc } from "../../src/rpc.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
@@ -369,7 +369,12 @@ describe("an agent over HTTP", () => {
 		const expiring: Gate = {
 			authenticate: () =>
 				Effect.succeed<Admitted>({
-					access: { workspace: "default", space: "default", actor: OWNER.actor },
+					access: {
+						workspace: "default",
+						space: "default",
+						actor: OWNER.actor,
+						role: "owner",
+					},
 					expiresAt: Date.now() + 50,
 					claims: {},
 				}),
@@ -614,6 +619,7 @@ describe("a JWT-gated deployment", () => {
 		expect(await response.json()).toEqual({
 			space: "acme",
 			actor: { id: "person-1", name: "Ada" },
+			role: "member",
 		});
 	});
 
@@ -636,7 +642,7 @@ describe("a JWT-gated deployment", () => {
 
 	it("keeps each space's asks, files and events to the tokens that name it", async () => {
 		const { edge, token } = await jwtDeployment();
-		const acmeCaller = { space: "acme", actor: { id: "person-1" } };
+		const acmeCaller: Caller = { space: "acme", actor: { id: "person-1" }, role: "owner" };
 		const asked = await core().askQuestion(acmeCaller, {
 			question: "Only for acme?",
 			project: "edge-test",

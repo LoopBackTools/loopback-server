@@ -6,7 +6,12 @@ import type { Admitted } from "../../src/edge/ports.ts";
 
 const TOKENS = { owner: "a".repeat(31) + "b", ada: "c".repeat(31) + "d" };
 const SETTING = JSON.stringify(TOKENS);
-const ADA = { workspace: "default", space: "default", actor: { id: "ada", name: "ada" } } as const;
+const ADA = {
+	workspace: "default",
+	space: "default",
+	actor: { id: "ada", name: "ada" },
+	role: "owner",
+} as const;
 
 const asking = (token: string | null) =>
 	new Request("https://edge.test/whoami", {
@@ -31,6 +36,7 @@ describe("a deployment's tokens", () => {
 					workspace: DEFAULT_SPACE,
 					space: DEFAULT_SPACE,
 					actor: { id: "owner", name: "owner" },
+					role: "owner",
 				},
 				expiresAt: Infinity,
 				claims: {},
@@ -39,6 +45,13 @@ describe("a deployment's tokens", () => {
 		const ada = await admit(SETTING, TOKENS.ada);
 		expect(ada).toEqual(Exit.succeed({ access: ADA, expiresAt: Infinity, claims: {} }));
 		expect(Exit.isSuccess(ada) && ada.value.access.workspace === ada.value.access.space).toBe(true);
+	});
+
+	it("names every token's person an owner", async () => {
+		for (const token of Object.values(TOKENS)) {
+			const admitted = await admit(SETTING, token);
+			expect(Exit.isSuccess(admitted) && admitted.value.access.role === "owner").toBe(true);
+		}
 	});
 
 	it("refuses a token not in the map, and a request with none", async () => {

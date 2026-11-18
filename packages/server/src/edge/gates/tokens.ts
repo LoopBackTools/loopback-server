@@ -142,6 +142,7 @@ export const tokensGate = (setting: string): Gate => {
 						workspace: DEFAULT_SPACE,
 						space: DEFAULT_SPACE,
 						actor: { id: person.id, name: person.id },
+						role: "owner",
 					},
 					expiresAt: Number.POSITIVE_INFINITY,
 					claims: {},

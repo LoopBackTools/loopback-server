@@ -4,6 +4,7 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env, exports } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { Core } from "../../src/core/index.ts";
+import type { Caller } from "../../src/rpc.ts";
 import { createEdge, type EdgePorts, jwtGate } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
 
@@ -20,7 +21,11 @@ export const TOKENS = JSON.parse(env.LOOPBACK_TOKENS) as {
 export const core = () => env.CORE as Service<Core>;
 
 /** Who the owner's token calls as, as the core is told. */
-export const OWNER = { space: "default", actor: { id: "owner", name: "owner" } } as const;
+export const OWNER = {
+	space: "default",
+	actor: { id: "owner", name: "owner" },
+	role: "owner",
+} as const;
 
 /** The space the owner's token opens, by the object id the core names it with. */
 export const spaceId = exports.Space.idFromName("default").toString();
@@ -222,10 +227,7 @@ export const textOf = (result: { readonly content?: unknown }) =>
 		: "";
 
 /** The open ask in the owner's space matching `test`, once it appears. */
-export const opened = async (
-	test: (ask: Ask) => boolean,
-	caller: { readonly space: string; readonly actor: { readonly id: string } } = OWNER,
-): Promise<Ask> => {
+export const opened = async (test: (ask: Ask) => boolean, caller: Caller = OWNER): Promise<Ask> => {
 	for (let attempt = 0; attempt < 100; attempt += 1) {
 		const snapshot = await core().Snapshots_read(caller, {});
 		const found = snapshot.body.open.find(test);

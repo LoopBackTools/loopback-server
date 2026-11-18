@@ -433,7 +433,12 @@ describe("a blocking call", () => {
 		const expiring: Gate = {
 			authenticate: () =>
 				Effect.succeed<Admitted>({
-					access: { workspace: "default", space: "default", actor: OWNER.actor },
+					access: {
+						workspace: "default",
+						space: "default",
+						actor: OWNER.actor,
+						role: "owner",
+					},
 					expiresAt: Date.now() + 50,
 					claims: {},
 				}),

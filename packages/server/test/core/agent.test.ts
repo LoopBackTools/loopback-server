@@ -4,13 +4,14 @@ import { exports } from "cloudflare:workers";
 import { describe, expect, it, type MockInstance, vi } from "vitest";
 import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
 
 /**
  * What an agent asks of the core, through the binding as an edge reaches it. The person's side
  * answers through the same binding, as the inbox's edge would.
  */
 
-const callerIn = (space: string): Caller => ({ space, actor: { id: "owner" } });
+const callerIn = (space: string) => callerFor("owner", space);
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -1013,7 +1014,7 @@ describe("a blocking call its caller cancels on another request", () => {
 
 	it("leaves a wait, and a reply handed to it, alone when its caller cancels another call, or another person cancels one of the same name", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const someoneElse: Caller = { space: caller.space, actor: { id: "ada" } };
+		const someoneElse = callerFor("ada", caller.space);
 		const staying = named("session-1:10");
 		const call = core().askQuestion(caller, colour, undefined, staying.wait, undefined);
 		const askId = await openedIn(caller);

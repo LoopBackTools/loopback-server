@@ -1,12 +1,13 @@
 import type { QuestionInput, Reply } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
-import { type Caller, operationsOf } from "../../src/rpc.ts";
+import { operationsOf } from "../../src/rpc.ts";
 import { core, coreByDefault } from "./binding.ts";
+import { callerFor } from "./caller.ts";
 
 /** The core through its binding, as an edge reaches it: the inbox's operations, uploads and sockets. */
 
-const callerIn = (space: string): Caller => ({ space, actor: { id: "owner" } });
+const callerIn = (space: string) => callerFor("owner", space);
 
 const colour: QuestionInput = {
 	question: "Which colour should the button be?",
@@ -36,11 +37,11 @@ const firstFrame = (socket: WebSocket) =>
 	});
 
 describe("the core, through its binding", () => {
-	it("says who is calling", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		expect(await core().Session_whoami(caller, {})).toEqual({
+	it("says who the caller is, with their role", async () => {
+		const space = crypto.randomUUID();
+		expect(await core().Session_whoami(callerFor("ada", space, "admin"), {})).toEqual({
 			status: 200,
-			body: { space: caller.space, actor: { id: "owner" } },
+			body: { space, actor: { id: "ada" }, role: "admin" },
 		});
 	});
 
@@ -48,7 +49,7 @@ describe("the core, through its binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 		expect(await coreByDefault().Session_whoami(caller, {})).toEqual({
 			status: 200,
-			body: { space: caller.space, actor: { id: "owner" } },
+			body: { space: caller.space, actor: { id: "owner" }, role: "owner" },
 		});
 	});
 
@@ -254,7 +255,7 @@ describe("the core, through its binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 		expect(await operations.Session_whoami(caller, {})).toEqual({
 			status: 200,
-			body: { space: caller.space, actor: { id: "owner" } },
+			body: { space: caller.space, actor: { id: "owner" }, role: "owner" },
 		});
 		expect(await operations.Asks_list(caller, {})).toEqual({
 			status: 200,

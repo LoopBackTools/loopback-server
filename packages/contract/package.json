@@ -19,7 +19,7 @@
 		".": "./src/index.ts",
 		"./document": "./src/generated/document.gen.ts",
 		"./schema": "./src/schema.ts",
-		"./openapi.json": "./openapi/openapi.3.json"
+		"./openapi.json": "./openapi/openapi.4.json"
 	},
 	"publishConfig": {
 		"exports": {
@@ -35,7 +35,7 @@
 				"types": "./dist/src/schema.d.ts",
 				"default": "./dist/src/schema.js"
 			},
-			"./openapi.json": "./openapi/openapi.3.json"
+			"./openapi.json": "./openapi/openapi.4.json"
 		},
 		"access": "public"
 	},
@@ -48,6 +48,7 @@
 	},
 	"devDependencies": {
 		"@effect/openapi-generator": "catalog:",
+		"@effect/vitest": "catalog:",
 		"@modelcontextprotocol/client": "catalog:",
 		"@modelcontextprotocol/server": "catalog:",
 		"@types/node": "catalog:",

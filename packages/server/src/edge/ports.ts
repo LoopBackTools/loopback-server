@@ -1,16 +1,18 @@
-import type { Actor } from "@loopbacktools/contract";
+import type { Actor, Role } from "@loopbacktools/contract";
 import { Data, type Effect } from "effect";
 import type { CoreRpc } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
 
 /**
  * Where a request opens: its workspace, which names the core that holds it, the space in that core,
- * and who is acting. A gate establishes all three, and the core trusts them.
+ * who is acting and their role in the workspace. A gate establishes all four, and the core trusts
+ * them.
  */
 export interface Access {
 	readonly workspace: string;
 	readonly space: string;
 	readonly actor: Actor;
+	readonly role: Role;
 }
 
 /**

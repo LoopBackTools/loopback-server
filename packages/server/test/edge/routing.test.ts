@@ -32,7 +32,7 @@ import {
  */
 
 /** Where the gate opens the owner's space: in workspace `acme`. */
-const ACME: Access = { workspace: "acme", space: "default", actor: OWNER.actor };
+const ACME: Access = { workspace: "acme", space: "default", actor: OWNER.actor, role: "owner" };
 
 /** The workspaces the deployment's cores were asked for, in order, and the access each came with. */
 const routed: [string, Access | null][] = [];

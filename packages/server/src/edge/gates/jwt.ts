@@ -1,3 +1,4 @@
+import type { Role } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
 import { z } from "zod";
@@ -21,7 +22,22 @@ export interface JwtGateOptions {
 	readonly spaceClaim: string;
 	/** The claim that holds the caller's display name. `name` unless said otherwise. */
 	readonly nameClaim?: string;
+	/**
+	 * The claim that holds the caller's role in the workspace: `owner`, `admin` or `member`, or a
+	 * comma list of them, of which the highest counts. `role` unless said otherwise. Absent or
+	 * unreadable, the caller is a member.
+	 */
+	readonly roleClaim?: string;
 }
+
+const ROLES = ["owner", "admin", "member"] as const satisfies readonly Role[];
+
+/** The highest role a claim names, or `member` when it names none. */
+export const roleOf = (claim: unknown): Role => {
+	if (typeof claim !== "string") return "member";
+	const named = new Set(claim.split(",").map((part) => part.trim()));
+	return ROLES.find((role) => named.has(role)) ?? "member";
+};
 
 /** The caller a token's claims name, read from the configured claims. */
 const caller = z.object({
@@ -65,6 +81,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 		fetcher === undefined ? {} : { [customFetch]: (url, init) => fetcher.fetch(url, init) },
 	);
 	const nameClaim = options.nameClaim ?? "name";
+	const roleClaim = options.roleClaim ?? "role";
 	const audience = typeof options.audience === "string" ? options.audience : [...options.audience];
 	return {
 		authenticate: Effect.fnUntraced(function* (request: Request) {
@@ -108,6 +125,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 					workspace: space,
 					space,
 					actor: name === undefined ? { id: sub } : { id: sub, name },
+					role: roleOf(verified.payload[roleClaim]),
 				},
 				expiresAt: typeof exp === "number" ? exp * 1000 : Number.POSITIVE_INFINITY,
 				claims: verified.payload,

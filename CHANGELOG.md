@@ -12,6 +12,19 @@ The three packages share one version.
 - `@loopbacktools/sdk` is now `@loopbacktools/client`.
 - `@loopbacktools/server` gains `/edge`, the shared edge, and `/release`, the release check.
 
+### Contract revision 4 (being built)
+
+- Revision 4 is open: `OPEN_REVISION` names it, `pnpm freeze` skips it, and its examples grow until
+  it is released.
+- An ask carries `owner`, the person whose store holds it, and `audience`, who its asker shares it
+  with (`workspace`, `groups`, `canDecide`). `Whoami` carries `role`: `owner`, `admin` or `member`.
+- `@loopbacktools/contract` and the client export `permissionsOf` and the rest of who may do what
+  (`principalsOf`, `readerPrincipals`, `allows`, `mayManageGroups`), and the list cursor
+  (`cursorOf`, `positionOf`, `isNewer`).
+- A caller and an edge's `Access` carry `role`. The token gate makes every named token an `owner`;
+  the JWT gate reads a `role` claim (`roleClaim`, a comma list, the highest counts) and otherwise
+  makes the caller a `member`.
+
 ### Contract revision 3
 
 - Event tickets and upload addresses carry the workspace: three parts,

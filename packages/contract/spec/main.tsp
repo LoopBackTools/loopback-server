@@ -44,6 +44,12 @@ enum Revisions {
 	 * deployment.
 	 */
 	r3: "3",
+
+	/**
+	 * Asks belong to the person whose agent raised them, who may share them with groups or the whole
+	 * workspace; lists page by position. Being built: not frozen until released.
+	 */
+	r4: "4",
 }
 
 // --- vocabulary -----------------------------------------------------------------------------------
@@ -427,6 +433,27 @@ union Entry {
 	agent: AgentEntry,
 }
 
+/** Who an ask is shared with, beyond the person who asked. */
+@added(Revisions.r4)
+model Audience {
+	/** Everyone in the workspace. */
+	workspace: boolean;
+
+	/** The ids of the groups it is shared with. */
+	groups: string[];
+
+	/** Whether the people it is shared with may give a final answer, not only ask back. */
+	canDecide: boolean;
+}
+
+/** What a person is in a workspace. */
+@added(Revisions.r4)
+enum Role {
+	owner,
+	admin,
+	member,
+}
+
 /** What every ask carries, whatever its kind. */
 model AskCommon {
 	id: string;
@@ -442,6 +469,20 @@ model AskCommon {
 
 	/** Whose agent asked: the person its credential belongs to, when the deployment knows. */
 	raisedBy?: Actor;
+
+	/**
+	 * The person whose store holds the ask; absent on an ask from before audiences, which the
+	 * workspace's store holds.
+	 */
+	@added(Revisions.r4)
+	owner?: string;
+
+	/**
+	 * Who the asker shares it with beyond themselves; absent on an ask from before audiences, which
+	 * everyone in the workspace sees.
+	 */
+	@added(Revisions.r4)
+	audience?: Audience;
 
 	/** Every turn after the ask was opened, oldest first. */
 	thread: Entry[];
@@ -537,6 +578,10 @@ model EventTicket {
 model Whoami {
 	space: string;
 	actor: Actor;
+
+	/** The caller's role in the workspace; absent, they are a member. */
+	@added(Revisions.r4)
+	role?: Role;
 }
 
 /** A stored upload. */

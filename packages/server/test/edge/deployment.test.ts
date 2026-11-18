@@ -6,7 +6,12 @@ import { type Access, type Admitted, APP_INBOX } from "../../src/edge/ports.ts";
 import { makeRevisionCheck } from "../../src/edge/revision.ts";
 import type { CoreRpc } from "../../src/rpc.ts";
 
-const ACCESS: Access = { workspace: "acme", space: "default", actor: { id: "owner" } };
+const ACCESS: Access = {
+	workspace: "acme",
+	space: "default",
+	actor: { id: "owner" },
+	role: "owner",
+};
 const ADMITTED: Admitted = { access: ACCESS, expiresAt: Number.POSITIVE_INFINITY, claims: {} };
 
 /** A deployment whose cores record the workspace and access each lookup is made with. */

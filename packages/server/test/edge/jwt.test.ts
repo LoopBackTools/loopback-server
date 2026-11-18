@@ -1,7 +1,7 @@
 import { Cause, Effect, Exit } from "effect";
 import { exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { jwtGate, type JwtGateOptions } from "../../src/edge/gates/jwt.ts";
+import { jwtGate, type JwtGateOptions, roleOf } from "../../src/edge/gates/jwt.ts";
 import type { Admitted } from "../../src/edge/ports.ts";
 
 const ISSUER = "https://login.test";
@@ -77,8 +77,25 @@ describe("a JWT gate", () => {
 			workspace: "acme",
 			space: "acme",
 			actor: { id: "person-1", name: "Ada" },
+			role: "member",
 		});
 		expect(fetched).toEqual([JWKS_URL]);
+	});
+
+	it("reads the role claim, highest first", async () => {
+		const roleOfToken = async (claims: Record<string, unknown>, options = OPTIONS) => {
+			const exit = await admit(await token(claims), options);
+			return Exit.isSuccess(exit) ? exit.value.access.role : undefined;
+		};
+		expect(await roleOfToken({ role: "member,owner" })).toBe("owner");
+		expect(await roleOfToken({ role: "admin" })).toBe("admin");
+		expect(await roleOfToken({})).toBe("member");
+		expect(await roleOfToken({ role: 42 })).toBe("member");
+		expect(await roleOfToken({ position: "admin" }, { ...OPTIONS, roleClaim: "position" })).toBe(
+			"admin",
+		);
+		expect(roleOf("admin, member")).toBe("admin");
+		expect(roleOf("superuser")).toBe("member");
 	});
 
 	it("expires with the token, and never without an `exp`", async () => {

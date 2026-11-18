@@ -58,6 +58,10 @@ Frontends built on the SDK, including a host's own, meet crossings 2 and 3 throu
    write is checked strictly, as now.
 6. **Every revision's messages are kept as frozen examples,** and current code must read all of them.
 
+A revision being built is open: `OPEN_REVISION` (`packages/contract/scripts/open-revision.ts`) names
+it, `pnpm freeze` skips it, and its examples grow until it is released, when it is frozen and the
+constant set to `undefined`. Only the latest revision may be open.
+
 ## Two markers
 
 - **Revision**: the shape of the contract. A whole number, declared in TypeSpec with

@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { OPEN_REVISION } from "../scripts/open-revision.ts";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
 
 /**
@@ -52,8 +53,9 @@ describe("the contract's revisions", () => {
 		expect(emitted).toEqual([...OPENAPI_VERSIONS]);
 	});
 
-	it("are each frozen: run `pnpm freeze` once after declaring one", () => {
-		expect(frozen).toEqual(emitted);
+	it("are each frozen but the one being built, which is the latest", () => {
+		expect(frozen).toEqual(emitted.filter((revision) => revision !== String(OPEN_REVISION)));
+		expect(OPEN_REVISION === undefined || String(OPEN_REVISION) === emitted.at(-1)).toBe(true);
 	});
 
 	it.each(frozen)("still emit revision %s exactly as it was frozen", (revision) => {

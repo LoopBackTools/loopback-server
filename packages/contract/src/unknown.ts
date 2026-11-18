@@ -26,6 +26,8 @@ export interface UnknownAsk<Status extends string = string> {
 	readonly project?: string;
 	readonly client?: string;
 	readonly raisedBy?: UnknownActor;
+	/** Whose store holds it, so an ask of a kind this reader doesn't know still routes. */
+	readonly owner?: string;
 	readonly createdAt: string;
 	readonly updatedAt: string;
 	readonly closedAt?: string;
@@ -46,6 +48,7 @@ const AskFields = Schema.Struct({
 	project: Schema.optionalKey(Schema.String),
 	client: Schema.optionalKey(Schema.String),
 	raisedBy: Schema.optionalKey(Actor),
+	owner: Schema.optionalKey(Schema.String),
 	createdAt: Schema.String,
 	updatedAt: Schema.String,
 	closedAt: Schema.optionalKey(Schema.String),
@@ -65,6 +68,7 @@ export const unknownAsk = <Status extends string>(statuses: Schema.Codec<Status>
 				project: Schema.optionalKey(Schema.String),
 				client: Schema.optionalKey(Schema.String),
 				raisedBy: Schema.optionalKey(Actor),
+				owner: Schema.optionalKey(Schema.String),
 				createdAt: Schema.String,
 				updatedAt: Schema.String,
 				closedAt: Schema.optionalKey(Schema.String),

@@ -1,0 +1,109 @@
+import type { Audience, Reply, Role } from "./generated/requests.gen.ts";
+
+/**
+ * Who may do what with an ask, one rule for every part of a deployment: the core refuses by it and
+ * a frontend draws its buttons by it, so the two cannot disagree.
+ */
+
+/** Who is reading: their id and the ids of the groups they are in. */
+export interface Me {
+	readonly id: string;
+	readonly groups: readonly string[];
+}
+
+/** What a rule about who may do what reads of an ask: whose it is and who it is shared with. */
+export interface Shareable {
+	/** The person whose store holds it; absent on an ask from before audiences. */
+	readonly owner?: string | null | undefined;
+	/** Who it is shared with beyond its owner; absent on an ask from before audiences. */
+	readonly audience?: Audience | null | undefined;
+}
+
+/** What one person may do with one ask. */
+export interface Permissions {
+	readonly see: boolean;
+	/** Ask a question before deciding. */
+	readonly askBack: boolean;
+	/** Give a final answer. */
+	readonly decide: boolean;
+	readonly dismiss: boolean;
+	/** Change who the ask is shared with. */
+	readonly share: boolean;
+}
+
+/** An audience of no one: an ask only its owner sees. */
+export const UNSHARED: Audience = { workspace: false, groups: [], canDecide: false };
+
+/** The principal everyone in a workspace holds. */
+export const EVERYONE = "w";
+
+/** The principal a group's members hold. */
+export const groupPrincipal = (groupId: string) => `g:${groupId}`;
+
+/** The principal a person holds, and no one else. */
+export const personPrincipal = (personId: string) => `u:${personId}`;
+
+/**
+ * What a person may do with an ask. The asker may do anything. Anyone it is shared with may see it
+ * and ask back, and give a final answer only when its audience says `canDecide`; they may never
+ * dismiss or share it. An ask from before audiences, which has no owner, is everyone's to see and
+ * reply to and no one's to share.
+ */
+export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
+	const { owner, audience } = ask;
+	if (owner === me.id) {
+		return { see: true, askBack: true, decide: true, dismiss: true, share: true };
+	}
+	if (owner === undefined || owner === null || audience === undefined || audience === null) {
+		return { see: true, askBack: true, decide: true, dismiss: true, share: false };
+	}
+	const sees = audience.workspace || audience.groups.some((group) => me.groups.includes(group));
+	return {
+		see: sees,
+		askBack: sees,
+		decide: sees && audience.canDecide,
+		dismiss: false,
+		share: false,
+	};
+};
+
+/**
+ * The principals an ask is held under: those who see it are exactly those who hold one of them. An
+ * ask from before audiences is everyone's.
+ */
+export const principalsOf = (ask: Shareable): readonly string[] => {
+	const { owner, audience } = ask;
+	if (owner === undefined || owner === null || audience === undefined || audience === null) {
+		return [EVERYONE];
+	}
+	return [
+		personPrincipal(owner),
+		...(audience.workspace ? [EVERYONE] : []),
+		...audience.groups.map(groupPrincipal),
+	];
+};
+
+/** The principals a reader holds: themselves, the workspace and each group they are in. */
+export const readerPrincipals = (me: Me): readonly string[] => [
+	personPrincipal(me.id),
+	EVERYONE,
+	...me.groups.map(groupPrincipal),
+];
+
+/**
+ * Whether a person with these permissions may give this reply: asking back needs `askBack`,
+ * dismissing needs `dismiss`, and every other outcome is a final answer and needs `decide`.
+ */
+export const allows = (permissions: Permissions, reply: Reply): boolean => {
+	switch (reply.outcome) {
+		case "follow_up":
+			return permissions.askBack;
+		case "dismissed":
+			return permissions.dismiss;
+		default:
+			return permissions.decide;
+	}
+};
+
+/** Whether a role may create, change and remove a workspace's groups. */
+export const mayManageGroups = (role: Role): boolean => role !== "member";

@@ -1,0 +1,124 @@
+import { it } from "@effect/vitest";
+import { Schema } from "effect";
+import { describe, expect } from "vitest";
+import {
+	allows,
+	cursorOf,
+	mayManageGroups,
+	type Me,
+	permissionsOf,
+	positionOf,
+	principalsOf,
+	readerPrincipals,
+	type Role,
+	UNSHARED,
+} from "../src/index.ts";
+
+const people = ["ada", "bo", "cy"] as const;
+const groupIds = ["g1", "g2", "g3"] as const;
+
+const audienceArbitrary = Schema.Struct({
+	workspace: Schema.Boolean,
+	groups: Schema.mutable(Schema.Array(Schema.Literals(groupIds))),
+	canDecide: Schema.Boolean,
+});
+
+/** Asks as they are stored: shared or not, and some from before audiences, which have neither. */
+const shareableArbitrary = Schema.Union([
+	Schema.Struct({}),
+	Schema.Struct({ owner: Schema.Literals(people), audience: audienceArbitrary }),
+]);
+
+const meArbitrary = Schema.Struct({
+	id: Schema.Literals(people),
+	groups: Schema.Array(Schema.Literals(groupIds)),
+});
+
+const ada: Me = { id: "ada", groups: ["g1"] };
+const bo: Me = { id: "bo", groups: [] };
+
+describe("who may do what with an ask", () => {
+	it("lets the asker do anything", () =>
+		expect(permissionsOf({ owner: "ada", audience: UNSHARED }, ada)).toEqual({
+			see: true,
+			askBack: true,
+			decide: true,
+			dismiss: true,
+			share: true,
+		}));
+
+	it("hides an unshared ask from everyone else", () =>
+		expect(permissionsOf({ owner: "ada", audience: UNSHARED }, bo).see).toBe(false));
+
+	it("lets the people it's shared with see it and ask back, and decide only when allowed", () => {
+		const shared = {
+			owner: "bo",
+			audience: { workspace: false, groups: ["g1"], canDecide: false },
+		};
+		expect(permissionsOf(shared, ada)).toEqual({
+			see: true,
+			askBack: true,
+			decide: false,
+			dismiss: false,
+			share: false,
+		});
+		expect(
+			permissionsOf({ ...shared, audience: { ...shared.audience, canDecide: true } }, ada).decide,
+		).toBe(true);
+	});
+
+	it("lets everyone do anything but share an ask from before audiences", () =>
+		expect(permissionsOf({}, bo)).toEqual({
+			see: true,
+			askBack: true,
+			decide: true,
+			dismiss: true,
+			share: false,
+		}));
+
+	it("needs the right permission for each reply", () => {
+		const sharee = { see: true, askBack: true, decide: false, dismiss: false, share: false };
+		expect(allows(sharee, { outcome: "follow_up", question: "Why?" })).toBe(true);
+		expect(allows(sharee, { outcome: "answered", selected: ["Red"] })).toBe(false);
+		expect(allows(sharee, { outcome: "dismissed" })).toBe(false);
+		expect(allows(sharee, { outcome: "responded", points: [{ point: "1", resolved: true }] })).toBe(
+			false,
+		);
+	});
+
+	it("lets owners and admins manage groups", () =>
+		expect(["owner", "admin", "member"].map((role) => mayManageGroups(role as Role))).toEqual([
+			true,
+			true,
+			false,
+		]));
+
+	it.prop(
+		"sees exactly when an ask's principals meet the reader's",
+		{ ask: shareableArbitrary, me: meArbitrary },
+		({ ask, me }) =>
+			permissionsOf(ask, me).see ===
+			principalsOf(ask).some((p) => readerPrincipals(me).includes(p)),
+		// Enough runs to meet a reader and an ask whose groups are both non-empty and disjoint.
+		{ arbitrary: { runs: 1000 } },
+	);
+});
+
+describe("a list's cursor", () => {
+	it("reads back every cursor it writes", () => {
+		expect(positionOf(cursorOf({ at: 1795478400000, id: "a_b" }))).toEqual({
+			at: 1795478400000,
+			id: "a_b",
+		});
+		expect(positionOf("12_")).toEqual({ at: 12, id: "" });
+	});
+
+	it("reads no position from a cursor it didn't write", () =>
+		expect(["", "x_1", "12", "-1_a", "1.5_a"].map(positionOf)).toEqual([
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+		]));
+});

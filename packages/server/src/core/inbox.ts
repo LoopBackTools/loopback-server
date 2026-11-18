@@ -35,7 +35,7 @@ const spaceOf = (caller: Caller) =>
 	});
 
 export const whoami = (caller: Caller) =>
-	Effect.succeed(answer(200, { space: caller.space, actor: caller.actor }));
+	Effect.succeed(answer(200, { space: caller.space, actor: caller.actor, role: caller.role }));
 
 export const issueTicket = (caller: Caller) =>
 	Effect.gen(function* () {

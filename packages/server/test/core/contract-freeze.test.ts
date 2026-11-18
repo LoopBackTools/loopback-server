@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { Core } from "../../src/core/core.ts";
 import r2 from "./contract.r2.json" with { type: "json" };
 import r3 from "./contract.r3.json" with { type: "json" };
+import r4 from "./contract.r4.json" with { type: "json" };
 
 /**
  * What the core serves an edge over RPC, held to the contract's revisions. A core is deployed before
@@ -23,6 +24,7 @@ const served = Object.getOwnPropertyNames(Core.prototype)
 const recorded: Readonly<Record<number, { readonly methods: readonly string[] }>> = {
 	2: r2,
 	3: r3,
+	4: r4,
 };
 
 describe("the core's RPC", () => {

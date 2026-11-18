@@ -2,9 +2,29 @@
 export type * from "@loopbacktools/contract/schema";
 // What a frontend sends with a reply.
 export type { Reply as ReplyBody } from "@loopbacktools/contract";
-export type { BriefingTree, PointNode, PointState, PointTurn } from "@loopbacktools/contract";
+export type {
+	BriefingTree,
+	Me,
+	Permissions,
+	PointNode,
+	PointState,
+	PointTurn,
+	Position,
+	Shareable,
+} from "@loopbacktools/contract";
 export {
+	allows,
 	answerEntries,
+	cursorOf,
+	EVERYONE,
+	groupPrincipal,
+	isNewer,
+	mayManageGroups,
+	permissionsOf,
+	personPrincipal,
+	positionOf,
+	principalsOf,
+	readerPrincipals,
 	answersProblem,
 	findPoint,
 	foldBriefing,
@@ -13,6 +33,7 @@ export {
 	MAX_TOP_POINTS,
 	numberBriefing,
 	respondedProblem,
+	UNSHARED,
 } from "@loopbacktools/contract";
 export {
 	ApiError,
