@@ -49,7 +49,7 @@ const listed = async (edge?: Edge): Promise<string> => {
 		{
 			method: "POST",
 			headers: {
-				Authorization: `Bearer ${TOKENS.owner}`,
+				Authorization: `Bearer ${TOKENS.owner.agents}`,
 				"Content-Type": "application/json",
 				Accept: "application/json, text/event-stream",
 				"MCP-Protocol-Version": "2026-07-28",

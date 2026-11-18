@@ -12,16 +12,22 @@ import { PORTS } from "./deployment.ts";
 export const ORIGIN = "https://loopback.test";
 export const BASE = `${ORIGIN}/api/v1`;
 
+/** A person's two tokens: the one their inbox holds, which answers, and the one their agents hold. */
+interface Tokens {
+	readonly inbox: string;
+	readonly agents: string;
+}
+
 /** The two people the test deployment's `LOOPBACK_TOKENS` lets in, by their tokens. */
 export const TOKENS = JSON.parse(env.LOOPBACK_TOKENS) as {
-	readonly owner: string;
-	readonly ada: string;
+	readonly owner: Tokens;
+	readonly ada: Tokens;
 };
 
 /** The core as the edge reaches it, for setting up and looking at what the edge did. */
 export const core = () => env.CORE as Service<Core>;
 
-/** Who the owner's token calls as, as the core is told. */
+/** Who either of the owner's tokens calls as, as the core is told. */
 export const OWNER = {
 	space: "default",
 	actor: { id: "owner", name: "owner" },
@@ -36,10 +42,12 @@ export const ownerRef = personRef(
 	exports.Person.idFromName(personName("default", "owner")).toString(),
 );
 
-/** Whose each test token is. */
+/** Whose each test token is, the inbox's and the agents'. */
 const PERSON_OF: Readonly<Record<string, string>> = {
-	[TOKENS.owner]: "owner",
-	[TOKENS.ada]: "ada",
+	[TOKENS.owner.inbox]: "owner",
+	[TOKENS.owner.agents]: "owner",
+	[TOKENS.ada.inbox]: "ada",
+	[TOKENS.ada.agents]: "ada",
 };
 
 /** An edge as a deployment exports it. */
@@ -54,7 +62,9 @@ export const AUDIENCE = `${ORIGIN}/mcp`;
 
 /**
  * A deployment gated by a login's JWTs over a key set of its own, served locally, with a token
- * signer for `sub` in `workspace`. Any other port it is given replaces the test Worker's.
+ * signer for `sub` in `workspace`, as the person unless its claims say otherwise: a token is a
+ * person's only when its `role` claim says so, and an agent's otherwise. Any other port it is given
+ * replaces the test Worker's.
  */
 export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 	const login = await generateKeyPair("EdDSA", { extractable: true });
@@ -68,10 +78,11 @@ export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 				issuer: ISSUER,
 				audience: ["https://app.login.test", AUDIENCE],
 				spaceClaim: "workspace",
+				as: (claims) => (claims["role"] === "person" ? "person" : "agent"),
 			}),
 	});
 	const token = (claims: Record<string, unknown> = {}, subject = "person-1") =>
-		new SignJWT({ workspace: "acme", name: "Ada", ...claims })
+		new SignJWT({ workspace: "acme", name: "Ada", role: "person", ...claims })
 			.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
 			.setIssuer(ISSUER)
 			.setAudience(AUDIENCE)
@@ -94,12 +105,19 @@ export const fetchEdge = async (url: string, init: RequestInit = {}, edge?: Edge
 	return response;
 };
 
-/** An API call, with the owner's token unless another, or none, is given. */
+/**
+ * An API call, with the owner's token for whoever the route is for unless another, or none, is given:
+ * their agents' on an agent's route, `/agent/*`, and their inbox's on the rest.
+ */
 export const api = (
 	path: string,
 	init: RequestInit & { readonly token?: string | null; readonly edge?: Edge } = {},
 ) => {
-	const { token = TOKENS.owner, edge, ...rest } = init;
+	const {
+		token = path.startsWith("/agent/") ? TOKENS.owner.agents : TOKENS.owner.inbox,
+		edge,
+		...rest
+	} = init;
 	const headers = new Headers(rest.headers);
 	if (token !== null) headers.set("Authorization", `Bearer ${token}`);
 	return fetchEdge(`${BASE}${path}`, { ...rest, headers }, edge);
@@ -112,18 +130,18 @@ export const json = (body: unknown, method = "POST") => ({
 });
 
 /**
- * The person replies to an ask through the API, as the inbox does: naming its owner, the person
- * whose token it is, as their agents' asks are theirs.
+ * The person replies to an ask through the API, as the inbox does, with their inbox's token: naming
+ * its owner, the person whose token it is, as their agents' asks are theirs.
  */
-export const reply = (askId: string, body: Reply, token: string = TOKENS.owner) =>
+export const reply = (askId: string, body: Reply, token: string = TOKENS.owner.inbox) =>
 	api(`/asks/${askId}/reply?owner=${PERSON_OF[token] ?? ""}`, { ...json(body), token });
 
 /** Clients speak either protocol era: the 2025 handshake, or 2026-07-28 with a per-request envelope. */
 export type Era = "legacy" | "auto";
 
 /**
- * An MCP client connected to an edge's `/mcp`, as an agent connects: the test Worker's own, or
- * another deployment's.
+ * An MCP client connected to an edge's `/mcp`, as an agent connects, with the owner's agents' token
+ * unless given another: the test Worker's own, or another deployment's.
  */
 export const connect = async (
 	options: {
@@ -140,7 +158,9 @@ export const connect = async (
 	await client.connect(
 		new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
 			fetch: (url, init) => fetchEdge(String(url), init, options.edge),
-			requestInit: { headers: { Authorization: `Bearer ${options.token ?? TOKENS.owner}` } },
+			requestInit: {
+				headers: { Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}` },
+			},
 		}),
 	);
 	return client;
@@ -162,9 +182,9 @@ export interface Answer {
 }
 
 /**
- * One MCP request to an edge's `/mcp`, sent as a 2026-07-28 client sends it, with its envelope,
- * declaring the Tasks extension unless told not to: an interactive client may, and one running
- * unattended may not.
+ * One MCP request to an edge's `/mcp`, sent as a 2026-07-28 client sends it, with its envelope and
+ * the owner's agents' token unless given another, declaring the Tasks extension unless told not to:
+ * an interactive client may, and one running unattended may not.
  */
 export const rpc = async (
 	method: string,
@@ -182,7 +202,7 @@ export const rpc = async (
 		{
 			method: "POST",
 			headers: {
-				Authorization: `Bearer ${options.token ?? TOKENS.owner}`,
+				Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}`,
 				"Content-Type": "application/json",
 				Accept: "application/json, text/event-stream",
 				"MCP-Protocol-Version": PROTOCOL,

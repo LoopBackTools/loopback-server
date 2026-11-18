@@ -1,10 +1,13 @@
 import { Cause, Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SPACE, tokensGate } from "../../src/edge/gates/tokens.ts";
+import { DEFAULT_SPACE, readTokens, tokensGate } from "../../src/edge/gates/tokens.ts";
 import { NotConfigured } from "../../src/edge/problems.ts";
 import type { Admitted } from "../../src/edge/ports.ts";
 
-const TOKENS = { owner: "a".repeat(31) + "b", ada: "c".repeat(31) + "d" };
+const TOKENS = {
+	owner: { inbox: "a".repeat(31) + "b", agents: "e".repeat(31) + "f" },
+	ada: { inbox: "c".repeat(31) + "d", agents: "g".repeat(31) + "h" },
+};
 const SETTING = JSON.stringify(TOKENS);
 const ADA = {
 	workspace: "default",
@@ -12,6 +15,9 @@ const ADA = {
 	actor: { id: "ada", name: "ada" },
 	role: "owner",
 } as const;
+
+/** The setting's shape, which every refusal names. */
+const SHAPE = '{"owner": {"inbox": "<token>", "agents": "<token>"}}';
 
 const asking = (token: string | null) =>
 	new Request("https://edge.test/whoami", {
@@ -28,8 +34,8 @@ const failure = (exit: Exit.Exit<Admitted, unknown>) => {
 };
 
 describe("a deployment's tokens", () => {
-	it("lets each person in with their own token, to the one space, never expiring, with no claims", async () => {
-		const owner = await admit(SETTING, TOKENS.owner);
+	it("lets each person in with their inbox's token, as the person, to the one space, never expiring, with no claims", async () => {
+		const owner = await admit(SETTING, TOKENS.owner.inbox);
 		expect(owner).toEqual(
 			Exit.succeed({
 				access: {
@@ -37,25 +43,51 @@ describe("a deployment's tokens", () => {
 					space: DEFAULT_SPACE,
 					actor: { id: "owner", name: "owner" },
 					role: "owner",
+					as: "person",
 				},
 				expiresAt: Infinity,
 				claims: {},
 			}),
 		);
-		const ada = await admit(SETTING, TOKENS.ada);
-		expect(ada).toEqual(Exit.succeed({ access: ADA, expiresAt: Infinity, claims: {} }));
+		const ada = await admit(SETTING, TOKENS.ada.inbox);
+		expect(ada).toEqual(
+			Exit.succeed({ access: { ...ADA, as: "person" }, expiresAt: Infinity, claims: {} }),
+		);
 		expect(Exit.isSuccess(ada) && ada.value.access.workspace === ada.value.access.space).toBe(true);
 	});
 
 	it("names every token's person an owner", async () => {
-		for (const token of Object.values(TOKENS)) {
+		for (const token of Object.values(TOKENS).flatMap(({ inbox, agents }) => [inbox, agents])) {
 			const admitted = await admit(SETTING, token);
 			expect(Exit.isSuccess(admitted) && admitted.value.access.role === "owner").toBe(true);
 		}
 	});
 
+	it("lets each person's agents in with their agents' token, as an agent of that person", async () => {
+		expect(await admit(SETTING, TOKENS.ada.agents)).toEqual(
+			Exit.succeed({ access: { ...ADA, as: "agent" }, expiresAt: Infinity, claims: {} }),
+		);
+		const owner = await admit(SETTING, TOKENS.owner.agents);
+		expect(Exit.isSuccess(owner) && owner.value.access).toEqual({
+			workspace: DEFAULT_SPACE,
+			space: DEFAULT_SPACE,
+			actor: { id: "owner", name: "owner" },
+			role: "owner",
+			as: "agent",
+		});
+	});
+
+	it("reads each person with both their tokens", () => {
+		expect(readTokens(SETTING)).toEqual({
+			people: [
+				{ id: "owner", inbox: TOKENS.owner.inbox, agents: TOKENS.owner.agents },
+				{ id: "ada", inbox: TOKENS.ada.inbox, agents: TOKENS.ada.agents },
+			],
+		});
+	});
+
 	it("refuses a token not in the map, and a request with none", async () => {
-		for (const token of ["b".repeat(64), `${TOKENS.ada}x`, null]) {
+		for (const token of ["b".repeat(64), `${TOKENS.ada.inbox}x`, `${TOKENS.ada.agents}x`, null]) {
 			const error = failure(await admit(SETTING, token));
 			expect(error).toMatchObject({ _tag: "Unauthorized" });
 		}
@@ -72,25 +104,82 @@ describe("a deployment's tokens", () => {
 	});
 
 	const good = "c".repeat(31) + "d";
+	const other = "i".repeat(31) + "j";
+	const pair = { inbox: good, agents: other };
 	it.each([
 		["an empty map", "{}", "LOOPBACK_TOKENS has no one in it"],
-		["a list instead of a map", JSON.stringify([good]), "LOOPBACK_TOKENS must be a JSON object"],
+		["a list instead of a map", JSON.stringify([pair]), "LOOPBACK_TOKENS must be a JSON object"],
 		["something that isn't JSON", `owner=${good}`, "LOOPBACK_TOKENS must be a JSON object"],
-		["a person with no name", JSON.stringify({ "": good }), "a person with no name"],
-		["a token that isn't text", JSON.stringify({ ada: 12_345 }), '"ada"'],
-		["a short token", JSON.stringify({ ada: "short-but-not-32-chars" }), '"ada"'],
-		["one character repeated", JSON.stringify({ ada: "a".repeat(40) }), '"ada"'],
-		["two people sharing a token", JSON.stringify({ ada: good, owner: good }), '"ada" and "owner"'],
-		["a token where a name goes", JSON.stringify({ [good]: "owner" }), "as long as a token"],
+		["a person with no name", JSON.stringify({ "": pair }), "a person with no name"],
+		["a token where a name goes", JSON.stringify({ [good]: pair }), "as long as a token"],
+		["one token, as the map was before", JSON.stringify({ ada: good }), '"ada" a single token'],
+		["a list of tokens", JSON.stringify({ ada: [good, other] }), '"ada" something other'],
+		["no tokens", JSON.stringify({ ada: null }), '"ada" something other'],
+		["no inbox token", JSON.stringify({ ada: { agents: other } }), 'no inbox token for "ada"'],
+		["no agents token", JSON.stringify({ ada: { inbox: good } }), 'no agents token for "ada"'],
+		[
+			"an agent's token misnamed",
+			JSON.stringify({ ada: { inbox: good, agent: other } }),
+			'no agents token for "ada"',
+		],
+		[
+			"a token besides the two",
+			JSON.stringify({ ada: { ...pair, admin: "k".repeat(32) } }),
+			'"ada" something besides',
+		],
+		[
+			"an inbox token that isn't text",
+			JSON.stringify({ ada: { inbox: 12_345, agents: other } }),
+			'The inbox token for "ada"',
+		],
+		[
+			"a short inbox token",
+			JSON.stringify({ ada: { inbox: "short-but-not-32-chars", agents: other } }),
+			'The inbox token for "ada" in LOOPBACK_TOKENS is shorter',
+		],
+		[
+			"a short agents token",
+			JSON.stringify({ ada: { inbox: good, agents: "short-but-not-32-chars" } }),
+			'The agents token for "ada" in LOOPBACK_TOKENS is shorter',
+		],
+		[
+			"an inbox token of one character repeated",
+			JSON.stringify({ ada: { inbox: "a".repeat(40), agents: other } }),
+			'The inbox token for "ada" in LOOPBACK_TOKENS is one character repeated',
+		],
+		[
+			"an agents token of one character repeated",
+			JSON.stringify({ ada: { inbox: good, agents: "a".repeat(40) } }),
+			'The agents token for "ada" in LOOPBACK_TOKENS is one character repeated',
+		],
+		[
+			"the same token for a person's inbox and their agents",
+			JSON.stringify({ ada: { inbox: good, agents: good } }),
+			'"ada" the same token for their inbox and their agents',
+		],
+		[
+			"two people sharing an inbox token",
+			JSON.stringify({ ada: pair, owner: { inbox: good, agents: "k".repeat(31) + "l" } }),
+			'the inbox token for "ada" and the inbox token for "owner"',
+		],
+		[
+			"one person's agents token another's inbox token",
+			JSON.stringify({ ada: pair, owner: { inbox: other, agents: "k".repeat(31) + "l" } }),
+			'the agents token for "ada" and the inbox token for "owner"',
+		],
 	])(
-		"answers every request with NotConfigured for a map it can't trust: %s",
+		"answers every request with NotConfigured for a map it can't trust, naming the shape: %s",
 		async (_case, setting, names) => {
-			for (const token of [good, null]) {
+			expect(readTokens(setting)).toEqual({ problem: expect.stringContaining(names) });
+			for (const token of [good, other, null]) {
 				const error = failure(await admit(setting, token));
 				expect(error).toBeInstanceOf(NotConfigured);
 				const { message } = error as NotConfigured;
 				expect(message).toContain(names);
+				expect(message).toContain(SHAPE);
 				expect(message).not.toContain(good);
+				expect(message).not.toContain(other);
+				expect(message).not.toContain("k".repeat(32));
 				expect(message).not.toContain("short-but-not-32-chars");
 				expect(message).not.toContain("a".repeat(40));
 			}

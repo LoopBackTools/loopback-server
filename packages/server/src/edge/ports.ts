@@ -5,14 +5,20 @@ import type { Budgets } from "./budgets.ts";
 
 /**
  * Where a request opens: its workspace, which names the core that holds it, the space in that core,
- * who is acting and their role in the workspace. A gate establishes all four, and the core trusts
- * them.
+ * who is acting and their role in the workspace, and whether as that person or as one of their
+ * agents. A gate establishes all five. The core trusts the first four; the edge holds the fifth.
  */
 export interface Access {
 	readonly workspace: string;
 	readonly space: string;
 	readonly actor: Actor;
 	readonly role: Role;
+	/**
+	 * Whether the credential is the person's own, as their inbox holds, or one their agents hold. An
+	 * agent's may do everything but answer an ask, or snooze or archive one: an agent that could
+	 * answer could approve its own plan or permission.
+	 */
+	readonly as: "person" | "agent";
 }
 
 /**

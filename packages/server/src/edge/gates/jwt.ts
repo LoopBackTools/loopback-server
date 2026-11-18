@@ -5,7 +5,10 @@ import { z } from "zod";
 import { type Admitted, type Gate, Unauthorized } from "../ports.ts";
 import { credentialOf } from "./tokens.ts";
 
-/** How a JWT gate checks a token, and how it reads the caller from the token's claims. */
+/**
+ * How a JWT gate checks a token, and how it reads the caller from the token's claims: who they are,
+ * the space they open, and whether the token is the person's own or one their agents hold.
+ */
 export interface JwtGateOptions {
 	/** Where the login publishes the keys it signs tokens with, as a JSON Web Key Set. */
 	readonly jwksUrl: string;
@@ -28,6 +31,13 @@ export interface JwtGateOptions {
 	 * unreadable, the caller is a member.
 	 */
 	readonly roleClaim?: string;
+	/**
+	 * Whether a verified token is the person's own, as their inbox holds (`"person"`), or one their
+	 * agents hold (`"agent"`), read from its claims. Only a person's may answer an ask, or snooze or
+	 * archive one, so an agent can't answer its own: read a token as the person's only when the login
+	 * says so, and as an agent's otherwise.
+	 */
+	readonly as: (claims: Readonly<Record<string, unknown>>) => "person" | "agent";
 }
 
 const ROLES = ["owner", "admin", "member"] as const satisfies readonly Role[];
@@ -67,12 +77,13 @@ const refusals = [
 /**
  * A gate for a deployment that serves a space per tenant behind any login that issues JWTs: a token
  * signed by one of the login's keys, from its issuer, for one of the audiences, opens the space its
- * claim names, as the person its `sub` names. The workspace is the space. It checks the token and
- * nothing else: who may call is decided when the login issues a token, and `expiresAt` is the token's
- * `exp`, so a call that waits can answer before it. Every claim of the verified token is handed on,
- * for a deployment's admission to read what the login put there, such as a plan. Keys are fetched
- * from the key set and cached by the isolate. A key set out of reach is not the caller's fault, so it
- * fails the request as a defect rather than refusing it.
+ * claim names, as the person its `sub` names, or as one of their agents when `as` reads it so. The
+ * workspace is the space. It checks the token and nothing else: who may call is decided when the
+ * login issues a token, and `expiresAt` is the token's `exp`, so a call that waits can answer before
+ * it. Every claim of the verified token is handed on, for a deployment's admission to read what the
+ * login put there, such as a plan. Keys are fetched from the key set and cached by the isolate. A key
+ * set out of reach is not the caller's fault, so it fails the request as a defect rather than
+ * refusing it.
  */
 export const jwtGate = (options: JwtGateOptions): Gate => {
 	const { fetcher } = options;
@@ -126,6 +137,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 					space,
 					actor: name === undefined ? { id: sub } : { id: sub, name },
 					role: roleOf(verified.payload[roleClaim]),
+					as: options.as(verified.payload),
 				},
 				expiresAt: typeof exp === "number" ? exp * 1000 : Number.POSITIVE_INFINITY,
 				claims: verified.payload,

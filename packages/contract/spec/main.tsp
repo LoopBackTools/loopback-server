@@ -1226,6 +1226,20 @@ model Unauthorized {
 	@body body: Problem;
 }
 
+/**
+ * A credential that may not do this: an agent's, on what only the person may do, which is to answer
+ * an ask, snooze it or archive it (`reply.not_a_person`). Revision 4 first answers it.
+ *
+ * An alias, where the other refusals are models: `reply` answers it from revision 4, which
+ * `@returnTypeChangedFrom` says, but the versioning check refuses an operation of revision 1 naming a
+ * model added in 4, and a model no revision adds is listed in every revision's document, frozen ones
+ * included.
+ */
+alias Forbidden = {
+	@statusCode statusCode: 403;
+	@body body: Problem;
+};
+
 @error
 model NotFound {
 	@statusCode statusCode: 404;
@@ -1349,20 +1363,27 @@ interface Asks {
 	 * one unless it allows several; `approved` and `changes_requested` are for reviews, each new note
 	 * on a part of a block that version shows, and each reply on a note the review has, once, with
 	 * words or resolved; `done` and `cant_do` are for actions, and a `cant_do` says why; `read` is
-	 * for updates, which take no other reply but `dismissed`. Name the ask's `owner` as `read` does.
+	 * for updates, which take no other reply but `dismissed`. Refused with 403 `reply.not_a_person`
+	 * for an agent's credential: only the person answers, so an agent can't answer its own ask. Name
+	 * the ask's `owner` as `read` does.
 	 */
 	@route("/{id}/reply")
 	@post
+	@returnTypeChangedFrom(
+		Revisions.r4,
+		Ask | NotFound | Conflict | Unprocessable | Unauthorized
+	)
 	reply(
 		@path id: string,
 		@added(Revisions.r4) @query owner?: string,
 		@body reply: Reply,
-	): Ask | NotFound | Conflict | Unprocessable | Unauthorized;
+	): Ask | NotFound | Conflict | Unprocessable | Unauthorized | Forbidden;
 
 	/**
 	 * Snooze an open ask until `until`, for the caller alone: their inbox hides it until then, and
 	 * the agent still waits. Snoozing it again moves the time. Refused with 409 when the ask is
-	 * closed, and with 422 when `until` isn't in the future. Name the ask's `owner` as `read` does.
+	 * closed, with 422 when `until` isn't in the future, and with 403 `reply.not_a_person` for an
+	 * agent's credential, as a reply is. Name the ask's `owner` as `read` does.
 	 */
 	@added(Revisions.r4)
 	@route("/{id}/snooze")
@@ -1371,35 +1392,41 @@ interface Asks {
 		@path id: string,
 		@query owner?: string,
 		@body snooze: Snooze,
-	): Ask | NotFound | Conflict | Unprocessable | Unauthorized;
+	): Ask | NotFound | Conflict | Unprocessable | Unauthorized | Forbidden;
 
 	/**
-	 * Wake an ask the caller snoozed. One they haven't snoozed is answered as it is. Name the ask's
-	 * `owner` as `read` does.
+	 * Wake an ask the caller snoozed. One they haven't snoozed is answered as it is. Refused with 403
+	 * `reply.not_a_person` for an agent's credential, as a reply is. Name the ask's `owner` as `read`
+	 * does.
 	 */
 	@added(Revisions.r4)
 	@route("/{id}/snooze")
 	@delete
-	wake(@path id: string, @query owner?: string): Ask | NotFound | Unauthorized;
+	wake(@path id: string, @query owner?: string): Ask | NotFound | Unauthorized | Forbidden;
 
 	/**
 	 * Archive a closed ask, for the caller alone: it is left out of their inbox's closed asks, and
 	 * can still be read. Archiving it again keeps the first time. Refused with 409 when the ask is
-	 * open. Name the ask's `owner` as `read` does.
-	 */
-	@added(Revisions.r4)
-	@route("/{id}/archive")
-	@post
-	archive(@path id: string, @query owner?: string): Ask | NotFound | Conflict | Unauthorized;
-
-	/**
-	 * Unarchive an ask the caller archived. One they haven't archived is answered as it is. Name the
+	 * open, and with 403 `reply.not_a_person` for an agent's credential, as a reply is. Name the
 	 * ask's `owner` as `read` does.
 	 */
 	@added(Revisions.r4)
 	@route("/{id}/archive")
+	@post
+	archive(
+		@path id: string,
+		@query owner?: string,
+	): Ask | NotFound | Conflict | Unauthorized | Forbidden;
+
+	/**
+	 * Unarchive an ask the caller archived. One they haven't archived is answered as it is. Refused
+	 * with 403 `reply.not_a_person` for an agent's credential, as a reply is. Name the ask's `owner`
+	 * as `read` does.
+	 */
+	@added(Revisions.r4)
+	@route("/{id}/archive")
 	@delete
-	unarchive(@path id: string, @query owner?: string): Ask | NotFound | Unauthorized;
+	unarchive(@path id: string, @query owner?: string): Ask | NotFound | Unauthorized | Forbidden;
 }
 
 @route("/files")

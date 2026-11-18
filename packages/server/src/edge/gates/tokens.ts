@@ -1,85 +1,121 @@
 import { Effect } from "effect";
 import { NotConfigured } from "../problems.ts";
-import { type Gate, Unauthorized } from "../ports.ts";
+import { type Access, type Gate, Unauthorized } from "../ports.ts";
 
 /**
  * What the token gate's setting must be: `LOOPBACK_TOKENS`, a JSON object from each person's id to
- * their token. A deployment reads it on every isolate, and may check it before it deploys anything,
- * so both refuse with the same words, which name a person and never a token.
+ * their two tokens, `inbox`, which their inbox holds, and `agents`, which their agents hold. Only the
+ * inbox's answers an ask, so an agent can't answer its own. A deployment reads it on every isolate,
+ * and may check it before it deploys anything, so both refuse with the same words, which name a
+ * person and the setting's shape, and never a token.
  */
 
 /** The shortest token accepted: long enough that guessing it is hopeless. */
 export const MIN_TOKEN_LENGTH = 32;
 
-const MAKE_ONE = "Generate one with `openssl rand -hex 32`.";
+/** What every refusal ends with: the setting's shape, and how to make a token for it. */
+const SHAPE =
+	'LOOPBACK_TOKENS gives each person two tokens, one for their inbox and one for their agents, as {"owner": {"inbox": "<token>", "agents": "<token>"}}. Generate each with `openssl rand -hex 32`.';
 
-/** The people a map lets in, each with their token, or why the map can't be trusted. */
+/**
+ * The people a map lets in, each with the token their inbox holds and the one their agents hold, or
+ * why the map can't be trusted.
+ */
 export type Tokens =
-	| { readonly people: ReadonlyArray<{ readonly id: string; readonly token: string }> }
+	| {
+			readonly people: ReadonlyArray<{
+				readonly id: string;
+				readonly inbox: string;
+				readonly agents: string;
+			}>;
+	  }
 	| { readonly problem: string };
 
 /**
  * The people `LOOPBACK_TOKENS` names. A map that can't be trusted is refused outright: one that isn't
- * a JSON object or is empty, a person with no name, and a token that is short, one character
- * repeated, or another person's too.
+ * a JSON object or is empty; a person with no name, without both tokens, or with anything else; and
+ * a token that is short, one character repeated, the same as the person's other token, or someone
+ * else's too. The map of one token for each person that came before is refused the same way.
  */
 export const readTokens = (setting: string): Tokens => {
-	const notAMap = `LOOPBACK_TOKENS must be a JSON object from each person to their token, such as {"owner": "<token>"}. ${MAKE_ONE}`;
+	const refused = (why: string): Tokens => ({ problem: `${why} ${SHAPE}` });
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(setting);
 	} catch {
-		return { problem: notAMap };
+		return refused("LOOPBACK_TOKENS must be a JSON object.");
 	}
-	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-		return { problem: notAMap };
-	}
+	if (!isObject(parsed)) return refused("LOOPBACK_TOKENS must be a JSON object.");
 	const entries = Object.entries(parsed);
-	if (entries.length === 0) {
-		return {
-			problem: `LOOPBACK_TOKENS has no one in it: put each person's token in it, as {"owner": "<token>"}. ${MAKE_ONE}`,
-		};
-	}
-	const holders = new Map<string, string>();
-	const people: { readonly id: string; readonly token: string }[] = [];
-	for (const [id, token] of entries) {
+	if (entries.length === 0) return refused("LOOPBACK_TOKENS has no one in it.");
+	// Whose each token is so far, so that no token is anyone's twice.
+	const holders = new Map<string, { readonly id: string; readonly slot: string }>();
+	const people: { readonly id: string; readonly inbox: string; readonly agents: string }[] = [];
+	for (const [id, tokens] of entries) {
 		// A name as long as a token is most likely one, the map written the wrong way round: it is
 		// refused without being repeated, since every other refusal names the person.
 		if (id.length >= MIN_TOKEN_LENGTH) {
-			return {
-				problem: `LOOPBACK_TOKENS names someone with ${id.length} characters, as long as a token: put each person's name first, as {"owner": "<token>"}.`,
-			};
+			return refused(
+				`LOOPBACK_TOKENS names someone with ${id.length} characters, as long as a token: put each person's name first.`,
+			);
 		}
-		if (id.trim() === "") {
-			return {
-				problem:
-					'LOOPBACK_TOKENS has a person with no name: give each person a name, as in {"owner": "<token>"}.',
-			};
+		if (id.trim() === "") return refused("LOOPBACK_TOKENS has a person with no name.");
+		if (typeof tokens === "string") {
+			return refused(
+				`LOOPBACK_TOKENS gives "${id}" a single token, which their agents could answer their asks with.`,
+			);
 		}
-		if (typeof token !== "string") {
-			return { problem: `The token for "${id}" in LOOPBACK_TOKENS must be a string. ${MAKE_ONE}` };
+		if (!isObject(tokens)) {
+			return refused(`LOOPBACK_TOKENS gives "${id}" something other than their two tokens.`);
 		}
-		if (token.length < MIN_TOKEN_LENGTH) {
-			return {
-				problem: `The token for "${id}" in LOOPBACK_TOKENS is shorter than ${MIN_TOKEN_LENGTH} characters. ${MAKE_ONE}`,
-			};
+		const { inbox, agents } = tokens;
+		if (inbox === undefined) return refused(`LOOPBACK_TOKENS has no inbox token for "${id}".`);
+		if (agents === undefined) return refused(`LOOPBACK_TOKENS has no agents token for "${id}".`);
+		// Anything else is refused without being named: a key in the wrong place may be a token.
+		if (Object.keys(tokens).length !== 2) {
+			return refused(
+				`LOOPBACK_TOKENS gives "${id}" something besides their inbox and agents tokens.`,
+			);
 		}
-		if (new Set(token).size === 1) {
-			return {
-				problem: `The token for "${id}" in LOOPBACK_TOKENS is one character repeated, which anyone could guess. ${MAKE_ONE}`,
-			};
+		if (typeof inbox !== "string") {
+			return refused(`The inbox token for "${id}" in LOOPBACK_TOKENS must be a string.`);
 		}
-		const holder = holders.get(token);
-		if (holder !== undefined) {
-			return {
-				problem: `"${holder}" and "${id}" have the same token in LOOPBACK_TOKENS: give each person their own. ${MAKE_ONE}`,
-			};
+		if (typeof agents !== "string") {
+			return refused(`The agents token for "${id}" in LOOPBACK_TOKENS must be a string.`);
 		}
-		holders.set(token, id);
-		people.push({ id, token });
+		for (const [slot, token] of [
+			["inbox", inbox],
+			["agents", agents],
+		] as const) {
+			const named = `The ${slot} token for "${id}" in LOOPBACK_TOKENS`;
+			if (token.length < MIN_TOKEN_LENGTH) {
+				return refused(`${named} is shorter than ${MIN_TOKEN_LENGTH} characters.`);
+			}
+			if (new Set(token).size === 1) {
+				return refused(`${named} is one character repeated, which anyone could guess.`);
+			}
+			const holder = holders.get(token);
+			// The inbox's comes first, so a person's own second token can only match it.
+			if (holder?.id === id) {
+				return refused(
+					`LOOPBACK_TOKENS gives "${id}" the same token for their inbox and their agents, so their agents could answer for them.`,
+				);
+			}
+			if (holder !== undefined) {
+				return refused(
+					`In LOOPBACK_TOKENS the ${holder.slot} token for "${holder.id}" and the ${slot} token for "${id}" are the same: give each their own.`,
+				);
+			}
+			holders.set(token, { id, slot });
+		}
+		people.push({ id, inbox, agents });
 	}
 	return { people };
 };
+
+/** A JSON object, as opposed to a list, `null` or a value. */
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+	typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**
  * The bearer token a request presents. Only ever a header: Cloudflare redacts `Authorization` from
@@ -94,55 +130,70 @@ export const DEFAULT_SPACE = "default";
 
 const digest = (text: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
 
-/** Someone a deployment's tokens let in, with their token's digest. */
-interface Person {
+/**
+ * A token a deployment's setting names: whose it is, whether their inbox or their agents hold it,
+ * and its digest.
+ */
+interface Credential {
 	readonly id: string;
+	readonly as: Access["as"];
 	readonly digest: ArrayBuffer;
 }
 
-/** The people a setting lets in, digested, or the deployment refused for a map it can't trust. */
-const peopleIn = (setting: string): Effect.Effect<ReadonlyArray<Person>> => {
+/**
+ * Every token a setting names, two for each person, digested, or the deployment refused for a map it
+ * can't trust. The inbox's lets the person in as themselves, and the agents' as their agents.
+ */
+const credentialsIn = (setting: string): Effect.Effect<ReadonlyArray<Credential>> => {
 	const tokens = readTokens(setting);
 	if ("problem" in tokens) return Effect.die(new NotConfigured(tokens.problem));
 	return Effect.promise(() =>
-		Promise.all(tokens.people.map(async ({ id, token }) => ({ id, digest: await digest(token) }))),
+		Promise.all(
+			tokens.people.flatMap(({ id, inbox, agents }) => [
+				digest(inbox).then((digested) => ({ id, as: "person" as const, digest: digested })),
+				digest(agents).then((digested) => ({ id, as: "agent" as const, digest: digested })),
+			]),
+		),
 	);
 };
 
 /**
  * A gate that opens a deployment's one space to each person its `LOOPBACK_TOKENS` setting names, as
- * that person: a friend given a token of their own is someone else in the same inbox. A presented
- * token is digested and compared in constant time with every person's, all of them every time, so
- * neither whose it is nor how many there are leaks through timing. The setting is checked once, on
- * first use; one that can't be trusted answers every request with `NotConfigured`. A token never
- * expires, carries no claims, and the workspace is the space.
+ * that person: a friend given tokens of their own is someone else in the same inbox. Their inbox's
+ * token lets them in as the person (`as: "person"`), and their agents' as one of their agents
+ * (`as: "agent"`), who may do everything but answer, snooze or archive an ask. A presented token is
+ * digested and compared in constant time with every token, all of them every time, so neither whose
+ * it is, which of theirs it is, nor how many there are leaks through timing. The setting is checked
+ * once, on first use; one that can't be trusted answers every request with `NotConfigured`. A token
+ * never expires, carries no claims, and the workspace is the space.
  */
 export const tokensGate = (setting: string): Gate => {
-	const people = Effect.runSync(Effect.cached(peopleIn(setting)));
+	const credentials = Effect.runSync(Effect.cached(credentialsIn(setting)));
 	return {
 		authenticate: (request) =>
 			Effect.gen(function* () {
-				const everyone = yield* people;
+				const every = yield* credentials;
 				const presented = credentialOf(request);
 				if (presented === undefined) {
 					return yield* new Unauthorized({ reason: "A bearer token is required." });
 				}
 				const actual = yield* Effect.promise(() => digest(presented));
-				// Every person's digest is compared, the match included: `find` would stop at the match, and
+				// Every token's digest is compared, the match included: `find` would stop at the match, and
 				// how long that takes would say whose token it is.
 				// oxlint-disable-next-line unicorn/prefer-array-find
-				const [person] = everyone.filter((candidate) =>
+				const [credential] = every.filter((candidate) =>
 					crypto.subtle.timingSafeEqual(candidate.digest, actual),
 				);
-				if (person === undefined) {
+				if (credential === undefined) {
 					return yield* new Unauthorized({ reason: "The token is not valid." });
 				}
 				return {
 					access: {
 						workspace: DEFAULT_SPACE,
 						space: DEFAULT_SPACE,
-						actor: { id: person.id, name: person.id },
+						actor: { id: credential.id, name: credential.id },
 						role: "owner",
+						as: credential.as,
 					},
 					expiresAt: Number.POSITIVE_INFINITY,
 					claims: {},

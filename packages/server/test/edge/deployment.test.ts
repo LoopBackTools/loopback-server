@@ -11,6 +11,7 @@ const ACCESS: Access = {
 	space: "default",
 	actor: { id: "owner" },
 	role: "owner",
+	as: "person",
 };
 const ADMITTED: Admitted = { access: ACCESS, expiresAt: Number.POSITIVE_INFINITY, claims: {} };
 

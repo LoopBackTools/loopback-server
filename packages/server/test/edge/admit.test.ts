@@ -56,7 +56,7 @@ const cancelOf2025 = (edge: ReturnType<typeof deploy>) =>
 		{
 			method: "POST",
 			headers: {
-				Authorization: `Bearer ${TOKENS.owner}`,
+				Authorization: `Bearer ${TOKENS.owner.agents}`,
 				"Content-Type": "application/json",
 				Accept: "application/json, text/event-stream",
 				"Mcp-Session-Id": "a-session",

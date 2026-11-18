@@ -17,7 +17,7 @@ export const llmsTxt = (origin: string, signIn: AgentSignIn, inbox: string): str
 	const oauth = signIn === "oauth";
 	return `# Loopback
 
-> Loopback is the inbox where the person you work for answers you. You ask a question, or put work in front of them for review; they answer from their inbox at ${inbox}, across all their projects, and the reply comes back to you as the tool result. This deployment's MCP server is ${mcp}, over streamable HTTP, and ${oauth ? "agents sign in to it with OAuth, as the person, so there is no token to configure" : "agents send its token as a bearer header: the token the deployment was set up with, which only the person has"}.
+> Loopback is the inbox where the person you work for answers you. You ask a question, or put work in front of them for review; they answer from their inbox at ${inbox}, across all their projects, and the reply comes back to you as the tool result. This deployment's MCP server is ${mcp}, over streamable HTTP, and ${oauth ? "agents sign in to it with OAuth, as the person, so there is no token to configure" : "agents send the person's agents token as a bearer header: the one the deployment gave their agents, which only they can hand you"}.
 
 ## Connect Claude Code
 
@@ -36,7 +36,7 @@ ${
 ${
 	oauth
 		? "Then the person runs /mcp in Claude Code, chooses loopback and signs in in their browser. Signing in is theirs to do: you cannot do it for them. If their login has several workspaces, they pick the one you ask in."
-		: "Run it where LOOPBACK_TOKEN holds the token. Ask the person for it if you need it, and never write it into the repository or a file of the project."
+		: "Run it where LOOPBACK_TOKEN holds the person's agents token. Ask them for it if you need it, and never write it into the repository or a file of the project. Their inbox has a token of its own, which alone answers an ask: you never need it."
 }
 
 2. Install the plugin:
@@ -52,7 +52,7 @@ The plugin needs no URL or token: it holds only hooks, which route every questio
 Add ${mcp} as a remote MCP server over streamable HTTP. ${
 		oauth
 			? `It signs in with OAuth: the server's protected resource metadata is at ${origin}/.well-known/oauth-protected-resource/mcp, and names the login that authorises you.`
-			: "Send the header Authorization: Bearer, then the token."
+			: "Send the header Authorization: Bearer, then the person's agents token."
 	}
 
 ## Using Loopback

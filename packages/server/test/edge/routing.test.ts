@@ -31,8 +31,14 @@ import {
  * workspace read from an address anyone can type.
  */
 
-/** Where the gate opens the owner's space: in workspace `acme`. */
-const ACME: Access = { workspace: "acme", space: "default", actor: OWNER.actor, role: "owner" };
+/** Where the gate opens the owner's space: in workspace `acme`, with the person's own credential. */
+const ACME: Access = {
+	workspace: "acme",
+	space: "default",
+	actor: OWNER.actor,
+	role: "owner",
+	as: "person",
+};
 
 /** The workspaces the deployment's cores were asked for, in order, and the access each came with. */
 const routed: [string, Access | null][] = [];

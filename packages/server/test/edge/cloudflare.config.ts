@@ -22,10 +22,17 @@ export default defineConfig({
 			OLD_CORE: bindings.worker({ worker: name, exportName: "OldCore" }),
 			// A core that answers a socket upgrade with the headers the edge forwarded it.
 			ECHO_CORE: bindings.worker({ worker: name, exportName: "EchoCore" }),
+			// Each person's two tokens: their inbox's, which answers, and their agents', which asks.
 			LOOPBACK_TOKENS: bindings.text(
 				JSON.stringify({
-					owner: "owner-token-0123456789abcdef0123456789abcdef",
-					ada: "ada-token-0123456789abcdef0123456789abcdef01",
+					owner: {
+						inbox: "owner-inbox-0123456789abcdef0123456789abcdef",
+						agents: "owner-agents-0123456789abcdef0123456789abcdef",
+					},
+					ada: {
+						inbox: "ada-inbox-0123456789abcdef0123456789abcdef01",
+						agents: "ada-agents-0123456789abcdef0123456789abcdef01",
+					},
 				}),
 			),
 		},

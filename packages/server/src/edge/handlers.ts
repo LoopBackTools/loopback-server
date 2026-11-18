@@ -18,6 +18,23 @@ const accessOf = (call: EdgeCall): Access => {
 /** The core of the workspace the call's access opens. */
 const coreOf = (call: EdgeCall): Promise<CoreRpc> => call.core(accessOf(call).workspace);
 
+/** What a credential that isn't the person's is told when it tries what only the person may do. */
+const NOT_A_PERSON = {
+	status: 403,
+	body: problem(
+		"reply.not_a_person",
+		"Only the person can answer an ask: this credential is an agent's.",
+	),
+} as const;
+
+/**
+ * Runs what only the person may do, answering an ask, snoozing it or archiving it, for a caller let
+ * in with the person's own credential. Any other is refused before the core hears of it, so an agent
+ * holding its own credential can't answer its own ask, approving its own plan or permission.
+ */
+const asPerson = async <R>(call: EdgeCall, run: (core: CoreRpc) => Promise<R>) =>
+	accessOf(call).as === "person" ? run(await coreOf(call)) : NOT_A_PERSON;
+
 /**
  * A single-ask call's input with the owner the core reads (`ownerFor`): the core routes it to the
  * ask's store by it.
@@ -85,15 +102,17 @@ export const HANDLERS = {
 			: answer;
 	},
 	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, owned(call, input)),
-	Asks_reply: async (call, input) =>
-		(await coreOf(call)).Asks_reply(call.caller, owned(call, input)),
-	Asks_snooze: async (call, input) =>
-		(await coreOf(call)).Asks_snooze(call.caller, owned(call, input)),
-	Asks_wake: async (call, input) => (await coreOf(call)).Asks_wake(call.caller, owned(call, input)),
-	Asks_archive: async (call, input) =>
-		(await coreOf(call)).Asks_archive(call.caller, owned(call, input)),
-	Asks_unarchive: async (call, input) =>
-		(await coreOf(call)).Asks_unarchive(call.caller, owned(call, input)),
+	// Only the person answers an ask, or snoozes or archives it: an agent's credential is refused.
+	Asks_reply: (call, input) =>
+		asPerson(call, (core) => core.Asks_reply(call.caller, owned(call, input))),
+	Asks_snooze: (call, input) =>
+		asPerson(call, (core) => core.Asks_snooze(call.caller, owned(call, input))),
+	Asks_wake: (call, input) =>
+		asPerson(call, (core) => core.Asks_wake(call.caller, owned(call, input))),
+	Asks_archive: (call, input) =>
+		asPerson(call, (core) => core.Asks_archive(call.caller, owned(call, input))),
+	Asks_unarchive: (call, input) =>
+		asPerson(call, (core) => core.Asks_unarchive(call.caller, owned(call, input))),
 	Files_read: async (call, input) =>
 		(await coreOf(call)).Files_read(call.caller, owned(call, input)),
 	// The address names the workspace whose core holds the upload; its token is the credential. A

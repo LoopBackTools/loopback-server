@@ -17,6 +17,7 @@ const OPTIONS: JwtGateOptions = {
 	issuer: ISSUER,
 	audience: ["https://app.login.test", AUDIENCE],
 	spaceClaim: "workspace",
+	as: (claims) => (claims["role"] === "person" ? "person" : "agent"),
 };
 
 /** A token from the login, for `sub` in `workspace`, with any claim or header overridden. */
@@ -30,7 +31,7 @@ const token = (
 		subject = "person-1" as string | null,
 	} = {},
 ) => {
-	let jwt = new SignJWT({ workspace: "acme", name: "Ada", ...claims })
+	let jwt = new SignJWT({ workspace: "acme", name: "Ada", role: "person", ...claims })
 		.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
 		.setIssuer(issuer)
 		.setAudience(audience)
@@ -78,6 +79,7 @@ describe("a JWT gate", () => {
 			space: "acme",
 			actor: { id: "person-1", name: "Ada" },
 			role: "member",
+			as: "person",
 		});
 		expect(fetched).toEqual([JWKS_URL]);
 	});
@@ -98,6 +100,39 @@ describe("a JWT gate", () => {
 		expect(roleOf("superuser")).toBe("member");
 	});
 
+	it("says whether the token is the person's or an agent's, as the deployment reads its verified claims", async () => {
+		const read: Readonly<Record<string, unknown>>[] = [];
+		const options: JwtGateOptions = {
+			...OPTIONS,
+			as: (claims) => {
+				read.push(claims);
+				return OPTIONS.as(claims);
+			},
+		};
+		const agent = await admit(await token({ role: "agent" }), options);
+		expect(Exit.isSuccess(agent) && agent.value.access).toEqual({
+			workspace: "acme",
+			space: "acme",
+			actor: { id: "person-1", name: "Ada" },
+			role: "member",
+			as: "agent",
+		});
+		const person = await admit(await token(), options);
+		expect(Exit.isSuccess(person) && person.value.access.as).toBe("person");
+		expect(read).toEqual([
+			expect.objectContaining({ sub: "person-1", role: "agent", iss: ISSUER }),
+			expect.objectContaining({ sub: "person-1", role: "person", iss: ISSUER }),
+		]);
+		const unsigned = new UnsecuredJWT({ workspace: "acme", role: "person" })
+			.setSubject("person-1")
+			.setIssuer(ISSUER)
+			.setAudience(AUDIENCE)
+			.setExpirationTime("5m")
+			.encode();
+		expect(refusal(await admit(unsigned, options))).toMatchObject({ _tag: "Unauthorized" });
+		expect(read).toHaveLength(2);
+	});
+
 	it("expires with the token, and never without an `exp`", async () => {
 		const exp = Math.floor(Date.now() / 1000) + 600;
 		const dated = await admit(await token({}, { expires: exp }));
@@ -114,6 +149,7 @@ describe("a JWT gate", () => {
 			plan: "free",
 			workspace: "acme",
 			name: "Ada",
+			role: "person",
 			sub: "person-1",
 			iss: ISSUER,
 			aud: AUDIENCE,

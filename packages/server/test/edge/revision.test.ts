@@ -21,7 +21,13 @@ const coreAnswering = (...answers: number[]) => {
 };
 
 /** What a gate verified, for a call it let into workspace `w`. */
-const VOUCHED: Access = { workspace: "w", space: "default", actor: { id: "owner" }, role: "owner" };
+const VOUCHED: Access = {
+	workspace: "w",
+	space: "default",
+	actor: { id: "owner" },
+	role: "owner",
+	as: "person",
+};
 
 describe("the edge's check of its core's revision", () => {
 	it("resolves for a current core, and asks a workspace once", async () => {

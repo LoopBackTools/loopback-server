@@ -133,9 +133,21 @@ copy made per request rebuilds its ports, its MCP endpoint and its memory of eac
 every time.
 
 - `gate`: who is calling. `authenticate(request)` answers `Admitted`, or fails `Unauthorized`.
-  `Admitted` holds the `access` (`workspace`, `space`, `actor`), when the credential runs out, and
-  the verified token's `claims`. `authorizationServers` lists the logins that issue its credentials,
-  for MCP clients to find. `tokensGate` and `jwtGate` are the two the package ships.
+  `Admitted` holds the `access` (`workspace`, `space`, `actor`, and `as`), when the credential runs
+  out, and the verified token's `claims`. `as` is `"person"` for the person's own credential, as
+  their inbox holds, and `"agent"` for one their agents hold (see "Only the person answers", below).
+  `authorizationServers` lists the logins that issue its credentials, for MCP clients to find.
+  `tokensGate` and `jwtGate` are the two the package ships:
+  - `tokensGate(setting)` reads `LOOPBACK_TOKENS`, which gives each person two tokens,
+    `{"<name>": {"inbox": "<token>", "agents": "<token>"}}`. The inbox's lets them in as the person,
+    and the agents' as one of their agents. Each must be at least 32 characters, not one character
+    repeated, and no one else's, the person's other token included. A setting it can't trust, the
+    one-token map of earlier releases among them, answers every request with `NotConfigured`, naming
+    the person and the shape but never a token. `readTokens` reads it the same way, for a deploy to
+    check first.
+  - `jwtGate(options)` takes `as(claims)`, which says from a verified token's claims whether it is
+    the person's or an agent's. It is required: read a token as the person's only when the login
+    says so.
 - `cores`: `of(workspace, access)` gives the `CoreRpc` that holds a workspace. `access` is what the
   gate verified, for a call it let into that workspace, or `null` for a workspace read from an
   upload address or an event ticket, which anyone can type. With `null`, an adapter never creates
@@ -174,6 +186,21 @@ every time.
 
 A workspace names the core that holds it. A space is where its asks live. Every gate in this
 repository sets the workspace to the space.
+
+### Only the person answers
+
+An agent that could answer its own ask could approve its own plan or permission, and a self-hosted
+agent can reach whatever credential its shell can. So the edge serves what only the person may do
+for the person's own credential alone, `as: "person"`:
+
+- replying to an ask, `POST /api/v1/asks/{id}/reply`;
+- snoozing and waking it, `POST` and `DELETE /api/v1/asks/{id}/snooze`;
+- archiving and unarchiving it, `POST` and `DELETE /api/v1/asks/{id}/archive`.
+
+An agent's credential is refused them with 403 `reply.not_a_person` ("Only the person can answer an
+ask: this credential is an agent's."), before the core hears of the call. Everything else serves
+either: the snapshot, the asks and a read of one, `whoami`, event tickets, files, and every agent
+tool, over MCP and `/api/v1/agent/*`. The core never sees `as`: the edge decides it.
 
 ### A caller that has gone
 

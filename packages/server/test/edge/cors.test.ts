@@ -7,7 +7,7 @@ const INBOX = "https://inbox.example";
 const elsewhere = deploy({
 	inbox: () => ({ home: () => `${INBOX}/`, url: ({ space }) => `${INBOX}/w/${space}` }),
 });
-const auth = { Authorization: `Bearer ${TOKENS.owner}` };
+const auth = { Authorization: `Bearer ${TOKENS.owner.inbox}` };
 
 describe("CORS for an inbox on another origin", () => {
 	it("lets the inbox's origin read the API", async () => {

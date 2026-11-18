@@ -380,7 +380,13 @@ describe("the person's reply on an update", () => {
 /** An edge's agent call over the binding, through `surface`. */
 const agentCaller = (caller: Caller, surface: "mcp" | "http" = "mcp"): AgentCaller => ({
 	surface,
-	access: { workspace: "default", space: caller.space, actor: caller.actor, role: caller.role },
+	access: {
+		workspace: "default",
+		space: caller.space,
+		actor: caller.actor,
+		role: caller.role,
+		as: "agent",
+	},
 	caller,
 	core: async () => core() as unknown as CoreRpc,
 	origin: "https://loopback.test",

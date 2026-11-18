@@ -660,7 +660,7 @@ describe("a blocking call", () => {
 	it("keeps alive past its client's timeout with progress, and returns the reply", async () => {
 		// The client gives up after 2 s without a word; the edge tells it every 1 s that it is alive.
 		expect(TEST_BUDGETS.keepAliveMs).toBe(1_000);
-		const client = await connect({ token: TOKENS.ada });
+		const client = await connect({ token: TOKENS.ada.agents });
 		const question = "Past the client's timeout?";
 		const call = client.callTool(
 			{ name: "ask_question", arguments: { questions: [{ question }], project: "edge-test" } },
@@ -679,7 +679,7 @@ describe("a blocking call", () => {
 				version: 1,
 				answers: [{ question: "1", selected: [], text: "Still here." }],
 			},
-			TOKENS.ada,
+			TOKENS.ada.inbox,
 		);
 		const result = await call;
 		expect(result.isError).toBeFalsy();
@@ -698,6 +698,7 @@ describe("a blocking call", () => {
 						space: "default",
 						actor: OWNER.actor,
 						role: "owner",
+						as: "agent",
 					},
 					expiresAt: Date.now() + 50,
 					claims: {},
@@ -852,7 +853,7 @@ describe("listen streams", () => {
 		const response = await fetchEdge(`${ORIGIN}/mcp`, {
 			method: "POST",
 			headers: {
-				Authorization: `Bearer ${TOKENS.owner}`,
+				Authorization: `Bearer ${TOKENS.owner.agents}`,
 				"Content-Type": "application/json",
 				Accept: "application/json, text/event-stream",
 				"MCP-Protocol-Version": "2026-07-28",
@@ -908,7 +909,7 @@ describe("what the edge reads of an MCP request before the SDK does", () => {
 			new Request(`${ORIGIN}/mcp`, {
 				method: "POST",
 				headers: {
-					Authorization: `Bearer ${TOKENS.owner}`,
+					Authorization: `Bearer ${TOKENS.owner.agents}`,
 					"Content-Type": "application/json",
 					Accept: "application/json, text/event-stream",
 				},

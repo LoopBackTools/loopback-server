@@ -47,6 +47,17 @@ export default createEdge({
 });
 ```
 
+`LOOPBACK_TOKENS` gives each person two tokens, one for their inbox and one for their agents:
+
+```json
+{ "owner": { "inbox": "<token>", "agents": "<token>" } }
+```
+
+Generate each with `openssl rand -hex 32`. Only the inbox's token answers an ask, or snoozes or
+archives one: an agent's is refused with 403 `reply.not_a_person`, so an agent can't approve its own
+plan or permission. It may do everything else. A gate behind a login, `jwtGate`, says which a token
+is with its required `as(claims)`.
+
 `admit` and `meter` are optional ports. Each port is read once for each `env` object: pass the
 Worker's own `env` to the edge, never a copy.
 

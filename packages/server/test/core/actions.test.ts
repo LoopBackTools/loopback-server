@@ -374,7 +374,13 @@ describe("the person's reply on an action", () => {
 /** An edge's agent call over the binding, refused new asks, as a deployment past its limit is. */
 const refusedNewAsks = (caller: Caller): AgentCaller => ({
 	surface: "mcp",
-	access: { workspace: "default", space: caller.space, actor: caller.actor, role: caller.role },
+	access: {
+		workspace: "default",
+		space: caller.space,
+		actor: caller.actor,
+		role: caller.role,
+		as: "agent",
+	},
 	caller,
 	core: async () => core() as unknown as CoreRpc,
 	origin: "https://loopback.test",

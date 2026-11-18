@@ -313,6 +313,12 @@ at revision 4 only. Started here:
   where reading closed and open asks apart had read 500. The search index and `asks_by_changed`
   each add rows to what an ask writes: see the row counts in `test/core/budget.test.ts`.
 - The tool list weighs 22,782 bytes with `search_asks` and `read_ask`, and its budget is 26,000.
+- Only the person answers. `POST /api/v1/asks/{id}/reply`, `POST` and `DELETE
+  /api/v1/asks/{id}/snooze`, and `POST` and `DELETE /api/v1/asks/{id}/archive` may answer 403
+  (`Forbidden`, a `Problem`): an agent's credential is refused them with `reply.not_a_person`
+  ("Only the person can answer an ask: this credential is an agent's."), so an agent can't approve
+  its own plan or permission. It may still read the snapshot and the asks, take an event ticket,
+  read files, and call every agent tool. Revisions 1 to 3 are unchanged.
 
 ### The shared edge
 
@@ -336,6 +342,20 @@ at revision 4 only. Started here:
   stops, and so are another way to do an action and a change to an update. Every other tool,
   `tasks/*` and every other route are served, so a conversation already started carries on.
 - An admitted caller carries the verified token's `claims`.
+- `Access` carries `as`: `"person"` for the person's own credential, as their inbox holds, and
+  `"agent"` for one their agents hold. Every gate sets it. The edge refuses an agent's credential a
+  reply, a snooze or wake, and an archive or unarchive with 403 `reply.not_a_person`, before the
+  core hears of the call; the core never sees `as`.
+- `LOOPBACK_TOKENS` gives each person two tokens, `{"<name>": {"inbox": "<token>", "agents":
+  "<token>"}}`: `tokensGate` lets the inbox's token in as the person and the agents' as their
+  agents. Both are required and must differ, and each is held to every check a token was: at least
+  32 characters, not one character repeated, and no one else's. A map of one token for each person,
+  the shape before, is refused, and so is anything else in a person's entry; every refusal names
+  the new shape. `readTokens` answers `{ people: [{ id, inbox, agents }] }`.
+- `jwtGate` takes a required `as(claims)`, which says whether a verified token is the person's or an
+  agent's.
+- A token-gated deployment's `/llms.txt` tells agents to send the person's agents token, never
+  their inbox's.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from
   an upload address or event ticket, for which an adapter never makes or repairs a core. Only
   verified workspaces are remembered as checked for their revision.

@@ -132,7 +132,7 @@ type Era = "legacy" | "modern";
 const mcpRequest = (era: Era, question: string, signal?: AbortSignal) => {
 	const modern = era === "modern";
 	const headers: Record<string, string> = {
-		Authorization: `Bearer ${TOKENS.owner}`,
+		Authorization: `Bearer ${TOKENS.owner.agents}`,
 		"Content-Type": "application/json",
 		Accept: "application/json, text/event-stream",
 		...(modern
@@ -176,7 +176,10 @@ const overHttp: Surface = (edge, question, signal) =>
 		edge,
 		new Request(`${BASE}/agent/questions`, {
 			method: "PUT",
-			headers: { Authorization: `Bearer ${TOKENS.owner}`, "Content-Type": "application/json" },
+			headers: {
+				Authorization: `Bearer ${TOKENS.owner.agents}`,
+				"Content-Type": "application/json",
+			},
 			body: JSON.stringify({ questions: [{ question }], project: "edge-test" }),
 			...(signal === undefined ? {} : { signal }),
 		}),
@@ -466,7 +469,7 @@ const post2025 = (
 	const request = new Request(`${ORIGIN}/mcp`, {
 		method: "POST",
 		headers: {
-			Authorization: `Bearer ${options.token ?? TOKENS.owner}`,
+			Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}`,
 			"Content-Type": "application/json",
 			Accept: "application/json, text/event-stream",
 			...(options.session === undefined ? {} : { "Mcp-Session-Id": options.session }),
@@ -718,7 +721,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		});
 		const someoneElse = await post2025(edge, cancelling(asked.body["id"]), {
 			session: asked.session,
-			token: TOKENS.ada,
+			token: TOKENS.ada.agents,
 		});
 		// And a cancel of a request of the same number in another of its sessions.
 		const otherSession = await post2025(edge, cancelling(asked.body["id"]), {

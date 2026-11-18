@@ -90,7 +90,7 @@ describe("the event socket", () => {
 	it("opens for a client that sends a token as a header, onto the feed it names", async () => {
 		const response = await upgrade(
 			"loopback.v1",
-			{ Authorization: `Bearer ${TOKENS.ada}` },
+			{ Authorization: `Bearer ${TOKENS.ada.inbox}` },
 			undefined,
 			"?feed=own",
 		);
@@ -103,7 +103,7 @@ describe("the event socket", () => {
 	});
 
 	it("asks a header-authenticated socket which feed it follows", async () => {
-		const ada = { Authorization: `Bearer ${TOKENS.ada}` };
+		const ada = { Authorization: `Bearer ${TOKENS.ada.inbox}` };
 		const unnamed = await upgrade("loopback.v1", ada);
 		expect(unnamed.status).toBe(400);
 		expect(await unnamed.json()).toMatchObject({ code: "events.feed_required" });
@@ -122,7 +122,7 @@ describe("the event socket", () => {
 
 	it("refuses a token as a subprotocol, a missing one, and any ticket the core did not issue", async () => {
 		expect((await upgrade("loopback.v1")).status).toBe(401);
-		expect((await upgrade(`loopback.v1, loopback.token.${TOKENS.owner}`)).status).toBe(401);
+		expect((await upgrade(`loopback.v1, loopback.token.${TOKENS.owner.inbox}`)).status).toBe(401);
 		expect((await upgrade("loopback.v1, loopback.ticket.nonsense")).status).toBe(401);
 		expect((await upgrade(`loopback.v1, loopback.ticket.${spaceId}.forged`)).status).toBe(401);
 		expect((await upgrade(`loopback.v1, loopback.ticket.default.${spaceId}.forged`)).status).toBe(
@@ -155,7 +155,7 @@ describe("the event socket", () => {
 describe("what the socket forwards to the core", () => {
 	/** A deployment whose core answers an upgrade with the headers it was sent. */
 	const echoing = deploy({ cores: () => ({ of: () => rpcOf(env.ECHO_CORE) }) });
-	const credentials = { Cookie: "session=secret", Authorization: `Bearer ${TOKENS.owner}` };
+	const credentials = { Cookie: "session=secret", Authorization: `Bearer ${TOKENS.owner.inbox}` };
 
 	it("is the upgrade's own headers, never a cookie or a token", async () => {
 		const pass = await ticket();
