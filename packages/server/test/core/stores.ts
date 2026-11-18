@@ -5,7 +5,10 @@ import type { Me } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
+import { Effect } from "effect";
+import { PAGE_SIZE } from "../../src/core/domain/pages.ts";
 import {
+	type AskClient,
 	type CallEnvelope,
 	personClient,
 	personName,
@@ -39,6 +42,16 @@ export const personClientFor = (
 /** The workspace's store, called as the core Worker calls it. */
 export const spaceClientFor = (space: string, reader: Me = ANYONE) =>
 	spaceClient(() => workspaceStub(space), envelope(reader, { space }));
+
+/**
+ * A store's newest open asks and its most recently closed, a page of each, as an inbox's first
+ * frame lists them.
+ */
+export const listedIn = (client: AskClient) =>
+	Effect.map(
+		Effect.all([client.page("open", null, PAGE_SIZE), client.page("recent", null, PAGE_SIZE)]),
+		([open, recent]) => ({ open: open.items, recent: recent.items }),
+	);
 
 /**
  * A question kept in the workspace's store, as one asked before people had stores of their own:

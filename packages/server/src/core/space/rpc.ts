@@ -1,6 +1,7 @@
 import type { Me } from "@loopbacktools/contract";
 import { Data, Effect, type Exit, Schedule, Schema } from "effect";
 import {
+	AskChanged,
 	AskClosed,
 	AskNotFound,
 	ContentInvalid,
@@ -151,6 +152,7 @@ export const RESTART_REASON = "Newer code called this space: restarting onto it.
 export const SpaceFailure = Schema.Union([
 	AskNotFound,
 	AskClosed,
+	AskChanged,
 	NotYourTurn,
 	NotOpened,
 	ReplyInvalid,

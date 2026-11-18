@@ -127,6 +127,27 @@ union Block {
 model Choice {
 	@minLength(1) @maxLength(80) label: string;
 	description?: string;
+
+	/** An uploadId, for a picture choice. */
+	@added(Revisions.r4) image?: string;
+}
+
+/** One question, with the choices it offers. */
+@added(Revisions.r4)
+model Question {
+	/** The question, as markdown. */
+	@minLength(1) question: string;
+
+	/** A short label, such as "Database". Replies name the question by it. Unique within the ask when given. */
+	@minLength(1) @maxLength(12) header?: string;
+
+	@minItems(2) @maxItems(6) options?: Choice[];
+
+	/** Whether the person may pick more than one choice. */
+	multiSelect?: boolean;
+
+	/** The label of the option you'd pick. Must be one of options. */
+	recommended?: string;
 }
 
 /** One point of a briefing: a line the person sees folded, and what opens beneath it. */
@@ -150,28 +171,28 @@ model BriefingSection {
 // --- what agents send -----------------------------------------------------------------------------
 
 /**
- * A question for the person, with optional choices. They may always answer in their own words. All
- * of it together may be at most 256 KiB.
+ * Questions for the person, answered together. They may always answer in their own words. All of it
+ * together may be at most 256 KiB.
  */
 model QuestionInput {
 	/** The question, as markdown. */
-	@minLength(1) question: string;
+	@removed(Revisions.r4) @minLength(1) question: string;
 
 	/** Between two and six choices, offered as buttons. */
-	@minItems(2) @maxItems(6) options?: Choice[];
+	@removed(Revisions.r4) @minItems(2) @maxItems(6) options?: Choice[];
 
 	/** Whether the person may pick more than one choice. */
-	multiple?: boolean;
+	@removed(Revisions.r4) multiple?: boolean;
 
-	/** Background the person needs to answer, as markdown. */
+	@added(Revisions.r4) @minItems(1) @maxItems(6) questions: Question[];
+
+	/** Background for every question, as markdown. */
 	context?: string;
 
-	/**
-	 * The project you are working in: the name of the folder its repository is checked out in, the
-	 * main checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or
-	 * of the working directory outside one. The person works on many projects at once from one inbox;
-	 * this is how they know who is asking.
-	 */
+	/** What you can't carry on with until they answer. Leave it out when you can. */
+	@added(Revisions.r4) @maxLength(200) blocking?: string;
+
+	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
 	@minLength(1) project: string;
 }
 
@@ -191,12 +212,7 @@ model ReviewInput {
 	/** The id of the review this one revises, after changes were requested. */
 	revises?: string;
 
-	/**
-	 * The project you are working in: the name of the folder its repository is checked out in, the
-	 * main checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or
-	 * of the working directory outside one. The person works on many projects at once from one inbox;
-	 * this is how they know who is asking.
-	 */
+	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
 	@minLength(1) project: string;
 }
 
@@ -215,12 +231,7 @@ model BriefingInput {
 	/** The points, in lists under optional headings. */
 	@minItems(1) sections: BriefingSection[];
 
-	/**
-	 * The project you are working in: the name of the folder its repository is checked out in, the
-	 * main checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or
-	 * of the working directory outside one. The person works on many projects at once from one inbox;
-	 * this is how they know who is asking.
-	 */
+	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
 	@minLength(1) project: string;
 }
 
@@ -294,10 +305,35 @@ model InboxLink {
 
 // --- what people send -----------------------------------------------------------------------------
 
-/** An answer to a question: the choices picked, words of their own, or both. */
+/**
+ * Answers to a question ask, one for each of its questions, given together. Every question needs a
+ * choice or words of their own.
+ */
 model Answered {
 	outcome: "answered";
+
+	/** The version of the ask answered. An answer to an older one is refused with 409 `ask.changed`. */
+	@added(Revisions.r4) @minValue(1) version: int32;
+
+	@removed(Revisions.r4) selected: string[];
+	@removed(Revisions.r4) text?: string;
+
+	/** One answer for each question. */
+	@added(Revisions.r4) @minItems(1) @maxItems(6) answers: QuestionAnswer[];
+
+	/** A word on the answers as a whole. */
+	@added(Revisions.r4) comment?: string;
+}
+
+/** The answer to one question: the choices picked, words of their own, or both. */
+@added(Revisions.r4)
+model QuestionAnswer {
+	/** The question's header, or its number, counting from 1, when it has none. */
+	@minLength(1) question: string;
+
+	/** The labels of the choices picked. */
 	selected: string[];
+
 	text?: string;
 }
 
@@ -359,11 +395,12 @@ union Reply {
 
 // --- asks -----------------------------------------------------------------------------------------
 
-/** A question as it is shown to the person. */
+/** Questions as they are shown to the person, answered together. */
 model QuestionPrompt {
-	question: string;
-	options: Choice[];
-	multiple: boolean;
+	@removed(Revisions.r4) question: string;
+	@removed(Revisions.r4) options: Choice[];
+	@removed(Revisions.r4) multiple: boolean;
+	@added(Revisions.r4) questions: Question[];
 	context?: string;
 }
 
@@ -461,6 +498,15 @@ enum Role {
 model AskCommon {
 	id: string;
 	status: AskStatus;
+
+	/**
+	 * Which version of what the ask shows this is, counting from 1. A reply names the version it
+	 * answers.
+	 */
+	@added(Revisions.r4) version: int32;
+
+	/** What the agent can't carry on with until the person answers, when it said. */
+	@added(Revisions.r4) blocking?: string;
 
 	/** Whether an agent is following this ask right now: waiting on its call, or polling it as a background task. */
 	waiting: boolean;
@@ -773,9 +819,11 @@ interface Asks {
 
 	/**
 	 * Reply to an ask. Refused with 409 when the ask is closed or it is the agent's turn, except that
-	 * a briefing may be dismissed during the agent's turn. Refused with 422 when the reply does not
-	 * fit: `answered` is for questions and needs a choice or text, with choices among those offered
-	 * and only one unless several are allowed; `approved` and `changes_requested` are for reviews;
+	 * a briefing may be dismissed during the agent's turn, and with 409 `ask.changed` when an answer
+	 * names a version of the ask other than its own. Refused with 422 when the reply does not fit:
+	 * `answered` is for questions, and answers each of them once, by its header or number, with a
+	 * choice or text, its choices among those that question offers and only one unless it allows
+	 * several; `approved` and `changes_requested` are for reviews;
 	 * `responded` is for briefings, names each of their points at most once with words or resolved,
 	 * and either resolves every point or leaves the agent a point to answer. A briefing takes no
 	 * `follow_up`. Name the ask's `owner` as `read` does.
@@ -842,7 +890,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Ask the person a question")
-	@doc("Ask the person you are working for a question. Use it whenever you need a decision, a preference or information only they have, instead of guessing, asking in your reply, or using a built-in question prompt: they answer everything from their Loopback inbox. Offer two to six choices when there are clear ones; they can always answer in their own words, ask you something back, or dismiss it. Their reply can take minutes: where your client supports background tasks this returns at once and the reply reaches you when it comes; otherwise it waits.")
+	@doc("Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know: whenever you would otherwise ask in your reply, guess, or use a built-in question prompt. `questions` takes the same shape as Claude Code's AskUserQuestion. Offer options when there are clear ones, and set `recommended` to the one you would pick. Set `blocking` to what is stuck until they answer. They can answer in their own words, ask you something back, or dismiss it. Their answers reach you when they give them.")
 	@operationId("ask_question")
 	@route("/questions")
 	@put

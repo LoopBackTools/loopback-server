@@ -184,6 +184,14 @@ export const reply = (caller: Caller, id: string, owner: string | undefined, giv
 				Effect.succeed(
 					refusal(409, "ask.agent_turn", "The agent owes an answer before you can reply."),
 				),
+			AskChanged: () =>
+				Effect.succeed(
+					refusal(
+						409,
+						"ask.changed",
+						"This ask changed while you were answering. Read it again and answer what it asks now.",
+					),
+				),
 			ReplyInvalid: (error) => Effect.succeed(refusal(422, "reply.invalid", error.reason)),
 		}),
 	);

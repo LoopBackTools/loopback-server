@@ -5,6 +5,8 @@ import {
 	findPoint,
 	foldBriefing,
 	hasWords,
+	type QuestionAsk,
+	questionKey,
 	type Responded,
 } from "@loopbacktools/contract";
 
@@ -43,28 +45,52 @@ export const shorten = (text: string, max: number, head: number, tail: number): 
 const quoted = (text: string): string => `"${shorten(text, 80, 40, 30)}"`;
 
 /**
- * An ask as a header line names it: its kind, its title quoted on one line, and its id. A question's
- * title is the question itself.
+ * An ask's title: a question's is its first question's header, or the question itself when it has
+ * none.
  */
-const named = (ask: Ask): string => {
-	const title = ask.kind === "question" ? ask.prompt.question : ask.prompt.title;
-	return `${ask.kind} ${quoted(title.replace(/\s+/g, " ").trim())} (${ask.id})`;
+const titleOf = (ask: Ask): string => {
+	if (ask.kind !== "question") return ask.prompt.title;
+	const [first] = ask.prompt.questions;
+	return first?.header ?? first?.question ?? "";
 };
+
+/** An ask as a header line names it: its kind, its title quoted on one line, and its id. */
+const named = (ask: Ask): string =>
+	`${ask.kind} ${quoted(titleOf(ask).replace(/\s+/g, " ").trim())} (${ask.id})`;
 
 /** "2", "2 and 3", "1, 2 and 3". */
 const listed = (items: readonly string[]): string =>
 	items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
 /**
- * An answer to a question: the choices picked, then their words. A question is named by its number,
- * as a question with no header is, and an ask holds one question.
+ * The answers to a question ask, one line for each question, in the order the ask asks them: the
+ * question's header, or "Question" and its number when it has none; the choices picked, the one the
+ * agent recommended marked; then their words. Then their comment on the whole, if they made one.
  */
-const answerOf = (reply: Answered): string => {
-	const chose = reply.selected.map((label) => `"${label}"`).join(", ");
-	return [
-		chose === "" ? "Question 1" : `Question 1: ${chose}`,
-		...(hasWords(reply.text) ? [`They wrote: "${reply.text}"`] : []),
-	].join(". ");
+const answersOf = (ask: QuestionAsk, reply: Answered): string[] => {
+	const { questions } = ask.prompt;
+	const keys = questions.map(questionKey);
+	const order = (key: string) => {
+		const index = keys.indexOf(key);
+		return index === -1 ? keys.length : index;
+	};
+	const lines = reply.answers
+		.toSorted((a, b) => order(a.question) - order(b.question))
+		.map((answer) => {
+			const index = keys.indexOf(answer.question);
+			const question = questions[index];
+			const name = question?.header ?? `Question ${index === -1 ? answer.question : index + 1}`;
+			const chose = answer.selected
+				.map((label) =>
+					label === question?.recommended ? `"${label}" (your recommendation)` : `"${label}"`,
+				)
+				.join(", ");
+			return [
+				chose === "" ? name : `${name}: ${chose}`,
+				...(hasWords(answer.text) ? [`They wrote: "${answer.text}"`] : []),
+			].join(". ");
+		});
+	return [...lines, ...(hasWords(reply.comment) ? [`Comment: ${reply.comment}`] : [])];
 };
 
 /**
@@ -114,7 +140,10 @@ export const describeReply = (ask: Ask, seq: number): string => {
 	const { reply } = entry;
 	switch (reply.outcome) {
 		case "answered":
-			return `Answered: ${named(ask)}.\n${answerOf(reply)}`;
+			if (ask.kind !== "question") {
+				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds answers to questions.`);
+			}
+			return [`Answered: ${named(ask)}.`, ...answersOf(ask, reply)].join("\n");
 		case "approved":
 			return [
 				`Approved: ${named(ask)}, round 1.`,

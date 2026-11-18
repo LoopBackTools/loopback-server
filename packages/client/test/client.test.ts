@@ -6,9 +6,12 @@ import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from
 
 const ask: Ask = {
 	kind: "question",
-	prompt: { question: "Tabs or spaces?", options: [{ label: "Tabs" }], multiple: false },
+	prompt: {
+		questions: [{ question: "Tabs or spaces?", options: [{ label: "Tabs" }, { label: "Spaces" }] }],
+	},
 	id: "ask-1",
 	status: "awaiting_human",
+	version: 1,
 	waiting: true,
 	thread: [],
 	createdAt: "2026-01-01T00:00:00.000Z",
@@ -21,13 +24,18 @@ describe("the client", () => {
 			[`POST /api/v1/asks/ask-1/reply`]: () => Response.json({ ...ask, status: "closed" }),
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test/", token: "secret", fetch });
-		const closed = await client.reply("ask-1", { outcome: "answered", selected: ["Tabs"] });
+		const closed = await client.reply("ask-1", {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Tabs"] }],
+		});
 		expect(closed.status).toBe("closed");
 		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/reply");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
 		expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({
 			outcome: "answered",
-			selected: ["Tabs"],
+			version: 1,
+			answers: [{ question: "1", selected: ["Tabs"] }],
 		});
 	});
 
@@ -123,6 +131,7 @@ describe("an ask's owner", () => {
 		prompt: { title: "Logo", content: [{ type: "image", uploadId: "u" }] },
 		id: "a",
 		status: "awaiting_human",
+		version: 1,
 		waiting: false,
 		thread: [],
 		createdAt: "2026-01-01T00:00:00.000Z",

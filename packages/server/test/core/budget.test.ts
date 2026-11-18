@@ -12,8 +12,12 @@ import type { MeteredPerson } from "./worker.ts";
 const OWNER = { id: "owner" };
 
 const colour: QuestionInput = {
-	question: "Which colour should the button be?",
-	options: [{ label: "Red" }, { label: "Blue" }],
+	questions: [
+		{
+			question: "Which colour should the button be?",
+			options: [{ label: "Red" }, { label: "Blue" }],
+		},
+	],
 	project: "budget",
 };
 
@@ -111,7 +115,11 @@ describe("what an ask writes", () => {
 		);
 		const rows = await written(
 			fresh,
-			fresh.space.reply(ask.id, { outcome: "answered", selected: ["Red"] }, OWNER),
+			fresh.space.reply(
+				ask.id,
+				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
+				OWNER,
+			),
 			[/INSERT INTO entries/, /UPDATE asks/],
 		);
 		// The entry and its key, the ask and its place in the inbox.
@@ -264,7 +272,11 @@ describe("an ask's life", () => {
 			await Effect.runPromise(fresh.space.open(mine));
 			await Effect.runPromise(fresh.space.open(mine));
 			await Effect.runPromise(
-				fresh.space.reply(ask.id, { outcome: "answered", selected: ["Red"] }, OWNER),
+				fresh.space.reply(
+					ask.id,
+					{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
+					OWNER,
+				),
 			);
 			const handed = await Effect.runPromise(fresh.space.takeReply(ask.id, 0));
 			await Effect.runPromise(fresh.space.markDelivered(ask.id, handed?.seq ?? 0, "a".repeat(64)));

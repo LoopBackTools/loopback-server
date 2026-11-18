@@ -30,7 +30,10 @@ const earlier = new Date(Date.parse(own ?? "") - 60_000).toISOString();
 const question = (text: string) => ({
 	actor: OWNER,
 	kind: "question" as const,
-	input: { question: text, options: [{ label: "Yes" }, { label: "No" }], project: "versions" },
+	input: {
+		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
+		project: "versions",
+	},
 });
 
 let spaces = 0;

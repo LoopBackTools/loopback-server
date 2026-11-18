@@ -127,6 +127,17 @@ at revision 4 only. Started here:
   that holds them.
 - `packages/contract/test/tools.r4.json` holds the tool list and the server's instructions as
   reviewed. The edge serves exactly it to every caller, refused or not, under a byte budget.
+- `ask_question` takes `questions`, one to six, each with an optional `header`, `options`,
+  `multiSelect` and `recommended` (AskUserQuestion's names), and an optional `blocking`. A choice may
+  show a picture (`image`, an uploadId). `QuestionPrompt` is `{ questions, context? }`.
+- Every ask carries `version`, from 1, and `blocking` when the agent gave it. `Answered` is
+  `{ version, answers, comment? }`, one `QuestionAnswer` (`{ question, selected, text? }`, named by
+  header or number) for every question; an answer to another version is refused with 409
+  `ask.changed`. `questionKey` in the contract names a question as answers do.
+- Questions and answers of revisions 1 to 3 are still read: stored rows, a reply from an older inbox
+  page (by its `Loopback-Revision`), and a call from a Worker on older code. Their one question is
+  `questions[0]`, and an answer is the answer to question `1`, on version 1.
+- `project`'s description on every opening tool is one line.
 
 ### The shared edge
 

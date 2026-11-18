@@ -232,8 +232,9 @@ describe("an inbox, through the client", () => {
 		const hers = await core().askQuestion(
 			{ space: workspace, actor: { id: "ada" }, role: "member" },
 			{
-				question: "Ship the cache today?",
-				options: [{ label: "Yes" }, { label: "No" }],
+				questions: [
+					{ question: "Ship the cache today?", options: [{ label: "Yes" }, { label: "No" }] },
+				],
 				project: "feeds",
 			},
 		);

@@ -19,7 +19,10 @@ const question = (
 ): { actor: typeof OWNER; kind: "question"; input: QuestionInput } => ({
 	actor: OWNER,
 	kind: "question",
-	input: { question: text, options: [{ label: "Yes" }, { label: "No" }], project: "pages" },
+	input: {
+		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
+		project: "pages",
+	},
 });
 
 /** The owner's store in a workspace of its own, where their agents' asks are kept. */
@@ -184,7 +187,7 @@ describe("the inbox's first page", () => {
 						`ask-${String(index).padStart(3, "0")}`,
 						`key-${index}`,
 						closed ? "closed" : "awaiting_human",
-						JSON.stringify({ question: "Which?", options: [{ label: "A" }], multiple: false }),
+						JSON.stringify({ question: "Which?", options: [{ label: "A" }, { label: "B" }], multiple: false }),
 						at,
 						at,
 						closed ? at : null,

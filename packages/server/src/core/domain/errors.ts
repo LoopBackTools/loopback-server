@@ -16,6 +16,15 @@ export class NotYourTurn extends Schema.TaggedError<NotYourTurn>()("NotYourTurn"
 	turn: Schema.Literals(["human", "agent"]),
 }) {}
 
+/**
+ * A reply to a version of the ask other than the one it is at: what it showed changed while the
+ * person answered, so the answer is never applied to what they didn't see.
+ */
+export class AskChanged extends Schema.TaggedError<AskChanged>()("AskChanged", {
+	askId: Schema.String,
+	version: Schema.Number,
+}) {}
+
 /** A reply that does not fit the ask it answers. */
 export class ReplyInvalid extends Schema.TaggedError<ReplyInvalid>()("ReplyInvalid", {
 	reason: Schema.String,

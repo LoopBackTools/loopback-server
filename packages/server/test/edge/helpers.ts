@@ -255,8 +255,7 @@ export const opened = async (test: (ask: Ask) => boolean, caller: Caller = OWNER
 /** A question opened through the core, not waited on, for tests about everything after. */
 export const question = async (text: string) => {
 	const outcome = await core().askQuestion(OWNER, {
-		question: text,
-		options: [{ label: "Yes" }, { label: "No" }],
+		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
 		project: "edge-test",
 	});
 	if (outcome.outcome !== "started") throw new Error(`The question was ${outcome.outcome}.`);

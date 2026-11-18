@@ -22,17 +22,20 @@
 				"name": "Ada"
 			},
 			"prompt": {
-				"question": "Which database should the cache use?",
-				"options": [
+				"questions": [
 					{
-						"label": "KV",
-						"description": "Eventually consistent, cheap reads."
-					},
-					{
-						"label": "D1"
+						"question": "Which database should the cache use?",
+						"options": [
+							{
+								"label": "KV",
+								"description": "Eventually consistent, cheap reads."
+							},
+							{
+								"label": "D1"
+							}
+						]
 					}
 				],
-				"multiple": false,
 				"context": "Reads outnumber writes a hundred to one."
 			},
 			"thread": [
@@ -56,6 +59,7 @@
 			],
 			"createdAt": "2026-10-30T09:00:00.000Z",
 			"updatedAt": "2026-10-30T09:02:00.000Z",
+			"version": 1,
 			"owner": "user_1",
 			"audience": {
 				"workspace": false,
@@ -77,20 +81,24 @@
 				"name": "Ada"
 			},
 			"prompt": {
-				"question": "Ship the cache today?",
-				"options": [
+				"questions": [
 					{
-						"label": "Yes"
-					},
-					{
-						"label": "No"
+						"question": "Ship the cache today?",
+						"options": [
+							{
+								"label": "Yes"
+							},
+							{
+								"label": "No"
+							}
+						]
 					}
-				],
-				"multiple": false
+				]
 			},
 			"thread": [],
 			"createdAt": "2026-10-30T10:00:00.000Z",
 			"updatedAt": "2026-10-30T10:00:00.000Z",
+			"version": 1,
 			"owner": "user_1",
 			"audience": {
 				"workspace": false,
@@ -105,9 +113,11 @@
 			"waiting": false,
 			"project": "loopback",
 			"prompt": {
-				"question": "Keep the old cache?",
-				"options": [],
-				"multiple": false
+				"questions": [
+					{
+						"question": "Keep the old cache?"
+					}
+				]
 			},
 			"thread": [
 				{
@@ -120,7 +130,88 @@
 			],
 			"createdAt": "2026-10-01T09:00:00.000Z",
 			"updatedAt": "2026-10-01T09:01:00.000Z",
-			"closedAt": "2026-10-01T09:01:00.000Z"
+			"closedAt": "2026-10-01T09:01:00.000Z",
+			"version": 1
+		},
+		{
+			"kind": "question",
+			"id": "q81mzdab",
+			"status": "closed",
+			"version": 1,
+			"blocking": "Provisioning the session store",
+			"waiting": false,
+			"project": "loopback",
+			"client": "claude-code",
+			"prompt": {
+				"questions": [
+					{
+						"question": "Which database should sessions live in?",
+						"header": "Database",
+						"options": [
+							{
+								"label": "D1",
+								"description": "SQLite at the edge."
+							},
+							{
+								"label": "Postgres",
+								"image": "u4hx7c2m"
+							}
+						],
+						"recommended": "D1"
+					},
+					{
+						"question": "Which regions should it run in?",
+						"header": "Region",
+						"options": [
+							{
+								"label": "eu-west"
+							},
+							{
+								"label": "us-east"
+							}
+						],
+						"multiSelect": true
+					},
+					{
+						"question": "Anything else before I start?"
+					}
+				],
+				"context": "Sessions are read on every request."
+			},
+			"thread": [
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "answered",
+						"version": 1,
+						"answers": [
+							{
+								"question": "Database",
+								"selected": [
+									"D1"
+								]
+							},
+							{
+								"question": "Region",
+								"selected": [
+									"eu-west"
+								],
+								"text": "keep a US replica"
+							},
+							{
+								"question": "3",
+								"selected": [],
+								"text": "No."
+							}
+						],
+						"comment": "Go ahead once both are set."
+					},
+					"at": "2026-11-18T12:01:00.000Z"
+				}
+			],
+			"createdAt": "2026-11-18T12:00:00.000Z",
+			"updatedAt": "2026-11-18T12:01:00.000Z",
+			"closedAt": "2026-11-18T12:01:00.000Z"
 		}
 	],
 	"Snapshot": [
@@ -138,17 +229,20 @@
 						"name": "Ada"
 					},
 					"prompt": {
-						"question": "Which database should the cache use?",
-						"options": [
+						"questions": [
 							{
-								"label": "KV",
-								"description": "Eventually consistent, cheap reads."
-							},
-							{
-								"label": "D1"
+								"question": "Which database should the cache use?",
+								"options": [
+									{
+										"label": "KV",
+										"description": "Eventually consistent, cheap reads."
+									},
+									{
+										"label": "D1"
+									}
+								]
 							}
 						],
-						"multiple": false,
 						"context": "Reads outnumber writes a hundred to one."
 					},
 					"thread": [
@@ -172,6 +266,7 @@
 					],
 					"createdAt": "2026-10-30T09:00:00.000Z",
 					"updatedAt": "2026-10-30T09:02:00.000Z",
+					"version": 1,
 					"owner": "user_1",
 					"audience": {
 						"workspace": false,
@@ -202,17 +297,20 @@
 						"name": "Ada"
 					},
 					"prompt": {
-						"question": "Which database should the cache use?",
-						"options": [
+						"questions": [
 							{
-								"label": "KV",
-								"description": "Eventually consistent, cheap reads."
-							},
-							{
-								"label": "D1"
+								"question": "Which database should the cache use?",
+								"options": [
+									{
+										"label": "KV",
+										"description": "Eventually consistent, cheap reads."
+									},
+									{
+										"label": "D1"
+									}
+								]
 							}
 						],
-						"multiple": false,
 						"context": "Reads outnumber writes a hundred to one."
 					},
 					"thread": [
@@ -236,6 +334,7 @@
 					],
 					"createdAt": "2026-10-30T09:00:00.000Z",
 					"updatedAt": "2026-10-30T09:02:00.000Z",
+					"version": 1,
 					"owner": "user_1",
 					"audience": {
 						"workspace": false,
@@ -258,12 +357,30 @@
 			"askId": "q81mzdab",
 			"reply": {
 				"outcome": "answered",
-				"selected": [
-					"D1"
+				"version": 1,
+				"answers": [
+					{
+						"question": "Database",
+						"selected": [
+							"D1"
+						]
+					},
+					{
+						"question": "Region",
+						"selected": [
+							"eu-west"
+						],
+						"text": "keep a US replica"
+					},
+					{
+						"question": "3",
+						"selected": [],
+						"text": "No."
+					}
 				],
-				"text": "Keep it simple."
+				"comment": "Go ahead once both are set."
 			},
-			"message": "Answered: question \"Which database should sessions live in?\" (q81mzdab).\nQuestion 1: \"D1\". They wrote: \"Keep it simple.\""
+			"message": "Answered: question \"Database\" (q81mzdab).\nDatabase: \"D1\" (your recommendation)\nRegion: \"eu-west\". They wrote: \"keep a US replica\"\nQuestion 3. They wrote: \"No.\"\nComment: Go ahead once both are set."
 		},
 		{
 			"askId": "k3f9q2ab",

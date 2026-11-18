@@ -26,6 +26,7 @@ import { Clock, Effect, Option } from "effect";
 import {
 	type AskRecord,
 	briefingPrompt,
+	choiceImages,
 	type EntryRecord,
 	checkReply,
 	checkSize,
@@ -265,10 +266,10 @@ export const followsJob: AlarmJob<AskStore | Host> = {
 	}),
 };
 
-/** Every image the blocks show must be an upload this space holds. */
-const checkImages = Effect.fnUntraced(function* (blocks: readonly Block[]) {
+/** Every image an ask shows, in its blocks or as a picture choice, must be an upload this space holds. */
+const checkUploads = Effect.fnUntraced(function* (uploadIds: readonly string[]) {
 	const uploads = yield* UploadStore;
-	for (const uploadId of imagesIn(blocks)) {
+	for (const uploadId of uploadIds) {
 		const upload = yield* uploads.find(uploadId);
 		if (Option.isNone(upload) || upload.value.status !== "stored") {
 			return yield* new ContentInvalid({
@@ -277,6 +278,9 @@ const checkImages = Effect.fnUntraced(function* (blocks: readonly Block[]) {
 		}
 	}
 });
+
+/** Every image the blocks show must be an upload this space holds. */
+const checkImages = (blocks: readonly Block[]) => checkUploads(imagesIn(blocks));
 
 /** Everything a set of briefing points shows. */
 const blocksOf = (points: readonly BriefingPoint[]): Block[] =>
@@ -348,6 +352,8 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			id,
 			key,
 			status: "awaiting_human",
+			version: 1,
+			blocking: (request.kind === "question" ? request.input.blocking : undefined) ?? null,
 			project: request.input.project ?? null,
 			client: request.client ?? null,
 			raisedBy: request.actor,
@@ -362,7 +368,8 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 	let draft: (id: string) => AskRecord;
 	switch (request.kind) {
 		case "question": {
-			const prompt = questionPrompt(request.input);
+			const prompt = yield* questionPrompt(request.input);
+			yield* checkUploads(choiceImages(prompt.questions));
 			draft = (id) => ({ ...head(id), kind: "question", prompt });
 			break;
 		}

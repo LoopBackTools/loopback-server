@@ -7,6 +7,7 @@ import type {
 	ReviewAsk,
 } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
+import frozen from "../../../contract/revisions/4.examples.json" with { type: "json" };
 import { describeReply, noReplyYet, shorten } from "../../src/core/replies.ts";
 
 /**
@@ -18,6 +19,7 @@ const AT = "2026-11-18T09:00:00.000Z";
 
 const common = {
 	status: "closed",
+	version: 1,
 	waiting: false,
 	project: "loopback",
 	createdAt: AT,
@@ -29,7 +31,7 @@ const human = (reply: Reply): Entry => ({ author: "human", reply, at: AT });
 const question = (thread: readonly Entry[], text = "Q"): QuestionAsk => ({
 	kind: "question",
 	id: "q81mzdab",
-	prompt: { question: text, options: [{ label: "D1" }, { label: "SQLite" }], multiple: false },
+	prompt: { questions: [{ question: text, options: [{ label: "D1" }, { label: "SQLite" }] }] },
 	thread: [...thread],
 	...common,
 });
@@ -96,7 +98,11 @@ describe("shorten", () => {
 describe("describeReply", () => {
 	it("says a question was answered, with the choice and their words", () => {
 		const ask = question([
-			human({ outcome: "answered", selected: ["D1"], text: "Keep it simple" }),
+			human({
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["D1"], text: "Keep it simple" }],
+			}),
 		]);
 		expect(last(ask)).toBe(
 			'Answered: question "Q" (q81mzdab).\nQuestion 1: "D1". They wrote: "Keep it simple"',
@@ -104,7 +110,13 @@ describe("describeReply", () => {
 	});
 
 	it("says a question was answered in their own words alone", () => {
-		const ask = question([human({ outcome: "answered", selected: [], text: "Neither" })]);
+		const ask = question([
+			human({
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "Neither" }],
+			}),
+		]);
 		expect(last(ask)).toBe('Answered: question "Q" (q81mzdab).\nQuestion 1. They wrote: "Neither"');
 	});
 
@@ -198,12 +210,68 @@ describe("describeReply", () => {
 		const later = question([
 			asked,
 			{ author: "agent", answer: "Because.", at: AT },
-			human({ outcome: "answered", selected: ["SQLite"] }),
+			human({
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["SQLite"] }],
+			}),
 		]);
 		expect(describeReply(later, 1)).toBe(then);
 		expect(describeReply(later, 3)).toBe(
 			'Answered: question "Q" (q81mzdab).\nQuestion 1: "SQLite"',
 		);
+	});
+
+	it("names an ask of several questions by its first question's header, and each answer by its question's", () => {
+		const ask: QuestionAsk = {
+			...question([
+				human({
+					outcome: "answered",
+					version: 1,
+					answers: [
+						{ question: "3", selected: [], text: "None" },
+						{ question: "Region", selected: ["eu-west", "us-east"] },
+						{ question: "Database", selected: ["SQLite"], text: "Smaller" },
+					],
+					comment: "Thanks.",
+				}),
+			]),
+			prompt: {
+				questions: [
+					{
+						question: "Which database?",
+						header: "Database",
+						options: [{ label: "Postgres" }, { label: "SQLite" }],
+						recommended: "Postgres",
+					},
+					{
+						question: "Which regions?",
+						header: "Region",
+						options: [{ label: "eu-west" }, { label: "us-east" }],
+						multiSelect: true,
+						recommended: "us-east",
+					},
+					{ question: "Anything else?" },
+				],
+			},
+		};
+		expect(last(ask)).toBe(
+			[
+				'Answered: question "Database" (q81mzdab).',
+				'Database: "SQLite". They wrote: "Smaller"',
+				'Region: "eu-west", "us-east" (your recommendation)',
+				'Question 3. They wrote: "None"',
+				"Comment: Thanks.",
+			].join("\n"),
+		);
+	});
+
+	it("says of the frozen revision 4 answer what its example says", () => {
+		const [reply] = frozen.AgentReply;
+		// The ask it answers, among the examples of every kind of ask.
+		const ask = (frozen.Ask as unknown as QuestionAsk[]).find((each) => each.id === reply?.askId);
+		if (ask === undefined || reply === undefined) throw new Error("No frozen example.");
+		expect(describeReply(ask, 1)).toBe(reply.message);
 	});
 
 	it("names an ask by its title on one line, shortened as a quote is", () => {

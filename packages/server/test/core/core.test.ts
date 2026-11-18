@@ -10,8 +10,12 @@ import { callerFor } from "./caller.ts";
 const callerIn = (space: string) => callerFor("owner", space);
 
 const colour: QuestionInput = {
-	question: "Which colour should the button be?",
-	options: [{ label: "Red" }, { label: "Blue" }],
+	questions: [
+		{
+			question: "Which colour should the button be?",
+			options: [{ label: "Red" }, { label: "Blue" }],
+		},
+	],
 	project: "loopback",
 };
 
@@ -76,7 +80,11 @@ describe("the core, through its binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
 		if (opened.outcome !== "started") throw new Error(opened.outcome);
-		const reply: Reply = { outcome: "answered", selected: ["Red"] };
+		const reply: Reply = {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		};
 		const own = { id: opened.askId, owner: "owner", reply };
 		expect((await core().Asks_reply(caller, own)).status).toBe(200);
 		expect(await core().Asks_reply(caller, own)).toMatchObject({
@@ -107,7 +115,7 @@ describe("the core, through its binding", () => {
 		await core().Asks_reply(caller, {
 			id: askId,
 			owner: "owner",
-			reply: { outcome: "answered", selected: ["Red"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 		});
 		const outcome = await waiting;
 		expect(outcome).toMatchObject({ outcome: "replied", askId });

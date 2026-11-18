@@ -111,13 +111,20 @@ describe("a tool's result for a reply", () => {
 		const question = `Short text for a reply ${crypto.randomUUID()}?`;
 		const call = callTool(
 			"ask_question",
-			{ question, options: [{ label: "Yes" }, { label: "No" }], project: "edge-test" },
+			{
+				questions: [{ question, options: [{ label: "Yes" }, { label: "No" }] }],
+				project: "edge-test",
+			},
 			{ declare: false },
 		);
 		const ask = await opened(
-			(open) => open.kind === "question" && open.prompt.question === question,
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 		);
-		await reply(ask.id, { outcome: "answered", selected: ["Yes"] });
+		await reply(ask.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Yes"] }],
+		});
 		const answer = await call;
 		expect(answer.error).toBeUndefined();
 		const content = answer.result?.["content"] as readonly { type: string; text: string }[];

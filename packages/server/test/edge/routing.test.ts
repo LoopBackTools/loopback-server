@@ -84,7 +84,7 @@ describe("a call reaches its workspace's core", () => {
 
 	it("for an agent's operations, the caller's workspace", async () => {
 		const response = await api("/agent/questions", {
-			...json({ question: "Routed to acme?", project: "edge-test" }, "PUT"),
+			...json({ questions: [{ question: "Routed to acme?" }], project: "edge-test" }, "PUT"),
 			edge,
 		});
 		expect(response.status).toBe(200);

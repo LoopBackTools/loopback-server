@@ -32,6 +32,7 @@ export {
 	MAX_POINT_DEPTH,
 	MAX_TOP_POINTS,
 	numberBriefing,
+	questionKey,
 	respondedProblem,
 	UNSHARED,
 } from "@loopbacktools/contract";

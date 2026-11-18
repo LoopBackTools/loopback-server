@@ -175,21 +175,24 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			{
 				name: "ask_question",
 				arguments: {
-					question,
-					options: [{ label: "D1" }, { label: "Durable Object SQLite" }],
+					questions: [{ question, options: [{ label: "D1" }, { label: "Durable Object SQLite" }] }],
 					project: "edge-test",
 				},
 			},
 			{ onprogress: (update) => progress.push(update.progress) },
 		);
 		const ask = await opened(
-			(open) => open.kind === "question" && open.prompt.question === question,
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 		);
 		expect(ask.project).toBe("edge-test");
 		// Only the 2026-07-28 envelope names the client on every request.
 		expect(ask.client).toBe(mode === "auto" ? "loopback-test 1.0.0" : undefined);
 		await pause(500);
-		await reply(ask.id, { outcome: "answered", selected: ["D1"], text: "Keep it simple" });
+		await reply(ask.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["D1"], text: "Keep it simple" }],
+		});
 		const result = await call;
 		expect(result.isError).toBeFalsy();
 		expect(toldIn(result)).toBe(
@@ -242,9 +245,31 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const client = await connectHere();
 		const result = await client.callTool({
 			name: "ask_question",
-			arguments: { question: "Who am I?" },
+			arguments: { questions: [{ question: "Who am I?" }] },
 		});
 		expect(result.isError).toBe(true);
+		await client.close();
+	});
+
+	it("refuses a seventh question, as the tool's input schema says, and opens nothing", async () => {
+		const client = await connectHere();
+		const marker = `Seventh (${mode}) ${crypto.randomUUID()}`;
+		const result = await client.callTool({
+			name: "ask_question",
+			arguments: {
+				questions: Array.from({ length: 7 }, (_, index) => ({ question: `${marker} ${index}?` })),
+				project: "edge-test",
+			},
+		});
+		expect(result.isError).toBe(true);
+		const snapshot = await core().Snapshots_read(OWNER, {});
+		expect(
+			snapshot.body.open.filter(
+				(ask) =>
+					ask.kind === "question" &&
+					ask.prompt.questions.some((asked) => asked.question.startsWith(marker)),
+			),
+		).toEqual([]);
 		await client.close();
 	});
 
@@ -320,11 +345,11 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const stop = new AbortController();
 		const question = `Abandon me (${mode})?`;
 		const call = client.callTool(
-			{ name: "ask_question", arguments: { question, project: "edge-test" } },
+			{ name: "ask_question", arguments: { questions: [{ question }], project: "edge-test" } },
 			{ signal: stop.signal },
 		);
 		const ask = await opened(
-			(open) => open.kind === "question" && open.prompt.question === question,
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 		);
 		stop.abort();
 		await expect(call).rejects.toThrow();
@@ -342,19 +367,24 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 
 	it("ends a wait at its budget with a result that says to call again, and the call rejoins", async () => {
 		const client = await connectHere({ edge: spending({ waitMs: 500 }) });
-		const input = { question: `Within budget (${mode})?`, project: "edge-test" };
+		const asked = `Within budget (${mode})?`;
+		const input = { questions: [{ question: asked }], project: "edge-test" };
 		const first = await client.callTool({ name: "ask_question", arguments: input });
 		expect(first.isError ?? false).toBe(false);
 		const { id: askId } = await opened(
-			(open) => open.kind === "question" && open.prompt.question === input.question,
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === asked,
 		);
 		expect(toldIn(first)).toBe(
-			`No reply yet: question "${input.question}" (${askId}).\nNext: ask_question again with the same arguments, to keep waiting. It rejoins this ask.`,
+			`No reply yet: question "${asked}" (${askId}).\nNext: ask_question again with the same arguments, to keep waiting. It rejoins this ask.`,
 		);
-		await reply(askId, { outcome: "answered", selected: [], text: "Yes" });
+		await reply(askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Yes" }],
+		});
 		const again = await client.callTool({ name: "ask_question", arguments: input });
 		expect(toldIn(again)).toBe(
-			`Answered: question "${input.question}" (${askId}).\nQuestion 1. They wrote: "Yes"`,
+			`Answered: question "${asked}" (${askId}).\nQuestion 1. They wrote: "Yes"`,
 		);
 		await client.close();
 	});
@@ -365,7 +395,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 		const result = await client.callTool({
 			name: "ask_question",
-			arguments: { question: "Break?", project: "edge-test" },
+			arguments: { questions: [{ question: "Break?" }], project: "edge-test" },
 		});
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toMatch(/^Something went wrong in Loopback\. Incident \S+\.$/);
@@ -383,7 +413,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		expect(inbox.structuredContent).toEqual({ url: `${ORIGIN}/w/default` });
 		const asked = await client.callTool({
 			name: "ask_question",
-			arguments: { question: `Behind (${mode})?`, project: "edge-test" },
+			arguments: { questions: [{ question: `Behind (${mode})?` }], project: "edge-test" },
 		});
 		expect(asked.isError).toBe(true);
 		expect(textOf(asked)).toBe(CORE_BEHIND);
@@ -398,7 +428,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			const client = await connectHere({ edge: breaking(error) });
 			const result = await client.callTool({
 				name: "ask_question",
-				arguments: { question: "Configured?", project: "edge-test" },
+				arguments: { questions: [{ question: "Configured?" }], project: "edge-test" },
 			});
 			expect(result.isError, error.name).toBe(true);
 			expect(textOf(result), error.name).toBe(error.message);
@@ -414,16 +444,24 @@ describe("a blocking call", () => {
 		const client = await connect({ token: TOKENS.ada });
 		const question = "Past the client's timeout?";
 		const call = client.callTool(
-			{ name: "ask_question", arguments: { question, project: "edge-test" } },
+			{ name: "ask_question", arguments: { questions: [{ question }], project: "edge-test" } },
 			{ timeout: 2_000, resetTimeoutOnProgress: true, onprogress: () => {} },
 		);
 		// Ada's agent asks, so the ask is in Ada's own inbox, and she replies.
 		const ask = await opened(
-			(open) => open.kind === "question" && open.prompt.question === question,
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 			{ space: "default", actor: { id: "ada", name: "ada" }, role: "owner" },
 		);
 		await pause(3_500);
-		await reply(ask.id, { outcome: "answered", selected: [], text: "Still here." }, TOKENS.ada);
+		await reply(
+			ask.id,
+			{
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "Still here." }],
+			},
+			TOKENS.ada,
+		);
 		const result = await call;
 		expect(result.isError).toBeFalsy();
 		expect(toldIn(result)).toBe(
@@ -453,7 +491,10 @@ describe("a blocking call", () => {
 		const started = Date.now();
 		const result = await client.callTool({
 			name: "ask_question",
-			arguments: { question: "Before the token runs out, over MCP?", project: "edge-test" },
+			arguments: {
+				questions: [{ question: "Before the token runs out, over MCP?" }],
+				project: "edge-test",
+			},
 		});
 		expect(Date.now() - started).toBeLessThan(1_000);
 		expect(result.isError ?? false).toBe(false);
@@ -540,7 +581,11 @@ describe("the tools' schemas, as the server is handed them", () => {
 					expect(standIn["~standard"].jsonSchema.output({ target: "draft-2020-12" })).not.toBe(
 						standIn["~standard"].jsonSchema.input({ target: "draft-2020-12" }),
 					);
-					for (const value of [{}, { unexpected: 1 }, { question: "Valid?", project: "p" }]) {
+					for (const value of [
+						{},
+						{ unexpected: 1 },
+						{ questions: [{ question: "Valid?" }], project: "p" },
+					]) {
 						expect(await standIn["~standard"].validate(value)).toEqual(
 							await original["~standard"].validate(value),
 						);

@@ -8,9 +8,13 @@ import {
 	type BriefingPrompt,
 	type Entry,
 	foldBriefing,
+	hasWords,
 	MAX_TOP_POINTS,
 	numberBriefing,
+	type Question,
+	type QuestionAnswer,
 	type QuestionInput,
+	questionKey,
 	type QuestionPrompt,
 	type Reply,
 	respondedProblem,
@@ -18,7 +22,7 @@ import {
 	type ReviewPrompt,
 } from "@loopbacktools/contract";
 import { Effect } from "effect";
-import { AskClosed, ContentInvalid, NotYourTurn, ReplyInvalid } from "./errors.ts";
+import { AskChanged, AskClosed, ContentInvalid, NotYourTurn, ReplyInvalid } from "./errors.ts";
 
 /** An ask as the space stores it: everything but its thread and whether an agent is waiting. */
 export type AskRecord = AskHead &
@@ -33,6 +37,13 @@ interface AskHead {
 	/** What a retried call is recognised by. See `fingerprint`. */
 	readonly key: string;
 	readonly status: AskStatus;
+	/**
+	 * Which version of what the ask shows it is at, counting from 1. A reply names the version it
+	 * answers, and one naming another is refused.
+	 */
+	readonly version: number;
+	/** What the agent can't carry on with until the person answers, when it said. */
+	readonly blocking: string | null;
 	readonly project: string | null;
 	readonly client: string | null;
 	/** Whose agent asked, when the deployment's gate knows. */
@@ -95,12 +106,55 @@ export const checkSize = (
 			);
 };
 
-export const questionPrompt = (input: QuestionInput): QuestionPrompt => ({
-	question: input.question,
-	options: input.options ?? [],
-	multiple: input.multiple ?? false,
-	...(input.context === undefined ? {} : { context: input.context }),
-});
+/**
+ * Why the questions can't be asked together, if they can't: two questions named alike, or a
+ * recommendation that isn't among its question's options. The contract holds the rest: how many
+ * questions, how many options, and how long a header may be.
+ */
+const questionsProblem = (questions: readonly Question[]): string | undefined => {
+	const keys = questions.map(questionKey);
+	for (const [index, question] of questions.entries()) {
+		const number = index + 1;
+		const named = keys.indexOf(keys[index] ?? "");
+		if (named !== index) {
+			const other = questions[named];
+			return other?.header === undefined
+				? `Question ${number}'s header "${question.header}" is how question ${named + 1}, which has none, is named. Give it another.`
+				: question.header === undefined
+					? `Question ${named + 1}'s header "${other.header}" is how question ${number}, which has none, is named. Give it another.`
+					: `Questions ${named + 1} and ${number} share the header "${question.header}". Give each its own.`;
+		}
+		const { recommended } = question;
+		if (
+			recommended !== undefined &&
+			!(question.options ?? []).some((option) => option.label === recommended)
+		) {
+			return `Question ${number} recommends "${recommended}", which is not one of its options.`;
+		}
+	}
+	return undefined;
+};
+
+/** Questions as they open, refused when two are named alike or a recommendation names no option. */
+export const questionPrompt = (
+	input: QuestionInput,
+): Effect.Effect<QuestionPrompt, ContentInvalid> => {
+	const problem = questionsProblem(input.questions);
+	return problem === undefined
+		? Effect.succeed({
+				questions: input.questions,
+				...(input.context === undefined ? {} : { context: input.context }),
+			})
+		: Effect.fail(new ContentInvalid({ reason: problem }));
+};
+
+/** The pictures a question ask's choices show. */
+export const choiceImages = (questions: readonly Question[]): string[] =>
+	questions.flatMap((question) =>
+		(question.options ?? []).flatMap((option) =>
+			option.image === undefined ? [] : [option.image],
+		),
+	);
 
 export const reviewPrompt = (input: ReviewInput): ReviewPrompt => ({
 	title: input.title,
@@ -139,6 +193,8 @@ export const toAsk = (
 	const common = {
 		id: record.id,
 		status: record.status,
+		version: record.version,
+		...(record.blocking === null ? {} : { blocking: record.blocking }),
 		waiting,
 		thread: thread.map((row) => row.entry),
 		createdAt: record.createdAt,
@@ -181,16 +237,56 @@ export const statusAfter = (
 };
 
 /**
+ * Why answers don't fit the questions they answer, if they don't: every question is answered once,
+ * by its key, with a choice or some text, its choices among those it offers, and only one unless it
+ * takes several. Questions are named to the person by their number, as the inbox shows them.
+ */
+const answersProblem = (
+	questions: readonly Question[],
+	answers: readonly QuestionAnswer[],
+): string | undefined => {
+	const keys = questions.map(questionKey);
+	const given = new Map<number, QuestionAnswer>();
+	for (const answer of answers) {
+		const index = keys.indexOf(answer.question);
+		if (index === -1) return `This ask has no question "${answer.question}".`;
+		if (given.has(index)) return `Question ${index + 1} is answered more than once.`;
+		given.set(index, answer);
+	}
+	for (const [index, question] of questions.entries()) {
+		const number = index + 1;
+		const answer = given.get(index);
+		const selected = answer?.selected ?? [];
+		if (selected.length === 0 && !hasWords(answer?.text)) {
+			return `Question ${number} needs a choice or some text.`;
+		}
+		const offered = new Set((question.options ?? []).map((option) => option.label));
+		const unknown = selected.filter((label) => !offered.has(label));
+		if (unknown.length > 0) {
+			return `Not among question ${number}'s choices: ${unknown.map((l) => `"${l}"`).join(", ")}.`;
+		}
+		if (new Set(selected).size !== selected.length) {
+			return `Question ${number} has a choice selected more than once.`;
+		}
+		if (question.multiSelect !== true && selected.length > 1) {
+			return `Question ${number} takes one choice.`;
+		}
+	}
+	return undefined;
+};
+
+/**
  * Whether a person may make this reply now. The rules the contract cannot state as a schema:
- * whose turn it is, which outcomes fit which kind, that an answer's choices are among those
- * offered, and that replies on a briefing fit its points. A briefing may be dismissed even while
- * the agent owes an answer, so one whose agent has gone never stays open for good.
+ * whose turn it is, which outcomes fit which kind, that an answer is to the version the ask is at
+ * and fits every question, and that replies on a briefing fit its points. A briefing may be
+ * dismissed even while the agent owes an answer, so one whose agent has gone never stays open for
+ * good.
  */
 export const checkReply = (
 	record: AskRecord,
 	thread: readonly Entry[],
 	reply: Reply,
-): Effect.Effect<void, AskClosed | NotYourTurn | ReplyInvalid> => {
+): Effect.Effect<void, AskClosed | NotYourTurn | AskChanged | ReplyInvalid> => {
 	if (record.status === "closed") return Effect.fail(new AskClosed({ askId: record.id }));
 	if (
 		record.status === "awaiting_agent" &&
@@ -222,23 +318,11 @@ export const checkReply = (
 			if (record.kind !== "question") {
 				return invalid(`"answered" is a reply to a question, and this ask is a ${record.kind}.`);
 			}
-			const offered = new Set(record.prompt.options.map((option) => option.label));
-			const unknown = reply.selected.filter((label) => !offered.has(label));
-			if (unknown.length > 0) {
-				return invalid(
-					`Not among the choices offered: ${unknown.map((l) => `"${l}"`).join(", ")}.`,
-				);
+			if (reply.version !== record.version) {
+				return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
 			}
-			if (new Set(reply.selected).size !== reply.selected.length) {
-				return invalid("A choice is selected more than once.");
-			}
-			if (!record.prompt.multiple && reply.selected.length > 1) {
-				return invalid("This question takes one choice.");
-			}
-			if (reply.selected.length === 0 && (reply.text ?? "").trim() === "") {
-				return invalid("An answer needs a choice or some text.");
-			}
-			return Effect.void;
+			const problem = answersProblem(record.prompt.questions, reply.answers);
+			return problem === undefined ? Effect.void : invalid(problem);
 		}
 	}
 };

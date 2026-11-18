@@ -36,14 +36,19 @@ try {
 
 Replies are one of:
 
-| `outcome`           | Fields                                  | For                           |
-| ------------------- | --------------------------------------- | ----------------------------- |
-| `answered`          | `selected: string[]`, `text?`           | questions                     |
-| `approved`          | `note?`                                 | reviews                       |
-| `changes_requested` | `feedback`                              | reviews                       |
-| `follow_up`         | `question` — keeps the ask open         | questions, reviews            |
-| `responded`         | `points: { point, text?, resolved? }[]` | briefings                     |
-| `dismissed`         |                                         | questions, reviews, briefings |
+| `outcome`           | Fields                                                            | For                           |
+| ------------------- | ----------------------------------------------------------------- | ----------------------------- |
+| `answered`          | `version`, `answers: { question, selected, text? }[]`, `comment?` | questions                     |
+| `approved`          | `note?`                                                           | reviews                       |
+| `changes_requested` | `feedback`                                                        | reviews                       |
+| `follow_up`         | `question` — keeps the ask open                                   | questions, reviews            |
+| `responded`         | `points: { point, text?, resolved? }[]`                           | briefings                     |
+| `dismissed`         |                                                                   | questions, reviews, briefings |
+
+A question ask holds one to six questions (`ask.prompt.questions`), answered together: one answer
+for each, naming it by `questionKey(question, index)`, its header or its number from 1, with a
+choice or some text. `version` is the ask's own; an answer to another version is refused with 409
+`ask.changed`, and the ask should be read again.
 
 A briefing's points, and where each stands, are folded from its prompt and thread by
 `foldBriefing(ask.prompt, ask.thread)`: the tree an inbox renders, the points that need the person,
@@ -69,7 +74,7 @@ import { useSyncExternalStore } from "react";
 const titleOf = (ask: Ask) => {
 	switch (ask.kind) {
 		case "question":
-			return ask.prompt.question;
+			return ask.prompt.questions[0]?.header ?? ask.prompt.questions[0]?.question;
 		case "review":
 		case "briefing":
 			return ask.prompt.title;

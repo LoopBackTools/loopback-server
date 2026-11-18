@@ -1,4 +1,4 @@
-import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
+import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER, upgradeReply } from "@loopbacktools/contract";
 import { openApiDocument } from "@loopbacktools/contract/document";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Result } from "effect";
@@ -42,6 +42,30 @@ const DOCUMENT = JSON.stringify({
 	...openApiDocument,
 	info: { ...openApiDocument.info, version: VERSION },
 });
+
+/** Where a person replies to an ask: the one request a page on an older revision writes in an older shape. */
+const REPLY_PATH = /^\/api\/v1\/asks\/[^/]+\/reply$/;
+
+/**
+ * A reply a page on an older revision of the contract wrote, upgraded to this one in place, before
+ * the route reads it: an answer to the one question an ask held then becomes the answer to question
+ * 1. A body that isn't JSON, or that needs nothing, goes on as it came, for the route to judge.
+ */
+const upgradeReplyBody = async (c: Context<AppEnv>, revision: number) => {
+	if (c.req.method !== "POST" || !REPLY_PATH.test(c.req.path) || c.req.raw.body === null) return;
+	const text = await c.req.raw.text();
+	let body = text;
+	try {
+		const written: unknown = JSON.parse(text);
+		const upgraded = upgradeReply(written, revision);
+		if (upgraded !== written) body = JSON.stringify(upgraded);
+	} catch {
+		// Not JSON: the route refuses it as it would any other.
+	}
+	const headers = new Headers(c.req.raw.headers);
+	headers.delete("Content-Length");
+	c.req.raw = new Request(c.req.raw, { method: "POST", body, headers });
+};
 
 /** Where the MCP endpoint's protected resource metadata is (RFC 9728): the well-known path, then its path. */
 const RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource";
@@ -227,8 +251,12 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	app.use("/api/v1/*", cors);
 	// A client writing a later revision of the contract than this code reads is from newer code, as a
 	// page loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
+	// One writing an earlier revision is from older code, as a page loaded before a deploy is: what it
+	// writes is upgraded to this revision before anything reads it. One that names no revision is
+	// taken to write this one.
 	app.use(async (c, next) => {
-		if (Number(c.req.header(REVISION_HEADER)) > REVISION) {
+		const revision = Number(c.req.header(REVISION_HEADER));
+		if (revision > REVISION) {
 			return c.json(
 				problem(
 					RELOAD_CODE,
@@ -237,6 +265,7 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 				409,
 			);
 		}
+		if (Number.isInteger(revision) && revision < REVISION) await upgradeReplyBody(c, revision);
 		await next();
 		return undefined;
 	});

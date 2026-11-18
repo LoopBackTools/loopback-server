@@ -90,7 +90,13 @@ describe("who may do what with an ask", () => {
 	it("needs the right permission for each reply", () => {
 		const sharee = { see: true, askBack: true, decide: false, dismiss: false, share: false };
 		expect(allows(sharee, { outcome: "follow_up", question: "Why?" })).toBe(true);
-		expect(allows(sharee, { outcome: "answered", selected: ["Red"] })).toBe(false);
+		expect(
+			allows(sharee, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["Red"] }],
+			}),
+		).toBe(false);
 		expect(allows(sharee, { outcome: "dismissed" })).toBe(false);
 		expect(allows(sharee, { outcome: "responded", points: [{ point: "1", resolved: true }] })).toBe(
 			false,

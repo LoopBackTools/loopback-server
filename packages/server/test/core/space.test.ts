@@ -36,8 +36,12 @@ const listed = (space: ReturnType<typeof fresh>["space"]) =>
 	);
 
 const colour: QuestionInput = {
-	question: "Which colour should the button be?",
-	options: [{ label: "Red" }, { label: "Blue" }],
+	questions: [
+		{
+			question: "Which colour should the button be?",
+			options: [{ label: "Red" }, { label: "Blue" }],
+		},
+	],
 	project: "loopback",
 };
 
@@ -133,7 +137,11 @@ describe("waiting", () => {
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			yield* space.reply(ask.id, { outcome: "answered", selected: ["Red"] }, OWNER);
+			yield* space.reply(
+				ask.id,
+				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
+				OWNER,
+			);
 			const waiter = yield* Effect.promise(() => waitOn(stub, ask.id));
 			expect(yield* Effect.promise(() => waiter.until(1))).toEqual(["reply"]);
 			waiter.socket.close();
@@ -183,7 +191,11 @@ describe("waiting", () => {
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			yield* space.reply(ask.id, { outcome: "answered", selected: ["Red"] }, OWNER);
+			yield* space.reply(
+				ask.id,
+				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
+				OWNER,
+			);
 			yield* space.markDelivered(ask.id, 1);
 			const waiter = yield* Effect.promise(() => waitOn(stub, ask.id, 0));
 			expect(yield* Effect.promise(() => waiter.until(1))).toEqual(["reply"]);
@@ -197,7 +209,11 @@ describe("waiting", () => {
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
 			const first = yield* Effect.promise(() => waitOn(stub, ask.id));
 			const second = yield* Effect.promise(() => waitOn(stub, ask.id));
-			yield* space.reply(ask.id, { outcome: "answered", selected: ["Blue"] }, OWNER);
+			yield* space.reply(
+				ask.id,
+				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Blue"] }] },
+				OWNER,
+			);
 			expect(yield* Effect.promise(() => first.until(1))).toEqual(["reply"]);
 			expect(yield* Effect.promise(() => second.until(1))).toEqual(["reply"]);
 			first.socket.close();
@@ -270,7 +286,8 @@ describe("asks", () => {
 				project: "loopback",
 				client: "test 1.0",
 				thread: [],
-				prompt: { question: colour.question, multiple: false },
+				version: 1,
+				prompt: { questions: colour.questions },
 			});
 			const snapshot = yield* listed(space);
 			expect(snapshot.open.map((open) => open.id)).toEqual([ask.id]);
@@ -282,13 +299,21 @@ describe("asks", () => {
 		Effect.gen(function* () {
 			const { space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			const closed = yield* space.reply(ask.id, { outcome: "answered", selected: ["Blue"] }, OWNER);
+			const closed = yield* space.reply(
+				ask.id,
+				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Blue"] }] },
+				OWNER,
+			);
 			expect(closed.status).toBe("closed");
 			expect(closed.closedAt).toBeDefined();
 			const handed = yield* space.takeReply(ask.id, 0);
 			expect(handed).toEqual({
 				askId: ask.id,
-				reply: { outcome: "answered", selected: ["Blue"] },
+				reply: {
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "1", selected: ["Blue"] }],
+				},
 				seq: 1,
 			});
 			// A wait cut off before the agent took the reply hands it over again.
@@ -311,7 +336,7 @@ describe("asks", () => {
 					yield* space.open({
 						actor: OWNER,
 						kind: "question",
-						input: { question: `Question ${n}?`, project: "loopback" },
+						input: { questions: [{ question: `Question ${n}?` }], project: "loopback" },
 					});
 				}
 				const first = yield* space.page("open", null, 50);
@@ -385,26 +410,42 @@ describe("asks", () => {
 			const review = yield* space.open({ actor: OWNER, kind: "review", input: copy });
 			const refused = (askId: string, reply: Parameters<typeof space.reply>[1]) =>
 				Effect.map(Effect.exit(space.reply(askId, reply, OWNER)), failureTag);
-			expect(yield* refused(question.id, { outcome: "answered", selected: ["Green"] })).toEqual([
-				"ReplyInvalid",
-			]);
 			expect(
-				yield* refused(question.id, { outcome: "answered", selected: ["Red", "Blue"] }),
+				yield* refused(question.id, {
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "1", selected: ["Green"] }],
+				}),
 			).toEqual(["ReplyInvalid"]);
-			expect(yield* refused(question.id, { outcome: "answered", selected: [], text: " " })).toEqual(
-				["ReplyInvalid"],
-			);
+			expect(
+				yield* refused(question.id, {
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "1", selected: ["Red", "Blue"] }],
+				}),
+			).toEqual(["ReplyInvalid"]);
+			expect(
+				yield* refused(question.id, {
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "1", selected: [], text: " " }],
+				}),
+			).toEqual(["ReplyInvalid"]);
 			expect(yield* refused(question.id, { outcome: "approved" })).toEqual(["ReplyInvalid"]);
-			expect(yield* refused(review.id, { outcome: "answered", selected: [], text: "Hm" })).toEqual([
-				"ReplyInvalid",
-			]);
+			expect(
+				yield* refused(review.id, {
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "1", selected: [], text: "Hm" }],
+				}),
+			).toEqual(["ReplyInvalid"]);
 			expect(
 				(yield* space.reply(
 					question.id,
 					{
 						outcome: "answered",
-						selected: [],
-						text: "Green, please",
+						version: 1,
+						answers: [{ question: "1", selected: [], text: "Green, please" }],
 					},
 					OWNER,
 				)).status,
@@ -549,7 +590,11 @@ describe("presence", () => {
 			const { space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
 			yield* space.followTask(ask.id, 0, POLL_INTERVALS);
-			yield* space.reply(ask.id, { outcome: "answered", selected: ["Red"] }, OWNER);
+			yield* space.reply(
+				ask.id,
+				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
+				OWNER,
+			);
 			expect(yield* space.followTask(ask.id, 0, POLL_INTERVALS)).toMatchObject({
 				status: "completed",
 			});
@@ -621,7 +666,7 @@ describe("retries", () => {
 			expect(second.raisedBy).toEqual(bea);
 			const answered = yield* space.reply(
 				second.id,
-				{ outcome: "answered", selected: ["Red"] },
+				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 				ada,
 			);
 			expect(answered.thread).toMatchObject([{ author: "human", by: ada }]);
@@ -632,11 +677,17 @@ describe("retries", () => {
 		Effect.gen(function* () {
 			const { space } = fresh();
 			const first = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			yield* space.reply(first.id, { outcome: "answered", selected: ["Red"] }, OWNER);
+			yield* space.reply(
+				first.id,
+				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
+				OWNER,
+			);
 			const retried = yield* space.open({ actor: OWNER, kind: "question", input: colour });
 			expect(retried.id).toBe(first.id);
 			const handed = yield* space.takeReply(retried.id, 0);
-			expect(handed).toMatchObject({ reply: { outcome: "answered", selected: ["Red"] } });
+			expect(handed).toMatchObject({
+				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
+			});
 			// Until the agent takes the reply, asking again is still a retry.
 			expect((yield* space.open({ actor: OWNER, kind: "question", input: colour })).id).toBe(
 				first.id,
@@ -690,7 +741,11 @@ describe("a call that may only continue", () => {
 			const { space } = fresh();
 			const before = yield* space.open({ actor: OWNER, kind: "question", input: colour });
 			const opening: readonly OpenRequest[] = [
-				{ actor: OWNER, kind: "question", input: { ...colour, question: "Something new?" } },
+				{
+					actor: OWNER,
+					kind: "question",
+					input: { ...colour, questions: [{ question: "Something new?" }] },
+				},
 				{ actor: OWNER, kind: "review", input: copy },
 				{
 					actor: OWNER,

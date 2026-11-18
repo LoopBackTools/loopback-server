@@ -66,7 +66,11 @@ describe("the API", () => {
 
 	it("takes a reply, once", async () => {
 		const askId = await question("Reply to me?");
-		const replied = await reply(askId, { outcome: "answered", selected: ["Yes"] });
+		const replied = await reply(askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Yes"] }],
+		});
 		expect(replied.status).toBe(200);
 		expect(await replied.json()).toMatchObject({ id: askId, status: "closed" });
 		const again = await reply(askId, { outcome: "dismissed" });
@@ -250,6 +254,52 @@ describe("the version", () => {
 			expect(answer.status).toBe(200);
 		}
 	});
+
+	/** An inbox's reply, written at `revision`, or at none when it names none. */
+	const replyAt = (askId: string, body: unknown, revision?: number) =>
+		api(`/asks/${askId}/reply`, {
+			...json(body),
+			headers: {
+				"Content-Type": "application/json",
+				...(revision === undefined ? {} : { [REVISION_HEADER]: String(revision) }),
+			},
+		});
+
+	it("takes an answer a revision 3 inbox wrote, as the answer to question 1", async () => {
+		const askId = await question("Answered by an older inbox?");
+		const old = { outcome: "answered", selected: ["Yes"], text: "From an old tab." };
+		const replied = await replyAt(askId, old, 3);
+		expect(replied.status).toBe(200);
+		expect(await replied.json()).toMatchObject({
+			id: askId,
+			status: "closed",
+			thread: [
+				{
+					reply: {
+						outcome: "answered",
+						version: 1,
+						answers: [{ question: "1", selected: ["Yes"], text: "From an old tab." }],
+					},
+				},
+			],
+		});
+	});
+
+	it("reads an older answer only from a client that says it wrote one", async () => {
+		const askId = await question("Answered in the old shape, unannounced?");
+		const old = { outcome: "answered", selected: ["Yes"] };
+		for (const revision of [undefined, Read.REVISION]) {
+			const refused = await replyAt(askId, old, revision);
+			expect(refused.status, String(revision)).toBe(400);
+			expect(await refused.json()).toMatchObject({ code: "request.invalid" });
+		}
+		const dismissed = await replyAt(askId, { outcome: "dismissed" }, 3);
+		expect(dismissed.status).toBe(200);
+		expect(await dismissed.json()).toMatchObject({
+			status: "closed",
+			thread: [{ reply: { outcome: "dismissed" } }],
+		});
+	});
 });
 
 describe("a core behind the edge", () => {
@@ -353,44 +403,53 @@ describe("an agent over HTTP", () => {
 			"/agent/questions",
 			json(
 				{
-					question: "Over HTTP?",
-					options: [{ label: "Yes" }, { label: "No" }],
+					questions: [{ question: "Over HTTP?", options: [{ label: "Yes" }, { label: "No" }] }],
 					project: "edge-test",
 				},
 				"PUT",
 			),
 		);
 		const ask = await opened(
-			(open) => open.kind === "question" && open.prompt.question === "Over HTTP?",
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === "Over HTTP?",
 		);
-		await reply(ask.id, { outcome: "answered", selected: ["Yes"] });
+		await reply(ask.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Yes"] }],
+		});
 		const response = await asked;
 		expect(response.status).toBe(200);
 		// JSON over HTTP, for clients that parse: the reply, beside the text an MCP client is told.
 		expect(response.headers.get("Content-Type")).toMatch(/^application\/json\b/);
 		expect(await response.json()).toEqual({
 			askId: ask.id,
-			reply: { outcome: "answered", selected: ["Yes"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
 			message: `Answered: question "Over HTTP?" (${ask.id}).\nQuestion 1: "Yes"`,
 		});
 	});
 
 	it("gets a reply that landed after its client left by calling again, which rejoins the ask", async () => {
 		const text = `Still yours after leaving? ${crypto.randomUUID()}`;
-		const body = { question: text, project: "edge-test" };
+		const body = { questions: [{ question: text }], project: "edge-test" };
 		const leaving = new AbortController();
 		// Through the test Worker's own fetch, so the runtime cancels the request when the client goes.
 		const first = api("/agent/questions", { ...json(body, "PUT"), signal: leaving.signal }).then(
 			() => "answered",
 			() => "aborted",
 		);
-		const ask = await opened((open) => open.kind === "question" && open.prompt.question === text);
+		const ask = await opened(
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === text,
+		);
 		leaving.abort();
 		expect(await first).toBe("aborted");
 		// Well inside the wait's lap of TEST_BUDGETS.keepAliveMs, so no lap has found the client gone.
 		expect(TEST_BUDGETS.keepAliveMs).toBe(1_000);
 		await new Promise((resolve) => setTimeout(resolve, 100));
-		await reply(ask.id, { outcome: "answered", selected: [], text: "Here" });
+		await reply(ask.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Here" }],
+		});
 
 		// Called again with the same arguments, on a deployment that waits a second at most, so a
 		// retry that opened a second ask would say so rather than wait out the test.
@@ -399,10 +458,13 @@ describe("an agent over HTTP", () => {
 			edge: deploy({ budgets: () => budgetsFor("free", { waitMs: 1_000, keepAliveMs: 1_000 }) }),
 		});
 		expect(again.status).toBe(200);
-		expect(await again.json()).toMatchObject({ askId: ask.id, reply: { text: "Here" } });
+		expect(await again.json()).toMatchObject({
+			askId: ask.id,
+			reply: { answers: [{ text: "Here" }] },
+		});
 		const snapshot = await core().Snapshots_read(OWNER, {});
 		const asked = [...snapshot.body.open, ...snapshot.body.recent].filter(
-			(each) => each.kind === "question" && each.prompt.question === text,
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === text,
 		);
 		expect(asked.map((each) => each.id)).toEqual([ask.id]);
 	});
@@ -443,7 +505,10 @@ describe("an agent over HTTP", () => {
 		expect(TEST_BUDGETS.waitMs).toBe(10_000);
 		const started = Date.now();
 		const answered = await api("/agent/questions", {
-			...json({ question: "Before the token runs out?", project: "edge-test" }, "PUT"),
+			...json(
+				{ questions: [{ question: "Before the token runs out?" }], project: "edge-test" },
+				"PUT",
+			),
 			edge: deploy({ gate: () => expiring }),
 		});
 		expect(Date.now() - started).toBeLessThan(1_000);
@@ -478,7 +543,7 @@ describe("a deployment's ports", () => {
 		// MCP serves the request, and answers the tool call with the refusal's words.
 		const mcp = await callTool(
 			"ask_question",
-			{ question: "Admit me?", project: "t" },
+			{ questions: [{ question: "Admit me?" }], project: "t" },
 			{ edge, declare: false },
 		);
 		expect(withoutMeta(mcp.result)).toEqual({
@@ -538,21 +603,30 @@ describe("a deployment's ports", () => {
 		const text = `Counted at once? ${crypto.randomUUID()}`;
 		let answered = false;
 		const asked = api("/agent/questions", {
-			...json({ question: text, project: "edge-test" }, "PUT"),
+			...json({ questions: [{ question: text }], project: "edge-test" }, "PUT"),
 			edge: deploy({ meter: () => meter }),
 		}).finally(() => {
 			answered = true;
 		});
-		const ask = await opened((open) => open.kind === "question" && open.prompt.question === text);
+		const ask = await opened(
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === text,
+		);
 		for (let tries = 0; counted.length === 0 && tries < 40; tries++) {
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
 		expect(counted).toEqual([{ askId: ask.id, kind: "question" }]);
 		expect(answered).toBe(false);
-		await reply(ask.id, { outcome: "answered", selected: [], text: "Yes" });
+		await reply(ask.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Yes" }],
+		});
 		const response = await asked;
 		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({ askId: ask.id, reply: { text: "Yes" } });
+		expect(await response.json()).toMatchObject({
+			askId: ask.id,
+			reply: { answers: [{ text: "Yes" }] },
+		});
 		expect(counted).toHaveLength(1);
 	});
 
@@ -725,7 +799,7 @@ describe("a JWT-gated deployment", () => {
 		const { edge, token } = await jwtDeployment();
 		const acmeCaller: Caller = { space: "acme", actor: { id: "person-1" }, role: "owner" };
 		const asked = await core().askQuestion(acmeCaller, {
-			question: "Only for acme?",
+			questions: [{ question: "Only for acme?" }],
 			project: "edge-test",
 		});
 		if (asked.outcome !== "started") throw new Error(asked.outcome);

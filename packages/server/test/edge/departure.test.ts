@@ -145,7 +145,7 @@ const mcpRequest = (era: Era, question: string, signal?: AbortSignal) => {
 	};
 	const params = {
 		name: "ask_question",
-		arguments: { question, project: "edge-test" },
+		arguments: { questions: [{ question }], project: "edge-test" },
 		...(modern
 			? {
 					_meta: {
@@ -177,7 +177,7 @@ const overHttp: Surface = (edge, question, signal) =>
 		new Request(`${BASE}/agent/questions`, {
 			method: "PUT",
 			headers: { Authorization: `Bearer ${TOKENS.owner}`, "Content-Type": "application/json" },
-			body: JSON.stringify({ question, project: "edge-test" }),
+			body: JSON.stringify({ questions: [{ question }], project: "edge-test" }),
 			...(signal === undefined ? {} : { signal }),
 		}),
 		(text) => wroteIn((JSON.parse(text) as { message: string }).message),
@@ -210,7 +210,7 @@ const retryHears = async (ask: Surface, question: string, askId: string, said: s
 	expect(again).toBe(said);
 	const snapshot = await core().Snapshots_read(OWNER, {});
 	const asked = [...snapshot.body.open, ...snapshot.body.recent].filter(
-		(each) => each.kind === "question" && each.prompt.question === question,
+		(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 	);
 	expect(asked.map((each) => each.id)).toEqual([askId]);
 };
@@ -227,7 +227,7 @@ describe.each<[string, Surface]>([
 		const logged = vi.spyOn(console, "log");
 		const first = ask(edge, question, leaving.signal);
 		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.question === question,
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
 		const [wait] = waits;
 		if (wait === undefined) throw new Error("The edge handed the core no wait.");
@@ -245,7 +245,11 @@ describe.each<[string, Surface]>([
 		expect((await first) ?? null).toBeNull();
 		await until(() => departuresIn(logged, open.id).length === 1, "noted the caller left");
 		// The person replies with no one waiting, however many laps later: it waits for the retry.
-		await reply(open.id, { outcome: "answered", selected: [], text: "Once you had gone." });
+		await reply(open.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Once you had gone." }],
+		});
 		await retryHears(ask, question, open.id, "Once you had gone.");
 		const left = departuresIn(logged, open.id);
 		logged.mockRestore();
@@ -261,14 +265,18 @@ describe.each<[string, Surface]>([
 		const logged = vi.spyOn(console, "log");
 		const first = ask(edge, question, leaving.signal);
 		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.question === question,
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
 		// The wait has told its first lap, and its next is half a minute off.
 		await until(() => laps.length === 1, "told the caller the first lap");
 		// The client leaves. Nothing breaks the core's callbacks into this request: only the signal says.
 		leaving.abort();
 		// So it is the core's check as it hands the reply over that finds the caller gone.
-		await reply(open.id, { outcome: "answered", selected: [], text: "After you left." });
+		await reply(open.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "After you left." }],
+		});
 		// The first call never gets the reply: over HTTP it answers none yet, and over MCP the SDK has
 		// closed the stream of a request whose signal aborted, so it answers nothing.
 		expect((await first) ?? null).toBeNull();
@@ -299,14 +307,18 @@ describe.each<Era>(["legacy", "modern"])("an agent over MCP (%s era)", (era) => 
 		const reader = body.getReader();
 		const reading = reader.read();
 		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.question === question,
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
 		// The wait has told its first lap, and its next is half a minute off.
 		await until(() => laps.length === 1, "told the caller the first lap");
 		await reader.cancel();
 		await reading;
 		expect(request.signal.aborted).toBe(false);
-		await reply(open.id, { outcome: "answered", selected: [], text: "After the stream went." });
+		await reply(open.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "After the stream went." }],
+		});
 		await waitOnExecutionContext(ctx);
 		await retryHears(overMcp(era), question, open.id, "After the stream went.");
 		// The core notes it, naming the SDK's end of the call as what said the caller had gone.
@@ -335,10 +347,14 @@ describe("an agent over MCP's 2025 era", () => {
 		const logged = vi.spyOn(console, "log");
 		const first = overMcp("legacy")(edge, question, leaving.signal);
 		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.question === question,
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
 		await pause(100);
-		await reply(open.id, { outcome: "answered", selected: [], text: "After you left." });
+		await reply(open.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "After you left." }],
+		});
 		expect((await first) ?? null).toBeNull();
 		await retryHears(overMcp("legacy"), question, open.id, "After you left.");
 		// The first lap found it gone, from the request's signal: the SDK's never aborted.
@@ -362,7 +378,7 @@ const agentOf2025 = (edge: Edge) => connect({ mode: "legacy", edge, name: "depar
 /** `ask_question` from an MCP client, asking for progress, and cancelled when `signal` aborts. */
 const askFrom = (client: Client, question: string, signal?: AbortSignal) =>
 	client.callTool(
-		{ name: "ask_question", arguments: { question, project: "edge-test" } },
+		{ name: "ask_question", arguments: { questions: [{ question }], project: "edge-test" } },
 		{
 			onprogress: () => {},
 			resetTimeoutOnProgress: true,
@@ -382,7 +398,7 @@ const someoneWaiting = async (askId: string) => {
 const asksFor = async (question: string) => {
 	const snapshot = await core().Snapshots_read(OWNER, {});
 	return [...snapshot.body.open, ...snapshot.body.recent]
-		.filter((each) => each.kind === "question" && each.prompt.question === question)
+		.filter((each) => each.kind === "question" && each.prompt.questions[0]?.question === question)
 		.map((each) => each.id);
 };
 
@@ -496,14 +512,18 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const logged = vi.spyOn(console, "log");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
 		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.question === question,
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
 		expect(await someoneWaiting(open.id)).toBe(true);
 		leaving.abort();
 		expect(String(await first)).toMatch(/aborted/i);
 		await until(() => cancels() === 1, "passed the cancel on");
 		await until(async () => !(await someoneWaiting(open.id)), "showed no one waiting");
-		await reply(open.id, { outcome: "answered", selected: [], text: "With no one waiting." });
+		await reply(open.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "With no one waiting." }],
+		});
 		await agent.close();
 		await retryOverMcpHears(question, open.id, "With no one waiting.");
 		// The core notes it, naming the cancel as what said the caller had gone.
@@ -526,14 +546,18 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 			const logged = vi.spyOn(console, "log");
 			const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
 			const open = await opened(
-				(each) => each.kind === "question" && each.prompt.question === question,
+				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 			);
 			leaving.abort();
 			expect(String(await first)).toMatch(/aborted/i);
 			await until(() => cancels() === 1, "passed the cancel on");
 			// Laps of the wait would pass meanwhile, were it still waiting: the reply's timing races nothing.
 			await pause(afterMs);
-			await reply(open.id, { outcome: "answered", selected: [], text: "After you cancelled." });
+			await reply(open.id, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "After you cancelled." }],
+			});
 			// The client is still connected, and would read the cancelled call's stream until its wait ended.
 			await until(() => departuresIn(logged, open.id).length === 1, "noted the caller left");
 			logged.mockRestore();
@@ -550,7 +574,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const logged = vi.spyOn(console, "log");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
 		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.question === question,
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
 		leaving.abort();
 		expect(String(await first)).toMatch(/aborted/i);
@@ -558,7 +582,11 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		// The cancelled call's wait has ended, so the retry is the only call that could take the reply.
 		await until(() => departuresIn(logged, open.id).length === 1, "noted the caller left");
 		logged.mockRestore();
-		await reply(open.id, { outcome: "answered", selected: [], text: "Once you asked again." });
+		await reply(open.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Once you asked again." }],
+		});
 		const again = await askFrom(agent, question);
 		await agent.close();
 		expect(wroteIn(textOf(again))).toBe("Once you asked again.");
@@ -586,7 +614,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const logged = vi.spyOn(console, "log");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
 		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.question === question,
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
 		refusing = true;
 		leaving.abort();
@@ -594,7 +622,11 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		await until(() => cancels() === 1, "passed the cancel on");
 		await until(() => departuresIn(logged, open.id).length === 1, "noted the caller left");
 		logged.mockRestore();
-		await reply(open.id, { outcome: "answered", selected: [], text: "Once you subscribed." });
+		await reply(open.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Once you subscribed." }],
+		});
 		await agent.close();
 		await retryOverMcpHears(question, open.id, "Once you subscribed.");
 	}, 20_000);
@@ -620,7 +652,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 				method: "tools/call",
 				params: {
 					name: "ask_question",
-					arguments: { question, project: "edge-test" },
+					arguments: { questions: [{ question }], project: "edge-test" },
 					_meta: { progressToken: 7 },
 				},
 			},
@@ -628,9 +660,13 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		);
 		const streamed = call.text();
 		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.question === question,
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
-		await reply(open.id, { outcome: "answered", selected: [], text: "Just before you cancelled." });
+		await reply(open.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Just before you cancelled." }],
+		});
 		// The reply was handed over and sent down the call's stream...
 		expect(mcpReply(await streamed, 7)).toBe("Just before you cancelled.");
 		// ...but the client had already cancelled the call, so it dropped what came: its cancel arrives.
@@ -646,7 +682,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const logged = vi.spyOn(console, "log");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
 		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.question === question,
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
 		leaving.abort();
 		expect(String(await first)).toMatch(/aborted/i);
@@ -656,7 +692,11 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		await agent.close();
 		await until(() => departuresIn(logged, open.id).length === 1, "noted the caller left");
 		logged.mockRestore();
-		await reply(open.id, { outcome: "answered", selected: [], text: "After you closed." });
+		await reply(open.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "After you closed." }],
+		});
 		await retryOverMcpHears(question, open.id, "After you closed.");
 	}, 20_000);
 
@@ -667,7 +707,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const agent = await agentOf2025(heard.edge);
 		const first = askFrom(agent, question);
 		const open = await opened(
-			(each) => each.kind === "question" && each.prompt.question === question,
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
 		const asked = heard.heard.find((each) => each.body["method"] === "tools/call");
 		if (asked === undefined || asked.session === null)
@@ -688,7 +728,11 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		// Each cancel was passed on before it was answered; none reached this call, which still waits
 		// and is handed the reply at once.
 		expect(await someoneWaiting(open.id)).toBe(true);
-		await reply(open.id, { outcome: "answered", selected: [], text: "Here you are." });
+		await reply(open.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Here you are." }],
+		});
 		expect(wroteIn(textOf(await first))).toBe("Here you are.");
 		// Handed over once: the same question again is a new ask, not that reply again.
 		const again = await askFrom(

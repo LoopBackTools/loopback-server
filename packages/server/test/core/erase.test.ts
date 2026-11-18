@@ -4,6 +4,7 @@ import { env, exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { fileKey, Files, filesOf } from "../../src/core/files.ts";
 import type { Space } from "../../src/core/space/object.ts";
+import type { OpenRequest } from "../../src/core/space/operations.ts";
 import type { Person } from "../../src/core/space/person.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { Spaces, type StoreNamespaces } from "../../src/core/spaces.ts";
@@ -38,7 +39,7 @@ const questionsIn = async (space: string) => {
 		Effect.all([client.page("open", null, 50), client.page("recent", null, 50)]),
 	);
 	return [...open.items, ...recent.items].map(
-		(item) => item.kind === "question" && item.prompt.question,
+		(item) => item.kind === "question" && item.prompt.questions[0]?.question,
 	);
 };
 
@@ -82,9 +83,15 @@ describe("erasing a space", () => {
 
 	it("carries on as an empty space that takes new asks", async () => {
 		const owner = callerFor("owner", "reused");
-		const before = await core().askQuestion(owner, { question: "Before?", project: "erase-test" });
+		const before = await core().askQuestion(owner, {
+			questions: [{ question: "Before?" }],
+			project: "erase-test",
+		});
 		await erase("reused");
-		const after = await core().askQuestion(owner, { question: "After?", project: "erase-test" });
+		const after = await core().askQuestion(owner, {
+			questions: [{ question: "After?" }],
+			project: "erase-test",
+		});
 		const snapshot = await core().Snapshots_read(owner, {});
 		expect(snapshot.body.open.map((item) => item.id)).toEqual([
 			after.outcome === "started" && after.askId,
@@ -120,7 +127,10 @@ describe("erasing a space", () => {
 			content: [{ type: "image", uploadId: upload.uploadId }],
 			project: "erase-test",
 		});
-		const theirs = await core().askQuestion(bo, { question: "Bo's?", project: "erase-test" });
+		const theirs = await core().askQuestion(bo, {
+			questions: [{ question: "Bo's?" }],
+			project: "erase-test",
+		});
 		if (asked.outcome !== "started" || theirs.outcome !== "started") throw new Error("setup");
 		const files = (person: string) => env.FILES.list({ prefix: filesOf(refOf(space, person)) });
 		expect((await files("ada")).objects).toHaveLength(1);
@@ -195,18 +205,17 @@ const identityOf = (space: string, person: string) =>
 		state.storage.sql.exec("SELECT space, person FROM identity").toArray(),
 	);
 
-const question = (text: string) =>
-	({
-		actor: { id: "late" },
-		kind: "question",
-		input: { question: text, project: "erase-test" },
-	}) as const;
+const question = (text: string): OpenRequest => ({
+	actor: { id: "late" },
+	kind: "question",
+	input: { questions: [{ question: text }], project: "erase-test" },
+});
 
 describe("erasing a space partway", () => {
 	it("refuses anyone new once the workspace's erasure has begun", async () => {
 		const space = crypto.randomUUID();
 		await core().askQuestion(callerFor("ada", space), {
-			question: "Ada's?",
+			questions: [{ question: "Ada's?" }],
 			project: "erase-test",
 		});
 		const workspace = spaceClientFor(space);
@@ -264,7 +273,7 @@ describe("erasing a space partway", () => {
 		return Effect.gen(function* () {
 			yield* Effect.promise(async () => {
 				await core().askQuestion(callerFor("ada", space), {
-					question: "Before?",
+					questions: [{ question: "Before?" }],
 					project: "erase-test",
 				});
 			});

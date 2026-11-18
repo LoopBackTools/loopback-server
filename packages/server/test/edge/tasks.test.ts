@@ -44,7 +44,7 @@ const taskOf = (answer: Answer) => {
 describe("a declaring client", () => {
 	it("gets a task, which completes with the person's reply", async () => {
 		const created = await callTool("ask_question", {
-			question: "Follow me as a task?",
+			questions: [{ question: "Follow me as a task?" }],
 			project: "edge-test",
 		});
 		const { taskId, askId } = taskOf(created);
@@ -65,9 +65,15 @@ describe("a declaring client", () => {
 			pollIntervalMs: expect.any(Number),
 		});
 
-		expect((await reply(askId, { outcome: "answered", selected: [], text: "yes" })).status).toBe(
-			200,
-		);
+		expect(
+			(
+				await reply(askId, {
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "1", selected: [], text: "yes" }],
+				})
+			).status,
+		).toBe(200);
 		const done = await rpc("tasks/get", { taskId });
 		expect(done.result).toMatchObject({ resultType: "complete", taskId, status: "completed" });
 		const result = done.result?.["result"];
@@ -79,9 +85,13 @@ describe("a declaring client", () => {
 	});
 
 	it("completes with exactly what the blocking call answers for the same reply", async () => {
-		const input = { question: "The same either way?", project: "edge-test" };
+		const input = { questions: [{ question: "The same either way?" }], project: "edge-test" };
 		const { taskId, askId } = taskOf(await callTool("ask_question", input));
-		await reply(askId, { outcome: "answered", selected: [], text: "yes" });
+		await reply(askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "yes" }],
+		});
 
 		// A client without tasks, calling with the same arguments, rejoins the ask and takes the reply.
 		const blocking = await callTool("ask_question", input, { declare: false });
@@ -163,7 +173,7 @@ describe("a declaring client", () => {
 		const { taskId } = taskOf(
 			await callTool(
 				"ask_question",
-				{ question: "Only acme's task?", project: "edge-test" },
+				{ questions: [{ question: "Only acme's task?" }], project: "edge-test" },
 				{ edge, token: acme },
 			),
 		);
@@ -190,7 +200,7 @@ describe("a declaring client", () => {
 		const edge = deploy({ cores: (bound) => ({ of: () => rpcOf(bound.OLD_CORE) }) });
 		const asked = await callTool(
 			"ask_question",
-			{ question: "Behind, as a task?", project: "edge-test" },
+			{ questions: [{ question: "Behind, as a task?" }], project: "edge-test" },
 			{ edge },
 		);
 		expect(asked.result).not.toHaveProperty("taskId");
@@ -222,7 +232,7 @@ describe("a declaring client", () => {
 		const incident = /^Something went wrong in Loopback\. Incident \S+\.$/;
 		const asked = await callTool(
 			"ask_question",
-			{ question: "Break, as a task?", project: "edge-test" },
+			{ questions: [{ question: "Break, as a task?" }], project: "edge-test" },
 			{ edge },
 		);
 		expect(asked.result).not.toHaveProperty("taskId");
@@ -244,14 +254,18 @@ describe("a client without tasks", () => {
 		const question = "Block me, as before?";
 		const call = callTool(
 			"ask_question",
-			{ question, project: "edge-test" },
+			{ questions: [{ question }], project: "edge-test" },
 			{ declare: false, edge, progressToken: 7 },
 		);
 		const ask = await opened(
-			(open) => open.kind === "question" && open.prompt.question === question,
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 		);
 		await new Promise((resolve) => setTimeout(resolve, 500));
-		await reply(ask.id, { outcome: "answered", selected: [], text: "Still blocking" });
+		await reply(ask.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Still blocking" }],
+		});
 		const answer = await call;
 		expect(answer.result).toMatchObject({ resultType: "complete" });
 		expect(answer.result).not.toHaveProperty("taskId");

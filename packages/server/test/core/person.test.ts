@@ -29,8 +29,7 @@ const people = () => {
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const question = (text: string): QuestionInput => ({
-	question: text,
-	options: [{ label: "Yes" }, { label: "No" }],
+	questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
 	project: "person-test",
 });
 
@@ -136,7 +135,11 @@ describe("a person's store", () => {
 		expect((await core().Asks_read(ada, { id: askId })).status).toBe(404);
 		const old = await insertOldAsk(space);
 		expect((await core().Asks_read(bo, { id: old })).status).toBe(200);
-		const answered: Reply = { outcome: "answered", selected: ["Yes"] };
+		const answered: Reply = {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Yes"] }],
+		};
 		expect((await core().Asks_reply(bo, { id: askId, owner: "ada", reply: answered })).status).toBe(
 			404,
 		);
@@ -174,7 +177,11 @@ describe("a person's store", () => {
 		const { ada, bo } = people();
 		const { askId, taskId } = await ask(ada, "Follow me?");
 		expect(await core().followTask(ada, taskId)).toMatchObject({ status: "working" });
-		const reply: Reply = { outcome: "answered", selected: ["Yes"] };
+		const reply: Reply = {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Yes"] }],
+		};
 		expect((await core().Asks_reply(ada, { id: askId, owner: "ada", reply })).status).toBe(200);
 		expect(await core().followTask(ada, taskId)).toMatchObject({ status: "completed", reply });
 		expect(await core().followTask(bo, taskId)).toBeNull();

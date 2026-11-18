@@ -8,8 +8,12 @@ import { personClientFor, personStub } from "./stores.ts";
 const OWNER = { id: "owner" };
 
 const colour: QuestionInput = {
-	question: "Which colour should the button be?",
-	options: [{ label: "Red" }, { label: "Blue" }],
+	questions: [
+		{
+			question: "Which colour should the button be?",
+			options: [{ label: "Red" }, { label: "Blue" }],
+		},
+	],
 	project: "alarm",
 };
 

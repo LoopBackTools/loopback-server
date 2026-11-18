@@ -353,53 +353,84 @@
 		{
 			"name": "ask_question",
 			"title": "Ask the person a question",
-			"description": "Ask the person you are working for a question. Use it whenever you need a decision, a preference or information only they have, instead of guessing, asking in your reply, or using a built-in question prompt: they answer everything from their Loopback inbox. Offer two to six choices when there are clear ones; they can always answer in their own words, ask you something back, or dismiss it. Their reply can take minutes: where your client supports background tasks this returns at once and the reply reaches you when it comes; otherwise it waits.",
+			"description": "Ask the person one or more questions and get their answers back together. Use it for a decision, a preference or something only they know: whenever you would otherwise ask in your reply, guess, or use a built-in question prompt. `questions` takes the same shape as Claude Code's AskUserQuestion. Offer options when there are clear ones, and set `recommended` to the one you would pick. Set `blocking` to what is stuck until they answer. They can answer in their own words, ask you something back, or dismiss it. Their answers reach you when they give them.",
 			"inputSchema": {
 				"type": "object",
 				"$schema": "https://json-schema.org/draft/2020-12/schema",
 				"properties": {
-					"question": {
-						"type": "string",
-						"minLength": 1,
-						"description": "The question, as markdown."
-					},
-					"options": {
-						"description": "Between two and six choices, offered as buttons.",
-						"minItems": 2,
+					"questions": {
+						"minItems": 1,
 						"maxItems": 6,
 						"type": "array",
 						"items": {
 							"type": "object",
 							"properties": {
-								"label": {
+								"question": {
 									"type": "string",
 									"minLength": 1,
-									"maxLength": 80
+									"description": "The question, as markdown."
 								},
-								"description": {
+								"header": {
+									"description": "A short label, such as \"Database\". Replies name the question by it. Unique within the ask when given.",
+									"type": "string",
+									"minLength": 1,
+									"maxLength": 12
+								},
+								"options": {
+									"minItems": 2,
+									"maxItems": 6,
+									"type": "array",
+									"items": {
+										"type": "object",
+										"properties": {
+											"label": {
+												"type": "string",
+												"minLength": 1,
+												"maxLength": 80
+											},
+											"description": {
+												"type": "string"
+											},
+											"image": {
+												"description": "An uploadId, for a picture choice.",
+												"type": "string"
+											}
+										},
+										"required": ["label"],
+										"additionalProperties": false,
+										"description": "A choice offered with a question."
+									}
+								},
+								"multiSelect": {
+									"description": "Whether the person may pick more than one choice.",
+									"type": "boolean"
+								},
+								"recommended": {
+									"description": "The label of the option you'd pick. Must be one of options.",
 									"type": "string"
 								}
 							},
-							"required": ["label"],
+							"required": ["question"],
 							"additionalProperties": false,
-							"description": "A choice offered with a question."
+							"description": "One question, with the choices it offers."
 						}
 					},
-					"multiple": {
-						"description": "Whether the person may pick more than one choice.",
-						"type": "boolean"
-					},
 					"context": {
-						"description": "Background the person needs to answer, as markdown.",
+						"description": "Background for every question, as markdown.",
 						"type": "string"
+					},
+					"blocking": {
+						"description": "What you can't carry on with until they answer. Leave it out when you can.",
+						"type": "string",
+						"maxLength": 200
 					},
 					"project": {
 						"type": "string",
 						"minLength": 1,
-						"description": "The project you are working in: the name of the folder its repository is checked out in, the\nmain checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or\nof the working directory outside one. The person works on many projects at once from one inbox;\nthis is how they know who is asking."
+						"description": "The name of the folder your repository is checked out in (the main checkout's, from a worktree)."
 					}
 				},
-				"required": ["question", "project"],
+				"required": ["questions", "project"],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -600,7 +631,7 @@
 					"project": {
 						"type": "string",
 						"minLength": 1,
-						"description": "The project you are working in: the name of the folder its repository is checked out in, the\nmain checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or\nof the working directory outside one. The person works on many projects at once from one inbox;\nthis is how they know who is asking."
+						"description": "The name of the folder your repository is checked out in (the main checkout's, from a worktree)."
 					}
 				},
 				"required": ["title", "content", "project"],
@@ -754,7 +785,7 @@
 					"project": {
 						"type": "string",
 						"minLength": 1,
-						"description": "The project you are working in: the name of the folder its repository is checked out in, the\nmain checkout's even from a worktree (the folder holding `git rev-parse --git-common-dir`), or\nof the working directory outside one. The person works on many projects at once from one inbox;\nthis is how they know who is asking."
+						"description": "The name of the folder your repository is checked out in (the main checkout's, from a worktree)."
 					}
 				},
 				"required": ["title", "sections", "project"],

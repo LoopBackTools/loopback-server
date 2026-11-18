@@ -18,9 +18,10 @@ const ask = (
 	status: Ask["status"] = "awaiting_human",
 ): QuestionAsk => ({
 	kind: "question",
-	prompt: { question: `Question ${id}?`, options: [], multiple: false },
+	prompt: { questions: [{ question: `Question ${id}?` }] },
 	id,
 	status,
+	version: 1,
 	waiting: false,
 	thread: [],
 	createdAt,

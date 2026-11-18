@@ -175,5 +175,14 @@ export const migrations = SqliteMigrator.layer({
 			// When the workspace's erasure began: while it is recorded, the registry takes no one new.
 			yield* sql`CREATE TABLE erasure (began_at TEXT NOT NULL)`;
 		}),
+		"0012_versions": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// Which version of what an ask shows it is at, counting from 1. A reply names the version it
+			// answers. Every ask from before versions is at its first, as is anything code from before
+			// them writes after a rollback.
+			yield* sql`ALTER TABLE asks ADD COLUMN version INTEGER NOT NULL DEFAULT 1`;
+			// What the agent can't carry on with until the person answers, when it said.
+			yield* sql`ALTER TABLE asks ADD COLUMN blocking TEXT`;
+		}),
 	}),
 });

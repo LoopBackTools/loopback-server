@@ -157,7 +157,7 @@ describe("a caller admission turns away", () => {
 		async (declare) => {
 			const asked = await callTool(
 				"ask_question",
-				{ question: "Am I let in?", project: "edge-test" },
+				{ questions: [{ question: "Am I let in?" }], project: "edge-test" },
 				{ edge, declare },
 			);
 			expect(asked.error).toBeUndefined();
@@ -173,7 +173,7 @@ describe("a caller admission turns away", () => {
 		const client = await connect({ edge, mode: "legacy" });
 		const result = await client.callTool({
 			name: "ask_question",
-			arguments: { question: "Am I let in, the old way?", project: "edge-test" },
+			arguments: { questions: [{ question: "Am I let in, the old way?" }], project: "edge-test" },
 		});
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toBe(SUBSCRIBE.message);
@@ -184,7 +184,7 @@ describe("a caller admission turns away", () => {
 	it("still follows a task it opened before it was turned away", async () => {
 		const following = refusing(SUBSCRIBE);
 		const outcome = await core().askQuestion(OWNER, {
-			question: "Opened while let in?",
+			questions: [{ question: "Opened while let in?" }],
 			project: "edge-test",
 		});
 		if (outcome.outcome !== "started") throw new Error(`The question was ${outcome.outcome}.`);
@@ -264,7 +264,7 @@ type Opening = (typeof TASK_OPERATIONS)[number];
 
 /** A valid call of each operation that opens an ask, in `project`. Another such operation needs one. */
 const openingInputs = (project: string): { readonly [K in Opening]: Record<string, unknown> } => ({
-	ask_question: { question: "May I ask?", project },
+	ask_question: { questions: [{ question: "May I ask?" }], project },
 	request_review: {
 		title: "May I show you?",
 		content: [{ type: "markdown", text: "This." }],
@@ -400,47 +400,61 @@ describe('a refusal of "new asks"', () => {
 
 	it("lets a blocking ask_question whose wait ran out rejoin its ask, and brings the person's reply", async () => {
 		const project = crypto.randomUUID();
-		const input = { question: "Still waiting at the wall?", project };
+		const asked = "Still waiting at the wall?";
+		const input = { questions: [{ question: asked }], project };
 		// Let in, the call waits its budget and is told to call again.
 		const first = await callTool("ask_question", input, { edge: impatient(), declare: false });
 		const waited = { askId: await askIdIn(project) };
-		expect(textOf(first.result ?? {})).toBe(callAgain(input.question, waited.askId));
+		expect(textOf(first.result ?? {})).toBe(callAgain(asked, waited.askId));
 
 		// Refused new asks, the same call rejoins the ask and waits for the person.
 		const { edge } = refusing(NEW_ASKS);
 		const again = callTool("ask_question", input, { edge, declare: false });
 		await opened((ask) => ask.id === waited.askId && ask.waiting);
-		await reply(waited.askId, { outcome: "answered", selected: [], text: "Yes" });
+		await reply(waited.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Yes" }],
+		});
 		const answered = await again;
 		expect(answered.result?.["isError"]).toBeUndefined();
 		expect(textOf(answered.result ?? {})).toBe(
-			`Answered: question "${input.question}" (${waited.askId}).\nQuestion 1. They wrote: "Yes"`,
+			`Answered: question "${asked}" (${waited.askId}).\nQuestion 1. They wrote: "Yes"`,
 		);
 		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([waited.askId]);
 	});
 
 	it("lets a blocking call over HTTP whose wait ran out rejoin its ask, and brings the person's reply", async () => {
 		const project = crypto.randomUUID();
-		const input = { question: "Still waiting at the wall, over HTTP?", project };
+		const asked = "Still waiting at the wall, over HTTP?";
+		const input = { questions: [{ question: asked }], project };
 		const first = await api("/agent/questions", { ...json(input, "PUT"), edge: impatient() });
 		expect(first.status).toBe(200);
 		const waited: { readonly askId: string } = await first.json();
 		expect(waited).toEqual({
 			askId: waited.askId,
 			reply: null,
-			message: callAgain(input.question, waited.askId),
+			message: callAgain(asked, waited.askId),
 		});
 
 		const { edge } = refusing(NEW_ASKS);
 		const again = api("/agent/questions", { ...json(input, "PUT"), edge });
 		await opened((ask) => ask.id === waited.askId && ask.waiting);
-		await reply(waited.askId, { outcome: "answered", selected: [], text: "Yes" });
+		await reply(waited.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Yes" }],
+		});
 		const answered = await again;
 		expect(answered.status).toBe(200);
 		expect(await answered.json()).toEqual({
 			askId: waited.askId,
-			reply: { outcome: "answered", selected: [], text: "Yes" },
-			message: `Answered: question "${input.question}" (${waited.askId}).\nQuestion 1. They wrote: "Yes"`,
+			reply: {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "Yes" }],
+			},
+			message: `Answered: question "${asked}" (${waited.askId}).\nQuestion 1. They wrote: "Yes"`,
 		});
 		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([waited.askId]);
 	});
@@ -495,7 +509,11 @@ describe('a refusal of "new asks"', () => {
 		await reply(askId, { outcome: "follow_up", question: "Which wall?" });
 		const answering = callTool("answer_follow_up", { askId, answer: "The free asks'." }, { edge });
 		await opened((ask) => ask.id === askId && ask.status === "awaiting_human");
-		await reply(askId, { outcome: "answered", selected: ["Yes"], text: "Go on" });
+		await reply(askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Yes"], text: "Go on" }],
+		});
 		expect(textOf((await answering).result ?? {})).toBe(
 			`Answered: question "Go on past the wall?" (${askId}).\nQuestion 1: "Yes". They wrote: "Go on"`,
 		);
@@ -539,7 +557,7 @@ describe('a refusal of "new asks"', () => {
 	it("lets tasks/get follow a task opened before the refusal to the person's reply", async () => {
 		const { edge, calls } = refusing(NEW_ASKS);
 		const outcome = await core().askQuestion(OWNER, {
-			question: "Opened before the wall?",
+			questions: [{ question: "Opened before the wall?" }],
 			project: "edge-test",
 		});
 		if (outcome.outcome !== "started") throw new Error(`The question was ${outcome.outcome}.`);
@@ -549,7 +567,11 @@ describe('a refusal of "new asks"', () => {
 		expect(working.error).toBeUndefined();
 		expect(working.result).toMatchObject({ taskId, status: "working" });
 
-		await reply(outcome.askId, { outcome: "answered", selected: [], text: "Yes" });
+		await reply(outcome.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Yes" }],
+		});
 		const done = await rpc("tasks/get", { taskId }, { edge });
 		expect(done.error).toBeUndefined();
 		expect(done.result).toMatchObject({ taskId, status: "completed" });
@@ -568,7 +590,7 @@ describe('a refusal of "new asks"', () => {
 
 		const askId = await question("Answered past the wall?");
 		const replied = await api(`/asks/${askId}/reply?owner=owner`, {
-			...json({ outcome: "answered", selected: ["Yes"] }),
+			...json({ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] }),
 			edge,
 		});
 		expect(replied.status).toBe(200);

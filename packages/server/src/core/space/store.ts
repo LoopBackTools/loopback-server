@@ -1,13 +1,15 @@
-import type {
-	Actor,
-	AskStatus,
-	Audience,
-	BriefingPrompt,
-	Entry,
-	ImageType,
-	Position,
-	QuestionPrompt,
-	ReviewPrompt,
+import {
+	type Actor,
+	type AskStatus,
+	type Audience,
+	type BriefingPrompt,
+	type Entry,
+	type ImageType,
+	type Position,
+	type QuestionPrompt,
+	type ReviewPrompt,
+	upgradeAsk,
+	upgradeEntry,
 } from "@loopbacktools/contract";
 import * as Contract from "@loopbacktools/contract/schema";
 import { Context, Effect, Layer, Option, Result, type Schema } from "effect";
@@ -25,6 +27,8 @@ interface AskRow {
 	readonly key: string;
 	readonly status: string;
 	readonly prompt: string;
+	readonly version: number;
+	readonly blocking: string | null;
 	readonly project: string | null;
 	readonly client: string | null;
 	readonly raisedBy: string | null;
@@ -35,6 +39,8 @@ interface AskRow {
 	readonly closedAt: string | null;
 	readonly lastWaitedAt: string | null;
 	readonly followedUntil: string | null;
+	/** The newest revision any of the ask was written at, its thread included. */
+	readonly revision: number;
 }
 
 interface EntryRow {
@@ -45,25 +51,36 @@ interface EntryRow {
 	readonly revision: number;
 }
 
-/** A column holding a message as JSON, decoded. */
-const parsed = <A>(schema: Schema.Codec<A, unknown>, json: string): Result.Result<A, string> => {
+/** A column holding JSON, parsed. */
+const parsedJson = (json: string): Result.Result<unknown, string> => {
 	try {
-		return read(schema, JSON.parse(json));
+		return Result.succeed(JSON.parse(json));
 	} catch {
 		return Result.fail("it is not JSON");
 	}
 };
 
+/** A column holding a message as JSON, decoded. */
+const parsed = <A>(schema: Schema.Codec<A, unknown>, json: string): Result.Result<A, string> =>
+	Result.flatMap(parsedJson(json), (value) => read(schema, value));
+
 /**
  * A stored ask as this code reads it, or why it can't: what a deploy once left half-written, say.
- * What `read` hands back holds nothing from a newer revision, so it is what this code writes.
+ * One written at an older revision is upgraded first. What `read` hands back holds nothing from a
+ * newer revision, so it is what this code writes.
  */
-const askOf = (row: AskRow): Result.Result<AskRecord, string> =>
+const askOf = (written: AskRow): Result.Result<AskRecord, string> =>
 	Result.gen(function* () {
+		const row = upgradeAsk(
+			{ ...written, prompt: yield* parsedJson(written.prompt) },
+			written.revision,
+		) as Omit<AskRow, "prompt"> & { readonly prompt: unknown };
 		const head = {
 			id: row.id,
 			key: row.key,
 			status: (yield* read(Contract.AskStatus, row.status)) as AskStatus,
+			version: row.version,
+			blocking: row.blocking,
 			project: row.project,
 			client: row.client,
 			raisedBy:
@@ -80,11 +97,11 @@ const askOf = (row: AskRow): Result.Result<AskRecord, string> =>
 		};
 		switch (row.kind) {
 			case "question": {
-				const prompt = yield* parsed(Contract.QuestionPrompt, row.prompt);
+				const prompt = yield* read(Contract.QuestionPrompt, row.prompt);
 				return { ...head, kind: "question", prompt: prompt as QuestionPrompt } as const;
 			}
 			case "review": {
-				const prompt = yield* parsed(Contract.ReviewPrompt, row.prompt);
+				const prompt = yield* read(Contract.ReviewPrompt, row.prompt);
 				return {
 					...head,
 					kind: "review",
@@ -93,7 +110,7 @@ const askOf = (row: AskRow): Result.Result<AskRecord, string> =>
 				} as const;
 			}
 			case "briefing": {
-				const prompt = yield* parsed(Contract.BriefingPrompt, row.prompt);
+				const prompt = yield* read(Contract.BriefingPrompt, row.prompt);
 				return { ...head, kind: "briefing", prompt: prompt as BriefingPrompt } as const;
 			}
 			default:
@@ -101,16 +118,24 @@ const askOf = (row: AskRow): Result.Result<AskRecord, string> =>
 		}
 	});
 
-/** A stored thread entry as this code reads it, or why it can't. */
+/**
+ * A stored thread entry as this code reads it, or why it can't. One written at an older revision is
+ * upgraded first: each entry is stamped once, with the revision it was written at.
+ */
 const entryOf = (row: EntryRow): Result.Result<EntryRecord, string> =>
 	row.revision > REVISION
 		? Result.fail(`it was written at revision ${row.revision}, after this code's`)
-		: Result.map(parsed(Contract.Entry, row.body), (entry) => ({
-				askId: row.askId,
-				seq: row.seq,
-				entry: entry as Entry,
-				deliveredAt: row.deliveredAt,
-			}));
+		: Result.map(
+				Result.flatMap(parsedJson(row.body), (body) =>
+					read(Contract.Entry, upgradeEntry(body, row.revision)),
+				),
+				(entry) => ({
+					askId: row.askId,
+					seq: row.seq,
+					entry: entry as Entry,
+					deliveredAt: row.deliveredAt,
+				}),
+			);
 
 /** How many ids in a row a store draws for one new row before it takes itself to be broken. */
 const DRAWS = 8;
@@ -258,9 +283,10 @@ export class AskStore extends Context.Service<
 				statement.pipe(Effect.orDie, Effect.flatMap(readable));
 			// Rows from a later revision are left out by every query, never read.
 			const columns = sql.literal(`
-				id, kind, key, status, prompt, project, client, raised_by AS raisedBy, audience, revises,
-				created_at AS createdAt, updated_at AS updatedAt, closed_at AS closedAt,
-				last_waited_at AS lastWaitedAt, followed_until AS followedUntil
+				id, kind, key, status, prompt, version, blocking, project, client,
+				raised_by AS raisedBy, audience, revises, created_at AS createdAt, updated_at AS updatedAt,
+				closed_at AS closedAt, last_waited_at AS lastWaitedAt, followed_until AS followedUntil,
+				revision
 			`);
 			const entryColumns = sql.literal(
 				"ask_id AS askId, seq, body, delivered_at AS deliveredAt, revision",
@@ -323,6 +349,8 @@ export class AskStore extends Context.Service<
 									key: drawn.key,
 									status: drawn.status,
 									prompt: JSON.stringify(drawn.prompt),
+									version: drawn.version,
+									blocking: drawn.blocking,
 									project: drawn.project,
 									client: drawn.client,
 									raised_by: drawn.raisedBy === null ? null : JSON.stringify(drawn.raisedBy),

@@ -180,7 +180,7 @@ describe("the core's spaces", () => {
 			const asked = yield* personClientFor(name, "ada").open({
 				actor: { id: "ada" },
 				kind: "question",
-				input: { question: "By ref?", project: "spaces" },
+				input: { questions: [{ question: "By ref?" }], project: "spaces" },
 			});
 			const ref = spaces.refOf(name, "ada");
 			expect(ref).toMatch(/^p[0-9a-f]{64}$/);

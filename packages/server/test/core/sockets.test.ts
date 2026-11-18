@@ -16,11 +16,11 @@ import { insertOldAsk, personClientFor, personStub } from "./stores.ts";
  * an edge opens one: with a ticket, through the core's entry point.
  */
 
-const colour: QuestionInput = {
-	question: "Which colour?",
-	options: [{ label: "Red" }, { label: "Blue" }],
+/** A question whose text is `question`, so each ask is told apart. */
+const colour = (question: string): QuestionInput => ({
+	questions: [{ question, options: [{ label: "Red" }, { label: "Blue" }] }],
 	project: "sockets",
-};
+});
 
 /** The frames an inbox socket has heard, how it closed, and a wait for the next of them. */
 const listen = (socket: WebSocket) => {
@@ -89,7 +89,7 @@ const follow = async (caller: Caller, feed: Feed) => open(await ticketFor(caller
  * same question asked again rejoins the first.
  */
 const ask = async (caller: Caller) => {
-	const opened = await core().askQuestion(caller, { ...colour, question: crypto.randomUUID() });
+	const opened = await core().askQuestion(caller, colour(crypto.randomUUID()));
 	if (opened.outcome !== "started") throw new Error(`Not opened: ${opened.outcome}.`);
 	return opened.askId;
 };
@@ -110,7 +110,7 @@ describe("an inbox's socket", () => {
 		const replied = await core().Asks_reply(ada, {
 			id: askId,
 			owner: "ada",
-			reply: { outcome: "answered", selected: ["Red"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 		});
 		expect(replied.status).toBe(200);
 		const [, heard] = await inbox.until(2);

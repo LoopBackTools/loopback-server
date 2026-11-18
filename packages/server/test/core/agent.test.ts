@@ -23,8 +23,12 @@ const waiting = (budgetMs = 10_000): Wait => ({
 });
 
 const colour: QuestionInput = {
-	question: "Which colour should the button be?",
-	options: [{ label: "Red" }, { label: "Blue" }],
+	questions: [
+		{
+			question: "Which colour should the button be?",
+			options: [{ label: "Red" }, { label: "Blue" }],
+		},
+	],
 	project: "loopback",
 };
 
@@ -242,7 +246,11 @@ describe("the agent's operations, through the binding", () => {
 			waiting(),
 		);
 		await theirTurn(caller, opened.askId, 2);
-		await reply(caller, opened.askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, opened.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(await answering).toMatchObject({
 			outcome: "replied",
 			kind: "question",
@@ -354,7 +362,11 @@ describe("the agent's operations, through the binding", () => {
 			code: "ask.human_turn",
 			message: "The person has not asked anything back on that ask, so there is nothing to answer.",
 		});
-		await reply(caller, question.askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, question.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(
 			await core().answerFollowUp(caller, { askId: question.askId, answer: "Hello?" }),
 		).toEqual({
@@ -414,12 +426,16 @@ describe("the agent's operations, through the binding", () => {
 			pollIntervalMs: 3_000,
 		});
 
-		await reply(caller, opened.askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, opened.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(await core().followTask(caller, opened.taskId)).toMatchObject({
 			taskId: opened.taskId,
 			status: "completed",
 			askId: opened.askId,
-			reply: { outcome: "answered", selected: ["Red"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 			message: `Answered: question "Which colour should the button be?" (${opened.askId}).\nQuestion 1: "Red"`,
 		});
 	});
@@ -440,7 +456,11 @@ describe("the agent's operations, through the binding", () => {
 		expect(ask).toMatchObject({ status: 200, body: { status: "awaiting_human", waiting: false } });
 
 		// Cancelled is final: a later reply doesn't complete the task. Asking again gets it.
-		await reply(caller, opened.askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, opened.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(await core().followTask(caller, opened.taskId)).toMatchObject({
 			taskId: opened.taskId,
 			status: "cancelled",
@@ -451,7 +471,7 @@ describe("the agent's operations, through the binding", () => {
 		expect(await core().askQuestion(caller, colour, undefined, waiting())).toMatchObject({
 			outcome: "replied",
 			askId: opened.askId,
-			reply: { outcome: "answered", selected: ["Red"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 		});
 	});
 
@@ -459,10 +479,14 @@ describe("the agent's operations, through the binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
 		if (opened.outcome !== "started") throw new Error(opened.outcome);
-		await reply(caller, opened.askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, opened.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(await core().cancelTask(caller, opened.taskId)).toMatchObject({
 			status: "completed",
-			reply: { outcome: "answered", selected: ["Red"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 		});
 		expect(await core().followTask(caller, opened.taskId)).toMatchObject({
 			status: "completed",
@@ -505,11 +529,19 @@ describe("the agent's operations, through the binding", () => {
 		}
 		expect(stillWaiting).toBe(false);
 
-		await reply(caller, gone.askId, { outcome: "answered", selected: [], text: "Yes" });
+		await reply(caller, gone.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Yes" }],
+		});
 		expect(await core().askQuestion(caller, colour, undefined, waiting())).toMatchObject({
 			outcome: "replied",
 			askId: gone.askId,
-			reply: { outcome: "answered", selected: [], text: "Yes" },
+			reply: {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "Yes" }],
+			},
 		});
 	});
 
@@ -521,11 +553,15 @@ describe("the agent's operations, through the binding", () => {
 		// The same call rejoins the ask, and waits for the person.
 		const rejoining = core().askQuestion(caller, colour, undefined, waiting(), "continue");
 		await pause(300);
-		await reply(caller, left.askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, left.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(await rejoining).toMatchObject({
 			outcome: "replied",
 			askId: left.askId,
-			reply: { outcome: "answered", selected: ["Red"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 		});
 
 		// A review the person asked changes on is revised, as work they asked for.
@@ -550,7 +586,7 @@ describe("the agent's operations, through the binding", () => {
 		expect(
 			await core().askQuestion(
 				caller,
-				{ ...colour, question: "New?" },
+				{ ...colour, questions: [{ question: "New?" }] },
 				undefined,
 				waiting(),
 				"continue",
@@ -579,11 +615,19 @@ describe("the agent's operations, through the binding", () => {
 		// In-memory state gone and every socket dropped: the wait reconnects and carries on.
 		await abortAllDurableObjects();
 		await pause(300);
-		await reply(caller, askId, { outcome: "answered", selected: [], text: "Made it" });
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Made it" }],
+		});
 		expect(await call).toMatchObject({
 			outcome: "replied",
 			askId,
-			reply: { outcome: "answered", selected: [], text: "Made it" },
+			reply: {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "Made it" }],
+			},
 		});
 	});
 
@@ -598,11 +642,19 @@ describe("the agent's operations, through the binding", () => {
 			}
 		});
 		await pause(300);
-		await reply(caller, askId, { outcome: "answered", selected: [], text: "Still here" });
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "Still here" }],
+		});
 		expect(await call).toMatchObject({
 			outcome: "replied",
 			askId,
-			reply: { outcome: "answered", selected: [], text: "Still here" },
+			reply: {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: [], text: "Still here" }],
+			},
 		});
 	});
 
@@ -669,7 +721,7 @@ describe("a blocking call's caller, through the binding", () => {
 		expect(
 			await core().askQuestion(
 				caller,
-				{ ...colour, question: "New?" },
+				{ ...colour, questions: [{ question: "New?" }] },
 				undefined,
 				notOpened.wait,
 				"continue",
@@ -749,12 +801,16 @@ describe("a blocking call's caller, through the binding", () => {
 		const askId = await openedIn(caller);
 		await until(() => stuck.laps().length > 0, "reached the first lap", 40);
 		expect(stuck.heard.slice(0, 2)).toEqual([`opened ${askId}`, "lap 0"]);
-		await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(await call).toEqual({
 			outcome: "replied",
 			askId,
 			kind: "question",
-			reply: { outcome: "answered", selected: ["Red"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 			message: `Answered: question "Which colour should the button be?" (${askId}).\nQuestion 1: "Red"`,
 		});
 		const warned = warningsIn(logged, askId);
@@ -797,12 +853,16 @@ describe("a blocking call's caller, through the binding", () => {
 				undefined,
 			);
 			const askId = await openedIn(caller);
-			await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+			await reply(caller, askId, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["Red"] }],
+			});
 			expect(await call).toEqual({
 				outcome: "replied",
 				askId,
 				kind: "question",
-				reply: { outcome: "answered", selected: ["Red"] },
+				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 				message: `Answered: question "Which colour should the button be?" (${askId}).\nQuestion 1: "Red"`,
 			});
 			expect(tried).toEqual([askId]);
@@ -823,7 +883,11 @@ describe("a blocking call's caller, through the binding", () => {
 		const askId = await openedIn(caller);
 		await until(() => leaving.laps().length === 1, "told the caller the first lap");
 		leaving.leave();
-		await reply(caller, askId, { outcome: "answered", selected: ["Blue"] });
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Blue"] }],
+		});
 		expect(await call).toMatchObject({ outcome: "waiting", askId });
 		expect(await deliveries(caller, askId)).toEqual([null]);
 		// One note, for the measurement: which ask, which lap, at the handover, and what the caller said.
@@ -839,7 +903,7 @@ describe("a blocking call's caller, through the binding", () => {
 		).toMatchObject({
 			outcome: "replied",
 			askId,
-			reply: { outcome: "answered", selected: ["Blue"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Blue"] }] },
 		});
 		expect(await deliveries(caller, askId)).toEqual([expect.any(String)]);
 		expect(await asksIn(caller)).toEqual([askId]);
@@ -869,7 +933,11 @@ describe("a blocking call's caller, through the binding", () => {
 		const call = core().askQuestion(caller, colour, undefined, staying.wait, undefined);
 		const askId = await openedIn(caller);
 		await until(() => staying.laps().length >= 2, "told the caller two laps");
-		await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(await call).toMatchObject({ outcome: "replied", askId });
 		const left = departuresIn(logged, askId);
 		logged.mockRestore();
@@ -882,12 +950,16 @@ describe("a blocking call's caller, through the binding", () => {
 		const call = core().askQuestion(caller, colour, undefined, staying.wait, undefined);
 		const askId = await openedIn(caller);
 		await until(() => staying.laps().length === 1, "told the caller the first lap");
-		await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(await call).toEqual({
 			outcome: "replied",
 			askId,
 			kind: "question",
-			reply: { outcome: "answered", selected: ["Red"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 			message: `Answered: question "Which colour should the button be?" (${askId}).\nQuestion 1: "Red"`,
 		});
 		// The first lap, then the reply landed and the caller was asked once more before it was handed over.
@@ -924,14 +996,18 @@ describe("a blocking call its caller cancels on another request", () => {
 			`The caller left ask ${askId} at lap 1, while it waited: The caller cancelled the call on another request.`,
 		]);
 
-		await reply(caller, askId, { outcome: "answered", selected: ["Blue"] });
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Blue"] }],
+		});
 		expect(await deliveries(caller, askId)).toEqual([null]);
 		expect(
 			await core().askQuestion(caller, colour, undefined, waiting(1_000), undefined),
 		).toMatchObject({
 			outcome: "replied",
 			askId,
-			reply: { outcome: "answered", selected: ["Blue"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Blue"] }] },
 		});
 		expect(await asksIn(caller)).toEqual([askId]);
 	});
@@ -945,7 +1021,11 @@ describe("a blocking call its caller cancels on another request", () => {
 		expect(outcome).toMatchObject({ outcome: "waiting" });
 		expect(calling.laps()).toEqual(["lap 0"]);
 		if (outcome.outcome !== "waiting") throw new Error(outcome.outcome);
-		await reply(caller, outcome.askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, outcome.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(await deliveries(caller, outcome.askId)).toEqual([null]);
 	});
 
@@ -955,7 +1035,11 @@ describe("a blocking call its caller cancels on another request", () => {
 		const call = core().askQuestion(caller, colour, undefined, calling.wait, undefined);
 		const askId = await openedIn(caller);
 		await until(() => calling.laps().length === 1, "told the caller the first lap");
-		await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(await call).toMatchObject({ outcome: "replied", askId });
 		expect(await deliveries(caller, askId)).toEqual([expect.any(String)]);
 
@@ -967,7 +1051,7 @@ describe("a blocking call its caller cancels on another request", () => {
 		).toMatchObject({
 			outcome: "replied",
 			askId,
-			reply: { outcome: "answered", selected: ["Red"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 		});
 		expect(await deliveries(caller, askId)).toEqual([expect.any(String)]);
 		expect(await asksIn(caller)).toEqual([askId]);
@@ -990,7 +1074,11 @@ describe("a blocking call its caller cancels on another request", () => {
 		const call = core().askQuestion(caller, colour, undefined, wait, undefined);
 		const askId = await openedIn(caller);
 		await until(() => laps.length === 1, "told the caller the first lap");
-		await reply(caller, askId, { outcome: "answered", selected: ["Blue"] });
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Blue"] }],
+		});
 		expect(await call).toMatchObject({ outcome: "waiting", askId });
 		expect(await deliveries(caller, askId)).toEqual([null]);
 		const left = departuresIn(logged, askId);
@@ -1027,7 +1115,11 @@ describe("a blocking call its caller cancels on another request", () => {
 		await core().cancelCall(someoneElse, "session-1:10");
 		const asked = await core().Asks_read(caller, { id: askId, owner: caller.actor.id });
 		expect(asked.status === 200 && asked.body.waiting).toBe(true);
-		await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Red"] }],
+		});
 		expect(await call).toMatchObject({ outcome: "replied", askId });
 		expect(staying.laps()).toEqual(["lap 0", "lap 1"]);
 		await core().cancelCall(someoneElse, "session-1:10");
@@ -1059,7 +1151,11 @@ describe("a blocking call its caller cancels on another request", () => {
 			const asking = core().askQuestion(caller, colour, undefined, calling.wait, undefined);
 			const askId = await openedIn(caller);
 			await until(() => calling.laps().length === 1, "told the caller the first lap");
-			await reply(caller, askId, { outcome: "answered", selected: ["Red"] });
+			await reply(caller, askId, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["Red"] }],
+			});
 			expect(await asking).toMatchObject({ outcome: "replied", askId });
 			const [deliveredAt] = await deliveries(caller, askId);
 			if (deliveredAt === null || deliveredAt === undefined) throw new Error("Not handed over.");
@@ -1077,7 +1173,7 @@ describe("a blocking call its caller cancels on another request", () => {
 			).toMatchObject({
 				outcome: "replied",
 				askId,
-				reply: { outcome: "answered", selected: ["Red"] },
+				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 			});
 			expect(await asksIn(caller)).toEqual([askId]);
 		}, 20_000);
@@ -1116,13 +1212,17 @@ describe("a blocking call its caller cancels on another request", () => {
 		expect(await answering).toMatchObject({ outcome: "waiting", askId });
 		expect(calling.laps()).toEqual(["lap 0"]);
 		// The person decides, which closes the ask, while no one waits.
-		await reply(caller, askId, { outcome: "answered", selected: ["Blue"] });
+		await reply(caller, askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Blue"] }],
+		});
 		expect(
 			await core().answerFollowUp(caller, { askId, answer: "The landing page." }, waiting(1_000)),
 		).toMatchObject({
 			outcome: "replied",
 			askId,
-			reply: { outcome: "answered", selected: ["Blue"] },
+			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Blue"] }] },
 		});
 		expect(await deliveries(caller, askId)).toEqual([expect.any(String), expect.any(String)]);
 		expect(await asksIn(caller)).toEqual([askId]);

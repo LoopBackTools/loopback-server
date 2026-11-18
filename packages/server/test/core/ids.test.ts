@@ -37,7 +37,9 @@ const question = (id: string): AskRecord => ({
 	key: "a-key",
 	kind: "question",
 	status: "awaiting_human",
-	prompt: { question: "Drawn again?", options: [], multiple: false },
+	version: 1,
+	blocking: null,
+	prompt: { questions: [{ question: "Drawn again?" }] },
 	project: "loopback",
 	client: null,
 	raisedBy: null,
@@ -66,7 +68,10 @@ const inSpace = <A>(caller: Caller, program: Effect.Effect<A, never, AskStore | 
 describe("a store", () => {
 	it("draws another id for a new ask whose first draw is taken, and leaves the ask holding it", async () => {
 		const caller = callerFor("owner");
-		const held = await core().askQuestion(caller, { question: "Mine?", project: "loopback" });
+		const held = await core().askQuestion(caller, {
+			questions: [{ question: "Mine?" }],
+			project: "loopback",
+		});
 		if (held.outcome !== "started") throw new Error(held.outcome);
 		expect(held.askId).toMatch(/^[a-z2-7]{8}$/);
 		const drawn: string[] = [];
@@ -81,9 +86,11 @@ describe("a store", () => {
 		expect(drawn).toHaveLength(2);
 		expect(kept.id).toBe(drawn[1]);
 		const read = await core().Asks_read(caller, { id: held.askId, owner: "owner" });
-		expect(read.status === 200 && read.body.kind === "question" && read.body.prompt.question).toBe(
-			"Mine?",
-		);
+		expect(
+			read.status === 200 &&
+				read.body.kind === "question" &&
+				read.body.prompt.questions[0]?.question,
+		).toBe("Mine?");
 		expect((await core().Asks_read(caller, { id: kept.id, owner: "owner" })).status).toBe(200);
 	});
 

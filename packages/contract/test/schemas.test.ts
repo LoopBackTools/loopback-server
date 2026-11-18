@@ -4,11 +4,14 @@ import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
 import { Ask, AskPage, REVISION, REVISIONS, ServerEvent, Snapshot } from "../src/schema.ts";
+import { upgradeAsk, upgradeReply } from "../src/upgrades.ts";
 
 /**
  * Readers decode the contract with the generated schemas. Every revision's messages are frozen as
- * examples in `revisions/<n>.examples.json`, and current code must read them all. A message from a
- * newer revision decodes to an `unknown` member rather than failing what holds it.
+ * examples in `revisions/<n>.examples.json`, and current code must read them all: each decodes
+ * exactly at its own revision, and at the latest once `src/upgrades.ts` has upgraded what a later
+ * revision reshaped. A message from a newer revision decodes to an `unknown` member rather than
+ * failing what holds it.
  */
 
 const root = join(import.meta.dirname, "..");
@@ -18,6 +21,35 @@ type Examples = Record<string, readonly unknown[]>;
 const exampleRevisions = readdirSync(join(root, "revisions"))
 	.flatMap((name) => /^(\d+)\.examples\.json$/.exec(name)?.[1] ?? [])
 	.map(Number);
+
+type Message = Readonly<Record<string, unknown>>;
+
+/** A frozen message of revision `revision`, with every ask and reply it holds upgraded. */
+const upgraded = (name: string, message: unknown, revision: number): unknown => {
+	const record = message as Message;
+	const ask = (value: unknown) => upgradeAsk(value, revision);
+	switch (name) {
+		case "Ask":
+			return ask(message);
+		case "AskPage":
+			return { ...record, items: (record["items"] as unknown[]).map(ask) };
+		case "ServerEvent": {
+			if (record["type"] !== "snapshot") return { ...record, ask: ask(record["ask"]) };
+			const snapshot = record["snapshot"] as Message;
+			return {
+				...record,
+				snapshot: {
+					open: (snapshot["open"] as unknown[]).map(ask),
+					recent: (snapshot["recent"] as unknown[]).map(ask),
+				},
+			};
+		}
+		case "AgentReply":
+			return { ...record, reply: upgradeReply(record["reply"], revision) };
+		default:
+			return message;
+	}
+};
 
 /** Every place a decoded message says it was read as `unknown`, by path. */
 const unknownsIn = (value: unknown, path = "$"): string[] => {
@@ -64,12 +96,17 @@ describe("the generated schemas", () => {
 			}
 		});
 
-		it("each decode at the latest revision", async () => {
+		it("each decode at the latest revision, once upgraded, as what they are", async () => {
 			const latest = (await import("../src/schema.ts")) as unknown as Record<string, Schema.Top>;
 			for (const [name, messages] of Object.entries(examples)) {
 				const schema = latest[name] as Schema.Codec<unknown>;
 				for (const message of messages) {
-					expect(unknownsIn(Schema.decodeUnknownSync(schema)(message)), name).toEqual([]);
+					const decoded = Schema.decodeUnknownSync(schema)(upgraded(name, message, revision), {
+						onExcessProperty: "error",
+					});
+					expect(unknownsIn(decoded), `${name}: ${JSON.stringify(message).slice(0, 80)}`).toEqual(
+						[],
+					);
 				}
 			}
 		});
@@ -80,9 +117,10 @@ const question = {
 	kind: "question",
 	id: "ask_1",
 	status: "awaiting_human",
+	version: 1,
 	waiting: true,
 	project: "loopback",
-	prompt: { question: "Ship it?", options: [{ label: "Yes" }], multiple: false },
+	prompt: { questions: [{ question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }] }] },
 	thread: [],
 	createdAt: "2026-10-30T09:00:00.000Z",
 	updatedAt: "2026-10-30T09:01:00.000Z",
