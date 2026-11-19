@@ -364,6 +364,7 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		const call = callOf(c, admitted.success);
 		const core = await call.core(admitted.success.access.workspace);
 		const issued = await core.EventTickets_issue(call.caller, { feed });
+		if (issued.status !== 201) return ticketRefused(issued.body.message);
 		return forwardUpgrade(core, c.req.raw, issued.body.ticket);
 	});
 

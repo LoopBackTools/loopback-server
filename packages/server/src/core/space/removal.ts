@@ -4,7 +4,7 @@ import { now } from "./asks.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
-import { AskStore, MarkStore } from "./store.ts";
+import { AskStore, MarkStore, TicketStore } from "./store.ts";
 
 /**
  * Removing a person from the workspace, in the workspace's store: the two ends of `removePerson`
@@ -19,9 +19,10 @@ import { AskStore, MarkStore } from "./store.ts";
  * (`PeopleStore.beginRemoval`), so from then on nothing is shared from them or marked by them, no
  * one reaches their store and their store can't join the registry; then, in one transaction, drops
  * every pointer to their asks, every mark they made or that sits on their asks, and their place in
- * every group, and forgets their marks on the workspace's own old asks. Each person a dropped
- * pointer reached hears `ask.removed` for it on their workspace sockets, and the person's own
- * workspace sockets are closed (`Host.regrouped`), their reconnect refused here and at the gate.
+ * every group, forgets their marks on the workspace's own old asks, and voids every pass onto its
+ * event socket issued them and not yet spent, which no gate would check again. Each person a
+ * dropped pointer reached hears `ask.removed` for it on their workspace sockets, and the person's
+ * own workspace sockets are closed (`Host.regrouped`), their reconnect refused here and at the gate.
  * Safe to run again: a run after one that stopped partway finds what is left.
  */
 export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: string) {
@@ -32,6 +33,7 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 			yield* (yield* SharedMarkStore).forget(person);
 			yield* (yield* GroupStore).leaveAll(person);
 			yield* (yield* MarkStore).forget(person);
+			yield* (yield* TicketStore).forget(person);
 			return pointers;
 		}),
 	);

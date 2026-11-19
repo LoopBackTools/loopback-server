@@ -140,10 +140,14 @@ export interface InboxOperations {
 	 * `feed` is which of the caller's two feeds the ticket opens: `own`, their store's asks, or
 	 * `workspace`, the workspace's. An inbox follows both.
 	 */
+	/**
+	 * A one-time pass onto one of the caller's feeds; refused with 401 onto the workspace's to
+	 * someone whose removal from it has begun.
+	 */
 	EventTickets_issue(
 		caller: Caller,
 		input: { readonly feed: Feed },
-	): Promise<Answer<201, EventTicket>>;
+	): Promise<Answer<201, EventTicket> | Refusal<401>>;
 	Snapshots_read(caller: Caller, input: Record<string, never>): Promise<Answer<200, Snapshot>>;
 	/**
 	 * With words to look for, or a project, the caller's own asks, found as `AskSearch` finds them, a

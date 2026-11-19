@@ -33,6 +33,7 @@ import {
 	followTask,
 	get,
 	issueTicket,
+	issueWorkspaceTicket,
 	markDelivered,
 	open,
 	page,
@@ -50,9 +51,10 @@ import {
 
 /**
  * What both stores serve: reading and replying to the asks they hold, each person's own snooze and
- * archive of them, their images, and the event socket's tickets, each of which the store that
- * issued it spends as the socket opens. The workspace's store serves them to everyone in it, and a
- * person's store most of them to its own person alone (`personOperations`).
+ * archive of them, and their images. The workspace's store serves them to everyone in it, and a
+ * person's store most of them to its own person alone (`personOperations`). Each serves the event
+ * socket's tickets as well, which the store that issued one spends as the socket opens, in a form
+ * of its own: the workspace's refuses someone being removed (`issueWorkspaceTicket`).
  */
 export const askOperations = {
 	reply,
@@ -63,7 +65,6 @@ export const askOperations = {
 	archive,
 	unarchive,
 	findUpload,
-	issueTicket,
 };
 
 /**
@@ -132,6 +133,7 @@ export const personOperations = {
 export const spaceOperations = {
 	...askOperations,
 	page: sharedPage,
+	issueTicket: issueWorkspaceTicket,
 	register,
 	people,
 	beginErase,

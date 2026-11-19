@@ -96,6 +96,7 @@ export const HANDLERS = {
 	EventTickets_issue: async (call, input) => {
 		const access = accessOf(call);
 		const issued = await (await call.core(access.workspace)).EventTickets_issue(call.caller, input);
+		if (issued.status !== 201) return issued;
 		return {
 			...issued,
 			body: { ...issued.body, ticket: wrapTicket(access.workspace, issued.body.ticket) },

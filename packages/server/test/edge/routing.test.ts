@@ -116,6 +116,7 @@ describe("a call reaches its workspace's core", () => {
 
 	it("for an event socket, the workspace its ticket names", async () => {
 		const issued = await core().EventTickets_issue(OWNER, { feed: "own" });
+		if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 		const response = await fetchEdge(
 			`${BASE}/events`,
 			{

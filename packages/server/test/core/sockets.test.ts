@@ -141,7 +141,7 @@ const partsOf = (ticket: string) => {
 /** A ticket onto one of the caller's feeds, as the edge asks the core for one. */
 const ticketFor = async (caller: Caller, feed: Feed) => {
 	const issued = await core().EventTickets_issue(caller, { feed });
-	expect(issued.status).toBe(201);
+	if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 	return partsOf(issued.body.ticket);
 };
 
@@ -278,7 +278,7 @@ describe("an inbox's socket", () => {
 		const hers = await ask(ada);
 		// What an edge at revision 3 sends: no feed.
 		const issued = await core().EventTickets_issue(ada, {} as never);
-		expect(issued.status).toBe(201);
+		if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 		const inbox = await open(partsOf(issued.body.ticket));
 		const [first] = await inbox.until(1);
 		expect(idsIn(first)).toEqual([hers]);

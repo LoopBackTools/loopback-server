@@ -1045,6 +1045,8 @@ export class TicketStore extends Context.Service<
 		) => Effect.Effect<Option.Option<{ readonly actorId: string; readonly expiresAt: string }>>;
 		/** Forgets tickets that expired before `at`. */
 		readonly purge: (at: string) => Effect.Effect<void>;
+		/** Voids every ticket issued to `actorId` and not yet spent. */
+		readonly forget: (actorId: string) => Effect.Effect<void>;
 	}
 >()("loopback/TicketStore") {
 	static readonly layer = Layer.effect(
@@ -1068,6 +1070,11 @@ export class TicketStore extends Context.Service<
 					),
 				purge: (at) =>
 					sql`DELETE FROM event_tickets WHERE expires_at < ${at}`.pipe(Effect.asVoid, Effect.orDie),
+				forget: (actorId) =>
+					sql`DELETE FROM event_tickets WHERE actor_id = ${actorId}`.pipe(
+						Effect.asVoid,
+						Effect.orDie,
+					),
 			});
 		}),
 	);

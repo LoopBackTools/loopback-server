@@ -158,7 +158,8 @@ export const whoami = (caller: Caller) =>
 /**
  * A ticket onto one of the caller's two feeds: `own`, their store's asks, or `workspace`, the
  * workspace's asks from before people had stores of their own. An inbox follows both. The store it
- * names spends it as the socket opens, and keeps who the socket is for.
+ * names spends it as the socket opens, and keeps who the socket is for. Someone whose removal from
+ * the workspace has begun is refused one onto its feed with 401.
  */
 export const issueTicket = (caller: Caller, feed: Feed) =>
 	Effect.gen(function* () {
@@ -168,7 +169,13 @@ export const issueTicket = (caller: Caller, feed: Feed) =>
 			ticket: `${issued.spaceId}.${issued.secret}`,
 			expiresAt: issued.expiresAt,
 		});
-	});
+	}).pipe(
+		Effect.catchTag("SpaceErasing", () =>
+			Effect.succeed(
+				refusal(401, "auth.unauthorized", "You are being removed from this workspace."),
+			),
+		),
+	);
 
 /**
  * What an inbox starts from: the newest open asks and the most recently closed, of the caller's own

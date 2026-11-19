@@ -854,19 +854,49 @@ export interface IssuedTicket {
 	readonly expiresAt: string;
 }
 
-/** Issues a one-time pass onto the event socket, held only as its hash. */
-export const issueTicket = Effect.fn("Space.issueTicket")(function* (actorId: string) {
-	const tickets = yield* TicketStore;
+/** A one-time pass onto the event socket, drawn, and the hash it is kept by. */
+const drawTicket = Effect.gen(function* () {
 	const host = yield* Host;
 	const at = yield* now;
-	yield* tickets.purge(at);
 	const issued: IssuedTicket = {
 		spaceId: host.ref,
 		secret: secret(),
 		expiresAt: new Date(Date.parse(at) + TICKET_TTL_MS).toISOString(),
 	};
-	yield* tickets.insert(yield* sha256(issued.secret), actorId, issued.expiresAt);
-	return issued;
+	return { issued, at, hash: yield* sha256(issued.secret) };
+});
+
+/** Keeps a pass drawn for `actorId`, forgetting those expired before it was. */
+const keepTicket = ({ at, hash, issued }: Effect.Success<typeof drawTicket>, actorId: string) =>
+	Effect.gen(function* () {
+		const tickets = yield* TicketStore;
+		yield* tickets.purge(at);
+		yield* tickets.insert(hash, actorId, issued.expiresAt);
+		return issued;
+	});
+
+/** Issues a one-time pass onto the event socket, held only as its hash. */
+export const issueTicket = Effect.fn("Space.issueTicket")(function* (actorId: string) {
+	return yield* keepTicket(yield* drawTicket, actorId);
+});
+
+/**
+ * Issues a one-time pass onto the workspace's event socket, as `issueTicket` does, but never to
+ * someone whose removal has begun (`SpaceErasing`): that is checked in the transaction that keeps
+ * the pass, and `beginRemoval` voids every pass issued them before in its own, so none issued to a
+ * person being removed outlives the start of their removal. Once it is done, a pass needs the gate
+ * to let them in, which their credentials no longer do.
+ */
+export const issueWorkspaceTicket = Effect.fn("Space.issueWorkspaceTicket")(function* (
+	actorId: string,
+) {
+	const drawn = yield* drawTicket;
+	return yield* (yield* AskStore).transaction(
+		Effect.gen(function* () {
+			if (yield* (yield* PeopleStore).removing(actorId)) return yield* new SpaceErasing();
+			return yield* keepTicket(drawn, actorId);
+		}),
+	);
 });
 
 /**

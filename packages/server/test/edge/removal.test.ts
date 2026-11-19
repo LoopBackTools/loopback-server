@@ -10,7 +10,7 @@ import type { Person } from "../../src/core/space/person.ts";
 import { personName, personRef, type StoreStub, spaceClient } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import type { Caller } from "../../src/rpc.ts";
-import { core } from "./helpers.ts";
+import { api, core, TOKENS } from "./helpers.ts";
 
 /**
  * Removing someone from a workspace erases them: everything their agents raised, shared asks among
@@ -506,6 +506,74 @@ describe("removing a person from a workspace", () => {
 		response.webSocket?.close(1000, "Done.");
 		expect(response.status).toBe(401);
 		expect(response.webSocket).toBeNull();
+	});
+
+	it("voids the tickets issued to a removed person, so one redeemed after the removal is refused, on either feed", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerIn(space, "ada");
+		await asked(ada, "Ada's: known to the registry?");
+		// Passes she was issued before she left, onto both feeds, which no gate checks again.
+		const tickets = await Promise.all(
+			(["workspace", "own"] as const).map(async (feed) => {
+				const issued = await core().EventTickets_issue(ada, { feed });
+				if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+				return issued.body.ticket;
+			}),
+		);
+
+		await core().removePerson(space, "ada");
+
+		const redeemed = await Promise.all(
+			tickets.map(async (ticket) => {
+				const [ref = "", secret = ""] = ticket.split(".");
+				const response = await core().fetch(
+					new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
+						headers: { Upgrade: "websocket" },
+					}),
+				);
+				response.webSocket?.accept();
+				response.webSocket?.close(1000, "Done.");
+				return response.status;
+			}),
+		);
+		// The workspace's, voided as her removal began; her own feed's, erased with her store.
+		expect(redeemed).toEqual([401, 401]);
+	});
+
+	it("refuses a person a pass onto the workspace's feed while their removal is under way, through the edge as through the core", async () => {
+		// The test deployment lets ada's token into its workspace, "default".
+		const ada = callerIn("default", "ada");
+		await asked(ada, "Ada's: known to the registry?");
+		const workspace = spaceClient(() => workspaceStub("default") as unknown as StoreStub, {
+			revision: REVISION,
+			reader: { id: "anyone", groups: [] },
+			store: { space: "default" },
+		});
+		await Effect.runPromise(workspace.beginRemoval("ada"));
+
+		const fromCore = await core().EventTickets_issue(ada, { feed: "workspace" });
+		expect(fromCore).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
+		// The browser's pass, fetched to be spent later, and the socket that is issued one and spends
+		// it at once.
+		const fetched = await api("/events/tickets?feed=workspace", {
+			method: "POST",
+			token: TOKENS.ada.inbox,
+		});
+		expect(fetched.status).toBe(401);
+		const socket = await api("/events?feed=workspace", {
+			headers: { Upgrade: "websocket" },
+			token: TOKENS.ada.inbox,
+		});
+		socket.webSocket?.accept();
+		socket.webSocket?.close(1000, "Done.");
+		expect(socket.status).toBe(401);
+		const hers = (await rowsOf(workspaceStub("default"), "event_tickets")).filter(
+			(row) => row.actor_id === "ada",
+		);
+		expect(hers).toEqual([]);
+
+		// Her removal finished, so the workspace is as it was for the tests after this one.
+		await core().removePerson("default", "ada");
 	});
 });
 

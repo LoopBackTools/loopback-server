@@ -88,12 +88,15 @@ the contract), and every merge of two stores' asks keys them so.
   end, so a run that stops anywhere is finished by the next. For someone the registry doesn't hold,
   put in a group before they ever opened Loopback, the workspace's store's side runs all the same
   and no store or files are reached: none is made for them. Their replies on other people's asks
-  stay, part of those asks. If the same id joins again, their store starts empty. While a removal
-  is under way, the workspace's store refuses an inbox socket for them, whose ticket may have been
-  issued before. Self-host has no way today to erase a departed token's asks and the pointers to
-  what it shared: removing a token is a deploy, which disconnects every socket and stops the token
-  being let in, and everything its agents raised stays, its shared asks still listed for the
-  people they reach.
+  stay, part of those asks. If the same id joins again, their store starts empty. The workspace's
+  store voids every event ticket it issued them as the removal begins, in the same transaction as
+  the rest, and issues them none while it is under way (401); it refuses them an inbox socket too.
+  Their own feed's tickets go with their store's erasure. A ticket is the one credential no gate
+  checks again, so none issued before outlives the removal; after it, a new one needs the gate to
+  let them in, which their credentials no longer do. Self-host has no way today to erase a
+  departed token's asks and the pointers to what it shared: removing a token is a deploy, which
+  disconnects every socket and stops the token being let in, and everything its agents raised
+  stays, its shared asks still listed for the people they reach.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:
