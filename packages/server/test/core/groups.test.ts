@@ -104,12 +104,21 @@ const open = async ({ ref, secret }: { readonly ref: string; readonly secret: st
 /** An inbox socket on the caller's workspace feed, opened as an edge opens it. */
 const follow = async (caller: Caller) => open(await ticketFor(caller));
 
-/** Whether a promise has settled within a moment. */
-const settledSoon = (promise: Promise<unknown>) =>
-	Promise.race([
-		promise.then(() => true),
-		new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 200)),
-	]);
+/**
+ * Whether the workspace's store holds an open inbox socket of the person's, read inside it: a change
+ * that closes someone's socket closes it inside the request that made it, so once that request has
+ * answered, a socket it closed is closing already, however slowly its close reaches the other end.
+ */
+const holdsOpen = (
+	stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>,
+	person: string,
+): Promise<boolean> =>
+	runInDurableObject(stub, (_object, state) =>
+		state.getWebSockets().some((socket) => {
+			const attached = socket.deserializeAttachment() as { readonly actor?: unknown } | null;
+			return attached?.actor === person && socket.readyState === WebSocket.READY_STATE_OPEN;
+		}),
+	);
 
 /** What a socket closed with within a second, or that it is still open. */
 const closedWithin = <A>(closed: Promise<A>) =>
@@ -324,7 +333,7 @@ describe("a workspace's groups", () => {
 		expect((await Effect.runPromise(store.listGroups()))[0]?.members).toEqual([]);
 		// One that opens with nothing moving under it stays open.
 		const again = await upgrade();
-		expect(await settledSoon(again.closed)).toBe(false);
+		expect(await holdsOpen(stub, "bo")).toBe(true);
 		again.socket.close();
 	});
 
@@ -354,14 +363,14 @@ describe("a workspace's groups", () => {
 		for (const [change, unmoved, moved] of changes) {
 			const bos = await follow(bo);
 			await unmoved();
-			expect(await settledSoon(bos.closed), change).toBe(false);
+			expect(await holdsOpen(workspaceStub(space), "bo"), change).toBe(true);
 			// The store hibernates with the socket open, and finds it again from what it keeps.
 			await evictDurableObject(workspaceStub(space));
 			await moved();
 			expect(await bos.closed, change).toEqual(GROUPS_CHANGED);
 		}
 		// Ada was never in it: hers stays open throughout.
-		expect(await settledSoon(adas.closed)).toBe(false);
+		expect(await holdsOpen(workspaceStub(space), "ada")).toBe(true);
 		expect(adas.socket.readyState).toBe(WebSocket.READY_STATE_OPEN);
 		adas.socket.close();
 	});

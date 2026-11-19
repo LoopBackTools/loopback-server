@@ -41,18 +41,41 @@ const colour = (question: string): QuestionInput => ({
 	project: "sockets",
 });
 
-/** The frames an inbox socket has heard, how it closed, and a wait for the next of them. */
+/**
+ * The frames an inbox socket has heard, how it closed, a wait for the next of them, and a sentinel
+ * that says everything sent it so far has come (`caughtUp`).
+ */
 const listen = (socket: WebSocket) => {
 	const frames: ServerEvent[] = [];
 	const listeners = new Set<() => void>();
+	const pongs: (() => void)[] = [];
 	const closed = new Promise<number>((resolve) => {
 		socket.addEventListener("close", (event) => resolve(event.code));
 	});
 	socket.addEventListener("message", (event) => {
+		if (event.data === "pong") {
+			pongs.shift()?.();
+			return;
+		}
 		frames.push(JSON.parse(String(event.data)) as ServerEvent);
 		for (const listener of listeners) listener();
 	});
 	socket.accept();
+	/**
+	 * Waits until every frame the store had sent the socket before now has come: the store's runtime
+	 * answers a ping with a pong on the same socket, after whatever it was already sending, and one
+	 * socket's frames arrive in the order they were sent. So once the pong comes, a frame that hasn't
+	 * was never sent, however slowly the machine runs.
+	 */
+	const caughtUp = () =>
+		new Promise<void>((resolve, reject) => {
+			const timer = setTimeout(() => reject(new Error("No pong came.")), 5_000);
+			pongs.push(() => {
+				clearTimeout(timer);
+				resolve();
+			});
+			socket.send("ping");
+		});
 	/** The frames once `count` have come, or those that came within a second. */
 	const until = (count: number) =>
 		new Promise<ServerEvent[]>((resolve) => {
@@ -91,7 +114,7 @@ const listen = (socket: WebSocket) => {
 			closed,
 			new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1_000)),
 		]);
-	return { socket, frames, closed, until, heard, closedSoon };
+	return { socket, frames, closed, until, heard, closedSoon, caughtUp };
 };
 
 /** The id of the ask a frame is about, if it is about one. */
@@ -143,7 +166,9 @@ const ask = async (caller: Caller) => {
 	return opened.askId;
 };
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+/** Waits until every frame sent so far to each socket has come (`caughtUp`). */
+const caughtUp = (...sockets: readonly { readonly caughtUp: () => Promise<void> }[]) =>
+	Promise.all(sockets.map((each) => each.caughtUp()));
 
 const idsIn = (frame: ServerEvent | undefined) =>
 	frame?.type === "snapshot" ? frame.snapshot.open.map((each) => each.id) : undefined;
@@ -185,7 +210,7 @@ describe("an inbox's socket", () => {
 		const askId = await ask(ada);
 		const [, heard] = await adas.until(2);
 		expect(heard).toMatchObject({ type: "ask.opened", ask: { id: askId, owner: "ada" } });
-		await settle();
+		await caughtUp(bos, onHers);
 		expect(bos.frames).toHaveLength(1);
 		expect(onHers.frames).toHaveLength(1);
 		for (const each of [adas, bos, onHers]) each.socket.close();
@@ -407,7 +432,7 @@ describe("a shared ask's inboxes", () => {
 		await relayedFrom(ada);
 		const answered = updated(askId, "ada", (each) => each.thread.at(-1)?.author === "agent");
 		await bos.heard(answered);
-		await settle();
+		await caughtUp(own, hers);
 		expect(own.frames.filter(answered)).toHaveLength(1);
 		// She is in the workspace, and her workspace socket hears nothing of her own ask.
 		expect(hers.frames.filter(about(askId))).toEqual([]);
@@ -460,7 +485,7 @@ describe("a shared ask's inboxes", () => {
 		await share(ada, askId, UNSHARED);
 		await relayedFrom(ada);
 		expect(await bos.heard(about(askId))).toEqual({ type: "ask.removed", askId, owner: "ada" });
-		await settle();
+		await caughtUp(bos, hers);
 		expect(bos.frames.filter(about(askId))).toHaveLength(1);
 		expect(hers.frames.filter(about(askId))).toEqual([]);
 		for (const each of [hers, bos]) each.socket.close();
@@ -479,7 +504,7 @@ describe("a shared ask's inboxes", () => {
 		await share(ada, askId, everyone);
 		await relayedFrom(ada);
 		await bos.heard(updated(askId, "ada", (each) => each.audience?.groups.length === 0));
-		await settle();
+		await caughtUp(bos);
 		expect(bos.frames.filter((frame) => frame.type === "ask.removed")).toEqual([]);
 		bos.socket.close();
 	});
@@ -501,7 +526,7 @@ describe("a shared ask's inboxes", () => {
 		await relayedFrom(ada);
 		vi.useRealTimers();
 		await bos.heard(updated(question, "ada"));
-		await settle();
+		await caughtUp(bos);
 		expect(bos.frames.filter(about(review))).toEqual([]);
 		// Its pointer moved all the same: the next page has it.
 		const again = await follow(bo, "workspace");
@@ -827,7 +852,7 @@ describe("a workspace socket being opened", () => {
 		const kept = await socket.heard(updated(current, "ada"));
 		expect(socket.frames.indexOf(kept)).toBeGreaterThan(0);
 		expect(openCopy(socket.frames[0], stale)?.updatedAt).toBe(newer.updatedAt);
-		await settle();
+		await caughtUp(socket);
 		expect(socket.frames.filter(about(stale))).toEqual([]);
 		socket.socket.close();
 	});
