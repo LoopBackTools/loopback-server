@@ -551,6 +551,14 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	fetch(request: Request): Promise<Response>;
 	/** Deletes a space's asks, tickets and files, for a host removing a tenant. */
 	erase(space: string): Promise<void>;
+	/**
+	 * Removes a person from a space, for a host whose member leaves or is removed: everything their
+	 * agents raised there goes, shared asks among them, with their store, its files, their groups and
+	 * the marks they made; the people their asks were shared with see those asks go; and the sockets
+	 * they hold are closed. Their replies on other people's asks stay. Call it once their credentials
+	 * no longer let them in. Safe to call again: a call that failed partway is finished by the next.
+	 */
+	removePerson(space: string, person: string): Promise<void>;
 	/** The revision of the contract this core speaks. An edge newer than its core is deployed first. */
 	revision(): Promise<number>;
 }

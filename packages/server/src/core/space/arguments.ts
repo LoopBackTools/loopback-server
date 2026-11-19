@@ -103,6 +103,8 @@ const taking = {
 	register: Schema.Tuple([Id]),
 	people: Schema.Tuple([]),
 	beginErase: Schema.Tuple([]),
+	beginRemoval: Schema.Tuple([Id]),
+	endRemoval: Schema.Tuple([Id]),
 	listGroups: Schema.Tuple([]),
 	createGroup: Schema.Tuple([GroupName]),
 	renameGroup: Schema.Tuple([Id, GroupName]),

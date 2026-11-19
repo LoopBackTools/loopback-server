@@ -69,6 +69,14 @@ export class SharedStore extends Context.Service<
 		) => Effect.Effect<Paged<Pointer>>;
 		/** Drops every pointer of a principal, in one statement: a group's, as it is removed. */
 		readonly dropPrincipal: (principal: string) => Effect.Effect<void>;
+		/**
+		 * Drops every pointer to an ask of `owner`'s, in one statement, as they are removed from the
+		 * workspace, answering each as it was: the ask, by its id, and the principal that held it.
+		 * Nothing keys the pointers by owner, so it reads them all, once.
+		 */
+		readonly dropOwner: (
+			owner: string,
+		) => Effect.Effect<readonly { readonly principal: string; readonly askId: string }[]>;
 	}
 >()("loopback/SharedStore") {
 	static readonly layer = Layer.effect(
@@ -167,6 +175,10 @@ export class SharedStore extends Context.Service<
 				},
 				dropPrincipal: (principal) =>
 					sql`DELETE FROM shared WHERE principal = ${principal}`.pipe(Effect.asVoid, Effect.orDie),
+				dropOwner: (owner) =>
+					sql<{ readonly principal: string; readonly askId: string }>`
+						DELETE FROM shared WHERE owner = ${owner} RETURNING principal, ask_id AS askId
+					`.pipe(Effect.orDie),
 			});
 		}),
 	);
@@ -206,6 +218,11 @@ export class SharedMarkStore extends Context.Service<
 		/** Archives the ask for the person at `at`, unless they have: then the first time stays. */
 		readonly archive: (person: string, ref: Required<AskRef>, at: string) => Effect.Effect<boolean>;
 		readonly unarchive: (person: string, ref: Required<AskRef>) => Effect.Effect<boolean>;
+		/**
+		 * Forgets every mark the person made, and every mark anyone made on an ask of theirs: they are
+		 * being removed from the workspace.
+		 */
+		readonly forget: (person: string) => Effect.Effect<void>;
 	}
 >()("loopback/SharedMarkStore") {
 	static readonly layer = Layer.effect(
@@ -292,6 +309,12 @@ export class SharedMarkStore extends Context.Service<
 							AND archived_at IS NOT NULL
 						RETURNING 1
 					`).pipe(Effect.tap(() => tidy(person, ref))),
+				// By the person, the key's first column; by the owner, the index on each ask's marks.
+				forget: (person) =>
+					Effect.all([
+						sql`DELETE FROM shared_marks WHERE person = ${person}`,
+						sql`DELETE FROM shared_marks WHERE owner = ${person}`,
+					]).pipe(Effect.asVoid, Effect.orDie),
 			});
 		}),
 	);

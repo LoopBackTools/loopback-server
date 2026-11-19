@@ -250,6 +250,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return run(this.env, inbox.erase(space));
 	}
 
+	removePerson(space: string, person: string) {
+		return run(this.env, inbox.removePerson(space, person));
+	}
+
 	async revision() {
 		return REVISION;
 	}

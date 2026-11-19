@@ -254,6 +254,20 @@ The three packages share one version.
   `applyShares`, `readTheirs`, `replyTheirs`, `fileTheirs` and `markShared`. `SCAN_PAGES` is the
   domain's (`domain/pages.ts`), and `StoreName` lives in `space/names.ts`, which imports nothing.
 
+### Removing a person
+
+- `Core.removePerson(space, person)` erases a person from a workspace, for a host whose member
+  leaves or is removed: everything their agents raised goes, shared asks among them, with their
+  store (its alarm, relay and outbox included) and its files; the workspace's store drops every
+  pointer to their asks, the marks they made and those on their asks, their marks on its old asks
+  and their place in every group; the people their shared asks reached hear `ask.removed` for each
+  live; and their sockets, on their own feed and the workspace's, are closed. Their replies on
+  colleagues' asks stay. The workspace's store marks the removal first (migration `0021_removals`),
+  and until it is done it registers them no more, answers anyone naming them as an owner with 404
+  without reaching a store, and refuses their relay and their marks. A run that stops partway is
+  finished by the next, and one for someone with nothing left to remove reaches no store. If the
+  same id joins again, their store starts empty.
+
 ### The ask-events port
 
 - Every change to an ask goes out through one port its host gives the people's stores: a deployment

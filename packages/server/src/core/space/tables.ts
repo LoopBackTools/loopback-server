@@ -18,6 +18,7 @@ import {
 	unknownGroups,
 } from "./groups.ts";
 import { permission, plan } from "./hooks.ts";
+import { beginRemoval, endRemoval } from "./removal.ts";
 import { archive, snooze, unarchive, wake } from "./marks.ts";
 import { close, update } from "./moves.ts";
 import {
@@ -123,7 +124,8 @@ export const personOperations = {
 /**
  * What the workspace's store serves: its old asks, merged on each page with the asks its people
  * share with the reader (`sharedPage`); the registry of its people's stores, the mark that its
- * erasure has begun, and its groups; the pointers its people's stores relay (`applyShares`); and,
+ * erasure has begun, the two ends of a person's removal, and its groups; the pointers its people's
+ * stores relay (`applyShares`); and,
  * for a sharee, another person's ask read, replied to, marked and its files found in that person's
  * store.
  */
@@ -133,6 +135,8 @@ export const spaceOperations = {
 	register,
 	people,
 	beginErase,
+	beginRemoval,
+	endRemoval,
 	listGroups,
 	createGroup,
 	renameGroup,

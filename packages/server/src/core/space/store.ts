@@ -934,6 +934,8 @@ export class MarkStore extends Context.Service<
 		/** Archives the ask for the person at `at`, unless they already have: then the first time stays. */
 		readonly archive: (person: string, askId: string, at: string) => Effect.Effect<boolean>;
 		readonly unarchive: (person: string, askId: string) => Effect.Effect<boolean>;
+		/** Forgets every mark the person made: they are being removed from the workspace. */
+		readonly forget: (person: string) => Effect.Effect<void>;
 	}
 >()("loopback/MarkStore") {
 	static readonly layer = Layer.effect(
@@ -1003,6 +1005,8 @@ export class MarkStore extends Context.Service<
 						WHERE person = ${person} AND ask_id = ${askId} AND archived_at IS NOT NULL
 						RETURNING 1
 					`).pipe(Effect.tap(() => tidy(person, askId))),
+				forget: (person) =>
+					sql`DELETE FROM marks WHERE person = ${person}`.pipe(Effect.asVoid, Effect.orDie),
 			});
 		}),
 	);

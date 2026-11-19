@@ -594,3 +594,16 @@ export const erase = (space: string) =>
 		const files = yield* Files;
 		yield* spaces.erase(space, (ref) => files.erase(ref));
 	});
+
+/**
+ * Removes a person from a workspace, erasing everything their agents raised there, their store and
+ * its files, and what the workspace's store holds of theirs, while their replies on other people's
+ * asks stay. Running it again finishes what a failed run left; running it once it is done changes
+ * nothing.
+ */
+export const removePerson = (space: string, person: string) =>
+	Effect.gen(function* () {
+		const spaces = yield* Spaces;
+		const files = yield* Files;
+		yield* spaces.removePerson(space, person, (ref) => files.erase(ref));
+	});

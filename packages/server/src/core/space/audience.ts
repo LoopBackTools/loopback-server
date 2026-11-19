@@ -108,7 +108,8 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
  * the workspace no longer has aside, whose pointers went with it and no one holds; and none for
  * each it was dropped from that it no longer reaches, as a share undone and done again before the
  * relay ran must keep its pointer. Only the person's own store relays their asks, as them. Refused
- * as `SpaceErasing` once the workspace's erasure has begun, writing nothing.
+ * as `SpaceErasing` once the workspace's erasure has begun, or the person's removal, writing
+ * nothing: a removed person's relay keeps its rows until their store is erased.
  *
  * Then it tells the workspace sockets of the people each reaches (`tellSharees`): those who may see
  * it hear it changed, and those it was dropped from who no longer may see it hear it is gone.
@@ -125,7 +126,10 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 			),
 		);
 	}
-	if (yield* (yield* PeopleStore).erasing) return yield* new SpaceErasing();
+	const registry = yield* PeopleStore;
+	if ((yield* registry.erasing) || (yield* registry.removing(person))) {
+		return yield* new SpaceErasing();
+	}
 	const shared = yield* SharedStore;
 	// One read for every group the batch names: those removed since an ask was shared with them.
 	const gone = new Set(
@@ -207,10 +211,10 @@ const tellSharees = Effect.fnUntraced(function* (
 });
 
 /**
- * Whether `owner`, as a caller names them, is someone the workspace's registry holds: a person
- * whose store has taken a call. Their store is the one `Owners` may reach. Any other name, an empty
- * one among them, is no owner: reaching it would make a store, which would register itself as it
- * learned its name.
+ * Whether `owner`, as a caller names them, is someone the workspace's registry holds, a person
+ * whose store has taken a call, and not someone being removed. Their store is the one `Owners` may
+ * reach. Any other name, an empty one among them, is no owner: reaching it would make a store,
+ * which would register itself as it learned its name.
  */
 const registered = (owner: string) =>
 	Effect.gen(function* () {
@@ -276,17 +280,20 @@ export const fileTheirs = Effect.fn("Space.fileTheirs")(function* (
  * scan, so a page leaves out what they archived without asking the owner. The ask is read from its
  * owner as the reader first: one they may not see is no ask, a snooze needs it open and an archive
  * closed. Their workspace sockets hear it once their marks changed. It answers the ask as they read
- * it. Refused as `SpaceErasing` once the workspace's erasure has begun, writing nothing. Safe to
- * run twice, as a person's own marks are.
+ * it. Refused as `SpaceErasing` once the workspace's erasure has begun, or the reader's removal,
+ * writing nothing. Safe to run twice, as a person's own marks are.
  */
 export const markShared = Effect.fn("Space.markShared")(function* (
 	owner: string,
 	askId: string,
 	mark: Mark,
 ) {
-	if (yield* (yield* PeopleStore).erasing) return yield* new SpaceErasing();
-	if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
+	const registry = yield* PeopleStore;
 	const reader = yield* Reader;
+	if ((yield* registry.erasing) || (yield* registry.removing(reader.id))) {
+		return yield* new SpaceErasing();
+	}
+	if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
 	const marks = yield* SharedMarkStore;
 	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
 	const ref = { id: ask.id, owner: ask.owner ?? owner };

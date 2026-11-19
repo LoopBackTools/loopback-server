@@ -341,6 +341,18 @@ const schema = SqliteMigrator.layer({
 				INSERT INTO outbox (seq, change) SELECT 0, NULL WHERE NOT EXISTS (SELECT 1 FROM outbox)
 			`;
 		}),
+		"0021_removals": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// The people whose removal from the workspace has begun and isn't done: only the workspace's
+			// store keeps them. While one is here, the registry takes them back no more, no one reaches
+			// their store, and nothing is shared from them or marked by them. Safe to run again.
+			yield* sql`
+				CREATE TABLE IF NOT EXISTS removals (
+					person TEXT PRIMARY KEY,
+					began_at TEXT NOT NULL
+				) WITHOUT ROWID
+			`;
+		}),
 	}),
 });
 

@@ -29,6 +29,7 @@
 		"fetch",
 		"followTask",
 		"readAsk",
+		"removePerson",
 		"requestAction",
 		"requestReview",
 		"reviewPlan",

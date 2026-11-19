@@ -876,12 +876,13 @@ export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSec
 
 /**
  * Adds a person to the workspace's registry of its people's stores, and answers null, as JSON can;
- * or, once the workspace's erasure has begun, refuses them as `SpaceErasing`, so their store learns
- * nothing it would keep past the erasure.
+ * or, once the workspace's erasure has begun, or while the person's removal is under way, refuses
+ * them as `SpaceErasing`, so their store learns nothing it would keep past the erasure or the
+ * removal.
  */
 export const register = Effect.fn("Space.register")(function* (person: string) {
-	const { erasing } = yield* (yield* PeopleStore).register(person);
-	if (erasing) return yield* new SpaceErasing();
+	const { refused } = yield* (yield* PeopleStore).register(person);
+	if (refused) return yield* new SpaceErasing();
 	return null;
 });
 

@@ -5,21 +5,25 @@ import { newGroupId } from "../domain/ids.ts";
 
 /**
  * Persistence for the workspace's registry of its people's stores: each person whose store has
- * taken a call, so erasing the workspace erases theirs; and whether that erasure has begun, after
- * which the registry takes no one new. Storage failing is a defect.
+ * taken a call, so erasing the workspace erases theirs; whether that erasure has begun, after which
+ * the registry takes no one new; and who is being removed from the workspace, whom it takes back
+ * only once their removal is done. Storage failing is a defect.
  */
 export class PeopleStore extends Context.Service<
 	PeopleStore,
 	{
 		/**
-		 * Adds a person unless the erasure has begun; one already registered stays as they are. Then
-		 * says whether it has begun: one refused may have been added just before it began, and is
-		 * erased with everyone it lists.
+		 * Adds a person unless the erasure has begun or they are being removed; one already registered
+		 * stays as they are. Then says whether it refused them: one refused for the erasure may have
+		 * been added just before it began, and is erased with everyone it lists.
 		 */
-		readonly register: (person: string) => Effect.Effect<{ readonly erasing: boolean }>;
+		readonly register: (person: string) => Effect.Effect<{ readonly refused: boolean }>;
 		/** Every person registered, in order of their ids. */
 		readonly list: Effect.Effect<readonly string[]>;
-		/** Whether the person is registered: someone whose store has taken a call. */
+		/**
+		 * Whether the person is registered, someone whose store has taken a call, and not being
+		 * removed: someone whose store may be reached.
+		 */
 		readonly has: (person: string) => Effect.Effect<boolean>;
 		/**
 		 * Records that the erasure has begun, once, and lists everyone registered: from then on no one
@@ -28,6 +32,16 @@ export class PeopleStore extends Context.Service<
 		readonly beginErase: (at: string) => Effect.Effect<readonly string[]>;
 		/** Whether the workspace's erasure has begun: from then on nothing more is written into it. */
 		readonly erasing: Effect.Effect<boolean>;
+		/**
+		 * Records that the person's removal has begun, once, if they are registered, and says whether
+		 * it has: from then on nothing more is written into the workspace for them or from them, and
+		 * no one reaches their store, until it is done (`endRemoval`). Beginning again says the same.
+		 */
+		readonly beginRemoval: (person: string, at: string) => Effect.Effect<boolean>;
+		/** Whether the person's removal has begun and isn't done. */
+		readonly removing: (person: string) => Effect.Effect<boolean>;
+		/** Ends the person's removal: they leave the registry, and its mark goes with them. */
+		readonly endRemoval: (person: string) => Effect.Effect<void>;
 	}
 >()("loopback/PeopleStore") {
 	static readonly layer = Layer.effect(
@@ -38,18 +52,26 @@ export class PeopleStore extends Context.Service<
 				Effect.map((rows) => rows.map((row) => row.person)),
 			);
 			const begun = sql`SELECT 1 FROM erasure LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
+			const removing = (person: string) =>
+				sql`SELECT 1 FROM removals WHERE person = ${person}`.pipe(
+					Effect.map((rows) => rows.length > 0),
+				);
 			return PeopleStore.of({
 				register: (person) =>
 					Effect.gen(function* () {
 						yield* sql`
 							INSERT OR IGNORE INTO people (person)
 							SELECT ${person} WHERE NOT EXISTS (SELECT 1 FROM erasure)
+								AND NOT EXISTS (SELECT 1 FROM removals WHERE person = ${person})
 						`;
-						return { erasing: yield* begun };
+						return { refused: (yield* begun) || (yield* removing(person)) };
 					}).pipe(Effect.orDie),
 				list: list.pipe(Effect.orDie),
 				has: (person) =>
-					sql`SELECT 1 FROM people WHERE person = ${person}`.pipe(
+					sql`
+						SELECT 1 FROM people WHERE person = ${person}
+							AND NOT EXISTS (SELECT 1 FROM removals WHERE person = ${person})
+					`.pipe(
 						Effect.map((rows) => rows.length > 0),
 						Effect.orDie,
 					),
@@ -66,6 +88,29 @@ export class PeopleStore extends Context.Service<
 						)
 						.pipe(Effect.orDie),
 				erasing: begun.pipe(Effect.orDie),
+				beginRemoval: (person, at) =>
+					sql
+						.withTransaction(
+							Effect.gen(function* () {
+								yield* sql`
+									INSERT INTO removals (person, began_at)
+									SELECT ${person}, ${at} WHERE EXISTS (SELECT 1 FROM people WHERE person = ${person})
+									ON CONFLICT (person) DO NOTHING
+								`;
+								return yield* removing(person);
+							}),
+						)
+						.pipe(Effect.orDie),
+				removing: (person) => removing(person).pipe(Effect.orDie),
+				endRemoval: (person) =>
+					sql
+						.withTransaction(
+							Effect.all([
+								sql`DELETE FROM people WHERE person = ${person}`,
+								sql`DELETE FROM removals WHERE person = ${person}`,
+							]),
+						)
+						.pipe(Effect.asVoid, Effect.orDie),
 			});
 		}),
 	);
@@ -113,6 +158,8 @@ export class GroupStore extends Context.Service<
 		readonly unknown: (ids: readonly string[]) => Effect.Effect<readonly string[]>;
 		/** Those of `people` already in `cap` groups or more. */
 		readonly atCap: (people: readonly string[], cap: number) => Effect.Effect<readonly string[]>;
+		/** Takes the person out of every group they are in: they are being removed from the workspace. */
+		readonly leaveAll: (person: string) => Effect.Effect<void>;
 	}
 >()("loopback/GroupStore") {
 	/** The store over a store's SQL, drawing each new group's id with `draw`. */
@@ -238,6 +285,11 @@ export class GroupStore extends Context.Service<
 								HAVING COUNT(*) >= ${cap}
 								ORDER BY user_id
 							`.pipe(Effect.map(people), Effect.orDie),
+				leaveAll: (person) =>
+					sql`DELETE FROM group_members WHERE user_id = ${person}`.pipe(
+						Effect.asVoid,
+						Effect.orDie,
+					),
 			});
 		});
 

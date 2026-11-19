@@ -351,11 +351,11 @@ export const personClient = storeClient(
 
 /**
  * The client for the workspace's store. Registering a person again changes nothing, and nor does
- * beginning an erasure already begun, renaming a group again or setting its members again. Making
- * a group again makes another, and removing one again finds none. Of what it serves for a sharee,
- * reading another person's ask or its file and marking it are safe twice, and so is moving the
- * pointers a relayed batch names, which are set as the batch says; a reply to another person's ask
- * is not, as a reply never is.
+ * beginning an erasure already begun, either end of a person's removal again, renaming a group
+ * again or setting its members again. Making a group again makes another, and removing one again
+ * finds none. Of what it serves for a sharee, reading another person's ask or its file and marking
+ * it are safe twice, and so is moving the pointers a relayed batch names, which are set as the batch
+ * says; a reply to another person's ask is not, as a reply never is.
  */
 export const spaceClient = storeClient(
 	spaceOperations,
@@ -364,6 +364,8 @@ export const spaceClient = storeClient(
 		"register",
 		"people",
 		"beginErase",
+		"beginRemoval",
+		"endRemoval",
 		"listGroups",
 		"renameGroup",
 		"setMembers",

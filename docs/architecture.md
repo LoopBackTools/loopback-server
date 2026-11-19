@@ -73,6 +73,22 @@ the contract), and every merge of two stores' asks keys them so.
   the workspace's files, and the workspace's store last, which takes the mark and the registry with
   it. Every step is safe to run again, and the mark and the registry stay until the end, so a run
   that stops anywhere is finished by the next.
+- **Removing a person.** A host whose member leaves, or is removed, calls `removePerson(space,
+  person)` once their credentials no longer let them in, and everything their agents raised in the
+  workspace goes, shared asks among them. The workspace's store first marks their removal as begun
+  (`beginRemoval`, a row in `removals`): from then on it registers them no more, no one reaches
+  their store (an owner it names is no owner, 404, with no store made), their relay's batches and
+  their marks are refused (`SpaceErasing`). Then, in one transaction, it drops every pointer to
+  their asks, every mark they made in `shared_marks` or that sits on an ask of theirs, their marks
+  on its own old asks and their place in every group; each person a dropped pointer reached hears
+  `ask.removed` on their workspace sockets, and their own workspace sockets are closed with 4001.
+  Then their store is erased, its sockets closed and its alarm, relay and outbox with it, then their
+  files, and last the registry lets them go (`endRemoval`), taking the mark with it. As with a
+  workspace's erasure, every step is safe to run again and the mark and the registry stay until the
+  end, so a run that stops anywhere is finished by the next; a call for someone the registry doesn't
+  hold, and whose removal never began, reaches no store. Their replies on other people's asks stay,
+  part of those asks. If the same id joins again, their store starts empty. Self-host has no call
+  to make: removing a token is a deploy, which disconnects every socket.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:
