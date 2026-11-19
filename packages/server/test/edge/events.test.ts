@@ -1,0 +1,105 @@
+import type { AskChange } from "@loopbacktools/contract/schema";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { personName } from "../../src/core/space/rpc.ts";
+import { api, callTool, json, OWNER, TOKENS } from "./helpers.ts";
+
+/**
+ * The ask-events port, as a host wires it: the test deployment exports `Person` as
+ * `withAskEvents(recorder)`, so the core reaches every person's store through its own exports with
+ * the port given, as hosted's will. Each change goes in through the edge, as an agent's MCP call or
+ * a person's HTTP call, and comes out of the port with the workspace, the person whose store holds
+ * the ask, and whoever made it.
+ */
+
+/** A store of the test deployment's, which holds what its port was handed if it has one. */
+type Recorded = { readonly recording?: { readonly published: readonly AskChange[][] } };
+
+/** The store of `person`'s asks in the test deployment's one workspace. */
+const storeOf = (person: string) =>
+	exports.Person.getByName(personName(OWNER.space, person)) as DurableObjectStub<
+		Rpc.DurableObjectBranded | undefined
+	>;
+
+/**
+ * Hands over everything `person`'s store has written to its outbox, running its alarm until none is
+ * left, at most ten times; then every change its port has been handed, in order.
+ */
+const handedOver = async (person: string): Promise<AskChange[]> => {
+	const stub = storeOf(person);
+	const waiting = () =>
+		runInDurableObject(
+			stub,
+			(_object, state) =>
+				state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM outbox").one().n,
+		);
+	for (let run = 0; run < 10 && (await waiting()) > 0; run += 1) {
+		await runDurableObjectAlarm(stub);
+	}
+	return runInDurableObject(
+		stub,
+		(object) => (object as Recorded).recording?.published.flat() ?? [],
+	);
+};
+
+/** A question an agent asks through MCP, as a task, which names its ask: answers the ask's id. */
+const askedThroughMcp = async (question: string) => {
+	const answered = await callTool("ask_question", {
+		questions: [{ question, options: [{ label: "Yes" }, { label: "No" }] }],
+		project: "events",
+	});
+	expect(answered.result).toMatchObject({ resultType: "task", status: "working" });
+	const askId = String(answered.result?.["taskId"]).split(":")[1];
+	if (askId === undefined || askId === "") throw new Error(JSON.stringify(answered));
+	return askId;
+};
+
+describe("the ask-events port, through the core's entry point", () => {
+	it("hands over an agent's MCP question as opened, naming the workspace and the person", async () => {
+		const question = `Through the port ${crypto.randomUUID()}?`;
+		const askId = await askedThroughMcp(question);
+		const changes = await handedOver(OWNER.actor.id);
+		expect(changes.filter((change) => change.askId === askId)).toEqual([
+			expect.objectContaining({
+				type: "opened",
+				workspace: OWNER.space,
+				person: OWNER.actor.id,
+				askId,
+				actor: expect.objectContaining({ id: OWNER.actor.id }),
+			}),
+		]);
+	});
+
+	it("hands over a sharee's HTTP reply as theirs, in the owner's record", async () => {
+		const askId = await askedThroughMcp(`Shared through the port ${crypto.randomUUID()}?`);
+		const shared = await api(
+			`/asks/${askId}/audience?owner=${OWNER.actor.id}`,
+			json({ workspace: true, groups: [], canDecide: true }, "PUT"),
+		);
+		expect(shared.status).toBe(200);
+		// Ada, in the workspace, answers the owner's ask from her own inbox.
+		const replied = await api(`/asks/${askId}/reply?owner=${OWNER.actor.id}`, {
+			...json({ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] }),
+			token: TOKENS.ada.inbox,
+		});
+		expect(replied.status).toBe(200);
+		const changes = await handedOver(OWNER.actor.id);
+		const theirs = changes.filter(
+			(change) => change.askId === askId && (change.type === "replied" || change.type === "closed"),
+		);
+		expect(theirs).toEqual([
+			expect.objectContaining({
+				type: "replied",
+				workspace: OWNER.space,
+				person: OWNER.actor.id,
+				actor: expect.objectContaining({ id: "ada" }),
+			}),
+			expect.objectContaining({
+				type: "closed",
+				person: OWNER.actor.id,
+				actor: expect.objectContaining({ id: "ada" }),
+			}),
+		]);
+	});
+});

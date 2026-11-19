@@ -484,14 +484,21 @@ stops the person's outbox behind it; `AskEventsUnavailable` means only "not now"
 
 ## How a deployment composes them
 
-The test Worker, `packages/server/test/edge/worker.ts`, is a whole deployment:
+The test Worker, `packages/server/test/edge/worker.ts`, is a whole deployment, one that takes the
+changes to its asks as hosted does:
 
 ```ts
+import { withAskEvents } from "@loopbacktools/server/core";
 import { createEdge } from "@loopbacktools/server/edge";
 
 export default createEdge(PORTS);
-export { Core, Person, Space } from "@loopbacktools/server/core";
+export { Core, Space } from "@loopbacktools/server/core";
+export class Person extends withAskEvents(() => recorder) {}
 ```
+
+`recorder` is a layer serving `AskEvents` that keeps each batch it takes, so the edge's tests see
+each change come out of the port after going in through the edge (`test/edge/events.test.ts`). A
+deployment that takes no changes exports the core's `Person` instead.
 
 Its ports are in `test/edge/deployment.ts`:
 
