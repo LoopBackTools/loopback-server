@@ -13,7 +13,9 @@ import { env, exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Caller } from "../../src/rpc.ts";
+import { StoreOwner } from "../../src/core/domain/reader.ts";
 import { RELAY_ASK_BYTES, relayed } from "../../src/core/space/relay.ts";
+import { personOperations } from "../../src/core/space/tables.ts";
 import { buildOf } from "../../src/core/space/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
@@ -25,7 +27,6 @@ import {
 	personStub,
 	renameAsk,
 	spaceClientFor,
-	workspaceStub,
 } from "./stores.ts";
 
 /**
@@ -624,54 +625,92 @@ describe("a shared ask's inboxes", () => {
 /**
  * A workspace socket's first frame is read from its people's stores, which takes a while, and what
  * is sent its person meanwhile is kept for it and sent once it is held, after its first frame.
- * Each test holds cy's store shut, so bo's accept, which reads cy's shared ask from it, waits there
- * while the test changes what bo sees.
+ * Each test holds the workspace's read of cy's asks, waits until bo's accept is known to be waiting
+ * on it, changes what bo sees, checks the accept is still under way, and only then lets it go on.
  */
 describe("a workspace socket being opened", () => {
 	/**
-	 * Holds `person`'s store shut until the answer's `release` is called: every call to it waits,
-	 * the workspace's reads of their asks among them.
+	 * The people whose stores' reads by the workspace's store are watched, by person: how many have
+	 * arrived and been answered, and what each waits on before it reads.
 	 */
-	const holdShut = (space: string, person: string) => {
+	const watched = new Map<
+		string,
+		{ readonly gate: Promise<void>; readonly counts: { arrived: number; answered: number } }
+	>();
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		watched.clear();
+	});
+
+	/**
+	 * Watches the workspace store's reads of `person`'s asks: the `findMany` an accept calls on their
+	 * store as it reads a first frame, spied on in the operation table their store serves, as the
+	 * test shares its isolate. With `hold`, each read waits there until `release`, so an accept known
+	 * to have reached it is known to be waiting. `arrived(n)` resolves once n reads have reached the
+	 * store, and `answered(n)` once n have been answered; each fails after two seconds. The counts
+	 * are polled from the test, as a store may not touch the test's timers.
+	 */
+	const readsOf = (person: string, hold: boolean) => {
 		let release = () => {};
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
-		const held = runInDurableObject(personStub(space, person), (_object, state) =>
-			state.blockConcurrencyWhile(() => gate),
-		);
+		const gate = hold
+			? new Promise<void>((resolve) => {
+					release = resolve;
+				})
+			: Promise.resolve();
+		const counts = { arrived: 0, answered: 0 };
+		watched.set(person, { gate, counts });
+		if (!vi.isMockFunction(personOperations.findMany)) {
+			const findMany = personOperations.findMany;
+			vi.spyOn(personOperations, "findMany").mockImplementation(
+				(ids) =>
+					Effect.flatMap(StoreOwner, ({ person: owner }) => {
+						const watch = owner === null ? undefined : watched.get(owner);
+						if (watch === undefined) return findMany(ids);
+						return Effect.promise(async () => {
+							watch.counts.arrived += 1;
+							await watch.gate;
+						}).pipe(
+							Effect.andThen(findMany(ids)),
+							Effect.tap(() =>
+								Effect.sync(() => {
+									watch.counts.answered += 1;
+								}),
+							),
+						);
+					}) as ReturnType<typeof findMany>,
+			);
+		}
+		const reached = async (which: keyof typeof counts, count: number) => {
+			for (let tries = 0; counts[which] < count; tries += 1) {
+				if (tries === 400) {
+					throw new Error(`${counts[which]} of ${count} reads of ${person}'s asks ${which}.`);
+				}
+				await new Promise((resolve) => setTimeout(resolve, 5));
+			}
+		};
 		return {
-			release: async () => {
-				release();
-				await held;
-			},
+			arrived: (count = 1) => reached("arrived", count),
+			answered: (count = 1) => reached("answered", count),
+			release: () => release(),
 		};
 	};
 
 	/**
-	 * Opens bo's workspace socket, and waits until its accept has spent his ticket and gone on to
-	 * read his first frame from the people's stores, where cy's holds it.
+	 * Starts opening the caller's workspace socket, answering at once: `opened` is the socket once
+	 * accepted, and `accepting()` whether its accept is still under way, when nothing it hears can
+	 * have come any way but what was kept for it.
 	 */
-	const openingFor = async (bo: Caller) => {
-		const ticket = await ticketFor(bo, "workspace");
-		const opening = open(ticket);
-		const tickets = () =>
-			runInDurableObject(
-				workspaceStub(bo.space),
-				(_object, state) =>
-					state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM event_tickets").one().n,
-			);
-		for (let tries = 0; (await tickets()) > 0; tries += 1) {
-			if (tries === 100) throw new Error("The ticket was never spent.");
-			await new Promise((resolve) => setTimeout(resolve, 10));
-		}
-		// A beat for the accept to read the pointers and call the owners' stores.
-		await new Promise((resolve) => setTimeout(resolve, 200));
-		// Wrapped, so awaiting this waits for the accept to be parked and not for it to finish.
-		return { opened: opening };
+	const opening = async (caller: Caller) => {
+		const ticket = await ticketFor(caller, "workspace");
+		let done = false;
+		const opened = open(ticket).finally(() => {
+			done = true;
+		});
+		return { opened, accepting: () => !done };
 	};
 
-	/** A world where ada and cy each share an ask with everyone, both relayed. */
+	/** A world where cy shares an ask with everyone, relayed: every first frame reads cy's store. */
 	const sharing = async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
@@ -683,15 +722,23 @@ describe("a workspace socket being opened", () => {
 		return { space, ada, bo, cy, cys };
 	};
 
+	/** The copy of ada's ask `id` that a first frame holds on its open list. */
+	const openCopy = (first: ServerEvent | undefined, id: string) =>
+		first?.type === "snapshot"
+			? first.snapshot.open.find((each) => askKey(each) === askKey({ id, owner: "ada" }))
+			: undefined;
+
 	it("sends it what changed while it opened, after its first frame", async () => {
-		const { space, ada, bo } = await sharing();
+		const { ada, bo } = await sharing();
 		const unshared = await ask(ada);
 		const answered = await ask(ada);
 		for (const id of [unshared, answered]) await share(ada, id, everyone);
 		await relayedFrom(ada);
-		const cys = holdShut(space, "cy");
-		const { opened } = await openingFor(bo);
-		// While bo's first frame is read, ada unshares one ask and asks back on the other.
+		const cys = readsOf("cy", true);
+		const adas = readsOf("ada", false);
+		const bos = await opening(bo);
+		// His first frame has ada's asks as they were, and waits on cy's.
+		await Promise.all([cys.arrived(), adas.answered()]);
 		await share(ada, unshared, UNSHARED);
 		const askedBack = await core().Asks_reply(ada, {
 			id: answered,
@@ -700,24 +747,18 @@ describe("a workspace socket being opened", () => {
 		});
 		expect(askedBack.status).toBe(200);
 		await relayedFrom(ada);
-		await cys.release();
-		const bos = await opened;
-		const removed = await bos.heard(about(unshared));
-		const asked = await bos.heard(updated(answered, "ada", (each) => each.thread.length === 1));
-		const [first] = bos.frames;
-		// His first frame was read before either change, and both came after it.
-		expect(keysOf(first)).toEqual(expect.arrayContaining([askKey({ id: unshared, owner: "ada" })]));
-		const before =
-			first?.type === "snapshot"
-				? first.snapshot.open.find(
-						(each) => askKey(each) === askKey({ id: answered, owner: "ada" }),
-					)
-				: undefined;
-		expect(before?.thread).toEqual([]);
+		expect(bos.accepting()).toBe(true);
+		cys.release();
+		const socket = await bos.opened;
+		const removed = await socket.heard(about(unshared));
+		const asked = await socket.heard(updated(answered, "ada", (each) => each.thread.length === 1));
+		const [first] = socket.frames;
+		expect(keysOf(first)).toContain(askKey({ id: unshared, owner: "ada" }));
+		expect(openCopy(first, answered)?.thread).toEqual([]);
 		expect(removed).toEqual({ type: "ask.removed", askId: unshared, owner: "ada" });
-		expect(bos.frames.indexOf(removed)).toBeGreaterThan(0);
-		expect(bos.frames.indexOf(asked)).toBeGreaterThan(0);
-		bos.socket.close();
+		expect(socket.frames.indexOf(removed)).toBeGreaterThan(0);
+		expect(socket.frames.indexOf(asked)).toBeGreaterThan(0);
+		socket.socket.close();
 	});
 
 	it("leaves out what its first frame already has a later copy of", async () => {
@@ -745,8 +786,10 @@ describe("a workspace socket being opened", () => {
 		await relayedFrom(ada);
 		const newer = await readAsAda(stale);
 		expect(Date.parse(newer.updatedAt)).toBeGreaterThan(Date.parse(older.updatedAt));
-		const cys = holdShut(space, "cy");
-		const { opened } = await openingFor(bo);
+		const cys = readsOf("cy", true);
+		const adas = readsOf("ada", false);
+		const bos = await opening(bo);
+		await Promise.all([cys.arrived(), adas.answered()]);
 		// A relay batch that read the ask before her reply lands while bo's first frame is read, after
 		// that frame's read of ada's store, with the other ask as it stands.
 		await Effect.runPromise(
@@ -755,12 +798,15 @@ describe("a workspace socket being opened", () => {
 				relayed(await readAsAda(current), []),
 			]),
 		);
-		await cys.release();
-		const bos = await opened;
-		await bos.heard(updated(current, "ada"));
+		expect(bos.accepting()).toBe(true);
+		cys.release();
+		const socket = await bos.opened;
+		const kept = await socket.heard(updated(current, "ada"));
+		expect(socket.frames.indexOf(kept)).toBeGreaterThan(0);
+		expect(openCopy(socket.frames[0], stale)?.updatedAt).toBe(newer.updatedAt);
 		await settle();
-		expect(bos.frames.filter(about(stale))).toEqual([]);
-		bos.socket.close();
+		expect(socket.frames.filter(about(stale))).toEqual([]);
+		socket.socket.close();
 	});
 
 	it("sends it a mark its person made while it opened", async () => {
@@ -768,8 +814,8 @@ describe("a workspace socket being opened", () => {
 		const ada = callerFor("ada", space);
 		const bo = callerFor("bo", space);
 		const cy = callerFor("cy", space);
-		// Cy's shared ask is closed, so his store holds bo's accept as it reads the closed list,
-		// once the open list, which has ada's, is read.
+		// Cy's shared ask is closed, so bo's accept reads it from cy's store on the closed list, once
+		// it has read the open list, which has ada's.
 		const cys = await ask(cy);
 		await share(cy, cys, everyone);
 		expect(await core().closeAsk(cy, { askId: cys, reason: "Done." })).toMatchObject({
@@ -779,37 +825,39 @@ describe("a workspace socket being opened", () => {
 		const adas = await ask(ada);
 		await share(ada, adas, everyone);
 		await relayedFrom(ada);
-		const held = holdShut(space, "cy");
-		const { opened } = await openingFor(bo);
+		const cysReads = readsOf("cy", true);
+		const bos = await opening(bo);
+		await cysReads.arrived();
 		// Bo snoozes ada's ask from another of his inboxes while this one opens.
 		const wakes = new Date(Date.now() + 60 * 60_000).toISOString();
 		expect((await core().Asks_snooze(bo, { id: adas, owner: "ada", until: wakes })).status).toBe(
 			200,
 		);
-		await held.release();
-		const bos = await opened;
-		const [first] = await bos.until(1);
-		const before =
-			first?.type === "snapshot"
-				? first.snapshot.open.find((each) => askKey(each) === askKey({ id: adas, owner: "ada" }))
-				: undefined;
-		expect(before).toBeDefined();
-		expect(before).not.toHaveProperty("snoozedUntil");
-		const snoozed = await bos.heard(updated(adas, "ada", (each) => each.snoozedUntil === wakes));
-		expect(bos.frames.indexOf(snoozed)).toBeGreaterThan(0);
-		bos.socket.close();
+		expect(bos.accepting()).toBe(true);
+		cysReads.release();
+		const socket = await bos.opened;
+		const [first] = await socket.until(1);
+		expect(openCopy(first, adas)).toBeDefined();
+		expect(openCopy(first, adas)).not.toHaveProperty("snoozedUntil");
+		const snoozed = await socket.heard(updated(adas, "ada", (each) => each.snoozedUntil === wakes));
+		expect(socket.frames.indexOf(snoozed)).toBeGreaterThan(0);
+		socket.socket.close();
 	});
 
 	it("sends a socket whose groups changed while it opened nothing kept for it, and closes it", async () => {
 		const { space, ada, bo } = await sharing();
-		const g1 = await made(ada, "g1", ["bo"]);
+		const dan = callerFor("dan", space);
+		const g1 = await made(ada, "g1", ["bo", "dan"]);
 		const id = await ask(ada);
 		await share(ada, id, withGroups([g1]));
 		await relayedFrom(ada);
-		const cys = holdShut(space, "cy");
-		const { opened } = await openingFor(bo);
-		// Bo leaves g1 while his socket opens, and ada's agent changes the ask he has lost.
-		expect((await core().Groups_setMembers(ada, { id: g1, members: [] })).status).toBe(200);
+		const cys = readsOf("cy", true);
+		const adas = readsOf("ada", false);
+		const bos = await opening(bo);
+		const dans = await opening(dan);
+		await Promise.all([cys.arrived(2), adas.answered(2)]);
+		// Bo leaves g1 while the two sockets open, and ada's agent changes the ask he has lost.
+		expect((await core().Groups_setMembers(ada, { id: g1, members: ["dan"] })).status).toBe(200);
 		expect(
 			await core().updateAsk(ada, {
 				askId: id,
@@ -822,10 +870,60 @@ describe("a workspace socket being opened", () => {
 			}),
 		).toMatchObject({ outcome: "done" });
 		await relayedFrom(ada);
-		await cys.release();
-		const bos = await opened;
-		expect(await bos.closedSoon()).toBe(4001);
-		expect(bos.frames.map((frame) => frame.type)).toEqual(["snapshot"]);
+		expect([bos.accepting(), dans.accepting()]).toEqual([true, true]);
+		cys.release();
+		const [his, hers] = await Promise.all([bos.opened, dans.opened]);
+		// Dan, still in g1, hears the change after his first frame, from what was kept for him.
+		const changed = await hers.heard(updated(id, "ada", (each) => each.version === 2));
+		expect(hers.frames.indexOf(changed)).toBeGreaterThan(0);
+		expect(openCopy(hers.frames[0], id)?.version).toBe(1);
+		// Bo, who left it, is sent none of what was kept for him, and starts afresh.
+		expect(await his.closedSoon()).toBe(4001);
+		expect(his.frames.map((frame) => frame.type)).toEqual(["snapshot"]);
+		hers.socket.close();
+	});
+
+	it("answers for a socket that closes as its frames are sent", async () => {
+		const { ada, bo } = await sharing();
+		const id = await ask(ada);
+		await share(ada, id, everyone);
+		await relayedFrom(ada);
+		const cys = readsOf("cy", true);
+		const bos = await opening(bo);
+		await cys.arrived();
+		// Something is kept for it: ada unshares her ask while it opens.
+		await share(ada, id, UNSHARED);
+		await relayedFrom(ada);
+		expect(bos.accepting()).toBe(true);
+		// The socket closes under the accept: every frame sent to it throws, as one closed does. Only
+		// the frames a store sends are refused: the test runner's own socket shares this isolate.
+		const send = Object.getOwnPropertyDescriptor(WebSocket.prototype, "send")
+			?.value as WebSocket["send"];
+		const sent: string[] = [];
+		const closing = vi.spyOn(WebSocket.prototype, "send").mockImplementation(function (
+			this: WebSocket,
+			message,
+		) {
+			if (typeof message !== "string" || !/^\{"type":"(snapshot|ask\.)/.test(message)) {
+				send.call(this, message);
+				return;
+			}
+			sent.push(message);
+			throw new TypeError("Can't call WebSocket send() after close().");
+		});
+		cys.release();
+		// It is answered as accepted all the same, its first frame and what was kept tried in turn.
+		let socket: Awaited<typeof bos.opened>;
+		try {
+			socket = await bos.opened;
+		} finally {
+			closing.mockRestore();
+		}
+		expect(sent.map((frame) => (JSON.parse(frame) as ServerEvent).type)).toEqual([
+			"snapshot",
+			"ask.removed",
+		]);
+		socket.socket.close();
 	});
 
 	it("starts afresh a socket sent more while it opened than it keeps", async () => {
@@ -836,8 +934,9 @@ describe("a workspace socket being opened", () => {
 		const read = await core().Asks_read(ada, { id, owner: "ada" });
 		if (read.status !== 200 || read.body.kind !== "question") throw new Error("Not read.");
 		const question = read.body;
-		const cys = holdShut(space, "cy");
-		const { opened } = await openingFor(bo);
+		const cys = readsOf("cy", true);
+		const bos = await opening(bo);
+		await cys.arrived();
 		// Five asks of nearly a megabyte each, past the four megabytes kept for a socket being opened.
 		const large = Array.from({ length: 5 }, (_, index) => ({
 			...question,
@@ -850,9 +949,10 @@ describe("a workspace socket being opened", () => {
 				large.map((each) => relayed(each, [])),
 			),
 		);
-		await cys.release();
-		const bos = await opened;
-		expect(await bos.closedSoon()).toBe(4001);
-		expect(bos.frames.map((frame) => frame.type)).toEqual(["snapshot"]);
+		expect(bos.accepting()).toBe(true);
+		cys.release();
+		const socket = await bos.opened;
+		expect(await socket.closedSoon()).toBe(4001);
+		expect(socket.frames.map((frame) => frame.type)).toEqual(["snapshot"]);
 	});
 });

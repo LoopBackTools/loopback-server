@@ -228,7 +228,8 @@ The three packages share one version.
   held, after its first frame, but for an `ask.updated` about an ask the first frame has a later
   copy of. One whose person's groups changed meanwhile is closed with 4001 and sent none of it, and
   one sent more than 4 MiB of frames meanwhile is closed with 4001 ("Too much changed while it
-  opened."), to reconnect onto a fresh first frame.
+  opened."), to reconnect onto a fresh first frame. A socket that closes as these are sent misses
+  them, and is answered as accepted all the same, not with a 500.
 - A change is written once for everyone it reaches with no marks of their own on the ask, rather
   than once per person, on every store's sockets.
 - The workspace's store learns its name from its first call by name and records it in `identity`,

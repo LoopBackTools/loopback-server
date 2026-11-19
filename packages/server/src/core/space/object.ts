@@ -133,6 +133,18 @@ const coveredBy = (first: Snapshot) => {
 	};
 };
 
+/**
+ * Sends a frame to a socket, unless it is closing: then it misses the frame, and gets a fresh first
+ * frame on reconnect. The socket is answered for all the same.
+ */
+const sendQuietly = (socket: WebSocket, frame: string) => {
+	try {
+		socket.send(frame);
+	} catch {
+		// Closing: its reconnect starts afresh.
+	}
+};
+
 /** An inbox socket upgrade refused for its ticket: none, unknown here, spent or expired. */
 const ticketRefused = () =>
 	Response.json(
@@ -578,7 +590,7 @@ export abstract class Store<R = never> extends DurableObject {
 			server.serializeAttachment(accepted);
 			this.#hold(inboxes, server, accepted.principals);
 			const first: ServerEvent = { type: "snapshot", snapshot: current };
-			server.send(JSON.stringify(first));
+			sendQuietly(server, JSON.stringify(first));
 			if ((this.#regroups.get(redeemed) ?? 0) !== regroups) {
 				// Their groups changed after this read them: it reconnects, as an open socket would have.
 				this.#closeAfresh(inboxes, server, accepted.principals, "Your groups changed.");
@@ -592,7 +604,7 @@ export abstract class Store<R = never> extends DurableObject {
 			} else {
 				const covered = coveredBy(current);
 				for (const { event, frame } of accepting.frames) {
-					if (!covered(event)) server.send(frame);
+					if (!covered(event)) sendQuietly(server, frame);
 				}
 			}
 			const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "")
