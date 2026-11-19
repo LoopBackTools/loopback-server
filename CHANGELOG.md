@@ -211,8 +211,9 @@ The three packages share one version.
   good; a refusal for the workspace's erasure or the person's removal drops nothing. Only the
   store's answer counts as a refusal: a call it never answered, every try rejected by the platform
   (a call to a store dies with `SpaceUnreachable`, carrying the platform's error, once its tries are
-  spent), backs off and counts toward none, so an outage of the workspace's store, however long,
-  drops no ask. A row whose dropped principals
+  spent) or refused as `Outdated` until the client stopped waiting for the store to move onto its
+  code (`SpaceUnreachable` too), backs off and counts toward none, so an outage of the workspace's
+  store, however long, drops no ask. A row whose dropped principals
   don't read is relayed as dropping none, and a change queued over it is made, where either stopped
   the relay, or the change, for good. A change to an ask shared
   with no one reads and writes nothing of the relay, and only a change that queued an ask makes the

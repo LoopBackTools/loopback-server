@@ -31,7 +31,7 @@ import {
 	relayed,
 	relayJob,
 } from "../../src/core/space/relay.ts";
-import { spaceClient } from "../../src/core/space/rpc.ts";
+import { encodeExit, type ExitJson, Outdated, spaceClient } from "../../src/core/space/rpc.ts";
 import {
 	Host,
 	type OwnerStore,
@@ -1022,7 +1022,15 @@ describe("an ask's audience", () => {
 		expect(await relayRows(ada)).toEqual([]);
 	});
 
-	it("drops nothing while the workspace's store doesn't answer, however long, and relays every queued ask once it does", async () => {
+	/**
+	 * Ada's three asks shared with everyone and queued for her relay, which is then run inside her
+	 * store for `outage` runs against a workspace's store that never answers on the merits: every try
+	 * at a call to it, through its store client called as ada, gets what `tryAt(run)` gives. Then the
+	 * store answers again, and the relay runs until it has nothing left. Answers the asks, and per
+	 * run of the outage the tries, how long the job was put off, and every batch sent, with what was
+	 * queued after the outage and after the store answered again.
+	 */
+	const throughOutage = async (outage: number, tryAt: (run: number) => Promise<ExitJson>) => {
 		const { space, ada } = await world();
 		const ids = [
 			await asked(ada, "Kept through the outage?"),
@@ -1031,34 +1039,18 @@ describe("an ask's audience", () => {
 		];
 		holdTheRelay();
 		for (const id of ids) await share(ada, id, everyone());
-		// What the platform rejects a call to a store that doesn't answer with: overloaded, which is
-		// never tried again; marked retryable; and reset. Every try in a run meets the same.
-		const silences = [
-			() =>
-				Object.assign(new Error("Durable Object is overloaded. Too many requests queued."), {
-					overloaded: true,
-				}),
-			() => Object.assign(new Error("Network connection lost."), { retryable: true }),
-			() =>
-				Object.assign(new Error("Durable Object reset because its code was updated."), {
-					durableObjectReset: true,
-				}),
-		];
 		// Far more runs than sending the first ask alone and dropping it takes, twice over.
-		const outage = 4 * silences.length;
 		expect(outage).toBeGreaterThan(2 * (RELAY_ALONE_AFTER + 1));
 		const seen = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
 			let run = 0;
 			const tries: number[] = [];
 			const batches: string[][] = [];
-			// The workspace's store as a person's store reaches it, through its store client, called
-			// as ada; through the outage, the platform rejects every try at a call to it.
 			const client = spaceClient(
 				() => ({
 					call: (method, args, envelope) => {
 						if (run >= outage) return workspaceStub(space).call(method, args, envelope);
 						tries[run] = (tries[run] ?? 0) + 1;
-						return Promise.reject(silences[run % silences.length]?.());
+						return tryAt(run);
 					},
 				}),
 				{ revision: REVISION, reader: { id: "ada", groups: [] }, store: { space } },
@@ -1095,20 +1087,58 @@ describe("an ask's audience", () => {
 			while ((await relayOnce()) !== null && runs < 5) runs += 1;
 			return { tries, batches, waits, kept, left: queued() };
 		});
-		// Every ask still queued after the outage, the job having backed off as for a batch not
-		// taken each run, and never once sent the first ask alone, nor dropped it: every run sent
-		// the whole queue, and the first once the store answered took it.
-		expect(seen.kept).toEqual(ids.toSorted());
+		return { space, ids, ...seen };
+	};
+
+	/**
+	 * Every ask still queued after an outage of `outage` runs, the job having backed off as for a
+	 * batch not taken each run, and never once sent the first ask alone, nor dropped it: every run
+	 * sent the whole queue, and the first once the store answered took it.
+	 */
+	const keptThrough = async (seen: Awaited<ReturnType<typeof throughOutage>>, outage: number) => {
+		const sorted = seen.ids.toSorted();
+		expect(seen.kept).toEqual(sorted);
 		expect(seen.waits).toEqual(
 			Array.from({ length: outage }, (_, failed) => retryAfter(failed + 1)),
 		);
-		expect(seen.batches).toEqual(Array.from({ length: outage + 1 }, () => ids.toSorted()));
+		expect(seen.batches).toEqual(Array.from({ length: outage + 1 }, () => sorted));
+		expect(seen.left).toEqual([]);
+		expect((await pointers(seen.space)).map((pointer) => pointer.askId).toSorted()).toEqual(sorted);
+	};
+
+	it("drops nothing while the workspace's store doesn't answer, however long, and relays every queued ask once it does", async () => {
+		// What the platform rejects a call to a store that doesn't answer with: overloaded, which is
+		// never tried again; marked retryable; and reset. Every try in a run meets the same.
+		const silences = [
+			() =>
+				Object.assign(new Error("Durable Object is overloaded. Too many requests queued."), {
+					overloaded: true,
+				}),
+			() => Object.assign(new Error("Network connection lost."), { retryable: true }),
+			() =>
+				Object.assign(new Error("Durable Object reset because its code was updated."), {
+					durableObjectReset: true,
+				}),
+		];
+		const outage = 4 * silences.length;
+		const seen = await throughOutage(outage, (run) =>
+			Promise.reject(silences[run % silences.length]?.()),
+		);
+		await keptThrough(seen, outage);
 		// Each call tried as the store client tries any: an overload once, the others until spent.
 		expect(seen.tries).toEqual(Array.from({ length: outage }, (_, at) => [1, 6, 6][at % 3]));
-		expect(seen.left).toEqual([]);
-		expect((await pointers(space)).map((pointer) => pointer.askId).toSorted()).toEqual(
-			ids.toSorted(),
+	});
+
+	it("drops nothing while the workspace's store never moves onto this code, however long, and relays every queued ask once it does", async () => {
+		// The store refuses every try as `Outdated`, running nothing, as one that never restarts onto
+		// the caller's code does, until the store client gives up waiting for it.
+		const outage = 9;
+		const seen = await throughOutage(outage, () =>
+			Promise.resolve(encodeExit(Exit.fail(new Outdated()))),
 		);
+		await keptThrough(seen, outage);
+		// Each call tried as the store client tries one refused as `Outdated`: until it gives up.
+		expect(seen.tries).toEqual(Array.from({ length: outage }, () => 7));
 	});
 
 	it("moves the pointers a relayed batch names together, or none of them", async () => {

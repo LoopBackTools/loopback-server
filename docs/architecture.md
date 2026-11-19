@@ -230,8 +230,10 @@ Code runs, or approves how it works next.
   behind it go on. Only the store's answer is a refusal, a failure it gave or a defect it returned:
   a call it never answered, every try rejected by the platform as the object reset or was
   overloaded or the transport failed (`callSpace` dies with `SpaceUnreachable` once its tries are
-  spent), backs off the same way and counts toward no refusal, as does an ask the person's store
-  couldn't read for now, so an outage of the workspace's store drops nothing, however long. There
+  spent), or refused as `Outdated` until the client stopped waiting for the store to move onto its
+  code (`SpaceUnreachable` too), backs off the same way and counts toward no refusal, as does an
+  ask the person's store couldn't read for now, so an outage of the workspace's store drops
+  nothing, however long. There
   `applyShares` sets each current principal's pointer and drops each dropped principal the ask no
   longer reaches, so a share undone and done again before the relay ran keeps its pointer. Once the
   workspace's erasure has begun, or the person's removal, it refuses (`SpaceErasing`), and the relay

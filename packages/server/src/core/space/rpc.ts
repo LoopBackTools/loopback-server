@@ -303,7 +303,9 @@ const OUTDATED_RETRY = {
  * is safe to run twice and the refusal is retryable: marked so by Cloudflare, as it advises, or a
  * reset, by a deploy or by the store's own restart onto newer code. Otherwise, and always when the
  * object is overloaded, it is a defect, `SpaceUnreachable`. A call a store refused as `Outdated` ran
- * nothing, so it is tried again whatever it is, until the store is on the new code.
+ * nothing, so it is tried again whatever it is, until the store is on the new code; one it still
+ * refuses so once the tries are spent was never answered on its merits, and is `SpaceUnreachable`
+ * too.
  */
 export const storeClient =
 	<Ops extends Table>(operations: Ops, idempotent: ReadonlySet<keyof Ops>) =>
@@ -324,7 +326,13 @@ export const storeClient =
 							Effect.retry(OUTDATED_RETRY),
 							Effect.catchIf(
 								(failure) => failure instanceof Outdated,
-								() => Effect.die(new Error("The store did not move onto this code in time.")),
+								(outdated) =>
+									Effect.die(
+										new SpaceUnreachable({
+											cause: outdated,
+											message: "The store did not move onto this code in time.",
+										}),
+									),
 							),
 						),
 				];
