@@ -397,6 +397,56 @@ describe("removing a person from a workspace", () => {
 			{ person: "bo" },
 		]);
 	});
+
+	it("takes someone who never opened Loopback out of every group and forgets their marks, and makes no store for them", async () => {
+		const space = crypto.randomUUID();
+		const bo = callerIn(space, "bo");
+		// Bo has opened Loopback, so the registry holds him; dee, put in his group, never has.
+		await asked(bo, "Bo's: known to the registry?");
+		const group = await core().Groups_create(bo, { name: "Backend" });
+		if (group.status !== 201) throw new Error("No group.");
+		const g1 = group.body.id;
+		await core().Groups_setMembers(bo, { id: g1, members: ["bo", "dee"] });
+		// And she snoozes one of the workspace's own old asks, which reaches no store of hers.
+		const workspace = workspaceStub(space);
+		const old = crypto.randomUUID();
+		await runInDurableObject(workspace, (_object, state) => {
+			const at = new Date().toISOString();
+			state.storage.sql.exec(
+				`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, revision, state,
+					sort_at)
+				VALUES (?, 'question', ?, 'awaiting_human', ?, ?, ?, ?, 0, ?)`,
+				old,
+				crypto.randomUUID(),
+				JSON.stringify({ question: "From before?", options: [], multiple: false }),
+				at,
+				at,
+				REVISION,
+				Date.parse(at),
+			);
+		});
+		const dee = callerIn(space, "dee");
+		expect((await core().Asks_snooze(dee, { id: old, until: inAnHour() })).status).toBe(200);
+		expect(await rowsOf(workspace, "marks")).toEqual([expect.objectContaining({ person: "dee" })]);
+		expect(await rowsOf(workspace, "people")).toEqual([{ person: "bo" }]);
+		const namespace = (env as unknown as { readonly PERSON_STORES: DurableObjectNamespace })
+			.PERSON_STORES;
+		const stores = async () => (await listDurableObjectIds(namespace)).length;
+		const before = await stores();
+
+		await core().removePerson(space, "dee");
+
+		const groups = await core().Groups_list(bo, {});
+		expect(groups.body).toEqual({ groups: [expect.objectContaining({ id: g1, members: ["bo"] })] });
+		expect(await rowsOf(workspace, "group_members")).toEqual([{ user_id: "bo", group_id: g1 }]);
+		expect(await rowsOf(workspace, "marks")).toEqual([]);
+		expect(await rowsOf(workspace, "removals")).toEqual([]);
+		expect(await rowsOf(workspace, "people")).toEqual([{ person: "bo" }]);
+		expect(await stores()).toBe(before);
+		// Nothing of the removal stays to turn her away should she join after all.
+		await asked(dee, "Dee's, once she joins?");
+		expect(await rowsOf(workspace, "people")).toEqual([{ person: "bo" }, { person: "dee" }]);
+	});
 });
 
 describe("erasing a workspace", () => {

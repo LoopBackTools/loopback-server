@@ -85,10 +85,11 @@ the contract), and every merge of two stores' asks keys them so.
   Then their store is erased, its sockets closed and its alarm, relay and outbox with it, then their
   files, and last the registry lets them go (`endRemoval`), taking the mark with it. As with a
   workspace's erasure, every step is safe to run again and the mark and the registry stay until the
-  end, so a run that stops anywhere is finished by the next; a call for someone the registry doesn't
-  hold, and whose removal never began, reaches no store. Their replies on other people's asks stay,
-  part of those asks. If the same id joins again, their store starts empty. Self-host has no call
-  to make: removing a token is a deploy, which disconnects every socket.
+  end, so a run that stops anywhere is finished by the next. For someone the registry doesn't hold,
+  put in a group before they ever opened Loopback, the workspace's store's side runs all the same
+  and no store or files are reached: none is made for them. Their replies on other people's asks
+  stay, part of those asks. If the same id joins again, their store starts empty. Self-host has no
+  call to make: removing a token is a deploy, which disconnects every socket.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:

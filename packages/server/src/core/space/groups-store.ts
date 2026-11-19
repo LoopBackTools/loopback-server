@@ -33,9 +33,10 @@ export class PeopleStore extends Context.Service<
 		/** Whether the workspace's erasure has begun: from then on nothing more is written into it. */
 		readonly erasing: Effect.Effect<boolean>;
 		/**
-		 * Records that the person's removal has begun, once, if they are registered, and says whether
-		 * it has: from then on nothing more is written into the workspace for them or from them, and
-		 * no one reaches their store, until it is done (`endRemoval`). Beginning again says the same.
+		 * Records that the person's removal has begun, once, whether or not they are registered, and
+		 * says whether they are: whether they have a store to erase. From then on nothing more is
+		 * written into the workspace for them or from them, and no one reaches their store, until it
+		 * is done (`endRemoval`). Beginning again says the same.
 		 */
 		readonly beginRemoval: (person: string, at: string) => Effect.Effect<boolean>;
 		/** Whether the person's removal has begun and isn't done. */
@@ -92,12 +93,12 @@ export class PeopleStore extends Context.Service<
 					sql
 						.withTransaction(
 							Effect.gen(function* () {
+								const registered = yield* sql`SELECT 1 FROM people WHERE person = ${person}`;
 								yield* sql`
-									INSERT INTO removals (person, began_at)
-									SELECT ${person}, ${at} WHERE EXISTS (SELECT 1 FROM people WHERE person = ${person})
+									INSERT INTO removals (person, began_at) VALUES (${person}, ${at})
 									ON CONFLICT (person) DO NOTHING
 								`;
-								return yield* removing(person);
+								return registered.length > 0;
 							}),
 						)
 						.pipe(Effect.orDie),

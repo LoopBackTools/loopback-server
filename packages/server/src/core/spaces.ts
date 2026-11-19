@@ -107,8 +107,9 @@ export class Spaces extends Context.Service<
 		 * alarm and every pending relay and outbox row with it; then `alongside` runs with its ref,
 		 * for its files; and last the registry lets them go (`endRemoval`). Each step is safe to run
 		 * again, and the mark and their place in the registry stay until the last, so a run that stops
-		 * anywhere is finished by the next. Someone the registry doesn't hold, and whose removal never
-		 * began, has nothing to remove: no store is reached for them.
+		 * anywhere is finished by the next. Someone the registry doesn't hold, put in a group before
+		 * they ever opened Loopback say, has the workspace's store's side of it done, and no store or
+		 * files: none is reached or made for them.
 		 */
 		readonly removePerson: (
 			space: string,
@@ -266,9 +267,10 @@ export class Spaces extends Context.Service<
 							() => workspaceStub(space),
 							envelope(NO_READER, { space }),
 						);
-						if (!(yield* workspace.beginRemoval(person))) return;
-						yield* callSpace(() => personStub(space, person).erase(), true);
-						yield* alongside(refOf(space, person));
+						if (yield* workspace.beginRemoval(person)) {
+							yield* callSpace(() => personStub(space, person).erase(), true);
+							yield* alongside(refOf(space, person));
+						}
 						yield* workspace.endRemoval(person);
 					}),
 			});

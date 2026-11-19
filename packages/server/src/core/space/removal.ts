@@ -13,18 +13,19 @@ import { AskStore, MarkStore } from "./store.ts";
  */
 
 /**
- * Begins removing the person from the workspace, and answers whether there is anyone to remove: a
- * person the registry holds, or one whose removal began before. It marks them first
+ * Begins removing the person from the workspace, whether or not the registry holds them, as an
+ * admin can put someone in a group before they ever open Loopback; and answers whether it does,
+ * which is whether they have a store and files to erase. It marks them first
  * (`PeopleStore.beginRemoval`), so from then on nothing is shared from them or marked by them, no
- * one reaches their store and their store can't join the registry again; then, in one transaction,
- * drops every pointer to their asks, every mark they made or that sits on their asks, and their
- * place in every group, and forgets their marks on the workspace's own old asks. Each person a
- * dropped pointer reached hears `ask.removed` for it on their workspace sockets, and the person's
- * own workspace sockets are closed (`Host.regrouped`), their reconnect refused at the gate. Safe to
- * run again: a run after one that stopped partway finds what is left.
+ * one reaches their store and their store can't join the registry; then, in one transaction, drops
+ * every pointer to their asks, every mark they made or that sits on their asks, and their place in
+ * every group, and forgets their marks on the workspace's own old asks. Each person a dropped
+ * pointer reached hears `ask.removed` for it on their workspace sockets, and the person's own
+ * workspace sockets are closed (`Host.regrouped`), their reconnect refused here and at the gate.
+ * Safe to run again: a run after one that stopped partway finds what is left.
  */
 export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: string) {
-	if (!(yield* (yield* PeopleStore).beginRemoval(person, yield* now))) return false;
+	const registered = yield* (yield* PeopleStore).beginRemoval(person, yield* now);
 	const dropped = yield* (yield* AskStore).transaction(
 		Effect.gen(function* () {
 			const pointers = yield* (yield* SharedStore).dropOwner(person);
@@ -50,7 +51,7 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 		);
 	}
 	yield* host.regrouped([person]);
-	return true;
+	return registered;
 });
 
 /**

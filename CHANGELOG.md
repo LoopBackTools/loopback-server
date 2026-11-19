@@ -291,8 +291,9 @@ The three packages share one version.
   colleagues' asks stay. The workspace's store marks the removal first (migration `0021_removals`),
   and until it is done it registers them no more, answers anyone naming them as an owner with 404
   without reaching a store, and refuses their relay and their marks. A run that stops partway is
-  finished by the next, and one for someone with nothing left to remove reaches no store. If the
-  same id joins again, their store starts empty.
+  finished by the next. Someone the registry doesn't hold, put in a group before they ever opened
+  Loopback, leaves every group and mark all the same, and no store is reached or made for them. If
+  the same id joins again, their store starts empty.
 
 ### The ask-events port
 
