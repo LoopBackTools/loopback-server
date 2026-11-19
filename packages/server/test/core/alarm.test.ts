@@ -4,6 +4,7 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
+import { HOOK_TTL_MS } from "../../src/core/domain/hooks.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { Host } from "../../src/core/space/services.ts";
@@ -267,6 +268,47 @@ describe("a store's alarm", () => {
 			// The next change to the shared ask sets it, as a change does.
 			await Effect.runPromise(store.reply(ask.id, red, IN_PERSON));
 			expect(await alarmOf(stub)).toBe(Date.now());
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("sets a permission prompt's expiry alarm with its ask, so a self-hosted store that dies as it commits still closes it", async () => {
+		holdTheClock();
+		try {
+			const space = crypto.randomUUID();
+			const { stub, space: store } = {
+				stub: personStub(space, OWNER.id),
+				space: personClientFor(space, OWNER.id),
+			};
+			// The store knows whose it is: its first call records that, in a transaction of its own.
+			await Effect.runPromise(store.page("open", null, 1));
+			expect(await alarmOf(stub)).toBeNull();
+
+			const restore = await dieAtCommit(stub);
+			await Effect.runPromise(
+				Effect.exit(
+					store.permission({
+						actor: OWNER,
+						input: {
+							tool: "Bash",
+							input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
+							session: "session-1",
+							cwd: "/Users/owner/projects/alarm",
+						},
+					}),
+				),
+			);
+			await restore();
+			await evictDurableObject(stub);
+			// The prompt's ask is there, and so is the alarm that closes it an hour on.
+			const prompts = await runInDurableObject(stub, (_object, state) =>
+				state.storage.sql
+					.exec<{ hook: string; status: string }>("SELECT hook, status FROM asks")
+					.toArray(),
+			);
+			expect(prompts).toEqual([{ hook: "permission", status: "awaiting_human" }]);
+			expect(await alarmOf(stub)).toBe(Date.now() + HOOK_TTL_MS);
 		} finally {
 			vi.useRealTimers();
 		}

@@ -352,10 +352,13 @@ describe("what sharing and the port cost a change", () => {
 			.filter((line) => new RegExp(`\\b${table}\\b`).test(line.sql))
 			.reduce((rows, line) => rows + line.rowsWritten, 0);
 
-	/** The owner's store with the ask-events port, its SQL metered and its alarm calls counted. */
-	const recording = async () => {
+	/**
+	 * The owner's store in `namespace`, with the port or without, its SQL metered and its alarm calls
+	 * counted, once it has taken a call.
+	 */
+	const counted = async (namespace: "RecordingPerson" | "MeteredPerson") => {
 		const space = crypto.randomUUID();
-		const stub = exports.RecordingPerson.getByName(personName(space, OWNER.id));
+		const stub = exports[namespace].getByName(personName(space, OWNER.id));
 		const client = personClient(() => stub, {
 			revision: REVISION,
 			reader: { id: OWNER.id, groups: [] },
@@ -391,6 +394,9 @@ describe("what sharing and the port cost a change", () => {
 			},
 		};
 	};
+
+	/** The owner's store with the ask-events port, its SQL metered and its alarm calls counted. */
+	const recording = () => counted("RecordingPerson");
 
 	it("writes two rows of the relay for each change to a shared ask: its row, and the job's delete", () =>
 		held(async () => {
@@ -462,6 +468,27 @@ describe("what sharing and the port cost a change", () => {
 					}),
 					change,
 				).toBe(0);
+			}
+		}));
+
+	it("sets the alarm once for a hook's ask, self-hosted or with the port", () =>
+		held(async () => {
+			for (const namespace of ["MeteredPerson", "RecordingPerson"] as const) {
+				const fresh = await counted(namespace);
+				const prompt = await fresh.setAlarms(() =>
+					Effect.runPromise(
+						fresh.space.permission({
+							actor: OWNER,
+							input: {
+								tool: "Bash",
+								input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
+								session: "session-1",
+								cwd: "/Users/owner/projects/budget",
+							},
+						}),
+					),
+				);
+				expect(prompt, namespace).toBe(1);
 			}
 		}));
 
