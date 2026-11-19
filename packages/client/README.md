@@ -125,9 +125,11 @@ groups closes their workspace feed, which reconnects and starts afresh.
 every call names one: with the whole workspace, some of its groups, or no one, and whether those it
 reaches may give a final answer as well as ask back. It replaces the audience the ask had, keeping
 each group once. The people it reaches find it in their inbox; those it no longer reaches lose it.
-Another person's ask is refused with 404, and a group the workspace doesn't have with 422
-`audience.unknown_group`. `permissionsOf(ask, me)` says what the person may do with any ask, as the
-server decides it.
+Another person's ask is refused with 404, a group the workspace doesn't have with 422
+`audience.unknown_group`, and `canDecide` on an ask a hook opened, a permission prompt or a plan's
+review, with 422 `audience.hook_undecidable`: those may be shared to be seen and asked back, never
+decided by anyone but the person. `permissionsOf(ask, me)` says what the person may do with any ask,
+as the server decides it.
 
 `agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`,
 as the server tells it, for a page that explains connecting one.

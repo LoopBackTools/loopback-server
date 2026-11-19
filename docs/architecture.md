@@ -90,8 +90,10 @@ the contract), and every merge of two stores' asks keys them so.
   and no store or files are reached: none is made for them. Their replies on other people's asks
   stay, part of those asks. If the same id joins again, their store starts empty. While a removal
   is under way, the workspace's store refuses an inbox socket for them, whose ticket may have been
-  issued before. Self-host has no call to make: removing a token is a deploy, which disconnects
-  every socket.
+  issued before. Self-host has no way today to erase a departed token's asks and the pointers to
+  what it shared: removing a token is a deploy, which disconnects every socket and stops the token
+  being let in, and everything its agents raised stays, its shared asks still listed for the
+  people they reach.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:
@@ -475,8 +477,9 @@ The workspace's store takes no port, so a reply to one of its old asks goes nowh
 its `seq`, `at`, the `workspace`, the `person` whose store holds the ask, the `askId`, and the
 `actor` who made it. `seq` is where it falls in the order its store made changes in, from 1, never
 used twice: the order within one store, and so within one ask, the changes one move makes, which
-share an `at`, among them. Erasing the store starts it again from 1. The actor of a reply or a share is the person who made it (`by`); of an agent's or a hook's
-open, move or close, whose agent raised the ask, which is its owner. An `opened` or `revised` ask
+share an `at`, among them. Erasing the store starts it again from 1. The actor of a reply or a
+share is the person who made it (`by`); of an agent's or a hook's open, move or close, whose agent
+raised the ask, which is its owner. An `opened` or `revised` ask
 carries its thread empty, as every turn travels as a change of its own (RV-24), so a change is at
 most about twice an ask's 256 KiB: an `answered` entry holds the version it replaced. A person's
 reply is held to 256 KiB as an ask is, its words, notes and answers together as JSON
