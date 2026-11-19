@@ -208,6 +208,29 @@ describe("an inbox's socket", () => {
 		}
 	});
 
+	it("closes a socket that refuses a frame while open, with 1009, and logs why", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const adas = await follow(ada, "own");
+		await adas.until(1);
+		// The store's end of her socket refuses the next frame, as the platform refuses one too large.
+		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
+			const [socket] = state.getWebSockets();
+			if (socket === undefined) throw new Error("No socket held.");
+			socket.send = () => {
+				throw new TypeError("The message is too large.");
+			};
+		});
+		const logged = vi.spyOn(console, "error");
+		try {
+			await ask(ada);
+			expect(await adas.closedSoon()).toBe(1009);
+			expect(logged.mock.calls.flat().join("\n")).toContain("The message is too large.");
+		} finally {
+			logged.mockRestore();
+		}
+	});
+
 	it("refuses a ticket at a store that didn't issue it", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);

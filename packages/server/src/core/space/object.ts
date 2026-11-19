@@ -134,14 +134,34 @@ const coveredBy = (first: Snapshot) => {
 };
 
 /**
- * Sends a frame to a socket, unless it is closing: then it misses the frame, and gets a fresh first
- * frame on reconnect. The socket is answered for all the same.
+ * The close code a socket that refused a frame while open is closed with: Message Too Big, as the
+ * platform refuses a message larger than it takes.
+ */
+const SEND_REFUSED = 1009;
+
+/**
+ * Sends an inbox socket a frame. One that is closing misses it, and gets a fresh first frame on
+ * reconnect. One still open that refuses it, as the platform refuses a message too large to take,
+ * would stay open having missed it, and never reconnect: the refusal is logged, and the socket
+ * closed with `SEND_REFUSED`, so its inbox reconnects onto a fresh first frame.
  */
 const sendQuietly = (socket: WebSocket, frame: string) => {
 	try {
 		socket.send(frame);
-	} catch {
-		// Closing: its reconnect starts afresh.
+	} catch (refused) {
+		if (socket.readyState !== WebSocket.READY_STATE_OPEN) return;
+		console.error(
+			JSON.stringify({
+				message: `An inbox socket refused a frame of ${frame.length} characters, so it is closed: ${String(refused)}`,
+				level: "ERROR",
+				timestamp: new Date().toISOString(),
+			}),
+		);
+		try {
+			socket.close(SEND_REFUSED, "A frame couldn't be sent.");
+		} catch {
+			// Closing already.
+		}
 	}
 };
 
@@ -861,11 +881,7 @@ export abstract class Store<R = never> extends DurableObject {
 						continue;
 					}
 					if (!admits(readerOf(inbox))) continue;
-					try {
-						socket.send(written(inbox.actor).frame);
-					} catch {
-						// A socket that is closing misses the frame; it gets a fresh snapshot on reconnect.
-					}
+					sendQuietly(socket, written(inbox.actor).frame);
 				}
 			}
 			const wanted = new Set(principals);
@@ -950,11 +966,7 @@ export abstract class Store<R = never> extends DurableObject {
 					continue;
 				}
 				if (inbox.actor !== reader) continue;
-				try {
-					socket.send(frame);
-				} catch {
-					// A socket that is closing misses the frame; it gets a fresh snapshot on reconnect.
-				}
+				sendQuietly(socket, frame);
 			}
 			for (const accepting of this.#accepting) {
 				if (accepting.reader.id === reader) this.#keep(accepting, { event, frame });

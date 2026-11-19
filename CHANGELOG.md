@@ -263,6 +263,9 @@ The three packages share one version.
 
 - A file put for an upload whose store then won't record it, as one erased while its bytes came,
   is deleted (`Files.delete`), where it stayed in R2 under a ref no store or erasure would list.
+- An inbox socket that refuses a frame while open, as the platform refuses a message larger than it
+  takes, is logged and closed with 1009, so the inbox reconnects onto a fresh first frame; it used
+  to stay open having missed the frame, and never reconnect. No size cap is set.
 
 ### Removing a person
 
