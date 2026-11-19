@@ -17,6 +17,8 @@ export class Files extends Context.Service<
 			contentType: string,
 		) => Effect.Effect<void, UploadIncomplete>;
 		readonly get: (key: string) => Effect.Effect<Option.Option<ReadableStream<Uint8Array>>>;
+		/** Deletes one file, if it is there. */
+		readonly delete: (key: string) => Effect.Effect<void>;
 		/** Deletes every file a space holds. Running it again finishes what a failed run left. */
 		readonly erase: (spaceId: string) => Effect.Effect<void>;
 	}
@@ -57,6 +59,7 @@ export class Files extends Context.Service<
 					Effect.promise(() => bucket.get(key)).pipe(
 						Effect.map((object) => Option.map(Option.fromNullishOr(object), (found) => found.body)),
 					),
+				delete: (key) => Effect.promise(() => bucket.delete(key)),
 				erase: (spaceId) => Effect.promise(() => eraseUnder(bucket, filesOf(spaceId))),
 			}),
 		);

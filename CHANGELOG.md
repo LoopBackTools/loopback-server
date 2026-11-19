@@ -259,6 +259,11 @@ The three packages share one version.
   `applyShares`, `readTheirs`, `replyTheirs`, `fileTheirs` and `markShared`. `SCAN_PAGES` is the
   domain's (`domain/pages.ts`), and `StoreName` lives in `space/names.ts`, which imports nothing.
 
+### Uploads and sockets
+
+- A file put for an upload whose store then won't record it, as one erased while its bytes came,
+  is deleted (`Files.delete`), where it stayed in R2 under a ref no store or erasure would list.
+
 ### Removing a person
 
 - `Core.removePerson(space, person)` erases a person from a workspace, for a host whose member

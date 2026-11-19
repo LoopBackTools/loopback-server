@@ -146,6 +146,44 @@ describe("erasing a space", () => {
 	});
 });
 
+describe("an upload in flight across its person's erasure", () => {
+	it("leaves no file once the store it was for is gone", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const upload = await core().createUpload(ada, "image/png");
+		// The bytes come only once the workspace, and ada's store and files with it, are erased: the
+		// ticket was claimed before, and the file is put after.
+		let erased = false;
+		const body: ReadableStream<Uint8Array> = new ReadableStream({
+			type: "bytes",
+			async pull(controller) {
+				if (!erased) {
+					erased = true;
+					await erase(space);
+				}
+				controller.enqueue(new Uint8Array([1, 2, 3]));
+				controller.close();
+			},
+		});
+		const stored = await core()
+			.Uploads_store(ada, {
+				spaceId: upload.spaceId,
+				token: upload.token,
+				"Content-Type": "image/png",
+				length: 3,
+				body,
+			})
+			.then(
+				(answer) => answer.status,
+				(failure: unknown) => failure,
+			);
+		expect(erased).toBe(true);
+		expect(stored).not.toBe(201);
+		const left = await env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
+		expect(left.objects).toEqual([]);
+	});
+});
+
 /** The core's own namespaces, as a core Worker binds them. */
 const bound: StoreNamespaces = {
 	space: () => exports.Space as unknown as DurableObjectNamespace<Space>,

@@ -516,7 +516,9 @@ const tooLarge = () =>
  * Stores an image or video against an upload ticket. The store is named by its ref, as the upload
  * URL does: a person's store, which issued the ticket. A ref this core did not mint, or the
  * workspace's, which takes no uploads, is no upload. A body refused before it is read is let go,
- * so the stream the edge is sending it from ends instead of hanging.
+ * so the stream the edge is sending it from ends instead of hanging. A file put whose store then
+ * won't record it, as one erased while the bytes came, is deleted: no store would ever list it, nor
+ * any erasure find it.
  */
 export const storeUpload = (input: {
 	readonly spaceId: string;
@@ -548,8 +550,12 @@ export const storeUpload = (input: {
 			const claimed = yield* space.claimUpload(input.token, input.contentType);
 			if (length > claimed.maxBytes) return tooLarge();
 			handed = true;
-			yield* files.put(fileKey(input.spaceId, claimed.uploadId), body, length, claimed.contentType);
-			return answer(201, yield* space.completeUpload(claimed.uploadId, length));
+			const key = fileKey(input.spaceId, claimed.uploadId);
+			yield* files.put(key, body, length, claimed.contentType);
+			const completed = yield* space
+				.completeUpload(claimed.uploadId, length)
+				.pipe(Effect.onError(() => files.delete(key)));
+			return answer(201, completed);
 		}).pipe(Effect.ensuring(release));
 	}).pipe(
 		Effect.catchTags({
