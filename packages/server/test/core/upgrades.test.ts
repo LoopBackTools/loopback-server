@@ -13,6 +13,7 @@ import { Effect, Schema } from "effect";
 import r1 from "../../../contract/revisions/1.examples.json" with { type: "json" };
 import r2 from "../../../contract/revisions/2.examples.json" with { type: "json" };
 import r3 from "../../../contract/revisions/3.examples.json" with { type: "json" };
+import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { describeReply } from "../../src/core/replies.ts";
 import { BACKFILL_INBOX_ORDER } from "../../src/core/space/migrations.ts";
 import type { CallEnvelope } from "../../src/core/space/rpc.ts";
@@ -1069,5 +1070,35 @@ describe("a space called by a Worker still on revision 3, once the agent changed
 				expect(JSON.stringify(current)).toContain('"_tag":"AskChanged"');
 				expect((yield* space.get(ask.id)).thread).toHaveLength(1);
 			}),
+	);
+});
+
+describe("a space called by a Worker still on revision 3, with a reply past 256 KiB", () => {
+	it.live("refuses it as a reply that doesn't fit, which it can read, writing nothing", () =>
+		Effect.gen(function* () {
+			const { person: stub, own: space, name } = fresh();
+			const ask = yield* space.open({
+				actor: OWNER,
+				kind: "question",
+				input: {
+					questions: [{ question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }] }],
+					project: "loopback",
+				},
+			});
+			const reply = { outcome: "follow_up", question: "w".repeat(MAX_ASK_BYTES) };
+			// That Worker decodes no `ReplyTooLarge`, so it is told in a refusal it can decode.
+			const old = yield* Effect.promise((): Promise<unknown> =>
+				stub().call("reply", [ask.id, reply, OWNER], envelopeAt(3, name)),
+			);
+			expect(JSON.stringify(old)).toContain('"_tag":"ReplyInvalid"');
+			expect(JSON.stringify(old)).toContain("too large to keep");
+			expect(JSON.stringify(old)).not.toContain("ReplyTooLarge");
+			// A Worker on this revision is told it is too large, as it is.
+			const current = yield* Effect.promise((): Promise<unknown> =>
+				stub().call("reply", [ask.id, reply, OWNER], envelopeAt(Contract.REVISION, name)),
+			);
+			expect(JSON.stringify(current)).toContain('"_tag":"ReplyTooLarge"');
+			expect((yield* space.get(ask.id)).thread).toEqual([]);
+		}),
 	);
 });

@@ -1371,6 +1371,26 @@
 			}
 		},
 		{
+			"type": "shared",
+			"audience": {
+				"workspace": false,
+				"groups": [
+					"grp7design"
+				],
+				"canDecide": true
+			},
+			"principals": [],
+			"id": "3c8e1f5a-9b2d-4c7e-a6f0-8d1b3e5c7a92",
+			"at": "2026-11-18T14:11:30.000Z",
+			"workspace": "acme",
+			"person": "user_1",
+			"askId": "rvw4plnm",
+			"actor": {
+				"id": "user_1",
+				"name": "Ada"
+			}
+		},
+		{
 			"type": "closed",
 			"reason": "Shipped behind a flag instead.",
 			"id": "f0e1d2c3-b4a5-4968-8776-655443322110",

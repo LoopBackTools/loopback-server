@@ -22,6 +22,7 @@ import {
 	type AskRecord,
 	choiceImages,
 	checkReply,
+	checkReplySize,
 	checkSize,
 	fingerprint,
 	marked,
@@ -600,10 +601,12 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
  * The person replying, `by`, is the call's reader (`marksFor`), and replies as the ask's audience
  * lets them (`allows`): someone it is shared with may ask back, and give a final answer only when
  * its asker let them decide, and never dismiss it. A reply they may not give fails `AskDenied`
- * before anything is written, whoever's turn it is.
+ * before anything is written, whoever's turn it is. A reply larger than an ask may be fails
+ * `ReplyTooLarge` before anything is read or written (`checkReplySize`).
  */
 export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: Reply, by: Actor) {
 	yield* marksFor(by.id);
+	yield* checkReplySize(answer);
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;

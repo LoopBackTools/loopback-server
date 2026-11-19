@@ -16,6 +16,7 @@ import type {
 	AskNotFound,
 	NotYourTurn,
 	ReplyInvalid,
+	ReplyTooLarge,
 	SpaceErasing,
 	UploadNotFound,
 } from "../domain/errors.ts";
@@ -155,7 +156,7 @@ export interface OwnerStore {
 		by: Actor,
 	) => Effect.Effect<
 		Ask,
-		AskNotFound | AskClosed | NotYourTurn | AskChanged | ReplyInvalid | AskDenied
+		AskNotFound | AskClosed | NotYourTurn | AskChanged | ReplyInvalid | ReplyTooLarge | AskDenied
 	>;
 	/** An upload's type and size, if the reader may see an ask that shows it. */
 	readonly findUpload: (uploadId: string) => Effect.Effect<UploadReceipt, UploadNotFound>;

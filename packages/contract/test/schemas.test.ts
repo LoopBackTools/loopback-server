@@ -216,7 +216,7 @@ describe("a change to an ask", () => {
 
 	it("has an example of each type in revision 4, each reading as itself", () => {
 		const changes = examples.AskChange ?? [];
-		expect(changes.map((change) => change.type).toSorted()).toEqual([
+		expect([...new Set(changes.map((change) => change.type))].toSorted()).toEqual([
 			"answered",
 			"asked_back",
 			"closed",

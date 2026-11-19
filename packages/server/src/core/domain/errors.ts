@@ -56,6 +56,14 @@ export class ReplyInvalid extends Schema.TaggedError<ReplyInvalid>()("ReplyInval
 }) {}
 
 /**
+ * A reply larger than an ask may be (`MAX_ASK_BYTES`), its words, notes and answers together, as
+ * JSON: too large to keep, and to hand on as a change. Nothing was written.
+ */
+export class ReplyTooLarge extends Schema.TaggedError<ReplyTooLarge>()("ReplyTooLarge", {
+	reason: Schema.String,
+}) {}
+
+/**
  * Someone the ask is shared with tried what its audience doesn't let them: a final answer when the
  * asker didn't let them decide, or a dismissal or a share, which are the asker's alone. `action` is
  * the permission it needed (`Permissions`). Nothing was written.

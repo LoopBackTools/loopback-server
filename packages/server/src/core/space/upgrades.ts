@@ -88,13 +88,22 @@ const VERSIONS = 4;
  */
 export const ASK_CHANGED = "It changed while you were answering; reload.";
 
+/** The revision whose Workers know `ReplyTooLarge`: the first whose replies are bounded. */
+const BOUNDED_REPLIES = 4;
+
 /**
  * An operation's failure, as a Worker on revision `revision` can read it. A Worker from before
  * versions can't decode `AskChanged`, so an answer or a verdict it passed on to a version the agent
  * has since changed is refused as a reply that doesn't fit, which it can, and its inbox shows the
- * reason.
+ * reason. Nor can it decode `ReplyTooLarge`, so a reply too large to keep is refused the same way,
+ * with its own reason.
  */
-export const downgradeFailure = (failure: SpaceFailure, revision: number): SpaceFailure =>
-	revision < VERSIONS && failure._tag === "AskChanged"
-		? new ReplyInvalid({ reason: ASK_CHANGED })
-		: failure;
+export const downgradeFailure = (failure: SpaceFailure, revision: number): SpaceFailure => {
+	if (revision < VERSIONS && failure._tag === "AskChanged") {
+		return new ReplyInvalid({ reason: ASK_CHANGED });
+	}
+	if (revision < BOUNDED_REPLIES && failure._tag === "ReplyTooLarge") {
+		return new ReplyInvalid({ reason: failure.reason });
+	}
+	return failure;
+};

@@ -1438,16 +1438,20 @@ model AnsweredChange {
 /**
  * The asker changed who the ask is shared with: `shared` names the principals it now reaches that it
  * didn't, and `unshared` those it no longer reaches. One change of the audience can be both, `shared`
- * first.
+ * first. A change to `canDecide` alone moves no principal, and is `shared` with none. `audience` is
+ * the truth from then on, and `principals` only what moved.
  */
 @added(Revisions.r4)
 model AudienceChange {
 	type: "shared" | "unshared";
 
-	/** Who the ask is shared with now. */
+	/** Who the ask is shared with now, whole: the workspace, the groups and `canDecide`. */
 	audience: Audience;
 
-	/** The principals it reached or stopped reaching: `w` for the whole workspace, `g:<id>` for a group. */
+	/**
+	 * The principals it reached or stopped reaching: `w` for the whole workspace, `g:<id>` for a
+	 * group. None when only `canDecide` changed.
+	 */
 	principals: string[];
 
 	...ChangeCommon;
@@ -1645,11 +1649,12 @@ interface Asks {
 	 * note on a part of a block that version shows, and each reply on a note the review has, once,
 	 * with words or resolved, and an approval's `mode` only for a plan; `done` and `cant_do` are for
 	 * actions, and a `cant_do` says why; `read` is for updates, which take no other reply but
-	 * `dismissed`. Refused with 403 `reply.not_a_person` for an agent's credential: only the person
-	 * answers, so an agent can't answer its own ask. Refused with 403 `ask.denied` when the caller
-	 * isn't the asker and the ask's audience doesn't let them give that reply: someone it is shared
-	 * with may ask back, give a final answer only when `canDecide` lets them, and never dismiss it.
-	 * Name the ask's `owner` as `read` does.
+	 * `dismissed`. Refused with 422 `reply.too_large` when the reply, its words, notes and answers
+	 * together, passes 256 KiB as JSON, as an ask may not. Refused with 403 `reply.not_a_person` for
+	 * an agent's credential: only the person answers, so an agent can't answer its own ask. Refused
+	 * with 403 `ask.denied` when the caller isn't the asker and the ask's audience doesn't let them
+	 * give that reply: someone it is shared with may ask back, give a final answer only when
+	 * `canDecide` lets them, and never dismiss it. Name the ask's `owner` as `read` does.
 	 */
 	@route("/{id}/reply")
 	@post

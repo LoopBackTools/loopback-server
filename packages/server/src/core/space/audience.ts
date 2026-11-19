@@ -46,11 +46,13 @@ import { AskStore } from "./store.ts";
 /**
  * Sets who one of the store's person's asks is shared with, keeping each group once, in order, and
  * queues its relay with the principals it no longer reaches, in one transaction, with its changes
- * for the host's ask-events port, made by `by`: `shared` with the principals it now reaches that it
- * didn't, then `unshared` with those it no longer does, each only when there are some. Then it has
- * the relay send it, tells the person's own inboxes, and answers it as they read it. Only the
- * store's person shares (`ownerOnly`), so it is never anyone else's ask; `by` is them, and must be
- * the call's reader. The groups are the core's to check before it calls.
+ * for the host's ask-events port, made by `by`, each carrying the audience the ask now has: `shared`
+ * with the principals it now reaches that it didn't, then `unshared` with those it no longer does,
+ * each only when there are some; and a change to `canDecide` alone, which moves no principal, as
+ * `shared` with none. An audience set as it was records nothing. Then it has the relay send it,
+ * tells the person's own inboxes, and answers it as they read it. Only the store's person shares
+ * (`ownerOnly`), so it is never anyone else's ask; `by` is them, and must be the call's reader. The
+ * groups are the core's to check before it calls.
  */
 export const setAudience = Effect.fn("Space.setAudience")(function* (
 	askId: string,
@@ -74,10 +76,15 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 			const before = principalsOf({ owner: person, audience: found.audience });
 			const added = reaches.filter((principal) => !before.includes(principal));
 			const dropped = before.filter((principal) => !reached.has(principal));
+			// Who may decide changed, and no one came or went: the record still hears of it.
+			const decidesOnly =
+				added.length === 0 && dropped.length === 0 && kept.canDecide !== found.audience?.canDecide;
 			yield* store.setAudience(found.id, kept);
 			const change = { at, askId: found.id, actor: by, audience: kept } as const;
 			const changes = [
-				...(added.length === 0 ? [] : [{ ...change, type: "shared" as const, principals: added }]),
+				...(added.length === 0 && !decidesOnly
+					? []
+					: [{ ...change, type: "shared" as const, principals: added }]),
 				...(dropped.length === 0
 					? []
 					: [{ ...change, type: "unshared" as const, principals: dropped }]),

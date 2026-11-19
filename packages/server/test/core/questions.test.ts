@@ -1,6 +1,7 @@
 import type { Question, QuestionAnswer, QuestionInput, Reply } from "@loopbacktools/contract";
 import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit } from "effect";
+import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { describeReply } from "../../src/core/replies.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
@@ -372,6 +373,66 @@ describe("through the core, as an agent and an inbox reach it", () => {
 			status: 422,
 			body: { code: "reply.invalid", message: "Question 2 needs a choice or some text." },
 		});
+	});
+
+	it("takes a reply of 256 KiB, and refuses one a byte past it, writing nothing", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const opened = await core().askQuestion(
+			caller,
+			databaseAndRegion,
+			undefined,
+			undefined,
+			undefined,
+		);
+		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		// The reply as JSON, its answers' words and its comment together, at `bytes` in all.
+		const sized = (bytes: number) => {
+			const bare = {
+				...answered(
+					1,
+					{ question: "Database", selected: ["Postgres"], text: "" },
+					{ question: "Region", selected: ["eu-west"] },
+				),
+				comment: "",
+			};
+			const room = bytes - new TextEncoder().encode(JSON.stringify(bare)).length;
+			const text = Math.floor(room / 2);
+			return {
+				...answered(
+					1,
+					{ question: "Database", selected: ["Postgres"], text: "t".repeat(text) },
+					{ question: "Region", selected: ["eu-west"] },
+				),
+				comment: "c".repeat(room - text),
+			};
+		};
+		expect(new TextEncoder().encode(JSON.stringify(sized(MAX_ASK_BYTES))).length).toBe(
+			MAX_ASK_BYTES,
+		);
+		const over = await core().Asks_reply(caller, {
+			id: opened.askId,
+			owner: OWNER.id,
+			reply: sized(MAX_ASK_BYTES + 1),
+		});
+		expect(over).toEqual({
+			status: 422,
+			body: {
+				code: "reply.too_large",
+				message: "This reply is too large to keep: 257 KiB, where the most is 256 KiB. Shorten it.",
+			},
+		});
+		const untouched = await core().Asks_read(caller, { id: opened.askId, owner: OWNER.id });
+		expect(untouched).toMatchObject({
+			status: 200,
+			body: { status: "awaiting_human", thread: [] },
+		});
+
+		const fits = await core().Asks_reply(caller, {
+			id: opened.askId,
+			owner: OWNER.id,
+			reply: sized(MAX_ASK_BYTES),
+		});
+		expect(fits).toMatchObject({ status: 200, body: { status: "closed" } });
 	});
 
 	it("closes on a valid answer to every question, and tells the agent each answer, with their comment", async () => {

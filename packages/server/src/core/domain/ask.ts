@@ -25,7 +25,15 @@ import {
 	verdictProblem,
 } from "@loopbacktools/contract";
 import { Effect } from "effect";
-import { AskChanged, AskClosed, ContentInvalid, NotYourTurn, ReplyInvalid } from "./errors.ts";
+import { bytesOf } from "./batches.ts";
+import {
+	AskChanged,
+	AskClosed,
+	ContentInvalid,
+	NotYourTurn,
+	ReplyInvalid,
+	ReplyTooLarge,
+} from "./errors.ts";
 import type { Hook } from "./hooks.ts";
 
 /** An ask as the space stores it: everything but its thread and whether an agent is waiting. */
@@ -93,8 +101,9 @@ export const REATTACH_WINDOW_MS = 60 * 60 * 1000;
 export type OpenMode = "open" | "continue";
 
 /**
- * The most an agent's opening or answer may hold, as JSON. Each is one SQLite row, which holds at
- * most 2 MB, and the snapshot an inbox starts from carries every open ask in one WebSocket frame.
+ * The most an agent's opening or answer may hold, as JSON, and a person's reply. Each is one SQLite
+ * row, which holds at most 2 MB, the snapshot an inbox starts from carries every open ask in one
+ * WebSocket frame, and each is handed on whole as a change to the ask (`AskChange`).
  */
 export const MAX_ASK_BYTES = 256 * 1024;
 
@@ -106,12 +115,27 @@ export const checkSize = (
 	content: unknown,
 	advice = "Show the part that matters.",
 ): Effect.Effect<void, ContentInvalid> => {
-	const bytes = new TextEncoder().encode(JSON.stringify(content)).byteLength;
+	const bytes = bytesOf(content);
 	return bytes <= MAX_ASK_BYTES
 		? Effect.void
 		: Effect.fail(
 				new ContentInvalid({
 					reason: `This is too large to show: ${Math.ceil(bytes / 1024)} KiB, where the most is ${MAX_ASK_BYTES / 1024} KiB. ${advice}`,
+				}),
+			);
+};
+
+/**
+ * Refuses a person's reply larger than an ask may be, measured as an ask is: the reply as JSON, its
+ * comment, its answers and their words, its notes and their words together.
+ */
+export const checkReplySize = (reply: Reply): Effect.Effect<void, ReplyTooLarge> => {
+	const bytes = bytesOf(reply);
+	return bytes <= MAX_ASK_BYTES
+		? Effect.void
+		: Effect.fail(
+				new ReplyTooLarge({
+					reason: `This reply is too large to keep: ${Math.ceil(bytes / 1024)} KiB, where the most is ${MAX_ASK_BYTES / 1024} KiB. Shorten it.`,
 				}),
 			);
 };

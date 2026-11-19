@@ -5,12 +5,15 @@ import type {
 	PlanReviewInput,
 	QuestionInput,
 } from "@loopbacktools/contract";
-import { REVISION } from "@loopbacktools/contract/schema";
+import { SqliteClient } from "@effect/sql-sqlite-do";
+import { AskChange, REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { Effect } from "effect";
+import { Effect, Layer, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EXPIRED } from "../../src/core/domain/hooks.ts";
+import { OUTBOX_BATCH, OUTBOX_BATCH_BYTES } from "../../src/core/space/events.ts";
+import { OutboxStore } from "../../src/core/space/outbox-store.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { drain, personClientFor, personStub } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
@@ -68,13 +71,39 @@ const recording = async () => {
 
 type Recorded = Awaited<ReturnType<typeof recording>>;
 
+/** Every place a decoded change says it was read as `unknown`, by path. */
+const unknownsIn = (value: unknown, path = "$"): string[] => {
+	if (Array.isArray(value)) {
+		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
+	}
+	if (typeof value !== "object" || value === null) return [];
+	const record = value as Record<string, unknown>;
+	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
+	return [
+		...here,
+		...Object.entries(record).flatMap(([key, inner]) => unknownsIn(inner, `${path}.${key}`)),
+	];
+};
+
+/**
+ * A change the port took, held to the contract: it decodes exactly, with nothing read as unknown,
+ * as a shape that slipped would turn a change into an unknown one that a reader passes over.
+ */
+const asTheContractReads = (change: AskChange) => {
+	const decoded = Schema.decodeUnknownSync(AskChange)(change, { onExcessProperty: "error" });
+	expect(unknownsIn(decoded), JSON.stringify(change).slice(0, 120)).toEqual([]);
+	return change;
+};
+
 /** Each batch the port took of the store's changes, in the order it took them. */
-const published = ({ stub, space }: Recorded) =>
-	runInDurableObject(stub, (object: RecordingPerson) =>
-		object.recording.published
-			.filter((batch) => batch.some((change) => change.workspace === space))
-			.map((batch) => [...batch]),
-	);
+const published = async ({ stub, space }: Recorded) =>
+	(
+		await runInDurableObject(stub, (object: RecordingPerson) =>
+			object.recording.published
+				.filter((batch) => batch.some((change) => change.workspace === space))
+				.map((batch) => [...batch]),
+		)
+	).map((batch) => batch.map(asTheContractReads));
 
 /** Every change the port took of the store's, in the order it took them. */
 const changes = async (recorded: Recorded) => (await published(recorded)).flat();
@@ -157,7 +186,8 @@ const bash = (command: string): PermissionInput => ({
 });
 
 describe("the ask-events port", () => {
-	it("writes no outbox row when the host gives no port", async () => {
+	it("writes no outbox row when the host gives no port, and sets no alarm for one", async () => {
+		holdTheOutbox();
 		const space = crypto.randomUUID();
 		const store = personClientFor(space, ADA.id);
 		const asked = await run(store.open(question("Ship it?")));
@@ -166,7 +196,10 @@ describe("the ask-events port", () => {
 		await run(store.reply(asked.id, yes(), ADA_IN_PERSON));
 		const other = await run(store.open(question("Merge it?")));
 		await run(store.close(other.id, "Not needed"));
-		expect(await outboxRows(personStub(space, ADA.id))).toBe(0);
+		const stub = personStub(space, ADA.id);
+		expect(await outboxRows(stub)).toBe(0);
+		// Nothing else here sets one: no hook's ask, no share, no follow.
+		expect(await runInDurableObject(stub, (_object, state) => state.storage.getAlarm())).toBeNull();
 	});
 
 	it("hands each change to the port after it commits", async () => {
@@ -361,6 +394,80 @@ describe("the ask-events port", () => {
 		]);
 	});
 
+	it("records a change to canDecide alone as shared, with no principals and the new audience", async () => {
+		const recorded = await recording();
+		const { store } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+		const asks: Audience = { workspace: false, groups: ["g1"], canDecide: false };
+		const decides: Audience = { workspace: false, groups: ["g1"], canDecide: true };
+		await run(store.setAudience(asked.id, asks, ADA_IN_PERSON));
+		await drain(recorded.stub, "outbox");
+		const before = (await changes(recorded)).length;
+		await run(store.setAudience(asked.id, decides, ADA_IN_PERSON));
+		await drain(recorded.stub, "outbox");
+		expect((await changes(recorded)).slice(before)).toEqual([
+			expect.objectContaining({
+				type: "shared",
+				askId: asked.id,
+				principals: [],
+				audience: decides,
+				actor: ADA_IN_PERSON,
+			}),
+		]);
+	});
+
+	it("carries the ask's whole audience, as it now stands, on every share and unshare", async () => {
+		const recorded = await recording();
+		const { store } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+		const steps: readonly Audience[] = [
+			{ workspace: true, groups: ["g1"], canDecide: false },
+			{ workspace: false, groups: ["g1", "g2"], canDecide: false },
+			{ workspace: false, groups: ["g1", "g2"], canDecide: true },
+			{ workspace: false, groups: ["g2"], canDecide: false },
+			{ workspace: false, groups: [], canDecide: false },
+		];
+		let seen = 1;
+		for (const audience of steps) {
+			const standing = await run(store.setAudience(asked.id, audience, ADA_IN_PERSON));
+			await drain(recorded.stub, "outbox");
+			const made = (await changes(recorded)).slice(seen);
+			seen += made.length;
+			// Each step changed the audience, so each recorded at least one change, every one of them
+			// carrying the audience the ask has once it was made.
+			expect(made.length, JSON.stringify(audience)).toBeGreaterThan(0);
+			for (const change of made) {
+				expect(change, JSON.stringify(audience)).toMatchObject({ audience: standing.audience });
+			}
+		}
+	});
+
+	it("records a sharee's reply as theirs, in the owner's store", async () => {
+		const recorded = await recording();
+		const { store, stub, space } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+		await run(
+			store.setAudience(
+				asked.id,
+				{ workspace: false, groups: ["g1"], canDecide: true },
+				ADA_IN_PERSON,
+			),
+		);
+		// Bo, in g1, replies in Ada's store, as the workspace's store reaches it for him.
+		const bo: Actor = { id: "bo", name: "Bo" };
+		const asBo = personClient(() => stub, {
+			revision: REVISION,
+			reader: { id: bo.id, groups: ["g1"] },
+			store: { space, person: ADA.id },
+		});
+		await run(asBo.reply(asked.id, yes(), bo));
+		await drain(stub, "outbox");
+		expect((await changes(recorded)).slice(-2)).toEqual([
+			expect.objectContaining({ type: "replied", person: ADA.id, actor: bo }),
+			expect.objectContaining({ type: "closed", person: ADA.id, actor: bo }),
+		]);
+	});
+
 	it("writes nothing for a mark, a follow, a rejoin or a retry", async () => {
 		const recorded = await recording();
 		const { store, stub } = recorded;
@@ -442,6 +549,34 @@ describe("the ask-events port", () => {
 		}
 		expect((await published(recorded)).map((batch) => batch.length)).toEqual([100, 50]);
 		expect(await outboxRows(stub)).toBe(0);
+	});
+
+	it("reads no more of the outbox than a batch can take", async () => {
+		// Three changes of about 600 KiB each: the second passes a batch's bytes, the third is unread.
+		const large = Array.from({ length: 3 }, (_, index) => ({
+			type: "closed" as const,
+			reason: String(index).repeat(600 * 1024),
+			id: crypto.randomUUID(),
+			at: "2026-11-18T12:00:00.000Z",
+			workspace: "acme",
+			person: ADA.id,
+			askId: "rvw4plnm",
+			actor: ADA,
+		}));
+		const read = await runInDurableObject(personStub(crypto.randomUUID(), ADA.id), (_o, state) =>
+			Effect.runPromise(
+				Effect.gen(function* () {
+					const outbox = yield* OutboxStore;
+					yield* outbox.append(large);
+					return yield* outbox.next(OUTBOX_BATCH, OUTBOX_BATCH_BYTES);
+				}).pipe(
+					Effect.provide(
+						OutboxStore.layer.pipe(Layer.provide(SqliteClient.layer({ storage: state.storage }))),
+					),
+				),
+			),
+		);
+		expect(read.map((row) => row.change.id)).toEqual(large.slice(0, 2).map((change) => change.id));
 	});
 
 	it("hands over at most a mebibyte at a time", async () => {

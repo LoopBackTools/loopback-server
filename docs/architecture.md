@@ -436,8 +436,10 @@ The workspace's store takes no port, so a reply to one of its old asks goes nowh
 it. The actor of a reply or a share is the person who made it (`by`); of an agent's or a hook's
 open, move or close, whose agent raised the ask, which is its owner. An `opened` or `revised` ask
 carries its thread empty, as every turn travels as a change of its own (RV-24), so a change is at
-most about twice an ask's 256 KiB: an `answered` entry holds the version it replaced. Each move
-records, in its own transaction, in this order:
+most about twice an ask's 256 KiB: an `answered` entry holds the version it replaced. A person's
+reply is held to 256 KiB as an ask is, its words, notes and answers together as JSON
+(`checkReplySize`): one past it is refused with 422 `reply.too_large`, writing nothing, so a reply's
+change is about an ask's size at most. Each move records, in its own transaction, in this order:
 
 | The move                                                                                                     | Changes                                                                           |
 | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
@@ -449,11 +451,14 @@ records, in its own transaction, in this order:
 | The agent's move that makes a new version (`update_ask`), a plan's next round (`review_plan`)                | `answered`, `revised`                                                             |
 | The agent closes it (`close_ask`); the hooks job closes a hook's ask nothing waited on for an hour           | `closed`, with its reason (`EXPIRED` for the hooks job's)                         |
 | The asker shares it, or unshares it (`setAudience`)                                                          | `shared` with the principals added, `unshared` with those dropped, either or both |
+| The asker changes only `canDecide` (`setAudience`)                                                           | `shared`, with no principals                                                      |
 | A rejoin, a retried move or close, a plan's round on a review that moved since its call read it              | none: it writes nothing                                                           |
 | Snooze, wake, archive, unarchive; a follow or a wait; a reply handed over or taken back; a cancel; an upload | none                                                                              |
 
 Only `opened` is counted: every new ask an agent or a hook opens is `opened`, and nothing else is.
-A change of `canDecide` alone moves no principal, and records nothing.
+Each `shared` and `unshared` carries the ask's whole audience as it now stands (the workspace, the
+groups and `canDecide`), which is the truth from then on; its `principals` are only what moved. An
+audience set as it was records nothing.
 
 **The outbox.** A person's store writes each change to its `outbox` table (`0020_outbox`, one row
 each, by `seq`) in the transaction of the change it describes (`recordChanges`,
@@ -464,8 +469,10 @@ one batch can take, and hands the head of them that fits a batch (`firstBatch`: 
 then up to 100 changes and 1 MiB of JSON) to the port, in `seq` order, deleting them once the port
 takes them, and runs again at once while any are left. A batch the port refuses
 (`AskEventsUnavailable`) is logged and kept, and handed over again 10 s on, doubling to five
-minutes; a change made meanwhile waits for that retry. After a restart the job asks the outbox
-whether it holds any change (`next`), so rows a crash left before their alarm was set go out.
+minutes; a change made meanwhile waits for that retry. A store that restarts asks the outbox
+whether it holds any change (`next`) the first time something sets one of its jobs' times, and runs
+the job whenever its alarm next fires: rows a crash left after their change committed and before the
+alarm was set go out then, and wait while nothing in that store does either.
 
 **The port's contract (RV-24).** `publish` takes any batch the core hands it, all or none, at least
 once: a batch handed over again after a failure or a crash carries the same change ids. A change
@@ -510,8 +517,9 @@ only for a workspace whose `access` a gate verified. The edge in front of it is 
 The core Worker declares `Space` and `Person` as SQLite Durable Objects, binds `FILES` to an R2
 bucket, declares `CF_VERSION_METADATA`, and sets `LOOPBACK_STORE_LOCATION` where its stores
 should be made, if anywhere. A deployment that takes the changes to its asks exports
-`withAskEvents(provide)` as `Person` instead ("The ask-events port"). Give it no route: its default export is `Core`, so a public
-address would answer anyone. `test/edge/cloudflare.config.ts` shows both Workers' bindings.
+`withAskEvents(provide)` as `Person` instead ("The ask-events port"). Give it no route: its default
+export is `Core`, so a public address would answer anyone. `test/edge/cloudflare.config.ts` shows
+both Workers' bindings.
 
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older.
 The edge asks each workspace's core for its `revision()` once, and a core still behind is asked

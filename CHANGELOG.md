@@ -268,12 +268,23 @@ The three packages share one version.
   close by the agent or the hooks job is `closed` with its reason; a share names the principals it
   added and dropped. An `opened` or `revised` ask carries its thread empty. Marks, follows, waits,
   deliveries, cancels, uploads, rejoins and retries are no change.
+- Each `shared` and `unshared` carries the ask's whole audience as it now stands, workspace, groups
+  and `canDecide`, which is the truth from then on, and names only the principals that moved. A
+  change to `canDecide` alone is `shared` with no principals, so the record learns who may decide;
+  an audience set as it was records nothing.
 - A person's store writes each change to its outbox (migration `0020_outbox`, one row a change) in
   the change's own transaction, so a move refused, or one that writes nothing, records nothing.
   Its alarm's outbox job hands the outbox to the port in `seq` order, in batches of at most a
   hundred changes and 1 MiB (`firstBatch`), reading no more than a batch can take, and deletes each
   batch the port takes. A refused batch stays, and is handed over again 10 s on, doubling to five
   minutes; a change made meanwhile waits for that retry instead of trying the port again at once.
+- A person's reply is held to 256 KiB as an ask is: the reply as JSON, its comment, its answers and
+  their words, its notes and their words together. One past it is refused with 422
+  `reply.too_large`, naming its size, before anything is written, through the inbox and through the
+  workspace's store for a sharee alike; a Worker on revision 3 or older is told it as
+  `reply.invalid`, with the same reason, as it can't read the new refusal. So no change the port is
+  handed is larger than about twice an ask. An agent's content was bounded already: what it opens,
+  each move's new version with its message and notes, and a close's reason.
 - `GROWABLE` in the contract's generator names the revision each growable union starts from
   (`since`), and each revision's schemas import only the unknown members their unions end in.
 - The relay and the outbox share one back-off (`retryAfter`) and one measure of a batch's bytes

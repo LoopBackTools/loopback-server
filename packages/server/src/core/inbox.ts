@@ -278,6 +278,7 @@ export const reply = (caller: Caller, id: string, owner: string | undefined, giv
 					),
 				),
 			ReplyInvalid: (error) => Effect.succeed(refusal(422, "reply.invalid", error.reason)),
+			ReplyTooLarge: (error) => Effect.succeed(refusal(422, "reply.too_large", error.reason)),
 			AskDenied: (error) =>
 				Effect.succeed(
 					refusal(
