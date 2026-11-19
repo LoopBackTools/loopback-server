@@ -1,13 +1,15 @@
-import type { QuestionInput } from "@loopbacktools/contract";
+import type { Audience, QuestionInput, Reply } from "@loopbacktools/contract";
 import { describe, expect, it, vi } from "@effect/vitest";
 import { runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
-import { personClient, personName } from "../../src/core/space/rpc.ts";
-import { populate, rowsDuring } from "./meter.ts";
-import type { MeteredPerson } from "./worker.ts";
+import { relayed } from "../../src/core/space/relay.ts";
+import { personClient, personName, spaceClient } from "../../src/core/space/rpc.ts";
+import { Meter, type MeterLine, populate, rowsDuring } from "./meter.ts";
+import { drain } from "./stores.ts";
+import type { MeteredPerson, MeteredSpace } from "./worker.ts";
 
 const OWNER = { id: "owner" };
 
@@ -313,5 +315,196 @@ describe("what the relay costs a change", () => {
 		// Each change ran: a follow, an ask back, a move and a close.
 		expect(lines.filter((line) => /UPDATE asks/.test(line.sql)).length).toBeGreaterThan(3);
 		expect(lines.filter((line) => /\brelay\b/.test(line.sql)).map((line) => line.sql)).toEqual([]);
+	});
+});
+
+/**
+ * What sharing and the ask-events port cost each change, as measurements.md section C has them (C0,
+ * C5 and C8): the relay's rows and the outbox's in the owner's store, the workspace store's row for
+ * each pointer that moves, and the alarm calls with the port. The stores' clock is held a day ahead,
+ * so a job made due now runs only when the test runs the store's alarm (RV-17).
+ */
+describe("what sharing and the port cost a change", () => {
+	const DAY = 24 * 60 * 60_000;
+
+	/** Runs `act` with the stores' clock held a day ahead. */
+	const held = async <A>(act: () => Promise<A>): Promise<A> => {
+		const now = Date.now();
+		vi.useFakeTimers({ toFake: ["Date"] });
+		vi.setSystemTime(now + DAY);
+		try {
+			return await act();
+		} finally {
+			vi.useRealTimers();
+		}
+	};
+
+	const everyone: Audience = { workspace: true, groups: [], canDecide: false };
+	const answered: Reply = {
+		outcome: "answered",
+		version: 1,
+		answers: [{ question: "1", selected: ["Red"] }],
+	};
+
+	/** The rows the statements written to `table` wrote, of those `lines` ran. */
+	const writtenTo = (table: string, lines: readonly MeterLine[]) =>
+		lines
+			.filter((line) => new RegExp(`\\b${table}\\b`).test(line.sql))
+			.reduce((rows, line) => rows + line.rowsWritten, 0);
+
+	/** The owner's store with the ask-events port, its SQL metered and its alarm calls counted. */
+	const recording = async () => {
+		const space = crypto.randomUUID();
+		const stub = exports.RecordingPerson.getByName(personName(space, OWNER.id));
+		const client = personClient(() => stub, {
+			revision: REVISION,
+			reader: { id: OWNER.id, groups: [] },
+			store: { space, person: OWNER.id },
+		});
+		await Effect.runPromise(client.page("open", null, 1));
+		const alarms = await runInDurableObject(stub, (object, state) => {
+			// Metered from now on, as `MeteredPerson` is from its start: the SQL client reads `exec` off
+			// the store's `SqlStorage` at every statement.
+			const held = object as unknown as { meter?: Meter; alarms?: { set: number } };
+			held.meter ??= new Meter(state.storage.sql);
+			if (held.alarms === undefined) {
+				const counted = { set: 0 };
+				const real = state.storage.setAlarm.bind(state.storage);
+				Object.assign(state.storage, {
+					setAlarm: (...args: Parameters<typeof real>) => {
+						counted.set += 1;
+						return real(...args);
+					},
+				});
+				held.alarms = counted;
+			}
+			return held.alarms;
+		});
+		return {
+			stub: stub as unknown as Fresh["stub"],
+			space: client,
+			/** The `setAlarm` calls the store made during `act`. */
+			setAlarms: async (act: () => Promise<unknown>) => {
+				const before = alarms.set;
+				await act();
+				return alarms.set - before;
+			},
+		};
+	};
+
+	it("writes two rows of the relay for each change to a shared ask: its row, and the job's delete", () =>
+		held(async () => {
+			const fresh = await metered();
+			const ask = await Effect.runPromise(
+				fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
+			);
+			const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
+				["shared", () => Effect.runPromise(fresh.space.setAudience(ask.id, everyone, OWNER))],
+				["asked back", () => Effect.runPromise(askBack(fresh.space, ask.id))],
+				[
+					"answered",
+					() => Effect.runPromise(fresh.space.update({ askId: ask.id, message: "Red." })),
+				],
+				["closed", () => Effect.runPromise(fresh.space.reply(ask.id, answered, OWNER))],
+			];
+			for (const [change, act] of changes) {
+				const made = await rowsDuring(fresh.stub, act);
+				const sent = await rowsDuring(fresh.stub, () => drain(fresh.stub, "relay"));
+				expect(writtenTo("relay", made.lines), change).toBe(1);
+				expect(writtenTo("relay", sent.lines), change).toBe(1);
+			}
+		}));
+
+	it("writes two rows of the outbox for each change: its row, and the job's delete", () =>
+		held(async () => {
+			const fresh = await recording();
+			// The brief's life with the port: the opening, then the reply that closes it, two changes.
+			const ask = await Effect.runPromise(
+				fresh.space.open({ actor: OWNER, kind: "question", input: colour, client: "test 1.0" }),
+			);
+			const opened = await rowsDuring(fresh.stub, () => drain(fresh.stub, "outbox"));
+			const closing = await rowsDuring(fresh.stub, () =>
+				Effect.runPromise(fresh.space.reply(ask.id, answered, OWNER)),
+			);
+			const closed = await rowsDuring(fresh.stub, () => drain(fresh.stub, "outbox"));
+			// Its changes: replied and closed, two rows written with the reply, and two deleted after.
+			expect(writtenTo("outbox", closing.lines)).toBe(2);
+			expect(writtenTo("outbox", [...opened.lines, ...closed.lines])).toBe(3);
+		}));
+
+	it("sets the alarm once for each change with the port, shared or not", () =>
+		held(async () => {
+			const fresh = await recording();
+			const ask = await fresh.setAlarms(() =>
+				Effect.runPromise(fresh.space.open({ actor: OWNER, kind: "question", input: colour })),
+			);
+			expect(ask).toBe(1);
+			const opened = (await Effect.runPromise(fresh.space.page("open", null, 1))).items[0];
+			if (opened === undefined) throw new Error("No ask.");
+			await drain(fresh.stub, "outbox");
+			// Each change to a shared ask records a change and queues its relay: one alarm for both.
+			const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
+				["shared", () => Effect.runPromise(fresh.space.setAudience(opened.id, everyone, OWNER))],
+				["asked back", () => Effect.runPromise(askBack(fresh.space, opened.id))],
+				[
+					"answered",
+					() => Effect.runPromise(fresh.space.update({ askId: opened.id, message: "Red." })),
+				],
+				["closed", () => Effect.runPromise(fresh.space.reply(opened.id, answered, OWNER))],
+			];
+			for (const [change, act] of changes) {
+				expect(await fresh.setAlarms(act), change).toBe(1);
+				// The jobs it made due, run on the alarm, set none.
+				expect(
+					await fresh.setAlarms(async () => {
+						await drain(fresh.stub, "relay");
+						await drain(fresh.stub, "outbox");
+					}),
+					change,
+				).toBe(0);
+			}
+		}));
+
+	it("writes one row in the workspace's store for each pointer set, moved or dropped, and none for one that stays", async () => {
+		const space = crypto.randomUUID();
+		const stub = exports.MeteredSpace.getByName(space);
+		const as = (reader: string) =>
+			spaceClient(() => stub, {
+				revision: REVISION,
+				reader: { id: reader, groups: [] },
+				store: { space },
+			});
+		const group = await Effect.runPromise(as(OWNER.id).createGroup("Backend"));
+		const ask = await Effect.runPromise(
+			personClient(() => exports.Person.getByName(personName(space, OWNER.id)), {
+				revision: REVISION,
+				reader: { id: OWNER.id, groups: [] },
+				store: { space, person: OWNER.id },
+			}).open({ actor: OWNER, kind: "question", input: colour }),
+		);
+		const relay = (audience: Audience, closed: boolean, dropped: readonly string[] = []) =>
+			rowsDuring(stub as unknown as DurableObjectStub<MeteredSpace>, () =>
+				Effect.runPromise(
+					as(OWNER.id).applyShares(OWNER.id, [
+						relayed(
+							{
+								...ask,
+								audience,
+								...(closed ? { status: "closed" as const, closedAt: ask.createdAt } : {}),
+							},
+							dropped,
+						),
+					]),
+				),
+			);
+		const both: Audience = { workspace: true, groups: [group.id], canDecide: false };
+		// Shared with two principals: two pointers set.
+		expect(writtenTo("shared", (await relay(both, false)).lines)).toBe(2);
+		// A change that moves no pointer: none written.
+		expect(writtenTo("shared", (await relay(both, false)).lines)).toBe(0);
+		// Closed: both pointers moved.
+		expect(writtenTo("shared", (await relay(both, true)).lines)).toBe(2);
+		// Narrowed to the workspace: the group's pointer dropped.
+		expect(writtenTo("shared", (await relay(everyone, true, [`g:${group.id}`])).lines)).toBe(1);
 	});
 });
