@@ -347,7 +347,7 @@ describe("removing a person from a workspace", () => {
 	});
 
 	it("finishes a removal that stopped partway when it runs again, refusing her meanwhile", async () => {
-		const { space, ada, sharedAsk } = await built();
+		const { space, ada, g1, bos, sharedAsk, boHears } = await built();
 		const cy = callerIn(space, "cy");
 		const spaces = Spaces.layer(
 			{
@@ -370,6 +370,20 @@ describe("removing a person from a workspace", () => {
 		const adaFiles = () => env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
 		expect((await adaFiles()).objects).toHaveLength(1);
 		expect(await rowsOf(workspaceStub(space), "removals")).toHaveLength(1);
+
+		// The workspace's store let her go in the first run: no group holds her, no pointer leads to
+		// her asks, no mark is hers or on hers, and the people her shared ask reached have heard it go.
+		const workspace = workspaceStub(space);
+		expect(await rowsOf(workspace, "group_members")).toEqual([{ user_id: "bo", group_id: g1 }]);
+		expect(await rowsOf(workspace, "shared")).toEqual([
+			expect.objectContaining({ principal: `g:${g1}`, ask_id: bos, owner: "bo" }),
+		]);
+		expect(await rowsOf(workspace, "shared_marks")).toEqual([]);
+		expect(await boHears.heard((frame) => frame.type === "ask.removed")).toContainEqual({
+			type: "ask.removed",
+			askId: sharedAsk,
+			owner: "ada",
+		});
 
 		// Meanwhile she is no one's to reach, and her own agent's call, which would make her store
 		// anew, is refused before it keeps anything.
