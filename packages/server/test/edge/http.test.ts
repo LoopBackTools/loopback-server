@@ -636,6 +636,24 @@ describe("an agent's credential", () => {
 		}
 	});
 
+	it("says which credential made the call: the inbox token's is a person's, the agents token's an agent's", async () => {
+		expect(await (await api("/whoami")).json()).toMatchObject({ credential: "person" });
+		expect(await (await api("/whoami", { token: TOKENS.owner.agents })).json()).toMatchObject({
+			credential: "agent",
+		});
+	});
+
+	it("answers a caller naming revision 3 who it is, as before", async () => {
+		const asOf = { headers: { [REVISION_HEADER]: "3" } };
+		const response = await api("/whoami", asOf);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({
+			space: "default",
+			actor: { id: "owner" },
+			role: "owner",
+		});
+	});
+
 	it("reads the inbox, follows it and reads its files, as the person's does", async () => {
 		const askId = await question("Read me as an agent?");
 		const asAgent = { token: TOKENS.owner.agents };
@@ -646,9 +664,10 @@ describe("an agent's credential", () => {
 		expect(await (await api(`/asks/${askId}?owner=owner`, asAgent)).json()).toMatchObject({
 			id: askId,
 		});
-		expect(await (await api("/whoami", asAgent)).json()).toEqual(
-			await (await api("/whoami")).json(),
-		);
+		expect(await (await api("/whoami", asAgent)).json()).toEqual({
+			...((await (await api("/whoami")).json()) as object),
+			credential: "agent",
+		});
 		expect((await api("/events/tickets?feed=own", { ...asAgent, method: "POST" })).status).toBe(
 			201,
 		);
@@ -1513,7 +1532,15 @@ describe("a JWT-gated deployment", () => {
 			space: "acme",
 			actor: { id: "person-1", name: "Ada" },
 			role: "member",
+			credential: "person",
 		});
+	});
+
+	it("says an agent's JWT is an agent's credential", async () => {
+		const { edge, token } = await jwtDeployment();
+		const response = await api("/whoami", { edge, token: await token({ kind: "agent" }) });
+		expect(response.status).toBe(200);
+		expect(await response.json()).toMatchObject({ credential: "agent" });
 	});
 
 	it("reads a person's workspace role apart from whether the token is theirs: an admin answers, an owner's agent doesn't", async () => {
@@ -1525,6 +1552,7 @@ describe("a JWT-gated deployment", () => {
 			space: workspace,
 			actor: { id: "person-1", name: "Ada" },
 			role: "admin",
+			credential: "person",
 		});
 		const asked = await core().askQuestion(
 			{ space: workspace, actor: { id: "person-1" }, role: "admin" },

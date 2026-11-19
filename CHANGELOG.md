@@ -18,6 +18,9 @@ The three packages share one version.
   it is released.
 - An ask carries `owner`, the person whose store holds it, and `audience`, who its asker shares it
   with (`workspace`, `groups`, `canDecide`). `Whoami` carries `role`: `owner`, `admin` or `member`.
+- `Whoami` carries `credential`, `person` or `agent`: the kind of credential that made the call, as
+  the edge's gate admitted it, so an inbox's sign-in can refuse an agent's token. A caller naming
+  an older revision is served it too.
 - `@loopbacktools/contract` and the client export `permissionsOf` and the rest of who may do what
   (`principalsOf`, `readerPrincipals`, `allows`, `mayManageGroups`), and the list cursor
   (`cursorOf`, `positionOf`, `isNewer`).

@@ -6,7 +6,8 @@
 				"id": "user_2",
 				"name": "Bea"
 			},
-			"role": "member"
+			"role": "member",
+			"credential": "person"
 		}
 	],
 	"Ask": [

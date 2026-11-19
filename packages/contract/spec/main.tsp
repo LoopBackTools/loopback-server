@@ -1294,6 +1294,14 @@ model Whoami {
 	/** The caller's role in the workspace; absent, they are a member. */
 	@added(Revisions.r4)
 	role?: Role;
+
+	/**
+	 * The kind of credential that made the call: `person`, the person's own, or `agent`, one of their
+	 * agents'. An inbox's sign-in refuses an agent's. Absent from an older server's answer, which
+	 * does not say.
+	 */
+	@added(Revisions.r4)
+	credential?: "person" | "agent";
 }
 
 /** A stored upload. */

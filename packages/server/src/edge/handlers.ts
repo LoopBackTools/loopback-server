@@ -86,7 +86,12 @@ const agentOf = (call: EdgeCall): AgentCaller => {
  * request from the call the route passes it.
  */
 export const HANDLERS = {
-	Session_whoami: async (call, input) => (await coreOf(call)).Session_whoami(call.caller, input),
+	// The core knows who the caller is; only the edge knows which credential they held. A caller
+	// naming an older revision is served the same answer: it is one field more.
+	Session_whoami: async (call, input) => {
+		const answered = await (await coreOf(call)).Session_whoami(call.caller, input);
+		return { ...answered, body: { ...answered.body, credential: accessOf(call).as } };
+	},
 	// The browser's ticket names its workspace, which the socket is routed by.
 	EventTickets_issue: async (call, input) => {
 		const access = accessOf(call);
