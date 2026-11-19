@@ -398,3 +398,54 @@ describe("removing a person from a workspace", () => {
 		]);
 	});
 });
+
+describe("erasing a workspace", () => {
+	it("leaves nothing in any store, nor in R2, of everything sharing and the port added, and hands nothing over after", async () => {
+		const { space, boHears, adaWorkspace, adaOwn } = await built();
+		const before = (await handedOver(space, "ada")).length;
+		// What sharing and the port added is there to be erased: groups and their members, pointers,
+		// marks, the relay's and the outbox's pending rows, and the asks an upload is shown by.
+		const workspace = workspaceStub(space);
+		const ada = personStub(space, "ada");
+		for (const table of ["groups", "group_members", "shared", "shared_marks", "marks", "people"]) {
+			expect(await rowsOf(workspace, table), table).not.toEqual([]);
+		}
+		for (const table of ["relay", "ask_uploads", "asks"]) {
+			expect(await rowsOf(ada, table), table).not.toEqual([]);
+		}
+		expect((await rowsOf(ada, "outbox")).slice(1)).toHaveLength(1);
+
+		await core().erase(space);
+
+		// Every table of every store empty, but each outbox's own first row, and the search backfill
+		// the workspace's store owes and never runs, as nothing searches it; no alarm in any.
+		for (const stub of [workspace, ada, personStub(space, "bo")]) {
+			const tables = await tablesOf(stub);
+			expect(Object.keys(tables)).toEqual(
+				expect.arrayContaining(["shared", "shared_marks", "relay", "outbox", "ask_uploads"]),
+			);
+			const kept = (name: string) =>
+				name === "outbox" || (name === "owed_backfills" && stub === workspace) ? 1 : 0;
+			expect(tables).toEqual(
+				Object.fromEntries(Object.keys(tables).map((name) => [name, kept(name)])),
+			);
+			expect(await runInDurableObject(stub, (_object, state) => state.storage.getAlarm())).toBe(
+				null,
+			);
+		}
+		for (const ref of [
+			refOf(space, "ada"),
+			refOf(space, "bo"),
+			exports.Space.idFromName(space).toString(),
+		]) {
+			expect((await env.FILES.list({ prefix: filesOf(ref) })).objects, ref).toEqual([]);
+		}
+		// The inboxes watching it are closed.
+		expect(await boHears.closed).toBe(1000);
+		expect(await adaWorkspace.closed).toBe(1000);
+		expect(await adaOwn.closed).toBe(1000);
+		// Ada's pending change never reaches the port.
+		expect(await runDurableObjectAlarm(ada)).toBe(false);
+		expect((await handedOver(space, "ada")).length).toBe(before);
+	});
+});
