@@ -434,8 +434,10 @@ Pipelines binding, and knows nothing of what the changes are for (counting, the 
 The workspace's store takes no port, so a reply to one of its old asks goes nowhere.
 
 **What it carries.** Each change is an `AskChange` (contract revision 4): its own `id`, unique,
-`at`, the `workspace`, the `person` whose store holds the ask, the `askId`, and the `actor` who made
-it. The actor of a reply or a share is the person who made it (`by`); of an agent's or a hook's
+its `seq`, `at`, the `workspace`, the `person` whose store holds the ask, the `askId`, and the
+`actor` who made it. `seq` is where it falls in the order its store made changes in, from 1, never
+used twice: the order within one store, and so within one ask, the changes one move makes, which
+share an `at`, among them. Erasing the store starts it again from 1. The actor of a reply or a share is the person who made it (`by`); of an agent's or a hook's
 open, move or close, whose agent raised the ask, which is its owner. An `opened` or `revised` ask
 carries its thread empty, as every turn travels as a change of its own (RV-24), so a change is at
 most about twice an ask's 256 KiB: an `answered` entry holds the version it replaced. A person's
@@ -471,11 +473,14 @@ for now unless it is set sooner (`Host.arm`), and a Durable Object's alarm is a 
 SQLite database, so the alarm commits with the change or neither does. The job reads the oldest
 changes, no more than one batch can take, and hands the head of them that fits a batch
 (`firstBatch`: the first always, then up to 100 changes and 1 MiB of JSON) to the port, in `seq`
-order, deleting them once the port takes them, and runs again at once while any are left. A batch
-the port refuses (`AskEventsUnavailable`) is logged and kept, and handed over again 10 s on,
-doubling to five minutes; a change made meanwhile waits for that retry, the alarm already set for
-it. No crash leaves a change without the alarm that hands it over: a store reset as a change
-commits wakes for it.
+order, deleting them once the port takes them, and runs again at once while any are left. It keeps
+the last change the port took as the outbox's first row, and skips it after, so the highest `seq`
+used is always there for SQLite to number the next row one past; before the port took any, a row
+the outbox's migration writes, with no change, holds that place. So handing a change over deletes
+one row, as it always did. A batch the port refuses (`AskEventsUnavailable`) is logged and kept,
+and handed over again 10 s on, doubling to five minutes; a change made meanwhile waits for that
+retry, the alarm already set for it. No crash leaves a change without the alarm that hands it over:
+a store reset as a change commits wakes for it.
 
 **The port's contract (RV-24).** `publish` takes any batch the core hands it, all or none, at least
 once: a batch handed over again after a failure or a crash carries the same change ids. A change

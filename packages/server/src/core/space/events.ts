@@ -71,10 +71,10 @@ export const outboxDue: Effect.Effect<void, never, Host> = Effect.gen(function* 
 /**
  * The outbox job: reads the oldest changes and hands the head of them that fits a batch
  * (`firstBatch`: the first always, then up to `OUTBOX_BATCH` changes and `OUTBOX_BATCH_BYTES`) to
- * the port, deleting them once it takes them. It is due again at once while any change is left,
- * and not until asked once none is. A batch the port refuses stays, and is handed over again 10 s
- * on, the wait doubling with each refusal in a row up to five minutes. A store whose host gives no
- * port has nothing to do.
+ * the port; the outbox forgets them once it takes them (`done`). It is due again at once while any
+ * change is left, and not until asked once none is. A batch the port refuses stays, and is handed
+ * over again 10 s on, the wait doubling with each refusal in a row up to five minutes. A store
+ * whose host gives no port has nothing to do.
  */
 export const outboxJob: AlarmJob<OutboxStore | Host> = {
 	name: "outbox",

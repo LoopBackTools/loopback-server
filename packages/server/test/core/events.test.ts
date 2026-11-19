@@ -15,7 +15,7 @@ import { EXPIRED } from "../../src/core/domain/hooks.ts";
 import { OUTBOX_BATCH, OUTBOX_BATCH_BYTES } from "../../src/core/space/events.ts";
 import { OutboxStore } from "../../src/core/space/outbox-store.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
-import { drain, personClientFor, personStub } from "./stores.ts";
+import { drain, personClientFor, personStub, waitingIn } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
 
 /**
@@ -114,13 +114,9 @@ const accepting = ({ stub }: Recorded, accepts: boolean) =>
 		object.recording.accepting = accepts;
 	});
 
-/** How many changes the store's outbox holds. */
+/** How many changes the store's outbox holds waiting for the port. */
 const outboxRows = (stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>) =>
-	runInDurableObject(
-		stub,
-		(_object, state) =>
-			state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM outbox").one().n,
-	);
+	waitingIn(stub, "outbox");
 
 /** When the store's alarm is set for, if it is. */
 const alarmOf = ({ stub }: Recorded) =>
@@ -241,6 +237,33 @@ describe("the ask-events port", () => {
 			ADA_IN_PERSON,
 		]);
 		expect(await outboxRows(recorded.stub)).toBe(0);
+	});
+
+	it("numbers each change in the order its store made it, never again once the outbox is handed over", async () => {
+		const recorded = await recording();
+		const { store, stub } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+		await drain(stub, "outbox");
+		await run(store.reply(asked.id, { outcome: "follow_up", question: "Why now?" }, ADA_IN_PERSON));
+		await drain(stub, "outbox");
+		await run(store.update({ askId: asked.id, message: "The release is cut." }));
+		await run(store.reply(asked.id, yes(), ADA_IN_PERSON));
+		await drain(stub, "outbox");
+		const other = await run(store.open(question("Merge it?")));
+		await drain(stub, "outbox");
+		// Handed over three times, the outbox emptied of waiting changes each time, and the numbers
+		// carried on: the reply and the close it made, which share a moment, keep their order too.
+		expect(
+			(await changes(recorded)).map((change) => [change.askId, change.type, change.seq]),
+		).toEqual([
+			[asked.id, "opened", 1],
+			[asked.id, "asked_back", 2],
+			[asked.id, "answered", 3],
+			[asked.id, "replied", 4],
+			[asked.id, "closed", 5],
+			[other.id, "opened", 6],
+		]);
+		expect(await outboxRows(stub)).toBe(0);
 	});
 
 	it("names an agent's new version as revised, with the ask as it now shows and no thread", async () => {

@@ -28,11 +28,16 @@ const storeOf = (person: string) =>
  */
 const handedOver = async (person: string): Promise<AskChange[]> => {
 	const stub = storeOf(person);
+	// Every row but the first, the last change handed over, which the outbox keeps.
 	const waiting = () =>
 		runInDurableObject(
 			stub,
 			(_object, state) =>
-				state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM outbox").one().n,
+				state.storage.sql
+					.exec<{
+						n: number;
+					}>("SELECT COUNT(*) AS n FROM outbox WHERE seq > (SELECT MIN(seq) FROM outbox)")
+					.one().n,
 		);
 	for (let run = 0; run < 10 && (await waiting()) > 0; run += 1) {
 		await runDurableObjectAlarm(stub);

@@ -1357,6 +1357,15 @@ model ChangeCommon {
 	/** The change's own id, unique: a change handed over again is known by it. */
 	id: string;
 
+	/**
+	 * Where it falls in the order its store made changes in: 1 for the store's first, then one more
+	 * for each, never used again. Changes to one ask are ordered by it, those one move made and
+	 * which share an `at` among them; a batch is handed over in its order, but may be handed over
+	 * again, so a reader orders by it rather than by arrival. Erasing the store starts it again
+	 * from 1.
+	 */
+	@minValue(1) seq: safeint;
+
 	/** When it happened. */
 	at: utcDateTime;
 

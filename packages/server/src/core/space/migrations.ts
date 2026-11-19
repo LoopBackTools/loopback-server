@@ -328,11 +328,17 @@ const schema = SqliteMigrator.layer({
 		"0020_outbox": Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
 			// A person's store's outbox to its host's ask-events port: one row for each change to an
-			// ask, as JSON, in the order the changes were made, written in the change's own transaction
-			// and deleted once the port has taken it. Only a store whose host gives the port writes to
-			// it. Safe to run again.
+			// ask, as JSON, numbered in the order the changes were made (`seq`), written in the change's
+			// own transaction and deleted once the port has taken it, but for the last one taken, which
+			// stays as the outbox's first row: SQLite numbers a new row one past the highest, so while
+			// that row stays, no number is used twice. Until the port first takes any, a row with no
+			// change, numbered 0, holds that place, written here once, while the outbox is empty. Only
+			// a store whose host gives the port writes to it. Safe to run again.
 			yield* sql`
-				CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY, change TEXT NOT NULL)
+				CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY, change TEXT)
+			`;
+			yield* sql`
+				INSERT INTO outbox (seq, change) SELECT 0, NULL WHERE NOT EXISTS (SELECT 1 FROM outbox)
 			`;
 		}),
 	}),

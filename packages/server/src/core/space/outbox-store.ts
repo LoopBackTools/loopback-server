@@ -123,23 +123,37 @@ export interface OutboxRow {
 	readonly change: AskChange;
 }
 
+/** A change as it is written down: the outbox numbers it (`seq`) as it keeps it. */
+export type UnnumberedChange = AskChange extends infer Change
+	? Change extends unknown
+		? Omit<Change, "seq">
+		: never
+	: never;
+
 /**
  * Persistence for a person's store's outbox to its host's ask-events port: one row for each change
- * to an ask, in the order the changes were made (`seq`), written in the change's own transaction and
- * kept until the port has taken it. Every store has one; only a person's store whose host gives the
- * port writes to it (`recordChanges`). Storage failing is a defect.
+ * to an ask, numbered in the order the changes were made (`seq`, which each change carries once it
+ * is read), written in the change's own transaction and kept until the port has taken it. The last
+ * change taken stays as the outbox's first row, holding the highest number used, so SQLite, which
+ * numbers a row one past the highest, never numbers two changes alike; before any was taken, the
+ * row the outbox's migration writes holds that place. Every store has one; only a person's store
+ * whose host gives the port writes to it (`recordChanges`). Storage failing is a defect.
  */
 export class OutboxStore extends Context.Service<
 	OutboxStore,
 	{
-		/** Writes the changes down, in order, after any the outbox holds. */
-		readonly append: (changes: readonly AskChange[]) => Effect.Effect<void>;
+		/** Writes the changes down, in order, after any the outbox holds, each numbered one more. */
+		readonly append: (changes: readonly UnnumberedChange[]) => Effect.Effect<void>;
 		/**
-		 * The oldest changes, in order: up to `limit` of them, as many as begin within `bytes` of JSON,
-		 * the first always. What one batch can take is among them, and little more is read.
+		 * The oldest changes waiting, in order, each carrying its number: up to `limit` of them, as many
+		 * as begin within `bytes` of JSON, the first always. What one batch can take is among them, and
+		 * little more is read.
 		 */
 		readonly next: (limit: number, bytes: number) => Effect.Effect<readonly OutboxRow[]>;
-		/** Forgets every change up to and including `throughSeq`: the port has taken them. */
+		/**
+		 * The port has taken every change up to and including `throughSeq`: forgets each of them but
+		 * that last, which stays as the outbox's first row, with the one that held that place before.
+		 */
 		readonly done: (throughSeq: number) => Effect.Effect<void>;
 		/** Whether any change is waiting to be handed over. */
 		readonly waiting: Effect.Effect<boolean>;
@@ -158,10 +172,12 @@ export class OutboxStore extends Context.Service<
 					).pipe(Effect.orDie),
 				// The sizes first, which reads no change, then only the changes that begin within the
 				// bytes: a change can be half a mebibyte, so a hundred of them are never read at once.
+				// The first row is the last change taken, or the migration's, and never waits.
 				next: (limit, bytes) =>
 					Effect.gen(function* () {
 						const sizes = yield* sql<{ readonly seq: number; readonly size: number }>`
-							SELECT seq, octet_length(change) AS size FROM outbox ORDER BY seq LIMIT ${limit}
+							SELECT seq, octet_length(change) AS size FROM outbox
+							WHERE seq > (SELECT MIN(seq) FROM outbox) ORDER BY seq LIMIT ${limit}
 						`;
 						let through: number | undefined;
 						let read = 0;
@@ -170,18 +186,22 @@ export class OutboxStore extends Context.Service<
 							through = seq;
 							read += size;
 						}
-						if (through === undefined) return [];
+						const from = sizes[0]?.seq;
+						if (through === undefined || from === undefined) return [];
 						const rows = yield* sql<{ readonly seq: number; readonly change: string }>`
-							SELECT seq, change FROM outbox WHERE seq <= ${through} ORDER BY seq
+							SELECT seq, change FROM outbox WHERE seq >= ${from} AND seq <= ${through} ORDER BY seq
 						`;
 						return rows.map((row): OutboxRow => ({
 							seq: row.seq,
-							change: JSON.parse(row.change) as AskChange,
+							change: {
+								...(JSON.parse(row.change) as UnnumberedChange),
+								seq: row.seq,
+							} as AskChange,
 						}));
 					}).pipe(Effect.orDie),
 				done: (throughSeq) =>
-					sql`DELETE FROM outbox WHERE seq <= ${throughSeq}`.pipe(Effect.asVoid, Effect.orDie),
-				waiting: sql`SELECT 1 FROM outbox LIMIT 1`.pipe(
+					sql`DELETE FROM outbox WHERE seq < ${throughSeq}`.pipe(Effect.asVoid, Effect.orDie),
+				waiting: sql`SELECT 1 FROM outbox WHERE seq > (SELECT MIN(seq) FROM outbox) LIMIT 1`.pipe(
 					Effect.map((rows) => rows.length > 0),
 					Effect.orDie,
 				),

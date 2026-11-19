@@ -237,6 +237,7 @@ describe("a change to an ask", () => {
 	it("of a type this reader doesn't know reads as an unknown change, keeping what every change carries", () => {
 		const common = {
 			id: "0f9c8a52-3b1e-4d7a-9c61-2e4b8f0d1a37",
+			seq: 12,
 			at: "2026-11-18T12:00:00.000Z",
 			workspace: "acme",
 			person: "user_1",

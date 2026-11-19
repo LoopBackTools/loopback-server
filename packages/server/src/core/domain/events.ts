@@ -31,8 +31,11 @@ export class AskEvents extends Context.Service<
 /** `Omit` over each member of a union, keeping it a union. */
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-/** A change as an operation knows it: the store stamps its id, workspace and person. */
+/**
+ * A change as an operation knows it: the store stamps its id, workspace and person, and its outbox
+ * numbers it (`seq`).
+ */
 export type ChangeDraft = DistributiveOmit<
 	Exclude<AskChange, UnknownChange>,
-	"id" | "workspace" | "person"
+	"id" | "seq" | "workspace" | "person"
 >;

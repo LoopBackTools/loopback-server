@@ -135,20 +135,36 @@ export const renameAsk = async (
 };
 
 /**
- * Runs the store's alarm until `table` (`relay`, or the ask-events `outbox`) is empty, at most ten
- * times, failing past that: what a test does before it reads what the relay or the outbox made, as
- * none relies on whether the runtime runs a due alarm by itself.
+ * How many rows the store's `relay`, or its ask-events `outbox`, holds waiting to be sent: every row
+ * of the relay, and every row of the outbox but its first, which is the last change handed over (or,
+ * before any was, the row its migration starts it with), kept so no number is used again.
+ */
+export const waitingIn = (
+	stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>,
+	table: "relay" | "outbox",
+): Promise<number> =>
+	runInDurableObject(
+		stub,
+		(_object, state) =>
+			state.storage.sql
+				.exec<{ n: number }>(
+					table === "relay"
+						? "SELECT COUNT(*) AS n FROM relay"
+						: "SELECT COUNT(*) AS n FROM outbox WHERE seq > (SELECT MIN(seq) FROM outbox)",
+				)
+				.one().n,
+	);
+
+/**
+ * Runs the store's alarm until `table` (`relay`, or the ask-events `outbox`) holds nothing waiting
+ * (`waitingIn`), at most ten times, failing past that: what a test does before it reads what the
+ * relay or the outbox made, as none relies on whether the runtime runs a due alarm by itself.
  */
 export const drain = async (
 	stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>,
 	table: "relay" | "outbox",
 ): Promise<void> => {
-	const waiting = () =>
-		runInDurableObject(
-			stub,
-			(_object, state) =>
-				state.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`).one().n,
-		);
+	const waiting = () => waitingIn(stub, table);
 	for (let run = 0; run < 10; run += 1) {
 		if ((await waiting()) === 0) return;
 		await runDurableObjectAlarm(stub);

@@ -292,6 +292,12 @@ The three packages share one version.
   (`since`), and each revision's schemas import only the unknown members their unions end in.
 - The relay and the outbox share one back-off (`retryAfter`) and one measure of a batch's bytes
   (`bytesOf`), in `domain/batches.ts`.
+- Every change carries `seq`, where it falls in the order its store made changes in: from 1, never
+  used twice, so a reader orders the changes to one ask, those one move made at one `at` among
+  them, however often a batch is handed over. The outbox keeps the last change the port took as
+  its first row, so its numbers carry on once it is handed over, at the same rows written; its
+  migration (`0020_outbox`, changed in place, never deployed) writes the row that holds that place
+  before the port takes any. Erasing a store starts its numbers again.
 - A change sets the store's alarm for its outbox rows and its relay row in its own transaction, as
   its last write (`Host.arm`), where it was set once the change had committed: the alarm is a row
   of the store's SQLite database, so it commits with the rows it is for. A store reset by a deploy

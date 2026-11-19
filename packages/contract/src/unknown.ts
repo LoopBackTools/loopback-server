@@ -129,6 +129,7 @@ export interface UnknownChange {
 	/** The type it said it was. */
 	readonly was: string;
 	readonly id: string;
+	readonly seq: number;
 	readonly at: string;
 	readonly workspace: string;
 	readonly person: string;
@@ -139,6 +140,7 @@ export interface UnknownChange {
 /** What every change has carried in every revision since changes began, and an actor if it reads. */
 const ChangeFields = {
 	id: Schema.String,
+	seq: Schema.Number,
 	at: Schema.String,
 	workspace: Schema.String,
 	person: Schema.String,
