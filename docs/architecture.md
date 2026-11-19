@@ -232,7 +232,9 @@ Code runs, or approves how it works next.
   `mergeNewest` merges them by position, each ask once by `askKey`. Then each owner's asks it names
   are read from that owner's store as the reader (`findMany`), all owners at once: a stale pointer,
   which the owner no longer shows them, is left out, and the page keeps the merge's cursor, so it
-  may come back short. The core merges that page with the reader's own store's, by `askKey`.
+  may come back short. An owner whose store fails as it is read has their asks left out the same
+  way, logged, so one person's store never fails everyone's page and workspace feed. The core
+  merges that page with the reader's own store's, by `askKey`.
 - **One shared ask.** A sharee reads, replies to and reads the files of another person's ask through
   the workspace's store (`readTheirs`, `replyTheirs`, `fileTheirs`), which calls the owner's store
   as them, holding the groups it found; the owner's store applies the audience. An owner the

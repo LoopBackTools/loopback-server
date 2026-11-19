@@ -215,6 +215,9 @@ The three packages share one version.
   on every call, never their own asks, each within RB-I1's bound of four pages' rows; then reads
   each owner's asks it names from that owner's store as the reader, all at once (`findMany`), and
   leaves out any a stale pointer names, keeping the merge's cursor, so a page may come back short.
+  An owner whose store fails as it is read has their asks left out the same way, the failure
+  logged, so one person's store failing never fails the page of everyone they share with, nor
+  their workspace feed's first frame.
 - A sharee reads another person's ask, replies to it and reads its images and videos through the
   workspace's store, which reaches the owner's as them (`readTheirs`, `replyTheirs`, `fileTheirs`; a
   reply is never retried). An `owner` the workspace's registry doesn't hold, an empty one among

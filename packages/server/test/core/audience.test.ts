@@ -562,6 +562,47 @@ describe("an ask's audience", () => {
 		expect(await keysIn(bo, "open")).toContain(key(id, "ada"));
 	});
 
+	it("leaves out of a sharee's page the asks of an owner whose store fails, and keeps the merge's cursor", async () => {
+		const { space, ada, bo } = await world();
+		const cy = callerFor("cy", space);
+		// Cy's and ada's asks, shared with everyone, a second apart: cy's, ada's, cy's, ada's.
+		const start = Date.now() - 60_000;
+		const placed: { readonly caller: Caller; readonly id: string }[] = [];
+		for (const [index, caller] of [cy, ada, cy, ada].entries()) {
+			const id = await asked(caller, `Which, ${index}?`);
+			await renameAsk(space, caller.actor.id, id, id, { at: start + index * 1_000 });
+			await share(caller, id, everyone());
+			placed.push({ caller, id });
+		}
+		await relayedFrom(ada);
+		await relayedFrom(cy);
+		const [cy0, , cy2] = placed.map(({ id }) => id);
+		// Ada's store fails every read of her asks' threads, as a store failing in storage would.
+		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
+			state.storage.sql.exec("ALTER TABLE entries RENAME TO entries_gone");
+		});
+		// Bo's first page of two, ada's newest and cy's, holds cy's alone, and carries on past ada's.
+		const first = await core().Asks_list(bo, { open: true, limit: 2 });
+		if (first.status !== 200) throw new Error(`Not listed: ${JSON.stringify(first.body)}`);
+		expect(first.body.items.map(askKey)).toEqual([key(cy2 ?? "", "cy")]);
+		expect(first.body.nextBefore).toBe(`${start + 2_000}_${cy2}`);
+		const second = await core().Asks_list(bo, {
+			open: true,
+			limit: 2,
+			before: first.body.nextBefore ?? "",
+		});
+		if (second.status !== 200) throw new Error(`Not listed: ${JSON.stringify(second.body)}`);
+		expect(second.body.items.map(askKey)).toEqual([key(cy0 ?? "", "cy")]);
+		// His inbox opens on the workspace's feed all the same.
+		const bos = await follow(bo, "workspace");
+		const [opened] = bos.frames;
+		expect(opened?.type === "snapshot" ? opened.snapshot.open.map(askKey) : opened).toEqual([
+			key(cy2 ?? "", "cy"),
+			key(cy0 ?? "", "cy"),
+		]);
+		bos.socket.close();
+	});
+
 	it("lists a shared ask for the people it's shared with, fetched from its owner's store", async () => {
 		const { ada, bo, cy, g1 } = await world();
 		const id = await asked(ada, "Seen by the group?");

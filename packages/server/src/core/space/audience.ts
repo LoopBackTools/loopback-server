@@ -346,8 +346,10 @@ type Listed =
  * has, and, on the closed list, those they archived. The merge keeps each ask once (`askKey`). Then
  * each owner's asks it names are read from that owner's store, all owners at once, as the reader:
  * one a stale pointer names, which the owner no longer shows them or which has moved on from this
- * list, is left out, and the page keeps the merge's cursor, so it may come back short (RV-14).
- * Each shared ask carries the reader's own marks, when the call names them.
+ * list, is left out, and the page keeps the merge's cursor, so it may come back short (RV-14). An
+ * owner whose store fails as it is read has their asks left out the same way, the failure logged,
+ * so one store never fails everyone's page, nor the inbox sockets it opens. Each shared ask carries
+ * the reader's own marks, when the call names them.
  */
 export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 	list: List,
@@ -394,9 +396,25 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 		else ids.push(item.pointer.askId);
 	}
 	const owners = yield* Owners;
+	// An owner's store that fails leaves their asks out of the page, as a stale pointer's are: the
+	// rest of it, the reader's inbox among them, is never held up by one store.
 	const fetched = yield* Effect.forEach(
 		[...byOwner],
-		([owner, ids]) => owners.of(owner, me).findMany(ids),
+		([owner, ids]) =>
+			owners
+				.of(owner, me)
+				.findMany(ids)
+				.pipe(
+					Effect.catchDefect((defect) =>
+						Effect.as(
+							Effect.logError(
+								`The asks ${owner} shares couldn't be read for ${me.id}'s page, so it leaves them out`,
+								defect,
+							),
+							[],
+						),
+					),
+				),
 		{ concurrency: "unbounded" },
 	);
 	const found = new Map(fetched.flat().map((ask) => [askKey(ask), ask]));
