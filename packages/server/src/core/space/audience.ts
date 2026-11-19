@@ -83,9 +83,12 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 			const before = principalsOf({ owner: person, audience: found.audience });
 			const added = reaches.filter((principal) => !before.includes(principal));
 			const dropped = before.filter((principal) => !reached.has(principal));
-			// Who may decide changed, and no one came or went: the record still hears of it.
+			// Who may decide changed, and no one came or went: the record still hears of it. An ask with
+			// no audience, from before audiences, lets no sharee decide.
 			const decidesOnly =
-				added.length === 0 && dropped.length === 0 && kept.canDecide !== found.audience?.canDecide;
+				added.length === 0 &&
+				dropped.length === 0 &&
+				kept.canDecide !== (found.audience?.canDecide ?? false);
 			yield* store.setAudience(found.id, kept);
 			const change = { at, askId: found.id, actor: by, audience: kept } as const;
 			const changes = [

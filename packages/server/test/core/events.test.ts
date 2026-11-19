@@ -439,6 +439,27 @@ describe("the ask-events port", () => {
 		]);
 	});
 
+	it("records nothing for an audience set as it was on an ask never shared", async () => {
+		const recorded = await recording();
+		const { store, stub } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+		// As an ask from before audiences holds none at all.
+		await runInDurableObject(stub, (_object, state) => {
+			state.storage.sql.exec("UPDATE asks SET audience = NULL WHERE id = ?", asked.id);
+		});
+		await drain(stub, "outbox");
+		const before = (await changes(recorded)).length;
+		await run(
+			store.setAudience(
+				asked.id,
+				{ workspace: false, groups: [], canDecide: false },
+				ADA_IN_PERSON,
+			),
+		);
+		await drain(stub, "outbox");
+		expect((await changes(recorded)).slice(before)).toEqual([]);
+	});
+
 	it("carries the ask's whole audience, as it now stands, on every share and unshare", async () => {
 		const recorded = await recording();
 		const { store } = recorded;
