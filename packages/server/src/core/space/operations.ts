@@ -4,6 +4,7 @@ import {
 	allows,
 	type Ask,
 	type AskPage,
+	type HumanEntry,
 	neededFor,
 	type Position,
 	type UploadType,
@@ -66,6 +67,7 @@ import {
 	rejoin,
 	view,
 } from "./asks.ts";
+import { outboxDue, recordChanges } from "./events.ts";
 import { PeopleStore } from "./groups-store.ts";
 import type { RelayStore } from "./outbox-store.ts";
 import { relayChange, relayDue } from "./relay.ts";
@@ -591,7 +593,9 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
  * Records a person's reply, wakes the agent waiting for it, and tells every inbox. A reply that
  * closes the ask writes its row of the search index, with every turn of its thread, in a store that
  * keeps one (`Host.searched`): an open ask's turns are found from its close on. A reply to a shared
- * ask queues its relay in the same transaction, and the relay is due once it commits.
+ * ask queues its relay in the same transaction, and the relay is due once it commits. So are its
+ * changes for the host's ask-events port: `asked_back` for a question back, `replied` for any other
+ * reply, then `closed` when it closes the ask, each made by `by`.
  *
  * The person replying, `by`, is the call's reader (`marksFor`), and replies as the ask's audience
  * lets them (`allows`): someone it is shared with may ask back, and give a final answer only when
@@ -612,12 +616,19 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 			const thread = (yield* store.thread(askId)).map((row) => row.entry);
 			yield* checkReply(found, thread, answer);
 			const next = statusAfter(answer);
-			yield* store.move(askId, [{ author: "human", reply: answer, by, at }], next, at, false);
+			const entry: HumanEntry = { author: "human", reply: answer, by, at };
+			yield* store.move(askId, [entry], next, at, false);
 			if (next === "closed" && host.searched) yield* store.index(askId);
+			const change = { at, askId: found.id, actor: by } as const;
+			yield* recordChanges([
+				{ ...change, type: answer.outcome === "follow_up" ? "asked_back" : "replied", entry },
+				...(next === "closed" ? [{ ...change, type: "closed" as const }] : []),
+			]);
 			return { record: found, status: next, queued: yield* relayChange(found) };
 		}),
 	);
 	if (queued) yield* relayDue;
+	yield* outboxDue;
 	yield* host.wake(askId);
 	const ask = yield* view({
 		...record,

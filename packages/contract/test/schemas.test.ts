@@ -6,6 +6,7 @@ import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
 import {
 	AgentEntry,
 	Ask,
+	AskChange,
 	AskPage,
 	Revised,
 	REVISION,
@@ -205,6 +206,51 @@ describe("revision 4's examples", () => {
 		];
 		expect(ids.length).toBeGreaterThan(20);
 		expect(ids.filter((id) => !/^[a-z2-7]{8}$/.test(id))).toEqual([]);
+	});
+});
+
+describe("a change to an ask", () => {
+	const examples = JSON.parse(readFileSync(join(root, "revisions/4.examples.json"), "utf8")) as {
+		readonly AskChange?: readonly { readonly type: string }[];
+	};
+
+	it("has an example of each type in revision 4, each reading as itself", () => {
+		const changes = examples.AskChange ?? [];
+		expect(changes.map((change) => change.type).toSorted()).toEqual([
+			"answered",
+			"asked_back",
+			"closed",
+			"opened",
+			"replied",
+			"revised",
+			"shared",
+			"unshared",
+		]);
+		for (const change of changes) {
+			expect(
+				Schema.decodeUnknownSync(AskChange)(change, { onExcessProperty: "error" }),
+				change.type,
+			).toEqual(change);
+		}
+	});
+
+	it("of a type this reader doesn't know reads as an unknown change, keeping what every change carries", () => {
+		const common = {
+			id: "0f9c8a52-3b1e-4d7a-9c61-2e4b8f0d1a37",
+			at: "2026-11-18T12:00:00.000Z",
+			workspace: "acme",
+			person: "user_1",
+			askId: "rvw4plnm",
+			actor: { id: "user_1", name: "Ada" },
+		};
+		expect(
+			Schema.decodeUnknownSync(AskChange)({ ...common, type: "renamed", title: "Copy, again" }),
+		).toEqual({ ...common, type: "unknown", was: "renamed" });
+	});
+
+	it("is revision 4's alone", async () => {
+		const third = (await import("../src/generated/schemas.r3.gen.ts")) as Record<string, unknown>;
+		expect(Object.keys(third).filter((name) => name.endsWith("Change"))).toEqual([]);
 	});
 });
 

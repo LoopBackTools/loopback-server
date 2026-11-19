@@ -6,4 +6,10 @@
  * it. See docs/design/versioned-messages.md.
  */
 export * from "./generated/schemas.gen.ts";
-export type { UnknownAsk, UnknownBlock, UnknownEvent, UnknownReply } from "./unknown.ts";
+export type {
+	UnknownAsk,
+	UnknownBlock,
+	UnknownChange,
+	UnknownEvent,
+	UnknownReply,
+} from "./unknown.ts";

@@ -1,6 +1,13 @@
 // The core's tests run against the core exactly as a deployment exports it.
-import { Effect } from "effect";
-import { Person, Space } from "../../src/core/index.ts";
+import type { AskChange } from "@loopbacktools/contract/schema";
+import { Effect, Layer } from "effect";
+import {
+	AskEvents,
+	AskEventsUnavailable,
+	Person,
+	Space,
+	withAskEvents,
+} from "../../src/core/index.ts";
 import { Meter } from "./meter.ts";
 
 export { default, Core, Person, Space } from "../../src/core/index.ts";
@@ -48,4 +55,37 @@ export class MeteredPerson extends Person {
 		super(ctx, env);
 		this.meter = meter;
 	}
+}
+
+/**
+ * What the recording port has been handed, one array for each batch it took, and whether it takes
+ * the next. One for every recording store in this runtime, read each time the port is called, never
+ * when it is built, so a test turns it off and on between calls.
+ */
+export interface Recording {
+	readonly published: AskChange[][];
+	accepting: boolean;
+}
+
+const recording: Recording = { published: [], accepting: true };
+
+/** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
+const recorder = Layer.succeed(
+	AskEvents,
+	AskEvents.of({
+		publish: (changes) =>
+			Effect.suspend(() =>
+				recording.accepting
+					? Effect.sync(() => {
+							recording.published.push([...changes]);
+						})
+					: Effect.fail(new AskEventsUnavailable({ reason: "The recording port is refusing." })),
+			),
+	}),
+);
+
+/** A person's store whose host gives it the ask-events port: one that records what it takes. */
+export class RecordingPerson extends withAskEvents(() => recorder) {
+	/** What the recording port has been handed, for a test to read and steer. */
+	readonly recording = recording;
 }

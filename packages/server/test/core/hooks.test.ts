@@ -7,7 +7,7 @@ import { planAnswer } from "../../src/core/hooks.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { permission, plan } from "../../src/core/space/hooks.ts";
 import { get, open, reply as replyIn, takeReply } from "../../src/core/space/operations.ts";
-import { RelayStore } from "../../src/core/space/outbox-store.ts";
+import { IdentityStore, OutboxStore, RelayStore } from "../../src/core/space/outbox-store.ts";
 import { Host } from "../../src/core/space/services.ts";
 import { AskStore, MarkStore, UploadStore } from "../../src/core/space/store.ts";
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
@@ -83,7 +83,16 @@ const asksIn = async (caller: Caller) => {
 type Store = Parameters<typeof AskStore.of>[0];
 
 /** What a space's operations need, the reader and the store's person among it. */
-type InSpace = AskStore | MarkStore | UploadStore | RelayStore | Host | Reader | StoreOwner;
+type InSpace =
+	| AskStore
+	| MarkStore
+	| UploadStore
+	| RelayStore
+	| OutboxStore
+	| IdentityStore
+	| Host
+	| Reader
+	| StoreOwner;
 
 /** Runs an operation on the space as it is. */
 type AsIs = <B, F>(effect: Effect.Effect<B, F, InSpace>) => Effect.Effect<B, F>;
@@ -121,6 +130,8 @@ const inSpace = <A, E>(
 			MarkStore.layer,
 			UploadStore.layer,
 			RelayStore.layer,
+			OutboxStore.layer,
+			IdentityStore.layer,
 			host,
 			Layer.succeed(Reader, { id: caller.actor.id, groups: [] }),
 			Layer.succeed(StoreOwner, { person: caller.actor.id }),

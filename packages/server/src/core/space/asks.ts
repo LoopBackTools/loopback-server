@@ -1,4 +1,4 @@
-import type { Ask, Block } from "@loopbacktools/contract";
+import type { Actor, Ask, Block } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
 import {
 	type AskRecord,
@@ -12,6 +12,7 @@ import {
 import { AskNotFound, ContentInvalid } from "../domain/errors.ts";
 import { HOOK_TTL_MS } from "../domain/hooks.ts";
 import { marksFor, type Reader, type StoreOwner } from "../domain/reader.ts";
+import { outboxDue, recordChanges } from "./events.ts";
 import { Host } from "./services.ts";
 import { AskStore, MarkStore, UploadStore } from "./store.ts";
 
@@ -49,6 +50,22 @@ const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
 	const host = yield* Host;
 	return host.waiters(record.id) > 0 || followed(host, record, yield* now);
 });
+
+/**
+ * The ask as it now shows, with its thread empty: what an `opened` or a `revised` change carries, as
+ * every turn travels as a change of its own (RV-24).
+ */
+export const shownNow = Effect.fnUntraced(function* (record: AskRecord) {
+	return toAsk(record, [], yield* isWaiting(record), (yield* Host).owner());
+});
+
+/**
+ * Who an agent's or a hook's change to the ask is made by: whose agent raised it, which is the
+ * store's person (C6). Every ask a person's store opens names them; one that names no one is one of
+ * the workspace's own, whose store records no change.
+ */
+export const raiserOf = (record: AskRecord, host: Host["Service"]): Actor =>
+	record.raisedBy ?? { id: host.owner() ?? "" };
 
 /**
  * The ask as the person `reader` names reads it, with their own marks on it. They must be the call's
@@ -177,10 +194,11 @@ export const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string
 
 /**
  * Keeps a new ask, which `draft` builds around the id the store draws, with the uploads it shows,
- * which a read of their files is tied to, and its row of the search index together, in a store
- * that keeps one (`Host.searched`), so it is found by what it shows from the moment it opens; then
- * tells every inbox. A hook's ask is closed an hour after it opened with nothing waiting on it, so
- * the hooks job is set to run when the next one comes due.
+ * which a read of their files is tied to, its row of the search index, in a store that keeps one
+ * (`Host.searched`), so it is found by what it shows from the moment it opens, and its `opened`
+ * change for the host's ask-events port (`recordChanges`), together; then tells every inbox. A
+ * hook's ask is closed an hour after it opened with nothing waiting on it, so the hooks job is set
+ * to run when the next one comes due.
  *
  * A call looks for the ask a retry of it would rejoin before it decides to open one, and opens one
  * in a write of its own, so an identical call made at the same moment, its twin, may have opened
@@ -202,10 +220,20 @@ export const keepNew = Effect.fnUntraced(function* (
 			const kept = yield* store.insert(draft);
 			yield* uploads.show(uploadsShown(kept), kept.id);
 			if (host.searched) yield* store.index(kept.id);
+			yield* recordChanges([
+				{
+					type: "opened",
+					at: kept.createdAt,
+					askId: kept.id,
+					actor: raiserOf(kept, host),
+					ask: yield* shownNow(kept),
+				},
+			]);
 			return { record: kept, opened: true };
 		}),
 	);
 	if (!opened) return yield* rejoin(record, yield* now);
+	yield* outboxDue;
 	if (record.hook !== null) yield* dueHooks;
 	const ask = yield* view(record);
 	yield* announce("ask.opened", ask);

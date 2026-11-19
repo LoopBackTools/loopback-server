@@ -26,6 +26,7 @@ import {
 import { type List, mergeNewest, type Paged } from "../domain/pages.ts";
 import { marksFor, Reader, StoreOwner } from "../domain/reader.ts";
 import { announce, findAsk, markedFor, now, view } from "./asks.ts";
+import { outboxDue, recordChanges } from "./events.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { page } from "./operations.ts";
 import { relayChange, relayDue } from "./relay.ts";
@@ -44,10 +45,12 @@ import { AskStore } from "./store.ts";
 
 /**
  * Sets who one of the store's person's asks is shared with, keeping each group once, in order, and
- * queues its relay with the principals it no longer reaches, in one transaction; then has the relay
- * send it, tells the person's own inboxes, and answers it as they read it. Only the store's person
- * shares (`ownerOnly`), so it is never anyone else's ask; `by` is them, and must be the call's
- * reader. The groups are the core's to check before it calls.
+ * queues its relay with the principals it no longer reaches, in one transaction, with its changes
+ * for the host's ask-events port, made by `by`: `shared` with the principals it now reaches that it
+ * didn't, then `unshared` with those it no longer does, each only when there are some. Then it has
+ * the relay send it, tells the person's own inboxes, and answers it as they read it. Only the
+ * store's person shares (`ownerOnly`), so it is never anyone else's ask; `by` is them, and must be
+ * the call's reader. The groups are the core's to check before it calls.
  */
 export const setAudience = Effect.fn("Space.setAudience")(function* (
 	askId: string,
@@ -57,24 +60,39 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 	yield* marksFor(by.id);
 	const store = yield* AskStore;
 	const { person } = yield* StoreOwner;
+	const at = yield* now;
 	const kept: Audience = {
 		workspace: audience.workspace,
 		groups: [...new Set(audience.groups)].toSorted(),
 		canDecide: audience.canDecide,
 	};
-	const { record, queued } = yield* store.transaction(
+	const { record, queued, recorded } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
-			const reached = new Set(principalsOf({ owner: person, audience: kept }));
-			const dropped = principalsOf({ owner: person, audience: found.audience }).filter(
-				(principal) => !reached.has(principal),
-			);
+			const reaches = principalsOf({ owner: person, audience: kept });
+			const reached = new Set(reaches);
+			const before = principalsOf({ owner: person, audience: found.audience });
+			const added = reaches.filter((principal) => !before.includes(principal));
+			const dropped = before.filter((principal) => !reached.has(principal));
 			yield* store.setAudience(found.id, kept);
+			const change = { at, askId: found.id, actor: by, audience: kept } as const;
+			const changes = [
+				...(added.length === 0 ? [] : [{ ...change, type: "shared" as const, principals: added }]),
+				...(dropped.length === 0
+					? []
+					: [{ ...change, type: "unshared" as const, principals: dropped }]),
+			];
+			yield* recordChanges(changes);
 			const shared = { ...found, audience: kept };
-			return { record: shared, queued: yield* relayChange(shared, dropped) };
+			return {
+				record: shared,
+				queued: yield* relayChange(shared, dropped),
+				recorded: changes.length > 0,
+			};
 		}),
 	);
 	if (queued) yield* relayDue;
+	if (recorded) yield* outboxDue;
 	const ask = yield* view(record);
 	yield* announce("ask.updated", ask);
 	return yield* markedFor(ask, by.id);

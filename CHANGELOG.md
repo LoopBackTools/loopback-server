@@ -251,6 +251,34 @@ The three packages share one version.
   `applyShares`, `readTheirs`, `replyTheirs`, `fileTheirs` and `markShared`. `SCAN_PAGES` is the
   domain's (`domain/pages.ts`), and `StoreName` lives in `space/names.ts`, which imports nothing.
 
+### The ask-events port
+
+- Every change to an ask goes out through one port its host gives the people's stores: a deployment
+  exports `withAskEvents(provide)` as `Person`, where `provide(env)` is a layer serving `AskEvents`
+  (`publish(changes)`, failing `AskEventsUnavailable` for "not now"). `@loopbacktools/server/core`
+  exports `AskEvents`, `AskEventsUnavailable`, `ChangeDraft` and `withAskEvents`. Self-host gives
+  none, and nothing is written; the workspace's store takes none. The core holds no queue, stream or
+  pipeline binding.
+- Revision 4 adds `AskChange`, which a reader of a newer type decodes to `UnknownChange`, keeping
+  what every change carries: `opened`, `revised`, `replied`, `asked_back`, `answered`, `shared`,
+  `unshared` and `closed`, each with its own `id`, `at`, `workspace`, `person`, `askId` and `actor`.
+  Every new ask an agent or a hook opens is `opened`, and nothing else is; the agent's move is
+  `answered`, and `revised` too with the ask as it now shows when it made a new version; a reply is
+  `asked_back` for a question back and `replied` otherwise, then `closed` when it closes the ask; a
+  close by the agent or the hooks job is `closed` with its reason; a share names the principals it
+  added and dropped. An `opened` or `revised` ask carries its thread empty. Marks, follows, waits,
+  deliveries, cancels, uploads, rejoins and retries are no change.
+- A person's store writes each change to its outbox (migration `0020_outbox`, one row a change) in
+  the change's own transaction, so a move refused, or one that writes nothing, records nothing.
+  Its alarm's outbox job hands the outbox to the port in `seq` order, in batches of at most a
+  hundred changes and 1 MiB (`firstBatch`), reading no more than a batch can take, and deletes each
+  batch the port takes. A refused batch stays, and is handed over again 10 s on, doubling to five
+  minutes; a change made meanwhile waits for that retry instead of trying the port again at once.
+- `GROWABLE` in the contract's generator names the revision each growable union starts from
+  (`since`), and each revision's schemas import only the unknown members their unions end in.
+- The relay and the outbox share one back-off (`retryAfter`) and one measure of a batch's bytes
+  (`bytesOf`), in `domain/batches.ts`.
+
 ### Contract revision 3
 
 - Event tickets and upload addresses carry the workspace: three parts,

@@ -31,6 +31,10 @@ Declare `Space` and `Person` as SQLite Durable Objects, bind `FILES` to an R2 bu
 every store made there. Give it no route and no `workers.dev` address: its default export is `Core`,
 so a public address would answer anyone.
 
+To be handed every change to an ask, export `withAskEvents(provide)` as `Person` instead, where
+`provide(env)` is a layer serving `AskEvents`: see the architecture's "The ask-events port". Without
+it, nothing is written down for one.
+
 ## The edge
 
 An edge is a Worker that exports what `createEdge` builds from its ports:

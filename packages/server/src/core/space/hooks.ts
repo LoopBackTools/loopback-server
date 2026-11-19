@@ -26,7 +26,7 @@ import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
 import { close, hookRound } from "./moves.ts";
-import type { RelayStore } from "./outbox-store.ts";
+import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { Host } from "./services.ts";
 import { AskStore, type MarkStore } from "./store.ts";
 
@@ -202,7 +202,9 @@ export const permission = Effect.fn("Space.permission")(function* (
  * waited on now, so it comes due an hour on: the alarm stays set while any hook's ask is open. It
  * runs as the store's own person, who sees every ask the store holds.
  */
-export const hooksJob: AlarmJob<AskStore | MarkStore | RelayStore | Host | Reader | StoreOwner> = {
+export const hooksJob: AlarmJob<
+	AskStore | MarkStore | RelayStore | OutboxStore | IdentityStore | Host | Reader | StoreOwner
+> = {
 	name: "hooks",
 	run: Effect.gen(function* () {
 		const store = yield* AskStore;

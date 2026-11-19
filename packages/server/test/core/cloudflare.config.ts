@@ -28,6 +28,8 @@ export default defineConfig({
 			MeteredPerson: exports.durableObject({ storage: "sqlite" }),
 			// The workspace's store, with a change able to land while an inbox socket opens.
 			ParkedSpace: exports.durableObject({ storage: "sqlite" }),
+			// A person's store whose host gives it the ask-events port, which records what it takes.
+			RecordingPerson: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });

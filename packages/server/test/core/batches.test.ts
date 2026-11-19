@@ -1,6 +1,6 @@
 import type { Ask } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
-import { firstBatch } from "../../src/core/domain/batches.ts";
+import { firstBatch, retryAfter } from "../../src/core/domain/batches.ts";
 import { RELAY_ASK_BYTES, relayed } from "../../src/core/space/relay.ts";
 
 /**
@@ -23,6 +23,12 @@ describe("a batch", () => {
 			Array.from({ length: 50 }, (_, index) => index),
 		);
 		expect(take([])).toEqual([]);
+	});
+
+	it("not taken, is sent again 10 s on, the wait doubling with each failure in a row to five minutes", () => {
+		expect([1, 2, 3, 4, 5, 6, 12].map(retryAfter)).toEqual([
+			10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000,
+		]);
 	});
 });
 

@@ -421,6 +421,57 @@ is answered with the refusal's message as a tool error.
   ask: the wall leaks rather than strands a conversation. Cores are deployed before their edge, so
   an edge that asks for the mode meets a core that knows it.
 
+## The ask-events port
+
+The core has one outward port of its own: every change to an ask, handed to whatever its host does
+with them. Its host gives it to the people's stores by exporting `withAskEvents(provide)` as
+`Person` in place of the core's: `provide(env)` is a layer serving `AskEvents`
+(`src/core/domain/events.ts`), built from the core Worker's `env`. Self-host gives none, and then
+nothing is written: the whole product, without the overview. The core holds no Queue, stream or
+Pipelines binding, and knows nothing of what the changes are for (counting, the permanent record).
+The workspace's store takes no port, so a reply to one of its old asks goes nowhere.
+
+**What it carries.** Each change is an `AskChange` (contract revision 4): its own `id`, unique,
+`at`, the `workspace`, the `person` whose store holds the ask, the `askId`, and the `actor` who made
+it. The actor of a reply or a share is the person who made it (`by`); of an agent's or a hook's
+open, move or close, whose agent raised the ask, which is its owner. An `opened` or `revised` ask
+carries its thread empty, as every turn travels as a change of its own (RV-24), so a change is at
+most about twice an ask's 256 KiB: an `answered` entry holds the version it replaced. Each move
+records, in its own transaction, in this order:
+
+| The move                                                                                                     | Changes                                                                           |
+| ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| A question, review or action asked, an update sent; a plan's first review, a permission prompt               | `opened`                                                                          |
+| The person asks back (`follow_up`)                                                                           | `asked_back`                                                                      |
+| The person asks for changes, or says they can't                                                              | `replied`                                                                         |
+| The person answers, approves, says it's done, reads an update, or dismisses it                               | `replied`, `closed` (no reason)                                                   |
+| The agent's move that keeps what the ask shows (`update_ask`: an answer, a message, notes moved)             | `answered`                                                                        |
+| The agent's move that makes a new version (`update_ask`), a plan's next round (`review_plan`)                | `answered`, `revised`                                                             |
+| The agent closes it (`close_ask`); the hooks job closes a hook's ask nothing waited on for an hour           | `closed`, with its reason (`EXPIRED` for the hooks job's)                         |
+| The asker shares it, or unshares it (`setAudience`)                                                          | `shared` with the principals added, `unshared` with those dropped, either or both |
+| A rejoin, a retried move or close, a plan's round on a review that moved since its call read it              | none: it writes nothing                                                           |
+| Snooze, wake, archive, unarchive; a follow or a wait; a reply handed over or taken back; a cancel; an upload | none                                                                              |
+
+Only `opened` is counted: every new ask an agent or a hook opens is `opened`, and nothing else is.
+A change of `canDecide` alone moves no principal, and records nothing.
+
+**The outbox.** A person's store writes each change to its `outbox` table (`0020_outbox`, one row
+each, by `seq`) in the transaction of the change it describes (`recordChanges`,
+`src/core/space/events.ts`), so a change is never lost and never handed over without having
+happened: a move refused, or one that writes nothing, records nothing. Once the change commits the
+outbox job is due (`outboxJob`, on the store's one alarm). It reads the oldest changes, no more than
+one batch can take, and hands the head of them that fits a batch (`firstBatch`: the first always,
+then up to 100 changes and 1 MiB of JSON) to the port, in `seq` order, deleting them once the port
+takes them, and runs again at once while any are left. A batch the port refuses
+(`AskEventsUnavailable`) is logged and kept, and handed over again 10 s on, doubling to five
+minutes; a change made meanwhile waits for that retry. After a restart the job asks the outbox
+whether it holds any change (`next`), so rows a crash left before their alarm was set go out.
+
+**The port's contract (RV-24).** `publish` takes any batch the core hands it, all or none, at least
+once: a batch handed over again after a failure or a crash carries the same change ids. A change
+the adapter can't deliver is its own to dead-letter, never to refuse for good, as a refused batch
+stops the person's outbox behind it; `AskEventsUnavailable` means only "not now".
+
 ## How a deployment composes them
 
 The test Worker, `packages/server/test/edge/worker.ts`, is a whole deployment:
@@ -458,7 +509,8 @@ only for a workspace whose `access` a gate verified. The edge in front of it is 
 
 The core Worker declares `Space` and `Person` as SQLite Durable Objects, binds `FILES` to an R2
 bucket, declares `CF_VERSION_METADATA`, and sets `LOOPBACK_STORE_LOCATION` where its stores
-should be made, if anywhere. Give it no route: its default export is `Core`, so a public
+should be made, if anywhere. A deployment that takes the changes to its asks exports
+`withAskEvents(provide)` as `Person` instead ("The ask-events port"). Give it no route: its default export is `Core`, so a public
 address would answer anyone. `test/edge/cloudflare.config.ts` shows both Workers' bindings.
 
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older.

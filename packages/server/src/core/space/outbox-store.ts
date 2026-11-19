@@ -1,3 +1,4 @@
+import type { AskChange } from "@loopbacktools/contract/schema";
 import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import type { StoreName } from "./names.ts";
@@ -108,6 +109,79 @@ export class RelayStore extends Context.Service<
 						Effect.orDie,
 					),
 				waiting: sql`SELECT 1 FROM relay LIMIT 1`.pipe(
+					Effect.map((rows) => rows.length > 0),
+					Effect.orDie,
+				),
+			});
+		}),
+	);
+}
+
+/** One change a store's outbox holds for its host's ask-events port, by its place in the outbox. */
+export interface OutboxRow {
+	readonly seq: number;
+	readonly change: AskChange;
+}
+
+/**
+ * Persistence for a person's store's outbox to its host's ask-events port: one row for each change
+ * to an ask, in the order the changes were made (`seq`), written in the change's own transaction and
+ * kept until the port has taken it. Every store has one; only a person's store whose host gives the
+ * port writes to it (`recordChanges`). Storage failing is a defect.
+ */
+export class OutboxStore extends Context.Service<
+	OutboxStore,
+	{
+		/** Writes the changes down, in order, after any the outbox holds. */
+		readonly append: (changes: readonly AskChange[]) => Effect.Effect<void>;
+		/**
+		 * The oldest changes, in order: up to `limit` of them, as many as begin within `bytes` of JSON,
+		 * the first always. What one batch can take is among them, and little more is read.
+		 */
+		readonly next: (limit: number, bytes: number) => Effect.Effect<readonly OutboxRow[]>;
+		/** Forgets every change up to and including `throughSeq`: the port has taken them. */
+		readonly done: (throughSeq: number) => Effect.Effect<void>;
+		/** Whether any change is waiting to be handed over. */
+		readonly waiting: Effect.Effect<boolean>;
+	}
+>()("loopback/OutboxStore") {
+	static readonly layer = Layer.effect(
+		OutboxStore,
+		Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			return OutboxStore.of({
+				append: (changes) =>
+					Effect.forEach(
+						changes,
+						(change) => sql`INSERT INTO outbox (change) VALUES (${JSON.stringify(change)})`,
+						{ discard: true },
+					).pipe(Effect.orDie),
+				// The sizes first, which reads no change, then only the changes that begin within the
+				// bytes: a change can be half a mebibyte, so a hundred of them are never read at once.
+				next: (limit, bytes) =>
+					Effect.gen(function* () {
+						const sizes = yield* sql<{ readonly seq: number; readonly size: number }>`
+							SELECT seq, octet_length(change) AS size FROM outbox ORDER BY seq LIMIT ${limit}
+						`;
+						let through: number | undefined;
+						let read = 0;
+						for (const { seq, size } of sizes) {
+							if (through !== undefined && read >= bytes) break;
+							through = seq;
+							read += size;
+						}
+						if (through === undefined) return [];
+						const rows = yield* sql<{ readonly seq: number; readonly change: string }>`
+							SELECT seq, change FROM outbox WHERE seq <= ${through} ORDER BY seq
+						`;
+						return rows.map((row): OutboxRow => ({
+							seq: row.seq,
+							change: JSON.parse(row.change) as AskChange,
+						}));
+					}).pipe(Effect.orDie),
+				done: (throughSeq) =>
+					sql`DELETE FROM outbox WHERE seq <= ${throughSeq}`.pipe(Effect.asVoid, Effect.orDie),
+				waiting: sql`SELECT 1 FROM outbox LIMIT 1`.pipe(
 					Effect.map((rows) => rows.length > 0),
 					Effect.orDie,
 				),

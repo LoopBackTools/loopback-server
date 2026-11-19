@@ -1,0 +1,468 @@
+import type {
+	Actor,
+	Audience,
+	PermissionInput,
+	PlanReviewInput,
+	QuestionInput,
+} from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
+import { Effect } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { EXPIRED } from "../../src/core/domain/hooks.ts";
+import { personClient, personName } from "../../src/core/space/rpc.ts";
+import { drain, personClientFor, personStub } from "./stores.ts";
+import type { RecordingPerson } from "./worker.ts";
+
+/**
+ * Every change to an ask goes out through the ask-events port its host gives a person's store: the
+ * store writes each change to its outbox in the change's own transaction, and its alarm hands the
+ * outbox to the port in batches, deleting what the port took. A host that gives no port, as
+ * self-host, has no row written. Ada's store is called as the core calls it: her agent's moves and
+ * her own replies, each as her.
+ */
+
+const DAY = 24 * 60 * 60_000;
+
+/** Ada's agent, as her store names whoever raised its asks. */
+const ADA: Actor = { id: "ada" };
+
+/** Ada herself, replying from her inbox, named as her deployment's gate names her. */
+const ADA_IN_PERSON: Actor = { id: "ada", name: "Ada" };
+
+afterEach(() => {
+	vi.useRealTimers();
+});
+
+/**
+ * Holds the stores' clock a day ahead, so the outbox a change makes due now is set a day out in real
+ * time, and is handed over only when a test runs the store's alarm.
+ */
+const holdTheOutbox = () => {
+	const now = Date.now();
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(now + DAY);
+};
+
+const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+
+/**
+ * Ada's store in a workspace of its own, whose host gives it the recording port, which takes what it
+ * is handed from here on.
+ */
+const recording = async () => {
+	const space = crypto.randomUUID();
+	const stub = exports.RecordingPerson.getByName(personName(space, ADA.id));
+	await runInDurableObject(stub, (object: RecordingPerson) => {
+		object.recording.published.length = 0;
+		object.recording.accepting = true;
+	});
+	const store = personClient(() => stub, {
+		revision: REVISION,
+		reader: { id: ADA.id, groups: [] },
+		store: { space, person: ADA.id },
+	});
+	return { space, stub, store };
+};
+
+type Recorded = Awaited<ReturnType<typeof recording>>;
+
+/** Each batch the port took of the store's changes, in the order it took them. */
+const published = ({ stub, space }: Recorded) =>
+	runInDurableObject(stub, (object: RecordingPerson) =>
+		object.recording.published
+			.filter((batch) => batch.some((change) => change.workspace === space))
+			.map((batch) => [...batch]),
+	);
+
+/** Every change the port took of the store's, in the order it took them. */
+const changes = async (recorded: Recorded) => (await published(recorded)).flat();
+
+/** Whether the port takes the batches it is handed. */
+const accepting = ({ stub }: Recorded, accepts: boolean) =>
+	runInDurableObject(stub, (object: RecordingPerson) => {
+		object.recording.accepting = accepts;
+	});
+
+/** How many changes the store's outbox holds. */
+const outboxRows = (stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>) =>
+	runInDurableObject(
+		stub,
+		(_object, state) =>
+			state.storage.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM outbox").one().n,
+	);
+
+/** When the store's alarm is set for, if it is. */
+const alarmOf = ({ stub }: Recorded) =>
+	runInDurableObject(stub, (_object, state) => state.storage.getAlarm());
+
+/** A question Ada's agent asks, as a background task. */
+const question = (text: string) => ({
+	kind: "question" as const,
+	actor: ADA,
+	client: "claude-code",
+	input: {
+		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
+		project: "events",
+	} satisfies QuestionInput,
+});
+
+/** A review Ada's agent asks for, showing `text`. */
+const review = (title: string, text: string) => ({
+	kind: "review" as const,
+	actor: ADA,
+	client: "claude-code",
+	input: { title, content: [{ type: "markdown" as const, text }], project: "events" },
+});
+
+/** An update Ada's agent sends. */
+const update = (title: string) => ({
+	kind: "update" as const,
+	actor: ADA,
+	client: "claude-code",
+	input: { title, project: "events" },
+});
+
+/** Ada's answer to a question at `version`: Yes. */
+const yes = (version = 1) => ({
+	outcome: "answered" as const,
+	version,
+	answers: [{ question: "1", selected: ["Yes"] }],
+});
+
+const PLAN = ["# Plan: add farewell", "", "1. Write `farewell(name)` in greet.js."].join("\n");
+
+const REVISED_PLAN = [
+	"# Plan: add farewell, tested",
+	"",
+	"1. Write `farewell(name)` in greet.js.",
+	"2. Test it with `pnpm test greet`.",
+].join("\n");
+
+/** A plan Claude Code's plan mode would leave with, as the plugin's hook passes it on. */
+const planned = (plan: string): PlanReviewInput => ({
+	plan,
+	planFile: "/Users/ada/.claude/plans/plan-farewell.md",
+	session: "session-1",
+	cwd: "/Users/ada/projects/events",
+});
+
+/** A Bash command Claude Code asks permission for, as the plugin's hook passes it on. */
+const bash = (command: string): PermissionInput => ({
+	tool: "Bash",
+	input: JSON.stringify({ command, description: "Run it" }),
+	session: "session-1",
+	cwd: "/Users/ada/projects/events",
+});
+
+describe("the ask-events port", () => {
+	it("writes no outbox row when the host gives no port", async () => {
+		const space = crypto.randomUUID();
+		const store = personClientFor(space, ADA.id);
+		const asked = await run(store.open(question("Ship it?")));
+		await run(store.reply(asked.id, { outcome: "follow_up", question: "Why now?" }, ADA_IN_PERSON));
+		await run(store.update({ askId: asked.id, message: "The release is cut." }));
+		await run(store.reply(asked.id, yes(), ADA_IN_PERSON));
+		const other = await run(store.open(question("Merge it?")));
+		await run(store.close(other.id, "Not needed"));
+		expect(await outboxRows(personStub(space, ADA.id))).toBe(0);
+	});
+
+	it("hands each change to the port after it commits", async () => {
+		holdTheOutbox();
+		const recorded = await recording();
+		const { store } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+		await run(store.reply(asked.id, { outcome: "follow_up", question: "Why now?" }, ADA_IN_PERSON));
+		await run(store.update({ askId: asked.id, message: "The release is cut." }));
+		await run(store.reply(asked.id, yes(), ADA_IN_PERSON));
+		expect(await outboxRows(recorded.stub)).toBe(5);
+		expect(await published(recorded)).toEqual([]);
+
+		expect(await runDurableObjectAlarm(recorded.stub)).toBe(true);
+		const batches = await published(recorded);
+		expect(batches).toHaveLength(1);
+		const [batch = []] = batches;
+		expect(batch.map((change) => change.type)).toEqual([
+			"opened",
+			"asked_back",
+			"answered",
+			"replied",
+			"closed",
+		]);
+		expect(new Set(batch.map((change) => change.id)).size).toBe(5);
+		for (const change of batch) {
+			expect(change).toMatchObject({
+				workspace: recorded.space,
+				person: ADA.id,
+				askId: asked.id,
+			});
+		}
+		// The agent's open and move are its person's, as their ask names them; each reply is hers.
+		expect(batch.map((change) => change.actor)).toEqual([
+			ADA,
+			ADA_IN_PERSON,
+			ADA,
+			ADA_IN_PERSON,
+			ADA_IN_PERSON,
+		]);
+		expect(await outboxRows(recorded.stub)).toBe(0);
+	});
+
+	it("names an agent's new version as revised, with the ask as it now shows and no thread", async () => {
+		const recorded = await recording();
+		const { store } = recorded;
+		const asked = await run(store.open(review("Landing page", "Two columns on wide screens.")));
+		await run(
+			store.reply(
+				asked.id,
+				{
+					outcome: "changes_requested",
+					version: 1,
+					notes: [{ on: { block: 1 }, text: "One column reads better on phones." }],
+				},
+				ADA_IN_PERSON,
+			),
+		);
+		await run(
+			store.update({
+				askId: asked.id,
+				content: [{ type: "markdown", text: "One column on every screen." }],
+				notes: [{ id: "n1", done: true }],
+			}),
+		);
+		await drain(recorded.stub, "outbox");
+		const made = await changes(recorded);
+		expect(made.map((change) => change.type)).toEqual(["opened", "replied", "answered", "revised"]);
+		expect(made[0]).toMatchObject({
+			type: "opened",
+			ask: { id: asked.id, version: 1, thread: [] },
+		});
+		expect(made[2]).toMatchObject({
+			type: "answered",
+			entry: { author: "agent", notes: [{ id: "n1", done: true }], replaced: { version: 1 } },
+		});
+		expect(made[3]).toMatchObject({
+			type: "revised",
+			ask: {
+				id: asked.id,
+				version: 2,
+				thread: [],
+				prompt: { content: [{ type: "markdown", text: "One column on every screen." }] },
+			},
+		});
+	});
+
+	it("counts an update, an action and each hook's first ask as opened, and a plan's next round as none", async () => {
+		const recorded = await recording();
+		const { store } = recorded;
+		await run(store.open(update("Deployed")));
+		await run(
+			store.open({
+				kind: "action",
+				actor: ADA,
+				client: "claude-code",
+				input: { title: "Add STRIPE_KEY to the vault", project: "events" },
+			}),
+		);
+		await run(store.permission({ actor: ADA, client: "claude-code", input: bash("pnpm test") }));
+		await run(store.plan({ actor: ADA, client: "claude-code", input: planned(PLAN) }));
+		await drain(recorded.stub, "outbox");
+		expect((await changes(recorded)).map((change) => change.type)).toEqual([
+			"opened",
+			"opened",
+			"opened",
+			"opened",
+		]);
+
+		await run(store.plan({ actor: ADA, client: "claude-code", input: planned(REVISED_PLAN) }));
+		await run(store.permission({ actor: ADA, client: "claude-code", input: bash("pnpm test") }));
+		await drain(recorded.stub, "outbox");
+		expect((await changes(recorded)).slice(4).map((change) => change.type)).toEqual([
+			"answered",
+			"revised",
+		]);
+	});
+
+	it("closes with the agent's reason, and with the hooks job's when nothing waited", async () => {
+		const recorded = await recording();
+		const { store, stub } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+		await run(store.close(asked.id, "Not needed"));
+		await drain(stub, "outbox");
+		expect((await changes(recorded)).at(-1)).toMatchObject({
+			type: "closed",
+			askId: asked.id,
+			reason: "Not needed",
+			actor: ADA,
+		});
+
+		const prompt = await run(
+			store.permission({ actor: ADA, client: "claude-code", input: bash("pnpm build") }),
+		);
+		await drain(stub, "outbox");
+		await runInDurableObject(stub, (_object, state) => {
+			state.storage.sql.exec(
+				"UPDATE asks SET last_waited_at = ? WHERE id = ?",
+				new Date(Date.now() - 61 * 60_000).toISOString(),
+				prompt.id,
+			);
+		});
+		// The alarm the store set for an hour on, run now by the store as it restarts.
+		await evictDurableObject(stub);
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		await drain(stub, "outbox");
+		expect((await changes(recorded)).at(-1)).toMatchObject({
+			type: "closed",
+			askId: prompt.id,
+			reason: EXPIRED,
+			actor: ADA,
+		});
+	});
+
+	it("records a read update as a reply that closes it", async () => {
+		const recorded = await recording();
+		const { store } = recorded;
+		const sent = await run(store.open(update("Deployed")));
+		await run(store.reply(sent.id, { outcome: "read", version: 1 }, ADA_IN_PERSON));
+		await drain(recorded.stub, "outbox");
+		const made = await changes(recorded);
+		expect(made.map((change) => change.type)).toEqual(["opened", "replied", "closed"]);
+		expect(made[1]).toMatchObject({ entry: { reply: { outcome: "read" } } });
+		expect(made[2]).not.toHaveProperty("reason");
+	});
+
+	it("names shares and unshares with the principals they moved", async () => {
+		const recorded = await recording();
+		const { store } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+		const first: Audience = { workspace: true, groups: ["g1"], canDecide: false };
+		const second: Audience = { workspace: false, groups: ["g1"], canDecide: false };
+		await run(store.setAudience(asked.id, first, ADA_IN_PERSON));
+		await run(store.setAudience(asked.id, second, ADA_IN_PERSON));
+		await drain(recorded.stub, "outbox");
+		const made = await changes(recorded);
+		expect(made.slice(1)).toEqual([
+			expect.objectContaining({
+				type: "shared",
+				askId: asked.id,
+				principals: ["w", "g:g1"],
+				audience: first,
+				actor: ADA_IN_PERSON,
+			}),
+			expect.objectContaining({
+				type: "unshared",
+				askId: asked.id,
+				principals: ["w"],
+				audience: second,
+				actor: ADA_IN_PERSON,
+			}),
+		]);
+	});
+
+	it("writes nothing for a mark, a follow, a rejoin or a retry", async () => {
+		const recorded = await recording();
+		const { store, stub } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+		await run(store.update({ askId: asked.id, message: "The release is cut." }));
+		const other = await run(store.open(question("Merge it?")));
+		await run(store.close(other.id, "Not needed"));
+		await drain(stub, "outbox");
+		const before = await published(recorded);
+		expect(before.flat()).toHaveLength(4);
+
+		await run(store.snooze(asked.id, ADA.id, new Date(Date.now() + DAY).toISOString()));
+		await run(store.wake(asked.id, ADA.id));
+		await run(store.archive(other.id, ADA.id));
+		await run(store.unarchive(other.id, ADA.id));
+		await run(store.followTask(asked.id, 0));
+		const rejoined = await run(store.open(question("Ship it?")));
+		expect(rejoined.id).toBe(asked.id);
+		await run(store.update({ askId: asked.id, message: "The release is cut." }));
+		await run(store.close(other.id, "Not needed"));
+		expect(await outboxRows(stub)).toBe(0);
+		expect(await published(recorded)).toEqual(before);
+	});
+
+	it("keeps a batch the port refuses and hands it over once it takes it", async () => {
+		holdTheOutbox();
+		const recorded = await recording();
+		const { store, stub } = recorded;
+		await accepting(recorded, false);
+		const asked = await run(store.open(question("Ship it?")));
+		await run(store.reply(asked.id, yes(), ADA_IN_PERSON));
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		expect(await outboxRows(stub)).toBe(3);
+		expect(await published(recorded)).toEqual([]);
+		const retry = (await alarmOf(recorded)) ?? 0;
+		expect(retry).toBeGreaterThanOrEqual(Date.now() + 10_000);
+
+		// A change made meanwhile waits for the batch's retry, rather than trying the port again now.
+		await run(store.open(question("Merge it?")));
+		expect(await alarmOf(recorded)).toBe(retry);
+		expect(await outboxRows(stub)).toBe(4);
+
+		await accepting(recorded, true);
+		vi.setSystemTime(retry);
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		const batches = await published(recorded);
+		expect(batches.map((batch) => batch.map((change) => change.type))).toEqual([
+			["opened", "replied", "closed", "opened"],
+		]);
+		expect(await outboxRows(stub)).toBe(0);
+	});
+
+	it("writes nothing for a change that didn't happen", async () => {
+		holdTheOutbox();
+		const recorded = await recording();
+		const { store, stub } = recorded;
+		const asked = await run(store.open(question("Ship it?")));
+		const refused = await run(Effect.flip(store.reply(asked.id, yes(2), ADA_IN_PERSON)));
+		expect(refused._tag).toBe("AskChanged");
+		expect(await outboxRows(stub)).toBe(1);
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		expect((await changes(recorded)).map((change) => change.type)).toEqual(["opened"]);
+	});
+
+	it("hands over at most a hundred changes at a time", async () => {
+		holdTheOutbox();
+		const recorded = await recording();
+		const { store, stub } = recorded;
+		await run(
+			Effect.forEach(
+				Array.from({ length: 150 }, (_, index) => index),
+				(index) => store.open(question(`Is ${index} the one?`)),
+				{ concurrency: 8, discard: true },
+			),
+		);
+		expect(await outboxRows(stub)).toBe(150);
+		for (let runs = 0; runs < 5 && (await outboxRows(stub)) > 0; runs += 1) {
+			expect(await runDurableObjectAlarm(stub)).toBe(true);
+		}
+		expect((await published(recorded)).map((batch) => batch.length)).toEqual([100, 50]);
+		expect(await outboxRows(stub)).toBe(0);
+	});
+
+	it("hands over at most a mebibyte at a time", async () => {
+		holdTheOutbox();
+		const recorded = await recording();
+		const { store, stub } = recorded;
+		const opened: string[] = [];
+		// Five reviews of about 240 KiB each, within an ask's 256 KiB: four fit a mebibyte, not five.
+		for (let index = 0; index < 5; index += 1) {
+			const big = await run(store.open(review(`Big ${index}`, "x".repeat(240 * 1024))));
+			opened.push(big.id);
+		}
+		for (const text of ["Ship it?", "Merge it?"]) {
+			opened.push((await run(store.open(question(text)))).id);
+		}
+		for (let runs = 0; runs < 5 && (await outboxRows(stub)) > 0; runs += 1) {
+			expect(await runDurableObjectAlarm(stub)).toBe(true);
+		}
+		const batches = await published(recorded);
+		expect(batches.map((batch) => batch.length)).toEqual([4, 3]);
+		expect(batches.flat().map((change) => change.askId)).toEqual(opened);
+		expect(await outboxRows(stub)).toBe(0);
+	});
+});

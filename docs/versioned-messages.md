@@ -118,9 +118,10 @@ logic changes as well as shapes. A tab only has to read the messages.
   are kept in `localStorage` as briefing drafts are. A tab on the same revision but an older build
   offers a reload, without forcing one.
 - **The SDK decodes every frame and response** with schemas generated from the contract. Each union a
-  release can grow (kinds of ask, reply outcomes, content blocks, event types) gets an `unknown`
-  member. The SDK's types include it, so a frontend's exhaustive `switch` has to handle it, and the
-  compiler says so. Until the tab reloads, an unknown kind is drawn as "can't be shown".
+  release can grow (kinds of ask, reply outcomes, content blocks, event types, and from revision 4
+  the changes to an ask a host's ask-events port is handed) gets an `unknown` member. The SDK's
+  types include it, so a frontend's exhaustive `switch` has to handle it, and the compiler says so.
+  Until the tab reloads, an unknown kind is drawn as "can't be shown".
 
 ### 3. Inbox → server
 

@@ -325,6 +325,16 @@ const schema = SqliteMigrator.layer({
 				CREATE INDEX IF NOT EXISTS shared_marks_by_ask ON shared_marks (owner, ask_id)
 			`;
 		}),
+		"0020_outbox": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// A person's store's outbox to its host's ask-events port: one row for each change to an
+			// ask, as JSON, in the order the changes were made, written in the change's own transaction
+			// and deleted once the port has taken it. Only a store whose host gives the port writes to
+			// it. Safe to run again.
+			yield* sql`
+				CREATE TABLE IF NOT EXISTS outbox (seq INTEGER PRIMARY KEY, change TEXT NOT NULL)
+			`;
+		}),
 	}),
 });
 

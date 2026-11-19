@@ -35,7 +35,7 @@ import {
 	startWaiting,
 	stopWaiting,
 } from "./operations.ts";
-import { IdentityStore, RelayStore } from "./outbox-store.ts";
+import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import {
 	buildOf,
 	type CallEnvelope,
@@ -203,8 +203,8 @@ const NO_ONE: Me = { id: "", groups: [] };
 
 /**
  * What every store's operations need: its tables, its identity, its relay to the workspace's store,
- * and the object hosting them. The workspace's store has a relay it never writes to, as `reply` and
- * the follows job run in both kinds (RV-20).
+ * its outbox to its host's ask-events port, and the object hosting them. The workspace's store has a
+ * relay and an outbox it never writes to, as `reply` and the follows job run in both kinds (RV-20).
  */
 export type StoreServices =
 	| AskStore
@@ -213,6 +213,7 @@ export type StoreServices =
 	| TicketStore
 	| IdentityStore
 	| RelayStore
+	| OutboxStore
 	| Host;
 
 /**
@@ -398,6 +399,7 @@ export abstract class Store<R = never> extends DurableObject {
 				TicketStore.layer,
 				IdentityStore.layer,
 				RelayStore.layer,
+				OutboxStore.layer,
 				this.#kind.layer,
 				migrations(this.#kind.searched),
 			).pipe(

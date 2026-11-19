@@ -1,7 +1,9 @@
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Layer, Option } from "effect";
+import type { AskEvents } from "../domain/events.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
+import { outboxJob } from "./events.ts";
 import type { StoreName } from "./names.ts";
 import { type Space, Store, type StoreServices } from "./object.ts";
 import { page } from "./operations.ts";
@@ -66,15 +68,21 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
  * It learns whose store it is from its first call, which names it: it registers itself with the
  * workspace's store, so erasing the workspace erases it, and then records its name, which every
  * later wake reads once. A call naming another store is a defect, and runs nothing.
+ *
+ * Its host may give it the ask-events port (`events`, which `withAskEvents` passes): then every
+ * change to an ask it holds is written to its outbox with the change and handed to the port. Given
+ * none, as self-host gives none, nothing is written. The port travels through the constructor, as no
+ * subclass can call a method before `super()`, which builds the store's services.
  */
 export class Person extends Store<Workspace> {
 	readonly #known: Known;
 
-	constructor(ctx: DurableObjectState, env: unknown) {
+	constructor(ctx: DurableObjectState, env: unknown, events?: Layer.Layer<AskEvents>) {
 		const known: Known = { name: undefined };
+		const workspace = workspaceOf(ctx, env, known);
 		super(ctx, env, {
 			operations: personOperations,
-			layer: workspaceOf(ctx, env, known),
+			layer: events === undefined ? workspace : Layer.merge(workspace, events),
 			ref: personRef(ctx.id.toString()),
 			owner: () => known.name?.person,
 			searched: true,
@@ -83,9 +91,12 @@ export class Person extends Store<Workspace> {
 		this.#known = known;
 	}
 
-	/** Every store's jobs, and the relay of the asks its person shares to the workspace's store. */
+	/**
+	 * Every store's jobs, the relay of the asks its person shares to the workspace's store, and the
+	 * outbox to its host's ask-events port.
+	 */
 	protected override jobs(): readonly AlarmJob<StoreServices | Workspace | Reader | StoreOwner>[] {
-		return [...super.jobs(), relayJob];
+		return [...super.jobs(), relayJob, outboxJob];
 	}
 
 	/** Reads whose store this is, once a wake, when it has been recorded. */
@@ -149,3 +160,17 @@ export class Person extends Store<Workspace> {
 		this.#known.name = undefined;
 	}
 }
+
+/**
+ * A person's store whose host gives it the ask-events port: `provide(env)` is the layer that serves
+ * it, built from the Worker's own `env`. A deployment exports it as `Person` in place of the core's.
+ * The class is `class extends Person { constructor(ctx, env) { super(ctx, env, provide(env)) } }`.
+ * `provide` types `env` as its deployment does, `(env: Env) => …`: the core hands it the Worker's
+ * `env` as it came.
+ */
+export const withAskEvents = (provide: (env: never) => Layer.Layer<AskEvents>): typeof Person =>
+	class extends Person {
+		constructor(ctx: DurableObjectState, env: unknown) {
+			super(ctx, env, provide(env as never));
+		}
+	};

@@ -19,3 +19,20 @@ export const firstBatch = <A>(
 	}
 	return items.slice(0, taken);
 };
+
+/** The bytes of a value as JSON, as a batch carries it. */
+export const bytesOf = (value: unknown): number =>
+	new TextEncoder().encode(JSON.stringify(value)).length;
+
+/** How long a batch that wasn't taken waits before it is sent again, at first. */
+const RETRY_FIRST_MS = 10_000;
+
+/** How long it waits at most, as the wait doubles with each failure in a row. */
+const RETRY_MOST_MS = 5 * 60_000;
+
+/**
+ * How long a queue waits to send a batch again after `failures` failures in a row: 10 s after the
+ * first, doubling with each one after it, up to five minutes.
+ */
+export const retryAfter = (failures: number): number =>
+	Math.min(RETRY_FIRST_MS * 2 ** (failures - 1), RETRY_MOST_MS);

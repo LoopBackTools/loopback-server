@@ -22,13 +22,23 @@ const root = join(import.meta.dirname, "..");
 /** The name of the synthetic schema that makes the generator emit every other one. */
 const ROOT = "LoopbackContractRoot";
 
-/** Each union a release can grow: the member that reads what it can't, and that member's type. */
-const GROWABLE: Readonly<Record<string, { readonly member: string; readonly type: string }>> = {
+/**
+ * Each union a release can grow: the member that reads what it can't, that member's type, and the
+ * revision the union starts from (`since`, 1 when left out). From that revision on, each must match
+ * exactly once, so a union renamed in the spec fails loudly; before it, the union isn't there.
+ */
+const GROWABLE: Readonly<
+	Record<string, { readonly member: string; readonly type: string; readonly since?: number }>
+> = {
 	Ask: { member: "unknownAsk(AskStatus)", type: "UnknownAsk<AskStatus>" },
 	Block: { member: "unknownBlock", type: "UnknownBlock" },
 	Reply: { member: "unknownReply", type: "UnknownReply" },
 	ServerEvent: { member: "unknownEvent", type: "UnknownEvent" },
+	AskChange: { member: "unknownChange", type: "UnknownChange", since: 4 },
 };
+
+/** What one import from `../unknown.ts` names: a member's function, or its type, without arguments. */
+const importedName = (code: string) => /^[\w$]+/.exec(code)?.[0] ?? code;
 
 /** The document with every sealed object marked closed in the form the generator reads. */
 const closed = (value: unknown): unknown => {
@@ -79,7 +89,8 @@ for (const revision of revisions) {
 		);
 	}
 	let code = definitions;
-	for (const [name, { member, type }] of Object.entries(GROWABLE)) {
+	const applied = Object.entries(GROWABLE).filter(([, { since = 1 }]) => revision >= since);
+	for (const [name, { member, type }] of applied) {
 		code = replaceOnce(
 			code,
 			new RegExp(`^(export type ${name} = .*)$`, "m"),
@@ -93,6 +104,10 @@ for (const revision of revisions) {
 			`union ${name}`,
 		);
 	}
+	// Only what this revision's unions end in: an unused import would fail `noUnusedLocals`.
+	const imports = applied
+		.flatMap(([, { member, type }]) => [`type ${importedName(type)}`, importedName(member)])
+		.toSorted();
 	writeFileSync(
 		join(root, `src/generated/schemas.r${revision}.gen.ts`),
 		[
@@ -100,14 +115,7 @@ for (const revision of revisions) {
 			"// Regenerate with: pnpm generate",
 			'import * as Schema from "effect/Schema";',
 			"import {",
-			"\ttype UnknownAsk,",
-			"\ttype UnknownBlock,",
-			"\ttype UnknownEvent,",
-			"\ttype UnknownReply,",
-			"\tunknownAsk,",
-			"\tunknownBlock,",
-			"\tunknownEvent,",
-			"\tunknownReply,",
+			...imports.map((name) => `\t${name},`),
 			'} from "../unknown.ts";',
 			code,
 		].join("\n"),

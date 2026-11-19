@@ -1,7 +1,7 @@
 import { type Ask, type Audience, UNSHARED } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Exit } from "effect";
 import type { AskRecord } from "../domain/ask.ts";
-import { firstBatch } from "../domain/batches.ts";
+import { bytesOf, firstBatch, retryAfter } from "../domain/batches.ts";
 import { type Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { findAsk, view } from "./asks.ts";
@@ -31,20 +31,11 @@ export const RELAY_BATCH_BYTES = 1024 * 1024;
  */
 export const RELAY_ASK_BYTES = 1024 * 1024;
 
-/** How long a batch the workspace's store didn't take waits before it is sent again, at first. */
-const RETRY_FIRST_MS = 10_000;
-
-/** How long it waits at most, as the wait doubles with each failure in a row. */
-const RETRY_MOST_MS = 5 * 60_000;
-
 /**
  * How many batches in a row each store's relay has failed to send, by the store's host: kept in its
  * object's memory, so a restarted store starts its back-off afresh.
  */
 const failures = new WeakMap<Host["Service"], number>();
-
-/** The bytes of a value as JSON, as it crosses to the workspace's store. */
-const bytesOf = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).length;
 
 /** Whether an audience reaches anyone beyond the ask's owner. */
 const reachesBeyond = (audience: Audience | null) =>
@@ -152,7 +143,7 @@ export const relayJob: AlarmJob<
 				yield* Effect.logWarning(
 					`The relay's batch of ${batch.length} wasn't taken, attempt ${failed}: ${Cause.pretty(sent.cause)}`,
 				);
-				return now + Math.min(RETRY_FIRST_MS * 2 ** (failed - 1), RETRY_MOST_MS);
+				return now + retryAfter(failed);
 			}
 			failures.delete(host);
 			for (const { row } of batch) yield* relay.done(row.askId, row.version);

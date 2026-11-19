@@ -1142,5 +1142,246 @@
 			"askId": "qcachetw",
 			"owner": "user_1"
 		}
+	],
+	"AskChange": [
+		{
+			"type": "opened",
+			"ask": {
+				"kind": "review",
+				"id": "rvw4plnm",
+				"plan": false,
+				"status": "awaiting_human",
+				"waiting": false,
+				"project": "loopback",
+				"client": "claude-code",
+				"raisedBy": {
+					"id": "user_1",
+					"name": "Ada"
+				},
+				"owner": "user_1",
+				"audience": {
+					"workspace": false,
+					"groups": [],
+					"canDecide": false
+				},
+				"thread": [],
+				"version": 1,
+				"prompt": {
+					"title": "Landing page",
+					"content": [
+						{
+							"type": "markdown",
+							"text": "Two columns on wide screens."
+						}
+					]
+				},
+				"createdAt": "2026-11-18T14:00:00.000Z",
+				"updatedAt": "2026-11-18T14:00:00.000Z"
+			},
+			"id": "5b0e3c1a-7d2f-4e8b-9a61-0c4d2f8e7b13",
+			"at": "2026-11-18T14:00:00.000Z",
+			"workspace": "acme",
+			"person": "user_1",
+			"askId": "rvw4plnm",
+			"actor": {
+				"id": "user_1",
+				"name": "Ada"
+			}
+		},
+		{
+			"type": "replied",
+			"entry": {
+				"author": "human",
+				"reply": {
+					"outcome": "changes_requested",
+					"version": 1,
+					"notes": [
+						{
+							"on": {
+								"block": 1,
+								"quote": "Two columns"
+							},
+							"text": "One column reads better on phones."
+						}
+					]
+				},
+				"by": {
+					"id": "user_1",
+					"name": "Ada"
+				},
+				"at": "2026-11-18T14:05:00.000Z"
+			},
+			"id": "9e2a7f40-1c3b-4d5e-8f60-7a1b2c3d4e5f",
+			"at": "2026-11-18T14:05:00.000Z",
+			"workspace": "acme",
+			"person": "user_1",
+			"askId": "rvw4plnm",
+			"actor": {
+				"id": "user_1",
+				"name": "Ada"
+			}
+		},
+		{
+			"type": "answered",
+			"entry": {
+				"author": "agent",
+				"message": "One column everywhere now.",
+				"notes": [
+					{
+						"id": "n1",
+						"done": true
+					}
+				],
+				"replaced": {
+					"kind": "review",
+					"version": 1,
+					"prompt": {
+						"title": "Landing page",
+						"content": [
+							{
+								"type": "markdown",
+								"text": "Two columns on wide screens."
+							}
+						]
+					}
+				},
+				"at": "2026-11-18T14:07:00.000Z"
+			},
+			"id": "c41d8e2b-6a5f-4b3c-9d7e-2f1a0b9c8d76",
+			"at": "2026-11-18T14:07:00.000Z",
+			"workspace": "acme",
+			"person": "user_1",
+			"askId": "rvw4plnm",
+			"actor": {
+				"id": "user_1",
+				"name": "Ada"
+			}
+		},
+		{
+			"type": "revised",
+			"ask": {
+				"kind": "review",
+				"id": "rvw4plnm",
+				"plan": false,
+				"status": "awaiting_human",
+				"waiting": false,
+				"project": "loopback",
+				"client": "claude-code",
+				"raisedBy": {
+					"id": "user_1",
+					"name": "Ada"
+				},
+				"owner": "user_1",
+				"audience": {
+					"workspace": false,
+					"groups": [],
+					"canDecide": false
+				},
+				"thread": [],
+				"version": 2,
+				"prompt": {
+					"title": "Landing page",
+					"content": [
+						{
+							"type": "markdown",
+							"text": "One column on every screen."
+						}
+					]
+				},
+				"createdAt": "2026-11-18T14:00:00.000Z",
+				"updatedAt": "2026-11-18T14:07:00.000Z"
+			},
+			"id": "e7f3a9c2-4b8d-4a1e-b5c6-3d2e1f0a9b87",
+			"at": "2026-11-18T14:07:00.000Z",
+			"workspace": "acme",
+			"person": "user_1",
+			"askId": "rvw4plnm",
+			"actor": {
+				"id": "user_1",
+				"name": "Ada"
+			}
+		},
+		{
+			"type": "asked_back",
+			"entry": {
+				"author": "human",
+				"reply": {
+					"outcome": "follow_up",
+					"question": "Does this cover the tablet layout?"
+				},
+				"by": {
+					"id": "user_1",
+					"name": "Ada"
+				},
+				"at": "2026-11-18T14:09:00.000Z"
+			},
+			"id": "2d6b4f8e-9c1a-4e3d-a7b5-6f4e3d2c1b0a",
+			"at": "2026-11-18T14:09:00.000Z",
+			"workspace": "acme",
+			"person": "user_1",
+			"askId": "rvw4plnm",
+			"actor": {
+				"id": "user_1",
+				"name": "Ada"
+			}
+		},
+		{
+			"type": "shared",
+			"audience": {
+				"workspace": true,
+				"groups": [
+					"grp7design"
+				],
+				"canDecide": false
+			},
+			"principals": [
+				"w",
+				"g:grp7design"
+			],
+			"id": "71a9c3e5-2f4b-4d6a-8c0e-5b7d9f1a3c2e",
+			"at": "2026-11-18T14:10:00.000Z",
+			"workspace": "acme",
+			"person": "user_1",
+			"askId": "rvw4plnm",
+			"actor": {
+				"id": "user_1",
+				"name": "Ada"
+			}
+		},
+		{
+			"type": "unshared",
+			"audience": {
+				"workspace": false,
+				"groups": [
+					"grp7design"
+				],
+				"canDecide": false
+			},
+			"principals": [
+				"w"
+			],
+			"id": "a3c5e7f9-1b2d-4f6a-9e8c-0d2b4f6a8c1e",
+			"at": "2026-11-18T14:11:00.000Z",
+			"workspace": "acme",
+			"person": "user_1",
+			"askId": "rvw4plnm",
+			"actor": {
+				"id": "user_1",
+				"name": "Ada"
+			}
+		},
+		{
+			"type": "closed",
+			"reason": "Shipped behind a flag instead.",
+			"id": "f0e1d2c3-b4a5-4968-8776-655443322110",
+			"at": "2026-11-18T14:12:00.000Z",
+			"workspace": "acme",
+			"person": "user_1",
+			"askId": "rvw4plnm",
+			"actor": {
+				"id": "user_1",
+				"name": "Ada"
+			}
+		}
 	]
 }

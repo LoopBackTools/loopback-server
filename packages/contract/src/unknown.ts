@@ -118,6 +118,48 @@ export interface UnknownEvent {
 }
 export const unknownEvent = unknownType;
 
+/**
+ * A change to an ask of a type this reader doesn't know: the type `unknown`, what it was, and what
+ * every change carries (`ChangeCommon`), so it is still known by its id, its ask and when it
+ * happened, and one handed over again is still known as the same. Who made it is read as leniently
+ * as an unknown ask's `raisedBy`.
+ */
+export interface UnknownChange {
+	readonly type: "unknown";
+	/** The type it said it was. */
+	readonly was: string;
+	readonly id: string;
+	readonly at: string;
+	readonly workspace: string;
+	readonly person: string;
+	readonly askId: string;
+	readonly actor?: UnknownActor;
+}
+
+/** What every change has carried in every revision since changes began, and an actor if it reads. */
+const ChangeFields = {
+	id: Schema.String,
+	at: Schema.String,
+	workspace: Schema.String,
+	person: Schema.String,
+	askId: Schema.String,
+	actor: Schema.optionalKey(Actor),
+};
+
+export const unknownChange = Schema.Struct({ type: Schema.String, ...ChangeFields }).pipe(
+	Schema.decodeTo(
+		Schema.Struct({ type: Schema.Literal("unknown"), was: Schema.String, ...ChangeFields }),
+		{
+			decode: SchemaGetter.transform(({ type, ...rest }) => ({
+				...rest,
+				type: "unknown" as const,
+				was: type,
+			})),
+			encode: SchemaGetter.transform(({ was, ...rest }) => ({ ...rest, type: was })),
+		},
+	),
+);
+
 /** A reply with an outcome this reader doesn't know. */
 export interface UnknownReply {
 	readonly outcome: "unknown";

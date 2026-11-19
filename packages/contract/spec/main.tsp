@@ -1338,6 +1338,147 @@ union ServerEvent {
 	@added(Revisions.r4) removed: AskRemovedEvent,
 }
 
+// --- changes to an ask ----------------------------------------------------------------------------
+
+/**
+ * What every change to an ask carries, whatever its type: what the core hands its host's ask-events
+ * port, one change for each thing that happened to the ask, in the order they happened.
+ */
+@added(Revisions.r4)
+model ChangeCommon {
+	/** The change's own id, unique: a change handed over again is known by it. */
+	id: string;
+
+	/** When it happened. */
+	at: utcDateTime;
+
+	/** The workspace whose ask it is. */
+	workspace: string;
+
+	/** The person whose store holds the ask: its owner. */
+	person: string;
+
+	/** The ask, by its id in its owner's store. */
+	askId: string;
+
+	/**
+	 * Who made it: the person, for a reply or a share; for an open, a move or a close by an agent or
+	 * a hook, whose agent raised the ask, which is its owner.
+	 */
+	actor: Actor;
+}
+
+/**
+ * An ask opened: a question, a review, an action or an update an agent raised, or a hook's plan or
+ * permission prompt. A call that rejoins an ask it, or a retry of it, opened is no change. `ask` is
+ * the ask as it opened, with its thread empty: every turn after travels as a change of its own.
+ */
+@added(Revisions.r4)
+model OpenedChange {
+	type: "opened";
+
+	// Undocumented, as a documented reference to a schema holding a growable union generates a
+	// codec that doesn't typecheck: the model's own doc says what it is.
+	ask: Ask;
+
+	...ChangeCommon;
+}
+
+/**
+ * The agent's move made the ask's next version: the `answered` change before it holds the move, and
+ * the version it replaced. `ask` is the ask as it now shows, at its new version, with its thread
+ * empty: every turn travels as a change of its own.
+ */
+@added(Revisions.r4)
+model RevisedChange {
+	type: "revised";
+	ask: Ask;
+
+	...ChangeCommon;
+}
+
+/**
+ * The person replied with anything but a question back: an answer, an approval, changes asked for,
+ * done, can't do, read or dismissed, as the ask's thread keeps it (`entry`). One that closes the ask
+ * is followed by `closed`.
+ */
+@added(Revisions.r4)
+model RepliedChange {
+	type: "replied";
+	entry: HumanEntry;
+
+	...ChangeCommon;
+}
+
+/**
+ * The person asked a question back before deciding, as the ask's thread keeps it (`entry`): the move
+ * is the agent's.
+ */
+@added(Revisions.r4)
+model AskedBackChange {
+	type: "asked_back";
+	entry: HumanEntry;
+
+	...ChangeCommon;
+}
+
+/**
+ * The agent's move, or a hook's next round of a plan: an answer, a message, a move on notes, or a
+ * change to what the ask shows, as the ask's thread keeps it (`entry`), with the version it replaced
+ * when it made a new one, which `revised` follows. A retry of a move already made is no change.
+ */
+@added(Revisions.r4)
+model AnsweredChange {
+	type: "answered";
+	entry: AgentEntry;
+
+	...ChangeCommon;
+}
+
+/**
+ * The asker changed who the ask is shared with: `shared` names the principals it now reaches that it
+ * didn't, and `unshared` those it no longer reaches. One change of the audience can be both, `shared`
+ * first.
+ */
+@added(Revisions.r4)
+model AudienceChange {
+	type: "shared" | "unshared";
+
+	/** Who the ask is shared with now. */
+	audience: Audience;
+
+	/** The principals it reached or stopped reaching: `w` for the whole workspace, `g:<id>` for a group. */
+	principals: string[];
+
+	...ChangeCommon;
+}
+
+/**
+ * The ask closed: by the person's reply, the `replied` change before it; by the agent, with its
+ * reason; or by the hooks job, when nothing waited on a hook's ask for an hour.
+ */
+@added(Revisions.r4)
+model ClosedChange {
+	type: "closed";
+
+	/** Why the agent closed it, or why the hooks job did; none when the person's reply closed it. */
+	reason?: string;
+
+	...ChangeCommon;
+}
+
+/** One change to an ask, as the core hands it to its host's ask-events port. */
+@added(Revisions.r4)
+union AskChange {
+	opened: OpenedChange,
+	revised: RevisedChange,
+	replied: RepliedChange,
+	askedBack: AskedBackChange,
+	answered: AnsweredChange,
+	audience: AudienceChange,
+	closed: ClosedChange,
+}
+
 // --- errors ---------------------------------------------------------------------------------------
 
 /** Why a request was refused. */
