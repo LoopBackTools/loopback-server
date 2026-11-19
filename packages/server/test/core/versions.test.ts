@@ -2,8 +2,9 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { Effect, Exit } from "effect";
+import { Cause, Effect, Exit, Result } from "effect";
 import { askPosition, BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
+import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import {
 	buildOf,
 	type Caller,
@@ -508,6 +509,18 @@ describe("the client, meeting a space's restart", () => {
 		return { space, calls: () => calls };
 	};
 
+	/**
+	 * What the platform rejected a call with, when the call died of the store's silence
+	 * (`SpaceUnreachable`); undefined when it ended any other way.
+	 */
+	const unansweredWith = (exit: Exit.Exit<unknown, unknown>) => {
+		if (Exit.isSuccess(exit)) return undefined;
+		const defect = Cause.findDefect(exit.cause);
+		return Result.isSuccess(defect) && defect.success instanceof SpaceUnreachable
+			? defect.success.cause
+			: undefined;
+	};
+
 	it.live("tries a read again when the space's own restart refused it", () =>
 		Effect.gen(function* () {
 			const { space, calls } = restartingUnder(new Error(RESTART_REASON));
@@ -528,9 +541,10 @@ describe("the client, meeting a space's restart", () => {
 
 	it.live("leaves a reply the restart refused to its caller, since it may have run", () =>
 		Effect.gen(function* () {
-			const { space, calls } = restartingUnder(new Error(RESTART_REASON));
+			const refusal = new Error(RESTART_REASON);
+			const { space, calls } = restartingUnder(refusal);
 			const exit = yield* Effect.exit(space.reply("ask", { outcome: "dismissed" }, OWNER));
-			expect(Exit.hasDies(exit)).toBe(true);
+			expect(unansweredWith(exit)).toBe(refusal);
 			expect(calls()).toBe(1);
 		}),
 	);
@@ -549,7 +563,7 @@ describe("the client, meeting a space's restart", () => {
 				Object.assign(new Error(RESTART_REASON), { overloaded: true }),
 			]) {
 				const { space, calls } = restartingUnder(refusal);
-				expect(Exit.hasDies(yield* Effect.exit(space.page("open", null, 1)))).toBe(true);
+				expect(unansweredWith(yield* Effect.exit(space.page("open", null, 1)))).toBe(refusal);
 				expect(calls()).toBe(1);
 			}
 		}),

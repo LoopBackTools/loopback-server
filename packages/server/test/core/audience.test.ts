@@ -16,12 +16,15 @@ import {
 	runInDurableObject,
 } from "cloudflare:test";
 import { SqliteClient } from "@effect/sql-sqlite-do";
-import { Effect, Layer } from "effect";
+import { REVISION } from "@loopbacktools/contract/schema";
+import { Clock, Effect, Layer } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { retryAfter } from "../../src/core/domain/batches.ts";
 import { SpaceErasing } from "../../src/core/domain/errors.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { RelayStore } from "../../src/core/space/outbox-store.ts";
-import { RELAY_ASK_BYTES, relayJob } from "../../src/core/space/relay.ts";
+import { RELAY_ALONE_AFTER, RELAY_ASK_BYTES, relayJob } from "../../src/core/space/relay.ts";
+import { spaceClient } from "../../src/core/space/rpc.ts";
 import { Host, type RelayedAsk, Workspace } from "../../src/core/space/services.ts";
 import { AskStore, MarkStore } from "../../src/core/space/store.ts";
 import type { Caller, Wait } from "../../src/rpc.ts";
@@ -127,44 +130,78 @@ const byId = (a: { readonly id: string }, b: { readonly id: string }) =>
 	a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 
 /**
+ * What `person`'s store's relay job runs on when a test runs it inside the store: the store's own
+ * tables, a host that tells no one and sets no alarm, the person as its owner and reader, and
+ * `workspace` as the workspace's store it reaches. One host for every run of the job given these,
+ * as one object holds one, so its back-off carries from run to run.
+ */
+const relayServices = (
+	state: DurableObjectState,
+	person: string,
+	workspace: Workspace["Service"],
+) => {
+	const host = Host.of({
+		broadcast: () => Effect.void,
+		broadcastTo: () => Effect.void,
+		tell: () => Effect.void,
+		regrouped: () => Effect.void,
+		wake: () => Effect.void,
+		leave: () => Effect.void,
+		waiters: () => 0,
+		due: () => Effect.void,
+		arm: () => Effect.void,
+		leases: new Map(),
+		ref: `p${state.id.toString()}`,
+		owner: () => person,
+		searched: true,
+	});
+	return Layer.mergeAll(AskStore.layer, MarkStore.layer, RelayStore.layer).pipe(
+		Layer.provide(SqliteClient.layer({ storage: state.storage })),
+		Layer.merge(Layer.succeed(Host, host)),
+		Layer.merge(Layer.succeed(Workspace, workspace)),
+		Layer.merge(Layer.succeed(Reader, { id: person, groups: [] })),
+		Layer.merge(Layer.succeed(StoreOwner, { person })),
+	);
+};
+
+/**
  * Runs `person`'s store's relay job once, inside it, with a workspace that records each batch the
  * job sends it and then refuses it, so the queue stays as it was for the store's own relay.
  */
 const relayedBy = (space: string, person: string) =>
 	runInDurableObject(personStub(space, person), (_object, state) => {
 		const batches: (readonly RelayedAsk[])[] = [];
-		const host = Host.of({
-			broadcast: () => Effect.void,
-			broadcastTo: () => Effect.void,
-			tell: () => Effect.void,
-			regrouped: () => Effect.void,
-			wake: () => Effect.void,
-			leave: () => Effect.void,
-			waiters: () => 0,
-			due: () => Effect.void,
-			arm: () => Effect.void,
-			leases: new Map(),
-			ref: `p${state.id.toString()}`,
-			owner: () => person,
-			searched: true,
-		});
-		const workspace = Workspace.of({
-			register: () => Effect.void,
-			applyShares: (_person, asks) =>
-				Effect.andThen(
-					Effect.sync(() => batches.push(asks)),
-					Effect.fail(new SpaceErasing()),
-				),
-		});
-		const services = Layer.mergeAll(AskStore.layer, MarkStore.layer, RelayStore.layer).pipe(
-			Layer.provide(SqliteClient.layer({ storage: state.storage })),
-			Layer.merge(Layer.succeed(Host, host)),
-			Layer.merge(Layer.succeed(Workspace, workspace)),
-			Layer.merge(Layer.succeed(Reader, { id: person, groups: [] })),
-			Layer.merge(Layer.succeed(StoreOwner, { person })),
+		const services = relayServices(
+			state,
+			person,
+			Workspace.of({
+				register: () => Effect.void,
+				applyShares: (_person, asks) =>
+					Effect.andThen(
+						Effect.sync(() => batches.push(asks)),
+						Effect.fail(new SpaceErasing()),
+					),
+			}),
 		);
 		return Effect.runPromise(Effect.as(relayJob.run.pipe(Effect.provide(services)), batches));
 	});
+
+/**
+ * Runs an effect with the time as it is and every sleep over at once, so a store client's tries at
+ * a call come one straight after another.
+ */
+const instantly = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+	Clock.clockWith((clock) =>
+		Effect.provideService(effect, Clock.Clock, {
+			currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+			currentTimeMillis: clock.currentTimeMillis,
+			currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+			currentTimeNanos: clock.currentTimeNanos,
+			monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+			monotonicTimeNanos: clock.monotonicTimeNanos,
+			sleep: () => Effect.void,
+		}),
+	);
 
 /** Runs the caller's store's relay until it has sent everything it holds. */
 const relayedFrom = (caller: Caller) => drain(personStub(caller.space, caller.actor.id), "relay");
@@ -946,37 +983,19 @@ describe("an ask's audience", () => {
 		// one whose arguments it can't read, and takes everything else.
 		const sent = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
 			const batches: string[][] = [];
-			const host = Host.of({
-				broadcast: () => Effect.void,
-				broadcastTo: () => Effect.void,
-				tell: () => Effect.void,
-				regrouped: () => Effect.void,
-				wake: () => Effect.void,
-				leave: () => Effect.void,
-				waiters: () => 0,
-				due: () => Effect.void,
-				arm: () => Effect.void,
-				leases: new Map(),
-				ref: `p${state.id.toString()}`,
-				owner: () => "ada",
-				searched: true,
-			});
-			const workspace = Workspace.of({
-				register: () => Effect.void,
-				applyShares: (_person, asks) => {
-					const named = asks.map((relayed) => relayed.head.id);
-					batches.push(named);
-					return named.includes(poison ?? "")
-						? Effect.die(new Error("Store.applyShares can't read its arguments."))
-						: Effect.void;
-				},
-			});
-			const services = Layer.mergeAll(AskStore.layer, MarkStore.layer, RelayStore.layer).pipe(
-				Layer.provide(SqliteClient.layer({ storage: state.storage })),
-				Layer.merge(Layer.succeed(Host, host)),
-				Layer.merge(Layer.succeed(Workspace, workspace)),
-				Layer.merge(Layer.succeed(Reader, { id: "ada", groups: [] })),
-				Layer.merge(Layer.succeed(StoreOwner, { person: "ada" })),
+			const services = relayServices(
+				state,
+				"ada",
+				Workspace.of({
+					register: () => Effect.void,
+					applyShares: (_person, asks) => {
+						const named = asks.map((relayed) => relayed.head.id);
+						batches.push(named);
+						return named.includes(poison ?? "")
+							? Effect.die(new Error("Store.applyShares can't read its arguments."))
+							: Effect.void;
+					},
+				}),
 			);
 			// The job run five times on one store, as its alarm would, one back-off after another.
 			for (let run = 0; run < 5; run += 1) {
@@ -986,6 +1005,95 @@ describe("an ask's audience", () => {
 		});
 		expect(sent).toEqual([ids.toSorted(), ids.toSorted(), ids.toSorted(), [poison], rest]);
 		expect(await relayRows(ada)).toEqual([]);
+	});
+
+	it("drops nothing while the workspace's store doesn't answer, however long, and relays every queued ask once it does", async () => {
+		const { space, ada } = await world();
+		const ids = [
+			await asked(ada, "Kept through the outage?"),
+			await asked(ada, "Behind it?"),
+			await asked(ada, "And behind that?"),
+		];
+		holdTheRelay();
+		for (const id of ids) await share(ada, id, everyone());
+		// What the platform rejects a call to a store that doesn't answer with: overloaded, which is
+		// never tried again; marked retryable; and reset. Every try in a run meets the same.
+		const silences = [
+			() =>
+				Object.assign(new Error("Durable Object is overloaded. Too many requests queued."), {
+					overloaded: true,
+				}),
+			() => Object.assign(new Error("Network connection lost."), { retryable: true }),
+			() =>
+				Object.assign(new Error("Durable Object reset because its code was updated."), {
+					durableObjectReset: true,
+				}),
+		];
+		// Far more runs than sending the first ask alone and dropping it takes, twice over.
+		const outage = 4 * silences.length;
+		expect(outage).toBeGreaterThan(2 * (RELAY_ALONE_AFTER + 1));
+		const seen = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
+			let run = 0;
+			const tries: number[] = [];
+			const batches: string[][] = [];
+			// The workspace's store as a person's store reaches it, through its store client, called
+			// as ada; through the outage, the platform rejects every try at a call to it.
+			const client = spaceClient(
+				() => ({
+					call: (method, args, envelope) => {
+						if (run >= outage) return workspaceStub(space).call(method, args, envelope);
+						tries[run] = (tries[run] ?? 0) + 1;
+						return Promise.reject(silences[run % silences.length]?.());
+					},
+				}),
+				{ revision: REVISION, reader: { id: "ada", groups: [] }, store: { space } },
+			);
+			const services = relayServices(
+				state,
+				"ada",
+				Workspace.of({
+					register: (person) => Effect.asVoid(client.register(person)),
+					applyShares: (person, asks) =>
+						Effect.andThen(
+							Effect.sync(() => batches.push(asks.map((relayed) => relayed.head.id))),
+							Effect.asVoid(client.applyShares(person, asks)),
+						),
+				}),
+			);
+			const relayOnce = () =>
+				Effect.runPromise(instantly(relayJob.run.pipe(Effect.provide(services))));
+			const queued = () =>
+				state.storage.sql
+					.exec<{ askId: string }>("SELECT ask_id AS askId FROM relay ORDER BY ask_id")
+					.toArray()
+					.map((row) => row.askId);
+			const now = Date.now();
+			// How long after now each run of the outage put the job off.
+			const waits: (number | null)[] = [];
+			for (; run < outage; run += 1) {
+				const next = await relayOnce();
+				waits.push(next === null ? null : next - now);
+			}
+			const kept = queued();
+			// Answering again, it takes them, and the job runs until it has nothing left.
+			let runs = 0;
+			while ((await relayOnce()) !== null && runs < 5) runs += 1;
+			return { tries, batches, waits, kept, left: queued() };
+		});
+		// Every ask still queued after the outage, the job having backed off as for a batch not
+		// taken each run, and never once sent the first ask alone, nor dropped it: every run sent
+		// the whole queue, and the first once the store answered took it.
+		expect(seen.kept).toEqual(ids.toSorted());
+		expect(seen.waits).toEqual(
+			Array.from({ length: outage }, (_, failed) => retryAfter(failed + 1)),
+		);
+		expect(seen.batches).toEqual(Array.from({ length: outage + 1 }, () => ids.toSorted()));
+		// Each call tried as the store client tries any: an overload once, the others until spent.
+		expect(seen.tries).toEqual(Array.from({ length: outage }, (_, at) => [1, 6, 6][at % 3]));
+		expect(seen.left).toEqual([]);
+		expect((await pointers(space)).map((pointer) => pointer.askId).toSorted()).toEqual(
+			ids.toSorted(),
+		);
 	});
 
 	it("refuses pointers and a sharee's marks once the workspace's erasure has begun", async () => {

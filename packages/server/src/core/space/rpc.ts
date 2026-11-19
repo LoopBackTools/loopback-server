@@ -21,6 +21,7 @@ import {
 	UploadRejected,
 } from "../domain/errors.ts";
 import type { StoreName } from "./names.ts";
+import { SpaceUnreachable } from "./services.ts";
 import {
 	type askOperations,
 	type OperationName,
@@ -219,8 +220,8 @@ export type PersonClient = StoreClient<typeof personOperations>;
 export type SpaceClient = StoreClient<typeof spaceOperations>;
 
 /**
- * A call the object never answered: it was reset (by a deploy, or by the space restarting itself onto
- * newer code), or the transport failed.
+ * One try at a call that the object never answered: it was reset (by a deploy, or by the space
+ * restarting itself onto newer code), was overloaded, or the transport failed.
  */
 class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {
 	/**
@@ -264,14 +265,23 @@ const RETRY = {
 
 /**
  * Sends one call to a space. `send` must reach it on a fresh stub each time it runs, since a stub is
- * no use once its object has reset. A call the object never answered is a defect, unless `safeTwice`
- * says running it again is safe: then it is tried again while the refusal is retryable, at most
- * `RETRY.times` times. Every call sent through this retries the same refusals, within the same bound.
+ * no use once its object has reset. A call the object never answered is a defect, `SpaceUnreachable`
+ * carrying what the platform last rejected it with, unless `safeTwice` says running it again is
+ * safe: then it is tried again while the refusal is retryable, at most `RETRY.times` times, and is
+ * that defect once the tries are spent. Every call sent through this retries the same refusals,
+ * within the same bound.
  */
 export const callSpace = <A>(send: () => Promise<A>, safeTwice: boolean): Effect.Effect<A> => {
 	const once = Effect.tryPromise({ try: send, catch: (cause) => new Refused({ cause }) });
 	return (safeTwice ? Effect.retry(once, RETRY) : once).pipe(
-		Effect.catchTag("Refused", (refused) => Effect.die(refused.cause)),
+		Effect.catchTag("Refused", ({ cause }) =>
+			Effect.die(
+				new SpaceUnreachable({
+					cause,
+					message: `The store didn't answer: ${cause instanceof Error ? cause.message : String(cause)}`,
+				}),
+			),
+		),
 	);
 };
 
@@ -292,8 +302,8 @@ const OUTDATED_RETRY = {
  * or tagged error. A call the object never answered is tried again on a fresh stub when the operation
  * is safe to run twice and the refusal is retryable: marked so by Cloudflare, as it advises, or a
  * reset, by a deploy or by the store's own restart onto newer code. Otherwise, and always when the
- * object is overloaded, it is a defect. A call a store refused as `Outdated` ran nothing, so it is
- * tried again whatever it is, until the store is on the new code.
+ * object is overloaded, it is a defect, `SpaceUnreachable`. A call a store refused as `Outdated` ran
+ * nothing, so it is tried again whatever it is, until the store is on the new code.
  */
 export const storeClient =
 	<Ops extends Table>(operations: Ops, idempotent: ReadonlySet<keyof Ops>) =>

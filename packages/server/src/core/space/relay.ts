@@ -6,7 +6,7 @@ import { type Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { findAsk, view } from "./asks.ts";
 import { RelayStore } from "./outbox-store.ts";
-import { Host, type RelayedAsk, Workspace } from "./services.ts";
+import { Host, type RelayedAsk, SpaceUnreachable, Workspace } from "./services.ts";
 import { type AskStore, type MarkStore, ThreadUnreadable } from "./store.ts";
 
 /**
@@ -32,16 +32,21 @@ export const RELAY_BATCH_BYTES = 1024 * 1024;
 export const RELAY_ASK_BYTES = 1024 * 1024;
 
 /**
- * How many batches in a row the workspace's store may refuse before the relay sends the first ask
- * queued alone, to find one it refuses whatever comes with it.
+ * How many batches in a row the workspace's store may refuse, by its answer, before the relay sends
+ * the first ask queued alone, to find one it refuses whatever comes with it.
  */
 export const RELAY_ALONE_AFTER = 3;
 
 /**
- * How many batches in a row each store's relay has failed to send, by the store's host: kept in its
- * object's memory, so a restarted store starts its back-off afresh.
+ * How each store's relay has fared lately, by the store's host: `failed`, the batches in a row it
+ * didn't send, for whatever reason, which its back-off waits on; and `refused`, the batches in a row
+ * the workspace's store refused by its answer, which decide when the first ask goes alone. Kept in
+ * its object's memory, so a restarted store starts both afresh.
  */
-const failures = new WeakMap<Host["Service"], number>();
+const streaks = new WeakMap<
+	Host["Service"],
+	{ readonly failed: number; readonly refused: number }
+>();
 
 /**
  * Whether reading a queued ask failed because this code can't read it, and never will: no row of it
@@ -52,6 +57,15 @@ const unreadable = (cause: Cause.Cause<unknown>) => {
 	if (Option.isSome(Cause.findErrorOption(cause))) return true;
 	const defect = Cause.findDefect(cause);
 	return Result.isSuccess(defect) && defect.success instanceof ThreadUnreadable;
+};
+
+/**
+ * Whether the workspace's store never answered a call (`SpaceUnreachable`): every try at it met a
+ * reset, an overload or a broken transport, so the store said nothing of what was sent.
+ */
+const unanswered = (cause: Cause.Cause<unknown>) => {
+	const defect = Cause.findDefect(cause);
+	return Result.isSuccess(defect) && defect.success instanceof SpaceUnreachable;
 };
 
 /** Whether an audience reaches anyone beyond the ask's owner. */
@@ -110,10 +124,14 @@ export const relayed = (ask: Ask, dropped: readonly string[]): RelayedAsk => ({
  *
  * Nothing queued stops the queue for good. An ask this code can't read (`unreadable`) is dropped
  * from it, logged; one it couldn't read for now stays, and the job backs off as for a batch not
- * taken. After `RELAY_ALONE_AFTER` batches in a row not taken, the first ask queued goes alone: if
- * the workspace's store refuses that too, as it would an ask whose arguments it can't read, it is
- * logged and dropped, and the asks behind it go on. A refusal for the workspace's erasure, or the
- * person's removal (`SpaceErasing`), drops nothing: the rows wait for the store's own erasure.
+ * taken. After `RELAY_ALONE_AFTER` batches in a row the workspace's store refused, the first ask
+ * queued goes alone: if the workspace's store refuses that too, as it would an ask whose arguments
+ * it can't read, it is logged and dropped, and the asks behind it go on. Only the store's answer is a
+ * refusal: a failure it gave, or a defect it returned. A call it never answered (`unanswered`), and
+ * an ask this store couldn't read for now, back off as a batch not taken does and count toward no
+ * refusal, so an outage of the workspace's store drops nothing, however long it lasts. A refusal for
+ * the workspace's erasure, or the person's removal (`SpaceErasing`), drops nothing either: the rows
+ * wait for the store's own erasure.
  */
 export const relayJob: AlarmJob<
 	RelayStore | AskStore | MarkStore | Workspace | Host | Reader | StoreOwner
@@ -128,14 +146,16 @@ export const relayJob: AlarmJob<
 		const rows = yield* relay.next(RELAY_BATCH);
 		// Nothing queued, and nothing awaited that a change could land in: not until asked.
 		if (rows.length === 0) return null;
-		const refused = failures.get(host) ?? 0;
+		const { failed, refused } = streaks.get(host) ?? { failed: 0, refused: 0 };
 		const alone = refused >= RELAY_ALONE_AFTER;
-		const backOff = (why: string) =>
+		// A batch not sent: the job is put off, and once more counted refused when the workspace's
+		// store refused it by its answer.
+		const backOff = (why: string, refusal: boolean) =>
 			Effect.gen(function* () {
-				const failed = refused + 1;
-				failures.set(host, failed);
-				yield* Effect.logWarning(`${why}, attempt ${failed}`);
-				return now + retryAfter(failed);
+				const streak = { failed: failed + 1, refused: refusal ? refused + 1 : refused };
+				streaks.set(host, streak);
+				yield* Effect.logWarning(`${why}, attempt ${streak.failed}`);
+				return now + retryAfter(streak.failed);
 			});
 		// Read until what is read passes a batch's bytes: the batch can't take more than that.
 		const read: { readonly row: (typeof rows)[number]; readonly sent: RelayedAsk; size: number }[] =
@@ -150,6 +170,7 @@ export const relayJob: AlarmJob<
 				if (!unreadable(standing.cause)) {
 					return yield* backOff(
 						`Ask ${row.askId} couldn't be read to relay it: ${Cause.pretty(standing.cause)}`,
+						false,
 					);
 				}
 				yield* Effect.logError(
@@ -175,6 +196,12 @@ export const relayJob: AlarmJob<
 				),
 			);
 			if (Exit.isFailure(sent)) {
+				if (unanswered(sent.cause)) {
+					return yield* backOff(
+						`The workspace's store didn't answer the relay's batch of ${batch.length}: ${Cause.pretty(sent.cause)}`,
+						false,
+					);
+				}
 				const erasing = Option.isSome(Cause.findErrorOption(sent.cause));
 				const [only] = batch;
 				if (alone && !erasing && only !== undefined) {
@@ -182,14 +209,15 @@ export const relayJob: AlarmJob<
 						`The workspace's store refused ask ${only.row.askId} alone, after ${refused} batches in a row, so it isn't relayed: ${Cause.pretty(sent.cause)}`,
 					);
 					yield* relay.done(only.row.askId, only.row.version);
-					failures.delete(host);
+					streaks.delete(host);
 					return now;
 				}
 				return yield* backOff(
 					`The relay's batch of ${batch.length} wasn't taken: ${Cause.pretty(sent.cause)}`,
+					true,
 				);
 			}
-			failures.delete(host);
+			streaks.delete(host);
 			for (const { row } of batch) yield* relay.done(row.askId, row.version);
 		}
 		return (yield* relay.waiting) ? now : null;

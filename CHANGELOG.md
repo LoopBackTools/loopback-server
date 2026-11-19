@@ -206,9 +206,13 @@ The three packages share one version.
   10 s to five minutes when a batch isn't taken. An ask it can't read, its row or its thread, is
   dropped from the queue and logged, and the asks behind it are sent; one it couldn't read for now,
   a storage error say, stays and waits out the back-off, where it used to be dropped. After three
-  batches in a row not taken, the first ask queued goes alone, and one the workspace's store refuses
-  alone too is logged and dropped, so no ask it will never take stops the queue for good; a refusal
-  for the workspace's erasure or the person's removal drops nothing. A row whose dropped principals
+  batches in a row that the workspace's store refused, the first ask queued goes alone, and one the
+  store refuses alone too is logged and dropped, so no ask it will never take stops the queue for
+  good; a refusal for the workspace's erasure or the person's removal drops nothing. Only the
+  store's answer counts as a refusal: a call it never answered, every try rejected by the platform
+  (a call to a store dies with `SpaceUnreachable`, carrying the platform's error, once its tries are
+  spent), backs off and counts toward none, so an outage of the workspace's store, however long,
+  drops no ask. A row whose dropped principals
   don't read is relayed as dropping none, and a change queued over it is made, where either stopped
   the relay, or the change, for good. A change to an ask shared
   with no one reads and writes nothing of the relay, and only a change that queued an ask makes the

@@ -8,7 +8,7 @@ import type {
 	ServerEvent,
 	UploadReceipt,
 } from "@loopbacktools/contract";
-import { Context, type Effect } from "effect";
+import { Context, Data, type Effect } from "effect";
 import type {
 	AskChanged,
 	AskClosed,
@@ -125,6 +125,19 @@ export interface RelayedAsk {
  * owner's, and the mark the reader's, kept in the workspace's store.
  */
 export type Mark = { readonly snooze: string } | "wake" | "archive" | "unarchive";
+
+/**
+ * A call to a store that never answered: every try at it was rejected before an answer came, as the
+ * store's object was reset or overloaded, or the transport failed, so the store may or may not have
+ * run it, and said nothing of it. `callSpace` dies with it once its tries are spent, with what the
+ * platform last rejected the call with as its `cause`, so a caller that must tell a store's silence
+ * from its answer can, as the relay does. A defect the store returns in its answer, or a failure it
+ * gives, is its answer, never this.
+ */
+export class SpaceUnreachable extends Data.TaggedError("SpaceUnreachable")<{
+	readonly cause: unknown;
+	readonly message: string;
+}> {}
 
 /** What a person's store reaches of its workspace's store. */
 export class Workspace extends Context.Service<
