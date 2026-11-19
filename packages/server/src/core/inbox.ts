@@ -14,7 +14,13 @@ import {
 	type Snapshot,
 } from "@loopbacktools/contract";
 import { Cause, Effect, Option, Result } from "effect";
-import { type AskClosed, AskNotFound, type AskOpen, type SnoozeInvalid } from "./domain/errors.ts";
+import {
+	type AskClosed,
+	AskNotFound,
+	type AskOpen,
+	type SnoozeInvalid,
+	SpaceErasing,
+} from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
 import type { Answer, AskSearch, Caller, FileAnswer, Refusal } from "../rpc.ts";
 import { type List, mergeNewest, PAGE_SIZE } from "./domain/pages.ts";
@@ -159,7 +165,9 @@ export const whoami = (caller: Caller) =>
  * A ticket onto one of the caller's two feeds: `own`, their store's asks, or `workspace`, the
  * workspace's asks from before people had stores of their own. An inbox follows both. The store it
  * names spends it as the socket opens, and keeps who the socket is for. Someone whose removal from
- * the workspace has begun is refused one onto its feed with 401.
+ * the workspace has begun is refused one onto its feed with 401; and onto their own, once their
+ * store is erased and can't join the registry again (`SpaceErasing`, as a defect, from it), with
+ * 401 as well.
  */
 export const issueTicket = (caller: Caller, feed: Feed) =>
 	Effect.gen(function* () {
@@ -170,12 +178,15 @@ export const issueTicket = (caller: Caller, feed: Feed) =>
 			expiresAt: issued.expiresAt,
 		});
 	}).pipe(
-		Effect.catchTag("SpaceErasing", () =>
-			Effect.succeed(
-				refusal(401, "auth.unauthorized", "You are being removed from this workspace."),
-			),
+		Effect.catchTag("SpaceErasing", () => Effect.succeed(beingRemoved())),
+		Effect.catchDefect((defect) =>
+			defect instanceof SpaceErasing ? Effect.succeed(beingRemoved()) : Effect.die(defect),
 		),
 	);
+
+/** A ticket refused to someone being removed from the workspace, or whose workspace is erased. */
+const beingRemoved = () =>
+	refusal(401, "auth.unauthorized", "You are being removed from this workspace, or it is erased.");
 
 /**
  * What an inbox starts from: the newest open asks and the most recently closed, of the caller's own

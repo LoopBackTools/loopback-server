@@ -543,7 +543,7 @@ describe("removing a person from a workspace", () => {
 		expect(redeemed).toEqual([401, 401]);
 	});
 
-	it("refuses a person a pass onto the workspace's feed while their removal is under way, through the edge as through the core", async () => {
+	it("refuses a person a pass onto either feed while their removal is under way, through the edge as through the core", async () => {
 		// The test deployment lets ada's token into its workspace, "default".
 		const ada = callerIn("default", "ada");
 		await asked(ada, "Ada's: known to the registry?");
@@ -575,6 +575,19 @@ describe("removing a person from a workspace", () => {
 				(row) => row.actor_id === "ada",
 			);
 			expect(hers).toEqual([]);
+
+			// Her store erased, as the removal's next step erases it, and stalled there: a pass onto her
+			// own feed would need the store to join the registry again, which refuses her.
+			await (personStub("default", "ada") as unknown as { erase(): Promise<void> }).erase();
+			const ownFromCore = await core()
+				.EventTickets_issue(ada, { feed: "own" })
+				.catch((failure: unknown) => failure);
+			expect(ownFromCore).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
+			const ownFetched = await api("/events/tickets?feed=own", {
+				method: "POST",
+				token: TOKENS.ada.inbox,
+			});
+			expect(ownFetched.status).toBe(401);
 		} finally {
 			// Her removal finished whatever happened, so the workspace is as it was for the tests after.
 			await core().removePerson("default", "ada");

@@ -138,12 +138,10 @@ export interface FileAnswer {
 export interface InboxOperations {
 	Session_whoami(caller: Caller, input: Record<string, never>): Promise<Answer<200, Whoami>>;
 	/**
-	 * `feed` is which of the caller's two feeds the ticket opens: `own`, their store's asks, or
-	 * `workspace`, the workspace's. An inbox follows both.
-	 */
-	/**
-	 * A one-time pass onto one of the caller's feeds; refused with 401 onto the workspace's to
-	 * someone whose removal from it has begun.
+	 * A one-time pass onto one of the caller's two feeds, which `feed` names: `own`, their store's
+	 * asks, or `workspace`, the workspace's. An inbox follows both. Refused with 401 to someone whose
+	 * removal from the workspace has begun: onto the workspace's feed at once, and onto their own once
+	 * their store is erased.
 	 */
 	EventTickets_issue(
 		caller: Caller,

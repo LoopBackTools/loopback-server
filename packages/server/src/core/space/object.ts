@@ -53,6 +53,7 @@ import {
 	type SpaceFailure,
 	storeStub,
 } from "./rpc.ts";
+import { SpaceErasing } from "../domain/errors.ts";
 import { Host, Owners } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
 import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
@@ -515,7 +516,9 @@ export abstract class Store<R = never> extends DurableObject {
 		try {
 			await this.admit(envelope?.store);
 		} catch (refused) {
-			return encodeExit(Exit.die(refused));
+			// A store that can't join the registry, while its workspace is erased or its person
+			// removed, refuses as itself, so the caller can tell that refusal from a fault.
+			return encodeExit(refused instanceof SpaceErasing ? Exit.fail(refused) : Exit.die(refused));
 		}
 		const operation = operations[method] as (
 			...args: readonly unknown[]

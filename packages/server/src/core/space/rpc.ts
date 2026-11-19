@@ -305,10 +305,16 @@ const OUTDATED_RETRY = {
  * object is overloaded, it is a defect, `SpaceUnreachable`. A call a store refused as `Outdated` ran
  * nothing, so it is tried again whatever it is, until the store is on the new code; one it still
  * refuses so once the tries are spent was never answered on its merits, and is `SpaceUnreachable`
- * too.
+ * too. `refusesAll` names the failures a store may refuse any call with, which no operation of it
+ * declares: each is handed on as a defect, the failure itself, so a caller that must tell it apart
+ * from a fault can, by its class.
  */
 export const storeClient =
-	<Ops extends Table>(operations: Ops, idempotent: ReadonlySet<keyof Ops>) =>
+	<Ops extends Table>(
+		operations: Ops,
+		idempotent: ReadonlySet<keyof Ops>,
+		refusesAll: ReadonlySet<CallFailure["_tag"]> = new Set(),
+	) =>
 	(stub: () => StoreStub, envelope: CallEnvelope): StoreClient<Ops> =>
 		Object.fromEntries(
 			(Object.keys(operations) as (keyof Ops & OperationName)[]).map((method) => {
@@ -318,6 +324,7 @@ export const storeClient =
 				const attempt = (args: readonly unknown[]) =>
 					callSpace(() => stub().call(method, args, envelope), idempotent.has(method)).pipe(
 						Effect.flatMap((json) => decodeExit(json)),
+						Effect.catchIf((failure) => refusesAll.has(failure._tag), Effect.die),
 					);
 				return [
 					method,
@@ -349,7 +356,9 @@ const SAFE_TWICE = ["get", "page", "snooze", "wake", "archive", "unarchive", "fi
  * The client for a person's store. An agent's moves are safe twice too, as a retried move rejoins
  * the one it repeats, and so is closing what the terminal answered, which finds it closed the second
  * time, reading several asks for the workspace's store, and recording an upload's bytes, which
- * answers the same receipt again; an upload ticket or its claim is not.
+ * answers the same receipt again; an upload ticket or its claim is not. A person's store that must
+ * learn whose it is while its workspace is erased, or its person removed, refuses every call as
+ * `SpaceErasing`, which no operation of it declares: a defect, the refusal itself (`refusesAll`).
  */
 export const personClient = storeClient(
 	personOperations,
@@ -370,6 +379,7 @@ export const personClient = storeClient(
 		"findMany",
 		"completeUpload",
 	]),
+	new Set(["SpaceErasing"]),
 );
 
 /**

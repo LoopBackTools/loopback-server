@@ -297,7 +297,8 @@ The three packages share one version.
   without reaching a store, and refuses their relay and their marks. It voids every event ticket it
   issued them as the removal begins, and refuses them a new one (401 from `POST /events/tickets`,
   and from the socket that is issued one at once) and an inbox socket until it is done; their own
-  feed's tickets go with their store. A run that stops partway is
+  feed's tickets go with their store, and once it is erased a new one onto their own feed is refused
+  401 too. A run that stops partway is
   finished by the next. Someone the registry doesn't hold, put in a group before they ever opened
   Loopback, leaves every group and mark all the same, and no store is reached or made for them. If
   the same id joins again, their store starts empty.
