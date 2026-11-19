@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Files, filesOf } from "../../src/core/files.ts";
 import type { Space } from "../../src/core/space/object.ts";
 import type { Person } from "../../src/core/space/person.ts";
-import { personName, personRef } from "../../src/core/space/rpc.ts";
+import { personName, personRef, type StoreStub, spaceClient } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./helpers.ts";
@@ -460,6 +460,52 @@ describe("removing a person from a workspace", () => {
 		// Nothing of the removal stays to turn her away should she join after all.
 		await asked(dee, "Dee's, once she joins?");
 		expect(await rowsOf(workspace, "people")).toEqual([{ person: "bo" }, { person: "dee" }]);
+	});
+
+	it("never reaches a removed person's store for a pointer left to their ask, so they never rejoin the registry by it", async () => {
+		const { space, bo, sharedAsk } = await built();
+		await core().removePerson(space, "ada");
+		// A pointer to her shared ask left behind, as a relayed batch landing during her removal could
+		// have left one: written here with SQL.
+		await runInDurableObject(workspaceStub(space), (_object, state) => {
+			state.storage.sql.exec(
+				`INSERT INTO shared (principal, state, at, ask_id, owner, can_decide)
+				VALUES ('w', 0, ?, ?, 'ada', 0)`,
+				Date.now(),
+				sharedAsk,
+			);
+		});
+		const listed = await core().Asks_list(bo, { open: true });
+		if (listed.status !== 200) throw new Error(`Not listed: ${JSON.stringify(listed.body)}`);
+		expect(listed.body.items.filter((ask) => ask.owner === "ada")).toEqual([]);
+		const snapshot = await core().Snapshots_read(bo, {});
+		expect(snapshot.body.open.filter((ask) => ask.owner === "ada")).toEqual([]);
+		expect(await rowsOf(workspaceStub(space), "people")).toEqual([{ person: "bo" }]);
+		expect(await rowsOf(personStub(space, "ada"), "identity")).toEqual([]);
+	});
+
+	it("refuses an inbox socket on the workspace for someone whose removal has begun, though their ticket came before", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerIn(space, "ada");
+		await asked(ada, "Ada's: known to the registry?");
+		const issued = await core().EventTickets_issue(ada, { feed: "workspace" });
+		if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+		const [ref = "", secret = ""] = issued.body.ticket.split(".");
+		const workspace = spaceClient(() => workspaceStub(space) as unknown as StoreStub, {
+			revision: REVISION,
+			reader: { id: "anyone", groups: [] },
+			store: { space },
+		});
+		await Effect.runPromise(workspace.beginRemoval("ada"));
+		const response = await core().fetch(
+			new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
+				headers: { Upgrade: "websocket" },
+			}),
+		);
+		response.webSocket?.accept();
+		response.webSocket?.close(1000, "Done.");
+		expect(response.status).toBe(401);
+		expect(response.webSocket).toBeNull();
 	});
 });
 

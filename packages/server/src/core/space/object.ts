@@ -345,6 +345,15 @@ export abstract class Store<R = never> extends DurableObject {
 	}
 
 	/**
+	 * Whether an inbox socket must be refused its person, though their ticket was good: never in a
+	 * person's store, which a removal erases. The workspace's store refuses someone whose removal has
+	 * begun, whose ticket may have been issued before.
+	 */
+	protected refusesInbox(_person: string): Effect.Effect<boolean, never, StoreServices | R> {
+		return Effect.succeed(false);
+	}
+
+	/**
 	 * Who a call's reader is, as this store reads their asks: as the call says, in a person's store,
 	 * where the workspace's store says which groups a sharee is in. The workspace's store keeps its
 	 * groups, and finds the reader's itself.
@@ -583,6 +592,8 @@ export abstract class Store<R = never> extends DurableObject {
 		);
 		if (redeemed === undefined) return ticketRefused();
 		const regroups = this.#regroups.get(redeemed) ?? 0;
+		// Counted before it is asked: a removal that begins after this is a regroup, which closes it.
+		if (await this.#runtime.runPromise(this.refusesInbox(redeemed))) return ticketRefused();
 		const reader: Me = {
 			id: redeemed,
 			groups: await this.#runtime.runPromise(this.groupsOf(redeemed)),
@@ -1091,6 +1102,13 @@ export class Space extends Store<
 
 	protected override groupsOf(person: string): Effect.Effect<readonly string[], never, GroupStore> {
 		return groupsIn(person);
+	}
+
+	/** Someone whose removal has begun is refused, as their reconnect is at the gate. */
+	protected override refusesInbox(person: string): Effect.Effect<boolean, never, PeopleStore> {
+		return Effect.gen(function* () {
+			return yield* (yield* PeopleStore).removing(person);
+		});
 	}
 
 	/**

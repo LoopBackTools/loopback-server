@@ -221,7 +221,8 @@ export const dieAtCommit = (stub: DurableObjectStub<Rpc.DurableObjectBranded | u
 
 /**
  * Writes pointers into a workspace's store with raw SQL, as the relay would have: one for each ask,
- * held by `principal`, owned by `owner`, at when it opened, or closed once closed.
+ * held by `principal`, owned by `owner`, at when it opened, or closed once closed. The owner is in
+ * the registry, as anyone whose store relayed is: a page reaches no one else's store.
  */
 export const pointTo = async (
 	stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>,
@@ -235,6 +236,7 @@ export const pointTo = async (
 ): Promise<void> => {
 	await runInDurableObject(stub, (_object, state) => {
 		state.storage.transactionSync(() => {
+			state.storage.sql.exec("INSERT OR IGNORE INTO people (person) VALUES (?)", owner);
 			for (const ask of asks) {
 				state.storage.sql.exec(
 					`INSERT OR IGNORE INTO shared (principal, state, at, ask_id, owner, can_decide)

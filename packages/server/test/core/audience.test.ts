@@ -17,15 +17,29 @@ import {
 } from "cloudflare:test";
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { REVISION } from "@loopbacktools/contract/schema";
-import { Clock, Effect, Layer } from "effect";
+import { Cause, Clock, Effect, Exit, Layer } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { retryAfter } from "../../src/core/domain/batches.ts";
 import { SpaceErasing } from "../../src/core/domain/errors.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
+import { markShared } from "../../src/core/space/audience.ts";
+import { PeopleStore } from "../../src/core/space/groups-store.ts";
 import { RelayStore } from "../../src/core/space/outbox-store.ts";
-import { RELAY_ALONE_AFTER, RELAY_ASK_BYTES, relayJob } from "../../src/core/space/relay.ts";
+import {
+	RELAY_ALONE_AFTER,
+	RELAY_ASK_BYTES,
+	relayed,
+	relayJob,
+} from "../../src/core/space/relay.ts";
 import { spaceClient } from "../../src/core/space/rpc.ts";
-import { Host, type RelayedAsk, Workspace } from "../../src/core/space/services.ts";
+import {
+	Host,
+	type OwnerStore,
+	Owners,
+	type RelayedAsk,
+	Workspace,
+} from "../../src/core/space/services.ts";
+import { SharedMarkStore } from "../../src/core/space/shared-store.ts";
 import { AskStore, MarkStore } from "../../src/core/space/store.ts";
 import type { Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
@@ -1094,6 +1108,93 @@ describe("an ask's audience", () => {
 		expect((await pointers(space)).map((pointer) => pointer.askId).toSorted()).toEqual(
 			ids.toSorted(),
 		);
+	});
+
+	it("moves the pointers a relayed batch names together, or none of them", async () => {
+		const { space, ada } = await world();
+		const first = await asked(ada, "Moved with the rest?");
+		const second = await asked(ada, "Or not at all?");
+		holdTheRelay();
+		await share(ada, first, everyone());
+		await share(ada, second, everyone());
+		const sent = relayed(await read(ada, second, "ada"), []);
+		// The batch's second ask names another owner, which the workspace's store refuses as a defect
+		// after the first ask's pointers are set: they go with the refusal.
+		const exit = await Effect.runPromiseExit(
+			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [
+				relayed(await read(ada, first, "ada"), []),
+				{ ...sent, head: { ...sent.head, owner: "bo" } },
+			]),
+		);
+		expect(Exit.hasDies(exit)).toBe(true);
+		expect(await pointers(space)).toEqual([]);
+	});
+
+	it("marks nothing for a sharee, and tells them nothing, when the owner's removal begins while their store is read", async () => {
+		const { space, ada } = await world();
+		const id = await asked(ada, "Snoozed as she leaves?");
+		await share(ada, id, everyone());
+		await relayedFrom(ada);
+		const ask = await read(callerFor("bo", space), id, "ada");
+		const seen = await runInDurableObject(workspaceStub(space), async (_object, state) => {
+			const told: string[] = [];
+			const host = Host.of({
+				broadcast: () => Effect.void,
+				broadcastTo: () => Effect.void,
+				tell: (reader) => Effect.sync(() => told.push(reader)),
+				regrouped: () => Effect.void,
+				wake: () => Effect.void,
+				leave: () => Effect.void,
+				waiters: () => 0,
+				due: () => Effect.void,
+				arm: () => Effect.void,
+				leases: new Map(),
+				ref: state.id.toString(),
+				owner: () => undefined,
+				searched: false,
+			});
+			// Ada's store, read as bo, during whose read her removal begins (its mark written with SQL,
+			// as `beginRemoval`'s first write makes it).
+			const owners = Owners.of({
+				of: () =>
+					({
+						get: () =>
+							Effect.sync(() => {
+								state.storage.sql.exec(
+									"INSERT INTO removals (person, began_at) VALUES ('ada', ?)",
+									new Date().toISOString(),
+								);
+								return ask;
+							}),
+					}) as unknown as OwnerStore,
+			});
+			const services = Layer.mergeAll(
+				AskStore.layer,
+				MarkStore.layer,
+				PeopleStore.layer,
+				SharedMarkStore.layer,
+			).pipe(
+				Layer.provide(SqliteClient.layer({ storage: state.storage })),
+				Layer.merge(Layer.succeed(Host, host)),
+				Layer.merge(Layer.succeed(Owners, owners)),
+				Layer.merge(Layer.succeed(Reader, { id: "bo", groups: [] })),
+				Layer.merge(Layer.succeed(StoreOwner, { person: null })),
+			);
+			const exit = await Effect.runPromiseExit(
+				markShared("ada", id, { snooze: inAnHour() }).pipe(Effect.provide(services)),
+			);
+			const marks = state.storage.sql
+				.exec<{ person: string }>("SELECT person FROM shared_marks")
+				.toArray();
+			return {
+				refused: Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "marked",
+				marks,
+				told,
+			};
+		});
+		expect(seen.refused).toContain("AskNotFound");
+		expect(seen.marks).toEqual([]);
+		expect(seen.told).toEqual([]);
 	});
 
 	it("refuses pointers and a sharee's marks once the workspace's erasure has begun", async () => {

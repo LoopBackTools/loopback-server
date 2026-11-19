@@ -118,7 +118,10 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
  * each it was dropped from that it no longer reaches, as a share undone and done again before the
  * relay ran must keep its pointer. Only the person's own store relays their asks, as them. Refused
  * as `SpaceErasing` once the workspace's erasure has begun, or the person's removal, writing
- * nothing: a removed person's relay keeps its rows until their store is erased.
+ * nothing: a removed person's relay keeps its rows until their store is erased. The check and every
+ * pointer the batch moves are one transaction, which nothing else in the store interleaves with, so
+ * a removal that begins as a batch lands finds it all written or none of it; a batch that fails
+ * partway writes nothing.
  *
  * Then it tells the workspace sockets of the people each reaches (`tellSharees`): those who may see
  * it hear it changed, and those it was dropped from who no longer may see it hear it is gone.
@@ -136,47 +139,56 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 		);
 	}
 	const registry = yield* PeopleStore;
-	if ((yield* registry.erasing) || (yield* registry.removing(person))) {
-		return yield* new SpaceErasing();
-	}
 	const shared = yield* SharedStore;
-	// One read for every group the batch names: those removed since an ask was shared with them.
-	const gone = new Set(
-		(yield* (yield* GroupStore).unknown([
-			...new Set(asks.flatMap(({ head }) => head.audience.groups)),
-		])).map(groupPrincipal),
-	);
-	for (const relayed of asks) {
-		const { head, dropped } = relayed;
-		if (head.owner !== person) {
-			return yield* Effect.die(
-				new Error(`${JSON.stringify(person)} relayed an ask of ${JSON.stringify(head.owner)}'s.`),
+	const moved = yield* (yield* AskStore).transaction(
+		Effect.gen(function* () {
+			if ((yield* registry.erasing) || (yield* registry.removing(person))) {
+				return yield* new SpaceErasing();
+			}
+			// One read for every group the batch names: those removed since an ask was shared with them.
+			const gone = new Set(
+				(yield* (yield* GroupStore).unknown([
+					...new Set(asks.flatMap(({ head }) => head.audience.groups)),
+				])).map(groupPrincipal),
 			);
-		}
-		const createdAt = Date.parse(head.createdAt);
-		const closedAt = head.closedAt === null ? null : Date.parse(head.closedAt);
-		const own = personPrincipal(head.owner);
-		const reached = principalsOf({ owner: head.owner, audience: head.audience }).filter(
-			(principal) => principal !== own && !gone.has(principal),
-		);
-		for (const principal of reached) {
-			yield* shared.set({
-				principal,
-				askId: head.id,
-				owner: head.owner,
-				createdAt,
-				closedAt,
-				canDecide: head.audience.canDecide,
-			});
-		}
-		const lost = [...new Set(dropped)].filter(
-			(principal) => principal !== own && !reached.includes(principal),
-		);
-		for (const principal of lost) {
-			yield* shared.drop(principal, head.id, head.owner, createdAt, closedAt);
-		}
-		yield* tellSharees(relayed, reached, lost);
-	}
+			const told: { relayed: RelayedAsk; reached: string[]; lost: string[] }[] = [];
+			for (const relayed of asks) {
+				const { head, dropped } = relayed;
+				if (head.owner !== person) {
+					return yield* Effect.die(
+						new Error(
+							`${JSON.stringify(person)} relayed an ask of ${JSON.stringify(head.owner)}'s.`,
+						),
+					);
+				}
+				const createdAt = Date.parse(head.createdAt);
+				const closedAt = head.closedAt === null ? null : Date.parse(head.closedAt);
+				const own = personPrincipal(head.owner);
+				const reached = principalsOf({ owner: head.owner, audience: head.audience }).filter(
+					(principal) => principal !== own && !gone.has(principal),
+				);
+				for (const principal of reached) {
+					yield* shared.set({
+						principal,
+						askId: head.id,
+						owner: head.owner,
+						createdAt,
+						closedAt,
+						canDecide: head.audience.canDecide,
+					});
+				}
+				const lost = [...new Set(dropped)].filter(
+					(principal) => principal !== own && !reached.includes(principal),
+				);
+				for (const principal of lost) {
+					yield* shared.drop(principal, head.id, head.owner, createdAt, closedAt);
+				}
+				told.push({ relayed, reached, lost });
+			}
+			return told;
+		}),
+	);
+	for (const { relayed, reached, lost } of moved) yield* tellSharees(relayed, reached, lost);
 	return null;
 });
 
@@ -290,7 +302,10 @@ export const fileTheirs = Effect.fn("Space.fileTheirs")(function* (
  * owner as the reader first: one they may not see is no ask, a snooze needs it open and an archive
  * closed. Their workspace sockets hear it once their marks changed. It answers the ask as they read
  * it. Refused as `SpaceErasing` once the workspace's erasure has begun, or the reader's removal,
- * writing nothing. Safe to run twice, as a person's own marks are.
+ * writing nothing. The owner's store is read with this store open to other calls, so a removal,
+ * the owner's or the reader's, may begin meanwhile: both checks are made again in the transaction
+ * that writes the mark, and a removed owner's ask is no ask. Safe to run twice, as a person's own
+ * marks are.
  */
 export const markShared = Effect.fn("Space.markShared")(function* (
 	owner: string,
@@ -299,21 +314,24 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 ) {
 	const registry = yield* PeopleStore;
 	const reader = yield* Reader;
-	if ((yield* registry.erasing) || (yield* registry.removing(reader.id))) {
-		return yield* new SpaceErasing();
-	}
-	if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
+	// Whether the mark may be written: the workspace not being erased, the reader not being removed,
+	// and the owner someone whose store may be reached.
+	const allowed = Effect.gen(function* () {
+		if ((yield* registry.erasing) || (yield* registry.removing(reader.id))) {
+			return yield* new SpaceErasing();
+		}
+		if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
+	});
+	yield* allowed;
 	const marks = yield* SharedMarkStore;
 	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
 	const ref = { id: ask.id, owner: ask.owner ?? owner };
 	const at = yield* now;
-	let changed: boolean;
-	if (mark === "wake") changed = yield* marks.wake(reader.id, ref);
-	else if (mark === "unarchive") changed = yield* marks.unarchive(reader.id, ref);
-	else if (mark === "archive") {
-		if (ask.status !== "closed") return yield* new AskOpen({ askId: ask.id });
-		changed = yield* marks.archive(reader.id, ref, at);
-	} else {
+	if (mark === "archive" && ask.status !== "closed") {
+		return yield* new AskOpen({ askId: ask.id });
+	}
+	let snoozed = "";
+	if (typeof mark === "object") {
 		if (ask.status === "closed") {
 			return yield* new AskClosed({
 				askId: ask.id,
@@ -325,8 +343,17 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 		if (Number.isNaN(wakes) || wakes <= Date.parse(at)) {
 			return yield* new SnoozeInvalid({ reason: "Snooze it until a time in the future." });
 		}
-		changed = yield* marks.snooze(reader.id, ref, new Date(wakes).toISOString());
+		snoozed = new Date(wakes).toISOString();
 	}
+	const changed = yield* (yield* AskStore).transaction(
+		Effect.gen(function* () {
+			yield* allowed;
+			if (mark === "wake") return yield* marks.wake(reader.id, ref);
+			if (mark === "unarchive") return yield* marks.unarchive(reader.id, ref);
+			if (mark === "archive") return yield* marks.archive(reader.id, ref, at);
+			return yield* marks.snooze(reader.id, ref, snoozed);
+		}),
+	);
 	const shown = yield* theirMarks(ask, owner, reader.id);
 	if (changed) yield* (yield* Host).tell(reader.id, { type: "ask.updated", ask: shown });
 	return shown;
@@ -348,8 +375,10 @@ type Listed =
  * one a stale pointer names, which the owner no longer shows them or which has moved on from this
  * list, is left out, and the page keeps the merge's cursor, so it may come back short (RV-14). An
  * owner whose store fails as it is read has their asks left out the same way, the failure logged,
- * so one store never fails everyone's page, nor the inbox sockets it opens. Each shared ask carries
- * the reader's own marks, when the call names them.
+ * so one store never fails everyone's page, nor the inbox sockets it opens. So does an owner the
+ * registry doesn't hold, or whose removal has begun (`PeopleStore.has`): their store is never
+ * called, as calling it would make it learn its name and join the registry again. Each shared ask
+ * carries the reader's own marks, when the call names them.
  */
 export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 	list: List,
@@ -396,10 +425,17 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 		else ids.push(item.pointer.askId);
 	}
 	const owners = yield* Owners;
+	const registry = yield* PeopleStore;
+	// A pointer to the ask of someone no longer here, left by a batch that landed as they were
+	// removed, is left out unread.
+	const reachable: [string, string[]][] = [];
+	for (const [owner, ids] of byOwner) {
+		if (yield* registry.has(owner)) reachable.push([owner, ids]);
+	}
 	// An owner's store that fails leaves their asks out of the page, as a stale pointer's are: the
 	// rest of it, the reader's inbox among them, is never held up by one store.
 	const fetched = yield* Effect.forEach(
-		[...byOwner],
+		reachable,
 		([owner, ids]) =>
 			owners
 				.of(owner, me)
