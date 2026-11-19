@@ -491,12 +491,15 @@ describe("removing a person from a workspace", () => {
 		const issued = await core().EventTickets_issue(ada, { feed: "workspace" });
 		if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 		const [ref = "", secret = ""] = issued.body.ticket.split(".");
-		const workspace = spaceClient(() => workspaceStub(space) as unknown as StoreStub, {
-			revision: REVISION,
-			reader: { id: "anyone", groups: [] },
-			store: { space },
+		// Only the removal's mark, as `beginRemoval`'s first transaction writes it: a ticket redeemed
+		// before its second, which voids her tickets, is refused by the mark alone.
+		await runInDurableObject(workspaceStub(space), (_object, state) => {
+			state.storage.sql.exec(
+				"INSERT INTO removals (person, began_at) VALUES ('ada', ?)",
+				new Date().toISOString(),
+			);
 		});
-		await Effect.runPromise(workspace.beginRemoval("ada"));
+		expect(await rowsOf(workspaceStub(space), "event_tickets")).toHaveLength(1);
 		const response = await core().fetch(
 			new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
 				headers: { Upgrade: "websocket" },
@@ -549,31 +552,33 @@ describe("removing a person from a workspace", () => {
 			reader: { id: "anyone", groups: [] },
 			store: { space: "default" },
 		});
-		await Effect.runPromise(workspace.beginRemoval("ada"));
+		try {
+			await Effect.runPromise(workspace.beginRemoval("ada"));
 
-		const fromCore = await core().EventTickets_issue(ada, { feed: "workspace" });
-		expect(fromCore).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
-		// The browser's pass, fetched to be spent later, and the socket that is issued one and spends
-		// it at once.
-		const fetched = await api("/events/tickets?feed=workspace", {
-			method: "POST",
-			token: TOKENS.ada.inbox,
-		});
-		expect(fetched.status).toBe(401);
-		const socket = await api("/events?feed=workspace", {
-			headers: { Upgrade: "websocket" },
-			token: TOKENS.ada.inbox,
-		});
-		socket.webSocket?.accept();
-		socket.webSocket?.close(1000, "Done.");
-		expect(socket.status).toBe(401);
-		const hers = (await rowsOf(workspaceStub("default"), "event_tickets")).filter(
-			(row) => row.actor_id === "ada",
-		);
-		expect(hers).toEqual([]);
-
-		// Her removal finished, so the workspace is as it was for the tests after this one.
-		await core().removePerson("default", "ada");
+			const fromCore = await core().EventTickets_issue(ada, { feed: "workspace" });
+			expect(fromCore).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
+			// The browser's pass, fetched to be spent later, and the socket that is issued one and
+			// spends it at once.
+			const fetched = await api("/events/tickets?feed=workspace", {
+				method: "POST",
+				token: TOKENS.ada.inbox,
+			});
+			expect(fetched.status).toBe(401);
+			const socket = await api("/events?feed=workspace", {
+				headers: { Upgrade: "websocket" },
+				token: TOKENS.ada.inbox,
+			});
+			socket.webSocket?.accept();
+			socket.webSocket?.close(1000, "Done.");
+			expect(socket.status).toBe(401);
+			const hers = (await rowsOf(workspaceStub("default"), "event_tickets")).filter(
+				(row) => row.actor_id === "ada",
+			);
+			expect(hers).toEqual([]);
+		} finally {
+			// Her removal finished whatever happened, so the workspace is as it was for the tests after.
+			await core().removePerson("default", "ada");
+		}
 	});
 });
 
