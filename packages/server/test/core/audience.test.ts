@@ -351,6 +351,66 @@ describe("an ask's audience", () => {
 		expect({ people: await registry(), stores: await stores() }).toEqual(before);
 	});
 
+	it("lets the people a hook's ask is shared with see it and ask back, and never decide it", async () => {
+		const { ada, bo, g1 } = await world();
+		const prompt = await core().askPermission(
+			ada,
+			{ tool: "Bash", input: '{"command":"rm -rf build"}', session: "s", cwd: "/p/audience" },
+			undefined,
+			waiting(200),
+			undefined,
+		);
+		const plan = await core().reviewPlan(
+			ada,
+			{ plan: "# Plan: tidy\n\n1. Remove build.", planFile: "/p/plan.md", session: "s", cwd: "/p" },
+			undefined,
+			waiting(200),
+			undefined,
+		);
+		if (prompt.outcome !== "waiting" || plan.outcome !== "waiting") throw new Error("setup");
+		for (const id of [prompt.askId, plan.askId]) {
+			// Shared so others may decide: refused, and nothing changes.
+			for (const audience of [everyone(true), withGroups([g1], true)]) {
+				expect(await core().Asks_setAudience(ada, { id, owner: "ada", ...audience })).toMatchObject(
+					{ status: 422, body: { code: "audience.hook_undecidable" } },
+				);
+			}
+			expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
+			// Shared for them to see and ask back: taken.
+			await share(ada, id, withGroups([g1]));
+		}
+		await relayedFrom(ada);
+		// Bo sees the prompt, and asks back, but his Allow is refused.
+		expect((await read(bo, prompt.askId, "ada")).id).toBe(prompt.askId);
+		const allow: Reply = {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		};
+		expect(
+			await core().Asks_reply(bo, { id: prompt.askId, owner: "ada", reply: allow }),
+		).toMatchObject({
+			status: 403,
+			body: { code: "ask.denied" },
+		});
+		expect(
+			await core().Asks_reply(bo, {
+				id: plan.askId,
+				owner: "ada",
+				reply: { outcome: "approved", version: 1 },
+			}),
+		).toMatchObject({ status: 403, body: { code: "ask.denied" } });
+		expect(
+			(
+				await core().Asks_reply(bo, {
+					id: prompt.askId,
+					owner: "ada",
+					reply: followUp("Why build?"),
+				})
+			).status,
+		).toBe(200);
+	});
+
 	it("turns away anyone else who tries to share it", async () => {
 		const { ada, bo } = await world();
 		const id = await asked(ada, "Mine to share?");

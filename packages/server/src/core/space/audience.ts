@@ -19,6 +19,7 @@ import {
 	AskClosed,
 	AskNotFound,
 	AskOpen,
+	HookUndecidable,
 	SnoozeInvalid,
 	SpaceErasing,
 	UploadNotFound,
@@ -53,7 +54,9 @@ import { AskStore } from "./store.ts";
  * alarm that sends the relay and hands the changes over. Then it tells the person's own inboxes,
  * and answers it as they read it. Only the store's person shares
  * (`ownerOnly`), so it is never anyone else's ask; `by` is them, and must be the call's reader. The
- * groups are the core's to check before it calls.
+ * groups are the core's to check before it calls. An ask a hook opened, a permission prompt or a
+ * plan's review, is never shared for others to decide: an audience with `canDecide` on one fails
+ * `HookUndecidable`, writing nothing, as only the person decides what their Claude Code does.
  */
 export const setAudience = Effect.fn("Space.setAudience")(function* (
 	askId: string,
@@ -72,6 +75,9 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 	const { record } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
+			if (found.hook !== null && kept.canDecide) {
+				return yield* new HookUndecidable({ askId: found.id });
+			}
 			const reaches = principalsOf({ owner: person, audience: kept });
 			const reached = new Set(reaches);
 			const before = principalsOf({ owner: person, audience: found.audience });

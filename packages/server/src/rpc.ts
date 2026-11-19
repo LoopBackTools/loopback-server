@@ -198,9 +198,10 @@ export interface InboxOperations {
 	 * Sets who one of the caller's own asks is shared with beyond them, its audience's fields beside
 	 * its id and owner, as the route has them; each group is kept once, in order. Refused with 404
 	 * for an ask that isn't the caller's own, an `owner` other than the caller among them, and with
-	 * 422 `audience.unknown_group` for a group the workspace doesn't have, or
-	 * `audience.too_many_groups` past a hundred. That the caller is the person, and not one of their
-	 * agents, is the edge's to check.
+	 * 422 `audience.unknown_group` for a group the workspace doesn't have,
+	 * `audience.too_many_groups` past a hundred, or `audience.hook_undecidable` for `canDecide` on
+	 * an ask a hook opened. That the caller is the person, and not one of their agents, is the
+	 * edge's to check.
 	 */
 	Asks_setAudience(
 		caller: Caller,

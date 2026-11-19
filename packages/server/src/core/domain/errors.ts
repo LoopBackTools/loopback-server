@@ -83,6 +83,15 @@ export class TooManyGroups extends Schema.TaggedError<TooManyGroups>()("TooManyG
 }) {}
 
 /**
+ * An audience that would let others decide an ask a hook opened, a permission prompt or a plan's
+ * review: only the person decides what their own Claude Code runs and how it works next, so it is
+ * set nowhere. Sharing one for others to see and ask back is allowed.
+ */
+export class HookUndecidable extends Schema.TaggedError<HookUndecidable>()("HookUndecidable", {
+	askId: Schema.String,
+}) {}
+
+/**
  * A call that may only continue (`OpenMode` `"continue"`) would have opened a new ask, so it opened
  * nothing and wrote nothing.
  */

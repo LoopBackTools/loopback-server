@@ -191,6 +191,10 @@ The three packages share one version.
   `reply.not_a_person`, "Only the person can share an ask: this credential is an agent's.", before
   the core hears of it. The asker's own inboxes hear the ask with its new audience. Setting it
   changes no `updatedAt`.
+- An ask a hook opened, a permission prompt or a plan's review, is never shared for others to
+  decide: `canDecide` on one is refused with 422 `audience.hook_undecidable`, writing nothing, so no
+  colleague can allow a tool call on the person's machine or approve their plan. It may be shared
+  for others to see and ask back.
 - The people it reaches find it. The workspace's store keeps a pointer for each principal a shared
   ask reaches (migration `0019_shared`: `shared`, keyed by principal, place, id and owner), and
   each person's store relays its shared asks there: a `relay` row in the transaction of each change

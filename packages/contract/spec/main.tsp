@@ -1739,9 +1739,11 @@ interface Asks {
 	 * for an ask that isn't the caller's own, another `owner` among them; with 400
 	 * `request.invalid` for more than a hundred groups, as `Audience` allows no more (a core called
 	 * directly refuses them with 422 `audience.too_many_groups`); with 422 `audience.unknown_group`
-	 * for a group the workspace doesn't have, which the message names; and with 403
-	 * `reply.not_a_person` for an agent's credential: only the person shares, so an agent can't
-	 * change who sees its ask.
+	 * for a group the workspace doesn't have, which the message names; with 422
+	 * `audience.hook_undecidable` for `canDecide` on an ask a hook opened, a permission prompt or a
+	 * plan's review, which only the person decides, though it may be shared for others to see and
+	 * ask back; and with 403 `reply.not_a_person` for an agent's credential: only the person shares,
+	 * so an agent can't change who sees its ask.
 	 */
 	@added(Revisions.r4)
 	@route("/{id}/audience")

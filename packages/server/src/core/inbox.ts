@@ -385,8 +385,10 @@ const MAX_AUDIENCE_GROUPS = 100;
  * store is reached, so an ask of someone else's that shares its id with one of the caller's never
  * shares theirs. The groups are checked next: more than the contract allows is refused with 422
  * `audience.too_many_groups`, and one the workspace doesn't have with 422
- * `audience.unknown_group`, naming it. That the caller is the person, and not one of their agents,
- * is the edge's to check.
+ * `audience.unknown_group`, naming it. An ask a hook opened, a permission prompt or a plan's
+ * review, is never shared for others to decide: `canDecide` on one is refused with 422
+ * `audience.hook_undecidable`. That the caller is the person, and not one of their agents, is the
+ * edge's to check.
  */
 export const setAudience = (caller: Caller, id: string, owner: string, audience: Audience) =>
 	Effect.gen(function* () {
@@ -408,7 +410,19 @@ export const setAudience = (caller: Caller, id: string, owner: string, audience:
 			);
 		}
 		return answer(200, yield* own.setAudience(id, audience, caller.actor));
-	}).pipe(Effect.catchTag("AskNotFound", () => notFound(`No ask ${id}.`)));
+	}).pipe(
+		Effect.catchTags({
+			AskNotFound: () => notFound(`No ask ${id}.`),
+			HookUndecidable: () =>
+				Effect.succeed(
+					refusal(
+						422,
+						"audience.hook_undecidable",
+						"Only you can decide a permission prompt or a plan: share it for others to see and ask back, without canDecide.",
+					),
+				),
+		}),
+	);
 
 /** The workspace's store, read by the caller. */
 const workspaceOf = (caller: Caller) =>

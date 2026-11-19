@@ -191,7 +191,10 @@ other owner is no ask, and reaches no store. The core checks the groups with the
 (`unknownGroups`, 422 `audience.unknown_group`), then sets it in the asker's store (`setAudience`,
 `space/audience.ts`), which keeps each group once, in order, and tells the asker's own inboxes. Who
 may do what with it is `permissionsOf`, in the contract, and the asker's store is the truth: every
-read of it there, by anyone, is held to it.
+read of it there, by anyone, is held to it. An ask a hook opened, a permission prompt or a plan's
+review, may be shared for others to see and ask back, but never for them to decide: `canDecide` on
+one is refused with 422 `audience.hook_undecidable`, as only the person allows what their own Claude
+Code runs, or approves how it works next.
 
 - **Pointers.** The workspace's store lists a shared ask from `shared`: one pointer for each
   principal it reaches (`w`, `g:<group>`; never `u:<owner>`, whose own feed has it), keyed
