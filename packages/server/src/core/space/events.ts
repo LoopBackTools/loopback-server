@@ -8,10 +8,11 @@ import { Host } from "./services.ts";
 /**
  * A person's store's outbox to its host's ask-events port. Each change to an ask is written to it in
  * the change's own transaction (`recordChanges`), so a change is never lost and never handed over
- * without having happened; once it commits, the outbox job is due (`outboxDue`), and hands the
- * outbox to the port a batch at a time, in the order the changes were made, deleting each batch
- * once the port takes it. A store whose host gives no port, as self-host, and the workspace's
- * store, whose asks are no one's, write nothing. See docs/architecture.md, "The ask-events port".
+ * without having happened; the same transaction, as its last write, makes the outbox job due
+ * (`outboxDue`), so the alarm commits with the rows; and the job hands the outbox to the port a
+ * batch at a time, in the order the changes were made, deleting each batch once the port takes it.
+ * A store whose host gives no port, as self-host, and the workspace's store, whose asks are no
+ * one's, write nothing. See docs/architecture.md, "The ask-events port".
  */
 
 /** How many changes one batch to the port holds at most: one outbox row each. */
@@ -55,14 +56,16 @@ export const recordChanges = (
 	});
 
 /**
- * Once a change that recorded changes (`recordChanges`) has committed: the outbox job is due now. A
- * port that refused the last batch is tried again at its back-off's time, which the new change
- * waits for too, rather than each change trying it again at once.
+ * Inside a change's transaction that recorded changes (`recordChanges`), as its last write: the
+ * outbox job is due now, and the store's alarm is set for it in the same transaction (`Host.arm`),
+ * so a store reset as the change commits still hands the changes over. A port that refused the last
+ * batch is tried again at its back-off's time, which the new change waits for too, rather than each
+ * change trying it again at once: the alarm already set for that time commits as it is.
  */
 export const outboxDue: Effect.Effect<void, never, Host> = Effect.gen(function* () {
 	const host = yield* Host;
 	if (!(yield* handsOver) || failures.has(host)) return;
-	yield* host.due("outbox", yield* Clock.currentTimeMillis);
+	yield* host.arm("outbox", yield* Clock.currentTimeMillis);
 });
 
 /**

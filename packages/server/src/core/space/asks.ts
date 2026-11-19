@@ -196,7 +196,8 @@ export const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string
  * Keeps a new ask, which `draft` builds around the id the store draws, with the uploads it shows,
  * which a read of their files is tied to, its row of the search index, in a store that keeps one
  * (`Host.searched`), so it is found by what it shows from the moment it opens, and its `opened`
- * change for the host's ask-events port (`recordChanges`), together; then tells every inbox. A
+ * change for the host's ask-events port (`recordChanges`) with the alarm that hands it over
+ * (`outboxDue`), together; then tells every inbox. A
  * hook's ask is closed an hour after it opened with nothing waiting on it, so the hooks job is set
  * to run when the next one comes due.
  *
@@ -229,11 +230,11 @@ export const keepNew = Effect.fnUntraced(function* (
 					ask: yield* shownNow(kept),
 				},
 			]);
+			yield* outboxDue;
 			return { record: kept, opened: true };
 		}),
 	);
 	if (!opened) return yield* rejoin(record, yield* now);
-	yield* outboxDue;
 	if (record.hook !== null) yield* dueHooks;
 	const ask = yield* view(record);
 	yield* announce("ask.opened", ask);

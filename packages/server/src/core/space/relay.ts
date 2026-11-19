@@ -13,9 +13,9 @@ import type { AskStore, MarkStore } from "./store.ts";
  * A person's store's relay of its shared asks to its workspace's store, which keeps the pointers
  * the people they are shared with find them by. A change to an ask the store's person shares, or
  * whose audience no longer reaches someone, queues the ask in the change's own transaction
- * (`relayChange`); once it commits, the relay job is due (`relayDue`), and sends each queued ask as
- * it then stands, a batch at a time, until none is left. It runs wherever the core does,
- * self-hosted too: it is not the ask-events port.
+ * (`relayChange`), whose last write makes the relay job due (`relayDue`), so the alarm commits with
+ * the row; and the job sends each queued ask as it then stands, a batch at a time, until none is
+ * left. It runs wherever the core does, self-hosted too: it is not the ask-events port.
  */
 
 /** How many asks one batch to the workspace's store holds at most. */
@@ -60,12 +60,13 @@ export const relayChange = (
 	});
 
 /**
- * Once a change that queued an ask (`relayChange`) has committed: the relay job is due now. A
- * change that queued nothing calls none of this, and leaves the job's time, a back-off among them,
- * as it was.
+ * Inside a change's transaction that queued an ask (`relayChange`), as its last write: the relay job
+ * is due now, and the store's alarm is set for it in the same transaction (`Host.arm`), so a store
+ * reset as the change commits still sends it. A change that queued nothing calls none of this, and
+ * leaves the job's time, a back-off among them, as it was.
  */
 export const relayDue: Effect.Effect<void, never, Host> = Effect.gen(function* () {
-	yield* (yield* Host).due("relay", yield* Clock.currentTimeMillis);
+	yield* (yield* Host).arm("relay", yield* Clock.currentTimeMillis);
 });
 
 /** The ask as the relay sends it: whole, or by its head alone past `RELAY_ASK_BYTES`. */

@@ -292,6 +292,11 @@ The three packages share one version.
   (`since`), and each revision's schemas import only the unknown members their unions end in.
 - The relay and the outbox share one back-off (`retryAfter`) and one measure of a batch's bytes
   (`bytesOf`), in `domain/batches.ts`.
+- A change sets the store's alarm for its outbox rows and its relay row in its own transaction, as
+  its last write (`Host.arm`), where it was set once the change had committed: the alarm is a row
+  of the store's SQLite database, so it commits with the rows it is for. A store reset by a deploy
+  as a change commits wakes and hands the change over, where the rows used to wait for whatever
+  next set its alarm. A change still sets the alarm at most once, and only ever sooner.
 
 ### Contract revision 3
 

@@ -168,7 +168,7 @@ const asRead =
  * A move on an ask, by the agent through `update_ask`, or by the hook that opened it. It is made
  * only if `unmoved` passes the open ask as the move finds it, and otherwise fails as that does,
  * having written nothing. A new version records the uploads it shows, as a new ask does. A move on
- * a shared ask queues its relay in the same transaction, and the relay is due once it commits. So
+ * a shared ask queues its relay in the same transaction, which sets the alarm that sends it. So
  * are its changes for the host's ask-events port, made by whose agent raised the ask: `answered`,
  * with the move, and `revised`, with the ask as it now shows, when it made a new version. A retry,
  * which writes nothing, records nothing.
@@ -182,7 +182,7 @@ const moveOn = Effect.fnUntraced(function* <E>(
 	const uploads = yield* UploadStore;
 	const host = yield* Host;
 	const at = yield* now;
-	const { record, turn, handsBack, made, queued } = yield* store.transaction(
+	const { record, turn, handsBack, made } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(input.askId);
 			const hooked = by === "agent" ? hookFieldsProblem(found.hook, input) : undefined;
@@ -192,7 +192,7 @@ const moveOn = Effect.fnUntraced(function* <E>(
 			// so a plan changed back to an earlier round's text is the next round, not that one again.
 			const repeated = by === "agent" ? yield* repeats(found, thread, input) : undefined;
 			if (repeated !== undefined) {
-				return { record: found, ...repeated, made: false, queued: false };
+				return { record: found, ...repeated, made: false };
 			}
 			if (found.status === "closed") {
 				return yield* askClosed(
@@ -271,17 +271,11 @@ const moveOn = Effect.fnUntraced(function* <E>(
 					? [{ ...change, type: "revised" as const, ask: yield* shownNow(updated) }]
 					: []),
 			]);
-			return {
-				record: updated,
-				turn: kept?.seq ?? 0,
-				handsBack: theirsNext,
-				made: true,
-				queued: yield* relayChange(updated),
-			};
+			if (yield* relayChange(updated)) yield* relayDue;
+			yield* outboxDue;
+			return { record: updated, turn: kept?.seq ?? 0, handsBack: theirsNext, made: true };
 		}),
 	);
-	if (queued) yield* relayDue;
-	if (made) yield* outboxDue;
 	const ask = yield* view(record);
 	if (made) yield* announce("ask.updated", ask);
 	const move: Move = { ask, turn, handsBack, hook: record.hook };
@@ -340,22 +334,22 @@ export const hookRound = Effect.fn("Space.hookRound")(function* (
  * agent waiting on one of its turns that the person hasn't replied to is woken, and told the agent
  * closed it. Closing it again with the same reason is a retry, and answers the ask as it was
  * closed; any other move on a closed ask is refused. The hooks job's expiry closes through it too.
- * A close of a shared ask queues its relay in the same transaction, and the relay is due once it
- * commits. So is its `closed` change for the host's ask-events port, with the reason, made by whose
+ * A close of a shared ask queues its relay in the same transaction, which sets the alarm that sends
+ * it. So is its `closed` change for the host's ask-events port, with the reason, made by whose
  * agent raised the ask; a retried close records nothing.
  */
 export const close = Effect.fn("Space.close")(function* (askId: string, reason: string) {
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
-	const { record, made, queued } = yield* store.transaction(
+	const { record, made } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 			if (found.status === "closed") {
 				const thread = (yield* store.thread(found.id)).map((row) => row.entry);
 				const last = thread.at(-1);
 				if (last?.author === "agent" && last.closed === reason) {
-					return { record: found, made: false, queued: false };
+					return { record: found, made: false };
 				}
 				return yield* askClosed(found, thread);
 			}
@@ -368,11 +362,11 @@ export const close = Effect.fn("Space.close")(function* (askId: string, reason: 
 			yield* recordChanges([
 				{ type: "closed", at, askId: found.id, actor: raiserOf(found, host), reason },
 			]);
-			return { record: closed, made: true, queued: yield* relayChange(closed) };
+			if (yield* relayChange(closed)) yield* relayDue;
+			yield* outboxDue;
+			return { record: closed, made: true };
 		}),
 	);
-	if (queued) yield* relayDue;
-	if (made) yield* outboxDue;
 	if (made) yield* host.wake(askId);
 	const ask = yield* view(record);
 	if (made) yield* announce("ask.updated", ask);

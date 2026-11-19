@@ -190,11 +190,13 @@ read of it there, by anyone, is held to it.
   (`update`, a plan's next round) and a close (`close_ask`, and the hooks job's expiry); and after a
   change in whether an agent waits on it, which no transaction writes (RV-8). One row per ask: each
   change raises its version and merges the principals it dropped. A change to an ask shared with no
-  one reads and writes nothing of it. Once a change that queued an ask commits, the relay job
-  (`relayJob`, `space/relay.ts`) is due: it reads up to fifty rows in ask-id order, reads each ask
-  as it then stands, and sends the head of them that fits a batch (`firstBatch`: the first always,
-  then up to fifty asks and 1 MiB of JSON) to the workspace's store (`applyShares`). An ask past 1
-  MiB, its thread holding every version it replaced, goes by its head alone (`ask: null`): its
+  one reads and writes nothing of it. The change's last write makes the relay job (`relayJob`,
+  `space/relay.ts`) due, setting the store's alarm in the same transaction, so the row and its alarm
+  commit together (a waiting flag's row is written with its alarm in a transaction of their own).
+  The job reads up to fifty rows in ask-id order, reads each ask as it then stands, and sends the
+  head of them that fits a batch (`firstBatch`: the first always, then up to fifty asks and 1 MiB of
+  JSON) to the workspace's store (`applyShares`). An ask past 1 MiB, its thread holding every
+  version it replaced, goes by its head alone (`ask: null`): its
   pointers move, and its people see it on their next page. Each row is deleted only at the version
   sent. An ask it can't read, its row or its thread, is dropped from the queue and logged, so it
   never holds up the asks behind it. A batch not taken stays, and is sent again 10 s on, doubling to
@@ -463,16 +465,17 @@ audience set as it was records nothing.
 **The outbox.** A person's store writes each change to its `outbox` table (`0020_outbox`, one row
 each, by `seq`) in the transaction of the change it describes (`recordChanges`,
 `src/core/space/events.ts`), so a change is never lost and never handed over without having
-happened: a move refused, or one that writes nothing, records nothing. Once the change commits the
-outbox job is due (`outboxJob`, on the store's one alarm). It reads the oldest changes, no more than
-one batch can take, and hands the head of them that fits a batch (`firstBatch`: the first always,
-then up to 100 changes and 1 MiB of JSON) to the port, in `seq` order, deleting them once the port
-takes them, and runs again at once while any are left. A batch the port refuses
-(`AskEventsUnavailable`) is logged and kept, and handed over again 10 s on, doubling to five
-minutes; a change made meanwhile waits for that retry. A store that restarts asks the outbox
-whether it holds any change (`next`) the first time something sets one of its jobs' times, and runs
-the job whenever its alarm next fires: rows a crash left after their change committed and before the
-alarm was set go out then, and wait while nothing in that store does either.
+happened: a move refused, or one that writes nothing, records nothing. The same transaction's last
+write makes the outbox job due (`outboxJob`, on the store's one alarm): it sets the store's alarm
+for now unless it is set sooner (`Host.arm`), and a Durable Object's alarm is a row of its own
+SQLite database, so the alarm commits with the change or neither does. The job reads the oldest
+changes, no more than one batch can take, and hands the head of them that fits a batch
+(`firstBatch`: the first always, then up to 100 changes and 1 MiB of JSON) to the port, in `seq`
+order, deleting them once the port takes them, and runs again at once while any are left. A batch
+the port refuses (`AskEventsUnavailable`) is logged and kept, and handed over again 10 s on,
+doubling to five minutes; a change made meanwhile waits for that retry, the alarm already set for
+it. No crash leaves a change without the alarm that hands it over: a store reset as a change
+commits wakes for it.
 
 **The port's contract (RV-24).** `publish` takes any batch the core hands it, all or none, at least
 once: a batch handed over again after a failure or a crash carries the same change ids. A change

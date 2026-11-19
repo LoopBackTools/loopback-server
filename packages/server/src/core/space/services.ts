@@ -69,6 +69,12 @@ export class Host extends Context.Service<
 		 */
 		readonly due: (job: string, at: number | null) => Effect.Effect<void>;
 		/**
+		 * Inside a change's transaction, as its last write: the job `job` must run by `at`. The alarm
+		 * is moved no later than `at` in the same transaction, so it commits with the rows the job is
+		 * for, or neither does (`Alarm.arm`).
+		 */
+		readonly arm: (job: string, at: number) => Effect.Effect<void>;
+		/**
 		 * Until when, in ms since the epoch, each ask's task is followed by a poll the store has heard
 		 * since it started. A follow's end is kept here and written to storage only now and then, so it
 		 * survives the store hibernating without a write for every poll. Empty after a restart.

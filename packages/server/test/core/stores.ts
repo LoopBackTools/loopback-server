@@ -158,6 +158,52 @@ export const drain = async (
 };
 
 /**
+ * Has the store die as its next storage transaction commits, as an object reset by a deploy at that
+ * moment would: from then on, every read, write and delete of its alarm throws, so nothing the store
+ * does after the commit reaches its alarm. Answers what puts its storage back, which a test calls
+ * before it restarts the store.
+ */
+export const dieAtCommit = (stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>) =>
+	runInDurableObject(stub, (_object, state) => {
+		const storage = state.storage;
+		const real = storage.transaction.bind(storage);
+		let dead = false;
+		const gone = () => {
+			if (dead) throw new Error("The store died as its change committed.");
+		};
+		const alarm = {
+			getAlarm: storage.getAlarm.bind(storage),
+			setAlarm: storage.setAlarm.bind(storage),
+			deleteAlarm: storage.deleteAlarm.bind(storage),
+		};
+		Object.assign(storage, {
+			transaction: async (...args: Parameters<typeof real>) => {
+				const done = await real(...args);
+				dead = true;
+				return done;
+			},
+			getAlarm: (...args: Parameters<typeof alarm.getAlarm>) => {
+				gone();
+				return alarm.getAlarm(...args);
+			},
+			setAlarm: (...args: Parameters<typeof alarm.setAlarm>) => {
+				gone();
+				return alarm.setAlarm(...args);
+			},
+			deleteAlarm: (...args: Parameters<typeof alarm.deleteAlarm>) => {
+				gone();
+				return alarm.deleteAlarm(...args);
+			},
+		});
+		return () =>
+			runInDurableObject(stub, (_object, restored) => {
+				for (const method of ["transaction", "getAlarm", "setAlarm", "deleteAlarm"]) {
+					Reflect.deleteProperty(restored.storage, method);
+				}
+			});
+	});
+
+/**
  * Writes pointers into a workspace's store with raw SQL, as the relay would have: one for each ask,
  * held by `principal`, owned by `owner`, at when it opened, or closed once closed.
  */

@@ -63,6 +63,23 @@ export class Alarm<R> {
 	}
 
 	/**
+	 * Inside a change's storage transaction, as its last write: the job `job` must run by `at`. The
+	 * storage alarm is moved to `at` when it is set later or not at all, and that write joins the
+	 * transaction, so the alarm commits with the rows it is for or neither does: a store reset as the
+	 * change commits finds both, and no crash leaves the rows waiting for an alarm. It only ever moves
+	 * the alarm earlier, which keeps every other job's time, as a job the alarm doesn't know the time
+	 * of runs whenever it fires; and it asks no job its `next`, which would wait on the store the
+	 * transaction holds. Arming a job already due by then sets nothing.
+	 */
+	async arm(job: string, at: number): Promise<void> {
+		this.#times.set(job, at);
+		if (this.#set === undefined) this.#set = await this.#storage.getAlarm();
+		if (this.#set !== null && this.#set <= at) return;
+		await this.#storage.setAlarm(at);
+		this.#set = at;
+	}
+
+	/**
 	 * Learns the time of every job that can say it (`next`) and has not said one since the object
 	 * started. A job that dies saying it stays unknown.
 	 */

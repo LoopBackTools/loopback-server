@@ -179,12 +179,17 @@ const views = Effect.fnUntraced(function* (records: readonly AskRecord[], reader
  * Every inbox hears the ask as it now stands, since an agent started or stopped following it, and
  * so do the people it is shared with, by the relay. Whether an agent waits on it is a hint, written
  * in no transaction, so its relay is queued after the change it tells of: after a crash between the
- * two it is stale until the ask's next change (RV-8).
+ * two it is stale until the ask's next change (RV-8). The relay's row and its alarm are written in
+ * one transaction of their own, so neither is left without the other.
  */
 const announceFollowing = (askId: string) =>
 	Effect.gen(function* () {
 		const record = yield* findAsk(askId);
-		if (yield* relayChange(record)) yield* relayDue;
+		yield* (yield* AskStore).transaction(
+			Effect.gen(function* () {
+				if (yield* relayChange(record)) yield* relayDue;
+			}),
+		);
 		yield* announce("ask.updated", yield* view(record));
 	}).pipe(Effect.ignoreCause({ log: true }));
 
@@ -594,7 +599,7 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
  * Records a person's reply, wakes the agent waiting for it, and tells every inbox. A reply that
  * closes the ask writes its row of the search index, with every turn of its thread, in a store that
  * keeps one (`Host.searched`): an open ask's turns are found from its close on. A reply to a shared
- * ask queues its relay in the same transaction, and the relay is due once it commits. So are its
+ * ask queues its relay in the same transaction, which sets the alarm that sends it. So are its
  * changes for the host's ask-events port: `asked_back` for a question back, `replied` for any other
  * reply, then `closed` when it closes the ask, each made by `by`.
  *
@@ -610,7 +615,7 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
-	const { record, status, queued } = yield* store.transaction(
+	const { record, status } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 			if (!allows(yield* permissionsFor(found), answer)) {
@@ -627,11 +632,11 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 				{ ...change, type: answer.outcome === "follow_up" ? "asked_back" : "replied", entry },
 				...(next === "closed" ? [{ ...change, type: "closed" as const }] : []),
 			]);
-			return { record: found, status: next, queued: yield* relayChange(found) };
+			if (yield* relayChange(found)) yield* relayDue;
+			yield* outboxDue;
+			return { record: found, status: next };
 		}),
 	);
-	if (queued) yield* relayDue;
-	yield* outboxDue;
 	yield* host.wake(askId);
 	const ask = yield* view({
 		...record,

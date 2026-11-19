@@ -1,9 +1,13 @@
 import type { QuestionInput } from "@loopbacktools/contract";
 import { describe, expect, it, vi } from "@effect/vitest";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
-import { personClientFor, personStub } from "./stores.ts";
+import { personClient, personName } from "../../src/core/space/rpc.ts";
+import { dieAtCommit, drain, personClientFor, personStub, workspaceStub } from "./stores.ts";
+import type { RecordingPerson } from "./worker.ts";
 
 const OWNER = { id: "owner" };
 
@@ -22,6 +26,28 @@ const fresh = () => {
 	const name = crypto.randomUUID();
 	return { stub: personStub(name, OWNER.id), space: personClientFor(name, OWNER.id) };
 };
+
+const DAY = 24 * 60 * 60_000;
+
+/**
+ * Holds the stores' clock a day ahead, so what a change makes due now is set a day out in real
+ * time, and runs only when a test runs the store's alarm.
+ */
+const holdTheClock = () => {
+	const now = Date.now();
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(now + DAY);
+};
+
+/** The owner's answer to the colour question: Red. */
+const red = {
+	outcome: "answered" as const,
+	version: 1,
+	answers: [{ question: "1", selected: ["Red"] }],
+};
+
+/** The owner, replying from their inbox. */
+const IN_PERSON = { id: OWNER.id, name: "Owner" };
 
 const alarmOf = (stub: DurableObjectStub) =>
 	runInDurableObject(stub, (_object, state) => state.storage.getAlarm());
@@ -114,6 +140,81 @@ describe("a store's alarm", () => {
 			expect(await runDurableObjectAlarm(stub)).toBe(true);
 			expect(await followedUntil(stub, ask.id)).toBeNull();
 			expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("sets the outbox's alarm with the change, so a store that dies as it commits hands it over", async () => {
+		holdTheClock();
+		try {
+			const space = crypto.randomUUID();
+			const stub = exports.RecordingPerson.getByName(personName(space, OWNER.id));
+			await runInDurableObject(stub, (object: RecordingPerson) => {
+				object.recording.accepting = true;
+			});
+			const store = personClient(() => stub, {
+				revision: REVISION,
+				reader: { id: OWNER.id, groups: [] },
+				store: { space, person: OWNER.id },
+			});
+			const ask = await Effect.runPromise(
+				store.open({ actor: OWNER, kind: "question", input: colour }),
+			);
+			await drain(stub, "outbox");
+			expect(await alarmOf(stub)).toBeNull();
+
+			const restore = await dieAtCommit(stub);
+			await Effect.runPromise(Effect.exit(store.reply(ask.id, red, IN_PERSON)));
+			await restore();
+			await evictDurableObject(stub);
+			// The reply's rows are there, and so is the alarm that hands them over.
+			expect(await alarmOf(stub)).not.toBeNull();
+			await drain(stub, "outbox");
+			const published = await runInDurableObject(stub, (object: RecordingPerson) =>
+				object.recording.published
+					.flat()
+					.filter((change) => change.workspace === space)
+					.map((change) => change.type),
+			);
+			expect(published).toEqual(["opened", "replied", "closed"]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("sets the relay's alarm with the change, so a store that dies as it commits sends it", async () => {
+		holdTheClock();
+		try {
+			const space = crypto.randomUUID();
+			const { stub, space: store } = {
+				stub: personStub(space, OWNER.id),
+				space: personClientFor(space, OWNER.id),
+			};
+			const ask = await Effect.runPromise(
+				store.open({ actor: OWNER, kind: "question", input: colour }),
+			);
+			await Effect.runPromise(
+				store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON),
+			);
+			await drain(stub, "relay");
+			expect(await alarmOf(stub)).toBeNull();
+
+			const restore = await dieAtCommit(stub);
+			await Effect.runPromise(Effect.exit(store.reply(ask.id, red, IN_PERSON)));
+			await restore();
+			await evictDurableObject(stub);
+			// The reply's relay row is there, and so is the alarm that sends it.
+			expect(await alarmOf(stub)).not.toBeNull();
+			await drain(stub, "relay");
+			const pointers = await runInDurableObject(workspaceStub(space), (_object, state) =>
+				state.storage.sql
+					.exec<{ principal: string; state: number; askId: string }>(
+						"SELECT principal, state, ask_id AS askId FROM shared",
+					)
+					.toArray(),
+			);
+			expect(pointers).toEqual([{ principal: "w", state: 1, askId: ask.id }]);
 		} finally {
 			vi.useRealTimers();
 		}

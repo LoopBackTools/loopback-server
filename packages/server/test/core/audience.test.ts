@@ -142,6 +142,7 @@ const relayedBy = (space: string, person: string) =>
 			leave: () => Effect.void,
 			waiters: () => 0,
 			due: () => Effect.void,
+			arm: () => Effect.void,
 			leases: new Map(),
 			ref: `p${state.id.toString()}`,
 			owner: () => person,

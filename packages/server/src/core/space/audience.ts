@@ -49,8 +49,9 @@ import { AskStore } from "./store.ts";
  * for the host's ask-events port, made by `by`, each carrying the audience the ask now has: `shared`
  * with the principals it now reaches that it didn't, then `unshared` with those it no longer does,
  * each only when there are some; and a change to `canDecide` alone, which moves no principal, as
- * `shared` with none. An audience set as it was records nothing. Then it has the relay send it,
- * tells the person's own inboxes, and answers it as they read it. Only the store's person shares
+ * `shared` with none. An audience set as it was records nothing. The same transaction sets the
+ * alarm that sends the relay and hands the changes over. Then it tells the person's own inboxes,
+ * and answers it as they read it. Only the store's person shares
  * (`ownerOnly`), so it is never anyone else's ask; `by` is them, and must be the call's reader. The
  * groups are the core's to check before it calls.
  */
@@ -68,7 +69,7 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 		groups: [...new Set(audience.groups)].toSorted(),
 		canDecide: audience.canDecide,
 	};
-	const { record, queued, recorded } = yield* store.transaction(
+	const { record } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 			const reaches = principalsOf({ owner: person, audience: kept });
@@ -91,15 +92,11 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 			];
 			yield* recordChanges(changes);
 			const shared = { ...found, audience: kept };
-			return {
-				record: shared,
-				queued: yield* relayChange(shared, dropped),
-				recorded: changes.length > 0,
-			};
+			if (yield* relayChange(shared, dropped)) yield* relayDue;
+			if (changes.length > 0) yield* outboxDue;
+			return { record: shared };
 		}),
 	);
-	if (queued) yield* relayDue;
-	if (recorded) yield* outboxDue;
 	const ask = yield* view(record);
 	yield* announce("ask.updated", ask);
 	return yield* markedFor(ask, by.id);
