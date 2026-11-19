@@ -13,7 +13,7 @@ import {
 	type Reply,
 	type Snapshot,
 } from "@loopbacktools/contract";
-import { Effect, Option } from "effect";
+import { Cause, Effect, Option, Result } from "effect";
 import { type AskClosed, AskNotFound, type AskOpen, type SnoozeInvalid } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
 import type { Answer, AskSearch, Caller, FileAnswer, Refusal } from "../rpc.ts";
@@ -23,7 +23,7 @@ import { ftsQuery } from "./domain/search.ts";
 import { MAX_GROUPS_PER_PERSON } from "./space/groups.ts";
 import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
 import type { AskClient, SpaceClient } from "./space/rpc.ts";
-import type { Mark } from "./space/services.ts";
+import { type Mark, SpaceUnreachable } from "./space/services.ts";
 import { Spaces } from "./spaces.ts";
 
 /**
@@ -505,6 +505,16 @@ export const setMembers = (caller: Caller, id: string, members: readonly string[
 		),
 	);
 
+/**
+ * Whether a call to a store failed by the store's own answer: a failure it gave, or a defect it
+ * returned, never a call it didn't answer (`SpaceUnreachable`), nor one given up on.
+ */
+const refusedBy = (cause: Cause.Cause<unknown>) => {
+	if (Option.isSome(Cause.findErrorOption(cause))) return true;
+	const defect = Cause.findDefect(cause);
+	return Result.isSuccess(defect) && !(defect.success instanceof SpaceUnreachable);
+};
+
 const tooLarge = () =>
 	refusal(
 		413,
@@ -517,8 +527,10 @@ const tooLarge = () =>
  * URL does: a person's store, which issued the ticket. A ref this core did not mint, or the
  * workspace's, which takes no uploads, is no upload. A body refused before it is read is let go,
  * so the stream the edge is sending it from ends instead of hanging. A file put whose store then
- * won't record it, as one erased while the bytes came, is deleted: no store would ever list it, nor
- * any erasure find it.
+ * answers that it won't record it, as one erased while the bytes came, is deleted: no store would
+ * ever list it, nor any erasure find it. One whose store never answered (`SpaceUnreachable`) is
+ * kept, as the store may have recorded it before it was reset: recording it is tried again then,
+ * and answers the receipt if it was.
  */
 export const storeUpload = (input: {
 	readonly spaceId: string;
@@ -554,7 +566,7 @@ export const storeUpload = (input: {
 			yield* files.put(key, body, length, claimed.contentType);
 			const completed = yield* space
 				.completeUpload(claimed.uploadId, length)
-				.pipe(Effect.onError(() => files.delete(key)));
+				.pipe(Effect.onError((cause) => (refusedBy(cause) ? files.delete(key) : Effect.void)));
 			return answer(201, completed);
 		}).pipe(Effect.ensuring(release));
 	}).pipe(

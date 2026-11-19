@@ -3,6 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { fileKey, Files, filesOf } from "../../src/core/files.ts";
+import { storeUpload } from "../../src/core/inbox.ts";
 import type { Space } from "../../src/core/space/object.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
 import type { Person } from "../../src/core/space/person.ts";
@@ -181,6 +182,96 @@ describe("an upload in flight across its person's erasure", () => {
 		expect(stored).not.toBe(201);
 		const left = await env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
 		expect(left.objects).toEqual([]);
+	});
+
+	/**
+	 * Ada's store, reached by its ref as an upload's address names it, which records an upload's
+	 * bytes and then loses its first answer to that: the call is rejected with `refusal`, as the
+	 * platform rejects one to a store reset, or overloaded, after it ran.
+	 */
+	const losingAnswer = (refusal: () => Error) => {
+		let lost = 0;
+		const real = bound.person();
+		const person = new Proxy(real, {
+			get: (target, key) => {
+				if (key !== "get") {
+					const value: unknown = Reflect.get(target, key);
+					return typeof value === "function" ? value.bind(target) : value;
+				}
+				return (id: DurableObjectId) => {
+					const stub = target.get(id) as unknown as {
+						call: (...args: unknown[]) => Promise<unknown>;
+					};
+					return {
+						call: async (...args: unknown[]) => {
+							const answered = await stub.call(...args);
+							if (args[0] !== "completeUpload" || lost > 0) return answered;
+							lost += 1;
+							throw refusal();
+						},
+					};
+				};
+			},
+		});
+		return {
+			layer: Spaces.layer({ space: bound.space, person: () => person }, caller, undefined),
+			lost: () => lost,
+		};
+	};
+
+	/** Ada's upload of three bytes, through `storeUpload`, with her store reached through `spaces`. */
+	const uploadThrough = async (space: string, spaces: ReturnType<typeof losingAnswer>) => {
+		const upload = await core().createUpload(callerFor("ada", space), "image/png");
+		const exit = await Effect.runPromiseExit(
+			storeUpload({
+				spaceId: upload.spaceId,
+				token: upload.token,
+				contentType: "image/png",
+				length: 3,
+				body: new Blob([new Uint8Array([1, 2, 3])]).stream(),
+			}).pipe(Effect.provide(spaces.layer), Effect.provide(Files.layer(env.FILES))),
+		);
+		return { upload, exit };
+	};
+
+	it("keeps the file of an upload its store recorded and was reset before answering, and answers the receipt when tried again", async () => {
+		const space = crypto.randomUUID();
+		const spaces = losingAnswer(() =>
+			Object.assign(new Error("Durable Object reset because its code was updated."), {
+				durableObjectReset: true,
+			}),
+		);
+		const { upload, exit } = await uploadThrough(space, spaces);
+		expect(spaces.lost()).toBe(1);
+		expect(exit).toEqual(
+			Exit.succeed({
+				status: 201,
+				body: { uploadId: upload.uploadId, contentType: "image/png", size: 3 },
+			}),
+		);
+		const kept = await env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
+		expect(kept.objects).toHaveLength(1);
+		expect(
+			await Effect.runPromise(personClientFor(space, "ada").findUpload(upload.uploadId)),
+		).toMatchObject({ contentType: "image/png", size: 3 });
+	});
+
+	it("keeps the file of an upload its store recorded and then never answered for", async () => {
+		const space = crypto.randomUUID();
+		// Overloaded, which is never tried again: the call fails, and the store has the bytes recorded.
+		const spaces = losingAnswer(() =>
+			Object.assign(new Error("Durable Object is overloaded. Too many requests queued."), {
+				overloaded: true,
+			}),
+		);
+		const { upload, exit } = await uploadThrough(space, spaces);
+		expect(spaces.lost()).toBe(1);
+		expect(Exit.hasDies(exit)).toBe(true);
+		const kept = await env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
+		expect(kept.objects).toHaveLength(1);
+		expect(
+			await Effect.runPromise(personClientFor(space, "ada").findUpload(upload.uploadId)),
+		).toMatchObject({ contentType: "image/png", size: 3 });
 	});
 });
 

@@ -794,16 +794,23 @@ export const claimUpload = Effect.fn("Space.claimUpload")(function* (
 	return claimed;
 });
 
-/** Records that a claimed upload's bytes are stored. */
+/**
+ * Records that a claimed upload's bytes are stored. Safe to run twice: one already stored at that
+ * size answers the same receipt, so a call whose answer was lost, its store reset after it
+ * recorded the bytes, is tried again and finds them recorded.
+ */
 export const completeUpload = Effect.fn("Space.completeUpload")(function* (
 	uploadId: string,
 	size: number,
 ) {
 	const uploads = yield* UploadStore;
 	const found = yield* uploads.find(uploadId);
-	if (Option.isNone(found) || found.value.status !== "claimed") return yield* new UploadNotFound();
+	if (Option.isNone(found)) return yield* new UploadNotFound();
+	const upload = found.value;
+	const receipt: UploadReceipt = { uploadId, contentType: upload.contentType, size };
+	if (upload.status === "stored" && upload.size === size) return receipt;
+	if (upload.status !== "claimed") return yield* new UploadNotFound();
 	yield* uploads.setStatus(uploadId, "stored", size);
-	const receipt: UploadReceipt = { uploadId, contentType: found.value.contentType, size };
 	return receipt;
 });
 
