@@ -43,6 +43,11 @@ export interface PackOptions {
 	readonly mustShip: Readonly<Record<string, readonly string[]>>;
 	/** The packages the line's packages replaced. */
 	readonly superseded: readonly string[];
+	/**
+	 * The revision of the contract still being built, if one is (`OPEN_REVISION`): its shapes can
+	 * still change, and a published revision can't be taken back, so no line is packed while one is.
+	 */
+	readonly openRevision?: number | undefined;
 }
 
 interface Manifest {
@@ -368,10 +373,15 @@ const outProblem = (root: string, out: string, folders: Readonly<Record<string, 
  * pnpm rewrites at pack time included, so it is packed from a clean checkout only, after a frozen
  * install of the lockfile it holds. The last line printed is the pin a deployment holds its install
  * to: the version, the commit, and the sha256 of the manifest's bytes. A line that cannot be released,
- * a tarballs' folder that would empty the workspace or a package, or a workspace it cannot be packed
- * from, is refused with a `PackRefusal`.
+ * its contract's revision still open among them, a tarballs' folder that would empty the workspace
+ * or a package, or a workspace it cannot be packed from, is refused with a `PackRefusal`.
  */
 export const packRelease = async (options: PackOptions): Promise<{ pin: Pin }> => {
+	if (options.openRevision !== undefined) {
+		throw new PackRefusal(
+			`revision ${options.openRevision} of the contract is open: freeze it (pnpm freeze, after setting OPEN_REVISION to undefined) before releasing, as a published revision can't be taken back`,
+		);
+	}
 	const names = Object.keys(options.folders);
 	const problem = problemWith({
 		carrier: options.carrier,

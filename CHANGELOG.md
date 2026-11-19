@@ -15,7 +15,8 @@ The three packages share one version.
 ### Contract revision 4 (being built)
 
 - Revision 4 is open: `OPEN_REVISION` names it, `pnpm freeze` skips it, and its examples grow until
-  it is released.
+  it is released. `pnpm pack:release` refuses to pack while it is (`PackOptions.openRevision`,
+  which the server line sets from it), as a published revision can't be taken back.
 - An ask carries `owner`, the person whose store holds it, and `audience`, who its asker shares it
   with (`workspace`, `groups`, `canDecide`). `Whoami` carries `role`: `owner`, `admin` or `member`.
 - `Whoami` carries `credential`, `person` or `agent`: the kind of credential that made the call, as

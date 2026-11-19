@@ -77,6 +77,11 @@ describe("packing a release", () => {
 			`${INBOX} is both released and superseded`,
 		],
 		[
+			"a line whose contract has a revision still being built",
+			{ ...options, openRevision: 4 },
+			"revision 4 of the contract is open: freeze it (pnpm freeze, after setting OPEN_REVISION to undefined) before releasing, as a published revision can't be taken back",
+		],
+		[
 			"something to ship from a package it does not release",
 			{ ...options, mustShip: { [CLIENT]: ["dist/"] } },
 			`${CLIENT} must ship dist/, but it is not one of the packages`,

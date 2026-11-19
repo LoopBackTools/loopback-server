@@ -60,7 +60,8 @@ Frontends built on the SDK, including a host's own, meet crossings 2 and 3 throu
 
 A revision being built is open: `OPEN_REVISION` (`packages/contract/scripts/open-revision.ts`) names
 it, `pnpm freeze` skips it, and its examples grow until it is released, when it is frozen and the
-constant set to `undefined`. Only the latest revision may be open.
+constant set to `undefined`. Only the latest revision may be open. `pnpm pack:release` refuses to
+pack while one is, as a published revision can't be taken back.
 
 ## Two markers
 

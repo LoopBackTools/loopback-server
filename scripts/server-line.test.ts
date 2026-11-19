@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { OPEN_REVISION } from "../packages/contract/scripts/open-revision.ts";
 import { serverLine } from "./server-line.ts";
 
 describe("the server line, as pnpm pack:release packs it", () => {
@@ -16,6 +17,10 @@ describe("the server line, as pnpm pack:release packs it", () => {
 		expect(line.carrier).toBe("@loopbacktools/server");
 		expect(line.root).toBe("/workspace");
 		expect(line.out).toBe("/workspace/release");
+	});
+
+	it("names the contract's revision being built, which packing refuses while it is open", () => {
+		expect(line).toHaveProperty("openRevision", OPEN_REVISION);
 	});
 
 	it("supersedes protocol, core and sdk", () => {

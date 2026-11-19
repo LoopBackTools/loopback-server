@@ -646,8 +646,9 @@ violation, so a line left out of the call fails the check rather than going unch
 
 `packRelease` from `@loopbacktools/server/release` packs a line from a clean checkout. It is given
 the line's packages and their folders, what each tarball must hold, the package that carries the
-manifest, and the packages the line supersedes. It empties the tarballs' folder first, so it
-refuses one that holds the workspace or is in a package's folder. `pnpm pack:release` is the server
+manifest, the packages the line supersedes, and the contract's revision still being built, if any,
+which it refuses to pack while there is one. It empties the tarballs' folder first, so it refuses
+one that holds the workspace or is in a package's folder. `pnpm pack:release` is the server
 line's call to it (`scripts/server-line.ts`): it writes the tarballs into `release/`, and
 `release.json` into the server's. The manifest holds:
 
