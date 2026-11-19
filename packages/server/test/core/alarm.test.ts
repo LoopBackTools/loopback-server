@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from "@effect/vitest";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { Effect } from "effect";
+import { Effect, Exit } from "effect";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
+import { Host } from "../../src/core/space/services.ts";
+import { AskStore } from "../../src/core/space/store.ts";
 import { dieAtCommit, drain, personClientFor, personStub, workspaceStub } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
 
@@ -215,6 +217,56 @@ describe("a store's alarm", () => {
 					.toArray(),
 			);
 			expect(pointers).toEqual([{ principal: "w", state: 1, askId: ask.id }]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("sets the alarm for a change after one whose transaction failed once it had set it", async () => {
+		holdTheClock();
+		try {
+			const space = crypto.randomUUID();
+			const { stub, space: store } = {
+				stub: personStub(space, OWNER.id),
+				space: personClientFor(space, OWNER.id),
+			};
+			const ask = await Effect.runPromise(
+				store.open({ actor: OWNER, kind: "question", input: colour }),
+			);
+			await Effect.runPromise(
+				store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON),
+			);
+			await drain(stub, "relay");
+			expect(await alarmOf(stub)).toBeNull();
+
+			// A change's transaction that sets the relay's alarm and then fails, run in the store as its
+			// operations run: the alarm goes back with its rows.
+			const died = await runInDurableObject(stub, async (object) => {
+				const exit = await (
+					object as unknown as {
+						run<A>(effect: Effect.Effect<A, never, AskStore | Host>): Promise<A>;
+					}
+				).run(
+					Effect.exit(
+						Effect.gen(function* () {
+							const host = yield* Host;
+							return yield* (yield* AskStore).transaction(
+								Effect.andThen(
+									host.arm("relay", Date.now()),
+									Effect.die(new Error("The change failed after setting its alarm.")),
+								),
+							);
+						}),
+					),
+				);
+				return Exit.hasDies(exit);
+			});
+			expect(died).toBe(true);
+			expect(await alarmOf(stub)).toBeNull();
+
+			// The next change to the shared ask sets it, as a change does.
+			await Effect.runPromise(store.reply(ask.id, red, IN_PERSON));
+			expect(await alarmOf(stub)).toBe(Date.now());
 		} finally {
 			vi.useRealTimers();
 		}

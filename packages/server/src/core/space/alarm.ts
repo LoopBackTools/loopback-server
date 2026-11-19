@@ -80,6 +80,15 @@ export class Alarm<R> {
 	}
 
 	/**
+	 * A storage transaction failed: an alarm `arm` set in it rolled back with its rows, as workerd
+	 * keeps a SQLite store's alarm in its database, so the alarm as last set is known no more. The
+	 * next `arm` or schedule reads it from storage again.
+	 */
+	rolledBack(): void {
+		this.#set = undefined;
+	}
+
+	/**
 	 * Learns the time of every job that can say it (`next`) and has not said one since the object
 	 * started. A job that dies saying it stays unknown.
 	 */

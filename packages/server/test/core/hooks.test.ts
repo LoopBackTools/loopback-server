@@ -121,6 +121,7 @@ const inSpace = <A, E>(
 				waiters: () => 0,
 				due: () => Effect.void,
 				arm: () => Effect.void,
+				rolledBack: Effect.void,
 				leases: new Map(),
 				ref: `p${state.id.toString()}`,
 				owner: () => caller.actor.id,

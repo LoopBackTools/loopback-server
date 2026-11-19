@@ -23,6 +23,7 @@ import { type List, type Paged, SCAN_PAGES } from "../domain/pages.ts";
 import { type Reader, type StoreOwner, visible } from "../domain/reader.ts";
 import { ftsQuery, indexedText } from "../domain/search.ts";
 import { read } from "./read.ts";
+import { Host } from "./services.ts";
 
 const { REVISION } = Contract;
 
@@ -915,8 +916,17 @@ export class AskStore extends Context.Service<
 						Effect.orDie,
 					),
 
+				// A transaction that fails takes back any alarm a change set in it (`Host.arm`), so the
+				// store's host forgets the time it last set.
 				transaction: (effect) =>
-					sql.withTransaction(effect).pipe(Effect.catchTag("SqlError", Effect.die)),
+					sql.withTransaction(effect).pipe(
+						Effect.catchTag("SqlError", Effect.die),
+						Effect.onError(() =>
+							Effect.flatMap(Effect.serviceOption(Host), (host) =>
+								Option.isSome(host) ? host.value.rolledBack : Effect.void,
+							),
+						),
+					),
 			});
 		}),
 	);

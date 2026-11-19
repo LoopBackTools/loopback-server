@@ -75,6 +75,11 @@ export class Host extends Context.Service<
 		 */
 		readonly arm: (job: string, at: number) => Effect.Effect<void>;
 		/**
+		 * A storage transaction failed, and an alarm `arm` set in it went back with its rows: the next
+		 * `arm` reads the alarm from storage again, rather than trust the time it last set.
+		 */
+		readonly rolledBack: Effect.Effect<void>;
+		/**
 		 * Until when, in ms since the epoch, each ask's task is followed by a poll the store has heard
 		 * since it started. A follow's end is kept here and written to storage only now and then, so it
 		 * survives the store hibernating without a write for every poll. Empty after a restart.

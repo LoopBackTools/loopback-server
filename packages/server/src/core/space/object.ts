@@ -415,6 +415,7 @@ export abstract class Store<R = never> extends DurableObject {
 				waiters: (askId) => this.#waiters(askId).length,
 				due: (job, at) => Effect.promise(() => this.#alarm.due(job, at)),
 				arm: (job, at) => Effect.promise(() => this.#alarm.arm(job, at)),
+				rolledBack: Effect.sync(() => this.#alarm.rolledBack()),
 				leases,
 				ref: this.#kind.ref,
 				owner: this.#kind.owner,

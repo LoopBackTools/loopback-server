@@ -343,7 +343,9 @@ The three packages share one version.
   its last write (`Host.arm`), where it was set once the change had committed: the alarm is a row
   of the store's SQLite database, so it commits with the rows it is for. A store reset by a deploy
   as a change commits wakes and hands the change over, where the rows used to wait for whatever
-  next set its alarm. A change still sets the alarm at most once, and only ever sooner.
+  next set its alarm. A change still sets the alarm at most once, and only ever sooner. A
+  transaction that fails takes back the alarm it set, and the store then reads its alarm afresh,
+  rather than trust the time it last set.
 
 ### Contract revision 3
 
