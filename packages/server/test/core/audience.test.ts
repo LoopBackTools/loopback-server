@@ -886,6 +886,108 @@ describe("an ask's audience", () => {
 		expect((await pointers(space)).map((pointer) => pointer.askId)).toEqual([fine]);
 	});
 
+	it("keeps a queued ask it couldn't read for now, and relays it once it can", async () => {
+		const { space, ada } = await world();
+		const id = await asked(ada, "Read in a moment?");
+		holdTheRelay();
+		await share(ada, id, everyone());
+		// Storage fails every read of the ask's thread, as a passing storage error would.
+		const store = personStub(space, "ada");
+		await runInDurableObject(store, (_object, state) => {
+			state.storage.sql.exec("ALTER TABLE entries RENAME TO entries_away");
+		});
+		expect(await runDurableObjectAlarm(store)).toBe(true);
+		expect(await relayRows(ada)).toEqual([{ askId: id, dropped: [] }]);
+		expect(await pointers(space)).toEqual([]);
+		await runInDurableObject(store, (_object, state) => {
+			state.storage.sql.exec("ALTER TABLE entries_away RENAME TO entries");
+		});
+		// Once its back-off has passed, the relay sends it.
+		vi.setSystemTime(Date.now() + 20_000);
+		expect(await runDurableObjectAlarm(store)).toBe(true);
+		expect(await relayRows(ada)).toEqual([]);
+		expect((await pointers(space)).map((pointer) => pointer.askId)).toEqual([id]);
+	});
+
+	it("relays an ask whose dropped principals can't be read as dropping none, and the asks after it", async () => {
+		const { space, ada } = await world();
+		const broken = await asked(ada, "Dropped from where?");
+		const changed = await asked(ada, "Changed again?");
+		const fine = await asked(ada, "Still relayed?");
+		holdTheRelay();
+		for (const id of [broken, changed, fine]) await share(ada, id, everyone());
+		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
+			state.storage.sql.exec(
+				"UPDATE relay SET dropped = 'not json' WHERE ask_id IN (?, ?)",
+				broken,
+				changed,
+			);
+		});
+		// A change queued over a row like that is made, and queues the ask as dropping none.
+		await share(ada, changed, { ...everyone(), canDecide: true });
+		expect(await runDurableObjectAlarm(personStub(space, "ada"))).toBe(true);
+		expect(await relayRows(ada)).toEqual([]);
+		expect((await pointers(space)).map((pointer) => pointer.askId).toSorted()).toEqual(
+			[broken, changed, fine].toSorted(),
+		);
+	});
+
+	it("sends the first queued ask alone once the workspace's store has refused a batch three times in a row, and drops it if that is refused too", async () => {
+		const { space, ada } = await world();
+		const ids = [
+			await asked(ada, "Refused every time?"),
+			await asked(ada, "Behind it?"),
+			await asked(ada, "And behind that?"),
+		];
+		holdTheRelay();
+		for (const id of ids) await share(ada, id, everyone());
+		const [poison, ...rest] = ids.toSorted();
+		// A workspace's store that takes nothing holding the first ask, which it refuses, as it would
+		// one whose arguments it can't read, and takes everything else.
+		const sent = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
+			const batches: string[][] = [];
+			const host = Host.of({
+				broadcast: () => Effect.void,
+				broadcastTo: () => Effect.void,
+				tell: () => Effect.void,
+				regrouped: () => Effect.void,
+				wake: () => Effect.void,
+				leave: () => Effect.void,
+				waiters: () => 0,
+				due: () => Effect.void,
+				arm: () => Effect.void,
+				leases: new Map(),
+				ref: `p${state.id.toString()}`,
+				owner: () => "ada",
+				searched: true,
+			});
+			const workspace = Workspace.of({
+				register: () => Effect.void,
+				applyShares: (_person, asks) => {
+					const named = asks.map((relayed) => relayed.head.id);
+					batches.push(named);
+					return named.includes(poison ?? "")
+						? Effect.die(new Error("Store.applyShares can't read its arguments."))
+						: Effect.void;
+				},
+			});
+			const services = Layer.mergeAll(AskStore.layer, MarkStore.layer, RelayStore.layer).pipe(
+				Layer.provide(SqliteClient.layer({ storage: state.storage })),
+				Layer.merge(Layer.succeed(Host, host)),
+				Layer.merge(Layer.succeed(Workspace, workspace)),
+				Layer.merge(Layer.succeed(Reader, { id: "ada", groups: [] })),
+				Layer.merge(Layer.succeed(StoreOwner, { person: "ada" })),
+			);
+			// The job run five times on one store, as its alarm would, one back-off after another.
+			for (let run = 0; run < 5; run += 1) {
+				await Effect.runPromise(relayJob.run.pipe(Effect.provide(services)));
+			}
+			return batches;
+		});
+		expect(sent).toEqual([ids.toSorted(), ids.toSorted(), ids.toSorted(), [poison], rest]);
+		expect(await relayRows(ada)).toEqual([]);
+	});
+
 	it("refuses pointers and a sharee's marks once the workspace's erasure has begun", async () => {
 		const { space, ada, bo } = await world();
 		const id = await asked(ada, "Erased with the rest?");

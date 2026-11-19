@@ -215,14 +215,17 @@ Code runs, or approves how it works next.
   The job reads up to fifty rows in ask-id order, reads each ask as it then stands, and sends the
   head of them that fits a batch (`firstBatch`: the first always, then up to fifty asks and 1 MiB of
   JSON) to the workspace's store (`applyShares`). An ask past 1 MiB, its thread holding every
-  version it replaced, goes by its head alone (`ask: null`): its
-  pointers move, and its people see it on their next page. Each row is deleted only at the version
-  sent. An ask it can't read, its row or its thread, is dropped from the queue and logged, so it
-  never holds up the asks behind it. A batch not taken stays, and is sent again 10 s on, doubling to
-  five minutes. There `applyShares` sets each current principal's pointer and drops each dropped
-  principal the ask no longer reaches, so a share undone and done again before the relay ran keeps
-  its pointer. Once the workspace's erasure has begun it refuses (`SpaceErasing`), and the relay
-  keeps its rows. The relay is not the ask-events port: it runs in self-host too.
+  version it replaced, goes by its head alone (`ask: null`): its pointers move, and its people see
+  it on their next page. Each row is deleted only at the version sent. Nothing queued stops the
+  queue for good: an ask it can't read, its row or its thread, is dropped from the queue and logged,
+  while one it couldn't read for now, a storage error say, stays; a row whose dropped principals
+  don't read is relayed as dropping none. A batch not taken stays, and is sent again 10 s on,
+  doubling to five minutes; after three in a row, the first ask queued goes alone, and if the
+  workspace's store refuses that too, it is logged and dropped, and the asks behind it go on. There
+  `applyShares` sets each current principal's pointer and drops each dropped principal the ask no
+  longer reaches, so a share undone and done again before the relay ran keeps its pointer. Once the
+  workspace's erasure has begun, or the person's removal, it refuses (`SpaceErasing`), and the relay
+  keeps its rows, dropping none. The relay is not the ask-events port: it runs in self-host too.
 - **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
   sockets' first frame) merges its old asks, leaving out those the reader archived, with one scan of
   `shared` per principal the reader holds beyond themselves: the workspace, and each group the

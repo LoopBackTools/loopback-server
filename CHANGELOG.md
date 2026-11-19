@@ -204,7 +204,13 @@ The three packages share one version.
   sends them in ask-id order, in batches of at most fifty asks and 1 MiB (`firstBatch`), an ask
   past 1 MiB by its head alone, deletes each row only at the version it sent, and backs off from
   10 s to five minutes when a batch isn't taken. An ask it can't read, its row or its thread, is
-  dropped from the queue and logged, and the asks behind it are sent. A change to an ask shared
+  dropped from the queue and logged, and the asks behind it are sent; one it couldn't read for now,
+  a storage error say, stays and waits out the back-off, where it used to be dropped. After three
+  batches in a row not taken, the first ask queued goes alone, and one the workspace's store refuses
+  alone too is logged and dropped, so no ask it will never take stops the queue for good; a refusal
+  for the workspace's erasure or the person's removal drops nothing. A row whose dropped principals
+  don't read is relayed as dropping none, and a change queued over it is made, where either stopped
+  the relay, or the change, for good. A change to an ask shared
   with no one reads and writes nothing of the relay, and only a change that queued an ask makes the
   relay due. A share undone and done again before the relay ran keeps its pointer; one shared and
   undone before it ran leaves none. Removing a group drops its pointers, and a later relay of an ask

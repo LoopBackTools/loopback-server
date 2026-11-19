@@ -14,7 +14,7 @@ import {
 	upgradesWithThread,
 } from "@loopbacktools/contract";
 import * as Contract from "@loopbacktools/contract/schema";
-import { Context, Effect, Layer, Option, Result, type Schema } from "effect";
+import { Context, Data, Effect, Layer, Option, Result, type Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { type AskRecord, type EntryRecord, type Marks, toAsk } from "../domain/ask.ts";
 import type { Hook } from "../domain/hooks.ts";
@@ -66,6 +66,15 @@ const parsedJson = (json: string): Result.Result<unknown, string> => {
 		return Result.fail("it is not JSON");
 	}
 };
+
+/**
+ * An ask whose thread this code can't read, as a deploy once left half-written, say: a defect for an
+ * operation, which must see the whole thread, and for the relay an ask it can never send.
+ */
+export class ThreadUnreadable extends Data.TaggedError("ThreadUnreadable")<{
+	readonly askId: string;
+	readonly message: string;
+}> {}
 
 /** Which hook opened an ask, as stored, or why it can't be read. */
 const hookOf = (stored: string | null): Result.Result<Hook | null, string> =>
@@ -509,7 +518,10 @@ export class AskStore extends Context.Service<
 				const entries = threadOf(rows, ask);
 				if (Result.isSuccess(entries)) return entries.success;
 				return yield* Effect.die(
-					new Error(`The thread of ask ${id} can't be read: ${entries.failure}.`),
+					new ThreadUnreadable({
+						askId: id,
+						message: `The thread of ask ${id} can't be read: ${entries.failure}.`,
+					}),
 				);
 			});
 

@@ -42,6 +42,18 @@ export class IdentityStore extends Context.Service<
 	);
 }
 
+/** The principals a relay row says its ask was dropped from, or undefined when they don't read. */
+const droppedOf = (stored: string): readonly string[] | undefined => {
+	try {
+		const parsed: unknown = JSON.parse(stored);
+		return Array.isArray(parsed) && parsed.every((each) => typeof each === "string")
+			? parsed
+			: undefined;
+	} catch {
+		return undefined;
+	}
+};
+
 /** One ask a person's store holds for its relay to send: at which version, and whom it dropped. */
 export interface RelayRow {
 	readonly askId: string;
@@ -59,10 +71,16 @@ export class RelayStore extends Context.Service<
 	{
 		/**
 		 * Queues the ask: one row for it, whatever it held, its version raised so a send of an older
-		 * one leaves it, and `dropped`, the principals it no longer reaches, merged into those it held.
+		 * one leaves it, and `dropped`, the principals it no longer reaches, merged into those it held,
+		 * of which none, if what it held doesn't read.
 		 */
 		readonly enqueue: (askId: string, dropped: readonly string[]) => Effect.Effect<void>;
-		/** Up to `limit` of the asks queued, in order of their ids. */
+		/**
+		 * Up to `limit` of the asks queued, in order of their ids. One whose dropped principals don't
+		 * read is logged and read as dropping none: its pointers for those it no longer reaches stay,
+		 * which its owner's store, the truth for every read, keeps from showing it, where an unreadable
+		 * row would stop the queue for good.
+		 */
 		readonly next: (limit: number) => Effect.Effect<readonly RelayRow[]>;
 		/** Forgets the ask's row, if it is still at the version sent: one queued since stays. */
 		readonly done: (askId: string, version: number) => Effect.Effect<void>;
@@ -84,7 +102,9 @@ export class RelayStore extends Context.Service<
 							version = relay.version + 1,
 							dropped = (
 								SELECT json_group_array(value) FROM (
-									SELECT value FROM json_each(relay.dropped)
+									SELECT value FROM json_each(
+										CASE WHEN json_valid(relay.dropped) THEN relay.dropped ELSE '[]' END
+									)
 									UNION SELECT value FROM json_each(excluded.dropped)
 									ORDER BY value
 								)
@@ -94,14 +114,21 @@ export class RelayStore extends Context.Service<
 					sql<{ readonly askId: string; readonly version: number; readonly dropped: string }>`
 						SELECT ask_id AS askId, version, dropped FROM relay ORDER BY ask_id LIMIT ${limit}
 					`.pipe(
-						Effect.map((rows) =>
-							rows.map((row) => ({
-								askId: row.askId,
-								version: row.version,
-								dropped: JSON.parse(row.dropped) as readonly string[],
-							})),
-						),
 						Effect.orDie,
+						Effect.flatMap((rows) =>
+							Effect.forEach(rows, (row) => {
+								const dropped = droppedOf(row.dropped);
+								const read = { askId: row.askId, version: row.version, dropped: dropped ?? [] };
+								return dropped === undefined
+									? Effect.as(
+											Effect.logError(
+												`The principals ask ${row.askId} was dropped from can't be read, so its relay drops none: ${row.dropped}`,
+											),
+											read,
+										)
+									: Effect.succeed(read);
+							}),
+						),
 					),
 				done: (askId, version) =>
 					sql`DELETE FROM relay WHERE ask_id = ${askId} AND version = ${version}`.pipe(
