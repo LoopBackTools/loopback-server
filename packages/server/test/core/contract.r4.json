@@ -36,6 +36,7 @@
 		"revision",
 		"searchAsks",
 		"sendUpdate",
+		"terminalAnswered",
 		"updateAsk"
 	]
 }

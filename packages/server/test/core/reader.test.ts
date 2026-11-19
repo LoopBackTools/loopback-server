@@ -489,6 +489,8 @@ const guarded = (
 			input: { tool: "Bash", input: "{}", session: "s", cwd: "/p/reader" },
 			actor: { id: reader },
 		}),
+	terminal: (store) =>
+		store.terminal({ input: { event: "turn", session: "s" }, actor: { id: reader } }),
 	update: (store) => store.update({ askId, message: "Still on it." }),
 	close: (store) => store.close(askId, "Not needed."),
 	takeReply: (store) => store.takeReply(askId, 0),

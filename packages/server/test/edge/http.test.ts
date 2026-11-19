@@ -729,6 +729,8 @@ describe("an agent's credential", () => {
 				"ask_permission",
 				() => ({ tool: "Bash", input: JSON.stringify({ command: hooked }), session, cwd: "/w" }),
 			],
+			// What the hooks say the terminal answered: here, a turn of a session with nothing open.
+			["terminal_answered", () => ({ event: "turn", session: crypto.randomUUID() })],
 		];
 		expect(calls.map(([name]) => name).toSorted()).toEqual(tools.toSorted());
 		const hookAnswers: Record<string, unknown> = {};

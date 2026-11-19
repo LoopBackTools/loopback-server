@@ -4,6 +4,7 @@ import type {
 	Feed,
 	PermissionInput,
 	PlanReviewInput,
+	TerminalAnsweredInput,
 	UploadType,
 	QuestionInput,
 	ReviewInput,
@@ -208,6 +209,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		mode?: OpenMode,
 	) {
 		return run(this.env, agent.askPermission(caller, input, client, wait, mode));
+	}
+
+	terminalAnswered(caller: Caller, input: TerminalAnsweredInput) {
+		return run(this.env, agent.terminalAnswered(caller, input));
 	}
 
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait) {

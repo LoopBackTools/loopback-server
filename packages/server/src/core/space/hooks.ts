@@ -3,6 +3,7 @@ import {
 	foldNotes,
 	type PermissionInput,
 	type PlanReviewInput,
+	type TerminalAnsweredInput,
 	UNSHARED,
 } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
@@ -15,6 +16,9 @@ import {
 } from "../domain/ask.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
+	ALLOWED_IN_TERMINAL,
+	ANSWERED_IN_TERMINAL,
+	APPROVED_IN_TERMINAL,
 	EXPIRED,
 	type Hook,
 	HOOK_TTL_MS,
@@ -24,7 +28,7 @@ import {
 } from "../domain/hooks.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
-import { findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
+import { dueHooks, findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
 import { close, hookRound } from "./moves.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { Host } from "./services.ts";
@@ -69,6 +73,19 @@ const headOf =
 			hook,
 		}) as const;
 
+/**
+ * The head of the key every hook's ask is kept under: the agent's actor, the session, and the
+ * subagent it is from, when it is from one. Claude Code names the main agent's as "", which is
+ * none. Every hook's ask of one agent's turn shares it, so the turn's end finds them by it
+ * (`terminal`), and a subagent's never shares the main agent's.
+ */
+const scopeOf = (actor: string, session: string, agent: string | undefined) =>
+	fingerprint({ actor, session, agent: agent === "" ? undefined : agent });
+
+/** A hook's ask's key: its scope, then what it asks. */
+const keyIn = (scope: string, asked: object) =>
+	Effect.map(fingerprint(asked), (hash) => `${scope}.${hash}`);
+
 /** The newest ask under `key` a hook's call may rejoin, as a retried call rejoins (`findRetry`). */
 const rejoinable = Effect.fnUntraced(function* (key: string, at: string) {
 	const store = yield* AskStore;
@@ -77,7 +94,7 @@ const rejoinable = Effect.fnUntraced(function* (key: string, at: string) {
 
 /**
  * The review of the plan Claude Code's plan mode would leave with, from plan mode's hook. A session's
- * plan reviews are one thread, keyed by its agent and the session.
+ * plan reviews are one thread, keyed by its agent, the session and the subagent it is from, if any.
  *
  * - **The same plan** as the open review shows rejoins it, so the call takes the person's decision
  *   on it, given or still to come. So does any plan while the agent owes an answer to what they asked
@@ -102,11 +119,8 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 	const store = yield* AskStore;
 	const at = yield* now;
 	const shown = planPrompt(request.input);
-	const key = yield* fingerprint({
-		hook: "plan",
-		actor: request.actor.id,
-		session: request.input.session,
-	});
+	const scope = yield* scopeOf(request.actor.id, request.input.session, request.input.agent);
+	const key = yield* keyIn(scope, { hook: "plan" });
 	const found = yield* rejoinable(key, at);
 	if (Option.isSome(found) && found.value.kind === "review") {
 		const review = found.value;
@@ -165,19 +179,18 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 
 /**
  * The person's permission for a tool call Claude Code asks it for, from the permission hook: a
- * question offering Allow and Deny, keyed by the agent, the session, the tool and its input, so the
- * same call again rejoins it, as does one made at the same moment (`keepNew`). A call that may only
- * continue rejoins as any call does, and otherwise fails `NotOpened`, having written nothing.
+ * question offering Allow and Deny, keyed by the agent, the session, the subagent it is from, if
+ * any, the tool and its input, so the same call again rejoins it, as does one made at the same
+ * moment (`keepNew`). A call that may only continue rejoins as any call does, and otherwise fails
+ * `NotOpened`, having written nothing.
  */
 export const permission = Effect.fn("Space.permission")(function* (
 	request: HookRequest<PermissionInput>,
 ) {
 	const at = yield* now;
-	const { tool, input, session } = request.input;
-	const key = yield* fingerprint({
+	const { tool, input, session, agent } = request.input;
+	const key = yield* keyIn(yield* scopeOf(request.actor.id, session, agent), {
 		hook: "permission",
-		actor: request.actor.id,
-		session,
 		tool,
 		input,
 	});
@@ -192,15 +205,87 @@ export const permission = Effect.fn("Space.permission")(function* (
 	);
 });
 
+/** What the plugin's hooks say Claude Code's own prompt answered first, for whose agent. */
+export interface TerminalRequest {
+	readonly input: TerminalAnsweredInput;
+	readonly actor: Actor;
+}
+
+/**
+ * Closes the hook's asks whose prompt Claude Code's own prompt answered first, as the plugin's hooks
+ * tell it (`terminal_answered`), and answers how many it closed. Each closes as the agent's close
+ * (`close`), as an expiry does, never an allow: a hook's call still waiting on one is handed the
+ * close, which decides nothing, and nothing after reaches it, so the same call again opens a new
+ * ask, as after `EXPIRED`. An ask the person or the agent has closed already is left as it is.
+ *
+ * - **A call** ran, so its prompt was allowed: the open permission prompt keyed by its agent, the
+ *   session, its subagent, its tool and its input closes `ALLOWED_IN_TERMINAL`; or, for
+ *   ExitPlanMode's call, the session's open plan review of that agent, if it shows that plan,
+ *   `APPROVED_IN_TERMINAL`.
+ * - **A turn** ended, the main agent's, or the subagent's it names: every hook's ask of it still open
+ *   closes `ANSWERED_IN_TERMINAL`, as no event says how the terminal answered a prompt it denied.
+ *   The main agent's turn closes none of a subagent's, whose prompt may still be waiting.
+ *
+ * The asks are found among the open hooks' asks alone (`openHooks`), so one that finds none reads
+ * only them, and writes nothing. One that closes any sets the hooks job's time to the next hook's ask
+ * still open, or to none, as the hooks job does once it expires one, so the store's alarm is never
+ * kept for an ask the terminal closed, and the close costs the alarm calls the expiry would.
+ */
+export const terminal = Effect.fn("Space.terminal")(function* (request: TerminalRequest) {
+	const store = yield* AskStore;
+	const { event, session, agent, tool, input, plan: ranPlan } = request.input;
+	const scope = yield* scopeOf(request.actor.id, session, agent);
+	const asked =
+		event === "turn"
+			? undefined
+			: ranPlan !== undefined
+				? yield* keyIn(scope, { hook: "plan" })
+				: tool !== undefined && input !== undefined
+					? yield* keyIn(scope, { hook: "permission", tool, input })
+					: null;
+	if (asked === null) return 0;
+	const reason =
+		asked === undefined
+			? ANSWERED_IN_TERMINAL
+			: ranPlan !== undefined
+				? APPROVED_IN_TERMINAL
+				: ALLOWED_IN_TERMINAL;
+	let closed = 0;
+	for (const { id, key } of yield* store.openHooks) {
+		if (asked === undefined ? !key.startsWith(`${scope}.`) : key !== asked) continue;
+		const done = yield* Effect.gen(function* () {
+			if (ranPlan !== undefined) {
+				// Only the review showing the plan Claude Code went ahead with: one showing another is
+				// a round the terminal never saw, which the turn's end closes.
+				const review = yield* findAsk(id);
+				const [block] = review.kind === "review" ? review.prompt.content : [];
+				if (block?.type !== "markdown" || block.text !== ranPlan) return false;
+			}
+			yield* close(id, reason);
+			return true;
+		}).pipe(
+			// Decided, or closed, since it was found open: it is left as it is.
+			Effect.catchTags({
+				AskNotFound: () => Effect.succeed(false),
+				AskClosed: () => Effect.succeed(false),
+			}),
+		);
+		if (done) closed += 1;
+	}
+	if (closed > 0) yield* dueHooks;
+	return closed;
+});
+
 /**
  * The hooks job: closes every hook's ask nothing has waited on for an hour (`HOOK_TTL_MS`), as the
  * agent's close whose reason is `EXPIRED`: never an allow. Claude Code neither cancels nor waits for
- * a hook's call once its own prompt has decided, and ignores a late answer, so a call that answered
- * in the terminal leaves its ask open. Until this closes it, a late Allow on it reaches the next
- * identical call in the same session, as a retry would; once closed, it reaches nothing. It answers
- * when the next one is due. One that comes due while an agent is waiting on it is left, and noted as
- * waited on now, so it comes due an hour on: the alarm stays set while any hook's ask is open. It
- * runs as the store's own person, who sees every ask the store holds.
+ * a hook's call once its own prompt has decided, and ignores a late answer, so a call answered in
+ * the terminal leaves its ask open until the plugin's hooks say so (`terminal`), or, when they
+ * missed it, until this closes it. Until then, a late Allow on it reaches the next identical call in
+ * the same session, as a retry would; once closed, it reaches nothing. It answers when the next one
+ * is due. One that comes due while an agent is waiting on it is left, and noted as waited on now, so
+ * it comes due an hour on: the alarm stays set while any hook's ask is open. It runs as the store's
+ * own person, who sees every ask the store holds.
  */
 export const hooksJob: AlarmJob<
 	AskStore | MarkStore | RelayStore | OutboxStore | IdentityStore | Host | Reader | StoreOwner

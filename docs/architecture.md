@@ -214,7 +214,8 @@ Code runs, or approves how it works next.
   `applyShares` sets no pointer for a group the workspace doesn't have.
 - **The relay.** A person's store writes a `relay` row in the transaction of each change to a shared
   ask, or one that stopped reaching someone: setting its audience, a reply, the agent's move
-  (`update`, a plan's next round) and a close (`close_ask`, and the hooks job's expiry); and after a
+  (`update`, a plan's next round) and a close (`close_ask`, the hooks job's expiry, and
+  `terminal_answered`'s); and after a
   change in whether an agent waits on it, which no transaction writes (RV-8). One row per ask: each
   change raises its version and merges the principals it dropped. A change to an ask shared with no
   one reads and writes nothing of it. The change's last write makes the relay job (`relayJob`,
@@ -454,7 +455,8 @@ is answered with the refusal's message as a tool error.
   (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`), and through the hooks'
   `review_plan`'s first round and `ask_permission` (`/plans` and `/permissions`). A hook's refused
   call is answered with no decision, an empty text, not the refusal, so Claude Code's own prompt
-  shows; a later round of an open plan's review, and a call that rejoins its ask, are served. Each such call is served,
+  shows; a later round of an open plan's review, and a call that rejoins its ask, are served. The
+  hooks' `terminal_answered` opens nothing, and is served. Each such call is served,
   its arguments or body read and checked, and asks the core with the mode `"continue"`. A call that
   rejoins the ask a retried call opened is served as ever, so a blocking agent whose wait ran out
   calls again and still gets its reply. A review's next round, after the person asked changes on it,
@@ -500,6 +502,7 @@ change is about an ask's size at most. Each move records, in its own transaction
 | The agent's move that keeps what the ask shows (`update_ask`: an answer, a message, notes moved)             | `answered`                                                                        |
 | The agent's move that makes a new version (`update_ask`), a plan's next round (`review_plan`)                | `answered`, `revised`                                                             |
 | The agent closes it (`close_ask`); the hooks job closes a hook's ask nothing waited on for an hour           | `closed`, with its reason (`EXPIRED` for the hooks job's)                         |
+| Claude Code's own prompt answered a hook's ask first (`terminal_answered`)                                   | `closed`, with its reason (`ALLOWED_IN_TERMINAL` and its two siblings)            |
 | The asker shares it, or unshares it (`setAudience`)                                                          | `shared` with the principals added, `unshared` with those dropped, either or both |
 | The asker changes only `canDecide` (`setAudience`)                                                           | `shared`, with no principals                                                      |
 | A rejoin, a retried move or close, a plan's round on a review that moved since its call read it              | none: it writes nothing                                                           |
@@ -642,7 +645,9 @@ its wait allows, and answers the hook's JSON (see `docs/agent-tools.md`, "Plan m
 prompts"). The plugin sets the hooks' timeout to 3,600 seconds. Claude Code's hook calls declare no
 Tasks and carry no `progressToken`, so no progress is sent to them while they wait. An `update_ask`
 that hands a hook's ask back to the person answers at once, too: the decision reaches Claude Code only
-through the hook's next call.
+through the hook's next call. The third hook tool, `terminal_answered`, answers at once with nothing:
+it closes the hooks' asks Claude Code's own prompt answered first, as the agent's close, and a hook's
+call still waiting on one is answered with no decision.
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:

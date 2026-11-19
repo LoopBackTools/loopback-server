@@ -12,6 +12,7 @@ import type {
 	GroupList,
 	PermissionInput,
 	PlanReviewInput,
+	TerminalAnsweredInput,
 	UploadType,
 	Problem,
 	QuestionInput,
@@ -404,6 +405,20 @@ export type AskOutcome =
 	 */
 	| { readonly outcome: "not_opened" };
 
+/**
+ * What closing the hook's asks the terminal answered first came to: how many it closed, none when
+ * none was open; or a refusal of an input that doesn't say which to close, with the status and
+ * problem code the contract answers it with.
+ */
+export type TerminalOutcome =
+	| { readonly outcome: "closed"; readonly closed: number }
+	| {
+			readonly outcome: "refused";
+			readonly status: 422;
+			readonly code: "content.invalid";
+			readonly message: string;
+	  };
+
 /** A background task as its agent polls it. */
 export type TaskView = {
 	readonly taskId: string;
@@ -514,6 +529,16 @@ export interface AgentOperations {
 		wait: Wait,
 		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
+	/**
+	 * The plugin's hooks, when Claude Code's own prompt answered first: a call that ran (`"call"`)
+	 * closes the open permission prompt for its tool and input, or the plan review showing its plan;
+	 * the end of a turn (`"turn"`) closes every hook's ask of the main agent's turn, or of the
+	 * subagent `agent` names, still open. Each closes as the agent's close, never an allow, and a
+	 * hook's call waiting on it is answered with no decision; the same call again opens a new ask.
+	 * Answers at once, never waiting or starting a task, and with nothing open, writes nothing. An
+	 * `agent` of "" is the main agent. No refusal of new asks stops it: it opens nothing.
+	 */
+	terminalAnswered(caller: Caller, input: TerminalAnsweredInput): Promise<TerminalOutcome>;
 	/**
 	 * The agent's next move on an ask it opened. One that hands the move back to the person brings
 	 * their reply, waited on when a wait is given and otherwise started as a task; one on the

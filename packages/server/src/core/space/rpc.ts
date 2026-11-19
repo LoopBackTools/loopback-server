@@ -347,8 +347,9 @@ const SAFE_TWICE = ["get", "page", "snooze", "wake", "archive", "unarchive", "fi
 
 /**
  * The client for a person's store. An agent's moves are safe twice too, as a retried move rejoins
- * the one it repeats, and so is reading several asks for the workspace's store, and recording an
- * upload's bytes, which answers the same receipt again; an upload ticket or its claim is not.
+ * the one it repeats, and so is closing what the terminal answered, which finds it closed the second
+ * time, reading several asks for the workspace's store, and recording an upload's bytes, which
+ * answers the same receipt again; an upload ticket or its claim is not.
  */
 export const personClient = storeClient(
 	personOperations,
@@ -357,6 +358,7 @@ export const personClient = storeClient(
 		"open",
 		"plan",
 		"permission",
+		"terminal",
 		"update",
 		"close",
 		"takeReply",

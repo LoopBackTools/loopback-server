@@ -72,6 +72,9 @@ const taking = {
 	open: Schema.Tuple([OpenRequest]),
 	plan: Schema.Tuple([hooking(Contract.PlanReviewInput)]),
 	permission: Schema.Tuple([hooking(Contract.PermissionInput)]),
+	terminal: Schema.Tuple([
+		Schema.Struct({ input: Contract.TerminalAnsweredInput, actor: Contract.Actor }),
+	]),
 	update: Schema.Tuple([Contract.UpdateAskInput]),
 	close: Schema.Tuple([Id, Schema.String]),
 	takeReply: Schema.Tuple([Id, Count]),

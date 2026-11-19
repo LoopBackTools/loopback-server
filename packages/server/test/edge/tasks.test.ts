@@ -9,9 +9,12 @@ import {
 	api,
 	callTool,
 	connect,
+	core,
 	deploy,
+	json,
 	jwtDeployment,
 	opened,
+	OWNER,
 	reply,
 	rpc,
 	TASKS,
@@ -442,6 +445,95 @@ describe("the hooks' tools", () => {
 		expect(answer.result).not.toHaveProperty("taskId");
 		expect(textIn(answer.result)).toBe(decided({ behavior: "allow" }));
 	});
+
+	/** How an ask stands: its status and the last turn of its thread, its time left out. */
+	const standing = async (askId: string) => {
+		const read = await core().Asks_read(OWNER, { id: askId, owner: "owner" });
+		if (read.status !== 200) throw new Error(JSON.stringify(read));
+		const { at: _at, ...last } = read.body.thread.at(-1) ?? { at: "" };
+		return { status: read.body.status, last };
+	};
+
+	/** What a hook's tool answered when it answered nothing: one empty block of text, inline. */
+	const NOTHING = { resultType: "complete", content: [{ type: "text", text: "" }] };
+
+	it("close through terminal_answered a permission prompt the terminal allowed first, answering nothing, and the call waiting on it is given no decision", async () => {
+		const session = crypto.randomUUID();
+		const input = JSON.stringify({ command: `echo ${session}` });
+		const waited = callTool("ask_permission", {
+			tool: "Bash",
+			input,
+			session,
+			cwd: "/w/edge-test",
+		});
+		const ask = await opened(
+			(open) =>
+				open.kind === "question" && open.prompt.questions[0]?.question === `Run "echo ${session}"?`,
+		);
+		const answered = await callTool("terminal_answered", {
+			event: "call",
+			session,
+			agent: "",
+			tool: "Bash",
+			input,
+		});
+		expect(answered.error).toBeUndefined();
+		expect(withoutMeta(answered.result)).toEqual(NOTHING);
+		expect(await standing(ask.id)).toEqual({
+			status: "closed",
+			last: { author: "agent", closed: "Allowed in the terminal." },
+		});
+		expect(withoutMeta((await waited).result)).toEqual(NOTHING);
+	});
+
+	it("close through terminal_answered every hook's ask of a turn that ended, answering nothing, over MCP and HTTP alike", async () => {
+		const session = crypto.randomUUID();
+		const plan = `# Plan: ended ${session}\n\nOne step.`;
+		const waited = callTool("review_plan", {
+			plan,
+			planFile: "/Users/ada/.claude/plans/ended.md",
+			session,
+			cwd: "/Users/ada/edge-test",
+		});
+		const review = await opened(
+			(open) => open.kind === "review" && open.prompt.title === `Plan: ended ${session}`,
+		);
+		const answered = await callTool("terminal_answered", { event: "turn", session });
+		expect(withoutMeta(answered.result)).toEqual(NOTHING);
+		expect(await standing(review.id)).toEqual({
+			status: "closed",
+			last: { author: "agent", closed: "Answered in the terminal." },
+		});
+		expect(withoutMeta((await waited).result)).toEqual(NOTHING);
+		// The route answers the same: nothing, as text.
+		const routed = await api("/agent/terminal", json({ event: "turn", session }, "PUT"));
+		expect(routed.status).toBe(200);
+		expect(routed.headers.get("Content-Type")).toMatch(/^text\/plain/);
+		expect(await routed.text()).toBe("");
+	});
+
+	it("refuse through terminal_answered a call that says nothing of what it closes, in its words", async () => {
+		const refused = await callTool("terminal_answered", {
+			event: "call",
+			session: crypto.randomUUID(),
+		});
+		expect(withoutMeta(refused.result)).toEqual({
+			resultType: "complete",
+			content: [
+				{ type: "text", text: 'A "call" names its tool and input, or for ExitPlanMode its plan.' },
+			],
+			isError: true,
+		});
+		const routed = await api(
+			"/agent/terminal",
+			json({ event: "turn", session: "s", plan: "# P" }, "PUT"),
+		);
+		expect(routed.status).toBe(422);
+		expect(await routed.json()).toEqual({
+			code: "content.invalid",
+			message: 'A "turn" names no tool, input or plan: it closes every hook\'s ask of the turn.',
+		});
+	});
 });
 
 describe("the task tools", () => {
@@ -450,13 +542,14 @@ describe("the task tools", () => {
 		expect(TASK_OPERATIONS).not.toContain("send_update");
 		expect(TASK_OPERATIONS).not.toContain("review_plan");
 		expect(TASK_OPERATIONS).not.toContain("ask_permission");
+		expect(TASK_OPERATIONS).not.toContain("terminal_answered");
 	});
 
 	it("publish no output schema: every tool answers in text, a tool that waits for the person among them", async () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
-		expect(tools).toHaveLength(12);
+		expect(tools).toHaveLength(13);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
 		for (const tool of tools) expect(tool.outputSchema, tool.name).toBeUndefined();

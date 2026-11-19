@@ -65,7 +65,10 @@ enum Revisions {
 	 * then the agent may change it in place with `update_ask`. The Loopback plugin's hooks put Claude
 	 * Code's plan mode and its permission prompts to the person: `review_plan` opens a review marked
 	 * `plan`, whose approval may choose the mode Claude Code works in next, and `ask_permission` a
-	 * question offering Allow and Deny. Each answers with the hook's decision, as JSON in text. A
+	 * question offering Allow and Deny. Each answers with the hook's decision, as JSON in text, and
+	 * is keyed by the subagent it is from, when it is from one (`agent`). `terminal_answered` closes
+	 * a hook's ask once Claude Code's own prompt has answered it first: a call that ran, or the end
+	 * of the turn it was in. A
 	 * workspace's owners and admins make its groups, `/groups`, of the people `/people` lists, each
 	 * person in at most a hundred. Being built: not frozen until released.
 	 */
@@ -497,6 +500,9 @@ model PlanReviewInput {
 	/** `${session_id}` */
 	@minLength(1) session: string;
 
+	/** `${agent_id}`: the subagent it is from; empty for the main agent. */
+	agent?: string;
+
 	/** `${cwd}`: its last part names the project. */
 	@minLength(1) cwd: string;
 }
@@ -513,8 +519,40 @@ model PermissionInput {
 	/** `${session_id}` */
 	@minLength(1) session: string;
 
+	/** `${agent_id}`: the subagent it is from; empty for the main agent. */
+	agent?: string;
+
 	/** `${cwd}`: its last part names the project. */
 	@minLength(1) cwd: string;
+}
+
+/**
+ * What Claude Code's own prompt answered before the Loopback plugin's hooks did, as they pass it
+ * on. `call`: a call ran, so its prompt was allowed, and the open ask for it, a permission prompt's
+ * by its tool and input or a plan's review by its plan, closes "Allowed in the terminal." or
+ * "Approved in the terminal.". `turn`: the turn of the main agent, or of the subagent `agent` names,
+ * ended, so every prompt in it was answered, and every hook's ask of it still open closes "Answered
+ * in the terminal.". Nothing it closes is ever an allow, and with nothing to close it changes nothing.
+ */
+@added(Revisions.r4)
+model TerminalAnsweredInput {
+	/** `"call"` on PostToolUse and PostToolUseFailure; `"turn"` on Stop and SubagentStop. */
+	event: "call" | "turn";
+
+	/** `${session_id}` */
+	@minLength(1) session: string;
+
+	/** `${agent_id}`: the subagent it is from; empty for the main agent. */
+	agent?: string;
+
+	/** For a call: `${tool_name}`. */
+	tool?: string;
+
+	/** For a call: `${tool_input}`, the tool's input as JSON. */
+	input?: string;
+
+	/** For ExitPlanMode's call, in place of tool and input: `${tool_response.plan}`. */
+	plan?: string;
 }
 
 /** A request for somewhere to upload an image or a video. */
@@ -919,7 +957,11 @@ model AgentEntry {
 	// When the move changed what the ask shows: the version this move replaced (see `Revised`).
 	@added(Revisions.r4) replaced?: Revised;
 
-	/** Why the agent closed the ask, when this move closed it. */
+	/**
+	 * Why the agent closed the ask, when this move closed it; for a hook's ask, why it closed with
+	 * no one's decision: "Expired: nothing waited on it for an hour.", "Allowed in the terminal.",
+	 * "Approved in the terminal." or "Answered in the terminal.".
+	 */
 	@added(Revisions.r4) closed?: string;
 
 	/** The briefing point this answers. */
@@ -1476,13 +1518,17 @@ model AudienceChange {
 
 /**
  * The ask closed: by the person's reply, the `replied` change before it; by the agent, with its
- * reason; or by the hooks job, when nothing waited on a hook's ask for an hour.
+ * reason; by the hooks job, when nothing waited on a hook's ask for an hour; or, for a hook's ask,
+ * when Claude Code's own prompt answered it first (`terminal_answered`).
  */
 @added(Revisions.r4)
 model ClosedChange {
 	type: "closed";
 
-	/** Why the agent closed it, or why the hooks job did; none when the person's reply closed it. */
+	/**
+	 * Why the agent closed it, or why a hook's ask closed with no one's decision (`AgentEntry.closed`);
+	 * none when the person's reply closed it.
+	 */
 	reason?: string;
 
 	...ChangeCommon;
@@ -1897,11 +1943,12 @@ interface Uploads {
  * A call that waits answers with the reply once the person gives it. One that has waited as long as
  * it may answers with no reply yet, and calling it again with the same arguments rejoins the same ask.
  *
- * Two operations are for the Loopback plugin's hooks, not for agents: `review_plan` puts the plan
+ * Three operations are for the Loopback plugin's hooks, not for agents: `review_plan` puts the plan
  * Claude Code's plan mode would leave with to the person, and `ask_permission` a tool call it asks
  * permission for. Each waits for the person, as a blocking call, never a task, and answers with the
  * hook's decision as its JSON, as text on either surface, or nothing for no decision, so Claude
- * Code's own prompt decides.
+ * Code's own prompt decides. `terminal_answered` closes their asks once Claude Code's own prompt
+ * has answered first, and answers nothing, at once.
  */
 @added(Revisions.r2)
 @tag("Agent")
@@ -2088,5 +2135,17 @@ interface Agent {
 	@added(Revisions.r4)
 	askPermission(
 		@body permission: PermissionInput,
+	): AgentText | AgentUnprocessable | Unauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
+	@summary("Terminal hook")
+	@doc("For the Loopback plugin's hooks only: closes their asks once Claude Code's own prompt answered first. Agents close asks with close_ask.")
+	@operationId("terminal_answered")
+	@route("/terminal")
+	@put
+	@added(Revisions.r4)
+	terminalAnswered(
+		@body answered: TerminalAnsweredInput,
 	): AgentText | AgentUnprocessable | Unauthorized;
 }

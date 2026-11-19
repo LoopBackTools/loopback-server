@@ -166,7 +166,7 @@ export const nextHookDue = Effect.fnUntraced(function* () {
 });
 
 /** Sets the hooks job's time to when the next hook's ask comes due, or to none. */
-const dueHooks = Effect.gen(function* () {
+export const dueHooks = Effect.gen(function* () {
 	yield* (yield* Host).due("hooks", yield* nextHookDue());
 });
 

@@ -347,6 +347,14 @@ export const AGENT_OPERATIONS = {
 		deciding(agent, (core, mode) =>
 			core.askPermission(agent.caller, input, agent.client, agent.wait, mode),
 		),
+	// The plugin's hooks, when Claude Code's own prompt answered first: answered at once, with nothing,
+	// on either surface, so nothing of it reaches the agent's context. It opens nothing, so no
+	// refusal of new asks stops it.
+	terminal_answered: (agent, input) =>
+		attempt(agent, async (core) => {
+			const outcome = await core.terminalAnswered(agent.caller, input);
+			return outcome.outcome === "refused" ? refusal(agent, outcome.status, outcome) : hookText("");
+		}),
 	create_upload: (agent, input) =>
 		attempt(agent, async (core) => {
 			const ticket = ticketOf(

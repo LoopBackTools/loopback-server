@@ -342,9 +342,16 @@ export class AskStore extends Context.Service<
 		readonly endFollows: (at: string) => Effect.Effect<string[]>;
 		/** When the soonest following still running runs out, if any is. */
 		readonly nextFollowEnd: Effect.Effect<Option.Option<string>>;
-		/** Every open ask a hook opened, with when an agent last waited on it, the longest unwaited first. */
+		/**
+		 * Every open ask a hook opened, with its key, which begins with whose turn it is of, and when an
+		 * agent last waited on it, the longest unwaited first.
+		 */
 		readonly openHooks: Effect.Effect<
-			ReadonlyArray<{ readonly id: string; readonly lastWaitedAt: string | null }>
+			ReadonlyArray<{
+				readonly id: string;
+				readonly key: string;
+				readonly lastWaitedAt: string | null;
+			}>
 		>;
 		/** An ask's thread. One holding an entry this code can't read is a defect. */
 		readonly thread: (id: string) => Effect.Effect<EntryRecord[]>;
@@ -688,8 +695,12 @@ export class AskStore extends Context.Service<
 				),
 
 				// Read from `asks_open_hooks`, which holds the open hooks' asks alone, so it costs what they do.
-				openHooks: sql<{ readonly id: string; readonly lastWaitedAt: string | null }>`
-					SELECT id, last_waited_at AS lastWaitedAt FROM asks
+				openHooks: sql<{
+					readonly id: string;
+					readonly key: string;
+					readonly lastWaitedAt: string | null;
+				}>`
+					SELECT id, key, last_waited_at AS lastWaitedAt FROM asks
 					WHERE hook IS NOT NULL AND status != 'closed'
 					ORDER BY last_waited_at
 				`.pipe(Effect.orDie),

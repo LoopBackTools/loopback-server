@@ -4,6 +4,7 @@ import type {
 	PlanReviewInput,
 	QuestionPrompt,
 	ReviewPrompt,
+	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
 
 /**
@@ -18,14 +19,53 @@ export type Hook = "plan" | "permission";
 
 /**
  * How long a hook's ask stays open with nothing waiting on it: an hour. Claude Code neither cancels
- * nor waits for a hook's call once its own prompt has decided, and ignores a late answer, so an ask
- * no call has waited on that long is closed. Until then a late Allow on it reaches the next identical
- * call in the same session, as a retry would; once it is closed, it reaches nothing.
+ * nor waits for a hook's call once its own prompt has decided, and ignores a late answer. The
+ * plugin's hooks say when its own prompt answered first (`terminal_answered`), which closes the ask
+ * at once; an ask they missed, and no call has waited on for an hour, is closed then. Until it is
+ * closed, a late Allow on it reaches the next identical call in the same session, as a retry would;
+ * once it is, it reaches nothing.
  */
 export const HOOK_TTL_MS = 60 * 60 * 1000;
 
 /** Why the space closed a hook's ask, as the person sees it. */
 export const EXPIRED = "Expired: nothing waited on it for an hour.";
+
+/**
+ * Why a hook's ask closed when Claude Code's own prompt answered it first, as the person sees it: a
+ * permission prompt's call ran, so the terminal allowed it; a plan's ExitPlanMode ran, so the
+ * terminal approved it; or the turn it was in ended, which says the terminal answered it, but not
+ * which way.
+ */
+export const ALLOWED_IN_TERMINAL = "Allowed in the terminal.";
+export const APPROVED_IN_TERMINAL = "Approved in the terminal.";
+export const ANSWERED_IN_TERMINAL = "Answered in the terminal.";
+
+/** Every reason a hook's ask closes for its prompt answered in the terminal. */
+export const IN_TERMINAL: ReadonlySet<string> = new Set([
+	ALLOWED_IN_TERMINAL,
+	APPROVED_IN_TERMINAL,
+	ANSWERED_IN_TERMINAL,
+]);
+
+/**
+ * Why what the plugin's hooks say the terminal answered can't say which asks it closes, if it can't:
+ * a call names its tool and its input, or for ExitPlanMode its plan, and never both; the end of a
+ * turn names none of them.
+ */
+export const terminalProblem = (answered: TerminalAnsweredInput): string | undefined => {
+	const call = answered.tool !== undefined || answered.input !== undefined;
+	if (answered.event === "turn") {
+		return call || answered.plan !== undefined
+			? 'A "turn" names no tool, input or plan: it closes every hook\'s ask of the turn.'
+			: undefined;
+	}
+	if (answered.plan !== undefined) {
+		return call ? 'A "call" names its plan, or its tool and input, never both.' : undefined;
+	}
+	return answered.tool !== undefined && answered.input !== undefined
+		? undefined
+		: 'A "call" names its tool and input, or for ExitPlanMode its plan.';
+};
 
 /** The two choices a permission prompt offers. */
 export const ALLOW = "Allow";

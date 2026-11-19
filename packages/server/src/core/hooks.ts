@@ -1,13 +1,14 @@
 import { type Approved, type Ask, hasWords, type ReviewAsk } from "@loopbacktools/contract";
-import { ALLOW, type Hook } from "./domain/hooks.ts";
+import { ALLOW, type Hook, IN_TERMINAL } from "./domain/hooks.ts";
 import { contentAt, describeReply, named, oneLine, quoted } from "./replies.ts";
 import type { Delivery } from "./space/operations.ts";
 
 /**
  * What the Loopback plugin's hooks are answered: Claude Code's PermissionRequest decision, as the
  * JSON it reads from an `mcp_tool` hook's text, or nothing, for no decision, so its own prompt
- * decides. Only the person's reply allows: an agent's close, an expiry, a dismissal and no reply
- * yet never do. See docs/agent-tools.md, "Plan mode and permission prompts".
+ * decides. Only the person's reply allows: an agent's close, an expiry, a close for the terminal
+ * answering first, a dismissal and no reply yet never do. See docs/agent-tools.md, "Plan mode and
+ * permission prompts".
  *
  * Claude Code reads a decision's shape strictly: a mode it doesn't take voids the whole decision,
  * the allow with it. So a mode is sent only as one of the names it takes (`SET_MODES`).
@@ -82,6 +83,15 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved) => {
 };
 
 /**
+ * Whether what ended a call's wait is a close for its prompt answered in the terminal first
+ * (`IN_TERMINAL`): the call's answer then reaches no one, and decides nothing.
+ */
+const closedInTerminal = (ask: Ask, delivery: Delivery): boolean => {
+	const entry = ask.thread[delivery.seq - 1];
+	return entry?.author === "agent" && entry.closed !== undefined && IN_TERMINAL.has(entry.closed);
+};
+
+/**
  * What plan mode's hook is answered for its review `ask`, from what ended the call's wait: the
  * person's reply, the agent's close (a reply of `null`), or no reply within the wait (`null`).
  *
@@ -91,12 +101,17 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved) => {
  *   it revises the plan, or answers with `update_ask`, and calls ExitPlanMode again.
  * - **Dismissed:** no decision, so Claude Code's own prompt shows.
  * - **Closed by an agent, or expired:** deny, saying it was closed.
+ * - **Closed as answered in the terminal:** no decision: Claude Code's own prompt decided already.
  * - **No reply within the wait:** deny, saying the plan is waiting and calling again keeps waiting.
  */
 export const planAnswer = (ask: Ask, delivery: Delivery | null): string => {
 	if (delivery === null) return decided({ behavior: "deny", message: PLAN_WAITING });
 	const { reply } = delivery;
-	if (reply === null) return decided({ behavior: "deny", message: PLAN_CLOSED });
+	if (reply === null) {
+		return closedInTerminal(ask, delivery)
+			? NO_DECISION
+			: decided({ behavior: "deny", message: PLAN_CLOSED });
+	}
 	switch (reply.outcome) {
 		case "approved": {
 			if (ask.kind !== "review") return NO_DECISION;
@@ -124,7 +139,8 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null): string => {
  * - **Deny, or words without Allow:** deny, with their words as the message, or `DENIED`.
  * - **Asked back:** deny, with the question and how to answer it, so the agent answers with
  *   `update_ask` and makes the call again.
- * - **Dismissed, closed by an agent, or expired:** no decision, so Claude Code's own prompt shows.
+ * - **Dismissed, closed by an agent, expired, or closed as answered in the terminal:** no decision,
+ *   so Claude Code's own prompt shows, or has decided already.
  * - **No reply within the wait:** deny, saying it is waiting and the same call again keeps waiting.
  */
 export const permissionAnswer = (ask: Ask, delivery: Delivery | null): string => {

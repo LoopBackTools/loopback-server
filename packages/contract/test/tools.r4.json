@@ -23,6 +23,10 @@
 						"minLength": 1,
 						"description": "`${session_id}`"
 					},
+					"agent": {
+						"description": "`${agent_id}`: the subagent it is from; empty for the main agent.",
+						"type": "string"
+					},
 					"cwd": {
 						"type": "string",
 						"minLength": 1,
@@ -502,6 +506,10 @@
 						"minLength": 1,
 						"description": "`${session_id}`"
 					},
+					"agent": {
+						"description": "`${agent_id}`: the subagent it is from; empty for the main agent.",
+						"type": "string"
+					},
 					"cwd": {
 						"type": "string",
 						"minLength": 1,
@@ -763,6 +771,48 @@
 					}
 				},
 				"required": ["title", "project"],
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"additionalProperties": false
+			},
+			"annotations": {
+				"idempotentHint": true
+			}
+		},
+		{
+			"name": "terminal_answered",
+			"title": "Terminal hook",
+			"description": "For the Loopback plugin's hooks only: closes their asks once Claude Code's own prompt answered first. Agents close asks with close_ask.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"event": {
+						"type": "string",
+						"enum": ["call", "turn"],
+						"description": "`\"call\"` on PostToolUse and PostToolUseFailure; `\"turn\"` on Stop and SubagentStop."
+					},
+					"session": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${session_id}`"
+					},
+					"agent": {
+						"description": "`${agent_id}`: the subagent it is from; empty for the main agent.",
+						"type": "string"
+					},
+					"tool": {
+						"description": "For a call: `${tool_name}`.",
+						"type": "string"
+					},
+					"input": {
+						"description": "For a call: `${tool_input}`, the tool's input as JSON.",
+						"type": "string"
+					},
+					"plan": {
+						"description": "For ExitPlanMode's call, in place of tool and input: `${tool_response.plan}`.",
+						"type": "string"
+					}
+				},
+				"required": ["event", "session"],
 				"$schema": "https://json-schema.org/draft/2020-12/schema",
 				"additionalProperties": false
 			},

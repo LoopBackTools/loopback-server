@@ -175,7 +175,7 @@ describe("a call that needs no core", () => {
 		expect(people.status).toBe(200);
 		expect(await people.json()).toMatchObject({ people: [{ id: "owner" }, { id: "ada" }] });
 		const client = await connect({ edge });
-		expect((await client.listTools()).tools).toHaveLength(12);
+		expect((await client.listTools()).tools).toHaveLength(13);
 		const opened = await client.callTool({ name: "open_inbox", arguments: {} });
 		expect(opened.content).toEqual([{ type: "text", text: `${ORIGIN}/w/default` }]);
 		expect(opened.structuredContent).toBeUndefined();

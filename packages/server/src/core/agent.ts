@@ -4,6 +4,7 @@ import type {
 	CloseAskInput,
 	PermissionInput,
 	PlanReviewInput,
+	TerminalAnsweredInput,
 	UploadType,
 	QuestionInput,
 	ReviewInput,
@@ -13,7 +14,7 @@ import type {
 import { Clock, Data, Effect, Option } from "effect";
 import { type OpenMode, sha256 } from "./domain/ask.ts";
 import type { AskClosed, AskNotFound, ContentInvalid, NotOpened } from "./domain/errors.ts";
-import type { Hook } from "./domain/hooks.ts";
+import { type Hook, terminalProblem } from "./domain/hooks.ts";
 import { answerSent, hookAnswer } from "./hooks.ts";
 import { POLL_INTERVALS, type PollIntervals, pollEvery } from "./domain/polling.ts";
 import type {
@@ -26,6 +27,7 @@ import type {
 	IssuedUpload,
 	Replied,
 	TaskView,
+	TerminalOutcome,
 	Wait,
 } from "../rpc.ts";
 import type { Delivery, TaskState } from "./space/operations.ts";
@@ -448,6 +450,31 @@ export const askPermission = (
 			}),
 		wait,
 	);
+
+/**
+ * The plugin's hooks, when Claude Code's own prompt answered first: closes the hook's asks it
+ * answered, in the caller's own store, at once. An input that doesn't say which is refused, reaching
+ * no store.
+ */
+export const terminalAnswered = (caller: Caller, input: TerminalAnsweredInput) =>
+	Effect.gen(function* () {
+		const problem = terminalProblem(input);
+		if (problem !== undefined) {
+			const unsaid: TerminalOutcome = {
+				outcome: "refused",
+				status: 422,
+				code: "content.invalid",
+				message: problem,
+			};
+			return unsaid;
+		}
+		const space = yield* spaceOf(caller);
+		const closed: TerminalOutcome = {
+			outcome: "closed",
+			closed: yield* space.terminal({ input, actor: caller.actor }),
+		};
+		return closed;
+	});
 
 export const askQuestion = (
 	caller: Caller,

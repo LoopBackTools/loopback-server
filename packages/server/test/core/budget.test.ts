@@ -1,4 +1,10 @@
-import type { Audience, QuestionInput, Reply } from "@loopbacktools/contract";
+import type {
+	Audience,
+	PermissionInput,
+	QuestionInput,
+	Reply,
+	TerminalAnsweredInput,
+} from "@loopbacktools/contract";
 import { describe, expect, it, vi } from "@effect/vitest";
 import { runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
@@ -368,15 +374,23 @@ describe("what sharing and the port cost a change", () => {
 		const alarms = await runInDurableObject(stub, (object, state) => {
 			// Metered from now on, as `MeteredPerson` is from its start: the SQL client reads `exec` off
 			// the store's `SqlStorage` at every statement.
-			const held = object as unknown as { meter?: Meter; alarms?: { set: number } };
+			const held = object as unknown as {
+				meter?: Meter;
+				alarms?: { set: number; deleted: number };
+			};
 			held.meter ??= new Meter(state.storage.sql);
 			if (held.alarms === undefined) {
-				const counted = { set: 0 };
+				const counted = { set: 0, deleted: 0 };
 				const real = state.storage.setAlarm.bind(state.storage);
+				const realDelete = state.storage.deleteAlarm.bind(state.storage);
 				Object.assign(state.storage, {
 					setAlarm: (...args: Parameters<typeof real>) => {
 						counted.set += 1;
 						return real(...args);
+					},
+					deleteAlarm: (...args: Parameters<typeof realDelete>) => {
+						counted.deleted += 1;
+						return realDelete(...args);
 					},
 				});
 				held.alarms = counted;
@@ -391,6 +405,12 @@ describe("what sharing and the port cost a change", () => {
 				const before = alarms.set;
 				await act();
 				return alarms.set - before;
+			},
+			/** Every call on the store's alarm during `act`, `setAlarm` and `deleteAlarm` alike. */
+			alarmCalls: async (act: () => Promise<unknown>) => {
+				const before = alarms.set + alarms.deleted;
+				await act();
+				return alarms.set + alarms.deleted - before;
 			},
 		};
 	};
@@ -491,6 +511,159 @@ describe("what sharing and the port cost a change", () => {
 				expect(prompt, namespace).toBe(1);
 			}
 		}));
+
+	/** A permission prompt, as the hook passes it on, and the call that ran it, as PostToolUse does. */
+	const PROMPT: PermissionInput = {
+		tool: "Bash",
+		input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
+		session: "session-1",
+		cwd: "/Users/owner/projects/budget",
+	};
+	const RAN: TerminalAnsweredInput = {
+		event: "call",
+		session: PROMPT.session,
+		tool: PROMPT.tool,
+		input: PROMPT.input,
+	};
+
+	/**
+	 * A hook's ask's life in the owner's store, with the port or without, from its opening a day on to
+	 * the store's alarm an hour and a minute later, which closes it as expired if nothing closed it
+	 * first; the terminal closes it ten minutes in, when `terminal`. Every alarm the store set in
+	 * between is run, as the runtime would. Answers the rows written and the alarm calls made by the
+	 * whole life, and the rows the close wrote: the terminal's, or the expiry's, leaving out what the
+	 * outbox job hands over in the alarm that expired it, which hands the close over too.
+	 */
+	const life = async (namespace: "RecordingPerson" | "MeteredPerson", terminal: boolean) => {
+		const opened = Date.now() + DAY;
+		vi.useFakeTimers({ toFake: ["Date"] });
+		try {
+			vi.setSystemTime(opened);
+			const fresh = await counted(namespace);
+			let rows = 0;
+			let calls = 0;
+			/**
+			 * Runs a part of the life, counting it in, and answers the rows it wrote, but for the outbox
+			 * job's deletes of what it handed over.
+			 */
+			const part = async (act: () => Promise<unknown>) => {
+				let lines: readonly MeterLine[] = [];
+				calls += await fresh.alarmCalls(async () => {
+					({ lines } = await rowsDuring(fresh.stub, act));
+				});
+				rows += lines.reduce((sum, line) => sum + line.rowsWritten, 0);
+				return lines
+					.filter((line) => !/DELETE FROM outbox/.test(line.sql))
+					.reduce((sum, line) => sum + line.rowsWritten, 0);
+			};
+			/** The store's alarm, run while one is set and due, as the runtime runs it. */
+			const alarms = async () => {
+				for (let run = 0; run < 10; run += 1) {
+					const due = await runInDurableObject(fresh.stub, (_, state) => state.storage.getAlarm());
+					if (due === null || due > Date.now()) return;
+					await runDurableObjectAlarm(fresh.stub);
+				}
+				throw new Error("The store's alarm kept coming due.");
+			};
+			await part(() => Effect.runPromise(fresh.space.permission({ actor: OWNER, input: PROMPT })));
+			await part(alarms);
+			let close = 0;
+			if (terminal) {
+				vi.setSystemTime(opened + 10 * 60_000);
+				close = await part(() =>
+					Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: RAN })),
+				);
+				await part(alarms);
+			}
+			vi.setSystemTime(opened + 61 * 60_000);
+			const hour = await part(alarms);
+			if (!terminal) close = hour;
+			const left = await runInDurableObject(fresh.stub, (_, state) => ({
+				status: state.storage.sql
+					.exec<{ status: string }>("SELECT status FROM asks WHERE hook IS NOT NULL")
+					.one().status,
+				alarm: state.storage.getAlarm(),
+			}));
+			expect(left.status).toBe("closed");
+			expect(await left.alarm).toBeNull();
+			return { rows, calls, close };
+		} finally {
+			vi.useRealTimers();
+		}
+	};
+
+	/**
+	 * A hook's ask's life, as `life` counts it: closed as expired, and closed by the terminal, self-hosted
+	 * and with the port. Each fails with one more row or alarm call.
+	 */
+	it.each([
+		["MeteredPerson", { rows: 13, close: 6, calls: 2 }, { rows: 13, close: 6, calls: 2 }],
+		["RecordingPerson", { rows: 17, close: 7, calls: 6 }, { rows: 17, close: 7, calls: 5 }],
+	] as const)(
+		"costs a hook's ask's life no more rows or alarm calls when the terminal closes it than when it expires (%s)",
+		async (namespace, whenExpired, whenAnswered) => {
+			const expired = await life(namespace, false);
+			const answered = await life(namespace, true);
+			expect(expired, "expired").toEqual(whenExpired);
+			expect(answered, "closed by the terminal").toEqual(whenAnswered);
+			// The terminal's close is the expiry's move under another reason, and writes what it writes.
+			expect(answered.close).toBe(expired.close);
+			expect(answered.rows).toBe(expired.rows);
+			// It sets the hooks job's time to none, so the store's alarm never wakes at the hour for the
+			// ask: with the port, that wake's clearing of the alarm is one call fewer.
+			expect(answered.calls).toBeLessThanOrEqual(expired.calls);
+		},
+	);
+
+	it.each(["MeteredPerson", "RecordingPerson"] as const)(
+		"writes nothing and calls no alarm for a call no hook's ask is open for (%s)",
+		(namespace) =>
+			held(async () => {
+				const fresh = await counted(namespace);
+				// One hook's ask open, for another call: the call that ran matches none.
+				await Effect.runPromise(
+					fresh.space.permission({
+						actor: OWNER,
+						input: { ...PROMPT, input: JSON.stringify({ command: "pnpm build" }) },
+					}),
+				);
+				for (const input of [RAN, { event: "turn", session: "session-2" } as const]) {
+					let rowsWritten = -1;
+					const calls = await fresh.alarmCalls(async () => {
+						({ rowsWritten } = await rowsDuring(fresh.stub, () =>
+							Effect.runPromise(fresh.space.terminal({ actor: OWNER, input })),
+						));
+					});
+					expect(rowsWritten, input.event).toBe(0);
+					expect(calls, input.event).toBe(0);
+				}
+			}),
+	);
+
+	it("reads only the open hooks' asks for a call with nothing to close, however many asks the store keeps", async () => {
+		const fresh = await counted("MeteredPerson");
+		await populate(fresh.stub, { open: 100, closed: 100 });
+		// Five of this call's asks the terminal closed before, and two open for other calls.
+		for (let time = 0; time < 5; time += 1) {
+			await Effect.runPromise(fresh.space.permission({ actor: OWNER, input: PROMPT }));
+			await Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: RAN }));
+		}
+		for (const command of ["pnpm build", "pnpm lint"]) {
+			await Effect.runPromise(
+				fresh.space.permission({
+					actor: OWNER,
+					input: { ...PROMPT, input: JSON.stringify({ command }) },
+				}),
+			);
+		}
+		const { rowsRead, rowsWritten, lines } = await rowsDuring(fresh.stub, () =>
+			Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: RAN })),
+		);
+		// One statement, the open hooks' asks, through their partial index: a row each.
+		expect(lines).toHaveLength(1);
+		expect(rowsRead).toBe(2);
+		expect(rowsWritten).toBe(0);
+	});
 
 	it("writes one row in the workspace's store for each pointer set, moved or dropped, and none for one that stays", async () => {
 		const space = crypto.randomUUID();
