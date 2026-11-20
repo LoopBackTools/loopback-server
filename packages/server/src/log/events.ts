@@ -59,6 +59,11 @@ export const EVENTS = {
 	notConfigured: "edge.not_configured",
 	/** A cancel an MCP client sent couldn't be passed on to the core, so the call goes on waiting. */
 	cancelNotPassed: "edge.cancel_not_passed",
+	/**
+	 * A call to the core failed over RPC, which the core logged where it happened: a warning naming
+	 * the request, the call and its workspace, so the incident the caller is told is on a line.
+	 */
+	coreFailed: "edge.core_failed",
 } as const;
 
 /** One of the server's events. */

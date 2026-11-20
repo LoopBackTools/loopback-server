@@ -1,7 +1,8 @@
 import { Cause, Effect, Exit, ManagedRuntime } from "effect";
 import { EVENTS } from "../log/events.ts";
-import { log, loggerLayer, SafeMessage } from "../log/index.ts";
+import { type Fields, log, loggerLayer, SafeMessage } from "../log/index.ts";
 import { EDGE } from "../log/server.ts";
+import type { CoreRpc } from "../rpc.ts";
 import { NoCore, NotConfigured, problem, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
 
 export type EdgeRuntime = ManagedRuntime.ManagedRuntime<never, never>;
@@ -82,12 +83,47 @@ export const noCore = (error: unknown): NoCore | undefined => {
 
 /**
  * Whether a failure came back over RPC, from the core: the Workers runtime marks every error that
- * crosses a binding `remote`. The core logged it where it happened, so the edge doesn't again.
+ * crosses a binding `remote`. The core logged it where it happened, so the edge logs nothing of what
+ * failed again.
  */
-export const isRemote = (failure: unknown): boolean =>
+export const isRemote = (failure: unknown): failure is object =>
 	typeof failure === "object" &&
 	failure !== null &&
 	(failure as { readonly remote?: unknown }).remote === true;
+
+/**
+ * The call to the core each failure the core sent back came from, as `calling` saw it fail: its
+ * `loopback.call` and `loopback.space.id`. Kept beside the failure, never on it, so what the edge
+ * hands on is the core's own error.
+ */
+const failedCalls = new WeakMap<object, Fields>();
+
+/**
+ * A workspace's core whose calls are each remembered, when one fails over RPC, as the call that
+ * failed: the method's name, `loopback.call`, as the core's own line for it names it, and the
+ * workspace, `loopback.space.id`, when a gate vouched for it (`vouched`). One read from an address
+ * anyone can type is a stranger's word, and no line holds it. `logUnhandled` names them.
+ */
+export const calling = (core: CoreRpc, workspace: string, vouched: boolean): CoreRpc => {
+	const ids = (call: string): Fields => ({
+		"loopback.call": call,
+		...(vouched ? { "loopback.space.id": workspace } : {}),
+	});
+	return new Proxy(core, {
+		get(target, name) {
+			const value: unknown = Reflect.get(target, name);
+			if (typeof value !== "function" || typeof name !== "string") return value;
+			return async (...args: unknown[]) => {
+				try {
+					return await Reflect.apply(value, target, args);
+				} catch (failure) {
+					if (isRemote(failure)) failedCalls.set(failure, ids(name));
+					throw failure;
+				}
+			};
+		},
+	});
+};
 
 /**
  * Logs a request that died, once, where it is answered, at its real level, under the request's id,
@@ -95,13 +131,16 @@ export const isRemote = (failure: unknown): boolean =>
  * - one its client abandoned, only interrupted, not at all;
  * - a workspace's core being made or updated (`RetryLater`) as a warning: expected, and it passes;
  * - a deployment that isn't configured as an error, which a person must fix;
- * - a failure the core sent back over RPC not at all: the core logged it where it happened;
+ * - a failure the core sent back over RPC as a warning, `edge.core_failed`, naming the call and its
+ *   workspace (`calling`) and nothing of the failure: the core logged that where it happened, and
+ *   this puts the incident on a line beside it;
  * - anything else as an error, with what failed: its type and frames, never its message.
  */
 export const logUnhandled = (error: unknown, requestId: string): void => {
 	const failure = error instanceof Unhandled ? error.died : error;
 	if (error instanceof Unhandled && Cause.hasInterruptsOnly(error.died)) return;
 	const ids = { "loopback.request.id": requestId };
+	const defect = defectOf(error);
 	if (retryLater(error) !== undefined) {
 		write.warn(
 			EVENTS.retryLater,
@@ -111,7 +150,12 @@ export const logUnhandled = (error: unknown, requestId: string): void => {
 		);
 	} else if (notConfigured(error) !== undefined) {
 		write.error(EVENTS.notConfigured, "The deployment isn't configured", ids, failure);
-	} else if (!isRemote(defectOf(error))) {
+	} else if (isRemote(defect)) {
+		write.warn(EVENTS.coreFailed, "A call to the core failed, which the core logged", {
+			...ids,
+			...failedCalls.get(defect),
+		});
+	} else {
 		write.error(EVENTS.requestDied, "A request died", ids, failure);
 	}
 };

@@ -15,6 +15,7 @@ import type {
 	RequestScope,
 } from "./ports.ts";
 import { makeRevisionCheck, type RevisionCheck } from "./revision.ts";
+import { calling } from "./run.ts";
 
 /** A deployment's ports, read from one environment: what every request served from it shares. */
 export interface Deployment {
@@ -75,7 +76,8 @@ export const callFor = (
 		// What the gate verified vouches for its own workspace only; any other is read from an address.
 		const access =
 			admitted !== null && admitted.access.workspace === workspace ? admitted.access : null;
-		const core = deployment.cores.of(workspace, access);
+		// Each call that fails over RPC is named, for the line the edge writes of it.
+		const core = calling(deployment.cores.of(workspace, access), workspace, access !== null);
 		await deployment.checkRevision(workspace, core, access);
 		return deployment.meter === undefined
 			? core

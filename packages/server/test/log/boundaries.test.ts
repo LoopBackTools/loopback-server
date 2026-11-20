@@ -3,14 +3,25 @@
 // service binding, as a deployment composes them.
 import type { Reply } from "@loopbacktools/contract";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { personName, STORE_HEADER } from "../../src/core/space/rpc.ts";
-import { RetryLater } from "../../src/edge/index.ts";
+import { RetryLater, rpcOf } from "../../src/edge/index.ts";
 import { servingSessions } from "../../src/edge/mcp/cancel.ts";
 import { type Caller, StoreUnreachable } from "../../src/rpc.ts";
-import { api, core, deploy, json, opened, OWNER, question, reply } from "../edge/helpers.ts";
+import {
+	api,
+	BASE,
+	core,
+	deploy,
+	fetchEdge,
+	json,
+	opened,
+	OWNER,
+	question,
+	reply,
+} from "../edge/helpers.ts";
 import { GARBLED, type Person } from "../edge/worker.ts";
 
 const METHODS = ["error", "warn", "info", "debug", "log", "trace"] as const;
@@ -90,17 +101,19 @@ const until = async (ready: () => boolean, what: string) => {
 };
 
 describe("a failure at a boundary", () => {
-	it("logs a core defect once, in the core, and the edge answers 500 without logging it again", async () => {
+	it("logs a core defect once, as the core's error, and the edge's warning puts the incident beside it", async () => {
 		const askId = await question(`Garbled once? ${crypto.randomUUID()}`);
 
 		const response = await reply(askId, garbled(secret()));
 
 		expect(response.status).toBe(500);
-		expect(await response.json()).toEqual({
+		const body: { readonly message: string } = await response.json();
+		expect(body).toEqual({
 			code: "server.defect",
 			message: expect.stringMatching(/^Something went wrong in Loopback\. Incident \S+\.$/),
 		});
-		// One line, the core's, where the call died: the edge, told of it over RPC, writes none.
+		const incident = /Incident (\S+)\.$/.exec(body.message)?.[1];
+		// One error line, the core's, where the call died, naming the call and the space it was for.
 		expect(written().filter(({ method }) => method === "error")).toEqual([
 			{
 				method: "error",
@@ -111,10 +124,73 @@ describe("a failure at a boundary", () => {
 					"service.name": "loopback-core",
 					"exception.type": "SyntaxError",
 					"exception.stacktrace": expect.stringMatching(/^SyntaxError\n {4}at /),
+					"loopback.call": "Asks_reply",
+					"loopback.space.id": "default",
 				}),
 			},
 		]);
+		// And the edge's, told of it over RPC: a warning, the incident the caller quotes, the same call
+		// and space, and nothing of what failed, which the core's line holds.
+		expect(named("edge.core_failed").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"warn",
+				{
+					message: "A call to the core failed, which the core logged",
+					event: "edge.core_failed",
+					"service.name": "loopback-edge",
+					"service.version": expect.any(String),
+					"loopback.request.id": incident,
+					"loopback.call": "Asks_reply",
+					"loopback.space.id": "default",
+				},
+			],
+		]);
 		expect(named("edge.request_died")).toEqual([]);
+	});
+
+	it("names no workspace on the edge's warning for a call to the core no gate vouched for", async () => {
+		// A workspace read from a ticket anyone can type is a stranger's word.
+		const stranger = secret();
+		const failing = deploy({
+			cores: () => ({
+				of: () =>
+					new Proxy(rpcOf(env.CORE), {
+						get: (target, name) =>
+							name === "fetch"
+								? async () => {
+										throw Object.assign(new Error("The core's own failure."), { remote: true });
+									}
+								: Reflect.get(target, name),
+					}),
+			}),
+		});
+
+		const response = await fetchEdge(
+			`${BASE}/events`,
+			{
+				headers: {
+					Upgrade: "websocket",
+					"Sec-WebSocket-Protocol": `loopback.v1, loopback.ticket.${stranger}.${"a".repeat(64)}.secret`,
+				},
+			},
+			failing,
+		);
+
+		expect(response.status).toBe(500);
+		expect(named("edge.core_failed").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"warn",
+				{
+					message: "A call to the core failed, which the core logged",
+					event: "edge.core_failed",
+					"service.name": "loopback-edge",
+					"service.version": expect.any(String),
+					"loopback.request.id": expect.any(String),
+					"loopback.call": "fetch",
+				},
+			],
+		]);
+		expect(allText()).not.toContain(stranger);
 	});
 
 	it("never lets user text in a foreign error reach a stored line, an error that leaves the core, or the 500 body", async () => {
@@ -222,6 +298,8 @@ describe("a failure at a boundary", () => {
 					message: "A store didn't answer a call to the core",
 					"service.name": "loopback-core",
 					"exception.type": "SpaceUnreachable",
+					"loopback.call": "Asks_read",
+					"loopback.space.id": "default",
 				}),
 			],
 		]);

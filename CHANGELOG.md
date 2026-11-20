@@ -22,6 +22,9 @@ The three packages share one version.
   with `StoreUnreachable`, fixed text that `@loopbacktools/server/rpc` exports, so a caller across
   RPC tells it by name from a call that died, and the core logs it as a warning,
   `core.store_unreachable`, not an error.
+- An incident is on a line: the edge writes a warning, `edge.core_failed`, for a call to the core that
+  failed over RPC, naming the request, the call and its workspace and nothing of the failure, and the
+  core's own line names the same call and space (`loopback.call`, `loopback.space.id`).
 
 ### Contract revision 4 (being built)
 
