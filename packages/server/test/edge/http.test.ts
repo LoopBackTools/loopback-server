@@ -19,7 +19,6 @@ import {
 import { env } from "cloudflare:workers";
 import { Effect, Schema } from "effect";
 import { Context } from "hono";
-import { AskPage as AskPageR3 } from "../../../contract/src/generated/schemas.r3.gen.ts";
 import { describe, expect, it } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import { handlersFor } from "../../src/edge/handlers.ts";
@@ -205,31 +204,6 @@ describe("the API", () => {
 		expect(next.items.map((item) => item.id)).not.toContain(page.items[0]?.id);
 	});
 
-	it("serves a revision 3 caller's history in revision 3's shapes", async () => {
-		const closed: string[] = [];
-		for (const text of ["Old one?", "Old two?", "Old three?"]) {
-			const id = await question(text);
-			await reply(id, { outcome: "dismissed" });
-			closed.unshift(id);
-			await new Promise((resolve) => setTimeout(resolve, 5));
-		}
-		const asOf = { headers: { [REVISION_HEADER]: "3" } };
-		const now = encodeURIComponent(new Date().toISOString());
-		const answer = await api(`/asks?limit=2&before=${now}`, asOf);
-		expect(answer.status).toBe(200);
-		const page = Schema.decodeUnknownSync(AskPageR3)(await answer.json());
-		expect(page.items.map((item) => item.id)).toEqual(closed.slice(0, 2));
-		// A date, as revision 3 wrote it, and not a cursor.
-		expect(new Date(page.nextBefore ?? "").toISOString()).toBe(page.nextBefore);
-		const next = await api(
-			`/asks?limit=2&before=${encodeURIComponent(page.nextBefore ?? "")}`,
-			asOf,
-		);
-		expect(next.status).toBe(200);
-		const rest: { items: Ask[] } = await next.json();
-		expect(rest.items[0]?.id).toBe(closed[2]);
-	});
-
 	it("answers an owner no one in the workspace is as no ask, and makes no store for them", async () => {
 		const askId = await question("Whose is this?");
 		const registry = () =>
@@ -308,7 +282,7 @@ describe("the API", () => {
 		await drain(personStub("default", "ada"), "relay");
 	});
 
-	it("lists a caller naming revision 3 only its own asks, the only ones it can open", async () => {
+	it("lists a caller its own asks, the old ones and those shared with it", async () => {
 		const ada = { ...OWNER, actor: { id: "ada", name: "ada" } };
 		const asked = await core().askQuestion(ada, {
 			questions: [{ question: "Seen by everyone?" }],
@@ -329,32 +303,14 @@ describe("the API", () => {
 		};
 		await share(true);
 		const mine = await question("And one of mine?");
-		/** Every ask a caller naming `revision` is listed: the snapshot's, and the open list's pages. */
-		const listedAsOf = async (revision: string) => {
-			const headers = { [REVISION_HEADER]: revision };
-			const snapshot = await api("/snapshot", { headers });
-			expect(snapshot.status).toBe(200);
-			const { open, recent } = (await snapshot.json()) as Snapshot;
-			const page = await api("/asks?open=true&limit=100", { headers });
-			expect(page.status).toBe(200);
-			const { items } = (await page.json()) as { items: Ask[] };
-			return { snapshot: [...open, ...recent], paged: items };
-		};
-		// Its single-ask calls reach its own store alone (`ownerFor`): so does every list it reads.
-		const third = await listedAsOf("3");
-		for (const [list, asks] of Object.entries(third)) {
-			expect(
-				asks.map((ask) => ask.id),
-				list,
-			).toContain(mine);
-			expect(
-				asks.filter((ask) => ask.owner !== "owner"),
-				list,
-			).toEqual([]);
-		}
-		// A current caller is listed the old ask and the one shared with it as well.
-		const current = await listedAsOf(String(Read.REVISION));
-		for (const [list, asks] of Object.entries(current)) {
+		/** Every ask the caller is listed: the snapshot's, and the open list's pages. */
+		const snapshot = await api("/snapshot");
+		expect(snapshot.status).toBe(200);
+		const { open, recent } = (await snapshot.json()) as Snapshot;
+		const page = await api("/asks?open=true&limit=100");
+		expect(page.status).toBe(200);
+		const { items } = (await page.json()) as { items: Ask[] };
+		for (const [list, asks] of Object.entries({ snapshot: [...open, ...recent], paged: items })) {
 			expect(
 				asks.map((ask) => ask.id),
 				list,
@@ -374,21 +330,6 @@ describe("the API", () => {
 		expect(answer.status).toBe(200);
 		const page: { nextBefore?: string } = await answer.json();
 		expect(page.nextBefore).toMatch(/^\d+_.+$/);
-	});
-
-	it("serves a revision 3 caller's reply on its own ask", async () => {
-		const askId = await question("Mine, from before owners?");
-		const asOf = { [REVISION_HEADER]: "3" };
-		const read = await api(`/asks/${askId}`, { headers: asOf });
-		expect(read.status).toBe(200);
-		const replied = await api(`/asks/${askId}/reply`, {
-			...json({ outcome: "answered", selected: ["Yes"] }),
-			headers: { ...json({}).headers, ...asOf },
-		});
-		expect(replied.status).toBe(200);
-		expect(await replied.json()).toMatchObject({ id: askId, status: "closed" });
-		// A current caller names the owner, or reaches only the asks from before owners.
-		expect((await api(`/asks/${askId}`)).status).toBe(404);
 	});
 
 	it("searches asks by words, project and whether they're open", async () => {
@@ -644,17 +585,6 @@ describe("an agent's credential", () => {
 		});
 	});
 
-	it("answers a caller naming revision 3 who it is, as before", async () => {
-		const asOf = { headers: { [REVISION_HEADER]: "3" } };
-		const response = await api("/whoami", asOf);
-		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({
-			space: "default",
-			actor: { id: "owner" },
-			role: "owner",
-		});
-	});
-
 	it("reads the inbox, follows it and reads its files, as the person's does", async () => {
 		const askId = await question("Read me as an agent?");
 		const asAgent = { token: TOKENS.owner.agents };
@@ -835,57 +765,59 @@ describe("the version", () => {
 		});
 	});
 
-	it("serves a client writing this revision or an earlier one", async () => {
-		for (const revision of [Read.REVISION, Read.REVISION - 1]) {
-			const answer = await api("/whoami", { headers: { [REVISION_HEADER]: String(revision) } });
+	it("refuses a client naming revision 1, 2 or 3 the same way, which reloads, before anything runs", async () => {
+		const askId = await question("Reply from before the first revision?");
+		for (const revision of ["1", "2", "3"]) {
+			const refused = await api(`/asks/${askId}/reply?owner=owner`, {
+				...json({ outcome: "answered", selected: ["Yes"] }),
+				headers: { "Content-Type": "application/json", [REVISION_HEADER]: revision },
+			});
+			expect(refused.status, revision).toBe(409);
+			expect(await refused.json(), revision).toMatchObject({ code: RELOAD_CODE });
+			const asked = await api("/whoami", { headers: { [REVISION_HEADER]: revision } });
+			expect(asked.status, revision).toBe(409);
+			expect(await asked.json(), revision).toMatchObject({ code: RELOAD_CODE });
+		}
+		expect((await core().Asks_read(OWNER, { id: askId, owner: "owner" })).body).toMatchObject({
+			status: "awaiting_human",
+		});
+	});
+
+	it("refuses an agent naming revision 3 over MCP, before anything runs", async () => {
+		const refused = await fetchEdge(`${ORIGIN}/mcp`, {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${TOKENS.owner.agents}`,
+				"Content-Type": "application/json",
+				Accept: "application/json, text/event-stream",
+				[REVISION_HEADER]: "3",
+			},
+			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+		});
+		expect(refused.status).toBe(409);
+		expect(await refused.json()).toMatchObject({ code: RELOAD_CODE });
+	});
+
+	it("serves a client writing this revision, or naming none", async () => {
+		for (const headers of [{ [REVISION_HEADER]: String(Read.REVISION) }, {}]) {
+			const answer = await api("/whoami", { headers });
 			expect(answer.status).toBe(200);
 		}
 	});
 
-	/** An inbox's reply, written at `revision`, or at none when it names none. */
-	const replyAt = (askId: string, body: unknown, revision?: number) =>
-		api(`/asks/${askId}/reply`, {
-			...json(body),
-			headers: {
-				"Content-Type": "application/json",
-				...(revision === undefined ? {} : { [REVISION_HEADER]: String(revision) }),
-			},
-		});
-
-	it("takes an answer a revision 3 inbox wrote, as the answer to question 1", async () => {
-		const askId = await question("Answered by an older inbox?");
-		const old = { outcome: "answered", selected: ["Yes"], text: "From an old tab." };
-		const replied = await replyAt(askId, old, 3);
-		expect(replied.status).toBe(200);
-		expect(await replied.json()).toMatchObject({
-			id: askId,
-			status: "closed",
-			thread: [
-				{
-					reply: {
-						outcome: "answered",
-						version: 1,
-						answers: [{ question: "1", selected: ["Yes"], text: "From an old tab." }],
-					},
+	it("refuses an answer in another shape than this revision's", async () => {
+		const askId = await question("Answered in an old shape?");
+		for (const revision of [undefined, String(Read.REVISION)]) {
+			const refused = await api(`/asks/${askId}/reply?owner=owner`, {
+				...json({ outcome: "answered", selected: ["Yes"] }),
+				headers: {
+					"Content-Type": "application/json",
+					...(revision === undefined ? {} : { [REVISION_HEADER]: revision }),
 				},
-			],
-		});
-	});
-
-	it("reads an older answer only from a client that says it wrote one", async () => {
-		const askId = await question("Answered in the old shape, unannounced?");
-		const old = { outcome: "answered", selected: ["Yes"] };
-		for (const revision of [undefined, Read.REVISION]) {
-			const refused = await replyAt(askId, old, revision);
+			});
 			expect(refused.status, String(revision)).toBe(400);
 			expect(await refused.json()).toMatchObject({ code: "request.invalid" });
 		}
-		const dismissed = await replyAt(askId, { outcome: "dismissed" }, 3);
-		expect(dismissed.status).toBe(200);
-		expect(await dismissed.json()).toMatchObject({
-			status: "closed",
-			thread: [{ reply: { outcome: "dismissed" } }],
-		});
 	});
 });
 
@@ -906,7 +838,7 @@ describe("uploads", () => {
 		uploadPath({ workspace, spaceId: space, token });
 	const ticket = async () => issuedUpload(await core().createUpload(OWNER, "image/png"));
 
-	it("hands an agent an address naming the workspace, which stores the image (revision 3)", async () => {
+	it("hands an agent an address naming the workspace, which stores the image", async () => {
 		const response = await api("/agent/uploads", json({ contentType: "image/png" }));
 		expect(response.status).toBe(201);
 		const issued: UploadTicket = await response.json();
@@ -922,12 +854,10 @@ describe("uploads", () => {
 		});
 	});
 
-	it("stores an image at a revision 2 address, which names no workspace", async () => {
+	it("has no address that names no workspace", async () => {
 		const issued = await ticket();
-		const stored = await put(`/api/v1/uploads/${issued.spaceId}/${issued.token}`, png);
-		expect(stored.status).toBe(201);
-		expect(await stored.json()).toMatchObject({ uploadId: issued.uploadId });
-		expect((await put(`/api/v1/uploads/${issued.spaceId}/${issued.token}`, png)).status).toBe(410);
+		expect((await put(`/api/v1/uploads/${issued.spaceId}/${issued.token}`, png)).status).toBe(404);
+		expect((await put(at(issued.token), png)).status).toBe(201);
 	});
 
 	it("stores an image once, without credentials, and serves it to the space", async () => {
@@ -1454,7 +1384,7 @@ describe("the event ticket", () => {
 		expect(wrapped?.ticket).toMatch(new RegExp(`^${ownerRef}\\.[^.]+$`));
 	});
 
-	it("names the store of the feed it opens, which a caller naming revision 4 must name", async () => {
+	it("names the store of the feed it opens, which a caller must name", async () => {
 		const workspace = await api("/events/tickets?feed=workspace", { method: "POST" });
 		expect(workspace.status).toBe(201);
 		const issued: { ticket: string } = await workspace.json();
@@ -1462,18 +1392,6 @@ describe("the event ticket", () => {
 		const unnamed = await api("/events/tickets", { method: "POST" });
 		expect(unnamed.status).toBe(400);
 		expect(await unnamed.json()).toMatchObject({ code: "request.invalid" });
-	});
-
-	it("issues a revision 3 caller a ticket for its own feed", async () => {
-		const response = await api("/events/tickets", {
-			method: "POST",
-			headers: { [REVISION_HEADER]: "3" },
-		});
-		expect(response.status).toBe(201);
-		const issued: { ticket: string } = await response.json();
-		const store = unwrapTicket(issued.ticket)?.ticket.split(".")[0];
-		expect(store?.startsWith("p")).toBe(true);
-		expect(store).toBe(ownerRef);
 	});
 });
 

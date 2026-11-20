@@ -71,20 +71,10 @@ describe("the event socket", () => {
 		expect((await upgrade(`loopback.v1, loopback.ticket.${pass}`)).status).toBe(401);
 	});
 
-	it("opens with a revision 2 ticket, which names no workspace", async () => {
-		const issued = await ticket();
-		const wrapped = unwrapTicket(issued);
-		expect(wrapped?.workspace).toBe("default");
-		// What a revision 2 edge handed out: the core's own `<spaceId>.<secret>`.
-		const bare = wrapped?.ticket ?? "";
+	it("refuses a ticket that names no workspace", async () => {
+		const bare = unwrapTicket(await ticket())?.ticket ?? "";
 		expect(bare.split(".")).toHaveLength(2);
-		const response = await upgrade(`loopback.v1, loopback.ticket.${bare}`);
-		expect(response.status).toBe(101);
-		const socket = response.webSocket;
-		if (socket === null) throw new Error("no socket");
-		const [first] = await firstFrames(socket, 1);
-		expect(first?.type).toBe("snapshot");
-		socket.close();
+		expect((await upgrade(`loopback.v1, loopback.ticket.${bare}`)).status).toBe(401);
 	});
 
 	it("opens for a client that sends a token as a header, onto the feed it names", async () => {
@@ -109,11 +99,8 @@ describe("the event socket", () => {
 		expect(await unnamed.json()).toMatchObject({ code: "events.feed_required" });
 		const unknown = await upgrade("loopback.v1", ada, undefined, "?feed=everyone");
 		expect(unknown.status).toBe(400);
-		// A caller naming revision 3 follows its own feed, the one there was.
 		const older = await upgrade("loopback.v1", { ...ada, [REVISION_HEADER]: "3" });
-		expect(older.status).toBe(101);
-		older.webSocket?.accept();
-		older.webSocket?.close();
+		expect(older.status).toBe(409);
 		const workspace = await upgrade("loopback.v1", ada, undefined, "?feed=workspace");
 		expect(workspace.status).toBe(101);
 		workspace.webSocket?.accept();

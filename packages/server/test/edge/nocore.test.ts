@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { NoCore, rpcOf, wrapTicket } from "../../src/edge/index.ts";
 import { strangerCores } from "./deployment.ts";
 import { createExecutionContext } from "cloudflare:test";
-import { api, BASE, core, deploy, fetchEdge, ORIGIN, OWNER, spaceId } from "./helpers.ts";
+import { api, BASE, core, deploy, fetchEdge, OWNER, spaceId } from "./helpers.ts";
 import { issuedUpload } from "../core/answered.ts";
 
 /**
@@ -118,20 +118,6 @@ describe("an upload's body cancel", () => {
 		const response = await Promise.race([answered, timeout]);
 		expect(response).not.toBe("late");
 		expect((response as Response).status).toBe(404);
-		await expect.poll(() => state.cancelled).toBe(true);
-	});
-
-	it("at a revision 2 address, which names no workspace, answers 404 and cancels", async () => {
-		const { state, body } = streamed();
-		// Read as the workspace of the space's own name: here, one with no core.
-		const response = await putStreamed(
-			"",
-			body,
-			edge,
-			`${ORIGIN}/api/v1/uploads/missing/any-token`,
-		);
-		expect(response.status).toBe(404);
-		expect(await response.json()).toEqual({ code: "upload.not_found", message: "No such upload." });
 		await expect.poll(() => state.cancelled).toBe(true);
 	});
 

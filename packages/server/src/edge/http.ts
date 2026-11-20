@@ -1,10 +1,10 @@
-import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER, upgradeReply } from "@loopbacktools/contract";
+import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
 import { openApiDocument } from "@loopbacktools/contract/document";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Result } from "effect";
 import { type Context, Hono } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
-import { unwrapTicket, uploadPath } from "./addresses.ts";
+import { unwrapTicket } from "./addresses.ts";
 import type { EdgeCall } from "./call.ts";
 import { cors } from "./cors.ts";
 import { callFor, type Deployment } from "./deployment.ts";
@@ -16,7 +16,6 @@ import type { Admitted, EdgeEnv, Refusal } from "./ports.ts";
 import { problem, Refused } from "./problems.ts";
 import { answerUnhandled, edgeRuntime, noCore, run } from "./run.ts";
 import { forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
-import { feedFor, revisionOf } from "./upgrades.ts";
 import { VERSION } from "../log/generated/version.gen.ts";
 
 declare module "./generated/runtime.gen.ts" {
@@ -42,30 +41,6 @@ const DOCUMENT = JSON.stringify({
 	...openApiDocument,
 	info: { ...openApiDocument.info, version: VERSION },
 });
-
-/** Where a person replies to an ask: the one request a page on an older revision writes in an older shape. */
-const REPLY_PATH = /^\/api\/v1\/asks\/[^/]+\/reply$/;
-
-/**
- * A reply a page on an older revision of the contract wrote, upgraded to this one in place, before
- * the route reads it: an answer to the one question an ask held then becomes the answer to question
- * 1. A body that isn't JSON, or that needs nothing, goes on as it came, for the route to judge.
- */
-const upgradeReplyBody = async (c: Context<AppEnv>, revision: number) => {
-	if (c.req.method !== "POST" || !REPLY_PATH.test(c.req.path) || c.req.raw.body === null) return;
-	const text = await c.req.raw.text();
-	let body = text;
-	try {
-		const written: unknown = JSON.parse(text);
-		const upgraded = upgradeReply(written, revision);
-		if (upgraded !== written) body = JSON.stringify(upgraded);
-	} catch {
-		// Not JSON: the route refuses it as it would any other.
-	}
-	const headers = new Headers(c.req.raw.headers);
-	headers.delete("Content-Length");
-	c.req.raw = new Request(c.req.raw, { method: "POST", body, headers });
-};
 
 /** Where the MCP endpoint's protected resource metadata is (RFC 9728): the well-known path, then its path. */
 const RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource";
@@ -249,23 +224,20 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	});
 	// A browser client on the inbox's origin, when that is not the edge's own.
 	app.use("/api/v1/*", cors);
-	// A client writing a later revision of the contract than this code reads is from newer code, as a
-	// page loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
-	// One writing an earlier revision is from older code, as a page loaded before a deploy is: what it
-	// writes is upgraded to this revision before anything reads it. One that names no revision is
-	// taken to write this one.
+	// A client naming any revision of the contract but this code's is from other code, as a page
+	// loaded before a rollback is: it is refused before anything runs, and reloads onto this code. One
+	// that names no revision is taken to write this one.
 	app.use(async (c, next) => {
-		const revision = Number(c.req.header(REVISION_HEADER));
-		if (revision > REVISION) {
+		const named = c.req.header(REVISION_HEADER);
+		if (named !== undefined && Number(named) !== REVISION) {
 			return c.json(
 				problem(
 					RELOAD_CODE,
-					"This is from a newer version of Loopback than the server. Reload it.",
+					"This is from another version of Loopback than the server. Reload it.",
 				),
 				409,
 			);
 		}
-		if (Number.isInteger(revision) && revision < REVISION) await upgradeReplyBody(c, revision);
 		await next();
 		return undefined;
 	});
@@ -310,22 +282,6 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		);
 	});
 
-	// A caller naming revision 3 or older asks for an event ticket naming no feed, and means its own
-	// (`feedFor`). It is named here, before the contract's validator, which requires one from
-	// revision 4. The request is rebuilt with it; issuing a ticket waits on nothing, so its signal is
-	// not needed.
-	app.use("/api/v1/events/tickets", async (c, next) => {
-		if (c.req.method === "POST" && c.req.query("feed") === undefined) {
-			const feed = feedFor(null, revisionOf(c.req.raw));
-			if (feed !== undefined) {
-				const url = new URL(c.req.url);
-				url.searchParams.set("feed", feed);
-				c.req.raw = new Request(url, c.req.raw);
-			}
-		}
-		await next();
-	});
-
 	app.get("/api/v1/events", async (c) => {
 		if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
 			return c.json(problem("events.upgrade_required", "Connect with a WebSocket."), 426);
@@ -345,7 +301,7 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 			}
 		}
 		// A client the gate lets in by its header is issued a ticket for the feed it names, `?feed=`,
-		// spent at once. One naming revision 3 or older names none, and follows its own.
+		// spent at once.
 		const admitted = await authenticate(c);
 		if (Result.isFailure(admitted)) {
 			return admitted.failure.status === 401
@@ -354,8 +310,8 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		}
 		const refused = await admitRoute(c, admitted.success);
 		if (refused !== undefined) return refusedWith(refused);
-		const feed = feedFor(c.req.query("feed") ?? null, revisionOf(c.req.raw));
-		if (feed === undefined) {
+		const feed = c.req.query("feed");
+		if (feed !== "own" && feed !== "workspace") {
 			return c.json(
 				problem("events.feed_required", "Name the feed to follow: feed=own or feed=workspace."),
 				400,
@@ -378,16 +334,6 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		return c
 			.get("deployment")
 			.mcp(c.req.raw, { ...callOf(c, admitted.success), access: admitted.success.access }, refused);
-	});
-
-	// A revision 2 upload address, `/uploads/<spaceId>/<token>`, names no workspace. It is read as the
-	// workspace of the space's own name, as a revision 2 deployment routed it, and goes on as the
-	// revision 3 address it is.
-	app.put("/api/v1/uploads/:spaceId/:token", (c) => {
-		const spaceId = c.req.param("spaceId");
-		const url = new URL(c.req.url);
-		url.pathname = uploadPath({ workspace: spaceId, spaceId, token: c.req.param("token") });
-		return app.fetch(new Request(url, c.req.raw), c.env, c.executionCtx);
 	});
 
 	return registerRoutes(app, handlersFor, deps);

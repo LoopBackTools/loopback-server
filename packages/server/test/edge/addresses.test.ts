@@ -28,11 +28,8 @@ describe("an event ticket the edge hands out", () => {
 		expect(wrapTicket("a(b)", "s1.abc")).toBe("a%28b%29.s1.abc");
 	});
 
-	it("reads a revision 2 ticket, which names no workspace, as the space's own", () => {
-		expect(unwrapTicket("s1.abc")).toEqual({ workspace: "s1", ticket: "s1.abc" });
-	});
-
-	it("refuses anything else", () => {
+	it("refuses anything else, a ticket that names no workspace included", () => {
+		expect(unwrapTicket("s1.abc")).toBeUndefined();
 		expect(unwrapTicket("a..b")).toBeUndefined();
 		expect(unwrapTicket("a.b.c.d")).toBeUndefined();
 		expect(unwrapTicket("")).toBeUndefined();

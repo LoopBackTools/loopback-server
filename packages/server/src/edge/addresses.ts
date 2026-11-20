@@ -26,14 +26,11 @@ export const wrapTicket = (workspace: string, coreTicket: string): string =>
 	`${encodeURIComponent(workspace).replaceAll(/[.()]/g, (unsafe) => ESCAPED_IN_TICKET[unsafe] ?? unsafe)}.${coreTicket}`;
 
 /**
- * A browser's ticket split, if it is one: three non-empty parts, the workspace first. A revision 2
- * ticket, `<spaceId>.<secret>`, names no workspace and is read as that of the space of the same name,
- * which is how a revision 2 deployment named them.
+ * A browser's ticket split, if it is one: three non-empty parts, the workspace first.
  */
 export const unwrapTicket = (offered: string): WrappedTicket | undefined => {
 	const parts = offered.split(".");
 	if (parts.some((part) => part === "")) return undefined;
-	if (parts.length === 2) return { workspace: parts[0] ?? "", ticket: offered };
 	if (parts.length !== 3) return undefined;
 	const [workspace = "", spaceId = "", secret = ""] = parts;
 	try {

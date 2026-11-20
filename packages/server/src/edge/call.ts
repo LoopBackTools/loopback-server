@@ -30,8 +30,6 @@ export interface EdgeCall {
 	/** When the credential that let the caller in runs out, in ms since the epoch: a wait ends before. */
 	readonly expiresAt: number;
 	readonly requestId: string;
-	/** The contract revision the request names it writes and reads: see `upgrades.ts`. */
-	readonly revision: number;
 	readonly inbox: Inbox;
 	/** Who the deployment's groups can hold, in the workspace an access opens. */
 	readonly people: People;

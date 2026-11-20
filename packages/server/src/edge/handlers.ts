@@ -1,4 +1,3 @@
-import type { Ask } from "@loopbacktools/contract";
 import type { CoreRpc } from "../rpc.ts";
 import { wrapTicket } from "./addresses.ts";
 import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "./agent.ts";
@@ -7,7 +6,6 @@ import type { Operations } from "./generated/app.gen.ts";
 import type { Access } from "./ports.ts";
 import { problem, Refused } from "./problems.ts";
 import { edgeRuntime, noCore, run } from "./run.ts";
-import { historyBefore, historyPage, ownedFor, ownerFor } from "./upgrades.ts";
 import { waitOn } from "./wait.ts";
 
 /** Where the gate opened a gated operation's call, which it always has. */
@@ -39,15 +37,6 @@ const asPerson = async <R>(call: EdgeCall, refused: string, serve: (core: CoreRp
 	accessOf(call).as === "person"
 		? serve(await coreOf(call))
 		: { status: 403 as const, body: problem("reply.not_a_person", refused) };
-
-/**
- * A single-ask call's input with the owner the core reads (`ownerFor`): the core routes it to the
- * ask's store by it.
- */
-const owned = <I extends { readonly owner?: string }>(call: EdgeCall, input: I): I => {
-	const owner = ownerFor(input.owner, call.revision, call.caller);
-	return owner === undefined ? input : { ...input, owner };
-};
 
 /**
  * An agent call over HTTP. It reaches the workspace's core only if it needs it, waits for the person
@@ -86,8 +75,7 @@ const agentOf = (call: EdgeCall): AgentCaller => {
  * request from the call the route passes it.
  */
 export const HANDLERS = {
-	// The core knows who the caller is; only the edge knows which credential they held. A caller
-	// naming an older revision is served the same answer: it is one field more.
+	// The core knows who the caller is; only the edge knows which credential they held.
 	Session_whoami: async (call, input) => {
 		const answered = await (await coreOf(call)).Session_whoami(call.caller, input);
 		return { ...answered, body: { ...answered.body, credential: accessOf(call).as } };
@@ -102,45 +90,24 @@ export const HANDLERS = {
 			body: { ...issued.body, ticket: wrapTicket(access.workspace, issued.body.ticket) },
 		};
 	},
-	// A caller naming revision 3 or older is listed only the asks it can open (`ownedFor`).
-	Snapshots_read: async (call, input) => {
-		const answer = await (await coreOf(call)).Snapshots_read(call.caller, input);
-		if (answer.status !== 200) return answer;
-		const listed = (asks: readonly Ask[]) => [...ownedFor(asks, call.revision, call.caller)];
-		return {
-			...answer,
-			body: { ...answer.body, open: listed(answer.body.open), recent: listed(answer.body.recent) },
-		};
-	},
-	Asks_list: async (call, input) => {
-		const before = historyBefore(input.before, call.revision);
-		const answer = await (
-			await coreOf(call)
-		).Asks_list(call.caller, { ...input, ...(before === undefined ? {} : { before }) });
-		if (answer.status !== 200) return answer;
-		const page = historyPage(answer.body, call.revision);
-		return {
-			...answer,
-			body: { ...page, items: [...ownedFor(page.items, call.revision, call.caller)] },
-		};
-	},
-	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, owned(call, input)),
+	Snapshots_read: async (call, input) => (await coreOf(call)).Snapshots_read(call.caller, input),
+	Asks_list: async (call, input) => (await coreOf(call)).Asks_list(call.caller, input),
+	Asks_read: async (call, input) => (await coreOf(call)).Asks_read(call.caller, input),
 	// Only the person answers an ask, or snoozes or archives it: an agent's credential is refused.
 	Asks_reply: (call, input) =>
-		asPerson(call, ANSWERING, (core) => core.Asks_reply(call.caller, owned(call, input))),
+		asPerson(call, ANSWERING, (core) => core.Asks_reply(call.caller, input)),
 	Asks_snooze: (call, input) =>
-		asPerson(call, ANSWERING, (core) => core.Asks_snooze(call.caller, owned(call, input))),
+		asPerson(call, ANSWERING, (core) => core.Asks_snooze(call.caller, input)),
 	Asks_wake: (call, input) =>
-		asPerson(call, ANSWERING, (core) => core.Asks_wake(call.caller, owned(call, input))),
+		asPerson(call, ANSWERING, (core) => core.Asks_wake(call.caller, input)),
 	Asks_archive: (call, input) =>
-		asPerson(call, ANSWERING, (core) => core.Asks_archive(call.caller, owned(call, input))),
+		asPerson(call, ANSWERING, (core) => core.Asks_archive(call.caller, input)),
 	Asks_unarchive: (call, input) =>
-		asPerson(call, ANSWERING, (core) => core.Asks_unarchive(call.caller, owned(call, input))),
+		asPerson(call, ANSWERING, (core) => core.Asks_unarchive(call.caller, input)),
 	// Only the person shares an ask, and so changes who sees it: an agent's credential is refused.
 	Asks_setAudience: (call, input) =>
 		asPerson(call, AUDIENCE_SETTING, (core) => core.Asks_setAudience(call.caller, input)),
-	Files_read: async (call, input) =>
-		(await coreOf(call)).Files_read(call.caller, owned(call, input)),
+	Files_read: async (call, input) => (await coreOf(call)).Files_read(call.caller, input),
 	Groups_list: async (call, input) => (await coreOf(call)).Groups_list(call.caller, input),
 	// Only the person changes who is in a group, and so who sees what: an agent's credential is
 	// refused. Whether their role lets them is the core's to say.
