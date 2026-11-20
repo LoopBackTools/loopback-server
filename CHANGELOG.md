@@ -305,8 +305,10 @@ The three packages share one version.
 - A call to a person's store by name may be refused `SpaceErasing` while that store can't join the
   registry, as their removal or the workspace's erasure is under way, and every operation of it
   declares so; each caller answers it, where such a call used to end in a 500 incident. A call of
-  the person's own, their inbox's or their agent's, is refused 401 `auth.unauthorized`: over HTTP
-  as the `Problem`, and to an MCP client as the message, a tool error, which revision 4 declares on
+  the person's own, their inbox's or their agent's, is refused 401 `auth.unauthorized`, and so is
+  an agent's blocking call whose wait reconnects to its store erased mid-removal: a wait names its
+  store and is admitted as a call is, where it used to find the ask gone and end in a 500. Over HTTP
+  it is the `Problem`, and to an MCP client the message, a tool error, which revision 4 declares on
   every agent operation that reaches the store (`AgentUnauthorized`, `RefusalText<401>` beside
   `Unauthorized`). One naming them as an owner that reaches their store anyway, during a
   workspace's erasure, is no ask, 404, and a page leaves their asks out. An agent's task in such a

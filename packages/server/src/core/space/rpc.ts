@@ -119,6 +119,19 @@ export const REPLY_FRAME = "reply";
 export const LEFT_FRAME = "left";
 
 /**
+ * The header a Worker's wait names the person's store it is for with, as a call's envelope names
+ * it (`CallEnvelope.store`, as JSON): a person's store admits a wait as it admits a call, so one
+ * that must learn whose it is mid-removal refuses it as `SpaceErasing`.
+ */
+export const STORE_HEADER = "Loopback-Store";
+
+/**
+ * The status a person's store answers a wait with when it refuses it as `SpaceErasing`: it can't
+ * learn whose it is, as its person's removal, or its workspace's erasure, is under way.
+ */
+export const ERASING_STATUS = 410;
+
+/**
  * Where a Worker opens an agent's wait for the reply to its turn `afterSeq` of an ask, for the
  * blocking call `call` names, when its edge named it: a hash of who called and that name.
  */

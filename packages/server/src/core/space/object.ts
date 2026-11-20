@@ -40,6 +40,7 @@ import {
 	buildOf,
 	type CallEnvelope,
 	encodeExit,
+	ERASING_STATUS,
 	type ExitJson,
 	isLater,
 	LEFT_FRAME,
@@ -51,6 +52,7 @@ import {
 	REPLY_FRAME,
 	RESTART_REASON,
 	type SpaceFailure,
+	STORE_HEADER,
 	storeStub,
 } from "./rpc.ts";
 import { AskNotFound, SpaceErasing, UploadNotFound } from "../domain/errors.ts";
@@ -461,8 +463,9 @@ export abstract class Store<R = never> extends DurableObject {
 	/**
 	 * Deletes everything the store holds and closes the inboxes watching it. It carries on as an
 	 * empty store, knowing nothing of itself: its schema is applied afresh before it takes another
-	 * request. An agent waiting on an ask it held has its wait socket closed, and finds the ask gone
-	 * when it reconnects.
+	 * request. An agent waiting on an ask it held has its wait socket closed, and when it reconnects is
+	 * refused as `SpaceErasing` while the store can't learn whose it is, as while its person's
+	 * removal is under way, or finds the ask gone.
 	 */
 	async erase(): Promise<void> {
 		await this.ctx.blockConcurrencyWhile(async () => {
@@ -578,6 +581,17 @@ export abstract class Store<R = never> extends DurableObject {
 		await this.ready();
 		const url = new URL(request.url);
 		const waiting = WAIT_PATH.exec(url.pathname);
+		// A wait names its store as a call does, and is admitted as one is: a store that must learn
+		// whose it is while its person's removal, or its workspace's erasure, is under way refuses it.
+		const store = request.headers.get(STORE_HEADER);
+		if (waiting !== null && store !== null) {
+			try {
+				await this.admit(JSON.parse(store) as CallEnvelope["store"]);
+			} catch (refused) {
+				if (!(refused instanceof SpaceErasing)) throw refused;
+				return new Response("This store is being erased.", { status: ERASING_STATUS });
+			}
+		}
 		return waiting === null
 			? this.#acceptInbox(request)
 			: this.#acceptWait(

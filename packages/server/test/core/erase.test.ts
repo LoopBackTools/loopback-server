@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
+import { ERASING_MESSAGE } from "../../src/core/domain/errors.ts";
 import { fileKey, Files, filesOf } from "../../src/core/files.ts";
 import { storeUpload } from "../../src/core/inbox.ts";
 import type { Space } from "../../src/core/space/object.ts";
@@ -505,5 +506,34 @@ describe("erasing a space partway", () => {
 			Effect.provide(Spaces.layer(bound, caller, undefined)),
 			Effect.provide(Files.layer(env.FILES)),
 		);
+	});
+});
+
+describe("an agent waiting across its person's removal", () => {
+	it("is answered 401 once its person's store, erased mid-removal, refuses its wait, not with an incident", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const waited = core().askQuestion(
+			ada,
+			{ questions: [{ question: "Still there?" }], project: "erase-test" },
+			undefined,
+			{ budgetMs: 10_000, keepAliveMs: 200, progress: async () => {} },
+			undefined,
+		);
+		// Her store has learned whose it is, and holds the ask her agent waits on.
+		for (let tries = 0; ; tries += 1) {
+			if (ok(await core().Snapshots_read(ada, {})).body.open.length === 1) break;
+			if (tries === 50) throw new Error("No ask opened.");
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		await Effect.runPromise(spaceClientFor(space).beginRemoval("ada"));
+		// The wait's socket closes, and its reconnect reaches a store that can't learn whose it is.
+		await (personStub(space, "ada") as unknown as { erase(): Promise<void> }).erase();
+		expect(await waited).toEqual({
+			outcome: "refused",
+			status: 401,
+			code: "auth.unauthorized",
+			message: ERASING_MESSAGE,
+		});
 	});
 });

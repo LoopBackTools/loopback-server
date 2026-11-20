@@ -1,11 +1,12 @@
 import { BUILD_HEADER, type Me, REVISION_HEADER } from "@loopbacktools/contract";
 import { Context, Data, Effect, Layer, Option, Queue, type Scope } from "effect";
-import { AskNotFound } from "./domain/errors.ts";
+import { AskNotFound, SpaceErasing } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";
 import type { Person } from "./space/person.ts";
 import {
 	type CallEnvelope,
 	callSpace,
+	ERASING_STATUS,
 	LEFT_FRAME,
 	type PersonByRefClient,
 	type PersonClient,
@@ -16,6 +17,7 @@ import {
 	REPLY_FRAME,
 	type SpaceClient,
 	spaceClient,
+	STORE_HEADER,
 	storeStub,
 	type Caller as Version,
 	waitPath,
@@ -79,7 +81,9 @@ export class Spaces extends Context.Service<
 		 * Opens an agent's wait on an ask in its person's store, closed when its scope closes. The
 		 * store can hibernate while the wait is open, and wakes it when a reply lands. A wait for a
 		 * named blocking call gives `call`, a hash of who called and the name, and hears that call's
-		 * cancel.
+		 * cancel. The wait names the store, which admits it as it admits a call by name, so a store
+		 * that must learn whose it is while its person's removal, or its workspace's erasure, is under
+		 * way refuses it as `SpaceErasing`, as every call to it by name may be refused.
 		 */
 		readonly wait: (
 			space: string,
@@ -87,7 +91,7 @@ export class Spaces extends Context.Service<
 			askId: string,
 			afterSeq: number,
 			call?: string,
-		) => Effect.Effect<Waiter, AskNotFound | SpaceUnavailable, Scope.Scope>;
+		) => Effect.Effect<Waiter, AskNotFound | SpaceUnavailable | SpaceErasing, Scope.Scope>;
 		/**
 		 * Deletes a workspace's stores, its people's and its own, and closes the inboxes watching
 		 * them, running `alongside` with each store's ref, for what is kept beside it (its files),
@@ -202,13 +206,17 @@ export class Spaces extends Context.Service<
 					Effect.acquireRelease(
 						Effect.gen(function* () {
 							const upgrade = new Request(`http://space${waitPath(askId, afterSeq, call)}`, {
-								headers: { Upgrade: "websocket" },
+								headers: {
+									Upgrade: "websocket",
+									[STORE_HEADER]: JSON.stringify({ space, person }),
+								},
 							});
 							const response = yield* Effect.tryPromise({
 								try: () => personStub(space, person).fetch(named(upgrade)),
 								catch: (cause) => new SpaceUnavailable({ cause }),
 							});
 							if (response.status === 404) return yield* new AskNotFound({ askId });
+							if (response.status === ERASING_STATUS) return yield* new SpaceErasing();
 							const socket = response.webSocket;
 							if (response.status !== 101 || socket === null) {
 								return yield* new SpaceUnavailable({ cause: `HTTP ${response.status}` });
