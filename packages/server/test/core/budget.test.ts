@@ -5,7 +5,7 @@ import type {
 	Reply,
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
-import { describe, expect, it, vi } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
@@ -15,7 +15,7 @@ import { relayed } from "../../src/core/space/relay.ts";
 import { personClient, personName, spaceClient } from "../../src/core/space/rpc.ts";
 import { Meter, type MeterLine, populate, rowsDuring } from "./meter.ts";
 import { drain } from "./stores.ts";
-import type { MeteredPerson, MeteredSpace } from "./worker.ts";
+import type { Held, MeteredPerson, MeteredSpace } from "./worker.ts";
 
 const OWNER = { id: "owner" };
 
@@ -205,36 +205,107 @@ describe("what an ask writes", () => {
 	});
 });
 
-describe("what following writes", () => {
-	/** Runs `act` with the clock at `when`, in the test and in the store; timers run as ever. */
-	const atTime = async <A>(when: number, act: () => Promise<A>): Promise<A> => {
-		vi.useFakeTimers({ toFake: ["Date"] });
-		vi.setSystemTime(when);
-		try {
-			return await act();
-		} finally {
-			vi.useRealTimers();
-		}
-	};
+/** A day, in ms. */
+const DAY = 24 * 60 * 60_000;
 
+/** A store as `counted` sets it up, through `runInDurableObject`. */
+interface Counted {
+	meter?: Meter;
+	readonly held: Held;
+	alarms?: { set: number; deleted: number; at: number | null };
+}
+
+/**
+ * The owner's store in `namespace`, with the port or without, its SQL metered and its alarm calls
+ * counted, once it has taken a call. Its alarm is kept in the test, never set on the runtime, so it
+ * runs only when the test runs it (`runDurableObjectAlarm`, which reads it), whatever any clock says.
+ * Its clock is held at `heldAt` (ms), a day ahead unless given, or is the system's for `null`: a held
+ * clock is the store's own, and stays at its moment until the test moves it (`hold`). No other
+ * test's body, even one left running past its timeout, can move it or run its alarm.
+ */
+const counted = async (
+	namespace: "RecordingPerson" | "MeteredPerson",
+	heldAt: number | null = Date.now() + DAY,
+) => {
+	const space = crypto.randomUUID();
+	const stub = exports[namespace].getByName(personName(space, OWNER.id));
+	const client = personClient(() => stub, {
+		revision: REVISION,
+		reader: { id: OWNER.id, groups: [] },
+		store: { space, person: OWNER.id },
+	});
+	const { alarms, held } = await runInDurableObject(stub, async (object, state) => {
+		const store = object as unknown as Counted;
+		store.held.at = heldAt ?? undefined;
+		// Metered from now on, as `MeteredPerson` is from its start: the SQL client reads `exec` off
+		// the store's `SqlStorage` at every statement.
+		store.meter ??= new Meter(state.storage.sql);
+		if (store.alarms === undefined) {
+			const kept = { set: 0, deleted: 0, at: await state.storage.getAlarm() };
+			if (kept.at !== null) await state.storage.deleteAlarm();
+			Object.assign(state.storage, {
+				getAlarm: async () => kept.at,
+				setAlarm: async (at: number | Date) => {
+					kept.set += 1;
+					kept.at = typeof at === "number" ? at : at.getTime();
+				},
+				deleteAlarm: async () => {
+					kept.deleted += 1;
+					kept.at = null;
+				},
+			});
+			store.alarms = kept;
+		}
+		return { alarms: store.alarms, held: store.held };
+	});
+	await Effect.runPromise(client.page("open", null, 1));
+	return {
+		stub: stub as unknown as Fresh["stub"],
+		space: client,
+		/** The moment the store's clock is held at (ms). */
+		now: () => {
+			if (held.at === undefined) throw new Error("The store's clock isn't held.");
+			return held.at;
+		},
+		/** Holds the store's clock at `at` (ms) from now on. */
+		hold: (at: number) => {
+			held.at = at;
+		},
+		/** When the store's alarm is set for, if it is. */
+		alarm: () => alarms.at,
+		/** The `setAlarm` calls the store made during `act`. */
+		setAlarms: async (act: () => Promise<unknown>) => {
+			const before = alarms.set;
+			await act();
+			return alarms.set - before;
+		},
+		/** Every call on the store's alarm during `act`, `setAlarm` and `deleteAlarm` alike. */
+		alarmCalls: async (act: () => Promise<unknown>) => {
+			const before = alarms.set + alarms.deleted;
+			await act();
+			return alarms.set + alarms.deleted - before;
+		},
+	};
+};
+
+describe("what following writes", () => {
 	it("writes a task's following at most once a minute, however often it polls", async () => {
-		const fresh = await metered();
+		const start = Date.now();
+		// The store's clock, held at `start` and moved on two seconds a poll by the test alone.
+		const fresh = await counted("MeteredPerson", start);
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
-		const start = Date.now();
 		let working = 0;
 		// Metered once over every poll, so each poll is the one call into the store it makes: three
 		// each, metering each apart, ran past five seconds on a loaded machine.
-		const { lines } = await rowsDuring(fresh.stub, () =>
-			atTime(start, async () => {
-				for (let poll = 0; poll < 35; poll += 1) {
-					vi.setSystemTime(start + poll * 2_000);
-					const state = await Effect.runPromise(fresh.space.followTask(ask.id, 0, POLL_INTERVALS));
-					if (state.status === "working") working += 1;
-				}
-			}),
-		);
+		const { lines } = await rowsDuring(fresh.stub, async () => {
+			for (let poll = 0; poll < 35; poll += 1) {
+				fresh.hold(start + poll * 2_000);
+				const state = await Effect.runPromise(fresh.space.followTask(ask.id, 0, POLL_INTERVALS));
+				if (state.status === "working") working += 1;
+			}
+		});
 		const writes = lines.filter((line) => /UPDATE asks SET followed_until/.test(line.sql)).length;
 		// The polls ran, and were seen to follow the ask.
 		expect(working).toBe(35);
@@ -327,24 +398,12 @@ describe("what the relay costs a change", () => {
 /**
  * What sharing and the ask-events port cost each change, as measurements.md section C has them (C0,
  * C5 and C8): the relay's rows and the outbox's in the owner's store, the workspace store's row for
- * each pointer that moves, and the alarm calls with the port. The stores' clock is held a day ahead,
- * so a job made due now runs only when the test runs the store's alarm (RV-17).
+ * each pointer that moves, and the alarm calls with the port. Each test holds its own store's clock
+ * a day ahead and keeps its alarm off the runtime: a job made due runs only when the test runs the
+ * store's alarm (RV-17), and no other test's body, even one left running past its timeout, can move
+ * that clock or run that alarm.
  */
 describe("what sharing and the port cost a change", () => {
-	const DAY = 24 * 60 * 60_000;
-
-	/** Runs `act` with the stores' clock held a day ahead. */
-	const held = async <A>(act: () => Promise<A>): Promise<A> => {
-		const now = Date.now();
-		vi.useFakeTimers({ toFake: ["Date"] });
-		vi.setSystemTime(now + DAY);
-		try {
-			return await act();
-		} finally {
-			vi.useRealTimers();
-		}
-	};
-
 	const everyone: Audience = { workspace: true, groups: [], canDecide: false };
 	const answered: Reply = {
 		outcome: "answered",
@@ -358,159 +417,95 @@ describe("what sharing and the port cost a change", () => {
 			.filter((line) => new RegExp(`\\b${table}\\b`).test(line.sql))
 			.reduce((rows, line) => rows + line.rowsWritten, 0);
 
-	/**
-	 * The owner's store in `namespace`, with the port or without, its SQL metered and its alarm calls
-	 * counted, once it has taken a call.
-	 */
-	const counted = async (namespace: "RecordingPerson" | "MeteredPerson") => {
-		const space = crypto.randomUUID();
-		const stub = exports[namespace].getByName(personName(space, OWNER.id));
-		const client = personClient(() => stub, {
-			revision: REVISION,
-			reader: { id: OWNER.id, groups: [] },
-			store: { space, person: OWNER.id },
-		});
-		await Effect.runPromise(client.page("open", null, 1));
-		const alarms = await runInDurableObject(stub, (object, state) => {
-			// Metered from now on, as `MeteredPerson` is from its start: the SQL client reads `exec` off
-			// the store's `SqlStorage` at every statement.
-			const held = object as unknown as {
-				meter?: Meter;
-				alarms?: { set: number; deleted: number };
-			};
-			held.meter ??= new Meter(state.storage.sql);
-			if (held.alarms === undefined) {
-				const counted = { set: 0, deleted: 0 };
-				const real = state.storage.setAlarm.bind(state.storage);
-				const realDelete = state.storage.deleteAlarm.bind(state.storage);
-				Object.assign(state.storage, {
-					setAlarm: (...args: Parameters<typeof real>) => {
-						counted.set += 1;
-						return real(...args);
-					},
-					deleteAlarm: (...args: Parameters<typeof realDelete>) => {
-						counted.deleted += 1;
-						return realDelete(...args);
-					},
-				});
-				held.alarms = counted;
-			}
-			return held.alarms;
-		});
-		return {
-			stub: stub as unknown as Fresh["stub"],
-			space: client,
-			/** The `setAlarm` calls the store made during `act`. */
-			setAlarms: async (act: () => Promise<unknown>) => {
-				const before = alarms.set;
-				await act();
-				return alarms.set - before;
-			},
-			/** Every call on the store's alarm during `act`, `setAlarm` and `deleteAlarm` alike. */
-			alarmCalls: async (act: () => Promise<unknown>) => {
-				const before = alarms.set + alarms.deleted;
-				await act();
-				return alarms.set + alarms.deleted - before;
-			},
-		};
-	};
-
 	/** The owner's store with the ask-events port, its SQL metered and its alarm calls counted. */
 	const recording = () => counted("RecordingPerson");
 
-	it("writes two rows of the relay for each change to a shared ask: its row, and the job's delete", () =>
-		held(async () => {
-			const fresh = await metered();
-			const ask = await Effect.runPromise(
-				fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
-			);
-			const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
-				["shared", () => Effect.runPromise(fresh.space.setAudience(ask.id, everyone, OWNER))],
-				["asked back", () => Effect.runPromise(askBack(fresh.space, ask.id))],
-				[
-					"answered",
-					() => Effect.runPromise(fresh.space.update({ askId: ask.id, message: "Red." })),
-				],
-				["closed", () => Effect.runPromise(fresh.space.reply(ask.id, answered, OWNER))],
-			];
-			for (const [change, act] of changes) {
-				const made = await rowsDuring(fresh.stub, act);
-				const sent = await rowsDuring(fresh.stub, () => drain(fresh.stub, "relay"));
-				expect(writtenTo("relay", made.lines), change).toBe(1);
-				expect(writtenTo("relay", sent.lines), change).toBe(1);
-			}
-		}));
+	it("writes two rows of the relay for each change to a shared ask: its row, and the job's delete", async () => {
+		const fresh = await counted("MeteredPerson");
+		const ask = await Effect.runPromise(
+			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
+		);
+		const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
+			["shared", () => Effect.runPromise(fresh.space.setAudience(ask.id, everyone, OWNER))],
+			["asked back", () => Effect.runPromise(askBack(fresh.space, ask.id))],
+			["answered", () => Effect.runPromise(fresh.space.update({ askId: ask.id, message: "Red." }))],
+			["closed", () => Effect.runPromise(fresh.space.reply(ask.id, answered, OWNER))],
+		];
+		for (const [change, act] of changes) {
+			const made = await rowsDuring(fresh.stub, act);
+			const sent = await rowsDuring(fresh.stub, () => drain(fresh.stub, "relay"));
+			expect(writtenTo("relay", made.lines), change).toBe(1);
+			expect(writtenTo("relay", sent.lines), change).toBe(1);
+		}
+	});
 
-	it("writes two rows of the outbox for each change: its row, and the job's delete", () =>
-		held(async () => {
-			const fresh = await recording();
-			// The brief's life with the port: the opening, then the reply that closes it, two changes.
-			const ask = await Effect.runPromise(
-				fresh.space.open({ actor: OWNER, kind: "question", input: colour, client: "test 1.0" }),
-			);
-			const opened = await rowsDuring(fresh.stub, () => drain(fresh.stub, "outbox"));
-			const closing = await rowsDuring(fresh.stub, () =>
-				Effect.runPromise(fresh.space.reply(ask.id, answered, OWNER)),
-			);
-			const closed = await rowsDuring(fresh.stub, () => drain(fresh.stub, "outbox"));
-			// Its changes: replied and closed, two rows written with the reply, and two deleted after.
-			expect(writtenTo("outbox", closing.lines)).toBe(2);
-			expect(writtenTo("outbox", [...opened.lines, ...closed.lines])).toBe(3);
-		}));
+	it("writes two rows of the outbox for each change: its row, and the job's delete", async () => {
+		const fresh = await recording();
+		// The brief's life with the port: the opening, then the reply that closes it, two changes.
+		const ask = await Effect.runPromise(
+			fresh.space.open({ actor: OWNER, kind: "question", input: colour, client: "test 1.0" }),
+		);
+		const opened = await rowsDuring(fresh.stub, () => drain(fresh.stub, "outbox"));
+		const closing = await rowsDuring(fresh.stub, () =>
+			Effect.runPromise(fresh.space.reply(ask.id, answered, OWNER)),
+		);
+		const closed = await rowsDuring(fresh.stub, () => drain(fresh.stub, "outbox"));
+		// Its changes: replied and closed, two rows written with the reply, and two deleted after.
+		expect(writtenTo("outbox", closing.lines)).toBe(2);
+		expect(writtenTo("outbox", [...opened.lines, ...closed.lines])).toBe(3);
+	});
 
-	it("sets the alarm once for each change with the port, shared or not", () =>
-		held(async () => {
-			const fresh = await recording();
-			const ask = await fresh.setAlarms(() =>
-				Effect.runPromise(fresh.space.open({ actor: OWNER, kind: "question", input: colour })),
-			);
-			expect(ask).toBe(1);
-			const opened = (await Effect.runPromise(fresh.space.page("open", null, 1))).items[0];
-			if (opened === undefined) throw new Error("No ask.");
-			await drain(fresh.stub, "outbox");
-			// Each change to a shared ask records a change and queues its relay: one alarm for both.
-			const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
-				["shared", () => Effect.runPromise(fresh.space.setAudience(opened.id, everyone, OWNER))],
-				["asked back", () => Effect.runPromise(askBack(fresh.space, opened.id))],
-				[
-					"answered",
-					() => Effect.runPromise(fresh.space.update({ askId: opened.id, message: "Red." })),
-				],
-				["closed", () => Effect.runPromise(fresh.space.reply(opened.id, answered, OWNER))],
-			];
-			for (const [change, act] of changes) {
-				expect(await fresh.setAlarms(act), change).toBe(1);
-				// The jobs it made due, run on the alarm, set none.
-				expect(
-					await fresh.setAlarms(async () => {
-						await drain(fresh.stub, "relay");
-						await drain(fresh.stub, "outbox");
+	it("sets the alarm once for each change with the port, shared or not", async () => {
+		const fresh = await recording();
+		const ask = await fresh.setAlarms(() =>
+			Effect.runPromise(fresh.space.open({ actor: OWNER, kind: "question", input: colour })),
+		);
+		expect(ask).toBe(1);
+		const opened = (await Effect.runPromise(fresh.space.page("open", null, 1))).items[0];
+		if (opened === undefined) throw new Error("No ask.");
+		await drain(fresh.stub, "outbox");
+		// Each change to a shared ask records a change and queues its relay: one alarm for both.
+		const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
+			["shared", () => Effect.runPromise(fresh.space.setAudience(opened.id, everyone, OWNER))],
+			["asked back", () => Effect.runPromise(askBack(fresh.space, opened.id))],
+			[
+				"answered",
+				() => Effect.runPromise(fresh.space.update({ askId: opened.id, message: "Red." })),
+			],
+			["closed", () => Effect.runPromise(fresh.space.reply(opened.id, answered, OWNER))],
+		];
+		for (const [change, act] of changes) {
+			expect(await fresh.setAlarms(act), change).toBe(1);
+			// The jobs it made due, run on the alarm, set none.
+			expect(
+				await fresh.setAlarms(async () => {
+					await drain(fresh.stub, "relay");
+					await drain(fresh.stub, "outbox");
+				}),
+				change,
+			).toBe(0);
+		}
+	});
+
+	it("sets the alarm once for a hook's ask, self-hosted or with the port", async () => {
+		for (const namespace of ["MeteredPerson", "RecordingPerson"] as const) {
+			const fresh = await counted(namespace);
+			const prompt = await fresh.setAlarms(() =>
+				Effect.runPromise(
+					fresh.space.permission({
+						actor: OWNER,
+						input: {
+							tool: "Bash",
+							input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
+							session: "session-1",
+							cwd: "/Users/owner/projects/budget",
+						},
 					}),
-					change,
-				).toBe(0);
-			}
-		}));
-
-	it("sets the alarm once for a hook's ask, self-hosted or with the port", () =>
-		held(async () => {
-			for (const namespace of ["MeteredPerson", "RecordingPerson"] as const) {
-				const fresh = await counted(namespace);
-				const prompt = await fresh.setAlarms(() =>
-					Effect.runPromise(
-						fresh.space.permission({
-							actor: OWNER,
-							input: {
-								tool: "Bash",
-								input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
-								session: "session-1",
-								cwd: "/Users/owner/projects/budget",
-							},
-						}),
-					),
-				);
-				expect(prompt, namespace).toBe(1);
-			}
-		}));
+				),
+			);
+			expect(prompt, namespace).toBe(1);
+		}
+	});
 
 	/**
 	 * A permission prompt, as the plugin's hook passes it on from the main agent, whose `${agent_id}`
@@ -535,60 +530,54 @@ describe("what sharing and the port cost a change", () => {
 	 */
 	const life = async (namespace: "RecordingPerson" | "MeteredPerson", terminal: boolean) => {
 		const opened = Date.now() + DAY;
-		vi.useFakeTimers({ toFake: ["Date"] });
-		try {
-			vi.setSystemTime(opened);
-			const fresh = await counted(namespace);
-			let rows = 0;
-			let calls = 0;
-			/**
-			 * Runs a part of the life, counting it in, and answers the rows it wrote, but for the outbox
-			 * job's deletes of what it handed over.
-			 */
-			const part = async (act: () => Promise<unknown>) => {
-				let lines: readonly MeterLine[] = [];
-				calls += await fresh.alarmCalls(async () => {
-					({ lines } = await rowsDuring(fresh.stub, act));
-				});
-				rows += lines.reduce((sum, line) => sum + line.rowsWritten, 0);
-				return lines
-					.filter((line) => !/DELETE FROM outbox/.test(line.sql))
-					.reduce((sum, line) => sum + line.rowsWritten, 0);
-			};
-			/** The store's alarm, run while one is set and due, as the runtime runs it. */
-			const alarms = async () => {
-				for (let run = 0; run < 10; run += 1) {
-					const due = await runInDurableObject(fresh.stub, (_, state) => state.storage.getAlarm());
-					if (due === null || due > Date.now()) return;
-					await runDurableObjectAlarm(fresh.stub);
-				}
-				throw new Error("The store's alarm kept coming due.");
-			};
-			await part(() => Effect.runPromise(fresh.space.permission({ actor: OWNER, input: PROMPT })));
-			await part(alarms);
-			let close = 0;
-			if (terminal) {
-				vi.setSystemTime(opened + 10 * 60_000);
-				close = await part(() =>
-					Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: STOP })),
-				);
-				await part(alarms);
+		const fresh = await counted(namespace, opened);
+		let rows = 0;
+		let calls = 0;
+		/**
+		 * Runs a part of the life, counting it in, and answers the rows it wrote, but for the outbox
+		 * job's deletes of what it handed over.
+		 */
+		const part = async (act: () => Promise<unknown>) => {
+			let lines: readonly MeterLine[] = [];
+			calls += await fresh.alarmCalls(async () => {
+				({ lines } = await rowsDuring(fresh.stub, act));
+			});
+			rows += lines.reduce((sum, line) => sum + line.rowsWritten, 0);
+			return lines
+				.filter((line) => !/DELETE FROM outbox/.test(line.sql))
+				.reduce((sum, line) => sum + line.rowsWritten, 0);
+		};
+		/** The store's alarm, run while one is set and due, as the runtime runs it. */
+		const alarms = async () => {
+			for (let run = 0; run < 10; run += 1) {
+				const due = fresh.alarm();
+				if (due === null || due > fresh.now()) return;
+				await runDurableObjectAlarm(fresh.stub);
 			}
-			vi.setSystemTime(opened + 61 * 60_000);
-			const hour = await part(alarms);
-			if (!terminal) close = hour;
-			const left = await runInDurableObject(fresh.stub, (_, state) => ({
-				status: state.storage.sql
-					.exec<{ status: string }>("SELECT status FROM asks WHERE hook IS NOT NULL")
-					.one().status,
-				alarm: state.storage.getAlarm(),
-			}));
-			expect(left.status).toBe("closed");
-			expect(await left.alarm).toBeNull();
-			return { rows, calls, close };
-		} finally {
-			vi.useRealTimers();
+			throw new Error("The store's alarm kept coming due.");
+		};
+		await part(() => Effect.runPromise(fresh.space.permission({ actor: OWNER, input: PROMPT })));
+		await part(alarms);
+		let close = 0;
+		if (terminal) {
+			fresh.hold(opened + 10 * 60_000);
+			close = await part(() =>
+				Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: STOP })),
+			);
+			await part(alarms);
 		}
+		fresh.hold(opened + 61 * 60_000);
+		const hour = await part(alarms);
+		if (!terminal) close = hour;
+		const left = await runInDurableObject(fresh.stub, (_, state) => ({
+			status: state.storage.sql
+				.exec<{ status: string }>("SELECT status FROM asks WHERE hook IS NOT NULL")
+				.one().status,
+			alarm: state.storage.getAlarm(),
+		}));
+		expect(left.status).toBe("closed");
+		expect(await left.alarm).toBeNull();
+		return { rows, calls, close };
 	};
 
 	/**
@@ -630,31 +619,29 @@ describe("what sharing and the port cost a change", () => {
 
 	it.each(["MeteredPerson", "RecordingPerson"] as const)(
 		"writes nothing and calls no alarm for a hook's input with nothing to close (%s)",
-		(namespace) =>
-			held(async () => {
-				const fresh = await counted(namespace);
-				await Effect.runPromise(fresh.space.permission({ actor: OWNER, input: PROMPT }));
-				// Nothing is left due: the outbox handed over, the store's alarm is the hooks job's alone,
-				// an hour on, and the clock is held, so no alarm runs while a call is measured.
-				await drain(fresh.stub, "outbox");
-				const alarm = () => runInDurableObject(fresh.stub, (_, state) => state.storage.getAlarm());
-				expect((await alarm()) ?? 0).toBeGreaterThan(Date.now() + 59 * 60_000);
-				for (const input of NOTHING_TO_CLOSE) {
-					let measured: Awaited<ReturnType<typeof rowsDuring>> | undefined;
-					const calls = await fresh.alarmCalls(async () => {
-						measured = await rowsDuring(fresh.stub, () =>
-							Effect.runPromise(fresh.space.terminal({ actor: OWNER, input })),
-						);
-					});
-					const said = `${JSON.stringify(input)} ran ${JSON.stringify(measured?.lines.map((line) => [line.sql.trim().slice(0, 60), line.rowsWritten]))}`;
-					expect(measured?.rowsWritten, said).toBe(0);
-					expect(calls, said).toBe(0);
-				}
-			}),
+		async (namespace) => {
+			const fresh = await counted(namespace);
+			await Effect.runPromise(fresh.space.permission({ actor: OWNER, input: PROMPT }));
+			// Nothing is left due: the outbox handed over, and the store's alarm is the hooks job's
+			// alone, an hour on. The alarm is the test's to run, so none runs while a call is measured.
+			await drain(fresh.stub, "outbox");
+			expect(fresh.alarm() ?? 0).toBeGreaterThan(fresh.now() + 59 * 60_000);
+			for (const input of NOTHING_TO_CLOSE) {
+				let measured: Awaited<ReturnType<typeof rowsDuring>> | undefined;
+				const calls = await fresh.alarmCalls(async () => {
+					measured = await rowsDuring(fresh.stub, () =>
+						Effect.runPromise(fresh.space.terminal({ actor: OWNER, input })),
+					);
+				});
+				const said = `${JSON.stringify(input)} ran ${JSON.stringify(measured?.lines.map((line) => [line.sql.trim().slice(0, 60), line.rowsWritten]))}`;
+				expect(measured?.rowsWritten, said).toBe(0);
+				expect(calls, said).toBe(0);
+			}
+		},
 	);
 
 	it("reads only the open hooks' asks for a turn with nothing to close, however many asks the store keeps", async () => {
-		const fresh = await counted("MeteredPerson");
+		const fresh = await counted("MeteredPerson", null);
 		await populate(fresh.stub, { open: 100, closed: 100 });
 		// Five of this session's asks its turns closed before, and two open of another session.
 		for (let time = 0; time < 5; time += 1) {

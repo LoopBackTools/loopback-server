@@ -17,7 +17,7 @@ import {
 } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
-import { Cause, Effect, Exit, Layer, Logger, ManagedRuntime, Option } from "effect";
+import { Cause, Clock, Effect, Exit, Layer, Logger, ManagedRuntime, Option } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { List, Paged } from "../domain/pages.ts";
 import { Reader, StoreOwner } from "../domain/reader.ts";
@@ -368,11 +368,22 @@ export abstract class Store<R = never> extends DurableObject {
 		return this.#runtime.runPromise(effect);
 	}
 
+	/**
+	 * The clock the store's runtime and its alarm read, when it isn't the system's: none, so a
+	 * deployed store reads the system's clock as it always has. A test's store holds one of its own,
+	 * which nothing outside that store moves. Asked each time the runtime and the alarm are built.
+	 */
+	protected clock(): Clock.Clock | undefined {
+		return undefined;
+	}
+
 	#newAlarm(): Alarm<Runs<R>> {
+		const clock = this.clock();
 		return new Alarm(
 			this.ctx.storage,
 			() => this.jobs(),
 			(effect) => this.#runtime.runPromiseExit(this.#asItsOwn(effect)),
+			clock === undefined ? undefined : () => clock.currentTimeMillisUnsafe(),
 		);
 	}
 
@@ -423,23 +434,27 @@ export abstract class Store<R = never> extends DurableObject {
 				searched: this.#kind.searched,
 			}),
 		);
+		const services = Layer.mergeAll(
+			AskStore.layer,
+			MarkStore.layer,
+			UploadStore.layer,
+			TicketStore.layer,
+			IdentityStore.layer,
+			RelayStore.layer,
+			OutboxStore.layer,
+			this.#kind.layer,
+			migrations(this.#kind.searched),
+		).pipe(
+			Layer.provide(sql),
+			Layer.merge(host),
+			Layer.merge(Logger.layer([Logger.consoleJson])),
+			Layer.orDie,
+		);
+		const clock = this.clock();
 		return ManagedRuntime.make(
-			Layer.mergeAll(
-				AskStore.layer,
-				MarkStore.layer,
-				UploadStore.layer,
-				TicketStore.layer,
-				IdentityStore.layer,
-				RelayStore.layer,
-				OutboxStore.layer,
-				this.#kind.layer,
-				migrations(this.#kind.searched),
-			).pipe(
-				Layer.provide(sql),
-				Layer.merge(host),
-				Layer.merge(Logger.layer([Logger.consoleJson])),
-				Layer.orDie,
-			),
+			clock === undefined
+				? services
+				: services.pipe(Layer.provideMerge(Layer.succeed(Clock.Clock, clock))),
 		);
 	}
 
