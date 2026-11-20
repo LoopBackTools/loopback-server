@@ -312,6 +312,7 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			lastWaitedAt: at,
 			followedUntil: null,
 			hook: null,
+			hookRequest: null,
 		}) as const;
 	let draft: (id: string) => AskRecord;
 	switch (request.kind) {

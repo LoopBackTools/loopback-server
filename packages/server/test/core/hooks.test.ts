@@ -1289,6 +1289,112 @@ describe("ask_permission", () => {
 	});
 });
 
+describe("a permission prompt's tool call", () => {
+	/** The caller's own store, which holds their agents' asks. */
+	const stubOf = (caller: Caller) => personStub(caller.space, caller.actor.id);
+
+	/** Runs SQL against the caller's own store. */
+	const exec = (caller: Caller, query: string) =>
+		runInDurableObject(stubOf(caller), (_, state) => state.storage.sql.exec(query).toArray());
+
+	const DEPLOY =
+		'{"command":"wrangler deploy --env production","description":"Deploy billing-api","timeout":600000}';
+
+	/** The permission prompt a call with `input` opens, as the inbox reads it. */
+	const prompted = async (caller: Caller, input: PermissionInput) => {
+		const call = askPermission(caller, input, waiting(300));
+		const ask = await read(caller, await openedIn(caller));
+		await call;
+		return ask;
+	};
+
+	it("carries the tool call on a permission prompt, whole, for the inbox to draw", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const ask = await prompted(caller, {
+			tool: "Bash",
+			input: DEPLOY,
+			session: "s",
+			cwd: "/w/billing-api",
+		});
+		expect(ask.kind === "question" && ask.permission).toEqual({
+			tool: "Bash",
+			input: DEPLOY,
+			cwd: "/w/billing-api",
+		});
+	});
+
+	it.each([
+		["input that isn't a JSON object", "Bash", "rm -rf build && echo {"],
+		[
+			"a Write's whole content",
+			"Write",
+			JSON.stringify({ file_path: "/w/a.txt", content: "x".repeat(20_000) }),
+		],
+		["a tool it doesn't know, with nothing", "mcp__loopback__note", "{}"],
+	])("carries %s as the hook passed it", async (_, tool, input) => {
+		const caller = callerIn(crypto.randomUUID());
+		const ask = await prompted(caller, { tool, input, session: "s", cwd: "/w/notes" });
+		expect(ask.kind === "question" && ask.permission).toEqual({ tool, input, cwd: "/w/notes" });
+	});
+
+	it("carries it in the inbox's first frame, and to the same call again, which rejoins the prompt", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const input = bash("pnpm deploy");
+		const ask = await prompted(caller, input);
+		const carried = { tool: "Bash", input: input.input, cwd: input.cwd };
+		const { body } = ok(await core().Snapshots_read(caller, {}));
+		expect(body.open.map((open) => open.kind === "question" && open.permission)).toEqual([carried]);
+		const again = await askPermission(caller, input, waiting(300));
+		expect(again).toMatchObject({ outcome: "waiting", askId: ask.id });
+		expect(await asksIn(caller)).toEqual([ask.id]);
+	});
+
+	it("is measured with the question it carries it beside, as the inbox is sent both", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		// Well within an ask as a question alone, and past one with the tool call beside it.
+		const input = JSON.stringify({ file_path: "/w/big.txt", content: "x".repeat(150 * 1024) });
+		expect(
+			await askPermission(caller, { tool: "Write", input, session: "s", cwd: "/w" }, waiting(300)),
+		).toMatchObject({ outcome: "refused", status: 422, code: "content.invalid" });
+		expect(await asksIn(caller)).toEqual([]);
+	});
+
+	it("carries no tool call on an agent's own question", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const asked = await core().askQuestion(
+			caller,
+			{ questions: [{ question: "Deploy billing-api?" }], project: "billing-api" },
+			undefined,
+			undefined,
+			undefined,
+		);
+		if (asked.outcome !== "started") throw new Error(JSON.stringify(asked));
+		expect(await read(caller, asked.askId)).not.toHaveProperty("permission");
+	});
+
+	it("runs the new migration twice without harm, keeping the tool call it carries", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const ask = await prompted(caller, bash("pnpm test"));
+		// As when the migrations from it on are run anew: forgotten, and the store started again.
+		await exec(
+			caller,
+			"DELETE FROM effect_sql_migrations WHERE migration_id >= (SELECT migration_id FROM effect_sql_migrations WHERE name = 'hook_request')",
+		);
+		await evictDurableObject(stubOf(caller));
+		expect(
+			await exec(caller, "SELECT name FROM effect_sql_migrations WHERE name = 'hook_request'"),
+		).toEqual([{ name: "hook_request" }]);
+		expect(
+			await exec(caller, "SELECT name FROM pragma_table_info('asks') WHERE name = 'hook_request'"),
+		).toEqual([{ name: "hook_request" }]);
+		const kept = await read(caller, ask.id);
+		expect(kept.kind === "question" && kept.permission).toEqual(
+			ask.kind === "question" && ask.permission,
+		);
+		expect(ask.kind === "question" && ask.permission).toMatchObject({ tool: "Bash" });
+	});
+});
+
 describe("a hook's ask", () => {
 	/** The caller's own store, which holds their agents' asks. */
 	const stubOf = (caller: Caller) => personStub(caller.space, caller.actor.id);

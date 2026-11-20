@@ -673,8 +673,12 @@ server.
   The Allow covers the whole input, so its context shows all of it, uncut and fenced: a command and its
   description, an Edit's or a Write's full path and its change or content, a WebFetch's full URL, then
   every other field as compact JSON ("Other input", such as Bash's `dangerouslyDisableSandbox` or an
-  Edit's `replace_all`), or the input as JSON for any other tool. An input too large for an ask
-  (256 KiB) is refused, which leaves the decision to Claude Code's own prompt.
+  Edit's `replace_all`), or the input as JSON for any other tool.
+  The question carries the tool call itself, `permission` (`PermissionRequest { tool, input, cwd }`,
+  the input as the hook passed it, whole), so the inbox can draw the command, the edit or the input it
+  would allow, beside the question the server words. An agent's own question carries none. The ask
+  is measured with it: a question and a tool call too large together for an ask (256 KiB) are
+  refused, which leaves the decision to Claude Code's own prompt.
 - **What it answers:**
   - Allow: allow. Only the Allow choice allows: words alone never do;
   - Deny, or words without Allow: deny, with their words as the message, or "Denied in Loopback.";
@@ -937,8 +941,9 @@ and upgraded:
   notes.
 
 New: the columns `version`, `blocking` and `hook` on asks (`plan` for plan mode's review,
-`permission` for a permission prompt; a review reads `plan: true` from it), a table of each person's
-snooze and archive, and the FTS5 table. Migrations only add.
+`permission` for a permission prompt; a review reads `plan: true` from it), `hook_request` (a
+permission prompt's tool call, as JSON, which its question carries as `permission`), a table of each
+person's snooze and archive, and the FTS5 table. Migrations only add.
 
 ## Fitting the audience design
 

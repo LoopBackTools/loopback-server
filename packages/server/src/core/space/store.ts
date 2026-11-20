@@ -4,6 +4,7 @@ import {
 	type AskStatus,
 	type Audience,
 	type Entry,
+	type PermissionRequest,
 	type Position,
 	type UploadType,
 	type QuestionPrompt,
@@ -45,6 +46,8 @@ interface AskRow {
 	readonly lastWaitedAt: string | null;
 	readonly followedUntil: string | null;
 	readonly hook: string | null;
+	/** The tool call a permission prompt is about, as JSON (`PermissionRequest`). */
+	readonly hookRequest: string | null;
 	/** The newest revision any of the ask was written at, its thread included. */
 	readonly revision: number;
 }
@@ -121,6 +124,10 @@ const recordOf = (row: Upgraded): Result.Result<AskRecord, string> =>
 			lastWaitedAt: row.lastWaitedAt,
 			followedUntil: row.followedUntil,
 			hook: yield* hookOf(row.hook),
+			hookRequest:
+				row.hookRequest === null
+					? null
+					: ((yield* parsed(Contract.PermissionRequest, row.hookRequest)) as PermissionRequest),
 		};
 		switch (row.kind) {
 			case "question": {
@@ -480,7 +487,7 @@ export class AskStore extends Context.Service<
 				id, kind, key, status, prompt, version, blocking, project, client,
 				raised_by AS raisedBy, audience, created_at AS createdAt, updated_at AS updatedAt,
 				closed_at AS closedAt, last_waited_at AS lastWaitedAt, followed_until AS followedUntil,
-				hook, revision
+				hook, hook_request AS hookRequest, revision
 			`);
 			// Each entry comes with the kind of ask it is on, which says whether it reads on its own.
 			const entryColumns = sql.literal(`
@@ -667,6 +674,8 @@ export class AskStore extends Context.Service<
 									last_waited_at: drawn.lastWaitedAt,
 									followed_until: drawn.followedUntil,
 									hook: drawn.hook,
+									hook_request:
+										drawn.hookRequest === null ? null : JSON.stringify(drawn.hookRequest),
 									revision: REVISION,
 									state: drawn.status === "closed" ? 1 : 0,
 									sort_at: Date.parse(

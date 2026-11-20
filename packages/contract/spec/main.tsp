@@ -65,11 +65,11 @@ enum Revisions {
 	 * then the agent may change it in place with `update_ask`. The Loopback plugin's hooks put Claude
 	 * Code's plan mode and its permission prompts to the person: `review_plan` opens a review marked
 	 * `plan`, whose approval may choose the mode Claude Code works in next, and `ask_permission` a
-	 * question offering Allow and Deny. Each answers with the hook's decision, as JSON in text, and
-	 * is keyed by the subagent it is from, when it is from one (`agent`). `terminal_answered` closes
-	 * a hook's ask once Claude Code's own prompt has answered it first: a plan's review as soon as
-	 * the plan goes ahead, and the rest when the agent's turn ends. A close says who made it
-	 * (`AgentEntry.origin`, `ClosedChange.origin`). A
+	 * question offering Allow and Deny, carrying the tool call it is about (`permission`). Each
+	 * answers with the hook's decision, as JSON in text, and is keyed by the subagent it is from, when
+	 * it is from one (`agent`). `terminal_answered` closes a hook's ask once Claude Code's own prompt
+	 * has answered it first: a plan's review as soon as the plan goes ahead, and the rest when the
+	 * agent's turn ends. A close says who made it (`AgentEntry.origin`, `ClosedChange.origin`). A
 	 * workspace's owners and admins make its groups, `/groups`, of the people `/people` lists, each
 	 * person in at most a hundred. Being built: not frozen until released.
 	 */
@@ -1079,10 +1079,28 @@ model AskCommon {
 	@added(Revisions.r4) archivedAt?: utcDateTime;
 }
 
+/**
+ * The tool call a permission prompt is about, as the Loopback plugin's hook passed it on: drawn by
+ * the inbox, worded by the server in the question.
+ */
+@added(Revisions.r4)
+model PermissionRequest {
+	tool: string;
+
+	/** The tool's input as Claude Code passed it: compact JSON, whole. */
+	input: string;
+
+	cwd: string;
+}
+
 /** A question an agent asked. */
 model QuestionAsk {
 	kind: "question";
 	prompt: QuestionPrompt;
+
+	/** When the permission hook opened it. */
+	@added(Revisions.r4) permission?: PermissionRequest;
+
 	...AskCommon;
 }
 

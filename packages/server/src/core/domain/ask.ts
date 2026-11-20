@@ -10,6 +10,7 @@ import {
 	type Entry,
 	foldNotes,
 	hasWords,
+	type PermissionRequest,
 	type Question,
 	type QuestionAnswer,
 	type QuestionInput,
@@ -78,6 +79,11 @@ interface AskHead {
 	 * prompt. What it shows is the hook's, and its decision reaches Claude Code through the hook alone.
 	 */
 	readonly hook: Hook | null;
+	/**
+	 * The tool call a permission prompt is about, as its hook passed it on, which the inbox draws:
+	 * none on every other ask, and on a permission prompt opened before it was kept.
+	 */
+	readonly hookRequest: PermissionRequest | null;
 }
 
 /**
@@ -487,7 +493,12 @@ export const toAsk = (
 	};
 	switch (record.kind) {
 		case "question":
-			return { kind: "question", prompt: record.prompt, ...common };
+			return {
+				kind: "question",
+				prompt: record.prompt,
+				...(record.hookRequest === null ? {} : { permission: record.hookRequest }),
+				...common,
+			};
 		case "review":
 			return { kind: "review", prompt: record.prompt, plan: record.hook === "plan", ...common };
 		case "action":

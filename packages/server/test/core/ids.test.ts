@@ -51,6 +51,7 @@ const question = (id: string): AskRecord => ({
 	lastWaitedAt: null,
 	followedUntil: null,
 	hook: null,
+	hookRequest: null,
 });
 
 /** Runs `program` against the stores of the caller's own store, inside its Durable Object. */

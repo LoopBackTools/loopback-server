@@ -364,6 +364,16 @@ const schema = SqliteMigrator.layer({
 			`;
 			if (held.length === 0) yield* sql`ALTER TABLE entries ADD COLUMN voided_at TEXT`;
 		}),
+		"0023_hook_request": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// The tool call a permission prompt is about, as the hook passed it on, as JSON
+			// (`PermissionRequest`), which the inbox draws. Every other ask, and every permission prompt
+			// opened before, has none. Safe to run again: the column is added once.
+			const held = yield* sql<{ readonly name: string }>`
+				SELECT name FROM pragma_table_info('asks') WHERE name = 'hook_request'
+			`;
+			if (held.length === 0) yield* sql`ALTER TABLE asks ADD COLUMN hook_request TEXT`;
+		}),
 	}),
 });
 

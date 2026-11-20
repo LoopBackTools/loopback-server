@@ -2,6 +2,7 @@ import {
 	type Actor,
 	foldNotes,
 	type PermissionInput,
+	type PermissionRequest,
 	type PlanReviewInput,
 	type TerminalAnsweredInput,
 	UNSHARED,
@@ -51,9 +52,18 @@ export interface HookRequest<Input> {
 	readonly mode?: OpenMode;
 }
 
-/** A hook's ask as it opens, around the id the store draws: the person's move, with nothing done. */
+/**
+ * A hook's ask as it opens, around the id the store draws: the person's move, with nothing done. A
+ * permission prompt carries the tool call it is about (`asked`).
+ */
 const headOf =
-	(request: HookRequest<{ readonly cwd: string }>, key: string, at: string, hook: Hook) =>
+	(
+		request: HookRequest<{ readonly cwd: string }>,
+		key: string,
+		at: string,
+		hook: Hook,
+		asked: PermissionRequest | null = null,
+	) =>
 	(id: string) =>
 		({
 			id,
@@ -72,6 +82,7 @@ const headOf =
 			lastWaitedAt: at,
 			followedUntil: null,
 			hook,
+			hookRequest: asked,
 		}) as const;
 
 /**
@@ -185,6 +196,10 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
  * one made at the same moment (`keepNew`), and the same command run from another directory, which
  * may act on other files, is asked afresh. A call that may only continue rejoins as any call does,
  * and otherwise fails `NotOpened`, having written nothing.
+ *
+ * The question carries the tool call itself (`QuestionAsk.permission`): the tool, its input as the
+ * hook passed it, and the working directory, which the inbox draws, beside the question the server
+ * words from them. The ask is measured with it, as the inbox is sent both.
  */
 export const permission = Effect.fn("Space.permission")(function* (
 	request: HookRequest<PermissionInput>,
@@ -201,9 +216,10 @@ export const permission = Effect.fn("Space.permission")(function* (
 	if (Option.isSome(found)) return yield* rejoin(found.value, at);
 	if (request.mode === "continue") return yield* new NotOpened();
 	const prompt = permissionPrompt(request.input);
-	yield* checkSize(prompt, "Claude Code's own prompt decides it.");
+	const asked: PermissionRequest = { tool, input, cwd };
+	yield* checkSize({ prompt, permission: asked }, "Claude Code's own prompt decides it.");
 	return yield* keepNew(
-		(id) => ({ ...headOf(request, key, at, "permission")(id), kind: "question", prompt }),
+		(id) => ({ ...headOf(request, key, at, "permission", asked)(id), kind: "question", prompt }),
 		rejoinable(key, at),
 	);
 });

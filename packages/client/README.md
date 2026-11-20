@@ -66,7 +66,10 @@ Replies are one of:
 A question ask holds one to six questions (`ask.prompt.questions`), answered together: one answer
 for each, naming it by `questionKey(question, index)`, its header or its number from 1, with a
 choice or some text. `version` is the ask's own; an answer to another version is refused with 409
-`ask.changed`, and the ask should be read again.
+`ask.changed`, and the ask should be read again. A question the Loopback plugin's permission hook
+opened carries the tool call it asks about, `ask.permission`: the tool, its input as Claude Code
+passed it (compact JSON, whole, though it may not be a JSON object at all) and the working
+directory, to draw beside the question the server words from them.
 
 A review goes round after round: each version is a round, and a verdict names the one it is on.
 `notes` are new notes, `{ on, text }`, each on one part of a block that version shows: `on` names

@@ -752,6 +752,13 @@ at revision 4 only. Started here:
   in `owed_backfills`, and the space writes it once every migration has run, reading the asks as the
   current code does. Inside the migration it read them through a store selecting columns a later
   migration adds, which a space from before them hasn't got.
+- A permission prompt's question carries the tool call it is about, `QuestionAsk.permission`
+  (`PermissionRequest { tool, input, cwd }`, the input as the hook passed it, whole), so the inbox
+  can draw the command, the edit or the input it would allow beside the question the server words.
+  An agent's own question, and a prompt opened before, carry none. The ask is measured with it, so a
+  question and a tool call too large together for an ask are refused, leaving the decision to
+  Claude Code's own prompt. Spaces gain migration `0023_hook_request`, the column `hook_request` on
+  asks, safe to run again.
 - The tool list weighs 24,303 bytes with the hooks' three tools, its field descriptions saying an
   image's regions need its width and height, and `read_ask`'s description saying it reads an ask's
   notes, not only its open ones, which a closed review shows in full. Its budget stays 26,000.

@@ -747,6 +747,39 @@
 			"updatedAt": "2026-10-01T09:01:00.000Z",
 			"closedAt": "2026-10-01T09:01:00.000Z",
 			"version": 1
+		},
+		{
+			"kind": "question",
+			"id": "pw3dk7ma",
+			"status": "awaiting_human",
+			"version": 1,
+			"waiting": true,
+			"project": "billing-api",
+			"client": "claude-code 2.1.327",
+			"prompt": {
+				"questions": [
+					{
+						"question": "Run \"wrangler deploy --env production\"?",
+						"options": [
+							{
+								"label": "Allow"
+							},
+							{
+								"label": "Deny"
+							}
+						]
+					}
+				],
+				"context": "```sh\nwrangler deploy --env production\n```\n\nDescription:\n\n```\nDeploy billing-api\n```\n\nOther input:\n\n```json\n{\"timeout\":600000}\n```"
+			},
+			"permission": {
+				"tool": "Bash",
+				"input": "{\"command\":\"wrangler deploy --env production\",\"description\":\"Deploy billing-api\",\"timeout\":600000}",
+				"cwd": "/Users/ada/projects/billing-api"
+			},
+			"thread": [],
+			"createdAt": "2026-11-18T14:00:00.000Z",
+			"updatedAt": "2026-11-18T14:00:00.000Z"
 		}
 	],
 	"Snapshot": [
