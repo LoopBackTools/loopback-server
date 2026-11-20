@@ -644,13 +644,15 @@ doesn't: the Workers runtime marks every error that crosses a binding `remote` (
 service binding, a loopback entrypoint, a Durable Object's method and `fetch`, and a callback's
 rejection back to the core), and the edge logs nothing of what failed when a failure is marked so.
 So a core defect is one error line, `core.call_died`, in the core, naming the call (`loopback.call`,
-the method) and the space it was for (`loopback.space.id`). The edge answers it 500 with an incident,
-and writes a warning, `edge.core_failed`, that puts the incident, its request id, beside the same call
-and space and nothing of the failure: the edge names each call to a core that fails over RPC as it
-makes it (`calling`), and the workspace only where a gate vouched for it, never one read from an
-address. A store that never answered the core (`SpaceUnreachable`), as a new core's stores don't for
-its first seconds, is a warning, `core.store_unreachable`: it passes, and isn't the operator's to
-fix. The edge logs a request that died once, where it answers it (`logUnhandled`):
+the method) and the space it was for (`loopback.space.id`). The edge answers it 500 with an
+incident, and writes a warning, `edge.core_failed`, that puts the incident, its request id, beside
+the same call and space and nothing of the failure: the edge names each call to a core that fails
+over RPC as it makes it (`calling`), and the workspace only where a gate vouched for it, never one
+read from an address. A store that never answered the core (`SpaceUnreachable`), as a new core's
+stores don't for its first seconds, is a warning, `core.store_unreachable`: it passes, and isn't the
+operator's to fix. A core that can't run any call, as with a `LOOPBACK_STORE_LOCATION` that is no
+location, logs each as an error a person must fix, `core.not_configured`, and fails it with
+`CallDied`. The edge logs a request that died once, where it answers it (`logUnhandled`):
 
 - a workspace's core being made or updated (`RetryLater`), answered 503, as a warning,
   `edge.retry_later`;

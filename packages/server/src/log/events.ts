@@ -9,6 +9,11 @@ export const EVENTS = {
 	/** A call to the core died, rather than failing with a declared error: an error. */
 	callDied: "core.call_died",
 	/**
+	 * The core can't run any call, as a setting it reads can't be used: a `LOOPBACK_STORE_LOCATION`
+	 * that is no location. An error, which a person must fix, and every call fails as `CallDied`.
+	 */
+	coreNotConfigured: "core.not_configured",
+	/**
 	 * A store didn't answer a call to the core, as a new core's don't for its first seconds: a
 	 * warning, and the call fails as `StoreUnreachable`.
 	 */

@@ -28,6 +28,9 @@ The three packages share one version.
 - An incident is on a line: the edge writes a warning, `edge.core_failed`, for a call to the core that
   failed over RPC, naming the request, the call and its workspace and nothing of the failure, and the
   core's own line names the same call and space (`loopback.call`, `loopback.space.id`).
+- A core that can't run any call, as with a `LOOPBACK_STORE_LOCATION` that is no location, logs it as
+  an error, `core.not_configured`, and fails the call with `CallDied`, where the call used to reject
+  with the setting's own error and no line of the core's.
 
 ### Contract revision 4 (being built)
 

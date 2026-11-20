@@ -119,6 +119,16 @@ export class OldCore extends Core {
 	}
 }
 
+/** What a misplaced core's `LOOPBACK_STORE_LOCATION` is set to: no location at all. */
+export const MISPLACED = "the-moon";
+
+/** A core deployed with a `LOOPBACK_STORE_LOCATION` that is no location (`MISPLACED`). */
+export class MisplacedCore extends Core {
+	constructor(ctx: ExecutionContext, env: Env) {
+		super(ctx, { ...env, LOOPBACK_STORE_LOCATION: MISPLACED });
+	}
+}
+
 /**
  * A core that answers an event socket's upgrade with the headers the edge forwarded it, as JSON, so a
  * test can read what the edge passed on.

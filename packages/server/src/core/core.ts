@@ -15,7 +15,7 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { exports, WorkerEntrypoint } from "cloudflare:workers";
 import { Cause, Effect, Exit, Layer, ManagedRuntime } from "effect";
 import { EVENTS } from "../log/events.ts";
-import { loggerLayer, SafeMessage } from "../log/index.ts";
+import { log, loggerLayer, SafeMessage } from "../log/index.ts";
 import { CORE } from "../log/server.ts";
 import * as agent from "./agent.ts";
 import type { CoreBindings } from "./env.ts";
@@ -72,6 +72,9 @@ const runtimeOf = (env: CoreBindings): CoreRuntime => {
 	return runtime;
 };
 
+/** The core's writer, for what it logs outside a runtime: one it couldn't build. */
+const write = log(CORE);
+
 /**
  * What a call that died fails with across RPC: fixed text, whatever died, so nothing a store's error
  * quoted (a reply's words in a `SyntaxError`, a row in a D1 error) leaves the core, in the error its
@@ -99,7 +102,11 @@ const unreachable = (cause: Cause.Cause<unknown>) =>
  *   `StoreUnreachable`, which a caller that waits for a new core tells by name;
  * - anything else as an error, and the call fails with `CallDied`.
  *
- * Either line names the call, `loopback.call`, the method's name, as the edge's own line for it does
+ * A runtime it can't build, as with a setting it can't use, is logged here too, as an error a person
+ * must fix (`core.not_configured`), with what was thrown and never its message, and fails the call
+ * with `CallDied`.
+ *
+ * Each line names the call, `loopback.call`, the method's name, as the edge's own line for it does
  * (`edge.core_failed`), and the space it was called for, `loopback.space.id`, so an incident the edge
  * answered leads to this line. A call only interrupted is not logged.
  */
@@ -113,7 +120,19 @@ const run = async <A>(
 		"loopback.call": call,
 		...(space === undefined ? {} : { "loopback.space.id": space }),
 	};
-	const exit = await runtimeOf(env).runPromiseExit(
+	let runtime: CoreRuntime;
+	try {
+		runtime = runtimeOf(env);
+	} catch (failure) {
+		write.error(
+			EVENTS.coreNotConfigured,
+			"The core isn't configured, so no call can run",
+			ids,
+			failure,
+		);
+		throw new CallDied();
+	}
+	const exit = await runtime.runPromiseExit(
 		effect.pipe(
 			Effect.tapCause((cause) => {
 				if (Cause.hasInterruptsOnly(cause)) return Effect.void;

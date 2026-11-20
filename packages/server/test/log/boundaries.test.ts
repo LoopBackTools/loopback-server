@@ -6,6 +6,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import type { Core } from "../../src/core/index.ts";
 import { RETRY_AFTER_MS } from "../../src/core/space/alarm.ts";
 import { personName, STORE_HEADER } from "../../src/core/space/rpc.ts";
 import { RetryLater, rpcOf } from "../../src/edge/index.ts";
@@ -23,7 +24,7 @@ import {
 	question,
 	reply,
 } from "../edge/helpers.ts";
-import { GARBLED, type Person } from "../edge/worker.ts";
+import { GARBLED, MISPLACED, type Person } from "../edge/worker.ts";
 
 const METHODS = ["error", "warn", "info", "debug", "log", "trace"] as const;
 type Method = (typeof METHODS)[number];
@@ -307,6 +308,41 @@ describe("a failure at a boundary", () => {
 		expect(written().filter(({ method }) => method === "error")).toEqual([]);
 		expect(allText()).not.toContain("exception.stacktrace");
 		expect(allText()).not.toContain(words);
+	});
+
+	it("fails every call of a core that isn't configured with CallDied, logged once as an error", async () => {
+		// A deployment that set its stores' location to no location, which the core's error quotes.
+		const misplaced = env.MISPLACED_CORE as unknown as Service<Core>;
+
+		const thrown: unknown = await misplaced.Session_whoami(OWNER, {}).then(
+			() => undefined,
+			(error: unknown) => error,
+		);
+
+		expect(thrown).toBeInstanceOf(Error);
+		expect(thrown).toMatchObject({
+			name: "CallDied",
+			message: "A call to the core died. The core logged why.",
+			remote: true,
+		});
+		const { name, message, stack } = thrown as Error;
+		expect(JSON.stringify({ name, message, stack })).not.toContain(MISPLACED);
+		expect(named("core.not_configured").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"error",
+				{
+					message: "The core isn't configured, so no call can run",
+					event: "core.not_configured",
+					"exception.type": "Error",
+					"exception.stacktrace": expect.stringMatching(/^Error\n {4}at /),
+					"service.name": "loopback-core",
+					"service.version": expect.any(String),
+					"loopback.call": "Session_whoami",
+					"loopback.space.id": "default",
+				},
+			],
+		]);
+		expect(allText()).not.toContain(MISPLACED);
 	});
 
 	it("logs a cancel the core couldn't be told of as a warning, with what failed only when the edge was first to see it", async () => {
