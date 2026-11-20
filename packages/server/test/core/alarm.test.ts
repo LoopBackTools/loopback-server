@@ -1,5 +1,5 @@
 import type { QuestionInput } from "@loopbacktools/contract";
-import { describe, expect, it, vi } from "@effect/vitest";
+import { describe, expect, it } from "@effect/vitest";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
@@ -9,6 +9,7 @@ import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { Host } from "../../src/core/space/services.ts";
 import { AskStore } from "../../src/core/space/store.ts";
+import { holdWorkspace } from "./clock.ts";
 import { dieAtCommit, drain, personClientFor, personStub, workspaceStub } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
 
@@ -27,19 +28,23 @@ const colour: QuestionInput = {
 /** The owner's store in a workspace of its own. */
 const fresh = () => {
 	const name = crypto.randomUUID();
-	return { stub: personStub(name, OWNER.id), space: personClientFor(name, OWNER.id) };
+	return {
+		workspace: name,
+		stub: personStub(name, OWNER.id),
+		space: personClientFor(name, OWNER.id),
+	};
 };
 
 const DAY = 24 * 60 * 60_000;
 
 /**
- * Holds the stores' clock a day ahead, so what a change makes due now is set a day out in real
- * time, and runs only when a test runs the store's alarm.
+ * Holds the clock of the stores of `space` a day ahead, so what a change makes due now is set a day
+ * out in real time, and runs only when a test runs the store's alarm. Answers the moment held.
  */
-const holdTheClock = () => {
-	const now = Date.now();
-	vi.useFakeTimers({ toFake: ["Date"] });
-	vi.setSystemTime(now + DAY);
+const holdTheClock = (space: string) => {
+	const at = Date.now() + DAY;
+	holdWorkspace(space, at);
+	return at;
 };
 
 /** The owner's answer to the colour question: Red. */
@@ -99,218 +104,192 @@ describe("a store's alarm", () => {
 	});
 
 	it("moves the alarm later when a poll pushes the stored end back", async () => {
-		const { stub, space } = fresh();
+		const { workspace, stub, space } = fresh();
 		const ask = await Effect.runPromise(
 			space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
 		const start = Date.now();
-		vi.useFakeTimers({ toFake: ["Date"] });
-		try {
-			vi.setSystemTime(start);
-			await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
-			const first = await alarmOf(stub);
-			vi.setSystemTime(start + 70_000);
-			await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
-			const second = await alarmOf(stub);
-			expect(first).not.toBeNull();
-			expect(second).toBeGreaterThan(first ?? 0);
-		} finally {
-			vi.useRealTimers();
-		}
+		holdWorkspace(workspace, start);
+		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
+		const first = await alarmOf(stub);
+		holdWorkspace(workspace, start + 70_000);
+		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
+		const second = await alarmOf(stub);
+		expect(first).not.toBeNull();
+		expect(second).toBeGreaterThan(first ?? 0);
 	});
 
 	it("ends a follow within a minute of the last poll", async () => {
-		const { stub, space } = fresh();
+		const { workspace, stub, space } = fresh();
 		const ask = await Effect.runPromise(
 			space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
 		const start = Date.now();
-		vi.useFakeTimers({ toFake: ["Date"] });
-		try {
-			vi.setSystemTime(start);
-			await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
-			expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(true);
-			// The poll's own lease is 12 s; the stored end, which a restarted store would go by,
-			// runs ahead of it by at most a minute, and the alarm is set for it.
-			const lease = POLL_INTERVALS[0] + 10_000;
-			const alarm = await alarmOf(stub);
-			expect(alarm).not.toBeNull();
-			expect((alarm ?? 0) - start).toBeLessThanOrEqual(lease + 60_000);
-			// Between the two, the store itself knows the agent has gone.
-			vi.setSystemTime(start + lease + 1_000);
-			expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(false);
-			vi.setSystemTime(alarm ?? 0);
-			expect(await runDurableObjectAlarm(stub)).toBe(true);
-			expect(await followedUntil(stub, ask.id)).toBeNull();
-			expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(false);
-		} finally {
-			vi.useRealTimers();
-		}
+		holdWorkspace(workspace, start);
+		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
+		expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(true);
+		// The poll's own lease is 12 s; the stored end, which a restarted store would go by,
+		// runs ahead of it by at most a minute, and the alarm is set for it.
+		const lease = POLL_INTERVALS[0] + 10_000;
+		const alarm = await alarmOf(stub);
+		expect(alarm).not.toBeNull();
+		expect((alarm ?? 0) - start).toBeLessThanOrEqual(lease + 60_000);
+		// Between the two, the store itself knows the agent has gone.
+		holdWorkspace(workspace, start + lease + 1_000);
+		expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(false);
+		holdWorkspace(workspace, alarm ?? 0);
+		expect(await runDurableObjectAlarm(stub)).toBe(true);
+		expect(await followedUntil(stub, ask.id)).toBeNull();
+		expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(false);
 	});
 
 	it("sets the outbox's alarm with the change, so a store that dies as it commits hands it over", async () => {
-		holdTheClock();
-		try {
-			const space = crypto.randomUUID();
-			const stub = exports.RecordingPerson.getByName(personName(space, OWNER.id));
-			await runInDurableObject(stub, (object: RecordingPerson) => {
-				object.recording.accepting = true;
-			});
-			const store = personClient(() => stub, {
-				revision: REVISION,
-				reader: { id: OWNER.id, groups: [] },
-				store: { space, person: OWNER.id },
-			});
-			const ask = await Effect.runPromise(
-				store.open({ actor: OWNER, kind: "question", input: colour }),
-			);
-			await drain(stub, "outbox");
-			expect(await alarmOf(stub)).toBeNull();
+		const space = crypto.randomUUID();
+		holdTheClock(space);
+		const stub = exports.RecordingPerson.getByName(personName(space, OWNER.id));
+		await runInDurableObject(stub, (object: RecordingPerson) => {
+			object.recording.accepting = true;
+		});
+		const store = personClient(() => stub, {
+			revision: REVISION,
+			reader: { id: OWNER.id, groups: [] },
+			store: { space, person: OWNER.id },
+		});
+		const ask = await Effect.runPromise(
+			store.open({ actor: OWNER, kind: "question", input: colour }),
+		);
+		await drain(stub, "outbox");
+		expect(await alarmOf(stub)).toBeNull();
 
-			const restore = await dieAtCommit(stub);
-			await Effect.runPromise(Effect.exit(store.reply(ask.id, red, IN_PERSON)));
-			await restore();
-			await evictDurableObject(stub);
-			// The reply's rows are there, and so is the alarm that hands them over.
-			expect(await alarmOf(stub)).not.toBeNull();
-			await drain(stub, "outbox");
-			const published = await runInDurableObject(stub, (object: RecordingPerson) =>
-				object.recording.published
-					.flat()
-					.filter((change) => change.workspace === space)
-					.map((change) => change.type),
-			);
-			expect(published).toEqual(["opened", "replied", "closed"]);
-		} finally {
-			vi.useRealTimers();
-		}
+		const restore = await dieAtCommit(stub);
+		await Effect.runPromise(Effect.exit(store.reply(ask.id, red, IN_PERSON)));
+		await restore();
+		await evictDurableObject(stub);
+		// The reply's rows are there, and so is the alarm that hands them over.
+		expect(await alarmOf(stub)).not.toBeNull();
+		await drain(stub, "outbox");
+		const published = await runInDurableObject(stub, (object: RecordingPerson) =>
+			object.recording.published
+				.flat()
+				.filter((change) => change.workspace === space)
+				.map((change) => change.type),
+		);
+		expect(published).toEqual(["opened", "replied", "closed"]);
 	});
 
 	it("sets the relay's alarm with the change, so a store that dies as it commits sends it", async () => {
-		holdTheClock();
-		try {
-			const space = crypto.randomUUID();
-			const { stub, space: store } = {
-				stub: personStub(space, OWNER.id),
-				space: personClientFor(space, OWNER.id),
-			};
-			const ask = await Effect.runPromise(
-				store.open({ actor: OWNER, kind: "question", input: colour }),
-			);
-			await Effect.runPromise(
-				store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON),
-			);
-			await drain(stub, "relay");
-			expect(await alarmOf(stub)).toBeNull();
+		const space = crypto.randomUUID();
+		holdTheClock(space);
+		const { stub, space: store } = {
+			stub: personStub(space, OWNER.id),
+			space: personClientFor(space, OWNER.id),
+		};
+		const ask = await Effect.runPromise(
+			store.open({ actor: OWNER, kind: "question", input: colour }),
+		);
+		await Effect.runPromise(
+			store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON),
+		);
+		await drain(stub, "relay");
+		expect(await alarmOf(stub)).toBeNull();
 
-			const restore = await dieAtCommit(stub);
-			await Effect.runPromise(Effect.exit(store.reply(ask.id, red, IN_PERSON)));
-			await restore();
-			await evictDurableObject(stub);
-			// The reply's relay row is there, and so is the alarm that sends it.
-			expect(await alarmOf(stub)).not.toBeNull();
-			await drain(stub, "relay");
-			const pointers = await runInDurableObject(workspaceStub(space), (_object, state) =>
-				state.storage.sql
-					.exec<{ principal: string; state: number; askId: string }>(
-						"SELECT principal, state, ask_id AS askId FROM shared",
-					)
-					.toArray(),
-			);
-			expect(pointers).toEqual([{ principal: "w", state: 1, askId: ask.id }]);
-		} finally {
-			vi.useRealTimers();
-		}
+		const restore = await dieAtCommit(stub);
+		await Effect.runPromise(Effect.exit(store.reply(ask.id, red, IN_PERSON)));
+		await restore();
+		await evictDurableObject(stub);
+		// The reply's relay row is there, and so is the alarm that sends it.
+		expect(await alarmOf(stub)).not.toBeNull();
+		await drain(stub, "relay");
+		const pointers = await runInDurableObject(workspaceStub(space), (_object, state) =>
+			state.storage.sql
+				.exec<{ principal: string; state: number; askId: string }>(
+					"SELECT principal, state, ask_id AS askId FROM shared",
+				)
+				.toArray(),
+		);
+		expect(pointers).toEqual([{ principal: "w", state: 1, askId: ask.id }]);
 	});
 
 	it("sets the alarm for a change after one whose transaction failed once it had set it", async () => {
-		holdTheClock();
-		try {
-			const space = crypto.randomUUID();
-			const { stub, space: store } = {
-				stub: personStub(space, OWNER.id),
-				space: personClientFor(space, OWNER.id),
-			};
-			const ask = await Effect.runPromise(
-				store.open({ actor: OWNER, kind: "question", input: colour }),
-			);
-			await Effect.runPromise(
-				store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON),
-			);
-			await drain(stub, "relay");
-			expect(await alarmOf(stub)).toBeNull();
+		const space = crypto.randomUUID();
+		const held = holdTheClock(space);
+		const { stub, space: store } = {
+			stub: personStub(space, OWNER.id),
+			space: personClientFor(space, OWNER.id),
+		};
+		const ask = await Effect.runPromise(
+			store.open({ actor: OWNER, kind: "question", input: colour }),
+		);
+		await Effect.runPromise(
+			store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON),
+		);
+		await drain(stub, "relay");
+		expect(await alarmOf(stub)).toBeNull();
 
-			// A change's transaction that sets the relay's alarm and then fails, run in the store as its
-			// operations run: the alarm goes back with its rows.
-			const died = await runInDurableObject(stub, async (object) => {
-				const exit = await (
-					object as unknown as {
-						run<A>(effect: Effect.Effect<A, never, AskStore | Host>): Promise<A>;
-					}
-				).run(
-					Effect.exit(
-						Effect.gen(function* () {
-							const host = yield* Host;
-							return yield* (yield* AskStore).transaction(
-								Effect.andThen(
-									host.arm("relay", Date.now()),
-									Effect.die(new Error("The change failed after setting its alarm.")),
-								),
-							);
-						}),
-					),
-				);
-				return Exit.hasDies(exit);
-			});
-			expect(died).toBe(true);
-			expect(await alarmOf(stub)).toBeNull();
-
-			// The next change to the shared ask sets it, as a change does.
-			await Effect.runPromise(store.reply(ask.id, red, IN_PERSON));
-			expect(await alarmOf(stub)).toBe(Date.now());
-		} finally {
-			vi.useRealTimers();
-		}
-	});
-
-	it("sets a permission prompt's expiry alarm with its ask, so a self-hosted store that dies as it commits still closes it", async () => {
-		holdTheClock();
-		try {
-			const space = crypto.randomUUID();
-			const { stub, space: store } = {
-				stub: personStub(space, OWNER.id),
-				space: personClientFor(space, OWNER.id),
-			};
-			// The store knows whose it is: its first call records that, in a transaction of its own.
-			await Effect.runPromise(store.page("open", null, 1));
-			expect(await alarmOf(stub)).toBeNull();
-
-			const restore = await dieAtCommit(stub);
-			await Effect.runPromise(
+		// A change's transaction that sets the relay's alarm and then fails, run in the store as its
+		// operations run: the alarm goes back with its rows.
+		const died = await runInDurableObject(stub, async (object) => {
+			const exit = await (
+				object as unknown as {
+					run<A>(effect: Effect.Effect<A, never, AskStore | Host>): Promise<A>;
+				}
+			).run(
 				Effect.exit(
-					store.permission({
-						actor: OWNER,
-						input: {
-							tool: "Bash",
-							input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
-							session: "session-1",
-							cwd: "/Users/owner/projects/alarm",
-						},
+					Effect.gen(function* () {
+						const host = yield* Host;
+						return yield* (yield* AskStore).transaction(
+							Effect.andThen(
+								host.arm("relay", held),
+								Effect.die(new Error("The change failed after setting its alarm.")),
+							),
+						);
 					}),
 				),
 			);
-			await restore();
-			await evictDurableObject(stub);
-			// The prompt's ask is there, and so is the alarm that closes it an hour on.
-			const prompts = await runInDurableObject(stub, (_object, state) =>
-				state.storage.sql
-					.exec<{ hook: string; status: string }>("SELECT hook, status FROM asks")
-					.toArray(),
-			);
-			expect(prompts).toEqual([{ hook: "permission", status: "awaiting_human" }]);
-			expect(await alarmOf(stub)).toBe(Date.now() + HOOK_TTL_MS);
-		} finally {
-			vi.useRealTimers();
-		}
+			return Exit.hasDies(exit);
+		});
+		expect(died).toBe(true);
+		expect(await alarmOf(stub)).toBeNull();
+
+		// The next change to the shared ask sets it, as a change does.
+		await Effect.runPromise(store.reply(ask.id, red, IN_PERSON));
+		expect(await alarmOf(stub)).toBe(held);
+	});
+
+	it("sets a permission prompt's expiry alarm with its ask, so a self-hosted store that dies as it commits still closes it", async () => {
+		const space = crypto.randomUUID();
+		const held = holdTheClock(space);
+		const { stub, space: store } = {
+			stub: personStub(space, OWNER.id),
+			space: personClientFor(space, OWNER.id),
+		};
+		// The store knows whose it is: its first call records that, in a transaction of its own.
+		await Effect.runPromise(store.page("open", null, 1));
+		expect(await alarmOf(stub)).toBeNull();
+
+		const restore = await dieAtCommit(stub);
+		await Effect.runPromise(
+			Effect.exit(
+				store.permission({
+					actor: OWNER,
+					input: {
+						tool: "Bash",
+						input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
+						session: "session-1",
+						cwd: "/Users/owner/projects/alarm",
+					},
+				}),
+			),
+		);
+		await restore();
+		await evictDurableObject(stub);
+		// The prompt's ask is there, and so is the alarm that closes it an hour on.
+		const prompts = await runInDurableObject(stub, (_object, state) =>
+			state.storage.sql
+				.exec<{ hook: string; status: string }>("SELECT hook, status FROM asks")
+				.toArray(),
+		);
+		expect(prompts).toEqual([{ hook: "permission", status: "awaiting_human" }]);
+		expect(await alarmOf(stub)).toBe(held + HOOK_TTL_MS);
 	});
 });

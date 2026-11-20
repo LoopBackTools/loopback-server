@@ -10,12 +10,13 @@ import { AskChange, REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect, Layer, Schema } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { EXPIRED } from "../../src/core/domain/hooks.ts";
 import { OUTBOX_BATCH, OUTBOX_BATCH_BYTES } from "../../src/core/space/events.ts";
 import { open } from "../../src/core/space/operations.ts";
 import { OutboxStore } from "../../src/core/space/outbox-store.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
+import { heldAt, holdWorkspace } from "./clock.ts";
 import { drain, inStore, personClientFor, personStub, waitingIn } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
 
@@ -35,18 +36,12 @@ const ADA: Actor = { id: "ada" };
 /** Ada herself, replying from her inbox, named as her deployment's gate names her. */
 const ADA_IN_PERSON: Actor = { id: "ada", name: "Ada" };
 
-afterEach(() => {
-	vi.useRealTimers();
-});
-
 /**
- * Holds the stores' clock a day ahead, so the outbox a change makes due now is set a day out in real
- * time, and is handed over only when a test runs the store's alarm.
+ * Holds the clock of the stores of `space` a day ahead, so the outbox a change makes due now is set a
+ * day out in real time, and is handed over only when a test runs the store's alarm.
  */
-const holdTheOutbox = () => {
-	const now = Date.now();
-	vi.useFakeTimers({ toFake: ["Date"] });
-	vi.setSystemTime(now + DAY);
+const holdTheOutbox = (space: string) => {
+	holdWorkspace(space, Date.now() + DAY);
 };
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
@@ -184,8 +179,8 @@ const bash = (command: string): PermissionInput => ({
 
 describe("the ask-events port", () => {
 	it("writes no outbox row when the host gives no port, and sets no alarm for one", async () => {
-		holdTheOutbox();
 		const space = crypto.randomUUID();
+		holdTheOutbox(space);
 		const store = personClientFor(space, ADA.id);
 		const asked = await run(store.open(question("Ship it?")));
 		await run(store.reply(asked.id, { outcome: "follow_up", question: "Why now?" }, ADA_IN_PERSON));
@@ -200,8 +195,8 @@ describe("the ask-events port", () => {
 	});
 
 	it("hands each change to the port after it commits", async () => {
-		holdTheOutbox();
 		const recorded = await recording();
+		holdTheOutbox(recorded.space);
 		const { store } = recorded;
 		const asked = await run(store.open(question("Ship it?")));
 		await run(store.reply(asked.id, { outcome: "follow_up", question: "Why now?" }, ADA_IN_PERSON));
@@ -538,8 +533,8 @@ describe("the ask-events port", () => {
 	});
 
 	it("keeps a batch the port refuses and hands it over once it takes it", async () => {
-		holdTheOutbox();
 		const recorded = await recording();
+		holdTheOutbox(recorded.space);
 		const { store, stub } = recorded;
 		await accepting(recorded, false);
 		const asked = await run(store.open(question("Ship it?")));
@@ -548,7 +543,7 @@ describe("the ask-events port", () => {
 		expect(await outboxRows(stub)).toBe(3);
 		expect(await published(recorded)).toEqual([]);
 		const retry = (await alarmOf(recorded)) ?? 0;
-		expect(retry).toBeGreaterThanOrEqual(Date.now() + 10_000);
+		expect(retry).toBeGreaterThanOrEqual(heldAt(recorded.space) + 10_000);
 
 		// A change made meanwhile waits for the batch's retry, rather than trying the port again now.
 		await run(store.open(question("Merge it?")));
@@ -556,7 +551,7 @@ describe("the ask-events port", () => {
 		expect(await outboxRows(stub)).toBe(4);
 
 		await accepting(recorded, true);
-		vi.setSystemTime(retry);
+		holdWorkspace(recorded.space, retry);
 		expect(await runDurableObjectAlarm(stub)).toBe(true);
 		const batches = await published(recorded);
 		expect(batches.map((batch) => batch.map((change) => change.type))).toEqual([
@@ -566,8 +561,8 @@ describe("the ask-events port", () => {
 	});
 
 	it("writes nothing for a change that didn't happen", async () => {
-		holdTheOutbox();
 		const recorded = await recording();
+		holdTheOutbox(recorded.space);
 		const { store, stub } = recorded;
 		const asked = await run(store.open(question("Ship it?")));
 		const refused = await run(Effect.flip(store.reply(asked.id, yes(2), ADA_IN_PERSON)));
@@ -578,8 +573,8 @@ describe("the ask-events port", () => {
 	});
 
 	it("hands over at most a hundred changes at a time", async () => {
-		holdTheOutbox();
 		const recorded = await recording();
+		holdTheOutbox(recorded.space);
 		const { store, stub } = recorded;
 		// The first ask through the store client, as the core opens one, so the store learns whose it
 		// is. The other 149 run the store's own `open` inside it, each in its own transaction with its
@@ -634,8 +629,8 @@ describe("the ask-events port", () => {
 	});
 
 	it("hands over at most a mebibyte at a time", async () => {
-		holdTheOutbox();
 		const recorded = await recording();
+		holdTheOutbox(recorded.space);
 		const { store, stub } = recorded;
 		const opened: string[] = [];
 		// Five reviews of about 240 KiB each, within an ask's 256 KiB: four fit a mebibyte, not five.

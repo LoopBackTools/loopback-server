@@ -3,7 +3,7 @@ import { type AskChange, REVISION } from "@loopbacktools/contract/schema";
 import { listDurableObjectIds, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { Files, filesOf } from "../../src/core/files.ts";
 import type { Space } from "../../src/core/space/object.ts";
 import type { Person } from "../../src/core/space/person.ts";
@@ -12,6 +12,7 @@ import { Spaces } from "../../src/core/spaces.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { api, callTool, core, TOKENS } from "./helpers.ts";
 import { issuedUpload, ok } from "../core/answered.ts";
+import { heldAt, holdWorkspace } from "../core/clock.ts";
 
 /**
  * Removing someone from a workspace erases them: everything their agents raised, shared asks among
@@ -23,18 +24,13 @@ import { issuedUpload, ok } from "../core/answered.ts";
 
 const DAY = 24 * 60 * 60_000;
 
-afterEach(() => {
-	vi.useRealTimers();
-});
-
 /**
- * Holds the stores' clock a day ahead, so what a change makes due now is set a day out in real time,
- * and runs only when a test runs a store's alarm: the relay and the outbox stay pending.
+ * Holds the clock of the stores of `space` a day ahead, so what a change makes due now is set a day
+ * out in real time, and runs only when a test runs a store's alarm: the relay and the outbox stay
+ * pending.
  */
-const holdTheClock = () => {
-	const now = Date.now();
-	vi.useFakeTimers({ toFake: ["Date"] });
-	vi.setSystemTime(now + DAY);
+const holdTheClock = (space: string) => {
+	holdWorkspace(space, Date.now() + DAY);
 };
 
 type Stub = DurableObjectStub<Rpc.DurableObjectBranded | undefined>;
@@ -190,7 +186,10 @@ const uploaded = async (caller: Caller) => {
 	return upload.uploadId;
 };
 
-const inAnHour = () => new Date(Date.now() + 60 * 60_000).toISOString();
+/** An hour after `at` (ms). */
+const anHourAfter = (at: number) => new Date(at + 60 * 60_000).toISOString();
+
+const inAnHour = () => anHourAfter(Date.now());
 
 const followUp = (question: string): Reply => ({ outcome: "follow_up", question });
 
@@ -256,7 +255,7 @@ const built = async () => {
 	const adaOwn = await follow(ada, "own");
 
 	// A change to her shared ask still pending in her relay and her outbox.
-	holdTheClock();
+	holdTheClock(space);
 	await share(ada, sharedAsk, { workspace: true, groups: [g1], canDecide: true });
 	expect((await rowsOf(personStub(space, "ada"), "relay")).length).toBe(1);
 	// The outbox's first row is the last change handed over; after it, the change still waiting.
@@ -335,7 +334,7 @@ describe("removing a person from a workspace", () => {
 		const statuses = [
 			(await core().Asks_read(cy, { id, owner })).status,
 			(await core().Asks_reply(cy, { id, owner, reply: followUp("Still there?") })).status,
-			(await core().Asks_snooze(cy, { id, owner, until: inAnHour() })).status,
+			(await core().Asks_snooze(cy, { id, owner, until: anHourAfter(heldAt(space)) })).status,
 			(await core().Asks_wake(cy, { id, owner })).status,
 			(await core().Asks_archive(cy, { id, owner })).status,
 			(await core().Asks_unarchive(cy, { id, owner })).status,
@@ -473,7 +472,7 @@ describe("removing a person from a workspace", () => {
 			state.storage.sql.exec(
 				`INSERT INTO shared (principal, state, at, ask_id, owner, can_decide)
 				VALUES ('w', 0, ?, ?, 'ada', 0)`,
-				Date.now(),
+				heldAt(space),
 				sharedAsk,
 			);
 		});

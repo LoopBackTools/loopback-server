@@ -11,6 +11,7 @@ import { describe, expect, it, type MockInstance, vi } from "vitest";
 import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import { personStub } from "./stores.ts";
 import { ok } from "./answered.ts";
 
@@ -1065,14 +1066,16 @@ describe("a blocking call its caller cancels on another request", () => {
 		 */
 		const WINDOW_MS = 30_000;
 
-		/** Runs `act` with the clock, in the core and in every space, at `when`; timers run as ever. */
-		const atTime = async <A>(when: number, act: () => Promise<A>): Promise<A> => {
-			vi.useFakeTimers({ toFake: ["Date"] });
-			vi.setSystemTime(when);
+		/**
+		 * Runs `act` with the clock of the stores of `space` at `when`, where a cancel reads when it came
+		 * in; timers run as ever.
+		 */
+		const atTime = async <A>(space: string, when: number, act: () => Promise<A>): Promise<A> => {
+			holdWorkspace(space, when);
 			try {
 				return await act();
 			} finally {
-				vi.useRealTimers();
+				releaseWorkspace(space);
 			}
 		};
 
@@ -1096,7 +1099,7 @@ describe("a blocking call its caller cancels on another request", () => {
 
 		it("a cancel 30 s after the handover takes the reply back, and the retry gets it", async () => {
 			const { caller, askId, deliveredAt } = await handedOver("session-1:20");
-			await atTime(Date.parse(deliveredAt) + WINDOW_MS, () =>
+			await atTime(caller.space, Date.parse(deliveredAt) + WINDOW_MS, () =>
 				core().cancelCall(caller, "session-1:20"),
 			);
 			expect(await deliveries(caller, askId)).toEqual([null]);
@@ -1114,7 +1117,7 @@ describe("a blocking call its caller cancels on another request", () => {
 			const { caller, askId, deliveredAt } = await handedOver("session-1:21");
 			// The MCP spec lets a receiver ignore a cancel of a request it has answered: the client may
 			// well have used the answer, and the person's reply mustn't come back as a new one.
-			await atTime(Date.parse(deliveredAt) + WINDOW_MS + 1, () =>
+			await atTime(caller.space, Date.parse(deliveredAt) + WINDOW_MS + 1, () =>
 				core().cancelCall(caller, "session-1:21"),
 			);
 			expect(await deliveries(caller, askId)).toEqual([deliveredAt]);

@@ -14,8 +14,9 @@ import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import { relayed } from "../../src/core/space/relay.ts";
 import { personClient, personName, spaceClient } from "../../src/core/space/rpc.ts";
 import { Meter, type MeterLine, populate, rowsDuring } from "./meter.ts";
+import { heldAt, holdWorkspace } from "./clock.ts";
 import { drain } from "./stores.ts";
-import type { Held, MeteredPerson, MeteredSpace } from "./worker.ts";
+import type { MeteredPerson, MeteredSpace } from "./worker.ts";
 
 const OWNER = { id: "owner" };
 
@@ -211,7 +212,6 @@ const DAY = 24 * 60 * 60_000;
 /** A store as `counted` sets it up, through `runInDurableObject`. */
 interface Counted {
 	meter?: Meter;
-	readonly held: Held;
 	alarms?: { set: number; deleted: number; at: number | null };
 }
 
@@ -219,24 +219,25 @@ interface Counted {
  * The owner's store in `namespace`, with the port or without, its SQL metered and its alarm calls
  * counted, once it has taken a call. Its alarm is kept in the test, never set on the runtime, so it
  * runs only when the test runs it (`runDurableObjectAlarm`, which reads it), whatever any clock says.
- * Its clock is held at `heldAt` (ms), a day ahead unless given, or is the system's for `null`: a held
- * clock is the store's own, and stays at its moment until the test moves it (`hold`). No other
- * test's body, even one left running past its timeout, can move it or run its alarm.
+ * Its workspace's clock is held at `at` (ms), a day ahead unless given, or is the system's for `null`:
+ * a held clock is the workspace's own (`holdWorkspace`), and stays at its moment until the test moves
+ * it (`hold`). No other test's body, even one left running past its timeout, can move it or run the
+ * store's alarm.
  */
 const counted = async (
 	namespace: "RecordingPerson" | "MeteredPerson",
-	heldAt: number | null = Date.now() + DAY,
+	at: number | null = Date.now() + DAY,
 ) => {
 	const space = crypto.randomUUID();
+	if (at !== null) holdWorkspace(space, at);
 	const stub = exports[namespace].getByName(personName(space, OWNER.id));
 	const client = personClient(() => stub, {
 		revision: REVISION,
 		reader: { id: OWNER.id, groups: [] },
 		store: { space, person: OWNER.id },
 	});
-	const { alarms, held } = await runInDurableObject(stub, async (object, state) => {
+	const alarms = await runInDurableObject(stub, async (object, state) => {
 		const store = object as unknown as Counted;
-		store.held.at = heldAt ?? undefined;
 		// Metered from now on, as `MeteredPerson` is from its start: the SQL client reads `exec` off
 		// the store's `SqlStorage` at every statement.
 		store.meter ??= new Meter(state.storage.sql);
@@ -256,20 +257,17 @@ const counted = async (
 			});
 			store.alarms = kept;
 		}
-		return { alarms: store.alarms, held: store.held };
+		return store.alarms;
 	});
 	await Effect.runPromise(client.page("open", null, 1));
 	return {
 		stub: stub as unknown as Fresh["stub"],
 		space: client,
 		/** The moment the store's clock is held at (ms). */
-		now: () => {
-			if (held.at === undefined) throw new Error("The store's clock isn't held.");
-			return held.at;
-		},
+		now: () => heldAt(space),
 		/** Holds the store's clock at `at` (ms) from now on. */
 		hold: (at: number) => {
-			held.at = at;
+			holdWorkspace(space, at);
 		},
 		/** When the store's alarm is set for, if it is. */
 		alarm: () => alarms.at,
@@ -398,10 +396,10 @@ describe("what the relay costs a change", () => {
 /**
  * What sharing and the ask-events port cost each change, as measurements.md section C has them (C0,
  * C5 and C8): the relay's rows and the outbox's in the owner's store, the workspace store's row for
- * each pointer that moves, and the alarm calls with the port. Each test holds its own store's clock
- * a day ahead and keeps its alarm off the runtime: a job made due runs only when the test runs the
- * store's alarm (RV-17), and no other test's body, even one left running past its timeout, can move
- * that clock or run that alarm.
+ * each pointer that moves, and the alarm calls with the port. Each test holds the clock of its own
+ * workspace's stores a day ahead and keeps its store's alarm off the runtime: a job made due runs only
+ * when the test runs the store's alarm (RV-17), and no other test's body, even one left running past
+ * its timeout, can move that clock or run that alarm.
  */
 describe("what sharing and the port cost a change", () => {
 	const everyone: Audience = { workspace: true, groups: [], canDecide: false };

@@ -19,6 +19,7 @@ import { personOperations } from "../../src/core/space/tables.ts";
 import { buildOf } from "../../src/core/space/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import {
 	drain,
 	groupsHolding,
@@ -319,18 +320,12 @@ describe("an inbox's socket", () => {
 	});
 });
 
-afterEach(() => {
-	vi.useRealTimers();
-});
-
 /**
- * Holds the stores' clock a day ahead, so the relay a change makes due now is set a day out in real
- * time, and runs only when a test runs the store's alarm (RV-17).
+ * Holds the clock of the stores of `space` a day ahead, so the relay a change makes due now is set a
+ * day out in real time, and runs only when a test runs the store's alarm (RV-17).
  */
-const holdTheRelay = () => {
-	const now = Date.now();
-	vi.useFakeTimers({ toFake: ["Date"] });
-	vi.setSystemTime(now + 24 * 60 * 60_000);
+const holdTheRelay = (space: string) => {
+	holdWorkspace(space, Date.now() + 24 * 60 * 60_000);
 };
 
 /** Shared with the whole workspace. */
@@ -520,11 +515,11 @@ describe("a shared ask's inboxes", () => {
 		const bos = await follow(bo, "workspace");
 		await bos.until(1);
 		// Both are queued before the relay runs, so it sends them in one batch, the review first.
-		holdTheRelay();
+		holdTheRelay(space);
 		await share(ada, review, everyone);
 		await share(ada, question, everyone);
 		await relayedFrom(ada);
-		vi.useRealTimers();
+		releaseWorkspace(space);
 		await bos.heard(updated(question, "ada"));
 		await caughtUp(bos);
 		expect(bos.frames.filter(about(review))).toEqual([]);

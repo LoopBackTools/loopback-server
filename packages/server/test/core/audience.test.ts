@@ -18,7 +18,7 @@ import {
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Cause, Clock, Effect, Exit, Layer } from "effect";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { retryAfter } from "../../src/core/domain/batches.ts";
 import { SpaceErasing } from "../../src/core/domain/errors.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
@@ -44,6 +44,7 @@ import { AskStore, MarkStore } from "../../src/core/space/store.ts";
 import type { Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { heldAt, holdWorkspace, releaseWorkspace, storeClock } from "./clock.ts";
 import {
 	drain,
 	personStores,
@@ -65,18 +66,12 @@ import { issuedUpload, ok } from "./answered.ts";
 
 const DAY = 24 * 60 * 60_000;
 
-afterEach(() => {
-	vi.useRealTimers();
-});
-
 /**
- * Holds the stores' clock a day ahead, so the relay a change makes due now is set a day out in real
- * time, and runs only when a test runs the store's alarm.
+ * Holds the clock of the stores of `space` a day ahead, so the relay a change makes due now is set a
+ * day out in real time, and runs only when a test runs the store's alarm.
  */
-const holdTheRelay = () => {
-	const now = Date.now();
-	vi.useFakeTimers({ toFake: ["Date"] });
-	vi.setSystemTime(now + DAY);
+const holdTheRelay = (space: string) => {
+	holdWorkspace(space, Date.now() + DAY);
 };
 
 /** A fresh workspace: ada, bo in her group g1, and cy in no group. */
@@ -147,8 +142,8 @@ const byId = (a: { readonly id: string }, b: { readonly id: string }) =>
 /**
  * What `person`'s store's relay job runs on when a test runs it inside the store: the store's own
  * tables, a host that tells no one and sets no alarm, the person as its owner and reader, and
- * `workspace` as the workspace's store it reaches. One host for every run of the job given these,
- * as one object holds one, so its back-off carries from run to run.
+ * `workspace` as the workspace's store it reaches, and the store's clock. One host for every run of
+ * the job given these, as one object holds one, so its back-off carries from run to run.
  */
 const relayServices = (
 	state: DurableObjectState,
@@ -177,6 +172,7 @@ const relayServices = (
 		Layer.merge(Layer.succeed(Workspace, workspace)),
 		Layer.merge(Layer.succeed(Reader, { id: person, groups: [] })),
 		Layer.merge(Layer.succeed(StoreOwner, { person })),
+		Layer.merge(Layer.succeed(Clock.Clock, storeClock(state))),
 	);
 };
 
@@ -529,7 +525,7 @@ describe("an ask's audience", () => {
 		const review = opened.askId;
 		await share(ada, review, withGroups([g1]));
 		await relayedFrom(ada);
-		holdTheRelay();
+		holdTheRelay(space);
 		// An agent starting to follow it changes whether one waits on it: relayed once it has (RV-8).
 		expect(await core().followTask(ada, opened.taskId)).toMatchObject({ status: "working" });
 		expect(await relayRows(ada)).toEqual([{ askId: review, dropped: [] }]);
@@ -545,7 +541,7 @@ describe("an ask's audience", () => {
 		expect(await relayRows(ada)).toEqual([{ askId: review, dropped: [] }]);
 		expect(await runDurableObjectAlarm(personStub(space, "ada"))).toBe(true);
 		expect(await relayRows(ada)).toEqual([]);
-		vi.useRealTimers();
+		releaseWorkspace(space);
 		expect((await read(bo, review, "ada")).version).toBe(2);
 		expect(
 			(await listOf(bo, "open")).find((ask) => askKey(ask) === key(review, "ada"))?.version,
@@ -582,7 +578,7 @@ describe("an ask's audience", () => {
 	it("leaves no pointer when an ask is shared and unshared before the relay runs", async () => {
 		const { space, ada, bo, g1 } = await world();
 		const id = await asked(ada, "Shared for a moment?");
-		holdTheRelay();
+		holdTheRelay(space);
 		await share(ada, id, withGroups([g1]));
 		await share(ada, id, UNSHARED);
 		expect(await relayRows(ada)).toEqual([{ askId: id, dropped: [`g:${g1}`] }]);
@@ -596,7 +592,7 @@ describe("an ask's audience", () => {
 	it("shares, unshares and shares again before the relay runs, and leaves one pointer per current principal", async () => {
 		const { space, ada, bo, g1 } = await world();
 		const id = await asked(ada, "Shared again?");
-		holdTheRelay();
+		holdTheRelay(space);
 		const opened = await share(ada, id, withGroups([g1]));
 		await share(ada, id, UNSHARED);
 		await share(ada, id, withGroups([g1]));
@@ -779,12 +775,12 @@ describe("an ask's audience", () => {
 		await relayedFrom(ada);
 		expect((await core().Asks_read(bo, { id, owner: "ada" })).status).toBe(200);
 		// Before the relay runs, his pointer is stale: ada's store, the truth, no longer shows it him.
-		holdTheRelay();
+		holdTheRelay(space);
 		await share(ada, id, UNSHARED);
 		expect(await pointers(space)).toHaveLength(1);
 		expect(await keysIn(bo, "open")).not.toContain(key(id, "ada"));
 		expect(await runDurableObjectAlarm(personStub(space, "ada"))).toBe(true);
-		vi.useRealTimers();
+		releaseWorkspace(space);
 		expect((await core().Asks_read(bo, { id, owner: "ada" })).status).toBe(404);
 		expect(
 			(await core().Asks_reply(bo, { id, owner: "ada", reply: followUp("Why?") })).status,
@@ -895,7 +891,7 @@ describe("an ask's audience", () => {
 		}
 		expect(JSON.stringify(await read(ada, review, "ada")).length).toBeGreaterThan(RELAY_ASK_BYTES);
 		const question = await asked(ada, "And a small one?");
-		holdTheRelay();
+		holdTheRelay(space);
 		await share(ada, review, everyone());
 		await share(ada, question, everyone());
 		// What the relay job sends: the review by its head alone, and the question whole, in one batch.
@@ -928,7 +924,7 @@ describe("an ask's audience", () => {
 			(await core().Asks_reply(ada, { id: broken, owner: "ada", reply: followUp("Which?") }))
 				.status,
 		).toBe(200);
-		holdTheRelay();
+		holdTheRelay(space);
 		await share(ada, broken, everyone());
 		await share(ada, fine, everyone());
 		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
@@ -942,7 +938,7 @@ describe("an ask's audience", () => {
 	it("keeps a queued ask it couldn't read for now, and relays it once it can", async () => {
 		const { space, ada } = await world();
 		const id = await asked(ada, "Read in a moment?");
-		holdTheRelay();
+		holdTheRelay(space);
 		await share(ada, id, everyone());
 		// Storage fails every read of the ask's thread, as a passing storage error would.
 		const store = personStub(space, "ada");
@@ -956,7 +952,7 @@ describe("an ask's audience", () => {
 			state.storage.sql.exec("ALTER TABLE entries_away RENAME TO entries");
 		});
 		// Once its back-off has passed, the relay sends it.
-		vi.setSystemTime(Date.now() + 20_000);
+		holdWorkspace(space, heldAt(space) + 20_000);
 		expect(await runDurableObjectAlarm(store)).toBe(true);
 		expect(await relayRows(ada)).toEqual([]);
 		expect((await pointers(space)).map((pointer) => pointer.askId)).toEqual([id]);
@@ -967,7 +963,7 @@ describe("an ask's audience", () => {
 		const broken = await asked(ada, "Dropped from where?");
 		const changed = await asked(ada, "Changed again?");
 		const fine = await asked(ada, "Still relayed?");
-		holdTheRelay();
+		holdTheRelay(space);
 		for (const id of [broken, changed, fine]) await share(ada, id, everyone());
 		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
 			state.storage.sql.exec(
@@ -992,7 +988,7 @@ describe("an ask's audience", () => {
 			await asked(ada, "Behind it?"),
 			await asked(ada, "And behind that?"),
 		];
-		holdTheRelay();
+		holdTheRelay(space);
 		for (const id of ids) await share(ada, id, everyone());
 		const [poison, ...rest] = ids.toSorted();
 		// A workspace's store that takes nothing holding the first ask, which it refuses, as it would
@@ -1038,7 +1034,7 @@ describe("an ask's audience", () => {
 			await asked(ada, "Behind it?"),
 			await asked(ada, "And behind that?"),
 		];
-		holdTheRelay();
+		holdTheRelay(space);
 		for (const id of ids) await share(ada, id, everyone());
 		// Far more runs than sending the first ask alone and dropping it takes, twice over.
 		expect(outage).toBeGreaterThan(2 * (RELAY_ALONE_AFTER + 1));
@@ -1069,13 +1065,13 @@ describe("an ask's audience", () => {
 				}),
 			);
 			const relayOnce = () =>
-				Effect.runPromise(instantly(relayJob.run.pipe(Effect.provide(services))));
+				Effect.runPromise(instantly(relayJob.run).pipe(Effect.provide(services)));
 			const queued = () =>
 				state.storage.sql
 					.exec<{ askId: string }>("SELECT ask_id AS askId FROM relay ORDER BY ask_id")
 					.toArray()
 					.map((row) => row.askId);
-			const now = Date.now();
+			const now = heldAt(space);
 			// How long after now each run of the outage put the job off.
 			const waits: (number | null)[] = [];
 			for (; run < outage; run += 1) {
@@ -1146,7 +1142,7 @@ describe("an ask's audience", () => {
 		const { space, ada } = await world();
 		const first = await asked(ada, "Moved with the rest?");
 		const second = await asked(ada, "Or not at all?");
-		holdTheRelay();
+		holdTheRelay(space);
 		await share(ada, first, everyone());
 		await share(ada, second, everyone());
 		const sent = relayed(await read(ada, second, "ada"), []);
@@ -1247,7 +1243,7 @@ describe("an ask's audience", () => {
 				state.storage.sql.exec("SELECT person FROM shared_marks").toArray(),
 			),
 		).toEqual([]);
-		holdTheRelay();
+		holdTheRelay(space);
 		await share(ada, id, UNSHARED);
 		expect(await runDurableObjectAlarm(personStub(space, "ada"))).toBe(true);
 		expect(await relayRows(ada)).toEqual([{ askId: id, dropped: ["w"] }]);
