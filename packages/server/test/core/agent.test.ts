@@ -8,6 +8,7 @@ import type {
 } from "@loopbacktools/contract";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, type MockInstance, vi } from "vitest";
+import { ERASING_MESSAGE } from "../../src/core/domain/errors.ts";
 import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
@@ -586,14 +587,19 @@ describe("the agent's operations, through the binding", () => {
 		});
 	});
 
-	it("fails a wait whose ask is erased under it", async () => {
+	it("answers a wait whose store is erased under it 401, as its person can no longer be reached", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		// Handled from the start: the call fails while the test is still erasing.
-		const asking = failureOf(core().askQuestion(caller, colour, undefined, waiting()));
+		const asking = core().askQuestion(caller, colour, undefined, waiting());
 		await openedIn(caller);
 		await pause(300);
 		await core().erase(caller.space);
-		expect(await asking).toBeInstanceOf(Error);
+		// Its wait reconnects to a store that no longer knows whose it is, which refuses it.
+		expect(await asking).toEqual({
+			outcome: "refused",
+			status: 401,
+			code: "auth.unauthorized",
+			message: ERASING_MESSAGE,
+		});
 	});
 
 	it("runs nothing it can't read from an edge newer than itself, and keeps nothing", async () => {

@@ -381,6 +381,8 @@ describe("what the workspace's page reads", () => {
 
 	it("reads at most four pages' rows a principal for a sharee who archived a thousand shared asks, and stops short there", async () => {
 		const { space, stub, as } = freshShared();
+		// Her store knows whose it is, as every store that holds asks does, from a call of her own.
+		await Effect.runPromise(personClientFor(space, "ada").page("open", null, 1));
 		const written = await populate(personStub(space, "ada"), {
 			open: 0,
 			closed: 1_100,
