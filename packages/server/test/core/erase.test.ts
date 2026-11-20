@@ -573,6 +573,50 @@ const reconnectingOnRelease = () => {
 	};
 };
 
+/**
+ * The core's own namespaces, a person's store reached through stubs on which the first call of
+ * `method` goes to the store only once `release` is called; every other call and wait goes through.
+ */
+const holdingCallOnRelease = (method: string) => {
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let held = 0;
+	const real = bound.person();
+	const person = new Proxy(real, {
+		get: (target, key) => {
+			if (key !== "getByName") {
+				const value: unknown = Reflect.get(target, key);
+				return typeof value === "function" ? value.bind(target) : value;
+			}
+			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+				const stub = target.getByName(name, options) as unknown as {
+					call: (...args: unknown[]) => Promise<unknown>;
+					fetch: (request: Request) => Promise<Response>;
+					erase: () => Promise<void>;
+				};
+				return {
+					call: async (...args: unknown[]) => {
+						if (args[0] === method && held === 0) {
+							held += 1;
+							await released;
+						}
+						return stub.call(...args);
+					},
+					erase: () => stub.erase(),
+					fetch: (request: Request) => stub.fetch(request),
+				};
+			};
+		},
+	});
+	return {
+		layer: Spaces.layer({ ...bound, person: () => person }, caller, undefined),
+		release,
+		held: () => held,
+	};
+};
+
 /** The people the workspace's registry holds, and whose store it has recorded it is, read in place. */
 const registryOf = (space: string) =>
 	runInDurableObject(workspaceStub(space), (_object, state) => ({
@@ -635,6 +679,60 @@ describe("an agent waiting across its person's removal", () => {
 			});
 		},
 	);
+});
+
+describe("an agent's call taking its reply across its person's removal", () => {
+	it("is answered 401 when the removal ends between the reply frame and the call that takes the reply, and registers no one", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const holding = holdingCallOnRelease("takeReply");
+		const waited = Effect.runPromise(
+			agent
+				.askQuestion(
+					ada,
+					{
+						questions: [{ question: "Still there?", options: [{ label: "Yes" }, { label: "No" }] }],
+						project: "erase-test",
+					},
+					undefined,
+					{ budgetMs: 20_000, keepAliveMs: 200, progress: async () => {} },
+				)
+				.pipe(Effect.provide(holding.layer)),
+		);
+		let askId: string | undefined;
+		for (let tries = 0; askId === undefined; tries += 1) {
+			if (tries === 50) throw new Error("No ask opened.");
+			askId = ok(await core().Snapshots_read(ada, {})).body.open[0]?.id;
+			if (askId === undefined) await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		// The person answers: the reply frame reaches the wait, whose call to take the reply is held.
+		ok(
+			await core().Asks_reply(ada, {
+				id: askId,
+				owner: "ada",
+				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
+			}),
+		);
+		for (let tries = 0; holding.held() === 0; tries += 1) {
+			if (tries === 50) throw new Error("The reply was never taken.");
+			await new Promise((resolve) => setTimeout(resolve, 100));
+		}
+		// Her removal runs to its end before that call reaches her store.
+		await core().removePerson(space, "ada");
+		holding.release();
+		const outcome = await waited.catch((failure: unknown) => failure);
+		expect(await identityOf(space, "ada")).toEqual([]);
+		expect(await registryOf(space)).toEqual({
+			people: [],
+			identity: [{ space: expect.any(String), person: "" }],
+		});
+		expect(outcome).toEqual({
+			outcome: "refused",
+			status: 401,
+			code: "auth.unauthorized",
+			message: ERASING_MESSAGE,
+		});
+	});
 });
 
 describe("a sharee's call reaching an owner's erased store", () => {

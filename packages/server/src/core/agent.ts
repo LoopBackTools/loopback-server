@@ -212,10 +212,14 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  *
  * What the call is told of the reply, or of none, is `tell`'s: words for an agent's tool, and the
  * hook's decision for a hook's.
+ *
+ * Everything it asks the store, the wait and the calls after a reply frame alike, carries on with an
+ * ask the store holds, so none may make the store learn whose it is (`learns: false`): a store that
+ * no longer knows, erased with its person or its workspace meanwhile, refuses it, registering no one,
+ * and the call is answered 401.
  */
 const replyTo = (
 	caller: Caller,
-	space: PersonClient,
 	ask: Ask,
 	turn: number,
 	tell: Telling,
@@ -225,6 +229,12 @@ const replyTo = (
 	Effect.gen(function* () {
 		const askId = ask.id;
 		const spaces = yield* Spaces;
+		const space = spaces.person(
+			caller.space,
+			caller.actor.id,
+			{ id: caller.actor.id, groups: [] },
+			false,
+		);
 		const call = wait.call === undefined ? undefined : yield* callKeyOf(caller, wait.call);
 		let step = 0;
 		let drops = 0;
@@ -310,7 +320,6 @@ const started = (ask: Ask, turn: number, at: string): AskOutcome => ({
 const settle = (
 	tool: Tool,
 	caller: Caller,
-	space: PersonClient,
 	ask: Ask,
 	turn: number,
 	at: string,
@@ -318,7 +327,7 @@ const settle = (
 ): Effect.Effect<AskOutcome, never, Spaces> =>
 	wait === undefined
 		? Effect.succeed(started(ask, turn, at))
-		: replyTo(caller, space, ask, turn, toolTells(tool), wait, deadlineOf(wait));
+		: replyTo(caller, ask, turn, toolTells(tool), wait, deadlineOf(wait));
 
 /**
  * Names the ask a call opened or rejoined to its caller, through the wait's `opened`, when it gave
@@ -389,7 +398,7 @@ const opening = (
 		if (wait === undefined) return started(ask, turn, at);
 		const until = deadlineOf(wait);
 		yield* tellOpened(wait, aboutOf(ask), until);
-		return yield* replyTo(caller, space, ask, turn, toolTells(tool), wait, until);
+		return yield* replyTo(caller, ask, turn, toolTells(tool), wait, until);
 	}).pipe(
 		Effect.catchTags({
 			ContentInvalid: invalid,
@@ -417,7 +426,7 @@ const hooked = (
 		const [turn] = latestTurn(ask);
 		const until = deadlineOf(wait);
 		yield* tellOpened(wait, aboutOf(ask), until);
-		return yield* replyTo(caller, space, ask, turn, hookTells(hook), wait, until);
+		return yield* replyTo(caller, ask, turn, hookTells(hook), wait, until);
 	}).pipe(
 		Effect.catchTags({
 			ContentInvalid: invalid,
@@ -649,7 +658,7 @@ export const updateAsk = (caller: Caller, input: UpdateAskInput, wait: Wait | un
 			return sent;
 		}
 		const move = ask.thread[turn - 1];
-		return yield* settle("update_ask", caller, space, ask, turn, move?.at ?? ask.updatedAt, wait);
+		return yield* settle("update_ask", caller, ask, turn, move?.at ?? ask.updatedAt, wait);
 	}).pipe(
 		Effect.catchTags({
 			AskNotFound: () => noAsk(input.askId),

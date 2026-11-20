@@ -69,8 +69,13 @@ export class Spaces extends Context.Service<
 	{
 		/** The workspace's own store, read by `reader`. */
 		readonly workspace: (space: string, reader: Me) => SpaceClient;
-		/** The store of `person`'s asks in the workspace, read by `reader`. */
-		readonly person: (space: string, person: string, reader: Me) => PersonClient;
+		/**
+		 * The store of `person`'s asks in the workspace, read by `reader`. A client that only carries on
+		 * with an ask the store holds passes `learns: false`, so it never makes a store that doesn't
+		 * know whose it is learn it: such a store, erased with its person or its workspace, refuses
+		 * every call of it as `SpaceErasing`, registering no one.
+		 */
+		readonly person: (space: string, person: string, reader: Me, learns?: false) => PersonClient;
 		/** The ref of the workspace's store, or of a person's store in it. */
 		readonly refOf: (space: string, person?: string) => string;
 		/** A store by its ref. None when the ref is not one this core minted. */
@@ -175,8 +180,11 @@ export class Spaces extends Context.Service<
 			return Spaces.of({
 				workspace: (space, reader) =>
 					spaceClient(() => workspaceStub(space), envelope(reader, { space })),
-				person: (space, person, reader) =>
-					personClient(() => personStub(space, person), envelope(reader, { space, person })),
+				person: (space, person, reader, learns) =>
+					personClient(() => personStub(space, person), {
+						...envelope(reader, { space, person }),
+						...(learns === false ? { learns } : {}),
+					}),
 				refOf,
 				byRef: (ref) => {
 					let found: ReturnType<typeof stubByRef>;
