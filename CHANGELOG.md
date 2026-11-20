@@ -682,7 +682,8 @@ at revision 4 only. Started here:
     (`entries.voided_at`, migration `0022_voided_replies`), so the same call in a later turn opens a
     new ask. Within the turn, a late Allow still reaches the next identical call.
   - A turn leaves a plan's review that owes its agent a reply no call has taken, such as a request
-    for changes no call was handed, for the agent's next call: a review can span turns.
+    for changes no call was handed, for the agent's next call: a review can span turns. It is
+    decided inside the close's own transaction, so a request landing as the turn ends is never lost.
   - Each is the terminal's close, never an allow: a hook's call still waiting on it is answered with
     no decision, a plan's too, a late Allow in the inbox is refused as the ask is closed, and the same
     call again opens a new ask. One with nothing to close, or on an ask the person already answered,

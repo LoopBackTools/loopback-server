@@ -353,10 +353,39 @@ export const closeAs = Effect.fn("Space.closeAs")(function* (
 	reason: string,
 	origin: CloseOrigin,
 ) {
+	const closed = yield* closing(askId, reason, origin, false);
+	// Refused only for a reply owed, which this close never asks about.
+	if (closed === undefined)
+		return yield* Effect.die(new Error(`The close of ${askId} was refused.`));
+	return closed;
+});
+
+/**
+ * `closeAs`, unless the ask owes its agent a reply no call has taken, as a request for changes on a
+ * plan, or a question asked back, that came after the call waiting on it left: then it closes
+ * nothing, and answers nothing. The agent's next call is handed that reply (`plan`'s owed answer,
+ * `findRetry`). It is decided inside the close's own transaction, so a reply that lands after the
+ * ask was found open, and before it would close, is never marked delivered and lost by the close.
+ */
+export const closeUnlessOwed = Effect.fn("Space.closeUnlessOwed")(function* (
+	askId: string,
+	reason: string,
+	origin: CloseOrigin,
+) {
+	return yield* closing(askId, reason, origin, true);
+});
+
+/** Closes an ask as `closeAs` does, or, `unlessOwed`, refuses one owed a reply, answering nothing. */
+const closing = Effect.fnUntraced(function* (
+	askId: string,
+	reason: string,
+	origin: CloseOrigin,
+	unlessOwed: boolean,
+) {
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
-	const { record, made } = yield* store.transaction(
+	const { record, made, owed } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 			if (found.status === "closed") {
@@ -367,9 +396,15 @@ export const closeAs = Effect.fn("Space.closeAs")(function* (
 					last.closed === reason &&
 					(last.origin ?? "agent") === origin
 				) {
-					return { record: found, made: false };
+					return { record: found, made: false, owed: false };
 				}
 				return yield* askClosed(found, thread);
+			}
+			if (unlessOwed) {
+				const rows = yield* store.thread(found.id);
+				if (rows.some((row) => row.entry.author === "human" && row.deliveredAt === null)) {
+					return { record: found, made: false, owed: true };
+				}
 			}
 			// Closing the ask shows the agent had every reply on it.
 			yield* store.markAllDelivered(found.id, at);
@@ -388,9 +423,10 @@ export const closeAs = Effect.fn("Space.closeAs")(function* (
 			]);
 			if (yield* relayChange(closed)) yield* relayDue;
 			yield* outboxDue;
-			return { record: closed, made: true };
+			return { record: closed, made: true, owed: false };
 		}),
 	);
+	if (owed) return undefined;
 	if (made) yield* host.wake(askId);
 	const ask = yield* view(record);
 	if (made) yield* announce("ask.updated", ask);

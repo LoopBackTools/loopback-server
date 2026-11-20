@@ -28,7 +28,7 @@ import {
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { dueHooks, findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
-import { closeAs, hookRound } from "./moves.ts";
+import { closeAs, closeUnlessOwed, hookRound } from "./moves.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { Host } from "./services.ts";
 import { AskStore, type MarkStore } from "./store.ts";
@@ -213,17 +213,6 @@ export interface TerminalRequest {
 }
 
 /**
- * Whether the ask owes its agent a reply no call has taken, as a request for changes on a plan, or
- * a question asked back, that came after the call waiting on it left: the agent's next call is
- * handed it (`plan`'s owed answer, `findRetry`), so the end of a turn leaves a plan's review that
- * owes one open.
- */
-const owesTheAgent = Effect.fnUntraced(function* (askId: string) {
-	const rows = yield* (yield* AskStore).thread(askId);
-	return rows.some((row) => row.entry.author === "human" && row.deliveredAt === null);
-});
-
-/**
  * Closes the hooks' asks whose prompt Claude Code's own prompt answered first, as the plugin's hooks
  * tell it (`terminal_answered`), and answers how many it closed. Each is the terminal's close
  * (`closeAs`, origin `terminal`), as an expiry is the hooks job's, never an allow: a hook's call
@@ -245,8 +234,8 @@ const owesTheAgent = Effect.fnUntraced(function* (askId: string) {
  *   call rejoins its prompt for it, so the same call in a later turn asks afresh. Within the turn, a
  *   late Allow still reaches the next identical call, as a retry rejoins.
  * - **A plan's review can span turns**, as a conversation: either turn leaves one that owes its
- *   agent a reply no call has taken (`owesTheAgent`), for the agent's next call, or the hour's
- *   expiry.
+ *   agent a reply no call has taken (`closeUnlessOwed`, which decides it inside the close's own
+ *   transaction), for the agent's next call, or the hour's expiry.
  *
  * The open asks are found among the open hooks' asks alone (`openHooks`), and a turn's closed
  * prompts by the scope's keys, among those a call waited on within the reattach window, as a retry
@@ -272,7 +261,9 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 				yield* closeAs(id, APPROVED_IN_TERMINAL, "terminal");
 				return true;
 			}
-			if (hook === "plan" && (yield* owesTheAgent(id))) return false;
+			if (hook === "plan") {
+				return (yield* closeUnlessOwed(id, TURN_ENDED, "terminal")) !== undefined;
+			}
 			yield* closeAs(id, TURN_ENDED, "terminal");
 			return true;
 		}).pipe(

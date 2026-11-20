@@ -18,7 +18,9 @@ import { describe, expect, it } from "vitest";
 import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { planAnswer } from "../../src/core/hooks.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
-import { permission, plan } from "../../src/core/space/hooks.ts";
+import { TURN_ENDED } from "../../src/core/domain/hooks.ts";
+import { permission, plan, terminal } from "../../src/core/space/hooks.ts";
+import { closeUnlessOwed } from "../../src/core/space/moves.ts";
 import { get, open, reply as replyIn, takeReply } from "../../src/core/space/operations.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "../../src/core/space/outbox-store.ts";
 import { Host } from "../../src/core/space/services.ts";
@@ -1766,6 +1768,41 @@ describe("terminal_answered", () => {
 		expect(next.outcome === "replied" && next.askId).toBe(first.askId);
 		expect(decisionOf(answerOf(next))).toMatchObject({ behavior: "allow" });
 		expect(await repliesOn(caller, first.askId)).toEqual([{ delivered: 1, voided: 0 }]);
+	});
+
+	it("leaves a plan's review open at its turn's end when a request for changes lands after the turn's end found it open, before it closes", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const review = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), waiting(300)));
+		const changes: Reply = { outcome: "changes_requested", version: 1, comment: "Two steps." };
+		// The turn's end finds the review open, owing nothing; the request lands before it would close.
+		const closedThen = await inSpace(
+			caller,
+			terminal({ input: stop(), actor: caller.actor }),
+			replyingFirst(review, changes, caller.actor),
+		);
+		expect(closedThen).toBe(0);
+		expect((await read(caller, review)).status).toBe("awaiting_agent");
+		// Never marked delivered by a close: the agent's next ExitPlanMode is handed it.
+		expect(await deliveries(caller, review)).toEqual([{ seq: 1, deliveredAt: null }]);
+		const next = await reviewPlan(caller, plannedBy(REVISED), waiting(300));
+		expect(next.outcome === "replied" && next.askId).toBe(review);
+		expect(answerOf(next)).toContain("Two steps.");
+	});
+
+	it("closes a review unless it owes its agent a reply no call has taken, deciding inside the close (closeUnlessOwed)", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const owing = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), waiting(300)));
+		await reply(caller, owing, { outcome: "changes_requested", version: 1, comment: "Two steps." });
+		const owingNothing = await opens(caller, () =>
+			reviewPlan(caller, plannedBy(PLAN, "a1"), waiting(300)),
+		);
+		expect(await inSpace(caller, closeUnlessOwed(owing, TURN_ENDED, "terminal"))).toBeUndefined();
+		expect((await read(caller, owing)).status).toBe("awaiting_agent");
+		expect(await deliveries(caller, owing)).toEqual([{ seq: 1, deliveredAt: null }]);
+		expect(
+			await inSpace(caller, closeUnlessOwed(owingNothing, TURN_ENDED, "terminal")),
+		).toMatchObject({ id: owingNothing, status: "closed" });
+		expect(await standing(caller, owingNothing)).toEqual(closedAs(TURN_ENDED));
 	});
 
 	it("closes a plan the terminal approved for good, even with a request for changes no call took", async () => {

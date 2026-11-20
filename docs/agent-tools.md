@@ -737,7 +737,9 @@ No tool's input is sent after it runs, and no tool call waits on Loopback.
 - **Either turn leaves a plan's review that owes its agent a reply no call has taken**, such as a
   request for changes, after the call that waited left: a review is a conversation that can span
   turns. The agent's next ExitPlanMode is handed it, as a retry is; the hour's expiry closes it if
-  none comes.
+  none comes. Whether it owes one is decided inside the close's own transaction, so a request that
+  lands after the turn's end found the review open, and before it would close, is never marked
+  delivered and lost.
 - **What it answers:** nothing, at once, never a task, so nothing enters the agent's context. An input
   that doesn't fit its event (a plan naming no plan, a turn naming an agent or a plan, a subagent's turn
   naming a plan) is refused with 422 `content.invalid`.
