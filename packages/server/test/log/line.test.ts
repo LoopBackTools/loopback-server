@@ -20,17 +20,38 @@ class Gone extends Error {
 const SECRET = "my secret plan";
 
 /**
- * Lines of what someone wrote, shaped as a stack's frames: bare, as a function at a place in the code,
- * and as a place in the code itself.
+ * What someone wrote with no space in it, which a frame's location could pass for: an email, a token
+ * in a URL, and a sentence in a script written without spaces.
  */
-const FRAMED = `\n    at ${SECRET}\n    at ${SECRET} (worker.js:1:1)\n    at ${SECRET}:2:2`;
+const SPACELESS = ["alice.smith@example.com", "sk_live_9f8e7d", "私の秘密の計画は金曜日"] as const;
+
+/**
+ * Lines of what someone wrote, shaped as a stack's frames: bare, as a function at a place in the code,
+ * and as a place in the code itself, with spaces and without.
+ */
+const FRAMED = [
+	`    at ${SECRET}`,
+	`    at ${SECRET} (worker.js:1:1)`,
+	`    at ${SECRET}:2:2`,
+	`    at ${SPACELESS[0]}:1:1`,
+	`    at prose (https://api.example.com/v1/asks?token=${SPACELESS[1]}:12:3)`,
+	`    at ${SPACELESS[2]}:1:1`,
+]
+	.map((line) => `\n${line}`)
+	.join("");
 
 /** A frame as a line keeps one: its file, line and column, and nothing else. */
 const FRAME = /^ {4}at [^\s()]+:\d+:\d+$/;
 
+/** Holds `value` to none of what someone wrote, with spaces or without. */
+const expectNothingWritten = (value: unknown) => {
+	const json = JSON.stringify(value);
+	for (const written of [SECRET, ...SPACELESS]) expect(json).not.toContain(written);
+};
+
 /** Holds `exception` to none of what someone wrote, and to a stack of `heading`, then frames alone. */
 const expectFramesOnly = (exception: Exception, heading: string) => {
-	expect(JSON.stringify(exception)).not.toContain(SECRET);
+	expectNothingWritten(exception);
 	const [first, ...frames] = (exception["exception.stacktrace"] ?? "").split("\n");
 	expect(first).toBe(heading);
 	expect(frames.length).toBeGreaterThan(0);
@@ -78,12 +99,19 @@ describe("a failure's exception.* fields", () => {
 		// V8 writes a stack's heading when it's first read: read, it keeps the message as it was.
 		expect(rewritten.stack).toContain(SECRET);
 		rewritten.message = "Out of range";
+		// Fresh, with every line of its message in its stack's heading as it stands, one of them shaped
+		// as a frame in a script file, and a cause of the same.
+		const shapedAsScript = `\n    at /home/${SPACELESS[0]}/notes.js:3:4`;
+		const fresh = new Error(`Bad input:${FRAMED}${shapedAsScript}`, {
+			cause: new SyntaxError(`Unexpected token:${FRAMED}${shapedAsScript}`),
+		});
 
 		const exceptions = [
 			exceptionOf(multiline),
 			exceptionOf(wrapped),
 			exceptionOf(Cause.fail(wrapped)),
 			exceptionOf(rewritten),
+			exceptionOf(fresh),
 		];
 
 		expect(exceptions.map((exception) => exception["exception.type"])).toEqual([
@@ -91,9 +119,14 @@ describe("a failure's exception.* fields", () => {
 			"Gone",
 			"Gone",
 			"RangeError",
+			"Error",
 		]);
-		for (const exception of exceptions) expect(JSON.stringify(exception)).not.toContain(SECRET);
+		for (const exception of exceptions) expectNothingWritten(exception);
 		expect(exceptions[1]?.["exception.stacktrace"]).toMatch(/\n {2}\[cause\]: Error\n/);
+		expect(exceptions[4]?.["exception.stacktrace"]).toMatch(/^Error\n {4}at /);
+		expect(exceptions[4]?.["exception.stacktrace"]).toMatch(
+			/\n {2}\[cause\]: SyntaxError\n {6}at /,
+		);
 	});
 
 	it("keeps no line of a message whose stack was read before the message changed", () => {
@@ -149,7 +182,7 @@ describe("a failure's exception.* fields", () => {
 			exceptionOf(new Error("Outer", { cause: `Some text:${FRAMED}` })),
 		];
 
-		for (const exception of exceptions) expect(JSON.stringify(exception)).not.toContain(SECRET);
+		for (const exception of exceptions) expectNothingWritten(exception);
 		const [stack, text] = exceptions.map((exception) =>
 			(exception["exception.stacktrace"] ?? "").split("\n"),
 		);

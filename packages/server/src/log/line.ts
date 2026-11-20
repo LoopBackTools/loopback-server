@@ -78,8 +78,13 @@ const MAX_CAUSES = 8;
 /** OpenTelemetry's type for a failure with none of its own, here anything thrown that isn't an Error. */
 const OTHER = "_OTHER";
 
-/** Where a frame points: a file with no space or bracket in it, then a line and a column. */
-const LOCATION = String.raw`([^\s()]+:\d+:\d+)`;
+/**
+ * Where a frame points: a script file, `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx` and the like, with no space
+ * or bracket in its path, then a line and a column. A token of text with no space in it, as an email,
+ * a URL holding a token or a sentence in a script written without spaces, names no script, so a line
+ * of a message ending in one is no frame.
+ */
+const LOCATION = String.raw`([^\s()]+\.[cm]?[jt]sx?:\d+:\d+)`;
 
 /**
  * A stack's line that names a place in the code, in V8's shape and nothing looser:
@@ -138,16 +143,20 @@ const headingOf = (thrown: unknown): string => {
 };
 
 /**
- * The frames of an error's stack, each cut to its location: `    at <file>:<line>:<col>`. A stack is
- * never trusted as text. Its heading can be stale, since V8 writes it when the stack is first read,
- * and anyone can assign a stack, so there's no knowing where a message ends. Every line that isn't
- * a frame in V8's shape is dropped, and every function's name, so a line of a message shaped like a
- * frame yields at most a file, a line and a column, never prose.
+ * The frames of an error's stack, each cut to its location: `    at <file>:<line>:<col>`. The error is
+ * one `Cause.prettyErrors` rendered, whose stack begins with its name and message as they stand, so
+ * that heading, every line of the message in it, is cut first. What's left is still never trusted as
+ * text. A heading can be stale, since V8 writes it when the stack is first read, and anyone can
+ * assign a stack, so there's no knowing where a message ends. Every line that isn't a frame in V8's
+ * shape, at a script file, is dropped, and every function's name, so a line of a message shaped like
+ * a frame yields at most a script's path, a line and a column, never prose.
  */
 const framesOf = (error: Error): string[] => {
-	const { stack } = error;
+	const { stack, name, message } = error;
 	if (typeof stack !== "string") return [];
-	return stack.split("\n").flatMap((line) => {
+	const heading = `${String(name)}: ${String(message)}`;
+	const body = stack.startsWith(heading) ? stack.slice(heading.length) : stack;
+	return body.split("\n").flatMap((line) => {
 		const frame = FRAME.exec(line);
 		const location = frame?.[1] ?? frame?.[2];
 		return location === undefined ? [] : [`    at ${location}`];
