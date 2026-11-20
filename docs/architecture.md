@@ -511,8 +511,8 @@ change is about an ask's size at most. Each move records, in its own transaction
 | The person answers, approves, says it's done, reads an update, or dismisses it                               | `replied`, `closed` (no reason)                                                   |
 | The agent's move that keeps what the ask shows (`update_ask`: an answer, a message, notes moved)             | `answered`                                                                        |
 | The agent's move that makes a new version (`update_ask`), a plan's next round (`review_plan`)                | `answered`, `revised`                                                             |
-| The agent closes it (`close_ask`); the hooks job closes a hook's ask nothing waited on for an hour           | `closed`, with its reason (`EXPIRED` for the hooks job's)                         |
-| Claude Code's own prompt answered a hook's ask first (`terminal_answered`)                                   | `closed`, with its reason and origin `terminal` (`expiry` for the hooks job's)    |
+| The agent closes it (`close_ask`); the hooks job closes a hook's ask nothing waited on for an hour           | `closed`, with its reason and origin: `agent`, or `expiry` with `EXPIRED`         |
+| Claude Code's own prompt answered a hook's ask first (`terminal_answered`)                                   | `closed`, with its reason and origin `terminal`                                   |
 | The asker shares it, or unshares it (`setAudience`)                                                          | `shared` with the principals added, `unshared` with those dropped, either or both |
 | The asker changes only `canDecide` (`setAudience`)                                                           | `shared`, with no principals                                                      |
 | A rejoin, a retried move or close, a plan's round on a review that moved since its call read it              | none: it writes nothing                                                           |
