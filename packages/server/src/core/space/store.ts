@@ -323,13 +323,15 @@ export class AskStore extends Context.Service<
 		) => Effect.Effect<AskRecord[], never, Reader | StoreOwner>;
 		/**
 		 * The newest ask with this key, waited on since `since`, that a retry may rejoin: one still
-		 * open, or one closed holding a reply that never reached the agent. An update only while it's
-		 * open: no agent ever takes its reading, and the same update sent once it's closed is news.
+		 * open, or one closed holding a reply that never reached the agent. An update closed so only
+		 * for a call that takes `readings`, as a task does: a call that waits for nothing from an
+		 * update never takes its reading, and to it the same update sent once it's closed is news.
 		 * Only one the reader may see.
 		 */
 		readonly findRetry: (
 			key: string,
 			since: string,
+			readings?: boolean,
 		) => Effect.Effect<Option.Option<AskRecord>, never, Reader | StoreOwner>;
 		/**
 		 * Keeps a new ask under a new id, which it draws: `record` builds the ask around it. It answers
@@ -626,7 +628,7 @@ export class AskStore extends Context.Service<
 								seen,
 							),
 
-				findRetry: (key, since) =>
+				findRetry: (key, since, readings = false) =>
 					firstSeen(
 						asks(sql<AskRow>`
 							SELECT ${columns} FROM asks
@@ -636,7 +638,7 @@ export class AskStore extends Context.Service<
 								AND (
 									status != 'closed'
 									OR (
-										kind != 'update'
+										(kind != 'update' OR ${readings ? 1 : 0} = 1)
 										AND EXISTS (
 											SELECT 1 FROM entries
 											WHERE entries.ask_id = asks.id

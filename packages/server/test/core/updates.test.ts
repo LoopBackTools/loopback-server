@@ -184,7 +184,7 @@ describe("an update", () => {
 			outcome: "done",
 			askId,
 			kind: "update",
-			message: `Changed update "Deployed to production" (${askId}), now version 2. Nothing comes back.`,
+			message: `Changed update "Deployed to production" (${askId}), now version 2. Still theirs to read: what they reply reaches the task or call waiting on this update, if there is one.`,
 		});
 		const ask = await read(caller, askId);
 		expect(ask).toMatchObject({
@@ -555,6 +555,25 @@ describe("an update followed as a task", () => {
 		expect(await completedWith(caller, taskId)).toBe(said(askId));
 	});
 
+	it("rejoins an update read since for a retried call whose first answer was lost, completing with the reading", async () => {
+		const first = await tasked(retries);
+		await reply(first.caller, first.askId, { outcome: "read", version: 1 });
+		// The task's id never reached the agent, so it sends the same update again.
+		const again = await started(
+			core().sendUpdate(first.caller, retries, undefined, undefined, undefined),
+		);
+		expect(again).toMatchObject({ askId: first.askId, taskId: `${first.askId}:0` });
+		expect(await asksIn(first.caller)).toEqual([first.askId]);
+		expect(await completedWith(first.caller, again.taskId)).toBe(
+			`Read: update "Webhook retries are live" (${first.askId}).`,
+		);
+		// Once the reading has reached it, the same update again is news.
+		const news = await started(
+			core().sendUpdate(first.caller, retries, undefined, undefined, undefined),
+		);
+		expect(news.askId).not.toBe(first.askId);
+	});
+
 	it("rejoins an unread update for a retried call, following it from the agent's latest change", async () => {
 		const first = await tasked(retries);
 		await done(
@@ -680,7 +699,7 @@ describe("send_update for a caller refused new asks", () => {
 		).toEqual({
 			status: 200,
 			contentType: "text/plain",
-			body: `Changed update "Deployed to staging" (${askId}), now version 2. Nothing comes back.`,
+			body: `Changed update "Deployed to staging" (${askId}), now version 2. Still theirs to read: what they reply reaches the task or call waiting on this update, if there is one.`,
 		});
 	});
 });

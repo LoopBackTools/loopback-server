@@ -690,9 +690,11 @@ server.
   Edit's `replace_all`), or the input as JSON for any other tool.
   The question carries the tool call itself, `permission` (`PermissionRequest { tool, input, cwd }`,
   the input as the hook passed it, whole), so the inbox can draw the command, the edit or the input it
-  would allow, beside the question the server words. An agent's own question carries none. The ask
-  is measured with it: a question and a tool call too large together for an ask (256 KiB) are
-  refused, which leaves the decision to Claude Code's own prompt.
+  would allow, beside the question the server words. An agent's own question carries none. Only the
+  question is measured against an ask's limit (256 KiB): one too large is refused, which leaves the
+  decision to Claude Code's own prompt. The tool call rides with it only while the two together fit
+  that limit; past it, the question opens without `permission`, its context still showing the input
+  whole, as a prompt opened before the tool call was kept does.
 - **What it answers:**
   - Allow: allow. Only the Allow choice allows: words alone never do;
   - Deny, or words without Allow: deny, with their words as the message, or "Denied in Loopback.";

@@ -404,18 +404,21 @@ const STILL_THEIRS: Readonly<Record<Hook, string>> = {
 };
 
 /**
- * That a change to an update waits for nothing: it asks the person nothing, and what they reply to
- * it, a reading or a question back, reaches only the task following the update, when a client with
- * Tasks sent it.
+ * That a move on an update on the person's move leaves it theirs to read, asking them nothing new:
+ * what they reply to it, a reading or a question back, reaches the task or call waiting on it, when
+ * one is, as the task a client with Tasks follows `send_update` with, or the call that answered a
+ * question back. A client without Tasks that only sent it has nothing waiting on it.
  */
-const NOTHING_COMES_BACK = "Nothing comes back.";
+const STILL_TO_READ =
+	"Still theirs to read: what they reply reaches the task or call waiting on this update, if there is one.";
 
 /**
  * What the agent's move on the person's move at thread entry `turn` did, for the agent, in one
  * line: the version a change made, the message it sent, or the notes it moved on, and that the
- * person's reply still comes as it would have, or, on an update, that nothing comes back. On an ask
- * a `hook` opened, their decision comes back only through the hook's call, made again. Read from
- * the move as recorded, so a retry of it reads the same, even once the update has been read.
+ * person's reply still comes as it would have, or, on an update, that it is still theirs to read and
+ * what they reply reaches whatever waits on it. On an ask a `hook` opened, their decision comes back
+ * only through the hook's call, made again. Read from the move as recorded, so a retry of it reads
+ * the same, even once the update has been read.
  */
 export const describeChange = (ask: Ask, turn: number, hook: Hook | null): string => {
 	const entry = ask.thread[turn - 1];
@@ -432,7 +435,7 @@ export const describeChange = (ask: Ask, turn: number, hook: Hook | null): strin
 					? `Moved on ${moved.length === 1 ? "note" : "notes"} ${listNotes(moved)} of ${named(ask)}.`
 					: `Changed ${named(ask)}.`;
 	const then =
-		ask.kind === "update" ? NOTHING_COMES_BACK : hook === null ? STILL_COMING : STILL_THEIRS[hook];
+		ask.kind === "update" ? STILL_TO_READ : hook === null ? STILL_COMING : STILL_THEIRS[hook];
 	return `${did} ${then}`;
 };
 

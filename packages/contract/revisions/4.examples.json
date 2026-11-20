@@ -1117,7 +1117,7 @@
 		{
 			"askId": "u5d2kq7a",
 			"reply": null,
-			"message": "Changed update \"Migrating the sessions table\" (u5d2kq7a), now version 2. Nothing comes back."
+			"message": "Changed update \"Migrating the sessions table\" (u5d2kq7a), now version 2. Still theirs to read: what they reply reaches the task or call waiting on this update, if there is one."
 		}
 	],
 	"UploadTicket": [

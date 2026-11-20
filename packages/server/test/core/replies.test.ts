@@ -541,7 +541,7 @@ describe("what the agent is told of an update", () => {
 		);
 	});
 
-	it("says a change made its next version, and that nothing comes back", () => {
+	it("says a change made its next version, and that what they reply reaches whatever waits on it", () => {
 		const changed: Entry = {
 			author: "agent",
 			replaced: {
@@ -552,12 +552,12 @@ describe("what the agent is told of an update", () => {
 			at: AT,
 		};
 		expect(describeChange(update([changed]), 1, null)).toBe(
-			'Changed update "Migrating the sessions table" (u5d2kq7a), now version 2. Nothing comes back.',
+			'Changed update "Migrating the sessions table" (u5d2kq7a), now version 2. Still theirs to read: what they reply reaches the task or call waiting on this update, if there is one.',
 		);
 		expect(
 			describeChange(update([{ author: "agent", message: "Halfway.", at: AT }]), 1, null),
 		).toBe(
-			'Sent your message on update "Migrating the sessions table" (u5d2kq7a). Nothing comes back.',
+			'Sent your message on update "Migrating the sessions table" (u5d2kq7a). Still theirs to read: what they reply reaches the task or call waiting on this update, if there is one.',
 		);
 	});
 });

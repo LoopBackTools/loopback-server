@@ -455,9 +455,9 @@ const headerPath = (raw: string): string | undefined => {
 /**
  * Each file of a unified diff, as `git diff` writes several or an agent writes one, and its lines by
  * the number the old file and the new file give each, as its hunks count them: each file numbers its
- * own. A file starts at `diff --git`, or at a `---` and `+++` pair outside a hunk, once the file
- * before has a hunk; inside a hunk that hasn't run its course, the same pair is a removed line and
- * an added one. A file is named as the inbox names it: where it is now, or where it was for one
+ * own. A file starts at `diff --git`, even inside a hunk that says it has more lines to come, as one
+ * an agent trimmed does, or at a `---` and `+++` pair outside a hunk, once the file before has a
+ * hunk; inside a hunk that hasn't run its course, that pair is a removed line and an added one. A file is named as the inbox names it: where it is now, or where it was for one
  * deleted, and `filename` for one the diff doesn't name. Read a line at a time, by hand.
  */
 export const diffFiles = (diff: string, filename?: string): readonly DiffFileLines[] => {
@@ -487,18 +487,22 @@ export const diffFiles = (diff: string, filename?: string): readonly DiffFileLin
 	let newLeft = 0;
 	const rows = diff.split(/\r?\n/);
 	for (const [at, line] of rows.entries()) {
+		// A new file, whatever the hunk before says is still to come: no hunk's line starts with "d",
+		// and a hunk an agent trimmed may say it has more lines than it gives.
+		if (line.startsWith("diff --git ")) {
+			file = start();
+			oldLeft = 0;
+			newLeft = 0;
+			// "diff --git a/<from> b/<path>": the last " b/" parts them.
+			const split = line.lastIndexOf(" b/");
+			if (line.startsWith("diff --git a/") && split > "diff --git a/".length) {
+				file.from = line.slice("diff --git a/".length, split);
+				file.path = line.slice(split + " b/".length);
+			}
+			continue;
+		}
 		const inHunk = oldLeft > 0 || newLeft > 0;
 		if (!inHunk) {
-			if (line.startsWith("diff --git ")) {
-				file = start();
-				// "diff --git a/<from> b/<path>": the last " b/" parts them.
-				const split = line.lastIndexOf(" b/");
-				if (line.startsWith("diff --git a/") && split > "diff --git a/".length) {
-					file.from = line.slice("diff --git a/".length, split);
-					file.path = line.slice(split + " b/".length);
-				}
-				continue;
-			}
 			if (line.startsWith("--- ") && rows[at + 1]?.startsWith("+++ ") === true) {
 				if (file === undefined || file.hunks > 0) file = start();
 				file.from = headerPath(line.slice(4)) ?? file.from;

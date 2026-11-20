@@ -107,6 +107,11 @@ export type OpenRequest = (
 	readonly actor: Actor;
 	/** Whether the call may open a new ask, or only continue what is started: `"open"` when absent. */
 	readonly mode?: OpenMode;
+	/**
+	 * Whether the call follows the reply as a task, as one given no wait does. Only such a call takes
+	 * an update's reading, so only it rejoins an update read since whose reading no call has taken.
+	 */
+	readonly asTask?: boolean;
 };
 
 /**
@@ -264,9 +269,11 @@ export const followsJob: AlarmJob<AskStore | MarkStore | RelayStore | Host | Rea
  * Opens an ask, or rejoins the one a retried call opened, or that its twin, made at the same
  * moment, opened while this one looked (`keepNew`). A retry is the same question, review, action
  * or update, from the same client and project, while the ask is still open or holds a reply that
- * never reached the agent, and only if an agent waited on it within the reattach window. An update
- * is rejoined only while it's unread, within the window after it was sent: no agent ever takes its
- * reading, and the same update sent again once it's read or closed is news, so it opens anew.
+ * never reached the agent, and only if an agent waited on it within the reattach window. Only a task
+ * takes an update's reading, so an update closed since is rejoined only by a call that follows it as
+ * a task (`asTask`), while its reading has reached no call, as when the task's id never reached the
+ * agent; to a call that waits for nothing from an update, the same update sent again once it's read
+ * or closed is news, so it opens anew.
  *
  * A call that may only continue (`mode: "continue"`) rejoins as any call does, and otherwise fails
  * `NotOpened`, having written nothing: it is told so before its content is checked, since it opens
@@ -282,7 +289,8 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 		input: request.input,
 	});
 	const since = new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString();
-	const retried = yield* store.findRetry(key, since);
+	const readings = request.kind === "update" && request.asTask === true;
+	const retried = yield* store.findRetry(key, since, readings);
 	if (Option.isSome(retried)) return yield* rejoin(retried.value, at);
 	if (request.mode === "continue") return yield* new NotOpened();
 	// A call this large opened nothing a retry could rejoin, so it is checked once no retry matched.
@@ -338,7 +346,7 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 			break;
 		}
 	}
-	return yield* keepNew(draft, store.findRetry(key, since));
+	return yield* keepNew(draft, store.findRetry(key, since, readings));
 });
 
 /**

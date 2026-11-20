@@ -12,10 +12,12 @@ import {
 	checkSize,
 	equivalent,
 	fingerprint,
+	MAX_ASK_BYTES,
 	type OpenMode,
 	REATTACH_WINDOW_MS,
 	untaken,
 } from "../domain/ask.ts";
+import { bytesOf } from "../domain/batches.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
 	APPROVED_IN_TERMINAL,
@@ -199,7 +201,10 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
  *
  * The question carries the tool call itself (`QuestionAsk.permission`): the tool, its input as the
  * hook passed it, and the working directory, which the inbox draws, beside the question the server
- * words from them. The ask is measured with it, as the inbox is sent both.
+ * words from them. Only the question is refused for its size, as before. The tool call is carried
+ * only while the two together fit an ask (`MAX_ASK_BYTES`), as the inbox and the ask-events port are
+ * sent both; past that the question opens without it, its context still showing the input whole, as
+ * a prompt opened before the tool call was kept does.
  */
 export const permission = Effect.fn("Space.permission")(function* (
 	request: HookRequest<PermissionInput>,
@@ -216,8 +221,9 @@ export const permission = Effect.fn("Space.permission")(function* (
 	if (Option.isSome(found)) return yield* rejoin(found.value, at);
 	if (request.mode === "continue") return yield* new NotOpened();
 	const prompt = permissionPrompt(request.input);
-	const asked: PermissionRequest = { tool, input, cwd };
-	yield* checkSize({ prompt, permission: asked }, "Claude Code's own prompt decides it.");
+	yield* checkSize(prompt, "Claude Code's own prompt decides it.");
+	const call: PermissionRequest = { tool, input, cwd };
+	const asked = bytesOf({ prompt, permission: call }) <= MAX_ASK_BYTES ? call : null;
 	return yield* keepNew(
 		(id) => ({ ...headOf(request, key, at, "permission", asked)(id), kind: "question", prompt }),
 		rejoinable(key, at),

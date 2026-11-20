@@ -1349,10 +1349,21 @@ describe("a permission prompt's tool call", () => {
 		expect(await asksIn(caller)).toEqual([ask.id]);
 	});
 
-	it("is measured with the question it carries it beside, as the inbox is sent both", async () => {
+	it("opens without it when the question and it together would pass an ask's size, its context whole", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		// Well within an ask as a question alone, and past one with the tool call beside it.
-		const input = JSON.stringify({ file_path: "/w/big.txt", content: "x".repeat(150 * 1024) });
+		const content = "x".repeat(150 * 1024);
+		const input = JSON.stringify({ file_path: "/w/big.txt", content });
+		const ask = await prompted(caller, { tool: "Write", input, session: "s", cwd: "/w" });
+		expect(ask).not.toHaveProperty("permission");
+		if (ask.kind !== "question") throw new Error(ask.kind);
+		expect(ask.prompt.questions[0]?.question).toBe("Write big.txt?");
+		expect(ask.prompt.context).toContain(`\`\`\`\n${content}\n\`\`\``);
+	});
+
+	it("is refused as before when the question alone passes an ask's size, opening nothing", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const input = JSON.stringify({ file_path: "/w/big.txt", content: "x".repeat(MAX_ASK_BYTES) });
 		expect(
 			await askPermission(caller, { tool: "Write", input, session: "s", cwd: "/w" }, waiting(300)),
 		).toMatchObject({ outcome: "refused", status: 422, code: "content.invalid" });

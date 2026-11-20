@@ -1772,13 +1772,14 @@ interface Asks {
 	 * only one unless it allows several; `approved` and `changes_requested` are for reviews, each new
 	 * note on a part of a block that version shows, and each reply on a note the review has, once,
 	 * with words or resolved, and an approval's `mode` only for a plan; `done` and `cant_do` are for
-	 * actions, and a `cant_do` says why; `read` is for updates, which take no other reply but
-	 * `dismissed`. Refused with 422 `reply.too_large` when the reply, its words, notes and answers
-	 * together, passes 256 KiB as JSON, as an ask may not. Refused with 403 `reply.not_a_person` for
-	 * an agent's credential: only the person answers, so an agent can't answer its own ask. Refused
-	 * with 403 `ask.denied` when the caller isn't the asker and the ask's audience doesn't let them
-	 * give that reply: someone it is shared with may ask back, give a final answer only when
-	 * `canDecide` lets them, and never dismiss it. Name the ask's `owner` as `read` does.
+	 * actions, and a `cant_do` says why; `read` is for updates, which take no other reply but a
+	 * question back and `dismissed`. Refused with 422 `reply.too_large` when the reply, its words,
+	 * notes and answers together, passes 256 KiB as JSON, as an ask may not. Refused with 403
+	 * `reply.not_a_person` for an agent's credential: only the person answers, so an agent can't
+	 * answer its own ask. Refused with 403 `ask.denied` when the caller isn't the asker and the ask's
+	 * audience doesn't let them give that reply: someone it is shared with may ask back, give a final
+	 * answer only when `canDecide` lets them, and never dismiss it. Name the ask's `owner` as `read`
+	 * does.
 	 */
 	@route("/{id}/reply")
 	@post

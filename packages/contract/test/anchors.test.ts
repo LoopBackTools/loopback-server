@@ -233,6 +233,44 @@ describe("anchorProblem", () => {
 		);
 	});
 
+	it("starts a file at diff --git though the hunk before says it has more lines, as an agent's trimmed diff does", () => {
+		// The first hunk says three lines a side and gives two: its counts are stale, as they are once
+		// an agent cuts a diff down to the lines that matter.
+		const trimmed: DiffBlock = {
+			type: "diff",
+			diff: [
+				"diff --git a/src/a.ts b/src/a.ts",
+				"--- a/src/a.ts",
+				"+++ b/src/a.ts",
+				"@@ -1,3 +1,3 @@",
+				" const a = 1;",
+				"-const b = 2;",
+				"+const b = 3;",
+				"diff --git a/src/b.ts b/src/b.ts",
+				"--- a/src/b.ts",
+				"+++ b/src/b.ts",
+				"@@ -1,2 +1,3 @@",
+				" export const retry = 3;",
+				"+export const backoff = 2;",
+				" export const limit = 5;",
+			].join("\n"),
+		};
+		expect(diffFiles(trimmed.diff).map((file) => file.path)).toEqual(["src/a.ts", "src/b.ts"]);
+		expect(
+			anchorProblem(trimmed, { block: 1, lines: { start: 2, end: 2, file: "src/b.ts" } }),
+		).toBeNull();
+		expect(firstLine(trimmed, { start: 2, end: 2, file: "src/b.ts" })).toBe(
+			"export const backoff = 2;",
+		);
+		// The first file keeps only the lines it has.
+		expect(diffFiles(trimmed.diff)[0]?.old).toEqual(
+			new Map([
+				[1, "const a = 1;"],
+				[2, "const b = 2;"],
+			]),
+		);
+	});
+
 	it("refuses a file on a code block's lines", () => {
 		const code: Block = { type: "code", code: "const a = 1;\nconst b = 2;", filename: "src/a.ts" };
 		expect(anchorProblem(code, { block: 1, lines: { start: 1, end: 1, file: "src/a.ts" } })).toBe(

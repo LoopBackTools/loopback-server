@@ -41,6 +41,7 @@ const opening = <const Kind extends string, Input extends Schema.Top>(kind: Kind
 		actor: Contract.Actor,
 		// Code from before a call could be asked only to continue sends no mode, which opens.
 		mode: Schema.optionalKey(Schema.Literals(["open", "continue"])),
+		asTask: Schema.optionalKey(Schema.Boolean),
 	});
 
 const OpenRequest = Schema.Union([

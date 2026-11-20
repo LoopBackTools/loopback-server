@@ -585,8 +585,9 @@ export const requestAction = (
  * update it is, through the wait's `opened`, as an opening's caller is: it waits for nothing. A
  * caller that gave none, a client with Tasks, is answered with a task that follows the update from
  * the agent's latest move on it, as an opening's is, and completes with the person's first reply:
- * read, a question back, a dismissal, or the agent's own close. A call that may only continue, and
- * would have sent a new update, answers that it opened nothing.
+ * read, a question back, a dismissal, or the agent's own close. Such a caller also rejoins an update
+ * read since while its reading has reached no call, as when the first answer was lost. A call that
+ * may only continue, and would have sent a new update, answers that it opened nothing.
  */
 export const sendUpdate = (
 	caller: Caller,
@@ -602,6 +603,8 @@ export const sendUpdate = (
 			input,
 			...raisedBy(caller, client),
 			...(mode === undefined ? {} : { mode }),
+			// Only a task takes the reading, so only a task rejoins an update read since.
+			asTask: wait === undefined,
 		});
 		if (wait === undefined) {
 			const [turn, at] = latestTurn(ask);

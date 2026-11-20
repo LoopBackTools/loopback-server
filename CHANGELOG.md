@@ -513,19 +513,21 @@ at revision 4 only. Started here:
   Tasks at once: on MCP with `Sent: update "T" (id).` alone, and over HTTP with `AgentReply`, its
   `reply` null and that line its `message`. A client with Tasks is answered with a task (below). A
   retried call rejoins the update it sent while it's unread, for an hour after it was sent; the same
-  update sent again once the first is read or closed is news, and opens a new one. A refusal of new
-  asks refuses a new one, and lets one that rejoins its update through.
+  update sent again once the first is read or closed is news, and opens a new one, but for a client
+  with Tasks, which rejoins one read since while the reading has reached no task of its, as when
+  its first answer was lost. A refusal of new asks refuses a new one, and lets one that rejoins its
+  update through.
 - The person marks an update read with `Read { outcome: "read", version }`, which closes it, and may
   dismiss it. A read names the version read, as every verdict does, and one on a version the agent
   has since changed is refused with 409 `ask.changed`. `read` on any other kind of ask is refused
   with 422, and so is any reply but a read, a question back or a dismissal on an update.
 - While it's unread the agent's `update_ask` changes it in place, its `title`, `body` or `content`
   making its next version, still the person's to read, answered at once with
-  `Changed update "T" (id), now version N. Nothing comes back.` Once the person has read or
-  dismissed it, it is closed, and a change is refused with 409 `ask.closed` and
-  `They've read that update. Send news in a new send_update.` One the agent closed itself is refused
-  as any closed ask is. `update_ask` takes `body` for an update, and `title` and `content` for one
-  as for a review; `blocking` isn't for updates. `Revised` gains `RevisedUpdate`.
+  `Changed update "T" (id), now version N. Still theirs to read: what they reply reaches the task or call waiting on this update, if there is one.`
+  Once the person has read or dismissed it, it is closed, and a change is refused with 409
+  `ask.closed` and `They've read that update. Send news in a new send_update.` One the agent closed
+  itself is refused as any closed ask is. `update_ask` takes `body` for an update, and `title` and
+  `content` for one as for a review; `blocking` isn't for updates. `Revised` gains `RevisedUpdate`.
 - `CoreRpc` gains `sendUpdate(caller, input, client, wait, mode)`, its arguments required in
   position as the openings' are. Nothing comes back, so its wait only names the update, through
   `opened`, once it is sent or rejoined, as an opening's does, and a meter counts it as any opened
@@ -766,10 +768,10 @@ at revision 4 only. Started here:
 - A permission prompt's question carries the tool call it is about, `QuestionAsk.permission`
   (`PermissionRequest { tool, input, cwd }`, the input as the hook passed it, whole), so the inbox
   can draw the command, the edit or the input it would allow beside the question the server words.
-  An agent's own question, and a prompt opened before, carry none. The ask is measured with it, so a
-  question and a tool call too large together for an ask are refused, leaving the decision to
-  Claude Code's own prompt. Spaces gain migration `0023_hook_request`, the column `hook_request` on
-  asks, safe to run again.
+  An agent's own question, and a prompt opened before, carry none. Only the question is refused for
+  its size, as before; the tool call rides with it only while the two together fit an ask, and past
+  that the question opens without it, its context still showing the input whole. Spaces gain
+  migration `0023_hook_request`, the column `hook_request` on asks, safe to run again.
 - A note on lines of a diff of several files names the file they are in: `LineRange.file`, its path
   as the diff names it, where it is now or where it was for one deleted, and the lines are numbered
   as that file numbers them. A `file` on any block but a diff, or naming no file of its diff, is
