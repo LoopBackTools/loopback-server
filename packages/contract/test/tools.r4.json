@@ -788,7 +788,7 @@
 					"event": {
 						"type": "string",
 						"enum": ["plan", "turn", "subagent_turn"],
-						"description": "`\"plan\"` on PostToolUse for ExitPlanMode; `\"turn\"` on Stop; `\"subagent_turn\"` on SubagentStop and TeammateIdle."
+						"description": "`\"plan\"` on PostToolUse for ExitPlanMode; `\"turn\"` on Stop; `\"subagent_turn\"` on SubagentStop, StopFailure and TeammateIdle."
 					},
 					"session": {
 						"type": "string",

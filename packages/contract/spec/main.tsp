@@ -556,7 +556,7 @@ model PermissionInput {
  */
 @added(Revisions.r4)
 model TerminalAnsweredInput {
-	/** `"plan"` on PostToolUse for ExitPlanMode; `"turn"` on Stop; `"subagent_turn"` on SubagentStop and TeammateIdle. */
+	/** `"plan"` on PostToolUse for ExitPlanMode; `"turn"` on Stop; `"subagent_turn"` on SubagentStop, StopFailure and TeammateIdle. */
 	event: "plan" | "turn" | "subagent_turn";
 
 	/** `${session_id}` */

@@ -700,11 +700,15 @@ No tool's input is sent after it runs, and no tool call waits on Loopback.
   (`${agent_id}`) and `plan` (`${tool_response.plan}`: ExitPlanMode's `tool_input` is `{}` after it
   runs). The plugin sends exactly these:
 
-  | Hook                        | Sends                                        |
-  | --------------------------- | -------------------------------------------- |
-  | PostToolUse on ExitPlanMode | `{ event: "plan", session, agent, plan }`    |
-  | Stop                        | `{ event: "turn", session }`                 |
-  | SubagentStop, TeammateIdle  | `{ event: "subagent_turn", session, agent }` |
+  | Hook                                    | Sends                                        |
+  | --------------------------------------- | -------------------------------------------- |
+  | PostToolUse on ExitPlanMode             | `{ event: "plan", session, agent, plan }`    |
+  | Stop                                    | `{ event: "turn", session }`                 |
+  | SubagentStop, StopFailure, TeammateIdle | `{ event: "subagent_turn", session, agent }` |
+
+  StopFailure is a turn's end on an API error, in the main agent or a subagent alike, with no Stop or
+  SubagentStop after it. Sent as a subagent's turn, it closes a subagent's prompts, and the main
+  agent's, which names no agent, closes nothing.
 
 - **`"plan"`**: ExitPlanMode went ahead, so its plan was approved. The open plan review of that agent
   and session closes "Approved in the terminal.", only while it shows that plan: one showing another
@@ -858,7 +862,8 @@ and the terminal's own dialog is for the plugin's real session to confirm.
   people to add Loopback under. A missing server is a silent error, so a different name means the hooks
   quietly do nothing.
 - **New:** `terminal_answered` on PostToolUse for ExitPlanMode alone, passing the plan that went ahead;
-  on Stop, beside the Stop hook above; and on SubagentStop and TeammateIdle, naming the agent.
+  on Stop, beside the Stop hook above; and on SubagentStop, StopFailure and TeammateIdle, naming the
+  agent.
 - The plugin goes to 0.6.0. The README and CHANGELOG say what changed and that it needs the server's new
   tools.
 

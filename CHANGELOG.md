@@ -677,9 +677,9 @@ at revision 4 only. Started here:
     larger than any review can show closes nothing, reaching no store.
   - `"turn"`, from Stop: every hook's ask of the main agent's turn still open closes "Closed when the
     agent's turn ended.", never a subagent's.
-  - `"subagent_turn"`, from SubagentStop and TeammateIdle: the same for the agent `agent` names. With
-    no agent, or an empty one, it closes nothing, so a subagent's or a teammate's turn can never close
-    the main agent's asks, whatever its payload says.
+  - `"subagent_turn"`, from SubagentStop, StopFailure and TeammateIdle: the same for the agent
+    `agent` names. With no agent, or an empty one, it closes nothing, so a subagent's or a
+    teammate's turn can never close the main agent's asks, whatever its payload says.
   - A turn ends its permission prompts for good, as a prompt is about one call, which ends with its
     turn: each still open closes, one that owes the agent a reply included, and a reply no call took
     on one closed already, a late Allow say, is voided, recorded as never delivered

@@ -1421,7 +1421,7 @@ describe("terminal_answered", () => {
 	/**
 	 * What the Loopback plugin's hooks send terminal_answered, word for word as its hooks.json has
 	 * them, which the plugin's own test holds exactly: ExitPlanMode's PostToolUse, Stop, and
-	 * SubagentStop and TeammateIdle alike.
+	 * SubagentStop, StopFailure and TeammateIdle alike.
 	 */
 	const SENDS = {
 		plan: {
