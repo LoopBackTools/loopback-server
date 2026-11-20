@@ -1710,6 +1710,9 @@ describe("terminal_answered", () => {
 		// A review is a conversation that can span turns; a prompt is about a call the turn ended.
 		expect((await read(caller, review)).status).toBe("awaiting_agent");
 		expect(await standing(caller, asked)).toEqual(closedAs("Closed when the agent's turn ended."));
+		// Its question back was never delivered: the close voids it, and records no delivery.
+		expect(await repliesOn(caller, asked)).toEqual([{ delivered: 0, voided: 1 }]);
+		expect(await repliesOn(caller, review)).toEqual([{ delivered: 0, voided: 0 }]);
 		// The agent's next ExitPlanMode is handed the request, not a fresh review.
 		const next = await reviewPlan(caller, plannedBy(REVISED), short);
 		expect(next.outcome === "replied" && next.askId).toBe(review);

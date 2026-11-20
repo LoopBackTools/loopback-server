@@ -29,7 +29,7 @@ import {
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { dueHooks, findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
-import { closeAs, closeUnlessOwed, hookRound } from "./moves.ts";
+import { closeAs, closeUnlessOwed, closeVoiding, hookRound } from "./moves.ts";
 import { TAKE_BACK_WINDOW_MS } from "./operations.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { Host } from "./services.ts";
@@ -231,7 +231,8 @@ export interface TerminalRequest {
  *   that names none can't be told from the main agent's, so it closes nothing, reading nothing.
  * - **Either turn ends its permission prompts for good.** A permission prompt is about one tool
  *   call, whose life ends with its turn at the latest, so every one of the scope's closes, one that
- *   owes its agent a reply among them. And a reply the person gave on one closed already that no
+ *   owes its agent a reply among them, that reply voided with the close (`closeVoiding`), as nothing
+ *   delivered it. And a reply the person gave on one closed already that no
  *   call has taken, a late Allow say, is voided (`voidReplies`): it was never delivered, and now no
  *   call rejoins its prompt for it, so the same call in a later turn asks afresh. So is one a named
  *   call took within the take-back window (`TAKE_BACK_WINDOW_MS`), so that call's cancel after the
@@ -268,7 +269,8 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 			if (hook === "plan") {
 				return (yield* closeUnlessOwed(id, TURN_ENDED, "terminal")) !== undefined;
 			}
-			yield* closeAs(id, TURN_ENDED, "terminal");
+			// A permission prompt: a reply on it no call took, as a question asked back, is voided.
+			yield* closeVoiding(id, TURN_ENDED, "terminal");
 			return true;
 		}).pipe(
 			// Decided, or closed, since it was found open: it is left as it is.

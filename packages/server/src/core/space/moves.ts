@@ -354,7 +354,7 @@ export const closeAs = Effect.fn("Space.closeAs")(function* (
 	reason: string,
 	origin: CloseOrigin,
 ) {
-	const closed = yield* closing(askId, reason, origin, false);
+	const closed = yield* closing(askId, reason, origin, "delivered");
 	// Refused only for a reply owed, which this close never asks about.
 	if (closed === undefined)
 		return yield* Effect.die(new Error(`The close of ${askId} was refused.`));
@@ -373,15 +373,38 @@ export const closeUnlessOwed = Effect.fn("Space.closeUnlessOwed")(function* (
 	reason: string,
 	origin: CloseOrigin,
 ) {
-	return yield* closing(askId, reason, origin, true);
+	return yield* closing(askId, reason, origin, "unlessOwed");
 });
 
-/** Closes an ask as `closeAs` does, or, `unlessOwed`, refuses one owed a reply, answering nothing. */
+/**
+ * `closeAs` for a permission prompt at the end of its agent's turn: a reply on it no call has taken,
+ * such as a question asked back, is voided in the close's own transaction (`voided_at`), not marked
+ * delivered, as nothing delivered it, and its call ended with the turn: it reaches nothing after.
+ */
+export const closeVoiding = Effect.fn("Space.closeVoiding")(function* (
+	askId: string,
+	reason: string,
+	origin: CloseOrigin,
+) {
+	const closed = yield* closing(askId, reason, origin, "voided");
+	// Refused only for a reply owed, which this close never asks about.
+	if (closed === undefined) {
+		return yield* Effect.die(new Error(`The close of ${askId} was refused.`));
+	}
+	return closed;
+});
+
+/**
+ * Closes an ask as `closeAs` does, with what becomes of a reply on it no call has taken: marked
+ * delivered, as the agent's own close shows it had every reply (`"delivered"`); voided, as at the
+ * end of a permission prompt's turn (`"voided"`); or, while there is one, no close at all, answering
+ * nothing (`"unlessOwed"`).
+ */
 const closing = Effect.fnUntraced(function* (
 	askId: string,
 	reason: string,
 	origin: CloseOrigin,
-	unlessOwed: boolean,
+	replies: "delivered" | "voided" | "unlessOwed",
 ) {
 	const store = yield* AskStore;
 	const host = yield* Host;
@@ -401,13 +424,15 @@ const closing = Effect.fnUntraced(function* (
 				}
 				return yield* askClosed(found, thread);
 			}
-			if (unlessOwed) {
+			if (replies === "unlessOwed") {
 				const rows = yield* store.thread(found.id);
 				if (rows.some((row) => row.entry.author === "human" && untaken(row))) {
 					return { record: found, made: false, owed: true };
 				}
 			}
-			// Closing the ask shows the agent had every reply on it.
+			// A turn's end voids what no call took; otherwise closing the ask shows the agent had every
+			// reply on it. Delivered, but for what was voided.
+			if (replies === "voided") yield* store.voidUntakenOn(found.id, at);
 			yield* store.markAllDelivered(found.id, at);
 			yield* store.move(
 				found.id,

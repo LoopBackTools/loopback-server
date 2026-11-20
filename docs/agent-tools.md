@@ -727,7 +727,8 @@ No tool's input is sent after it runs, and no tool call waits on Loopback.
   and that call's life ends with its turn at the latest, so the turn's end closes everything of its
   scope's prompts:
   - each of its prompts still open closes, one that owes the agent a reply included, such as a
-    question asked back;
+    question asked back, whose reply is voided in the close's own transaction rather than marked
+    delivered, as nothing delivered it;
   - a reply on one closed already that no call has taken, a late Allow given in the inbox after the
     terminal answered, is voided: recorded as never delivered (`entries.voided_at`), never marked
     delivered, and handed to no call after, by any reader: no call rejoins the prompt for it, and a

@@ -402,9 +402,16 @@ export class AskStore extends Context.Service<
 		) => Effect.Effect<void>;
 		/**
 		 * Marks every human entry on the ask as handed to the agent, which its move on the ask shows it
-		 * had: none can be taken back after. One already handed over for good is left as it is.
+		 * had: none can be taken back after. One already handed over for good is left as it is, and so
+		 * is one a turn's end voided, which nothing delivered.
 		 */
 		readonly markAllDelivered: (askId: string, at: string) => Effect.Effect<void>;
+		/**
+		 * Voids, at `at`, every reply on the ask no call has taken, as a permission prompt's close at the
+		 * end of its turn does: never delivered, and now never to be. Writes a row only for each it
+		 * voids.
+		 */
+		readonly voidUntakenOn: (askId: string, at: string) => Effect.Effect<void>;
 		/**
 		 * Records that the caller cancelled the blocking call `call` names, and forgets the cancels
 		 * recorded before `forgetBefore`.
@@ -801,8 +808,15 @@ export class AskStore extends Context.Service<
 				markAllDelivered: (askId, at) =>
 					sql`
 						UPDATE entries SET delivered_at = COALESCE(delivered_at, ${at}), delivered_to = NULL
-						WHERE ask_id = ${askId} AND author = 'human'
+						WHERE ask_id = ${askId} AND author = 'human' AND voided_at IS NULL
 							AND NOT (delivered_at IS NOT NULL AND delivered_to IS NULL)
+					`.pipe(Effect.asVoid, Effect.orDie),
+
+				voidUntakenOn: (askId, at) =>
+					sql`
+						UPDATE entries SET voided_at = ${at}
+						WHERE ask_id = ${askId} AND author = 'human'
+							AND delivered_at IS NULL AND voided_at IS NULL
 					`.pipe(Effect.asVoid, Effect.orDie),
 
 				cancelCall: (call, at, forgetBefore) =>

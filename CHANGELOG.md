@@ -684,13 +684,14 @@ at revision 4 only. Started here:
     `agent` names. With no agent, or an empty one, it closes nothing, so a subagent's or a
     teammate's turn can never close the main agent's asks, whatever its payload says.
   - A turn ends its permission prompts for good, as a prompt is about one call, which ends with its
-    turn: each still open closes, one that owes the agent a reply included, and a reply no call took
-    on one closed already, a late Allow say, is voided, recorded as never delivered
-    (`entries.voided_at`, migration `0022_voided_replies`), which no reader hands over: no retry
-    rejoins it, and no wait still open on it is handed it, so the same call in a later turn opens a
-    new ask. So is one a named call took within the take-back window, which that call's cancel would
-    otherwise hand back undelivered: a cancel never takes back a voided reply. Within the turn, a
-    late Allow still reaches the next identical call.
+    turn: each still open closes, one that owes the agent a reply included, that reply voided with
+    the close rather than marked delivered, and a reply no call took on one closed already, a late
+    Allow say, is voided, recorded as never delivered (`entries.voided_at`, migration
+    `0022_voided_replies`), which no reader hands over: no retry rejoins it, and no wait still open
+    on it is handed it, so the same call in a later turn opens a new ask. So is one a named call
+    took within the take-back window, which that call's cancel would otherwise hand back
+    undelivered: a cancel never takes back a voided reply. Within the turn, a late Allow still
+    reaches the next identical call.
   - A turn leaves a plan's review that owes its agent a reply no call has taken, such as a request
     for changes no call was handed, for the agent's next call: a review can span turns. It is
     decided inside the close's own transaction, so a request landing as the turn ends is never lost.
