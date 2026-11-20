@@ -1,32 +1,58 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
+/**
+ * How the Workers projects run, measured under load in the gate task's report (task-gate-report.md):
+ *
+ * - Every runtime is fed its module graph by this one Node process, and every call a test makes into
+ *   a store or the core's entrypoint asks it something too: the pool imports the Worker's main
+ *   module again on each call. While a project's runtimes take their graphs, tests running beside
+ *   them wait on it for every call, so each project runs in a group of its own, its tests only once
+ *   every runtime of the group has its graph.
+ * - All of a project's runtimes start at once: `maxWorkers` is above its number of test files. A
+ *   runtime started after its project's graph is transformed is sent the whole graph in one message,
+ *   which workerd refuses past 32 MiB, closing the pool's connection with 1009, "Message is too
+ *   large": the edge's was 39 MB and the core's 27 MB when measured. Raise it past the number of test
+ *   files as they grow.
+ * - The core's tests are two projects, so that no more than half of them run their calls at once.
+ */
+const coreProject = (
+	name: string,
+	groupOrder: number,
+	files: { readonly include: string[]; readonly exclude: string[] },
+) => ({
+	plugins: [
+		cloudflareTest({
+			experimental: { newConfig: { configPath: "./test/core/cloudflare.config.ts" } },
+			// The people's stores, bound only so a test can count them
+			// (`listDurableObjectIds`): the core reaches them through its own exports.
+			miniflare: { durableObjects: { PERSON_STORES: "Person" } },
+		}),
+	],
+	test: {
+		name,
+		include: files.include,
+		exclude: ["test/arch/**", ...files.exclude],
+		setupFiles: ["./test/core/setup.ts"],
+		maxWorkers: 32,
+		sequence: { groupOrder },
+	},
+});
+
 export default defineConfig({
 	test: {
 		projects: [
-			{
-				plugins: [
-					cloudflareTest({
-						experimental: { newConfig: { configPath: "./test/core/cloudflare.config.ts" } },
-						// The people's stores, bound only so a test can count them
-						// (`listDurableObjectIds`): the core reaches them through its own exports.
-						miniflare: { durableObjects: { PERSON_STORES: "Person" } },
-					}),
-				],
-				test: {
-					name: "workers",
-					// The token gate compares digests with `crypto.subtle.timingSafeEqual`, which only the
-					// Workers runtime has, so its test runs here with the core's.
-					include: ["test/core/**/*.test.ts", "test/edge/gates.test.ts"],
-					exclude: ["test/arch/**"],
-					setupFiles: ["./test/core/setup.ts"],
-					// A runtime that has run one test file can crash starting the next (the pool's
-					// connection to workerd closes with 1009, "Message is too large") once their module
-					// graphs are large enough. With a slot for every file, no file starts in a runtime
-					// another has used. Raise this past the number of test files as they grow.
-					maxWorkers: 32,
-				},
-			},
+			// The core's test files from a to l, and the token gate's, which compares digests with
+			// `crypto.subtle.timingSafeEqual`, which only the Workers runtime has.
+			coreProject("workers-a-l", 1, {
+				include: ["test/core/[a-l]*.test.ts", "test/edge/gates.test.ts"],
+				exclude: [],
+			}),
+			// Every other test file of the core's.
+			coreProject("workers-m-z", 2, {
+				include: ["test/core/**/*.test.ts"],
+				exclude: ["test/core/[a-l]*.test.ts"],
+			}),
 			// The edge's HTTP surface runs in the Workers runtime, against the edge and the core in one
 			// Worker (test/edge/worker.ts), as a deployment composes them.
 			{
@@ -56,9 +82,9 @@ export default defineConfig({
 						"test/edge/tasks.test.ts",
 					],
 					setupFiles: ["./test/edge/setup.ts"],
-					// A slot for every file, as the core's project has, and the same number, so the two
-					// share a group.
+					// A slot for every file, in a group of its own, as the core's projects have.
 					maxWorkers: 32,
+					sequence: { groupOrder: 0 },
 				},
 			},
 			// The edge's modules use no Workers API (jose runs on Node too), so their tests run on Node.
@@ -85,7 +111,7 @@ export default defineConfig({
 					],
 					environment: "node",
 					// With the architecture rules' group: both take the default number of workers.
-					sequence: { groupOrder: 1 },
+					sequence: { groupOrder: 3 },
 				},
 			},
 			// The release check reads an install from the file system, with nothing but Node.
@@ -95,7 +121,7 @@ export default defineConfig({
 					include: ["test/release/**/*.test.ts"],
 					environment: "node",
 					// With the edge's Node tests: both take the default number of workers.
-					sequence: { groupOrder: 1 },
+					sequence: { groupOrder: 3 },
 				},
 			},
 			// The architecture rules read the source with the TypeScript compiler and the file system,
@@ -108,9 +134,9 @@ export default defineConfig({
 					environment: "node",
 					globals: true,
 					testTimeout: 30_000,
-					// Its own group, since it takes the default number of workers and the workers project
-					// does not.
-					sequence: { groupOrder: 1 },
+					// After the Workers projects' groups, since it takes the default number of workers and
+					// they do not.
+					sequence: { groupOrder: 3 },
 				},
 			},
 		],
