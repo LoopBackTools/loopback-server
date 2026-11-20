@@ -6,6 +6,7 @@ import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { RETRY_AFTER_MS } from "../../src/core/space/alarm.ts";
 import { personName, STORE_HEADER } from "../../src/core/space/rpc.ts";
 import { RetryLater, rpcOf } from "../../src/edge/index.ts";
 import { servingSessions } from "../../src/edge/mcp/cancel.ts";
@@ -401,8 +402,15 @@ describe("a failure at a boundary", () => {
 		expect(`${body}${allText()}`).not.toContain(words);
 	});
 
-	it("logs a store's alarm that failed once, and hands the runtime only fixed text", async () => {
-		const words = secret();
+	/**
+	 * A person's store whose alarm is set, for its outbox's change the refusing port left there, and
+	 * which fails as it gets ready the next time it runs, with an error quoting `words`; `meanwhile`
+	 * runs inside it first. What its alarm then throws, if anything, and when it's set for after.
+	 */
+	const failingAlarm = async (
+		words: string,
+		meanwhile: (state: DurableObjectState) => void = () => undefined,
+	) => {
 		const person = `unready-${crypto.randomUUID()}`;
 		const caller: Caller = {
 			space: "default",
@@ -416,6 +424,8 @@ describe("a failure at a boundary", () => {
 				instance.recording.unready = unready;
 			});
 		let thrown: unknown;
+		let from = 0;
+		let to = 0;
 		await steer(false, undefined);
 		try {
 			// An ask opened leaves its store's outbox a change, which the refusing port leaves there:
@@ -428,13 +438,26 @@ describe("a failure at a boundary", () => {
 			await until(() => named("core.ask_events_refused").length > 0, "tried the port");
 			// The next time it runs, the store fails as it gets ready.
 			await steer(false, words);
+			await runInDurableObject(store, (_instance: Person, state) => meanwhile(state));
+			from = Date.now();
 			thrown = await runDurableObjectAlarm(store).then(
 				() => undefined,
 				(error: unknown) => error,
 			);
+			to = Date.now();
 		} finally {
 			await steer(true, undefined);
 		}
+		const at = await runInDurableObject(store, (_instance: Person, state) =>
+			state.storage.getAlarm(),
+		);
+		return { thrown, at, from, to };
+	};
+
+	it("logs a store's alarm that failed once, and sets it again ten seconds on rather than throwing", async () => {
+		const words = secret();
+
+		const { thrown, at, from, to } = await failingAlarm(words);
 
 		expect(named("core.alarm_failed").map(({ method, line }) => [method, line])).toEqual([
 			[
@@ -447,10 +470,32 @@ describe("a failure at a boundary", () => {
 				}),
 			],
 		]);
+		// Nothing for the runtime to record as an uncaught exception, nor to give up on after a few tries.
+		expect(thrown).toBeUndefined();
+		expect(at).toBeGreaterThanOrEqual(from + RETRY_AFTER_MS);
+		expect(at).toBeLessThanOrEqual(to + RETRY_AFTER_MS);
+		expect(allText()).not.toContain(words);
+	});
+
+	it("hands the runtime only fixed text for an alarm that failed and can't be set again", async () => {
+		const words = secret();
+
+		// Its storage refuses the alarm too, with an error quoting the words.
+		const { thrown } = await failingAlarm(words, (state) => {
+			Object.assign(state.storage, {
+				setAlarm: async () => {
+					throw new Error(`No alarm for ${words}`);
+				},
+			});
+		});
+
+		expect(named("core.alarm_failed")).toHaveLength(1);
 		expect(thrown).toMatchObject({
 			name: "AlarmFailed",
 			message: "A store's alarm failed. The store logged why.",
 		});
+		const { name, message, stack } = thrown as Error;
+		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
 		expect(allText()).not.toContain(words);
 	});
 

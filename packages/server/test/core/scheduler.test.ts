@@ -104,6 +104,26 @@ describe("the alarm scheduler", () => {
 		expect(storage.at).toBe(12_000);
 	});
 
+	it("sets an alarm that failed past its jobs for ten seconds on, whatever it was set for", async () => {
+		const storage = memory();
+		storage.at = 4_000;
+		const runs: string[] = [];
+		let now = 2_000;
+		const alarm = new Alarm(
+			storage,
+			() => [job("a", runs, 30_000)],
+			Effect.runPromiseExit,
+			() => now,
+		);
+		await alarm.retry();
+		expect(storage.at).toBe(12_000);
+		// It runs then every job that hasn't told it a time, and sets the alarm for the next.
+		now = 12_000;
+		await alarm.fire();
+		expect(runs).toEqual(["a"]);
+		expect(storage.at).toBe(30_000);
+	});
+
 	it("keeps an alarm already set while a job has not yet reported a time", async () => {
 		const storage = memory();
 		storage.at = 4_000;

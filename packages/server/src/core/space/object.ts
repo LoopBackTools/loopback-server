@@ -148,8 +148,9 @@ const SEND_REFUSED = 1009;
 const write = log(CORE);
 
 /**
- * What a store's alarm that failed throws to the runtime, which tries it again: fixed text, so what
- * the runtime records of it holds nothing of what failed, which the store logged.
+ * What a store's alarm that failed, and couldn't be set again, throws to the runtime, which tries it
+ * again: fixed text, so what the runtime records of it holds nothing of what failed, which the store
+ * logged.
  */
 class AlarmFailed extends Error {
 	static readonly [SafeMessage] = "A store's alarm failed. The store logged why.";
@@ -757,8 +758,11 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/**
 	 * Wakes for the earliest of its jobs, and runs each that is due. A job that dies is logged and
-	 * due again (`Alarm`). Anything else that fails, as its storage, is logged here, once, and thrown
-	 * as `AlarmFailed`, which says nothing of it, so the runtime tries the alarm again.
+	 * due again (`Alarm`). Anything else that fails, as its storage, is logged here, once, and the
+	 * alarm set again for a while later (`Alarm.retry`), as a job that died is, rather than thrown: the
+	 * runtime records a throw as an uncaught exception, and stops trying after a few. Only an alarm
+	 * that can't be set again, its storage failing that too, is thrown, as `AlarmFailed`, which says
+	 * nothing of it, for the runtime to try again.
 	 */
 	override async alarm(): Promise<void> {
 		try {
@@ -766,7 +770,11 @@ export abstract class Store<R = never> extends DurableObject {
 			await this.#alarm.fire();
 		} catch (failure) {
 			write.error(EVENTS.alarmFailed, "A store's alarm failed, and is tried again", {}, failure);
-			throw new AlarmFailed();
+			try {
+				await this.#alarm.retry();
+			} catch {
+				throw new AlarmFailed();
+			}
 		}
 	}
 

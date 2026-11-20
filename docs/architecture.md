@@ -668,8 +668,10 @@ as written. So:
   so a caller across RPC, as a router waiting for a new core, tells it by name;
 - a store's `fetch` that fails logs it, `core.socket_failed`, and answers a 500 that says nothing of
   it;
-- a store's alarm that fails logs it, `core.alarm_failed`, and throws `AlarmFailed`, fixed text, for
-  the runtime to try again;
+- a store's alarm that fails logs it, `core.alarm_failed`, and sets itself again ten seconds on, as a
+  job that died runs again, rather than throwing, which the runtime would record as an uncaught
+  exception; only one that can't be set again throws `AlarmFailed`, fixed text, for the runtime to try
+  again;
 - the errors of ours that cross a store's RPC, `SpaceUnreachable` and `ThreadUnreadable`, declare
   their text;
 - a line never holds a foreign error's message, nor a line of its stack that isn't a frame.

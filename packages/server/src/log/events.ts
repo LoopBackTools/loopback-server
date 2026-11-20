@@ -23,7 +23,7 @@ export const EVENTS = {
 	frameRefused: "core.frame_refused",
 	/** A store couldn't open a socket it was asked for, and answered with a 500. */
 	socketFailed: "core.socket_failed",
-	/** A store's alarm failed, and the runtime tries it again. */
+	/** A store's alarm failed, and is set again for a while later. */
 	alarmFailed: "core.alarm_failed",
 	/** One of a store's alarm jobs died, and is due again a while later. */
 	alarmJobDied: "core.alarm_job_died",

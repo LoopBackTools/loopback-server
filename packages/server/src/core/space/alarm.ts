@@ -24,7 +24,7 @@ export interface AlarmStorage {
 	deleteAlarm(): Promise<void>;
 }
 
-/** How long a job that died waits before it runs again. */
+/** How long a job that died, or an alarm that failed, waits before it runs again. */
 export const RETRY_AFTER_MS = 10_000;
 
 /**
@@ -76,6 +76,17 @@ export class Alarm<R> {
 		this.#times.set(job, at);
 		if (this.#set === undefined) this.#set = await this.#storage.getAlarm();
 		if (this.#set !== null && this.#set <= at) return;
+		await this.#storage.setAlarm(at);
+		this.#set = at;
+	}
+
+	/**
+	 * The alarm failed past its jobs, as its storage did, or the store as it got ready: it fires again
+	 * in `RETRY_AFTER_MS`, as a job that died runs again, and runs every job that is due then, or that
+	 * hasn't told it a time. The alarm that fired is gone, so it's set whatever it was set for.
+	 */
+	async retry(): Promise<void> {
+		const at = this.#now() + RETRY_AFTER_MS;
 		await this.#storage.setAlarm(at);
 		this.#set = at;
 	}
