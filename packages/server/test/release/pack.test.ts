@@ -1,10 +1,10 @@
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { valid } from "semver";
 import { describe, expect, it } from "vitest";
 import { PackRefusal, packRelease } from "../../src/release/index.ts";
-import { peerRangesOf, unreleasedVersion } from "../../src/release/pack.ts";
+import { peerRangesOf, stampedWhile, unreleasedVersion } from "../../src/release/pack.ts";
 
 const CLIENT = "@loopbacktools/client";
 const INBOX = "@loopbacktools/inbox";
@@ -79,6 +79,83 @@ describe("the version an unreleased line is packed at", () => {
 		expect(thrownBy(() => unreleasedVersion("0.8", 4, commit))).toStrictEqual(
 			new PackRefusal("the line's version, 0.8, is not a semver version"),
 		);
+	});
+});
+
+describe("the manifests an unreleased line is packed with", () => {
+	const STAMPED = "0.8.0-dev.0.r4.g34fd463";
+	// Each manifest as committed, the second without a final newline: its own bytes are put back.
+	const own = {
+		[INBOX]: `{\n\t"name": "${INBOX}",\n\t"version": "0.8.0-dev.0",\n\t"files": ["dist"]\n}\n`,
+		[APP]: `{\n  "name": "${APP}",\n  "version": "0.8.0-dev.0",\n  "private": false\n}`,
+	};
+
+	/** A workspace holding the two packages, as committed, and what `run` makes of it. */
+	const inWorkspace = async (run: (root: string) => Promise<void>) => {
+		const root = await mkdtemp(join(tmpdir(), "pack-stamp-"));
+		try {
+			for (const [name, bytes] of Object.entries(own)) {
+				await mkdir(join(root, "packages", name.split("/")[1] as string), { recursive: true });
+				await writeFile(
+					join(root, "packages", name.split("/")[1] as string, "package.json"),
+					bytes,
+				);
+			}
+			await run(root);
+		} finally {
+			await rm(root, { recursive: true, force: true });
+		}
+	};
+
+	const workspaceAt = (root: string) => ({
+		options: {
+			root,
+			out: join(root, "release"),
+			carrier: APP,
+			folders: { [INBOX]: "packages/inbox", [APP]: "packages/app" },
+			mustShip: {},
+			superseded: [],
+		},
+		root,
+		names: [INBOX, APP],
+		scratch: root,
+	});
+
+	const manifestsIn = (root: string) =>
+		Promise.all(
+			["inbox", "app"].map((folder) =>
+				readFile(join(root, "packages", folder, "package.json"), "utf8"),
+			),
+		);
+
+	it("are at the stamped version and private while it is packed, so no registry takes them", async () => {
+		await inWorkspace(async (root) => {
+			const packed = await stampedWhile(workspaceAt(root), STAMPED, async () =>
+				(await manifestsIn(root)).map((text) => JSON.parse(text) as unknown),
+			);
+			expect(packed).toStrictEqual([
+				{ name: INBOX, version: STAMPED, files: ["dist"], private: true },
+				{ name: APP, version: STAMPED, private: true },
+			]);
+		});
+	});
+
+	it("are their own bytes again once it is packed", async () => {
+		await inWorkspace(async (root) => {
+			await stampedWhile(workspaceAt(root), STAMPED, async () => undefined);
+			expect(await manifestsIn(root)).toStrictEqual([own[INBOX], own[APP]]);
+		});
+	});
+
+	it("are their own bytes again when packing fails, and the failure is what it throws", async () => {
+		await inWorkspace(async (root) => {
+			const failure = new PackRefusal(`${APP}'s tarball holds nothing under dist/`);
+			const thrown = await stampedWhile(workspaceAt(root), STAMPED, async () => {
+				throw failure;
+			}).catch((error: unknown) => error);
+			expect(thrown).toBe(failure);
+			expect(await manifestsIn(root)).toStrictEqual([own[INBOX], own[APP]]);
+		});
 	});
 });
 

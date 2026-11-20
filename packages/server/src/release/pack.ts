@@ -50,8 +50,8 @@ export interface PackOptions {
 	readonly openRevision?: number | undefined;
 	/**
 	 * Packs the line while its contract's revision is open, for vendoring it, never for publishing:
-	 * every package at `unreleasedVersion`, which names the revision and the commit. Refused when no
-	 * revision is open, as that line is released instead.
+	 * every package at `unreleasedVersion`, which names the revision and the commit, and private, so
+	 * that publishing refuses it. Refused when no revision is open, as that line is released instead.
 	 */
 	readonly unreleased?: boolean | undefined;
 }
@@ -223,10 +223,12 @@ const testedContents = async (folders: ReadonlyMap<string, ReadonlySet<string>>)
 
 /**
  * Runs `work` with each of the line's packages at `version` in its package.json, where generating,
- * building and pnpm's packing read it, and writes each file's own bytes back however `work` ends, so
- * the commit's files are as they were whether packing succeeds or fails.
+ * building and pnpm's packing read it, and private, so that `npm publish` and `pnpm publish` refuse
+ * the tarballs: an unreleased line is for vendoring, and a published version can't be taken back.
+ * Writes each file's own bytes back however `work` ends, so the commit's files are as they were
+ * whether packing succeeds or fails.
  */
-const stampedWhile = async <T>(
+export const stampedWhile = async <T>(
 	workspace: Workspace,
 	version: string,
 	work: () => Promise<T>,
@@ -238,7 +240,8 @@ const stampedWhile = async <T>(
 	try {
 		for (const { file, bytes } of manifests) {
 			const manifest = JSON.parse(bytes.toString("utf8")) as Record<string, unknown>;
-			writeFileSync(file, `${JSON.stringify({ ...manifest, version }, null, "\t")}\n`);
+			const stamped = { ...manifest, version, private: true };
+			writeFileSync(file, `${JSON.stringify(stamped, null, "\t")}\n`);
 		}
 		return await work();
 	} finally {
@@ -401,7 +404,7 @@ const packedAt = async (
 	const pin: Pin = { version, commit, manifest: sha256(manifest) };
 	const pinned =
 		unreleased === true
-			? `Revision ${openRevision} of the contract is open, so this line is for vendoring, never for publishing.\nA deployment that vendors it pins it, in its call to checkReleases, as:`
+			? `Revision ${openRevision} of the contract is open, so this line is for vendoring, never for publishing: its packages are private.\nA deployment that vendors it pins it, in its call to checkReleases, as:`
 			: "A deployment pins this release, in its call to checkReleases, as:";
 	console.log(
 		`\n${pinned}\n  { ${Object.entries(pin)
@@ -454,9 +457,9 @@ const outProblem = (root: string, out: string, folders: Readonly<Record<string, 
  * or a package, or a workspace it cannot be packed from, is refused with a `PackRefusal`.
  *
  * With `unreleased`, it packs a line whose contract's revision is open, for vendoring it: the same
- * tarballs, built and checked the same way, with every package at `unreleasedVersion`, written into
- * their manifests after the checkout and install are checked and put back afterwards. It refuses a
- * line with no revision open, which is released instead.
+ * tarballs, built and checked the same way, with every package at `unreleasedVersion` and private,
+ * written into their manifests after the checkout and install are checked and put back afterwards.
+ * It refuses a line with no revision open, which is released instead.
  */
 export const packRelease = async (options: PackOptions): Promise<{ pin: Pin }> => {
 	if (options.unreleased === true) {

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { OPEN_REVISION } from "../packages/contract/scripts/open-revision.ts";
 import { serverLine } from "./server-line.ts";
@@ -21,6 +23,17 @@ describe("the server line, as pnpm pack:release packs it", () => {
 
 	it("names the contract's revision being built, which packing refuses while it is open", () => {
 		expect(line).toHaveProperty("openRevision", OPEN_REVISION);
+	});
+
+	it("packs packages that are not private, so a release's tarballs can be published", () => {
+		// Only an unreleased pack marks them private, in the manifests it writes for packing.
+		const root = join(import.meta.dirname, "..");
+		for (const folder of Object.values(line.folders)) {
+			const manifest = JSON.parse(readFileSync(join(root, folder, "package.json"), "utf8")) as {
+				readonly private?: unknown;
+			};
+			expect(manifest, folder).not.toHaveProperty("private");
+		}
 	});
 
 	it("supersedes protocol, core and sdk", () => {

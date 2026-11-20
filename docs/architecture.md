@@ -727,10 +727,12 @@ naming the open revision and the commit: the line's version with `r<revision>.g<
 appended to its prerelease, `0.8.0-dev.0.r4.g34fd463`, or as its prerelease when it has none,
 `0.8.0-r4.g34fd463`. The `g` keeps a short sha that is all digits valid semver. The packages'
 dependencies on one another, the server's own version, the manifest and the pin carry it, and the
-manifest records the real commit. It is written into the packages' `package.json` files only once
-the checkout and its install are checked, and they are put back however packing ends, so the
-checkout is left clean. `checkReleases` holds such a line to its pin as it holds a release: the
-prerelease is what marks it.
+manifest records the real commit. Every package is also marked `private`, so `npm publish` and
+`pnpm publish` refuse its tarball: a published version can't be taken back. Both are written into
+the packages' `package.json` files only once the checkout and its install are checked, and the files
+are put back however packing ends, so the checkout is left clean. `checkReleases` holds such a line
+to its pin as it holds a release: the prerelease is what marks it. A release's packages are never
+private.
 
 `checkReleases(root, lines)` returns the list of violations, empty when the install is every line
 it is given, where `root` is the install's root. Each line is `{ release, pin }`. `readRelease()`

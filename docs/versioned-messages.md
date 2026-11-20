@@ -63,8 +63,8 @@ it, `pnpm freeze` skips it, and its examples grow until it is released, when it 
 constant set to `undefined`. Only the latest revision may be open. `pnpm pack:release` refuses to
 pack while one is, as a published revision can't be taken back. `pnpm pack:unreleased` packs the
 server line while one is, for vendoring it during development, never for publishing: every package
-at a prerelease naming the revision and the commit, as `0.8.0-dev.0.r4.g34fd463`. It refuses when
-none is open.
+at a prerelease naming the revision and the commit, as `0.8.0-dev.0.r4.g34fd463`, and marked
+`private`, so publishing refuses it. It refuses when none is open.
 
 ## Two markers
 
