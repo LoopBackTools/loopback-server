@@ -372,6 +372,37 @@ describe("a safe error's message", () => {
 		expect(exceptionOf(new CoreFailure())["exception.message"]).toBe("A core call failed.");
 	});
 
+	it("isn't a static getter's, declared on the class or defined on it later", () => {
+		class Refused extends Error {
+			static get [SafeMessage]() {
+				return `The port refused: ${SECRET}`;
+			}
+		}
+		class Redefined extends Error {
+			static readonly [SafeMessage] = "The store is gone.";
+		}
+		Object.defineProperty(Redefined, SafeMessage, { get: () => `The store is gone: ${SECRET}` });
+		// Either getter is what anyone reading the class's text gets.
+		expect([Refused[SafeMessage], Redefined[SafeMessage]]).toEqual([
+			`The port refused: ${SECRET}`,
+			`The store is gone: ${SECRET}`,
+		]);
+
+		const exceptions = [exceptionOf(new Refused()), exceptionOf(new Redefined())];
+
+		expect(exceptions.map((exception) => exception["exception.type"])).toEqual([
+			"Refused",
+			"Redefined",
+		]);
+		expect(
+			exceptions.map((exception) => exception["exception.stacktrace"]?.split("\n")[0]),
+		).toEqual(["Refused", "Redefined"]);
+		for (const exception of exceptions) {
+			expect(exception).not.toHaveProperty(["exception.message"]);
+			expect(JSON.stringify(exception)).not.toContain(SECRET);
+		}
+	});
+
 	it("is a subclass's that declares its own", () => {
 		class StoreGone extends CoreFailure {
 			static override readonly [SafeMessage] = "The store is gone.";
