@@ -16,9 +16,9 @@ import { registerTools, type ToolCall } from "../generated/mcp.gen.ts";
 import { type ToolDeps, TasksExtension } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
 import type { Access, Refusal } from "../ports.ts";
-import { incident, notConfigured, retryLater } from "../run.ts";
+import { incident, logUnhandled, notConfigured, retryLater } from "../run.ts";
 import { type Departure, waitOn } from "../wait.ts";
-import { VERSION } from "../generated/version.gen.ts";
+import { VERSION } from "../../log/generated/version.gen.ts";
 import { callName, servingSessions, sessionOf } from "./cancel.ts";
 import { TASK_POLICY, taskStoreFor } from "./tasks.ts";
 
@@ -193,13 +193,14 @@ const progressTo =
 /**
  * A call that failed tells the agent what to do when a setting is the cause, or when the workspace's
  * core is being made or updated and calling again is safe; otherwise only the incident to quote,
- * logged under the request's id: never Loopback's internals.
+ * logged under the request's id (`logUnhandled`): never Loopback's internals.
  */
 const failedFor =
 	(requestId: string) =>
 	(error: unknown): never => {
+		logUnhandled(error, requestId);
 		const told = notConfigured(error) ?? retryLater(error);
-		throw new Error(told === undefined ? incident(error, requestId) : told.message);
+		throw new Error(told === undefined ? incident(requestId) : told.message);
 	};
 
 /**
@@ -210,7 +211,7 @@ const failedFor =
  */
 const sdkEnded = (context: ServerContext): Departure => ({
 	signal: context.mcpReq.signal,
-	means: "the MCP SDK ended its call, as it does once the response stream is cancelled",
+	means: "sdk",
 });
 
 /**

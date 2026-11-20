@@ -1,35 +1,45 @@
-import { Cause, Effect, Exit, Logger, ManagedRuntime } from "effect";
+import { Cause, Effect, Exit, ManagedRuntime } from "effect";
+import { EVENTS } from "../log/events.ts";
+import { log, loggerLayer, SafeMessage } from "../log/index.ts";
+import { EDGE } from "../log/server.ts";
 import { NoCore, NotConfigured, problem, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
 
 export type EdgeRuntime = ManagedRuntime.ManagedRuntime<never, never>;
 
 /**
- * The runtime every request runs on. It holds the logger and nothing else: logs are JSON, which
- * Workers Logs indexes. A gate is a port, so a deployment's is not a layer in it. It is built on
- * first use.
+ * The runtime every request runs on. It holds the logger and nothing else: the edge's lines, one
+ * object through the console method of each one's severity, which Workers Logs stores. A gate is a
+ * port, so a deployment's is not a layer in it. It is built on first use.
  */
-export const edgeRuntime: EdgeRuntime = ManagedRuntime.make(Logger.layer([Logger.consoleJson]));
+export const edgeRuntime: EdgeRuntime = ManagedRuntime.make(loggerLayer(EDGE));
+
+/** The edge's writer for code that isn't Effect. */
+const write = log(EDGE);
 
 /**
  * A request that died rather than failing with a declared error: the deployment is not configured,
- * the request was abandoned, or something is broken. Thrown past the handler to `answerUnhandled`.
+ * the request was abandoned, or something is broken. Thrown past the handler to `answerUnhandled`,
+ * holding what died, but saying nothing of it: its message is fixed.
  */
 export class Unhandled extends Error {
+	static readonly [SafeMessage] = "A request died.";
 	override readonly name = "Unhandled";
+	/** What died: the Cause the effect ended with. */
+	readonly died: Cause.Cause<unknown>;
 	readonly defect: unknown;
 	readonly interrupted: boolean;
 	constructor(cause: Cause.Cause<unknown>) {
-		const defect = Cause.squash(cause);
-		super(defect instanceof Error ? defect.message : String(defect));
-		this.defect = defect;
+		super(Unhandled[SafeMessage]);
+		this.died = cause;
+		this.defect = Cause.squash(cause);
 		this.interrupted = Cause.hasInterrupts(cause);
 	}
 }
 
 /**
  * Runs an effect on the runtime. Its error channel is `never`: every declared error has already
- * become an answer. What remains dies: it is logged under the request's id, and thrown as
- * `Unhandled`. A request its client abandoned is only interrupted, and not logged.
+ * become an answer. What remains dies, and is thrown as `Unhandled`, to be logged where it is
+ * answered (`logUnhandled`), once. A line the effect writes names the request's id.
  */
 export const run = async <A>(
 	runtime: EdgeRuntime,
@@ -38,12 +48,7 @@ export const run = async <A>(
 	effect: Effect.Effect<A, never>,
 ): Promise<A> => {
 	const exit = await runtime.runPromiseExit(
-		effect.pipe(
-			Effect.tapCause((cause) =>
-				Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError("Request died", cause),
-			),
-			Effect.annotateLogs({ requestId }),
-		),
+		effect.pipe(Effect.annotateLogs({ "loopback.request.id": requestId })),
 		{ signal },
 	);
 	if (Exit.isSuccess(exit)) return exit.value;
@@ -76,29 +81,52 @@ export const noCore = (error: unknown): NoCore | undefined => {
 };
 
 /**
- * What the caller of a request that died is told: only its id. `run` has logged it already;
- * anything else that reached here died outside it, a call to the core among them, and is logged now.
+ * Whether a failure came back over RPC, from the core: the Workers runtime marks every error that
+ * crosses a binding `remote`. The core logged it where it happened, so the edge doesn't again.
  */
-export const incident = (error: unknown, requestId: string): string => {
-	if (!(error instanceof Unhandled)) {
-		console.error(
-			JSON.stringify({
-				level: "ERROR",
-				message: "Request died",
-				requestId,
-				cause:
-					error instanceof Error ? { message: error.message, stack: error.stack } : String(error),
-			}),
-		);
-	}
-	return `Something went wrong in Loopback. Incident ${requestId}.`;
-};
+export const isRemote = (failure: unknown): boolean =>
+	typeof failure === "object" &&
+	failure !== null &&
+	(failure as { readonly remote?: unknown }).remote === true;
 
 /**
- * What an unhandled request answers: a 503 asking for a retry while a core is being made or updated,
- * a 500 naming a missing setting, or a 500 with an incident id.
+ * Logs a request that died, once, where it is answered, at its real level, under the request's id,
+ * which the caller is told as the incident:
+ * - one its client abandoned, only interrupted, not at all;
+ * - a workspace's core being made or updated (`RetryLater`) as a warning: expected, and it passes;
+ * - a deployment that isn't configured as an error, which a person must fix;
+ * - a failure the core sent back over RPC not at all: the core logged it where it happened;
+ * - anything else as an error, with what failed: its type and frames, never its message.
+ */
+export const logUnhandled = (error: unknown, requestId: string): void => {
+	const failure = error instanceof Unhandled ? error.died : error;
+	if (error instanceof Unhandled && Cause.hasInterruptsOnly(error.died)) return;
+	const ids = { "loopback.request.id": requestId };
+	if (retryLater(error) !== undefined) {
+		write.warn(
+			EVENTS.retryLater,
+			"A request was asked to retry while its workspace's core is made or updated",
+			ids,
+			failure,
+		);
+	} else if (notConfigured(error) !== undefined) {
+		write.error(EVENTS.notConfigured, "The deployment isn't configured", ids, failure);
+	} else if (!isRemote(defectOf(error))) {
+		write.error(EVENTS.requestDied, "A request died", ids, failure);
+	}
+};
+
+/** What the caller of a request that died is told: only its id. */
+export const incident = (requestId: string): string =>
+	`Something went wrong in Loopback. Incident ${requestId}.`;
+
+/**
+ * What an unhandled request answers, once it is logged (`logUnhandled`): a 503 asking for a retry
+ * while a core is being made or updated, a 500 naming a missing setting, or a 500 with an incident
+ * id.
  */
 export const answerUnhandled = (error: unknown, requestId: string): Response => {
+	logUnhandled(error, requestId);
 	const later = retryLater(error);
 	if (later !== undefined) {
 		return Response.json(problem("core.retry_later", later.message), {
@@ -110,5 +138,5 @@ export const answerUnhandled = (error: unknown, requestId: string): Response => 
 	if (missing !== undefined) {
 		return Response.json(problem("server.not_configured", missing.message), { status: 500 });
 	}
-	return Response.json(problem("server.defect", incident(error, requestId)), { status: 500 });
+	return Response.json(problem("server.defect", incident(requestId)), { status: 500 });
 };

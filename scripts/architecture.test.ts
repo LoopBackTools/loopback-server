@@ -7,16 +7,17 @@ import { describe, expect, it } from "vitest";
 /**
  * Every dependency in the workspace points inward, towards the contract:
  *
- *     server/core     →  contract
+ *     server/core     →  contract, server/log
  *     server/rpc.ts   →  contract
- *     server/edge     →  contract, server/rpc.ts
+ *     server/edge     →  contract, server/rpc.ts, server/log
  *     server/log      →  nothing of the workspace
  *     server/release  →  Node's own modules, and semver once it has verified it
  *     client          →  contract
  *
  * The core and the edge in front of it are the build every deployment shares, and a deployment
  * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
- * an edge Worker reaches a core Worker, and the core knows nothing of the edge or a release.
+ * an edge Worker reaches a core Worker, and the core knows nothing of the edge or a release. Both
+ * write their lines through `log/`.
  * `release/` checks a deployment's install, so it depends on as little of that install as it can:
  * Node, and semver to read the ranges one release line declares for another. `log/` is the line the
  * core, the edge and every deployment write, so it depends on none of them.
@@ -60,8 +61,9 @@ const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
  * no part added later, is open to it. A part that needs one more adds that entry here.
  */
 const ALLOWED_REACH: Readonly<Record<string, readonly string[]>> = {
-	// Not the package's manifest: the version is generated into the edge, so no package.json ships.
-	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`],
+	// Not the package's manifest: the version is generated into `log/`, so no package.json ships. The
+	// line's helper, which the edge writes through, and which names that version.
+	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`, `${SERVER_SRC}/log`],
 	[`${SERVER_SRC}/log`]: [],
 	[`${SERVER_SRC}/release`]: [],
 };

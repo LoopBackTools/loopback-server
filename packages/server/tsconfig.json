@@ -10,7 +10,13 @@
 	},
 	"include": ["src", "test/core", "test/core/.cloudflare/types", "test/log"],
 	// The architecture rules and the release check run on Node, and the edge's tests in a Worker of
-	// their own: each is checked with its own types by its own tsconfig, and the release check is
-	// built by tsconfig.release.json.
-	"exclude": ["test/arch", "test/edge", "test/release", "src/release"]
+	// their own, with the log's boundaries' tests, which run in it too: each is checked with its own
+	// types by its own tsconfig, and the release check is built by tsconfig.release.json.
+	"exclude": [
+		"test/arch",
+		"test/edge",
+		"test/log/boundaries.test.ts",
+		"test/release",
+		"src/release"
+	]
 }

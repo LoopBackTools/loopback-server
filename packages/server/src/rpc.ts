@@ -68,7 +68,8 @@ export interface Wait {
 	 * compatibility flag, or a compatibility date of 2026-11-17 or later, so an edge's Worker needs one
 	 * of them. A client that cancels the call without leaving, as a 2025-era MCP client does, aborts
 	 * neither, and `progress` goes on answering: it is heard by name instead (`call`). The core notes
-	 * each caller that left in one INFO line, with the ask, the lap and what the callback said.
+	 * each caller that left in one line, a fact, with the ask, the lap, and what said the caller had
+	 * gone: an edge's rejection says it in one of `DEPARTURES`' texts, which the core names by key.
 	 */
 	readonly progress: (step: number) => Promise<void>;
 	/**
@@ -109,6 +110,22 @@ export interface Wait {
 	 */
 	readonly call?: string;
 }
+
+/**
+ * What an edge heard that told it a wait's caller had gone, as its callbacks' rejection says it: the
+ * rejection's message is one of these texts, fixed English. The core notes a departure by the key
+ * whose text the message is, and never writes the message, which as anything else could hold
+ * anything.
+ */
+export const DEPARTURES = {
+	/** The request's signal aborted, as the runtime aborts it when the client disconnects. */
+	signal: "The caller has gone: its request's signal aborted.",
+	/** On MCP, the SDK ended the call, as it does once the response stream is cancelled. */
+	sdk: "The caller has gone: the MCP SDK ended its call.",
+} as const;
+
+/** What told an edge its caller had gone. */
+export type Departed = keyof typeof DEPARTURES;
 
 import type { OpenMode } from "./core/domain/ask.ts";
 import type { PollIntervals } from "./core/domain/polling.ts";

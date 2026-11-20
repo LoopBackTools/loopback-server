@@ -1,0 +1,60 @@
+/**
+ * The name of every event the server's core and edge log: the `event` of a line, stable and dotted,
+ * which queries, Monitors and a deployment's own tooling filter on. Each names one thing that
+ * happened, written once, where it's handled, at its own severity, and its line's message is fixed
+ * English for it.
+ */
+export const EVENTS = {
+	// The core, as every deployment runs it.
+	/** A call to the core died, rather than failing with a declared error: an error. */
+	callDied: "core.call_died",
+	/** The caller of a wait on an ask left it, so a reply that lands waits for its retry: a fact. */
+	callerLeft: "core.caller_left",
+	/** A caller's callback naming the ask it opened took too long, so the call goes on without it. */
+	openedCallbackSlow: "core.opened_callback_slow",
+	/** A caller's callback naming the ask it opened failed, and the call carries on. */
+	openedCallbackFailed: "core.opened_callback_failed",
+	/** An inbox socket refused a frame, as one too large, so it's closed for its inbox to reconnect. */
+	frameRefused: "core.frame_refused",
+	/** A store couldn't open a socket it was asked for, and answered with a 500. */
+	socketFailed: "core.socket_failed",
+	/** A store's alarm failed, and the runtime tries it again. */
+	alarmFailed: "core.alarm_failed",
+	/** One of a store's alarm jobs died, and is due again a while later. */
+	alarmJobDied: "core.alarm_job_died",
+	/** The deployment's ask-events port didn't take a batch of changes, which is handed over again. */
+	askEventsRefused: "core.ask_events_refused",
+	/** An ask couldn't be read for now to relay it to the people it's shared with: the relay waits. */
+	relayAskUnavailable: "core.relay_ask_unavailable",
+	/** The workspace's store didn't answer the relay: it waits. */
+	relayUnanswered: "core.relay_unanswered",
+	/** The workspace's store didn't take the relay's batch: it waits. */
+	relayNotTaken: "core.relay_not_taken",
+	/** An ask can't be read by this code, so it's dropped from the relay. */
+	relayAskUnreadable: "core.relay_ask_unreadable",
+	/** The workspace's store refused an ask sent on its own, so it's dropped from the relay. */
+	relayAskRefused: "core.relay_ask_refused",
+	/** The principals an ask was dropped from can't be read, so its relay drops none. */
+	relayPrincipalsUnreadable: "core.relay_principals_unreadable",
+	/** An ask a store holds can't be read by this code, so a read leaves it out. */
+	askUnreadable: "core.ask_unreadable",
+	/** An ask's thread can't be read by this code, so a read leaves the ask out. */
+	threadUnreadable: "core.thread_unreadable",
+	/** The asks a person shares couldn't be read for someone's page, so the page leaves them out. */
+	sharedAsksUnreadable: "core.shared_asks_unreadable",
+	/** That an agent started or stopped following an ask couldn't be told to its inboxes. */
+	followingUnannounced: "core.following_unannounced",
+
+	// The edge, as every deployment serves it.
+	/** A request died, rather than failing with a declared error, and was answered with an incident. */
+	requestDied: "edge.request_died",
+	/** A request found its workspace's core being made or updated, and was asked to retry: a warning. */
+	retryLater: "edge.retry_later",
+	/** The deployment is missing a setting, or has one it can't use, and answers every request so. */
+	notConfigured: "edge.not_configured",
+	/** A cancel an MCP client sent couldn't be passed on to the core, so the call goes on waiting. */
+	cancelNotPassed: "edge.cancel_not_passed",
+} as const;
+
+/** One of the server's events. */
+export type Event = (typeof EVENTS)[keyof typeof EVENTS];

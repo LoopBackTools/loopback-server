@@ -9,8 +9,8 @@
 		"allowUnreachableCode": null
 	},
 	// The edge's tests are checked against the Worker they run in, whose bindings are the edge test
-	// Worker's, not the core test Worker's.
-	"include": [".", ".cloudflare/types", "../../src"],
+	// Worker's, not the core test Worker's, and so are the log's boundaries' tests, which run in it.
+	"include": [".", ".cloudflare/types", "../../src", "../log/boundaries.test.ts"],
 	// The release check runs on Node, and is checked with Node's types by test/release.
 	"exclude": ["../../src/release"]
 }

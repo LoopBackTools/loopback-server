@@ -1,4 +1,5 @@
-import { Cause, Clock, Effect, Exit, Option } from "effect";
+import { Clock, Effect, Exit, Option } from "effect";
+import { EVENTS } from "../../log/events.ts";
 import { bytesOf, firstBatch, retryAfter } from "../domain/batches.ts";
 import { AskEvents, type ChangeDraft } from "../domain/events.ts";
 import type { AlarmJob } from "./alarm.ts";
@@ -96,7 +97,14 @@ export const outboxJob: AlarmJob<OutboxStore | Host> = {
 			const failed = (failures.get(host) ?? 0) + 1;
 			failures.set(host, failed);
 			yield* Effect.logWarning(
-				`The ask-events port didn't take a batch of ${batch.length} changes, attempt ${failed}: ${Cause.pretty(sent.cause)}`,
+				"The ask-events port didn't take a batch, so it's tried again",
+				sent.cause,
+			).pipe(
+				Effect.annotateLogs({
+					event: EVENTS.askEventsRefused,
+					"loopback.changes": batch.length,
+					"loopback.attempt": failed,
+				}),
 			);
 			return now + retryAfter(failed);
 		}

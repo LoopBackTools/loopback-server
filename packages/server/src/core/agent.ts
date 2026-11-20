@@ -12,6 +12,7 @@ import type {
 	UpdateInput,
 } from "@loopbacktools/contract";
 import { Clock, Data, Effect, Option } from "effect";
+import { EVENTS } from "../log/events.ts";
 import { MAX_ASK_BYTES, type OpenMode, sha256 } from "./domain/ask.ts";
 import { bytesOf } from "./domain/batches.ts";
 import {
@@ -25,19 +26,21 @@ import {
 import { type Hook, terminalProblem } from "./domain/hooks.ts";
 import { answerSent, hookAnswer } from "./hooks.ts";
 import { POLL_INTERVALS, type PollIntervals, pollEvery } from "./domain/polling.ts";
-import type {
-	AgentUnauthorized,
-	AskNamed,
-	AskOutcome,
-	AskRead,
-	AskSearch,
-	Caller,
-	Found,
-	IssuedUpload,
-	Replied,
-	TaskView,
-	TerminalOutcome,
-	Wait,
+import {
+	type AgentUnauthorized,
+	type AskNamed,
+	type AskOutcome,
+	type AskRead,
+	type AskSearch,
+	type Caller,
+	type Departed,
+	DEPARTURES,
+	type Found,
+	type IssuedUpload,
+	type Replied,
+	type TaskView,
+	type TerminalOutcome,
+	type Wait,
 } from "../rpc.ts";
 import type { Delivery, TaskState } from "./space/operations.ts";
 import type { PersonClient } from "./space/rpc.ts";
@@ -163,24 +166,41 @@ class CallerLeft extends Data.TaggedError("CallerLeft")<{
 	readonly handingOver: boolean;
 }> {}
 
-/** What a callback said as it rejected, for a log line: its message, at most 300 characters. */
-const saidBy = (cause: unknown): string =>
-	(cause instanceof Error ? cause.message : String(cause)).slice(0, 300);
+/** What a caller that cancelled its call on another request said, for the core's note. */
+const CANCELLED = "The caller cancelled the call on another request.";
 
 /**
- * Notes that the caller of a wait left, once, as INFO: a departure, not a fault. It names the ask,
- * the lap, whether a reply was about to be handed over, and what the caller's callback said, which
- * on Loopback's edge is what told it the client had gone. Nothing of the person or their words.
+ * What told the core its caller had gone: the call cancelled on another request, or the edge's
+ * departure that its callback's rejection names (`DEPARTURES`), or else a callback that refused for
+ * some other reason. A rejection's message is compared with the departures' fixed texts, and never
+ * written.
+ */
+const departureOf = (cause: unknown): Departed | "cancelled" | "refused" => {
+	if (cause === CANCELLED) return "cancelled";
+	const said = cause instanceof Error ? cause.message : undefined;
+	const named = (Object.keys(DEPARTURES) as Departed[]).find((key) => DEPARTURES[key] === said);
+	return named ?? "refused";
+};
+
+/**
+ * Notes that the caller of a wait left, once, as a fact: a departure, not a fault. It names the ask,
+ * the lap, whether a reply was about to be handed over, and what told the core the caller had gone,
+ * with the callback's rejection as its failure, of which a fact holds the type alone. Nothing of the
+ * person or their words, nor what the callback said.
  */
 const noteLeft = (askId: string, left: CallerLeft) =>
 	Effect.logInfo(
-		`The caller left ask ${askId} at lap ${left.lap}, ${
-			left.handingOver ? "as its reply was about to be handed over" : "while it waited"
-		}: ${saidBy(left.cause)}`,
+		"A caller left its wait",
+		...(left.cause instanceof Error ? [left.cause] : []),
+	).pipe(
+		Effect.annotateLogs({
+			event: EVENTS.callerLeft,
+			"loopback.ask.id": askId,
+			"loopback.lap": left.lap,
+			"loopback.handing_over": left.handingOver,
+			"loopback.departure": departureOf(left.cause),
+		}),
 	);
-
-/** What a caller that cancelled its call on another request said, for the core's note. */
-const CANCELLED = "The caller cancelled the call on another request.";
 
 /**
  * The key a named blocking call is kept under in its space: a hash of who called and the name the
@@ -345,6 +365,7 @@ const tellOpened = (wait: Wait, named: AskNamed, until: number): Effect.Effect<v
 		// What it comes to after the core stopped waiting is no one's to hear.
 		telling.catch(() => {});
 		const bound = Math.max(0, Math.min(wait.keepAliveMs, until - Date.now()));
+		const ids = { "loopback.ask.id": named.askId };
 		return Effect.timeoutOption(
 			Effect.tryPromise(() => telling),
 			bound,
@@ -353,13 +374,21 @@ const tellOpened = (wait: Wait, named: AskNamed, until: number): Effect.Effect<v
 				Option.isSome(told)
 					? Effect.void
 					: Effect.logWarning(
-							`The caller's opened callback on ask ${named.askId} took longer than ${bound} ms; the call waits without it.`,
+							"The caller's opened callback took too long, so the call waits without it",
+						).pipe(
+							Effect.annotateLogs({
+								event: EVENTS.openedCallbackSlow,
+								...ids,
+								"loopback.waited_ms": bound,
+							}),
 						),
 			),
+			// A warning holds the failure's type alone: never what the caller's callback said.
 			Effect.ignore({
 				log: "Warn",
-				message: `The caller's opened callback failed on ask ${named.askId}; the call carries on.`,
+				message: "The caller's opened callback failed, so the call carries on",
 			}),
+			Effect.annotateLogs({ event: EVENTS.openedCallbackFailed, ...ids }),
 		);
 	});
 };

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect } from "effect";
 import { Alarm, type AlarmJob, type AlarmStorage } from "../../src/core/space/alarm.ts";
+import { loggerLayer } from "../../src/log/index.ts";
+import { CORE } from "../../src/log/server.ts";
 
 /** An alarm's storage held in memory. */
 const memory = (): AlarmStorage & { at: number | null; sets: number } => {
@@ -67,24 +69,37 @@ describe("the alarm scheduler", () => {
 		expect(runs).toEqual(["a"]);
 	});
 
-	it("logs a job that dies and runs it again in ten seconds", async () => {
+	it("logs a job that dies, once, as an error naming it, and runs it again in ten seconds", async () => {
 		const storage = memory();
 		const failing: AlarmJob<never> = { name: "relay", run: Effect.die(new Error("boom")) };
 		const alarm = new Alarm(
 			storage,
 			() => [failing],
-			Effect.runPromiseExit,
+			// As the store runs its jobs: with the core's logger.
+			(effect) => Effect.runPromiseExit(effect.pipe(Effect.provide(loggerLayer(CORE)))),
 			() => 2_000,
 		);
-		const logs = [
-			vi.spyOn(console, "error").mockImplementation(() => undefined),
-			vi.spyOn(console, "log").mockImplementation(() => undefined),
-		];
+		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+		const plain = vi.spyOn(console, "log").mockImplementation(() => undefined);
 		try {
 			await alarm.fire();
-			expect(logs.some((log) => log.mock.calls.length > 0)).toBe(true);
+			expect(errors.mock.calls).toEqual([
+				[
+					expect.objectContaining({
+						message: "An alarm job died",
+						event: "core.alarm_job_died",
+						"service.name": "loopback-core",
+						"exception.type": "Error",
+						"loopback.job": "relay",
+					}),
+				],
+			]);
+			// What the job died of is a foreign error's message, which no line holds.
+			expect(JSON.stringify(errors.mock.calls)).not.toContain("boom");
+			expect(plain).not.toHaveBeenCalled();
 		} finally {
-			for (const log of logs) log.mockRestore();
+			errors.mockRestore();
+			plain.mockRestore();
 		}
 		expect(storage.at).toBe(12_000);
 	});

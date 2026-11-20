@@ -1,5 +1,10 @@
-import { Effect } from "effect";
-import { edgeRuntime } from "../run.ts";
+import { EVENTS } from "../../log/events.ts";
+import { log } from "../../log/index.ts";
+import { EDGE } from "../../log/server.ts";
+import { isRemote } from "../run.ts";
+
+/** The edge's writer, for what it makes of a cancel the core couldn't be told of. */
+const write = log(EDGE);
 
 /**
  * How the edge hears an MCP client of the 2025 era cancel a tool call while it stays connected.
@@ -147,10 +152,12 @@ export const servingSessions = async (
 				try {
 					await cancel(callName(session, id));
 				} catch (error) {
-					await edgeRuntime.runPromise(
-						Effect.logWarning(
-							`A cancelled MCP call wasn't passed on to the core: ${error instanceof Error ? error.message : String(error)}`,
-						).pipe(Effect.annotateLogs({ requestId })),
+					// The core logged a failure it sent back: the edge says only what it made of it.
+					write.warn(
+						EVENTS.cancelNotPassed,
+						"A cancelled MCP call couldn't be passed on to the core, so it goes on waiting",
+						{ "loopback.request.id": requestId },
+						isRemote(error) ? undefined : error,
 					);
 				}
 			}),

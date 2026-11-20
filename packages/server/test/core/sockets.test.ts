@@ -251,7 +251,23 @@ describe("an inbox's socket", () => {
 		try {
 			await ask(ada);
 			expect(await adas.closedSoon()).toBe(1009);
-			expect(logged.mock.calls.flat().join("\n")).toContain("The message is too large.");
+			// Logged once, as an error, with the refusal's type and frames: never its message, which
+			// a foreign error could fill with anything.
+			const refused = logged.mock.calls.filter(
+				([line]) => (line as { event?: unknown } | undefined)?.event === "core.frame_refused",
+			);
+			expect(refused).toEqual([
+				[
+					expect.objectContaining({
+						message: "An inbox socket refused a frame, so it's closed",
+						"service.name": "loopback-core",
+						"exception.type": "TypeError",
+						"exception.stacktrace": expect.stringMatching(/^TypeError\n {4}at /),
+						"loopback.frame.chars": expect.any(Number),
+					}),
+				],
+			]);
+			expect(JSON.stringify(refused)).not.toContain("The message is too large.");
 		} finally {
 			logged.mockRestore();
 		}

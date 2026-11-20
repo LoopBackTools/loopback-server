@@ -1,0 +1,399 @@
+// Where the core and the edge write their lines, and what leaves them when something fails, in the
+// edge's test Worker: a real store, the core it is in, and the edge reaching that core through a
+// service binding, as a deployment composes them.
+import type { Reply } from "@loopbacktools/contract";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
+import { Effect } from "effect";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { personName, STORE_HEADER } from "../../src/core/space/rpc.ts";
+import { RetryLater } from "../../src/edge/index.ts";
+import { servingSessions } from "../../src/edge/mcp/cancel.ts";
+import type { Caller } from "../../src/rpc.ts";
+import { api, core, deploy, json, opened, OWNER, question, reply } from "../edge/helpers.ts";
+import { GARBLED, type Person } from "../edge/worker.ts";
+
+const METHODS = ["error", "warn", "info", "debug", "log", "trace"] as const;
+type Method = (typeof METHODS)[number];
+
+let spies: Record<Method, MockInstance>;
+
+/** Records `console[method]`'s calls, and writes nothing. */
+const spy = (method: Method): MockInstance =>
+	vi.spyOn(console, method).mockImplementation(() => {});
+
+beforeEach(() => {
+	spies = {
+		error: spy("error"),
+		warn: spy("warn"),
+		info: spy("info"),
+		debug: spy("debug"),
+		log: spy("log"),
+		trace: spy("trace"),
+	};
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+/** A line as the console was handed it: the method, and its one argument. */
+interface Written {
+	readonly method: Method;
+	readonly line: Record<string, unknown>;
+	readonly args: readonly unknown[];
+}
+
+/** Every console call, as the method called and what it was handed, by method. */
+const written = (): Written[] =>
+	METHODS.flatMap((method) =>
+		spies[method].mock.calls.map((args) => ({
+			method,
+			args,
+			line:
+				typeof args[0] === "object" && args[0] !== null ? (args[0] as Record<string, unknown>) : {},
+		})),
+	);
+
+/** The lines naming `event`. */
+const named = (event: string) => written().filter(({ line }) => line["event"] === event);
+
+/** Everything the console was handed, as text, an error's message and stack included. */
+const allText = () =>
+	JSON.stringify(
+		written().map(({ args }) => args),
+		(_key, value: unknown) =>
+			value instanceof Error
+				? { name: value.name, message: value.message, stack: value.stack }
+				: value,
+	);
+
+/** Something only this test wrote, short enough that `JSON.parse` quotes all of it in its error. */
+const secret = () => `tulip-${Math.floor(Math.random() * 10_000)}`;
+
+/** An answer in the person's own words, which its store fails on as it reads them (`GARBLED`). */
+const garbled = (words: string): Reply => ({
+	outcome: "answered",
+	version: 1,
+	answers: [{ question: "1", selected: [], text: `${GARBLED}${words}` }],
+});
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Waits until `ready` holds, checking every 50 ms, for up to four seconds: inside a test's five. */
+const until = async (ready: () => boolean, what: string) => {
+	for (let tried = 0; tried < 80; tried++) {
+		if (ready()) return;
+		await pause(50);
+	}
+	throw new Error(`Never ${what}.`);
+};
+
+describe("a failure at a boundary", () => {
+	it("logs a core defect once, in the core, and the edge answers 500 without logging it again", async () => {
+		const askId = await question(`Garbled once? ${crypto.randomUUID()}`);
+
+		const response = await reply(askId, garbled(secret()));
+
+		expect(response.status).toBe(500);
+		expect(await response.json()).toEqual({
+			code: "server.defect",
+			message: expect.stringMatching(/^Something went wrong in Loopback\. Incident \S+\.$/),
+		});
+		// One line, the core's, where the call died: the edge, told of it over RPC, writes none.
+		expect(written().filter(({ method }) => method === "error")).toEqual([
+			{
+				method: "error",
+				args: [expect.anything()],
+				line: expect.objectContaining({
+					event: "core.call_died",
+					message: "A call to the core died",
+					"service.name": "loopback-core",
+					"exception.type": "SyntaxError",
+					"exception.stacktrace": expect.stringMatching(/^SyntaxError\n {4}at /),
+				}),
+			},
+		]);
+		expect(named("edge.request_died")).toEqual([]);
+	});
+
+	it("never lets user text in a foreign error reach a stored line, an error that leaves the core, or the 500 body", async () => {
+		const words = secret();
+		// What the store's reading of the words throws quotes them.
+		expect(() => JSON.parse(`${GARBLED}${words}`)).toThrow(words);
+		const askId = await question(`Garbled with words? ${crypto.randomUUID()}`);
+
+		// Through the edge, as the inbox replies.
+		const response = await reply(askId, garbled(words));
+		const body = await response.text();
+		// And straight over the binding the edge reaches the core by: what the core throws.
+		const thrown: unknown = await core()
+			.Asks_reply(OWNER, { id: askId, owner: "owner", reply: garbled(words) })
+			.then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+
+		expect(response.status).toBe(500);
+		expect(body).not.toContain(words);
+		expect(thrown).toBeInstanceOf(Error);
+		// Marked as having crossed RPC, which is how the edge knows the core logged it.
+		expect(thrown).toMatchObject({ remote: true });
+		const { name, message, stack } = thrown as Error;
+		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
+		expect(named("core.call_died")).toHaveLength(2);
+		expect(allText()).not.toContain(words);
+	});
+
+	it("logs RetryLater as a warning, not an error", async () => {
+		// A core being made or updated, from the cores port, and from the people port inside an effect.
+		const later = () => new RetryLater("This workspace's core is being updated. Try again.");
+		const cores = deploy({
+			cores: () => ({
+				of: () => {
+					throw later();
+				},
+			}),
+		});
+		const people = deploy({ people: () => ({ list: () => Effect.die(later()) }) });
+
+		const answers = [await api("/asks", { edge: cores }), await api("/people", { edge: people })];
+
+		expect(answers.map((answer) => answer.status)).toEqual([503, 503]);
+		expect(written().filter(({ method }) => method === "error")).toEqual([]);
+		expect(
+			named("edge.retry_later").map(({ method, line }) => [
+				method,
+				line["exception.type"],
+				line["service.name"],
+				typeof line["loopback.request.id"],
+			]),
+		).toEqual([
+			["warn", "RetryLater", "loopback-edge", "string"],
+			["warn", "RetryLater", "loopback-edge", "string"],
+		]);
+		expect(allText()).not.toContain("exception.stacktrace");
+	});
+
+	it("logs a cancel the core couldn't be told of as a warning, with what failed only when the edge was first to see it", async () => {
+		const words = secret();
+		/** A 2025-era client's cancel of its call 3, in its session. */
+		const cancelling = () =>
+			new Request("https://loopback.test/mcp", {
+				method: "POST",
+				headers: { "Content-Type": "application/json", "Mcp-Session-Id": "session-1" },
+				body: JSON.stringify({
+					jsonrpc: "2.0",
+					method: "notifications/cancelled",
+					params: { requestId: 3 },
+				}),
+			});
+		const serve = async () => new Response(null, { status: 202 });
+		// The core's own failure, sent back over RPC, which it logged; and the edge's own.
+		const fromTheCore = Object.assign(new Error(words), { remote: true });
+		const atTheEdge = new TypeError(words);
+
+		for (const [requestId, failure] of [
+			["request-1", fromTheCore],
+			["request-2", atTheEdge],
+		] as const) {
+			const answered = await servingSessions(
+				cancelling(),
+				{
+					session: "session-1",
+					requestId,
+					cancel: async () => {
+						throw failure;
+					},
+				},
+				serve,
+			);
+			expect(answered.status).toBe(202);
+		}
+
+		expect(named("edge.cancel_not_passed").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"warn",
+				{
+					message: "A cancelled MCP call couldn't be passed on to the core, so it goes on waiting",
+					event: "edge.cancel_not_passed",
+					"service.name": "loopback-edge",
+					"service.version": expect.any(String),
+					"loopback.request.id": "request-1",
+				},
+			],
+			[
+				"warn",
+				{
+					message: "A cancelled MCP call couldn't be passed on to the core, so it goes on waiting",
+					event: "edge.cancel_not_passed",
+					"exception.type": "TypeError",
+					"service.name": "loopback-edge",
+					"service.version": expect.any(String),
+					"loopback.request.id": "request-2",
+				},
+			],
+		]);
+		expect(allText()).not.toContain(words);
+	});
+
+	it("answers a socket a store couldn't open with a 500 that says nothing of why, logged once", async () => {
+		const words = secret();
+		const store = exports.Person.get(exports.Person.idFromName(personName("default", "owner")));
+		// A wait whose store header the store reads with `JSON.parse`, which quotes it as it fails.
+		expect(() => JSON.parse(`${GARBLED}${words}`)).toThrow(words);
+
+		const response = await store.fetch(
+			new Request("http://space/wait/ask/1", {
+				headers: { Upgrade: "websocket", [STORE_HEADER]: `${GARBLED}${words}` },
+			}),
+		);
+
+		expect(response.status).toBe(500);
+		const body = await response.text();
+		expect(JSON.parse(body)).toEqual({
+			code: "server.defect",
+			message: "The store couldn't open the socket.",
+		});
+		expect(named("core.socket_failed").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"error",
+				expect.objectContaining({
+					message: "A store couldn't open a socket",
+					"service.name": "loopback-core",
+					"exception.type": "SyntaxError",
+				}),
+			],
+		]);
+		expect(`${body}${allText()}`).not.toContain(words);
+	});
+
+	it("logs a store's alarm that failed once, and hands the runtime only fixed text", async () => {
+		const words = secret();
+		const person = `unready-${crypto.randomUUID()}`;
+		const caller: Caller = {
+			space: "default",
+			actor: { id: person, name: person },
+			role: "member",
+		};
+		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
+		const steer = (accepting: boolean, unready: string | undefined) =>
+			runInDurableObject(store, (instance: Person) => {
+				instance.recording.accepting = accepting;
+				instance.recording.unready = unready;
+			});
+		let thrown: unknown;
+		await steer(false, undefined);
+		try {
+			// An ask opened leaves its store's outbox a change, which the refusing port leaves there:
+			// its alarm runs once, and is set again for the change's next try.
+			await core().askQuestion(caller, {
+				questions: [{ question: "Ready?", options: [{ label: "Yes" }, { label: "No" }] }],
+				project: "log-test",
+			});
+			await runDurableObjectAlarm(store);
+			await until(() => named("core.ask_events_refused").length > 0, "tried the port");
+			// The next time it runs, the store fails as it gets ready.
+			await steer(false, words);
+			thrown = await runDurableObjectAlarm(store).then(
+				() => undefined,
+				(error: unknown) => error,
+			);
+		} finally {
+			await steer(true, undefined);
+		}
+
+		expect(named("core.alarm_failed").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"error",
+				expect.objectContaining({
+					message: "A store's alarm failed, and is tried again",
+					"service.name": "loopback-core",
+					"exception.type": "Error",
+					"exception.stacktrace": expect.stringMatching(/^Error\n {4}at /),
+				}),
+			],
+		]);
+		expect(thrown).toMatchObject({
+			name: "AlarmFailed",
+			message: "A store's alarm failed. The store logged why.",
+		});
+		expect(allText()).not.toContain(words);
+	});
+
+	it("logs from an alarm with service.name and no request", async () => {
+		const person = `alarmed-${crypto.randomUUID()}`;
+		const caller: Caller = {
+			space: "default",
+			actor: { id: person, name: person },
+			role: "member",
+		};
+		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
+		const accepting = (now: boolean) =>
+			runInDurableObject(store, (instance: Person) => {
+				instance.recording.accepting = now;
+			});
+		await accepting(false);
+		try {
+			// An ask opened in the person's store leaves a change in its outbox, which only its alarm
+			// hands to the ask-events port, here refusing it.
+			const opening = await core().askQuestion(caller, {
+				questions: [{ question: "Which colour?", options: [{ label: "Red" }, { label: "Blue" }] }],
+				project: "log-test",
+			});
+			expect(opening.outcome).toBe("started");
+			await runDurableObjectAlarm(store);
+			await until(() => named("core.ask_events_refused").length > 0, "logged the refused batch");
+		} finally {
+			await accepting(true);
+		}
+
+		const [refused] = named("core.ask_events_refused");
+		expect(refused?.method).toBe("warn");
+		expect(refused?.line).toMatchObject({
+			message: "The ask-events port didn't take a batch, so it's tried again",
+			"service.name": "loopback-core",
+			"exception.type": "AskEventsUnavailable",
+			"loopback.changes": 1,
+			"loopback.attempt": 1,
+		});
+		expect(refused?.line).not.toHaveProperty(["loopback.request.id"]);
+	});
+
+	it("writes no line through console.log anywhere in the server", async () => {
+		// A whole ask: the agent asks over HTTP and waits, the person replies, and the agent hears it.
+		const text = `All the way round? ${crypto.randomUUID()}`;
+		const asking = api("/agent/questions", {
+			...json({ questions: [{ question: text }], project: "log-test" }, "PUT"),
+		});
+		const ask = await opened(
+			(each) => each.kind === "question" && each.prompt.questions[0]?.question === text,
+		);
+		const replied = await reply(ask.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: [], text: "All the way." }],
+		});
+		const asked = await asking;
+		// And a call that dies in the core, and one the edge asks to retry.
+		const died = await reply(await question(`And dies? ${crypto.randomUUID()}`), garbled(secret()));
+		const retried = await api("/people", {
+			edge: deploy({
+				people: () => ({ list: () => Effect.die(new RetryLater("A core is being made.")) }),
+			}),
+		});
+
+		expect([replied.status, asked.status, died.status, retried.status]).toEqual([
+			200, 200, 500, 503,
+		]);
+		expect(named("core.call_died")).toHaveLength(1);
+		expect(named("edge.retry_later")).toHaveLength(1);
+		expect(spies.log).not.toHaveBeenCalled();
+		expect(spies.trace).not.toHaveBeenCalled();
+		for (const { args, line } of written()) {
+			expect(args).toHaveLength(1);
+			expect(line).not.toHaveProperty(["level"]);
+			expect(typeof line["service.name"]).toBe("string");
+		}
+	});
+});

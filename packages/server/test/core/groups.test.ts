@@ -173,10 +173,11 @@ describe("a workspace's groups", () => {
 		const group = await made(owner, "Backend");
 		const longest = "x".repeat(256);
 		expect((await fill(owner, group.id, ["a", longest])).members).toEqual(["a", longest]);
-		// The edge refuses these before the core hears of them; a store reads them as a fault.
+		// The edge refuses these before the core hears of them; a store reads them as a fault, which
+		// the core logs, and its caller is told only that the call died.
 		for (const members of [[""], ["x".repeat(257)]]) {
 			const setting = async () => core().Groups_setMembers(owner, { id: group.id, members });
-			await expect(setting()).rejects.toThrow(/can't read its arguments/);
+			await expect(setting()).rejects.toThrow("A call to the core died. The core logged why.");
 		}
 		expect((await core().Groups_list(owner, {})).body.groups[0]?.members).toEqual(["a", longest]);
 	});

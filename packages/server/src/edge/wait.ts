@@ -1,34 +1,24 @@
-import type { Wait } from "../rpc.ts";
+import { type Departed, DEPARTURES, type Wait } from "../rpc.ts";
 import { waitFor } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 
 /** A way the edge hears that its caller has gone: a signal, and what its aborting means. */
 export interface Departure {
 	readonly signal: AbortSignal;
-	/** What the signal's aborting means, for the core's note of the departure: nothing of the caller. */
-	readonly means: string;
+	/** What the signal's aborting means, which the core notes: one of `DEPARTURES`, nothing else. */
+	readonly means: Departed;
 }
-
-/** What an abort's reason says, when it says anything: at most 200 characters. */
-const reasonOf = (reason: unknown): string | undefined => {
-	if (typeof reason === "string") return reason.slice(0, 200);
-	if (typeof reason === "object" && reason !== null && "message" in reason) {
-		const { message } = reason;
-		if (typeof message === "string" && message !== "") return message.slice(0, 200);
-	}
-	return undefined;
-};
 
 /**
  * What a callback says once its caller has gone, to the core that called it: thrown, so the core
- * leaves the reply for the caller's retry. Its message says which departure was heard, and why when
- * the signal says, which the core notes.
+ * leaves the reply for the caller's retry. Its message is the fixed text of the departure heard
+ * (`DEPARTURES`), which the core names, and nothing else: never why the signal says it aborted, which
+ * could be anything.
  */
 export class CallerGone extends Error {
 	override readonly name = "CallerGone";
 	constructor(departure: Departure) {
-		const reason = reasonOf(departure.signal.reason);
-		super(`The caller has gone: ${departure.means}${reason === undefined ? "" : ` (${reason})`}.`);
+		super(DEPARTURES[departure.means]);
 	}
 }
 
@@ -58,10 +48,7 @@ export const waitOn = (
 	also: readonly Departure[] = [],
 	named?: string,
 ): Wait => {
-	const departures: readonly Departure[] = [
-		{ signal: call.signal, means: "its request's signal aborted" },
-		...also,
-	];
+	const departures: readonly Departure[] = [{ signal: call.signal, means: "signal" }, ...also];
 	const stillThere = () => {
 		const gone = departures.find((departure) => departure.signal.aborted);
 		if (gone !== undefined) throw new CallerGone(gone);

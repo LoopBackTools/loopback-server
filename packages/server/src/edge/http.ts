@@ -17,7 +17,7 @@ import { problem, Refused } from "./problems.ts";
 import { answerUnhandled, edgeRuntime, noCore, run } from "./run.ts";
 import { forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
 import { feedFor, revisionOf } from "./upgrades.ts";
-import { VERSION } from "./generated/version.gen.ts";
+import { VERSION } from "../log/generated/version.gen.ts";
 
 declare module "./generated/runtime.gen.ts" {
 	interface AppEnv {

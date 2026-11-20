@@ -133,6 +133,26 @@ export default defineConfig({
 					],
 					environment: "node",
 					// With the architecture rules' group: both take the default number of workers.
+					sequence: { groupOrder: 4 },
+				},
+			},
+			// Where the core and the edge write their lines, and what leaves them when something fails,
+			// run in the Workers runtime, against the edge's test Worker: a real store, the core it is in,
+			// and the edge reaching that core through a binding.
+			{
+				plugins: [
+					cloudflareTest({
+						experimental: { newConfig: { configPath: "./test/edge/cloudflare.config.ts" } },
+						miniflare: { durableObjects: { PERSON_STORES: "Person" } },
+					}),
+					aSlotForEveryFile,
+				],
+				test: {
+					name: "log-workers",
+					include: ["test/log/boundaries.test.ts"],
+					setupFiles: ["./test/edge/setup.ts"],
+					// A slot for every file, in a group of its own, as the other Workers projects have.
+					maxWorkers: 4,
 					sequence: { groupOrder: 3 },
 				},
 			},
@@ -141,9 +161,11 @@ export default defineConfig({
 				test: {
 					name: "log",
 					include: ["test/log/**/*.test.ts"],
+					// The boundaries' tests run in a Workers project of theirs.
+					exclude: ["test/log/boundaries.test.ts"],
 					environment: "node",
 					// With the edge's Node tests: both take the default number of workers.
-					sequence: { groupOrder: 3 },
+					sequence: { groupOrder: 4 },
 				},
 			},
 			// The release check reads an install from the file system, with nothing but Node.
@@ -153,7 +175,7 @@ export default defineConfig({
 					include: ["test/release/**/*.test.ts"],
 					environment: "node",
 					// With the edge's Node tests: both take the default number of workers.
-					sequence: { groupOrder: 3 },
+					sequence: { groupOrder: 4 },
 				},
 			},
 			// The architecture rules read the source with the TypeScript compiler and the file system,
@@ -168,7 +190,7 @@ export default defineConfig({
 					testTimeout: 30_000,
 					// After the Workers projects' groups, since it takes the default number of workers and
 					// they do not.
-					sequence: { groupOrder: 3 },
+					sequence: { groupOrder: 4 },
 				},
 			},
 		],

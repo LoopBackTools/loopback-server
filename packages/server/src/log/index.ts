@@ -9,6 +9,7 @@
  *   Effect.
  * - `lineOf` and `exceptionOf` build a line, and a failure's fields, without writing them.
  * - `SafeMessage` is how an error class declares its message, fixed text a line may keep.
+ * - `EVENTS` names every event the server's core and edge log.
  */
 export {
 	type Exception,
@@ -21,5 +22,6 @@ export {
 	type Service,
 	type Severity,
 } from "./line.ts";
+export { EVENTS, type Event } from "./events.ts";
 export { log, loggerLayer, type Write } from "./logger.ts";
 export { SafeMessage, type SafeMessageClass, safeMessage } from "./safe.ts";

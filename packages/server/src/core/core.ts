@@ -13,7 +13,10 @@ import type {
 } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { exports, WorkerEntrypoint } from "cloudflare:workers";
-import { Cause, Effect, Exit, Layer, Logger, ManagedRuntime } from "effect";
+import { Cause, Effect, Exit, Layer, ManagedRuntime } from "effect";
+import { EVENTS } from "../log/events.ts";
+import { loggerLayer, SafeMessage } from "../log/index.ts";
+import { CORE } from "../log/server.ts";
 import * as agent from "./agent.ts";
 import type { CoreBindings } from "./env.ts";
 import { Files } from "./files.ts";
@@ -41,8 +44,8 @@ const namespaces: StoreNamespaces = {
 /**
  * One runtime per environment, built only from binding-backed layers, so nothing one call leaves
  * pending is waited on by another. Every store is called as this code, revision and build, so a
- * store on older code restarts onto it, and made at the deployment's location. Logs are JSON, which
- * Workers Logs indexes.
+ * store on older code restarts onto it, and made at the deployment's location. Its lines are the
+ * core's, through the line's helper, which Workers Logs stores.
  */
 const runtimes = new WeakMap<object, CoreRuntime>();
 const runtimeOf = (env: CoreBindings): CoreRuntime => {
@@ -52,7 +55,7 @@ const runtimeOf = (env: CoreBindings): CoreRuntime => {
 			Layer.mergeAll(
 				Spaces.layer(namespaces, { revision: REVISION, build: buildOf(env) }, locationOf(env)),
 				Files.layer(env.FILES),
-				Logger.layer([Logger.consoleJson]),
+				loggerLayer(CORE),
 			),
 		);
 		runtimes.set(env, runtime);
@@ -61,8 +64,23 @@ const runtimeOf = (env: CoreBindings): CoreRuntime => {
 };
 
 /**
+ * What a call that died fails with across RPC: fixed text, whatever died, so nothing a store's error
+ * quoted (a reply's words in a `SyntaxError`, a row in a D1 error) leaves the core, in the error its
+ * caller gets or in what the runtime records of the call. The core logged what died, once, where it
+ * happened, and its caller, which gets this marked `remote`, logs it no more.
+ */
+export class CallDied extends Error {
+	static readonly [SafeMessage] = "A call to the core died. The core logged why.";
+	override readonly name = "CallDied";
+	constructor() {
+		super(CallDied[SafeMessage]);
+	}
+}
+
+/**
  * Runs a call. Its error channel is `never`: every declared error is already an answer. What remains
- * died, is logged here, where it happened, and fails the call.
+ * died, is logged here, where it happened, with its type and frames and never its message, and fails
+ * the call with `CallDied`. A call only interrupted is not logged.
  */
 const run = async <A>(
 	env: CoreBindings,
@@ -71,12 +89,16 @@ const run = async <A>(
 	const exit = await runtimeOf(env).runPromiseExit(
 		effect.pipe(
 			Effect.tapCause((cause) =>
-				Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError("Call died", cause),
+				Cause.hasInterruptsOnly(cause)
+					? Effect.void
+					: Effect.logError("A call to the core died", cause).pipe(
+							Effect.annotateLogs({ event: EVENTS.callDied }),
+						),
 			),
 		),
 	);
 	if (Exit.isSuccess(exit)) return exit.value;
-	throw Cause.squash(exit.cause);
+	throw new CallDied();
 };
 
 /**

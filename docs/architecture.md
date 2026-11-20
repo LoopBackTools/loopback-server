@@ -17,13 +17,14 @@ Three packages, released together at one version. Dependencies point towards the
 `scripts/architecture.test.ts` and `packages/server/test/arch` hold the direction. The edge
 reaches the core only through `rpc.ts`, and the core knows nothing of the edge or the release check.
 
-## The four entry points of `server`
+## The five entry points of `server`
 
 | Entry point                     | Runs in        | What it is                                                                            |
 | ------------------------------- | -------------- | ------------------------------------------------------------------------------------- |
 | `@loopbacktools/server/core`    | a core Worker  | `Core` (the default export), and the `Space` and `Person` Durable Objects. No route.  |
 | `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, the core's RPC typed with the contract's messages, and `operationsOf`.     |
 | `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.       |
+| `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), and the server's `EVENTS`.    |
 | `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them. |
 
 The core holds each person's asks in a `Person` Durable Object of their own, and each workspace's
@@ -401,8 +402,11 @@ go, by either of two signals:
   response stream is cancelled. That is how a runtime stops streaming to a client that has gone,
   and it leaves the request's signal alone.
 
-The core notes each caller that left in one INFO line: the ask, the lap, whether a reply was about to
-be handed over, and what the callback said, which names the signal that fired.
+The core notes each caller that left in one line, a fact (`core.caller_left`): the ask, the lap,
+whether a reply was about to be handed over, and what told it the caller had gone
+(`loopback.departure`). `CallerGone`'s message is one of `DEPARTURES`' fixed texts in `src/rpc.ts`,
+`signal` or `sdk`, which the core names by key: it never writes the message. A call cancelled on
+another request is `cancelled`, and a callback that refused for any other reason `refused`.
 
 **A deployment needs its edge's Worker to run with the `enable_request_signal` compatibility flag, or
 a compatibility date of 2026-11-17 or later.** Before that date and without the flag, the runtime
@@ -619,6 +623,62 @@ never creates or repairs a core for `null`. An upload answers 404 `upload.not_fo
 socket is refused as a bad ticket is. On a call a gate vouched for, `NoCore` is a defect: 500 with
 an incident id. An upload answered without the core reading its body has the body cancelled, so a
 refusal doesn't hold the connection open.
+
+## Logging
+
+The core and the edge write one line, through the helper in `src/log` (`@loopbacktools/server/log`),
+which every deployment writes through too: one flat object, the only argument to `console.error`,
+`warn`, `info` or `debug`, never `console.log`, with no `level` key. Workers Logs stores the console
+method as the line's level. A line holds:
+
+- `message`, fixed English for its event, and `event`, its stable dotted name, from `EVENTS` in
+  `src/log/events.ts`, which queries and Monitors filter on;
+- `service.name`, `loopback-core` or `loopback-edge`, and `service.version`, the server's release,
+  generated into `src/log/generated/`;
+- ids under `loopback.*`, as `loopback.ask.id` and `loopback.request.id`, and nothing else;
+- what failed, as `exception.type`, and on an error line `exception.stacktrace`, its frames alone,
+  and `exception.message` only for an error class that declares its text (`SafeMessage`).
+
+The core's runtimes and the edge's provide `loggerLayer`, so an `Effect.log*` there writes the line.
+Code outside Effect, a store's entry points and its sockets, writes through `log`.
+
+**Severity decides what pages.** `error` is a failure a person must act on, which Workers Issues
+raises. `warn` is something degraded but handled, as a port backing off or a core being updated,
+and never pages: it holds a failure's type alone, never a stack. `info` is a fact, as a caller that
+left its wait.
+
+**Each failure is logged once, where it's handled.** Across RPC the callee logs, and the caller
+doesn't: the Workers runtime marks every error that crosses a binding `remote` (measured for a
+service binding, a loopback entrypoint, a Durable Object's method and `fetch`, and a callback's
+rejection back to the core), and the edge logs nothing of a failure marked so. So a core defect is
+one line, `core.call_died`, in the core, and the edge answers it 500 with an incident and no line of
+its own. The edge logs a request that died once, where it answers it (`logUnhandled`):
+
+- a workspace's core being made or updated (`RetryLater`), answered 503, as a warning,
+  `edge.retry_later`;
+- a deployment that isn't configured as an error, `edge.not_configured`;
+- anything else not from the core as an error, `edge.request_died`, under the request's id, which
+  the caller is told as the incident;
+- a request its client abandoned, only interrupted, not at all.
+
+**Nothing that leaves a boundary holds content.** A foreign error (D1, Drizzle, `JSON.parse`, a fetch)
+can quote what someone wrote in its message, and the runtime records an error that escapes a Worker
+as written. So:
+
+- the core's `run` fails a call that died with `CallDied`, whose message is fixed, whatever died;
+- a store's `fetch` that fails logs it, `core.socket_failed`, and answers a 500 that says nothing of
+  it;
+- a store's alarm that fails logs it, `core.alarm_failed`, and throws `AlarmFailed`, fixed text, for
+  the runtime to try again;
+- the errors of ours that cross a store's RPC, `SpaceUnreachable` and `ThreadUnreadable`, declare
+  their text;
+- a line never holds a foreign error's message, nor a line of its stack that isn't a frame.
+
+An error class declares its text as `static readonly [SafeMessage] = "…"`, a string literal, and the
+architecture rules hold every one in `src` to that, and nothing to assigning it after
+(`test/arch/architecture.test.ts`). `test/log/boundaries.test.ts` holds the rest, in the edge's test
+Worker: a store that fails on a reply's words, quoted by a `SyntaxError`, leaves them in no line, no
+error that leaves the core, and no answer.
 
 ## Uploads and tickets
 

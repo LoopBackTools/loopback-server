@@ -1,8 +1,16 @@
 // The edge's tests run against the edge as a deployment exports it, beside the core it calls, its
 // stores reading the clock a test holds for its workspace (`../core/clock.ts`).
+import type { Me } from "@loopbacktools/contract";
 import { type AskChange, REVISION } from "@loopbacktools/contract/schema";
 import { type Clock, Effect, Layer } from "effect";
-import { AskEvents, Core, Space as CoreSpace, withAskEvents } from "../../src/core/index.ts";
+import {
+	AskEvents,
+	AskEventsUnavailable,
+	Core,
+	Space as CoreSpace,
+	withAskEvents,
+} from "../../src/core/index.ts";
+import type { CallEnvelope, OperationName } from "../../src/core/space/rpc.ts";
 import { createEdge } from "../../src/edge/index.ts";
 import { storeClock } from "../core/clock.ts";
 import { PORTS } from "./deployment.ts";
@@ -17,26 +25,76 @@ export class Space extends CoreSpace {
 	}
 }
 
-/** Every batch the deployment's ask-events port has taken, in order, from every store. */
-const recording: { readonly published: AskChange[][] } = { published: [] };
+/**
+ * Every batch the deployment's ask-events port has taken, in order, from every store, and whether it
+ * takes the next: read each time the port is called, so a test turns it off and on between calls.
+ * While `unready` holds words, a person's store fails as it gets ready, with an error quoting them.
+ */
+const recording: {
+	readonly published: AskChange[][];
+	accepting: boolean;
+	unready: string | undefined;
+} = {
+	published: [],
+	accepting: true,
+	unready: undefined,
+};
 
-/** An ask-events port that keeps each batch it is handed. */
+/** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
 const recorder = Layer.succeed(
 	AskEvents,
 	AskEvents.of({
 		publish: (changes) =>
-			Effect.sync(() => {
-				recording.published.push([...changes]);
-			}),
+			Effect.suspend(() =>
+				recording.accepting
+					? Effect.sync(() => {
+							recording.published.push([...changes]);
+						})
+					: Effect.fail(new AskEventsUnavailable({ reason: "The recording port is refusing." })),
+			),
 	}),
 );
 
 /**
+ * What a reply's words begin with when its store is to fail as it reads them, as a store fails on a
+ * foreign error: it reads them with `JSON.parse`, whose `SyntaxError` quotes them.
+ */
+export const GARBLED = "garbled ";
+
+/** The words of a reply among a call's arguments that begin with `GARBLED`, if any do. */
+const garbledIn = (args: readonly unknown[]): string | undefined => {
+	const found = new RegExp(String.raw`"(${GARBLED}[^"\\]*)"`).exec(JSON.stringify(args));
+	return found?.[1];
+};
+
+/**
  * A person's store as a host that takes the changes to its asks exports it: `withAskEvents`, given
- * a port that records what it takes, for a test to read through the store.
+ * a port that records what it takes, for a test to read and steer through the store. A reply whose
+ * words begin with `GARBLED` dies as the store reads it, with the `SyntaxError` that `JSON.parse` of
+ * the words throws, which quotes them: a foreign error holding what someone wrote, deep in a store.
  */
 export class Person extends withAskEvents(() => recorder) {
 	readonly recording = recording;
+	#garbled: string | undefined;
+
+	override async call(method: OperationName, args: readonly unknown[], envelope?: CallEnvelope) {
+		this.#garbled = method === "reply" ? garbledIn(args) : undefined;
+		return super.call(method, args, envelope);
+	}
+
+	protected override async ready(): Promise<void> {
+		const { unready } = recording;
+		if (unready !== undefined) throw new Error(`The store isn't ready: ${unready}`);
+		await super.ready();
+	}
+
+	protected override reading(reader: Me) {
+		const garbled = this.#garbled;
+		this.#garbled = undefined;
+		return garbled === undefined
+			? super.reading(reader)
+			: Effect.sync(() => JSON.parse(garbled) as Me);
+	}
 
 	protected override clock(): Clock.Clock {
 		return storeClock(this.ctx);

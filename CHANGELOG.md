@@ -12,6 +12,12 @@ The three packages share one version.
 - `@loopbacktools/sdk` is now `@loopbacktools/client`.
 - `@loopbacktools/server` gains `/edge`, the shared edge, `/release`, the release check, and `/log`,
   the one log line the core, the edge and a deployment write, with Effect's logger and a plain writer.
+- The core and the edge log through `/log`: one line per failure, where it's handled, at its own
+  severity, with an `event` from `EVENTS` and no content. A core defect is logged once, in the
+  core, and the edge no longer logs it again; `RetryLater` is a warning, not an error. Nothing that
+  leaves the core, the edge or a store holds what someone wrote: a call that died fails with
+  `CallDied`'s fixed text, a store's socket that fails answers a 500, and its alarm throws
+  `AlarmFailed`. See "Logging" in `docs/architecture.md`.
 
 ### Contract revision 4 (being built)
 

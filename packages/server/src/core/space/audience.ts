@@ -14,6 +14,7 @@ import {
 	type ServerEvent,
 } from "@loopbacktools/contract";
 import { Effect } from "effect";
+import { EVENTS } from "../../log/events.ts";
 import { closedBy, marked, type Marks } from "../domain/ask.ts";
 import {
 	AskClosed,
@@ -444,8 +445,14 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 					Effect.catchDefect((defect) =>
 						Effect.as(
 							Effect.logError(
-								`The asks ${owner} shares couldn't be read for ${me.id}'s page, so it leaves them out`,
+								"A person's shared asks couldn't be read for a page, so it leaves them out",
 								defect,
+							).pipe(
+								Effect.annotateLogs({
+									event: EVENTS.sharedAsksUnreadable,
+									"loopback.owner.id": owner,
+									"loopback.reader.id": me.id,
+								}),
 							),
 							[],
 						),

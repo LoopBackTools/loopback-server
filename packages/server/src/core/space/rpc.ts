@@ -1,5 +1,6 @@
 import type { Me } from "@loopbacktools/contract";
 import { Data, Effect, type Exit, Schedule, Schema } from "effect";
+import { SafeMessage } from "../../log/index.ts";
 import {
 	AskChanged,
 	AskClosed,
@@ -303,12 +304,7 @@ export const callSpace = <A>(send: () => Promise<A>, safeTwice: boolean): Effect
 	const once = Effect.tryPromise({ try: send, catch: (cause) => new Refused({ cause }) });
 	return (safeTwice ? Effect.retry(once, RETRY) : once).pipe(
 		Effect.catchTag("Refused", ({ cause }) =>
-			Effect.die(
-				new SpaceUnreachable({
-					cause,
-					message: `The store didn't answer: ${cause instanceof Error ? cause.message : String(cause)}`,
-				}),
-			),
+			Effect.die(new SpaceUnreachable({ cause, message: SpaceUnreachable[SafeMessage] })),
 		),
 	);
 };
@@ -359,7 +355,7 @@ export const storeClient =
 									Effect.die(
 										new SpaceUnreachable({
 											cause: outdated,
-											message: "The store did not move onto this code in time.",
+											message: SpaceUnreachable[SafeMessage],
 										}),
 									),
 							),

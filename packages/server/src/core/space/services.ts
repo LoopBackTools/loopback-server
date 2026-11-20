@@ -9,6 +9,7 @@ import type {
 	UploadReceipt,
 } from "@loopbacktools/contract";
 import { Context, Data, type Effect } from "effect";
+import { SafeMessage } from "../../log/index.ts";
 import type {
 	AskChanged,
 	AskClosed,
@@ -140,11 +141,16 @@ export type Mark = { readonly snooze: string } | "wake" | "archive" | "unarchive
  * with as its `cause`, and the store client once a store stays `Outdated`, so a caller that must
  * tell a store's silence from its answer can, as the relay does. A defect the store returns in its
  * answer, or any other failure it gives, is its answer, never this.
+ *
+ * Its message is fixed text, whatever the platform said: it can cross a store's RPC as a defect, and
+ * what the platform rejected the call with, its `cause`, is read by its type alone.
  */
 export class SpaceUnreachable extends Data.TaggedError("SpaceUnreachable")<{
 	readonly cause: unknown;
 	readonly message: string;
-}> {}
+}> {
+	static readonly [SafeMessage] = "A store didn't answer.";
+}
 
 /** What a person's store reaches of its workspace's store. */
 export class Workspace extends Context.Service<

@@ -1,4 +1,5 @@
-import { Cause, Effect, Exit } from "effect";
+import { Effect, Exit } from "effect";
+import { EVENTS } from "../../log/events.ts";
 
 /** One thing a store's alarm does when its time comes. */
 export interface AlarmJob<R> {
@@ -119,7 +120,9 @@ export class Alarm<R> {
 					Effect.exit,
 					Effect.tap((done) =>
 						Exit.isFailure(done)
-							? Effect.logError(`Alarm job "${job.name}" died: ${Cause.pretty(done.cause)}`)
+							? Effect.logError("An alarm job died", done.cause).pipe(
+									Effect.annotateLogs({ event: EVENTS.alarmJobDied, "loopback.job": job.name }),
+								)
 							: Effect.void,
 					),
 				),

@@ -13,14 +13,15 @@ export const serverLine = (root: string): PackOptions => ({
 		"@loopbacktools/server": "packages/server",
 		"@loopbacktools/client": "packages/client",
 	},
-	// The code generated from the contract is not committed, so a change to what a package ships could
-	// leave it behind without anything failing. A deployment imports each of the server's subpaths by
-	// name, so every one ships its types and its code: /core, /edge, /log, /release and /rpc, as
-	// publishConfig.exports names them.
+	// The code generated from the contract is not committed, nor is the server's version, generated
+	// into src/log, so a change to what a package ships could leave either behind without anything
+	// failing. A deployment imports each of the server's subpaths by name, so every one ships its types
+	// and its code: /core, /edge, /log, /release and /rpc, as publishConfig.exports names them.
 	mustShip: {
 		"@loopbacktools/contract": ["dist/src/generated/", "openapi/"],
 		"@loopbacktools/server": [
 			"dist/src/edge/generated/",
+			"dist/src/log/generated/",
 			"dist/src/core/index.d.ts",
 			"dist/src/core/index.js",
 			"dist/src/edge/index.d.ts",

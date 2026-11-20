@@ -11,6 +11,8 @@ coverage/
 # generated from the TypeSpec contract by `pnpm generate`; `revisions/` keeps each revision frozen
 **/src/generated/
 packages/server/src/edge/generated/
+# the server's version, from its package.json, by `pnpm generate`
+packages/server/src/log/generated/
 packages/contract/openapi/
 
 # the packages' published build, and the release `pnpm pack:release` makes of it

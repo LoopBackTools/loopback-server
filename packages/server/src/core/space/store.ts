@@ -17,6 +17,8 @@ import {
 import * as Contract from "@loopbacktools/contract/schema";
 import { Context, Data, Effect, Layer, Option, Result, type Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { EVENTS } from "../../log/events.ts";
+import { SafeMessage } from "../../log/index.ts";
 import { type AskRecord, type EntryRecord, type Marks, toAsk } from "../domain/ask.ts";
 import type { Hook } from "../domain/hooks.ts";
 import { newId } from "../domain/ids.ts";
@@ -74,12 +76,16 @@ const parsedJson = (json: string): Result.Result<unknown, string> => {
 
 /**
  * An ask whose thread this code can't read, as a deploy once left half-written, say: a defect for an
- * operation, which must see the whole thread, and for the relay an ask it can never send.
+ * operation, which must see the whole thread, and for the relay an ask it can never send. Its message
+ * is fixed text: why the thread can't be read could quote what's in it, and it crosses the store's
+ * RPC as a defect.
  */
 export class ThreadUnreadable extends Data.TaggedError("ThreadUnreadable")<{
 	readonly askId: string;
 	readonly message: string;
-}> {}
+}> {
+	static readonly [SafeMessage] = "An ask's thread can't be read.";
+}
 
 /** Which hook opened an ask, as stored, or why it can't be read. */
 const hookOf = (stored: string | null): Result.Result<Hook | null, string> =>
@@ -528,10 +534,11 @@ export class AskStore extends Context.Service<
 					const record = upgradesWithThread(row.kind)
 						? Result.map(wholeOf(row, threads.get(row.id) ?? []), (whole) => whole.record)
 						: askOf(row);
+					// Why it can't be read could quote what it holds, so its line names it alone.
 					if (Result.isSuccess(record)) records.push(record.success);
 					else
-						yield* Effect.logError(
-							`Ask ${row.id} can't be read, so it is left out: ${record.failure}.`,
+						yield* Effect.logError("An ask can't be read, so it's left out").pipe(
+							Effect.annotateLogs({ event: EVENTS.askUnreadable, "loopback.ask.id": row.id }),
 						);
 				}
 				return records;
@@ -560,10 +567,7 @@ export class AskStore extends Context.Service<
 				const entries = threadOf(rows, ask);
 				if (Result.isSuccess(entries)) return entries.success;
 				return yield* Effect.die(
-					new ThreadUnreadable({
-						askId: id,
-						message: `The thread of ask ${id} can't be read: ${entries.failure}.`,
-					}),
+					new ThreadUnreadable({ askId: id, message: ThreadUnreadable[SafeMessage] }),
 				);
 			});
 
@@ -578,8 +582,8 @@ export class AskStore extends Context.Service<
 					const each = threadOf(rows.get(id) ?? [], asksRead.get(id));
 					if (Result.isSuccess(each)) byId.set(id, each.success);
 					else
-						yield* Effect.logError(
-							`Ask ${id} can't be read, so it is left out: its thread can't, as ${each.failure}.`,
+						yield* Effect.logError("An ask's thread can't be read, so the ask is left out").pipe(
+							Effect.annotateLogs({ event: EVENTS.threadUnreadable, "loopback.ask.id": id }),
 						);
 				}
 				return byId;

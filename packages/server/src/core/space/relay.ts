@@ -1,5 +1,7 @@
 import { type Ask, type Audience, UNSHARED } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Exit, Option, Result } from "effect";
+import { EVENTS } from "../../log/events.ts";
+import type { Fields } from "../../log/index.ts";
 import type { AskRecord } from "../domain/ask.ts";
 import { bytesOf, firstBatch, retryAfter } from "../domain/batches.ts";
 import { type Reader, StoreOwner } from "../domain/reader.ts";
@@ -149,12 +151,23 @@ export const relayJob: AlarmJob<
 		const { failed, refused } = streaks.get(host) ?? { failed: 0, refused: 0 };
 		const alone = refused >= RELAY_ALONE_AFTER;
 		// A batch not sent: the job is put off, and once more counted refused when the workspace's
-		// store refused it by its answer.
-		const backOff = (why: string, refusal: boolean) =>
+		// store refused it by its answer. Each is a warning, its event and message saying why, and its
+		// failure's type alone.
+		const backOff = (
+			why: { readonly event: string; readonly message: string; readonly fields: Fields },
+			cause: Cause.Cause<unknown>,
+			refusal: boolean,
+		) =>
 			Effect.gen(function* () {
 				const streak = { failed: failed + 1, refused: refusal ? refused + 1 : refused };
 				streaks.set(host, streak);
-				yield* Effect.logWarning(`${why}, attempt ${streak.failed}`);
+				yield* Effect.logWarning(why.message, cause).pipe(
+					Effect.annotateLogs({
+						event: why.event,
+						...why.fields,
+						"loopback.attempt": streak.failed,
+					}),
+				);
 				return now + retryAfter(streak.failed);
 			});
 		// Read until what is read passes a batch's bytes: the batch can't take more than that.
@@ -169,12 +182,17 @@ export const relayJob: AlarmJob<
 			if (Exit.isFailure(standing)) {
 				if (!unreadable(standing.cause)) {
 					return yield* backOff(
-						`Ask ${row.askId} couldn't be read to relay it: ${Cause.pretty(standing.cause)}`,
+						{
+							event: EVENTS.relayAskUnavailable,
+							message: "An ask couldn't be read to relay it, so the relay waits",
+							fields: { "loopback.ask.id": row.askId },
+						},
+						standing.cause,
 						false,
 					);
 				}
-				yield* Effect.logError(
-					`Ask ${row.askId} can't be read, so it isn't relayed: ${Cause.pretty(standing.cause)}`,
+				yield* Effect.logError("An ask can't be read, so it isn't relayed", standing.cause).pipe(
+					Effect.annotateLogs({ event: EVENTS.relayAskUnreadable, "loopback.ask.id": row.askId }),
 				);
 				yield* relay.done(row.askId, row.version);
 				continue;
@@ -198,7 +216,12 @@ export const relayJob: AlarmJob<
 			if (Exit.isFailure(sent)) {
 				if (unanswered(sent.cause)) {
 					return yield* backOff(
-						`The workspace's store didn't answer the relay's batch of ${batch.length}: ${Cause.pretty(sent.cause)}`,
+						{
+							event: EVENTS.relayUnanswered,
+							message: "The workspace's store didn't answer the relay, so it waits",
+							fields: { "loopback.asks": batch.length },
+						},
+						sent.cause,
 						false,
 					);
 				}
@@ -206,14 +229,26 @@ export const relayJob: AlarmJob<
 				const [only] = batch;
 				if (alone && !erasing && only !== undefined) {
 					yield* Effect.logError(
-						`The workspace's store refused ask ${only.row.askId} alone, after ${refused} batches in a row, so it isn't relayed: ${Cause.pretty(sent.cause)}`,
+						"The workspace's store refused an ask sent on its own, so it isn't relayed",
+						sent.cause,
+					).pipe(
+						Effect.annotateLogs({
+							event: EVENTS.relayAskRefused,
+							"loopback.ask.id": only.row.askId,
+							"loopback.refused": refused,
+						}),
 					);
 					yield* relay.done(only.row.askId, only.row.version);
 					streaks.delete(host);
 					return now;
 				}
 				return yield* backOff(
-					`The relay's batch of ${batch.length} wasn't taken: ${Cause.pretty(sent.cause)}`,
+					{
+						event: EVENTS.relayNotTaken,
+						message: "The workspace's store didn't take the relay's batch, so it waits",
+						fields: { "loopback.asks": batch.length },
+					},
+					sent.cause,
 					true,
 				);
 			}

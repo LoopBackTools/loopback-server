@@ -1,6 +1,7 @@
 import type { AskChange } from "@loopbacktools/contract/schema";
 import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
+import { EVENTS } from "../../log/events.ts";
 import type { StoreName } from "./names.ts";
 
 /**
@@ -122,7 +123,12 @@ export class RelayStore extends Context.Service<
 								return dropped === undefined
 									? Effect.as(
 											Effect.logError(
-												`The principals ask ${row.askId} was dropped from can't be read, so its relay drops none: ${row.dropped}`,
+												"The principals an ask was dropped from can't be read, so its relay drops none",
+											).pipe(
+												Effect.annotateLogs({
+													event: EVENTS.relayPrincipalsUnreadable,
+													"loopback.ask.id": row.askId,
+												}),
 											),
 											read,
 										)

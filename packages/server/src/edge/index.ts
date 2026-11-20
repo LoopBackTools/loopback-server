@@ -51,4 +51,4 @@ export type { EdgeCall } from "./call.ts";
 export { AGENT_OPERATIONS, type AgentCaller } from "./agent.ts";
 export { INSTRUCTIONS } from "./instructions.ts";
 export { type AgentSignIn, llmsTxt } from "./llms.ts";
-export { VERSION } from "./generated/version.gen.ts";
+export { VERSION } from "../log/generated/version.gen.ts";

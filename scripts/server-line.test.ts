@@ -44,11 +44,12 @@ describe("the server line, as pnpm pack:release packs it", () => {
 		]);
 	});
 
-	it("ships the code generated from the contract, and each entry point the server exports", () => {
+	it("ships the code generated from the contract and the server's version, and each entry point the server exports", () => {
 		expect(line.mustShip).toEqual({
 			"@loopbacktools/contract": ["dist/src/generated/", "openapi/"],
 			"@loopbacktools/server": [
 				"dist/src/edge/generated/",
+				"dist/src/log/generated/",
 				"dist/src/core/index.d.ts",
 				"dist/src/core/index.js",
 				"dist/src/edge/index.d.ts",

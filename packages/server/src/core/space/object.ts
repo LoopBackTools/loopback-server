@@ -17,8 +17,11 @@ import {
 } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
-import { Cause, Clock, Effect, Exit, Layer, Logger, ManagedRuntime, Option } from "effect";
+import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
 import type { SqlClient } from "effect/sql";
+import { EVENTS } from "../../log/events.ts";
+import { log, loggerLayer, SafeMessage } from "../../log/index.ts";
+import { CORE } from "../../log/server.ts";
 import type { List, Paged } from "../domain/pages.ts";
 import { Reader, StoreOwner } from "../domain/reader.ts";
 import { readArguments } from "./arguments.ts";
@@ -142,6 +145,31 @@ const coveredBy = (first: Snapshot) => {
  */
 const SEND_REFUSED = 1009;
 
+/** The store's writer, for what it logs outside Effect: at its entry points and its sockets. */
+const write = log(CORE);
+
+/**
+ * What a store's alarm that failed throws to the runtime, which tries it again: fixed text, so what
+ * the runtime records of it holds nothing of what failed, which the store logged.
+ */
+class AlarmFailed extends Error {
+	static readonly [SafeMessage] = "A store's alarm failed. The store logged why.";
+	override readonly name = "AlarmFailed";
+	constructor() {
+		super(AlarmFailed[SafeMessage]);
+	}
+}
+
+/**
+ * What a store answers a socket it couldn't open with, once it has logged why: a 500 that says
+ * nothing of it, as the core's own answers say nothing of what died.
+ */
+const socketFailed = () =>
+	Response.json(
+		{ code: "server.defect", message: "The store couldn't open the socket." },
+		{ status: 500 },
+	);
+
 /**
  * Sends an inbox socket a frame. One that is closing misses it, and gets a fresh first frame on
  * reconnect. One still open that refuses it, as the platform refuses a message too large to take,
@@ -153,12 +181,11 @@ const sendQuietly = (socket: WebSocket, frame: string) => {
 		socket.send(frame);
 	} catch (refused) {
 		if (socket.readyState !== WebSocket.READY_STATE_OPEN) return;
-		console.error(
-			JSON.stringify({
-				message: `An inbox socket refused a frame of ${frame.length} characters, so it is closed: ${String(refused)}`,
-				level: "ERROR",
-				timestamp: new Date().toISOString(),
-			}),
+		write.error(
+			EVENTS.frameRefused,
+			"An inbox socket refused a frame, so it's closed",
+			{ "loopback.frame.chars": frame.length },
+			refused,
 		);
 		try {
 			socket.close(SEND_REFUSED, "A frame couldn't be sent.");
@@ -447,12 +474,7 @@ export abstract class Store<R = never> extends DurableObject {
 			OutboxStore.layer,
 			this.#kind.layer,
 			migrations(this.#kind.searched),
-		).pipe(
-			Layer.provide(sql),
-			Layer.merge(host),
-			Layer.merge(Logger.layer([Logger.consoleJson])),
-			Layer.orDie,
-		);
+		).pipe(Layer.provide(sql), Layer.merge(host), Layer.merge(loggerLayer(CORE)), Layer.orDie);
 		const clock = this.clock();
 		return ManagedRuntime.make(
 			clock === undefined
@@ -561,9 +583,21 @@ export abstract class Store<R = never> extends DurableObject {
 	/**
 	 * Accepts a WebSocket: an inbox's event socket, opened with a ticket this store issued and sent
 	 * the store as its reader sees it, or an agent's wait on one turn of an ask
-	 * (`/wait/<askId>/<afterSeq>`), which is only ever sent the reply frame.
+	 * (`/wait/<askId>/<afterSeq>`), which is only ever sent the reply frame. Nothing it fails with
+	 * leaves it: it logs what failed, once, here, and answers with a 500 that says nothing of it,
+	 * which the core hands on as it hands on any refusal of a socket.
 	 */
 	override async fetch(request: Request): Promise<Response> {
+		try {
+			return await this.#open(request);
+		} catch (failure) {
+			write.error(EVENTS.socketFailed, "A store couldn't open a socket", {}, failure);
+			return socketFailed();
+		}
+	}
+
+	/** Opens the socket `fetch` was asked for, or refuses it. */
+	async #open(request: Request): Promise<Response> {
 		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
 			return new Response("Expected a WebSocket upgrade.", { status: 426 });
 		}
@@ -735,10 +769,19 @@ export abstract class Store<R = never> extends DurableObject {
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
-	/** Wakes for the earliest of its jobs, and runs each that is due. */
+	/**
+	 * Wakes for the earliest of its jobs, and runs each that is due. A job that dies is logged and
+	 * due again (`Alarm`). Anything else that fails, as its storage, is logged here, once, and thrown
+	 * as `AlarmFailed`, which says nothing of it, so the runtime tries the alarm again.
+	 */
 	override async alarm(): Promise<void> {
-		await this.ready();
-		await this.#alarm.fire();
+		try {
+			await this.ready();
+			await this.#alarm.fire();
+		} catch (failure) {
+			write.error(EVENTS.alarmFailed, "A store's alarm failed, and is tried again", {}, failure);
+			throw new AlarmFailed();
+		}
 	}
 
 	/**

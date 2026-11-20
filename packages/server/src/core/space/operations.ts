@@ -17,6 +17,7 @@ import {
 	type UploadReceipt,
 } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
+import { EVENTS } from "../../log/events.ts";
 import {
 	actionPrompt,
 	type AskRecord,
@@ -197,7 +198,13 @@ const announceFollowing = (askId: string) =>
 			}),
 		);
 		yield* announce("ask.updated", yield* view(record));
-	}).pipe(Effect.ignoreCause({ log: true }));
+	}).pipe(
+		Effect.ignoreCause({
+			log: "Warn",
+			message: "That an agent started or stopped following an ask couldn't be told to its inboxes",
+		}),
+		Effect.annotateLogs({ event: EVENTS.followingUnannounced, "loopback.ask.id": askId }),
+	);
 
 /**
  * A poll on the ask's background task: it shows as followed until its next poll is due, with room

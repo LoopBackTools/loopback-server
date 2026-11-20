@@ -26,8 +26,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
  * The core is the one build every deployment shares, so what it may import is held here. It knows
  * the contract and Effect, and nothing of any edge: no HTTP framework, MCP, gate, or code generated
  * from the contract. Inside it, the domain knows nothing else, and the space (the Durable Object and
- * its operations) knows only the domain. `src/rpc.ts` is what edges import, so it brings nothing with it.
- * `src/log` is the line the core writes, so it knows only Effect.
+ * its operations) knows only the domain, and the line it writes. `src/rpc.ts` is what edges import, so
+ * it brings nothing with it. `src/log` is the line the core writes, so it knows only Effect.
  */
 const FOLDERS = ["src/core", "src/core/domain", "src/core/space"] as const;
 
@@ -136,14 +136,15 @@ describe("the core's dependencies", () => {
 		).toEqual([]);
 	});
 
-	it("keep the space to itself and the domain", async () => {
+	it("keep the space to itself, the domain and the line it writes", async () => {
 		expect(
 			await offenders(
 				"src/core/space",
 				(specifier) =>
 					!isRelative(specifier) ||
 					specifier.startsWith("./") ||
-					specifier.startsWith("../domain/"),
+					specifier.startsWith("../domain/") ||
+					specifier.startsWith("../../log/"),
 			),
 		).toEqual([]);
 	});
@@ -239,20 +240,35 @@ const misuseOf = (name: Identifier, file: string): string | undefined => {
 };
 
 /**
- * Every misuse of the mark in one file's source, as `"<file>:<line> <what>"`, read from the syntax
- * tree TypeScript's own parser builds (`api`).
+ * Every misuse of the mark in one file's source, as `"<file>:<line> <what>"`, and every class's text
+ * it declares as it should, as `"<file>:<line> declares <Class>'s"`, read from the syntax tree
+ * TypeScript's own parser builds (`api`).
  */
-const safeMessageMisuses = (api: API, file: string, source: string): string[] => {
+const safeMessagesIn = (
+	api: API,
+	file: string,
+	source: string,
+): { readonly misuses: string[]; readonly declared: string[] } => {
 	const leased = api.createSourceFile(file, source);
 	try {
 		const tree = leased.sourceFile;
 		const found: string[] = [];
-		const at = (node: Node, what: string) =>
-			found.push(`${file}:${tree.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${what}`);
+		const declared: string[] = [];
+		const lineOf = (node: Node) => tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+		const at = (node: Node, what: string) => found.push(`${file}:${lineOf(node)} ${what}`);
 		const visit = (node: Node) => {
 			if (isIdentifier(node) && node.text === "SafeMessage") {
 				const misuse = misuseOf(node, file);
 				if (misuse !== undefined) at(node, misuse);
+				const member = node.parent.parent;
+				if (
+					misuse === undefined &&
+					isComputedPropertyName(node.parent) &&
+					isPropertyDeclaration(member)
+				) {
+					const owner = member.parent as Node & { readonly name?: Identifier };
+					declared.push(`${file}:${lineOf(node)} declares ${owner.name?.text ?? "a class"}'s`);
+				}
 			}
 			if (
 				(isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) &&
@@ -264,11 +280,15 @@ const safeMessageMisuses = (api: API, file: string, source: string): string[] =>
 			node.forEachChild(visit);
 		};
 		visit(tree);
-		return found;
+		return { misuses: found, declared };
 	} finally {
 		leased.dispose();
 	}
 };
+
+/** Every misuse of the mark in one file's source, as `safeMessagesIn` finds them. */
+const safeMessageMisuses = (api: API, file: string, source: string): string[] =>
+	safeMessagesIn(api, file, source).misuses;
 
 describe("the safe messages", () => {
 	// TypeScript's parser, which runs in a process of its own.
@@ -282,10 +302,23 @@ describe("the safe messages", () => {
 
 	it("are each declared as a static readonly string literal, and nothing else writes one", async () => {
 		const found: string[] = [];
+		const declared: string[] = [];
 		for (const file of await filesIn("src")) {
-			found.push(...safeMessageMisuses(api, file, await readFile(file, "utf8")));
+			const read = safeMessagesIn(api, file, await readFile(file, "utf8"));
+			found.push(...read.misuses);
+			declared.push(...read.declared);
 		}
 		expect(found).toEqual([]);
+		// A rule that finds no declaration passes by matching nothing: the server's own are there.
+		expect(declared.map((each) => each.replace(/:\d+ /, " "))).toEqual(
+			expect.arrayContaining([
+				"src/core/core.ts declares CallDied's",
+				"src/core/space/object.ts declares AlarmFailed's",
+				"src/core/space/services.ts declares SpaceUnreachable's",
+				"src/core/space/store.ts declares ThreadUnreadable's",
+				"src/edge/run.ts declares Unhandled's",
+			]),
+		);
 	});
 
 	it("refuse a text that's computed, a getter, a write, an alias, and the mark handed on", () => {

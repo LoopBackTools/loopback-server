@@ -188,21 +188,20 @@ const overHttp: Surface = (edge, question, signal) =>
 	);
 
 /**
- * The core's notes that a caller left the wait on `askId`, among the lines a spy on `console.log`
- * caught: the core runs in this Worker, and logs JSON lines to its console.
+ * The core's notes that a caller left the wait on `askId`, among the lines a spy on `console.info`
+ * caught: the core runs in this Worker, and logs a departure as a fact. Each is read from the line's
+ * ids alone, as `lap <n>, <waiting or handing over>, <what said the caller had gone>`.
  */
-const departuresIn = (logged: MockInstance<typeof console.log>, askId: string): string[] =>
+const departuresIn = (logged: MockInstance<typeof console.info>, askId: string): string[] =>
 	logged.mock.calls
-		.map(([line]) => {
-			try {
-				return JSON.parse(String(line)) as { level?: string; message?: unknown };
-			} catch {
-				return {};
-			}
-		})
-		.filter((line) => line.level === "INFO")
-		.map((line) => String(line.message))
-		.filter((message) => message.includes(`The caller left ask ${askId}`));
+		.map(([line]) =>
+			typeof line === "object" && line !== null ? (line as Record<string, unknown>) : {},
+		)
+		.filter((line) => line["event"] === "core.caller_left" && line["loopback.ask.id"] === askId)
+		.map(
+			(line) =>
+				`lap ${String(line["loopback.lap"])}, ${line["loopback.handing_over"] === true ? "handing over" : "waiting"}, ${String(line["loopback.departure"])}`,
+		);
 
 /**
  * How long a retry's deployment waits at most. A retry takes the reply on its wait's first look,
@@ -239,7 +238,7 @@ describe.each<[string, Surface]>([
 			const { edge, waits } = watching();
 			const question = `Still there? ${crypto.randomUUID()}`;
 			const leaving = new AbortController();
-			const logged = vi.spyOn(console, "log");
+			const logged = vi.spyOn(console, "info");
 			const first = ask(edge, question, leaving.signal);
 			const open = await opened(
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
@@ -268,9 +267,7 @@ describe.each<[string, Surface]>([
 			await retryHears(ask, question, open.id, "Once you had gone.");
 			const left = departuresIn(logged, open.id);
 			logged.mockRestore();
-			expect(left).toEqual([
-				expect.stringMatching(/while it waited: The caller has gone: its request's signal aborted/),
-			]);
+			expect(left).toEqual([expect.stringMatching(/^lap \d+, waiting, signal$/)]);
 		},
 		RETRY_TEST_MS,
 	);
@@ -281,7 +278,7 @@ describe.each<[string, Surface]>([
 			const { edge, laps } = watching(LONG_LAPS);
 			const question = `Gone, then answered? ${crypto.randomUUID()}`;
 			const leaving = new AbortController();
-			const logged = vi.spyOn(console, "log");
+			const logged = vi.spyOn(console, "info");
 			const first = ask(edge, question, leaving.signal);
 			const open = await opened(
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
@@ -303,11 +300,7 @@ describe.each<[string, Surface]>([
 			// The core notes it, naming the request's signal as what said the caller had gone.
 			const left = departuresIn(logged, open.id);
 			logged.mockRestore();
-			expect(left).toEqual([
-				expect.stringMatching(
-					/at lap 1, as its reply was about to be handed over: The caller has gone: its request's signal aborted/,
-				),
-			]);
+			expect(left).toEqual(["lap 1, handing over, signal"]);
 		},
 		RETRY_TEST_MS,
 	);
@@ -321,7 +314,7 @@ describe.each<Era>(["legacy", "modern"])("an agent over MCP (%s era)", (era) => 
 			// leaves the request's signal alone: the SDK ends the call, and the edge hears it.
 			const { edge, laps } = watching(LONG_LAPS);
 			const question = `Stream gone, then answered? ${crypto.randomUUID()}`;
-			const logged = vi.spyOn(console, "log");
+			const logged = vi.spyOn(console, "info");
 			const ctx = createExecutionContext();
 			const request = mcpRequest(era, question);
 			const response = await edge.fetch(request, env, ctx);
@@ -347,11 +340,7 @@ describe.each<Era>(["legacy", "modern"])("an agent over MCP (%s era)", (era) => 
 			// The core notes it, naming the SDK's end of the call as what said the caller had gone.
 			const left = departuresIn(logged, open.id);
 			logged.mockRestore();
-			expect(left).toEqual([
-				expect.stringMatching(
-					/at lap 1, as its reply was about to be handed over: The caller has gone: the MCP SDK ended its call/,
-				),
-			]);
+			expect(left).toEqual(["lap 1, handing over, sdk"]);
 		},
 		RETRY_TEST_MS,
 	);
@@ -371,7 +360,7 @@ describe("an agent over MCP's 2025 era", () => {
 				},
 			});
 			const question = `Gone before the SDK knew? ${crypto.randomUUID()}`;
-			const logged = vi.spyOn(console, "log");
+			const logged = vi.spyOn(console, "info");
 			const first = overMcp("legacy")(edge, question, leaving.signal);
 			const open = await opened(
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
@@ -387,11 +376,7 @@ describe("an agent over MCP's 2025 era", () => {
 			// The first lap found it gone, from the request's signal: the SDK's never aborted.
 			const left = departuresIn(logged, open.id);
 			logged.mockRestore();
-			expect(left).toEqual([
-				expect.stringMatching(
-					/at lap 0, while it waited: The caller has gone: its request's signal aborted/,
-				),
-			]);
+			expect(left).toEqual(["lap 0, waiting, signal"]);
 		},
 		RETRY_TEST_MS,
 	);
@@ -538,7 +523,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		// Laps half a minute apart, and a minute's budget: only the cancel can end the wait in this test.
 		const { agent, cancels } = await agentOn(deploy({ budgets: () => LONG_LAPS }));
 		const leaving = new AbortController();
-		const logged = vi.spyOn(console, "log");
+		const logged = vi.spyOn(console, "info");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
@@ -558,9 +543,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		// The core notes it, naming the cancel as what said the caller had gone.
 		const left = departuresIn(logged, open.id);
 		logged.mockRestore();
-		expect(left).toEqual([
-			expect.stringMatching(/while it waited: The caller cancelled the call on another request/),
-		]);
+		expect(left).toEqual([expect.stringMatching(/^lap \d+, waiting, cancelled$/)]);
 	}, 20_000);
 
 	it.each([
@@ -572,7 +555,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 			const question = `Cancelled, answered ${String(afterMs)} ms later? ${crypto.randomUUID()}`;
 			const { agent, cancels } = await agentOn(shortLaps());
 			const leaving = new AbortController();
-			const logged = vi.spyOn(console, "log");
+			const logged = vi.spyOn(console, "info");
 			const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
 			const open = await opened(
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
@@ -600,7 +583,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const question = `Cancelled, then asked again? ${crypto.randomUUID()}`;
 		const { agent, cancels, heard } = await agentOn(shortLaps(5_000));
 		const leaving = new AbortController();
-		const logged = vi.spyOn(console, "log");
+		const logged = vi.spyOn(console, "info");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
@@ -640,7 +623,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		);
 		const question = `Turned away mid-call? ${crypto.randomUUID()}`;
 		const leaving = new AbortController();
-		const logged = vi.spyOn(console, "log");
+		const logged = vi.spyOn(console, "info");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
@@ -708,7 +691,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const question = `Cancelled and closed? ${crypto.randomUUID()}`;
 		const { agent, cancels } = await agentOn(deploy({}));
 		const leaving = new AbortController();
-		const logged = vi.spyOn(console, "log");
+		const logged = vi.spyOn(console, "info");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
