@@ -207,16 +207,23 @@ type Table = Readonly<
 	Record<string, (...args: never[]) => Effect.Effect<unknown, unknown, unknown>>
 >;
 
-/** A store's operations as the core Worker sees them: the same signatures, needing no services. */
-export type StoreClient<Ops extends Table> = {
+/**
+ * A store's operations as the core Worker sees them: the same signatures, needing no services, and
+ * failing as well with `Refusal`, what the store may answer any call with.
+ */
+export type StoreClient<Ops extends Table, Refusal = never> = {
 	readonly [K in keyof Ops]: (
 		...args: Parameters<Ops[K]>
-	) => Effect.Effect<Effect.Success<ReturnType<Ops[K]>>, Effect.Error<ReturnType<Ops[K]>>>;
+	) => Effect.Effect<
+		Effect.Success<ReturnType<Ops[K]>>,
+		Effect.Error<ReturnType<Ops[K]>> | Refusal
+	>;
 };
 
 /** What either store's client does: read and reply to the asks it holds, and serve their images. */
-export type AskClient = StoreClient<typeof askOperations>;
-export type PersonClient = StoreClient<typeof personOperations>;
+export type AskClient = StoreClient<typeof askOperations, SpaceErasing>;
+export type PersonClient = StoreClient<typeof personOperations, SpaceErasing>;
+export type PersonByRefClient = StoreClient<typeof personOperations>;
 export type SpaceClient = StoreClient<typeof spaceOperations>;
 
 /**
@@ -305,17 +312,12 @@ const OUTDATED_RETRY = {
  * object is overloaded, it is a defect, `SpaceUnreachable`. A call a store refused as `Outdated` ran
  * nothing, so it is tried again whatever it is, until the store is on the new code; one it still
  * refuses so once the tries are spent was never answered on its merits, and is `SpaceUnreachable`
- * too. `refusesAll` names the failures a store may refuse any call with, which no operation of it
- * declares: each is handed on as a defect, the failure itself, so a caller that must tell it apart
- * from a fault can, by its class.
+ * too. `Refusal` is a failure the store may answer any call with, beyond the operation's own: a
+ * person's store refuses every call as `SpaceErasing` while it can't learn whose it is.
  */
 export const storeClient =
-	<Ops extends Table>(
-		operations: Ops,
-		idempotent: ReadonlySet<keyof Ops>,
-		refusesAll: ReadonlySet<CallFailure["_tag"]> = new Set(),
-	) =>
-	(stub: () => StoreStub, envelope: CallEnvelope): StoreClient<Ops> =>
+	<Ops extends Table, Refusal = never>(operations: Ops, idempotent: ReadonlySet<keyof Ops>) =>
+	(stub: () => StoreStub, envelope: CallEnvelope): StoreClient<Ops, Refusal> =>
 		Object.fromEntries(
 			(Object.keys(operations) as (keyof Ops & OperationName)[]).map((method) => {
 				// Only an operation that is safe to run twice is tried again, even after a reset: a reset
@@ -324,7 +326,6 @@ export const storeClient =
 				const attempt = (args: readonly unknown[]) =>
 					callSpace(() => stub().call(method, args, envelope), idempotent.has(method)).pipe(
 						Effect.flatMap((json) => decodeExit(json)),
-						Effect.catchIf((failure) => refusesAll.has(failure._tag), Effect.die),
 					);
 				return [
 					method,
@@ -344,7 +345,7 @@ export const storeClient =
 						),
 				];
 			}),
-		) as unknown as StoreClient<Ops>;
+		) as unknown as StoreClient<Ops, Refusal>;
 
 /**
  * Reads, and writes that leave a store as the first run did, a person's marks among them, which
@@ -353,33 +354,47 @@ export const storeClient =
 const SAFE_TWICE = ["get", "page", "snooze", "wake", "archive", "unarchive", "findUpload"] as const;
 
 /**
- * The client for a person's store. An agent's moves are safe twice too, as a retried move rejoins
- * the one it repeats, and so is closing what the terminal answered, which finds it closed the second
- * time, reading several asks for the workspace's store, and recording an upload's bytes, which
- * answers the same receipt again; an upload ticket or its claim is not. A person's store that must
- * learn whose it is while its workspace is erased, or its person removed, refuses every call as
- * `SpaceErasing`, which no operation of it declares: a defect, the refusal itself (`refusesAll`).
+ * What a person's store serves that is safe to run twice. An agent's moves are too, as a retried
+ * move rejoins the one it repeats, and so is closing what the terminal answered, which finds it
+ * closed the second time, reading several asks for the workspace's store, and recording an upload's
+ * bytes, which answers the same receipt again; an upload ticket or its claim is not.
  */
-export const personClient = storeClient(
+const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
+	...SAFE_TWICE,
+	"open",
+	"plan",
+	"permission",
+	"terminal",
+	"update",
+	"close",
+	"takeReply",
+	"markDelivered",
+	"cancelCall",
+	"followTask",
+	"cancelTask",
+	"search",
+	"findMany",
+	"completeUpload",
+]);
+
+/**
+ * The client for a person's store, reached by its name. Every call may fail as `SpaceErasing`
+ * besides: a person's store that must learn whose it is (`Person.admit`) while its workspace is
+ * erased, or its person removed, can't join the registry, and refuses the call.
+ */
+export const personClient = storeClient<typeof personOperations, SpaceErasing>(
 	personOperations,
-	new Set<keyof typeof personOperations>([
-		...SAFE_TWICE,
-		"open",
-		"plan",
-		"permission",
-		"terminal",
-		"update",
-		"close",
-		"takeReply",
-		"markDelivered",
-		"cancelCall",
-		"followTask",
-		"cancelTask",
-		"search",
-		"findMany",
-		"completeUpload",
-	]),
-	new Set(["SpaceErasing"]),
+	PERSON_SAFE_TWICE,
+);
+
+/**
+ * The client for a person's store reached by its ref, as an upload's address names it. A call by ref
+ * names no store, so the store never learns whose it is for one, and never refuses one as
+ * `SpaceErasing`: one that doesn't know its name refuses the call as a fault.
+ */
+export const personClientByRef = storeClient<typeof personOperations>(
+	personOperations,
+	PERSON_SAFE_TWICE,
 );
 
 /**

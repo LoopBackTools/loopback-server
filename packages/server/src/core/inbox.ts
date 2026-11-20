@@ -18,8 +18,8 @@ import {
 	type AskClosed,
 	AskNotFound,
 	type AskOpen,
+	ERASING_MESSAGE,
 	type SnoozeInvalid,
-	SpaceErasing,
 } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
 import type { Answer, AskSearch, Caller, FileAnswer, Refusal } from "../rpc.ts";
@@ -54,6 +54,14 @@ const refusal = <Status extends number>(
 ): Refusal<Status> => answer(status, problem(code, message));
 
 const notFound = (message: string) => Effect.succeed(refusal(404, "not_found", message));
+
+/**
+ * A call of the caller's own refused by their store as `SpaceErasing`: it can no longer be reached,
+ * as their removal from the workspace, or its erasure, is under way. Answered 401, as a credential
+ * that no longer lets them in is. A call naming someone else as the owner never meets it: the
+ * workspace's store answers that as no ask.
+ */
+const unauthorized = () => Effect.succeed(refusal(401, "auth.unauthorized", ERASING_MESSAGE));
 
 /** Who is reading: the caller, in no group yet. */
 const readerOf = (caller: Caller): Me => ({ id: caller.actor.id, groups: [] });
@@ -166,8 +174,7 @@ export const whoami = (caller: Caller) =>
  * workspace's asks from before people had stores of their own. An inbox follows both. The store it
  * names spends it as the socket opens, and keeps who the socket is for. Someone whose removal from
  * the workspace has begun is refused one onto its feed with 401; and onto their own, once their
- * store is erased and can't join the registry again (`SpaceErasing`, as a defect, from it), with
- * 401 as well.
+ * store is erased and can't join the registry again (`SpaceErasing`), with 401 as well.
  */
 export const issueTicket = (caller: Caller, feed: Feed) =>
 	Effect.gen(function* () {
@@ -177,16 +184,7 @@ export const issueTicket = (caller: Caller, feed: Feed) =>
 			ticket: `${issued.spaceId}.${issued.secret}`,
 			expiresAt: issued.expiresAt,
 		});
-	}).pipe(
-		Effect.catchTag("SpaceErasing", () => Effect.succeed(beingRemoved())),
-		Effect.catchDefect((defect) =>
-			defect instanceof SpaceErasing ? Effect.succeed(beingRemoved()) : Effect.die(defect),
-		),
-	);
-
-/** A ticket refused to someone being removed from the workspace, or whose workspace is erased. */
-const beingRemoved = () =>
-	refusal(401, "auth.unauthorized", "You are being removed from this workspace, or it is erased.");
+	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
 
 /**
  * What an inbox starts from: the newest open asks and the most recently closed, of the caller's own
@@ -205,7 +203,7 @@ export const snapshot = (caller: Caller) =>
 			...(recent.next === undefined ? {} : { nextRecent: recent.next }),
 		};
 		return answer(200, current);
-	});
+	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
 
 /**
  * The inbox's lists, and its search. With words to look for, or a project, it is the search an
@@ -251,7 +249,7 @@ export const list = (
 			items: paged.items,
 			...(paged.next === undefined ? {} : { nextBefore: paged.next }),
 		});
-	});
+	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
 
 export const read = (caller: Caller, id: string, owner: string | undefined) =>
 	Effect.gen(function* () {
@@ -262,7 +260,12 @@ export const read = (caller: Caller, id: string, owner: string | undefined) =>
 				? yield* holder.workspace.readTheirs(holder.owner, id)
 				: yield* holder.store.get(id, caller.actor.id),
 		);
-	}).pipe(Effect.catchTag("AskNotFound", () => notFound(`No ask ${id}.`)));
+	}).pipe(
+		Effect.catchTags({
+			AskNotFound: () => notFound(`No ask ${id}.`),
+			SpaceErasing: unauthorized,
+		}),
+	);
 
 /**
  * The caller replies to an ask, as its audience lets them: someone it is shared with who may not
@@ -307,6 +310,7 @@ export const reply = (caller: Caller, id: string, owner: string | undefined, giv
 							: "Only the asker, or someone they let decide, can answer this ask.",
 					),
 				),
+			SpaceErasing: unauthorized,
 		}),
 	);
 
@@ -326,6 +330,7 @@ export const snooze = (caller: Caller, id: string, owner: string | undefined, un
 				Effect.succeed(refusal(409, "ask.closed", "Only an open ask can be snoozed.")),
 			SnoozeInvalid: (error) => Effect.succeed(refusal(422, "snooze.invalid", error.reason)),
 			AskOpen: never,
+			SpaceErasing: unauthorized,
 		}),
 	);
 
@@ -340,6 +345,7 @@ export const wake = (caller: Caller, id: string, owner: string | undefined) =>
 			AskClosed: never,
 			AskOpen: never,
 			SnoozeInvalid: never,
+			SpaceErasing: unauthorized,
 		}),
 	);
 
@@ -357,6 +363,7 @@ export const archive = (caller: Caller, id: string, owner: string | undefined) =
 			AskOpen: () => Effect.succeed(refusal(409, "ask.open", "Only a closed ask can be archived.")),
 			AskClosed: never,
 			SnoozeInvalid: never,
+			SpaceErasing: unauthorized,
 		}),
 	);
 
@@ -371,6 +378,7 @@ export const unarchive = (caller: Caller, id: string, owner: string | undefined)
 			AskClosed: never,
 			AskOpen: never,
 			SnoozeInvalid: never,
+			SpaceErasing: unauthorized,
 		}),
 	);
 
@@ -391,7 +399,12 @@ export const readFile = (caller: Caller, uploadId: string, owner: string | undef
 		if (Option.isNone(body)) return yield* notFound(`No file ${uploadId}.`);
 		const found: FileAnswer = { status: 200, contentType: upload.contentType, body: body.value };
 		return found;
-	}).pipe(Effect.catchTag("UploadNotFound", () => notFound(`No file ${uploadId}.`)));
+	}).pipe(
+		Effect.catchTags({
+			UploadNotFound: () => notFound(`No file ${uploadId}.`),
+			SpaceErasing: unauthorized,
+		}),
+	);
 
 /** The most groups an ask may be shared with, as the contract has it. */
 const MAX_AUDIENCE_GROUPS = 100;
@@ -439,6 +452,7 @@ export const setAudience = (caller: Caller, id: string, owner: string, audience:
 						"Only you can decide a permission prompt or a plan: share it for others to see and ask back, without canDecide.",
 					),
 				),
+			SpaceErasing: unauthorized,
 		}),
 	);
 

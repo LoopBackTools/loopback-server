@@ -4,6 +4,7 @@ import { AGENT_OPERATIONS, type AgentCaller } from "../../src/edge/agent.ts";
 import type { AskNamed, AskOutcome, Caller, CoreRpc, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { ok } from "./answered.ts";
 
 /**
  * Updates: something the person would want to know that needs no answer, through the binding as an
@@ -72,7 +73,7 @@ const sent = async (input: UpdateInput = deployed, caller = callerIn(crypto.rand
 
 /** Every ask in the caller's space, open or recently closed, by id. */
 const asksIn = async (caller: Caller) => {
-	const { body } = await core().Snapshots_read(caller, {});
+	const { body } = ok(await core().Snapshots_read(caller, {}));
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 

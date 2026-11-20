@@ -15,6 +15,7 @@ import type { Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { insertOldAsk, personStub, workspaceStub } from "./stores.ts";
+import { found } from "./answered.ts";
 
 /**
  * Recall: an agent looks up what the person already decided, and picks a thread back up after its
@@ -51,8 +52,10 @@ const replyTo = async (caller: Caller, id: string, reply: Reply) => {
 };
 
 /** What `search_asks` finds: the asks, and the lines the agent reads. */
-const search = (caller: Caller, input: Parameters<ReturnType<typeof core>["searchAsks"]>[1] = {}) =>
-	core().searchAsks(caller, input);
+const search = async (
+	caller: Caller,
+	input: Parameters<ReturnType<typeof core>["searchAsks"]>[1] = {},
+) => found(await core().searchAsks(caller, input));
 
 const idsFound = async (caller: Caller, query: string) =>
 	(await search(caller, { query })).asks.map((found) => found.id);
@@ -714,6 +717,7 @@ describe("search_asks", () => {
 		const caller = fresh();
 		await ask(caller, asking("Anything?"));
 		expect(await search(caller, { query: "nothing-like-it" })).toEqual({
+			outcome: "found",
 			asks: [],
 			message: "No asks match.",
 		});

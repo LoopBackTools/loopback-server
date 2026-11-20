@@ -105,6 +105,7 @@ export const HANDLERS = {
 	// A caller naming revision 3 or older is listed only the asks it can open (`ownedFor`).
 	Snapshots_read: async (call, input) => {
 		const answer = await (await coreOf(call)).Snapshots_read(call.caller, input);
+		if (answer.status !== 200) return answer;
 		const listed = (asks: readonly Ask[]) => [...ownedFor(asks, call.revision, call.caller)];
 		return {
 			...answer,

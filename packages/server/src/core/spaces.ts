@@ -7,8 +7,10 @@ import {
 	type CallEnvelope,
 	callSpace,
 	LEFT_FRAME,
+	type PersonByRefClient,
 	type PersonClient,
 	personClient,
+	personClientByRef,
 	personName,
 	personRef,
 	REPLY_FRAME,
@@ -38,7 +40,7 @@ export interface Waiter {
 /** A store reached by its ref: the workspace's, or a person's. */
 export type StoreByRef =
 	| { readonly kind: "space"; readonly client: SpaceClient }
-	| { readonly kind: "person"; readonly client: PersonClient };
+	| { readonly kind: "person"; readonly client: PersonByRefClient };
 
 /** The core's two kinds of store, as a core Worker binds them. */
 export interface StoreNamespaces {
@@ -183,7 +185,7 @@ export class Spaces extends Context.Service<
 					if (found === undefined) return Option.none();
 					return Option.some(
 						found.kind === "person"
-							? { kind: "person", client: personClient(found.stub, envelope(NO_READER)) }
+							? { kind: "person", client: personClientByRef(found.stub, envelope(NO_READER)) }
 							: { kind: "space", client: spaceClient(found.stub, envelope(NO_READER)) },
 					);
 				},

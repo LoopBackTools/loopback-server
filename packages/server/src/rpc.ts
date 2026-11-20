@@ -147,7 +147,15 @@ export interface InboxOperations {
 		caller: Caller,
 		input: { readonly feed: Feed },
 	): Promise<Answer<201, EventTicket> | Refusal<401>>;
-	Snapshots_read(caller: Caller, input: Record<string, never>): Promise<Answer<200, Snapshot>>;
+	/**
+	 * The caller's first frame's lists. Refused with 401, as every call below that reaches the
+	 * caller's own store is, once their store can no longer be reached: their removal from the
+	 * workspace, or its erasure, is under way and the store can't join the registry again.
+	 */
+	Snapshots_read(
+		caller: Caller,
+		input: Record<string, never>,
+	): Promise<Answer<200, Snapshot> | Refusal<401>>;
 	/**
 	 * With words to look for, or a project, the caller's own asks, found as `AskSearch` finds them, a
 	 * page of `limit` at most (20 when not given): the same search as an agent's `searchAsks`.
@@ -158,15 +166,16 @@ export interface InboxOperations {
 	Asks_list(
 		caller: Caller,
 		input: AskSearch & { readonly before?: string; readonly limit?: number },
-	): Promise<Answer<200, AskPage> | Refusal<422>>;
+	): Promise<Answer<200, AskPage> | Refusal<401 | 422>>;
 	/**
 	 * `owner` is the person whose store holds the ask, as the ask names it: the caller's own reaches
 	 * their store, and none reaches the workspace's asks from before people had stores of their own.
+	 * Naming someone else whose store can no longer be reached is no ask, 404.
 	 */
 	Asks_read(
 		caller: Caller,
 		input: { readonly id: string; readonly owner?: string },
-	): Promise<Answer<200, Ask> | Refusal<404>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 404>>;
 	/**
 	 * `owner` names the ask's store, as for `Asks_read`. A reply the ask's audience doesn't let the
 	 * caller give is refused with 403 `ask.denied`.
@@ -174,7 +183,7 @@ export interface InboxOperations {
 	Asks_reply(
 		caller: Caller,
 		input: { readonly id: string; readonly owner?: string; readonly reply: Reply },
-	): Promise<Answer<200, Ask> | Refusal<403 | 404 | 409 | 422>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 403 | 404 | 409 | 422>>;
 	/**
 	 * The caller's own snooze of an open ask, until `until`, which must be in the future. Each person
 	 * reading an ask, by their actor's id, has their own snooze and archive of it. `owner` names the
@@ -183,20 +192,20 @@ export interface InboxOperations {
 	Asks_snooze(
 		caller: Caller,
 		input: { readonly id: string; readonly owner?: string; readonly until: string },
-	): Promise<Answer<200, Ask> | Refusal<404 | 409 | 422>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 404 | 409 | 422>>;
 	Asks_wake(
 		caller: Caller,
 		input: { readonly id: string; readonly owner?: string },
-	): Promise<Answer<200, Ask> | Refusal<404>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 404>>;
 	/** The caller's own archive of a closed ask. */
 	Asks_archive(
 		caller: Caller,
 		input: { readonly id: string; readonly owner?: string },
-	): Promise<Answer<200, Ask> | Refusal<404 | 409>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 404 | 409>>;
 	Asks_unarchive(
 		caller: Caller,
 		input: { readonly id: string; readonly owner?: string },
-	): Promise<Answer<200, Ask> | Refusal<404>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 404>>;
 	/**
 	 * Sets who one of the caller's own asks is shared with beyond them, its audience's fields beside
 	 * its id and owner, as the route has them; each group is kept once, in order. Refused with 404
@@ -209,12 +218,12 @@ export interface InboxOperations {
 	Asks_setAudience(
 		caller: Caller,
 		input: { readonly id: string; readonly owner: string } & Audience,
-	): Promise<Answer<200, Ask> | Refusal<404 | 422>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 404 | 422>>;
 	/** `owner` names the store of an ask that shows the image, as for `Asks_read`. */
 	Files_read(
 		caller: Caller,
 		input: { readonly uploadId: string; readonly owner?: string },
-	): Promise<FileAnswer | Refusal<404>>;
+	): Promise<FileAnswer | Refusal<401 | 404>>;
 	/** Every group in the caller's workspace, by name, with the people in it. Anyone may list them. */
 	Groups_list(caller: Caller, input: Record<string, never>): Promise<Answer<200, GroupList>>;
 	/**
@@ -331,8 +340,21 @@ export interface AskSearch {
 	readonly open?: boolean;
 }
 
+/**
+ * An agent's call refused because its person's own store can no longer be reached: their removal
+ * from the workspace, or its erasure, is under way, and the store can't join the registry again.
+ * Answered as a credential that no longer lets them in is, 401.
+ */
+export interface AgentUnauthorized {
+	readonly outcome: "refused";
+	readonly status: 401;
+	readonly code: "auth.unauthorized";
+	readonly message: string;
+}
+
 /** What an agent's search found: the asks, as `AskSearch` orders them, and one line for each. */
 export interface Found {
+	readonly outcome: "found";
 	readonly asks: readonly Ask[];
 	readonly message: string;
 }
@@ -345,7 +367,8 @@ export type AskRead =
 			readonly status: 404;
 			readonly code: "not_found";
 			readonly message: string;
-	  };
+	  }
+	| AgentUnauthorized;
 
 /**
  * A reply as the agent receives it: the contract's reply, and what it means in words. The reply is
@@ -389,7 +412,7 @@ export type AskOutcome =
 	/**
 	 * The space would not take it, and says why, with the status and problem code the contract
 	 * answers a refused agent operation with: 404 for no such ask, 409 for an ask that is closed, 422
-	 * for content that doesn't fit.
+	 * for content that doesn't fit; and 401 when the person's store can no longer be reached.
 	 */
 	| {
 			readonly outcome: "refused";
@@ -397,6 +420,7 @@ export type AskOutcome =
 			readonly code: "not_found" | "ask.closed" | "content.invalid";
 			readonly message: string;
 	  }
+	| AgentUnauthorized
 	/**
 	 * Asked only to continue (`mode: "continue"`), the call would have opened a new ask, so it opened
 	 * nothing and wrote nothing. Its caller says why, in its own words.
@@ -415,7 +439,8 @@ export type TerminalOutcome =
 			readonly status: 422;
 			readonly code: "content.invalid";
 			readonly message: string;
-	  };
+	  }
+	| AgentUnauthorized;
 
 /** A background task as its agent polls it. */
 export type TaskView = {
@@ -550,22 +575,31 @@ export interface AgentOperations {
 	 * Finds asks in the caller's space, `limit` at most (10 when not given), as no one in particular
 	 * reads them: an agent's search, the same as the inbox's `Asks_list`.
 	 */
-	searchAsks(caller: Caller, input: AskSearch & { readonly limit?: number }): Promise<Found>;
+	searchAsks(
+		caller: Caller,
+		input: AskSearch & { readonly limit?: number },
+	): Promise<Found | AgentUnauthorized>;
 	/** One ask in the caller's space, in full, as no one in particular reads it. */
 	readAsk(caller: Caller, input: { readonly askId: string }): Promise<AskRead>;
-	/** One poll of a task, `null` for a task the caller's space does not hold. */
+	/**
+	 * One poll of a task, `null` for a task the caller's space does not hold, or that their store,
+	 * being erased, can no longer reach: a task's methods answer no other refusal.
+	 */
 	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals): Promise<TaskView | null>;
-	/** Stops following a task, leaving its ask open; `null` for a task the space does not hold. */
+	/**
+	 * Stops following a task, leaving its ask open; `null` for a task the space does not hold, or can
+	 * no longer reach, as for `followTask`.
+	 */
 	cancelTask(caller: Caller, taskId: string, pollMs?: PollIntervals): Promise<TaskView | null>;
 	/**
 	 * The caller cancelled its blocking call named `call` (`Wait.call`) on another request: the
 	 * call's wait stops, and a reply handed to it at most 30 s before goes back, undelivered, so the
 	 * caller's retry with the same arguments rejoins the ask and gets it. Only the caller's own calls
 	 * are reached, and a name no call of theirs has is kept a while, and does nothing. Safe to send
-	 * again.
+	 * again. One for a store that can no longer be reached does nothing: no call runs there.
 	 */
 	cancelCall(caller: Caller, call: string): Promise<void>;
-	createUpload(caller: Caller, contentType: UploadType): Promise<IssuedUpload>;
+	createUpload(caller: Caller, contentType: UploadType): Promise<IssuedUpload | AgentUnauthorized>;
 }
 
 /** Everything the core's `Core` entrypoint serves. */

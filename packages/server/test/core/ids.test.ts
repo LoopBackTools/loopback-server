@@ -10,6 +10,7 @@ import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { personStub } from "./stores.ts";
+import { issuedUpload } from "./answered.ts";
 
 /**
  * Asks and uploads are named by short ids: every reply and every move repeats one, and a UUID is 36
@@ -97,7 +98,7 @@ describe("a store", () => {
 
 	it("draws another id for a new upload whose first draw is taken", async () => {
 		const caller = callerFor("owner");
-		const held = await core().createUpload(caller, "image/png");
+		const held = issuedUpload(await core().createUpload(caller, "image/png"));
 		expect(held.uploadId).toMatch(/^[a-z2-7]{8}$/);
 		const drawn: string[] = [];
 		const kept = await inSpace(

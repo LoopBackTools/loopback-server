@@ -72,9 +72,11 @@ const waited = (
 
 /**
  * A refusal, as the surface the call came through answers it: on MCP its message alone, as text,
- * which the tool's result marks an error, and over HTTP its problem, as JSON.
+ * which the tool's result marks an error, and over HTTP its problem, as JSON. Any call that reaches
+ * the person's own store may be refused 401, once it can no longer be reached: their removal from the
+ * workspace, or its erasure, is under way.
  */
-const refusal = <S extends 404 | 409 | 422>(
+const refusal = <S extends 401 | 404 | 409 | 422>(
 	agent: AgentCaller,
 	status: S,
 	refused: { readonly code: string; readonly message: string },
@@ -87,14 +89,17 @@ const refusal = <S extends 404 | 409 | 422>(
 				body: { code: refused.code, message: refused.message },
 			} as const);
 
-/** An opened ask, answered as the contract declares: its content is all the space can refuse. */
+/**
+ * An opened ask, answered as the contract declares: its content is all the space can refuse, but
+ * for a store that can no longer be reached.
+ */
 const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 	switch (outcome.outcome) {
 		case "replied":
 		case "waiting":
 			return waited(agent, outcome);
 		case "refused":
-			if (outcome.status !== 422) return unexpected(outcome);
+			if (outcome.status === 404 || outcome.status === 409) return unexpected(outcome);
 			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "done":
@@ -105,14 +110,14 @@ const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 
 /**
  * A sent update, answered as the contract declares: at once, saying it was sent, since nothing comes
- * back. Its content is all the space can refuse.
+ * back. Its content is all the space can refuse, but for a store that can no longer be reached.
  */
 const sent = (agent: AgentCaller, outcome: AskOutcome) => {
 	switch (outcome.outcome) {
 		case "done":
 			return waited(agent, outcome);
 		case "refused":
-			if (outcome.status !== 422) return unexpected(outcome);
+			if (outcome.status === 404 || outcome.status === 409) return unexpected(outcome);
 			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "replied":
@@ -137,7 +142,10 @@ const moved = (agent: AgentCaller, outcome: AskOutcome) => {
 	}
 };
 
-/** A close of an ask, answered as the contract declares: refused only for no ask, or a closed one. */
+/**
+ * A close of an ask, answered as the contract declares: refused only for no ask, a closed one, or a
+ * store that can no longer be reached.
+ */
 const closing = (agent: AgentCaller, outcome: AskOutcome) => {
 	switch (outcome.outcome) {
 		case "done":
@@ -163,7 +171,7 @@ const hookText = (text: string) =>
 /**
  * A hook's call, answered as the contract declares: the hook's answer as text, on either surface,
  * which is the JSON of Claude Code's decision, or nothing, for no decision. Its content is all the
- * space can refuse.
+ * space can refuse, but for a store that can no longer be reached.
  */
 const decision = (agent: AgentCaller, outcome: AskOutcome) => {
 	switch (outcome.outcome) {
@@ -173,7 +181,7 @@ const decision = (agent: AgentCaller, outcome: AskOutcome) => {
 		case "not_opened":
 			return hookText(NO_DECISION);
 		case "refused":
-			if (outcome.status !== 422) return unexpected(outcome);
+			if (outcome.status === 404 || outcome.status === 409) return unexpected(outcome);
 			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "done":
@@ -301,6 +309,7 @@ export const AGENT_OPERATIONS = {
 	search_asks: (agent, input) =>
 		attempt(agent, async (core) => {
 			const found = await core.searchAsks(agent.caller, input);
+			if (found.outcome === "refused") return refusal(agent, found.status, found);
 			return agent.surface === "mcp"
 				? ({ status: 200, contentType: "text/plain", body: found.message } as const)
 				: ({
@@ -357,11 +366,9 @@ export const AGENT_OPERATIONS = {
 		}),
 	create_upload: (agent, input) =>
 		attempt(agent, async (core) => {
-			const ticket = ticketOf(
-				agent.origin,
-				agent.access.workspace,
-				await core.createUpload(agent.caller, input.contentType),
-			);
+			const issued = await core.createUpload(agent.caller, input.contentType);
+			if (issued.outcome === "refused") return refusal(agent, issued.status, issued);
+			const ticket = ticketOf(agent.origin, agent.access.workspace, issued);
 			return agent.surface === "mcp"
 				? ({ status: 201, contentType: "text/plain", body: ticketText(ticket) } as const)
 				: ({ status: 201, contentType: "application/json", body: ticket } as const);

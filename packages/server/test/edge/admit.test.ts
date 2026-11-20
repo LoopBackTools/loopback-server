@@ -34,6 +34,7 @@ import {
 	TOKENS,
 	withoutMeta,
 } from "./helpers.ts";
+import { issuedUpload, ok } from "../core/answered.ts";
 
 /**
  * A deployment's admission turning a caller away, through the edge's real routes. Each surface
@@ -351,13 +352,13 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2
 
 /** Every ask in the owner's space, open or recently closed, by id. */
 const asksNow = async () => {
-	const { body } = await core().Snapshots_read(OWNER, {});
+	const { body } = ok(await core().Snapshots_read(OWNER, {}));
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
 /** The asks in the owner's space, open or recently closed, opened in `project`. */
 const asksIn = async (project: string) => {
-	const { body } = await core().Snapshots_read(OWNER, {});
+	const { body } = ok(await core().Snapshots_read(OWNER, {}));
 	return [...body.open, ...body.recent].filter((ask) => ask.project === project);
 };
 
@@ -717,7 +718,7 @@ describe('a refusal of "new asks"', () => {
 		});
 		expect(replied.status).toBe(200);
 
-		const issued = await core().createUpload(OWNER, "image/png");
+		const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
 		const stored = await fetchEdge(
 			`${ORIGIN}${uploadPath({ workspace: "default", spaceId: issued.spaceId, token: issued.token })}`,
 			{

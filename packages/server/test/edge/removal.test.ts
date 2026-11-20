@@ -10,7 +10,8 @@ import type { Person } from "../../src/core/space/person.ts";
 import { personName, personRef, type StoreStub, spaceClient } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import type { Caller } from "../../src/rpc.ts";
-import { api, core, TOKENS } from "./helpers.ts";
+import { api, callTool, core, TOKENS } from "./helpers.ts";
+import { issuedUpload, ok } from "../core/answered.ts";
 
 /**
  * Removing someone from a workspace erases them: everything their agents raised, shared asks among
@@ -171,7 +172,7 @@ const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
 
 /** A file the caller's agent uploads, and the review that shows it. */
 const uploaded = async (caller: Caller) => {
-	const upload = await core().createUpload(caller, "image/png");
+	const upload = issuedUpload(await core().createUpload(caller, "image/png"));
 	const stored = await core().Uploads_store(caller, {
 		spaceId: upload.spaceId,
 		token: upload.token,
@@ -385,16 +386,17 @@ describe("removing a person from a workspace", () => {
 			owner: "ada",
 		});
 
-		// Meanwhile she is no one's to reach, and her own agent's call, which would make her store
-		// anew, is refused before it keeps anything.
+		// Meanwhile she is no one's to reach, and her own calls, her agent's and her inbox's, which
+		// would make her store anew, are refused 401 before it keeps anything.
 		expect((await core().Asks_read(cy, { id: sharedAsk, owner: "ada" })).status).toBe(404);
 		const refused = await core()
 			.askQuestion(ada, { questions: [{ question: "Mid-removal?" }], project: "removal" })
-			.then(
-				() => undefined,
-				(failure: unknown) => failure,
-			);
-		expect(refused).toMatchObject({ name: "SpaceErasing" });
+			.catch((failure: unknown) => failure);
+		expect(refused).toMatchObject({ outcome: "refused", status: 401, code: "auth.unauthorized" });
+		const ownInbox = await core()
+			.Snapshots_read(ada, {})
+			.catch((failure: unknown) => failure);
+		expect(ownInbox).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
 		expect(await rowsOf(personStub(space, "ada"), "identity")).toEqual([]);
 
 		await core().removePerson(space, "ada");
@@ -404,7 +406,7 @@ describe("removing a person from a workspace", () => {
 
 		// Removing her again is harmless, and if she joins again, her store starts empty.
 		await core().removePerson(space, "ada");
-		const fresh = await core().Snapshots_read(ada, {});
+		const fresh = ok(await core().Snapshots_read(ada, {}));
 		expect(fresh.body.open.filter((ask) => ask.owner === "ada")).toEqual([]);
 		expect(await rowsOf(workspaceStub(space), "people")).toEqual([
 			{ person: "ada" },
@@ -478,7 +480,7 @@ describe("removing a person from a workspace", () => {
 		const listed = await core().Asks_list(bo, { open: true });
 		if (listed.status !== 200) throw new Error(`Not listed: ${JSON.stringify(listed.body)}`);
 		expect(listed.body.items.filter((ask) => ask.owner === "ada")).toEqual([]);
-		const snapshot = await core().Snapshots_read(bo, {});
+		const snapshot = ok(await core().Snapshots_read(bo, {}));
 		expect(snapshot.body.open.filter((ask) => ask.owner === "ada")).toEqual([]);
 		expect(await rowsOf(workspaceStub(space), "people")).toEqual([{ person: "bo" }]);
 		expect(await rowsOf(personStub(space, "ada"), "identity")).toEqual([]);
@@ -588,6 +590,18 @@ describe("removing a person from a workspace", () => {
 				token: TOKENS.ada.inbox,
 			});
 			expect(ownFetched.status).toBe(401);
+			// Every call of her own that reaches her store is refused 401 too: her inbox's, and her
+			// agent's, over HTTP as JSON and over MCP as the message, a tool error.
+			const snapshot = await api("/snapshot", { token: TOKENS.ada.inbox });
+			expect(snapshot.status).toBe(401);
+			const searched = await api("/agent/asks", { token: TOKENS.ada.agents });
+			expect(searched.status).toBe(401);
+			expect(await searched.json()).toMatchObject({ code: "auth.unauthorized" });
+			const tool = await callTool("search_asks", {}, { token: TOKENS.ada.agents });
+			expect(tool.result).toMatchObject({
+				isError: true,
+				content: [{ type: "text", text: expect.stringContaining("being removed") }],
+			});
 		} finally {
 			// Her removal finished whatever happened, so the workspace is as it was for the tests after.
 			await core().removePerson("default", "ada");

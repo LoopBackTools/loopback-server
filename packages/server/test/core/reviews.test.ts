@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { issuedUpload } from "./answered.ts";
 
 /**
  * Reviews that go round after round, through the binding as an edge reaches the core: the person
@@ -34,7 +35,7 @@ const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
 
 /** An upload of this type, stored in the caller's space. */
 const uploaded = async (caller: Caller, type: "image/png" | "video/mp4") => {
-	const issued = await core().createUpload(caller, type);
+	const issued = issuedUpload(await core().createUpload(caller, type));
 	if (issued.outcome !== "issued") throw new Error(issued.outcome);
 	const stored = await core().Uploads_store(caller, {
 		spaceId: issued.spaceId,

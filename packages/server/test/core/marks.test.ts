@@ -4,6 +4,7 @@ import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { insertOldAsk } from "./stores.ts";
+import { ok } from "./answered.ts";
 
 /**
  * Snooze and archive, through the binding as an edge reaches the core. They belong to the person,
@@ -63,7 +64,7 @@ const closedAsk = async (caller: Caller, question = "Which colour should the but
 const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
 const snapshotOf = async (caller: Caller): Promise<Snapshot> => {
-	const read = await core().Snapshots_read(caller, {});
+	const read = ok(await core().Snapshots_read(caller, {}));
 	if (read.status !== 200) throw new Error(JSON.stringify(read));
 	return read.body;
 };

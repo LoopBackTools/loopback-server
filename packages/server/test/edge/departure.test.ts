@@ -19,6 +19,7 @@ import {
 	textOf,
 	TOKENS,
 } from "./helpers.ts";
+import { ok } from "../core/answered.ts";
 
 /**
  * An edge learns that its client has left from its request's `signal`, and on MCP also from the
@@ -220,7 +221,7 @@ const retryHears = async (ask: Surface, question: string, askId: string, said: s
 		question,
 	);
 	expect(again).toBe(said);
-	const snapshot = await core().Snapshots_read(OWNER, {});
+	const snapshot = ok(await core().Snapshots_read(OWNER, {}));
 	const asked = [...snapshot.body.open, ...snapshot.body.recent].filter(
 		(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 	);
@@ -424,7 +425,7 @@ const someoneWaiting = async (askId: string) => {
 
 /** Every ask the owner's space holds for `question`, open or closed, by id. */
 const asksFor = async (question: string) => {
-	const snapshot = await core().Snapshots_read(OWNER, {});
+	const snapshot = ok(await core().Snapshots_read(OWNER, {}));
 	return [...snapshot.body.open, ...snapshot.body.recent]
 		.filter((each) => each.kind === "question" && each.prompt.questions[0]?.question === question)
 		.map((each) => each.id);

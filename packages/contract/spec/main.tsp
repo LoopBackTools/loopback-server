@@ -1252,6 +1252,16 @@ union AgentUnprocessable {
 	@added(Revisions.r4) RefusalText<422>,
 }
 
+// What an agent's call is refused with when its credential doesn't let it in, at the edge, or, from
+// revision 4, when its person's own store can no longer be reached, as their removal from the
+// workspace, or its erasure, is under way: the problem as JSON over HTTP, and from revision 4 its
+// message alone as text to an MCP client.
+@added(Revisions.r2)
+union AgentUnauthorized {
+	Unauthorized,
+	@added(Revisions.r4) RefusalText<401>,
+}
+
 /**
  * The address of the person's inbox: `InboxLink` as JSON over HTTP, or the URL alone as text to an
  * MCP client.
@@ -1962,7 +1972,7 @@ interface Agent {
 	@operationId("ask_question")
 	@route("/questions")
 	@put
-	askQuestion(@body question: QuestionInput): AgentAnswer | AgentUnprocessable | Unauthorized;
+	askQuestion(@body question: QuestionInput): AgentAnswer | AgentUnprocessable | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
@@ -1971,7 +1981,7 @@ interface Agent {
 	@operationId("request_review")
 	@route("/reviews")
 	@put
-	requestReview(@body review: ReviewInput): AgentAnswer | AgentUnprocessable | Unauthorized;
+	requestReview(@body review: ReviewInput): AgentAnswer | AgentUnprocessable | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
@@ -1981,7 +1991,7 @@ interface Agent {
 	@route("/actions")
 	@put
 	@added(Revisions.r4)
-	requestAction(@body action: ActionInput): AgentAnswer | AgentUnprocessable | Unauthorized;
+	requestAction(@body action: ActionInput): AgentAnswer | AgentUnprocessable | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
@@ -1991,7 +2001,7 @@ interface Agent {
 	@route("/updates")
 	@put
 	@added(Revisions.r4)
-	sendUpdate(@body update: UpdateInput): AgentAnswer | AgentUnprocessable | Unauthorized;
+	sendUpdate(@body update: UpdateInput): AgentAnswer | AgentUnprocessable | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
@@ -2015,7 +2025,7 @@ interface Agent {
 	@added(Revisions.r4)
 	updateAsk(
 		@body move: UpdateAskInput,
-	): AgentAnswer | AgentNotFound | AgentConflict | AgentUnprocessable | Unauthorized;
+	): AgentAnswer | AgentNotFound | AgentConflict | AgentUnprocessable | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
@@ -2025,7 +2035,7 @@ interface Agent {
 	@route("/closes")
 	@put
 	@added(Revisions.r4)
-	closeAsk(@body close: CloseAskInput): AgentAnswer | AgentNotFound | AgentConflict | Unauthorized;
+	closeAsk(@body close: CloseAskInput): AgentAnswer | AgentNotFound | AgentConflict | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "What search_asks answers is AgentSearch as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What search_asks answers is AgentSearch as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
@@ -2046,7 +2056,7 @@ interface Agent {
 		@query open?: boolean,
 
 		@query @minValue(1) @maxValue(50) limit?: int32 = 10,
-	): SearchAnswer | Unauthorized;
+	): SearchAnswer | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "What read_ask answers is AgentRead as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What read_ask answers is AgentRead as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
@@ -2056,7 +2066,7 @@ interface Agent {
 	@route("/asks/{askId}")
 	@get
 	@added(Revisions.r4)
-	readAsk(@path askId: string): ReadAnswer | AgentNotFound | Unauthorized;
+	readAsk(@path askId: string): ReadAnswer | AgentNotFound | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
@@ -2113,7 +2123,7 @@ interface Agent {
 	@sharedRoute
 	@post
 	@added(Revisions.r4)
-	createUpload(@body request: UploadRequest): UploadAnswer | Unauthorized;
+	createUpload(@body request: UploadRequest): UploadAnswer | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
@@ -2123,7 +2133,7 @@ interface Agent {
 	@route("/plans")
 	@put
 	@added(Revisions.r4)
-	reviewPlan(@body plan: PlanReviewInput): AgentText | AgentUnprocessable | Unauthorized;
+	reviewPlan(@body plan: PlanReviewInput): AgentText | AgentUnprocessable | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
@@ -2135,7 +2145,7 @@ interface Agent {
 	@added(Revisions.r4)
 	askPermission(
 		@body permission: PermissionInput,
-	): AgentText | AgentUnprocessable | Unauthorized;
+	): AgentText | AgentUnprocessable | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
@@ -2147,5 +2157,5 @@ interface Agent {
 	@added(Revisions.r4)
 	terminalAnswered(
 		@body answered: TerminalAnsweredInput,
-	): AgentText | AgentUnprocessable | Unauthorized;
+	): AgentText | AgentUnprocessable | AgentUnauthorized;
 }

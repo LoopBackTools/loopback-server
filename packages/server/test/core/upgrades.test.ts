@@ -20,6 +20,7 @@ import type { CallEnvelope } from "../../src/core/space/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { listedIn, personClientFor, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
+import { ok } from "./answered.ts";
 
 /**
  * Revision 4 reshaped questions: one ask holds several, and an answer answers each. What revisions 1
@@ -919,7 +920,7 @@ describe("a space's stored briefing from revision 3", () => {
 				expect(tree.notes.map((note) => [note.id, note.state, note.on.quote])).toEqual([
 					["n1", "with_person", "R2 keeps `images`"],
 				]);
-				const snapshot = yield* Effect.promise(async () => core().Snapshots_read(person, {}));
+				const snapshot = ok(yield* Effect.promise(async () => core().Snapshots_read(person, {})));
 				expect(snapshot.body.open).toEqual([]);
 				const replied = yield* Effect.promise(async () =>
 					core().Asks_reply(person, {

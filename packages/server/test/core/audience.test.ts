@@ -52,6 +52,7 @@ import {
 	spaceClientFor,
 	workspaceStub,
 } from "./stores.ts";
+import { issuedUpload, ok } from "./answered.ts";
 
 /**
  * The asker sets who an ask is shared with, its audience: groups, or the whole workspace. The
@@ -252,7 +253,7 @@ const relayRows = (caller: Caller) =>
 
 /** What the caller's inbox starts from, each ask by its owner and id. */
 const snapshotOf = async (caller: Caller) => {
-	const { body } = await core().Snapshots_read(caller, {});
+	const { body } = ok(await core().Snapshots_read(caller, {}));
 	return { open: body.open.map(askKey), recent: body.recent.map(askKey) };
 };
 
@@ -318,7 +319,7 @@ const until = async (condition: () => boolean) => {
 
 /** An upload of `type` the caller's agent stores, through the core. */
 const uploaded = async (caller: Caller, type: UploadType) => {
-	const issued = await core().createUpload(caller, type);
+	const issued = issuedUpload(await core().createUpload(caller, type));
 	if (issued.outcome !== "issued") throw new Error(issued.outcome);
 	const stored = await core().Uploads_store(caller, {
 		spaceId: issued.spaceId,
@@ -660,7 +661,7 @@ describe("an ask's audience", () => {
 		const id = await asked(ada, "Seen by the group?");
 		await share(ada, id, withGroups([g1]));
 		await relayedFrom(ada);
-		const { body } = await core().Snapshots_read(bo, {});
+		const { body } = ok(await core().Snapshots_read(bo, {}));
 		expect(body.open.filter((ask) => ask.id === id)).toEqual([
 			expect.objectContaining({ id, owner: "ada", audience: withGroups([g1]) }),
 		]);
@@ -806,7 +807,7 @@ describe("an ask's audience", () => {
 			{ principal: "w", state: 0, at, askId: id, owner: "ada", canDecide: 0 },
 			{ principal: "w", state: 0, at, askId: id, owner: "bo", canDecide: 0 },
 		]);
-		const { body } = await core().Snapshots_read(cy, {});
+		const { body } = ok(await core().Snapshots_read(cy, {}));
 		expect(
 			body.open
 				.filter((ask) => ask.id === id)

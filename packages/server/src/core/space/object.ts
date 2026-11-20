@@ -53,7 +53,7 @@ import {
 	type SpaceFailure,
 	storeStub,
 } from "./rpc.ts";
-import { SpaceErasing } from "../domain/errors.ts";
+import { AskNotFound, SpaceErasing, UploadNotFound } from "../domain/errors.ts";
 import { Host, Owners } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
 import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
@@ -1000,6 +1000,11 @@ interface KnownSpace {
  * the workspace's name and the person, made at the deployment's location, called as this code,
  * reading as `reader`. A store that doesn't know its own name yet reaches none: a call needing one
  * dies.
+ *
+ * Each call names its person as the owner of an ask, or of an upload. One whose store refuses it as
+ * `SpaceErasing`, as theirs can no longer be reached while their removal or the workspace's erasure
+ * is under way, is answered as the person's asks are to anyone once they are gone: no ask, and no
+ * upload, which the caller answers 404; and a page leaves their asks out.
  */
 const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 	Layer.succeed(
@@ -1010,7 +1015,7 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 				const namespace = (
 					ctx.exports as unknown as { readonly Person: DurableObjectNamespace<Store<unknown>> }
 				).Person;
-				return personClient(
+				const owner = personClient(
 					() => {
 						if (space === undefined) {
 							throw new Error(
@@ -1026,6 +1031,22 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 						store: { space: space ?? "", person },
 					},
 				);
+				return {
+					findMany: (ids) =>
+						owner.findMany(ids).pipe(Effect.catchTag("SpaceErasing", () => Effect.succeed([]))),
+					get: (askId) =>
+						owner
+							.get(askId)
+							.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new AskNotFound({ askId })))),
+					reply: (askId, answer, by) =>
+						owner
+							.reply(askId, answer, by)
+							.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new AskNotFound({ askId })))),
+					findUpload: (uploadId) =>
+						owner
+							.findUpload(uploadId)
+							.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new UploadNotFound()))),
+				};
 			},
 		}),
 	);

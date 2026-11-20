@@ -4,6 +4,7 @@ import { NoCore, rpcOf, wrapTicket } from "../../src/edge/index.ts";
 import { strangerCores } from "./deployment.ts";
 import { createExecutionContext } from "cloudflare:test";
 import { api, BASE, core, deploy, fetchEdge, ORIGIN, OWNER, spaceId } from "./helpers.ts";
+import { issuedUpload } from "../core/answered.ts";
 
 /**
  * An address anyone can type, an upload's or an event ticket's, may name a workspace that has no
@@ -135,7 +136,7 @@ describe("an upload's body cancel", () => {
 	});
 
 	it("leaves a stored upload alone: 201, and the file is stored", async () => {
-		const issued = await core().createUpload(OWNER, "image/png");
+		const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
 		const body = new ReadableStream<Uint8Array>({
 			start: (controller) => {
 				controller.enqueue(png);

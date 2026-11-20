@@ -12,6 +12,7 @@ import { callerFor } from "./caller.ts";
 import { populate, rowsDuring } from "./meter.ts";
 import { personClientFor, personStub, pointTo, workspaceStub } from "./stores.ts";
 import type { MeteredSpace } from "./worker.ts";
+import { ok } from "./answered.ts";
 
 const OWNER = { id: "owner" };
 
@@ -229,7 +230,7 @@ describe("the inbox's first page", () => {
 				}
 			});
 		});
-		const snapshot = await core().Snapshots_read(callerIn, {});
+		const snapshot = ok(await core().Snapshots_read(callerIn, {}));
 		expect(snapshot.body.open).toHaveLength(50);
 		expect(snapshot.body.recent).toHaveLength(50);
 		expect(snapshot.body.nextOpen).toBeDefined();

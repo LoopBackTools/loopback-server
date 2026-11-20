@@ -21,6 +21,7 @@ import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { personStub } from "./stores.ts";
+import { ok } from "./answered.ts";
 
 /**
  * The tools the Loopback plugin's hooks call, through the binding as an edge reaches the core: plan
@@ -63,7 +64,7 @@ const read = async (caller: Caller, askId: string): Promise<Ask> => {
 /** The space's one open ask, once a call still in flight has opened it. */
 const openedIn = async (caller: Caller): Promise<string> => {
 	for (let tries = 0; tries < 50; tries++) {
-		const snapshot = await core().Snapshots_read(caller, {});
+		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		const id = snapshot.body.open[0]?.id;
 		if (id !== undefined) return id;
 		await pause(100);
@@ -82,7 +83,7 @@ const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 
 /** Every ask the space holds, open or closed, by id. */
 const asksIn = async (caller: Caller) => {
-	const { body } = await core().Snapshots_read(caller, {});
+	const { body } = ok(await core().Snapshots_read(caller, {}));
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
@@ -1322,7 +1323,7 @@ describe("a hook's ask", () => {
 			undefined,
 		);
 		if (plain.outcome !== "started") throw new Error(plain.outcome);
-		const { body } = await core().Snapshots_read(caller, {});
+		const { body } = ok(await core().Snapshots_read(caller, {}));
 		const idOf = (title: string) =>
 			body.open.find((ask) =>
 				ask.kind === "question"
@@ -1530,7 +1531,9 @@ describe("terminal_answered", () => {
 		);
 		if (plain.outcome !== "started") throw new Error(plain.outcome);
 		const stillOpen = async () =>
-			(await core().Snapshots_read(caller, {})).body.open.map((ask) => ask.id).toSorted();
+			ok(await core().Snapshots_read(caller, {}))
+				.body.open.map((ask) => ask.id)
+				.toSorted();
 
 		// The main agent's turn: its own two asks, and none of a subagent's or another session's.
 		expect(await answered(caller, ended())).toEqual({ outcome: "closed", closed: 2 });

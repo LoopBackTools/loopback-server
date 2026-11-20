@@ -43,6 +43,7 @@ import {
 	textOf,
 	TOKENS,
 } from "./helpers.ts";
+import { ok } from "../core/answered.ts";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -315,7 +316,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const held = await shown(200);
 		expect(held.isError).toBe(true);
 		expect(textOf(held)).toBe('No uploaded image "u4hx7c2m". Upload it with create_upload first.');
-		const snapshot = await core().Snapshots_read(OWNER, {});
+		const snapshot = ok(await core().Snapshots_read(OWNER, {}));
 		expect(
 			snapshot.body.open.filter((open) => open.kind === "review" && open.prompt.title === title),
 		).toEqual([]);
@@ -466,7 +467,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			},
 		});
 		expect(result.isError).toBe(true);
-		const snapshot = await core().Snapshots_read(OWNER, {});
+		const snapshot = ok(await core().Snapshots_read(OWNER, {}));
 		expect(
 			snapshot.body.open.filter(
 				(ask) =>

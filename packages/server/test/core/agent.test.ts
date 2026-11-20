@@ -12,6 +12,7 @@ import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { personStub } from "./stores.ts";
+import { ok } from "./answered.ts";
 
 /**
  * What an agent asks of the core, through the binding as an edge reaches it. The person's side
@@ -66,7 +67,7 @@ const runTests: PermissionInput = {
 /** The space's one open ask, once a call still in flight has opened it. */
 const openedIn = async (caller: Caller): Promise<string> => {
 	for (let tries = 0; tries < 50; tries++) {
-		const snapshot = await core().Snapshots_read(caller, {});
+		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		const id = snapshot.body.open[0]?.id;
 		if (id !== undefined) return id;
 		await pause(100);
@@ -183,7 +184,7 @@ const departuresIn = (logged: MockInstance<typeof console.log>, askId: string) =
 
 /** Every ask the space holds, open or closed, by id. */
 const asksIn = async (caller: Caller) => {
-	const { body } = await core().Snapshots_read(caller, {});
+	const { body } = ok(await core().Snapshots_read(caller, {}));
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
@@ -508,7 +509,7 @@ describe("the agent's operations, through the binding", () => {
 
 		// Anything new opens nothing, and says so.
 		const asks = async () => {
-			const { body } = await core().Snapshots_read(caller, {});
+			const { body } = ok(await core().Snapshots_read(caller, {}));
 			return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 		};
 		const before = await asks();

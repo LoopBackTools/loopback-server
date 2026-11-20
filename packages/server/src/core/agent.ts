@@ -13,11 +13,19 @@ import type {
 } from "@loopbacktools/contract";
 import { Clock, Data, Effect, Option } from "effect";
 import { type OpenMode, sha256 } from "./domain/ask.ts";
-import type { AskClosed, AskNotFound, ContentInvalid, NotOpened } from "./domain/errors.ts";
+import {
+	type AskClosed,
+	type AskNotFound,
+	type ContentInvalid,
+	ERASING_MESSAGE,
+	type NotOpened,
+	type SpaceErasing,
+} from "./domain/errors.ts";
 import { type Hook, terminalProblem } from "./domain/hooks.ts";
 import { answerSent, hookAnswer } from "./hooks.ts";
 import { POLL_INTERVALS, type PollIntervals, pollEvery } from "./domain/polling.ts";
 import type {
+	AgentUnauthorized,
 	AskNamed,
 	AskOutcome,
 	AskRead,
@@ -68,6 +76,20 @@ const refused = (
 	message: string,
 ): AskOutcome => ({ outcome: "refused", status, code, message });
 
+/**
+ * An agent's call whose person's store refused it as `SpaceErasing`: it can no longer be reached,
+ * as their removal from the workspace, or its erasure, is under way. Answered 401, as a credential
+ * that no longer lets them in is.
+ */
+const UNAUTHORIZED: AgentUnauthorized = {
+	outcome: "refused",
+	status: 401,
+	code: "auth.unauthorized",
+	message: ERASING_MESSAGE,
+};
+
+const unauthorized = () => Effect.succeed(UNAUTHORIZED);
+
 const invalid = (error: ContentInvalid) =>
 	Effect.succeed(refused(422, "content.invalid", error.reason));
 
@@ -113,7 +135,7 @@ const replied = (
 	space: PersonClient,
 	delivery: Delivery,
 	tell: Telling["reply"] = (ask, { seq }) => describeReply(ask, seq),
-): Effect.Effect<Replied, AskNotFound> =>
+): Effect.Effect<Replied, AskNotFound | SpaceErasing> =>
 	Effect.map(space.get(delivery.askId), (ask) => ({
 		askId: delivery.askId,
 		reply: delivery.reply,
@@ -270,6 +292,8 @@ const replyTo = (
 			noteLeft(ask.id, left).pipe(Effect.as(notYet(tell, ask))),
 		),
 		Effect.catchTag("AskNotFound", Effect.die),
+		// The store erased while the call waited, and unable to learn whose it is again.
+		Effect.catchTag("SpaceErasing", unauthorized),
 	);
 
 /** A move on an ask that its caller, having given no wait, follows as a task. */
@@ -354,7 +378,7 @@ const raisedBy = (caller: Caller, client: string | undefined) => ({
 const opening = (
 	tool: Tool,
 	caller: Caller,
-	open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened>,
+	open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing>,
 	wait: Wait | undefined,
 ) =>
 	Effect.gen(function* () {
@@ -369,6 +393,7 @@ const opening = (
 		Effect.catchTags({
 			ContentInvalid: invalid,
 			NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+			SpaceErasing: unauthorized,
 		}),
 	);
 
@@ -382,7 +407,7 @@ const opening = (
 const hooked = (
 	hook: Hook,
 	caller: Caller,
-	open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened>,
+	open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing>,
 	wait: Wait,
 ) =>
 	Effect.gen(function* () {
@@ -396,6 +421,7 @@ const hooked = (
 		Effect.catchTags({
 			ContentInvalid: invalid,
 			NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+			SpaceErasing: unauthorized,
 		}),
 	);
 
@@ -474,7 +500,7 @@ export const terminalAnswered = (caller: Caller, input: TerminalAnsweredInput) =
 			closed: yield* space.terminal({ input, actor: caller.actor }),
 		};
 		return closed;
-	});
+	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
 
 export const askQuestion = (
 	caller: Caller,
@@ -565,6 +591,7 @@ export const sendUpdate = (
 		Effect.catchTags({
 			ContentInvalid: invalid,
 			NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+			SpaceErasing: unauthorized,
 		}),
 	);
 
@@ -621,6 +648,7 @@ export const updateAsk = (caller: Caller, input: UpdateAskInput, wait: Wait | un
 			AskNotFound: () => noAsk(input.askId),
 			AskClosed: closedForChange,
 			ContentInvalid: invalid,
+			SpaceErasing: unauthorized,
 		}),
 	);
 
@@ -635,6 +663,7 @@ export const closeAsk = (caller: Caller, input: CloseAskInput) =>
 		Effect.catchTags({
 			AskNotFound: () => noAsk(input.askId),
 			AskClosed: closedAsk,
+			SpaceErasing: unauthorized,
 		}),
 	);
 
@@ -658,9 +687,13 @@ export const searchAsks = (caller: Caller, input: AskSearch & { readonly limit?:
 			open,
 			limit: limit ?? SEARCH_LIMIT,
 		});
-		const found: Found = { asks: items, message: renderSearch(items, yield* today) };
+		const found: Found = {
+			outcome: "found",
+			asks: items,
+			message: renderSearch(items, yield* today),
+		};
 		return found;
-	});
+	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
 
 /** One ask in the caller's space, in full: what it shows, its thread, its notes, whose move. */
 export const readAsk = (caller: Caller, input: { readonly askId: string }) =>
@@ -670,14 +703,16 @@ export const readAsk = (caller: Caller, input: { readonly askId: string }) =>
 		const read: AskRead = { outcome: "read", ask, message: renderAsk(ask, yield* today) };
 		return read;
 	}).pipe(
-		Effect.catchTag("AskNotFound", () =>
-			Effect.succeed<AskRead>({
-				outcome: "refused",
-				status: 404,
-				code: "not_found",
-				message: `No ask "${input.askId}".`,
-			}),
-		),
+		Effect.catchTags({
+			AskNotFound: () =>
+				Effect.succeed<AskRead>({
+					outcome: "refused",
+					status: 404,
+					code: "not_found",
+					message: `No ask "${input.askId}".`,
+				}),
+			SpaceErasing: unauthorized,
+		}),
 	);
 
 /** A task as its agent polls it, with the reply it completed with, as the agent receives it. */
@@ -714,7 +749,7 @@ const task = (
 		space: PersonClient,
 		askId: string,
 		turn: number,
-	) => Effect.Effect<TaskState, AskNotFound>,
+	) => Effect.Effect<TaskState, AskNotFound | SpaceErasing>,
 ): Effect.Effect<TaskView | null, never, Spaces> =>
 	Option.match(taskOf(taskId), {
 		onNone: () => Effect.succeed(null),
@@ -724,7 +759,15 @@ const task = (
 				const state = yield* program(space, askId, turn);
 				const reply = state.reply === null ? null : yield* replied(space, state.reply);
 				return yield* taskView(taskId, state, pollMs, reply);
-			}).pipe(Effect.catchTag("AskNotFound", () => Effect.succeed(null))),
+			}).pipe(
+				Effect.catchTags({
+					AskNotFound: () => Effect.succeed(null),
+					// A task's methods answer no refusal but "no such task", which is what a task in a store
+					// that can no longer be reached, its person's removal or the workspace's erasure under
+					// way, now is to its caller.
+					SpaceErasing: () => Effect.succeed(null),
+				}),
+			),
 	});
 
 export const followTask = (
@@ -747,11 +790,15 @@ export const cancelCall = (caller: Caller, call: string) =>
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);
 		yield* space.cancelCall(yield* callKeyOf(caller, call));
-	});
+	}).pipe(
+		// A cancel is a notification, answered by no one: in a store that can no longer be reached,
+		// no call of theirs runs to stop, and there is nothing to do.
+		Effect.catchTag("SpaceErasing", () => Effect.void),
+	);
 
 export const createUpload = (caller: Caller, contentType: UploadType) =>
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);
 		const issued: IssuedUpload = { outcome: "issued", ...(yield* space.createUpload(contentType)) };
 		return issued;
-	});
+	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));

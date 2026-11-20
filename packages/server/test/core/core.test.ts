@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { operationsOf } from "../../src/rpc.ts";
 import { core, coreByDefault } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { issuedUpload, ok } from "./answered.ts";
 
 /** The core through its binding, as an edge reaches it: the inbox's operations, uploads and sockets. */
 
@@ -68,7 +69,7 @@ describe("the core, through its binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
 		if (opened.outcome !== "started") throw new Error(opened.outcome);
-		const snapshot = await core().Snapshots_read(caller, {});
+		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		expect(snapshot.status).toBe(200);
 		expect(JSON.stringify(snapshot.body)).toContain(opened.askId);
 		expect((await core().Asks_read(caller, { id: opened.askId, owner: "owner" })).status).toBe(200);
@@ -107,7 +108,7 @@ describe("the core, through its binding", () => {
 		let askId: string | undefined;
 		for (let tries = 0; askId === undefined && tries < 50; tries++) {
 			await new Promise((resolve) => setTimeout(resolve, 100));
-			const snapshot = await core().Snapshots_read(caller, {});
+			const snapshot = ok(await core().Snapshots_read(caller, {}));
 			if (snapshot.status === 200) askId = snapshot.body.open[0]?.id;
 		}
 		if (askId === undefined) throw new Error("The question never opened.");
@@ -141,7 +142,7 @@ describe("the core, through its binding", () => {
 
 	it("issues an upload, stores its bytes, and reads them back", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const issued = await core().createUpload(caller, "image/png");
+		const issued = issuedUpload(await core().createUpload(caller, "image/png"));
 		if (issued.outcome !== "issued") throw new Error(issued.outcome);
 		const stored = await core().Uploads_store(caller, {
 			spaceId: issued.spaceId,
@@ -161,7 +162,7 @@ describe("the core, through its binding", () => {
 	it("refuses a body that runs past or stops short of its length", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		for (const body of [bytes(1, 2, 3, 4), bytes(1, 2)]) {
-			const issued = await core().createUpload(caller, "image/png");
+			const issued = issuedUpload(await core().createUpload(caller, "image/png"));
 			if (issued.outcome !== "issued") throw new Error(issued.outcome);
 			const stored = await core().Uploads_store(caller, {
 				spaceId: issued.spaceId,
@@ -190,7 +191,7 @@ describe("the core, through its binding", () => {
 
 	it("refuses an image over the limit before spending its ticket", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const issued = await core().createUpload(caller, "image/png");
+		const issued = issuedUpload(await core().createUpload(caller, "image/png"));
 		if (issued.outcome !== "issued") throw new Error(issued.outcome);
 		const upload = {
 			spaceId: issued.spaceId,
@@ -213,8 +214,8 @@ describe("the core, through its binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const IMAGE = 10_485_760;
 		const VIDEO = 52_428_800;
-		const image = await core().createUpload(caller, "image/png");
-		const video = await core().createUpload(caller, "video/mp4");
+		const image = issuedUpload(await core().createUpload(caller, "image/png"));
+		const video = issuedUpload(await core().createUpload(caller, "video/mp4"));
 		if (image.outcome !== "issued" || video.outcome !== "issued") throw new Error("setup");
 		expect([image.maxBytes, video.maxBytes]).toEqual([IMAGE, VIDEO]);
 		const store = (
@@ -254,7 +255,7 @@ describe("the core, through its binding", () => {
 
 	it("stores a video past an image's limit and serves it back as the video it is", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const issued = await core().createUpload(caller, "video/webm");
+		const issued = issuedUpload(await core().createUpload(caller, "video/webm"));
 		if (issued.outcome !== "issued") throw new Error(issued.outcome);
 		expect(issued.maxBytes).toBe(52_428_800);
 		const size = 10_485_761;
@@ -302,7 +303,7 @@ describe("the core, through its binding", () => {
 	it("erases a space and its files", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
-		const issued = await core().createUpload(caller, "image/png");
+		const issued = issuedUpload(await core().createUpload(caller, "image/png"));
 		if (opened.outcome !== "started" || issued.outcome !== "issued") throw new Error("setup");
 		await core().Uploads_store(caller, {
 			spaceId: issued.spaceId,

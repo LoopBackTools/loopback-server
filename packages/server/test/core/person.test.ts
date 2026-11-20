@@ -14,6 +14,7 @@ import {
 	spaceClientFor,
 	workspaceStub,
 } from "./stores.ts";
+import { issuedUpload, ok } from "./answered.ts";
 
 /**
  * Each person's asks live in a store of their own, which the core reaches by the caller, and the
@@ -85,7 +86,7 @@ describe("a person's store", () => {
 			await pause(5);
 		}
 		const theirs = [(await ask(bo, "Bo's one?")).askId, (await ask(bo, "Bo's two?")).askId];
-		const snapshot = await core().Snapshots_read(ada, {});
+		const snapshot = ok(await core().Snapshots_read(ada, {}));
 		const open = snapshot.body.open;
 		expect(open.map((item) => item.id).toSorted()).toEqual([...own, ...old].toSorted());
 		for (const id of theirs) expect(open.map((item) => item.id)).not.toContain(id);
@@ -153,7 +154,7 @@ describe("a person's store", () => {
 
 	it("uploads into the person's store and serves the file by owner", async () => {
 		const { ada, bo } = people();
-		const issued = await core().createUpload(ada, "image/png");
+		const issued = issuedUpload(await core().createUpload(ada, "image/png"));
 		expect(issued.spaceId).toMatch(/^p[0-9a-f]{64}$/);
 		const stored = await core().Uploads_store(callerFor("anonymous", ""), {
 			spaceId: issued.spaceId,

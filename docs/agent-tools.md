@@ -467,7 +467,10 @@ HTTP (`AgentReply`, `AgentSearch`, `AgentRead`, `InboxLink` or the upload ticket
 a `text/plain` body, to MCP. The hook tools, `review_plan` and `ask_permission`, answer `AgentText`
 alone, on both surfaces: the hook's decision as JSON in a `text/plain` body, or nothing for no
 decision, which Claude Code reads as the hook's output. Each refusal, the hook tools' included, is
-`Problem` over HTTP or `RefusalText<status>` to MCP. One handler serves both, answering by the
+`Problem` over HTTP or `RefusalText<status>` to MCP. Any tool that reaches the person's own store,
+which is every one but `open_inbox`, may be refused 401 `auth.unauthorized` (`AgentUnauthorized`)
+once that store can no longer be reached, while their removal from the workspace, or its erasure,
+is under way. One handler serves both, answering by the
 surface the call came through, and `typespec-http-mcp` answers a `text/plain` body as the tool's
 text, a status of 400 or more as a tool error.
 

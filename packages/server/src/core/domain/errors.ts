@@ -109,6 +109,12 @@ export class ContentInvalid extends Schema.TaggedError<ContentInvalid>()("Conten
  */
 export class SpaceErasing extends Schema.TaggedError<SpaceErasing>()("SpaceErasing", {}) {}
 
+/**
+ * What a person is told when their own call is refused as `SpaceErasing`, with 401: their store can
+ * no longer be reached, as their removal, or the workspace's erasure, is under way.
+ */
+export const ERASING_MESSAGE = "You are being removed from this workspace, or it is erased.";
+
 /** No event ticket matches: it was never issued, has been used, or has expired. */
 export class TicketInvalid extends Schema.TaggedError<TicketInvalid>()("TicketInvalid", {}) {}
 

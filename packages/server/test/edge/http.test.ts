@@ -65,6 +65,7 @@ import {
 	TOKENS,
 	withoutMeta,
 } from "./helpers.ts";
+import { issuedUpload, ok } from "../core/answered.ts";
 
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
@@ -671,7 +672,7 @@ describe("an agent's credential", () => {
 		expect((await api("/events/tickets?feed=own", { ...asAgent, method: "POST" })).status).toBe(
 			201,
 		);
-		const upload = await core().createUpload(OWNER, "image/png");
+		const upload = issuedUpload(await core().createUpload(OWNER, "image/png"));
 		const stored = await fetchEdge(
 			`${ORIGIN}${uploadPath({ workspace: "default", spaceId: upload.spaceId, token: upload.token })}`,
 			{ method: "PUT", body: png, headers: { "Content-Type": "image/png" } },
@@ -903,7 +904,7 @@ describe("uploads", () => {
 		fetchEdge(`${ORIGIN}${path}`, { method: "PUT", body, headers: { "Content-Type": type } });
 	const at = (token: string, workspace = "default", space = ownerRef) =>
 		uploadPath({ workspace, spaceId: space, token });
-	const ticket = () => core().createUpload(OWNER, "image/png");
+	const ticket = async () => issuedUpload(await core().createUpload(OWNER, "image/png"));
 
 	it("hands an agent an address naming the workspace, which stores the image (revision 3)", async () => {
 		const response = await api("/agent/uploads", json({ contentType: "image/png" }));
@@ -1090,7 +1091,7 @@ describe("an agent over HTTP", () => {
 			askId: ask.id,
 			reply: { answers: [{ text: "Here" }] },
 		});
-		const snapshot = await core().Snapshots_read(OWNER, {});
+		const snapshot = ok(await core().Snapshots_read(OWNER, {}));
 		const asked = [...snapshot.body.open, ...snapshot.body.recent].filter(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === text,
 		);
@@ -1606,7 +1607,7 @@ describe("a JWT-gated deployment", () => {
 		const snapshot: Snapshot = await (await api("/snapshot", { edge, token: globex })).json();
 		expect(snapshot.open.map((item) => item.id)).not.toContain(asked.askId);
 
-		const upload = await core().createUpload(acmeCaller, "image/png");
+		const upload = issuedUpload(await core().createUpload(acmeCaller, "image/png"));
 		const stored = await fetchEdge(
 			`${ORIGIN}${uploadPath({ workspace: "acme", spaceId: upload.spaceId, token: upload.token })}`,
 			{

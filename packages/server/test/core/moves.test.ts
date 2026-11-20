@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { ok } from "./answered.ts";
 
 /**
  * An agent's own next move on an ask it opened, through the binding as an edge reaches the core:
@@ -438,7 +439,7 @@ describe("close_ask", () => {
 		const asking = core().askQuestion(caller, sessions, undefined, waiting(), undefined);
 		let askId: string | undefined;
 		for (let tries = 0; tries < 50 && askId === undefined; tries++) {
-			askId = (await core().Snapshots_read(caller, {})).body.open[0]?.id;
+			askId = ok(await core().Snapshots_read(caller, {})).body.open[0]?.id;
 			if (askId === undefined) await pause(100);
 		}
 		if (askId === undefined) throw new Error("No ask opened.");

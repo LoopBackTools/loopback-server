@@ -78,26 +78,31 @@ the contract), and every merge of two stores' asks keys them so.
   workspace goes, shared asks among them. The workspace's store first marks their removal as begun
   (`beginRemoval`, a row in `removals`): from then on it registers them no more, no one reaches
   their store (an owner it names is no owner, 404, with no store made), their relay's batches and
-  their marks are refused (`SpaceErasing`). Then, in one transaction, it drops every pointer to
-  their asks, every mark they made in `shared_marks` or that sits on an ask of theirs, their marks
-  on its own old asks and their place in every group; each person a dropped pointer reached hears
-  `ask.removed` on their workspace sockets, and their own workspace sockets are closed with 4001.
-  Then their store is erased, its sockets closed and its alarm, relay and outbox with it, then their
-  files, and last the registry lets them go (`endRemoval`), taking the mark with it. As with a
-  workspace's erasure, every step is safe to run again and the mark and the registry stay until the
-  end, so a run that stops anywhere is finished by the next. For someone the registry doesn't hold,
-  put in a group before they ever opened Loopback, the workspace's store's side runs all the same
-  and no store or files are reached: none is made for them. Their replies on other people's asks
-  stay, part of those asks. If the same id joins again, their store starts empty. The workspace's
-  store voids every event ticket it issued them as the removal begins, in the same transaction as
-  the rest, and issues them none while it is under way (401); it refuses them an inbox socket too.
-  Their own feed's tickets go with their store's erasure, and once it is erased a new one onto it is
-  refused 401 as well: the store can't join the registry again, and refuses as `SpaceErasing`. A
-  ticket is the one credential no gate checks again, so none issued before outlives the removal;
-  after it, a new one needs the gate to let them in, which their credentials no longer do.
-  Self-host has no way today to erase a departed token's asks and the pointers to what it shared:
-  removing a token is a deploy, which disconnects every socket and stops the token being let in,
-  and everything its agents raised stays, its shared asks still listed for the people they reach.
+  their marks are refused (`SpaceErasing`). Every call to a person's store by name may be refused
+  `SpaceErasing` while that store can't join the registry, mid-removal or mid-erasure, and each
+  caller answers it: a call of the person's own, their inbox's or their agent's, 401
+  `auth.unauthorized`; one naming them as an owner that reaches their store anyway, no ask, 404, and
+  a page leaves their asks out; an agent's task, no task; a cancel, nothing. Then, in one
+  transaction, it drops every pointer to their asks, every mark they made in `shared_marks` or that
+  sits on an ask of theirs, their marks on its own old asks and their place in every group; each
+  person a dropped pointer reached hears `ask.removed` on their workspace sockets, and their own
+  workspace sockets are closed with 4001. Then their store is erased, its sockets closed and its
+  alarm, relay and outbox with it, then their files, and last the registry lets them go
+  (`endRemoval`), taking the mark with it. As with a workspace's erasure, every step is safe to run
+  again and the mark and the registry stay until the end, so a run that stops anywhere is finished
+  by the next. For someone the registry doesn't hold, put in a group before they ever opened
+  Loopback, the workspace's store's side runs all the same and no store or files are reached: none
+  is made for them. Their replies on other people's asks stay, part of those asks. If the same id
+  joins again, their store starts empty. The workspace's store voids every event ticket it issued
+  them as the removal begins, in the same transaction as the rest, and issues them none while it is
+  under way (401); it refuses them an inbox socket too. Their own feed's tickets go with their
+  store's erasure, and once it is erased a new one onto it is refused 401 as well: the store can't
+  join the registry again, and refuses as `SpaceErasing`. A ticket is the one credential no gate
+  checks again, so none issued before outlives the removal; after it, a new one needs the gate to
+  let them in, which their credentials no longer do. Self-host has no way today to erase a departed
+  token's asks and the pointers to what it shared: removing a token is a deploy, which disconnects
+  every socket and stops the token being let in, and everything its agents raised stays, its shared
+  asks still listed for the people they reach.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:
@@ -663,10 +668,10 @@ call still waiting on one is answered with no decision.
 
 No tool publishes an `outputSchema`. Each answers an MCP client with one block of plain text: a
 reply as a header line naming the ask and its id, only what is new, and the move owed next (see
-`docs/agent-tools.md`, "What the agent sees"); `open_inbox` as the address alone; and a refusal (404,
-409 or 422) as its message alone, as a tool error (`isError: true`). A task completes with the same
-text as the blocking call. Over HTTP the same operations answer JSON: `AgentReply`, whose `message`
-is that text, `InboxLink`, or the refusal's `Problem` (`{ code, message }`).
+`docs/agent-tools.md`, "What the agent sees"); `open_inbox` as the address alone; and a refusal
+(401, 404, 409 or 422) as its message alone, as a tool error (`isError: true`). A task completes
+with the same text as the blocking call. Over HTTP the same operations answer JSON: `AgentReply`,
+whose `message` is that text, `InboxLink`, or the refusal's `Problem` (`{ code, message }`).
 
 ## Release lines
 

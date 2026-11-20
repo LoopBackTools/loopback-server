@@ -22,6 +22,7 @@ import {
 	OWNER,
 	ownerRef,
 } from "./helpers.ts";
+import { issuedUpload } from "../core/answered.ts";
 
 /**
  * Each call reaches the core of the workspace it names: the caller's, for what the gate let in, and
@@ -153,14 +154,14 @@ describe("a call reaches its workspace's core", () => {
 	});
 
 	it("for an upload, the workspace its address names (revision 3)", async () => {
-		const issued = await core().createUpload(OWNER, "image/png");
+		const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
 		expect((await put(`/api/v1/uploads/zeta/${issued.spaceId}/${issued.token}`)).status).toBe(201);
 		// The address's workspace is the word of whoever holds it, until the core checks its token.
 		expect(routed).toEqual([["zeta", null]]);
 	});
 
 	it("for an upload at a revision 2 address, the workspace of its space's name", async () => {
-		const issued = await core().createUpload(OWNER, "image/png");
+		const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
 		expect((await put(`/api/v1/uploads/${issued.spaceId}/${issued.token}`)).status).toBe(201);
 		expect(routed).toEqual([[issued.spaceId, null]]);
 	});
@@ -236,7 +237,7 @@ describe("the meter", () => {
 				return wrapped;
 			},
 		});
-		const issued = await core().createUpload(OWNER, "image/png");
+		const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
 		const upload = await fetchEdge(
 			`${BASE}/uploads/zeta/${issued.spaceId}/${issued.token}`,
 			{

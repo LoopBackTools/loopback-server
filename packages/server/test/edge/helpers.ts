@@ -8,6 +8,7 @@ import { personName, personRef } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { createEdge, type EdgePorts, jwtGate } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
+import { ok } from "../core/answered.ts";
 
 export const ORIGIN = "https://loopback.test";
 export const BASE = `${ORIGIN}/api/v1`;
@@ -265,7 +266,7 @@ export const textOf = (result: { readonly content?: unknown }) =>
 /** The open ask in the owner's space matching `test`, once it appears. */
 export const opened = async (test: (ask: Ask) => boolean, caller: Caller = OWNER): Promise<Ask> => {
 	for (let attempt = 0; attempt < 100; attempt += 1) {
-		const snapshot = await core().Snapshots_read(caller, {});
+		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		const found = snapshot.body.open.find(test);
 		if (found !== undefined) return found;
 		await new Promise((resolve) => setTimeout(resolve, 50));

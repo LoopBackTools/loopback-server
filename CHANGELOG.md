@@ -302,6 +302,16 @@ The three packages share one version.
   finished by the next. Someone the registry doesn't hold, put in a group before they ever opened
   Loopback, leaves every group and mark all the same, and no store is reached or made for them. If
   the same id joins again, their store starts empty.
+- A call to a person's store by name may be refused `SpaceErasing` while that store can't join the
+  registry, as their removal or the workspace's erasure is under way, and every operation of it
+  declares so; each caller answers it, where such a call used to end in a 500 incident. A call of
+  the person's own, their inbox's or their agent's, is refused 401 `auth.unauthorized`: over HTTP
+  as the `Problem`, and to an MCP client as the message, a tool error, which revision 4 declares on
+  every agent operation that reaches the store (`AgentUnauthorized`, `RefusalText<401>` beside
+  `Unauthorized`). One naming them as an owner that reaches their store anyway, during a
+  workspace's erasure, is no ask, 404, and a page leaves their asks out. An agent's task in such a
+  store is no task, and a cancel of a call there does nothing. A store reached by its ref, as an
+  upload's address reaches it, never learns whose it is for the call, and is never refused so.
 
 ### The ask-events port
 

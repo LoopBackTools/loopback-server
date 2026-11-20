@@ -4,6 +4,7 @@ import { AGENT_OPERATIONS, type AgentCaller } from "../../src/edge/agent.ts";
 import type { AskOutcome, Caller, CoreRpc, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { ok } from "./answered.ts";
 
 /**
  * Actions: something only the person can do, outside the inbox, through the binding as an edge
@@ -73,7 +74,7 @@ const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 
 /** Every ask in the caller's space, open or recently closed, by id. */
 const asksIn = async (caller: Caller) => {
-	const { body } = await core().Snapshots_read(caller, {});
+	const { body } = ok(await core().Snapshots_read(caller, {}));
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
