@@ -296,9 +296,8 @@ const moveOn = Effect.fnUntraced(function* <E>(
  * the ask, or moves on notes the person has, and leaves the move theirs, and their reply goes to the
  * task or call waiting on the ask. An update is on the person's move but while the agent owes an
  * answer to what they asked back about it, and is changed in place until they read it; then it is
- * closed, as one they dismissed is. A change to what the ask shows
- * makes its next version, and the thread keeps the version it replaced, so a reply to it is refused
- * and can still be read.
+ * closed, as one they dismissed is. A change to what the ask shows makes its next version, and the
+ * thread keeps the version it replaced, so a reply to it is refused and can still be read.
  *
  * A move that repeats the agent's latest, before any reply to it reached the agent, is a retry: it
  * changes nothing, and rejoins that move, so the call takes the reply to it, whether the person has

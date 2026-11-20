@@ -67,13 +67,14 @@ enum Revisions {
 	 * their first reply. The Loopback plugin's hooks put Claude Code's plan mode and its permission
 	 * prompts to the person: `review_plan` opens a review marked `plan`, whose approval may choose
 	 * the mode Claude Code works in next, and `ask_permission` a question offering Allow and Deny,
-	 * carrying the tool call it is about (`permission`). Each
-	 * answers with the hook's decision, as JSON in text, and is keyed by the subagent it is from, when
-	 * it is from one (`agent`). `terminal_answered` closes a hook's ask once Claude Code's own prompt
-	 * has answered it first: a plan's review as soon as the plan goes ahead, and the rest when the
-	 * agent's turn ends. A close says who made it (`AgentEntry.origin`, `ClosedChange.origin`). A
-	 * workspace's owners and admins make its groups, `/groups`, of the people `/people` lists, each
-	 * person in at most a hundred. Being built: not frozen until released.
+	 * carrying the tool call it is about (`permission`). Each answers with the hook's decision, as
+	 * JSON in text, and is keyed by the subagent it is from, when it is from one (`agent`).
+	 * `terminal_answered` closes a hook's ask once Claude Code's own prompt has answered it first: a
+	 * plan's review as soon as the plan goes ahead, and the rest when the agent's turn ends. A close
+	 * says who made it (`AgentEntry.origin`, `ClosedChange.origin`). A workspace's owners and admins
+	 * make its groups, `/groups`, of the people `/people` lists, each person in at most a hundred. A
+	 * note on lines of a diff of several files names the file they are in (`LineRange.file`). Being
+	 * built: not frozen until released.
 	 */
 	r4: "4",
 }
@@ -729,7 +730,10 @@ model Anchor {
 	@minValue(0) time?: float64;
 }
 
-/** Lines of a code block or a diff, as the block numbers them, from `start` to `end`. */
+/**
+ * Lines of a code block or a diff, as the block numbers them, from `start` to `end`. In a diff of
+ * several files, each numbers its own lines, so a note names the file they are in.
+ */
 @added(Revisions.r4)
 model LineRange {
 	@minValue(1) start: int32;
@@ -737,6 +741,9 @@ model LineRange {
 
 	/** For a diff: the old file's lines or the new file's. The new, when left out. */
 	side?: "old" | "new";
+
+	/** For a diff of several files: the path of the file the lines are in, as the diff names it. */
+	@minLength(1) @maxLength(1000) file?: string;
 }
 
 /** A spot on an image or a frame of video, as fractions of its width and height. */

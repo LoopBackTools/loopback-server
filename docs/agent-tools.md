@@ -433,7 +433,10 @@ NoteReply  { note: "n2", text?, resolved? }   reopen a done note by replying to 
 Anchor
   block     the block, counting from 1, in the version the note is on
   quote?    the words selected, exactly as shown (≤1,000 characters)
-  lines?    { start, end, side?: old | new }: lines of a code block or diff, as the block numbers them
+  lines?    { start, end, side?: old | new, file? }: lines of a code block or diff, as the block
+            numbers them; in a diff of several files, `file` names the one they are in, its path as
+            the diff names it (where it is now, or where it was for one deleted), and the lines are
+            numbered as that file numbers them
   region?   a region's id, or a diagram node's id
   point?    { x, y }: a spot on an image or a frame of video, as fractions of its width and height
   time?     seconds into a video
@@ -441,7 +444,9 @@ Anchor
 
 Text notes carry `quote`, line notes `lines`, and image notes `point`, plus `region` when the spot falls
 in one. Each anchor is checked against the version it names: the block exists, lines are in range,
-regions exist, and the quote appears in the block's text.
+regions exist, and the quote appears in the block's text. A `file` is refused on any block but a diff,
+and one naming no file of its diff is refused; left out, a diff's lines are numbered across the whole
+diff, as before.
 
 ### How notes are kept
 
@@ -542,7 +547,8 @@ Anchors render as the agent would cite them:
 - **quote**: `on "…"`, after the filename when the block has one (`on docs/plan.md "…"`);
 - **code lines**: `on src/plan.ts:42` or `:42-44`, counting from `startLine`, then the first line in
   backticks;
-- **diff lines**: the new file's lines (`on src/plan.ts:42`), or `on src/plan.ts, removed line 40`;
+- **diff lines**: the new file's lines (`on src/plan.ts:42`), or `on src/plan.ts, removed line 40`,
+  named by the file the note names in a diff of several (`on src/b.ts:2`);
 - **region**: `on "label" (id)`;
 - **a spot with no region**: `on image 2 at 32% across, 60% down`;
 - **a diagram node**: `on diagram 3, node "Stripe"`;

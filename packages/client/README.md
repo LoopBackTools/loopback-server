@@ -73,7 +73,8 @@ directory, to draw beside the question the server words from them.
 
 A review goes round after round: each version is a round, and a verdict names the one it is on.
 `notes` are new notes, `{ on, text }`, each on one part of a block that version shows: `on` names
-the block, counting from 1, and a `quote` of its text as shown, `lines` of code or a diff, a
+the block, counting from 1, and a `quote` of its text as shown, `lines` of code or a diff (with
+`file`, in a diff of several files, the path of the one they are in, as the diff names it), a
 `region` of an image or a diagram's node, a `point` on an image or a video, or a `time` in a video.
 `anchorProblem(block, on)` says why one wouldn't fit, and `plainText(markdown)` is the text a quote
 is matched against. `replies` are `{ note, text?, resolved? }` on notes already made. Where every

@@ -140,9 +140,10 @@ const codeLine = (line: string): string => Array.from(line.trim()).slice(0, 60).
 /**
  * Where a note is, as the agent would cite it (docs/agent-tools.md, "What the agent sees"): a quote
  * after the block's file when it has one, a file's lines counted from the block's startLine with the
- * first of them, a diff's new lines or its removed ones, a region by its label and id (the smallest
- * holding a spot on an image, when the spot names none), a spot by how far across and down it is, a
- * diagram's node, or a moment of a video. `content` is what the version the note is on shows.
+ * first of them, a diff's new lines or its removed ones, in the file of the diff the note names when
+ * it names one, a region by its label and id (the smallest holding a spot on an image, when the spot
+ * names none), a spot by how far across and down it is, a diagram's node, or a moment of a video.
+ * `content` is what the version the note is on shows.
  */
 const placeOf = (content: readonly Block[], on: Anchor): string => {
 	const block = content[on.block - 1];
@@ -165,10 +166,12 @@ const placeOf = (content: readonly Block[], on: Anchor): string => {
 		const lines = start === end ? "line" : "lines";
 		const first = firstLine(block, on.lines);
 		const code = first === undefined ? "" : ` \`${codeLine(first)}\``;
+		// A diff of several files: the file the lines are in, which the note names.
+		const inFile = (block.type === "diff" ? on.lines.file : undefined) ?? file;
 		if (block.type === "diff" && on.lines.side === "old") {
-			return `on ${file ?? numbered}, removed ${lines} ${span}${code}`;
+			return `on ${inFile ?? numbered}, removed ${lines} ${span}${code}`;
 		}
-		return `${file === undefined ? `on ${numbered}, ${lines} ${span}` : `on ${file}:${span}`}${code}`;
+		return `${inFile === undefined ? `on ${numbered}, ${lines} ${span}` : `on ${inFile}:${span}`}${code}`;
 	}
 	if (block.type === "diagram" && on.region !== undefined) {
 		return `on ${numbered}, node ${quoted(on.region)}`;

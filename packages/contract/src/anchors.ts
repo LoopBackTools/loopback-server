@@ -436,49 +436,158 @@ export const codeLineRange = (block: CodeBlock): readonly [first: number, last: 
 	return [first, first + codeLines(block.code).length - 1];
 };
 
-/** A diff's lines, by the number the old file and the new file give each, as its hunks count them. */
-export const diffLines = (
-	diff: string,
-): { readonly old: ReadonlyMap<number, string>; readonly new: ReadonlyMap<number, string> } => {
-	const old = new Map<number, string>();
-	const fresh = new Map<number, string>();
+/** One file of a diff: its path, as the diff names it, and its lines by the number each side gives. */
+export interface DiffFileLines {
+	/** Where the file is now, or where it was for one deleted, without git's `a/` or `b/`. */
+	readonly path: string;
+	readonly old: ReadonlyMap<number, string>;
+	readonly new: ReadonlyMap<number, string>;
+}
+
+/** A path as a diff's header writes it: without a timestamp after a tab, or git's `a/` or `b/`. */
+const headerPath = (raw: string): string | undefined => {
+	const tab = raw.indexOf("\t");
+	const path = (tab === -1 ? raw : raw.slice(0, tab)).trim();
+	if (path === "/dev/null") return undefined;
+	return path.startsWith("a/") || path.startsWith("b/") ? path.slice(2) : path;
+};
+
+/**
+ * Each file of a unified diff, as `git diff` writes several or an agent writes one, and its lines by
+ * the number the old file and the new file give each, as its hunks count them: each file numbers its
+ * own. A file starts at `diff --git`, or at a `---` and `+++` pair outside a hunk, once the file
+ * before has a hunk; inside a hunk that hasn't run its course, the same pair is a removed line and
+ * an added one. A file is named as the inbox names it: where it is now, or where it was for one
+ * deleted, and `filename` for one the diff doesn't name. Read a line at a time, by hand.
+ */
+export const diffFiles = (diff: string, filename?: string): readonly DiffFileLines[] => {
+	interface Building {
+		path: string | undefined;
+		from: string | undefined;
+		hunks: number;
+		readonly old: Map<number, string>;
+		readonly new: Map<number, string>;
+	}
+	const files: Building[] = [];
+	const start = (): Building => {
+		const made: Building = {
+			path: undefined,
+			from: undefined,
+			hunks: 0,
+			old: new Map(),
+			new: new Map(),
+		};
+		files.push(made);
+		return made;
+	};
+	let file: Building | undefined;
 	let oldAt = 0;
 	let newAt = 0;
 	let oldLeft = 0;
 	let newLeft = 0;
-	for (const line of diff.split(/\r?\n/)) {
+	const rows = diff.split(/\r?\n/);
+	for (const [at, line] of rows.entries()) {
+		const inHunk = oldLeft > 0 || newLeft > 0;
+		if (!inHunk) {
+			if (line.startsWith("diff --git ")) {
+				file = start();
+				// "diff --git a/<from> b/<path>": the last " b/" parts them.
+				const split = line.lastIndexOf(" b/");
+				if (line.startsWith("diff --git a/") && split > "diff --git a/".length) {
+					file.from = line.slice("diff --git a/".length, split);
+					file.path = line.slice(split + " b/".length);
+				}
+				continue;
+			}
+			if (line.startsWith("--- ") && rows[at + 1]?.startsWith("+++ ") === true) {
+				if (file === undefined || file.hunks > 0) file = start();
+				file.from = headerPath(line.slice(4)) ?? file.from;
+				continue;
+			}
+			if (line.startsWith("+++ ") && file !== undefined && file.hunks === 0) {
+				file.path = headerPath(line.slice(4)) ?? file.path;
+				continue;
+			}
+			if (file !== undefined && file.hunks === 0) {
+				if (line.startsWith("rename from ")) {
+					file.from = line.slice("rename from ".length);
+					continue;
+				}
+				if (line.startsWith("rename to ")) {
+					file.path = line.slice("rename to ".length);
+					continue;
+				}
+			}
+		}
 		const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
 		if (hunk !== null) {
+			file ??= start();
+			file.hunks += 1;
 			oldAt = Number(hunk[1]);
 			oldLeft = hunk[2] === undefined ? 1 : Number(hunk[2]);
 			newAt = Number(hunk[3]);
 			newLeft = hunk[4] === undefined ? 1 : Number(hunk[4]);
 			continue;
 		}
-		if (oldLeft <= 0 && newLeft <= 0) continue;
+		if (!inHunk || file === undefined) continue;
 		const mark = line[0];
 		const text = line.slice(1);
 		if (mark === "-" && oldLeft > 0) {
-			old.set(oldAt++, text);
+			file.old.set(oldAt++, text);
 			oldLeft--;
 		} else if (mark === "+" && newLeft > 0) {
-			fresh.set(newAt++, text);
+			file.new.set(newAt++, text);
 			newLeft--;
 		} else if ((mark === " " || line === "") && oldLeft > 0 && newLeft > 0) {
-			old.set(oldAt++, text);
-			fresh.set(newAt++, text);
+			file.old.set(oldAt++, text);
+			file.new.set(newAt++, text);
 			oldLeft--;
 			newLeft--;
 		}
 	}
+	return files.map((built) => ({
+		path: built.path ?? built.from ?? filename ?? "",
+		old: built.old,
+		new: built.new,
+	}));
+};
+
+/**
+ * A diff's lines, by the number the old file and the new file give each, as its hunks count them,
+ * every file's together: in a diff of several, a later file's line takes the number of an earlier
+ * one's.
+ */
+export const diffLines = (
+	diff: string,
+): { readonly old: ReadonlyMap<number, string>; readonly new: ReadonlyMap<number, string> } => {
+	const old = new Map<number, string>();
+	const fresh = new Map<number, string>();
+	for (const file of diffFiles(diff)) {
+		for (const [number, text] of file.old) old.set(number, text);
+		for (const [number, text] of file.new) fresh.set(number, text);
+	}
 	return { old, new: fresh };
+};
+
+/**
+ * The lines a note's range on a diff is numbered against: its side, the new when it names none, in
+ * the file it names, or in the whole diff when it names none. Nothing for a file the diff doesn't
+ * have.
+ */
+export const diffSide = (
+	block: DiffBlock,
+	lines: LineRange,
+): ReadonlyMap<number, string> | undefined => {
+	const side = lines.side ?? "new";
+	if (lines.file === undefined) return diffLines(block.diff)[side];
+	return diffFiles(block.diff, block.filename).find((file) => file.path === lines.file)?.[side];
 };
 
 /** The first line a note's lines are on, as the block shows it, if the block has it. */
 export const firstLine = (block: CodeBlock | DiffBlock, lines: LineRange): string | undefined =>
 	block.type === "code"
 		? codeLines(block.code)[lines.start - codeLineRange(block)[0]]
-		: diffLines(block.diff)[lines.side ?? "new"].get(lines.start);
+		: diffSide(block, lines)?.get(lines.start);
 
 /**
  * The region a spot on an image falls in: the smallest that holds it, when the image gives the
@@ -528,7 +637,8 @@ const fraction = (value: number): boolean => Number.isFinite(value) && value >= 
  * block, or on one part of it: a quote of its text, lines of code or of a diff, a region of an image
  * or a node of a diagram, or a spot on an image or a frame of video, a moment of a video, or both.
  * Each is checked against the block: the quote appears in what it shows, the lines are lines it
- * numbers, the region or node is one it names, and the spot lies on it.
+ * numbers, or the file of a diff they name numbers, the region or node is one it names, and the spot
+ * lies on it.
  */
 export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 	const { block: number, quote, lines, region, point, time } = anchor;
@@ -552,15 +662,21 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 		if (block.type === "code") {
 			if (lines.side !== undefined)
 				return `A side is for a diff's lines, and block ${number} is code.`;
+			if (lines.file !== undefined) {
+				return `A file is for a diff's lines, and block ${number} is code.`;
+			}
 			const [first, last] = codeLineRange(block);
 			if (lines.start < first || lines.end > last) {
 				return `Block ${number} has lines ${first} to ${last}.`;
 			}
 		} else {
 			const side = lines.side ?? "new";
-			const numbered = diffLines(block.diff)[side];
+			const numbered = diffSide(block, lines);
+			if (numbered === undefined) return `Block ${number} has no file "${lines.file}".`;
+			const where =
+				lines.file === undefined ? `Block ${number}` : `${lines.file} in block ${number}`;
 			for (let line = lines.start; line <= lines.end; line++) {
-				if (!numbered.has(line)) return `Block ${number} has no ${side} line ${line}.`;
+				if (!numbered.has(line)) return `${where} has no ${side} line ${line}.`;
 			}
 		}
 	}

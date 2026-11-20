@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { anchorProblem, type Block, escapeMarkup, plainText } from "../src/index.ts";
+import {
+	anchorProblem,
+	type Block,
+	type DiffBlock,
+	diffFiles,
+	escapeMarkup,
+	firstLine,
+	plainText,
+} from "../src/index.ts";
 
 /**
  * What a note is on: a passage, lines, a region or a spot of one block of a review, as the person
@@ -181,6 +189,99 @@ describe("anchorProblem", () => {
 		expect(anchorProblem(markdown("Prose."), { block: 1, lines: { start: 1, end: 1 } })).toBe(
 			"Lines are for code and diffs, and block 1 is markdown.",
 		);
+	});
+
+	/** Two files, as `git diff` prints them: each numbers its lines from its own start. */
+	const twoFiles: DiffBlock = {
+		type: "diff",
+		diff: [
+			"diff --git a/src/a.ts b/src/a.ts",
+			"index 1a2b3c4..5d6e7f8 100644",
+			"--- a/src/a.ts",
+			"+++ b/src/a.ts",
+			"@@ -1,2 +1,2 @@",
+			" const a = 1;",
+			"-const b = 2;",
+			"+const b = 3;",
+			"diff --git a/src/b.ts b/src/b.ts",
+			"index 9a8b7c6..5d4e3f2 100644",
+			"--- a/src/b.ts",
+			"+++ b/src/b.ts",
+			"@@ -1,2 +1,3 @@",
+			" export const retry = 3;",
+			"+export const backoff = 2;",
+			" export const limit = 5;",
+		].join("\n"),
+	};
+
+	it("takes a diff's lines in the file they name, numbered as that file numbers them", () => {
+		const on = (lines: { start: number; end: number; side?: "old" | "new"; file?: string }) =>
+			anchorProblem(twoFiles, { block: 1, lines });
+		expect(on({ start: 2, end: 3, file: "src/b.ts" })).toBeNull();
+		expect(on({ start: 2, end: 2, side: "old", file: "src/a.ts" })).toBeNull();
+		expect(on({ start: 3, end: 3, file: "src/a.ts" })).toBe(
+			"src/a.ts in block 1 has no new line 3.",
+		);
+		expect(on({ start: 1, end: 1, file: "src/c.ts" })).toBe('Block 1 has no file "src/c.ts".');
+		// Named as the diff names it, without git's a/ and b/.
+		expect(on({ start: 1, end: 1, file: "b/src/b.ts" })).toBe('Block 1 has no file "b/src/b.ts".');
+		// Left out, the lines are the whole diff's, as they were.
+		expect(on({ start: 3, end: 3 })).toBeNull();
+		expect(firstLine(twoFiles, { start: 2, end: 2, file: "src/a.ts" })).toBe("const b = 3;");
+		expect(firstLine(twoFiles, { start: 2, end: 2, file: "src/b.ts" })).toBe(
+			"export const backoff = 2;",
+		);
+	});
+
+	it("refuses a file on a code block's lines", () => {
+		const code: Block = { type: "code", code: "const a = 1;\nconst b = 2;", filename: "src/a.ts" };
+		expect(anchorProblem(code, { block: 1, lines: { start: 1, end: 1, file: "src/a.ts" } })).toBe(
+			"A file is for a diff's lines, and block 1 is code.",
+		);
+	});
+
+	it("names each file of a diff as git does: where it is now, or where it was once deleted", () => {
+		const diff = [
+			"diff --git a/old/name.ts b/new/name.ts",
+			"similarity index 90%",
+			"rename from old/name.ts",
+			"rename to new/name.ts",
+			"--- a/old/name.ts",
+			"+++ b/new/name.ts",
+			"@@ -1 +1 @@",
+			"-export const name = 1;",
+			"+export const name = 2;",
+			"diff --git a/gone.ts b/gone.ts",
+			"deleted file mode 100644",
+			"--- a/gone.ts",
+			"+++ /dev/null",
+			"@@ -1 +0,0 @@",
+			"-export const gone = true;",
+			"--- /dev/null",
+			"+++ b/added.ts\t2026-11-18 10:00:00",
+			"@@ -0,0 +1 @@",
+			"+export const added = true;",
+		].join("\n");
+		expect(diffFiles(diff).map((file) => file.path)).toEqual([
+			"new/name.ts",
+			"gone.ts",
+			"added.ts",
+		]);
+		expect(diffFiles(diff).map((file) => [...file.old.keys(), ...file.new.keys()])).toEqual([
+			[1, 1],
+			[1],
+			[1],
+		]);
+		// A removed line that starts "--", and an added one that starts "++", inside a hunk are lines,
+		// never a file's header.
+		const dashes = ["--- a/x.md", "+++ b/x.md", "@@ -1 +1 @@", "--- a rule", "+++ kept"].join("\n");
+		expect(diffFiles(dashes)).toEqual([
+			{ path: "x.md", old: new Map([[1, "-- a rule"]]), new: new Map([[1, "++ kept"]]) },
+		]);
+		// A diff that names no file is the block's.
+		expect(diffFiles("@@ -1 +1 @@\n-a\n+b", "src/one.ts").map((file) => file.path)).toEqual([
+			"src/one.ts",
+		]);
 	});
 
 	it("refuses a region the image doesn't name", () => {

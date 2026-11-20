@@ -1,4 +1,11 @@
-import type { Ask, Block, Reply, ReviewInput, UpdateAskInput } from "@loopbacktools/contract";
+import type {
+	Anchor,
+	Ask,
+	Block,
+	Reply,
+	ReviewInput,
+	UpdateAskInput,
+} from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
@@ -495,6 +502,90 @@ describe("the person's reply on a review", () => {
 				reply: { outcome: "changes_requested", version: 1, replies: [{ note: "n1", text: "?" }] },
 			}),
 		).toEqual({ status: 422, body: { code: "reply.invalid", message: 'No note "n1".' } });
+	});
+
+	describe("on a diff of several files", () => {
+		const twoFiles: ReviewInput = {
+			title: "Retry settings",
+			content: [
+				{
+					type: "diff",
+					diff: [
+						"diff --git a/src/a.ts b/src/a.ts",
+						"--- a/src/a.ts",
+						"+++ b/src/a.ts",
+						"@@ -1,2 +1,2 @@",
+						" const a = 1;",
+						"-const b = 2;",
+						"+const b = 3;",
+						"diff --git a/src/b.ts b/src/b.ts",
+						"--- a/src/b.ts",
+						"+++ b/src/b.ts",
+						"@@ -1,2 +1,3 @@",
+						" export const retry = 3;",
+						"+export const backoff = 2;",
+						" export const limit = 5;",
+					].join("\n"),
+				},
+			],
+			project: "loopback",
+		};
+
+		/** The person's request for changes with one note, on `on`, as the inbox sends it. */
+		const noting = (caller: Caller, askId: string, on: Anchor) =>
+			core().Asks_reply(caller, {
+				id: askId,
+				owner: "owner",
+				reply: { outcome: "changes_requested", version: 1, notes: [{ on, text: "why 2?" }] },
+			});
+
+		it("keeps a note naming a file of a two-file diff with its file, and tells the agent that file's line", async () => {
+			const { caller, askId, taskId } = await reviewed(twoFiles);
+			const on = { block: 1, lines: { start: 2, end: 2, file: "src/b.ts" } };
+			expect(await noting(caller, askId, on)).toMatchObject({ status: 200 });
+			expect((await read(caller, askId)).thread).toMatchObject([
+				{ author: "human", reply: { notes: [{ on, text: "why 2?" }] } },
+			]);
+			expect(await core().followTask(caller, taskId)).toMatchObject({
+				status: "completed",
+				message: [
+					`Changes requested: review "Retry settings" (${askId}), round 1. 1 note:`,
+					"n1 on src/b.ts:2 `export const backoff = 2;`: why 2?",
+					`Next: update_ask (askId "${askId}"), with done or a reply on n1.`,
+				].join("\n"),
+			});
+		});
+
+		it("refuses a note naming no file of the diff, or a line its file doesn't have", async () => {
+			const { caller, askId } = await reviewed(twoFiles);
+			for (const [lines, reason] of [
+				[{ start: 1, end: 1, file: "src/c.ts" }, 'Block 1 has no file "src/c.ts".'],
+				[{ start: 3, end: 3, file: "src/a.ts" }, "src/a.ts in block 1 has no new line 3."],
+			] as const) {
+				expect(await noting(caller, askId, { block: 1, lines })).toEqual({
+					status: 422,
+					body: { code: "reply.invalid", message: reason },
+				});
+			}
+			expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", thread: [] });
+		});
+
+		it("refuses a note naming a file on a code block's lines", async () => {
+			const { caller, askId } = await reviewed({
+				title: "Retry settings",
+				content: [{ type: "code", code: "const a = 1;\nconst b = 2;", filename: "src/a.ts" }],
+				project: "loopback",
+			});
+			expect(
+				await noting(caller, askId, { block: 1, lines: { start: 1, end: 1, file: "src/a.ts" } }),
+			).toEqual({
+				status: 422,
+				body: {
+					code: "reply.invalid",
+					message: "A file is for a diff's lines, and block 1 is code.",
+				},
+			});
+		});
 	});
 
 	it("refuses a verdict on a round the agent has since replaced with 409 ask.changed", async () => {

@@ -770,6 +770,12 @@ at revision 4 only. Started here:
   question and a tool call too large together for an ask are refused, leaving the decision to
   Claude Code's own prompt. Spaces gain migration `0023_hook_request`, the column `hook_request` on
   asks, safe to run again.
+- A note on lines of a diff of several files names the file they are in: `LineRange.file`, its path
+  as the diff names it, where it is now or where it was for one deleted, and the lines are numbered
+  as that file numbers them. A `file` on any block but a diff, or naming no file of its diff, is
+  refused with 422 `reply.invalid`; left out, a diff's lines are numbered across the whole diff, as
+  before. The agent is told the note's file (`n1 on src/b.ts:2 …`). `@loopbacktools/contract`
+  exports `diffFiles` and `diffSide`, which read a diff a file at a time.
 - The tool list weighs 24,303 bytes with the hooks' three tools, its field descriptions saying an
   image's regions need its width and height, and `read_ask`'s description saying it reads an ask's
   notes, not only its open ones, which a closed review shows in full. Its budget stays 26,000.
