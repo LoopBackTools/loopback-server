@@ -61,7 +61,10 @@ Frontends built on the SDK, including a host's own, meet crossings 2 and 3 throu
 A revision being built is open: `OPEN_REVISION` (`packages/contract/scripts/open-revision.ts`) names
 it, `pnpm freeze` skips it, and its examples grow until it is released, when it is frozen and the
 constant set to `undefined`. Only the latest revision may be open. `pnpm pack:release` refuses to
-pack while one is, as a published revision can't be taken back.
+pack while one is, as a published revision can't be taken back. `pnpm pack:unreleased` packs the
+server line while one is, for vendoring it during development, never for publishing: every package
+at a prerelease naming the revision and the commit, as `0.8.0-dev.0.r4.g34fd463`. It refuses when
+none is open.
 
 ## Two markers
 

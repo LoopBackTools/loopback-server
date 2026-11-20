@@ -703,7 +703,7 @@ violation, so a line left out of the call fails the check rather than going unch
 `packRelease` from `@loopbacktools/server/release` packs a line from a clean checkout. It is given
 the line's packages and their folders, what each tarball must hold, the package that carries the
 manifest, the packages the line supersedes, and the contract's revision still being built, if any,
-which it refuses to pack while there is one. It empties the tarballs' folder first, so it refuses
+which it refuses to release while there is one. It empties the tarballs' folder first, so it refuses
 one that holds the workspace or is in a package's folder. `pnpm pack:release` is the server
 line's call to it (`scripts/server-line.ts`): it writes the tarballs into `release/`, and
 `release.json` into the server's. The manifest holds:
@@ -717,6 +717,20 @@ line's call to it (`scripts/server-line.ts`): it writes the tarballs into `relea
 - `peerRanges`, the range the packages declare for each peer. Two packages of a line that declare
   one peer with different ranges are refused;
 - a digest of the installed folder of each peer and dependency, `contents`.
+
+While a revision of the contract is open, `pnpm pack:unreleased` packs the server line for
+vendoring it into loopback-ui and hosted during development, never for publishing. It is the same
+call with `unreleased: true`, which refuses when no revision is open, and it packs the same way: a
+clean checkout, a frozen install, generate and build, the checks of what each tarball must hold,
+the manifest in the server's tarball, and the pin printed last. Every package is at a prerelease
+naming the open revision and the commit: the line's version with `r<revision>.g<short sha>`
+appended to its prerelease, `0.8.0-dev.0.r4.g34fd463`, or as its prerelease when it has none,
+`0.8.0-r4.g34fd463`. The `g` keeps a short sha that is all digits valid semver. The packages'
+dependencies on one another, the server's own version, the manifest and the pin carry it, and the
+manifest records the real commit. It is written into the packages' `package.json` files only once
+the checkout and its install are checked, and they are put back however packing ends, so the
+checkout is left clean. `checkReleases` holds such a line to its pin as it holds a release: the
+prerelease is what marks it.
 
 `checkReleases(root, lines)` returns the list of violations, empty when the install is every line
 it is given, where `root` is the install's root. Each line is `{ release, pin }`. `readRelease()`

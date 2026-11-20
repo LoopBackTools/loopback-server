@@ -12,7 +12,8 @@
 		"format:check": "oxfmt --check",
 		"test": "vitest run scripts && pnpm -r test",
 		"build": "pnpm -r build",
-		"pack:release": "node scripts/pack-release.ts"
+		"pack:release": "node scripts/pack-release.ts",
+		"pack:unreleased": "node scripts/pack-unreleased.ts"
 	},
 	"devDependencies": {
 		"@modelcontextprotocol/client": "catalog:",

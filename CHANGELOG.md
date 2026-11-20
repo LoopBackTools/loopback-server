@@ -17,6 +17,11 @@ The three packages share one version.
 - Revision 4 is open: `OPEN_REVISION` names it, `pnpm freeze` skips it, and its examples grow until
   it is released. `pnpm pack:release` refuses to pack while it is (`PackOptions.openRevision`,
   which the server line sets from it), as a published revision can't be taken back.
+- `pnpm pack:unreleased` packs the server line while a revision is open, for vendoring it into
+  loopback-ui and hosted, never for publishing (`PackOptions.unreleased`). It builds the tarballs,
+  manifest and pin as `pnpm pack:release` does, with every package at a prerelease naming the
+  revision and the commit, `0.8.0-dev.0.r4.g<short sha>`, written only for packing and put back
+  afterwards. It refuses when no revision is open.
 - An ask carries `owner`, the person whose store holds it, and `audience`, who its asker shares it
   with (`workspace`, `groups`, `canDecide`). `Whoami` carries `role`: `owner`, `admin` or `member`.
 - `Whoami` carries `credential`, `person` or `agent`: the kind of credential that made the call, as

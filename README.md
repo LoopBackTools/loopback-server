@@ -26,6 +26,8 @@ pnpm generate && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test &
 ```
 
 `pnpm format` writes the formatting. `pnpm pack:release` packs the three packages and the release
-manifest into `release/`, from a clean checkout.
+manifest into `release/`, from a clean checkout. While a revision of the contract is open,
+`pnpm pack:unreleased` packs them for vendoring instead, at a prerelease naming the revision and the
+commit, never for publishing.
 
 MIT licensed.

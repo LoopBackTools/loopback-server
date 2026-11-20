@@ -45,9 +45,15 @@ export interface PackOptions {
 	readonly superseded: readonly string[];
 	/**
 	 * The revision of the contract still being built, if one is (`OPEN_REVISION`): its shapes can
-	 * still change, and a published revision can't be taken back, so no line is packed while one is.
+	 * still change, and a published revision can't be taken back, so no line is released while one is.
 	 */
 	readonly openRevision?: number | undefined;
+	/**
+	 * Packs the line while its contract's revision is open, for vendoring it, never for publishing:
+	 * every package at `unreleasedVersion`, which names the revision and the commit. Refused when no
+	 * revision is open, as that line is released instead.
+	 */
+	readonly unreleased?: boolean | undefined;
 }
 
 interface Manifest {
@@ -71,6 +77,27 @@ const sha256 = (bytes: string) => createHash("sha256").update(bytes).digest("hex
 
 const byKey = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]) =>
 	a < b ? -1 : 1;
+
+/** A semver version: its release, its prerelease after `-`, if any, and its build metadata after `+`. */
+const SEMVER =
+	/^(?<release>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:-(?<prerelease>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+(?<build>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
+
+/**
+ * The version an unreleased line is packed at: the line's own, with `r<revision>.g<short sha>`
+ * appended to its prerelease, or as its prerelease when it has none, so that it names the open
+ * revision and the commit and can never pass for a release. `0.8.0-dev.0` becomes
+ * `0.8.0-dev.0.r4.g34fd463`, and `0.8.0` becomes `0.8.0-r4.g34fd463`. The `g` keeps the short sha
+ * one alphanumeric identifier: one that is all digits with a leading zero is not valid semver.
+ */
+export const unreleasedVersion = (version: string, revision: number, commit: string): string => {
+	const parts = SEMVER.exec(version)?.groups;
+	if (parts?.["release"] === undefined) {
+		throw new PackRefusal(`the line's version, ${version}, is not a semver version`);
+	}
+	const stamp = `r${revision}.g${commit.slice(0, 7)}`;
+	const { release, prerelease, build } = parts;
+	return `${release}-${prerelease === undefined ? stamp : `${prerelease}.${stamp}`}${build === undefined ? "" : `+${build}`}`;
+};
 
 /**
  * Each peer the packages declare, other than one another, to the range they declare for it, from the
@@ -194,9 +221,34 @@ const testedContents = async (folders: ReadonlyMap<string, ReadonlySet<string>>)
 	return Object.fromEntries(Object.entries(contents).toSorted(byKey));
 };
 
+/**
+ * Runs `work` with each of the line's packages at `version` in its package.json, where generating,
+ * building and pnpm's packing read it, and writes each file's own bytes back however `work` ends, so
+ * the commit's files are as they were whether packing succeeds or fails.
+ */
+const stampedWhile = async <T>(
+	workspace: Workspace,
+	version: string,
+	work: () => Promise<T>,
+): Promise<T> => {
+	const manifests = workspace.names.map((name) => {
+		const file = join(folderOf(workspace, name), "package.json");
+		return { file, bytes: readFileSync(file) };
+	});
+	try {
+		for (const { file, bytes } of manifests) {
+			const manifest = JSON.parse(bytes.toString("utf8")) as Record<string, unknown>;
+			writeFileSync(file, `${JSON.stringify({ ...manifest, version }, null, "\t")}\n`);
+		}
+		return await work();
+	} finally {
+		for (const { file, bytes } of manifests) writeFileSync(file, bytes);
+	}
+};
+
 const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
 	const { root, names } = workspace;
-	const { out, carrier, mustShip, superseded } = workspace.options;
+	const { out } = workspace.options;
 	// Everything the tarballs hold comes from the commit: the packages, and the workspace's catalog,
 	// TypeScript settings and licence they are built and packed with.
 	const changes = read(root, "git", ["status", "--porcelain"]);
@@ -245,6 +297,25 @@ const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
 			`installing changed the commit's files, so it is not the release:\n${installed}`,
 		);
 	}
+	const { unreleased, openRevision } = workspace.options;
+	if (unreleased !== true || openRevision === undefined) {
+		return await packedAt(workspace, version, commit);
+	}
+	// An unreleased line is packed at a version that names the open revision and the commit. It is
+	// written into the packages' manifests only now, after the checks of the commit and its install,
+	// before the server generates its version from its own, and put back however packing ends.
+	const stamped = unreleasedVersion(version, openRevision, commit);
+	return await stampedWhile(workspace, stamped, () => packedAt(workspace, stamped, commit));
+};
+
+/** Generates, builds and packs the line, checked out and installed, at `version`, from `commit`. */
+const packedAt = async (
+	workspace: Workspace,
+	version: string,
+	commit: string,
+): Promise<{ pin: Pin }> => {
+	const { root, names } = workspace;
+	const { out, carrier, mustShip, superseded, unreleased, openRevision } = workspace.options;
 	// Each package that generates code does, and each is built.
 	run(root, "pnpm", ["-r", "run", "--if-present", "generate"]);
 	run(root, "pnpm", ["-r", "build"]);
@@ -310,7 +381,9 @@ const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
 		throw new PackRefusal(`${carrier}'s tarball does not carry the ${RELEASE_FILE} written for it`);
 	}
 
-	console.log(`\nPacked ${version}, from ${commit}, into ${out}:`);
+	console.log(
+		`\nPacked ${version}${unreleased === true ? ", unreleased" : ""}, from ${commit}, into ${out}:`,
+	);
 	for (const entry of packages) {
 		console.log(`  ${entry.name}: ${Object.keys(entry.files).length} files`);
 	}
@@ -326,8 +399,12 @@ const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
 	console.log(`Their contents digested: ${Object.keys(release.contents).length} packages.`);
 	// What a deployment holds its install to: the manifest's own bytes, as well as what it says.
 	const pin: Pin = { version, commit, manifest: sha256(manifest) };
+	const pinned =
+		unreleased === true
+			? `Revision ${openRevision} of the contract is open, so this line is for vendoring, never for publishing.\nA deployment that vendors it pins it, in its call to checkReleases, as:`
+			: "A deployment pins this release, in its call to checkReleases, as:";
 	console.log(
-		`\nA deployment pins this release, in its call to checkReleases, as:\n  { ${Object.entries(pin)
+		`\n${pinned}\n  { ${Object.entries(pin)
 			.map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
 			.join(", ")} }`,
 	);
@@ -375,9 +452,20 @@ const outProblem = (root: string, out: string, folders: Readonly<Record<string, 
  * to: the version, the commit, and the sha256 of the manifest's bytes. A line that cannot be released,
  * its contract's revision still open among them, a tarballs' folder that would empty the workspace
  * or a package, or a workspace it cannot be packed from, is refused with a `PackRefusal`.
+ *
+ * With `unreleased`, it packs a line whose contract's revision is open, for vendoring it: the same
+ * tarballs, built and checked the same way, with every package at `unreleasedVersion`, written into
+ * their manifests after the checkout and install are checked and put back afterwards. It refuses a
+ * line with no revision open, which is released instead.
  */
 export const packRelease = async (options: PackOptions): Promise<{ pin: Pin }> => {
-	if (options.openRevision !== undefined) {
+	if (options.unreleased === true) {
+		if (options.openRevision === undefined) {
+			throw new PackRefusal(
+				"no revision of the contract is open: pack a release with pnpm pack:release",
+			);
+		}
+	} else if (options.openRevision !== undefined) {
 		throw new PackRefusal(
 			`revision ${options.openRevision} of the contract is open: freeze it (pnpm freeze, after setting OPEN_REVISION to undefined) before releasing, as a published revision can't be taken back`,
 		);

@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { valid } from "semver";
 import { describe, expect, it } from "vitest";
 import { PackRefusal, packRelease } from "../../src/release/index.ts";
-import { peerRangesOf } from "../../src/release/pack.ts";
+import { peerRangesOf, unreleasedVersion } from "../../src/release/pack.ts";
 
 const CLIENT = "@loopbacktools/client";
 const INBOX = "@loopbacktools/inbox";
@@ -49,6 +50,38 @@ describe("the peer ranges a release records", () => {
 	});
 });
 
+describe("the version an unreleased line is packed at", () => {
+	const commit = "34fd463b2a51e8f1c07d9e6a5b3c4d2e1f0a9b8c";
+
+	it.each([
+		["a version with a prerelease, appended to it", "0.8.0-dev.0", "0.8.0-dev.0.r4.g34fd463"],
+		["a version without one, as its prerelease", "0.8.0", "0.8.0-r4.g34fd463"],
+		[
+			"a version with build metadata, before it",
+			"1.2.0-rc.1+build.7",
+			"1.2.0-rc.1.r4.g34fd463+build.7",
+		],
+	])("names the open revision and the commit, for %s", (_, version, stamped) => {
+		expect(unreleasedVersion(version, 4, commit)).toBe(stamped);
+		// `valid` leaves build metadata out of the version it returns.
+		expect(valid(stamped)).toBe(stamped.split("+")[0]);
+	});
+
+	it("keeps a short sha that is all digits, with a leading zero, valid semver", () => {
+		// A numeric prerelease identifier can't have a leading zero, which `g` keeps it from being.
+		expect(valid("0.8.0-dev.0.r4.0123456")).toBeNull();
+		const stamped = unreleasedVersion("0.8.0-dev.0", 4, "0123456789012345678901234567890123456789");
+		expect(stamped).toBe("0.8.0-dev.0.r4.g0123456");
+		expect(valid(stamped)).toBe(stamped);
+	});
+
+	it("refuses a version that is not semver", () => {
+		expect(thrownBy(() => unreleasedVersion("0.8", 4, commit))).toStrictEqual(
+			new PackRefusal("the line's version, 0.8, is not a semver version"),
+		);
+	});
+});
+
 describe("packing a release", () => {
 	// Nothing is read or run before the line is refused: the workspace does not exist.
 	const options = {
@@ -80,6 +113,11 @@ describe("packing a release", () => {
 			"a line whose contract has a revision still being built",
 			{ ...options, openRevision: 4 },
 			"revision 4 of the contract is open: freeze it (pnpm freeze, after setting OPEN_REVISION to undefined) before releasing, as a published revision can't be taken back",
+		],
+		[
+			"an unreleased line whose contract has no revision being built",
+			{ ...options, unreleased: true },
+			"no revision of the contract is open: pack a release with pnpm pack:release",
 		],
 		[
 			"something to ship from a package it does not release",
