@@ -377,9 +377,11 @@ export const closeUnlessOwed = Effect.fn("Space.closeUnlessOwed")(function* (
 });
 
 /**
- * `closeAs` for a permission prompt at the end of its agent's turn: a reply on it no call has taken,
- * such as a question asked back, is voided in the close's own transaction (`voided_at`), not marked
- * delivered, as nothing delivered it, and its call ended with the turn: it reaches nothing after.
+ * `closeAs` for a close the server makes, not the agent: the terminal's, for a plan approved there or
+ * a permission prompt at the end of its turn, and the hooks job's expiry. A reply on the ask no call
+ * has taken, such as a question asked back, is voided in the close's own transaction (`voided_at`),
+ * not marked delivered, as nothing delivered it: it reaches nothing after. Only the agent's own close
+ * (`close`) shows the agent had every reply, and marks them delivered.
  */
 export const closeVoiding = Effect.fn("Space.closeVoiding")(function* (
 	askId: string,

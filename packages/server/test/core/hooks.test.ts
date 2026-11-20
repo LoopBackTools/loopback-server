@@ -233,6 +233,21 @@ const deliveries = (caller: Caller, askId: string) =>
 	);
 
 /**
+ * Each of the person's replies on an ask, as stored: whether a call was handed it, and whether a
+ * close the server made, or a turn's end, voided it.
+ */
+const repliesOn = (caller: Caller, askId: string) =>
+	runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) =>
+		state.storage.sql
+			.exec(
+				`SELECT delivered_at IS NOT NULL AS delivered, voided_at IS NOT NULL AS voided
+				FROM entries WHERE ask_id = ? AND author = 'human' ORDER BY seq`,
+				askId,
+			)
+			.toArray(),
+	);
+
+/**
  * What a hook's call on a plan is answered once the space gave it `ask`: the reply its wait takes,
  * the first after the agent's latest move on the ask, as the hook's decision, or null with none
  * yet. It mirrors `hooked` in src/core/agent.ts (`latestTurn`, then `replyTo`'s `takeReply`, then
@@ -1404,6 +1419,22 @@ describe("a hook's ask", () => {
 		);
 		expect((await asksIn(caller)).length).toBe(5);
 	});
+
+	it("voids, as it expires, a reply on it no call has taken, as a question asked back", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await askPermission(caller, bash("rm -rf build"), waiting(300));
+		if (first.outcome !== "waiting") throw new Error(first.outcome);
+		await reply(caller, first.askId, { outcome: "follow_up", question: "Which build?" });
+		await waitedLast(caller, first.askId, 61);
+		await evictDurableObject(stubOf(caller));
+		expect(await runDurableObjectAlarm(stubOf(caller))).toBe(true);
+		expect((await read(caller, first.askId)).thread.at(-1)).toMatchObject({
+			author: "agent",
+			origin: "expiry",
+		});
+		// Nothing delivered it: it is voided with the close, not marked delivered.
+		expect(await repliesOn(caller, first.askId)).toEqual([{ delivered: 0, voided: 1 }]);
+	});
 });
 
 describe("terminal_answered", () => {
@@ -1524,21 +1555,6 @@ describe("terminal_answered", () => {
 		ok(await core().Snapshots_read(caller, {}))
 			.body.open.map((ask) => ask.id)
 			.toSorted();
-
-	/**
-	 * Each of the person's replies on an ask, as stored: whether a call was handed it, and whether a
-	 * turn's end voided it.
-	 */
-	const repliesOn = (caller: Caller, askId: string) =>
-		runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) =>
-			state.storage.sql
-				.exec(
-					`SELECT delivered_at IS NOT NULL AS delivered, voided_at IS NOT NULL AS voided
-					FROM entries WHERE ask_id = ? AND author = 'human' ORDER BY seq`,
-					askId,
-				)
-				.toArray(),
-		);
 
 	/**
 	 * A permission prompt Claude Code's own prompt answered first, so its hook's call stopped waiting
@@ -1874,6 +1890,8 @@ describe("terminal_answered", () => {
 		// The terminal went ahead with the plan the review shows: the request is behind it.
 		expect(await answered(caller, exitPlanMode(PLAN))).toEqual(closed(1));
 		expect(await standing(caller, review)).toEqual(closedAs("Approved in the terminal."));
+		// Nothing delivered the request: it is voided with the close, not marked delivered.
+		expect(await repliesOn(caller, review)).toEqual([{ delivered: 0, voided: 1 }]);
 		// So the same plan again is a new review, and no call is handed the stale request.
 		const again = await reviewPlan(caller, plannedBy(PLAN), waiting(300));
 		expect(again.outcome === "waiting" && again.askId).not.toBe(review);

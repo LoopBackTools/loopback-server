@@ -29,7 +29,7 @@ import {
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { dueHooks, findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
-import { closeAs, closeUnlessOwed, closeVoiding, hookRound } from "./moves.ts";
+import { closeUnlessOwed, closeVoiding, hookRound } from "./moves.ts";
 import { TAKE_BACK_WINDOW_MS } from "./operations.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { Host } from "./services.ts";
@@ -217,10 +217,10 @@ export interface TerminalRequest {
 /**
  * Closes the hooks' asks whose prompt Claude Code's own prompt answered first, as the plugin's hooks
  * tell it (`terminal_answered`), and answers how many it closed. Each is the terminal's close
- * (`closeAs`, origin `terminal`), as an expiry is the hooks job's, never an allow: a hook's call
- * still waiting on one is handed the close, which decides nothing, and nothing after reaches it, so
- * the same call again opens a new ask, as after `EXPIRED`. An ask the person or the agent has closed
- * already is left as it is.
+ * (`closeVoiding`, origin `terminal`, a reply no call took voided with it), as an expiry is the
+ * hooks job's, never an allow: a hook's call still waiting on one is handed the close, which decides
+ * nothing, and nothing after reaches it, so the same call again opens a new ask, as after `EXPIRED`.
+ * An ask the person or the agent has closed already is left as it is.
  *
  * - **A plan** went ahead: the open plan review of that agent and session, if it shows that plan,
  *   closes `APPROVED_IN_TERMINAL`. One showing another is a round the terminal never saw, which the
@@ -263,7 +263,7 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 				const review = yield* findAsk(id);
 				const [block] = review.kind === "review" ? review.prompt.content : [];
 				if (block?.type !== "markdown" || block.text !== ranPlan) return false;
-				yield* closeAs(id, APPROVED_IN_TERMINAL, "terminal");
+				yield* closeVoiding(id, APPROVED_IN_TERMINAL, "terminal");
 				return true;
 			}
 			if (hook === "plan") {
@@ -296,8 +296,8 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
  * agent's close whose reason is `EXPIRED`: never an allow. Claude Code neither cancels nor waits for
  * a hook's call once its own prompt has decided, and ignores a late answer, so a call answered in
  * the terminal leaves its ask open until the plugin's hooks say so (`terminal`), or, when they
- * never do, until this closes it, as the hooks job's close (origin `expiry`), which reaches nothing
- * after. It answers when the next one is due. One that comes due while an agent is waiting on it is
+ * never do, until this closes it, as the hooks job's close (`closeVoiding`, origin `expiry`, a reply
+ * no call took voided with it), which reaches nothing after. It answers when the next one is due. One that comes due while an agent is waiting on it is
  * left, and noted as waited on now, so it comes due an hour on: the alarm stays set while any hook's
  * ask is open. It runs as the store's own person, who sees every ask the store holds.
  */
@@ -318,7 +318,7 @@ export const hooksJob: AlarmJob<
 				due = at + HOOK_TTL_MS;
 			}
 			if (due <= at) {
-				yield* closeAs(id, EXPIRED, "expiry").pipe(
+				yield* closeVoiding(id, EXPIRED, "expiry").pipe(
 					Effect.catchTags({ AskNotFound: () => Effect.void, AskClosed: () => Effect.void }),
 				);
 			} else if (soonest === null || due < soonest) {

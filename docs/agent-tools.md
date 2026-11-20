@@ -756,9 +756,11 @@ No tool's input is sent after it runs, and no tool call waits on Loopback.
   "terminal"`), as an expiry's says `expiry` and an agent's `close_ask` `agent`, and the inbox tells
   them apart by it, never by the reason's words, which an agent's close may word as it likes. Only the
   server records `terminal` and `expiry`. A hook's call still waiting on the ask, which Claude Code
-  neither cancels nor waits for, is answered with no decision, a plan's included. The close marks
-  every reply on the ask delivered, so it reaches nothing after: a late Allow in the inbox is refused,
-  and the same call again opens a new ask.
+  neither cancels nor waits for, is answered with no decision, a plan's included. The close voids
+  every reply on the ask no call has taken, in its own transaction, rather than marking it
+  delivered, as nothing delivered it, so it reaches nothing after: a late Allow in the inbox is
+  refused, and the same call again opens a new ask. Every close the server makes, the terminal's and
+  the expiry's, voids so; only an agent's own `close_ask` marks what it had delivered.
 - **An agent can call it too.** It is in every agent's tool list, so an agent, or something injected
   into its context, can sweep its own prompts or approve its own plan's review as "Approved in the
   terminal." That never allows anything: a closed ask decides nothing, and Claude Code's own prompt
@@ -795,12 +797,13 @@ the rule that the gate trusts only the token.
 A hook's call carries no `progressToken`, so the edge sends it no progress while it waits; the spike's
 20-minute wait held without any.
 
-An ask from a hook that `terminal_answered` didn't close, and no one has waited on for an hour, closes
-as expired. Until then, a late "Allow" on a permission prompt reaches the next identical call (the same
-tool and input, from the same session, agent and directory) in the same turn, as a retry would, and
-nothing after the turn's end; one on a plan's review reaches the next call with the same plan. The
-space's alarm closes it with the origin `expiry`, its reason "Expired: nothing waited on it for an
-hour.", which is never an allow, and it reaches nothing after. A call waiting on it now keeps it open.
+An ask from a hook that `terminal_answered` didn't close, and no one has waited on for an hour,
+closes as expired. Until then, a late "Allow" on a permission prompt reaches the next identical call
+(the same tool and input, from the same session, agent and directory) in the same turn, as a retry
+would, and nothing after the turn's end; one on a plan's review reaches the next call with the same
+plan. The space's alarm closes it with the origin `expiry`, its reason "Expired: nothing waited on
+it for an hour.", which is never an allow, and it reaches nothing after: a reply on it no call took
+is voided with the close. A call waiting on it now keeps it open.
 
 Each tool answers with the hook's JSON as its text. Its description says it is for the Loopback plugin's
 hooks, and that agents use `request_review` and `ask_question`.
