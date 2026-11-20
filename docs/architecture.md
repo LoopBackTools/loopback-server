@@ -60,14 +60,18 @@ the contract), and every merge of two stores' asks keys them so.
   Unset, no hint is given.
 - **The envelope.** Every call to a store carries a `CallEnvelope`: the code's version, the reader
   (`Me`), and the store it was meant for (`StoreName`). A person's store learns whose it is from its
-  first call: it registers the person with the workspace's store (`register`, into its `people`
-  table), then records its name in `identity`, which every later wake reads once. A call meant for
-  another store is a defect, and runs nothing. A call by ref names no store, and reaches only a
-  store that knows whose it is: a person's store that doesn't, erased with its person or its
-  workspace, refuses it as `SpaceErasing`, which the by-ref client, an upload's, answers as the
-  upload gone (`UploadNotFound`, 404 "No such upload."). The workspace's store learns its own name the same way, from its
-  first call by name, and records it in `identity` with no person: its sockets, opened by ref, need
-  it to reach its people's stores. It takes calls by ref as well.
+  person's first call of their own: it registers the person with the workspace's store (`register`,
+  into its `people` table), then records its name in `identity`, which every later wake reads once.
+  A call meant for another store is a defect, and runs nothing. Nothing else makes a person's store
+  learn, as only a store that knows whose it is holds asks: a call by ref, which names no store; an
+  agent's wait (`Loopback-Store`), on an ask the store holds; and the workspace's store's call for
+  an owner (`CallEnvelope.learns: false`). Each reaching a store that doesn't know, erased with its
+  person or its workspace, is refused as `SpaceErasing` and registers no one, so nothing in flight
+  can take a removed person back into the registry, or start a registry for an erased workspace. The
+  by-ref client, an upload's, answers it as the upload gone (`UploadNotFound`, 404 "No such
+  upload."), the wait 401, and the owner's call no ask. The workspace's store learns its own name
+  from its first call by name, and records it in `identity` with no person: its sockets, opened by
+  ref, need it to reach its people's stores. It takes calls by ref as well.
 - **The registry.** Erasing a workspace (`erase`) first marks its erasure as begun in the
   workspace's store (`beginErase`, a row in `erasure`), and from then on the store refuses to
   register anyone (`SpaceErasing`), so a person's store that would learn whose it is fails its call

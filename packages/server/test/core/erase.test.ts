@@ -4,6 +4,7 @@ import { env, exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { ERASING_MESSAGE } from "../../src/core/domain/errors.ts";
 import { fileKey, Files, filesOf } from "../../src/core/files.ts";
+import * as agent from "../../src/core/agent.ts";
 import { storeUpload } from "../../src/core/inbox.ts";
 import type { Space } from "../../src/core/space/object.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
@@ -527,31 +528,144 @@ describe("erasing a space partway", () => {
 	});
 });
 
+/**
+ * The core's own namespaces, a person's store reached through stubs on which an agent's wait after
+ * the first opens only once `release` is called: a wait whose socket closed reconnects then, and no
+ * sooner, whatever happened meanwhile.
+ */
+const reconnectingOnRelease = () => {
+	let release = () => {};
+	const released = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	let waits = 0;
+	const real = bound.person();
+	const person = new Proxy(real, {
+		get: (target, key) => {
+			if (key !== "getByName") {
+				const value: unknown = Reflect.get(target, key);
+				return typeof value === "function" ? value.bind(target) : value;
+			}
+			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+				const stub = target.getByName(name, options) as unknown as {
+					call: (...args: unknown[]) => Promise<unknown>;
+					fetch: (request: Request) => Promise<Response>;
+					erase: () => Promise<void>;
+				};
+				return {
+					call: (...args: unknown[]) => stub.call(...args),
+					erase: () => stub.erase(),
+					fetch: async (request: Request) => {
+						if (new URL(request.url).pathname.startsWith("/wait/")) {
+							waits += 1;
+							if (waits > 1) await released;
+						}
+						return stub.fetch(request);
+					},
+				};
+			};
+		},
+	});
+	return {
+		layer: Spaces.layer({ ...bound, person: () => person }, caller, undefined),
+		release,
+		waits: () => waits,
+	};
+};
+
+/** The people the workspace's registry holds, and whose store it has recorded it is, read in place. */
+const registryOf = (space: string) =>
+	runInDurableObject(workspaceStub(space), (_object, state) => ({
+		people: state.storage.sql.exec("SELECT person FROM people").toArray(),
+		identity: state.storage.sql.exec("SELECT space, person FROM identity").toArray(),
+	}));
+
 describe("an agent waiting across its person's removal", () => {
-	it("is answered 401 once its person's store, erased mid-removal, refuses its wait, not with an incident", async () => {
+	it.each([
+		{
+			when: "while the removal is under way",
+			remove: async (space: string) => {
+				await Effect.runPromise(spaceClientFor(space).beginRemoval("ada"));
+				await (personStub(space, "ada") as unknown as { erase(): Promise<void> }).erase();
+			},
+			left: { people: [{ person: "ada" }], identity: [{ space: expect.any(String), person: "" }] },
+		},
+		{
+			when: "once the removal has ended",
+			remove: (space: string) => core().removePerson(space, "ada"),
+			left: { people: [], identity: [{ space: expect.any(String), person: "" }] },
+		},
+		{
+			when: "once the workspace's erasure has ended",
+			remove: (space: string) => core().erase(space),
+			left: { people: [], identity: [] },
+		},
+	])(
+		"is answered 401 when its wait reconnects $when, and has her store learn whose it is again no more than the registry takes her back",
+		async ({ remove, left }) => {
+			const space = crypto.randomUUID();
+			const ada = callerFor("ada", space);
+			const reconnecting = reconnectingOnRelease();
+			const waited = Effect.runPromise(
+				agent
+					.askQuestion(
+						ada,
+						{ questions: [{ question: "Still there?" }], project: "erase-test" },
+						undefined,
+						{ budgetMs: 20_000, keepAliveMs: 200, progress: async () => {} },
+					)
+					.pipe(Effect.provide(reconnecting.layer)),
+			);
+			// Her store has learned whose it is, and holds the ask her agent waits on.
+			for (let tries = 0; reconnecting.waits() === 0; tries += 1) {
+				if (tries === 50) throw new Error("No wait opened.");
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
+			// The erasure closes the wait's socket; it reconnects only once the removal got this far.
+			await remove(space);
+			reconnecting.release();
+			const outcome = await waited.catch((failure: unknown) => failure);
+			expect(await identityOf(space, "ada")).toEqual([]);
+			expect(await registryOf(space)).toEqual(left);
+			expect(outcome).toEqual({
+				outcome: "refused",
+				status: 401,
+				code: "auth.unauthorized",
+				message: ERASING_MESSAGE,
+			});
+		},
+	);
+});
+
+describe("a sharee's call reaching an owner's erased store", () => {
+	it("has the store learn whose it is no more: the owner's ask is no ask", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
-		const waited = core().askQuestion(
-			ada,
-			{ questions: [{ question: "Still there?" }], project: "erase-test" },
-			undefined,
-			{ budgetMs: 10_000, keepAliveMs: 200, progress: async () => {} },
-			undefined,
-		);
-		// Her store has learned whose it is, and holds the ask her agent waits on.
-		for (let tries = 0; ; tries += 1) {
-			if (ok(await core().Snapshots_read(ada, {})).body.open.length === 1) break;
-			if (tries === 50) throw new Error("No ask opened.");
-			await new Promise((resolve) => setTimeout(resolve, 100));
-		}
-		await Effect.runPromise(spaceClientFor(space).beginRemoval("ada"));
-		// The wait's socket closes, and its reconnect reaches a store that can't learn whose it is.
-		await (personStub(space, "ada") as unknown as { erase(): Promise<void> }).erase();
-		expect(await waited).toEqual({
-			outcome: "refused",
-			status: 401,
-			code: "auth.unauthorized",
-			message: ERASING_MESSAGE,
+		const bo = callerFor("bo", space);
+		const asked = await core().askQuestion(ada, {
+			questions: [{ question: "Ada's, for everyone?" }],
+			project: "erase-test",
 		});
+		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		const id = asked.askId;
+		ok(
+			await core().Asks_setAudience(ada, {
+				id,
+				owner: "ada",
+				workspace: true,
+				groups: [],
+				canDecide: false,
+			}),
+		);
+		await drain(personStub(space, "ada"), "relay");
+		expect((await core().Asks_read(bo, { id, owner: "ada" })).status).toBe(200);
+		// Her store is erased while the registry still holds her, as when a sharee's call found her
+		// registered a moment before her removal erased it and let her go.
+		await (personStub(space, "ada") as unknown as { erase(): Promise<void> }).erase();
+		const read = await core()
+			.Asks_read(bo, { id, owner: "ada" })
+			.catch((failure: unknown) => failure);
+		expect(await identityOf(space, "ada")).toEqual([]);
+		expect(read).toMatchObject({ status: 404 });
 	});
 });

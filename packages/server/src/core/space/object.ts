@@ -328,10 +328,11 @@ export abstract class Store<R = never> extends DurableObject {
 	}
 
 	/**
-	 * What the store must know before it serves a call, told the store the call was meant for; a
-	 * defect thrown here fails the call, running nothing. Every call waits for it.
+	 * What the store must know before it serves a call, told the store the call was meant for, and
+	 * whether the call may make the store learn whose it is (`learns`); a defect thrown here fails the
+	 * call, running nothing. Every call waits for it, and so does an agent's wait.
 	 */
-	protected async admit(_store: CallEnvelope["store"]): Promise<void> {}
+	protected async admit(_store: CallEnvelope["store"], _learns: boolean): Promise<void> {}
 
 	/** What the store must know before it accepts a socket or runs its alarm. */
 	protected async ready(): Promise<void> {}
@@ -532,7 +533,7 @@ export abstract class Store<R = never> extends DurableObject {
 			return encodeExit(Exit.die(new Error(`No operation ${method}`)));
 		}
 		try {
-			await this.admit(envelope?.store);
+			await this.admit(envelope?.store, envelope?.learns !== false);
 		} catch (refused) {
 			// A store that can't join the registry, while its workspace is erased or its person
 			// removed, refuses as itself, so the caller can tell that refusal from a fault.
@@ -581,12 +582,13 @@ export abstract class Store<R = never> extends DurableObject {
 		await this.ready();
 		const url = new URL(request.url);
 		const waiting = WAIT_PATH.exec(url.pathname);
-		// A wait names its store as a call does, and is admitted as one is: a store that must learn
-		// whose it is while its person's removal, or its workspace's erasure, is under way refuses it.
+		// A wait names its store as a call does, and is admitted as one is, but never makes the store
+		// learn whose it is: it waits on an ask the store holds, which only a store that knows does.
+		// One that doesn't, erased with its person or its workspace, refuses it, registering no one.
 		const store = request.headers.get(STORE_HEADER);
 		if (waiting !== null && store !== null) {
 			try {
-				await this.admit(JSON.parse(store) as CallEnvelope["store"]);
+				await this.admit(JSON.parse(store) as CallEnvelope["store"], false);
 			} catch (refused) {
 				if (!(refused instanceof SpaceErasing)) throw refused;
 				return new Response("This store is being erased.", { status: ERASING_STATUS });
@@ -1058,6 +1060,8 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 						build: buildOf(env),
 						reader,
 						store: { space: space ?? "", person },
+						// An owner's store holds the asks shared from it only once it knows whose it is.
+						learns: false,
 					},
 				);
 				return {
@@ -1130,9 +1134,10 @@ export class Space extends Store<
 
 	/**
 	 * Learns which workspace's store this is from its first call by name, recording it, and refuses a
-	 * call meant for another store. A call by ref, which names none, is served as it comes.
+	 * call meant for another store. A call by ref, which names none, is served as it comes. It
+	 * registers no one, so whether the call may make a person's store learn is no concern of it.
 	 */
-	protected override async admit(store: CallEnvelope["store"]): Promise<void> {
+	protected override async admit(store: CallEnvelope["store"], _learns: boolean): Promise<void> {
 		await this.ready();
 		if (store === undefined) return;
 		if (this.#known.space === undefined && store.person === undefined) {

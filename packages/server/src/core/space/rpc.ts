@@ -51,6 +51,14 @@ export interface Caller {
 export interface CallEnvelope extends Caller {
 	readonly reader: Me;
 	readonly store?: StoreName;
+	/**
+	 * `false` when the call may not make a person's store learn whose it is, as the workspace's store
+	 * reaching an owner's store says: it reaches a store that holds asks, which only a store that
+	 * knows whose it is does, so one that doesn't, erased with its person or its workspace, refuses
+	 * the call as `SpaceErasing`, and registers no one. Only a person's own call, which their
+	 * credential let in, makes their store learn.
+	 */
+	readonly learns?: false;
 }
 
 /** The name a person's store goes by in its namespace: the workspace and the person. */

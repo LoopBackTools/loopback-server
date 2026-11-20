@@ -114,15 +114,17 @@ export class Person extends Store<Workspace> {
 	}
 
 	/**
-	 * Knows whose store this is before any call runs, and refuses one meant for another store. A call
-	 * by ref names no store: one reaching a store that doesn't know whose it is, as it was erased with
-	 * its person or its workspace, is refused as `SpaceErasing`, which the by-ref client answers as
-	 * the upload it was for being gone.
+	 * Knows whose store this is before any call runs, and refuses one meant for another store. Only a
+	 * call that may make it learn (`learns`), its person's own, by name, does so. Any other that
+	 * reaches a store that doesn't know whose it is, as it was erased with its person or its
+	 * workspace, is refused as `SpaceErasing`, and registers no one: a call by ref, which names no
+	 * store and which the by-ref client answers as the upload being gone; an agent's wait, which waits
+	 * on an ask such a store can't hold; and the workspace's store's call for an owner.
 	 */
-	protected override async admit(store: CallEnvelope["store"]): Promise<void> {
+	protected override async admit(store: CallEnvelope["store"], learns: boolean): Promise<void> {
 		await this.ready();
 		if (this.#known.name === undefined) {
-			if (store === undefined) throw new SpaceErasing();
+			if (store === undefined || !learns) throw new SpaceErasing();
 			if (store.person === undefined) {
 				throw new Error("A person's store is first reached by its name, which says whose it is.");
 			}
