@@ -1,6 +1,7 @@
 # Versioned messages between Loopback's parts
 
-**Status:** built through step 5 of the order of work below; the 0.4.0 release is next.
+**Status:** built. Revision 4 is the contract's first and only revision: the three numbered before it
+were never launched, and nothing reads them. The rules below are how every later revision works.
 
 For a while after every deploy, the parts of a Loopback deployment run different versions of the
 code. Anything a deploy changes can then reach a part that doesn't understand it. This note is how
@@ -58,6 +59,10 @@ Frontends built on the SDK, including a host's own, meet crossings 2 and 3 throu
    write is checked strictly, as now.
 6. **Every revision's messages are kept as frozen examples,** and current code must read all of them.
 
+Revision 4 is the first. A caller naming any other revision in `Loopback-Revision` is refused with
+`409` and the code `reload` before anything runs, and there is nothing to upgrade from: no frozen
+older revision, no upgrade function, no row written at another revision.
+
 A revision being built is open: `OPEN_REVISION` (`packages/contract/scripts/open-revision.ts`) names
 it, `pnpm freeze` skips it, and its examples grow until it is released, when it is frozen and the
 constant set to `undefined`. Only the latest revision may be open. `pnpm pack:release` refuses to
@@ -94,7 +99,7 @@ logic changes as well as shapes. A tab only has to read the messages.
   already uses. Today it retries only the operations that are safe to run twice, so a reply would
   not be retried; an `Outdated` refusal means nothing ran, so every operation is safe to try again.
 - A space whose build is newer than its caller's carries on: a Worker isolate still finishing on the
-  old code. It accepts every older revision and upgrades the arguments.
+  old code. Once a later revision exists, it accepts every older one and upgrades the arguments.
 - **A call writing a later revision than the space reads is refused as `Outdated` too,** and the
   space restarts, so a mismatch is caught even where no version metadata is bound.
 - **Each operation decodes its arguments** with the generated schemas before running
@@ -119,7 +124,7 @@ logic changes as well as shapes. A tab only has to read the messages.
   `required` once a later revision answers or the server refuses the client as newer. It never goes
   back.
 - **A tab on an older revision reloads,** at a moment that loses nothing: question and review notes
-  are kept in `localStorage` as briefing drafts are. A tab on the same revision but an older build
+  are kept in `localStorage`. A tab on the same revision but an older build
   offers a reload, without forcing one.
 - **The SDK decodes every frame and response** with schemas generated from the contract. Each union a
   release can grow (kinds of ask, reply outcomes, content blocks, event types, and from revision 4
@@ -129,16 +134,16 @@ logic changes as well as shapes. A tab only has to read the messages.
 
 ### 3. Inbox → server
 
-- Requests carry `Loopback-Revision`. A server on a newer revision upgrades an older request body.
-- A server on an older revision, which only happens after a rollback, answers `409` with the code
-  `reload`, and the SDK reloads.
+- Requests carry `Loopback-Revision`. A server refuses a request naming any revision but its own
+  with `409` and the code `reload`, and the SDK reloads. A request from newer code meets it after a
+  rollback; once a later revision exists, a server on it upgrades an older request body instead.
 - Strict validation of the current revision stays.
 
 ### 4. Stored asks
 
-- Asks and their entries gain a `revision` column. Existing rows are revision 1. Every write stamps
-  the current revision, and an ask's is the newest any of it was written at, its thread included.
-- Reading decodes a row at its revision and upgrades it.
+- Asks and their entries carry a `revision` column. Every write stamps the current revision, and an
+  ask's is the newest any of it was written at, its thread included.
+- Reading decodes a row at its revision, and, once a later revision exists, upgrades an older one.
 - **A row newer than the code reading it** (after a rollback) is left out of every list and found by
   no lookup, so no operation can rewrite it. It comes back when the code that wrote it does.
 - **A row that doesn't decode is passed over the same way, and logged,** never handed on. An ask
@@ -160,7 +165,7 @@ logic changes as well as shapes. A tab only has to read the messages.
 TypeSpec stays the source:
 
 1. The contract declares its revisions with `@typespec/versioning` (`@versioned`, `@added`,
-   `@removed`, `@renamedFrom`, `@typeChangedFrom`). Today's contract becomes revision 1.
+   `@removed`, `@renamedFrom`, `@typeChangedFrom`). The first is revision 4.
 2. `@typespec/openapi3`, already in the build, emits one OpenAPI document per revision.
 3. Effect's OpenAPI generator (`@effect/openapi-generator`) turns each into Effect schemas,
    generated into the contract package. Our generate step uses its library rather than its command,
@@ -196,8 +201,8 @@ disconnect every active socket on every deploy, and would still leave a few seco
 
 Everything is in the open-source packages, and nothing in it is specific to any host:
 
-- **contract:** revisions in the contract, generated Effect schemas, the upgrades, the frozen
-  examples, and the test that the contract can't change without a new revision;
+- **contract:** revisions in the contract, generated Effect schemas, the upgrades (none yet), the
+  frozen examples, and the test that the contract can't change without a new revision;
 - **client:** decoding, `unknown` members, revision headers, and the reload signal;
 - **server:** the call envelope, the self-restart, decoding arguments, the row revision, and the
   headers;
@@ -228,19 +233,20 @@ Checked on 2026-10-31, against the contract as it stands:
   doesn't say what an interrupted caller sees, which is why the space answers `Outdated` first.
 
 Still to settle while building: how the self-restart meets a waiting lap or a background task, and
-the timing. The `unknown` members change the SDK's types, so shipping this in 0.4.0, the first npm
-release, means no SDK user ever meets that as a breaking change.
+the timing. The `unknown` members change the SDK's types, so shipping them before the first release
+means no SDK user ever meets that as a breaking change.
 
 ## Order of work
 
 1. The checks above. Done.
-2. The contract: today's becomes revision 1, its messages are frozen as examples, and the test that
-   it can't change without a new revision. Done.
+2. The contract's revisions, their messages frozen as examples, and the test that it can't change
+   without a new revision. Done: revision 4 is the first.
 3. Generated Effect schemas, SDK decoding with `unknown` members, and the inbox drawing them. Done.
 4. Revision and build on every crossing, the self-restart, decoding arguments, and the row revision.
    Done.
 5. The reload signal, and the refusals after a rollback. Done.
-6. Release 0.4.0 to npm.
+6. Release revision 4: freeze it, set `OPEN_REVISION` to `undefined`, and pack it with
+   `pnpm pack:release`.
 
 Each step is tested by making the failure happen first. One test replays the incident itself: a call
 from a newer build reaches a space on an older one, which must refuse it as `Outdated` and restart

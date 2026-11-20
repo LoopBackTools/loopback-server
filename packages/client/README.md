@@ -47,8 +47,7 @@ snapshot and the asks, and follow the inbox live.
 Every call on one ask names it by an `AskRef`, its `owner` and `id`: pass the ask itself, which is
 one, or the owner and id a link to it names (`/w/<space>/asks/<id>?owner=<owner>`). Ids are unique
 only within their owner's store, so two people's asks can share one; `askKey(ref)` is one string
-per ask, for keying a map of them. An ask from before audiences has no owner, and is named by its id
-alone.
+per ask, for keying a map of them.
 
 Replies are one of:
 
@@ -93,9 +92,6 @@ line, with a markdown `body` and `content` blocks when it has them. `read` close
 `dismissed`. `follow_up` asks the agent something about it, and hands it to the agent, whose answer
 hands it back to be read; it takes no other reply. Until it's read the agent may change it in place,
 as its next version, so show the version the inbox holds.
-
-Briefings are gone. One a server kept from before revision 4 reads as a closed review: its points
-listed in one markdown block, and each reply on a point a note quoting the point's title.
 
 Each person snoozes and archives asks in their own inbox, and no one else sees it: every ask
 they read carries their own `snoozedUntil` and `archivedAt`. `snooze(ask, until)` hides an open ask
@@ -146,8 +142,8 @@ of the ask that shows it.
 
 `loopback.inbox` is an external store. It connects when its first listener subscribes and
 disconnects after its last one leaves. It follows two feeds, each on a socket of its own: the
-person's own asks, and the workspace's asks from before people had stores of their own. It merges
-them into one inbox, each ask once.
+person's own asks, and those the workspace's people share with them. It merges them into one inbox,
+each ask once.
 
 ```tsx
 import type { Ask } from "@loopbacktools/client";

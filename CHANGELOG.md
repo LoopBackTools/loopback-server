@@ -21,6 +21,15 @@ The three packages share one version.
 
 ### Contract revision 4 (being built)
 
+- Revision 4 is the contract's first and only revision. The three before it, from before launch,
+  are gone: their specs, frozen documents and examples, every upgrade that read what they wrote, in
+  the contract, the edge and the stores, and revision 2's addresses. A caller naming any other
+  revision in `Loopback-Revision` is refused with 409 `reload` before anything runs, as one from
+  newer code already was. The stores' migrations keep their numbers: `0013_close_asks_read_as_closed`
+  stays, applied and empty.
+- Every ask has an `owner`, the person whose agent raised it, and every single-ask call and file
+  read names it; the workspace's store holds no asks of its own. `ask.removed` names its owner, and
+  `Whoami` its `credential`, always.
 - Revision 4 is open: `OPEN_REVISION` names it, `pnpm freeze` skips it, and its examples grow until
   it is released. `pnpm pack:release` refuses to pack while it is (`PackOptions.openRevision`,
   which the server line sets from it), as a published revision can't be taken back.
@@ -33,8 +42,7 @@ The three packages share one version.
 - An ask carries `owner`, the person whose store holds it, and `audience`, who its asker shares it
   with (`workspace`, `groups`, `canDecide`). `Whoami` carries `role`: `owner`, `admin` or `member`.
 - `Whoami` carries `credential`, `person` or `agent`: the kind of credential that made the call, as
-  the edge's gate admitted it, so an inbox's sign-in can refuse an agent's token. A caller naming
-  an older revision is served it too.
+  the edge's gate admitted it, so an inbox's sign-in can refuse an agent's token.
 - `@loopbacktools/contract` and the client export `permissionsOf` and the rest of who may do what
   (`principalsOf`, `readerPrincipals`, `allows`, `mayManageGroups`), and the list cursor
   (`cursorOf`, `positionOf`, `isNewer`).
@@ -45,9 +53,7 @@ The three packages share one version.
   the newest fifty open and fifty closed asks and `nextOpen` and `nextRecent`, where each list
   carries on; `GET /asks` takes a cursor as `before` (`nextBefore` is one) and `open=true` for the
   open list, and refuses a cursor it did not write with 422 `asks.cursor_invalid`. A page reads one
-  row past itself, and asks tied on a millisecond are never skipped. A caller naming revision 1 to 3
-  in `Loopback-Revision` still sends and reads `before` and `nextBefore` as dates, which the edge
-  converts (`src/edge/upgrades.ts`).
+  row past itself, and asks tied on a millisecond are never skipped.
 - The client's `InboxState` gains `more`, the cursors of the lists the snapshot left off, and
   `list` takes `open`; the inbox keeps every closed ask it hears of instead of trimming to fifty.
 
@@ -89,10 +95,9 @@ The three packages share one version.
 - A call to a store carries an envelope: the code's version, the reader and the store it was meant
   for. A person's store learns whose it is on its first call, registers itself with the workspace's
   store and records its name; a call meant for another store is a defect.
-- `GET /asks/{id}`, `POST /asks/{id}/reply` and `GET /files/{uploadId}` take `owner` (revision 4):
-  the caller's own id reaches their store, none the workspace's asks from before, and another
-  person's id their ask through the workspace's store ("An ask's audience"). A caller naming
-  revision 1 to 3 sends none, and reaches its own.
+- `GET /asks/{id}`, `POST /asks/{id}/reply` and `GET /files/{uploadId}` take `owner` (revision 4,
+  required): the caller's own id reaches their store, and another person's id their ask through the
+  workspace's store ("An ask's audience").
 - The snapshot and `GET /asks` merge a page of the caller's store and one of the workspace's, newest
   first, ties included.
 - Erasing a workspace erases every person's store its registry names, and their files, before its
@@ -106,11 +111,9 @@ The three packages share one version.
 ### An inbox's two feeds
 
 - An inbox follows two feeds, each on a socket of its own: `own`, its person's store, and
-  `workspace`, the workspace's store, so the asks from before people had stores of their own show
-  live again. `POST /events/tickets` takes `feed` (revision 4, required; `Feed` is `own` or
-  `workspace`), and a socket opened with a token takes `?feed=`, or is refused with 400
-  `events.feed_required`. A caller naming revision 1 to 3 names none and follows its own feed, as
-  does an edge from before feeds calling the core.
+  `workspace`, the workspace's store, with the asks shared with them. `POST /events/tickets` takes
+  `feed` (revision 4, required; `Feed` is `own` or `workspace`), and a socket opened with a token
+  takes `?feed=`, or is refused with 400 `events.feed_required`.
 - A store spends its own tickets as the socket opens, and refuses one it did not issue with a 401.
   `redeemTicket` is no longer a store operation.
 - Each inbox socket keeps who it is for and the principals they hold as its attachment, through
@@ -234,8 +237,8 @@ The three packages share one version.
   undone before it ran leaves none. Removing a group drops its pointers, and a later relay of an ask
   still naming it sets none again. Once the workspace's erasure has begun its store refuses them
   (`SpaceErasing`), and the relay keeps its rows.
-- The workspace's page, its `page` and its sockets' first frame, merges its old asks with one scan
-  of the pointers per principal of its reader, the workspace and each group the store finds them in
+- The workspace's page, its `page` and its sockets' first frame, is one scan of the pointers per
+  principal of its reader, the workspace and each group the store finds them in
   on every call, never their own asks, each within RB-I1's bound of four pages' rows; then reads
   each owner's asks it names from that owner's store as the reader, all at once (`findMany`), and
   leaves out any a stale pointer names, keeping the merge's cursor, so a page may come back short.
@@ -274,9 +277,6 @@ The three packages share one version.
   which the client re-exports. The core's merge of two stores' pages and the client's inbox
   (`applyEvent`, `mergeInboxes`, its loaded pages) key asks by it, so two people's asks with one id
   stay apart.
-- A caller naming revision 1 to 3 is listed only its own asks, in its snapshot and its `GET /asks`
-  pages (`ownedFor`), as it names no owner and its single-ask calls reach its own store alone: the
-  workspace's old asks, and those other people share, are no longer listed to it.
 - The client's calls on one ask take an `AskRef`, an ask or a link's owner and id: `ask(ref)`,
   `reply(ref, reply)`, `snooze(ref, until)`, `wake(ref)`, `archive(ref)`, `unarchive(ref)`, and
   `file(uploadId, shownBy)`. Its maps from id to owner go. `AudienceApi` and the promise client gain
@@ -302,8 +302,8 @@ The three packages share one version.
 - `Core.removePerson(space, person)` erases a person from a workspace, for a host whose member
   leaves or is removed: everything their agents raised goes, shared asks among them, with their
   store (its alarm, relay and outbox included) and its files; the workspace's store drops every
-  pointer to their asks, the marks they made and those on their asks, their marks on its old asks
-  and their place in every group; the people their shared asks reached hear `ask.removed` for each
+  pointer to their asks, the marks they made and those on their asks, and their place in every
+  group; the people their shared asks reached hear `ask.removed` for each
   live; and their sockets, on their own feed and the workspace's, are closed. Their replies on
   colleagues' asks stay. The workspace's store marks the removal first (migration `0021_removals`),
   and until it is done it registers them no more, answers anyone naming them as an owner with 404
@@ -363,8 +363,7 @@ The three packages share one version.
 - A person's reply is held to 256 KiB as an ask is: the reply as JSON, its comment, its answers and
   their words, its notes and their words together. One past it is refused with 422
   `reply.too_large`, naming its size, before anything is written, through the inbox and through the
-  workspace's store for a sharee alike; a Worker on revision 3 or older is told it as
-  `reply.invalid`, with the same reason, as it can't read the new refusal. So no change the port is
+  workspace's store for a sharee alike. So no change the port is
   handed is larger than about twice an ask. An agent's content was bounded already: what it opens,
   each move's new version with its message and notes, and a close's reason.
 - `GROWABLE` in the contract's generator names the revision each growable union starts from
@@ -386,16 +385,13 @@ The three packages share one version.
   store reset as it commits still closes it. A transaction that fails takes back the alarm it set,
   and the store then reads its alarm afresh, rather than trust the time it last set.
 
-### Contract revision 3
+### Addresses
 
 - Event tickets and upload addresses carry the workspace: three parts,
   `<workspace>.<spaceId>.<secret>` and `/api/v1/uploads/<workspace>/<spaceId>/<token>`, where
-  `spaceId` is the core's id for the space. Revision 2's two-part forms are still read.
+  `spaceId` is the core's id for the space.
 
-### Contract revision 4
-
-Revision 4 reshapes the agent's tools on purpose, before anything launched, so a core serves edges
-at revision 4 only. Started here:
+### The agent's tools
 
 - An agent's operations answer 200 as `text/plain` beside `AgentReply`: an MCP tool's result for a
   reply is one block of text (a header line naming the ask and its id, only what is new, and one
@@ -413,9 +409,6 @@ at revision 4 only. Started here:
   `{ version, answers, comment? }`, one `QuestionAnswer` (`{ question, selected, text? }`, named by
   header or number) for every question; an answer to another version is refused with 409
   `ask.changed`. `questionKey` in the contract names a question as answers do.
-- Questions and answers of revisions 1 to 3 are still read: stored rows, a reply from an older inbox
-  page (by its `Loopback-Revision`), and a call from a Worker on older code. Their one question is
-  `questions[0]`, and an answer is the answer to question `1`, on version 1.
 - `project`'s description on every opening tool is one line.
 - `update_ask` replaces `answer_follow_up`: the agent's own next move on an ask it opened
   (`PUT /api/v1/agent/moves`, `UpdateAskInput`). On its own move, after the person asked something
@@ -431,13 +424,10 @@ at revision 4 only. Started here:
 - `close_ask` (`PUT /api/v1/agent/closes`, `{ askId, reason }`) closes an ask the agent opened, with
   the reason in its thread as `closed`. A task or call following the ask completes with "You closed
   it.", and `AgentReply.reply` is `null`.
-- `AgentEntry`'s `answer` is `message`, and the entry carries `replaced` and `closed`. Stored entries
-  and messages of revisions 1 to 3 are read with their `answer` as `message`.
+- `AgentEntry`'s `answer` is `message`, and the entry carries `replaced` and `closed`.
 - `CoreRpc` gains `updateAsk(caller, input, wait?)` and `closeAsk(caller, input)`, and loses
   `answerFollowUp`. `AskOutcome` gains `done`, a move that brings no reply, with what it did in
-  words, and `Replied.reply` is `null` for a close. An answer or a verdict from a Worker still on
-  revision 3 to a version since changed is refused as `ReplyInvalid` ("It changed while you were
-  answering; reload."), which it can read.
+  words, and `Replied.reply` is `null` for a close.
 - A review goes round after round, each version a round. `changes_requested` hands the move to the
   agent (`awaiting_agent`), and its `update_ask` sends the next round. `request_review` and
   `ReviewAsk` lose `revises`, `request_review` takes `blocking`, and the mode `"continue"` only
@@ -462,8 +452,6 @@ at revision 4 only. Started here:
 - Any ask may be dismissed whoever's move it is.
 - What the agent is told of a verdict names its round and only what is new: each new note where it
   is, as the agent would cite it, and each reply on a note already made, then the move owed.
-- Reviews and verdicts of revisions 1 to 3 are still read: a review revises none, and an approval's
-  `note` or a request for changes' `feedback` is a `comment`, on version 1.
 - Briefings are gone: notes on a review replace them. `send_briefing` and `answer_briefing` (and
   their routes, `/agent/briefings` and `/agent/briefing-answers`), `CoreRpc`'s `sendBriefing` and
   `answerBriefing`, the `briefing` kind of ask, the `responded` reply, the briefing models, and
@@ -471,28 +459,8 @@ at revision 4 only. Started here:
   `numberBriefing`, `respondedProblem`, `answersProblem`, `answerEntries`, `findPoint`,
   `MAX_TOP_POINTS` and `MAX_POINT_DEPTH` from the contract and the client. `AskOutcome`'s refusals
   lose `ask.human_turn`, which only an early answer on a briefing met.
-- A briefing a space stored earlier reads as a closed review: its title and summary, and one markdown
-  block listing each section's title as a heading and each point as `**3. Its title**` with its
-  detail, the sub-points the agent added beneath their parent. Each reply on its points is a verdict
-  on version 1: the first words on a point a note quoting the point's title, later words a reply on
-  that note, and a resolve a resolve of the notes on that point and beneath it. The agent's answer on
-  a point is its reply on the point's note. One still open comes up closed, `closedAt` its
-  `updatedAt`, and is left out of the open asks. The contract's `upgradesWithThread` says which
-  stored asks a store reads with their thread, to upgrade the two together.
-- A point's title, and a section's, is written into that block as it was written: `escapeMarkup`
-  in the contract escapes `\`, `<`, `&` and `[` outside code spans, so a generic such as
-  `Promise<void>`, a link or an entity shows as typed, and a note quoting the title fits the block.
-  `plainText` reads an escape before it drops comments, so an escaped `<!--` opens none.
-- Spaces gain migration `0013_close_asks_read_as_closed`: every briefing a space kept open is closed
-  in storage, `closed_at` its `updated_at` and its place in the inbox's order with it, so it is listed
-  among the closed asks, in the snapshot's `recent` and in history, as the closed review it reads as.
-  Its thread ends with the agent's close at that moment, "Closed by the upgrade: briefings are
-  reviews now.", so none of its notes is left open, or owed by the agent, and `read_ask` lists none
-  as open. A reply in it the agent never took stays its to take.
-- An agent's answer from before revision 4 holds what it showed beside it, its `content`, as
-  markdown after its `message`: prose as it is, code and a diff fenced. An image is left out.
 - A verdict's replies are folded after its new notes, so a reply may resolve a note the same verdict
-  made, as an upgraded briefing's do.
+  made.
 - The tool list's byte budget is 18,000, down from 33,000: the list weighs 15,777 bytes without the
   briefing tools.
 - `request_action` (`PUT /api/v1/agent/actions`, `ActionInput`: `title`, `steps?`, `blocking?`,
@@ -570,9 +538,8 @@ at revision 4 only. Started here:
   only while the ask is open. A change to a person's marks is heard by their own sockets alone.
 - `CoreRpc` gains `Asks_snooze`, `Asks_wake`, `Asks_archive` and `Asks_unarchive`, and
   `operationsOf` hands them on. An inbox's socket's person is who its event ticket was issued to,
-  never whom the upgrade's headers name. A person's marks on their own asks, and everyone's on the
-  workspace's old asks, are kept in the store that holds the ask; a sharee's on another person's
-  ask in the workspace's store ("An ask's audience").
+  never whom the upgrade's headers name. A person's marks on their own asks are kept in the store that
+  holds the ask; a sharee's on another person's ask in the workspace's store ("An ask's audience").
 - Spaces gain migration `0014_marks`: the table `marks`, keyed by person and ask.
 - The client gains `snooze(ref, until)`, `wake(ref)`, `archive(ref)` and `unarchive(ref)`, each
   naming the ask by its owner and id as `reply` does. The inbox
@@ -629,7 +596,7 @@ at revision 4 only. Started here:
   (`Forbidden`, a `Problem`): an agent's credential is refused them with `reply.not_a_person`
   ("Only the person can answer an ask: this credential is an agent's."), so an agent can't approve
   its own plan or permission. It may still read the snapshot and the asks, take an event ticket,
-  read files, and call every agent tool. Revisions 1 to 3 are unchanged.
+  read files, and call every agent tool.
 - Every agent tool answers MCP in text. A refusal (404, 409 or 422) is its message alone, as a tool
   error, where it was `{ code, message }` as JSON text; `open_inbox` answers its address as one
   line, and no longer publishes an output schema, so no tool does. Over HTTP both stay JSON. The

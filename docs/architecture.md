@@ -28,8 +28,8 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 | `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them. |
 
 The core holds each person's asks in a `Person` Durable Object of their own, and each workspace's
-asks from before people had stores of their own in its `Space`, each with its own SQLite database,
-and their images in R2 (see "The stores"). The edge holds nothing. It checks who is calling, finds
+registry, groups and pointers to shared asks in its `Space`, each with its own SQLite database, and
+the images in R2 (see "The stores"). The edge holds nothing. It checks who is calling, finds
 the workspace's core, and calls it over a service binding.
 
 The routes and MCP tools are generated from the contract once, inside `server`. A deployment
@@ -37,20 +37,20 @@ writes none of them.
 
 ## The stores
 
-Two Durable Object classes hold asks, on one base class (`Store`, `src/core/space/object.ts`), one
-migration record, one alarm and the same wait and inbox sockets. Each runs the whole schema and
-leaves empty the tables only the other uses.
+Two Durable Object classes, a person's store, which holds asks, and the workspace's, which holds
+none, run on one base class (`Store`, `src/core/space/object.ts`), with one migration record, one
+alarm and the same wait and inbox sockets. Each runs the whole schema and leaves empty the tables
+only the other uses.
 
-| Store                        | Named                             | Ref                 | Holds                                                                                                                                                           |
-| ---------------------------- | --------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Person` (`space/person.ts`) | `JSON.stringify([space, person])` | `p` + its object id | the asks that person's agents raise, their threads, uploads, waits and inbox sockets                                                                            |
-| `Space` (`space/object.ts`)  | the space                         | its object id       | the workspace's asks from before people had stores of their own, the registry of its people's stores, its groups, and the pointers to the asks its people share |
+| Store                        | Named                             | Ref                 | Holds                                                                                                   |
+| ---------------------------- | --------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------- |
+| `Person` (`space/person.ts`) | `JSON.stringify([space, person])` | `p` + its object id | the asks that person's agents raise, their threads, uploads, waits and inbox sockets                    |
+| `Space` (`space/object.ts`)  | the space                         | its object id       | no asks: the registry of its people's stores, its groups, and the pointers to the asks its people share |
 
 Every ask in a person's store names that person as its `owner` and carries its `audience`, which is
-`UNSHARED` when it opens; an ask in the workspace's store names neither, and everyone in the
-workspace sees it. Ask ids are eight characters, unique only within their store, so two people's
-asks can share one: outside its store an ask is named by its owner and id (`AskRef`, `askKey` in
-the contract), and every merge of two stores' asks keys them so.
+`UNSHARED` when it opens. Ask ids are eight characters, unique only within their store, so two
+people's asks can share one: outside its store an ask is named by its owner and id (`AskRef`,
+`askKey` in the contract), and every merge of two stores' asks keys them so.
 
 - **Refs.** Upload addresses, file keys (`spaces/<ref>/uploads/<uploadId>`) and event tickets
   (`<ref>.<secret>`) carry the store's ref, so nothing routes them by table. A ref, like the
@@ -93,8 +93,7 @@ the contract), and every merge of two stores' asks keys them so.
   answered 401 when its wait reconnects; one naming them as an owner that reaches their store
   anyway, no ask, 404, and a page leaves their asks out; an agent's task, no task; a cancel,
   nothing. Then, in one transaction, it drops every pointer to their asks, every mark they made in
-  `shared_marks` or that sits on an ask of theirs, their marks on its own old asks and their place
-  in every group; each person a dropped pointer reached hears `ask.removed` on their workspace
+  `shared_marks` or that sits on an ask of theirs, and their place in every group; each person a dropped pointer reached hears `ask.removed` on their workspace
   sockets, and their own workspace sockets are closed with 4001. Then their store is erased, its
   sockets closed and its alarm, relay and outbox with it, then their files, and last the registry
   lets them go (`endRemoval`), taking the mark with it. As with a workspace's erasure, every step is
@@ -125,10 +124,7 @@ Which store each call reaches, routed in the core Worker's entrypoint (`core/inb
 | `EventTickets_issue`, the event socket             | by `feed`: `own`, the caller's own; `workspace`, the workspace's                                                                                                              |
 | `Uploads_store`, a ticketed socket                 | the store its address or ticket names by ref                                                                                                                                  |
 
-A caller naming revision 3 or older sends no `owner`, and its single-ask calls reach its own store
-(`ownerFor`, `src/edge/upgrades.ts`); its snapshot and `GET /asks` pages list only its own asks
-(`ownedFor`), as it could open no other: not one someone shares with it, nor the workspace's old
-asks, which history from before launch can do without (C8). An inbox link to an ask names
+An inbox link to an ask names
 its owner, `/w/<space>/asks/<askId>?owner=<owner>`. The client's calls on one ask take an `AskRef`,
 which an ask is, or a link's owner and id, and `file(uploadId, shownBy)` the ref of an ask that
 shows the upload: it keeps no map from id to owner, as ids collide across stores.
@@ -138,9 +134,7 @@ shows the upload: it keeps no map from id to owner, as ids collide across stores
 An inbox follows two feeds, each on a socket of its own: `own`, its person's store, and
 `workspace`, the workspace's store. A ticket is for one feed (`POST /events/tickets?feed=`), issued
 by that feed's store and named by its ref. A client that opens its socket with its token names the
-feed as `/api/v1/events?feed=`. A caller naming revision 3 or older names none, and follows its own
-(`feedFor`, `src/edge/upgrades.ts`); an edge from before feeds names none to the core, which reads
-it the same way. From revision 4 a ticket without a feed is refused by the contract (400
+feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contract (400
 `request.invalid`), and a socket without one with 400 `events.feed_required`.
 
 - **The ticket is spent by its store.** The core Worker hands the upgrade to the store the ticket
@@ -164,8 +158,7 @@ it the same way. From revision 4 a ticket without a feed is refused by the contr
 - **A change goes only to the sockets that may see it.** A store keeps its inbox sockets in a map
   from each principal to the sockets that hold it. A change to an ask goes to the sockets under the
   ask's principals (`principalsOf`), each once, whose reader `permissionsOf` lets see it: a
-  person's ask reaches its owner's sockets, and an ask from before audiences everyone's in the
-  workspace. Hibernation keeps the sockets and not the map, so the map is built from the sockets'
+  person's ask reaches its owner's sockets, and those of everyone it is shared with. Hibernation keeps the sockets and not the map, so the map is built from the sockets'
   attachments on its first use after a wake; a closing socket leaves it. An inbox socket another
   build accepted is closed with 1012 as it is found, so it reconnects onto this code.
 - **A shared ask reaches its people through the workspace's store.** Its owner's store tells only
@@ -260,8 +253,7 @@ Code runs, or approves how it works next.
   so a removal never lands between them, and a batch that fails partway moves none. The relay is
   not the ask-events port: it runs in self-host too.
 - **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
-  sockets' first frame) merges its old asks, leaving out those the reader archived, with one scan of
-  `shared` per principal the reader holds beyond themselves: the workspace, and each group the
+  sockets' first frame) is one scan of `shared` per principal the reader holds beyond themselves: the workspace, and each group the
   store finds them in on every call. Each scan leaves out the reader's own asks and, on the closed
   list, those they archived, and examines at most four pages' rows (`SCAN_PAGES`), as a person's
   store's page does, so a page's cost is about a page per principal, never what was archived.
@@ -286,8 +278,7 @@ Code runs, or approves how it works next.
   closed), tells the reader's workspace sockets once their marks changed, and refuses once the
   erasure has begun, or the reader's removal. The owner's store is read with the workspace's store
   open to other calls, so both checks, and that the owner may still be reached, are made again in
-  the transaction that writes the mark. Marks on a person's own asks stay in their store, and
-  everyone's marks on the workspace's old asks in its `marks`.
+  the transaction that writes the mark. Marks on a person's own asks stay in their store.
 
 ## The ports
 
@@ -496,7 +487,7 @@ with them. Its host gives it to the people's stores by exporting `withAskEvents(
 (`src/core/domain/events.ts`), built from the core Worker's `env`. Self-host gives none, and then
 nothing is written: the whole product, without the overview. The core holds no Queue, stream or
 Pipelines binding, and knows nothing of what the changes are for (counting, the permanent record).
-The workspace's store takes no port, so a reply to one of its old asks goes nowhere.
+The workspace's store holds no asks, so it takes no port.
 
 **What it carries.** Each change is an `AskChange` (contract revision 4): its own `id`, unique,
 its `seq`, `at`, the `workspace`, the `person` whose store holds the ask, the `askId`, and the
@@ -695,9 +686,8 @@ workspace is a routing hint and never a credential: the edge hands it to `cores.
 An upload address names a person's store, which issues it (see "The stores"). An event ticket
 names the store of the feed it opens, which issues it and spends it (see "Live updates").
 
-Revision 2 had two parts, `<store ref>.<secret>` and `/uploads/<store ref>/<token>`. They are still
-read, with the first part taken as the workspace. Only deployments with one core ever issued them,
-and their `cores.of` ignores the workspace.
+A ticket or an address that names no workspace is refused: the ticket with 401, the address as no
+route.
 
 ## MCP Tasks
 

@@ -65,8 +65,8 @@ These would make the work a failure even if every test passed:
 ## Constraints
 
 - **The contract is the source.** Every message is declared in `packages/contract/spec/main.tsp`, and the
-  routes and tools are generated from it. This is revision 4, following `docs/versioned-messages.md`:
-  frozen examples of revisions 1 to 3 stay, and current code still reads them.
+  routes and tools are generated from it. This is revision 4, the first, following
+  `docs/versioned-messages.md`: nothing reads the three numbered before it.
 - **The edge stores nothing.** The core keeps every ask, task and note.
 - **Hosted wraps the core** with a meter and a wall (`hosted`). Every new RPC method has to pass
   through both, and a hosted deploy follows only once the UI is ready.
@@ -926,8 +926,7 @@ These operations are for people, not agents. The UI session builds on them.
   then, and the agent still waits.
 - **Archive:** `POST /asks/{id}/archive`, and `DELETE` to unarchive. Only a closed ask can be archived.
   It drops out of the inbox's closed list, the snapshot's recent and every page after, and stays in
-  search when it is one of the person's own asks. The workspace's store, which holds the asks from
-  before people had stores of their own, keeps no search index, so no search finds those.
+  search when it is one of the person's own asks.
 - **Snooze and archive belong to the person, not the ask.** On a shared ask, one person snoozing it
   mustn't hide it from another. They live in a table keyed by person and ask, and the ask is read with
   the reader's own `snoozedUntil` and `archivedAt`. A person's marks on their own asks are kept in
@@ -946,18 +945,10 @@ These operations are for people, not agents. The UI session builds on them.
 
 ## Revision 4 and what's stored
 
-The contract declares revision 4 with `@added` and `@removed`. Stored rows of revisions 1 to 3 are read
-and upgraded:
+Revision 4 is the contract's first revision, so no row was written at another: there is nothing to
+upgrade.
 
-- a question's single `question`/`options`/`multiple` becomes `questions[0]`;
-- an `answered` reply's `selected`/`text` becomes `answers[0]`;
-- a review's `revises` link is dropped;
-- a briefing becomes a closed review of one markdown block listing its sections and points, and each
-  reply on a point becomes a note quoting the point's title. Briefings open at the deploy close, as
-  the agent's close ("Closed by the upgrade: briefings are reviews now."), which settles their
-  notes.
-
-New: the columns `version`, `blocking` and `hook` on asks (`plan` for plan mode's review,
+The columns `version`, `blocking` and `hook` on asks (`plan` for plan mode's review,
 `permission` for a permission prompt; a review reads `plan: true` from it), `hook_request` (a
 permission prompt's tool call, as JSON, which its question carries as `permission`), a table of each
 person's snooze and archive, and the FTS5 table. Migrations only add.
@@ -1008,7 +999,6 @@ Neither is deployed here. When they are:
 
 ## Left to the builder
 
-- How the fold is shared between briefing points and notes while briefings are being upgraded away.
 - The FTS5 tokenizer: `porter unicode61` unless tests show otherwise.
 - The order of work. The hook spike comes before the hook tools are built. The contract comes first; then
   the core, edge, client and plugin follow it.
