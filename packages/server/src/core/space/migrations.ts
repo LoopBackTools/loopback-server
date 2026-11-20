@@ -185,8 +185,9 @@ const schema = SqliteMigrator.layer({
 			// What the agent can't carry on with until the person answers, when it said.
 			yield* sql`ALTER TABLE asks ADD COLUMN blocking TEXT`;
 		}),
-		// Closed the briefings stored before revision 4, which is the first revision now: nothing does
-		// so any more. Kept, empty, so the migrations after it keep their numbers.
+		// Closed the asks of a kind stored before revision 4 that it has no more. Revision 4 is the
+		// first revision, so there are none: kept, empty, so the migrations after it keep their
+		// numbers.
 		"0013_close_asks_read_as_closed": Effect.void,
 		"0014_marks": Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;

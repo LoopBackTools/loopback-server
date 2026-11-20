@@ -47,9 +47,14 @@ const revisionsIn = (folder: string, pattern: RegExp) =>
 const emitted = revisionsIn("openapi", /^openapi\.(\d+)\.json$/);
 const frozen = revisionsIn("revisions", /^(\d+)\.json$/);
 
+/** The contract's first revision: three from before launch went before it, and nothing reads them. */
+const FIRST = 4;
+
 describe("the contract's revisions", () => {
-	it("are numbered from 1, in the order the spec declares them", () => {
-		expect([...OPENAPI_VERSIONS]).toEqual(OPENAPI_VERSIONS.map((_, index) => String(index + 1)));
+	it(`count up from the first, ${FIRST}, in the order the spec declares them`, () => {
+		expect([...OPENAPI_VERSIONS]).toEqual(
+			OPENAPI_VERSIONS.map((_, index) => String(FIRST + index)),
+		);
 		expect(emitted).toEqual([...OPENAPI_VERSIONS]);
 	});
 

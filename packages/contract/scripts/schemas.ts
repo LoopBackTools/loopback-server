@@ -23,18 +23,15 @@ const root = join(import.meta.dirname, "..");
 const ROOT = "LoopbackContractRoot";
 
 /**
- * Each union a release can grow: the member that reads what it can't, that member's type, and the
- * revision the union starts from (`since`, 1 when left out). From that revision on, each must match
- * exactly once, so a union renamed in the spec fails loudly; before it, the union isn't there.
+ * Each union a release can grow: the member that reads what it can't, and that member's type. Each
+ * must match exactly once in every revision, so a union renamed in the spec fails loudly.
  */
-const GROWABLE: Readonly<
-	Record<string, { readonly member: string; readonly type: string; readonly since?: number }>
-> = {
+const GROWABLE: Readonly<Record<string, { readonly member: string; readonly type: string }>> = {
 	Ask: { member: "unknownAsk(AskStatus)", type: "UnknownAsk<AskStatus>" },
 	Block: { member: "unknownBlock", type: "UnknownBlock" },
 	Reply: { member: "unknownReply", type: "UnknownReply" },
 	ServerEvent: { member: "unknownEvent", type: "UnknownEvent" },
-	AskChange: { member: "unknownChange", type: "UnknownChange", since: 4 },
+	AskChange: { member: "unknownChange", type: "UnknownChange" },
 };
 
 /** What one import from `../unknown.ts` names: a member's function, or its type, without arguments. */
@@ -89,8 +86,7 @@ for (const revision of revisions) {
 		);
 	}
 	let code = definitions;
-	const applied = Object.entries(GROWABLE).filter(([, { since = 1 }]) => revision >= since);
-	for (const [name, { member, type }] of applied) {
+	for (const [name, { member, type }] of Object.entries(GROWABLE)) {
 		code = replaceOnce(
 			code,
 			new RegExp(`^(export type ${name} = .*)$`, "m"),
@@ -104,9 +100,8 @@ for (const revision of revisions) {
 			`union ${name}`,
 		);
 	}
-	// Only what this revision's unions end in: an unused import would fail `noUnusedLocals`.
-	const imports = applied
-		.flatMap(([, { member, type }]) => [`type ${importedName(type)}`, importedName(member)])
+	const imports = Object.values(GROWABLE)
+		.flatMap(({ member, type }) => [`type ${importedName(type)}`, importedName(member)])
 		.toSorted();
 	writeFileSync(
 		join(root, `src/generated/schemas.r${revision}.gen.ts`),

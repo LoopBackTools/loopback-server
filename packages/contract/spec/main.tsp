@@ -18,7 +18,8 @@ using OpenAPI;
  * Every response names the code that answered: `Loopback-Revision`, the revision of this contract the
  * server writes, and `Loopback-Build`, when the deploy it is from was made. A client that names the
  * revision it writes in `Loopback-Revision` on its requests learns when the server is newer than
- * itself, and is refused with `409` and the code `reload` when it is the newer, as after a rollback.
+ * itself, and is refused with `409` and the code `reload` when it names any other revision, as a page
+ * from newer code does after a rollback.
  */
 @versioned(Revisions)
 @service(#{ title: "Loopback" })
@@ -30,51 +31,12 @@ namespace Loopback;
  * new revision, marking what changed with `@added`, `@removed`, `@renamedFrom` or `@typeChangedFrom`:
  * every part of a deployment names the revision it writes, and newer code upgrades older messages.
  * Never edit a revision that has shipped; `revisions/` holds each one frozen, and a test fails when
- * the contract no longer emits it unchanged. See docs/design/versioned-messages.md.
+ * the contract no longer emits it unchanged. See docs/versioned-messages.md.
  */
 enum Revisions {
-	r1: "1",
-
-	/** Declares what an agent does, from which every edge generates its MCP tools. */
-	r2: "2",
-
 	/**
-	 * Upload addresses and event tickets name the workspace, then the core's id for the space:
-	 * `/uploads/<workspace>/<spaceId>/<secret>` and `<workspace>.<spaceId>.<secret>`, in every
-	 * deployment.
-	 */
-	r3: "3",
-
-	/**
-	 * Asks belong to the person whose agent raised them, who may share them with groups or the whole
-	 * workspace; lists page by position. An agent's operations answer an MCP client in short text,
-	 * `text/plain`: a header line, only what is new, and the move owed next; a refusal is its message
-	 * alone, and `open_inbox` the address alone. Over HTTP they answer `AgentReply` as before, its
-	 * `message` the same text, and a refusal its `Problem`. New asks and uploads get short ids, eight
-	 * characters of lowercase base32. An agent makes its own next move on an ask with `update_ask`,
-	 * which answers what the person asked back or changes what the ask shows, as a new version, and
-	 * closes it with `close_ask`. A review goes round after round: the person leaves notes on any
-	 * part of what it shows, and a request for changes hands the move to the agent, whose
-	 * `update_ask` sends the next round and settles each note. Briefings are gone: what the person
-	 * wants to talk about, they leave a note on. A briefing kept from an earlier revision reads as a
-	 * closed review, its points listed in one markdown block and each reply on a point a note quoting
-	 * the point's title. An agent asks the person to do something only they can, outside the inbox,
-	 * with `request_action`: they mark it done, with a note if they like, or say they can't and why,
-	 * which hands the move back for another way. An agent tells the person something that needs no
-	 * answer with `send_update`: they mark it read, which closes it, or ask something back about it,
-	 * which the agent answers with `update_ask`, and until then the agent may change it in place. A
-	 * call without Tasks is answered at once; a client with Tasks follows it as a task, which brings
-	 * their first reply. The Loopback plugin's hooks put Claude Code's plan mode and its permission
-	 * prompts to the person: `review_plan` opens a review marked `plan`, whose approval may choose
-	 * the mode Claude Code works in next, and `ask_permission` a question offering Allow and Deny,
-	 * carrying the tool call it is about (`permission`). Each answers with the hook's decision, as
-	 * JSON in text, and is keyed by the subagent it is from, when it is from one (`agent`).
-	 * `terminal_answered` closes a hook's ask once Claude Code's own prompt has answered it first: a
-	 * plan's review as soon as the plan goes ahead, and the rest when the agent's turn ends. A close
-	 * says who made it (`AgentEntry.origin`, `ClosedChange.origin`). A workspace's owners and admins
-	 * make its groups, `/groups`, of the people `/people` lists, each person in at most a hundred. A
-	 * note on lines of a diff of several files names the file they are in (`LineRange.file`). Being
-	 * built: not frozen until released.
+	 * The first revision, numbered 4 after three from before launch that nothing reads any more.
+	 * Being built: not frozen until released.
 	 */
 	r4: "4",
 }
@@ -90,16 +52,14 @@ enum AskKind {
 	review,
 
 	/** Something only the person can do, outside the inbox: done, or can't and why. */
-	@added(Revisions.r4) action,
+	action,
 
 	/**
 	 * Something the person would want to know, which needs no answer: they mark it read, or ask
 	 * something back about it.
 	 */
-	@added(Revisions.r4) update,
+	update,
 
-	/** The person's word on each point of something the agent explained. */
-	@removed(Revisions.r4) briefing,
 }
 
 /** Where an ask stands. While it is open, it is either the person's move or the agent's. */
@@ -110,14 +70,13 @@ enum AskStatus {
 }
 
 /** What an agent may upload to show in an ask: an image up to 10 MB, or a video up to 50 MB. */
-@renamedFrom(Revisions.r4, "ImageType")
 union UploadType {
 	png: "image/png",
 	jpeg: "image/jpeg",
 	webp: "image/webp",
 	gif: "image/gif",
-	@added(Revisions.r4) mp4: "video/mp4",
-	@added(Revisions.r4) webm: "video/webm",
+	mp4: "video/mp4",
+	webm: "video/webm",
 }
 
 /**
@@ -125,7 +84,6 @@ union UploadType {
  * waited on a hook's ask for an hour (`expiry`), or Claude Code's own prompt, which answered a hook's
  * ask first (`terminal`, through `terminal_answered`). Only the server records the last two.
  */
-@added(Revisions.r4)
 union CloseOrigin {
 	agent: "agent",
 	expiry: "expiry",
@@ -136,7 +94,6 @@ union CloseOrigin {
  * The mode Claude Code works in once the person approves its plan: asking before each edit and
  * command, as by default; accepting edits; or deciding for itself, as `auto` does.
  */
-@added(Revisions.r4)
 union PermissionMode {
 	`default`: "default",
 	acceptEdits: "acceptEdits",
@@ -151,7 +108,7 @@ model MarkdownBlock {
 	@minLength(1) text: string;
 
 	/** The file it's from, such as `docs/plan.md`. */
-	@added(Revisions.r4) filename?: string;
+	filename?: string;
 }
 
 /** Source code, shown highlighted. */
@@ -165,7 +122,7 @@ model CodeBlock {
 	filename?: string;
 
 	/** The file's line the excerpt starts at, so notes name the file's lines. */
-	@added(Revisions.r4) @minValue(1) startLine?: int32;
+	@minValue(1) startLine?: int32;
 }
 
 /** A unified diff, as `git diff` prints it. */
@@ -182,22 +139,21 @@ model ImageBlock {
 	caption?: string;
 
 	/** The width and height regions are measured in, such as the image's pixels. */
-	@added(Revisions.r4) @minValueExclusive(0) width?: float64;
+	@minValueExclusive(0) width?: float64;
 
-	@added(Revisions.r4) @minValueExclusive(0) height?: float64;
+	@minValueExclusive(0) height?: float64;
 
 	/**
 	 * Parts of the image worth naming, so a note on a spot comes back naming the part. They need the
 	 * block's width and height.
 	 */
-	@added(Revisions.r4) @maxItems(200) regions?: Region[];
+	@maxItems(200) regions?: Region[];
 }
 
 /**
  * A named part of an image, within its block's width and height. A spot inside several regions
  * belongs to the smallest.
  */
-@added(Revisions.r4)
 model Region {
 	/** What you'll know it by, such as a design tool's node id. Unique within the block. */
 	@minLength(1) @maxLength(100) id: string;
@@ -212,7 +168,6 @@ model Region {
 }
 
 /** A video, such as a screen recording, uploaded first with `create_upload`. */
-@added(Revisions.r4)
 model VideoBlock {
 	type: "video";
 	@minLength(1) uploadId: string;
@@ -220,7 +175,6 @@ model VideoBlock {
 }
 
 /** A diagram, as its source, which the inbox draws. A note on a node names its id in the source. */
-@added(Revisions.r4)
 model DiagramBlock {
 	type: "diagram";
 	syntax: "mermaid" | "dot";
@@ -234,8 +188,8 @@ union Block {
 	code: CodeBlock,
 	diff: DiffBlock,
 	image: ImageBlock,
-	@added(Revisions.r4) video: VideoBlock,
-	@added(Revisions.r4) diagram: DiagramBlock,
+	video: VideoBlock,
+	diagram: DiagramBlock,
 }
 
 /** A choice offered with a question. */
@@ -244,11 +198,10 @@ model Choice {
 	description?: string;
 
 	/** An uploadId from `create_upload`, for a picture choice. */
-	@added(Revisions.r4) image?: string;
+	image?: string;
 }
 
 /** One question, with the choices it offers. */
-@added(Revisions.r4)
 model Question {
 	/** The question, as markdown. */
 	@minLength(1) question: string;
@@ -266,26 +219,6 @@ model Question {
 	recommended?: string;
 }
 
-/** One point of a briefing: a line the person sees folded, and what opens beneath it. */
-@removed(Revisions.r4)
-model BriefingPoint {
-	/** The point in one line, shown while it is folded. */
-	@minLength(1) @maxLength(200) title: string;
-
-	/** The point explained, as markdown, shown when the person opens it. */
-	detail?: string;
-
-	/** Anything to look at with it: code, a diff or an image. */
-	content?: Block[];
-}
-
-/** A list of points under an optional heading. */
-@removed(Revisions.r4)
-model BriefingSection {
-	title?: string;
-	@minItems(1) points: BriefingPoint[];
-}
-
 // --- what agents send -----------------------------------------------------------------------------
 
 /**
@@ -293,23 +226,15 @@ model BriefingSection {
  * together may be at most 256 KiB.
  */
 model QuestionInput {
-	/** The question, as markdown. */
-	@removed(Revisions.r4) @minLength(1) question: string;
-
-	/** Between two and six choices, offered as buttons. */
-	@removed(Revisions.r4) @minItems(2) @maxItems(6) options?: Choice[];
-
-	/** Whether the person may pick more than one choice. */
-	@removed(Revisions.r4) multiple?: boolean;
 
 	/** Your questions, in the same shape as Claude Code's AskUserQuestion. */
-	@added(Revisions.r4) @minItems(1) @maxItems(6) questions: Question[];
+	@minItems(1) @maxItems(6) questions: Question[];
 
 	/** Background for every question, as markdown. */
 	context?: string;
 
 	/** What you can't carry on with until they answer, if anything is. */
-	@added(Revisions.r4) @maxLength(200) blocking?: string;
+	@maxLength(200) blocking?: string;
 
 	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
 	@minLength(1) project: string;
@@ -332,11 +257,8 @@ model ReviewInput {
 	/** What changed, or what to look at. */
 	summary?: string;
 
-	/** The id of the review this one revises, after changes were requested. */
-	@removed(Revisions.r4) revises?: string;
-
 	/** What you can't carry on with until they answer, if anything is. */
-	@added(Revisions.r4) @maxLength(200) blocking?: string;
+	@maxLength(200) blocking?: string;
 
 	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
 	@minLength(1) project: string;
@@ -346,7 +268,6 @@ model ReviewInput {
  * Something only the person can do, outside the inbox, put to them as an instruction. All of it
  * together may be at most 256 KiB.
  */
-@added(Revisions.r4)
 model ActionInput {
 	/** What to do, as an instruction, such as "Add STRIPE_KEY to the Loopback vault". */
 	@minLength(1) @maxLength(200) title: string;
@@ -366,7 +287,6 @@ model ActionInput {
  * have finished, something they would want to know while away. All of it together may be at most
  * 256 KiB.
  */
-@added(Revisions.r4)
 model UpdateInput {
 	/** The update in one line. */
 	@minLength(1) @maxLength(200) title: string;
@@ -381,69 +301,7 @@ model UpdateInput {
 	@minLength(1) project: string;
 }
 
-/**
- * Something explained as points the person can reply on one at a time: findings, options, steps, a
- * list of changes. They may write on any point, or mark it resolved, and you answer on each point
- * they wrote on until every point is resolved. Points are numbered for you, straight through every
- * section: at most fifty. All of it together may be at most 256 KiB.
- */
-@removed(Revisions.r4)
-model BriefingInput {
-	@minLength(1) @maxLength(200) title: string;
-
-	/** What this explains, and why, as markdown. */
-	summary?: string;
-
-	/** The points, in lists under optional headings. */
-	@minItems(1) sections: BriefingSection[];
-
-	/** The name of the folder your repository is checked out in (the main checkout's, from a worktree). */
-	@minLength(1) project: string;
-}
-
-/** Your answer on one point of a briefing. */
-@removed(Revisions.r4)
-model PointAnswer {
-	/** The point's id, such as `3` or `3.1`. */
-	@minLength(1) point: string;
-
-	/** The answer, as markdown. */
-	@minLength(1) answer: string;
-
-	/** Anything new to look at alongside the answer. */
-	content?: Block[];
-
-	/**
-	 * Sub-points this point breaks into, numbered beneath it (`3.1`, `3.2`, …), each of which the
-	 * person can reply on in turn. Points go at most three levels deep.
-	 */
-	points?: BriefingPoint[];
-}
-
-/**
- * Your answers on a briefing, one per point: every point the person wrote on without resolving it,
- * and any other open point you have more to say on. All of it together may be at most 256 KiB.
- */
-@removed(Revisions.r4)
-model BriefingAnswerInput {
-	@minLength(1) askId: string;
-	@minItems(1) answers: PointAnswer[];
-}
-
-/** The agent's answer to a question the person asked back, with its content at most 256 KiB. */
-@removed(Revisions.r4)
-model FollowUpInput {
-	@minLength(1) askId: string;
-
-	/** The answer, as markdown. */
-	@minLength(1) answer: string;
-
-	/** Anything new to look at alongside the answer. */
-	content?: Block[];
-}
-
 /** Your move on one open note of a review: exactly one of `done` or `reply`. */
-@added(Revisions.r4)
 model NoteMove {
 	/** The note, such as `n2`. */
 	@minLength(1) id: string;
@@ -460,7 +318,6 @@ model NoteMove {
  * shows, or both. Each field after `message` is for the kinds of ask it names; a change to what an
  * ask shows makes its next version. All of it together may be at most 256 KiB.
  */
-@added(Revisions.r4)
 model UpdateAskInput {
 	@minLength(1) askId: string;
 
@@ -496,7 +353,6 @@ model UpdateAskInput {
 }
 
 /** An ask you opened that no longer needs the person, and why. */
-@added(Revisions.r4)
 model CloseAskInput {
 	@minLength(1) askId: string;
 
@@ -508,7 +364,6 @@ model CloseAskInput {
  * The plan Claude Code's plan mode would leave with, as the Loopback plugin's hook passes it on. A
  * session's plan reviews are one thread: a changed plan is the open review's next round.
  */
-@added(Revisions.r4)
 model PlanReviewInput {
 	/** `${tool_input.plan}` */
 	@minLength(1) plan: string;
@@ -527,7 +382,6 @@ model PlanReviewInput {
 }
 
 /** A tool call Claude Code asks permission for, as the Loopback plugin's hook passes it on. */
-@added(Revisions.r4)
 model PermissionInput {
 	/** `${tool_name}` */
 	@minLength(1) tool: string;
@@ -560,7 +414,6 @@ model PermissionInput {
  * - `subagent_turn`: the same for the subagent or teammate `agent` names. With no agent, it closes
  *   nothing, as it can't be told from the main agent's.
  */
-@added(Revisions.r4)
 model TerminalAnsweredInput {
 	/** `"plan"` on PostToolUse for ExitPlanMode; `"turn"` on Stop; `"subagent_turn"` on SubagentStop, StopFailure and TeammateIdle. */
 	event: "plan" | "turn" | "subagent_turn";
@@ -615,20 +468,16 @@ model Answered {
 	outcome: "answered";
 
 	/** The version of the ask answered. An answer to an older one is refused with 409 `ask.changed`. */
-	@added(Revisions.r4) @minValue(1) version: int32;
-
-	@removed(Revisions.r4) selected: string[];
-	@removed(Revisions.r4) text?: string;
+	@minValue(1) version: int32;
 
 	/** One answer for each question. */
-	@added(Revisions.r4) @minItems(1) @maxItems(6) answers: QuestionAnswer[];
+	@minItems(1) @maxItems(6) answers: QuestionAnswer[];
 
 	/** A word on the answers as a whole. */
-	@added(Revisions.r4) comment?: string;
+	comment?: string;
 }
 
 /** The answer to one question: the choices picked, words of their own, or both. */
-@added(Revisions.r4)
 model QuestionAnswer {
 	/** The question's header, or its number, counting from 1, when it has none. */
 	@minLength(1) question: string;
@@ -647,20 +496,18 @@ model Approved {
 	outcome: "approved";
 
 	/** The version of the review approved: its round. One on an older version is refused with 409 `ask.changed`. */
-	@added(Revisions.r4) @minValue(1) version: int32;
-
-	@removed(Revisions.r4) note?: string;
+	@minValue(1) version: int32;
 
 	/** A word on the review as a whole. */
-	@added(Revisions.r4) comment?: string;
+	comment?: string;
 
-	@added(Revisions.r4) notes?: NewNote[];
+	notes?: NewNote[];
 
 	/**
 	 * For a plan only: the mode Claude Code works in from here on, which the plan-mode hook sets for
 	 * the session. Left out, it works as it did before plan mode.
 	 */
-	@added(Revisions.r4) mode?: PermissionMode;
+	mode?: PermissionMode;
 }
 
 /**
@@ -671,29 +518,25 @@ model ChangesRequested {
 	outcome: "changes_requested";
 
 	/** The version of the review sent back: its round. One on an older version is refused with 409 `ask.changed`. */
-	@added(Revisions.r4) @minValue(1) version: int32;
-
-	@removed(Revisions.r4) @minLength(1) feedback: string;
+	@minValue(1) version: int32;
 
 	/** A word on the review as a whole. */
-	@added(Revisions.r4) comment?: string;
+	comment?: string;
 
-	@added(Revisions.r4) notes?: NewNote[];
-	@added(Revisions.r4) replies?: NoteReply[];
+	notes?: NewNote[];
+	replies?: NoteReply[];
 }
 
 /**
  * A note the person leaves on one part of what a review shows. The server numbers notes `n1`, `n2`,
  * … within the ask, in the order they arrive, and folds where each stands from the thread.
  */
-@added(Revisions.r4)
 model NewNote {
 	on: Anchor;
 	@minLength(1) text: string;
 }
 
 /** The person on a note already made: words, resolved, or both. Words on a done note reopen it. */
-@added(Revisions.r4)
 model NoteReply {
 	/** The note, such as `n2`. */
 	@minLength(1) note: string;
@@ -709,7 +552,6 @@ model NoteReply {
  * notes carry `quote`, line notes `lines`, and image notes `point`, plus `region` when the spot falls
  * in one. A note on the whole block carries none of them.
  */
-@added(Revisions.r4)
 model Anchor {
 	/** The block, counting from 1, in the version the note is on. */
 	@minValue(1) block: int32;
@@ -734,7 +576,6 @@ model Anchor {
  * Lines of a code block or a diff, as the block numbers them, from `start` to `end`. In a diff of
  * several files, each numbers its own lines, so a note names the file they are in.
  */
-@added(Revisions.r4)
 model LineRange {
 	@minValue(1) start: int32;
 	@minValue(1) end: int32;
@@ -747,7 +588,6 @@ model LineRange {
 }
 
 /** A spot on an image or a frame of video, as fractions of its width and height. */
-@added(Revisions.r4)
 model Spot {
 	@minValue(0) @maxValue(1) x: float64;
 	@minValue(0) @maxValue(1) y: float64;
@@ -757,7 +597,6 @@ model Spot {
  * An action done, with a note if they have something to tell the agent. The agent owes no move: the
  * action is closed.
  */
-@added(Revisions.r4)
 model Done {
 	outcome: "done";
 
@@ -772,7 +611,6 @@ model Done {
  * An action the person can't do, and why. The move is the agent's then: another way, as the action's
  * next version, or a close.
  */
-@added(Revisions.r4)
 model CantDo {
 	outcome: "cant_do";
 
@@ -787,7 +625,6 @@ model CantDo {
  * An update read. The agent owes no move: the update is closed, and only a task following it, as a
  * client with Tasks follows `send_update`, hears of it.
  */
-@added(Revisions.r4)
 model Read {
 	outcome: "read";
 
@@ -806,28 +643,6 @@ model Dismissed {
 	outcome: "dismissed";
 }
 
-/** The person on one point of a briefing: words, resolved, or both. */
-@removed(Revisions.r4)
-model PointReply {
-	@minLength(1) point: string;
-
-	/** What they said: a question, a push-back or a comment. */
-	text?: string;
-
-	/** Whether they are done with the point, and everything beneath it. */
-	resolved?: boolean;
-}
-
-/**
- * Replies on the points of a briefing. The agent answers every point written on and left unresolved;
- * the briefing closes once every point is resolved.
- */
-@removed(Revisions.r4)
-model Responded {
-	outcome: "responded";
-	@minItems(1) points: PointReply[];
-}
-
 /**
  * What a person replies. A `follow_up` hands the move to the agent, and so do a `changes_requested`
  * and a `cant_do`. Every other reply closes the ask.
@@ -836,22 +651,18 @@ union Reply {
 	answered: Answered,
 	approved: Approved,
 	changes_requested: ChangesRequested,
-	@added(Revisions.r4) done: Done,
-	@added(Revisions.r4) cant_do: CantDo,
-	@added(Revisions.r4) read: Read,
+	done: Done,
+	cant_do: CantDo,
+	read: Read,
 	follow_up: FollowUp,
 	dismissed: Dismissed,
-	@removed(Revisions.r4) responded: Responded,
 }
 
 // --- asks -----------------------------------------------------------------------------------------
 
 /** Questions as they are shown to the person, answered together. */
 model QuestionPrompt {
-	@removed(Revisions.r4) question: string;
-	@removed(Revisions.r4) options: Choice[];
-	@removed(Revisions.r4) multiple: boolean;
-	@added(Revisions.r4) questions: Question[];
+	questions: Question[];
 	context?: string;
 }
 
@@ -863,42 +674,16 @@ model ReviewPrompt {
 }
 
 /** An action as it is shown to the person: what to do, and how. */
-@added(Revisions.r4)
 model ActionPrompt {
 	title: string;
 	steps?: string;
 }
 
 /** An update as it is shown to the person: its line, and anything more it says or shows. */
-@added(Revisions.r4)
 model UpdatePrompt {
 	title: string;
 	body?: string;
 	content?: Block[];
-}
-
-/** A point of a briefing as it is shown, with the id replies name it by. */
-@removed(Revisions.r4)
-model Point {
-	/** `3` for the third point of the briefing, `3.1` for the first beneath it. */
-	id: string;
-
-	...BriefingPoint;
-}
-
-/** A list of a briefing's points as it is shown. */
-@removed(Revisions.r4)
-model BriefingPromptSection {
-	title?: string;
-	points: Point[];
-}
-
-/** A briefing as it is shown to the person, before any sub-points the agent adds while answering. */
-@removed(Revisions.r4)
-model BriefingPrompt {
-	title: string;
-	summary?: string;
-	sections: BriefingPromptSection[];
 }
 
 /** Someone a deployment's gate recognised: a person, or the agent they authorised. */
@@ -922,7 +707,6 @@ model HumanEntry {
 }
 
 /** A question as it stood at one of its versions. */
-@added(Revisions.r4)
 model RevisedQuestion {
 	kind: "question";
 	@minValue(1) version: int32;
@@ -930,7 +714,6 @@ model RevisedQuestion {
 }
 
 /** A review as it stood at one of its versions. */
-@added(Revisions.r4)
 model RevisedReview {
 	kind: "review";
 	@minValue(1) version: int32;
@@ -938,7 +721,6 @@ model RevisedReview {
 }
 
 /** An action as it stood at one of its versions. */
-@added(Revisions.r4)
 model RevisedAction {
 	kind: "action";
 	@minValue(1) version: int32;
@@ -946,7 +728,6 @@ model RevisedAction {
 }
 
 /** An update as it stood at one of its versions. */
-@added(Revisions.r4)
 model RevisedUpdate {
 	kind: "update";
 	@minValue(1) version: int32;
@@ -958,7 +739,6 @@ model RevisedUpdate {
  * person saw until then. The latest version is the ask's own prompt, and each earlier one is in the
  * `replaced` of the move that superseded it.
  */
-@added(Revisions.r4)
 union Revised {
 	question: RevisedQuestion,
 	review: RevisedReview,
@@ -972,19 +752,15 @@ union Revised {
  */
 model AgentEntry {
 	author: "agent";
-	@removed(Revisions.r4) answer: string;
 
 	/** What the agent said: its answer to what they asked, or what changed, as markdown. */
-	@added(Revisions.r4) message?: string;
+	message?: string;
 
 	/** The agent's move on each note it moved on: done, or a reply. */
-	@added(Revisions.r4) notes?: NoteMove[];
-
-	/** Anything the agent showed beside its answer on a point of a briefing. */
-	@removed(Revisions.r4) content?: Block[];
+	notes?: NoteMove[];
 
 	// When the move changed what the ask shows: the version this move replaced (see `Revised`).
-	@added(Revisions.r4) replaced?: Revised;
+	replaced?: Revised;
 
 	/**
 	 * Why the ask closed, when this move closed it: the agent's reason, or for a hook's ask closed
@@ -992,16 +768,10 @@ model AgentEntry {
 	 * terminal." or "Closed when the agent's turn ended.". Who closed it is `origin`'s to say: an
 	 * agent may word its reason as it likes.
 	 */
-	@added(Revisions.r4) closed?: string;
+	closed?: string;
 
 	/** Who closed the ask, when this move closed it. */
-	@added(Revisions.r4) origin?: CloseOrigin;
-
-	/** The briefing point this answers. */
-	@removed(Revisions.r4) point?: string;
-
-	/** Sub-points the answer broke the point into, with their ids. */
-	@removed(Revisions.r4) points?: Point[];
+	origin?: CloseOrigin;
 
 	at: utcDateTime;
 }
@@ -1013,7 +783,6 @@ union Entry {
 }
 
 /** Who an ask is shared with, beyond the person who asked. */
-@added(Revisions.r4)
 model Audience {
 	/** Everyone in the workspace. */
 	workspace: boolean;
@@ -1026,7 +795,6 @@ model Audience {
 }
 
 /** What a person is in a workspace. */
-@added(Revisions.r4)
 enum Role {
 	owner,
 	admin,
@@ -1042,10 +810,10 @@ model AskCommon {
 	 * Which version of what the ask shows this is, counting from 1. A reply names the version it
 	 * answers.
 	 */
-	@added(Revisions.r4) @minValue(1) version: int32;
+	@minValue(1) version: int32;
 
 	/** What the agent can't carry on with until the person answers, when it said. */
-	@added(Revisions.r4) blocking?: string;
+	blocking?: string;
 
 	/** Whether an agent is following this ask right now: waiting on its call, or polling it as a background task. */
 	waiting: boolean;
@@ -1062,14 +830,12 @@ model AskCommon {
 	 * The person whose store holds the ask; absent on an ask from before audiences, which the
 	 * workspace's store holds.
 	 */
-	@added(Revisions.r4)
 	owner?: string;
 
 	/**
 	 * Who the asker shares it with beyond themselves; absent on an ask from before audiences, which
 	 * everyone in the workspace sees.
 	 */
-	@added(Revisions.r4)
 	audience?: Audience;
 
 	/** Every turn after the ask was opened, oldest first. */
@@ -1083,7 +849,7 @@ model AskCommon {
 	 * Until when the person reading the ask snoozed it: the inbox hides it until then, and the agent
 	 * still waits. Each person's own, so it shows only to them, and only while the ask is open.
 	 */
-	@added(Revisions.r4) snoozedUntil?: utcDateTime;
+	snoozedUntil?: utcDateTime;
 
 	/**
 	 * When the person reading the ask archived it: it is left out of their inbox's closed asks, the
@@ -1091,14 +857,13 @@ model AskCommon {
 	 * own asks; one from before people had asks of their own is found by no search. Each person's
 	 * own, so it shows only to them.
 	 */
-	@added(Revisions.r4) archivedAt?: utcDateTime;
+	archivedAt?: utcDateTime;
 }
 
 /**
  * The tool call a permission prompt is about, as the Loopback plugin's hook passed it on: drawn by
  * the inbox, worded by the server in the question.
  */
-@added(Revisions.r4)
 model PermissionRequest {
 	tool: string;
 
@@ -1114,7 +879,7 @@ model QuestionAsk {
 	prompt: QuestionPrompt;
 
 	/** When the permission hook opened it. */
-	@added(Revisions.r4) permission?: PermissionRequest;
+	permission?: PermissionRequest;
 
 	...AskCommon;
 }
@@ -1124,20 +889,16 @@ model ReviewAsk {
 	kind: "review";
 	prompt: ReviewPrompt;
 
-	/** The id of the review this one revises. */
-	@removed(Revisions.r4) revises?: string;
-
 	/**
 	 * Whether it is a plan Claude Code's plan mode put to the person, through the Loopback plugin's
 	 * hook: its approval may choose the mode Claude Code works in next (`Approved.mode`).
 	 */
-	@added(Revisions.r4) plan: boolean;
+	plan: boolean;
 
 	...AskCommon;
 }
 
 /** Something an agent asked the person to do, outside the inbox. */
-@added(Revisions.r4)
 model ActionAsk {
 	kind: "action";
 	prompt: ActionPrompt;
@@ -1145,18 +906,9 @@ model ActionAsk {
 }
 
 /** Something an agent told the person, which needs no answer but their reading it. */
-@added(Revisions.r4)
 model UpdateAsk {
 	kind: "update";
 	prompt: UpdatePrompt;
-	...AskCommon;
-}
-
-/** Points an agent explained, for the person to reply on one at a time. */
-@removed(Revisions.r4)
-model BriefingAsk {
-	kind: "briefing";
-	prompt: BriefingPrompt;
 	...AskCommon;
 }
 
@@ -1164,9 +916,8 @@ model BriefingAsk {
 union Ask {
 	question: QuestionAsk,
 	review: ReviewAsk,
-	@added(Revisions.r4) action: ActionAsk,
-	@added(Revisions.r4) update: UpdateAsk,
-	@removed(Revisions.r4) briefing: BriefingAsk,
+	action: ActionAsk,
+	update: UpdateAsk,
 }
 
 /** What a blocking MCP tool returns: the reply that ended its wait. */
@@ -1179,7 +930,6 @@ model ToolReply {
  * What a call that waits for the person answers: their reply and what it means for you, or, once the
  * call has waited as long as it may, that no reply has come yet.
  */
-@added(Revisions.r2)
 model AgentReply {
 	askId: string;
 
@@ -1199,7 +949,6 @@ model AgentReply {
  * alone. An agent's MCP tools answer with it, as one block of text, so a reply reaches the agent once
  * and short, not as JSON with the same reply again in words.
  */
-@added(Revisions.r4)
 model AgentText {
 	@header contentType: "text/plain";
 	@body text: string;
@@ -1209,14 +958,12 @@ model AgentText {
  * What a call that waits for the person answers: the reply and what it means, as JSON over HTTP, or
  * what it means alone, as text, to an MCP client.
  */
-@added(Revisions.r2)
 union AgentAnswer {
 	reply: AgentReply,
-	@added(Revisions.r4) text: AgentText,
+	text: AgentText,
 }
 
 /** What `search_asks` answers over HTTP: the asks found, and the same in words. */
-@added(Revisions.r4)
 model AgentSearch {
 	/** The asks found: the best matches first, or with no words to look for, the newest first. */
 	asks: Ask[];
@@ -1226,14 +973,12 @@ model AgentSearch {
 }
 
 /** What `search_asks` answers: the asks as JSON over HTTP, or one line each as text to an MCP client. */
-@added(Revisions.r4)
 union SearchAnswer {
 	found: AgentSearch,
 	text: AgentText,
 }
 
 /** What `read_ask` answers over HTTP: the ask, and the whole of it in words. */
-@added(Revisions.r4)
 model AgentRead {
 	ask: Ask;
 
@@ -1242,21 +987,18 @@ model AgentRead {
 }
 
 /** What `read_ask` answers: the ask as JSON over HTTP, or in full as text to an MCP client. */
-@added(Revisions.r4)
 union ReadAnswer {
 	read: AgentRead,
 	text: AgentText,
 }
 
 /** An upload ticket as JSON over HTTP. */
-@added(Revisions.r4)
 model UploadTicketReply {
 	@statusCode statusCode: 201;
 	@body body: UploadTicket;
 }
 
 /** An upload ticket as text, for an MCP client: the upload id, the command to run, and the expiry. */
-@added(Revisions.r4)
 model UploadTicketText {
 	@statusCode statusCode: 201;
 	@header contentType: "text/plain";
@@ -1264,7 +1006,6 @@ model UploadTicketText {
 }
 
 /** What `create_upload` answers: the ticket as JSON over HTTP, or in a few lines of text to an MCP client. */
-@added(Revisions.r4)
 union UploadAnswer {
 	ticket: UploadTicketReply,
 	text: UploadTicketText,
@@ -1273,7 +1014,6 @@ union UploadAnswer {
 // A refusal as an MCP client reads it: the problem's `message` alone, as text, which the tool's result
 // marks an error. Over HTTP the same refusal is its `Problem`, as JSON. Undocumented, as the other
 // refusals are, so each operation's own description says when it answers it.
-@added(Revisions.r4)
 @error
 model RefusalText<Status> {
 	@statusCode statusCode: Status;
@@ -1281,50 +1021,43 @@ model RefusalText<Status> {
 	@body text: string;
 }
 
-// What an agent's call is refused with: the problem as JSON over HTTP, or, from revision 4, its
-// message alone as text to an MCP client, as `AgentAnswer` answers `text`. Each is added with the
-// first operation that answers it, so no revision declares one it doesn't use. Not doc comments: a
-// union's doc would describe each of its responses.
-@added(Revisions.r4)
+// What an agent's call is refused with: the problem as JSON over HTTP, or its message alone as text
+// to an MCP client, as `AgentAnswer` answers `text`. Not doc comments: a union's doc would describe
+// each of its responses.
 union AgentNotFound {
 	NotFound,
 	RefusalText<404>,
 }
 
-@added(Revisions.r4)
 union AgentConflict {
 	Conflict,
 	RefusalText<409>,
 }
 
-@added(Revisions.r2)
 union AgentUnprocessable {
 	Unprocessable,
-	@added(Revisions.r4) RefusalText<422>,
+	RefusalText<422>,
 }
 
-// What an agent's call is refused with when its credential doesn't let it in, at the edge, or, from
-// revision 4, when its person's own store can no longer be reached, as their removal from the
-// workspace, or its erasure, is under way: the problem as JSON over HTTP, and from revision 4 its
-// message alone as text to an MCP client.
-@added(Revisions.r2)
+// What an agent's call is refused with when its credential doesn't let it in, at the edge, or when
+// its person's own store can no longer be reached, as their removal from the workspace, or its
+// erasure, is under way: the problem as JSON over HTTP, and its message alone as text to an MCP
+// client.
 union AgentUnauthorized {
 	Unauthorized,
-	@added(Revisions.r4) RefusalText<401>,
+	RefusalText<401>,
 }
 
 /**
  * The address of the person's inbox: `InboxLink` as JSON over HTTP, or the URL alone as text to an
  * MCP client.
  */
-@added(Revisions.r2)
 union InboxAnswer {
 	link: InboxLink,
-	@added(Revisions.r4) text: AgentText,
+	text: AgentText,
 }
 
 /** How long the person snoozes an ask for. */
-@added(Revisions.r4)
 model Snooze {
 	/** When the inbox shows the ask again: a time in the future. */
 	until: utcDateTime;
@@ -1341,11 +1074,9 @@ model Snapshot {
 	recent: Ask[];
 
 	/** Pass as `before`, with `open=true`, for the open asks past these. Absent at the end. */
-	@added(Revisions.r4)
 	nextOpen?: string;
 
 	/** Pass as `before` for the closed asks past these. Absent at the end. */
-	@added(Revisions.r4)
 	nextRecent?: string;
 }
 
@@ -1359,10 +1090,8 @@ model AskPage {
 	/**
 	 * Pass as `before` for the next page. Absent on the last page, and on a search by words, whose
 	 * best matches come in one page. A page that carries on may hold fewer asks than `limit`, or none.
-	 * Up to revision 3 it is the date the next page starts before; from revision 4 it is a cursor, as
-	 * a snapshot's.
+	 * It is a cursor, as a snapshot's.
 	 */
-	@typeChangedFrom(Revisions.r4, utcDateTime)
 	nextBefore?: string;
 }
 
@@ -1383,7 +1112,6 @@ model EventTicket {
  * or `workspace`, the asks from before people had stores of their own. An inbox follows both, and
  * merges them.
  */
-@added(Revisions.r4)
 enum Feed {
 	own,
 	workspace,
@@ -1395,7 +1123,6 @@ model Whoami {
 	actor: Actor;
 
 	/** The caller's role in the workspace; absent, they are a member. */
-	@added(Revisions.r4)
 	role?: Role;
 
 	/**
@@ -1403,7 +1130,6 @@ model Whoami {
 	 * agents'. An inbox's sign-in refuses an agent's. Absent from an older server's answer, which
 	 * does not say.
 	 */
-	@added(Revisions.r4)
 	credential?: "person" | "agent";
 }
 
@@ -1433,7 +1159,6 @@ model AskEvent {
  * inbox drops the ask with this owner and id from everything it holds, the pages it loaded
  * included.
  */
-@added(Revisions.r4)
 model AskRemovedEvent {
 	type: "ask.removed";
 	askId: string;
@@ -1446,7 +1171,7 @@ model AskRemovedEvent {
 union ServerEvent {
 	snapshot: SnapshotEvent,
 	ask: AskEvent,
-	@added(Revisions.r4) removed: AskRemovedEvent,
+	removed: AskRemovedEvent,
 }
 
 // --- changes to an ask ----------------------------------------------------------------------------
@@ -1455,7 +1180,6 @@ union ServerEvent {
  * What every change to an ask carries, whatever its type: what the core hands its host's ask-events
  * port, one change for each thing that happened to the ask, in the order they happened.
  */
-@added(Revisions.r4)
 model ChangeCommon {
 	/** The change's own id, unique: a change handed over again is known by it. */
 	id: string;
@@ -1493,7 +1217,6 @@ model ChangeCommon {
  * permission prompt. A call that rejoins an ask it, or a retry of it, opened is no change. `ask` is
  * the ask as it opened, with its thread empty: every turn after travels as a change of its own.
  */
-@added(Revisions.r4)
 model OpenedChange {
 	type: "opened";
 
@@ -1509,7 +1232,6 @@ model OpenedChange {
  * the version it replaced. `ask` is the ask as it now shows, at its new version, with its thread
  * empty: every turn travels as a change of its own.
  */
-@added(Revisions.r4)
 model RevisedChange {
 	type: "revised";
 	ask: Ask;
@@ -1522,7 +1244,6 @@ model RevisedChange {
  * done, can't do, read or dismissed, as the ask's thread keeps it (`entry`). One that closes the ask
  * is followed by `closed`.
  */
-@added(Revisions.r4)
 model RepliedChange {
 	type: "replied";
 	entry: HumanEntry;
@@ -1534,7 +1255,6 @@ model RepliedChange {
  * The person asked a question back before deciding, as the ask's thread keeps it (`entry`): the move
  * is the agent's.
  */
-@added(Revisions.r4)
 model AskedBackChange {
 	type: "asked_back";
 	entry: HumanEntry;
@@ -1547,7 +1267,6 @@ model AskedBackChange {
  * change to what the ask shows, as the ask's thread keeps it (`entry`), with the version it replaced
  * when it made a new one, which `revised` follows. A retry of a move already made is no change.
  */
-@added(Revisions.r4)
 model AnsweredChange {
 	type: "answered";
 	entry: AgentEntry;
@@ -1561,7 +1280,6 @@ model AnsweredChange {
  * first. A change to `canDecide` alone moves no principal, and is `shared` with none. `audience` is
  * the truth from then on, and `principals` only what moved.
  */
-@added(Revisions.r4)
 model AudienceChange {
 	type: "shared" | "unshared";
 
@@ -1582,7 +1300,6 @@ model AudienceChange {
  * reason; by the hooks job, when nothing waited on a hook's ask for an hour; or, for a hook's ask,
  * when Claude Code's own prompt answered it first (`terminal_answered`).
  */
-@added(Revisions.r4)
 model ClosedChange {
 	type: "closed";
 
@@ -1596,7 +1313,6 @@ model ClosedChange {
 }
 
 /** One change to an ask, as the core hands it to its host's ask-events port. */
-@added(Revisions.r4)
 union AskChange {
 	opened: OpenedChange,
 	revised: RevisedChange,
@@ -1629,7 +1345,6 @@ model Unauthorized {
 // and admins do (`groups.not_allowed`); or someone an ask is shared with, on a reply its audience
 // doesn't let them give (`ask.denied`). Undocumented, as the other refusals are, so each
 // operation's own description says when it answers it.
-@added(Revisions.r4)
 @error
 model Forbidden {
 	@statusCode statusCode: 403;
@@ -1666,16 +1381,15 @@ model Unprocessable {
 	@body body: Problem;
 }
 
-// What a reply answers: the ask it moved on, or why it was refused. The reply is older than
-// `Forbidden`, which it answers from revision 4, as `AgentAnswer` answers `text`. Not a doc comment:
-// a union's doc would describe each of its responses.
+// What a reply answers: the ask it moved on, or why it was refused. Not a doc comment: a union's doc
+// would describe each of its responses.
 union ReplyAnswer {
 	Ask,
 	NotFound,
 	Conflict,
 	Unprocessable,
 	Unauthorized,
-	@added(Revisions.r4) Forbidden,
+	Forbidden,
 }
 
 // --- operations -----------------------------------------------------------------------------------
@@ -1691,10 +1405,9 @@ interface Session {
 @useAuth(BearerAuth)
 interface EventTickets {
 	/**
-	 * A one-time pass onto the event socket, `/api/v1/events`, for one feed. A caller naming revision
-	 * 3 or older names none, and is given one for its own feed.
+	 * A one-time pass onto the event socket, `/api/v1/events`, for one feed.
 	 */
-	@post issue(@added(Revisions.r4) @query feed: Feed): {
+	@post issue(@query feed: Feed): {
 		@statusCode statusCode: 201;
 		@body body: EventTicket;
 	} | Unauthorized;
@@ -1725,42 +1438,39 @@ interface Asks {
 	 * Refused with 422 and the code `asks.cursor_invalid` when `before` is not a cursor this API wrote.
 	 */
 	@get
-	@returnTypeChangedFrom(Revisions.r4, AskPage | Unauthorized)
 	list(
 		/**
 		 * Words to look for, in what was asked and in every reply and note, each matched as a word
 		 * and never read as query syntax: asks matching any of them, those matching more first. An
 		 * open ask's turns are found from its close on.
 		 */
-		@added(Revisions.r4) @query @maxLength(500) query?: string,
+		@query @maxLength(500) query?: string,
 
 		/** Only the asks of this project. */
-		@added(Revisions.r4) @query project?: string,
+		@query project?: string,
 
 		/**
 		 * Page through the open asks instead of the closed. A search finds only open asks (true), or
 		 * only closed ones (false).
 		 */
-		@added(Revisions.r4) @query open?: boolean,
+		@query open?: boolean,
 
 		/**
 		 * Only asks before this position: a cursor from a snapshot or a page. A search reads it as the
-		 * moment it names: only asks that last changed before it. Up to revision 3, a moment: only
-		 * asks closed before it.
+		 * moment it names: only asks that last changed before it.
 		 */
-		@typeChangedFrom(Revisions.r4, utcDateTime) @query before?: string,
+		@query before?: string,
 
 		@query @minValue(1) @maxValue(100) limit?: int32,
 	): AskPage | Unprocessable | Unauthorized;
 
 	/**
 	 * One ask. Name its `owner`, the person whose store holds it, as the ask says; leave it out for
-	 * an ask from before audiences, which has none. A caller naming revision 3 or older that leaves
-	 * it out reaches its own asks.
+	 * an ask from before audiences, which has none.
 	 */
 	@get read(
 		@path id: string,
-		@added(Revisions.r4) @query owner?: string,
+		@query owner?: string,
 	): Ask | NotFound | Unauthorized;
 
 	/**
@@ -1785,7 +1495,7 @@ interface Asks {
 	@post
 	reply(
 		@path id: string,
-		@added(Revisions.r4) @query owner?: string,
+		@query owner?: string,
 		@body reply: Reply,
 	): ReplyAnswer;
 
@@ -1795,7 +1505,6 @@ interface Asks {
 	 * closed, with 422 when `until` isn't in the future, and with 403 `reply.not_a_person` for an
 	 * agent's credential, as a reply is. Name the ask's `owner` as `read` does.
 	 */
-	@added(Revisions.r4)
 	@route("/{id}/snooze")
 	@post
 	snooze(
@@ -1809,7 +1518,6 @@ interface Asks {
 	 * `reply.not_a_person` for an agent's credential, as a reply is. Name the ask's `owner` as `read`
 	 * does.
 	 */
-	@added(Revisions.r4)
 	@route("/{id}/snooze")
 	@delete
 	wake(@path id: string, @query owner?: string): Ask | NotFound | Unauthorized | Forbidden;
@@ -1820,7 +1528,6 @@ interface Asks {
 	 * open, and with 403 `reply.not_a_person` for an agent's credential, as a reply is. Name the
 	 * ask's `owner` as `read` does.
 	 */
-	@added(Revisions.r4)
 	@route("/{id}/archive")
 	@post
 	archive(
@@ -1833,7 +1540,6 @@ interface Asks {
 	 * with 403 `reply.not_a_person` for an agent's credential, as a reply is. Name the ask's `owner`
 	 * as `read` does.
 	 */
-	@added(Revisions.r4)
 	@route("/{id}/archive")
 	@delete
 	unarchive(@path id: string, @query owner?: string): Ask | NotFound | Unauthorized | Forbidden;
@@ -1853,7 +1559,6 @@ interface Asks {
 	 * ask back; and with 403 `reply.not_a_person` for an agent's credential: only the person shares,
 	 * so an agent can't change who sees its ask.
 	 */
-	@added(Revisions.r4)
 	@route("/{id}/audience")
 	@put
 	setAudience(
@@ -1870,20 +1575,18 @@ interface Files {
 	 * An uploaded image or video. Name the `owner` of an ask that shows it, as `Asks.read` does;
 	 * leave it out for an image an ask from before audiences shows.
 	 */
-	@get read(@path uploadId: string, @added(Revisions.r4) @query owner?: string): {
+	@get read(@path uploadId: string, @query owner?: string): {
 		@header contentType: UploadType;
 		@body body: bytes;
 	} | NotFound | Unauthorized;
 }
 
 /** A person's id, as the deployment's gate names them and `/people` lists them. */
-@added(Revisions.r4)
 @minLength(1)
 @maxLength(256)
 scalar PersonId extends string;
 
 /** Some of a workspace's people, whom an ask can be shared with together. */
-@added(Revisions.r4)
 model Group {
 	/** Ten characters of lowercase base32, unique in the workspace. */
 	id: string;
@@ -1895,25 +1598,21 @@ model Group {
 }
 
 /** What a group is called. */
-@added(Revisions.r4)
 model GroupInput {
 	@minLength(1) @maxLength(80) name: string;
 }
 
 /** Everyone in a group: who it holds from now on. */
-@added(Revisions.r4)
 model GroupMembers {
 	@maxItems(1000) members: PersonId[];
 }
 
 /** The workspace's groups, by name. */
-@added(Revisions.r4)
 model GroupList {
 	groups: Group[];
 }
 
 /** Everyone a group can hold. */
-@added(Revisions.r4)
 model PeopleList {
 	people: Actor[];
 }
@@ -1924,7 +1623,6 @@ model PeopleList {
  * and only with the person's own credential: a member is refused with 403 `groups.not_allowed`, and
  * an agent's credential with 403 `reply.not_a_person`, so an agent can't change who sees what.
  */
-@added(Revisions.r4)
 @route("/groups")
 @useAuth(BearerAuth)
 interface Groups {
@@ -1963,7 +1661,6 @@ interface Groups {
 }
 
 /** Who a workspace's groups can hold. */
-@added(Revisions.r4)
 @route("/people")
 @useAuth(BearerAuth)
 interface People {
@@ -1980,13 +1677,13 @@ interface Uploads {
 	 * once, for fifteen minutes, for the declared content type, up to the ticket's `maxBytes`.
 	 */
 	@put store(
-		@added(Revisions.r3) @path workspace: string,
+		@path workspace: string,
 		@path spaceId: string,
 		@path token: string,
 		@header contentType: string,
 
 		/** The image's size in bytes. An image sent without it is refused with 422. */
-		@added(Revisions.r2) @header contentLength?: safeint,
+		@header contentLength?: safeint,
 
 		@body body: bytes,
 	): {
@@ -2012,7 +1709,6 @@ interface Uploads {
  * Code's own prompt decides. `terminal_answered` closes their asks once Claude Code's own prompt
  * has answered first, as the plan goes ahead or the agent's turn ends, and answers nothing, at once.
  */
-@added(Revisions.r2)
 @tag("Agent")
 @route("/agent")
 @useAuth(BearerAuth)
@@ -2042,7 +1738,6 @@ interface Agent {
 	@operationId("request_action")
 	@route("/actions")
 	@put
-	@added(Revisions.r4)
 	requestAction(@body action: ActionInput): AgentAnswer | AgentUnprocessable | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
@@ -2052,20 +1747,7 @@ interface Agent {
 	@operationId("send_update")
 	@route("/updates")
 	@put
-	@added(Revisions.r4)
 	sendUpdate(@body update: UpdateInput): AgentAnswer | AgentUnprocessable | AgentUnauthorized;
-
-	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
-	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
-	@summary("Answer the person's question")
-	@doc("Answer a question the person asked back about one of your asks (a reply whose outcome is follow_up), then get their decision the same way the ask itself brings it. Include content when the answer involves something new to look at.")
-	@operationId("answer_follow_up")
-	@route("/follow-ups")
-	@put
-	@removed(Revisions.r4)
-	answerFollowUp(
-		@body answer: FollowUpInput,
-	): AgentAnswer | NotFound | Conflict | Unprocessable | Unauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
@@ -2074,7 +1756,6 @@ interface Agent {
 	@operationId("update_ask")
 	@route("/moves")
 	@put
-	@added(Revisions.r4)
 	updateAsk(
 		@body move: UpdateAskInput,
 	): AgentAnswer | AgentNotFound | AgentConflict | AgentUnprocessable | AgentUnauthorized;
@@ -2086,7 +1767,6 @@ interface Agent {
 	@operationId("close_ask")
 	@route("/closes")
 	@put
-	@added(Revisions.r4)
 	closeAsk(@body close: CloseAskInput): AgentAnswer | AgentNotFound | AgentConflict | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "What search_asks answers is AgentSearch as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
@@ -2096,7 +1776,6 @@ interface Agent {
 	@operationId("search_asks")
 	@route("/asks")
 	@get
-	@added(Revisions.r4)
 	searchAsks(
 		/** Words to look for, in what was asked and in every reply and note. */
 		@query @maxLength(500) query?: string,
@@ -2117,30 +1796,7 @@ interface Agent {
 	@operationId("read_ask")
 	@route("/asks/{askId}")
 	@get
-	@added(Revisions.r4)
 	readAsk(@path askId: string): ReadAnswer | AgentNotFound | AgentUnauthorized;
-
-	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
-	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
-	@summary("Brief the person, point by point")
-	@doc("Explain something that breaks into several points (findings, options, steps, a list of changes) so the person can reply on each point on its own: ask about one, push back on another, resolve the rest. Use it when they ask you to explain or walk them through something, instead of writing the list in your reply. Give each point a one-line title, which they see folded, and its detail beneath. Points are numbered for you, 1, 2, 3 and on, straight through every section, and their replies come back keyed to those numbers: answer them with answer_briefing. Returns at once as a background task where your client supports it; otherwise waits for their replies.")
-	@operationId("send_briefing")
-	@route("/briefings")
-	@put
-	@removed(Revisions.r4)
-	sendBriefing(@body briefing: BriefingInput): AgentAnswer | Unprocessable | Unauthorized;
-
-	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
-	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
-	@summary("Answer the person, point by point")
-	@doc("Answer the person's replies on a briefing: one answer for every point they wrote on without resolving it, and for any other open point you have more to say on. When a point needs drilling into, break it into sub-points, numbered beneath it (3.1, 3.2), which they can reply on in turn. Then get their next replies the same way the briefing brought these. The briefing closes once they resolve every point.")
-	@operationId("answer_briefing")
-	@route("/briefing-answers")
-	@put
-	@removed(Revisions.r4)
-	answerBriefing(
-		@body answers: BriefingAnswerInput,
-	): AgentAnswer | NotFound | Conflict | Unprocessable | Unauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "What open_inbox answers is InboxLink as JSON, or its URL alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "What open_inbox answers is InboxLink as JSON, or its URL alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
@@ -2154,27 +1810,13 @@ interface Agent {
 		@query askId?: string,
 	): InboxAnswer | Unauthorized;
 
-	@summary("Upload an image for a review")
-	@doc("Get a one-time URL for uploading an image, such as a screenshot, to show in request_review. Run the command it returns with the file's path, then put the uploadId in an image block. The URL expires after fifteen minutes.")
-	@operationId("create_image_upload")
-	@route("/uploads")
-	@sharedRoute
-	@post
-	@removed(Revisions.r4)
-	createImageUpload(@body request: UploadRequest): {
-		@statusCode statusCode: 201;
-		@body body: UploadTicket;
-	} | Unauthorized;
-
 	#suppress "typespec-hono/unvalidated-response-media-type" "An upload's ticket is UploadTicket as JSON, or its command and expiry as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An upload's ticket is UploadTicket as JSON, or its command and expiry as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Upload an image or a video for an ask")
 	@doc("Get a one-time URL to upload an image or a video to show in an ask: a screenshot, a design export, a screen recording. It answers with the command that uploads the file, and the uploadId to put in an image or video block.")
 	@operationId("create_upload")
 	@route("/uploads")
-	@sharedRoute
 	@post
-	@added(Revisions.r4)
 	createUpload(@body request: UploadRequest): UploadAnswer | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
@@ -2184,7 +1826,6 @@ interface Agent {
 	@operationId("review_plan")
 	@route("/plans")
 	@put
-	@added(Revisions.r4)
 	reviewPlan(@body plan: PlanReviewInput): AgentText | AgentUnprocessable | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
@@ -2194,7 +1835,6 @@ interface Agent {
 	@operationId("ask_permission")
 	@route("/permissions")
 	@put
-	@added(Revisions.r4)
 	askPermission(
 		@body permission: PermissionInput,
 	): AgentText | AgentUnprocessable | AgentUnauthorized;
@@ -2206,7 +1846,6 @@ interface Agent {
 	@operationId("terminal_answered")
 	@route("/terminal")
 	@put
-	@added(Revisions.r4)
 	terminalAnswered(
 		@body answered: TerminalAnsweredInput,
 	): AgentText | AgentUnprocessable | AgentUnauthorized;

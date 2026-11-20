@@ -14,14 +14,12 @@ import {
 	ServerEvent,
 	Snapshot,
 } from "../src/schema.ts";
-import { upgradeAsk, upgradeReply } from "../src/upgrades.ts";
 
 /**
  * Readers decode the contract with the generated schemas. Every revision's messages are frozen as
  * examples in `revisions/<n>.examples.json`, and current code must read them all: each decodes
- * exactly at its own revision, and at the latest once `src/upgrades.ts` has upgraded what a later
- * revision reshaped. A message from a newer revision decodes to an `unknown` member rather than
- * failing what holds it.
+ * exactly at its own revision. A message from a newer revision decodes to an `unknown` member rather
+ * than failing what holds it.
  */
 
 const root = join(import.meta.dirname, "..");
@@ -31,38 +29,6 @@ type Examples = Record<string, readonly unknown[]>;
 const exampleRevisions = readdirSync(join(root, "revisions"))
 	.flatMap((name) => /^(\d+)\.examples\.json$/.exec(name)?.[1] ?? [])
 	.map(Number);
-
-type Message = Readonly<Record<string, unknown>>;
-
-/** A frozen message of revision `revision`, with every ask and reply it holds upgraded. */
-const upgraded = (name: string, message: unknown, revision: number): unknown => {
-	const record = message as Message;
-	const ask = (value: unknown) => upgradeAsk(value, revision);
-	switch (name) {
-		case "Ask":
-			return ask(message);
-		case "AskPage":
-			return { ...record, items: (record["items"] as unknown[]).map(ask) };
-		case "ServerEvent": {
-			// A frame naming an ask by its owner and id, `ask.removed`, holds none to upgrade.
-			if (record["type"] !== "snapshot") {
-				return "ask" in record ? { ...record, ask: ask(record["ask"]) } : message;
-			}
-			const snapshot = record["snapshot"] as Message;
-			return {
-				...record,
-				snapshot: {
-					open: (snapshot["open"] as unknown[]).map(ask),
-					recent: (snapshot["recent"] as unknown[]).map(ask),
-				},
-			};
-		}
-		case "AgentReply":
-			return { ...record, reply: upgradeReply(record["reply"], revision) };
-		default:
-			return message;
-	}
-};
 
 /** Every place a decoded message says it was read as `unknown`, by path. */
 const unknownsIn = (value: unknown, path = "$"): string[] => {
@@ -102,21 +68,6 @@ describe("the generated schemas", () => {
 				expect(schema, name).toBeDefined();
 				for (const message of messages) {
 					const decoded = Schema.decodeUnknownSync(schema)(message, { onExcessProperty: "error" });
-					expect(unknownsIn(decoded), `${name}: ${JSON.stringify(message).slice(0, 80)}`).toEqual(
-						[],
-					);
-				}
-			}
-		});
-
-		it("each decode at the latest revision, once upgraded, as what they are", async () => {
-			const latest = (await import("../src/schema.ts")) as unknown as Record<string, Schema.Top>;
-			for (const [name, messages] of Object.entries(examples)) {
-				const schema = latest[name] as Schema.Codec<unknown>;
-				for (const message of messages) {
-					const decoded = Schema.decodeUnknownSync(schema)(upgraded(name, message, revision), {
-						onExcessProperty: "error",
-					});
 					expect(unknownsIn(decoded), `${name}: ${JSON.stringify(message).slice(0, 80)}`).toEqual(
 						[],
 					);
@@ -247,11 +198,6 @@ describe("a change to an ask", () => {
 		expect(
 			Schema.decodeUnknownSync(AskChange)({ ...common, type: "renamed", title: "Copy, again" }),
 		).toEqual({ ...common, type: "unknown", was: "renamed" });
-	});
-
-	it("is revision 4's alone", async () => {
-		const third = (await import("../src/generated/schemas.r3.gen.ts")) as Record<string, unknown>;
-		expect(Object.keys(third).filter((name) => name.endsWith("Change"))).toEqual([]);
 	});
 });
 
