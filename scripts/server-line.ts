@@ -14,11 +14,24 @@ export const serverLine = (root: string): PackOptions => ({
 		"@loopbacktools/client": "packages/client",
 	},
 	// The code generated from the contract is not committed, so a change to what a package ships could
-	// leave it behind without anything failing. The release check and the log line's helper are
-	// subpaths a deployment imports by name, so they must ship too.
+	// leave it behind without anything failing. A deployment imports each of the server's subpaths by
+	// name, so every one ships its types and its code: /core, /edge, /log, /release and /rpc, as
+	// publishConfig.exports names them.
 	mustShip: {
 		"@loopbacktools/contract": ["dist/src/generated/", "openapi/"],
-		"@loopbacktools/server": ["dist/src/edge/generated/", "dist/src/release/", "dist/src/log/"],
+		"@loopbacktools/server": [
+			"dist/src/edge/generated/",
+			"dist/src/core/index.d.ts",
+			"dist/src/core/index.js",
+			"dist/src/edge/index.d.ts",
+			"dist/src/edge/index.js",
+			"dist/src/log/index.d.ts",
+			"dist/src/log/index.js",
+			"dist/src/release/index.d.ts",
+			"dist/src/release/index.js",
+			"dist/src/rpc.d.ts",
+			"dist/src/rpc.js",
+		],
 		"@loopbacktools/client": ["dist/src/"],
 	},
 	// The packages these replaced: protocol by the contract, core by the server, sdk by the client.

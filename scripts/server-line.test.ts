@@ -44,11 +44,39 @@ describe("the server line, as pnpm pack:release packs it", () => {
 		]);
 	});
 
-	it("ships the code generated from the contract, the release check and the log line's helper", () => {
+	it("ships the code generated from the contract, and each entry point the server exports", () => {
 		expect(line.mustShip).toEqual({
 			"@loopbacktools/contract": ["dist/src/generated/", "openapi/"],
-			"@loopbacktools/server": ["dist/src/edge/generated/", "dist/src/release/", "dist/src/log/"],
+			"@loopbacktools/server": [
+				"dist/src/edge/generated/",
+				"dist/src/core/index.d.ts",
+				"dist/src/core/index.js",
+				"dist/src/edge/index.d.ts",
+				"dist/src/edge/index.js",
+				"dist/src/log/index.d.ts",
+				"dist/src/log/index.js",
+				"dist/src/release/index.d.ts",
+				"dist/src/release/index.js",
+				"dist/src/rpc.d.ts",
+				"dist/src/rpc.js",
+			],
 			"@loopbacktools/client": ["dist/src/"],
 		});
+	});
+
+	it("ships every file the server's published exports name, and no other entry point", () => {
+		const root = join(import.meta.dirname, "..");
+		const manifest = JSON.parse(
+			readFileSync(join(root, "packages/server/package.json"), "utf8"),
+		) as { readonly publishConfig: { readonly exports: Record<string, Record<string, string>> } };
+		const named = Object.values(manifest.publishConfig.exports).flatMap((conditions) =>
+			Object.values(conditions).map((target) => target.replace(/^\.\//, "")),
+		);
+
+		const entries = (line.mustShip["@loopbacktools/server"] ?? []).filter(
+			(path) => !path.endsWith("/"),
+		);
+
+		expect(entries.toSorted()).toEqual(named.toSorted());
 	});
 });
