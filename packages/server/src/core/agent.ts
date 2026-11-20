@@ -185,14 +185,11 @@ const departureOf = (cause: unknown): Departed | "cancelled" | "refused" => {
 /**
  * Notes that the caller of a wait left, once, as a fact: a departure, not a fault. It names the ask,
  * the lap, whether a reply was about to be handed over, and what told the core the caller had gone,
- * with the callback's rejection as its failure, of which a fact holds the type alone. Nothing of the
- * person or their words, nor what the callback said.
+ * which says all the callback's rejection would: it holds no failure. Nothing of the person or their
+ * words, nor what the callback said.
  */
 const noteLeft = (askId: string, left: CallerLeft) =>
-	Effect.logInfo(
-		"A caller left its wait",
-		...(left.cause instanceof Error ? [left.cause] : []),
-	).pipe(
+	Effect.logInfo("A caller left its wait").pipe(
 		Effect.annotateLogs({
 			event: EVENTS.callerLeft,
 			"loopback.ask.id": askId,

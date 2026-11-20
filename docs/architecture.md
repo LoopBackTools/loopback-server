@@ -397,7 +397,8 @@ The core notes each caller that left in one line, a fact (`core.caller_left`): t
 whether a reply was about to be handed over, and what told it the caller had gone
 (`loopback.departure`). `CallerGone`'s message is one of `DEPARTURES`' fixed texts in `src/rpc.ts`,
 `signal` or `sdk`, which the core names by key: it never writes the message. A call cancelled on
-another request is `cancelled`, and a callback that refused for any other reason `refused`.
+another request is `cancelled`, and a callback that refused for any other reason `refused`. The line
+holds no failure, not even the rejection's type: `loopback.departure` says all of it.
 
 **A deployment needs its edge's Worker to run with the `enable_request_signal` compatibility flag, or
 a compatibility date of 2026-11-17 or later.** Before that date and without the flag, the runtime

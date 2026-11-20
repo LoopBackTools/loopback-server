@@ -867,6 +867,8 @@ describe("a blocking call's caller, through the binding", () => {
 			message: "A caller left its wait",
 			"service.name": "loopback-core",
 		});
+		// A fact, which `loopback.departure` says all of: no failure, not even the rejection's type.
+		expect(Object.keys(left[0] ?? {}).filter((key) => key.startsWith("exception."))).toEqual([]);
 		expect(JSON.stringify(left)).not.toContain("The agent's client went away.");
 
 		// The agent calls again with the same arguments: it rejoins the ask, and gets the reply.
