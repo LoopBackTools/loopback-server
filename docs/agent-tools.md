@@ -717,9 +717,25 @@ No tool's input is sent after it runs, and no tool call waits on Loopback.
   names no agent, or an empty one, can't be told from the main agent's, and closes nothing, reaching
   no store: an internal agent of Claude Code's might stop without an id. (Compaction's carries one of
   its own; `/btw` and prompt suggestions couldn't be observed.)
-- **Either turn leaves an ask that owes its agent a reply no call has taken**, such as a request for
-  changes on a plan, or a question asked back, after the call that waited left. The agent's next call
-  is handed it, as a retry is; the hour's expiry closes it if none comes.
+- **Either turn ends its permission prompts for good.** A permission prompt is about one tool call,
+  and that call's life ends with its turn at the latest, so the turn's end closes everything of its
+  scope's prompts:
+  - each of its prompts still open closes, one that owes the agent a reply included, such as a
+    question asked back;
+  - a reply on one closed already that no call has taken, a late Allow given in the inbox after the
+    terminal answered, is voided: recorded as never delivered (`entries.voided_at`), never marked
+    delivered, so no call rejoins the prompt for it. The same call in a later turn opens a new ask,
+    and Claude Code's own prompt asks again.
+
+  Within the turn, nothing changes: a late Allow given before the turn ends reaches the next
+  identical call in that turn, as a retry rejoins, as it is the person's own Allow on that exact call.
+  A turn that ends with no hook, interrupted with Esc, or the main agent's turn ended by an API error,
+  leaves its prompts until that agent's next turn ends, or the hour.
+
+- **Either turn leaves a plan's review that owes its agent a reply no call has taken**, such as a
+  request for changes, after the call that waited left: a review is a conversation that can span
+  turns. The agent's next ExitPlanMode is handed it, as a retry is; the hour's expiry closes it if
+  none comes.
 - **What it answers:** nothing, at once, never a task, so nothing enters the agent's context. An input
   that doesn't fit its event (a plan naming no plan, a turn naming an agent or a plan, a subagent's turn
   naming a plan) is refused with 422 `content.invalid`.
@@ -736,8 +752,11 @@ No tool's input is sent after it runs, and no tool call waits on Loopback.
   still decides the call. The person sees the asks close with the terminal's reasons.
 - **What it costs.** The close is the expiry's move under another reason, and writes what it writes;
   it sets the hooks job's time to the next hook's ask still open, so the store's alarm never wakes at
-  the hour for one the terminal closed. One with nothing to close reads only the open hooks' asks,
-  through their partial index, and writes nothing. It is one call per plan approval and per turn.
+  the hour for one the terminal closed. A turn's end also reads its own prompts by their keys
+  (`asks_by_key`), every ask of its scope, and, for each closed one a call waited on within the
+  reattach window, its thread, to void a reply no call took: no new index, so no ask writes more for
+  it. Voiding writes the entry it voids alone, and nothing else. One with nothing to close or void
+  writes nothing, and calls no alarm. It is one call per plan approval and per turn.
 - **A teammate's asks** close at its TeammateIdle, the turn's end of an in-process teammate, by its
   `agent_id`. A teammate in a process of its own has a session of its own, and its Stop closes them.
 
@@ -764,10 +783,11 @@ A hook's call carries no `progressToken`, so the edge sends it no progress while
 20-minute wait held without any.
 
 An ask from a hook that `terminal_answered` didn't close, and no one has waited on for an hour, closes
-as expired. Until it closes, a late "Allow" on it reaches the next identical call in the same session
-(the same tool and input, or the same plan), as a retry would; once it has, it reaches nothing. The
-space's alarm closes it with the origin `expiry`, its reason "Expired: nothing waited on it for an
-hour.", which is never an allow. A call waiting on it now keeps it open.
+as expired. Until then, a late "Allow" on a permission prompt reaches the next identical call (the same
+tool and input, from the same session and agent) in the same turn, as a retry would, and nothing
+after the turn's end; one on a plan's review reaches the next call with the same plan. The space's
+alarm closes it with the origin `expiry`, its reason "Expired: nothing waited on it for an hour.",
+which is never an allow, and it reaches nothing after. A call waiting on it now keeps it open.
 
 Each tool answers with the hook's JSON as its text. Its description says it is for the Loopback plugin's
 hooks, and that agents use `request_review` and `ask_question`.

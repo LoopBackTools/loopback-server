@@ -353,6 +353,17 @@ const schema = SqliteMigrator.layer({
 				) WITHOUT ROWID
 			`;
 		}),
+		"0022_voided_replies": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// When the end of its agent's turn voided a reply no call had taken, on a permission prompt
+			// it closed: the reply was never delivered, and now never will be, so no call rejoins the
+			// prompt for it. Every entry kept before has none. Nothing indexes it, so it costs a write
+			// only where a reply is voided. Safe to run again: the column is added once.
+			const held = yield* sql<{ readonly name: string }>`
+				SELECT name FROM pragma_table_info('entries') WHERE name = 'voided_at'
+			`;
+			if (held.length === 0) yield* sql`ALTER TABLE entries ADD COLUMN voided_at TEXT`;
+		}),
 	}),
 });
 

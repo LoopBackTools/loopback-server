@@ -656,8 +656,9 @@ at revision 4 only. Started here:
   (or "make the same call again"), since the decision reaches Claude Code only through the hook.
 - A hook's ask that nothing has waited on for an hour is closed by the store's alarm, as the agent's
   close, "Expired: nothing waited on it for an hour.", which is never an allow: Claude Code ignores a
-  hook's late answer once its own prompt has decided. Until then, a late Allow on it reaches the next
-  identical call in the same session, as a retry would; once it has expired, it reaches nothing. It
+  hook's late answer once its own prompt has decided. Until then, a late Allow on a permission prompt
+  reaches the next identical call in the same turn, as a retry would, and nothing after the turn's
+  end (see `terminal_answered`); once it has expired, it reaches nothing. It
   is the alarm's `hooks` job, beside `follows`, and an agent's waiting on a hook's ask is written
   down every minute, not every ten. One that comes due while an agent waits on it is noted as waited
   on then and put off an hour, so the alarm stays set while any hook's ask is open, even past a
@@ -675,8 +676,13 @@ at revision 4 only. Started here:
   - `"subagent_turn"`, from SubagentStop and TeammateIdle: the same for the agent `agent` names. With
     no agent, or an empty one, it closes nothing, so a subagent's or a teammate's turn can never close
     the main agent's asks, whatever its payload says.
-  - A turn leaves an ask that owes its agent a reply no call has taken, such as a request for changes
-    on a plan no call was handed, for the agent's next call.
+  - A turn ends its permission prompts for good, as a prompt is about one call, which ends with its
+    turn: each still open closes, one that owes the agent a reply included, and a reply no call took
+    on one closed already, a late Allow say, is voided, recorded as never delivered
+    (`entries.voided_at`, migration `0022_voided_replies`), so the same call in a later turn opens a
+    new ask. Within the turn, a late Allow still reaches the next identical call.
+  - A turn leaves a plan's review that owes its agent a reply no call has taken, such as a request
+    for changes no call was handed, for the agent's next call: a review can span turns.
   - Each is the terminal's close, never an allow: a hook's call still waiting on it is answered with
     no decision, a plan's too, a late Allow in the inbox is refused as the ask is closed, and the same
     call again opens a new ask. One with nothing to close, or on an ask the person already answered,
@@ -693,8 +699,10 @@ at revision 4 only. Started here:
 - A close for the terminal is the expiry's move under another reason, and writes its rows, six
   self-hosted and seven with the port; it sets the hooks job's time to the next hook's ask still open,
   so a hook's ask's life makes no more alarm calls than when it expires, one fewer with the port, as
-  the alarm never wakes at the hour for it. Any input with nothing to close reads only the open
-  hooks' asks, through `asks_open_hooks`, and writes nothing. `budget.test.ts` pins each.
+  the alarm never wakes at the hour for it. A turn's end reads the open hooks' asks, through
+  `asks_open_hooks`, and its own scope's asks by their keys (`asks_by_key`), with the threads of its
+  closed prompts a call waited on within the hour; it writes a voided reply's entry alone, one row,
+  and with nothing to close or void writes nothing and calls no alarm. `budget.test.ts` pins each.
 - A refusal of new asks answers `review_plan`'s first round and `ask_permission` with no decision, so
   Claude Code's own prompt shows, and serves a later round of an open plan's review.
 - A plan's next round is sent only on the review as the hook's call read it (`hookRound` compares

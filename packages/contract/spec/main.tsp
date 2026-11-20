@@ -547,8 +547,10 @@ model PermissionInput {
  * - `plan`: ExitPlanMode went ahead, so its plan was approved. The open plan review of that agent
  *   and session, while it shows that plan, closes "Approved in the terminal.".
  * - `turn`: the main agent's turn ended, so every prompt in it was answered. Each of its hooks' asks
- *   still open closes "Closed when the agent's turn ended.", but for one that owes the agent a reply
- *   no call has taken, which waits for its next call. A subagent's asks never close with it.
+ *   still open closes "Closed when the agent's turn ended.", but for a plan's review that owes the
+ *   agent a reply no call has taken, which waits for its next call. A reply no call took on a
+ *   permission prompt closed already is voided, so the same call in a later turn asks afresh. A
+ *   subagent's asks never close with it.
  * - `subagent_turn`: the same for the subagent or teammate `agent` names. With no agent, it closes
  *   nothing, as it can't be told from the main agent's.
  */

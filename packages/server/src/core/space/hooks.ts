@@ -213,7 +213,8 @@ export interface TerminalRequest {
 /**
  * Whether the ask owes its agent a reply no call has taken, as a request for changes on a plan, or
  * a question asked back, that came after the call waiting on it left: the agent's next call is
- * handed it (`plan`'s owed answer, `findRetry`), so the end of a turn leaves it open.
+ * handed it (`plan`'s owed answer, `findRetry`), so the end of a turn leaves a plan's review that
+ * owes one open.
  */
 const owesTheAgent = Effect.fnUntraced(function* (askId: string) {
 	const rows = yield* (yield* AskStore).thread(askId);
@@ -235,13 +236,22 @@ const owesTheAgent = Effect.fnUntraced(function* (askId: string) {
  *   open closes `TURN_ENDED`. A subagent's scope adds its agent, so none of its asks is in it.
  * - **A subagent's or a teammate's turn** ended: the same, in the scope of the agent it names. One
  *   that names none can't be told from the main agent's, so it closes nothing, reading nothing.
- * - **Either turn** leaves an ask that owes its agent a reply no call has taken (`owesTheAgent`),
- *   for the agent's next call, or the hour's expiry.
+ * - **Either turn ends its permission prompts for good.** A permission prompt is about one tool
+ *   call, whose life ends with its turn at the latest, so every one of the scope's closes, one that
+ *   owes its agent a reply among them. And a reply the person gave on one closed already that no
+ *   call has taken, a late Allow say, is voided (`voidUntaken`): it was never delivered, and now no
+ *   call rejoins its prompt for it, so the same call in a later turn asks afresh. Within the turn, a
+ *   late Allow still reaches the next identical call, as a retry rejoins.
+ * - **A plan's review can span turns**, as a conversation: either turn leaves one that owes its
+ *   agent a reply no call has taken (`owesTheAgent`), for the agent's next call, or the hour's
+ *   expiry.
  *
- * The asks are found among the open hooks' asks alone (`openHooks`), so one that finds none reads
- * only them, and writes nothing. One that closes any sets the hooks job's time to the next hook's ask
- * still open, or to none, as the hooks job does once it expires one, so the store's alarm is never
- * kept for an ask the terminal closed, and the close costs the alarm calls the expiry would.
+ * The open asks are found among the open hooks' asks alone (`openHooks`), and a turn's closed
+ * prompts by the scope's keys, among those a call waited on within the reattach window, as a retry
+ * finds what it rejoins: one that finds nothing reads only those, and writes nothing. One that
+ * closes any sets the hooks job's time to the next hook's ask still open, or to none, as the hooks
+ * job does once it expires one, so the store's alarm is never kept for an ask the terminal closed,
+ * and the close costs the alarm calls the expiry would. Voiding writes the replies it voids alone.
  */
 export const terminal = Effect.fn("Space.terminal")(function* (request: TerminalRequest) {
 	const store = yield* AskStore;
@@ -250,7 +260,7 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 	const scope = yield* scopeOf(request.actor.id, session, event === "turn" ? undefined : agent);
 	const planKey = event === "plan" ? yield* keyIn(scope, { hook: "plan" }) : undefined;
 	let closed = 0;
-	for (const { id, key } of yield* store.openHooks) {
+	for (const { id, key, hook } of yield* store.openHooks) {
 		if (planKey === undefined ? !key.startsWith(`${scope}.`) : key !== planKey) continue;
 		const done = yield* Effect.gen(function* () {
 			if (planKey !== undefined) {
@@ -260,7 +270,7 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 				yield* closeAs(id, APPROVED_IN_TERMINAL, "terminal");
 				return true;
 			}
-			if (yield* owesTheAgent(id)) return false;
+			if (hook === "plan" && (yield* owesTheAgent(id))) return false;
 			yield* closeAs(id, TURN_ENDED, "terminal");
 			return true;
 		}).pipe(
@@ -272,6 +282,11 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 		);
 		if (done) closed += 1;
 	}
+	if (planKey === undefined) {
+		const at = yield* now;
+		const since = new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString();
+		yield* store.voidUntaken(scope, since, at);
+	}
 	if (closed > 0) yield* dueHooks;
 	return closed;
 });
@@ -281,11 +296,10 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
  * agent's close whose reason is `EXPIRED`: never an allow. Claude Code neither cancels nor waits for
  * a hook's call once its own prompt has decided, and ignores a late answer, so a call answered in
  * the terminal leaves its ask open until the plugin's hooks say so (`terminal`), or, when they
- * never do, until this closes it, as the hooks job's close (origin `expiry`). Until then, a late Allow on it reaches the next identical call in
- * the same session, as a retry would; once closed, it reaches nothing. It answers when the next one
- * is due. One that comes due while an agent is waiting on it is left, and noted as waited on now, so
- * it comes due an hour on: the alarm stays set while any hook's ask is open. It runs as the store's
- * own person, who sees every ask the store holds.
+ * never do, until this closes it, as the hooks job's close (origin `expiry`), which reaches nothing
+ * after. It answers when the next one is due. One that comes due while an agent is waiting on it is
+ * left, and noted as waited on now, so it comes due an hour on: the alarm stays set while any hook's
+ * ask is open. It runs as the store's own person, who sees every ask the store holds.
  */
 export const hooksJob: AlarmJob<
 	AskStore | MarkStore | RelayStore | OutboxStore | IdentityStore | Host | Reader | StoreOwner

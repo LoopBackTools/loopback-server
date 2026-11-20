@@ -343,16 +343,25 @@ export class AskStore extends Context.Service<
 		/** When the soonest following still running runs out, if any is. */
 		readonly nextFollowEnd: Effect.Effect<Option.Option<string>>;
 		/**
-		 * Every open ask a hook opened, with its key, which begins with whose turn it is of, and when an
-		 * agent last waited on it, the longest unwaited first.
+		 * Every open ask a hook opened, with its key, which begins with whose turn it is of, which hook
+		 * opened it, as stored, and when an agent last waited on it, the longest unwaited first.
 		 */
 		readonly openHooks: Effect.Effect<
 			ReadonlyArray<{
 				readonly id: string;
 				readonly key: string;
+				readonly hook: string;
 				readonly lastWaitedAt: string | null;
 			}>
 		>;
+		/**
+		 * Voids, at `at`, every reply the person gave that no call has taken on the closed permission
+		 * prompts of one agent's turn, `scope`, the head of their keys, that a call waited on since
+		 * `since`: such a reply was never delivered, and now never will be (`voided_at`), so no call
+		 * rejoins its prompt for it (`findRetry`). It reads the scope's asks by their keys, and writes
+		 * a row only for a reply it voids. It answers how many it voided.
+		 */
+		readonly voidUntaken: (scope: string, since: string, at: string) => Effect.Effect<number>;
 		/** An ask's thread. One holding an entry this code can't read is a defect. */
 		readonly thread: (id: string) => Effect.Effect<EntryRecord[]>;
 		/** The threads of several asks, leaving out each ask whose thread this code can't read. */
@@ -610,6 +619,7 @@ export class AskStore extends Context.Service<
 											WHERE entries.ask_id = asks.id
 												AND entries.author = 'human'
 												AND entries.delivered_at IS NULL
+												AND entries.voided_at IS NULL
 										)
 									)
 								)
@@ -698,12 +708,34 @@ export class AskStore extends Context.Service<
 				openHooks: sql<{
 					readonly id: string;
 					readonly key: string;
+					readonly hook: string;
 					readonly lastWaitedAt: string | null;
 				}>`
-					SELECT id, key, last_waited_at AS lastWaitedAt FROM asks
+					SELECT id, key, hook, last_waited_at AS lastWaitedAt FROM asks
 					WHERE hook IS NOT NULL AND status != 'closed'
 					ORDER BY last_waited_at
 				`.pipe(Effect.orDie),
+
+				// The scope's asks are read by their keys (`asks_by_key`), every key in it beginning with the
+				// scope and a dot, and those are filtered as `findRetry` filters what it may rejoin. The
+				// hook and the status are kept from choosing an index of their own (`+`), which would read
+				// every closed ask the store keeps.
+				voidUntaken: (scope, since, at) =>
+					sql<{ readonly askId: string }>`
+						UPDATE entries SET voided_at = ${at}
+						WHERE author = 'human' AND delivered_at IS NULL AND voided_at IS NULL
+							AND ask_id IN (
+								SELECT id FROM asks
+								WHERE key > ${`${scope}.`} AND key < ${`${scope}/`}
+									AND +hook = 'permission' AND +status = 'closed'
+									AND last_waited_at >= ${since}
+									AND revision <= ${REVISION}
+							)
+						RETURNING ask_id AS askId
+					`.pipe(
+						Effect.map((rows) => rows.length),
+						Effect.orDie,
+					),
 
 				thread,
 

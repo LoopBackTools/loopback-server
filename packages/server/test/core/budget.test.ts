@@ -640,7 +640,40 @@ describe("what sharing and the port cost a change", () => {
 		},
 	);
 
-	it("reads only the open hooks' asks for a turn with nothing to close, however many asks the store keeps", async () => {
+	it.each(["MeteredPerson", "RecordingPerson"] as const)(
+		"writes a row for each reply a turn's end voids, and calls no alarm (%s)",
+		async (namespace) => {
+			const fresh = await counted(namespace);
+			const prompt = await Effect.runPromise(
+				fresh.space.permission({ actor: OWNER, input: PROMPT }),
+			);
+			// Claude Code's own prompt answered it, then the person allows it in the inbox: it closes,
+			// with the Allow no call has taken.
+			await Effect.runPromise(
+				fresh.space.reply(
+					prompt.id,
+					{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Allow"] }] },
+					OWNER,
+				),
+			);
+			await drain(fresh.stub, "outbox");
+			let measured: Awaited<ReturnType<typeof rowsDuring>> | undefined;
+			const calls = await fresh.alarmCalls(async () => {
+				measured = await rowsDuring(fresh.stub, () =>
+					Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: STOP })),
+				);
+			});
+			const said = JSON.stringify(
+				measured?.lines.map((line) => [line.sql.trim().slice(0, 60), line.rowsWritten]),
+			);
+			// The voided reply's entry alone: nothing indexes when it was voided, and no change is
+			// recorded, as nothing anyone sees changed.
+			expect(measured?.rowsWritten, said).toBe(1);
+			expect(calls, said).toBe(0);
+		},
+	);
+
+	it("reads the open hooks' asks, and the turn's own closed prompts by their keys, for a turn with nothing to close, however many asks the store keeps", async () => {
 		const fresh = await counted("MeteredPerson", null);
 		await populate(fresh.stub, { open: 100, closed: 100 });
 		// Five of this session's asks its turns closed before, and two open of another session.
@@ -659,10 +692,16 @@ describe("what sharing and the port cost a change", () => {
 		const { rowsRead, rowsWritten, lines } = await rowsDuring(fresh.stub, () =>
 			Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: STOP })),
 		);
-		// One statement, the open hooks' asks, through their partial index: a row each.
-		expect(lines).toHaveLength(1);
-		expect(rowsRead).toBe(2);
-		expect(rowsWritten).toBe(0);
+		const said = JSON.stringify(
+			lines.map((line) => [line.sql.trim().slice(0, 60), line.rowsRead, line.rowsWritten]),
+		);
+		// Two statements: the open hooks' asks, through their partial index, a row each (2); and the
+		// turn's own prompts, by their keys, each closed one a call waited on within the hour with its
+		// one turn, the close, looked through for a reply no call took (22, for its five). The store's
+		// other asks, open or closed, and the other session's, are never read.
+		expect(lines, said).toHaveLength(2);
+		expect(rowsRead, said).toBe(24);
+		expect(rowsWritten, said).toBe(0);
 	});
 
 	it("writes one row in the workspace's store for each pointer set, moved or dropped, and none for one that stays", async () => {

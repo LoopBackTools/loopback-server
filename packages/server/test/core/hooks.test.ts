@@ -1493,6 +1493,43 @@ describe("terminal_answered", () => {
 			.body.open.map((ask) => ask.id)
 			.toSorted();
 
+	/**
+	 * Each of the person's replies on an ask, as stored: whether a call was handed it, and whether a
+	 * turn's end voided it.
+	 */
+	const repliesOn = (caller: Caller, askId: string) =>
+		runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) =>
+			state.storage.sql
+				.exec(
+					`SELECT delivered_at IS NOT NULL AS delivered, voided_at IS NOT NULL AS voided
+					FROM entries WHERE ask_id = ? AND author = 'human' ORDER BY seq`,
+					askId,
+				)
+				.toArray(),
+		);
+
+	/**
+	 * A permission prompt Claude Code's own prompt answered first, so its hook's call stopped waiting
+	 * with no decision, which the person then allows in the inbox, late: it closes, holding an Allow
+	 * no call has taken.
+	 */
+	const allowedLate = async (caller: Caller, input: PermissionInput) => {
+		const first = await askPermission(caller, input, waiting(300));
+		if (first.outcome !== "waiting") throw new Error(first.outcome);
+		expect(await replyFared(caller, first.askId, ALLOW)).toBe("taken");
+		expect((await read(caller, first.askId)).status).toBe("closed");
+		return first.askId;
+	};
+
+	/** The same call again, answered at once from a reply it rejoins, or else waiting on a new ask. */
+	const callAgain = async (caller: Caller, input: PermissionInput) => {
+		const again = await askPermission(caller, input, waiting(300));
+		if (again.outcome !== "replied" && again.outcome !== "waiting") {
+			throw new Error(again.outcome);
+		}
+		return { askId: again.askId, answer: answerOf(again) };
+	};
+
 	it("closes the plan review showing the plan ExitPlanMode went ahead with, at once, as approved in the terminal, and answers the call waiting on it with no decision", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const waited = reviewPlan(caller, plannedBy(PLAN));
@@ -1601,7 +1638,7 @@ describe("terminal_answered", () => {
 		expect(await openIn(caller)).toEqual([main, plan, a1].toSorted());
 	});
 
-	it("leaves at a turn's end, for the agent's next call, an ask that owes it a reply no call has taken", async () => {
+	it("leaves at a turn's end, for the agent's next call, a plan's review that owes it a reply no call has taken, and closes a prompt that owes one", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const short = waiting(300);
 		const review = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), short));
@@ -1614,14 +1651,19 @@ describe("terminal_answered", () => {
 			comment: "Two steps.",
 		});
 		await reply(caller, asked, { outcome: "follow_up", question: "Which build?" });
-		expect(await answered(caller, stop())).toEqual(closed(1));
+		expect(await answered(caller, stop())).toEqual(closed(2));
 		expect(await standing(caller, plain)).toEqual(closedAs("Closed when the agent's turn ended."));
+		// A review is a conversation that can span turns; a prompt is about a call the turn ended.
 		expect((await read(caller, review)).status).toBe("awaiting_agent");
-		expect((await read(caller, asked)).status).toBe("awaiting_agent");
+		expect(await standing(caller, asked)).toEqual(closedAs("Closed when the agent's turn ended."));
 		// The agent's next ExitPlanMode is handed the request, not a fresh review.
 		const next = await reviewPlan(caller, plannedBy(REVISED), short);
 		expect(next.outcome === "replied" && next.askId).toBe(review);
 		expect(answerOf(next)).toContain("Two steps.");
+		// The same call again asks afresh, its question back behind it.
+		const again = await callAgain(caller, prompted("rm -rf build"));
+		expect(again.askId).not.toBe(asked);
+		expect(again.answer).toBe(WAITING_DENY);
 	});
 
 	it("closes a prompt for good at its turn's end: a late Allow is refused, and the same call again opens a new ask", async () => {
@@ -1636,6 +1678,64 @@ describe("terminal_answered", () => {
 		expect(answerOf(again)).toBe(WAITING_DENY);
 		expect(again.outcome === "waiting" && again.askId).not.toBe(askId);
 		expect(await asksIn(caller)).toHaveLength(2);
+	});
+
+	it("ends a prompt for good at its turn's end though a late Allow closed it first: the same call after asks afresh", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const askId = await allowedLate(caller, prompted("rm -rf build"));
+		// Stop finds nothing open to close, and voids the Allow no call took.
+		expect(await answered(caller, stop())).toEqual(closed(0));
+		const again = await callAgain(caller, prompted("rm -rf build"));
+		expect(again.answer).toBe(WAITING_DENY);
+		expect(again.askId).not.toBe(askId);
+		// Recorded as voided, never as delivered, which it never was.
+		expect(await repliesOn(caller, askId)).toEqual([{ delivered: 0, voided: 1 }]);
+	});
+
+	it("ends a subagent's prompts for good at its turn's end, as SubagentStop sends it, and no other agent's", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const a1 = await allowedLate(caller, prompted("rm -rf build", "a1"));
+		const main = await allowedLate(caller, prompted("rm -rf build"));
+		const a2 = await allowedLate(caller, prompted("rm -rf build", "a2"));
+		const other = await allowedLate(caller, prompted("rm -rf build", "a1", "session-2"));
+		expect(await answered(caller, subagentStop("a1"))).toEqual(closed(0));
+		const again = await callAgain(caller, prompted("rm -rf build", "a1"));
+		expect(again.answer).toBe(WAITING_DENY);
+		expect(again.askId).not.toBe(a1);
+		// The main agent, the other subagent and the same subagent of another session are still in
+		// their turns: each identical call is handed the person's Allow.
+		for (const [input, askId] of [
+			[prompted("rm -rf build"), main],
+			[prompted("rm -rf build", "a2"), a2],
+			[prompted("rm -rf build", "a1", "session-2"), other],
+		] as const) {
+			expect(await callAgain(caller, input), JSON.stringify(input)).toEqual({
+				askId,
+				answer: decided({ behavior: "allow" }),
+			});
+		}
+	});
+
+	it("hands a late Allow to the next identical call while its turn goes on", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const askId = await allowedLate(caller, prompted("rm -rf build"));
+		expect(await callAgain(caller, prompted("rm -rf build"))).toEqual({
+			askId,
+			answer: decided({ behavior: "allow" }),
+		});
+	});
+
+	it("leaves a plan's review approved late in the inbox to the next call with that plan, past its turn's end", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await reviewPlan(caller, plannedBy(PLAN), waiting(300));
+		if (first.outcome !== "waiting") throw new Error(first.outcome);
+		await reply(caller, first.askId, { outcome: "approved", version: 1 });
+		expect((await read(caller, first.askId)).status).toBe("closed");
+		expect(await answered(caller, stop())).toEqual(closed(0));
+		const next = await reviewPlan(caller, plannedBy(PLAN), waiting(300));
+		expect(next.outcome === "replied" && next.askId).toBe(first.askId);
+		expect(decisionOf(answerOf(next))).toMatchObject({ behavior: "allow" });
+		expect(await repliesOn(caller, first.askId)).toEqual([{ delivered: 1, voided: 0 }]);
 	});
 
 	it("closes a plan the terminal approved for good, even with a request for changes no call took", async () => {

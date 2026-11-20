@@ -513,6 +513,7 @@ change is about an ask's size at most. Each move records, in its own transaction
 | The asker changes only `canDecide` (`setAudience`)                                                           | `shared`, with no principals                                                      |
 | A rejoin, a retried move or close, a plan's round on a review that moved since its call read it              | none: it writes nothing                                                           |
 | Snooze, wake, archive, unarchive; a follow or a wait; a reply handed over or taken back; a cancel; an upload | none                                                                              |
+| A turn's end voids a reply no call took on a permission prompt closed already (`terminal_answered`)          | none: nothing anyone sees changed                                                 |
 
 Only `opened` is counted: every new ask an agent or a hook opens is `opened`, and nothing else is.
 Each `shared` and `unshared` carries the ask's whole audience as it now stands (the workspace, the
@@ -654,7 +655,11 @@ that hands a hook's ask back to the person answers at once, too: the decision re
 through the hook's next call. The third hook tool, `terminal_answered`, answers at once with nothing:
 it closes the hooks' asks Claude Code's own prompt answered first, a plan's review as the plan goes
 ahead and the rest as the agent's turn ends, as the terminal's close (origin `terminal`), and a hook's
-call still waiting on one is answered with no decision.
+call still waiting on one is answered with no decision. A permission prompt is about one tool call,
+which ends with its turn, so the turn's end closes its scope's prompts even when one owes the agent
+a reply, and voids a reply no call took on one closed already (`entries.voided_at`, never marked
+delivered), so no retry rejoins it after the turn; a plan's review, a conversation that can span
+turns, is left open while it owes the agent a reply.
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:

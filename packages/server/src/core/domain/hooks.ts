@@ -22,9 +22,10 @@ export type Hook = "plan" | "permission";
  * nor waits for a hook's call once its own prompt has decided, and ignores a late answer. The
  * plugin's hooks say when its own prompt answered first (`terminal_answered`): a plan's review closes
  * as the plan goes ahead, and every other hook's ask when the agent's turn ends. One they never
- * close, and no call has waited on for an hour, is closed then. Until it is closed, a late Allow on
- * it reaches the next identical call in the same session, as a retry would; once it is, it reaches
- * nothing.
+ * close, and no call has waited on for an hour, is closed then. A late Allow on a permission prompt
+ * reaches the next identical call in the same turn, as a retry would, and nothing after: the turn's
+ * end closes the prompt, and voids a reply no call took on one closed already. A plan's review can
+ * span turns, as a conversation, so the turn's end leaves one that owes its agent a reply open.
  */
 export const HOOK_TTL_MS = 60 * 60 * 1000;
 
