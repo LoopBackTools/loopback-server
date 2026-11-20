@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
  *     server/core     →  contract
  *     server/rpc.ts   →  contract
  *     server/edge     →  contract, server/rpc.ts
+ *     server/log      →  nothing of the workspace
  *     server/release  →  Node's own modules, and semver once it has verified it
  *     client          →  contract
  *
@@ -17,7 +18,8 @@ import { describe, expect, it } from "vitest";
  * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
  * an edge Worker reaches a core Worker, and the core knows nothing of the edge or a release.
  * `release/` checks a deployment's install, so it depends on as little of that install as it can:
- * Node, and semver to read the ranges one release line declares for another.
+ * Node, and semver to read the ranges one release line declares for another. `log/` is the line the
+ * core, the edge and every deployment write, so it depends on none of them.
  * These rules read each part's source; tests may import what they test. The core's own rules, inside
  * it, are in packages/server/test/arch.
  */
@@ -31,6 +33,7 @@ const ALLOWED: Readonly<Record<string, readonly string[]>> = {
 	"packages/server/src/rpc.ts": ["@loopbacktools/contract"],
 	// The edge reaches the core only through `rpc.ts`, and carries no other workspace module.
 	"packages/server/src/edge": ["@loopbacktools/contract"],
+	"packages/server/src/log": [],
 	"packages/client/src": ["@loopbacktools/contract"],
 };
 
@@ -59,6 +62,7 @@ const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
 const ALLOWED_REACH: Readonly<Record<string, readonly string[]>> = {
 	// Not the package's manifest: the version is generated into the edge, so no package.json ships.
 	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`],
+	[`${SERVER_SRC}/log`]: [],
 	[`${SERVER_SRC}/release`]: [],
 };
 

@@ -136,6 +136,16 @@ export default defineConfig({
 					sequence: { groupOrder: 3 },
 				},
 			},
+			// The log line's helper uses nothing but `console` and Effect, so its tests run on Node.
+			{
+				test: {
+					name: "log",
+					include: ["test/log/**/*.test.ts"],
+					environment: "node",
+					// With the edge's Node tests: both take the default number of workers.
+					sequence: { groupOrder: 3 },
+				},
+			},
 			// The release check reads an install from the file system, with nothing but Node.
 			{
 				test: {

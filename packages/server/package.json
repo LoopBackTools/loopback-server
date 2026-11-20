@@ -17,6 +17,7 @@
 	"exports": {
 		"./core": "./src/core/index.ts",
 		"./edge": "./src/edge/index.ts",
+		"./log": "./src/log/index.ts",
 		"./release": "./src/release/index.ts",
 		"./rpc": "./src/rpc.ts"
 	},
@@ -29,6 +30,10 @@
 			"./edge": {
 				"types": "./dist/src/edge/index.d.ts",
 				"default": "./dist/src/edge/index.js"
+			},
+			"./log": {
+				"types": "./dist/src/log/index.d.ts",
+				"default": "./dist/src/log/index.js"
 			},
 			"./release": {
 				"types": "./dist/src/release/index.d.ts",

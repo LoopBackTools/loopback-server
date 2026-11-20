@@ -8,7 +8,7 @@
 		// `no-unreachable` still refuses it in the code written here.
 		"allowUnreachableCode": null
 	},
-	"include": ["src", "test/core", "test/core/.cloudflare/types"],
+	"include": ["src", "test/core", "test/core/.cloudflare/types", "test/log"],
 	// The architecture rules and the release check run on Node, and the edge's tests in a Worker of
 	// their own: each is checked with its own types by its own tsconfig, and the release check is
 	// built by tsconfig.release.json.

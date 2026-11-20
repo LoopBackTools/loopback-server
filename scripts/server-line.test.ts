@@ -44,10 +44,10 @@ describe("the server line, as pnpm pack:release packs it", () => {
 		]);
 	});
 
-	it("ships the code generated from the contract, and the release check", () => {
+	it("ships the code generated from the contract, the release check and the log line's helper", () => {
 		expect(line.mustShip).toEqual({
 			"@loopbacktools/contract": ["dist/src/generated/", "openapi/"],
-			"@loopbacktools/server": ["dist/src/edge/generated/", "dist/src/release/"],
+			"@loopbacktools/server": ["dist/src/edge/generated/", "dist/src/release/", "dist/src/log/"],
 			"@loopbacktools/client": ["dist/src/"],
 		});
 	});

@@ -10,7 +10,8 @@ The three packages share one version.
 - `@loopbacktools/core` is now `@loopbacktools/server`: the core at `@loopbacktools/server/core`
   and its RPC at `@loopbacktools/server/rpc`.
 - `@loopbacktools/sdk` is now `@loopbacktools/client`.
-- `@loopbacktools/server` gains `/edge`, the shared edge, and `/release`, the release check.
+- `@loopbacktools/server` gains `/edge`, the shared edge, `/release`, the release check, and `/log`,
+  the one log line the core, the edge and a deployment write, with Effect's logger and a plain writer.
 
 ### Contract revision 4 (being built)
 

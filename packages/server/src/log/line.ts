@@ -1,0 +1,270 @@
+import { Cause } from "effect";
+import { safeMessage } from "./safe.ts";
+
+/**
+ * The one log line the core, the edge and every deployment write: a flat object, passed as the only
+ * argument to the console method of its severity, which Workers Logs stores as its level. Its keys
+ * become `attributes['<key>']`, named as OpenTelemetry names them (`exception.*`, `error.type`,
+ * `service.*`), with Loopback's own ids under `loopback.*`. It holds no content: nothing a person or
+ * agent wrote, no key and no sign-in link. Cloudflare adds the time, the trace, the request and the
+ * Durable Object itself, so the line doesn't repeat them.
+ */
+
+/** A field's value: an id, a count or a flag, never an object. */
+export type FieldValue = string | number | boolean;
+
+/** Ids only, under loopback.*; error.type for a low-cardinality kind. */
+export type Fields = {
+	readonly [key: `loopback.${string}`]: FieldValue | undefined;
+	readonly "error.type"?: string;
+};
+
+/** What writes a line: its component, as `loopback-core` or `hosted-asks`, and its build. */
+export interface Service {
+	readonly name: string;
+	readonly version?: string;
+}
+
+/**
+ * A log line. `message` is fixed English for its event, never interpolated, and `event` the event's
+ * stable dotted name, which queries and alerts filter on.
+ */
+export interface Line extends Fields {
+	readonly message: string;
+	readonly event: string;
+	readonly "service.name": string;
+	readonly "service.version"?: string;
+	readonly "exception.type"?: string;
+	readonly "exception.message"?: string;
+	readonly "exception.stacktrace"?: string;
+}
+
+/** What a line says of a failure: its type, its message when that's safe, its stack, and how many. */
+export interface Exception {
+	readonly "exception.type"?: string;
+	readonly "exception.message"?: string;
+	readonly "exception.stacktrace"?: string;
+	/** How many failures a Cause held, when it held more than one. */
+	readonly "loopback.failures"?: number;
+}
+
+/** The most characters `exception.stacktrace` holds. */
+export const MAX_STACK = 16_384;
+
+/** The most characters any other value holds. */
+const MAX_TEXT = 512;
+
+/**
+ * The most bytes a line's JSON holds, well under the 256 KB Workers Logs keeps of a request's logs.
+ * A line's named keys always fit in it: there are seven, each at most `MAX_TEXT` characters of at
+ * most six bytes each, escaped.
+ */
+const MAX_LINE = 32 * 1024;
+
+/** How short a stack is cut before a line sheds its ids to fit. */
+const STACK_FLOOR = 4_096;
+
+/** How many causes of a failure its stack follows. */
+const MAX_CAUSES = 8;
+
+/** OpenTelemetry's type for a failure with none of its own, here anything thrown that isn't an Error. */
+const OTHER = "_OTHER";
+
+/** A stack's line that names a place in the code, as V8 writes it. */
+const FRAME = /^\s+at\s/;
+
+/**
+ * An error's type: its name, as JavaScript names an error, or its class's when its name is the
+ * generic "Error" a subclass inherits.
+ */
+const typeOf = (error: Error): string => {
+	if (typeof error.name === "string" && error.name !== "" && error.name !== "Error") {
+		return error.name;
+	}
+	const { constructor } = error;
+	return typeof constructor === "function" && constructor.name !== "" ? constructor.name : "Error";
+};
+
+/** A stack's first line: the type, and the message only when it's safe. */
+const headingOf = (thrown: unknown): string => {
+	if (!(thrown instanceof Error)) return OTHER;
+	const message = safeMessage(thrown);
+	return message === undefined ? typeOf(thrown) : `${typeOf(thrown)}: ${message}`;
+};
+
+/**
+ * The frames of an error's stack, and nothing of the message before them, however many lines that
+ * message runs over: its heading is cut, and only the lines that name a place in the code are kept.
+ */
+const framesOf = (error: Error): string[] => {
+	const { stack } = error;
+	if (typeof stack !== "string") return [];
+	const heading = `${error.name}: ${error.message}`;
+	return (stack.startsWith(heading) ? stack.slice(heading.length) : stack)
+		.split("\n")
+		.filter((line) => FRAME.test(line));
+};
+
+/**
+ * A stack as JavaScript writes one, from the error Effect's `Cause.prettyErrors` renders for what was
+ * thrown (its frames cut where Effect's own begin, with the spans of `Effect.fn` added): a heading,
+ * the frames, then each cause's, indented. A message, a cause's included, is in it only when it's safe.
+ */
+const stackOf = (pretty: Error, thrown: unknown, depth = 0): string => {
+	const lines = [headingOf(thrown), ...framesOf(pretty)];
+	if (pretty.cause instanceof Error && depth < MAX_CAUSES) {
+		const cause = thrown instanceof Error ? thrown.cause : undefined;
+		const [heading, ...rest] = stackOf(pretty.cause, cause, depth + 1).split("\n");
+		lines.push(`  [cause]: ${heading}`, ...rest.map((line) => `  ${line}`));
+	}
+	return lines.join("\n");
+};
+
+/**
+ * A Cause's failure, as Effect's `OtlpLogger` reads one through `Cause.prettyErrors`: the first of its
+ * Fail and Die reasons, with the count when there are several, so that a Cause makes one line however
+ * many fibers failed. What was thrown decides its type and whether its message is kept, since what
+ * `prettyErrors` renders keeps neither the class nor the `SafeMessage` mark.
+ */
+const ofCause = (cause: Cause.Cause<unknown>): Exception => {
+	// One Error per Fail or Die reason, in order, or one InterruptError for a Cause of interrupts only.
+	const pretty = Cause.prettyErrors(cause);
+	const [first] = pretty;
+	if (first === undefined) return {};
+	const thrown = cause.reasons.flatMap((reason) =>
+		Cause.isFailReason(reason) ? [reason.error] : Cause.isDieReason(reason) ? [reason.defect] : [],
+	);
+	const original = thrown.length === 0 ? first : thrown[0];
+	const counted = pretty.length > 1 ? { "loopback.failures": pretty.length } : {};
+	if (!(original instanceof Error)) return { "exception.type": OTHER, ...counted };
+	const message = safeMessage(original);
+	return {
+		"exception.type": typeOf(original),
+		...(message === undefined ? {} : { "exception.message": message }),
+		"exception.stacktrace": stackOf(first, original),
+		...counted,
+	};
+};
+
+/**
+ * A failure's `exception.*` fields, from a `Cause`, an `Error`, or anything else thrown.
+ *
+ * - An error marked with `SafeMessage` keeps its message, type and stack.
+ * - Any other error keeps its type and stack, and never its message: its stack's heading is rebuilt
+ *   with the type alone, so the line that repeats the message is never kept, nor a cause's message.
+ * - Anything else is `_OTHER`, with no message and no stack.
+ *
+ * Whatever isn't a Cause is read as the defect of one, so everything thrown takes the same path. It
+ * never throws: an error whose properties throw as they're read is `_OTHER` too.
+ */
+export const exceptionOf = (failure: unknown): Exception => {
+	try {
+		return ofCause(Cause.isCause(failure) ? failure : Cause.die(failure));
+	} catch {
+		return { "exception.type": OTHER };
+	}
+};
+
+/** Whether a field's value is one a line holds: a string, a finite number or a boolean. */
+const isFieldValue = (value: unknown): value is FieldValue =>
+	typeof value === "string" ||
+	typeof value === "boolean" ||
+	(typeof value === "number" && Number.isFinite(value));
+
+/**
+ * The fields a line keeps: `error.type` when it's a string, and each loopback.* field whose value is
+ * a string, a finite number or a boolean. Anything else is dropped, never stringified, so a field can
+ * neither hold an object nor replace one of the line's own keys.
+ */
+const fieldsOf = (fields: Fields | undefined): Map<string, FieldValue> => {
+	const kept = new Map<string, FieldValue>();
+	if (fields === undefined) return kept;
+	try {
+		for (const [key, value] of Object.entries(fields)) {
+			if (key === "error.type") {
+				if (typeof value === "string") kept.set(key, value);
+			} else if (key.startsWith("loopback.") && isFieldValue(value)) {
+				kept.set(key, value);
+			}
+		}
+	} catch {
+		// Fields that throw as they're read, from a proxy or a getter, are dropped with the rest.
+	}
+	return kept;
+};
+
+/** `text`, cut to `max` characters when it's longer, ending in "…". */
+const capped = (text: string, max: number) =>
+	text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+
+const encoder = new TextEncoder();
+
+/** The bytes a key and its value add to a line's JSON, in UTF-8, with the colon and comma after. */
+const sizeOf = (key: string, value: FieldValue) =>
+	encoder.encode(JSON.stringify(key)).length + encoder.encode(JSON.stringify(value)).length + 2;
+
+/**
+ * Fits a line under `MAX_LINE` bytes. Each value is capped already, so only a stack of wide
+ * characters, or many fields, can run over: the stack's tail goes first, down to `STACK_FLOOR`
+ * characters, then the loopback.* fields from the last, then the rest of the stack.
+ */
+const fitted = (line: Map<string, FieldValue>): Map<string, FieldValue> => {
+	// Two bytes for the braces, and one too many for the last comma: an upper bound.
+	let size = 2;
+	for (const [key, value] of line) size += sizeOf(key, value);
+	const STACK = "exception.stacktrace";
+	let stack = line.get(STACK);
+	while (size >= MAX_LINE && typeof stack === "string" && stack.length > STACK_FLOOR) {
+		const shorter = capped(stack, Math.max(STACK_FLOOR, Math.floor(stack.length / 2)));
+		size += sizeOf(STACK, shorter) - sizeOf(STACK, stack);
+		line.set(STACK, shorter);
+		stack = shorter;
+	}
+	for (const [key, value] of [...line].toReversed()) {
+		if (size < MAX_LINE) break;
+		if (key.startsWith("loopback.")) {
+			line.delete(key);
+			size -= sizeOf(key, value);
+		}
+	}
+	if (size >= MAX_LINE) line.delete(STACK);
+	return line;
+};
+
+/**
+ * A line: its event's fixed message and name, the service writing it, its fields, and the
+ * `exception.*` fields of what failed, if anything did. Every string is capped, at `MAX_STACK`
+ * characters for the stack, and the line's JSON stays under 32 KB.
+ */
+export const lineOf = (
+	service: Service,
+	event: string,
+	message: string,
+	fields?: Fields,
+	failure?: unknown,
+): Line => {
+	const own = fieldsOf(fields);
+	const exception = failure === undefined ? {} : exceptionOf(failure);
+	const line = new Map<string, FieldValue>([
+		["message", message],
+		["event", event],
+	]);
+	const set = (key: string, value: FieldValue | undefined) => {
+		if (value !== undefined) line.set(key, value);
+	};
+	set("error.type", own.get("error.type"));
+	set("exception.type", exception["exception.type"]);
+	set("exception.message", exception["exception.message"]);
+	set("exception.stacktrace", exception["exception.stacktrace"]);
+	set("service.name", service.name);
+	set("service.version", service.version);
+	for (const [key, value] of own) if (key !== "error.type") set(key, value);
+	set("loopback.failures", exception["loopback.failures"]);
+	for (const [key, value] of line) {
+		if (typeof value === "string") {
+			line.set(key, capped(value, key === "exception.stacktrace" ? MAX_STACK : MAX_TEXT));
+		}
+	}
+	// It holds `message`, `event` and `service.name`, set first and never shed.
+	return Object.fromEntries(fitted(line)) as unknown as Line;
+};

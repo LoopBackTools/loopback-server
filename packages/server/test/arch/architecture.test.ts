@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
  * the contract and Effect, and nothing of any edge: no HTTP framework, MCP, gate, or code generated
  * from the contract. Inside it, the domain knows nothing else, and the space (the Durable Object and
  * its operations) knows only the domain. `src/rpc.ts` is what edges import, so it brings nothing with it.
+ * `src/log` is the line the core writes, so it knows only Effect.
  */
 const FOLDERS = ["src/core", "src/core/domain", "src/core/space"] as const;
 
@@ -139,5 +140,22 @@ describe("the core's dependencies", () => {
 		expect(await projectFiles().inFolder("src/core/**").should().haveNoCycles().check()).toEqual(
 			[],
 		);
+	});
+});
+
+describe("the log line's helper", () => {
+	// The core writes its lines through it, so what it imports is the core's too.
+	it("exists, with code in it", async () => {
+		expect((await filesIn("src/log")).length).toBeGreaterThan(0);
+	});
+
+	it("imports only Effect", async () => {
+		expect(
+			await offenders(
+				"src/log",
+				(specifier) =>
+					(isRelative(specifier) && specifier.startsWith("./")) || /^effect(\/|$)/.test(specifier),
+			),
+		).toEqual([]);
 	});
 });

@@ -14,10 +14,11 @@ export const serverLine = (root: string): PackOptions => ({
 		"@loopbacktools/client": "packages/client",
 	},
 	// The code generated from the contract is not committed, so a change to what a package ships could
-	// leave it behind without anything failing.
+	// leave it behind without anything failing. The release check and the log line's helper are
+	// subpaths a deployment imports by name, so they must ship too.
 	mustShip: {
 		"@loopbacktools/contract": ["dist/src/generated/", "openapi/"],
-		"@loopbacktools/server": ["dist/src/edge/generated/", "dist/src/release/"],
+		"@loopbacktools/server": ["dist/src/edge/generated/", "dist/src/release/", "dist/src/log/"],
 		"@loopbacktools/client": ["dist/src/"],
 	},
 	// The packages these replaced: protocol by the contract, core by the server, sdk by the client.
