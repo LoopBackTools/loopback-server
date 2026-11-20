@@ -14,7 +14,7 @@ import { renderAsk, renderSearch } from "../../src/core/replies.ts";
 import type { Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { insertOldAsk, personStub, workspaceStub } from "./stores.ts";
+import { personStub } from "./stores.ts";
 import { found } from "./answered.ts";
 
 /**
@@ -202,44 +202,6 @@ describe("the index", () => {
 		await evictDurableObject(stubOf(caller));
 		expect(await idsFound(caller, "rename")).toEqual([id]);
 		expect(await exec(caller, "SELECT name FROM owed_backfills")).toEqual([]);
-	});
-});
-
-describe("the workspace's store", () => {
-	/** Runs SQL against the workspace's store, which holds the asks from before people's own. */
-	const inWorkspace = (caller: Caller, query: string) =>
-		runInDurableObject(workspaceStub(caller.space), (_, state) =>
-			state.storage.sql.exec(query).toArray(),
-		);
-
-	// A reply is the one write to its index a route reaches: opening an ask and an agent's moves are
-	// person operations (`personOperations`), which the workspace's store doesn't serve.
-	it("writes no row of the index, which nothing searches, when a reply closes an ask it holds", async () => {
-		const caller = fresh();
-		const id = await insertOldAsk(caller.space, { question: "Rename the inbox to Loopback?" });
-		const replied = await core().Asks_reply(caller, { id, reply: { outcome: "dismissed" } });
-		expect(replied).toMatchObject({ status: 200, body: { id, status: "closed" } });
-		expect(await inWorkspace(caller, "SELECT count(*) AS n FROM ask_text_docsize")).toEqual([
-			{ n: 0 },
-		]);
-	});
-
-	it("runs no backfill of the index over the asks it held before, and leaves it owed", async () => {
-		const caller = fresh();
-		await insertOldAsk(caller.space, {
-			question: "Rename the inbox to Loopback?",
-			closedAt: new Date().toISOString(),
-		});
-		// As a workspace kept it before search: neither the migration nor any after it run yet.
-		await inWorkspace(caller, FROM_ASK_TEXT_ON);
-		await evictDurableObject(workspaceStub(caller.space));
-		await core().Snapshots_read(caller, {});
-		expect(await inWorkspace(caller, "SELECT count(*) AS n FROM ask_text_docsize")).toEqual([
-			{ n: 0 },
-		]);
-		expect(await inWorkspace(caller, "SELECT name FROM owed_backfills")).toEqual([
-			{ name: "ask_text" },
-		]);
 	});
 });
 
@@ -883,6 +845,7 @@ const AT = "2026-11-17T09:30:00.000Z";
 const common = {
 	version: 1,
 	waiting: false,
+	owner: "ada",
 	project: "loopback",
 	createdAt: "2026-11-16T08:00:00.000Z",
 	updatedAt: AT,

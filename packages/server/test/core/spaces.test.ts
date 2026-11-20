@@ -6,7 +6,7 @@ import type { Person } from "../../src/core/space/person.ts";
 import { personName, personRef, RESTART_REASON } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import { caller } from "./caller.ts";
-import { insertOldAsk, personClientFor, spaceClientFor } from "./stores.ts";
+import { personClientFor, spaceClientFor } from "./stores.ts";
 
 /** The core's own namespaces, as a core Worker binds them. */
 const bound = {
@@ -96,10 +96,10 @@ describe("the core's spaces", () => {
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const name = crypto.randomUUID();
-			yield* Effect.promise(() => insertOldAsk(name));
+			yield* spaceClientFor(name).createGroup("Kept?");
 			yield* spaces.erase(name, () => Effect.void);
 			expect(made()).toBe(3);
-			expect((yield* spaceClientFor(name).page("open", null, 50)).items).toEqual([]);
+			expect(yield* spaceClientFor(name).listGroups()).toEqual([]);
 		}).pipe(Effect.provide(layer));
 	});
 

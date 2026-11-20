@@ -23,7 +23,6 @@ import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import {
 	drain,
 	groupsHolding,
-	insertOldAsk,
 	personClientFor,
 	personStub,
 	renameAsk,
@@ -217,23 +216,6 @@ describe("an inbox's socket", () => {
 		for (const each of [adas, bos, onHers]) each.socket.close();
 	});
 
-	it("tells everyone in the workspace of a change to an old ask", async () => {
-		const space = crypto.randomUUID();
-		const ada = callerFor("ada", space);
-		const bo = callerFor("bo", space);
-		const old = await insertOldAsk(space, { question: "Keep the old cache?" });
-		const adas = await follow(ada, "workspace");
-		const bos = await follow(bo, "workspace");
-		await Promise.all([adas.until(1), bos.until(1)]);
-		const replied = await core().Asks_reply(bo, { id: old, reply: { outcome: "dismissed" } });
-		expect(replied.status).toBe(200);
-		for (const each of [adas, bos]) {
-			const [, heard] = await each.until(2);
-			expect(heard).toMatchObject({ type: "ask.updated", ask: { id: old, status: "closed" } });
-			each.socket.close();
-		}
-	});
-
 	it("closes a socket that refuses a frame while open, with 1009, and logs why", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
@@ -292,14 +274,17 @@ describe("an inbox's socket", () => {
 	it("starts each feed from its store's page", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
-		const old = await insertOldAsk(space, { question: "From before?" });
+		const bo = callerFor("bo", space);
+		const bos = await ask(bo);
+		await share(bo, bos, { workspace: true, groups: [], canDecide: false });
+		await relayedFrom(bo);
 		const hers = await ask(ada);
 		const own = await follow(ada, "own");
 		const workspace = await follow(ada, "workspace");
 		const [ownFirst] = await own.until(1);
 		const [workspaceFirst] = await workspace.until(1);
 		expect(idsIn(ownFirst)).toEqual([hers]);
-		expect(idsIn(workspaceFirst)).toEqual([old]);
+		expect(idsIn(workspaceFirst)).toEqual([bos]);
 		own.socket.close();
 		workspace.socket.close();
 	});

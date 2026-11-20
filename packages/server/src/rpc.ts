@@ -153,7 +153,11 @@ export interface FileAnswer {
  * operation's input and answering with one of the responses the contract declares for it.
  */
 export interface InboxOperations {
-	Session_whoami(caller: Caller, input: Record<string, never>): Promise<Answer<200, Whoami>>;
+	/** Who the caller is. Which credential made the call is the edge's to say: only it knows. */
+	Session_whoami(
+		caller: Caller,
+		input: Record<string, never>,
+	): Promise<Answer<200, Omit<Whoami, "credential">>>;
 	/**
 	 * A one-time pass onto one of the caller's two feeds, which `feed` names: `own`, their store's
 	 * asks, or `workspace`, the workspace's. An inbox follows both. Refused with 401 to someone whose
@@ -186,12 +190,12 @@ export interface InboxOperations {
 	): Promise<Answer<200, AskPage> | Refusal<401 | 422>>;
 	/**
 	 * `owner` is the person whose store holds the ask, as the ask names it: the caller's own reaches
-	 * their store, and none reaches the workspace's asks from before people had stores of their own.
-	 * Naming someone else whose store can no longer be reached is no ask, 404.
+	 * their store, and someone else's reaches theirs through the workspace's store. Naming someone
+	 * whose store can no longer be reached is no ask, 404.
 	 */
 	Asks_read(
 		caller: Caller,
-		input: { readonly id: string; readonly owner?: string },
+		input: { readonly id: string; readonly owner: string },
 	): Promise<Answer<200, Ask> | Refusal<401 | 404>>;
 	/**
 	 * `owner` names the ask's store, as for `Asks_read`. A reply the ask's audience doesn't let the
@@ -199,7 +203,7 @@ export interface InboxOperations {
 	 */
 	Asks_reply(
 		caller: Caller,
-		input: { readonly id: string; readonly owner?: string; readonly reply: Reply },
+		input: { readonly id: string; readonly owner: string; readonly reply: Reply },
 	): Promise<Answer<200, Ask> | Refusal<401 | 403 | 404 | 409 | 422>>;
 	/**
 	 * The caller's own snooze of an open ask, until `until`, which must be in the future. Each person
@@ -208,20 +212,20 @@ export interface InboxOperations {
 	 */
 	Asks_snooze(
 		caller: Caller,
-		input: { readonly id: string; readonly owner?: string; readonly until: string },
+		input: { readonly id: string; readonly owner: string; readonly until: string },
 	): Promise<Answer<200, Ask> | Refusal<401 | 404 | 409 | 422>>;
 	Asks_wake(
 		caller: Caller,
-		input: { readonly id: string; readonly owner?: string },
+		input: { readonly id: string; readonly owner: string },
 	): Promise<Answer<200, Ask> | Refusal<401 | 404>>;
 	/** The caller's own archive of a closed ask. */
 	Asks_archive(
 		caller: Caller,
-		input: { readonly id: string; readonly owner?: string },
+		input: { readonly id: string; readonly owner: string },
 	): Promise<Answer<200, Ask> | Refusal<401 | 404 | 409>>;
 	Asks_unarchive(
 		caller: Caller,
-		input: { readonly id: string; readonly owner?: string },
+		input: { readonly id: string; readonly owner: string },
 	): Promise<Answer<200, Ask> | Refusal<401 | 404>>;
 	/**
 	 * Sets who one of the caller's own asks is shared with beyond them, its audience's fields beside
@@ -239,7 +243,7 @@ export interface InboxOperations {
 	/** `owner` names the store of an ask that shows the image, as for `Asks_read`. */
 	Files_read(
 		caller: Caller,
-		input: { readonly uploadId: string; readonly owner?: string },
+		input: { readonly uploadId: string; readonly owner: string },
 	): Promise<FileAnswer | Refusal<401 | 404>>;
 	/** Every group in the caller's workspace, by name, with the people in it. Anyone may list them. */
 	Groups_list(caller: Caller, input: Record<string, never>): Promise<Answer<200, GroupList>>;

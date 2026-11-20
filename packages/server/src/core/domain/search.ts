@@ -1,4 +1,5 @@
-import { type Ask, type Block, type Entry, plainText } from "@loopbacktools/contract";
+import { type Block, type Entry, plainText } from "@loopbacktools/contract";
+import type { AskRecord } from "./ask.ts";
 
 /**
  * Search, as docs/agent-tools.md ("Recall") sets it out: one row per ask in a contentless FTS5 table,
@@ -49,7 +50,7 @@ const prose = (markdown: string | undefined): string[] =>
 	markdown === undefined ? [] : [plainText(markdown)];
 
 /** What an ask shows now, as words: its title, questions and choices, context, steps, body and content. */
-const shownWords = (ask: Ask): string[] => {
+const shownWords = (ask: AskRecord): string[] => {
 	switch (ask.kind) {
 		case "question":
 			return [
@@ -120,5 +121,5 @@ const turnWords = (entry: Entry): string[] => {
  * The words an ask is found by, one line for each part: what it shows now, and every turn of its
  * thread, each read as it shows, markup aside. A version a change replaced is not among them.
  */
-export const indexedText = (ask: Ask): string =>
-	[...shownWords(ask), ...ask.thread.flatMap(turnWords)].filter((words) => words !== "").join("\n");
+export const indexedText = (ask: AskRecord, thread: readonly Entry[]): string =>
+	[...shownWords(ask), ...thread.flatMap(turnWords)].filter((words) => words !== "").join("\n");

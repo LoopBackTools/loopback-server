@@ -41,7 +41,7 @@ export const personStub = (space: string, person: string) =>
 export const personStores = () =>
 	(env as unknown as { readonly PERSON_STORES: DurableObjectNamespace }).PERSON_STORES;
 
-/** The workspace's own store, holding the asks from before people had stores of their own. */
+/** The workspace's own store: its registry, its groups and the pointers to its people's asks. */
 export const workspaceStub = (space: string) => exports.Space.getByName(space);
 
 /** A person's store, called as the core Worker calls it: by default, as that person. */
@@ -64,51 +64,6 @@ export const listedIn = (client: AskClient) =>
 		Effect.all([client.page("open", null, PAGE_SIZE), client.page("recent", null, PAGE_SIZE)]),
 		([open, recent]) => ({ open: open.items, recent: recent.items }),
 	);
-
-/** What a question kept in the workspace's store says (`insertOldAsks`). */
-interface OldAsk {
-	readonly question?: string;
-	readonly createdAt?: string;
-	readonly closedAt?: string;
-}
-
-/**
- * Questions kept in the workspace's store, as ones asked before people had stores of their own:
- * written with SQL, with no audience and no one who raised them, all in one call into the store.
- * Each is closed when its `closedAt` is given. Answers their ids, in order.
- */
-export const insertOldAsks = (space: string, asks: readonly OldAsk[]): Promise<string[]> =>
-	runInDurableObject(workspaceStub(space), (_object, state) =>
-		asks.map((fields) => {
-			const id = crypto.randomUUID();
-			const createdAt = fields.createdAt ?? new Date().toISOString();
-			const closedAt = fields.closedAt ?? null;
-			const prompt = { questions: [{ question: fields.question ?? "From before?" }] };
-			state.storage.sql.exec(
-				`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, closed_at,
-					revision, state, sort_at)
-				 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				id,
-				crypto.randomUUID(),
-				closedAt === null ? "awaiting_human" : "closed",
-				JSON.stringify(prompt),
-				createdAt,
-				closedAt ?? createdAt,
-				closedAt,
-				REVISION,
-				closedAt === null ? 0 : 1,
-				Date.parse(closedAt ?? createdAt),
-			);
-			return id;
-		}),
-	);
-
-/** A question kept in the workspace's store, as `insertOldAsks` writes one. */
-export const insertOldAsk = async (space: string, fields: OldAsk = {}): Promise<string> => {
-	const [id] = await insertOldAsks(space, [fields]);
-	if (id === undefined) throw new Error("No ask was written.");
-	return id;
-};
 
 /**
  * Runs `effect`, made of a store's own operations, inside the store `stub` names, as `person` reads

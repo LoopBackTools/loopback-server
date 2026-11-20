@@ -5,7 +5,7 @@ import { Effect, Fiber, Stream } from "effect";
 import { describe, expect, it } from "vitest";
 import { type InboxState, make } from "../../../client/src/index.ts";
 import { rpcOf, unwrapTicket } from "../../src/edge/index.ts";
-import { insertOldAsk } from "../core/stores.ts";
+import { drain, personStub } from "../core/stores.ts";
 import {
 	api,
 	BASE,
@@ -13,7 +13,6 @@ import {
 	deploy,
 	type Edge,
 	fetchEdge,
-	json,
 	jwtDeployment,
 	ORIGIN,
 	ownerRef,
@@ -208,13 +207,29 @@ describe("an inbox, through the client", () => {
 			}
 		};
 
-	it("shows an ask from before people had stores in a person's inbox, at once and live", async () => {
+	it("shows an ask shared with a person in their inbox, at once and live", async () => {
 		const { edge, token } = await jwtDeployment();
 		const workspace = crypto.randomUUID();
 		const ada = await token({ workspace }, "ada");
-		const old = await insertOldAsk(workspace, {
-			createdAt: new Date(Date.now() - 60_000).toISOString(),
+		// Bo's agent's, in his store, shared with everyone: Ada's inbox has it from the workspace's feed.
+		const bo = { space: workspace, actor: { id: "bo" }, role: "member" } as const;
+		const his = await core().askQuestion(bo, {
+			questions: [{ question: "Keep the old cache?" }],
+			project: "feeds",
 		});
+		if (his.outcome !== "started") throw new Error(`The question was ${his.outcome}.`);
+		const shared = his.askId;
+		const relayed = () => drain(personStub(workspace, "bo"), "relay");
+		const set = await core().Asks_setAudience(bo, {
+			id: shared,
+			owner: "bo",
+			workspace: true,
+			groups: [],
+			canDecide: false,
+		});
+		expect(set.status).toBe(200);
+		await relayed();
+		await new Promise((resolve) => setTimeout(resolve, 5));
 		// Her agent's, in her store: the JWT gate names her by the token's subject.
 		const hers = await core().askQuestion(
 			{ space: workspace, actor: { id: "ada" }, role: "member" },
@@ -240,19 +255,20 @@ describe("an inbox, through the client", () => {
 		);
 		const latest = () => states.at(-1);
 		await expect.poll(() => latest()?.status, { timeout: 3_000 }).toBe("live");
-		// Hers, from her store's feed, and the old one, from the workspace's: newest first.
-		expect(latest()?.open.map((ask) => ask.id)).toEqual([hers.askId, old]);
+		// Hers, from her store's feed, and Bo's, from the workspace's: newest first.
+		expect(latest()?.open.map((ask) => ask.id)).toEqual([hers.askId, shared]);
 
-		const replied = await api(`/asks/${old}/reply`, {
-			...json({ outcome: "dismissed" }),
-			edge,
-			token: ada,
+		const replied = await core().Asks_reply(bo, {
+			id: shared,
+			owner: "bo",
+			reply: { outcome: "dismissed" },
 		});
 		expect(replied.status).toBe(200);
+		await relayed();
 		await expect
 			.poll(() => latest()?.recent.map((ask) => ask.id), { timeout: 3_000 })
-			.toEqual([old]);
-		expect(latest()?.open.map((ask) => ask.id)).not.toContain(old);
+			.toEqual([shared]);
+		expect(latest()?.open.map((ask) => ask.id)).not.toContain(shared);
 		await Effect.runPromise(Fiber.interrupt(following));
 	});
 });

@@ -106,7 +106,7 @@ export const relayDue: Effect.Effect<void, never, Host> = Effect.gen(function* (
 export const relayed = (ask: Ask, dropped: readonly string[]): RelayedAsk => ({
 	head: {
 		id: ask.id,
-		owner: ask.owner ?? "",
+		owner: ask.owner,
 		audience: ask.audience ?? UNSHARED,
 		createdAt: ask.createdAt,
 		closedAt: ask.closedAt ?? null,

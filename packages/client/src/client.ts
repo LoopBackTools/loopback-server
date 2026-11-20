@@ -101,9 +101,8 @@ export interface LoopbackApi {
 	readonly snapshot: Effect.Effect<Snapshot, ApiError>;
 	/**
 	 * One ask, named by its id and its owner, the person whose store holds it: pass the ask itself,
-	 * which is its own ref, or the owner and id a link to one names. An ask from before audiences has
-	 * no owner, and is named by its id alone. Every call on one ask takes it so, as ids are unique
-	 * only within their owner's store.
+	 * which is its own ref, or the owner and id a link to one names. Every call on one ask takes it
+	 * so, as ids are unique only within their owner's store.
 	 */
 	readonly ask: (ref: AskRef) => Effect.Effect<Ask, ApiError>;
 	/**
@@ -292,9 +291,8 @@ const without = (
 /** A frame as the contract says it is, or none for one that isn't a frame at all. */
 const decodeFrame = Schema.decodeUnknownOption(ServerEvent);
 
-/** `?owner=` for a call naming an ask's owner, or nothing for an ask from before owners. */
-const ownerQuery = ({ owner }: AskRef) =>
-	owner === undefined ? "" : `?${new URLSearchParams({ owner }).toString()}`;
+/** `?owner=`, naming the ask's owner, which every call on one ask does. */
+const ownerQuery = ({ owner }: AskRef) => `?${new URLSearchParams({ owner }).toString()}`;
 
 /** Where one ask is served, named by its owner and id, and what follows: `/asks/<id>…`. */
 const askPath = (ref: AskRef, after = "") =>

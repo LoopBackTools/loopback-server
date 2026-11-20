@@ -2,7 +2,6 @@ import {
 	type Actor,
 	type Ask,
 	askKey,
-	askPosition,
 	type Audience,
 	EVERYONE,
 	groupPrincipal,
@@ -26,11 +25,10 @@ import {
 	UploadNotFound,
 } from "../domain/errors.ts";
 import { type List, mergeNewest, type Paged } from "../domain/pages.ts";
-import { marksFor, Reader, StoreOwner } from "../domain/reader.ts";
-import { announce, findAsk, markedFor, now, view } from "./asks.ts";
+import { marksFor, Reader } from "../domain/reader.ts";
+import { announce, askOwner, findAsk, markedFor, now, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
-import { page } from "./operations.ts";
 import { relayChange, relayDue } from "./relay.ts";
 import { Host, type Mark, Owners, type RelayedAsk } from "./services.ts";
 import { type Pointer, SharedMarkStore, SharedStore } from "./shared-store.ts";
@@ -66,7 +64,7 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 ) {
 	yield* marksFor(by.id);
 	const store = yield* AskStore;
-	const { person } = yield* StoreOwner;
+	const person = yield* askOwner;
 	const at = yield* now;
 	const kept: Audience = {
 		workspace: audience.workspace,
@@ -84,8 +82,8 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 			const before = principalsOf({ owner: person, audience: found.audience });
 			const added = reaches.filter((principal) => !before.includes(principal));
 			const dropped = before.filter((principal) => !reached.has(principal));
-			// Who may decide changed, and no one came or went: the record still hears of it. An ask with
-			// no audience, from before audiences, lets no sharee decide.
+			// Who may decide changed, and no one came or went: the record still hears of it. An ask shared
+			// with no one lets no sharee decide.
 			const decidesOnly =
 				added.length === 0 &&
 				dropped.length === 0 &&
@@ -244,8 +242,8 @@ const registered = (owner: string) =>
 	});
 
 /** The ask as the person `reader` names reads it, with their marks on it from `shared_marks`. */
-const theirMarks = Effect.fnUntraced(function* (ask: Ask, owner: string, reader: string) {
-	const ref = { id: ask.id, owner: ask.owner ?? owner };
+const theirMarks = Effect.fnUntraced(function* (ask: Ask, reader: string) {
+	const ref = { id: ask.id, owner: ask.owner };
 	const marks = yield* (yield* SharedMarkStore).of(reader, [ref]);
 	return marked(ask, marks.get(askKey(ref)));
 });
@@ -261,7 +259,7 @@ export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string
 	if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
 	const reader = yield* Reader;
 	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
-	return yield* theirMarks(ask, owner, reader.id);
+	return yield* theirMarks(ask, reader.id);
 });
 
 /**
@@ -279,7 +277,7 @@ export const replyTheirs = Effect.fn("Space.replyTheirs")(function* (
 	if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
 	const reader = yield* Reader;
 	const ask = yield* (yield* Owners).of(owner, reader).reply(askId, answer, by);
-	return yield* theirMarks(ask, owner, reader.id);
+	return yield* theirMarks(ask, reader.id);
 });
 
 /**
@@ -326,7 +324,7 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 	yield* allowed;
 	const marks = yield* SharedMarkStore;
 	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
-	const ref = { id: ask.id, owner: ask.owner ?? owner };
+	const ref = { id: ask.id, owner: ask.owner };
 	const at = yield* now;
 	if (mark === "archive" && ask.status !== "closed") {
 		return yield* new AskOpen({ askId: ask.id });
@@ -355,23 +353,24 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 			return yield* marks.snooze(reader.id, ref, snoozed);
 		}),
 	);
-	const shown = yield* theirMarks(ask, owner, reader.id);
+	const shown = yield* theirMarks(ask, reader.id);
 	if (changed) yield* (yield* Host).tell(reader.id, { type: "ask.updated", ask: shown });
 	return shown;
 });
 
-/** One item of the workspace's page as it is merged: an old ask of its own, or a pointer. */
-type Listed =
-	| { readonly position: Position; readonly key: string; readonly ask: Ask }
-	| { readonly position: Position; readonly key: string; readonly pointer: Pointer };
+/** One item of the workspace's page as it is merged: a pointer to a shared ask. */
+interface Listed {
+	readonly position: Position;
+	readonly key: string;
+	readonly pointer: Pointer;
+}
 
 /**
- * The workspace's page of a list for its reader: its own old asks, from before people had stores
- * of their own, and the asks shared with the reader, merged newest first. The old asks are the
- * store's page (`page`), leaving out those the reader archived. The shared asks are one scan of the
- * pointers for each principal the reader holds beyond themselves, the workspace and each of their
- * groups, each a page within RB-I1's bound, leaving out the reader's own asks, which their own feed
- * has, and, on the closed list, those they archived. The merge keeps each ask once (`askKey`). Then
+ * The workspace's page of a list for its reader: the asks shared with the reader, newest first. They
+ * are one scan of the pointers for each principal the reader holds beyond themselves, the workspace
+ * and each of their groups, each a page within RB-I1's bound, leaving out the reader's own asks,
+ * which their own feed has, and, on the closed list, those they archived, merged so each ask is kept
+ * once (`askKey`). Then
  * each owner's asks it names are read from that owner's store, all owners at once, as the reader:
  * one a stale pointer names, which the owner no longer shows them or which has moved on from this
  * list, is left out, and the page keeps the merge's cursor, so it may come back short (RV-14). An
@@ -389,29 +388,18 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 ) {
 	const me = yield* Reader;
 	const person = yield* marksFor(reader);
-	const old = yield* page(list, before, limit, reader);
 	const pointers = yield* SharedStore;
 	const scans = yield* Effect.forEach([EVERYONE, ...me.groups.map(groupPrincipal)], (principal) =>
 		pointers.scan(principal, list, before, limit, me.id),
 	);
-	const sources: Paged<Listed>[] = [
-		{
-			...old,
-			items: old.items.map((ask) => ({
-				position: askPosition(ask, list),
-				key: askKey(ask),
-				ask,
-			})),
-		},
-		...scans.map((scanned) => ({
-			...scanned,
-			items: scanned.items.map((pointer) => ({
-				position: { at: pointer.at, id: pointer.askId },
-				key: askKey({ id: pointer.askId, owner: pointer.owner }),
-				pointer,
-			})),
+	const sources: Paged<Listed>[] = scans.map((scanned) => ({
+		...scanned,
+		items: scanned.items.map((pointer) => ({
+			position: { at: pointer.at, id: pointer.askId },
+			key: askKey({ id: pointer.askId, owner: pointer.owner }),
+			pointer,
 		})),
-	];
+	}));
 	const merged = mergeNewest(
 		sources,
 		(item) => item.position,
@@ -420,7 +408,6 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 	);
 	const byOwner = new Map<string, string[]>();
 	for (const item of merged.items) {
-		if (!("pointer" in item)) continue;
 		const ids = byOwner.get(item.pointer.owner);
 		if (ids === undefined) byOwner.set(item.pointer.owner, [item.pointer.askId]);
 		else ids.push(item.pointer.askId);
@@ -466,12 +453,9 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 			? new Map<string, Marks>()
 			: yield* (yield* SharedMarkStore).of(
 					person,
-					merged.items.flatMap((item) =>
-						"pointer" in item ? [{ id: item.pointer.askId, owner: item.pointer.owner }] : [],
-					),
+					merged.items.map((item) => ({ id: item.pointer.askId, owner: item.pointer.owner })),
 				);
 	const items = merged.items.flatMap((item) => {
-		if ("ask" in item) return [item.ask];
 		const ask = found.get(item.key);
 		if (ask === undefined || (ask.status === "closed") !== (list === "recent")) return [];
 		return [marked(ask, marks.get(item.key))];

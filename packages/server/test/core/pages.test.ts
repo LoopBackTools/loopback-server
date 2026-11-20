@@ -5,13 +5,13 @@ import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { mergeNewest } from "../../src/core/domain/pages.ts";
-import { spaceClient } from "../../src/core/space/rpc.ts";
+import { personClient, personName, spaceClient } from "../../src/core/space/rpc.ts";
 import { BACKFILL_INBOX_ORDER } from "../../src/core/space/migrations.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { populate, rowsDuring } from "./meter.ts";
 import { personClientFor, personStub, pointTo, workspaceStub } from "./stores.ts";
-import type { MeteredSpace } from "./worker.ts";
+import type { MeteredPerson, MeteredSpace } from "./worker.ts";
 import { ok } from "./answered.ts";
 
 const OWNER = { id: "owner" };
@@ -34,20 +34,19 @@ const freshSpace = () => {
 };
 
 /**
- * A workspace's own store, its SQL metered: the store a list pages the asks from before people had
- * stores of their own from, each a row as `populate` writes it.
+ * The owner's store, its SQL metered: the store a list pages their asks from, each a row as
+ * `populate` writes it. Called once first, so it knows whose it is.
  */
-const freshMetered = () => {
+const freshMetered = async () => {
 	const space = crypto.randomUUID();
-	const stub = exports.MeteredSpace.getByName(space);
-	return {
-		stub,
-		space: spaceClient(() => stub, {
-			revision: REVISION,
-			reader: { id: OWNER.id, groups: [] },
-			store: { space },
-		}),
-	};
+	const stub = exports.MeteredPerson.getByName(personName(space, OWNER.id));
+	const client = personClient(() => stub, {
+		revision: REVISION,
+		reader: { id: OWNER.id, groups: [] },
+		store: { space, person: OWNER.id },
+	});
+	await Effect.runPromise(client.page("open", null, 1));
+	return { stub, space: client };
 };
 
 describe("merging pages", () => {
@@ -202,7 +201,7 @@ describe("the inbox's order", () => {
 describe("the inbox's first page", () => {
 	it("starts an inbox from fifty open and fifty closed asks, and says where each carries on", async () => {
 		const callerIn = callerFor("pages", crypto.randomUUID());
-		const stub = exports.Space.get(exports.Space.idFromName(callerIn.space));
+		const stub = personStub(callerIn.space, callerIn.actor.id);
 		// Sixty of each, then read as an inbox does.
 		await runInDurableObject(stub, (_, state) => {
 			state.storage.transactionSync(() => {
@@ -258,7 +257,7 @@ describe("the inbox's first page", () => {
 
 describe("what a page reads", () => {
 	it("reads one row past the page whatever the store holds", async () => {
-		const { stub, space } = freshMetered();
+		const { stub, space } = await freshMetered();
 		await populate(stub, { open: 0, closed: 1_000 });
 		const { lines } = await rowsDuring(stub, () =>
 			Effect.runPromise(space.page("recent", null, 50)),
@@ -269,7 +268,7 @@ describe("what a page reads", () => {
 	});
 
 	it("reads the same of a store ten times the size", async () => {
-		const { stub, space } = freshMetered();
+		const { stub, space } = await freshMetered();
 		await populate(stub, { open: 1_000, closed: 5_000 });
 		const open = await rowsDuring(stub, () => Effect.runPromise(space.page("open", null, 50)));
 		const more = await rowsDuring(stub, () =>
@@ -283,7 +282,7 @@ describe("what a page reads", () => {
 	});
 
 	it("reads one row past the page for a reader, whatever the store holds", async () => {
-		const { stub, space } = freshMetered();
+		const { stub, space } = await freshMetered();
 		await populate(stub, { open: 1_000, closed: 5_000 });
 		for (const list of ["open", "recent"] as const) {
 			const { lines } = await rowsDuring(stub, () =>
@@ -298,9 +297,9 @@ describe("what a page reads", () => {
 	});
 
 	it("reads at most four pages' rows for a reader who archived a thousand asks newer than the page, and stops short there", async () => {
-		const { stub, space } = freshMetered();
+		const { stub, space } = await freshMetered();
 		await populate(stub, { open: 0, closed: 1_100 });
-		await runInDurableObject(stub, (object: MeteredSpace) => {
+		await runInDurableObject(stub, (object: MeteredPerson) => {
 			object.meter.exec(
 				`INSERT INTO marks (person, ask_id, archived_at)
 				 SELECT ?, id, ? FROM asks WHERE state = 1 ORDER BY sort_at DESC LIMIT 1000`,

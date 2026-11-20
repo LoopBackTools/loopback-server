@@ -12,13 +12,7 @@ import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import type { PersonClient } from "../../src/core/space/rpc.ts";
 import { personOperations } from "../../src/core/space/tables.ts";
-import {
-	insertOldAsk,
-	personClientFor,
-	personStub,
-	spaceClientFor,
-	workspaceStub,
-} from "./stores.ts";
+import { personClientFor, personStub } from "./stores.ts";
 
 /**
  * Every read of an ask names who reads it, and a store shows it only to someone who may see it:
@@ -90,27 +84,6 @@ const fresh = () => {
 					.toArray(),
 			})),
 	};
-};
-
-/**
- * An upload stored in the workspace's own store, written with SQL as one kept before people had
- * stores of their own: no ask there records showing it, as nothing was backfilled.
- */
-const oldUpload = async (space: string, type: UploadType): Promise<string> => {
-	const id = crypto.randomUUID();
-	const at = new Date().toISOString();
-	await runInDurableObject(workspaceStub(space), (_object, state) => {
-		state.storage.sql.exec(
-			`INSERT INTO uploads (id, token_hash, content_type, max_bytes, status, size, created_at, expires_at)
-			VALUES (?, ?, ?, 10485760, 'stored', 3, ?, ?)`,
-			id,
-			crypto.randomUUID(),
-			type,
-			at,
-			at,
-		);
-	});
-	return id;
 };
 
 const run = Effect.runPromise;
@@ -323,17 +296,6 @@ describe("replying to an ask", () => {
 			failureOf(await exitOf(store.as(CY).reply(askId, askBack("And cost?"), { id: CY.id }))),
 		).toBe("succeeded");
 	});
-
-	it("lets anyone reply to an ask from before audiences", async () => {
-		const space = crypto.randomUUID();
-		const old = await insertOldAsk(space);
-		expect(await run(spaceClientFor(space, BO).reply(old, dismissed, { id: BO.id }))).toMatchObject(
-			{
-				id: old,
-				status: "closed",
-			},
-		);
-	});
 });
 
 describe("an upload", () => {
@@ -394,18 +356,6 @@ describe("an upload", () => {
 		expect(await fileFor(store, BO, image)).toBe("UploadNotFound");
 		await store.share(first, workspace());
 		expect(await fileFor(store, BO, image)).toBe("succeeded");
-	});
-
-	it("serves the workspace's old uploads to anyone in it", async () => {
-		const space = crypto.randomUUID();
-		const uploads = [await oldUpload(space, "image/png"), await oldUpload(space, "video/mp4")];
-		for (const reader of [BO, CY]) {
-			for (const uploadId of uploads) {
-				expect(failureOf(await exitOf(spaceClientFor(space, reader).findUpload(uploadId)))).toBe(
-					"succeeded",
-				);
-			}
-		}
 	});
 
 	it("serves an upload no ask shows yet to its store's owner alone", async () => {

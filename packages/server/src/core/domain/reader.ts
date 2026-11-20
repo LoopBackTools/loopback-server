@@ -10,10 +10,7 @@ import type { AskRecord } from "./ask.ts";
 /** Who is reading: the call's reader, by their id and the groups they are in. */
 export class Reader extends Context.Service<Reader, Me>()("loopback/Reader") {}
 
-/**
- * The person whose store this is, every ask's owner there; null for the workspace's store, whose
- * asks, from before people had stores of their own, have none.
- */
+/** The person whose store this is, every ask's owner there; null for the workspace's store. */
 export class StoreOwner extends Context.Service<StoreOwner, { readonly person: string | null }>()(
 	"loopback/StoreOwner",
 ) {}
@@ -28,8 +25,19 @@ export const permissionsFor = (
 	Effect.gen(function* () {
 		const reader = yield* Reader;
 		const { person } = yield* StoreOwner;
-		return permissionsOf({ owner: person ?? undefined, audience: record.audience }, reader);
+		// The workspace's store holds no asks: one there would be no one's, shown to no one.
+		if (person === null) return NOTHING;
+		return permissionsOf({ owner: person, audience: record.audience }, reader);
 	});
+
+/** What no one may do. */
+const NOTHING: Permissions = {
+	see: false,
+	askBack: false,
+	decide: false,
+	dismiss: false,
+	share: false,
+};
 
 /** Whether the reader may see an ask the store holds: the one check every read of an ask makes. */
 export const visible = (

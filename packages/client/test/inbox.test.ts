@@ -23,6 +23,7 @@ const ask = (
 	status,
 	version: 1,
 	waiting: false,
+	owner: "ada",
 	thread: [],
 	createdAt,
 	updatedAt: createdAt,

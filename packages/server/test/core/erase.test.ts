@@ -13,14 +13,7 @@ import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { Spaces, type StoreNamespaces } from "../../src/core/spaces.ts";
 import { core } from "./binding.ts";
 import { caller, callerFor } from "./caller.ts";
-import {
-	drain,
-	insertOldAsk,
-	personClientFor,
-	personStub,
-	spaceClientFor,
-	workspaceStub,
-} from "./stores.ts";
+import { drain, personClientFor, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
 import { issuedUpload, ok } from "./answered.ts";
 
 /** Stores a file where an upload to the workspace's store would have put it. */
@@ -37,15 +30,16 @@ const refOf = (space: string, person: string) =>
 /** A host removing a tenant, through the binding, as an edge reaches the core. */
 const erase = (space: string) => core().erase(space);
 
-/** The questions a workspace's store holds, open and closed. */
-const questionsIn = async (space: string) => {
-	const client = spaceClientFor(space);
-	const [open, recent] = await Effect.runPromise(
-		Effect.all([client.page("open", null, 50), client.page("recent", null, 50)]),
-	);
-	return [...open.items, ...recent.items].map(
-		(item) => item.kind === "question" && item.prompt.questions[0]?.question,
-	);
+/** The names of the groups a workspace's store holds. */
+const groupsIn = async (space: string) => {
+	const listed = await core().Groups_list(callerFor("owner", space), {});
+	return listed.body.groups.map((group) => group.name);
+};
+
+/** A group made in the workspace's store, by one of its owners. */
+const group = async (space: string, name: string) => {
+	const made = await core().Groups_create(callerFor("owner", space), { name });
+	if (made.status !== 201) throw new Error(JSON.stringify(made));
 };
 
 const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
@@ -58,9 +52,9 @@ const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
 	});
 
 describe("erasing a space", () => {
-	it("deletes its asks and files, closes its inboxes, and leaves every other space alone", async () => {
-		await insertOldAsk("doomed", { question: "Keep this?" });
-		await insertOldAsk("kept", { question: "Still here?" });
+	it("deletes what it holds and its files, closes its inboxes, and leaves every other space alone", async () => {
+		await group("doomed", "Keep this?");
+		await group("kept", "Still here?");
 		const doomedFiles = [await store("doomed", "one"), await store("doomed", "two")];
 		const keptFile = await store("kept", "one");
 
@@ -79,10 +73,10 @@ describe("erasing a space", () => {
 		await erase("doomed");
 
 		expect(await closed).toBe("The space was erased.");
-		expect(await questionsIn("doomed")).toEqual([]);
+		expect(await groupsIn("doomed")).toEqual([]);
 		for (const key of doomedFiles) expect(await env.FILES.head(key)).toBeNull();
 
-		expect(await questionsIn("kept")).toEqual(["Still here?"]);
+		expect(await groupsIn("kept")).toEqual(["Still here?"]);
 		expect(await env.FILES.head(keptFile)).not.toBeNull();
 	});
 

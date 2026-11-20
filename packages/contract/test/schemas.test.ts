@@ -84,6 +84,7 @@ const question = {
 	version: 1,
 	waiting: true,
 	project: "loopback",
+	owner: "ada",
 	prompt: { questions: [{ question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }] }] },
 	thread: [],
 	createdAt: "2026-10-30T09:00:00.000Z",
@@ -212,6 +213,7 @@ describe("a message from a newer revision", () => {
 			status: "awaiting_human",
 			waiting: true,
 			project: "loopback",
+			owner: "ada",
 			createdAt: "2026-10-30T09:00:00.000Z",
 			updatedAt: "2026-10-30T09:01:00.000Z",
 		});
@@ -223,6 +225,7 @@ describe("a message from a newer revision", () => {
 				kind: "poll",
 				id: "ask_9",
 				status: "closed",
+				owner: "ada",
 				createdAt: "2026-10-30T09:00:00.000Z",
 				updatedAt: "2026-10-30T09:00:00.000Z",
 			}),
@@ -232,6 +235,7 @@ describe("a message from a newer revision", () => {
 			id: "ask_9",
 			status: "closed",
 			waiting: false,
+			owner: "ada",
 			createdAt: "2026-10-30T09:00:00.000Z",
 			updatedAt: "2026-10-30T09:00:00.000Z",
 		});

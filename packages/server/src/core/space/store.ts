@@ -16,7 +16,7 @@ import { Context, Data, Effect, Layer, Option, Result, type Schema } from "effec
 import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { SafeMessage } from "../../log/index.ts";
-import { type AskRecord, type EntryRecord, type Marks, toAsk } from "../domain/ask.ts";
+import { type AskRecord, type EntryRecord, type Marks } from "../domain/ask.ts";
 import type { Hook } from "../domain/hooks.ts";
 import { newId } from "../domain/ids.ts";
 import { type List, type Paged, SCAN_PAGES } from "../domain/pages.ts";
@@ -524,7 +524,10 @@ export class AskStore extends Context.Service<
 			const writeIndex = (record: AskRecord, entries: readonly EntryRecord[]) =>
 				sql`
 					INSERT OR REPLACE INTO ask_text (rowid, text)
-					SELECT rowid, ${indexedText(toAsk(record, entries, false, undefined))} FROM asks WHERE id = ${record.id}
+					SELECT rowid, ${indexedText(
+						record,
+						entries.map((row) => row.entry),
+					)} FROM asks WHERE id = ${record.id}
 				`.pipe(Effect.asVoid, Effect.orDie);
 
 			/** Where a search narrows its asks to a project, when it names one. */
@@ -967,8 +970,6 @@ export class MarkStore extends Context.Service<
 		/** Archives the ask for the person at `at`, unless they already have: then the first time stays. */
 		readonly archive: (person: string, askId: string, at: string) => Effect.Effect<boolean>;
 		readonly unarchive: (person: string, askId: string) => Effect.Effect<boolean>;
-		/** Forgets every mark the person made: they are being removed from the workspace. */
-		readonly forget: (person: string) => Effect.Effect<void>;
 	}
 >()("loopback/MarkStore") {
 	static readonly layer = Layer.effect(
@@ -1038,8 +1039,6 @@ export class MarkStore extends Context.Service<
 						WHERE person = ${person} AND ask_id = ${askId} AND archived_at IS NOT NULL
 						RETURNING 1
 					`).pipe(Effect.tap(() => tidy(person, askId))),
-				forget: (person) =>
-					sql`DELETE FROM marks WHERE person = ${person}`.pipe(Effect.asVoid, Effect.orDie),
 			});
 		}),
 	);

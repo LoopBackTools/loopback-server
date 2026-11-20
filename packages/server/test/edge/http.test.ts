@@ -39,7 +39,7 @@ import {
 	OPERATIONS,
 	type Operation,
 } from "../../src/rpc.ts";
-import { drain, insertOldAsk, personStores, personStub, workspaceStub } from "../core/stores.ts";
+import { drain, personStores, personStub, workspaceStub } from "../core/stores.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
@@ -111,8 +111,11 @@ describe("the API", () => {
 		expect(extra.status).toBe(400);
 	});
 
-	it("answers 404 for an ask that does not exist, and for a route", async () => {
-		expect((await api("/asks/nope")).status).toBe(404);
+	it("answers 404 for an ask that does not exist, and for a route, and 400 for one naming no owner", async () => {
+		expect((await api("/asks/nope?owner=owner")).status).toBe(404);
+		const ownerless = await api("/asks/nope");
+		expect(ownerless.status).toBe(400);
+		expect(await ownerless.json()).toMatchObject({ code: "request.invalid" });
 		expect((await reply("nope", { outcome: "dismissed" })).status).toBe(404);
 		const route = await api("/nowhere");
 		expect(route.status).toBe(404);
@@ -282,14 +285,13 @@ describe("the API", () => {
 		await drain(personStub("default", "ada"), "relay");
 	});
 
-	it("lists a caller its own asks, the old ones and those shared with it", async () => {
+	it("lists a caller its own asks and those shared with it", async () => {
 		const ada = { ...OWNER, actor: { id: "ada", name: "ada" } };
 		const asked = await core().askQuestion(ada, {
 			questions: [{ question: "Seen by everyone?" }],
 			project: "edge-test",
 		});
 		if (asked.outcome !== "started") throw new Error(asked.outcome);
-		const old = await insertOldAsk("default", { question: "From before?" });
 		const share = async (workspace: boolean) => {
 			const set = await core().Asks_setAudience(ada, {
 				id: asked.askId,
@@ -314,7 +316,7 @@ describe("the API", () => {
 			expect(
 				asks.map((ask) => ask.id),
 				list,
-			).toEqual(expect.arrayContaining([mine, old, asked.askId]));
+			).toEqual(expect.arrayContaining([mine, asked.askId]));
 		}
 		// Unshared again, so no other test in this workspace lists it.
 		await share(false);
@@ -1564,48 +1566,68 @@ describe("a JWT-gated deployment", () => {
 		const workspace = `marks-${crypto.randomUUID()}`;
 		const ada = await token({ workspace }, "ada");
 		const ben = await token({ workspace }, "ben");
-		// An ask both read: one from before people had stores of their own, which everyone sees.
-		const asked = { askId: await insertOldAsk(workspace, { question: "Snooze me?" }) };
+		// An ask both read: Ada's, shared with everyone, which Ben reads through the workspace's store.
+		const adaCaller = { ...OWNER, space: workspace, actor: { id: "ada", name: "ada" } };
+		const opened = await core().askQuestion(adaCaller, {
+			questions: [{ question: "Snooze me?" }],
+			project: "edge-test",
+		});
+		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		const relayed = () => drain(personStub(workspace, "ada"), "relay");
+		const set = await core().Asks_setAudience(adaCaller, {
+			id: opened.askId,
+			owner: "ada",
+			workspace: true,
+			groups: [],
+			canDecide: false,
+		});
+		expect(set.status).toBe(200);
+		await relayed();
+		const asked = { askId: opened.askId };
 		const path = `/asks/${asked.askId}`;
+		const owned = "?owner=ada";
 		const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
-		const snoozed = await api(`${path}/snooze`, { edge, token: ada, ...json({ until }) });
+		const snoozed = await api(`${path}/snooze${owned}`, { edge, token: ada, ...json({ until }) });
 		expect(snoozed.status).toBe(200);
 		expect(await snoozed.json()).toMatchObject({ id: asked.askId, snoozedUntil: until });
-		expect(await (await api(path, { edge, token: ada })).json()).toMatchObject({
+		expect(await (await api(`${path}${owned}`, { edge, token: ada })).json()).toMatchObject({
 			snoozedUntil: until,
 		});
-		expect(await (await api(path, { edge, token: ben })).json()).not.toHaveProperty("snoozedUntil");
-		const past = await api(`${path}/snooze`, {
+		expect(await (await api(`${path}${owned}`, { edge, token: ben })).json()).not.toHaveProperty(
+			"snoozedUntil",
+		);
+		const past = await api(`${path}/snooze${owned}`, {
 			edge,
 			token: ada,
 			...json({ until: new Date(Date.now() - 60 * 1000).toISOString() }),
 		});
 		expect(past.status).toBe(422);
 		expect(await past.json()).toMatchObject({ code: "snooze.invalid" });
-		const malformed = await api(`${path}/snooze`, {
+		const malformed = await api(`${path}/snooze${owned}`, {
 			edge,
 			token: ada,
 			...json({ until: "tomorrow" }),
 		});
 		expect(malformed.status).toBe(400);
-		const woken = await api(`${path}/snooze`, { edge, token: ada, method: "DELETE" });
+		const woken = await api(`${path}/snooze${owned}`, { edge, token: ada, method: "DELETE" });
 		expect(woken.status).toBe(200);
 		expect(await woken.json()).not.toHaveProperty("snoozedUntil");
 
-		const early = await api(`${path}/archive`, { edge, token: ada, method: "POST" });
+		const early = await api(`${path}/archive${owned}`, { edge, token: ada, method: "POST" });
 		expect(early.status).toBe(409);
 		expect(await early.json()).toEqual({
 			code: "ask.open",
 			message: "Only a closed ask can be archived.",
 		});
-		const dismissed = await api(`${path}/reply`, {
+		const dismissed = await api(`${path}/reply${owned}`, {
 			edge,
 			token: ada,
 			...json({ outcome: "dismissed" }),
 		});
 		expect(dismissed.status).toBe(200);
-		const archived = await api(`${path}/archive`, { edge, token: ada, method: "POST" });
+		await relayed();
+		const archived = await api(`${path}/archive${owned}`, { edge, token: ada, method: "POST" });
 		expect(archived.status).toBe(200);
 		expect(await archived.json()).toMatchObject({
 			status: "closed",
@@ -1617,7 +1639,7 @@ describe("a JWT-gated deployment", () => {
 			);
 		expect(await recentOf(ada)).not.toContain(asked.askId);
 		expect(await recentOf(ben)).toContain(asked.askId);
-		const unarchived = await api(`${path}/archive`, { edge, token: ada, method: "DELETE" });
+		const unarchived = await api(`${path}/archive${owned}`, { edge, token: ada, method: "DELETE" });
 		expect(unarchived.status).toBe(200);
 		expect(await unarchived.json()).not.toHaveProperty("archivedAt");
 		expect(await recentOf(ada)).toContain(asked.askId);

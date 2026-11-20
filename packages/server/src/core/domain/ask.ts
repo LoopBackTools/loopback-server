@@ -62,10 +62,7 @@ interface AskHead {
 	readonly client: string | null;
 	/** Whose agent asked, when the deployment's gate knows. */
 	readonly raisedBy: Actor | null;
-	/**
-	 * Who its asker shares it with beyond themselves; none on an ask from before audiences, which
-	 * only the workspace's store holds.
-	 */
+	/** Who its asker shares it with beyond themselves; none, it is shared with no one. */
 	readonly audience: Audience | null;
 	readonly createdAt: string;
 	readonly updatedAt: string;
@@ -465,15 +462,12 @@ export const blocksProblem = (blocks: readonly Block[]): string | undefined => {
 	return undefined;
 };
 
-/**
- * The ask in its wire shape. `owner` is the person whose store holds it, which it names; an ask in
- * the workspace's store, from before people had stores of their own, names no one.
- */
+/** The ask in its wire shape. `owner` is the person whose store holds it, which it names. */
 export const toAsk = (
 	record: AskRecord,
 	thread: readonly EntryRecord[],
 	waiting: boolean,
-	owner: string | undefined,
+	owner: string,
 ): Ask => {
 	const common = {
 		id: record.id,
@@ -487,7 +481,7 @@ export const toAsk = (
 		...(record.project === null ? {} : { project: record.project }),
 		...(record.client === null ? {} : { client: record.client }),
 		...(record.raisedBy === null ? {} : { raisedBy: record.raisedBy }),
-		...(owner === undefined ? {} : { owner }),
+		owner,
 		...(record.audience === null ? {} : { audience: record.audience }),
 		...(record.closedAt === null ? {} : { closedAt: record.closedAt }),
 	};

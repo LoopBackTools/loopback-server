@@ -26,9 +26,8 @@ const audienceArbitrary = Schema.Struct({
 	canDecide: Schema.Boolean,
 });
 
-/** Asks as they are stored: shared or not, and some from before audiences, which have neither. */
+/** Asks as they are stored: shared, or with no audience, which is shared with no one. */
 const shareableArbitrary = Schema.Union([
-	Schema.Struct({}),
 	Schema.Struct({ owner: Schema.Literals(people), audience: audienceArbitrary }),
 	Schema.Struct({ owner: Schema.Literals(people) }),
 ]);
@@ -80,15 +79,6 @@ describe("who may do what with an ask", () => {
 		expect(permissionsOf({ owner: "ada" }, ada).dismiss).toBe(true);
 		expect(principalsOf({ owner: "ada" })).toEqual(["u:ada"]);
 	});
-
-	it("lets everyone do anything but share an ask from before audiences", () =>
-		expect(permissionsOf({}, bo)).toEqual({
-			see: true,
-			askBack: true,
-			decide: true,
-			dismiss: true,
-			share: false,
-		}));
 
 	it("names the permission each reply needs", () =>
 		expect(
@@ -145,21 +135,18 @@ describe("who may do what with an ask", () => {
 		{ ask: shareableArbitrary, me: meArbitrary },
 		({ ask, me }) => {
 			const got = permissionsOf(ask, me);
-			const owner = "owner" in ask ? ask.owner : undefined;
-			const isOwner = owner === me.id;
-			const ownerless = owner === undefined;
+			const isOwner = ask.owner === me.id;
 			const audience = "audience" in ask ? ask.audience : undefined;
 			const sharee =
 				!isOwner &&
-				!ownerless &&
 				audience !== undefined &&
 				(audience.workspace || audience.groups.some((group) => me.groups.includes(group)));
 			return (
 				got.see === principalsOf(ask).some((p) => readerPrincipals(me).includes(p)) &&
-				got.see === (isOwner || ownerless || sharee) &&
+				got.see === (isOwner || sharee) &&
 				got.askBack === got.see &&
-				got.decide === (isOwner || ownerless || (sharee && audience?.canDecide === true)) &&
-				got.dismiss === (isOwner || ownerless) &&
+				got.decide === (isOwner || (sharee && audience?.canDecide === true)) &&
+				got.dismiss === isOwner &&
 				got.share === isOwner
 			);
 		},
@@ -188,17 +175,10 @@ describe("a list's cursor", () => {
 });
 
 describe("an ask named outside its store", () => {
-	it("names an ask by its owner and id, and one from before audiences by its id", () => {
-		const keys = [
-			askKey({ id: "a", owner: "x" }),
-			askKey({ id: "a", owner: "y" }),
-			askKey({ id: "a" }),
-			askKey({ id: "a", owner: undefined }),
-		];
-		expect(new Set(keys).size).toBe(3);
-		expect(keys[2]).toBe(keys[3]);
+	it("names an ask by its owner and id", () => {
+		expect(askKey({ id: "a", owner: "x" })).not.toBe(askKey({ id: "a", owner: "y" }));
 		// Pairs a key joined by `/` or `,`, or quoted without escaping, would run together: each names
-		// one ask, as an owner named "null" does apart from no owner.
+		// one ask.
 		const runTogether = [
 			[
 				{ id: "c", owner: "a/b" },
@@ -212,7 +192,6 @@ describe("an ask named outside its store", () => {
 				{ id: "c", owner: 'a","b' },
 				{ id: 'b","c', owner: "a" },
 			],
-			[{ id: "a", owner: "null" }, { id: "a" }],
 		] as const;
 		for (const [one, other] of runTogether) {
 			expect(askKey(one), JSON.stringify([one, other])).not.toBe(askKey(other));

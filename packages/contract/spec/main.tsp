@@ -826,16 +826,10 @@ model AskCommon {
 	/** Whose agent asked: the person its credential belongs to, when the deployment knows. */
 	raisedBy?: Actor;
 
-	/**
-	 * The person whose store holds the ask; absent on an ask from before audiences, which the
-	 * workspace's store holds.
-	 */
-	owner?: string;
+	/** The person whose store holds the ask: the person whose agent raised it. */
+	owner: string;
 
-	/**
-	 * Who the asker shares it with beyond themselves; absent on an ask from before audiences, which
-	 * everyone in the workspace sees.
-	 */
+	/** Who the asker shares it with beyond themselves; absent, it is shared with no one. */
 	audience?: Audience;
 
 	/** Every turn after the ask was opened, oldest first. */
@@ -854,8 +848,7 @@ model AskCommon {
 	/**
 	 * When the person reading the ask archived it: it is left out of their inbox's closed asks, the
 	 * snapshot's and every page after, and can still be read. A search finds it among the person's
-	 * own asks; one from before people had asks of their own is found by no search. Each person's
-	 * own, so it shows only to them.
+	 * own asks. Each person's own, so it shows only to them.
 	 */
 	archivedAt?: utcDateTime;
 }
@@ -1109,7 +1102,7 @@ model EventTicket {
 
 /**
  * Which of an inbox's two feeds an event ticket opens: `own`, the asks the caller's agents raise,
- * or `workspace`, the asks from before people had stores of their own. An inbox follows both, and
+ * or `workspace`, the asks the workspace's people share with them. An inbox follows both, and
  * merges them.
  */
 enum Feed {
@@ -1127,10 +1120,9 @@ model Whoami {
 
 	/**
 	 * The kind of credential that made the call: `person`, the person's own, or `agent`, one of their
-	 * agents'. An inbox's sign-in refuses an agent's. Absent from an older server's answer, which
-	 * does not say.
+	 * agents'. An inbox's sign-in refuses an agent's.
 	 */
-	credential?: "person" | "agent";
+	credential: "person" | "agent";
 }
 
 /** A stored upload. */
@@ -1163,8 +1155,8 @@ model AskRemovedEvent {
 	type: "ask.removed";
 	askId: string;
 
-	/** The person whose store holds it; absent for an ask from before audiences. */
-	owner?: string;
+	/** The person whose store holds it. */
+	owner: string;
 }
 
 /** A frame on the event socket. */
@@ -1465,12 +1457,11 @@ interface Asks {
 	): AskPage | Unprocessable | Unauthorized;
 
 	/**
-	 * One ask. Name its `owner`, the person whose store holds it, as the ask says; leave it out for
-	 * an ask from before audiences, which has none.
+	 * One ask. Name its `owner`, the person whose store holds it, as the ask says.
 	 */
 	@get read(
 		@path id: string,
-		@query owner?: string,
+		@query owner: string,
 	): Ask | NotFound | Unauthorized;
 
 	/**
@@ -1495,7 +1486,7 @@ interface Asks {
 	@post
 	reply(
 		@path id: string,
-		@query owner?: string,
+		@query owner: string,
 		@body reply: Reply,
 	): ReplyAnswer;
 
@@ -1509,7 +1500,7 @@ interface Asks {
 	@post
 	snooze(
 		@path id: string,
-		@query owner?: string,
+		@query owner: string,
 		@body snooze: Snooze,
 	): Ask | NotFound | Conflict | Unprocessable | Unauthorized | Forbidden;
 
@@ -1520,7 +1511,7 @@ interface Asks {
 	 */
 	@route("/{id}/snooze")
 	@delete
-	wake(@path id: string, @query owner?: string): Ask | NotFound | Unauthorized | Forbidden;
+	wake(@path id: string, @query owner: string): Ask | NotFound | Unauthorized | Forbidden;
 
 	/**
 	 * Archive a closed ask, for the caller alone: it is left out of their inbox's closed asks, and
@@ -1532,7 +1523,7 @@ interface Asks {
 	@post
 	archive(
 		@path id: string,
-		@query owner?: string,
+		@query owner: string,
 	): Ask | NotFound | Conflict | Unauthorized | Forbidden;
 
 	/**
@@ -1542,7 +1533,7 @@ interface Asks {
 	 */
 	@route("/{id}/archive")
 	@delete
-	unarchive(@path id: string, @query owner?: string): Ask | NotFound | Unauthorized | Forbidden;
+	unarchive(@path id: string, @query owner: string): Ask | NotFound | Unauthorized | Forbidden;
 
 	/**
 	 * Share one of the caller's own asks: who it is shared with beyond them, the whole workspace or
@@ -1572,10 +1563,9 @@ interface Asks {
 @useAuth(BearerAuth)
 interface Files {
 	/**
-	 * An uploaded image or video. Name the `owner` of an ask that shows it, as `Asks.read` does;
-	 * leave it out for an image an ask from before audiences shows.
+	 * An uploaded image or video. Name the `owner` of an ask that shows it, as `Asks.read` does.
 	 */
-	@get read(@path uploadId: string, @query owner?: string): {
+	@get read(@path uploadId: string, @query owner: string): {
 		@header contentType: UploadType;
 		@body body: bytes;
 	} | NotFound | Unauthorized;

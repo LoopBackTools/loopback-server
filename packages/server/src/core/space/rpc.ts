@@ -439,7 +439,7 @@ export const personClientByRef = (stub: () => StoreStub, envelope: CallEnvelope)
 export const spaceClient = storeClient(
 	spaceOperations,
 	new Set<keyof typeof spaceOperations>([
-		...SAFE_TWICE,
+		"page",
 		"register",
 		"people",
 		"beginErase",

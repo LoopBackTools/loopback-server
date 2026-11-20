@@ -13,6 +13,7 @@ const ask: Ask = {
 	status: "awaiting_human",
 	version: 1,
 	waiting: true,
+	owner: "ada",
 	thread: [],
 	createdAt: "2026-01-01T00:00:00.000Z",
 	updatedAt: "2026-01-01T00:00:00.000Z",
@@ -30,7 +31,7 @@ describe("the client", () => {
 			answers: [{ question: "1", selected: ["Tabs"] }],
 		});
 		expect(closed.status).toBe("closed");
-		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/reply");
+		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/reply?owner=ada");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
 		expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({
 			outcome: "answered",
@@ -50,7 +51,7 @@ describe("the client", () => {
 			fetch,
 		});
 		const error = await client
-			.reply({ id: "ask-1" }, { outcome: "dismissed" })
+			.reply({ id: "ask-1", owner: "ada" }, { outcome: "dismissed" })
 			.catch((reason: unknown) => reason);
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 409, code: "ask.closed", message: "Already answered." });
@@ -153,8 +154,6 @@ describe("an ask's owner", () => {
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 		await client.reply({ id: "a", owner: "bo" }, { outcome: "approved", version: 1 });
-		// An ask from before owners, which names none, is addressed by its id alone.
-		await client.ask({ id: "a" });
 		await client.file("u", { id: "a", owner: "ada" });
 		// An ask is its own ref.
 		await client.ask(hers);
@@ -164,7 +163,6 @@ describe("an ask's owner", () => {
 		await client.unarchive(hers);
 		expect(calls.map((call) => `${call.init?.method ?? "GET"} ${call.url}`)).toEqual([
 			"POST https://lb.test/api/v1/asks/a/reply?owner=bo",
-			"GET https://lb.test/api/v1/asks/a",
 			"GET https://lb.test/api/v1/files/u?owner=ada",
 			"GET https://lb.test/api/v1/asks/a?owner=ada",
 			"POST https://lb.test/api/v1/asks/a/snooze?owner=ada",
@@ -207,14 +205,14 @@ describe("a person's own marks on an ask", () => {
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 		expect(await client.snooze(ask, until)).toMatchObject({ id: "ask-1", snoozedUntil: until });
-		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze");
+		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze?owner=ada");
 		expect(calls[0]?.init?.method).toBe("POST");
 		expect(new Headers(calls[0]?.init?.headers).get("Content-Type")).toBe("application/json");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
 		expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({ until });
 
 		expect(await client.wake(ask)).not.toHaveProperty("snoozedUntil");
-		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze");
+		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze?owner=ada");
 		expect(calls[1]?.init?.method).toBe("DELETE");
 	});
 
@@ -225,10 +223,10 @@ describe("a person's own marks on an ask", () => {
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 		expect(await client.archive(closed)).toMatchObject({ id: "ask-1", archivedAt });
-		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/archive");
+		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/archive?owner=ada");
 		expect(calls[0]?.init?.method).toBe("POST");
 		expect(await client.unarchive(closed)).not.toHaveProperty("archivedAt");
-		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks/ask-1/archive");
+		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks/ask-1/archive?owner=ada");
 		expect(calls[1]?.init?.method).toBe("DELETE");
 	});
 
@@ -241,7 +239,9 @@ describe("a person's own marks on an ask", () => {
 				),
 		});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		const error = await client.archive({ id: "ask-1" }).catch((reason: unknown) => reason);
+		const error = await client
+			.archive({ id: "ask-1", owner: "ada" })
+			.catch((reason: unknown) => reason);
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 409, code: "ask.open" });
 	});
@@ -393,7 +393,7 @@ describe("a body that isn't the contract", () => {
 });
 
 describe("an update to Loopback under the client", () => {
-	const whoami = { space: "default", actor: { id: "owner" } };
+	const whoami = { space: "default", actor: { id: "owner" }, credential: "person" };
 	const BUILD = "2026-11-01T10:00:00.000Z";
 	const LATER = "2026-11-01T11:00:00.000Z";
 	const EARLIER = "2026-11-01T09:00:00.000Z";

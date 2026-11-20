@@ -6,7 +6,7 @@ import { open, reply } from "../../src/core/space/operations.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { inStore, insertOldAsk, personStub } from "./stores.ts";
+import { drain, inStore, personStub } from "./stores.ts";
 import { ok } from "./answered.ts";
 
 /**
@@ -15,9 +15,8 @@ import { ok } from "./answered.ts";
  * Every read of an ask carries the reader's own `snoozedUntil` and `archivedAt`: the snapshot, a
  * read, history, and each frame an inbox's socket hears. See docs/agent-tools.md, "The inbox API".
  *
- * An ask both people read is one from before people had stores of their own, which the workspace's
- * store holds and everyone in it sees: each person's marks on it are their own. An ask Ada's agent
- * raises is in her store, and named by her as its owner.
+ * An ask both people read is Cy's, shared with the whole workspace: each person's marks on it are
+ * their own. An ask Ada's agent raises is in her store, and named by her as its owner.
  */
 
 /** Two people in one space, each reading it through their own inbox. */
@@ -28,12 +27,36 @@ const sharing = () => {
 	return { space, ada, ben };
 };
 
-/** An ask in the workspace's store, which everyone in it reads: open, or closed when `closed`. */
-const shared = (space: string, closed = false) =>
-	insertOldAsk(space, {
-		question: "Which colour should the button be?",
-		...(closed ? { closedAt: new Date().toISOString() } : {}),
+/** Whose ask both people read: Cy's. */
+const SHARER = "cy";
+
+/**
+ * An ask Cy's agent raises, shared with everyone in the workspace, so both people read it on their
+ * workspace's feed: open, or closed by Cy when `closed`. Relayed to the workspace's store before it
+ * is answered.
+ */
+const shared = async (space: string, closed = false) => {
+	const cy = callerFor(SHARER, space);
+	const askId = await ask(cy);
+	const set = await core().Asks_setAudience(cy, {
+		id: askId,
+		owner: SHARER,
+		workspace: true,
+		groups: [],
+		canDecide: false,
 	});
+	if (set.status !== 200) throw new Error(JSON.stringify(set));
+	if (closed) {
+		const dismissed = await core().Asks_reply(cy, {
+			id: askId,
+			owner: SHARER,
+			reply: { outcome: "dismissed" },
+		});
+		if (dismissed.status !== 200) throw new Error(JSON.stringify(dismissed));
+	}
+	await drain(personStub(space, SHARER), "relay");
+	return askId;
+};
 
 const colour: QuestionInput = {
 	questions: [
@@ -96,12 +119,9 @@ const snapshotOf = async (caller: Caller): Promise<Snapshot> => {
 	return read.body;
 };
 
-/** An ask as the caller reads it: one of theirs when `owner` names them, else the workspace's. */
-const readAs = async (caller: Caller, askId: string, owner?: string): Promise<Ask> => {
-	const read = await core().Asks_read(caller, {
-		id: askId,
-		...(owner === undefined ? {} : { owner }),
-	});
+/** An ask as the caller reads it, named by its owner: Cy's shared ask, unless `owner` says. */
+const readAs = async (caller: Caller, askId: string, owner = SHARER): Promise<Ask> => {
+	const read = await core().Asks_read(caller, { id: askId, owner });
 	if (read.status !== 200) throw new Error(JSON.stringify(read));
 	return read.body;
 };
@@ -173,7 +193,7 @@ describe("a person's snooze", () => {
 		const { space, ada, ben } = sharing();
 		const askId = await shared(space);
 		const until = inAnHour();
-		const snoozed = await core().Asks_snooze(ada, { id: askId, until });
+		const snoozed = await core().Asks_snooze(ada, { id: askId, owner: SHARER, until });
 		expect(snoozed).toMatchObject({ status: 200, body: { id: askId, snoozedUntil: until } });
 
 		expect(find((await snapshotOf(ada)).open, askId).snoozedUntil).toBe(until);
@@ -256,7 +276,7 @@ describe("a person's archive", () => {
 	it("takes the ask out of the archiver's closed asks alone, snapshot and history, and leaves it in their reads", async () => {
 		const { space, ada, ben } = sharing();
 		const askId = await shared(space, true);
-		const archived = await core().Asks_archive(ada, { id: askId });
+		const archived = await core().Asks_archive(ada, { id: askId, owner: SHARER });
 		expect(archived).toMatchObject({ status: 200, body: { id: askId, status: "closed" } });
 		const archivedAt = archived.status === 200 ? archived.body.archivedAt : undefined;
 		expect(archivedAt).toEqual(expect.any(String));
@@ -326,10 +346,12 @@ describe("marks on an ask the space doesn't hold", () => {
 	it("are each refused with 404", async () => {
 		const { ada } = sharing();
 		const refused = { status: 404, body: { code: "not_found", message: "No ask nope." } };
-		expect(await core().Asks_snooze(ada, { id: "nope", until: inAnHour() })).toEqual(refused);
-		expect(await core().Asks_wake(ada, { id: "nope" })).toEqual(refused);
-		expect(await core().Asks_archive(ada, { id: "nope" })).toEqual(refused);
-		expect(await core().Asks_unarchive(ada, { id: "nope" })).toEqual(refused);
+		expect(await core().Asks_snooze(ada, { id: "nope", owner: "ada", until: inAnHour() })).toEqual(
+			refused,
+		);
+		expect(await core().Asks_wake(ada, { id: "nope", owner: "ada" })).toEqual(refused);
+		expect(await core().Asks_archive(ada, { id: "nope", owner: "ada" })).toEqual(refused);
+		expect(await core().Asks_unarchive(ada, { id: "nope", owner: "ada" })).toEqual(refused);
 	});
 });
 
@@ -338,7 +360,7 @@ describe("an inbox's socket", () => {
 		const { space, ada, ben } = sharing();
 		const askId = await shared(space);
 		const until = inAnHour();
-		await core().Asks_snooze(ada, { id: askId, until });
+		await core().Asks_snooze(ada, { id: askId, owner: SHARER, until });
 		const [adas, bens] = [await inbox(ada), await inbox(ben)];
 		const [first] = await adas.until(1);
 		const [theirs] = await bens.until(1);
@@ -356,10 +378,14 @@ describe("an inbox's socket", () => {
 		await adas.until(1);
 		await bens.until(1);
 		const until = inAnHour();
-		await core().Asks_snooze(ada, { id: askId, until });
+		await core().Asks_snooze(ada, { id: askId, owner: SHARER, until });
 		expect(askIn((await adas.until(2))[1])).toMatchObject({ id: askId, snoozedUntil: until });
 		// Ben's next frame is the reply's change, which every inbox hears: never Ada's snooze.
-		await core().Asks_reply(ben, { id: askId, reply: { outcome: "follow_up", question: "Why?" } });
+		await core().Asks_reply(ben, {
+			id: askId,
+			owner: SHARER,
+			reply: { outcome: "follow_up", question: "Why?" },
+		});
 		const [, benHeard] = await bens.until(2);
 		expect(askIn(benHeard)).not.toHaveProperty("snoozedUntil");
 		expect(askIn(benHeard).thread).toHaveLength(1);
@@ -371,11 +397,15 @@ describe("an inbox's socket", () => {
 		const { space, ada, ben } = sharing();
 		const askId = await shared(space);
 		const until = inAnHour();
-		await core().Asks_snooze(ada, { id: askId, until });
+		await core().Asks_snooze(ada, { id: askId, owner: SHARER, until });
 		const [adas, bens] = [await inbox(ada), await inbox(ben)];
 		await adas.until(1);
 		await bens.until(1);
-		await core().Asks_reply(ben, { id: askId, reply: { outcome: "follow_up", question: "Why?" } });
+		await core().Asks_reply(ben, {
+			id: askId,
+			owner: SHARER,
+			reply: { outcome: "follow_up", question: "Why?" },
+		});
 		const [, adaHeard] = await adas.until(2);
 		const [, benHeard] = await bens.until(2);
 		expect(askIn(adaHeard)).toMatchObject({ id: askId, snoozedUntil: until });
@@ -411,10 +441,10 @@ describe("an inbox's socket", () => {
 		const askId = await shared(space);
 		const minutes = (count: number) => new Date(Date.now() + count * 60 * 1000).toISOString();
 		const marks = { 李: minutes(60), " ada": minutes(61), ada: minutes(62) };
-		await core().Asks_snooze(li, { id: askId, until: marks["李"] });
-		await core().Asks_snooze(spaced, { id: askId, until: marks[" ada"] });
+		await core().Asks_snooze(li, { id: askId, owner: SHARER, until: marks["李"] });
+		await core().Asks_snooze(spaced, { id: askId, owner: SHARER, until: marks[" ada"] });
 		// Ada's own snooze, which " ada", trimmed, would read as theirs.
-		await core().Asks_snooze(ada, { id: askId, until: marks.ada });
+		await core().Asks_snooze(ada, { id: askId, owner: SHARER, until: marks.ada });
 		for (const [caller, until] of [
 			[li, marks["李"]],
 			[spaced, marks[" ada"]],
@@ -430,7 +460,7 @@ describe("an inbox's socket", () => {
 	it("reads as the person its ticket was issued to, whatever the upgrade's headers say", async () => {
 		const { space, ada, ben } = sharing();
 		const askId = await shared(space);
-		await core().Asks_snooze(ben, { id: askId, until: inAnHour() });
+		await core().Asks_snooze(ben, { id: askId, owner: SHARER, until: inAnHour() });
 		const posing = await inbox(ada, { "Loopback-Reader": "ben" });
 		const [first] = await posing.until(1);
 		if (first?.type !== "snapshot") throw new Error("No snapshot.");

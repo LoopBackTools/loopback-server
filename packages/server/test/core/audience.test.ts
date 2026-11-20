@@ -807,7 +807,7 @@ describe("an ask's audience", () => {
 		expect(
 			body.open
 				.filter((ask) => ask.id === id)
-				.map((ask) => ask.owner ?? "")
+				.map((ask) => ask.owner)
 				.toSorted(),
 		).toEqual(["ada", "bo"]);
 		const question = (ask: Ask) =>

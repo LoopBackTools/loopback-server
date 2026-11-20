@@ -59,6 +59,7 @@ import { marksFor, permissionsFor, Reader, StoreOwner } from "../domain/reader.t
 import type { AlarmJob } from "./alarm.ts";
 import {
 	announce,
+	askOwner,
 	checkBlocks,
 	checkUploads,
 	findAsk,
@@ -168,6 +169,7 @@ const views = Effect.fnUntraced(function* (records: readonly AskRecord[], reader
 	const person = yield* marksFor(reader);
 	const store = yield* AskStore;
 	const host = yield* Host;
+	const owner = yield* askOwner;
 	const at = yield* now;
 	const ids = records.map((record) => record.id);
 	const threads = yield* store.threads(ids);
@@ -178,7 +180,7 @@ const views = Effect.fnUntraced(function* (records: readonly AskRecord[], reader
 		const waiting = host.waiters(record.id) > 0 || followed(host, record, at);
 		return thread === undefined
 			? []
-			: [marked(toAsk(record, thread, waiting, host.owner()), marks.get(record.id))];
+			: [marked(toAsk(record, thread, waiting, owner), marks.get(record.id))];
 	});
 });
 
@@ -714,7 +716,7 @@ export const findMany = Effect.fn("Space.findMany")(function* (ids: readonly str
  * What an inbox's socket starts from: the newest open asks and the most recently closed, from the
  * store's kind's page (`pageOf`), of those the call's reader may see, with their own marks and
  * leaving out the closed asks they archived, and where each list carries on. A person's store's
- * page is its own asks; the workspace's merges its old asks with those shared with the reader.
+ * page is its own asks; the workspace's is those shared with the reader.
  */
 export const snapshot = <R>(
 	pageOf: (

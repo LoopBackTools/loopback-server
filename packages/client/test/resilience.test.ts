@@ -110,7 +110,7 @@ describe("the client, when things go wrong", () => {
 			const attempts: readonly Effect.Effect<unknown, ApiError>[] = [
 				noToken.whoami,
 				garbled.whoami,
-				noToken.reply({ id: "a" }, { outcome: "dismissed" }),
+				noToken.reply({ id: "a", owner: "ada" }, { outcome: "dismissed" }),
 			];
 			for (const attempt of attempts) {
 				const exit = yield* Effect.exit(attempt);

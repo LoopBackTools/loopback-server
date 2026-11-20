@@ -195,7 +195,7 @@ const followUp = (question: string): Reply => ({ outcome: "follow_up", question 
 
 /**
  * A workspace where ada, who is to leave, has asked privately and shared, holds a file, is in a
- * group with bo, marked bo's shared ask and an old ask of the workspace's, replied to bo's, and has
+ * group with bo, marked bo's shared ask, replied to bo's, and has
  * a change to her shared ask still pending in her relay and her outbox; bo has marked her shared
  * ask; and both have inboxes open.
  */
@@ -220,25 +220,6 @@ const built = async () => {
 			.status,
 	).toBe(200);
 
-	// The workspace's own old ask, from before people had stores, which ada marks.
-	const old = crypto.randomUUID();
-	await runInDurableObject(workspaceStub(space), (_object, state) => {
-		const at = new Date().toISOString();
-		state.storage.sql.exec(
-			`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, revision, state,
-				sort_at)
-			VALUES (?, 'question', ?, 'awaiting_human', ?, ?, ?, ?, 0, ?)`,
-			old,
-			crypto.randomUUID(),
-			JSON.stringify({ questions: [{ question: "From before?" }] }),
-			at,
-			at,
-			REVISION,
-			Date.parse(at),
-		);
-	});
-	expect((await core().Asks_snooze(ada, { id: old, until: inAnHour() })).status).toBe(200);
-
 	// Ada's asks: one private, one shared with everyone and the group, and a file in a review.
 	const secret = await asked(ada, "Ada's alone?");
 	const sharedAsk = await asked(ada, "Ada's, for everyone?");
@@ -261,7 +242,7 @@ const built = async () => {
 	// The outbox's first row is the last change handed over; after it, the change still waiting.
 	expect((await rowsOf(personStub(space, "ada"), "outbox")).slice(1)).toHaveLength(1);
 
-	return { space, ada, bo, g1, bos, old, secret, sharedAsk, file, boHears, adaWorkspace, adaOwn };
+	return { space, ada, bo, g1, bos, secret, sharedAsk, file, boHears, adaWorkspace, adaOwn };
 };
 
 describe("removing a person from a workspace", () => {
@@ -279,7 +260,6 @@ describe("removing a person from a workspace", () => {
 		]);
 		expect(await rowsOf(workspace, "shared_marks")).toEqual([]);
 		expect(await rowsOf(workspace, "group_members")).toEqual([{ user_id: "bo", group_id: g1 }]);
-		expect(await rowsOf(workspace, "marks")).toEqual([]);
 		expect(await rowsOf(workspace, "people")).toEqual([{ person: "bo" }]);
 		expect(await rowsOf(workspace, "removals")).toEqual([]);
 		const groups = await core().Groups_list(bo, {});
@@ -417,32 +397,22 @@ describe("removing a person from a workspace", () => {
 		const space = crypto.randomUUID();
 		const bo = callerIn(space, "bo");
 		// Bo has opened Loopback, so the registry holds him; dee, put in his group, never has.
-		await asked(bo, "Bo's: known to the registry?");
+		const bos = await asked(bo, "Bo's: known to the registry?");
 		const group = await core().Groups_create(bo, { name: "Backend" });
 		if (group.status !== 201) throw new Error("No group.");
 		const g1 = group.body.id;
 		await core().Groups_setMembers(bo, { id: g1, members: ["bo", "dee"] });
-		// And she snoozes one of the workspace's own old asks, which reaches no store of hers.
+		// And she snoozes his ask, shared with the group, which reaches no store of hers.
+		await share(bo, bos, { workspace: false, groups: [g1], canDecide: false });
+		await drain(personStub(space, "bo"));
 		const workspace = workspaceStub(space);
-		const old = crypto.randomUUID();
-		await runInDurableObject(workspace, (_object, state) => {
-			const at = new Date().toISOString();
-			state.storage.sql.exec(
-				`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, revision, state,
-					sort_at)
-				VALUES (?, 'question', ?, 'awaiting_human', ?, ?, ?, ?, 0, ?)`,
-				old,
-				crypto.randomUUID(),
-				JSON.stringify({ questions: [{ question: "From before?" }] }),
-				at,
-				at,
-				REVISION,
-				Date.parse(at),
-			);
-		});
 		const dee = callerIn(space, "dee");
-		expect((await core().Asks_snooze(dee, { id: old, until: inAnHour() })).status).toBe(200);
-		expect(await rowsOf(workspace, "marks")).toEqual([expect.objectContaining({ person: "dee" })]);
+		expect(
+			(await core().Asks_snooze(dee, { id: bos, owner: "bo", until: inAnHour() })).status,
+		).toBe(200);
+		expect(await rowsOf(workspace, "shared_marks")).toEqual([
+			expect.objectContaining({ person: "dee" }),
+		]);
 		expect(await rowsOf(workspace, "people")).toEqual([{ person: "bo" }]);
 		const namespace = (env as unknown as { readonly PERSON_STORES: DurableObjectNamespace })
 			.PERSON_STORES;
@@ -454,7 +424,7 @@ describe("removing a person from a workspace", () => {
 		const groups = await core().Groups_list(bo, {});
 		expect(groups.body).toEqual({ groups: [expect.objectContaining({ id: g1, members: ["bo"] })] });
 		expect(await rowsOf(workspace, "group_members")).toEqual([{ user_id: "bo", group_id: g1 }]);
-		expect(await rowsOf(workspace, "marks")).toEqual([]);
+		expect(await rowsOf(workspace, "shared_marks")).toEqual([]);
 		expect(await rowsOf(workspace, "removals")).toEqual([]);
 		expect(await rowsOf(workspace, "people")).toEqual([{ person: "bo" }]);
 		expect(await stores()).toBe(before);
@@ -613,10 +583,10 @@ describe("erasing a workspace", () => {
 		const { space, boHears, adaWorkspace, adaOwn } = await built();
 		const before = (await handedOver(space, "ada")).length;
 		// What sharing and the port added is there to be erased: groups and their members, pointers,
-		// marks, the relay's and the outbox's pending rows, and the asks an upload is shown by.
+		// sharees' marks, the relay's and the outbox's pending rows, and the asks an upload is shown by.
 		const workspace = workspaceStub(space);
 		const ada = personStub(space, "ada");
-		for (const table of ["groups", "group_members", "shared", "shared_marks", "marks", "people"]) {
+		for (const table of ["groups", "group_members", "shared", "shared_marks", "people"]) {
 			expect(await rowsOf(workspace, table), table).not.toEqual([]);
 		}
 		for (const table of ["relay", "ask_uploads", "asks"]) {

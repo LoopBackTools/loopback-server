@@ -27,7 +27,7 @@ export interface UnknownAsk<Status extends string = string> {
 	readonly client?: string;
 	readonly raisedBy?: UnknownActor;
 	/** Whose store holds it, so an ask of a kind this reader doesn't know still routes. */
-	readonly owner?: string;
+	readonly owner: string;
 	readonly createdAt: string;
 	readonly updatedAt: string;
 	readonly closedAt?: string;
@@ -42,7 +42,7 @@ const Actor = Schema.Struct({ id: Schema.String, name: Schema.optionalKey(Schema
 /**
  * What an unknown ask is read for: what every ask has had in every revision, which a list of asks
  * shows and sorts by, and the reader's own marks on it, which say whether a list shows it at all.
- * Only the identity, status and times are required, so an ask from a newer revision that has dropped
+ * Only the identity, the owner, status and times are required, so an ask from a newer revision that has dropped
  * anything else still reads as one.
  */
 const AskFields = Schema.Struct({
@@ -53,7 +53,7 @@ const AskFields = Schema.Struct({
 	project: Schema.optionalKey(Schema.String),
 	client: Schema.optionalKey(Schema.String),
 	raisedBy: Schema.optionalKey(Actor),
-	owner: Schema.optionalKey(Schema.String),
+	owner: Schema.String,
 	createdAt: Schema.String,
 	updatedAt: Schema.String,
 	closedAt: Schema.optionalKey(Schema.String),
@@ -75,7 +75,7 @@ export const unknownAsk = <Status extends string>(statuses: Schema.Codec<Status>
 				project: Schema.optionalKey(Schema.String),
 				client: Schema.optionalKey(Schema.String),
 				raisedBy: Schema.optionalKey(Actor),
-				owner: Schema.optionalKey(Schema.String),
+				owner: Schema.String,
 				createdAt: Schema.String,
 				updatedAt: Schema.String,
 				closedAt: Schema.optionalKey(Schema.String),

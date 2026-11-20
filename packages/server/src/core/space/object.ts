@@ -244,10 +244,7 @@ interface Accepting {
 	overflowed: boolean;
 }
 
-/**
- * No one in particular: the workspace's store's own reader, as its alarm reads it, who sees its old
- * asks as everyone does.
- */
+/** No one in particular: the workspace's store's own reader, as its alarm reads it. */
 const NO_ONE: Me = { id: "", groups: [] };
 
 /**
@@ -293,8 +290,8 @@ export interface StoreKind<R> {
 	readonly searched: boolean;
 	/**
 	 * A page of one of its lists for the call's reader: what its `page` operation serves, and what an
-	 * inbox socket's first frame is made from. A person's store's own asks; the workspace's old asks
-	 * merged with those shared with the reader.
+	 * inbox socket's first frame is made from. A person's store's own asks; the workspace's, those
+	 * shared with the reader.
 	 */
 	readonly page: (
 		list: List,
@@ -433,7 +430,7 @@ export abstract class Store<R = never> extends DurableObject {
 	/**
 	 * Runs `effect` as the store's own person, who sees every ask it holds: what the store does of
 	 * itself, as its alarm's jobs, and its agents' waits, which the core opens for the person whose
-	 * store it is. The workspace's store reads as no one in particular, who sees its old asks.
+	 * store it is. The workspace's store, which holds no asks, reads as no one in particular.
 	 */
 	#asItsOwn<A, E>(effect: Effect.Effect<A, E, Runs<R>>): Effect.Effect<A, E, StoreServices | R> {
 		const person = this.#kind.owner();
@@ -1117,10 +1114,9 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 	);
 
 /**
- * A workspace's own store, named by the workspace: the asks from before people had stores of their
- * own, which everyone in it sees, the registry of its people's stores, its groups, and the pointers
- * to the asks its people share, by which it lists them for each reader and reaches them in their
- * stores. Its ref is its object id.
+ * A workspace's own store, named by the workspace: the registry of its people's stores, its groups,
+ * and the pointers to the asks its people share, by which it lists them for each reader and reaches
+ * them in their stores. It holds no asks of its own. Its ref is its object id.
  *
  * It learns its name from its first call by name, as a person's store does, and records it, which
  * every later wake reads: its sockets, opened by ref, need it to reach its people's stores. It

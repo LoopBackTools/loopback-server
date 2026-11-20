@@ -78,8 +78,8 @@ const storesOf = (caller: Caller) =>
 
 /**
  * Where the ask a single-ask call names is held, and the ref of the store its files are kept under:
- * a store the caller reads it in directly, their own or the workspace's; or another person's,
- * reached through the workspace's store, which reads it from its owner's as the caller.
+ * the caller's own store, which they read it in directly; or another person's, reached through the
+ * workspace's store, which reads it from its owner's as the caller.
  */
 type Holder =
 	| { readonly to: "store"; readonly store: AskClient; readonly ref: string }
@@ -92,11 +92,10 @@ type Holder =
 
 /**
  * The store that holds the ask a single-ask call names by `owner`: the caller's own when they name
- * themselves, the workspace's when they name no one, and another person's, through the workspace's
- * store, when they name someone else (RV-23). The owner is a routing hint: the owner's store says
- * whether the caller may see the ask.
+ * themselves, and another person's, through the workspace's store, when they name someone else
+ * (RV-23). The owner is a routing hint: the owner's store says whether the caller may see the ask.
  */
-const holderOf = (caller: Caller, owner: string | undefined) =>
+const holderOf = (caller: Caller, owner: string) =>
 	Effect.gen(function* () {
 		const spaces = yield* Spaces;
 		const route = routeOf(caller.actor.id, owner);
@@ -106,12 +105,6 @@ const holderOf = (caller: Caller, owner: string | undefined) =>
 					to: "store",
 					store: spaces.person(caller.space, caller.actor.id, readerOf(caller)),
 					ref: spaces.refOf(caller.space, caller.actor.id),
-				} satisfies Holder as Holder;
-			case "old":
-				return {
-					to: "store",
-					store: spaces.workspace(caller.space, readerOf(caller)),
-					ref: spaces.refOf(caller.space),
 				} satisfies Holder as Holder;
 			case "theirs":
 				return {
@@ -148,8 +141,8 @@ const never = (error: AskClosed | AskOpen | SnoozeInvalid) => Effect.die(error);
 /**
  * A page of a list, merged from the caller's store and the workspace's, each read in parallel:
  * up to `limit` asks before `before`, newest first, and where the list carries on. The workspace's
- * holds its old asks and those its people share with the caller. Each ask carries the caller's own
- * marks, and the closed list leaves out the asks they archived.
+ * holds those its people share with the caller. Each ask carries the caller's own marks, and the
+ * closed list leaves out the asks they archived.
  */
 const pageOf = (caller: Caller, list: List, before: Position | null, limit: number) =>
 	Effect.gen(function* () {
@@ -170,8 +163,8 @@ export const whoami = (caller: Caller) =>
 	Effect.succeed(answer(200, { space: caller.space, actor: caller.actor, role: caller.role }));
 
 /**
- * A ticket onto one of the caller's two feeds: `own`, their store's asks, or `workspace`, the
- * workspace's asks from before people had stores of their own. An inbox follows both. The store it
+ * A ticket onto one of the caller's two feeds: `own`, their store's asks, or `workspace`, the asks
+ * the workspace's people share with them. An inbox follows both. The store it
  * names spends it as the socket opens, and keeps who the socket is for. Someone whose removal from
  * the workspace has begun is refused one onto its feed with 401; and onto their own, once their
  * store is erased and can't join the registry again (`SpaceErasing`), with 401 as well.
@@ -251,7 +244,7 @@ export const list = (
 		});
 	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
 
-export const read = (caller: Caller, id: string, owner: string | undefined) =>
+export const read = (caller: Caller, id: string, owner: string) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
 		return answer(
@@ -271,7 +264,7 @@ export const read = (caller: Caller, id: string, owner: string | undefined) =>
  * The caller replies to an ask, as its audience lets them: someone it is shared with who may not
  * give that reply is refused with 403 `ask.denied`.
  */
-export const reply = (caller: Caller, id: string, owner: string | undefined, given: Reply) =>
+export const reply = (caller: Caller, id: string, owner: string, given: Reply) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
 		return answer(
@@ -318,7 +311,7 @@ export const reply = (caller: Caller, id: string, owner: string | undefined, giv
  * then, and the agent still waits. `owner` names the ask's store, as `read` does; a snooze of
  * another person's ask is kept in the workspace's store.
  */
-export const snooze = (caller: Caller, id: string, owner: string | undefined, until: string) =>
+export const snooze = (caller: Caller, id: string, owner: string, until: string) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
 		return answer(200, yield* marking(caller, holder, id, { snooze: until }));
@@ -334,7 +327,7 @@ export const snooze = (caller: Caller, id: string, owner: string | undefined, un
 	);
 
 /** The caller wakes an ask they snoozed. */
-export const wake = (caller: Caller, id: string, owner: string | undefined) =>
+export const wake = (caller: Caller, id: string, owner: string) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
 		return answer(200, yield* marking(caller, holder, id, "wake"));
@@ -352,7 +345,7 @@ export const wake = (caller: Caller, id: string, owner: string | undefined) =>
  * The caller archives a closed ask, for themselves alone: it is left out of their inbox's closed
  * asks, and can still be read.
  */
-export const archive = (caller: Caller, id: string, owner: string | undefined) =>
+export const archive = (caller: Caller, id: string, owner: string) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
 		return answer(200, yield* marking(caller, holder, id, "archive"));
@@ -367,7 +360,7 @@ export const archive = (caller: Caller, id: string, owner: string | undefined) =
 	);
 
 /** The caller unarchives an ask they archived. */
-export const unarchive = (caller: Caller, id: string, owner: string | undefined) =>
+export const unarchive = (caller: Caller, id: string, owner: string) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
 		return answer(200, yield* marking(caller, holder, id, "unarchive"));
@@ -386,7 +379,7 @@ export const unarchive = (caller: Caller, id: string, owner: string | undefined)
  * names one: another person's is found through the workspace's store, for a caller who may see an
  * ask there that shows it, and read from under that person's store's ref.
  */
-export const readFile = (caller: Caller, uploadId: string, owner: string | undefined) =>
+export const readFile = (caller: Caller, uploadId: string, owner: string) =>
 	Effect.gen(function* () {
 		const files = yield* Files;
 		const holder = yield* holderOf(caller, owner);

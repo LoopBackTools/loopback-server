@@ -45,16 +45,14 @@ import {
 } from "./operations.ts";
 
 /**
- * What a store serves over RPC, by name. Both kinds hold asks: a person's store the asks their
- * agents raise, the workspace's store the asks from before people had stores of their own.
+ * What a store serves over RPC, by name. A person's store holds the asks their agents raise; the
+ * workspace's store holds none, only what its people share and how they are grouped.
  */
 
 /**
- * What both stores serve: reading and replying to the asks they hold, each person's own snooze and
- * archive of them, and their images. The workspace's store serves them to everyone in it, and a
- * person's store most of them to its own person alone (`personOperations`). Each serves the event
- * socket's tickets as well, which the store that issued one spends as the socket opens, in a form
- * of its own: the workspace's refuses someone being removed (`issueWorkspaceTicket`).
+ * What a person's store serves of the asks it holds: reading and replying to them, its person's own
+ * snooze and archive of them, and their images, most of them to its own person alone
+ * (`personOperations`).
  */
 export const askOperations = {
 	reply,
@@ -124,15 +122,14 @@ export const personOperations = {
 };
 
 /**
- * What the workspace's store serves: its old asks, merged on each page with the asks its people
- * share with the reader (`sharedPage`); the registry of its people's stores, the mark that its
- * erasure has begun, the two ends of a person's removal, and its groups; the pointers its people's
- * stores relay (`applyShares`); and,
- * for a sharee, another person's ask read, replied to, marked and its files found in that person's
- * store.
+ * What the workspace's store serves: the asks its people share with the reader, a page at a time
+ * (`sharedPage`); the registry of its people's stores, the mark that its erasure has begun, the two
+ * ends of a person's removal, and its groups; the pointers its people's stores relay
+ * (`applyShares`); and, for a sharee, another person's ask read, replied to, marked and its files
+ * found in that person's store. Its event socket's tickets refuse someone being removed
+ * (`issueWorkspaceTicket`).
  */
 export const spaceOperations = {
-	...askOperations,
 	page: sharedPage,
 	issueTicket: issueWorkspaceTicket,
 	register,

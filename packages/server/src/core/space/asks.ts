@@ -56,16 +56,30 @@ const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
  * every turn travels as a change of its own (RV-24).
  */
 export const shownNow = Effect.fnUntraced(function* (record: AskRecord) {
-	return toAsk(record, [], yield* isWaiting(record), (yield* Host).owner());
+	return toAsk(record, [], yield* isWaiting(record), yield* askOwner);
+});
+
+/**
+ * The person whose store holds the asks it shows, which every ask names as its owner. Only a
+ * person's store holds asks: the workspace's holds none, and one shown there is a defect, thrown.
+ */
+const ownerOf = (host: Host["Service"]): string => {
+	const owner = host.owner();
+	if (owner === undefined) throw new Error("The workspace's store holds no asks to show.");
+	return owner;
+};
+
+/** The person whose store holds the asks it shows (`ownerOf`), or a defect in the workspace's. */
+export const askOwner = Effect.gen(function* () {
+	return ownerOf(yield* Host);
 });
 
 /**
  * Who an agent's or a hook's change to the ask is made by: whose agent raised it, which is the
- * store's person (C6). Every ask a person's store opens names them; one that names no one is one of
- * the workspace's own, whose store records no change.
+ * store's person (C6), named by every ask a person's store opens.
  */
 export const raiserOf = (record: AskRecord, host: Host["Service"]): Actor =>
-	record.raisedBy ?? { id: host.owner() ?? "" };
+	record.raisedBy ?? { id: ownerOf(host) };
 
 /**
  * The ask as the person `reader` names reads it, with their own marks on it. They must be the call's
@@ -85,8 +99,12 @@ export const markedFor = Effect.fnUntraced(function* (ask: Ask, reader: string) 
 export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: string) {
 	const person = yield* marksFor(reader);
 	const store = yield* AskStore;
-	const host = yield* Host;
-	const ask = toAsk(record, yield* store.thread(record.id), yield* isWaiting(record), host.owner());
+	const ask = toAsk(
+		record,
+		yield* store.thread(record.id),
+		yield* isWaiting(record),
+		yield* askOwner,
+	);
 	return person === undefined ? ask : yield* markedFor(ask, person);
 });
 

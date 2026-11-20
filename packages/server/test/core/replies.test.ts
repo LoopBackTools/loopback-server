@@ -30,6 +30,7 @@ const common = {
 	status: "closed",
 	version: 1,
 	waiting: false,
+	owner: "ada",
 	project: "loopback",
 	createdAt: AT,
 	updatedAt: AT,

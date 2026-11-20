@@ -73,7 +73,7 @@ describe("the core, through its binding", () => {
 		expect(snapshot.status).toBe(200);
 		expect(JSON.stringify(snapshot.body)).toContain(opened.askId);
 		expect((await core().Asks_read(caller, { id: opened.askId, owner: "owner" })).status).toBe(200);
-		const missing = await core().Asks_read(caller, { id: "no-such-ask" });
+		const missing = await core().Asks_read(caller, { id: "no-such-ask", owner: "owner" });
 		expect(missing).toMatchObject({ status: 404, body: { code: "not_found" } });
 	});
 

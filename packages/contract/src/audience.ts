@@ -13,9 +13,9 @@ export interface Me {
 
 /** What a rule about who may do what reads of an ask: whose it is and who it is shared with. */
 export interface Shareable {
-	/** The person whose store holds it; absent on an ask from before audiences. */
-	readonly owner?: string | null | undefined;
-	/** Who it is shared with beyond its owner; absent on an ask from before audiences. */
+	/** The person whose store holds it. */
+	readonly owner: string;
+	/** Who it is shared with beyond its owner; absent, no one. */
 	readonly audience?: Audience | null | undefined;
 }
 
@@ -46,17 +46,12 @@ export const personPrincipal = (personId: string) => `u:${personId}`;
 /**
  * What a person may do with an ask. The asker may do anything. Anyone it is shared with may see it
  * and ask back, and give a final answer only when its audience says `canDecide`; they may never
- * dismiss or share it. An ask with an owner and no audience is shared with no one. Only an ask
- * from before audiences, which has no recorded asker, is everyone's to see and reply to and no
- * one's to share.
+ * dismiss or share it. An ask with no audience is shared with no one.
  */
 export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 	const { owner, audience } = ask;
 	if (owner === me.id) {
 		return { see: true, askBack: true, decide: true, dismiss: true, share: true };
-	}
-	if (owner === undefined || owner === null) {
-		return { see: true, askBack: true, decide: true, dismiss: true, share: false };
 	}
 	const { workspace, groups } = audience ?? UNSHARED;
 	const sees = workspace || groups.some((group) => me.groups.includes(group));
@@ -71,12 +66,10 @@ export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 
 /**
  * The principals an ask is held under: those who see it are exactly those who hold one of them. An
- * ask with an owner and no audience is its owner's alone; one with no owner, from before audiences,
- * is everyone's.
+ * ask with no audience is its owner's alone.
  */
 export const principalsOf = (ask: Shareable): readonly string[] => {
 	const { owner, audience } = ask;
-	if (owner === undefined || owner === null) return [EVERYONE];
 	if (audience === undefined || audience === null) return [personPrincipal(owner)];
 	return [
 		personPrincipal(owner),
@@ -112,20 +105,19 @@ export const allows = (permissions: Permissions, reply: Reply): boolean =>
 	permissions[neededFor(reply)];
 
 /**
- * An ask as named outside the store that holds it: its id, and its owner when it has one. An ask's
- * id is unique only within its store, so two people's asks can share one; an ask from before
- * audiences, in the workspace's store, has no owner. An `Ask` is one.
+ * An ask as named outside the store that holds it: its owner and its id. An ask's id is unique only
+ * within its store, so two people's asks can share one. An `Ask` is one.
  */
 export interface AskRef {
 	readonly id: string;
-	readonly owner?: string | undefined;
+	readonly owner: string;
 }
 
 /**
- * One string per ask across a workspace's stores, for keying a map or a set of asks: its owner, or
- * none, and its id, as a JSON array, so no owner and id run together into another's.
+ * One string per ask across a workspace's stores, for keying a map or a set of asks: its owner and
+ * its id, as a JSON array, so no owner and id run together into another's.
  */
-export const askKey = (ref: AskRef): string => JSON.stringify([ref.owner ?? null, ref.id]);
+export const askKey = (ref: AskRef): string => JSON.stringify([ref.owner, ref.id]);
 
 /** Whether a role may create, change and remove a workspace's groups. */
 export const mayManageGroups = (role: Role): boolean => role !== "member";
