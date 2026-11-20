@@ -1096,6 +1096,36 @@ describe("ask_permission", () => {
 		expect(await all()).toHaveLength(4);
 	});
 
+	it("opens an ask of its own for the same call from another directory, and rejoins one from the same directory", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const here = { ...bash("rm -rf build"), cwd: "/Users/ada/projects/loopback/packages/a" };
+		const first = await askPermission(caller, here, waiting(300));
+		if (first.outcome !== "waiting") throw new Error(first.outcome);
+		// The person allows it late in the inbox, seeing it in packages/a.
+		await reply(caller, first.askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		});
+		// The byte-identical call from packages/b would delete another directory: it asks afresh.
+		const elsewhere = await askPermission(
+			caller,
+			{ ...here, cwd: "/Users/ada/projects/loopback/packages/b" },
+			waiting(300),
+		);
+		expect(elsewhere.outcome === "waiting" && elsewhere.askId).not.toBe(first.askId);
+		expect(answerOf(elsewhere)).toBe(
+			decided({
+				behavior: "deny",
+				message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
+			}),
+		);
+		// From packages/a again, in the same turn, it is handed the person's Allow.
+		const again = await askPermission(caller, here, waiting(300));
+		expect(again.outcome === "replied" && again.askId).toBe(first.askId);
+		expect(answerOf(again)).toBe(decided({ behavior: "allow" }));
+	});
+
 	it("is good for one call: once its Allow is delivered, the same call again opens a new ask", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const first = askPermission(caller, bash("pnpm test"));

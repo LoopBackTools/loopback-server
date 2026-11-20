@@ -179,19 +179,21 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 /**
  * The person's permission for a tool call Claude Code asks it for, from the permission hook: a
  * question offering Allow and Deny, keyed by the agent, the session, the subagent it is from, if
- * any, the tool and its input, so the same call again rejoins it, as does one made at the same
- * moment (`keepNew`). A call that may only continue rejoins as any call does, and otherwise fails
- * `NotOpened`, having written nothing.
+ * any, the tool, its input and the working directory, so the same call again rejoins it, as does
+ * one made at the same moment (`keepNew`), and the same command run from another directory, which
+ * may act on other files, is asked afresh. A call that may only continue rejoins as any call does,
+ * and otherwise fails `NotOpened`, having written nothing.
  */
 export const permission = Effect.fn("Space.permission")(function* (
 	request: HookRequest<PermissionInput>,
 ) {
 	const at = yield* now;
-	const { tool, input, session, agent } = request.input;
+	const { tool, input, session, agent, cwd } = request.input;
 	const key = yield* keyIn(yield* scopeOf(request.actor.id, session, agent), {
 		hook: "permission",
 		tool,
 		input,
+		cwd,
 	});
 	const found = yield* rejoinable(key, at);
 	if (Option.isSome(found)) return yield* rejoin(found.value, at);

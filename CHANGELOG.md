@@ -695,7 +695,9 @@ at revision 4 only. Started here:
   the other two.
 - `review_plan` and `ask_permission` take `agent` (`${agent_id}`), and a hook's ask is keyed by the
   subagent it is from: its key begins with the agent's actor, the session and the subagent, which a
-  turn's end closes by. An `agent` of `""`, as Claude Code passes the main agent's, is none.
+  turn's end closes by. An `agent` of `""`, as Claude Code passes the main agent's, is none. A
+  permission prompt's key holds the tool, its input and the working directory (`cwd`) besides, so
+  the same command run from another directory, which may act on other files, asks afresh.
 - A close for the terminal is the expiry's move under another reason, and writes its rows, six
   self-hosted and seven with the port; it sets the hooks job's time to the next hook's ask still open,
   so a hook's ask's life makes no more alarm calls than when it expires, one fewer with the port, as

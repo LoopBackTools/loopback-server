@@ -655,11 +655,14 @@ that hands a hook's ask back to the person answers at once, too: the decision re
 through the hook's next call. The third hook tool, `terminal_answered`, answers at once with nothing:
 it closes the hooks' asks Claude Code's own prompt answered first, a plan's review as the plan goes
 ahead and the rest as the agent's turn ends, as the terminal's close (origin `terminal`), and a hook's
-call still waiting on one is answered with no decision. A permission prompt is about one tool call,
-which ends with its turn, so the turn's end closes its scope's prompts even when one owes the agent
-a reply, and voids a reply no call took on one closed already (`entries.voided_at`, never marked
-delivered), so no retry rejoins it after the turn; a plan's review, a conversation that can span
-turns, is left open while it owes the agent a reply.
+call still waiting on one is answered with no decision. A hook's ask is kept under a key that begins
+with whose turn it is of (the agent's actor, the session and the subagent, if any), and a permission
+prompt's adds the tool, its input and the working directory, so the same command run from another
+directory is asked afresh. A permission prompt is about one tool call, which ends with its turn, so
+the turn's end closes its scope's prompts even when one owes the agent a reply, and voids a reply no
+call took on one closed already (`entries.voided_at`, never marked delivered), so no retry rejoins it
+after the turn; a plan's review, a conversation that can span turns, is left open while it owes the
+agent a reply.
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:
