@@ -191,7 +191,7 @@ describe("a failure's exception.* fields", () => {
 		});
 
 		expect(exceptionOf(hostile)).toEqual({ "exception.type": "_OTHER" });
-		expect(lineOf(SERVICE, "core.call_died", "A call died", {}, hostile)).toMatchObject({
+		expect(lineOf(SERVICE, "error", "core.call_died", "A call died", {}, hostile)).toMatchObject({
 			"exception.type": "_OTHER",
 		});
 	});
@@ -354,7 +354,7 @@ describe("a safe error's message", () => {
 
 describe("a line", () => {
 	it("writes service.name, service.version, event and message, and no level key", () => {
-		const line = lineOf(SERVICE, "core.call_died", "A call died", {
+		const line = lineOf(SERVICE, "info", "core.call_died", "A call died", {
 			"error.type": "StoreGone",
 			"loopback.space.id": "space-1",
 			"loopback.attempts": 3,
@@ -373,12 +373,12 @@ describe("a line", () => {
 			"loopback.retrying": false,
 		});
 		expect(
-			Object.keys(lineOf({ name: "loopback-core" }, "core.started", "A core started")),
+			Object.keys(lineOf({ name: "loopback-core" }, "info", "core.started", "A core started")),
 		).toEqual(["message", "event", "service.name"]);
 	});
 
 	it("puts its failure's exception.* fields beside its own", () => {
-		const line = lineOf(SERVICE, "core.call_died", "A call died", {}, new Gone());
+		const line = lineOf(SERVICE, "error", "core.call_died", "A call died", {}, new Gone());
 
 		expect(line).toMatchObject({
 			message: "A call died",
@@ -390,11 +390,33 @@ describe("a line", () => {
 		expect(line["exception.stacktrace"]).toMatch(/^Gone: The store is gone\.\n/);
 	});
 
+	it("holds a failure's stack and message on an error line only, and its type at every severity", () => {
+		const below = (["debug", "info", "warn"] as const).map((severity) =>
+			lineOf(SERVICE, severity, "e", "m", { "error.type": "StoreGone" }, new Gone()),
+		);
+
+		for (const line of below) {
+			expect(line).toStrictEqual({
+				message: "m",
+				event: "e",
+				"error.type": "StoreGone",
+				"exception.type": "Gone",
+				"service.name": "loopback-core",
+				"service.version": "0.8.0",
+			});
+		}
+		expect(lineOf(SERVICE, "error", "e", "m", {}, new Gone())).toMatchObject({
+			"exception.type": "Gone",
+			"exception.message": "The store is gone.",
+			"exception.stacktrace": expect.stringMatching(/^Gone: The store is gone\.\n {4}at /),
+		});
+	});
+
 	it("drops a non-primitive field without throwing", () => {
 		const circular: Record<string, unknown> = {};
 		circular["self"] = circular;
 
-		const line = lineOf(SERVICE, "e", "m", {
+		const line = lineOf(SERVICE, "error", "e", "m", {
 			"loopback.x": {} as never,
 			"loopback.circular": circular as never,
 			"loopback.big": 1n as never,
@@ -419,14 +441,14 @@ describe("a line", () => {
 	it("refuses a field that isn't a string, a number or a boolean, or isn't under loopback.*", () => {
 		// Checked by the compiler: each call below is a type error, which `pnpm typecheck` holds.
 		// @ts-expect-error A field is never an object.
-		lineOf(SERVICE, "e", "m", { "loopback.x": {} });
+		lineOf(SERVICE, "error", "e", "m", { "loopback.x": {} });
 		// @ts-expect-error A field is never a bigint.
-		lineOf(SERVICE, "e", "m", { "loopback.x": 1n });
+		lineOf(SERVICE, "error", "e", "m", { "loopback.x": 1n });
 		// @ts-expect-error A field is named under loopback.
-		lineOf(SERVICE, "e", "m", { name: "Ada" });
+		lineOf(SERVICE, "error", "e", "m", { name: "Ada" });
 		// @ts-expect-error error.type is a string.
-		lineOf(SERVICE, "e", "m", { "error.type": 500 });
-		expect(lineOf(SERVICE, "e", "m", { "loopback.x": 1n as never })).not.toHaveProperty([
+		lineOf(SERVICE, "error", "e", "m", { "error.type": 500 });
+		expect(lineOf(SERVICE, "error", "e", "m", { "loopback.x": 1n as never })).not.toHaveProperty([
 			"loopback.x",
 		]);
 	});
@@ -438,8 +460,8 @@ describe("a line", () => {
 			Array.from({ length: 200 }, (_, at) => [`loopback.field${at}`, "x".repeat(100_000)]),
 		);
 
-		const lean = lineOf(SERVICE, "e", "m", { "loopback.space.id": "space-1" }, huge);
-		const bloated = lineOf(SERVICE, "e".repeat(100_000), "m".repeat(100_000), fat, huge);
+		const lean = lineOf(SERVICE, "error", "e", "m", { "loopback.space.id": "space-1" }, huge);
+		const bloated = lineOf(SERVICE, "error", "e".repeat(100_000), "m".repeat(100_000), fat, huge);
 
 		expect(lean["exception.stacktrace"]?.length).toBeLessThanOrEqual(16_384);
 		expect(lean["exception.stacktrace"]).toMatch(
@@ -456,7 +478,7 @@ describe("a line", () => {
 		// not the ids.
 		const wide = withStack(2_000, `    at /worker/${"処".repeat(60)}.ts:1:1`);
 
-		const line = lineOf(SERVICE, "e", "m", { "loopback.space.id": "space-1" }, wide);
+		const line = lineOf(SERVICE, "error", "e", "m", { "loopback.space.id": "space-1" }, wide);
 
 		expect(bytesOf(line)).toBeLessThan(32 * 1024);
 		expect(line["loopback.space.id"]).toBe("space-1");

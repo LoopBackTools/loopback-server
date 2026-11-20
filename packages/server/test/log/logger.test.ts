@@ -1,6 +1,6 @@
 import { Cause, Effect, Exit, References } from "effect";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { log, loggerLayer, SafeMessage, type Service } from "../../src/log/index.ts";
+import { type Line, log, loggerLayer, SafeMessage, type Service } from "../../src/log/index.ts";
 
 const SERVICE: Service = { name: "loopback-core", version: "0.8.0" };
 
@@ -81,6 +81,45 @@ describe("the log line's writers", () => {
 		for (const method of ["error", "warn", "info", "debug"] as const) {
 			expect(spies[method]).toHaveBeenCalledTimes(2);
 		}
+	});
+
+	it("writes a failure's type on a line below error, never its stack or its message", () => {
+		// Workers Issues opens an issue for a line holding a stack trace, and a warning never pages.
+		const retry = { "error.type": "RetryLater" } as const;
+		const write = log(SERVICE);
+		write.warn("core.port_backing_off", "A port is backing off", retry, new Gone());
+		write.info("core.port_retried", "A port was retried", retry, new TypeError(SECRET));
+		write.debug("core.port_detail", "A port's detail", retry, new Gone());
+		run(
+			Effect.gen(function* () {
+				yield* Effect.logWarning("A port is backing off", Cause.fail(new Gone())).pipe(
+					Effect.annotateLogs({ event: "core.port_backing_off", ...retry }),
+				);
+				yield* Effect.logInfo("A port was retried", new TypeError(SECRET)).pipe(
+					Effect.annotateLogs({ event: "core.port_retried", ...retry }),
+				);
+				yield* Effect.logDebug("A port's detail", Cause.die(new Gone())).pipe(
+					Effect.annotateLogs({ event: "core.port_detail", ...retry }),
+				);
+			}),
+		);
+
+		expect(
+			calls().map(({ method, args }) => [method, (args[0] as Line)["exception.type"]]),
+		).toEqual([
+			["warn", "Gone"],
+			["warn", "Gone"],
+			["info", "TypeError"],
+			["info", "TypeError"],
+			["debug", "Gone"],
+			["debug", "Gone"],
+		]);
+		for (const { args } of calls()) {
+			expect(args[0]).toHaveProperty(["error.type"], "RetryLater");
+			expect(args[0]).not.toHaveProperty(["exception.stacktrace"]);
+			expect(args[0]).not.toHaveProperty(["exception.message"]);
+		}
+		expect(JSON.stringify(calls())).not.toContain(SECRET);
 	});
 
 	it("writes an Effect.logError with an event annotation as one error line, its cause in exception.*", () => {

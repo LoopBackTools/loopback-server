@@ -19,6 +19,7 @@ export {
 	lineOf,
 	MAX_STACK,
 	type Service,
+	type Severity,
 } from "./line.ts";
-export { log, loggerLayer, type Severity, type Write } from "./logger.ts";
+export { log, loggerLayer, type Write } from "./logger.ts";
 export { SafeMessage, type SafeMessageClass, safeMessage } from "./safe.ts";

@@ -1,28 +1,28 @@
 import { Cause, type Layer, Logger, type LogLevel, References } from "effect";
-import { exceptionOf, type Fields, type Line, lineOf, type Service } from "./line.ts";
-
-/**
- * A line's severity, which is the console method it's written through and the level Workers Logs
- * stores. `error` is a failure a person must act on, which Workers Issues raises; `warn` is
- * something degraded but handled, and never pages; `info` is a notable fact; `debug` is detail.
- * Never `console.log`, which stores no level.
- */
-export type Severity = "debug" | "info" | "warn" | "error";
+import {
+	exceptionOf,
+	type Fields,
+	type Line,
+	lineOf,
+	type Service,
+	type Severity,
+} from "./line.ts";
 
 /** Writes one line: its event's name and fixed message, its ids, and what failed, if anything did. */
 export type Write = (event: string, message: string, fields?: Fields, failure?: unknown) => void;
 
 /**
  * The line's writer for code that isn't Effect, for one service: a function for each severity.
+ * Only `error` writes a failure's stack and message; the others write its type.
  *
  *     const write = log({ name: "hosted-mail" });
  *     write.error("mail.send_failed", "A message couldn't be sent", { "loopback.space.id": id }, error);
  */
 export const log = (service: Service): Record<Severity, Write> => ({
-	debug: (...line) => console.debug(lineOf(service, ...line)),
-	info: (...line) => console.info(lineOf(service, ...line)),
-	warn: (...line) => console.warn(lineOf(service, ...line)),
-	error: (...line) => console.error(lineOf(service, ...line)),
+	debug: (...line) => console.debug(lineOf(service, "debug", ...line)),
+	info: (...line) => console.info(lineOf(service, "info", ...line)),
+	warn: (...line) => console.warn(lineOf(service, "warn", ...line)),
+	error: (...line) => console.error(lineOf(service, "error", ...line)),
 });
 
 /** The event of an Effect log with no `event` annotation. */
@@ -59,12 +59,16 @@ const messageOf = (messages: readonly unknown[], failure: Cause.Cause<unknown> |
  * loopback.* and error.type annotations the fields. Its other messages and annotations, and its
  * spans, aren't written.
  */
-const lineOfLog = (service: Service, { message, cause, fiber }: Logger.Options<unknown>): Line => {
+const lineOfLog = (
+	service: Service,
+	{ message, cause, fiber, logLevel }: Logger.Options<unknown>,
+): Line => {
 	const { event, ...annotations } = fiber.getRef(References.CurrentLogAnnotations);
 	const messages: readonly unknown[] = Array.isArray(message) ? message : [message];
 	const failure = failureOf(messages, cause);
 	return lineOf(
 		service,
+		severityOf(logLevel),
 		typeof event === "string" ? event : UNNAMED_EVENT,
 		messageOf(messages, failure),
 		annotations as Fields,

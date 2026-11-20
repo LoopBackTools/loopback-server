@@ -10,6 +10,14 @@ import { safeMessage } from "./safe.ts";
  * Durable Object itself, so the line doesn't repeat them.
  */
 
+/**
+ * A line's severity, which is the console method it's written through and the level Workers Logs
+ * stores. `error` is a failure a person must act on, which Workers Issues raises; `warn` is
+ * something degraded but handled, and never pages; `info` is a notable fact; `debug` is detail.
+ * Never `console.log`, which stores no level.
+ */
+export type Severity = "debug" | "info" | "warn" | "error";
+
 /** A field's value: an id, a count or a flag, never an object. */
 export type FieldValue = string | number | boolean;
 
@@ -277,12 +285,16 @@ const fitted = (line: Map<string, FieldValue>): Map<string, FieldValue> => {
 };
 
 /**
- * A line: its event's fixed message and name, the service writing it, its fields, and the
- * `exception.*` fields of what failed, if anything did. Every string is capped, at `MAX_STACK`
- * characters for the stack, and the line's JSON stays under 32 KB.
+ * A line at a severity, which shapes it but isn't written in it: its event's fixed message and
+ * name, the service writing it, its fields, and the `exception.*` fields of what failed, if anything
+ * did. Only an error line holds a failure's stack and message. Below error, a line holds its type
+ * alone, since Workers Issues opens an issue for a line holding a stack trace, and a warning never
+ * pages. Every string is capped, at `MAX_STACK` characters for the stack, and the line's JSON stays
+ * under 32 KB.
  */
 export const lineOf = (
 	service: Service,
+	severity: Severity,
 	event: string,
 	message: string,
 	fields?: Fields,
@@ -299,8 +311,10 @@ export const lineOf = (
 	};
 	set("error.type", own.get("error.type"));
 	set("exception.type", exception["exception.type"]);
-	set("exception.message", exception["exception.message"]);
-	set("exception.stacktrace", exception["exception.stacktrace"]);
+	if (severity === "error") {
+		set("exception.message", exception["exception.message"]);
+		set("exception.stacktrace", exception["exception.stacktrace"]);
+	}
 	set("service.name", service.name);
 	set("service.version", service.version);
 	for (const [key, value] of own) if (key !== "error.type") set(key, value);
