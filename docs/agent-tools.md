@@ -732,7 +732,10 @@ No tool's input is sent after it runs, and no tool call waits on Loopback.
     terminal answered, is voided: recorded as never delivered (`entries.voided_at`), never marked
     delivered, and handed to no call after, by any reader: no call rejoins the prompt for it, and a
     wait still open on the prompt is told of no reply. The same call in a later turn opens a new
-    ask, and Claude Code's own prompt asks again.
+    ask, and Claude Code's own prompt asks again;
+  - so is a reply on one that a named call took within the take-back window (30 s), as the hook's
+    call Claude Code left waiting takes a late Allow: that call's cancel after the turn would hand
+    it back undelivered, for a later call to rejoin, and a voided reply is never taken back.
 
   Within the turn, nothing changes: a late Allow given before the turn ends reaches the next
   identical call in that turn, as a retry rejoins, as it is the person's own Allow on that exact call.

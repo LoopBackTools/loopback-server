@@ -30,6 +30,7 @@ import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { dueHooks, findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
 import { closeAs, closeUnlessOwed, hookRound } from "./moves.ts";
+import { TAKE_BACK_WINDOW_MS } from "./operations.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { Host } from "./services.ts";
 import { AskStore, type MarkStore } from "./store.ts";
@@ -231,9 +232,11 @@ export interface TerminalRequest {
  * - **Either turn ends its permission prompts for good.** A permission prompt is about one tool
  *   call, whose life ends with its turn at the latest, so every one of the scope's closes, one that
  *   owes its agent a reply among them. And a reply the person gave on one closed already that no
- *   call has taken, a late Allow say, is voided (`voidUntaken`): it was never delivered, and now no
- *   call rejoins its prompt for it, so the same call in a later turn asks afresh. Within the turn, a
- *   late Allow still reaches the next identical call, as a retry rejoins.
+ *   call has taken, a late Allow say, is voided (`voidReplies`): it was never delivered, and now no
+ *   call rejoins its prompt for it, so the same call in a later turn asks afresh. So is one a named
+ *   call took within the take-back window (`TAKE_BACK_WINDOW_MS`), so that call's cancel after the
+ *   turn can't hand it back for a later call to rejoin. Within the turn, a late Allow still reaches
+ *   the next identical call, as a retry rejoins.
  * - **A plan's review can span turns**, as a conversation: either turn leaves one that owes its
  *   agent a reply no call has taken (`closeUnlessOwed`, which decides it inside the close's own
  *   transaction), for the agent's next call, or the hour's expiry.
@@ -279,7 +282,8 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 	if (planKey === undefined) {
 		const at = yield* now;
 		const since = new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString();
-		yield* store.voidUntaken(scope, since, at);
+		const takenSince = new Date(Date.parse(at) - TAKE_BACK_WINDOW_MS).toISOString();
+		yield* store.voidReplies(scope, since, takenSince, at);
 	}
 	if (closed > 0) yield* dueHooks;
 	return closed;

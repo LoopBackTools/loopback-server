@@ -688,7 +688,9 @@ at revision 4 only. Started here:
     on one closed already, a late Allow say, is voided, recorded as never delivered
     (`entries.voided_at`, migration `0022_voided_replies`), which no reader hands over: no retry
     rejoins it, and no wait still open on it is handed it, so the same call in a later turn opens a
-    new ask. Within the turn, a late Allow still reaches the next identical call.
+    new ask. So is one a named call took within the take-back window, which that call's cancel would
+    otherwise hand back undelivered: a cancel never takes back a voided reply. Within the turn, a
+    late Allow still reaches the next identical call.
   - A turn leaves a plan's review that owes its agent a reply no call has taken, such as a request
     for changes no call was handed, for the agent's next call: a review can span turns. It is
     decided inside the close's own transaction, so a request landing as the turn ends is never lost.

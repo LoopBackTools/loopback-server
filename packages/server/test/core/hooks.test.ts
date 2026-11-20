@@ -1759,6 +1759,26 @@ describe("terminal_answered", () => {
 		expect(await inSpace(caller, takeReply(askId, 0))).toBeNull();
 	});
 
+	it("ends a prompt for good at its turn's end though its abandoned call took the late Allow: that call's cancel after hands it to no later call", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		// The hook's call Claude Code left waiting once its own prompt answered, under its name.
+		const abandoned = askPermission(caller, prompted("rm -rf build"), {
+			...waiting(10_000),
+			call: "call-1",
+		});
+		const askId = await openedIn(caller);
+		// The person allows it in the inbox, late: the waiting call takes the Allow.
+		await reply(caller, askId, ALLOW);
+		expect(answerOf(await abandoned)).toBe(decided({ behavior: "allow" }));
+		expect(await answered(caller, stop())).toEqual(closed(0));
+		// The call's cancel lands within the take-back window of its taking the Allow.
+		await core().cancelCall(caller, "call-1");
+		expect(await repliesOn(caller, askId)).toEqual([{ delivered: 1, voided: 1 }]);
+		const again = await callAgain(caller, prompted("rm -rf build"));
+		expect(again.answer).toBe(WAITING_DENY);
+		expect(again.askId).not.toBe(askId);
+	});
+
 	it("ends a subagent's prompts for good at its turn's end, as SubagentStop sends it, and no other agent's", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const a1 = await allowedLate(caller, prompted("rm -rf build", "a1"));

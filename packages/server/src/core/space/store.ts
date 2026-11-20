@@ -357,13 +357,20 @@ export class AskStore extends Context.Service<
 			}>
 		>;
 		/**
-		 * Voids, at `at`, every reply the person gave that no call has taken on the closed permission
-		 * prompts of one agent's turn, `scope`, the head of their keys, that a call waited on since
-		 * `since`: such a reply was never delivered, and now never will be (`voided_at`), so no call
-		 * rejoins its prompt for it (`findRetry`). It reads the scope's asks by their keys, and writes
-		 * a row only for a reply it voids. It answers how many it voided.
+		 * Voids, at `at`, the person's replies on the closed permission prompts of one agent's turn,
+		 * `scope`, the head of their keys, that a call waited on since `since`, that a call could still
+		 * be handed (`voided_at`): each that no call has taken, which was never delivered and now never
+		 * will be, so no call rejoins its prompt for it (`findRetry`, `takeReply`); and each a named
+		 * call took at or after `takenSince`, which that call's cancel could otherwise take back
+		 * undelivered (`takeBack`). It reads the scope's asks by their keys, and writes a row only for a
+		 * reply it voids. It answers how many it voided.
 		 */
-		readonly voidUntaken: (scope: string, since: string, at: string) => Effect.Effect<number>;
+		readonly voidReplies: (
+			scope: string,
+			since: string,
+			takenSince: string,
+			at: string,
+		) => Effect.Effect<number>;
 		/** An ask's thread. One holding an entry this code can't read is a defect. */
 		readonly thread: (id: string) => Effect.Effect<EntryRecord[]>;
 		/** The threads of several asks, leaving out each ask whose thread this code can't read. */
@@ -407,7 +414,7 @@ export class AskStore extends Context.Service<
 		readonly callCancelled: (call: string) => Effect.Effect<boolean>;
 		/**
 		 * Marks every entry handed to the blocking call `call` names at or after `since` as not handed
-		 * to the agent.
+		 * to the agent, but for one a turn's end voided, which stays as it was: it reaches nothing.
 		 */
 		readonly takeBack: (call: string, since: string) => Effect.Effect<void>;
 		/**
@@ -722,10 +729,14 @@ export class AskStore extends Context.Service<
 				// scope and a dot, and those are filtered as `findRetry` filters what it may rejoin. The
 				// hook and the status are kept from choosing an index of their own (`+`), which would read
 				// every closed ask the store keeps.
-				voidUntaken: (scope, since, at) =>
+				voidReplies: (scope, since, takenSince, at) =>
 					sql<{ readonly askId: string }>`
 						UPDATE entries SET voided_at = ${at}
-						WHERE author = 'human' AND delivered_at IS NULL AND voided_at IS NULL
+						WHERE author = 'human' AND voided_at IS NULL
+							AND (
+								delivered_at IS NULL
+								OR (delivered_to IS NOT NULL AND delivered_at >= ${takenSince})
+							)
 							AND ask_id IN (
 								SELECT id FROM asks
 								WHERE key > ${`${scope}.`} AND key < ${`${scope}/`}
@@ -812,7 +823,7 @@ export class AskStore extends Context.Service<
 				takeBack: (call, since) =>
 					sql`
 						UPDATE entries SET delivered_at = NULL, delivered_to = NULL
-						WHERE delivered_to = ${call} AND delivered_at >= ${since}
+						WHERE delivered_to = ${call} AND delivered_at >= ${since} AND voided_at IS NULL
 					`.pipe(Effect.asVoid, Effect.orDie),
 
 				// A page reads a page's rows and one more, newest first, and keeps those it may show: not an
