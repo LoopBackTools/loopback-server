@@ -117,7 +117,7 @@ Ten tools for agents:
 | `ask_question`   | I need a decision, a preference or a fact only they have.      | their answers, together          |
 | `request_review` | I made something they should approve or mark up.               | a verdict, with notes            |
 | `request_action` | I need them to do something outside the inbox.                 | done, or can't and why           |
-| `send_update`    | They'd want to know this, and it needs no answer.              | nothing                          |
+| `send_update`    | They'd want to know this, and it needs no answer.              | nothing, or their question       |
 | `update_ask`     | My next move on an ask I opened: answer, revise, or change it. | their next reply, when it's owed |
 | `close_ask`      | An ask I opened no longer needs them.                          | nothing                          |
 | `search_asks`    | What did they already decide? What's still open?               | one line per ask                 |
@@ -132,9 +132,12 @@ These go: `send_briefing`, `answer_briefing`, `answer_follow_up` (folded into `u
 `create_image_upload` (renamed `create_upload`). `request_review` loses `revises`: a revision is now the
 next round of the same review.
 
-`ask_question`, `request_review` and `request_action` run as background tasks for clients that declare
-the Tasks extension. So does `update_ask` when its move hands the turn back to the person. Every other
-tool answers at once. A caller refused new asks (hosted's "new asks" wall) is answered inline by every
+`ask_question`, `request_review`, `request_action` and `send_update` run as background tasks for clients
+that declare the Tasks extension. So does `update_ask` when its move hands the turn back to the person.
+An update needs no answer, so `send_update`'s task completes with the person's first reply on it,
+whatever it is: read, a question back, or dismissed, or the agent's own close. A client without Tasks
+is answered `send_update` at once (`Sent: update "…" (…).`), and waits for nothing. Every other tool
+answers at once. A caller refused new asks (hosted's "new asks" wall) is answered inline by every
 tool, `update_ask` included, and never with a task, whatever its client declares: a task would open
 its ask before the call could learn it may only continue what is started. A call that would open a new
 ask is answered with the refusal (a hook's call, with no decision); one that rejoins its ask, and every
@@ -163,7 +166,8 @@ to the rules in "What the agent sees".
   it done, with a note if they have something to tell you, or say they can't and why. Have them put
   secrets where you can read them (a password manager, an env file), not in their reply.
 - **`send_update`**: Tell the person something that needs no answer: progress on long work, that you
-  have finished, something they would want to know while away. Nothing comes back.
+  have finished, something they would want to know while away. Nothing comes back unless they ask you
+  something about it.
 - **`update_ask`**: Your next move on an ask you opened. Use it to:
   - answer what the person asked back;
   - send the next round of a review, or new steps for an action, after they asked for changes or
@@ -240,7 +244,8 @@ project
 
 ```
 title       string 1..200: what to do, as an instruction ("Add STRIPE_KEY to the Loopback vault")
-steps?      markdown: how
+steps?      markdown: how. A message they should pass on goes in a `>` quote, which the inbox gives
+            a Copy button.
 blocking?   string ≤200
 project
 ```
@@ -249,7 +254,8 @@ project
 
 ```
 title       string 1..200: the update in one line
-body?       markdown
+body?       markdown. In a live checklist, a task-list item's short detail after ` · ` sits at the
+            item's right while the update is live (`- [x] Deploy · 12 min`).
 content?    Block[]
 project
 ```
@@ -370,6 +376,7 @@ and actions go round more than once.
 |          | can't, and why                                              | agent's move: give another way, or close it |
 |          | ask something back                                          | agent's move                                |
 | update   | mark it read                                                | closed                                      |
+|          | ask something back                                          | agent's move                                |
 | any      | dismiss                                                     | closed, whoever's move it was               |
 
 The replies that settle an ask are **final answers**: answering, approving, requesting changes, done,
@@ -380,7 +387,8 @@ ask back.
 The agent's moves:
 
 - **`update_ask` on its own move** must answer what's owed:
-  - a `message` after they asked something back;
+  - a `message` after they asked something back, about an update too, which then goes back to them
+    to read, a new `body` with the answer making its next version;
   - after changes or a "can't", a move on every note that's with it. A move on the other open notes is
     optional.
   - It hands the move back, and waits (a task) for the next reply.
@@ -903,7 +911,8 @@ These operations are for people, not agents. The UI session builds on them.
   - New: `Done { outcome: "done", version, note? }`, `CantDo { outcome: "cant_do", version, reason }` and
     `Read { outcome: "read", version }`. A read naming an older version is refused with 409
     `ask.changed`, as every final answer that names a version is.
-  - `FollowUp` and `Dismissed` stay.
+  - `FollowUp` and `Dismissed` stay. A `FollowUp` fits every kind of ask, an update included: it needs
+    no answer, but the person may still ask the agent about it.
   - `Responded` goes with briefings.
 - **Snooze:** `POST /asks/{id}/snooze { until }`, and `DELETE` to wake it. The inbox hides the ask until
   then, and the agent still waits.

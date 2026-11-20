@@ -52,16 +52,16 @@ alone.
 
 Replies are one of:
 
-| `outcome`           | Fields                                                            | For                         |
-| ------------------- | ----------------------------------------------------------------- | --------------------------- |
-| `answered`          | `version`, `answers: { question, selected, text? }[]`, `comment?` | questions                   |
-| `approved`          | `version`, `comment?`, `notes?`                                   | reviews                     |
-| `changes_requested` | `version`, `comment?`, `notes?`, `replies?`: at least one         | reviews                     |
-| `done`              | `version`, `note?`                                                | actions                     |
-| `cant_do`           | `version`, `reason` — hands the action back to the agent          | actions                     |
-| `read`              |                                                                   | updates                     |
-| `follow_up`         | `question` — keeps the ask open                                   | questions, reviews, actions |
-| `dismissed`         |                                                                   | any ask                     |
+| `outcome`           | Fields                                                            | For       |
+| ------------------- | ----------------------------------------------------------------- | --------- |
+| `answered`          | `version`, `answers: { question, selected, text? }[]`, `comment?` | questions |
+| `approved`          | `version`, `comment?`, `notes?`                                   | reviews   |
+| `changes_requested` | `version`, `comment?`, `notes?`, `replies?`: at least one         | reviews   |
+| `done`              | `version`, `note?`                                                | actions   |
+| `cant_do`           | `version`, `reason` — hands the action back to the agent          | actions   |
+| `read`              |                                                                   | updates   |
+| `follow_up`         | `question` — keeps the ask open                                   | any ask   |
+| `dismissed`         |                                                                   | any ask   |
 
 A question ask holds one to six questions (`ask.prompt.questions`), answered together: one answer
 for each, naming it by `questionKey(question, index)`, its header or its number from 1, with a
@@ -89,8 +89,9 @@ on, as an answer does.
 
 An update is something the agent told the person that needs no answer: `ask.prompt.title` in one
 line, with a markdown `body` and `content` blocks when it has them. `read` closes it, and so does
-`dismissed`; nothing goes back to the agent, and an update takes no other reply. Until it's read the
-agent may change it in place, as its next version, so show the version the inbox holds.
+`dismissed`. `follow_up` asks the agent something about it, and hands it to the agent, whose answer
+hands it back to be read; it takes no other reply. Until it's read the agent may change it in place,
+as its next version, so show the version the inbox holds.
 
 Briefings are gone. One a server kept from before revision 4 reads as a closed review: its points
 listed in one markdown block, and each reply on a point a note quoting the point's title.

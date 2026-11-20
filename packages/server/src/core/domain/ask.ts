@@ -599,9 +599,9 @@ const answersProblem = (
  * whose turn it is, which outcomes fit which kind, that an answer, a verdict, a done, a can't or a
  * read is to the version the ask is at, that answers fit every question, that a verdict's notes fit what that
  * version shows and its replies the notes the review has, that only a plan's approval chooses a
- * mode, and that a can't says why. An update takes only `read` and `dismissed`: nothing goes back to
- * the agent, so there is nothing to ask back on. Any ask may be dismissed even while the agent owes a
- * move, so one whose agent has gone never stays open for good.
+ * mode, and that a can't says why. An update takes `read`, a question back and `dismissed`: it needs
+ * no answer, but the person may still ask the agent something about it. Any ask may be dismissed even
+ * while the agent owes a move, so one whose agent has gone never stays open for good.
  */
 export const checkReply = (
 	record: AskRecord,
@@ -615,13 +615,8 @@ export const checkReply = (
 	const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
 	switch (reply.outcome) {
 		case "dismissed":
-			return Effect.void;
 		case "follow_up":
-			return record.kind === "update"
-				? invalid(
-						'"follow_up" is a reply to a question, a review or an action, and this ask is an update.',
-					)
-				: Effect.void;
+			return Effect.void;
 		case "read":
 			if (record.kind !== "update") {
 				return invalid(`"read" is a reply to an update, and this ask is ${aKind(record.kind)}.`);

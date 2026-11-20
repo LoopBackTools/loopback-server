@@ -263,11 +263,8 @@ const answeredWith = (message: string) => ({
 	content: [{ type: "text", text: message }],
 });
 
-/**
- * The operations that open a new ask: the ones the edge's task tools list, which wait for the
- * person, and `send_update`, which answers at once.
- */
-const NEW_ASK_OPERATIONS = [...OPENING_OPERATIONS, "send_update"] as const;
+/** The operations that open a new ask: the ones the edge's task tools list as opening one. */
+const NEW_ASK_OPERATIONS = OPENING_OPERATIONS;
 
 /** An operation that opens an ask. */
 type Opening = (typeof NEW_ASK_OPERATIONS)[number];
@@ -299,8 +296,8 @@ const routeOf = (operationId: string) => {
 };
 
 /**
- * Each operation that opens an ask, from the task tools' own list and `send_update`: its tool, its
- * route, and a valid call of it in `project`.
+ * Each operation that opens an ask, from the task tools' own list: its tool, its route, and a valid
+ * call of it in `project`.
  */
 const openings = (project: string) => {
 	const inputs = openingInputs(project);

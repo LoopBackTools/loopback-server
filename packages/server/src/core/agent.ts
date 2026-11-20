@@ -580,10 +580,13 @@ export const requestAction = (
 
 /**
  * Tells the person something that needs no answer: opens an update, or rejoins the one a retried call
- * sent while it's unread, and answers at once, saying it was sent. Nothing comes back, so there is
- * nothing to wait for or follow: a caller that gave a wait is only told which update it is, through
- * the wait's `opened`, as an opening's caller is, before the answer. A call that may only continue,
- * and would have sent a new update, answers that it opened nothing.
+ * sent while it's unread. Nothing comes back unless they ask something about it, so a caller that
+ * gave a wait, a client without Tasks, is answered at once, saying it was sent, once it is told which
+ * update it is, through the wait's `opened`, as an opening's caller is: it waits for nothing. A
+ * caller that gave none, a client with Tasks, is answered with a task that follows the update from
+ * the agent's latest move on it, as an opening's is, and completes with the person's first reply:
+ * read, a question back, a dismissal, or the agent's own close. A call that may only continue, and
+ * would have sent a new update, answers that it opened nothing.
  */
 export const sendUpdate = (
 	caller: Caller,
@@ -600,7 +603,11 @@ export const sendUpdate = (
 			...raisedBy(caller, client),
 			...(mode === undefined ? {} : { mode }),
 		});
-		if (wait !== undefined) yield* tellOpened(wait, aboutOf(ask), deadlineOf(wait));
+		if (wait === undefined) {
+			const [turn, at] = latestTurn(ask);
+			return started(ask, turn, at);
+		}
+		yield* tellOpened(wait, aboutOf(ask), deadlineOf(wait));
 		const sent: AskOutcome = { outcome: "done", ...aboutOf(ask), message: describeSent(ask) };
 		return sent;
 	}).pipe(

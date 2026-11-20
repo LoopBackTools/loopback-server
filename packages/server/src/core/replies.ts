@@ -316,10 +316,7 @@ const asItStood = (ask: Ask, seq: number): Ask => {
 	return ask;
 };
 
-/**
- * What the agent may change in the same call as its answer to what the person asked back. Nothing is
- * asked back on an update, which takes no follow-up; were one there, its body is what would change.
- */
+/** What the agent may change in the same call as its answer to what the person asked back. */
 const changeable = (ask: Ask): string => {
 	switch (ask.kind) {
 		case "question":
@@ -403,7 +400,11 @@ const STILL_THEIRS: Readonly<Record<Hook, string>> = {
 	permission: "Still their move: make the same tool call again for their decision.",
 };
 
-/** That nothing comes back from an update, however it is changed: its reading reaches no agent. */
+/**
+ * That a change to an update waits for nothing: it asks the person nothing, and what they reply to
+ * it, a reading or a question back, reaches only the task following the update, when a client with
+ * Tasks sent it.
+ */
 const NOTHING_COMES_BACK = "Nothing comes back.";
 
 /**

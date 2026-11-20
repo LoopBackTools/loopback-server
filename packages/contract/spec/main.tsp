@@ -61,11 +61,13 @@ enum Revisions {
 	 * the point's title. An agent asks the person to do something only they can, outside the inbox,
 	 * with `request_action`: they mark it done, with a note if they like, or say they can't and why,
 	 * which hands the move back for another way. An agent tells the person something that needs no
-	 * answer with `send_update`, which answers at once: they mark it read, which closes it, and until
-	 * then the agent may change it in place with `update_ask`. The Loopback plugin's hooks put Claude
-	 * Code's plan mode and its permission prompts to the person: `review_plan` opens a review marked
-	 * `plan`, whose approval may choose the mode Claude Code works in next, and `ask_permission` a
-	 * question offering Allow and Deny, carrying the tool call it is about (`permission`). Each
+	 * answer with `send_update`: they mark it read, which closes it, or ask something back about it,
+	 * which the agent answers with `update_ask`, and until then the agent may change it in place. A
+	 * call without Tasks is answered at once; a client with Tasks follows it as a task, which brings
+	 * their first reply. The Loopback plugin's hooks put Claude Code's plan mode and its permission
+	 * prompts to the person: `review_plan` opens a review marked `plan`, whose approval may choose
+	 * the mode Claude Code works in next, and `ask_permission` a question offering Allow and Deny,
+	 * carrying the tool call it is about (`permission`). Each
 	 * answers with the hook's decision, as JSON in text, and is keyed by the subagent it is from, when
 	 * it is from one (`agent`). `terminal_answered` closes a hook's ask once Claude Code's own prompt
 	 * has answered it first: a plan's review as soon as the plan goes ahead, and the rest when the
@@ -89,7 +91,10 @@ enum AskKind {
 	/** Something only the person can do, outside the inbox: done, or can't and why. */
 	@added(Revisions.r4) action,
 
-	/** Something the person would want to know, which needs no answer: they mark it read. */
+	/**
+	 * Something the person would want to know, which needs no answer: they mark it read, or ask
+	 * something back about it.
+	 */
 	@added(Revisions.r4) update,
 
 	/** The person's word on each point of something the agent explained. */
@@ -345,7 +350,7 @@ model ActionInput {
 	/** What to do, as an instruction, such as "Add STRIPE_KEY to the Loopback vault". */
 	@minLength(1) @maxLength(200) title: string;
 
-	/** How, as markdown. */
+	/** How, as markdown. Put a message they should pass on in a `>` quote: the inbox gives it a Copy button. */
 	steps?: string;
 
 	/** What you can't carry on with until they answer, if anything is. */
@@ -365,7 +370,7 @@ model UpdateInput {
 	/** The update in one line. */
 	@minLength(1) @maxLength(200) title: string;
 
-	/** More, as markdown. */
+	/** More, as markdown. In a live checklist, a short detail after ` · ` sits at the item's right, as `- [x] Deploy · 12 min`. */
 	body?: string;
 
 	/** Anything to show beside it, in order. */
@@ -771,7 +776,10 @@ model CantDo {
 	@minLength(1) reason: string;
 }
 
-/** An update read. The agent owes no move, and hears nothing of it: the update is closed. */
+/**
+ * An update read. The agent owes no move: the update is closed, and only a task following it, as a
+ * client with Tasks follows `send_update`, hears of it.
+ */
 @added(Revisions.r4)
 model Read {
 	outcome: "read";
@@ -2032,7 +2040,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "An agent's answer is AgentReply as JSON, or its message alone as text, and so is a refusal: its Problem, or its message alone. The emitters keep one schema per status, so the text is typed a string in each handler's result and answered as it is."
 	@summary("Tell the person something")
-	@doc("Tell the person something that needs no answer: progress on long work, that you have finished, something they would want to know while away. Nothing comes back.")
+	@doc("Tell the person something that needs no answer: progress on long work, that you have finished, something they would want to know while away. Nothing comes back unless they ask you something about it.")
 	@operationId("send_update")
 	@route("/updates")
 	@put

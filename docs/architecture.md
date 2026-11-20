@@ -649,9 +649,13 @@ the space refuses is answered inline, as the blocking call answers it, and so is
 person's move, which brings no reply of its own: their reply reaches the task or call already
 waiting on the ask, or a blocking call whose wait ran out once it is made again.
 
-`send_update`, `close_ask`, `search_asks`, `read_ask`, `create_upload` and `open_inbox` answer at
-once, never with a task, whatever the client declares. Nothing comes back from an update, and a task
-or call following an ask `close_ask` closes completes with "You closed it."
+`send_update` answers with a task too, to a client that declares the extension: an update needs no
+answer, so its task completes with the person's first reply on it, whatever it is, read, a question
+back or dismissed. A client that does not declare it is answered at once, and waits for nothing.
+
+`close_ask`, `search_asks`, `read_ask`, `create_upload` and `open_inbox` answer at once, never with
+a task, whatever the client declares. A task or call following an ask `close_ask` closes completes
+with "You closed it."
 
 The hook tools, `review_plan` and `ask_permission`, never answer with a task either, whatever the
 client declares: they are not in `TASK_OPERATIONS`. The Loopback plugin's `mcp_tool` hooks call

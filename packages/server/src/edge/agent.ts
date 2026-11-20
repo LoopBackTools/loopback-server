@@ -109,8 +109,9 @@ const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 };
 
 /**
- * A sent update, answered as the contract declares: at once, saying it was sent, since nothing comes
- * back. Its content is all the space can refuse, but for a store that can no longer be reached.
+ * A sent update, answered as the contract declares: at once, saying it was sent, since a call that
+ * blocks waits for nothing from an update. Its content is all the space can refuse, but for a store
+ * that can no longer be reached.
  */
 const sent = (agent: AgentCaller, outcome: AskOutcome) => {
 	switch (outcome.outcome) {
@@ -292,7 +293,8 @@ export const AGENT_OPERATIONS = {
 			(core, mode) => core.requestAction(agent.caller, input, agent.client, agent.wait, mode),
 			opened,
 		),
-	// Nothing comes back from an update: its wait only names it, and it is answered at once.
+	// A blocking call waits for nothing from an update: its wait only names it, and it is answered at
+	// once. A client with Tasks follows it as a task instead (`mcp/tasks.ts`).
 	send_update: (agent, input) =>
 		opening(
 			agent,

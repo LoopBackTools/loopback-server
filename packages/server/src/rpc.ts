@@ -508,9 +508,12 @@ export interface AgentOperations {
 	): Promise<AskOutcome>;
 	/**
 	 * Tells the person something that needs no answer: sends an update, or rejoins the one a retried
-	 * call sent while it's unread, `done` at once, saying it was sent. Nothing comes back, so it is
-	 * never a task, and its wait only names the update, through `opened`, as an opening's does. The
-	 * agent changes it with `updateAsk` until the person has read it.
+	 * call sent while it's unread. Nothing comes back unless they ask something about it, so with a
+	 * wait it is `done` at once, saying it was sent, its wait only naming the update, through
+	 * `opened`, as an opening's does. Without one, as for a client with Tasks, it is `started`: a task
+	 * that completes with the person's first reply, read, a question back or dismissed, or the
+	 * agent's close. The agent changes it with `updateAsk` until the person has read it, and answers
+	 * a question back with it.
 	 */
 	sendUpdate(
 		caller: Caller,

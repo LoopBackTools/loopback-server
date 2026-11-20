@@ -14,6 +14,7 @@ import {
 	ask_questionResponses,
 	request_actionResponses,
 	request_reviewResponses,
+	send_updateResponses,
 	update_askResponses,
 } from "../generated/schemas.gen.ts";
 
@@ -26,10 +27,16 @@ import {
  */
 
 /**
- * The tools that open an ask and wait for the person. `send_update` opens one too, but nothing comes
- * back from it, so it is answered at once, never with a task.
+ * The tools that open an ask and bring the person's reply. `send_update` brings one only when they
+ * ask something about the update, so a client without Tasks is answered at once, and one with Tasks
+ * follows it as a task, which completes with their first reply: read, a question back, or dismissed.
  */
-export const OPENING_OPERATIONS = ["ask_question", "request_review", "request_action"] as const;
+export const OPENING_OPERATIONS = [
+	"ask_question",
+	"request_review",
+	"request_action",
+	"send_update",
+] as const;
 
 /**
  * The tools that answer with a task: the ones that open an ask, and `update_ask`, whose move may
@@ -50,6 +57,7 @@ const ARMS: Readonly<Record<TaskOperation, readonly ResponseArm[]>> = {
 	ask_question: ask_questionResponses,
 	request_review: request_reviewResponses,
 	request_action: request_actionResponses,
+	send_update: send_updateResponses,
 	update_ask: update_askResponses,
 };
 
@@ -194,6 +202,8 @@ const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOut
 			return core.requestReview(agent.caller, call.input, agent.client, undefined, undefined);
 		case "request_action":
 			return core.requestAction(agent.caller, call.input, agent.client, undefined, undefined);
+		case "send_update":
+			return core.sendUpdate(agent.caller, call.input, agent.client, undefined, undefined);
 		case "update_ask":
 			return core.updateAsk(agent.caller, call.input, undefined);
 		default:

@@ -28,7 +28,13 @@ import {
  */
 
 /** The tools that answer with a task when the request declares the extension. */
-const TASK_TOOLS = new Set(["ask_question", "request_review", "request_action", "update_ask"]);
+const TASK_TOOLS = new Set([
+	"ask_question",
+	"request_review",
+	"request_action",
+	"send_update",
+	"update_ask",
+]);
 
 /** The text a tool's result carries, its blocks joined. */
 const textIn = (result: unknown): string => {
@@ -187,21 +193,45 @@ describe("a declaring client", () => {
 		);
 	});
 
-	it("is answered send_update at once, never with a task, as a client without tasks is", async () => {
+	it("answers send_update with a task for a client that declares Tasks, completing when they ask back", async () => {
+		const title = `Webhook retries are live ${crypto.randomUUID()}`;
+		const { taskId, askId } = taskOf(
+			await callTool("send_update", { title, project: "billing-api" }),
+		);
+		expect(taskId).toBe(`send_update:${askId}:0`);
+		expect((await rpc("tasks/get", { taskId })).result).toMatchObject({ status: "working" });
+
+		expect(
+			(await reply(askId, { outcome: "follow_up", question: "From one customer?" })).status,
+		).toBe(200);
+		const done = await rpc("tasks/get", { taskId });
+		expect(done.result).toMatchObject({ status: "completed" });
+		expect(textIn(done.result?.["result"])).toBe(
+			`They asked back on update "${title}" (${askId}): From one customer?\nNext: update_ask (askId "${askId}") with your answer in message. You can change the body in the same call.`,
+		);
+
+		// The answer hands the update back, on a task of its own, which completes as they read it.
+		const answered = taskOf(
+			await callTool("update_ask", { askId, message: "Three customers, one each." }),
+		);
+		expect(answered.taskId).toBe(`update_ask:${askId}:2`);
+		expect((await reply(askId, { outcome: "read", version: 1 })).status).toBe(200);
+		const read = await rpc("tasks/get", { taskId: answered.taskId });
+		expect(textIn(read.result?.["result"])).toBe(`Read: update "${title}" (${askId}).`);
+	});
+
+	it("answers send_update at once for a client without Tasks, as before", async () => {
 		const title = `Deployed to staging ${crypto.randomUUID()}`;
 		const args = { title, body: "All checks passed.", project: "edge-test" };
-		const declared = await callTool("send_update", args);
-		expect(declared.error).toBeUndefined();
-		expect(declared.result).toMatchObject({ resultType: "complete" });
-		expect(declared.result).not.toHaveProperty("taskId");
-		expect(declared.result?.["isError"]).toBeUndefined();
+		const plain = await callTool("send_update", args, { declare: false });
+		expect(plain.error).toBeUndefined();
+		expect(plain.result).toMatchObject({ resultType: "complete" });
+		expect(plain.result).not.toHaveProperty("taskId");
+		expect(plain.result?.["isError"]).toBeUndefined();
 		const ask = await opened((open) => open.kind === "update" && open.prompt.title === title);
 		expect(ask).toMatchObject({ status: "awaiting_human", version: 1, waiting: false });
-		expect(textIn(declared.result)).toBe(`Sent: update "${title}" (${ask.id}).`);
-
-		// A client without tasks, sending the same, rejoins the same update and is answered the same.
-		const plain = await callTool("send_update", args, { declare: false });
-		expect(withoutMeta(plain.result)).toEqual(withoutMeta(declared.result));
+		expect(textIn(plain.result)).toMatch(/^Sent: update /);
+		expect(textIn(plain.result)).toBe(`Sent: update "${title}" (${ask.id}).`);
 	});
 
 	it("is answered inline when the space refuses the ask, as a client without tasks is", async () => {
@@ -558,9 +588,9 @@ describe("the hooks' tools", () => {
 });
 
 describe("the task tools", () => {
-	it("are the tools that wait for the person, and never send_update, which answers at once, or a hook's", () => {
+	it("are the tools that bring the person's reply, send_update among them, and never a hook's", () => {
 		expect([...TASK_OPERATIONS].toSorted()).toEqual([...TASK_TOOLS].toSorted());
-		expect(TASK_OPERATIONS).not.toContain("send_update");
+		expect(TASK_OPERATIONS).toContain("send_update");
 		expect(TASK_OPERATIONS).not.toContain("review_plan");
 		expect(TASK_OPERATIONS).not.toContain("ask_permission");
 		expect(TASK_OPERATIONS).not.toContain("terminal_answered");

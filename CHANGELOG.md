@@ -509,17 +509,16 @@ at revision 4 only. Started here:
 - The tool list weighs 17,138 bytes with `request_action`, and its budget is 19,000.
 - `send_update` (`PUT /api/v1/agent/updates`, `UpdateInput`: `title`, `body?`, `content?`,
   `project`) tells the person something that needs no answer. It opens an `update` ask
-  (`UpdateAsk`, its prompt `UpdatePrompt { title, body?, content? }`) and answers at once, never as
-  a task, even to a client that declares the Tasks extension: on MCP with
-  `Sent: update "T" (id).` alone, and over HTTP with `AgentReply`, its `reply` null and that line its
-  `message`. A retried call rejoins the update it sent while it's unread, for an hour after it was
-  sent; the same update sent again once the first is read or closed is news, and opens a new one. A
-  refusal of new asks refuses a new one, and lets one that rejoins its update through.
+  (`UpdateAsk`, its prompt `UpdatePrompt { title, body?, content? }`) and answers a client without
+  Tasks at once: on MCP with `Sent: update "T" (id).` alone, and over HTTP with `AgentReply`, its
+  `reply` null and that line its `message`. A client with Tasks is answered with a task (below). A
+  retried call rejoins the update it sent while it's unread, for an hour after it was sent; the same
+  update sent again once the first is read or closed is news, and opens a new one. A refusal of new
+  asks refuses a new one, and lets one that rejoins its update through.
 - The person marks an update read with `Read { outcome: "read", version }`, which closes it, and may
   dismiss it. A read names the version read, as every verdict does, and one on a version the agent
-  has since changed is refused with 409 `ask.changed`. Nothing else fits an update: `follow_up` on
-  one is refused with 422, and so is `read` on any other kind of ask. Nothing goes back to the
-  agent.
+  has since changed is refused with 409 `ask.changed`. `read` on any other kind of ask is refused
+  with 422, and so is any reply but a read, a question back or a dismissal on an update.
 - While it's unread the agent's `update_ask` changes it in place, its `title`, `body` or `content`
   making its next version, still the person's to read, answered at once with
   `Changed update "T" (id), now version N. Nothing comes back.` Once the person has read or
@@ -530,8 +529,20 @@ at revision 4 only. Started here:
 - `CoreRpc` gains `sendUpdate(caller, input, client, wait, mode)`, its arguments required in
   position as the openings' are. Nothing comes back, so its wait only names the update, through
   `opened`, once it is sent or rejoined, as an opening's does, and a meter counts it as any opened
-  ask. It then answers `done`, naming the update.
+  ask. It then answers `done`, naming the update. Given no wait, it answers `started`.
 - The tool list weighs 21,444 bytes with `send_update`, and its budget is 24,000.
+- The person may ask back on an update (`follow_up`), which hands it to the agent: its `update_ask`
+  answers in `message`, with a new `body` as the next version if it likes, and hands the update back
+  to be read, as an answer on any kind does; one with no message is refused, "Answer what they asked
+  in message.". `send_update` answers a client that declares the Tasks extension with a task,
+  `send_update:<askId>:<turn>`, which completes with the person's first reply on the update, in the
+  words any reply has: `Read: update "T" (id).`, their question with
+  `Next: update_ask (askId "id") with your answer in message. You can change the body in the same call.`,
+  the dismissal, or "You closed it.". A client without Tasks is answered at once, as before.
+  `send_update`'s description ends "Nothing comes back unless they ask you something about it.",
+  `request_action`'s `steps` says a message to pass on goes in a `>` quote, which the inbox gives a
+  Copy button, and `send_update`'s `body` that a live checklist's short detail after " · " sits at
+  the item's right. The tool list weighs 24,543 bytes, within its budget of 26,000.
 - Each person snoozes and archives asks in their own inbox. `POST /api/v1/asks/{id}/snooze`
   (`Snooze { until }`, a time in the future) snoozes an open ask, and `DELETE` wakes it; the inbox
   hides it until then, and the agent still waits. `POST /api/v1/asks/{id}/archive` archives a closed

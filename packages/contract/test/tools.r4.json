@@ -238,7 +238,7 @@
 						"description": "What to do, as an instruction, such as \"Add STRIPE_KEY to the Loopback vault\"."
 					},
 					"steps": {
-						"description": "How, as markdown.",
+						"description": "How, as markdown. Put a message they should pass on in a `>` quote: the inbox gives it a Copy button.",
 						"type": "string"
 					},
 					"blocking": {
@@ -562,7 +562,7 @@
 		{
 			"name": "send_update",
 			"title": "Tell the person something",
-			"description": "Tell the person something that needs no answer: progress on long work, that you have finished, something they would want to know while away. Nothing comes back.",
+			"description": "Tell the person something that needs no answer: progress on long work, that you have finished, something they would want to know while away. Nothing comes back unless they ask you something about it.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -573,7 +573,7 @@
 						"description": "The update in one line."
 					},
 					"body": {
-						"description": "More, as markdown.",
+						"description": "More, as markdown. In a live checklist, a short detail after ` · ` sits at the item's right, as `- [x] Deploy · 12 min`.",
 						"type": "string"
 					},
 					"content": {

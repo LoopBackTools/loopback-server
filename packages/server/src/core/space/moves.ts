@@ -294,8 +294,9 @@ const moveOn = Effect.fnUntraced(function* <E>(
  * a change to the content is the review's next round; after they said they can't do an action, it
  * gives another way, in new steps or a new title, or in `message`. On the person's move it changes
  * the ask, or moves on notes the person has, and leaves the move theirs, and their reply goes to the
- * task or call waiting on the ask. An update is only ever on the person's move, and is changed in place
- * until they read it; then it is closed, as one they dismissed is. A change to what the ask shows
+ * task or call waiting on the ask. An update is on the person's move but while the agent owes an
+ * answer to what they asked back about it, and is changed in place until they read it; then it is
+ * closed, as one they dismissed is. A change to what the ask shows
  * makes its next version, and the thread keeps the version it replaced, so a reply to it is refused
  * and can still be read.
  *

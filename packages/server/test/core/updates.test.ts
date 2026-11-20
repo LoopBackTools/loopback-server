@@ -8,11 +8,14 @@ import { ok } from "./answered.ts";
 
 /**
  * Updates: something the person would want to know that needs no answer, through the binding as an
- * edge reaches the core. `send_update` opens one and answers at once, and nothing comes back. The
- * agent changes it in place with `update_ask` while it's unread; once the person has read it, or
- * dismissed it, it's closed, and news goes in a new update. A retried call rejoins an update only
- * while it's unread, and an update is named to the caller's wait as any opened ask is, so a meter
- * counts it. See docs/agent-tools.md, "The tools" and "Threads, turns and rounds".
+ * edge reaches the core. `send_update` opens one, and answers a call that waits at once; a call
+ * without a wait, a client with Tasks, is answered with a task, which completes with the person's
+ * first reply. Nothing comes back unless they ask something about it: asking back hands the update
+ * to the agent, which answers in `update_ask`'s message and hands it back. The agent changes it in
+ * place with `update_ask` while it's unread; once the person has read it, or dismissed it, it's
+ * closed, and news goes in a new update. A retried call rejoins an update only while it's unread,
+ * and an update is named to the caller's wait as any opened ask is, so a meter counts it. See
+ * docs/agent-tools.md, "The tools" and "Threads, turns and rounds".
  */
 
 const callerIn = (space: string): Caller => callerFor("owner", space);
@@ -65,10 +68,30 @@ const done = async (outcome: Promise<AskOutcome>) => {
 	return settled;
 };
 
-/** An update sent in a space of its own. */
+/** An update sent in a space of its own, by a call that waits, as a client without Tasks makes it. */
 const sent = async (input: UpdateInput = deployed, caller = callerIn(crypto.randomUUID())) => {
-	const outcome = await done(core().sendUpdate(caller, input, undefined, undefined, undefined));
+	const outcome = await done(core().sendUpdate(caller, input, undefined, waiting(), undefined));
 	return { caller, ...outcome };
+};
+
+/** An outcome that must be a started task: the ask opened, or the move made, without a wait. */
+const started = async (outcome: Promise<AskOutcome>) => {
+	const settled = await outcome;
+	if (settled.outcome !== "started") throw new Error(JSON.stringify(settled));
+	return settled;
+};
+
+/** An update sent in a space of its own, followed as a task, as a client with Tasks sends it. */
+const tasked = async (input: UpdateInput = deployed, caller = callerIn(crypto.randomUUID())) => {
+	const outcome = await started(core().sendUpdate(caller, input, undefined, undefined, undefined));
+	return { caller, ...outcome };
+};
+
+/** What a task tells its agent once it completes: the reply's text. */
+const completedWith = async (caller: Caller, taskId: string) => {
+	const view = await core().followTask(caller, taskId);
+	if (view?.status !== "completed") throw new Error(JSON.stringify(view));
+	return view.message;
 };
 
 /** Every ask in the caller's space, open or recently closed, by id. */
@@ -84,14 +107,14 @@ const replyInvalid = (message: string) =>
 	({ status: 422, body: { code: "reply.invalid", message } }) as const;
 
 describe("an update", () => {
-	it("is sent at once, saying so in one line, and opens as version 1 for the person to read", async () => {
+	it("is sent at once to a call that waits, saying so in one line, and opens as version 1 for the person to read", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const content = [{ type: "markdown" as const, text: "- api: green\n- web: green" }];
 		const outcome = await core().sendUpdate(
 			caller,
 			{ ...deployed, content },
 			"claude-code 2.1.0",
-			undefined,
+			waiting(),
 			undefined,
 		);
 		if (outcome.outcome !== "done") throw new Error(JSON.stringify(outcome));
@@ -277,7 +300,7 @@ describe("an update", () => {
 	it("rejoins the update a retried call sent, opening no second one", async () => {
 		const first = await sent();
 		const again = await done(
-			core().sendUpdate(first.caller, deployed, undefined, undefined, undefined),
+			core().sendUpdate(first.caller, deployed, undefined, waiting(), undefined),
 		);
 		expect(again).toEqual({
 			outcome: "done",
@@ -301,7 +324,7 @@ describe("an update", () => {
 			const first = await sent();
 			await close(first.caller, first.askId);
 			const again = await done(
-				core().sendUpdate(first.caller, deployed, undefined, undefined, undefined),
+				core().sendUpdate(first.caller, deployed, undefined, waiting(), undefined),
 			);
 			expect(again.askId, how).not.toBe(first.askId);
 			expect(again.message, how).toBe(`Sent: update "Deployed to staging" (${again.askId}).`);
@@ -313,7 +336,7 @@ describe("an update", () => {
 			expect(await asksIn(first.caller), how).toEqual([first.askId, again.askId].toSorted());
 			// The new one is unread, so a retry of that call rejoins it.
 			expect(
-				await done(core().sendUpdate(first.caller, deployed, undefined, undefined, undefined)),
+				await done(core().sendUpdate(first.caller, deployed, undefined, waiting(), undefined)),
 				how,
 			).toMatchObject({ askId: again.askId });
 		}
@@ -347,7 +370,7 @@ describe("an update", () => {
 });
 
 describe("the person's reply on an update", () => {
-	it("refuses answered on an update with 422, and every reply but read or dismissed", async () => {
+	it("refuses answered on an update with 422, and every reply but read, a question back or dismissed", async () => {
 		const { caller, askId } = await sent();
 		expect(
 			await answer(caller, askId, {
@@ -361,11 +384,6 @@ describe("the person's reply on an update", () => {
 		);
 		expect(await answer(caller, askId, { outcome: "done", version: 1 })).toEqual(
 			replyInvalid('"done" is a reply to an action, and this ask is an update.'),
-		);
-		expect(await answer(caller, askId, { outcome: "follow_up", question: "Why?" })).toEqual(
-			replyInvalid(
-				'"follow_up" is a reply to a question, a review or an action, and this ask is an update.',
-			),
 		);
 		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", thread: [] });
 	});
@@ -392,6 +410,165 @@ describe("the person's reply on an update", () => {
 			status: 409,
 			body: { code: "ask.closed" },
 		});
+	});
+});
+
+describe("asking back on an update", () => {
+	const retries: UpdateInput = {
+		title: "Webhook retries are live",
+		body: "Failed deliveries retry five times, backing off.",
+		project: "billing-api",
+	};
+
+	it("lets the person ask back on an update, and hands it to the agent", async () => {
+		const { caller, askId } = await sent(retries);
+		const ask = await reply(caller, askId, {
+			outcome: "follow_up",
+			question: "From one customer?",
+		});
+		expect(ask).toMatchObject({
+			status: "awaiting_agent",
+			thread: [
+				{ author: "human", reply: { outcome: "follow_up", question: "From one customer?" } },
+			],
+		});
+		// Theirs to read only once the agent has answered.
+		expect(await answer(caller, askId, { outcome: "read", version: 1 })).toMatchObject({
+			status: 409,
+			body: { code: "ask.agent_turn" },
+		});
+	});
+
+	it("hands the update back once the agent answers in message, its reply to come on a task", async () => {
+		const { caller, askId } = await sent(retries);
+		await reply(caller, askId, { outcome: "follow_up", question: "From one customer?" });
+		const answered = await started(
+			core().updateAsk(caller, { askId, message: "Three customers, one each." }, undefined),
+		);
+		expect(answered).toMatchObject({ askId, kind: "update", taskId: `${askId}:2`, turn: 2 });
+		expect(await read(caller, askId)).toMatchObject({
+			status: "awaiting_human",
+			version: 1,
+			thread: [
+				{ author: "human", reply: { outcome: "follow_up" } },
+				{ author: "agent", message: "Three customers, one each." },
+			],
+		});
+		// Read once answered, the update closes, and the move's task hears it.
+		await reply(caller, askId, { outcome: "read", version: 1 });
+		expect(await completedWith(caller, answered.taskId)).toBe(
+			`Read: update "Webhook retries are live" (${askId}).`,
+		);
+	});
+
+	it("takes a new body with the answer, as the update's next version", async () => {
+		const { caller, askId } = await sent(retries);
+		await reply(caller, askId, { outcome: "follow_up", question: "From one customer?" });
+		await started(
+			core().updateAsk(
+				caller,
+				{ askId, message: "Three, as below.", body: "Retries came from three customers." },
+				undefined,
+			),
+		);
+		expect(await read(caller, askId)).toMatchObject({
+			status: "awaiting_human",
+			version: 2,
+			prompt: { title: retries.title, body: "Retries came from three customers." },
+		});
+	});
+
+	it("refuses an answer with no message after they asked back", async () => {
+		const { caller, askId } = await sent(retries);
+		await reply(caller, askId, { outcome: "follow_up", question: "From one customer?" });
+		expect(await core().updateAsk(caller, { askId, body: "x" }, undefined)).toEqual(
+			invalid("Answer what they asked in message."),
+		);
+		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_agent", version: 1 });
+	});
+});
+
+describe("an update followed as a task", () => {
+	const retries: UpdateInput = {
+		title: "Webhook retries are live",
+		body: "Failed deliveries retry five times, backing off.",
+		project: "billing-api",
+	};
+
+	it("answers a call without a wait, a client with Tasks, with a task that follows the update", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const outcome = await core().sendUpdate(
+			caller,
+			retries,
+			"claude-code 2.1.0",
+			undefined,
+			undefined,
+		);
+		if (outcome.outcome !== "started") throw new Error(JSON.stringify(outcome));
+		expect(outcome).toEqual({
+			outcome: "started",
+			taskId: `${outcome.askId}:0`,
+			askId: outcome.askId,
+			kind: "update",
+			client: "claude-code 2.1.0",
+			turn: 0,
+			at: expect.any(String),
+		});
+		expect(await core().followTask(caller, outcome.taskId)).toMatchObject({
+			status: "working",
+			message: "Waiting for the person to reply in Loopback.",
+		});
+		expect(await read(caller, outcome.askId)).toMatchObject({
+			status: "awaiting_human",
+			waiting: true,
+		});
+	});
+
+	it("completes when they ask back, with their question and the move owed", async () => {
+		const { caller, askId, taskId } = await tasked(retries);
+		await reply(caller, askId, { outcome: "follow_up", question: "From one customer?" });
+		expect(await completedWith(caller, taskId)).toBe(
+			[
+				`They asked back on update "Webhook retries are live" (${askId}): From one customer?`,
+				`Next: update_ask (askId "${askId}") with your answer in message. You can change the body in the same call.`,
+			].join("\n"),
+		);
+	});
+
+	it.each<readonly [string, Reply | "closed", (askId: string) => string]>([
+		[
+			"read",
+			{ outcome: "read", version: 1 },
+			(id) => `Read: update "Webhook retries are live" (${id}).`,
+		],
+		[
+			"dismissed",
+			{ outcome: "dismissed" },
+			(id) =>
+				`Dismissed: update "Webhook retries are live" (${id}). Carry on with your best judgement, or ask differently.`,
+		],
+		["closed by the agent", "closed", () => "You closed it."],
+	])("completes when it's %s, in what any ask's reply says", async (_, ending, said) => {
+		const { caller, askId, taskId } = await tasked(retries);
+		if (ending === "closed") await done(core().closeAsk(caller, { askId, reason: "Superseded." }));
+		else await reply(caller, askId, ending);
+		expect(await completedWith(caller, taskId)).toBe(said(askId));
+	});
+
+	it("rejoins an unread update for a retried call, following it from the agent's latest change", async () => {
+		const first = await tasked(retries);
+		await done(
+			core().updateAsk(
+				first.caller,
+				{ askId: first.askId, body: "Five times, then a day." },
+				undefined,
+			),
+		);
+		const again = await started(
+			core().sendUpdate(first.caller, retries, undefined, undefined, undefined),
+		);
+		expect(again).toMatchObject({ askId: first.askId, taskId: `${first.askId}:1`, turn: 1 });
+		expect(await asksIn(first.caller)).toEqual([first.askId]);
 	});
 });
 
