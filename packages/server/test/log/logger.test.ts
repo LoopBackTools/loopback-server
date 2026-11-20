@@ -235,6 +235,69 @@ describe("the log line's writers", () => {
 		expect(JSON.stringify(spies.error.mock.calls)).not.toContain(SECRET);
 	});
 
+	it("writes every error among an Effect log's messages as its failure, and counts them", () => {
+		run(
+			Effect.gen(function* () {
+				// A value given for context before the error hides nothing.
+				yield* Effect.logError("Ask failed", { askId: "ask-1" }, new TypeError(SECRET)).pipe(
+					Effect.annotateLogs({ event: "core.ask_failed" }),
+				);
+				yield* Effect.logError(new Gone(), new TypeError(SECRET)).pipe(
+					Effect.annotateLogs({ event: "core.two_failed" }),
+				);
+			}),
+		);
+
+		expect(calls().map(({ method }) => method)).toEqual(["error", "error"]);
+		expect(spies.error.mock.calls[0]).toStrictEqual([
+			{
+				message: "Ask failed",
+				event: "core.ask_failed",
+				"exception.type": "TypeError",
+				"exception.stacktrace": expect.stringMatching(/^TypeError\n {4}at /),
+				"service.name": "loopback-core",
+				"service.version": "0.8.0",
+			},
+		]);
+		expect(spies.error.mock.calls[1]?.[0]).toMatchObject({
+			message: "Gone",
+			event: "core.two_failed",
+			"exception.type": "Gone",
+			"exception.message": "The store is gone.",
+			"loopback.failures": 2,
+		});
+		expect(JSON.stringify(spies.error.mock.calls)).not.toContain(SECRET);
+	});
+
+	it("writes a value that isn't a string or an error as a failure only on an error log with none", () => {
+		run(
+			Effect.gen(function* () {
+				// A fact, with a count or a value for context: no failure.
+				yield* Effect.logInfo("Processed", 3).pipe(
+					Effect.annotateLogs({ event: "core.processed" }),
+				);
+				yield* Effect.logWarning("Retrying", { attempt: 2 }).pipe(
+					Effect.annotateLogs({ event: "core.retrying" }),
+				);
+				// An error log with nothing else to say what failed still says something did.
+				yield* Effect.logError({ _tag: "NotFound", said: SECRET }).pipe(
+					Effect.annotateLogs({ event: "core.not_found" }),
+				);
+			}),
+		);
+
+		const service = { "service.name": "loopback-core", "service.version": "0.8.0" };
+		expect(calls().map(({ method, args }) => [method, args[0]])).toStrictEqual([
+			[
+				"error",
+				{ message: "_OTHER", event: "core.not_found", "exception.type": "_OTHER", ...service },
+			],
+			["warn", { message: "Retrying", event: "core.retrying", ...service }],
+			["info", { message: "Processed", event: "core.processed", ...service }],
+		]);
+		expect(JSON.stringify(calls())).not.toContain(SECRET);
+	});
+
 	it("names a log with no event annotation, and never writes a message that isn't a string", () => {
 		run(
 			Effect.gen(function* () {
@@ -250,10 +313,11 @@ describe("the log line's writers", () => {
 			"service.version": "0.8.0",
 		};
 		expect(spies.warn.mock.calls).toStrictEqual([
-			// The first string is the message, and the first value that isn't one the failure.
-			[{ message: "A second message", ...unnamed, "exception.type": "_OTHER" }],
-			[{ message: "_OTHER", ...unnamed, "exception.type": "_OTHER" }],
+			// The first string is the message, and a warning's other values aren't a failure.
+			[{ message: "A second message", ...unnamed }],
+			[{ message: "An Effect log with no message", ...unnamed }],
 			[{ message: "An Effect log with no message", ...unnamed }],
 		]);
+		expect(JSON.stringify(spies.warn.mock.calls)).not.toContain(SECRET);
 	});
 });

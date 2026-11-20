@@ -32,17 +32,25 @@ const UNNAMED_EVENT = "effect.unnamed";
 const UNNAMED_MESSAGE = "An Effect log with no message";
 
 /**
- * The failure of an Effect log: its Cause, then the first of its messages that isn't a string, an
- * Error or any other defect. Effect moves only a Cause out of a log's messages, so
- * `Effect.logError(error)` holds the error there, and it's never dropped.
+ * The failure of an Effect log: its Cause, then every Error among its messages, in order, so a line
+ * reads the first and counts them all. Effect moves only a Cause out of a log's messages, so
+ * `Effect.logError(error)` holds the error there, and it's never dropped, nor hidden by a value given
+ * for context before it. Any other value that isn't a string, as a count or an object given for
+ * context, is a failure only on an error log that has none otherwise:
+ * `Effect.logError({ _tag: "NotFound" })` still says something failed, and
+ * `Effect.logInfo("Processed", 3)` is a fact.
  */
 const failureOf = (
 	messages: readonly unknown[],
 	cause: Cause.Cause<unknown>,
+	severity: Severity,
 ): Cause.Cause<unknown> | undefined => {
-	const at = messages.findIndex((each) => typeof each !== "string");
-	const failure = at === -1 ? cause : Cause.combine(cause, Cause.die(messages[at]));
-	return failure.reasons.length === 0 ? undefined : failure;
+	const failure = messages
+		.filter((each) => each instanceof Error)
+		.reduce<Cause.Cause<unknown>>((sum, error) => Cause.combine(sum, Cause.die(error)), cause);
+	if (failure.reasons.length > 0) return failure;
+	const other = messages.findIndex((each) => typeof each !== "string");
+	return severity === "error" && other !== -1 ? Cause.die(messages[other]) : undefined;
 };
 
 /**
@@ -65,10 +73,11 @@ const lineOfLog = (
 ): Line => {
 	const { event, ...annotations } = fiber.getRef(References.CurrentLogAnnotations);
 	const messages: readonly unknown[] = Array.isArray(message) ? message : [message];
-	const failure = failureOf(messages, cause);
+	const severity = severityOf(logLevel);
+	const failure = failureOf(messages, cause, severity);
 	return lineOf(
 		service,
-		severityOf(logLevel),
+		severity,
 		typeof event === "string" ? event : UNNAMED_EVENT,
 		messageOf(messages, failure),
 		annotations as Fields,
@@ -105,9 +114,9 @@ const LEVELS: Record<Severity, LogLevel.Severity> = {
 /**
  * Effect's logger for one service: `Logger.withLeveledConsole` over `lineOf`, with Fatal written as
  * an error and Trace as detail, since `withLeveledConsole` would write Trace through `console.trace`.
- * A log's first string is the line's message, and its Cause, with the first of its messages that
- * isn't a string, the failure. Its `event` annotation is the event, and its loopback.* and error.type
- * annotations the fields.
+ * A log's first string is the line's message, and its Cause, with every Error among its messages, the
+ * failure. Its `event` annotation is the event, and its loopback.* and error.type annotations the
+ * fields.
  *
  *     Effect.logError("A call died", cause).pipe(Effect.annotateLogs({ event: "core.call_died" }))
  */
