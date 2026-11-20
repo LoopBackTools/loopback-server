@@ -4,10 +4,9 @@ import { log, loggerLayer, SafeMessage, type Service } from "../../src/log/index
 
 const SERVICE: Service = { name: "loopback-core", version: "0.8.0" };
 
-/** An error of ours, whose message is fixed English with no content, marked as one. */
+/** An error of ours, whose class declares its message: fixed English with no content. */
 class Gone extends Error {
-	readonly [SafeMessage] = true as const;
-	override readonly message = "The store is gone.";
+	static readonly [SafeMessage] = "The store is gone.";
 }
 
 const METHODS = ["error", "warn", "info", "debug", "log", "trace"] as const;

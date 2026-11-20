@@ -91,7 +91,7 @@ const typeOf = (error: Error): string => {
 	return typeof constructor === "function" && constructor.name !== "" ? constructor.name : "Error";
 };
 
-/** A stack's first line: the type, and the message only when it's safe. */
+/** A stack's first line: the type, and the message its class declares, if it declares one. */
 const headingOf = (thrown: unknown): string => {
 	if (!(thrown instanceof Error)) return OTHER;
 	const message = safeMessage(thrown);
@@ -134,8 +134,8 @@ const stackOf = (pretty: Error, thrown: unknown, depth = 0): string => {
 /**
  * A Cause's failure, as Effect's `OtlpLogger` reads one through `Cause.prettyErrors`: the first of its
  * Fail and Die reasons, with the count when there are several, so that a Cause makes one line however
- * many fibers failed. What was thrown decides its type and whether its message is kept, since what
- * `prettyErrors` renders keeps neither the class nor the `SafeMessage` mark.
+ * many fibers failed. What was thrown decides its type and whether its class declares a message,
+ * since what `prettyErrors` renders keeps neither the class nor its `SafeMessage`.
  */
 const ofCause = (cause: Cause.Cause<unknown>): Exception => {
 	// One Error per Fail or Die reason, in order, or one InterruptError for a Cause of interrupts only.
@@ -160,7 +160,8 @@ const ofCause = (cause: Cause.Cause<unknown>): Exception => {
 /**
  * A failure's `exception.*` fields, from a `Cause`, an `Error`, or anything else thrown.
  *
- * - An error marked with `SafeMessage` keeps its message, type and stack.
+ * - An error whose own class declares its message as `SafeMessage` keeps that text, never the
+ *   error's own `message`, with its type and stack.
  * - Any other error keeps its type and stack, and never its message, nor a cause's: its stack's
  *   heading is rebuilt with the type alone.
  * - A stack keeps only its frames, each cut to its file, line and column, since no line of it can be

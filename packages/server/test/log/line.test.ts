@@ -1,4 +1,4 @@
-import { Cause } from "effect";
+import { Cause, Data } from "effect";
 import { describe, expect, it } from "vitest";
 import {
 	type Exception,
@@ -11,10 +11,9 @@ import {
 
 const SERVICE: Service = { name: "loopback-core", version: "0.8.0" };
 
-/** An error of ours, whose message is fixed English with no content, marked as one. */
+/** An error of ours, whose class declares its message: fixed English with no content. */
 class Gone extends Error {
-	readonly [SafeMessage] = true as const;
-	override readonly message = "The store is gone.";
+	static readonly [SafeMessage] = "The store is gone.";
 }
 
 /** What someone wrote, which no line may hold. */
@@ -195,6 +194,106 @@ describe("a failure's exception.* fields", () => {
 		expect(lineOf(SERVICE, "core.call_died", "A call died", {}, hostile)).toMatchObject({
 			"exception.type": "_OTHER",
 		});
+	});
+});
+
+describe("a safe error's message", () => {
+	/** A base class of ours, plain, that declares its message. */
+	class CoreFailure extends Error {
+		static readonly [SafeMessage]: string = "A core call failed.";
+	}
+
+	/** A base class of ours, tagged, that declares its message, and can be given another. */
+	class Refused extends Data.TaggedError("Refused")<{ readonly message?: string }> {
+		static readonly [SafeMessage] = "The port refused.";
+	}
+
+	it("is the text its class declares, never the message the error was given", () => {
+		const exceptions = [
+			exceptionOf(new CoreFailure(SECRET)),
+			exceptionOf(new Refused({ message: SECRET })),
+		];
+
+		expect(exceptions.map((exception) => exception["exception.message"])).toEqual([
+			"A core call failed.",
+			"The port refused.",
+		]);
+		expect(
+			exceptions.map((exception) => exception["exception.stacktrace"]?.split("\n")[0]),
+		).toEqual(["CoreFailure: A core call failed.", "Refused: The port refused."]);
+		for (const exception of exceptions) expect(JSON.stringify(exception)).not.toContain(SECRET);
+	});
+
+	it("isn't a subclass's that passes content to its base, plain or tagged", () => {
+		class BadInput extends CoreFailure {
+			constructor(input: string) {
+				super(`Can't read ${input}`);
+			}
+		}
+		class RefusedBecause extends Refused {
+			constructor(why: string) {
+				super({ message: `The port refused: ${why}` });
+			}
+		}
+
+		const exceptions = [exceptionOf(new BadInput(SECRET)), exceptionOf(new RefusedBecause(SECRET))];
+
+		expect(exceptions.map((exception) => exception["exception.type"])).toEqual([
+			"BadInput",
+			"Refused",
+		]);
+		for (const exception of exceptions) {
+			expect(exception).not.toHaveProperty(["exception.message"]);
+			expect(JSON.stringify(exception)).not.toContain(SECRET);
+		}
+		// Each base still declares its own.
+		expect(exceptionOf(new CoreFailure())["exception.message"]).toBe("A core call failed.");
+		expect(exceptionOf(new Refused({}))["exception.message"]).toBe("The port refused.");
+	});
+
+	it("isn't a subclass's whose message is a getter, plain or tagged", () => {
+		class BadInput extends CoreFailure {
+			constructor(readonly input: string) {
+				super();
+			}
+			override get message() {
+				return `Can't read ${this.input}`;
+			}
+		}
+		class RefusedBecause extends Refused {
+			constructor(readonly why: string) {
+				super({});
+			}
+			override get message() {
+				return `The port refused: ${this.why}`;
+			}
+		}
+		const errors = [new BadInput(SECRET), new RefusedBecause(SECRET)];
+		// The getter is what anyone reading the error's message gets.
+		expect(errors.map((error) => error.message)).toEqual([
+			`Can't read ${SECRET}`,
+			`The port refused: ${SECRET}`,
+		]);
+
+		const exceptions = errors.map((error) => exceptionOf(error));
+
+		for (const exception of exceptions) {
+			expect(exception).not.toHaveProperty(["exception.message"]);
+			expect(JSON.stringify(exception)).not.toContain(SECRET);
+		}
+		expect(exceptionOf(new CoreFailure())["exception.message"]).toBe("A core call failed.");
+	});
+
+	it("is a subclass's that declares its own", () => {
+		class StoreGone extends CoreFailure {
+			static override readonly [SafeMessage] = "The store is gone.";
+		}
+
+		expect(exceptionOf(new StoreGone(SECRET))).toMatchObject({
+			"exception.type": "StoreGone",
+			"exception.message": "The store is gone.",
+		});
+		expect(JSON.stringify(exceptionOf(new StoreGone(SECRET)))).not.toContain(SECRET);
 	});
 });
 

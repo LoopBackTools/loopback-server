@@ -8,7 +8,7 @@
  * - `loggerLayer` is Effect's logger for a service, and `log` the plain writer for code that isn't
  *   Effect.
  * - `lineOf` and `exceptionOf` build a line, and a failure's fields, without writing them.
- * - `SafeMessage` marks an error class whose message a line may keep.
+ * - `SafeMessage` is how an error class declares its message, fixed text a line may keep.
  */
 export {
 	type Exception,
@@ -21,4 +21,4 @@ export {
 	type Service,
 } from "./line.ts";
 export { log, loggerLayer, type Severity, type Write } from "./logger.ts";
-export { SafeMessage, type SafeMessageError, safeMessage } from "./safe.ts";
+export { SafeMessage, type SafeMessageClass, safeMessage } from "./safe.ts";
