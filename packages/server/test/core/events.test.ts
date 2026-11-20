@@ -13,11 +13,10 @@ import { Effect, Layer, Schema } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EXPIRED } from "../../src/core/domain/hooks.ts";
 import { OUTBOX_BATCH, OUTBOX_BATCH_BYTES } from "../../src/core/space/events.ts";
-import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { open } from "../../src/core/space/operations.ts";
 import { OutboxStore } from "../../src/core/space/outbox-store.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
-import { drain, personClientFor, personStub, waitingIn } from "./stores.ts";
+import { drain, inStore, personClientFor, personStub, waitingIn } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
 
 /**
@@ -584,25 +583,18 @@ describe("the ask-events port", () => {
 		const { store, stub } = recorded;
 		// The first ask through the store client, as the core opens one, so the store learns whose it
 		// is. The other 149 run the store's own `open` inside it, each in its own transaction with its
-		// change and its alarm, as a call does, but in one round trip: under a loaded full run each
-		// call into a store waits its turn (measured: 150 calls took 3-12 s there against 0.06-0.17 s
-		// alone, while the same CPU work in the test took 1.4-2.3 times as long), which is not what
-		// this checks.
+		// change and its alarm, as a call does, but in one round trip (`inStore`): under a loaded full
+		// run each call into a store waits its turn (measured: 150 calls took 3-12 s there against
+		// 0.06-0.17 s alone, while the same CPU work in the test took 1.4-2.3 times as long), which is
+		// not what this checks.
 		await run(store.open(question("Is 0 the one?")));
-		await runInDurableObject(stub, (object) =>
-			(
-				object as unknown as {
-					run(effect: Effect.Effect<void, unknown, unknown>): Promise<void>;
-				}
-			).run(
-				Effect.forEach(
-					Array.from({ length: 149 }, (_, index) => index + 1),
-					(index) => open(question(`Is ${index} the one?`)),
-					{ discard: true },
-				).pipe(
-					Effect.provideService(Reader, { id: ADA.id, groups: [] }),
-					Effect.provideService(StoreOwner, { person: ADA.id }),
-				),
+		await inStore(
+			stub,
+			ADA.id,
+			Effect.forEach(
+				Array.from({ length: 149 }, (_, index) => index + 1),
+				(index) => open(question(`Is ${index} the one?`)),
+				{ discard: true },
 			),
 		);
 		expect(await outboxRows(stub)).toBe(150);

@@ -1,9 +1,12 @@
 import type { Ask, Feed, QuestionInput, ServerEvent, Snapshot } from "@loopbacktools/contract";
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
+import { archive } from "../../src/core/space/marks.ts";
+import { open, reply } from "../../src/core/space/operations.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { insertOldAsk } from "./stores.ts";
+import { inStore, insertOldAsk, personStub } from "./stores.ts";
 import { ok } from "./answered.ts";
 
 /**
@@ -60,6 +63,30 @@ const closedAsk = async (caller: Caller, question = "Which colour should the but
 	if (dismissed.status !== 200) throw new Error(JSON.stringify(dismissed));
 	return askId;
 };
+
+/**
+ * More closed asks of the caller's, asking "Is `index` the one?" for each index from `from` up to
+ * `to`, opened and dismissed by their store's own operations inside it, in one call (`inStore`), as
+ * each call into a store waits its turn in a loaded full run. The caller has made one through the
+ * core first (`closedAsk`), so the store knows whose it is. Answers their ids, in order.
+ */
+const closedInStore = (caller: Caller, from: number, to: number) =>
+	inStore(
+		personStub(caller.space, caller.actor.id),
+		caller.actor.id,
+		Effect.forEach(
+			Array.from({ length: to - from }, (_, index) => from + index),
+			(index) =>
+				open({
+					actor: caller.actor,
+					kind: "question",
+					input: { questions: [{ question: `Is ${index} the one?` }], project: "loopback" },
+				}).pipe(
+					Effect.tap((ask) => reply(ask.id, { outcome: "dismissed" }, caller.actor)),
+					Effect.map((ask) => ask.id),
+				),
+		),
+	);
 
 const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
@@ -264,22 +291,24 @@ describe("a person's archive", () => {
 
 	it("leaves the snapshot's fifty recent asks fifty, of those the reader hasn't archived", async () => {
 		const { ada } = sharing();
-		const closed: string[] = [];
-		for (let index = 0; index < 51; index += 1) {
-			closed.push(await closedAsk(ada, `Is ${index} the one?`));
-		}
+		const closed = [await closedAsk(ada, "Is 0 the one?"), ...(await closedInStore(ada, 1, 51))];
 		const newest = closed.at(-1) ?? "";
 		await core().Asks_archive(ada, { id: newest, owner: "ada" });
 		const { recent } = await snapshotOf(ada);
 		// Asks closed in the same millisecond come in either order, so only which are there is held.
 		expect(recent.map((item) => item.id).toSorted()).toEqual(closed.slice(0, 50).toSorted());
-		// Fifty-one asks opened and dismissed, each two calls into the store: over 5 s in a full run.
-	}, 20_000);
+	});
 	it("pages on past the asks the reader archived, a page that ran out of rows to examine coming back short, skipping none", async () => {
 		const { ada } = sharing();
-		for (let index = 0; index < 14; index += 1) await closedAsk(ada, `Is ${index} the one?`);
+		await closedAsk(ada, "Is 0 the one?");
+		await closedInStore(ada, 1, 14);
 		const listed = (await historyOf(ada)).map((item) => item.id);
-		for (const id of listed.slice(0, 12)) await core().Asks_archive(ada, { id, owner: "ada" });
+		// The newest twelve archived by Ada's store's own operation, in one call into it.
+		await inStore(
+			personStub(ada.space, "ada"),
+			"ada",
+			Effect.forEach(listed.slice(0, 12), (id) => archive(id, "ada"), { discard: true }),
+		);
 		// A page of two examines at most four pages of three rows: the twelve archived, and no more.
 		const first = await core().Asks_list(ada, { limit: 2 });
 		if (first.status !== 200) throw new Error(JSON.stringify(first));

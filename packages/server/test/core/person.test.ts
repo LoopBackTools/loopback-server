@@ -3,12 +3,15 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { Effect, Exit } from "effect";
+import { open, reply } from "../../src/core/space/operations.ts";
 import { personClient } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import {
+	inStore,
 	insertOldAsk,
+	insertOldAsks,
 	personClientFor,
 	personStub,
 	spaceClientFor,
@@ -102,20 +105,38 @@ describe("a person's store", () => {
 		const { space, ada } = people();
 		const tied = "2026-03-04T05:06:07.008Z";
 		const mine = personClientFor(space, "ada");
-		const ids: string[] = [];
-		for (let index = 0; index < 30; index += 1) {
-			const opened = await Effect.runPromise(
-				mine.open({ actor: { id: "ada" }, kind: "question", input: question(`Tied ${index}?`) }),
-			);
-			await Effect.runPromise(mine.reply(opened.id, { outcome: "dismissed" }, { id: "ada" }));
-			ids.push(opened.id);
-		}
+		const opening = (index: number) =>
+			({ actor: { id: "ada" }, kind: "question", input: question(`Tied ${index}?`) }) as const;
+		// Thirty of Ada's asks, opened and dismissed: the first through her store's client, as the core
+		// calls it, so the store learns whose it is, and the others by the store's own operations inside
+		// it, in one call (`inStore`), as each call into a store waits its turn in a loaded full run.
+		const opened = await Effect.runPromise(mine.open(opening(0)));
+		await Effect.runPromise(mine.reply(opened.id, { outcome: "dismissed" }, { id: "ada" }));
+		const ids = [
+			opened.id,
+			...(await inStore(
+				personStub(space, "ada"),
+				"ada",
+				Effect.forEach(
+					Array.from({ length: 29 }, (_, index) => index + 1),
+					(index) =>
+						open(opening(index)).pipe(
+							Effect.tap((ask) => reply(ask.id, { outcome: "dismissed" }, { id: "ada" })),
+							Effect.map((ask) => ask.id),
+						),
+				),
+			)),
+		];
 		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
 			state.storage.sql.exec("UPDATE asks SET closed_at = ?, sort_at = ?", tied, Date.parse(tied));
 		});
-		for (let index = 0; index < 30; index += 1) {
-			ids.push(await insertOldAsk(space, { createdAt: tied, closedAt: tied }));
-		}
+		// And thirty of the workspace's, all closed at that moment too.
+		ids.push(
+			...(await insertOldAsks(
+				space,
+				Array.from({ length: 30 }, () => ({ createdAt: tied, closedAt: tied })),
+			)),
+		);
 		const first = await core().Asks_list(ada, { limit: 50 });
 		if (first.status !== 200) throw new Error(String(first.status));
 		expect(first.body.items).toHaveLength(50);
