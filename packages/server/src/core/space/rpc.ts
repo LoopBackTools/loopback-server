@@ -248,36 +248,47 @@ export type PersonClient = StoreClient<typeof personOperations, SpaceErasing>;
 export type PersonByRefClient = StoreClient<typeof personOperations, UploadNotFound>;
 export type SpaceClient = StoreClient<typeof spaceOperations>;
 
+/** What the platform marks a failure of a Durable Object's call or storage with. */
+type PlatformMarks =
+	| {
+			readonly retryable?: unknown;
+			readonly overloaded?: unknown;
+			readonly durableObjectReset?: unknown;
+			readonly message?: unknown;
+	  }
+	| null
+	| undefined;
+
+/**
+ * Whether the platform says what failed may be tried again: never when the object is overloaded;
+ * otherwise when Cloudflare marks it retryable, or the object was reset. Cloudflare marks any reset
+ * of the object `durableObjectReset`: an abort, as a space's own restart onto newer code is, but also
+ * a storage operation that ran past its timeout, an internal storage error, or the storage cache
+ * overflowing the isolate's memory. It reads a call's rejection and a failure inside a store alike.
+ */
+export const platformRetryable = (failure: unknown): boolean => {
+	const marks = failure as PlatformMarks;
+	return (
+		marks?.overloaded !== true && (marks?.retryable === true || marks?.durableObjectReset === true)
+	);
+};
+
 /**
  * One try at a call that the object never answered: it was reset (by a deploy, or by the space
  * restarting itself onto newer code), was overloaded, or the transport failed.
  */
 class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {
 	/**
-	 * Whether it is safe to try again, for a call that is safe to run twice: never when the object is
-	 * overloaded; otherwise when Cloudflare marks it retryable, or when the object was reset. Cloudflare
-	 * marks any reset of the object `durableObjectReset`: an abort, as a space's own restart onto newer
-	 * code is, but also a storage operation that ran past its timeout, an internal storage error, or
-	 * the storage cache overflowing the isolate's memory. A call that meets a space's own restart is
-	 * rejected with `RESTART_REASON` as its message, which Cloudflare does not mark retryable. A reset
-	 * the call itself causes, such as a read that overflows the cache, comes back with every try, so
-	 * no refusal is tried again more than `RETRY.times` times.
+	 * Whether it is safe to try again, for a call that is safe to run twice: when the platform says so
+	 * (`platformRetryable`), or the call met a space's own restart, which rejects it with
+	 * `RESTART_REASON` as its message and Cloudflare does not mark retryable; never when the object is
+	 * overloaded. A reset the call itself causes, such as a read that overflows the cache, comes back
+	 * with every try, so no refusal is tried again more than `RETRY.times` times.
 	 */
 	get retryable(): boolean {
-		const cause = this.cause as
-			| {
-					readonly retryable?: unknown;
-					readonly overloaded?: unknown;
-					readonly durableObjectReset?: unknown;
-					readonly message?: unknown;
-			  }
-			| null
-			| undefined;
-		if (cause?.overloaded === true) return false;
+		const cause = this.cause as PlatformMarks;
 		return (
-			cause?.retryable === true ||
-			cause?.durableObjectReset === true ||
-			cause?.message === RESTART_REASON
+			platformRetryable(cause) || (cause?.overloaded !== true && cause?.message === RESTART_REASON)
 		);
 	}
 }

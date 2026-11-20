@@ -13,13 +13,14 @@ The three packages share one version.
 - `@loopbacktools/server` gains `/edge`, the shared edge, `/release`, the release check, and `/log`,
   the one log line the core, the edge and a deployment write, with Effect's logger and a plain writer.
 - The core and the edge log through `/log`: one line per failure, where it's handled, at its own
-  severity, with an `event` from `EVENTS` and no content. A core defect is logged once, in the
-  core, and the edge no longer logs it again; `RetryLater` is a warning, not an error. Nothing that
-  leaves the core, the edge or a store holds what someone wrote: a call that died fails with
-  `CallDied`'s fixed text, a store's socket that fails answers a 500, and its alarm that fails is
-  set again ten seconds on, as a job that died is, rather than thrown to the runtime, which records a
-  throw as an uncaught exception: only one that can't be set again throws `AlarmFailed`, fixed text.
-  See "Logging" in `docs/architecture.md`.
+  severity, with an `event` from `EVENTS` and no content. A core defect is logged once, in the core,
+  and the edge no longer logs it again; `RetryLater` is a warning, not an error. Nothing that leaves
+  the core, the edge or a store holds what someone wrote: a call that died fails with `CallDied`'s
+  fixed text, a store's socket that fails answers a 500, or a 503 asking for a retry when the
+  platform marks the failure retryable or a reset and not overload, logged as a warning,
+  `core.socket_reset`, and its alarm that fails is set again ten seconds on, as a job that died is,
+  rather than thrown to the runtime, which records a throw as an uncaught exception: only one that
+  can't be set again throws `AlarmFailed`, fixed text. See "Logging" in `docs/architecture.md`.
 - A call to the core whose store never answered, as a new core's don't for its first seconds, fails
   with `StoreUnreachable`, fixed text that `@loopbacktools/server/rpc` exports, so a caller across
   RPC tells it by name from a call that died, and the core logs it as a warning,

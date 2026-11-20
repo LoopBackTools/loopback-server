@@ -51,6 +51,7 @@ import {
 	type OperationName,
 	Outdated,
 	personClient,
+	platformRetryable,
 	personName,
 	REPLY_FRAME,
 	RESTART_REASON,
@@ -159,6 +160,14 @@ class AlarmFailed extends Error {
 		super(AlarmFailed[SafeMessage]);
 	}
 }
+
+/**
+ * What a store answers a socket it can't open just now but can in a moment, as while it restarts
+ * onto newer code or once it was reset: a 503 asking for a retry in a second, which its inbox or the
+ * Worker reconnects on.
+ */
+const retrySoon = (why: string) =>
+	new Response(why, { status: 503, headers: { "Retry-After": "1" } });
 
 /**
  * What a store answers a socket it couldn't open with, once it has logged why: a 500 that says
@@ -571,13 +580,25 @@ export abstract class Store<R = never> extends DurableObject {
 	 * Accepts a WebSocket: an inbox's event socket, opened with a ticket this store issued and sent
 	 * the store as its reader sees it, or an agent's wait on one turn of an ask
 	 * (`/wait/<askId>/<afterSeq>`), which is only ever sent the reply frame. Nothing it fails with
-	 * leaves it: it logs what failed, once, here, and answers with a 500 that says nothing of it,
-	 * which the core hands on as it hands on any refusal of a socket.
+	 * leaves it: it logs what failed, once, here, and answers with what says nothing of it, which the
+	 * core hands on as it hands on any refusal of a socket. A failure the platform says may be tried
+	 * again (`platformRetryable`), as a reset of the store by a storage operation that ran past its
+	 * timeout, is a warning, answered with a 503 asking for a retry; anything else an error, answered
+	 * with a 500.
 	 */
 	override async fetch(request: Request): Promise<Response> {
 		try {
 			return await this.#open(request);
 		} catch (failure) {
+			if (platformRetryable(failure)) {
+				write.warn(
+					EVENTS.socketReset,
+					"A store was reset as it opened a socket, so it's asked again",
+					{},
+					failure,
+				);
+				return retrySoon("This store was reset. Try again.");
+			}
 			write.error(EVENTS.socketFailed, "A store couldn't open a socket", {}, failure);
 			return socketFailed();
 		}
@@ -594,12 +615,7 @@ export abstract class Store<R = never> extends DurableObject {
 			revision: revision === null ? undefined : Number(revision),
 			build: request.headers.get(BUILD_HEADER) ?? undefined,
 		};
-		if (this.#outdatedFor(handedBy)) {
-			return new Response("This space is restarting onto newer code.", {
-				status: 503,
-				headers: { "Retry-After": "1" },
-			});
-		}
+		if (this.#outdatedFor(handedBy)) return retrySoon("This space is restarting onto newer code.");
 		await this.ready();
 		const url = new URL(request.url);
 		const waiting = WAIT_PATH.exec(url.pathname);

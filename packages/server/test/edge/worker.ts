@@ -28,19 +28,22 @@ export class Space extends CoreSpace {
 /**
  * Every batch the deployment's ask-events port has taken, in order, from every store, and whether it
  * takes the next: read each time the port is called, so a test turns it off and on between calls.
- * While `unready` holds words, a person's store fails as it gets ready, with an error quoting them.
- * While `unreachable` holds words, a person's store rejects every call, as the platform rejects a
- * call to an object it can't reach, with an error quoting them.
+ * While `unready` holds words, a person's store fails as it gets ready, with an error quoting them,
+ * which carries the marks `unreadyMarks` holds, as the platform marks a reset it says may be tried
+ * again. While `unreachable` holds words, a person's store rejects every call, as the platform
+ * rejects a call to an object it can't reach, with an error quoting them.
  */
 const recording: {
 	readonly published: AskChange[][];
 	accepting: boolean;
 	unready: string | undefined;
+	unreadyMarks: Readonly<Record<string, boolean>> | undefined;
 	unreachable: string | undefined;
 } = {
 	published: [],
 	accepting: true,
 	unready: undefined,
+	unreadyMarks: undefined,
 	unreachable: undefined,
 };
 
@@ -89,8 +92,10 @@ export class Person extends withAskEvents(() => recorder) {
 	}
 
 	protected override async ready(): Promise<void> {
-		const { unready } = recording;
-		if (unready !== undefined) throw new Error(`The store isn't ready: ${unready}`);
+		const { unready, unreadyMarks } = recording;
+		if (unready !== undefined) {
+			throw Object.assign(new Error(`The store isn't ready: ${unready}`), unreadyMarks);
+		}
 		await super.ready();
 	}
 

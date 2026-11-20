@@ -667,7 +667,9 @@ as written. So:
   and one whose store never answered with `StoreUnreachable`, fixed too, which `src/rpc.ts` exports
   so a caller across RPC, as a router waiting for a new core, tells it by name;
 - a store's `fetch` that fails logs it, `core.socket_failed`, and answers a 500 that says nothing of
-  it;
+  it, but for a failure the platform says may be tried again, a reset that isn't for overload: that
+  is a warning, `core.socket_reset`, answered with the 503 and `Retry-After` its restart onto newer
+  code answers, which its inbox reconnects on;
 - a store's alarm that fails logs it, `core.alarm_failed`, and sets itself again ten seconds on, as a
   job that died runs again, rather than throwing, which the runtime would record as an uncaught
   exception; only one that can't be set again throws `AlarmFailed`, fixed text, for the runtime to try

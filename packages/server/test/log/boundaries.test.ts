@@ -403,6 +403,107 @@ describe("a failure at a boundary", () => {
 	});
 
 	/**
+	 * Steers every person's store to fail as it gets ready, with an error quoting `words` that carries
+	 * `marks`, as the platform marks a failure, while `during` runs.
+	 */
+	const unreadyWhile = async <A>(
+		words: string,
+		marks: Readonly<Record<string, boolean>>,
+		during: () => Promise<A>,
+	): Promise<A> => {
+		const any = exports.Person.get(exports.Person.idFromName(personName("default", "owner")));
+		const steer = (unready: string | undefined, unreadyMarks: typeof marks | undefined) =>
+			runInDurableObject(any, (instance: Person) => {
+				instance.recording.unready = unready;
+				instance.recording.unreadyMarks = unreadyMarks;
+			});
+		await steer(words, marks);
+		try {
+			return await during();
+		} finally {
+			await steer(undefined, undefined);
+		}
+	};
+
+	/** An inbox socket's upgrade, as the core hands one to a person's store. */
+	const inboxUpgrade = () =>
+		new Request("http://space/spaces/id/store/events?ticket=secret", {
+			headers: { Upgrade: "websocket" },
+		});
+
+	it.each([
+		["reset", { durableObjectReset: true }],
+		["marked retryable", { retryable: true }],
+	])(
+		"answers a socket its store was %s opening with a 503 asking for a retry, as a warning",
+		async (_what, marks) => {
+			const words = secret();
+			const store = exports.Person.get(
+				exports.Person.idFromName(personName("default", `reset-${crypto.randomUUID()}`)),
+			);
+
+			const response = await unreadyWhile(words, marks, () => store.fetch(inboxUpgrade()));
+
+			expect(response.status).toBe(503);
+			expect(response.headers.get("Retry-After")).toBe("1");
+			const body = await response.text();
+			expect(body).toBe("This store was reset. Try again.");
+			expect(named("core.socket_reset").map(({ method, line }) => [method, line])).toEqual([
+				[
+					"warn",
+					{
+						message: "A store was reset as it opened a socket, so it's asked again",
+						event: "core.socket_reset",
+						"exception.type": "Error",
+						"service.name": "loopback-core",
+						"service.version": expect.any(String),
+					},
+				],
+			]);
+			expect(written().filter(({ method }) => method === "error")).toEqual([]);
+			expect(`${body}${allText()}`).not.toContain(words);
+		},
+	);
+
+	it("answers a socket its overloaded store refused with a 500, as an error, whatever else it's marked", async () => {
+		const words = secret();
+		const store = exports.Person.get(
+			exports.Person.idFromName(personName("default", `overloaded-${crypto.randomUUID()}`)),
+		);
+
+		const response = await unreadyWhile(words, { retryable: true, overloaded: true }, () =>
+			store.fetch(inboxUpgrade()),
+		);
+
+		expect(response.status).toBe(500);
+		expect(named("core.socket_reset")).toEqual([]);
+		expect(named("core.socket_failed").map(({ method }) => method)).toEqual(["error"]);
+		expect(allText()).not.toContain(words);
+	});
+
+	it("hands an inbox the 503 of a store reset as it opened, through the edge", async () => {
+		const words = secret();
+		const issued = await api("/events/tickets?feed=own", { method: "POST" });
+		expect(issued.status).toBe(201);
+		const { ticket }: { readonly ticket: string } = await issued.json();
+
+		const response = await unreadyWhile(words, { durableObjectReset: true }, () =>
+			fetchEdge(`${BASE}/events`, {
+				headers: {
+					Upgrade: "websocket",
+					"Sec-WebSocket-Protocol": `loopback.v1, loopback.ticket.${ticket}`,
+				},
+			}),
+		);
+
+		expect(response.status).toBe(503);
+		expect(response.headers.get("Retry-After")).toBe("1");
+		expect(named("core.socket_reset").map(({ method }) => method)).toEqual(["warn"]);
+		expect(written().filter(({ method }) => method === "error")).toEqual([]);
+		expect(allText()).not.toContain(words);
+	});
+
+	/**
 	 * A person's store whose alarm is set, for its outbox's change the refusing port left there, and
 	 * which fails as it gets ready the next time it runs, with an error quoting `words`; `meanwhile`
 	 * runs inside it first. What its alarm then throws, if anything, and when it's set for after.
