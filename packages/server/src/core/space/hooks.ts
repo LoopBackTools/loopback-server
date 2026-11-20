@@ -297,9 +297,10 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
  * a hook's call once its own prompt has decided, and ignores a late answer, so a call answered in
  * the terminal leaves its ask open until the plugin's hooks say so (`terminal`), or, when they
  * never do, until this closes it, as the hooks job's close (`closeVoiding`, origin `expiry`, a reply
- * no call took voided with it), which reaches nothing after. It answers when the next one is due. One that comes due while an agent is waiting on it is
- * left, and noted as waited on now, so it comes due an hour on: the alarm stays set while any hook's
- * ask is open. It runs as the store's own person, who sees every ask the store holds.
+ * no call took voided with it), which reaches nothing after. It answers when the next one is due.
+ * One that comes due while an agent is waiting on it is left, and noted as waited on now, so it
+ * comes due an hour on: the alarm stays set while any hook's ask is open. It runs as the store's own
+ * person, who sees every ask the store holds.
  */
 export const hooksJob: AlarmJob<
 	AskStore | MarkStore | RelayStore | OutboxStore | IdentityStore | Host | Reader | StoreOwner
