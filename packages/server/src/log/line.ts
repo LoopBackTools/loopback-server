@@ -70,8 +70,14 @@ const MAX_CAUSES = 8;
 /** OpenTelemetry's type for a failure with none of its own, here anything thrown that isn't an Error. */
 const OTHER = "_OTHER";
 
-/** A stack's line that names a place in the code, as V8 writes it. */
-const FRAME = /^\s+at\s/;
+/** Where a frame points: a file with no space or bracket in it, then a line and a column. */
+const LOCATION = String.raw`([^\s()]+:\d+:\d+)`;
+
+/**
+ * A stack's line that names a place in the code, in V8's shape and nothing looser:
+ * `    at <location>`, or `    at <function> (<location>)`.
+ */
+const FRAME = new RegExp(String.raw`^ {4}at (?:${LOCATION}|.+ \(${LOCATION}\))$`);
 
 /**
  * An error's type: its name, as JavaScript names an error, or its class's when its name is the
@@ -93,25 +99,30 @@ const headingOf = (thrown: unknown): string => {
 };
 
 /**
- * The frames of an error's stack, and nothing of the message before them, however many lines that
- * message runs over: its heading is cut, and only the lines that name a place in the code are kept.
+ * The frames of an error's stack, each cut to its location: `    at <file>:<line>:<col>`. A stack is
+ * never trusted as text. Its heading can be stale, since V8 writes it when the stack is first read,
+ * and anyone can assign a stack, so there's no knowing where a message ends. Every line that isn't
+ * a frame in V8's shape is dropped, and every function's name, so a line of a message shaped like a
+ * frame yields at most a file, a line and a column, never prose.
  */
 const framesOf = (error: Error): string[] => {
 	const { stack } = error;
 	if (typeof stack !== "string") return [];
-	const heading = `${error.name}: ${error.message}`;
-	return (stack.startsWith(heading) ? stack.slice(heading.length) : stack)
-		.split("\n")
-		.filter((line) => FRAME.test(line));
+	return stack.split("\n").flatMap((line) => {
+		const frame = FRAME.exec(line);
+		const location = frame?.[1] ?? frame?.[2];
+		return location === undefined ? [] : [`    at ${location}`];
+	});
 };
 
 /**
  * A stack as JavaScript writes one, from the error Effect's `Cause.prettyErrors` renders for what was
  * thrown (its frames cut where Effect's own begin, with the spans of `Effect.fn` added): a heading,
- * the frames, then each cause's, indented. A message, a cause's included, is in it only when it's safe.
+ * the frames, then each cause's, indented. A message, a cause's included, is in it only when it's
+ * safe. A cause that isn't an Error has no frames, since its stack would be made from its text.
  */
 const stackOf = (pretty: Error, thrown: unknown, depth = 0): string => {
-	const lines = [headingOf(thrown), ...framesOf(pretty)];
+	const lines = [headingOf(thrown), ...(thrown instanceof Error ? framesOf(pretty) : [])];
 	if (pretty.cause instanceof Error && depth < MAX_CAUSES) {
 		const cause = thrown instanceof Error ? thrown.cause : undefined;
 		const [heading, ...rest] = stackOf(pretty.cause, cause, depth + 1).split("\n");
@@ -150,8 +161,10 @@ const ofCause = (cause: Cause.Cause<unknown>): Exception => {
  * A failure's `exception.*` fields, from a `Cause`, an `Error`, or anything else thrown.
  *
  * - An error marked with `SafeMessage` keeps its message, type and stack.
- * - Any other error keeps its type and stack, and never its message: its stack's heading is rebuilt
- *   with the type alone, so the line that repeats the message is never kept, nor a cause's message.
+ * - Any other error keeps its type and stack, and never its message, nor a cause's: its stack's
+ *   heading is rebuilt with the type alone.
+ * - A stack keeps only its frames, each cut to its file, line and column, since no line of it can be
+ *   trusted as text.
  * - Anything else is `_OTHER`, with no message and no stack.
  *
  * Whatever isn't a Cause is read as the defect of one, so everything thrown takes the same path. It

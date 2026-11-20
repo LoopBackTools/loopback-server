@@ -1,6 +1,13 @@
 import { Cause } from "effect";
 import { describe, expect, it } from "vitest";
-import { exceptionOf, lineOf, MAX_STACK, SafeMessage, type Service } from "../../src/log/index.ts";
+import {
+	type Exception,
+	exceptionOf,
+	lineOf,
+	MAX_STACK,
+	SafeMessage,
+	type Service,
+} from "../../src/log/index.ts";
 
 const SERVICE: Service = { name: "loopback-core", version: "0.8.0" };
 
@@ -12,6 +19,24 @@ class Gone extends Error {
 
 /** What someone wrote, which no line may hold. */
 const SECRET = "my secret plan";
+
+/**
+ * Lines of what someone wrote, shaped as a stack's frames: bare, as a function at a place in the code,
+ * and as a place in the code itself.
+ */
+const FRAMED = `\n    at ${SECRET}\n    at ${SECRET} (worker.js:1:1)\n    at ${SECRET}:2:2`;
+
+/** A frame as a line keeps one: its file, line and column, and nothing else. */
+const FRAME = /^ {4}at [^\s()]+:\d+:\d+$/;
+
+/** Holds `exception` to none of what someone wrote, and to a stack of `heading`, then frames alone. */
+const expectFramesOnly = (exception: Exception, heading: string) => {
+	expect(JSON.stringify(exception)).not.toContain(SECRET);
+	const [first, ...frames] = (exception["exception.stacktrace"] ?? "").split("\n");
+	expect(first).toBe(heading);
+	expect(frames.length).toBeGreaterThan(0);
+	for (const frame of frames) expect(frame).toMatch(FRAME);
+};
 
 /** The size of a line as Workers Logs receives it: its JSON, in UTF-8. */
 const bytesOf = (line: object) => new TextEncoder().encode(JSON.stringify(line)).length;
@@ -70,6 +95,70 @@ describe("a failure's exception.* fields", () => {
 		]);
 		for (const exception of exceptions) expect(JSON.stringify(exception)).not.toContain(SECRET);
 		expect(exceptions[1]?.["exception.stacktrace"]).toMatch(/\n {2}\[cause\]: Error\n/);
+	});
+
+	it("keeps no line of a message whose stack was read before the message changed", () => {
+		const error = new Error(`Bad input:${FRAMED}`);
+		// V8 writes a stack's heading when it's first read, so the stack keeps the message as it was.
+		expect(error.stack).toContain(SECRET);
+		error.message = "Bad input";
+
+		expectFramesOnly(exceptionOf(error), "Error");
+	});
+
+	it("keeps no line of a message holding frames whose stack was read before its name changed", () => {
+		const error = new Error(`Unexpected token:${FRAMED}`);
+		expect(error.stack).toContain(SECRET);
+		error.name = "ParseError";
+
+		expectFramesOnly(exceptionOf(error), "ParseError");
+	});
+
+	it("keeps no line of a message given context after its stack was read", () => {
+		const error = new SyntaxError(`Unexpected token in JSON:${FRAMED}`);
+		expect(error.stack).toContain(SECRET);
+		error.message = `While reading the ask: ${error.message}`;
+
+		expectFramesOnly(exceptionOf(error), "SyntaxError");
+	});
+
+	it("keeps no line of a stack overwritten with content, and no frame's function", () => {
+		const error = new Error("x");
+		error.stack = `Error: x${FRAMED}`;
+
+		expect(exceptionOf(error)["exception.stacktrace"]).toBe("Error\n    at worker.js:1:1");
+	});
+
+	it("keeps a frame as its file, line and column alone, never its function's name", () => {
+		function readTheAsk() {
+			return new SyntaxError(`Unexpected token in JSON at "${SECRET}"`);
+		}
+
+		const exception = exceptionOf(readTheAsk());
+
+		expect(exception["exception.stacktrace"]).not.toContain("readTheAsk");
+		expectFramesOnly(exception, "SyntaxError");
+	});
+
+	it("keeps a cause's frames the same way, and none of a cause that isn't an Error", () => {
+		const stale = new Error(`D1_ERROR:${FRAMED}`);
+		expect(stale.stack).toContain(SECRET);
+		stale.message = "D1_ERROR";
+
+		const exceptions = [
+			exceptionOf(new Error("Outer", { cause: stale })),
+			exceptionOf(new Error("Outer", { cause: `Some text:${FRAMED}` })),
+		];
+
+		for (const exception of exceptions) expect(JSON.stringify(exception)).not.toContain(SECRET);
+		const [stack, text] = exceptions.map((exception) =>
+			(exception["exception.stacktrace"] ?? "").split("\n"),
+		);
+		const cause = stack?.indexOf("  [cause]: Error") ?? -1;
+		expect(cause).toBeGreaterThan(0);
+		for (const frame of stack?.slice(cause + 1) ?? [])
+			expect(frame).toMatch(/^ {6}at [^\s()]+:\d+:\d+$/);
+		expect(text?.at(-1)).toBe("  [cause]: _OTHER");
 	});
 
 	it("reads the first failure of a Cause with several, and counts them", () => {
@@ -199,7 +288,9 @@ describe("a line", () => {
 		const bloated = lineOf(SERVICE, "e".repeat(100_000), "m".repeat(100_000), fat, huge);
 
 		expect(lean["exception.stacktrace"]?.length).toBeLessThanOrEqual(16_384);
-		expect(lean["exception.stacktrace"]).toMatch(/^Gone: The store is gone\.\n\s+at handle/);
+		expect(lean["exception.stacktrace"]).toMatch(
+			/^Gone: The store is gone\.\n {4}at \/worker\/src\/store\.ts:120:15\n/,
+		);
 		expect(lean["loopback.space.id"]).toBe("space-1");
 		expect(bytesOf(lean)).toBeLessThan(32 * 1024);
 		expect(bytesOf(bloated)).toBeLessThan(32 * 1024);
@@ -209,12 +300,12 @@ describe("a line", () => {
 	it("keeps a line under 32 KB when its stack's characters take several bytes, and keeps its ids", () => {
 		// 16,384 characters, nearly all of three bytes each, are over 40 KB: the stack is cut to fit,
 		// not the ids.
-		const wide = withStack(2_000, `    at ${"処".repeat(60)}`);
+		const wide = withStack(2_000, `    at /worker/${"処".repeat(60)}.ts:1:1`);
 
 		const line = lineOf(SERVICE, "e", "m", { "loopback.space.id": "space-1" }, wide);
 
 		expect(bytesOf(line)).toBeLessThan(32 * 1024);
 		expect(line["loopback.space.id"]).toBe("space-1");
-		expect(line["exception.stacktrace"]).toMatch(/^Gone: The store is gone\.\n\s+at 処/);
+		expect(line["exception.stacktrace"]).toMatch(/^Gone: The store is gone\.\n {4}at \/worker\/処/);
 	});
 });
