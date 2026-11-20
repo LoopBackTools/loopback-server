@@ -188,22 +188,6 @@ const holdCodeSpans = (text: string, hold: (code: string) => string): string => 
 	return shown + text.slice(from);
 };
 
-/**
- * Text written into a line of markdown so it shows as it is written: outside its code spans, each
- * backslash, `<`, `&` and `[` is escaped, so no tag, entity, link or image takes it, and `plainText`
- * reads each back as the character it was. Code spans are kept as they are.
- */
-export const escapeMarkup = (text: string): string => {
-	const escaped = (part: string) => part.replace(/[\\<&[]/g, "\\$&");
-	let written = "";
-	let from = 0;
-	for (const span of codeSpans(text)) {
-		written += escaped(text.slice(from, span.start)) + text.slice(span.start, span.end);
-		from = span.end;
-	}
-	return written + escaped(text.slice(from));
-};
-
 /** HTML comments dropped. One left open hides nothing: it shows as it is. */
 const dropComments = (text: string): string => {
 	let shown = "";

@@ -4,7 +4,6 @@ import {
 	type Block,
 	type DiffBlock,
 	diffFiles,
-	escapeMarkup,
 	firstLine,
 	plainText,
 } from "../src/index.ts";
@@ -92,22 +91,21 @@ describe("plainText, pairing marks as CommonMark does", () => {
 	});
 });
 
-describe("escapeMarkup", () => {
+describe("a backslash escape in markdown", () => {
 	it.each([
-		"Return Promise<void> from the handler",
-		"See [the docs](https://x.y)",
-		"![img](x.png) shows it",
-		"Escape &amp; entities, & keep &",
-		"Match \\<T>, not <T>",
-		"Not <!-- a comment --> here",
-		"Not <https://x.y> a link",
-	])("writes %j so plainText reads it back as written", (text) => {
-		expect(plainText(escapeMarkup(text))).toBe(text);
+		["Return Promise\\<void> from the handler", "Return Promise<void> from the handler"],
+		["See \\[the docs](https://x.y)", "See [the docs](https://x.y)"],
+		["!\\[img](x.png) shows it", "![img](x.png) shows it"],
+		["Escape \\&amp; entities, \\& keep \\&", "Escape &amp; entities, & keep &"],
+		["Match \\\\\\<T>, not \\<T>", "Match \\<T>, not <T>"],
+		["Not \\<!-- a comment --> here", "Not <!-- a comment --> here"],
+		["Not \\<https://x.y> a link", "Not <https://x.y> a link"],
+	])("in %j reads as the character it escapes", (written, shown) => {
+		expect(plainText(written)).toBe(shown);
 	});
 
-	it("keeps code spans as they are, and escapes around them", () => {
-		expect(escapeMarkup("`Array<T>` beside Array<T>")).toBe("`Array<T>` beside Array\\<T>");
-		expect(plainText(escapeMarkup("`Array<T>` beside Array<T>"))).toBe("Array<T> beside Array<T>");
+	it("is read as it is in a code span, and escapes around one", () => {
+		expect(plainText("`Array<T>` beside Array\\<T>")).toBe("Array<T> beside Array<T>");
 	});
 });
 
