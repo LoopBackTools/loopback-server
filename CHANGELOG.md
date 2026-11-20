@@ -18,6 +18,10 @@ The three packages share one version.
   leaves the core, the edge or a store holds what someone wrote: a call that died fails with
   `CallDied`'s fixed text, a store's socket that fails answers a 500, and its alarm throws
   `AlarmFailed`. See "Logging" in `docs/architecture.md`.
+- A call to the core whose store never answered, as a new core's don't for its first seconds, fails
+  with `StoreUnreachable`, fixed text that `@loopbacktools/server/rpc` exports, so a caller across
+  RPC tells it by name from a call that died, and the core logs it as a warning,
+  `core.store_unreachable`, not an error.
 
 ### Contract revision 4 (being built)
 

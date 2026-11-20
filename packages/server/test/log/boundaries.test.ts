@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } fr
 import { personName, STORE_HEADER } from "../../src/core/space/rpc.ts";
 import { RetryLater } from "../../src/edge/index.ts";
 import { servingSessions } from "../../src/edge/mcp/cancel.ts";
-import type { Caller } from "../../src/rpc.ts";
+import { type Caller, StoreUnreachable } from "../../src/rpc.ts";
 import { api, core, deploy, json, opened, OWNER, question, reply } from "../edge/helpers.ts";
 import { GARBLED, type Person } from "../edge/worker.ts";
 
@@ -173,6 +173,61 @@ describe("a failure at a boundary", () => {
 			["warn", "RetryLater", "loopback-edge", "string"],
 		]);
 		expect(allText()).not.toContain("exception.stacktrace");
+	});
+
+	it("fails a call whose store didn't answer with StoreUnreachable, by name and fixed text, logged once as a warning", async () => {
+		const words = secret();
+		const person = `unreachable-${crypto.randomUUID()}`;
+		const caller: Caller = {
+			space: "default",
+			actor: { id: person, name: person },
+			role: "member",
+		};
+		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
+		const steer = (unreachable: string | undefined) =>
+			runInDurableObject(store, (instance: Person) => {
+				instance.recording.unreachable = unreachable;
+			});
+		let thrown: unknown;
+		await steer(words);
+		try {
+			// Over the binding the edge reaches the core by, as a new core's first calls are made before
+			// its stores answer: the platform rejects each call to the store, quoting what it likes.
+			thrown = await core()
+				.Asks_read(caller, { id: "ask", owner: person })
+				.then(
+					() => undefined,
+					(error: unknown) => error,
+				);
+		} finally {
+			await steer(undefined);
+		}
+
+		expect(thrown).toBeInstanceOf(Error);
+		// The name a caller across RPC tells it by, as hosted's router does, and the text it declares.
+		expect(thrown).toMatchObject({
+			name: "StoreUnreachable",
+			message: "A store didn't answer. The core logged why.",
+			remote: true,
+		});
+		// As a caller tells it: by the name of the class it imports from `/rpc`, never a copy of it.
+		expect((thrown as Error).name).toBe(StoreUnreachable.name);
+		const { name, message, stack } = thrown as Error;
+		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
+		// Transient, as a new core's first seconds are, and not the operator's to fix: a warning.
+		expect(named("core.store_unreachable").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"warn",
+				expect.objectContaining({
+					message: "A store didn't answer a call to the core",
+					"service.name": "loopback-core",
+					"exception.type": "SpaceUnreachable",
+				}),
+			],
+		]);
+		expect(written().filter(({ method }) => method === "error")).toEqual([]);
+		expect(allText()).not.toContain("exception.stacktrace");
+		expect(allText()).not.toContain(words);
 	});
 
 	it("logs a cancel the core couldn't be told of as a warning, with what failed only when the edge was first to see it", async () => {

@@ -8,6 +8,11 @@ export const EVENTS = {
 	// The core, as every deployment runs it.
 	/** A call to the core died, rather than failing with a declared error: an error. */
 	callDied: "core.call_died",
+	/**
+	 * A store didn't answer a call to the core, as a new core's don't for its first seconds: a
+	 * warning, and the call fails as `StoreUnreachable`.
+	 */
+	storeUnreachable: "core.store_unreachable",
 	/** The caller of a wait on an ask left it, so a reply that lands waits for its retry: a fact. */
 	callerLeft: "core.caller_left",
 	/** A caller's callback naming the ask it opened took too long, so the call goes on without it. */

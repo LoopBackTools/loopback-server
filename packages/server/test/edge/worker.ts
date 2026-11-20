@@ -29,15 +29,19 @@ export class Space extends CoreSpace {
  * Every batch the deployment's ask-events port has taken, in order, from every store, and whether it
  * takes the next: read each time the port is called, so a test turns it off and on between calls.
  * While `unready` holds words, a person's store fails as it gets ready, with an error quoting them.
+ * While `unreachable` holds words, a person's store rejects every call, as the platform rejects a
+ * call to an object it can't reach, with an error quoting them.
  */
 const recording: {
 	readonly published: AskChange[][];
 	accepting: boolean;
 	unready: string | undefined;
+	unreachable: string | undefined;
 } = {
 	published: [],
 	accepting: true,
 	unready: undefined,
+	unreachable: undefined,
 };
 
 /** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
@@ -78,6 +82,8 @@ export class Person extends withAskEvents(() => recorder) {
 	#garbled: string | undefined;
 
 	override async call(method: OperationName, args: readonly unknown[], envelope: CallEnvelope) {
+		const { unreachable } = recording;
+		if (unreachable !== undefined) throw new Error(`internal error; reference = ${unreachable}`);
 		this.#garbled = method === "reply" ? garbledIn(args) : undefined;
 		return super.call(method, args, envelope);
 	}

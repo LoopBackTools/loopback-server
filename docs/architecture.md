@@ -22,7 +22,7 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 | Entry point                     | Runs in        | What it is                                                                            |
 | ------------------------------- | -------------- | ------------------------------------------------------------------------------------- |
 | `@loopbacktools/server/core`    | a core Worker  | `Core` (the default export), and the `Space` and `Person` Durable Objects. No route.  |
-| `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, the core's RPC typed with the contract's messages, and `operationsOf`.     |
+| `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `operationsOf` and `StoreUnreachable`. |
 | `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.       |
 | `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), and the server's `EVENTS`.    |
 | `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them. |
@@ -643,7 +643,9 @@ doesn't: the Workers runtime marks every error that crosses a binding `remote` (
 service binding, a loopback entrypoint, a Durable Object's method and `fetch`, and a callback's
 rejection back to the core), and the edge logs nothing of a failure marked so. So a core defect is
 one line, `core.call_died`, in the core, and the edge answers it 500 with an incident and no line of
-its own. The edge logs a request that died once, where it answers it (`logUnhandled`):
+its own. A store that never answered the core (`SpaceUnreachable`), as a new core's stores don't for
+its first seconds, is a warning, `core.store_unreachable`: it passes, and isn't the operator's to
+fix. The edge logs a request that died once, where it answers it (`logUnhandled`):
 
 - a workspace's core being made or updated (`RetryLater`), answered 503, as a warning,
   `edge.retry_later`;
@@ -656,7 +658,9 @@ its own. The edge logs a request that died once, where it answers it (`logUnhand
 can quote what someone wrote in its message, and the runtime records an error that escapes a Worker
 as written. So:
 
-- the core's `run` fails a call that died with `CallDied`, whose message is fixed, whatever died;
+- the core's `run` fails a call that died with `CallDied`, whose message is fixed, whatever died,
+  and one whose store never answered with `StoreUnreachable`, fixed too, which `src/rpc.ts` exports
+  so a caller across RPC, as a router waiting for a new core, tells it by name;
 - a store's `fetch` that fails logs it, `core.socket_failed`, and answers a 500 that says nothing of
   it;
 - a store's alarm that fails logs it, `core.alarm_failed`, and throws `AlarmFailed`, fixed text, for

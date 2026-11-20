@@ -150,8 +150,10 @@ describe("the core's dependencies", () => {
 	});
 
 	it("give edges an RPC module that brings nothing of the core with it", async () => {
-		// `rpc.ts` sits beside `core/`, not in it: what it imports of the core is types, erased at runtime.
-		expect((await importsOf("src/rpc.ts")).runtime).toEqual([]);
+		// `rpc.ts` sits beside `core/`, not in it: what it imports of the core is types, erased at
+		// runtime. It imports only the mark its errors declare their text with, which imports nothing.
+		expect((await importsOf("src/rpc.ts")).runtime).toEqual(["./log/safe.ts"]);
+		expect((await importsOf("src/log/safe.ts")).runtime).toEqual([]);
 	});
 
 	it("have no import cycles", async () => {
@@ -317,6 +319,7 @@ describe("the safe messages", () => {
 				"src/core/space/services.ts declares SpaceUnreachable's",
 				"src/core/space/store.ts declares ThreadUnreadable's",
 				"src/edge/run.ts declares Unhandled's",
+				"src/rpc.ts declares StoreUnreachable's",
 			]),
 		);
 	});

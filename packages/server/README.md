@@ -5,7 +5,7 @@ The [Loopback](https://github.com/LoopBackTools/loopback) server, in five entry 
 | Entry point                     | What it is                                                                            |
 | ------------------------------- | ------------------------------------------------------------------------------------- |
 | `@loopbacktools/server/core`    | The core: each person's asks in a `Person` Durable Object, their images in R2.        |
-| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, and `operationsOf`.                      |
+| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, `operationsOf` and `StoreUnreachable`.   |
 | `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in.      |
 | `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes, and the server's `EVENTS`.  |
 | `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, and the check that an install is them. |

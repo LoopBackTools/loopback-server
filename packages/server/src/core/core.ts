@@ -21,10 +21,19 @@ import * as agent from "./agent.ts";
 import type { CoreBindings } from "./env.ts";
 import { Files } from "./files.ts";
 import * as inbox from "./inbox.ts";
-import type { Caller, CoreRpc, InboxOperations, OpenMode, PollIntervals, Wait } from "../rpc.ts";
+import {
+	type Caller,
+	type CoreRpc,
+	type InboxOperations,
+	type OpenMode,
+	type PollIntervals,
+	StoreUnreachable,
+	type Wait,
+} from "../rpc.ts";
 import type { Space } from "./space/object.ts";
 import type { Person } from "./space/person.ts";
 import { buildOf, locationOf } from "./space/rpc.ts";
+import { SpaceUnreachable } from "./space/services.ts";
 import { Spaces, type StoreNamespaces } from "./spaces.ts";
 
 type CoreServices = Spaces | Files;
@@ -67,7 +76,8 @@ const runtimeOf = (env: CoreBindings): CoreRuntime => {
  * What a call that died fails with across RPC: fixed text, whatever died, so nothing a store's error
  * quoted (a reply's words in a `SyntaxError`, a row in a D1 error) leaves the core, in the error its
  * caller gets or in what the runtime records of the call. The core logged what died, once, where it
- * happened, and its caller, which gets this marked `remote`, logs it no more.
+ * happened, and its caller, which gets this marked `remote`, logs it no more. A call that died of a
+ * store that never answered fails with `StoreUnreachable` instead.
  */
 export class CallDied extends Error {
 	static readonly [SafeMessage] = "A call to the core died. The core logged why.";
@@ -77,10 +87,19 @@ export class CallDied extends Error {
 	}
 }
 
+/** Whether a call died of a store that never answered it (`SpaceUnreachable`), rather than a defect. */
+const unreachable = (cause: Cause.Cause<unknown>) =>
+	Cause.squash(cause) instanceof SpaceUnreachable;
+
 /**
  * Runs a call. Its error channel is `never`: every declared error is already an answer. What remains
- * died, is logged here, where it happened, with its type and frames and never its message, and fails
- * the call with `CallDied`. A call only interrupted is not logged.
+ * died, and is logged here, where it happened, with its type and frames and never its message:
+ * - a store that never answered (`SpaceUnreachable`) as a warning, since it passes, as a new core's
+ *   stores answer after its first seconds, and isn't the operator's to fix; the call fails with
+ *   `StoreUnreachable`, which a caller that waits for a new core tells by name;
+ * - anything else as an error, and the call fails with `CallDied`.
+ *
+ * A call only interrupted is not logged.
  */
 const run = async <A>(
 	env: CoreBindings,
@@ -88,17 +107,20 @@ const run = async <A>(
 ): Promise<A> => {
 	const exit = await runtimeOf(env).runPromiseExit(
 		effect.pipe(
-			Effect.tapCause((cause) =>
-				Cause.hasInterruptsOnly(cause)
-					? Effect.void
+			Effect.tapCause((cause) => {
+				if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+				return unreachable(cause)
+					? Effect.logWarning("A store didn't answer a call to the core", cause).pipe(
+							Effect.annotateLogs({ event: EVENTS.storeUnreachable }),
+						)
 					: Effect.logError("A call to the core died", cause).pipe(
 							Effect.annotateLogs({ event: EVENTS.callDied }),
-						),
-			),
+						);
+			}),
 		),
 	);
 	if (Exit.isSuccess(exit)) return exit.value;
-	throw new CallDied();
+	throw unreachable(exit.cause) ? new StoreUnreachable() : new CallDied();
 };
 
 /**

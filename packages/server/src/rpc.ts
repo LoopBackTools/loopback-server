@@ -25,6 +25,7 @@ import type {
 	Role,
 	Whoami,
 } from "@loopbacktools/contract";
+import { SafeMessage } from "./log/safe.ts";
 
 /**
  * The core's RPC: what every edge, public or hosted, calls on the `Core` entrypoint over a service
@@ -126,6 +127,24 @@ export const DEPARTURES = {
 
 /** What told an edge its caller had gone. */
 export type Departed = keyof typeof DEPARTURES;
+
+/**
+ * What a call to the core fails with when a store it reached never answered: as a new core's stores
+ * don't for its first seconds, or a store moving onto new code for a moment. Its text is fixed,
+ * whatever the platform rejected the call with, and the core logged it, as a warning. Any other call
+ * that dies fails with `CallDied`.
+ *
+ * Across RPC it arrives as an `Error` of this name, marked `remote`, and a caller tells it by its
+ * name alone: `error.name === StoreUnreachable.name`. The store may have run the call before it
+ * failed to answer, so only a call that is safe to make twice is made again.
+ */
+export class StoreUnreachable extends Error {
+	static readonly [SafeMessage] = "A store didn't answer. The core logged why.";
+	override readonly name = "StoreUnreachable";
+	constructor() {
+		super(StoreUnreachable[SafeMessage]);
+	}
+}
 
 import type { OpenMode } from "./core/domain/ask.ts";
 import type { PollIntervals } from "./core/domain/polling.ts";
