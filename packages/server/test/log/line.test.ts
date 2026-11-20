@@ -197,6 +197,61 @@ describe("a failure's exception.* fields", () => {
 	});
 });
 
+describe("a failure's exception.type", () => {
+	/** An Error whose name is `name`. */
+	const named = (name: string) => {
+		const error = new Error("x");
+		error.name = name;
+		return error;
+	};
+
+	it("is an identifier of 64 characters at most, or _OTHER, on the stack's first line too", () => {
+		const names = [SECRET, "Bad:Name", "Line\nBreak", "9Lives", "A".repeat(65), ""];
+
+		const exceptions = names.map((name) => exceptionOf(named(name)));
+
+		for (const exception of exceptions) {
+			expect(exception["exception.type"]).toBe("_OTHER");
+			expect(exception["exception.stacktrace"]?.split("\n")[0]).toBe("_OTHER");
+			expect(JSON.stringify(exception)).not.toContain(SECRET);
+		}
+		expect(
+			["A".repeat(64), "$_Ok9"].map((name) => exceptionOf(named(name))["exception.type"]),
+		).toEqual(["A".repeat(64), "$_Ok9"]);
+	});
+
+	it("is a subclass's own name when it extends a built-in error without naming itself", () => {
+		class InvalidAsk extends RangeError {}
+		class StoreMissing extends Error {}
+		class ReadFailed extends TypeError {
+			constructor() {
+				super("x");
+				this.name = "JsonReadFailed";
+			}
+		}
+		class Tagged extends Data.TaggedError("StoreGone") {}
+
+		const errors = [
+			new InvalidAsk("x"),
+			new StoreMissing("x"),
+			new ReadFailed(),
+			new Tagged(),
+			new RangeError("x"),
+			new AggregateError([], "x"),
+		];
+
+		expect(errors.map((error) => exceptionOf(error)["exception.type"])).toEqual([
+			"InvalidAsk",
+			"StoreMissing",
+			"JsonReadFailed",
+			"StoreGone",
+			"RangeError",
+			"AggregateError",
+		]);
+		expect(exceptionOf(new InvalidAsk("x"))["exception.stacktrace"]).toMatch(/^InvalidAsk\n/);
+	});
+});
+
 describe("a safe error's message", () => {
 	/** A base class of ours, plain, that declares its message. */
 	class CoreFailure extends Error {

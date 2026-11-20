@@ -79,16 +79,47 @@ const LOCATION = String.raw`([^\s()]+:\d+:\d+)`;
  */
 const FRAME = new RegExp(String.raw`^ {4}at (?:${LOCATION}|.+ \(${LOCATION}\))$`);
 
+/** A type a line holds: an identifier, as a class is named, of 64 characters at most. */
+const IDENTIFIER = /^[A-Za-z_$][\w$]{0,63}$/;
+
+/** The prototypes of JavaScript's own errors, whose name a subclass inherits unless it names itself. */
+const BUILT_IN: ReadonlySet<object | null> = new Set([
+	Error.prototype,
+	AggregateError.prototype,
+	EvalError.prototype,
+	RangeError.prototype,
+	ReferenceError.prototype,
+	SyntaxError.prototype,
+	TypeError.prototype,
+	URIError.prototype,
+]);
+
+/** What holds an error's `name`: the error itself, or the first prototype it inherits it from. */
+const holderOfName = (error: Error): object | null => {
+	let holder: object | null = error;
+	while (holder !== null && !Object.hasOwn(holder, "name")) holder = Object.getPrototypeOf(holder);
+	return holder;
+};
+
 /**
- * An error's type: its name, as JavaScript names an error, or its class's when its name is the
- * generic "Error" a subclass inherits.
+ * An error's type: its class's name when the class extends one of JavaScript's own errors and
+ * doesn't name itself, as `class InvalidAsk extends RangeError {}`, and otherwise its name, as
+ * `TypeError`, a tagged error's tag, or what its class set. Either is kept only as an identifier, and
+ * anything else is `_OTHER`, so a name never carries content.
+ *
+ * The class's name assumes a bundle that isn't minified, which would mangle it.
  */
 const typeOf = (error: Error): string => {
-	if (typeof error.name === "string" && error.name !== "" && error.name !== "Error") {
-		return error.name;
-	}
-	const { constructor } = error;
-	return typeof constructor === "function" && constructor.name !== "" ? constructor.name : "Error";
+	const { name, constructor } = error;
+	const own: unknown = typeof constructor === "function" ? constructor.name : undefined;
+	const type =
+		BUILT_IN.has(holderOfName(error)) &&
+		typeof own === "string" &&
+		IDENTIFIER.test(own) &&
+		own !== name
+			? own
+			: name;
+	return typeof type === "string" && IDENTIFIER.test(type) ? type : OTHER;
 };
 
 /** A stack's first line: the type, and the message its class declares, if it declares one. */
