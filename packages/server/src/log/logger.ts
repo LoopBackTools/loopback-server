@@ -1,5 +1,5 @@
-import { type Layer, Logger, type LogLevel, References } from "effect";
-import { type Fields, type Line, lineOf, type Service } from "./line.ts";
+import { Cause, type Layer, Logger, type LogLevel, References } from "effect";
+import { exceptionOf, type Fields, type Line, lineOf, type Service } from "./line.ts";
 
 /**
  * A line's severity, which is the console method it's written through and the level Workers Logs
@@ -28,23 +28,47 @@ export const log = (service: Service): Record<Severity, Write> => ({
 /** The event of an Effect log with no `event` annotation. */
 const UNNAMED_EVENT = "effect.unnamed";
 
-/** The message of an Effect log whose message isn't a string, which is never written. */
+/** The message of an Effect log with neither a string nor a failure among its messages. */
 const UNNAMED_MESSAGE = "An Effect log with no message";
 
 /**
- * The line of an Effect log: its first message, when that's a string, is the line's message; its
- * `event` annotation the event; its loopback.* and error.type annotations the fields; and its Cause
- * the failure. Any other message or annotation, and the log's spans, aren't written.
+ * The failure of an Effect log: its Cause, then the first of its messages that isn't a string, an
+ * Error or any other defect. Effect moves only a Cause out of a log's messages, so
+ * `Effect.logError(error)` holds the error there, and it's never dropped.
+ */
+const failureOf = (
+	messages: readonly unknown[],
+	cause: Cause.Cause<unknown>,
+): Cause.Cause<unknown> | undefined => {
+	const at = messages.findIndex((each) => typeof each !== "string");
+	const failure = at === -1 ? cause : Cause.combine(cause, Cause.die(messages[at]));
+	return failure.reasons.length === 0 ? undefined : failure;
+};
+
+/**
+ * The message of an Effect log: the first string among its messages, or else its failure's type. A
+ * value that isn't a string is never written as one.
+ */
+const messageOf = (messages: readonly unknown[], failure: Cause.Cause<unknown> | undefined) =>
+	messages.find((each): each is string => typeof each === "string") ??
+	(failure === undefined ? undefined : exceptionOf(failure)["exception.type"]) ??
+	UNNAMED_MESSAGE;
+
+/**
+ * The line of an Effect log: its message and failure, its `event` annotation the event, and its
+ * loopback.* and error.type annotations the fields. Its other messages and annotations, and its
+ * spans, aren't written.
  */
 const lineOfLog = (service: Service, { message, cause, fiber }: Logger.Options<unknown>): Line => {
 	const { event, ...annotations } = fiber.getRef(References.CurrentLogAnnotations);
-	const [first]: readonly unknown[] = Array.isArray(message) ? message : [message];
+	const messages: readonly unknown[] = Array.isArray(message) ? message : [message];
+	const failure = failureOf(messages, cause);
 	return lineOf(
 		service,
 		typeof event === "string" ? event : UNNAMED_EVENT,
-		typeof first === "string" ? first : UNNAMED_MESSAGE,
+		messageOf(messages, failure),
 		annotations as Fields,
-		cause,
+		failure,
 	);
 };
 
@@ -77,8 +101,9 @@ const LEVELS: Record<Severity, LogLevel.Severity> = {
 /**
  * Effect's logger for one service: `Logger.withLeveledConsole` over `lineOf`, with Fatal written as
  * an error and Trace as detail, since `withLeveledConsole` would write Trace through `console.trace`.
- * A log's message is the line's message, its `event` annotation the event, its loopback.*
- * annotations the fields, and its Cause the failure.
+ * A log's first string is the line's message, and its Cause, with the first of its messages that
+ * isn't a string, the failure. Its `event` annotation is the event, and its loopback.* and error.type
+ * annotations the fields.
  *
  *     Effect.logError("A call died", cause).pipe(Effect.annotateLogs({ event: "core.call_died" }))
  */

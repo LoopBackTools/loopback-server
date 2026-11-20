@@ -9,6 +9,9 @@ class Gone extends Error {
 	static readonly [SafeMessage] = "The store is gone.";
 }
 
+/** What someone wrote, which no line may hold. */
+const SECRET = "my secret plan";
+
 const METHODS = ["error", "warn", "info", "debug", "log", "trace"] as const;
 type Method = (typeof METHODS)[number];
 
@@ -140,18 +143,78 @@ describe("the log line's writers", () => {
 		]);
 	});
 
-	it("names a log with no event annotation, and never writes a message that isn't a string", () => {
-		run(Effect.logWarning({ said: "my secret plan" }, "A second message"));
+	it("writes an error given as an Effect log's only message as its failure, named by its type", () => {
+		run(
+			Effect.logError(new TypeError(SECRET)).pipe(
+				Effect.annotateLogs({ event: "core.read_failed" }),
+			),
+		);
 
+		expect(calls().map(({ method }) => method)).toEqual(["error"]);
+		expect(spies.error.mock.calls[0]).toStrictEqual([
+			{
+				message: "TypeError",
+				event: "core.read_failed",
+				"exception.type": "TypeError",
+				"exception.stacktrace": expect.stringMatching(/^TypeError\n {4}at /),
+				"service.name": "loopback-core",
+				"service.version": "0.8.0",
+			},
+		]);
+		expect(JSON.stringify(spies.error.mock.calls)).not.toContain(SECRET);
+	});
+
+	it("writes a defect given after an Effect log's message as its failure", () => {
+		run(
+			Effect.gen(function* () {
+				yield* Effect.logError("A read failed", new TypeError(SECRET)).pipe(
+					Effect.annotateLogs({ event: "core.read_failed" }),
+				);
+				// With a Cause too, the Cause's failure is first, and the defect is counted.
+				yield* Effect.logError("A call died", Cause.fail(new Gone()), new TypeError(SECRET)).pipe(
+					Effect.annotateLogs({ event: "core.call_died" }),
+				);
+			}),
+		);
+
+		expect(calls().map(({ method }) => method)).toEqual(["error", "error"]);
+		expect(spies.error.mock.calls[0]).toStrictEqual([
+			{
+				message: "A read failed",
+				event: "core.read_failed",
+				"exception.type": "TypeError",
+				"exception.stacktrace": expect.stringMatching(/^TypeError\n {4}at /),
+				"service.name": "loopback-core",
+				"service.version": "0.8.0",
+			},
+		]);
+		expect(spies.error.mock.calls[1]?.[0]).toMatchObject({
+			message: "A call died",
+			"exception.type": "Gone",
+			"loopback.failures": 2,
+		});
+		expect(JSON.stringify(spies.error.mock.calls)).not.toContain(SECRET);
+	});
+
+	it("names a log with no event annotation, and never writes a message that isn't a string", () => {
+		run(
+			Effect.gen(function* () {
+				yield* Effect.logWarning({ said: SECRET }, "A second message");
+				yield* Effect.logWarning({ said: SECRET });
+				yield* Effect.logWarning();
+			}),
+		);
+
+		const unnamed = {
+			event: "effect.unnamed",
+			"service.name": "loopback-core",
+			"service.version": "0.8.0",
+		};
 		expect(spies.warn.mock.calls).toStrictEqual([
-			[
-				{
-					message: "An Effect log with no message",
-					event: "effect.unnamed",
-					"service.name": "loopback-core",
-					"service.version": "0.8.0",
-				},
-			],
+			// The first string is the message, and the first value that isn't one the failure.
+			[{ message: "A second message", ...unnamed, "exception.type": "_OTHER" }],
+			[{ message: "_OTHER", ...unnamed, "exception.type": "_OTHER" }],
+			[{ message: "An Effect log with no message", ...unnamed }],
 		]);
 	});
 });
