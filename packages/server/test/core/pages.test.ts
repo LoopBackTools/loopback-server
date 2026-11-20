@@ -217,9 +217,7 @@ describe("the inbox's first page", () => {
 						`key-${index}`,
 						closed ? "closed" : "awaiting_human",
 						JSON.stringify({
-							question: "Which?",
-							options: [{ label: "A" }, { label: "B" }],
-							multiple: false,
+							questions: [{ question: "Which?", options: [{ label: "A" }, { label: "B" }] }],
 						}),
 						at,
 						at,

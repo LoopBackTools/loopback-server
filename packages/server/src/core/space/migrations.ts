@@ -2,7 +2,6 @@ import { SqliteMigrator } from "@effect/sql-sqlite-do";
 import { Effect, Layer } from "effect";
 import { SqlClient, Migrator } from "effect/sql";
 import { AskStore } from "./store.ts";
-import { CLOSE_ASKS_READ_AS_CLOSED } from "./upgrades.ts";
 
 /**
  * Gives every review kept without content a note saying so. A space still on older code, reached
@@ -186,15 +185,9 @@ const schema = SqliteMigrator.layer({
 			// What the agent can't carry on with until the person answers, when it said.
 			yield* sql`ALTER TABLE asks ADD COLUMN blocking TEXT`;
 		}),
-		"0013_close_asks_read_as_closed": Effect.gen(function* () {
-			const sql = yield* SqlClient.SqlClient;
-			// Asks of a kind revision 4 reads as closed, whatever their rows say, are closed in storage
-			// too, so every list agrees with a read of them, and their threads end with the agent's
-			// close, so no note on them is left open.
-			for (const [statement, bindings] of CLOSE_ASKS_READ_AS_CLOSED) {
-				yield* sql.unsafe(statement, bindings);
-			}
-		}),
+		// Closed the briefings stored before revision 4, which is the first revision now: nothing does
+		// so any more. Kept, empty, so the migrations after it keep their numbers.
+		"0013_close_asks_read_as_closed": Effect.void,
 		"0014_marks": Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
 			// Each person's own snooze and archive of an ask, so one person's never hides a shared ask

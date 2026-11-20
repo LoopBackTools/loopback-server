@@ -485,8 +485,8 @@ const choicesOf = (ask: QuestionAsk, reply: Answered): string =>
 
 /**
  * What a closed ask came to, in a few words, from the turn that closed it: an answered question's
- * choices; approved, or changes requested; done, or can't; read; dismissed. One its agent closed, or
- * that an upgrade from an earlier revision closed, is closed.
+ * choices; approved, or changes requested; done, or can't; read; dismissed. One its agent closed is
+ * closed.
  */
 const cameTo = (ask: Ask): string => {
 	const seq = ask.thread.length;

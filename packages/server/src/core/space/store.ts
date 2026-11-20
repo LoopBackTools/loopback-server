@@ -10,9 +10,6 @@ import {
 	type QuestionPrompt,
 	type ReviewPrompt,
 	type UpdatePrompt,
-	upgradeAsk,
-	upgradeEntry,
-	upgradesWithThread,
 } from "@loopbacktools/contract";
 import * as Contract from "@loopbacktools/contract/schema";
 import { Context, Data, Effect, Layer, Option, Result, type Schema } from "effect";
@@ -61,8 +58,6 @@ interface EntryRow {
 	readonly deliveredAt: string | null;
 	readonly voidedAt: string | null;
 	readonly revision: number;
-	/** The kind of ask the entry is on, as stored. */
-	readonly askKind: string;
 }
 
 /** A column holding JSON, parsed. */
@@ -97,18 +92,14 @@ const hookOf = (stored: string | null): Result.Result<Hook | null, string> =>
 const parsed = <A>(schema: Schema.Codec<A, unknown>, json: string): Result.Result<A, string> =>
 	Result.flatMap(parsedJson(json), (value) => read(schema, value));
 
-/** A stored ask, upgraded to this revision: its prompt parsed, and its thread when it is read with it. */
-type Upgraded = Omit<AskRow, "prompt"> & {
-	readonly prompt: unknown;
-	readonly thread?: readonly unknown[];
-};
+/** A stored ask, its prompt parsed. */
+type Parsed = Omit<AskRow, "prompt"> & { readonly prompt: unknown };
 
 /**
- * A stored ask as this code reads it, once upgraded, or why it can't: what a deploy once left
- * half-written, say. What `read` hands back holds nothing from a newer revision, so it is what this
- * code writes.
+ * A stored ask as this code reads it, or why it can't: what a deploy once left half-written, say.
+ * What `read` hands back holds nothing from a newer revision, so it is what this code writes.
  */
-const recordOf = (row: Upgraded): Result.Result<AskRecord, string> =>
+const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 	Result.gen(function* () {
 		const head = {
 			id: row.id,
@@ -157,77 +148,38 @@ const recordOf = (row: Upgraded): Result.Result<AskRecord, string> =>
 		}
 	});
 
-/** A stored ask as this code reads it, or why it can't. One written at an older revision is upgraded first. */
+/** A stored ask as this code reads it, or why it can't. */
 const askOf = (written: AskRow): Result.Result<AskRecord, string> =>
-	Result.flatMap(parsedJson(written.prompt), (prompt) =>
-		recordOf(upgradeAsk({ ...written, prompt }, written.revision) as Upgraded),
-	);
+	Result.flatMap(parsedJson(written.prompt), (prompt) => recordOf({ ...written, prompt }));
 
 /**
- * A stored thread entry's body, parsed and upgraded from the revision it was written at, or why it
- * can't be: each entry is stamped once, with that revision.
+ * A stored thread entry as this code reads it, or why it can't: each entry is stamped once, with the
+ * revision it was written at, and one from a later revision than this code's is never read.
  */
-const bodyOf = (row: EntryRow): Result.Result<unknown, string> =>
+const entryOf = (row: EntryRow): Result.Result<EntryRecord, string> =>
 	row.revision > REVISION
 		? Result.fail(`it was written at revision ${row.revision}, after this code's`)
-		: Result.map(parsedJson(row.body), (body) => upgradeEntry(body, row.revision));
+		: Result.map(
+				Result.flatMap(parsedJson(row.body), (body) => read(Contract.Entry, body)),
+				(entry) => ({
+					askId: row.askId,
+					seq: row.seq,
+					entry: entry as Entry,
+					deliveredAt: row.deliveredAt,
+					voidedAt: row.voidedAt,
+				}),
+			);
 
-/** A thread entry as this code reads it, from its upgraded body, or why it can't. */
-const entryAt = (row: EntryRow, body: unknown): Result.Result<EntryRecord, string> =>
-	Result.map(read(Contract.Entry, body), (entry) => ({
-		askId: row.askId,
-		seq: row.seq,
-		entry: entry as Entry,
-		deliveredAt: row.deliveredAt,
-		voidedAt: row.voidedAt,
-	}));
-
-/** A stored thread entry as this code reads it, or why it can't. */
-const entryOf = (row: EntryRow): Result.Result<EntryRecord, string> =>
-	Result.flatMap(bodyOf(row), (body) => entryAt(row, body));
-
-/**
- * A stored ask that is upgraded with its thread (`upgradesWithThread`), read whole, its entries in
- * order: the ask, and each entry as the upgrade reads it in the light of the ask and the entries
- * before it. Or why it can't be.
- */
-const wholeOf = (
-	written: AskRow,
-	rows: readonly EntryRow[],
-): Result.Result<{ readonly record: AskRecord; readonly thread: EntryRecord[] }, string> =>
+/** An ask's thread as this code reads it, from its entry rows in order, or why it can't be. */
+const threadOf = (rows: readonly EntryRow[]): Result.Result<EntryRecord[], string> =>
 	Result.gen(function* () {
-		const bodies: unknown[] = [];
-		for (const row of rows) bodies.push(yield* bodyOf(row));
-		const prompt = yield* parsedJson(written.prompt);
-		const ask = upgradeAsk({ ...written, prompt, thread: bodies }, written.revision) as Upgraded;
-		const record = yield* recordOf(ask);
 		const thread: EntryRecord[] = [];
-		for (const [index, row] of rows.entries()) {
-			thread.push(yield* entryAt(row, ask.thread?.[index]));
+		for (const row of rows) {
+			thread.push(
+				yield* Result.mapError(entryOf(row), (why) => `entry ${row.seq} can't, as ${why}`),
+			);
 		}
-		return { record, thread };
-	});
-
-/**
- * An ask's thread as this code reads it, from its entry rows in order, or why it can't be. One upgraded
- * with its thread is read whole, with `ask`, its own row.
- */
-const threadOf = (
-	rows: readonly EntryRow[],
-	ask: AskRow | undefined,
-): Result.Result<EntryRecord[], string> =>
-	Result.gen(function* () {
-		if (!upgradesWithThread(rows[0]?.askKind)) {
-			const thread: EntryRecord[] = [];
-			for (const row of rows) {
-				thread.push(
-					yield* Result.mapError(entryOf(row), (why) => `entry ${row.seq} can't, as ${why}`),
-				);
-			}
-			return thread;
-		}
-		if (ask === undefined) return yield* Result.fail("its ask can't be found");
-		return (yield* wholeOf(ask, rows)).thread;
+		return thread;
 	});
 
 /** Rows by the ask each is on, in the order they came. */
@@ -497,43 +449,23 @@ export class AskStore extends Context.Service<
 				closed_at AS closedAt, last_waited_at AS lastWaitedAt, followed_until AS followedUntil,
 				hook, hook_request AS hookRequest, revision
 			`);
-			// Each entry comes with the kind of ask it is on, which says whether it reads on its own.
 			const entryColumns = sql.literal(`
-				entries.ask_id AS askId, entries.seq, entries.body, entries.delivered_at AS deliveredAt,
-				entries.voided_at AS voidedAt, entries.revision, asks.kind AS askKind
+				ask_id AS askId, seq, body, delivered_at AS deliveredAt, voided_at AS voidedAt, revision
 			`);
-			const entryRows = sql.literal("entries JOIN asks ON asks.id = entries.ask_id");
-			/**
-			 * The rows of the asks named. The ids travel as one JSON parameter: SQLite in a Durable
-			 * Object binds at most 100.
-			 */
-			const askRows = (ids: readonly string[]) =>
-				ids.length === 0
-					? Effect.succeed<ReadonlyArray<AskRow>>([])
-					: sql<AskRow>`
-							SELECT ${columns} FROM asks WHERE id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
-						`.pipe(Effect.orDie);
 			/** The entries on the asks named, in order. */
 			const entriesOn = (ids: readonly string[]) =>
 				ids.length === 0
 					? Effect.succeed<ReadonlyArray<EntryRow>>([])
 					: sql<EntryRow>`
-							SELECT ${entryColumns} FROM ${entryRows}
-							WHERE entries.ask_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
-							ORDER BY entries.ask_id, entries.seq
+							SELECT ${entryColumns} FROM entries
+							WHERE ask_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
+							ORDER BY ask_id, seq
 						`.pipe(Effect.orDie);
-			/**
-			 * The asks among `rows` this code can read. One upgraded with its thread is read with it, and
-			 * left out when its thread can't be read.
-			 */
+			/** The asks among `rows` this code can read. */
 			const readable = Effect.fnUntraced(function* (rows: ReadonlyArray<AskRow>) {
-				const withThreads = rows.filter((row) => upgradesWithThread(row.kind));
-				const threads = byAsk(yield* entriesOn(withThreads.map((row) => row.id)));
 				const records: AskRecord[] = [];
 				for (const row of rows) {
-					const record = upgradesWithThread(row.kind)
-						? Result.map(wholeOf(row, threads.get(row.id) ?? []), (whole) => whole.record)
-						: askOf(row);
+					const record = askOf(row);
 					// Why it can't be read could quote what it holds, so its line names it alone.
 					if (Result.isSuccess(record)) records.push(record.success);
 					else
@@ -560,11 +492,10 @@ export class AskStore extends Context.Service<
 			// An operation must see its whole thread, so one it can't read is a defect.
 			const thread = Effect.fnUntraced(function* (id: string) {
 				const rows = yield* sql<EntryRow>`
-					SELECT ${entryColumns} FROM ${entryRows}
-					WHERE entries.ask_id = ${id} ORDER BY entries.seq
+					SELECT ${entryColumns} FROM entries
+					WHERE ask_id = ${id} ORDER BY seq
 				`.pipe(Effect.orDie);
-				const [ask] = upgradesWithThread(rows[0]?.askKind) ? yield* askRows([id]) : [];
-				const entries = threadOf(rows, ask);
+				const entries = threadOf(rows);
 				if (Result.isSuccess(entries)) return entries.success;
 				return yield* Effect.die(
 					new ThreadUnreadable({ askId: id, message: ThreadUnreadable[SafeMessage] }),
@@ -573,13 +504,9 @@ export class AskStore extends Context.Service<
 
 			const threads = Effect.fnUntraced(function* (ids: readonly string[]) {
 				const rows = byAsk(yield* entriesOn(ids));
-				const whole = [...rows].flatMap(([id, entries]) =>
-					upgradesWithThread(entries[0]?.askKind) ? [id] : [],
-				);
-				const asksRead = new Map((yield* askRows(whole)).map((row) => [row.id, row]));
 				const byId = new Map<string, EntryRecord[]>();
 				for (const id of ids) {
-					const each = threadOf(rows.get(id) ?? [], asksRead.get(id));
+					const each = threadOf(rows.get(id) ?? []);
 					if (Result.isSuccess(each)) byId.set(id, each.success);
 					else
 						yield* Effect.logError("An ask's thread can't be read, so the ask is left out").pipe(
@@ -856,8 +783,8 @@ export class AskStore extends Context.Service<
 					`.pipe(Effect.asVoid, Effect.orDie),
 
 				// A page reads a page's rows and one more, newest first, and keeps those it may show: not an
-				// ask that can't be read, nor one the reader may not see, nor one whose upgrade reads it
-				// closed, from the open list, nor one the reader archived, from the closed list. It reads on
+				// ask that can't be read, nor one the reader may not see, nor one the reader archived, from
+				// the closed list. It reads on
 				// past those until it has a page and one more, the one that says the list carries on, but
 				// examines no more than `SCAN_PAGES` pages' rows: past them it stops short, with more to
 				// come, at the last row it examined. So what a page reads never grows with what it leaves
@@ -896,7 +823,6 @@ export class AskStore extends Context.Service<
 									for (const row of rows) {
 										const record = records.get(row.id);
 										if (record === undefined) continue;
-										if (list === "open" && record.status === "closed") continue;
 										if (items.length === limit) return { items, more: true };
 										items.push(record);
 									}

@@ -77,7 +77,7 @@ export class Person extends withAskEvents(() => recorder) {
 	readonly recording = recording;
 	#garbled: string | undefined;
 
-	override async call(method: OperationName, args: readonly unknown[], envelope?: CallEnvelope) {
+	override async call(method: OperationName, args: readonly unknown[], envelope: CallEnvelope) {
 		this.#garbled = method === "reply" ? garbledIn(args) : undefined;
 		return super.call(method, args, envelope);
 	}

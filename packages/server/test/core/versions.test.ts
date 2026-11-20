@@ -165,14 +165,12 @@ describe("a space called by newer code", () => {
 
 describe("a space called by older code", () => {
 	it(
-		"carries on, as it does for code from before callers named their version",
+		"carries on",
 		async () => {
 			const stub = freshSpace();
 			const space = clientOf(stub, { revision: REVISION, build: earlier });
 			const ask = await Effect.runPromise(space.open(question("From the past?")));
 			expect(ask.kind).toBe("question");
-			const unnamed = await stub().call("get", [ask.id], undefined as never);
-			expect(isOutdated(unnamed)).toBe(false);
 		},
 		COLD_START,
 	);
@@ -414,26 +412,6 @@ describe("a space's stored asks", () => {
 				const open = yield* space.page("open", null, 50);
 				const recent = yield* space.page("recent", null, 50);
 				expect([...open.items, ...recent.items].map((ask) => ask.id)).toEqual([fine.id]);
-			}),
-		COLD_START,
-	);
-
-	it.live(
-		"are revision 1 when written without one, as by code from before revisions were kept",
-		() =>
-			Effect.gen(function* () {
-				const stub = freshSpace();
-				yield* clientOf(stub).page("open", null, 1);
-				const stored = yield* Effect.promise(() =>
-					runInDurableObject(stub(), (_, state) => {
-						state.storage.sql.exec(
-							`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at)
-							VALUES ('old', 'question', 'k', 'closed', '{}', '2026-01-01', '2026-01-01')`,
-						);
-						return state.storage.sql.exec("SELECT revision FROM asks WHERE id = 'old'").one();
-					}),
-				);
-				expect(stored).toEqual({ revision: 1 });
 			}),
 		COLD_START,
 	);

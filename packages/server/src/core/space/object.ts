@@ -63,7 +63,6 @@ import { Host, Owners } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
 import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
 import { spaceOperations } from "./tables.ts";
-import { downgradeFailure, upgradeArguments } from "./upgrades.ts";
 
 /** The subprotocol an inbox speaks on the event socket. */
 export const EVENTS_PROTOCOL = "loopback.v1";
@@ -246,8 +245,8 @@ interface Accepting {
 }
 
 /**
- * No one in particular: the reader of a call from code that sent no envelope, and the workspace's
- * store's own, as its alarm reads it, who sees its old asks as everyone does.
+ * No one in particular: the workspace's store's own reader, as its alarm reads it, who sees its old
+ * asks as everyone does.
  */
 const NO_ONE: Me = { id: "", groups: [] };
 
@@ -517,9 +516,7 @@ export abstract class Store<R = never> extends DurableObject {
 	 * refusal is on its way; whatever reaches it until then is refused the same way. A caller retries
 	 * what was refused. A call that reaches it as it restarts is rejected with `RESTART_REASON`, and
 	 * may have run, so a caller retries that only where running it twice is safe. Older code calling a
-	 * newer space carries on, as does code from before callers named their version, which passes
-	 * nothing; an operation the newer space no longer has (as `awaitReply`, before waits moved into
-	 * the Worker) fails, and its call ends with an incident.
+	 * newer space carries on, its arguments read as this code reads them.
 	 */
 	#outdatedFor(
 		caller:
@@ -538,16 +535,12 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/**
 	 * Runs one of the store's operations on the arguments it decodes them to, and answers with its
-	 * Exit, encoded for the trip back. Arguments older code passed are upgraded first, and a failure
-	 * it can't read is answered as one it can: a caller that names no revision is from before callers
-	 * named one, revision 1. Code from before calls carried an envelope passes only its version, or
-	 * nothing. The operation runs as the envelope's reader reads this store; with no envelope, as no
-	 * one in particular.
+	 * Exit, encoded for the trip back. The operation runs as the envelope's reader reads this store.
 	 */
 	async call(
 		method: OperationName,
 		args: readonly unknown[],
-		envelope?: CallEnvelope,
+		envelope: CallEnvelope,
 	): Promise<ExitJson> {
 		if (this.#outdatedFor(envelope)) return encodeExit(Exit.fail(new Outdated()));
 		const operations = this.#kind.operations;
@@ -555,7 +548,7 @@ export abstract class Store<R = never> extends DurableObject {
 			return encodeExit(Exit.die(new Error(`No operation ${method}`)));
 		}
 		try {
-			await this.admit(envelope?.store, envelope?.learns !== false);
+			await this.admit(envelope.store, envelope.learns !== false);
 		} catch (refused) {
 			// A store that can't join the registry, while its workspace is erased or its person
 			// removed, refuses as itself, so the caller can tell that refusal from a fault.
@@ -564,15 +557,11 @@ export abstract class Store<R = never> extends DurableObject {
 		const operation = operations[method] as (
 			...args: readonly unknown[]
 		) => Effect.Effect<unknown, SpaceFailure, Runs<R>>;
-		const revision = envelope?.revision ?? 1;
 		return encodeExit(
 			await this.#runtime.runPromiseExit(
-				Effect.flatMap(this.reading(envelope?.reader ?? NO_ONE), (reader) =>
+				Effect.flatMap(this.reading(envelope.reader), (reader) =>
 					this.#readAs(
-						Effect.flatMap(
-							readArguments(method, upgradeArguments(method, args, revision)),
-							(read) => operation(...read),
-						).pipe(Effect.mapError((failure) => downgradeFailure(failure, revision))),
+						Effect.flatMap(readArguments(method, args), (read) => operation(...read)),
 						reader,
 					),
 				),

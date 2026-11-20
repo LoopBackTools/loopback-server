@@ -289,19 +289,6 @@ describe("an inbox's socket", () => {
 		expect((await upgradeAt(ref, secret)).status).toBe(401);
 	});
 
-	it("issues an edge from before feeds a ticket for its caller's own feed", async () => {
-		const space = crypto.randomUUID();
-		const ada = callerFor("ada", space);
-		const hers = await ask(ada);
-		// What an edge at revision 3 sends: no feed.
-		const issued = await core().EventTickets_issue(ada, {} as never);
-		if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
-		const inbox = await open(partsOf(issued.body.ticket));
-		const [first] = await inbox.until(1);
-		expect(idsIn(first)).toEqual([hers]);
-		inbox.socket.close();
-	});
-
 	it("starts each feed from its store's page", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);

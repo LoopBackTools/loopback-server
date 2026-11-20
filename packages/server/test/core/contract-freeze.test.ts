@@ -1,8 +1,6 @@
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { Core } from "../../src/core/core.ts";
-import r2 from "./contract.r2.json" with { type: "json" };
-import r3 from "./contract.r3.json" with { type: "json" };
 import r4 from "./contract.r4.json" with { type: "json" };
 
 /**
@@ -22,16 +20,10 @@ const served = Object.getOwnPropertyNames(Core.prototype)
  * below until its record is written here.
  */
 const recorded: Readonly<Record<number, { readonly methods: readonly string[] }>> = {
-	2: r2,
-	3: r3,
 	4: r4,
 };
 
-/**
- * The oldest revision whose edges this core still serves. Revision 4 broke the agent surface on
- * purpose, before anything launched: its tools are reshaped rather than grown, and an edge before it
- * is never deployed beside a core at it. Revisions 2 and 3 stay recorded as what they were.
- */
+/** The oldest revision whose edges this core still serves: the first, 4. */
 const OLDEST_SERVED = 4;
 
 describe("the core's RPC", () => {

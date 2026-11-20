@@ -60,7 +60,6 @@ describe("briefings", () => {
 		for (const kept of [
 			"packages/contract/src/upgrades.ts",
 			"packages/contract/src/generated/schemas.r3.gen.ts",
-			"packages/server/test/core/contract.r3.json",
 		]) {
 			expect(history).toContain(kept);
 		}

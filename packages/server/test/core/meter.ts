@@ -69,9 +69,7 @@ export const rowsDuring = async (
 };
 
 const PROMPT = JSON.stringify({
-	question: "Which?",
-	options: [{ label: "A" }, { label: "B" }],
-	multiple: false,
+	questions: [{ question: "Which?", options: [{ label: "A" }, { label: "B" }] }],
 });
 
 /** An ask `populate` wrote: its id, and when it opened and, if closed, closed. */

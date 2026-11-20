@@ -112,9 +112,8 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return run(this.env, inbox.whoami(caller));
 	}
 
-	// An edge from before feeds names none: its inbox follows its caller's own, the feed there was.
-	EventTickets_issue(caller: Caller, input: { readonly feed?: Feed }) {
-		return run(this.env, inbox.issueTicket(caller, input.feed ?? "own"));
+	EventTickets_issue(caller: Caller, input: { readonly feed: Feed }) {
+		return run(this.env, inbox.issueTicket(caller, input.feed));
 	}
 
 	Snapshots_read(caller: Caller, _input: Record<string, never>) {

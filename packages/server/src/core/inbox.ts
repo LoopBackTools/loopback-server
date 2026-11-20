@@ -269,8 +269,7 @@ export const read = (caller: Caller, id: string, owner: string | undefined) =>
 
 /**
  * The caller replies to an ask, as its audience lets them: someone it is shared with who may not
- * give that reply is refused with 403 `ask.denied`. A caller naming revision 3 or older never meets
- * it: it reaches only its own asks and the old ones, where every reply is allowed.
+ * give that reply is refused with 403 `ask.denied`.
  */
 export const reply = (caller: Caller, id: string, owner: string | undefined, given: Reply) =>
 	Effect.gen(function* () {

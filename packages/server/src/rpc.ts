@@ -106,7 +106,7 @@ export interface Wait {
 	 * cancelled, and a cancel that lands at most 30 s after it was handed over takes it back,
 	 * undelivered: a client that cancelled drops whatever the call answers, and its cancel follows at
 	 * once. A later cancel is of a call the client may have used the answer of, and leaves it handed
-	 * over. A core from before it ignores it.
+	 * over.
 	 */
 	readonly call?: string;
 }

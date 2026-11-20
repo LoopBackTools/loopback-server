@@ -83,7 +83,7 @@ export const insertOldAsks = (space: string, asks: readonly OldAsk[]): Promise<s
 			const id = crypto.randomUUID();
 			const createdAt = fields.createdAt ?? new Date().toISOString();
 			const closedAt = fields.closedAt ?? null;
-			const prompt = { question: fields.question ?? "From before?", options: [], multiple: false };
+			const prompt = { questions: [{ question: fields.question ?? "From before?" }] };
 			state.storage.sql.exec(
 				`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, closed_at,
 					revision, state, sort_at)
