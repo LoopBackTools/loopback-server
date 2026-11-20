@@ -12,7 +12,8 @@ import type {
 	UpdateInput,
 } from "@loopbacktools/contract";
 import { Clock, Data, Effect, Option } from "effect";
-import { type OpenMode, sha256 } from "./domain/ask.ts";
+import { MAX_ASK_BYTES, type OpenMode, sha256 } from "./domain/ask.ts";
+import { bytesOf } from "./domain/batches.ts";
 import {
 	type AskClosed,
 	type AskNotFound,
@@ -477,10 +478,14 @@ export const askPermission = (
 		wait,
 	);
 
+/** Closing nothing: what `terminalAnswered` answers for what can't match any ask. */
+const NONE_CLOSED: TerminalOutcome = { outcome: "closed", closed: 0 };
+
 /**
  * The plugin's hooks, when Claude Code's own prompt answered first: closes the hook's asks it
- * answered, in the caller's own store, at once. An input that doesn't say which is refused, reaching
- * no store.
+ * answered, in the caller's own store, at once. An input that doesn't fit its event is refused, and
+ * two that can match no ask close nothing, each reaching no store: a subagent's turn naming no agent,
+ * and a plan larger than any review can show, which never opened one.
  */
 export const terminalAnswered = (caller: Caller, input: TerminalAnsweredInput) =>
 	Effect.gen(function* () {
@@ -494,6 +499,8 @@ export const terminalAnswered = (caller: Caller, input: TerminalAnsweredInput) =
 			};
 			return unsaid;
 		}
+		if (input.event === "subagent_turn" && (input.agent ?? "") === "") return NONE_CLOSED;
+		if (input.plan !== undefined && bytesOf(input.plan) > MAX_ASK_BYTES) return NONE_CLOSED;
 		const space = yield* spaceOf(caller);
 		const closed: TerminalOutcome = {
 			outcome: "closed",

@@ -7,9 +7,15 @@ import type {
 	Reply,
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
-import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import {
+	evictDurableObject,
+	listDurableObjectIds,
+	runDurableObjectAlarm,
+	runInDurableObject,
+} from "cloudflare:test";
 import { Effect, Layer, Option } from "effect";
 import { describe, expect, it } from "vitest";
+import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { planAnswer } from "../../src/core/hooks.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { permission, plan } from "../../src/core/space/hooks.ts";
@@ -20,7 +26,7 @@ import { AskStore, MarkStore, UploadStore } from "../../src/core/space/store.ts"
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { personStub } from "./stores.ts";
+import { personStores, personStub } from "./stores.ts";
 import { ok } from "./answered.ts";
 
 /**
@@ -1349,6 +1355,7 @@ describe("a hook's ask", () => {
 			expect(ask.thread.at(-1)).toEqual({
 				author: "agent",
 				closed: "Expired: nothing waited on it for an hour.",
+				origin: "expiry",
 				at: expect.any(String),
 			});
 		}
@@ -1379,37 +1386,82 @@ describe("terminal_answered", () => {
 		message: "Waiting for permission in Loopback. Make the same call again to keep waiting.",
 	});
 
-	/** A Bash call from a subagent, or from the main agent when `agent` is "". */
-	const bashIn = (agent: string, command: string, session = "session-1"): PermissionInput => ({
+	/**
+	 * What the Loopback plugin's hooks send terminal_answered, word for word as its hooks.json has
+	 * them, which the plugin's own test holds exactly: ExitPlanMode's PostToolUse, Stop, and
+	 * SubagentStop and TeammateIdle alike.
+	 */
+	const SENDS = {
+		plan: {
+			event: "plan",
+			session: "${session_id}",
+			agent: "${agent_id}",
+			plan: "${tool_response.plan}",
+		},
+		turn: { event: "turn", session: "${session_id}" },
+		subagentTurn: { event: "subagent_turn", session: "${session_id}", agent: "${agent_id}" },
+	} as const;
+
+	/**
+	 * A hook's input as Claude Code fills it from its event's payload: each `${path}` from the
+	 * payload, and one the payload lacks as "", as `${agent_id}` fills in the main agent.
+	 */
+	const filled = (
+		template: Readonly<Record<string, string>>,
+		payload: Readonly<Record<string, unknown>>,
+	): TerminalAnsweredInput =>
+		Object.fromEntries(
+			Object.entries(template).map(([field, value]) => [
+				field,
+				value.replace(/\$\{([^}]+)\}/g, (_, path: string) => {
+					const found = path
+						.split(".")
+						.reduce<unknown>(
+							(at, part) =>
+								typeof at === "object" && at !== null
+									? (at as Record<string, unknown>)[part]
+									: undefined,
+							payload,
+						);
+					return typeof found === "string" ? found : "";
+				}),
+			]),
+		) as unknown as TerminalAnsweredInput;
+
+	/** PostToolUse on ExitPlanMode, in the main agent, or in the subagent `agent` names. */
+	const exitPlanMode = (plan: string, session = "session-1", agent?: string) =>
+		filled(SENDS.plan, {
+			session_id: session,
+			...(agent === undefined ? {} : { agent_id: agent }),
+			tool_response: { plan, filePath: PLAN_FILE },
+		});
+
+	/** Stop: the main agent's turn ended. */
+	const stop = (session = "session-1") => filled(SENDS.turn, { session_id: session });
+
+	/** SubagentStop (or TeammateIdle) for `agent`, or for an internal agent that carries no id. */
+	const subagentStop = (agent?: string, session = "session-1") =>
+		filled(SENDS.subagentTurn, {
+			session_id: session,
+			...(agent === undefined ? {} : { agent_id: agent }),
+		});
+
+	/** A Bash call's permission prompt as the plugin sends it: the main agent's agent is "". */
+	const prompted = (command: string, agent = "", session = "session-1"): PermissionInput => ({
 		...bash(command, session),
 		agent,
 	});
 
-	/** What a PostToolUse hook passes on for a call that ran. */
-	const ran = (call: PermissionInput): TerminalAnsweredInput => ({
-		event: "call",
-		session: call.session,
-		...(call.agent === undefined ? {} : { agent: call.agent }),
-		tool: call.tool,
-		input: call.input,
-	});
-
-	/** What ExitPlanMode's PostToolUse hook passes on for a plan it went ahead with. */
-	const approved = (plan: string, session = "session-1"): TerminalAnsweredInput => ({
-		event: "call",
-		session,
-		plan,
-	});
-
-	/** What a Stop hook passes on, or a SubagentStop hook's, naming its subagent. */
-	const ended = (session = "session-1", agent?: string): TerminalAnsweredInput => ({
-		event: "turn",
-		session,
-		...(agent === undefined ? {} : { agent }),
+	/** A plan's review as the plugin sends it. */
+	const plannedBy = (plan: string, agent = "", session = "session-1"): PlanReviewInput => ({
+		...planned(plan, session),
+		agent,
 	});
 
 	const answered = (caller: Caller, input: TerminalAnsweredInput) =>
 		core().terminalAnswered(caller, input);
+
+	const closed = (count: number) => ({ outcome: "closed", closed: count });
 
 	/** How an ask stands: its status and the last turn of its thread, its time left out. */
 	const standing = async (caller: Caller, askId: string) => {
@@ -1418,68 +1470,61 @@ describe("terminal_answered", () => {
 		return { status: ask.status, last };
 	};
 
+	/** The terminal's close, with the reason the person sees. */
 	const closedAs = (reason: string) => ({
 		status: "closed",
-		last: { author: "agent", closed: reason },
+		last: { author: "agent", closed: reason, origin: "terminal" },
 	});
 
 	const OPEN = { status: "awaiting_human", last: {} };
 
-	it("closes a permission prompt the terminal allowed first, as allowed there, and answers the call waiting on it with no decision", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const waited = askPermission(caller, bash("pnpm test"));
-		const askId = await openedIn(caller);
-		expect(await answered(caller, ran(bash("pnpm test")))).toEqual({
-			outcome: "closed",
-			closed: 1,
-		});
-		expect(await standing(caller, askId)).toEqual(closedAs("Allowed in the terminal."));
-		expect(answerOf(await waited)).toBe("");
-	});
+	/** The ask `call` opens in the caller's store. */
+	const opens = async (caller: Caller, call: () => Promise<unknown>) => {
+		const before = await asksIn(caller);
+		await call();
+		const made = (await asksIn(caller)).filter((id) => !before.includes(id));
+		expect(made).toHaveLength(1);
+		return made[0] ?? "";
+	};
 
-	it("closes the plan review showing the plan ExitPlanMode went ahead with, as approved there, and answers the call waiting on it with no decision", async () => {
+	/** The ids of the caller's open asks, sorted. */
+	const openIn = async (caller: Caller) =>
+		ok(await core().Snapshots_read(caller, {}))
+			.body.open.map((ask) => ask.id)
+			.toSorted();
+
+	it("closes the plan review showing the plan ExitPlanMode went ahead with, at once, as approved in the terminal, and answers the call waiting on it with no decision", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const waited = reviewPlan(caller, planned(PLAN));
+		const waited = reviewPlan(caller, plannedBy(PLAN));
 		const askId = await openedIn(caller);
-		// A plan the review doesn't show is a round the terminal never saw: it stays for the turn.
-		expect(await answered(caller, approved(REVISED))).toEqual({ outcome: "closed", closed: 0 });
+		// Another plan is a round the terminal never saw; another session's or a subagent's is theirs.
+		for (const input of [
+			exitPlanMode(REVISED),
+			exitPlanMode(PLAN, "session-2"),
+			exitPlanMode(PLAN, "session-1", "a1"),
+		]) {
+			expect(await answered(caller, input), JSON.stringify(input)).toEqual(closed(0));
+		}
 		expect(await standing(caller, askId)).toEqual(OPEN);
-		expect(await answered(caller, approved(PLAN, "session-2"))).toEqual({
-			outcome: "closed",
-			closed: 0,
-		});
-		expect(await answered(caller, approved(PLAN))).toEqual({ outcome: "closed", closed: 1 });
+		expect(await answered(caller, exitPlanMode(PLAN))).toEqual(closed(1));
 		expect(await standing(caller, askId)).toEqual(closedAs("Approved in the terminal."));
 		// Not the deny an agent's close or an expiry gives a plan: Claude Code decided already.
 		expect(answerOf(await waited)).toBe("");
 	});
 
-	it("changes nothing for a call no ask is open for: another command, session or subagent's, or none at all", async () => {
+	it("closes a subagent's plan review by its own plan, leaving the main agent's", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		expect(await answered(caller, ran(bash("pnpm test")))).toEqual({
-			outcome: "closed",
-			closed: 0,
-		});
-		await askPermission(caller, bash("pnpm test"), waiting(300));
-		const askId = await openedIn(caller);
-		for (const call of [
-			bash("pnpm build"),
-			bash("pnpm test", "session-2"),
-			bashIn("a1", "pnpm test"),
-			{ ...bash("pnpm test"), tool: "mcp__shell__run" },
-		]) {
-			expect(await answered(caller, ran(call)), JSON.stringify(call)).toEqual({
-				outcome: "closed",
-				closed: 0,
-			});
-		}
-		expect(await standing(caller, askId)).toEqual(OPEN);
-		expect(await asksIn(caller)).toEqual([askId]);
+		const short = waiting(300);
+		const main = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), short));
+		const sub = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN, "a1"), short));
+		expect(await answered(caller, exitPlanMode(PLAN, "session-1", "a1"))).toEqual(closed(1));
+		expect(await standing(caller, sub)).toEqual(closedAs("Approved in the terminal."));
+		expect(await standing(caller, main)).toEqual(OPEN);
 	});
 
-	it("leaves an ask the person already answered in the inbox as they answered it", async () => {
+	it("leaves an ask the person already decided in the inbox as they decided it", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const denied = askPermission(caller, bash("pnpm test"));
+		const denied = askPermission(caller, prompted("pnpm test"));
 		const askId = await openedIn(caller);
 		await reply(caller, askId, {
 			outcome: "answered",
@@ -1488,40 +1533,31 @@ describe("terminal_answered", () => {
 		});
 		await denied;
 		const before = await read(caller, askId);
-		expect(await answered(caller, ran(bash("pnpm test")))).toEqual({
-			outcome: "closed",
-			closed: 0,
-		});
-		expect(await answered(caller, ended())).toEqual({ outcome: "closed", closed: 0 });
+		expect(await answered(caller, stop())).toEqual(closed(0));
 		expect(await read(caller, askId)).toEqual(before);
 
 		const planCaller = callerIn(crypto.randomUUID());
-		const planning = reviewPlan(planCaller, planned(PLAN));
+		const planning = reviewPlan(planCaller, plannedBy(PLAN));
 		const reviewId = await openedIn(planCaller);
 		await reply(planCaller, reviewId, { outcome: "approved", version: 1 });
 		await planning;
 		const decided = await read(planCaller, reviewId);
-		expect(await answered(planCaller, approved(PLAN))).toEqual({ outcome: "closed", closed: 0 });
+		expect(await answered(planCaller, exitPlanMode(PLAN))).toEqual(closed(0));
+		expect(await answered(planCaller, stop())).toEqual(closed(0));
 		expect(await read(planCaller, reviewId)).toEqual(decided);
 	});
 
-	it("closes at a turn's end the open hook asks of that turn alone: the main agent's, or one subagent's", async () => {
+	it("closes at the main agent's turn end, as Stop sends it, that agent's open hook asks alone", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const short = waiting(300);
-		/** The ask `call` opens. */
-		const opens = async (call: () => Promise<unknown>) => {
-			const before = await asksIn(caller);
-			await call();
-			const opened = (await asksIn(caller)).filter((id) => !before.includes(id));
-			expect(opened).toHaveLength(1);
-			return opened[0] ?? "";
-		};
-		const main = await opens(() => askPermission(caller, bash("main"), short));
-		const plan = await opens(() => reviewPlan(caller, planned(PLAN), short));
+		const main = await opens(caller, () => askPermission(caller, prompted("main"), short));
+		const plan = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), short));
 		// The same input from two subagents, and from the main agent of another session.
-		const a1 = await opens(() => askPermission(caller, bashIn("a1", "main"), short));
-		const a2 = await opens(() => askPermission(caller, bashIn("a2", "main"), short));
-		const other = await opens(() => askPermission(caller, bash("main", "session-2"), short));
+		const a1 = await opens(caller, () => askPermission(caller, prompted("main", "a1"), short));
+		const a2 = await opens(caller, () => askPermission(caller, prompted("main", "a2"), short));
+		const other = await opens(caller, () =>
+			askPermission(caller, prompted("main", "", "session-2"), short),
+		);
 		const plain = await core().askQuestion(
 			caller,
 			{ questions: [{ question: "Not a hook's?" }], project: "loopback" },
@@ -1530,106 +1566,165 @@ describe("terminal_answered", () => {
 			undefined,
 		);
 		if (plain.outcome !== "started") throw new Error(plain.outcome);
-		const stillOpen = async () =>
-			ok(await core().Snapshots_read(caller, {}))
-				.body.open.map((ask) => ask.id)
-				.toSorted();
-
-		// The main agent's turn: its own two asks, and none of a subagent's or another session's.
-		expect(await answered(caller, ended())).toEqual({ outcome: "closed", closed: 2 });
-		expect(await stillOpen()).toEqual([a1, a2, other, plain.askId].toSorted());
-		expect(await standing(caller, main)).toEqual(closedAs("Answered in the terminal."));
-		expect(await standing(caller, plan)).toEqual(closedAs("Answered in the terminal."));
-
-		// One subagent's turn: its ask alone.
-		expect(await answered(caller, ended("session-1", "a1"))).toEqual({
-			outcome: "closed",
-			closed: 1,
-		});
-		expect(await stillOpen()).toEqual([a2, other, plain.askId].toSorted());
-		expect(await standing(caller, a1)).toEqual(closedAs("Answered in the terminal."));
-		expect(await answered(caller, ended("session-1", "a1"))).toEqual({
-			outcome: "closed",
-			closed: 0,
-		});
+		expect(stop()).toEqual({ event: "turn", session: "session-1" });
+		expect(await answered(caller, stop())).toEqual(closed(2));
+		expect(await openIn(caller)).toEqual([a1, a2, other, plain.askId].toSorted());
+		expect(await standing(caller, main)).toEqual(closedAs("Closed when the agent's turn ended."));
+		expect(await standing(caller, plan)).toEqual(closedAs("Closed when the agent's turn ended."));
+		expect(await answered(caller, stop())).toEqual(closed(0));
 	});
 
-	it("takes an empty agent for the main agent, as Claude Code names it, opening and closing alike", async () => {
+	it("closes at a subagent's turn end, as SubagentStop sends it, that agent's open hook asks alone", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		await askPermission(caller, bashIn("", "pnpm test"), waiting(300));
-		// The same call with no agent at all rejoins it: one ask.
-		await askPermission(caller, bash("pnpm test"), waiting(300));
-		const [askId = ""] = await asksIn(caller);
-		expect(await asksIn(caller)).toEqual([askId]);
-		expect(await answered(caller, ended("session-1", ""))).toEqual({
-			outcome: "closed",
-			closed: 1,
-		});
-		expect(await standing(caller, askId)).toEqual(closedAs("Answered in the terminal."));
+		const short = waiting(300);
+		const main = await opens(caller, () => askPermission(caller, prompted("pnpm test"), short));
+		const a1 = await opens(caller, () => askPermission(caller, prompted("pnpm test", "a1"), short));
+		const a2 = await opens(caller, () => askPermission(caller, prompted("pnpm test", "a2"), short));
+		expect(await answered(caller, subagentStop("a1"))).toEqual(closed(1));
+		expect(await standing(caller, a1)).toEqual(closedAs("Closed when the agent's turn ended."));
+		expect(await openIn(caller)).toEqual([main, a2].toSorted());
 	});
 
-	it.each([
-		["a call the terminal allowed", ran(bash("rm -rf build"))],
-		["the end of its turn", ended()],
-	])(
-		"closes a prompt for good on %s: a late Allow is refused, and the same call again opens a new ask",
-		async (_, input) => {
-			const caller = callerIn(crypto.randomUUID());
-			const waited = askPermission(caller, bash("rm -rf build"));
-			const askId = await openedIn(caller);
-			expect(await answered(caller, input)).toEqual({ outcome: "closed", closed: 1 });
-			expect(answerOf(await waited)).toBe("");
-			// The person, still looking at it in the inbox, allows it: too late to reach anything.
-			expect(await replyFared(caller, askId, ALLOW)).toBe("409 ask.closed");
-			const again = await askPermission(caller, bash("rm -rf build"), waiting(300));
-			expect(answerOf(again)).toBe(WAITING_DENY);
-			expect(again.outcome === "waiting" && again.askId).not.toBe(askId);
-			expect(await asksIn(caller)).toHaveLength(2);
-		},
-	);
-
-	it("never lets the same call rejoin a closed prompt holding a reply no call took, as a retry would", async () => {
+	it("closes nothing at a subagent's turn end that names no agent, as an internal agent's might", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		await askPermission(caller, bash("rm -rf build"), waiting(300));
+		const short = waiting(300);
+		const main = await opens(caller, () => askPermission(caller, prompted("pnpm test"), short));
+		const plan = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), short));
+		const a1 = await opens(caller, () => askPermission(caller, prompted("pnpm test", "a1"), short));
+		expect(subagentStop()).toEqual({ event: "subagent_turn", session: "session-1", agent: "" });
+		for (const input of [
+			subagentStop(),
+			{ event: "subagent_turn", session: "session-1" } as const,
+		]) {
+			expect(await answered(caller, input), JSON.stringify(input)).toEqual(closed(0));
+		}
+		expect(await openIn(caller)).toEqual([main, plan, a1].toSorted());
+	});
+
+	it("leaves at a turn's end, for the agent's next call, an ask that owes it a reply no call has taken", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const short = waiting(300);
+		const review = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), short));
+		const asked = await opens(caller, () => askPermission(caller, prompted("rm -rf build"), short));
+		const plain = await opens(caller, () => askPermission(caller, prompted("pnpm test"), short));
+		// With no call waiting, so no call takes them: changes asked on the plan, a question asked back.
+		await reply(caller, review, {
+			outcome: "changes_requested",
+			version: 1,
+			comment: "Two steps.",
+		});
+		await reply(caller, asked, { outcome: "follow_up", question: "Which build?" });
+		expect(await answered(caller, stop())).toEqual(closed(1));
+		expect(await standing(caller, plain)).toEqual(closedAs("Closed when the agent's turn ended."));
+		expect((await read(caller, review)).status).toBe("awaiting_agent");
+		expect((await read(caller, asked)).status).toBe("awaiting_agent");
+		// The agent's next ExitPlanMode is handed the request, not a fresh review.
+		const next = await reviewPlan(caller, plannedBy(REVISED), short);
+		expect(next.outcome === "replied" && next.askId).toBe(review);
+		expect(answerOf(next)).toContain("Two steps.");
+	});
+
+	it("closes a prompt for good at its turn's end: a late Allow is refused, and the same call again opens a new ask", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const waited = askPermission(caller, prompted("rm -rf build"));
 		const askId = await openedIn(caller);
-		// Asked back with no call waiting: a reply no call took, which a retry would come for.
-		await reply(caller, askId, { outcome: "follow_up", question: "Which build?" });
-		expect(await answered(caller, ended())).toEqual({ outcome: "closed", closed: 1 });
-		const again = await askPermission(caller, bash("rm -rf build"), waiting(300));
+		expect(await answered(caller, stop())).toEqual(closed(1));
+		expect(answerOf(await waited)).toBe("");
+		// The person, still looking at it in the inbox, allows it: too late to reach anything.
+		expect(await replyFared(caller, askId, ALLOW)).toBe("409 ask.closed");
+		const again = await askPermission(caller, prompted("rm -rf build"), waiting(300));
 		expect(answerOf(again)).toBe(WAITING_DENY);
 		expect(again.outcome === "waiting" && again.askId).not.toBe(askId);
+		expect(await asksIn(caller)).toHaveLength(2);
+	});
+
+	it("closes a plan the terminal approved for good, even with a request for changes no call took", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const review = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), waiting(300)));
+		await reply(caller, review, {
+			outcome: "changes_requested",
+			version: 1,
+			comment: "Two steps.",
+		});
+		// The terminal went ahead with the plan the review shows: the request is behind it.
+		expect(await answered(caller, exitPlanMode(PLAN))).toEqual(closed(1));
+		expect(await standing(caller, review)).toEqual(closedAs("Approved in the terminal."));
+		// So the same plan again is a new review, and no call is handed the stale request.
+		const again = await reviewPlan(caller, plannedBy(PLAN), waiting(300));
+		expect(again.outcome === "waiting" && again.askId).not.toBe(review);
+		expect(answerOf(again)).not.toContain("Two steps.");
 	});
 
 	it("opens a new review for the same plan after the terminal approved it", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		await reviewPlan(caller, planned(PLAN), waiting(300));
+		await reviewPlan(caller, plannedBy(PLAN), waiting(300));
 		const reviewId = await openedIn(caller);
-		expect(await answered(caller, approved(PLAN))).toEqual({ outcome: "closed", closed: 1 });
-		const again = await reviewPlan(caller, planned(PLAN), waiting(300));
+		expect(await answered(caller, exitPlanMode(PLAN))).toEqual(closed(1));
+		const again = await reviewPlan(caller, plannedBy(PLAN), waiting(300));
 		expect(again.outcome === "waiting" && again.askId).not.toBe(reviewId);
 		expect(await asksIn(caller)).toHaveLength(2);
 	});
 
 	it("answers a plan's call waiting at its turn's end with no decision", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const waited = reviewPlan(caller, planned(PLAN));
+		const waited = reviewPlan(caller, plannedBy(PLAN));
 		await openedIn(caller);
-		expect(await answered(caller, ended())).toEqual({ outcome: "closed", closed: 1 });
+		expect(await answered(caller, stop())).toEqual(closed(1));
 		expect(answerOf(await waited)).toBe("");
 	});
 
+	it("records who closed an ask, so an agent's close worded as the terminal's stays the agent's", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const waited = reviewPlan(caller, plannedBy(PLAN));
+		const askId = await openedIn(caller);
+		await core().closeAsk(caller, { askId, reason: "Approved in the terminal." });
+		expect(await standing(caller, askId)).toEqual({
+			status: "closed",
+			last: { author: "agent", closed: "Approved in the terminal.", origin: "agent" },
+		});
+		// An agent's close of a plan is the deny it always was, not the terminal's no decision.
+		expect(answerOf(await waited)).toBe(
+			decided({ behavior: "deny", message: "The plan review was closed in Loopback." }),
+		);
+		const told = await core().readAsk(caller, { askId });
+		expect(told.outcome === "read" && told.message).toContain(
+			"You closed it: Approved in the terminal.",
+		);
+
+		const other = callerIn(crypto.randomUUID());
+		await reviewPlan(other, plannedBy(PLAN), waiting(300));
+		const theirs = await openedIn(other);
+		await answered(other, exitPlanMode(PLAN));
+		const toldTheirs = await core().readAsk(other, { askId: theirs });
+		expect(toldTheirs.outcome === "read" && toldTheirs.message).toContain(
+			"Approved in the terminal.",
+		);
+		expect(toldTheirs.outcome === "read" && toldTheirs.message).not.toContain("You closed it");
+	});
+
+	it("closes nothing for a plan larger than any review can show, and reaches no store", async () => {
+		const stores = async () => (await listDurableObjectIds(personStores())).length;
+		const before = await stores();
+		const huge = "#".repeat(MAX_ASK_BYTES + 1);
+		expect(await answered(callerIn(crypto.randomUUID()), exitPlanMode(huge))).toEqual(closed(0));
+		expect(await stores()).toBe(before);
+		// One that fits reaches its caller's store, though it closes nothing either.
+		expect(await answered(callerIn(crypto.randomUUID()), exitPlanMode(PLAN))).toEqual(closed(0));
+		expect(await stores()).toBe(before + 1);
+	});
+
 	it.each<readonly [string, TerminalAnsweredInput]>([
-		["a call naming neither its tool and input nor a plan", { event: "call", session: "s" }],
-		["a call naming a tool without its input", { event: "call", session: "s", tool: "Bash" }],
-		[
-			"a call naming a plan and a tool",
-			{ event: "call", session: "s", plan: "# P", tool: "Bash", input: "{}" },
-		],
-		["a turn naming a tool", { event: "turn", session: "s", tool: "Bash", input: "{}" }],
+		["a plan naming no plan", { event: "plan", session: "s" }],
+		["a turn naming an agent", { event: "turn", session: "s", agent: "a1" }],
+		["a turn naming even an empty agent", { event: "turn", session: "s", agent: "" }],
 		["a turn naming a plan", { event: "turn", session: "s", plan: "# P" }],
+		[
+			"a subagent's turn naming a plan",
+			{ event: "subagent_turn", session: "s", agent: "a1", plan: "# P" },
+		],
 	])("refuses %s, closing nothing", async (_, input) => {
 		const caller = callerIn(crypto.randomUUID());
-		await askPermission(caller, bash("pnpm test", "s"), waiting(300));
+		await askPermission(caller, prompted("pnpm test", "", "s"), waiting(300));
 		expect(await answered(caller, input)).toMatchObject({
 			outcome: "refused",
 			status: 422,

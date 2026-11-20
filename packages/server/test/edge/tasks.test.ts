@@ -457,81 +457,102 @@ describe("the hooks' tools", () => {
 	/** What a hook's tool answered when it answered nothing: one empty block of text, inline. */
 	const NOTHING = { resultType: "complete", content: [{ type: "text", text: "" }] };
 
-	it("close through terminal_answered a permission prompt the terminal allowed first, answering nothing, and the call waiting on it is given no decision", async () => {
+	it("close through terminal_answered, as ExitPlanMode's hook sends it, the plan review showing the plan that went ahead, answering nothing, and the call waiting on it is given no decision", async () => {
 		const session = crypto.randomUUID();
-		const input = JSON.stringify({ command: `echo ${session}` });
+		const plan = `# Plan: went ahead ${session}\n\nOne step.`;
+		const waited = callTool("review_plan", {
+			plan,
+			planFile: "/Users/ada/.claude/plans/ahead.md",
+			session,
+			agent: "",
+			cwd: "/Users/ada/edge-test",
+		});
+		const review = await opened(
+			(open) => open.kind === "review" && open.prompt.title === `Plan: went ahead ${session}`,
+		);
+		const answered = await callTool("terminal_answered", {
+			event: "plan",
+			session,
+			agent: "",
+			plan,
+		});
+		expect(answered.error).toBeUndefined();
+		expect(withoutMeta(answered.result)).toEqual(NOTHING);
+		expect(await standing(review.id)).toEqual({
+			status: "closed",
+			last: { author: "agent", closed: "Approved in the terminal.", origin: "terminal" },
+		});
+		expect(withoutMeta((await waited).result)).toEqual(NOTHING);
+	});
+
+	it("close through terminal_answered, as Stop sends it, the main agent's hook asks of a turn that ended, answering nothing, over MCP and HTTP alike", async () => {
+		const session = crypto.randomUUID();
+		const command = `echo ${session}`;
 		const waited = callTool("ask_permission", {
 			tool: "Bash",
-			input,
+			input: JSON.stringify({ command }),
 			session,
+			agent: "",
 			cwd: "/w/edge-test",
 		});
 		const ask = await opened(
 			(open) =>
-				open.kind === "question" && open.prompt.questions[0]?.question === `Run "echo ${session}"?`,
+				open.kind === "question" && open.prompt.questions[0]?.question === `Run "${command}"?`,
 		);
-		const answered = await callTool("terminal_answered", {
-			event: "call",
-			session,
-			agent: "",
-			tool: "Bash",
-			input,
-		});
-		expect(answered.error).toBeUndefined();
-		expect(withoutMeta(answered.result)).toEqual(NOTHING);
-		expect(await standing(ask.id)).toEqual({
-			status: "closed",
-			last: { author: "agent", closed: "Allowed in the terminal." },
-		});
-		expect(withoutMeta((await waited).result)).toEqual(NOTHING);
-	});
-
-	it("close through terminal_answered every hook's ask of a turn that ended, answering nothing, over MCP and HTTP alike", async () => {
-		const session = crypto.randomUUID();
-		const plan = `# Plan: ended ${session}\n\nOne step.`;
-		const waited = callTool("review_plan", {
-			plan,
-			planFile: "/Users/ada/.claude/plans/ended.md",
-			session,
-			cwd: "/Users/ada/edge-test",
-		});
-		const review = await opened(
-			(open) => open.kind === "review" && open.prompt.title === `Plan: ended ${session}`,
+		// A subagent's prompt in the same session, which the main agent's turn leaves open.
+		await callTool(
+			"ask_permission",
+			{
+				tool: "Bash",
+				input: JSON.stringify({ command }),
+				session,
+				agent: "a1",
+				cwd: "/w/edge-test",
+			},
+			{ edge: deploy({ budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }) }) },
 		);
 		const answered = await callTool("terminal_answered", { event: "turn", session });
 		expect(withoutMeta(answered.result)).toEqual(NOTHING);
-		expect(await standing(review.id)).toEqual({
+		expect(await standing(ask.id)).toEqual({
 			status: "closed",
-			last: { author: "agent", closed: "Answered in the terminal." },
+			last: { author: "agent", closed: "Closed when the agent's turn ended.", origin: "terminal" },
 		});
 		expect(withoutMeta((await waited).result)).toEqual(NOTHING);
-		// The route answers the same: nothing, as text.
-		const routed = await api("/agent/terminal", json({ event: "turn", session }, "PUT"));
+		const subagents = await opened(
+			(open) =>
+				open.kind === "question" &&
+				open.prompt.questions[0]?.question === `Run "${command}"?` &&
+				open.id !== ask.id,
+		);
+		// SubagentStop names it: its own closes. The route answers the same: nothing, as text.
+		const routed = await api(
+			"/agent/terminal",
+			json({ event: "subagent_turn", session, agent: "a1" }, "PUT"),
+		);
 		expect(routed.status).toBe(200);
 		expect(routed.headers.get("Content-Type")).toMatch(/^text\/plain/);
 		expect(await routed.text()).toBe("");
+		expect((await standing(subagents.id)).status).toBe("closed");
 	});
 
-	it("refuse through terminal_answered a call that says nothing of what it closes, in its words", async () => {
+	it("refuse through terminal_answered an input that doesn't fit its event, in its words", async () => {
 		const refused = await callTool("terminal_answered", {
-			event: "call",
+			event: "plan",
 			session: crypto.randomUUID(),
 		});
 		expect(withoutMeta(refused.result)).toEqual({
 			resultType: "complete",
-			content: [
-				{ type: "text", text: 'A "call" names its tool and input, or for ExitPlanMode its plan.' },
-			],
+			content: [{ type: "text", text: 'A "plan" names the plan that went ahead.' }],
 			isError: true,
 		});
 		const routed = await api(
 			"/agent/terminal",
-			json({ event: "turn", session: "s", plan: "# P" }, "PUT"),
+			json({ event: "turn", session: "s", agent: "a1" }, "PUT"),
 		);
 		expect(routed.status).toBe(422);
 		expect(await routed.json()).toEqual({
 			code: "content.invalid",
-			message: 'A "turn" names no tool, input or plan: it closes every hook\'s ask of the turn.',
+			message: `A "turn" is the main agent's: it names no agent and no plan. A subagent's is "subagent_turn".`,
 		});
 	});
 });

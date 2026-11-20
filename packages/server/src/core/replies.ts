@@ -638,7 +638,13 @@ const turnText = (ask: Ask, seq: number): string => {
 	const entry = ask.thread[seq - 1];
 	if (entry === undefined) return "";
 	if (entry.author === "agent") {
-		if (entry.closed !== undefined) return `You closed it: ${entry.closed}`;
+		// Who closed it is its origin's to say, not its reason's, which an agent words as it likes. The
+		// server's own reasons, for an expiry or the terminal, say what closed it themselves.
+		if (entry.closed !== undefined) {
+			return (entry.origin ?? "agent") === "agent"
+				? `You closed it: ${entry.closed}`
+				: sentence(entry.closed);
+		}
 		const moves = entry.notes ?? [];
 		const done = moves.filter((move) => move.done === true).map((move) => move.id);
 		const replied = moves.filter((move) => move.reply !== undefined).map((move) => move.id);

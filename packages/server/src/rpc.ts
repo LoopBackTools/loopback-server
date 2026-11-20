@@ -553,13 +553,15 @@ export interface AgentOperations {
 		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
 	/**
-	 * The plugin's hooks, when Claude Code's own prompt answered first: a call that ran (`"call"`)
-	 * closes the open permission prompt for its tool and input, or the plan review showing its plan;
-	 * the end of a turn (`"turn"`) closes every hook's ask of the main agent's turn, or of the
-	 * subagent `agent` names, still open. Each closes as the agent's close, never an allow, and a
-	 * hook's call waiting on it is answered with no decision; the same call again opens a new ask.
-	 * Answers at once, never waiting or starting a task, and with nothing open, writes nothing. An
-	 * `agent` of "" is the main agent. No refusal of new asks stops it: it opens nothing.
+	 * The plugin's hooks, when Claude Code's own prompt answered first. A plan that went ahead
+	 * (`"plan"`) closes the open plan review showing it; the end of the main agent's turn (`"turn"`)
+	 * closes every hook's ask of it still open, and of a subagent's or a teammate's turn
+	 * (`"subagent_turn"`) of the agent it names, leaving one that owes its agent a reply no call has
+	 * taken. Each is the terminal's close (`CloseOrigin`), never an allow, and a hook's call waiting
+	 * on it is answered with no decision; the same call again opens a new ask. A subagent's turn
+	 * naming no agent closes nothing, and a plan's `agent` of "" is the main agent. Answers at once,
+	 * never waiting or starting a task, and with nothing to close, writes nothing. No refusal of new
+	 * asks stops it: it opens nothing.
 	 */
 	terminalAnswered(caller: Caller, input: TerminalAnsweredInput): Promise<TerminalOutcome>;
 	/**

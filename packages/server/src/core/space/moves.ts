@@ -2,6 +2,7 @@ import {
 	type AgentEntry,
 	type Ask,
 	type AskStatus,
+	type CloseOrigin,
 	foldNotes,
 	hasWords,
 	movesProblem,
@@ -330,15 +331,28 @@ export const hookRound = Effect.fn("Space.hookRound")(function* (
 });
 
 /**
- * Closes an ask the agent opened that no longer needs the person, with the reason they see. Every
- * agent waiting on one of its turns that the person hasn't replied to is woken, and told the agent
- * closed it. Closing it again with the same reason is a retry, and answers the ask as it was
- * closed; any other move on a closed ask is refused. The hooks job's expiry closes through it too.
- * A close of a shared ask queues its relay in the same transaction, which sets the alarm that sends
- * it. So is its `closed` change for the host's ask-events port, with the reason, made by whose
- * agent raised the ask; a retried close records nothing.
+ * Closes an ask the agent opened that no longer needs the person, with the reason they see: the
+ * agent's own close, `close_ask`'s, which can record no other origin (`closeAs`).
  */
 export const close = Effect.fn("Space.close")(function* (askId: string, reason: string) {
+	return yield* closeAs(askId, reason, "agent");
+});
+
+/**
+ * Closes an ask with no one's decision, with the reason the person sees and who closed it
+ * (`origin`): its agent, the hooks job's expiry, or Claude Code's own prompt answering a hook's ask
+ * first. Every agent waiting on one of its turns that the person hasn't replied to is woken, and
+ * told it closed. Closing it again with the same reason and origin is a retry, and answers the ask
+ * as it was closed; any other move on a closed ask is refused. A close of a shared ask queues its
+ * relay in the same transaction, which sets the alarm that sends it. So is its `closed` change for
+ * the host's ask-events port, with the reason and the origin, made by whose agent raised the ask; a
+ * retried close records nothing.
+ */
+export const closeAs = Effect.fn("Space.closeAs")(function* (
+	askId: string,
+	reason: string,
+	origin: CloseOrigin,
+) {
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
@@ -348,19 +362,29 @@ export const close = Effect.fn("Space.close")(function* (askId: string, reason: 
 			if (found.status === "closed") {
 				const thread = (yield* store.thread(found.id)).map((row) => row.entry);
 				const last = thread.at(-1);
-				if (last?.author === "agent" && last.closed === reason) {
+				if (
+					last?.author === "agent" &&
+					last.closed === reason &&
+					(last.origin ?? "agent") === origin
+				) {
 					return { record: found, made: false };
 				}
 				return yield* askClosed(found, thread);
 			}
 			// Closing the ask shows the agent had every reply on it.
 			yield* store.markAllDelivered(found.id, at);
-			yield* store.move(found.id, [{ author: "agent", closed: reason, at }], "closed", at, false);
+			yield* store.move(
+				found.id,
+				[{ author: "agent", closed: reason, origin, at }],
+				"closed",
+				at,
+				false,
+			);
 			// Closed, it is found by every turn of its thread, in a store that keeps the index.
 			if (host.searched) yield* store.index(found.id);
 			const closed: AskRecord = { ...found, status: "closed", updatedAt: at, closedAt: at };
 			yield* recordChanges([
-				{ type: "closed", at, askId: found.id, actor: raiserOf(found, host), reason },
+				{ type: "closed", at, askId: found.id, actor: raiserOf(found, host), reason, origin },
 			]);
 			if (yield* relayChange(closed)) yield* relayDue;
 			yield* outboxDue;

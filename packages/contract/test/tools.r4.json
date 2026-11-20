@@ -787,8 +787,8 @@
 				"properties": {
 					"event": {
 						"type": "string",
-						"enum": ["call", "turn"],
-						"description": "`\"call\"` on PostToolUse and PostToolUseFailure; `\"turn\"` on Stop and SubagentStop."
+						"enum": ["plan", "turn", "subagent_turn"],
+						"description": "`\"plan\"` on PostToolUse for ExitPlanMode; `\"turn\"` on Stop; `\"subagent_turn\"` on SubagentStop and TeammateIdle."
 					},
 					"session": {
 						"type": "string",
@@ -796,19 +796,11 @@
 						"description": "`${session_id}`"
 					},
 					"agent": {
-						"description": "`${agent_id}`: the subagent it is from; empty for the main agent.",
-						"type": "string"
-					},
-					"tool": {
-						"description": "For a call: `${tool_name}`.",
-						"type": "string"
-					},
-					"input": {
-						"description": "For a call: `${tool_input}`, the tool's input as JSON.",
+						"description": "For a plan or a subagent's turn: `${agent_id}`, empty for the main agent.",
 						"type": "string"
 					},
 					"plan": {
-						"description": "For ExitPlanMode's call, in place of tool and input: `${tool_response.plan}`.",
+						"description": "For a plan: `${tool_response.plan}`.",
 						"type": "string"
 					}
 				},

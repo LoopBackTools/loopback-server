@@ -67,8 +67,9 @@ enum Revisions {
 	 * `plan`, whose approval may choose the mode Claude Code works in next, and `ask_permission` a
 	 * question offering Allow and Deny. Each answers with the hook's decision, as JSON in text, and
 	 * is keyed by the subagent it is from, when it is from one (`agent`). `terminal_answered` closes
-	 * a hook's ask once Claude Code's own prompt has answered it first: a call that ran, or the end
-	 * of the turn it was in. A
+	 * a hook's ask once Claude Code's own prompt has answered it first: a plan's review as soon as
+	 * the plan goes ahead, and the rest when the agent's turn ends. A close says who made it
+	 * (`AgentEntry.origin`, `ClosedChange.origin`). A
 	 * workspace's owners and admins make its groups, `/groups`, of the people `/people` lists, each
 	 * person in at most a hundred. Being built: not frozen until released.
 	 */
@@ -111,6 +112,18 @@ union UploadType {
 	gif: "image/gif",
 	@added(Revisions.r4) mp4: "video/mp4",
 	@added(Revisions.r4) webm: "video/webm",
+}
+
+/**
+ * Who closed an ask without the person's reply: its agent (`close_ask`), the hooks job, when nothing
+ * waited on a hook's ask for an hour (`expiry`), or Claude Code's own prompt, which answered a hook's
+ * ask first (`terminal`, through `terminal_answered`). Only the server records the last two.
+ */
+@added(Revisions.r4)
+union CloseOrigin {
+	agent: "agent",
+	expiry: "expiry",
+	terminal: "terminal",
 }
 
 /**
@@ -528,30 +541,29 @@ model PermissionInput {
 
 /**
  * What Claude Code's own prompt answered before the Loopback plugin's hooks did, as they pass it
- * on. `call`: a call ran, so its prompt was allowed, and the open ask for it, a permission prompt's
- * by its tool and input or a plan's review by its plan, closes "Allowed in the terminal." or
- * "Approved in the terminal.". `turn`: the turn of the main agent, or of the subagent `agent` names,
- * ended, so every prompt in it was answered, and every hook's ask of it still open closes "Answered
- * in the terminal.". Nothing it closes is ever an allow, and with nothing to close it changes nothing.
+ * on. Each close is the terminal's (`CloseOrigin`), and never an allow; with nothing to close, it
+ * changes nothing.
+ *
+ * - `plan`: ExitPlanMode went ahead, so its plan was approved. The open plan review of that agent
+ *   and session, while it shows that plan, closes "Approved in the terminal.".
+ * - `turn`: the main agent's turn ended, so every prompt in it was answered. Each of its hooks' asks
+ *   still open closes "Closed when the agent's turn ended.", but for one that owes the agent a reply
+ *   no call has taken, which waits for its next call. A subagent's asks never close with it.
+ * - `subagent_turn`: the same for the subagent or teammate `agent` names. With no agent, it closes
+ *   nothing, as it can't be told from the main agent's.
  */
 @added(Revisions.r4)
 model TerminalAnsweredInput {
-	/** `"call"` on PostToolUse and PostToolUseFailure; `"turn"` on Stop and SubagentStop. */
-	event: "call" | "turn";
+	/** `"plan"` on PostToolUse for ExitPlanMode; `"turn"` on Stop; `"subagent_turn"` on SubagentStop and TeammateIdle. */
+	event: "plan" | "turn" | "subagent_turn";
 
 	/** `${session_id}` */
 	@minLength(1) session: string;
 
-	/** `${agent_id}`: the subagent it is from; empty for the main agent. */
+	/** For a plan or a subagent's turn: `${agent_id}`, empty for the main agent. */
 	agent?: string;
 
-	/** For a call: `${tool_name}`. */
-	tool?: string;
-
-	/** For a call: `${tool_input}`, the tool's input as JSON. */
-	input?: string;
-
-	/** For ExitPlanMode's call, in place of tool and input: `${tool_response.plan}`. */
+	/** For a plan: `${tool_response.plan}`. */
 	plan?: string;
 }
 
@@ -958,11 +970,15 @@ model AgentEntry {
 	@added(Revisions.r4) replaced?: Revised;
 
 	/**
-	 * Why the agent closed the ask, when this move closed it; for a hook's ask, why it closed with
-	 * no one's decision: "Expired: nothing waited on it for an hour.", "Allowed in the terminal.",
-	 * "Approved in the terminal." or "Answered in the terminal.".
+	 * Why the ask closed, when this move closed it: the agent's reason, or for a hook's ask closed
+	 * with no one's decision, "Expired: nothing waited on it for an hour.", "Approved in the
+	 * terminal." or "Closed when the agent's turn ended.". Who closed it is `origin`'s to say: an
+	 * agent may word its reason as it likes.
 	 */
 	@added(Revisions.r4) closed?: string;
+
+	/** Who closed the ask, when this move closed it. */
+	@added(Revisions.r4) origin?: CloseOrigin;
 
 	/** The briefing point this answers. */
 	@removed(Revisions.r4) point?: string;
@@ -1535,11 +1551,11 @@ model AudienceChange {
 model ClosedChange {
 	type: "closed";
 
-	/**
-	 * Why the agent closed it, or why a hook's ask closed with no one's decision (`AgentEntry.closed`);
-	 * none when the person's reply closed it.
-	 */
+	/** Why it closed (`AgentEntry.closed`); none when the person's reply closed it. */
 	reason?: string;
+
+	/** Who closed it (`AgentEntry.origin`); none when the person's reply closed it. */
+	origin?: CloseOrigin;
 
 	...ChangeCommon;
 }
@@ -1958,7 +1974,7 @@ interface Uploads {
  * permission for. Each waits for the person, as a blocking call, never a task, and answers with the
  * hook's decision as its JSON, as text on either surface, or nothing for no decision, so Claude
  * Code's own prompt decides. `terminal_answered` closes their asks once Claude Code's own prompt
- * has answered first, and answers nothing, at once.
+ * has answered first, as the plan goes ahead or the agent's turn ends, and answers nothing, at once.
  */
 @added(Revisions.r2)
 @tag("Agent")

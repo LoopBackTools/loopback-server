@@ -645,8 +645,8 @@ server.
     the hook's call, so nothing else can take it first;
   - dismissed: no decision, so Claude Code shows its own prompt;
   - closed by an agent's `close_ask`, or expired: deny, "The plan review was closed in Loopback.";
-  - closed as answered in the terminal (`terminal_answered`): no decision, as Claude Code's own prompt
-    decided first;
+  - closed by the terminal (`terminal_answered`, origin `terminal`): no decision, as Claude Code's own
+    prompt decided first;
   - no reply within the wait: deny, "The plan is waiting in Loopback. Call ExitPlanMode again to keep
     waiting."
 - The review is marked as a plan (`plan: true` on the ask), so the inbox offers the mode choice with
@@ -679,8 +679,8 @@ server.
   - asked back: deny, with the question and how to answer (`update_ask`, then the same call again);
   - no reply within the wait: deny, "Waiting for permission in Loopback. Make the same call again to
     keep waiting.";
-  - dismissed, closed by an agent's `close_ask`, expired, closed as answered in the terminal, or a
-    caller turned away: no decision, so Claude Code's own prompt shows.
+  - dismissed, closed by an agent's `close_ask`, expired, closed by the terminal, or a caller turned
+    away: no decision, so Claude Code's own prompt shows.
 - "Always allow" is left for later.
 
 **Keyed by the subagent too.** Inside a subagent, PermissionRequest carries the subagent's `agent_id`,
@@ -689,35 +689,57 @@ server takes for none. So a subagent's plan reviews are a thread of their own, a
 the main agent's identical call. Every hook's ask is kept under a key that begins with whose turn it
 is of: the agent's actor, the session and the subagent, if any.
 
-**`terminal_answered`**, called on PostToolUse, PostToolUseFailure, Stop and SubagentStop, closes a
-hook's ask once Claude Code's own prompt has answered it first:
+**`terminal_answered`** closes a hook's ask once Claude Code's own prompt has answered it first. Nothing
+goes to Loopback beyond what the person is asked about: a plan's review closes as soon as the plan goes
+ahead, because its text is in Loopback already, and every other hook's ask when its agent's turn ends.
+No tool's input is sent after it runs, and no tool call waits on Loopback.
 
-- **Input:** `event`, `session` (`${session_id}`), `agent` (`${agent_id}`), and for `"call"` either
-  `tool` (`${tool_name}`) and `input` (`${tool_input}`), or for ExitPlanMode `plan`
-  (`${tool_response.plan}`: ExitPlanMode's `tool_input` is `{}` after it runs).
-- **`"call"`**, on PostToolUse or PostToolUseFailure: the call ran, so its prompt was allowed, in the
-  terminal if Loopback hasn't decided it. The open permission prompt with its key (the actor, the
-  session, the subagent, the tool and the input, which PostToolUse carries byte for byte as
-  PermissionRequest did) closes "Allowed in the terminal."; or the open plan review of that agent and
-  session closes "Approved in the terminal.", only while it shows that plan. Nothing open for it, as
-  for every call that never prompted, or one the person already answered in the inbox, changes
-  nothing and writes nothing.
-- **`"turn"`**, on Stop, or on SubagentStop with the subagent's `agent`: a prompt the terminal denied
-  fires nothing, so the turn's end is the signal. Every hook's ask of that turn still open closes
-  "Answered in the terminal.", whichever way it was answered. With no `agent`, only the main agent's
-  close: a background subagent's prompt can still be waiting when the main turn ends.
+- **Input:** `event`, `session` (`${session_id}`), and as each event takes them, `agent`
+  (`${agent_id}`) and `plan` (`${tool_response.plan}`: ExitPlanMode's `tool_input` is `{}` after it
+  runs). The plugin sends exactly these:
+
+  | Hook                        | Sends                                        |
+  | --------------------------- | -------------------------------------------- |
+  | PostToolUse on ExitPlanMode | `{ event: "plan", session, agent, plan }`    |
+  | Stop                        | `{ event: "turn", session }`                 |
+  | SubagentStop, TeammateIdle  | `{ event: "subagent_turn", session, agent }` |
+
+- **`"plan"`**: ExitPlanMode went ahead, so its plan was approved. The open plan review of that agent
+  and session closes "Approved in the terminal.", only while it shows that plan: one showing another
+  is a round the terminal never saw, which the turn's end closes. A plan larger than any review can
+  show (256 KiB) never opened one, and closes nothing without reaching a store.
+- **`"turn"`**: the main agent's turn ended. A prompt it had is behind it, answered in the terminal
+  either way, or ended by Loopback's own answer to its call that no one made again. Each of the main
+  agent's hook asks in the session still open closes "Closed when the agent's turn ended.". Its scope
+  is the actor and the session, and a subagent's adds its agent, so none of a subagent's asks close
+  with it: a background subagent's prompt can still be waiting. It names no agent and no plan.
+- **`"subagent_turn"`**: the same, for the subagent or the agent team teammate `agent` names. One that
+  names no agent, or an empty one, can't be told from the main agent's, and closes nothing, reaching
+  no store: an internal agent of Claude Code's might stop without an id. (Compaction's carries one of
+  its own; `/btw` and prompt suggestions couldn't be observed.)
+- **Either turn leaves an ask that owes its agent a reply no call has taken**, such as a request for
+  changes on a plan, or a question asked back, after the call that waited left. The agent's next call
+  is handed it, as a retry is; the hour's expiry closes it if none comes.
 - **What it answers:** nothing, at once, never a task, so nothing enters the agent's context. An input
-  that doesn't say what it closes (a call with neither its tool and input nor a plan, or with both, or
-  a turn naming any) is refused with 422 `content.invalid`.
-- **Never an allow.** Each closes as the agent's close, as an expiry does. A hook's call still waiting
-  on the ask, which Claude Code neither cancels nor waits for, is answered with no decision, a plan's
-  included. The close marks every reply on the ask delivered, so it reaches nothing after: a late
-  Allow in the inbox is refused, and the same call again opens a new ask.
+  that doesn't fit its event (a plan naming no plan, a turn naming an agent or a plan, a subagent's turn
+  naming a plan) is refused with 422 `content.invalid`.
+- **Never an allow.** Each is the terminal's close: the thread's close entry says so (`origin:
+  "terminal"`), as an expiry's says `expiry` and an agent's `close_ask` `agent`, and the inbox tells
+  them apart by it, never by the reason's words, which an agent's close may word as it likes. Only the
+  server records `terminal` and `expiry`. A hook's call still waiting on the ask, which Claude Code
+  neither cancels nor waits for, is answered with no decision, a plan's included. The close marks
+  every reply on the ask delivered, so it reaches nothing after: a late Allow in the inbox is refused,
+  and the same call again opens a new ask.
+- **An agent can call it too.** It is in every agent's tool list, so an agent, or something injected
+  into its context, can sweep its own prompts or approve its own plan's review as "Approved in the
+  terminal." That never allows anything: a closed ask decides nothing, and Claude Code's own prompt
+  still decides the call. The person sees the asks close with the terminal's reasons.
 - **What it costs.** The close is the expiry's move under another reason, and writes what it writes;
   it sets the hooks job's time to the next hook's ask still open, so the store's alarm never wakes at
-  the hour for one the terminal closed. A call with nothing to close reads only the open hooks' asks,
-  through their partial index, and writes nothing. It is one call per matched tool use, as an
-  `mcp_tool` hook can't be gated by what the plugin knows locally.
+  the hour for one the terminal closed. One with nothing to close reads only the open hooks' asks,
+  through their partial index, and writes nothing. It is one call per plan approval and per turn.
+- **A teammate's asks** close at its TeammateIdle, the turn's end of an in-process teammate, by its
+  `agent_id`. A teammate in a process of its own has a session of its own, and its Stop closes them.
 
 **What a hook's ask shows is the hook's.** An agent's `update_ask` on one takes only `message`, and on
 a plan's review `notes`; anything that would change what it shows, or what blocks the agent, is refused
@@ -744,8 +766,8 @@ A hook's call carries no `progressToken`, so the edge sends it no progress while
 An ask from a hook that `terminal_answered` didn't close, and no one has waited on for an hour, closes
 as expired. Until it closes, a late "Allow" on it reaches the next identical call in the same session
 (the same tool and input, or the same plan), as a retry would; once it has, it reaches nothing. The
-space's alarm closes it as the agent's close, its reason "Expired: nothing waited on it for an hour.",
-which is never an allow. A call waiting on it now keeps it open.
+space's alarm closes it with the origin `expiry`, its reason "Expired: nothing waited on it for an
+hour.", which is never an allow. A call waiting on it now keeps it open.
 
 Each tool answers with the hook's JSON as its text. Its description says it is for the Loopback plugin's
 hooks, and that agents use `request_review` and `ask_question`.
@@ -783,9 +805,11 @@ and the terminal's own dialog is for the plugin's real session to confirm.
    ignored. A second spike (Claude Code 2.1.327) found what follows: an allow fires PostToolUse for
    the call, with the same `session_id`, `tool_name` and byte-equal `tool_input`; a deny fires
    nothing, until the turn's Stop. Checked again on 2.1.329: inside a subagent PermissionRequest
-   carries `agent_id`, as PostToolUse and SubagentStop do, and `async` on an `mcp_tool` hook is
-   accepted but ignored, so the call hook waits for its answer. `terminal_answered` closes the ask on
-   either.
+   carries `agent_id`, as PostToolUse and SubagentStop do; `async` on an `mcp_tool` hook is accepted
+   but ignored, so a hook after every call would hold each call for its answer; and prompts within
+   one agent aren't always one at a time (read-only calls run, and prompt, in parallel), so "the next
+   prompt closes the last" can't stand in for an answer either. So `terminal_answered` closes a plan's
+   review when the plan goes ahead, and every other hook's ask when its agent's turn ends.
 6. **An allow with `updatedInput` leaves plan mode** without the prompt's answer. Without
    `updatedPermissions` the session returns to the mode it had before plan mode.
 7. **A deny's `message` reaches the agent** word for word, as ExitPlanMode's error.
@@ -809,8 +833,8 @@ and the terminal's own dialog is for the plugin's real session to confirm.
 - **New:** the two `mcp_tool` hooks above, with server `loopback`. That is the name the README tells
   people to add Loopback under. A missing server is a silent error, so a different name means the hooks
   quietly do nothing.
-- **New in 0.7.0:** `terminal_answered` on PostToolUse and PostToolUseFailure for the tools that can
-  prompt, ExitPlanMode passing its plan, and on Stop and SubagentStop, beside the Stop hook above.
+- **New:** `terminal_answered` on PostToolUse for ExitPlanMode alone, passing the plan that went ahead;
+  on Stop, beside the Stop hook above; and on SubagentStop and TeammateIdle, naming the agent.
 - The plugin goes to 0.6.0. The README and CHANGELOG say what changed and that it needs the server's new
   tools.
 
@@ -913,7 +937,7 @@ Neither is deployed here. When they are:
   read tools, and later rounds of a plan. A refused `ask_permission` gives no decision, so Claude
   Code's own prompt shows.
 - **`terminal_answered`** opens nothing, so the weekly count never counts it; it is one call per
-  matched tool use, which the meter sees as a request.
+  plan approved in the terminal and per agent's turn, which the meter sees as a request.
 - **The self-hosted repo** (`loopback`) vendors the new server and carries the plugin's hooks.
 
 ## Docs

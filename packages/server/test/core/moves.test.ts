@@ -424,7 +424,12 @@ describe("close_ask", () => {
 		const ask = await read(caller, askId);
 		expect(ask).toMatchObject({ status: "closed", closedAt: expect.any(String) });
 		expect(ask.thread).toEqual([
-			{ author: "agent", closed: "Settled in the code review.", at: expect.any(String) },
+			{
+				author: "agent",
+				closed: "Settled in the code review.",
+				origin: "agent",
+				at: expect.any(String),
+			},
 		]);
 		expect(await core().followTask(caller, taskId)).toMatchObject({
 			status: "completed",

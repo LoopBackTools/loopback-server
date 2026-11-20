@@ -1,5 +1,5 @@
 import { type Approved, type Ask, hasWords, type ReviewAsk } from "@loopbacktools/contract";
-import { ALLOW, type Hook, IN_TERMINAL } from "./domain/hooks.ts";
+import { ALLOW, type Hook } from "./domain/hooks.ts";
 import { contentAt, describeReply, named, oneLine, quoted } from "./replies.ts";
 import type { Delivery } from "./space/operations.ts";
 
@@ -83,12 +83,13 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved) => {
 };
 
 /**
- * Whether what ended a call's wait is a close for its prompt answered in the terminal first
- * (`IN_TERMINAL`): the call's answer then reaches no one, and decides nothing.
+ * Whether what ended a call's wait is the terminal's close (`origin`, which only the server
+ * records): Claude Code's own prompt answered first, so the call's answer reaches no one, and
+ * decides nothing. An agent's close is the agent's, whatever its reason says.
  */
 const closedInTerminal = (ask: Ask, delivery: Delivery): boolean => {
 	const entry = ask.thread[delivery.seq - 1];
-	return entry?.author === "agent" && entry.closed !== undefined && IN_TERMINAL.has(entry.closed);
+	return entry?.author === "agent" && entry.closed !== undefined && entry.origin === "terminal";
 };
 
 /**

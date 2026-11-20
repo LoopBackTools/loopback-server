@@ -663,26 +663,38 @@ at revision 4 only. Started here:
   on then and put off an hour, so the alarm stays set while any hook's ask is open, even past a
   restart that lost a wait without closing it. A job may now say when it is next due without
   running (`AlarmJob.next`): the alarm asks it once, so an alarm no job needs is deleted.
-- A hook's ask closes as soon as Claude Code's own prompt has answered it, through a third hook tool,
+- A hook's ask closes once Claude Code's own prompt has answered it, through a third hook tool,
   `terminal_answered` (`PUT /api/v1/agent/terminal`, `TerminalAnsweredInput { event, session,
-  agent?, tool?, input?, plan? }`), which the plugin calls on PostToolUse, PostToolUseFailure, Stop
-  and SubagentStop. A `"call"` that ran closes the open permission prompt for its tool and input,
-  "Allowed in the terminal.", or the open plan review showing its plan (`${tool_response.plan}`),
-  "Approved in the terminal."; a `"turn"` that ended closes every hook's ask of that turn still open,
-  "Answered in the terminal.", the main agent's, or with `agent` one subagent's, never another's. Each
-  is the agent's close, never an allow: a hook's call still waiting on it is answered with no
-  decision, a plan's too, a late Allow in the inbox is refused as the ask is closed, and the same call
-  again opens a new ask. One with nothing open, or on an ask the person already answered, writes
-  nothing. It answers nothing, at once, so nothing enters the agent's context, and refuses with 422
-  an input that doesn't say what it closes. The hour's expiry stays for what the hooks miss.
+  agent?, plan? }`). Nothing goes to Loopback beyond what the person is asked about, and no tool call
+  waits on it:
+  - `"plan"`, from PostToolUse on ExitPlanMode with `${tool_response.plan}`: the open plan review of
+    that agent and session showing that plan closes at once, "Approved in the terminal.". A plan
+    larger than any review can show closes nothing, reaching no store.
+  - `"turn"`, from Stop: every hook's ask of the main agent's turn still open closes "Closed when the
+    agent's turn ended.", never a subagent's.
+  - `"subagent_turn"`, from SubagentStop and TeammateIdle: the same for the agent `agent` names. With
+    no agent, or an empty one, it closes nothing, so a subagent's or a teammate's turn can never close
+    the main agent's asks, whatever its payload says.
+  - A turn leaves an ask that owes its agent a reply no call has taken, such as a request for changes
+    on a plan no call was handed, for the agent's next call.
+  - Each is the terminal's close, never an allow: a hook's call still waiting on it is answered with
+    no decision, a plan's too, a late Allow in the inbox is refused as the ask is closed, and the same
+    call again opens a new ask. One with nothing to close, or on an ask the person already answered,
+    writes nothing. It answers nothing, at once, and refuses with 422 an input that doesn't fit its
+    event. The hour's expiry stays for what the hooks never close.
+- A close records who made it: `AgentEntry.origin` and `ClosedChange.origin`, a `CloseOrigin` of
+  `agent` (`close_ask`), `expiry` (the hooks job) or `terminal` (`terminal_answered`). The inbox, a
+  plan hook's answer and the agent's own reading of a thread tell them apart by it, never by the
+  reason's words: `close_ask` records `agent` whatever its reason says, and only the server records
+  the other two.
 - `review_plan` and `ask_permission` take `agent` (`${agent_id}`), and a hook's ask is keyed by the
   subagent it is from: its key begins with the agent's actor, the session and the subagent, which a
   turn's end closes by. An `agent` of `""`, as Claude Code passes the main agent's, is none.
 - A close for the terminal is the expiry's move under another reason, and writes its rows, six
   self-hosted and seven with the port; it sets the hooks job's time to the next hook's ask still open,
   so a hook's ask's life makes no more alarm calls than when it expires, one fewer with the port, as
-  the alarm never wakes at the hour for it. A call with nothing to close reads only the open hooks'
-  asks, through `asks_open_hooks`, and writes nothing. `budget.test.ts` pins each.
+  the alarm never wakes at the hour for it. Any input with nothing to close reads only the open
+  hooks' asks, through `asks_open_hooks`, and writes nothing. `budget.test.ts` pins each.
 - A refusal of new asks answers `review_plan`'s first round and `ask_permission` with no decision, so
   Claude Code's own prompt shows, and serves a later round of an open plan's review.
 - A plan's next round is sent only on the review as the hook's call read it (`hookRound` compares
@@ -712,7 +724,7 @@ at revision 4 only. Started here:
   in `owed_backfills`, and the space writes it once every migration has run, reading the asks as the
   current code does. Inside the migration it read them through a store selecting columns a later
   migration adds, which a space from before them hasn't got.
-- The tool list weighs 24,455 bytes with the hooks' three tools, its field descriptions saying an
+- The tool list weighs 24,303 bytes with the hooks' three tools, its field descriptions saying an
   image's regions need its width and height, and `read_ask`'s description saying it reads an ask's
   notes, not only its open ones, which a closed review shows in full. Its budget stays 26,000.
 

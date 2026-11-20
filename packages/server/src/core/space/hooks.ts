@@ -16,8 +16,6 @@ import {
 } from "../domain/ask.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
-	ALLOWED_IN_TERMINAL,
-	ANSWERED_IN_TERMINAL,
 	APPROVED_IN_TERMINAL,
 	EXPIRED,
 	type Hook,
@@ -25,11 +23,12 @@ import {
 	permissionPrompt,
 	planPrompt,
 	projectOf,
+	TURN_ENDED,
 } from "../domain/hooks.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { dueHooks, findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
-import { close, hookRound } from "./moves.ts";
+import { closeAs, hookRound } from "./moves.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { Host } from "./services.ts";
 import { AskStore, type MarkStore } from "./store.ts";
@@ -212,19 +211,32 @@ export interface TerminalRequest {
 }
 
 /**
- * Closes the hook's asks whose prompt Claude Code's own prompt answered first, as the plugin's hooks
- * tell it (`terminal_answered`), and answers how many it closed. Each closes as the agent's close
- * (`close`), as an expiry does, never an allow: a hook's call still waiting on one is handed the
- * close, which decides nothing, and nothing after reaches it, so the same call again opens a new
- * ask, as after `EXPIRED`. An ask the person or the agent has closed already is left as it is.
+ * Whether the ask owes its agent a reply no call has taken, as a request for changes on a plan, or
+ * a question asked back, that came after the call waiting on it left: the agent's next call is
+ * handed it (`plan`'s owed answer, `findRetry`), so the end of a turn leaves it open.
+ */
+const owesTheAgent = Effect.fnUntraced(function* (askId: string) {
+	const rows = yield* (yield* AskStore).thread(askId);
+	return rows.some((row) => row.entry.author === "human" && row.deliveredAt === null);
+});
+
+/**
+ * Closes the hooks' asks whose prompt Claude Code's own prompt answered first, as the plugin's hooks
+ * tell it (`terminal_answered`), and answers how many it closed. Each is the terminal's close
+ * (`closeAs`, origin `terminal`), as an expiry is the hooks job's, never an allow: a hook's call
+ * still waiting on one is handed the close, which decides nothing, and nothing after reaches it, so
+ * the same call again opens a new ask, as after `EXPIRED`. An ask the person or the agent has closed
+ * already is left as it is.
  *
- * - **A call** ran, so its prompt was allowed: the open permission prompt keyed by its agent, the
- *   session, its subagent, its tool and its input closes `ALLOWED_IN_TERMINAL`; or, for
- *   ExitPlanMode's call, the session's open plan review of that agent, if it shows that plan,
- *   `APPROVED_IN_TERMINAL`.
- * - **A turn** ended, the main agent's, or the subagent's it names: every hook's ask of it still open
- *   closes `ANSWERED_IN_TERMINAL`, as no event says how the terminal answered a prompt it denied.
- *   The main agent's turn closes none of a subagent's, whose prompt may still be waiting.
+ * - **A plan** went ahead: the open plan review of that agent and session, if it shows that plan,
+ *   closes `APPROVED_IN_TERMINAL`. One showing another is a round the terminal never saw, which the
+ *   turn's end closes.
+ * - **The main agent's turn** ended: every hook's ask of its scope (its actor and the session) still
+ *   open closes `TURN_ENDED`. A subagent's scope adds its agent, so none of its asks is in it.
+ * - **A subagent's or a teammate's turn** ended: the same, in the scope of the agent it names. One
+ *   that names none can't be told from the main agent's, so it closes nothing, reading nothing.
+ * - **Either turn** leaves an ask that owes its agent a reply no call has taken (`owesTheAgent`),
+ *   for the agent's next call, or the hour's expiry.
  *
  * The asks are found among the open hooks' asks alone (`openHooks`), so one that finds none reads
  * only them, and writes nothing. One that closes any sets the hooks job's time to the next hook's ask
@@ -233,35 +245,23 @@ export interface TerminalRequest {
  */
 export const terminal = Effect.fn("Space.terminal")(function* (request: TerminalRequest) {
 	const store = yield* AskStore;
-	const { event, session, agent, tool, input, plan: ranPlan } = request.input;
-	const scope = yield* scopeOf(request.actor.id, session, agent);
-	const asked =
-		event === "turn"
-			? undefined
-			: ranPlan !== undefined
-				? yield* keyIn(scope, { hook: "plan" })
-				: tool !== undefined && input !== undefined
-					? yield* keyIn(scope, { hook: "permission", tool, input })
-					: null;
-	if (asked === null) return 0;
-	const reason =
-		asked === undefined
-			? ANSWERED_IN_TERMINAL
-			: ranPlan !== undefined
-				? APPROVED_IN_TERMINAL
-				: ALLOWED_IN_TERMINAL;
+	const { event, session, agent, plan: ranPlan } = request.input;
+	if (event === "subagent_turn" && (agent === undefined || agent === "")) return 0;
+	const scope = yield* scopeOf(request.actor.id, session, event === "turn" ? undefined : agent);
+	const planKey = event === "plan" ? yield* keyIn(scope, { hook: "plan" }) : undefined;
 	let closed = 0;
 	for (const { id, key } of yield* store.openHooks) {
-		if (asked === undefined ? !key.startsWith(`${scope}.`) : key !== asked) continue;
+		if (planKey === undefined ? !key.startsWith(`${scope}.`) : key !== planKey) continue;
 		const done = yield* Effect.gen(function* () {
-			if (ranPlan !== undefined) {
-				// Only the review showing the plan Claude Code went ahead with: one showing another is
-				// a round the terminal never saw, which the turn's end closes.
+			if (planKey !== undefined) {
 				const review = yield* findAsk(id);
 				const [block] = review.kind === "review" ? review.prompt.content : [];
 				if (block?.type !== "markdown" || block.text !== ranPlan) return false;
+				yield* closeAs(id, APPROVED_IN_TERMINAL, "terminal");
+				return true;
 			}
-			yield* close(id, reason);
+			if (yield* owesTheAgent(id)) return false;
+			yield* closeAs(id, TURN_ENDED, "terminal");
 			return true;
 		}).pipe(
 			// Decided, or closed, since it was found open: it is left as it is.
@@ -281,7 +281,7 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
  * agent's close whose reason is `EXPIRED`: never an allow. Claude Code neither cancels nor waits for
  * a hook's call once its own prompt has decided, and ignores a late answer, so a call answered in
  * the terminal leaves its ask open until the plugin's hooks say so (`terminal`), or, when they
- * missed it, until this closes it. Until then, a late Allow on it reaches the next identical call in
+ * never do, until this closes it, as the hooks job's close (origin `expiry`). Until then, a late Allow on it reaches the next identical call in
  * the same session, as a retry would; once closed, it reaches nothing. It answers when the next one
  * is due. One that comes due while an agent is waiting on it is left, and noted as waited on now, so
  * it comes due an hour on: the alarm stays set while any hook's ask is open. It runs as the store's
@@ -304,7 +304,7 @@ export const hooksJob: AlarmJob<
 				due = at + HOOK_TTL_MS;
 			}
 			if (due <= at) {
-				yield* close(id, EXPIRED).pipe(
+				yield* closeAs(id, EXPIRED, "expiry").pipe(
 					Effect.catchTags({ AskNotFound: () => Effect.void, AskClosed: () => Effect.void }),
 				);
 			} else if (soonest === null || due < soonest) {

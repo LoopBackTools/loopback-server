@@ -20,51 +20,43 @@ export type Hook = "plan" | "permission";
 /**
  * How long a hook's ask stays open with nothing waiting on it: an hour. Claude Code neither cancels
  * nor waits for a hook's call once its own prompt has decided, and ignores a late answer. The
- * plugin's hooks say when its own prompt answered first (`terminal_answered`), which closes the ask
- * at once; an ask they missed, and no call has waited on for an hour, is closed then. Until it is
- * closed, a late Allow on it reaches the next identical call in the same session, as a retry would;
- * once it is, it reaches nothing.
+ * plugin's hooks say when its own prompt answered first (`terminal_answered`): a plan's review closes
+ * as the plan goes ahead, and every other hook's ask when the agent's turn ends. One they never
+ * close, and no call has waited on for an hour, is closed then. Until it is closed, a late Allow on
+ * it reaches the next identical call in the same session, as a retry would; once it is, it reaches
+ * nothing.
  */
 export const HOOK_TTL_MS = 60 * 60 * 1000;
 
-/** Why the space closed a hook's ask, as the person sees it. */
+/** Why the space closed a hook's ask nothing waited on, as the person sees it. */
 export const EXPIRED = "Expired: nothing waited on it for an hour.";
 
-/**
- * Why a hook's ask closed when Claude Code's own prompt answered it first, as the person sees it: a
- * permission prompt's call ran, so the terminal allowed it; a plan's ExitPlanMode ran, so the
- * terminal approved it; or the turn it was in ended, which says the terminal answered it, but not
- * which way.
- */
-export const ALLOWED_IN_TERMINAL = "Allowed in the terminal.";
+/** Why a plan's review closed when ExitPlanMode went ahead with its plan, as the person sees it. */
 export const APPROVED_IN_TERMINAL = "Approved in the terminal.";
-export const ANSWERED_IN_TERMINAL = "Answered in the terminal.";
-
-/** Every reason a hook's ask closes for its prompt answered in the terminal. */
-export const IN_TERMINAL: ReadonlySet<string> = new Set([
-	ALLOWED_IN_TERMINAL,
-	APPROVED_IN_TERMINAL,
-	ANSWERED_IN_TERMINAL,
-]);
 
 /**
- * Why what the plugin's hooks say the terminal answered can't say which asks it closes, if it can't:
- * a call names its tool and its input, or for ExitPlanMode its plan, and never both; the end of a
- * turn names none of them.
+ * Why a hook's ask closed at the end of its agent's turn, as the person sees it. All the turn's end
+ * says is that the ask's prompt is behind it: answered in the terminal either way, or ended by
+ * Loopback's own answer to its call, which no one made again.
+ */
+export const TURN_ENDED = "Closed when the agent's turn ended.";
+
+/**
+ * Why what the plugin's hooks say the terminal answered doesn't fit its event, if it doesn't: a plan
+ * names its plan; the main agent's turn names no agent and no plan; a subagent's turn names no plan.
+ * A subagent's turn naming no agent fits, and closes nothing.
  */
 export const terminalProblem = (answered: TerminalAnsweredInput): string | undefined => {
-	const call = answered.tool !== undefined || answered.input !== undefined;
-	if (answered.event === "turn") {
-		return call || answered.plan !== undefined
-			? 'A "turn" names no tool, input or plan: it closes every hook\'s ask of the turn.'
-			: undefined;
+	switch (answered.event) {
+		case "plan":
+			return answered.plan === undefined ? 'A "plan" names the plan that went ahead.' : undefined;
+		case "turn":
+			return answered.agent !== undefined || answered.plan !== undefined
+				? `A "turn" is the main agent's: it names no agent and no plan. A subagent's is "subagent_turn".`
+				: undefined;
+		case "subagent_turn":
+			return answered.plan === undefined ? undefined : 'A "subagent_turn" names no plan.';
 	}
-	if (answered.plan !== undefined) {
-		return call ? 'A "call" names its plan, or its tool and input, never both.' : undefined;
-	}
-	return answered.tool !== undefined && answered.input !== undefined
-		? undefined
-		: 'A "call" names its tool and input, or for ExitPlanMode its plan.';
 };
 
 /** The two choices a permission prompt offers. */

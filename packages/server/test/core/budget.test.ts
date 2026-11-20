@@ -512,19 +512,18 @@ describe("what sharing and the port cost a change", () => {
 			}
 		}));
 
-	/** A permission prompt, as the hook passes it on, and the call that ran it, as PostToolUse does. */
+	/**
+	 * A permission prompt, as the plugin's hook passes it on from the main agent, whose `${agent_id}`
+	 * fills as "", and the end of that agent's turn, as its Stop hook sends it.
+	 */
 	const PROMPT: PermissionInput = {
 		tool: "Bash",
 		input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
 		session: "session-1",
+		agent: "",
 		cwd: "/Users/owner/projects/budget",
 	};
-	const RAN: TerminalAnsweredInput = {
-		event: "call",
-		session: PROMPT.session,
-		tool: PROMPT.tool,
-		input: PROMPT.input,
-	};
+	const STOP: TerminalAnsweredInput = { event: "turn", session: PROMPT.session };
 
 	/**
 	 * A hook's ask's life in the owner's store, with the port or without, from its opening a day on to
@@ -571,7 +570,7 @@ describe("what sharing and the port cost a change", () => {
 			if (terminal) {
 				vi.setSystemTime(opened + 10 * 60_000);
 				close = await part(() =>
-					Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: RAN })),
+					Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: STOP })),
 				);
 				await part(alarms);
 			}
@@ -615,49 +614,63 @@ describe("what sharing and the port cost a change", () => {
 		},
 	);
 
+	/**
+	 * Every input the plugin's hooks send that finds nothing to close, with a hook's ask open that
+	 * none of them matches (`PROMPT`'s, the main agent's in session 1): another session's turn, a
+	 * subagent's turn naming no agent, as an internal agent's might, or another agent, and a plan no
+	 * review shows.
+	 */
+	const NOTHING_TO_CLOSE: readonly TerminalAnsweredInput[] = [
+		{ event: "turn", session: "session-2" },
+		{ event: "subagent_turn", session: "session-1", agent: "" },
+		{ event: "subagent_turn", session: "session-1" },
+		{ event: "subagent_turn", session: "session-1", agent: "a9" },
+		{ event: "plan", session: "session-1", agent: "", plan: "# Plan: no review shows this" },
+	];
+
 	it.each(["MeteredPerson", "RecordingPerson"] as const)(
-		"writes nothing and calls no alarm for a call no hook's ask is open for (%s)",
+		"writes nothing and calls no alarm for a hook's input with nothing to close (%s)",
 		(namespace) =>
 			held(async () => {
 				const fresh = await counted(namespace);
-				// One hook's ask open, for another call: the call that ran matches none.
-				await Effect.runPromise(
-					fresh.space.permission({
-						actor: OWNER,
-						input: { ...PROMPT, input: JSON.stringify({ command: "pnpm build" }) },
-					}),
-				);
-				for (const input of [RAN, { event: "turn", session: "session-2" } as const]) {
-					let rowsWritten = -1;
+				await Effect.runPromise(fresh.space.permission({ actor: OWNER, input: PROMPT }));
+				// Nothing is left due: the outbox handed over, the store's alarm is the hooks job's alone,
+				// an hour on, and the clock is held, so no alarm runs while a call is measured.
+				await drain(fresh.stub, "outbox");
+				const alarm = () => runInDurableObject(fresh.stub, (_, state) => state.storage.getAlarm());
+				expect((await alarm()) ?? 0).toBeGreaterThan(Date.now() + 59 * 60_000);
+				for (const input of NOTHING_TO_CLOSE) {
+					let measured: Awaited<ReturnType<typeof rowsDuring>> | undefined;
 					const calls = await fresh.alarmCalls(async () => {
-						({ rowsWritten } = await rowsDuring(fresh.stub, () =>
+						measured = await rowsDuring(fresh.stub, () =>
 							Effect.runPromise(fresh.space.terminal({ actor: OWNER, input })),
-						));
+						);
 					});
-					expect(rowsWritten, input.event).toBe(0);
-					expect(calls, input.event).toBe(0);
+					const said = `${JSON.stringify(input)} ran ${JSON.stringify(measured?.lines.map((line) => [line.sql.trim().slice(0, 60), line.rowsWritten]))}`;
+					expect(measured?.rowsWritten, said).toBe(0);
+					expect(calls, said).toBe(0);
 				}
 			}),
 	);
 
-	it("reads only the open hooks' asks for a call with nothing to close, however many asks the store keeps", async () => {
+	it("reads only the open hooks' asks for a turn with nothing to close, however many asks the store keeps", async () => {
 		const fresh = await counted("MeteredPerson");
 		await populate(fresh.stub, { open: 100, closed: 100 });
-		// Five of this call's asks the terminal closed before, and two open for other calls.
+		// Five of this session's asks its turns closed before, and two open of another session.
 		for (let time = 0; time < 5; time += 1) {
 			await Effect.runPromise(fresh.space.permission({ actor: OWNER, input: PROMPT }));
-			await Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: RAN }));
+			await Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: STOP }));
 		}
 		for (const command of ["pnpm build", "pnpm lint"]) {
 			await Effect.runPromise(
 				fresh.space.permission({
 					actor: OWNER,
-					input: { ...PROMPT, input: JSON.stringify({ command }) },
+					input: { ...PROMPT, session: "session-2", input: JSON.stringify({ command }) },
 				}),
 			);
 		}
 		const { rowsRead, rowsWritten, lines } = await rowsDuring(fresh.stub, () =>
-			Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: RAN })),
+			Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: STOP })),
 		);
 		// One statement, the open hooks' asks, through their partial index: a row each.
 		expect(lines).toHaveLength(1);
