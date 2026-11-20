@@ -1,5 +1,6 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
+import type { TestProject } from "vitest/node";
 
 /**
  * How the Workers projects run, measured under load in the gate task's report (task-gate-report.md):
@@ -12,10 +13,29 @@ import { defineConfig } from "vitest/config";
  * - All of a project's runtimes start at once: `maxWorkers` is above its number of test files. A
  *   runtime started after its project's graph is transformed is sent the whole graph in one message,
  *   which workerd refuses past 32 MiB, closing the pool's connection with 1009, "Message is too
- *   large": the edge's was 39 MB and the core's 27 MB when measured. Raise it past the number of test
- *   files as they grow.
+ *   large": the edge's was 39 MB and the core's 27 MB when measured. `aSlotForEveryFile` refuses to
+ *   run a project whose test files reach its `maxWorkers`: raise it past them as they grow.
  * - The core's tests are two projects, so that no more than half of them run their calls at once.
  */
+
+/**
+ * Refuses, as vitest loads the config, a Workers project with as many test files as `maxWorkers`, or
+ * more, counting the files it matches as vitest globs them: one of them would start in a runtime late.
+ */
+const aSlotForEveryFile = {
+	name: "a-slot-for-every-file",
+	async configureVitest({ project }: { readonly project: TestProject }) {
+		const { testFiles } = await project.globTestFiles();
+		const { maxWorkers } = project.config;
+		if (testFiles.length >= maxWorkers) {
+			throw new Error(
+				`The ${project.name} project has ${testFiles.length} test files and maxWorkers ${maxWorkers}. ` +
+					`Raise its maxWorkers in vitest.config.ts past ${testFiles.length}, so every one of its runtimes starts at once.`,
+			);
+		}
+	},
+};
+
 const coreProject = (
 	name: string,
 	groupOrder: number,
@@ -28,6 +48,7 @@ const coreProject = (
 			// (`listDurableObjectIds`): the core reaches them through its own exports.
 			miniflare: { durableObjects: { PERSON_STORES: "Person" } },
 		}),
+		aSlotForEveryFile,
 	],
 	test: {
 		name,
@@ -63,6 +84,7 @@ export default defineConfig({
 						// (`listDurableObjectIds`): the core reaches them through its own exports.
 						miniflare: { durableObjects: { PERSON_STORES: "Person" } },
 					}),
+					aSlotForEveryFile,
 				],
 				test: {
 					name: "edge-workers",
