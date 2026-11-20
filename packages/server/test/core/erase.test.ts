@@ -237,6 +237,24 @@ describe("an upload in flight across its person's erasure", () => {
 		return { upload, exit };
 	};
 
+	it("answers the bytes of an upload sent once its person's removal erased the store with 404, no such upload, not an incident", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const upload = issuedUpload(await core().createUpload(ada, "image/png"));
+		// Her removal erases her store within the ticket's fifteen minutes, before her PUT arrives.
+		await core().removePerson(space, "ada");
+		const stored = await core().Uploads_store(ada, {
+			spaceId: upload.spaceId,
+			token: upload.token,
+			"Content-Type": "image/png",
+			length: 3,
+			body: bytes(1, 2, 3),
+		});
+		expect(stored).toMatchObject({ status: 404, body: { message: "No such upload." } });
+		const left = await env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
+		expect(left.objects).toEqual([]);
+	});
+
 	it("keeps the file of an upload its store recorded and was reset before answering, and answers the receipt when tried again", async () => {
 		const space = crypto.randomUUID();
 		const spaces = losingAnswer(() =>

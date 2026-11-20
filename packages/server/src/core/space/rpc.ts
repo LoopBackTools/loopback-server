@@ -236,7 +236,7 @@ export type StoreClient<Ops extends Table, Refusal = never> = {
 /** What either store's client does: read and reply to the asks it holds, and serve their images. */
 export type AskClient = StoreClient<typeof askOperations, SpaceErasing>;
 export type PersonClient = StoreClient<typeof personOperations, SpaceErasing>;
-export type PersonByRefClient = StoreClient<typeof personOperations>;
+export type PersonByRefClient = StoreClient<typeof personOperations, UploadNotFound>;
 export type SpaceClient = StoreClient<typeof spaceOperations>;
 
 /**
@@ -400,15 +400,29 @@ export const personClient = storeClient<typeof personOperations, SpaceErasing>(
 	PERSON_SAFE_TWICE,
 );
 
-/**
- * The client for a person's store reached by its ref, as an upload's address names it. A call by ref
- * names no store, so the store never learns whose it is for one, and never refuses one as
- * `SpaceErasing`: one that doesn't know its name refuses the call as a fault.
- */
-export const personClientByRef = storeClient<typeof personOperations>(
+/** A person's store's client by ref, before its refusal is read as the upload's. */
+const personClientOfRef = storeClient<typeof personOperations, SpaceErasing>(
 	personOperations,
 	PERSON_SAFE_TWICE,
 );
+
+/**
+ * The client for a person's store reached by its ref, as an upload's address names it, which is
+ * what every call by ref is. A call by ref names no store, so the store never learns whose it is
+ * for one: one that doesn't know, as it was erased with its person or its workspace, refuses the
+ * call as `SpaceErasing`, which this answers as the upload being gone (`UploadNotFound`), so its PUT
+ * answers 404 "No such upload.".
+ */
+export const personClientByRef = (stub: () => StoreStub, envelope: CallEnvelope) =>
+	Object.fromEntries(
+		Object.entries(personClientOfRef(stub, envelope)).map(([method, call]) => [
+			method,
+			(...args: unknown[]) =>
+				(call as (...args: unknown[]) => Effect.Effect<unknown, { readonly _tag: string }>)(
+					...args,
+				).pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new UploadNotFound()))),
+		]),
+	) as unknown as PersonByRefClient;
 
 /**
  * The client for the workspace's store. Registering a person again changes nothing, and nor does

@@ -313,7 +313,9 @@ The three packages share one version.
   `Unauthorized`). One naming them as an owner that reaches their store anyway, during a
   workspace's erasure, is no ask, 404, and a page leaves their asks out. An agent's task in such a
   store is no task, and a cancel of a call there does nothing. A store reached by its ref, as an
-  upload's address reaches it, never learns whose it is for the call, and is never refused so.
+  upload's address reaches it, never learns whose it is for the call: one that doesn't know, erased
+  with its person or its workspace, refuses it as `SpaceErasing` too, and the upload's PUT answers
+  404 "No such upload.", where it used to end in a 500.
 
 ### The ask-events port
 

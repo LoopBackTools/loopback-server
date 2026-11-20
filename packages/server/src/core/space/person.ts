@@ -1,6 +1,7 @@
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Layer, Option } from "effect";
 import type { AskEvents } from "../domain/events.ts";
+import { SpaceErasing } from "../domain/errors.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { outboxJob } from "./events.ts";
@@ -112,11 +113,17 @@ export class Person extends Store<Workspace> {
 		}
 	}
 
-	/** Knows whose store this is before any call runs, and refuses one meant for another store. */
+	/**
+	 * Knows whose store this is before any call runs, and refuses one meant for another store. A call
+	 * by ref names no store: one reaching a store that doesn't know whose it is, as it was erased with
+	 * its person or its workspace, is refused as `SpaceErasing`, which the by-ref client answers as
+	 * the upload it was for being gone.
+	 */
 	protected override async admit(store: CallEnvelope["store"]): Promise<void> {
 		await this.ready();
 		if (this.#known.name === undefined) {
-			if (store?.person === undefined) {
+			if (store === undefined) throw new SpaceErasing();
+			if (store.person === undefined) {
 				throw new Error("A person's store is first reached by its name, which says whose it is.");
 			}
 			await this.#learn({ space: store.space, person: store.person });

@@ -63,7 +63,9 @@ the contract), and every merge of two stores' asks keys them so.
   first call: it registers the person with the workspace's store (`register`, into its `people`
   table), then records its name in `identity`, which every later wake reads once. A call meant for
   another store is a defect, and runs nothing. A call by ref names no store, and reaches only a
-  store that knows whose it is. The workspace's store learns its own name the same way, from its
+  store that knows whose it is: a person's store that doesn't, erased with its person or its
+  workspace, refuses it as `SpaceErasing`, which the by-ref client, an upload's, answers as the
+  upload gone (`UploadNotFound`, 404 "No such upload."). The workspace's store learns its own name the same way, from its
   first call by name, and records it in `identity` with no person: its sockets, opened by ref, need
   it to reach its people's stores. It takes calls by ref as well.
 - **The registry.** Erasing a workspace (`erase`) first marks its erasure as begun in the
