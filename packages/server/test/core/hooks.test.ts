@@ -1553,6 +1553,28 @@ describe("terminal_answered", () => {
 		return first.askId;
 	};
 
+	/**
+	 * What a wait opened on the ask's opening turn hears first, as a call's wait reconnecting on it is
+	 * told: "reply" when the store found a reply there for it to take, which it sends as it accepts the
+	 * wait, or else "pong", the answer to the wait's own ping.
+	 */
+	const firstFrame = async (caller: Caller, askId: string) => {
+		const response = await personStub(caller.space, caller.actor.id).fetch(
+			`http://space/wait/${askId}/0`,
+			{ headers: { Upgrade: "websocket" } },
+		);
+		const socket = response.webSocket;
+		if (response.status !== 101 || socket === null) throw new Error(`HTTP ${response.status}`);
+		const heard = new Promise<string>((resolve) => {
+			socket.addEventListener("message", (event) => resolve(String(event.data)), { once: true });
+		});
+		socket.accept();
+		socket.send("ping");
+		const frame = await heard;
+		socket.close(1000, "Done.");
+		return frame;
+	};
+
 	/** The same call again, answered at once from a reply it rejoins, or else waiting on a new ask. */
 	const callAgain = async (caller: Caller, input: PermissionInput) => {
 		const again = await askPermission(caller, input, waiting(300));
@@ -1722,6 +1744,19 @@ describe("terminal_answered", () => {
 		expect(again.askId).not.toBe(askId);
 		// Recorded as voided, never as delivered, which it never was.
 		expect(await repliesOn(caller, askId)).toEqual([{ delivered: 0, voided: 1 }]);
+	});
+
+	it("hands a reply its turn's end voided to nothing, not even a wait reconnecting on its prompt", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const askId = await allowedLate(caller, prompted("rm -rf build"));
+		// Before the turn ends, a wait on the prompt is handed the late Allow.
+		expect(await firstFrame(caller, askId)).toBe("reply");
+		expect(await inSpace(caller, takeReply(askId, 0))).toMatchObject({ askId, seq: 1 });
+		expect(await answered(caller, stop())).toEqual(closed(0));
+		expect(await repliesOn(caller, askId)).toEqual([{ delivered: 0, voided: 1 }]);
+		// After, the same wait is handed nothing.
+		expect(await firstFrame(caller, askId)).toBe("pong");
+		expect(await inSpace(caller, takeReply(askId, 0))).toBeNull();
 	});
 
 	it("ends a subagent's prompts for good at its turn's end, as SubagentStop sends it, and no other agent's", async () => {

@@ -683,7 +683,8 @@ at revision 4 only. Started here:
   - A turn ends its permission prompts for good, as a prompt is about one call, which ends with its
     turn: each still open closes, one that owes the agent a reply included, and a reply no call took
     on one closed already, a late Allow say, is voided, recorded as never delivered
-    (`entries.voided_at`, migration `0022_voided_replies`), so the same call in a later turn opens a
+    (`entries.voided_at`, migration `0022_voided_replies`), which no reader hands over: no retry
+    rejoins it, and no wait still open on it is handed it, so the same call in a later turn opens a
     new ask. Within the turn, a late Allow still reaches the next identical call.
   - A turn leaves a plan's review that owes its agent a reply no call has taken, such as a request
     for changes no call was handed, for the agent's next call: a review can span turns. It is

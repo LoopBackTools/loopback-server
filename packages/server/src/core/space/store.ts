@@ -54,6 +54,7 @@ interface EntryRow {
 	readonly seq: number;
 	readonly body: string;
 	readonly deliveredAt: string | null;
+	readonly voidedAt: string | null;
 	readonly revision: number;
 	/** The kind of ask the entry is on, as stored. */
 	readonly askKind: string;
@@ -165,6 +166,7 @@ const entryAt = (row: EntryRow, body: unknown): Result.Result<EntryRecord, strin
 		seq: row.seq,
 		entry: entry as Entry,
 		deliveredAt: row.deliveredAt,
+		voidedAt: row.voidedAt,
 	}));
 
 /** A stored thread entry as this code reads it, or why it can't. */
@@ -469,7 +471,7 @@ export class AskStore extends Context.Service<
 			// Each entry comes with the kind of ask it is on, which says whether it reads on its own.
 			const entryColumns = sql.literal(`
 				entries.ask_id AS askId, entries.seq, entries.body, entries.delivered_at AS deliveredAt,
-				entries.revision, asks.kind AS askKind
+				entries.voided_at AS voidedAt, entries.revision, asks.kind AS askKind
 			`);
 			const entryRows = sql.literal("entries JOIN asks ON asks.id = entries.ask_id");
 			/**
@@ -757,7 +759,7 @@ export class AskStore extends Context.Service<
 								delivered_at: null,
 								revision: REVISION,
 							})}`;
-							moved.push({ askId, seq, entry, deliveredAt: null });
+							moved.push({ askId, seq, entry, deliveredAt: null, voidedAt: null });
 						}
 						// Closing is the one turn that moves the ask in the inbox, and it is computed here, in
 						// the one way a position is, so a cursor and the index can't disagree.

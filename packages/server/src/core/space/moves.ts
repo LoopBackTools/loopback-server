@@ -24,6 +24,7 @@ import {
 	type Shown,
 	shownAfter,
 	statusAfter,
+	untaken,
 	uploadsShown,
 	withShown,
 } from "../domain/ask.ts";
@@ -402,7 +403,7 @@ const closing = Effect.fnUntraced(function* (
 			}
 			if (unlessOwed) {
 				const rows = yield* store.thread(found.id);
-				if (rows.some((row) => row.entry.author === "human" && row.deliveredAt === null)) {
+				if (rows.some((row) => row.entry.author === "human" && untaken(row))) {
 					return { record: found, made: false, owed: true };
 				}
 			}

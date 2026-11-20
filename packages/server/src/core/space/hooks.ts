@@ -13,6 +13,7 @@ import {
 	fingerprint,
 	type OpenMode,
 	REATTACH_WINDOW_MS,
+	untaken,
 } from "../domain/ask.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
@@ -131,7 +132,7 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 		const owesAnswer =
 			review.status === "awaiting_agent" &&
 			asked?.entry.author === "human" &&
-			(asked.entry.reply.outcome === "follow_up" || asked.deliveredAt === null);
+			(asked.entry.reply.outcome === "follow_up" || untaken(asked));
 		if (owesAnswer || equivalent(review.prompt.content, shown.content)) {
 			return yield* rejoin(review, at);
 		}

@@ -80,13 +80,25 @@ interface AskHead {
 	readonly hook: Hook | null;
 }
 
-/** One turn of a thread as stored, with whether a human reply has been handed to an agent. */
+/**
+ * One turn of a thread as stored, with whether a human reply has been handed to an agent, or voided,
+ * so it never will be.
+ */
 export interface EntryRecord {
 	readonly askId: string;
 	readonly seq: number;
 	readonly entry: Entry;
 	readonly deliveredAt: string | null;
+	/**
+	 * When the end of its agent's turn voided the reply, on a permission prompt it closed, no call
+	 * having taken it: it reaches nothing after, from any reader.
+	 */
+	readonly voidedAt: string | null;
 }
+
+/** Whether a human reply is still its agent's to take: handed to no call, and not voided. */
+export const untaken = (row: EntryRecord): boolean =>
+	row.deliveredAt === null && row.voidedAt === null;
 
 /** How long a retried call may still join the ask it opened, measured from its last wait. */
 export const REATTACH_WINDOW_MS = 60 * 60 * 1000;

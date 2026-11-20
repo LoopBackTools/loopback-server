@@ -34,6 +34,7 @@ import {
 	sha256,
 	statusAfter,
 	toAsk,
+	untaken,
 	updatePrompt,
 } from "../domain/ask.ts";
 import {
@@ -341,7 +342,8 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 
 /**
  * The person's reply to the agent's turn `afterSeq` (0 for opening the ask), or `null` while there
- * is none: the first one the agent hasn't been handed yet, or else the last one it has. A reply
+ * is none: the first one the agent hasn't been handed yet, or else the last one it has. A reply a
+ * turn's end voided is none: it reaches nothing, not even a wait still open on its ask. A reply
  * stays the agent's to take until `markDelivered` says it reached them, so a wait whose caller has
  * gone loses nothing; and a second call waiting on the same turn, a retry that rejoined while the
  * first still waited, gets it too, though the first was handed it a moment before. A turn the person
@@ -358,8 +360,9 @@ export const takeReply = Effect.fn("Space.takeReply")(function* (askId: string, 
 			if (row.entry.closed !== undefined) closed = { askId, reply: null, seq: row.seq };
 			continue;
 		}
+		if (row.voidedAt !== null) continue;
 		const delivery: Delivery = { askId, reply: row.entry.reply, seq: row.seq };
-		if (row.deliveredAt === null) return delivery;
+		if (untaken(row)) return delivery;
 		handed = delivery;
 	}
 	return handed ?? closed;
@@ -488,6 +491,8 @@ const locateTask = Effect.fnUntraced(function* (askId: string, afterSeq: number)
 		if (row.seq === afterSeq && row.entry.author === "agent") startedAt = row.entry.at;
 		if (answer !== undefined || row.seq <= afterSeq) continue;
 		const { entry } = row;
+		// A reply a turn's end voided ends no task: it reaches nothing.
+		if (entry.author === "human" && row.voidedAt !== null) continue;
 		// The person's reply, or the agent's close when no reply came before it.
 		const reply =
 			entry.author === "human" ? entry.reply : entry.closed === undefined ? undefined : null;

@@ -664,9 +664,9 @@ with whose turn it is of (the agent's actor, the session and the subagent, if an
 prompt's adds the tool, its input and the working directory, so the same command run from another
 directory is asked afresh. A permission prompt is about one tool call, which ends with its turn, so
 the turn's end closes its scope's prompts even when one owes the agent a reply, and voids a reply no
-call took on one closed already (`entries.voided_at`, never marked delivered), so no retry rejoins it
-after the turn; a plan's review, a conversation that can span turns, is left open while it owes the
-agent a reply.
+call took on one closed already (`entries.voided_at`, never marked delivered), which no reader hands
+over after: no retry rejoins it, and no wait on it is handed it. A plan's review, a conversation
+that can span turns, is left open while it owes the agent a reply.
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:
