@@ -1,4 +1,4 @@
-import type { Ask, Reply } from "@loopbacktools/contract";
+import { type Ask, type Reply, REVISION_HEADER } from "@loopbacktools/contract";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
@@ -143,7 +143,8 @@ export type Era = "legacy" | "auto";
 
 /**
  * An MCP client connected to an edge's `/mcp`, as an agent connects, with the owner's agents' token
- * unless given another: the test Worker's own, or another deployment's.
+ * unless given another: the test Worker's own, or another deployment's. It names the contract
+ * revision it writes on every request when given one, as the Loopback plugin does.
  */
 export const connect = async (
 	options: {
@@ -151,6 +152,7 @@ export const connect = async (
 		readonly mode?: Era;
 		readonly name?: string;
 		readonly edge?: Edge;
+		readonly revision?: string;
 	} = {},
 ) => {
 	const client = new Client(
@@ -161,7 +163,10 @@ export const connect = async (
 		new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
 			fetch: (url, init) => fetchEdge(String(url), init, options.edge),
 			requestInit: {
-				headers: { Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}` },
+				headers: {
+					Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}`,
+					...(options.revision === undefined ? {} : { [REVISION_HEADER]: options.revision }),
+				},
 			},
 		}),
 	);

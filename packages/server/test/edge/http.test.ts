@@ -46,6 +46,7 @@ import {
 	AUDIENCE,
 	BASE,
 	callTool,
+	connect,
 	core,
 	counted,
 	deploy,
@@ -798,6 +799,23 @@ describe("the version", () => {
 		});
 		expect(refused.status).toBe(409);
 		expect(await refused.json()).toMatchObject({ code: RELOAD_CODE });
+	});
+
+	it("takes an agent's ask_question over MCP naming revision 4, and refuses it naming revision 3", async () => {
+		const current = await connect({ revision: String(Read.REVISION) });
+		const text = "Ship revision 4 alone?";
+		const call = current.callTool({
+			name: "ask_question",
+			arguments: { questions: [{ question: text }], project: "edge-test" },
+		});
+		const ask = await opened(
+			(open) => open.kind === "question" && open.prompt.questions[0]?.question === text,
+		);
+		expect(ask).toMatchObject({ owner: "owner", status: "awaiting_human" });
+		await reply(ask.id, { outcome: "dismissed" });
+		expect((await call).isError).toBeFalsy();
+		await current.close();
+		await expect(connect({ revision: "3" })).rejects.toThrow();
 	});
 
 	it("serves a client writing this revision, or naming none", async () => {
