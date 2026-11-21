@@ -358,6 +358,7 @@ describe("what following writes", () => {
 		const { lines } = await rowsDuring(fresh.stub, async () => {
 			for (let poll = 0; poll < 35; poll += 1) {
 				fresh.hold(start + poll * 2000);
+				// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 				const state = await Effect.runPromise(fresh.space.followTask(ask.id, 0, POLL_INTERVALS));
 
 				if (state.status === "working") {
@@ -508,7 +509,9 @@ describe("what sharing and the port cost a change", () => {
 		];
 
 		for (const [change, act] of changes) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const made = await rowsDuring(fresh.stub, act);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const sent = await rowsDuring(fresh.stub, () => drain(fresh.stub, "relay"));
 			expect(writtenTo("relay", made.lines), change).toBe(1);
 			expect(writtenTo("relay", sent.lines), change).toBe(1);
@@ -563,9 +566,11 @@ describe("what sharing and the port cost a change", () => {
 		];
 
 		for (const [change, act] of changes) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await fresh.setAlarms(act), change).toBe(1);
 			// The jobs it made due, run on the alarm, set none.
 			expect(
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				await fresh.setAlarms(async () => {
 					await drain(fresh.stub, "relay");
 					await drain(fresh.stub, "outbox");
@@ -577,8 +582,10 @@ describe("what sharing and the port cost a change", () => {
 
 	it("sets the alarm once for a hook's ask, self-hosted or with the port", async () => {
 		for (const namespace of ["MeteredPerson", "RecordingPerson"] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const fresh = await counted(namespace);
 
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const prompt = await fresh.setAlarms(() =>
 				Effect.runPromise(
 					fresh.space.permission({
@@ -650,6 +657,7 @@ describe("what sharing and the port cost a change", () => {
 					return;
 				}
 
+				// oxlint-disable-next-line no-await-in-loop -- each run starts once the one before it has finished, as a store's alarm and the jobs it runs do
 				await runDurableObjectAlarm(fresh.stub);
 			}
 
@@ -738,6 +746,7 @@ describe("what sharing and the port cost a change", () => {
 			for (const input of NOTHING_TO_CLOSE) {
 				let measured: Awaited<ReturnType<typeof rowsDuring>> | undefined;
 
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				const calls = await fresh.alarmCalls(async () => {
 					measured = await rowsDuring(fresh.stub, () =>
 						Effect.runPromise(fresh.space.terminal({ actor: OWNER, input })),
@@ -795,11 +804,14 @@ describe("what sharing and the port cost a change", () => {
 
 		// Five of this session's asks its turns closed before, and two open of another session.
 		for (let time = 0; time < 5; time += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await Effect.runPromise(fresh.space.permission({ actor: OWNER, input: PROMPT }));
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: STOP }));
 		}
 
 		for (const command of ["pnpm build", "pnpm lint"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await Effect.runPromise(
 				fresh.space.permission({
 					actor: OWNER,

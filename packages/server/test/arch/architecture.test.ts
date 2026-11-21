@@ -82,6 +82,7 @@ const offenders = async (
 	const found: Array<string> = [];
 
 	for (const file of await filesIn(folder)) {
+		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
 		for (const specifier of (await importsOf(file))[which]) {
 			if (!allowed(specifier, file)) {
 				found.push(`${relative(".", file)} imports ${specifier}`);
@@ -347,6 +348,7 @@ describe("the safe messages", () => {
 		const declared: Array<string> = [];
 
 		for (const file of await filesIn("src")) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
 			const read = safeMessagesIn(api, file, await readFile(file, "utf8"));
 			found.push(...read.misuses);
 			declared.push(...read.declared);

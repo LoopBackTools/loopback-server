@@ -171,6 +171,7 @@ describe("what the socket forwards to the core", () => {
 			await upgrade("loopback.v1", credentials, echoing, "?feed=own"),
 		]) {
 			expect(response.status).toBe(200);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const forwarded: Record<string, string> = await response.json();
 			expect(forwarded).toMatchObject({ upgrade: "websocket" });
 			expect(forwarded["sec-websocket-protocol"]).toMatch(/^loopback\.v1/);

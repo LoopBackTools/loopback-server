@@ -174,8 +174,10 @@ describe("the API", () => {
 			[`/groups/${group.id}/members`, json({ members: ["ada", ""] }, "PUT")],
 			[`/groups/${group.id}/members`, json({ members: ["x".repeat(257)] }, "PUT")],
 		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = await api(path, init);
 			expect(refused.status, `${init.method} ${path}`).toBe(400);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await refused.json()).toMatchObject({ code: "request.invalid" });
 		}
 
@@ -206,6 +208,7 @@ describe("the API", () => {
 
 	it("pages back through closed asks", async () => {
 		for (const text of ["One?", "Two?", "Three?"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await reply(await question(text), { outcome: "dismissed" });
 		}
 
@@ -234,7 +237,9 @@ describe("the API", () => {
 			const query = `owner=${owner}`;
 			// An agent's credential reads asks and files.
 			const agents = TOKENS.ada.agents;
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await api(`/asks/${askId}?${query}`, { token: agents })).status, query).toBe(404);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await api(`/files/nofile00?${query}`, { token: agents })).status, query).toBe(404);
 			// The person's own credential answers and marks them too.
 			const person = TOKENS.ada.inbox;
@@ -245,6 +250,7 @@ describe("the API", () => {
 				[`/asks/${askId}/archive?${query}`, { method: "POST" }],
 				[`/files/nofile00?${query}`, {}],
 			] as const) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				expect((await api(path, { ...init, token: person })).status, path).toBe(404);
 			}
 		}
@@ -297,6 +303,7 @@ describe("the API", () => {
 
 		// Unshared again, so no other test in this workspace lists them.
 		for (const id of [decides, asksBack]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const set = await core().Asks_setAudience(ada, {
 				id,
 				owner: "ada",
@@ -359,6 +366,7 @@ describe("the API", () => {
 
 	it("reads a current caller's cursor as it is", async () => {
 		for (const text of ["Cursor one?", "Cursor two?", "Cursor three?"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await reply(await question(text), { outcome: "dismissed" });
 		}
 
@@ -532,11 +540,13 @@ describe("an agent's credential", () => {
 			const headers = new Headers(init.headers);
 			headers.set("Authorization", `Bearer ${TOKENS.owner.agents}`);
 			const calls: Array<string> = [];
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const answered = await fetchEdge(url, { ...init, headers }, counting(calls));
 			const refused = answered.status === 403;
 			heard.push(
 				refused
-					? { operation, refused, body: await answered.json(), reachedCore: calls.length > 0 }
+					? // oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+						{ operation, refused, body: await answered.json(), reachedCore: calls.length > 0 }
 					: { operation, refused },
 			);
 		}
@@ -575,6 +585,7 @@ describe("an agent's credential", () => {
 		for (const token of [TOKENS.owner.agents, TOKENS.ada.agents]) {
 			const calls: Array<string> = [];
 
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = await api(`/asks/${askId}/reply?owner=owner`, {
 				...json(answer),
 				token,
@@ -582,15 +593,18 @@ describe("an agent's credential", () => {
 			});
 
 			expect(refused.status).toBe(403);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await refused.json()).toEqual(NOT_A_PERSON);
 			expect(calls).toEqual([]);
 
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const dismissing = await api(`/asks/${askId}/reply?owner=owner`, {
 				...json({ outcome: "dismissed" }),
 				token,
 			});
 
 			expect(dismissing.status).toBe(403);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await dismissing.json()).toEqual(NOT_A_PERSON);
 		}
 
@@ -618,6 +632,7 @@ describe("an agent's credential", () => {
 		for (const [path, init] of moves) {
 			const calls: Array<string> = [];
 
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = await api(path, {
 				...init,
 				token: TOKENS.owner.agents,
@@ -625,8 +640,10 @@ describe("an agent's credential", () => {
 			});
 
 			expect(refused.status, `${init.method} ${path}`).toBe(403);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await refused.json()).toEqual(NOT_A_PERSON);
 			expect(calls).toEqual([]);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await api(path, init)).status, `${init.method} ${path}`).toBe(200);
 		}
 	});
@@ -733,6 +750,7 @@ describe("an agent's credential", () => {
 			const asks = HOOK_ASKS[name];
 
 			if (asks !== undefined) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				const dismissed = await reply((await opened(asks)).id, { outcome: "dismissed" });
 
 				if (dismissed.status !== 200) {
@@ -740,6 +758,7 @@ describe("an agent's credential", () => {
 				}
 			}
 
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const answer = await call;
 			expect(answer.error, name).toBeUndefined();
 			expect(answer.result?.["isError"], `${name}: ${JSON.stringify(answer.result)}`).toBeFalsy();
@@ -749,11 +768,12 @@ describe("an agent's credential", () => {
 			}
 
 			if (name === "ask_question") {
-				asked = (
-					await opened(
-						(open) => open.kind === "question" && open.prompt.questions[0]?.question === asking,
-					)
-				).id;
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+				const askedQuestion = await opened(
+					(open) => open.kind === "question" && open.prompt.questions[0]?.question === asking,
+				);
+
+				asked = askedQuestion.id;
 			}
 		}
 
@@ -768,7 +788,9 @@ describe("an agent's credential", () => {
 
 		// The person dismisses what the other tools opened, leaving the space as the test found it.
 		for (const title of ["Review me as an agent", "Sign in as an agent", "Told as an agent"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const ask = await opened((open) => "title" in open.prompt && open.prompt.title === title);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await reply(ask.id, { outcome: "dismissed" })).status).toBe(200);
 		}
 	});
@@ -850,15 +872,19 @@ describe("the version", () => {
 		const askId = await question("Reply from before the first revision?");
 
 		for (const revision of ["1", "2", "3"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = await api(`/asks/${askId}/reply?owner=owner`, {
 				...json({ outcome: "answered", selected: ["Yes"] }),
 				headers: { "Content-Type": "application/json", [REVISION_HEADER]: revision },
 			});
 
 			expect(refused.status, revision).toBe(409);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await refused.json(), revision).toMatchObject({ code: RELOAD_CODE });
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const asked = await api("/whoami", { headers: { [REVISION_HEADER]: revision } });
 			expect(asked.status, revision).toBe(409);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await asked.json(), revision).toMatchObject({ code: RELOAD_CODE });
 		}
 
@@ -905,6 +931,7 @@ describe("the version", () => {
 
 	it("serves a client writing this revision, or naming none", async () => {
 		for (const headers of [{ [REVISION_HEADER]: String(REVISION) }, {}]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const answer = await api("/whoami", { headers });
 			expect(answer.status).toBe(200);
 		}
@@ -914,6 +941,7 @@ describe("the version", () => {
 		const askId = await question("Answered in an old shape?");
 
 		for (const revision of [undefined, String(REVISION)]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = await api(`/asks/${askId}/reply?owner=owner`, {
 				...json({ outcome: "answered", selected: ["Yes"] }),
 				headers:
@@ -923,6 +951,7 @@ describe("the version", () => {
 			});
 
 			expect(refused.status, String(revision)).toBe(400);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await refused.json()).toMatchObject({ code: "request.invalid" });
 		}
 	});
@@ -1294,9 +1323,12 @@ describe("an agent over HTTP", () => {
 		expect((await api("/agent/asks?limit=0")).status).toBe(400);
 
 		for (const path of ["/agent/asks", "/asks"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const long = await api(`${path}?query=${"x".repeat(501)}`);
 			expect(long.status, path).toBe(400);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await long.json(), path).toMatchObject({ code: "request.invalid" });
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await api(`${path}?query=${"x".repeat(500)}`)).status, path).toBe(200);
 		}
 	});
@@ -1464,6 +1496,7 @@ describe("a deployment's ports", () => {
 		);
 
 		for (let tries = 0; counts.length === 0 && tries < 40; tries++) {
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			await new Promise((resolve) => {
 				setTimeout(resolve, 50);
 			});
@@ -1518,6 +1551,7 @@ describe("a deployment's ports", () => {
 		});
 
 		for (const path of ["/whoami", "/snapshot", "/agent/inbox"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await api(path, { edge })).status, path).toBe(200);
 		}
 
@@ -1882,13 +1916,16 @@ describe("a JWT-gated deployment", () => {
 		const path = `/asks/${asked.askId}/reply?owner=person-1`;
 
 		for (const kind of ["agent", undefined]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = await api(path, {
 				edge,
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				token: await token({ workspace, kind }),
 				...json({ outcome: "dismissed" }),
 			});
 
 			expect(refused.status, String(kind)).toBe(403);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await refused.json()).toEqual({
 				code: "reply.not_a_person",
 				message: "Only the person can answer an ask: this credential is an agent's.",
@@ -1916,8 +1953,10 @@ describe("a JWT-gated deployment", () => {
 			"/.well-known/oauth-protected-resource",
 			"/.well-known/oauth-protected-resource/mcp",
 		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const response = await fetchEdge(`${ORIGIN}${path}`, {}, edge);
 			expect(response.status).toBe(200);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await response.json()).toEqual({
 				resource: AUDIENCE,
 				authorization_servers: [ISSUER],
@@ -1947,6 +1986,7 @@ describe("a token-gated deployment", () => {
 			"/.well-known/oauth-protected-resource",
 			"/.well-known/oauth-protected-resource/mcp",
 		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await fetchEdge(`${ORIGIN}${path}`)).status).toBe(404);
 		}
 	});

@@ -100,10 +100,12 @@ const started = async (outcome: Promise<AskOutcome>) => {
 /** Waits until the agent's move on an ask is recorded, so the person's reply comes after it. */
 const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 	for (let tries = 0; tries < 50; tries++) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		if ((await read(caller, askId)).thread.length === entries) {
 			return;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await pause(100);
 	}
 
@@ -478,6 +480,7 @@ describe("the person's reply on a review", () => {
 			[{ block: 2 }, "This review has no block 2."],
 		] as const) {
 			expect(
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				await core().Asks_reply(caller, {
 					id: askId,
 					owner: "owner",
@@ -613,6 +616,7 @@ describe("the person's reply on a review", () => {
 				[{ start: 1, end: 1, file: "src/c.ts" }, 'Block 1 has no file "src/c.ts".'],
 				[{ start: 3, end: 3, file: "src/a.ts" }, "src/a.ts in block 1 has no new line 3."],
 			] as const) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				expect(await noting(caller, askId, { block: 1, lines })).toEqual({
 					status: 422,
 					body: { code: "reply.invalid", message: reason },

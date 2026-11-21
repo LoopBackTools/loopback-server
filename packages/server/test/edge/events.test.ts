@@ -39,7 +39,9 @@ const handedOver = async (person: string): Promise<Array<AskChange>> => {
 					.one().n,
 		);
 
+	// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 	for (let run = 0; run < 10 && (await waiting()) > 0; run += 1) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await runDurableObjectAlarm(stub);
 	}
 

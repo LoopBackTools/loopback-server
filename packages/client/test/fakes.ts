@@ -101,6 +101,7 @@ export const until = async (condition: () => boolean) => {
 			return;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await new Promise((resolve) => {
 			setTimeout(resolve, 10);
 		});

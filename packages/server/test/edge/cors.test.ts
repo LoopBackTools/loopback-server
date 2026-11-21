@@ -99,6 +99,7 @@ describe("CORS for an inbox on another origin", () => {
 
 	it("varies on Origin wherever a cache could keep the answer", async () => {
 		for (const origin of [INBOX, "https://evil.example", undefined]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const res = await fetchEdge(
 				`${BASE}/openapi.json`,
 				{ headers: origin === undefined ? {} : { Origin: origin } },

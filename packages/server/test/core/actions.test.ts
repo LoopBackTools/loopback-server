@@ -83,10 +83,12 @@ const requested = async (
 /** Waits until the agent's move on an ask is recorded, so the person's reply comes after it. */
 const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 	for (let tries = 0; tries < 50; tries++) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		if ((await read(caller, askId)).thread.length === entries) {
 			return;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await pause(100);
 	}
 
@@ -137,7 +139,9 @@ describe("an action", () => {
 
 	it("done without a note, or with only spaces, says done and nothing else", async () => {
 		for (const note of [undefined, "  "]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const { caller, askId, taskId } = await requested();
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await reply(
 				caller,
 				askId,
@@ -145,6 +149,7 @@ describe("an action", () => {
 					? { outcome: "done", version: 1 }
 					: { outcome: "done", version: 1, note },
 			);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await core().followTask(caller, taskId), String(note)).toMatchObject({
 				status: "completed",
 				message: `Done: action "Add STRIPE_KEY to the Loopback vault" (${askId}).`,
@@ -158,9 +163,11 @@ describe("an action", () => {
 		let askId: string | undefined;
 
 		for (let tries = 0; tries < 50 && askId === undefined; tries++) {
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			askId = (await asksIn(caller))[0];
 
 			if (askId === undefined) {
+				// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 				await pause(100);
 			}
 		}
@@ -383,6 +390,7 @@ describe("the person's reply on an action", () => {
 			{ outcome: "done", version: 1 },
 			{ outcome: "cant_do", version: 1, reason: "No." },
 		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await answer(caller, question.askId, given), given.outcome).toEqual({
 				status: 422,
 				body: {

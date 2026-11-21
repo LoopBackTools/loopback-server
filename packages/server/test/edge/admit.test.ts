@@ -403,6 +403,7 @@ describe('a refusal of "new asks"', () => {
 		const before = await asksNow();
 
 		for (const [tool, , input] of openings(project)) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const answer = await callTool(tool, input, { edge, declare: false });
 			expect(answer.error, tool).toBeUndefined();
 			expect(withoutMeta(answer.result), tool).toEqual(answeredWith("M"));
@@ -429,6 +430,7 @@ describe('a refusal of "new asks"', () => {
 		const before = await asksNow();
 
 		for (const [tool, , input] of openings(project)) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const answer = await callTool(tool, input, { edge, declare: true });
 			expect(answer.error, tool).toBeUndefined();
 			expect(answer.result, tool).not.toHaveProperty("taskId");
@@ -563,6 +565,7 @@ describe('a refusal of "new asks"', () => {
 			] as const;
 
 			for (const [tool, input] of hooks) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				const answer = await callTool(tool, input, { edge, declare });
 				expect(answer.error, tool).toBeUndefined();
 				expect(withoutMeta(answer.result), tool).toEqual({
@@ -804,7 +807,9 @@ describe('a refusal of "new asks"', () => {
 
 		// Every other route answers as it answers a caller let in.
 		for (const [path, init] of OTHER_ROUTES) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = await api(path, { ...init, edge });
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const admitted = await api(path, init);
 			expect(refused.status, path).not.toBe(402);
 			expect(refused.status, path).toBe(admitted.status);
@@ -817,8 +822,10 @@ describe('a refusal of "new asks"', () => {
 		const before = await asksNow();
 
 		for (const [, { method, path }, input] of openings(project)) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = await api(path, { ...json(input, method), edge });
 			expect(refused.status, path).toBe(402);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await refused.json(), path).toEqual({ code: "plan.subscribe", message: "M" });
 		}
 
@@ -912,11 +919,13 @@ describe("a refusal without a kind", () => {
 
 			for (const declare of [true, false]) {
 				for (const [tool, , input] of openings(project)) {
+					// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 					const answer = await callTool(tool, input, { edge, declare });
 					expect(withoutMeta(answer.result), tool).toEqual(answeredWith(refusal.message));
 				}
 
 				for (const [tool, input] of OTHER_TOOLS) {
+					// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 					const answer = await callTool(tool, input, { edge, declare });
 					expect(withoutMeta(answer.result), tool).toEqual(answeredWith(refusal.message));
 				}
@@ -931,8 +940,10 @@ describe("a refusal without a kind", () => {
 			];
 
 			for (const [path, init] of routes) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				const refused = await api(path, { ...init, edge });
 				expect(refused.status, path).toBe(refusal.status);
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				expect(await refused.json(), path).toEqual({
 					code: refusal.code,
 					message: refusal.message,

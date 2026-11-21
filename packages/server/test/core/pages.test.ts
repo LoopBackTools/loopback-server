@@ -322,6 +322,7 @@ describe("what a page reads", () => {
 		await populate(stub, { open: 1000, closed: 5000 });
 
 		for (const list of ["open", "recent"] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const { lines } = await rowsDuring(stub, () =>
 				Effect.runPromise(space.page(list, null, 50, OWNER.id)),
 			);
@@ -363,6 +364,7 @@ describe("what a page reads", () => {
 
 		for (let pages = 0; page.more && pages < 10; pages += 1) {
 			const from = page.stoppedAt ?? askPosition(page.items.at(-1)!, "recent");
+			// oxlint-disable-next-line no-await-in-loop -- each page is read from where the page before it ended
 			page = await Effect.runPromise(space.page("recent", from, 50, OWNER.id));
 			shown.push(...page.items.map((ask) => ask.id));
 		}
@@ -465,6 +467,7 @@ describe("what the workspace's page reads", () => {
 
 		for (let pages = 0; page.more && pages < 10; pages += 1) {
 			const from = page.stoppedAt ?? askPosition(page.items.at(-1)!, "recent");
+			// oxlint-disable-next-line no-await-in-loop -- each page is read from where the page before it ended
 			page = await Effect.runPromise(as(BO).page("recent", from, 50, BO.id));
 			shown.push(...page.items.map(askKey));
 		}

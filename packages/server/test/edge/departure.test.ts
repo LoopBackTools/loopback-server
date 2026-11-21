@@ -45,10 +45,12 @@ const pause = (ms: number) =>
  */
 const until = async (ready: () => boolean | Promise<boolean>, what: string) => {
 	for (let tried = 0; tried < 200; tried++) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		if (await ready()) {
 			return;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await pause(50);
 	}
 

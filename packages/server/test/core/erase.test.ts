@@ -87,6 +87,7 @@ describe("erasing a space", () => {
 		expect(await groupsIn("doomed")).toEqual([]);
 
 		for (const key of doomedFiles) {
+			// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 			expect(await env.FILES.head(key)).toBeNull();
 		}
 
@@ -771,6 +772,7 @@ describe("an agent waiting across its person's removal", () => {
 					throw new Error("No wait opened.");
 				}
 
+				// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 				await new Promise((resolve) => {
 					setTimeout(resolve, 100);
 				});
@@ -817,9 +819,11 @@ describe("an agent's call taking its reply across its person's removal", () => {
 				throw new Error("No ask opened.");
 			}
 
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			askId = ok(await core().Snapshots_read(ada, {})).body.open[0]?.id;
 
 			if (askId === undefined) {
+				// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 				await new Promise((resolve) => {
 					setTimeout(resolve, 100);
 				});
@@ -840,6 +844,7 @@ describe("an agent's call taking its reply across its person's removal", () => {
 				throw new Error("The reply was never taken.");
 			}
 
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			await new Promise((resolve) => {
 				setTimeout(resolve, 100);
 			});

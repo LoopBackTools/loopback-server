@@ -128,6 +128,7 @@ const listed = (caller: Caller, list: "open" | "recent") =>
 		for (let pages = 0; pages < 50; pages += 1) {
 			const listing = list === "open" ? { limit: 3, open: true } : { limit: 3 };
 
+			// oxlint-disable-next-line no-await-in-loop -- each page is read from where the page before it ended
 			const page = await core().Asks_list(
 				caller,
 				before === undefined ? listing : { ...listing, before },

@@ -123,9 +123,11 @@ describe("the core, through its binding", () => {
 		let askId: string | undefined;
 
 		for (let tries = 0; askId === undefined && tries < 50; tries++) {
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			await new Promise((resolve) => {
 				setTimeout(resolve, 100);
 			});
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			const snapshot = ok(await core().Snapshots_read(caller, {}));
 
 			if (snapshot.status === 200) {
@@ -208,12 +210,14 @@ describe("the core, through its binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 
 		for (const body of [bytes(1, 2, 3, 4), bytes(1, 2)]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const issued = issuedUpload(await core().createUpload(caller, "image/png"));
 
 			if (issued.outcome !== "issued") {
 				throw new Error(issued.outcome);
 			}
 
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const stored = await core().Uploads_store(caller, {
 				spaceId: issued.spaceId,
 				token: issued.token,
@@ -224,6 +228,7 @@ describe("the core, through its binding", () => {
 
 			expect(stored).toMatchObject({ status: 422, body: { code: "upload.incomplete" } });
 			expect(
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				(await core().Files_read(caller, { uploadId: issued.uploadId, owner: "owner" })).status,
 			).toBe(404);
 		}

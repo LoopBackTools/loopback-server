@@ -154,10 +154,12 @@ export const drain = async (
 	const waiting = () => waitingIn(stub, table);
 
 	for (let run = 0; run < 10; run += 1) {
+		// oxlint-disable-next-line no-await-in-loop -- each run starts once the one before it has finished, as a store's alarm and the jobs it runs do
 		if ((await waiting()) === 0) {
 			return;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- each run starts once the one before it has finished, as a store's alarm and the jobs it runs do
 		await runDurableObjectAlarm(stub);
 	}
 

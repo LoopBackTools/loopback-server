@@ -76,7 +76,7 @@ const peek = async (request: Request): Promise<string | undefined> => {
 
 	try {
 		for (;;) {
-			// A stream is read a chunk at a time, each read after the last.
+			// oxlint-disable-next-line no-await-in-loop -- a stream is read a chunk at a time, each read after the last
 			const { done, value } = await reader.read();
 
 			if (done) {

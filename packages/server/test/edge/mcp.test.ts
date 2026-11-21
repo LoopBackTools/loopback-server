@@ -652,6 +652,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		let waiting = true;
 
 		for (let tries = 0; waiting && tries < 60; tries += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			const read = await core().Asks_read(OWNER, { id: ask.id, owner: "owner" });
 
 			if (read.status !== 200) {
@@ -662,6 +663,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			waiting = read.body.waiting;
 
 			if (waiting) {
+				// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 				await pause(100);
 			}
 		}
@@ -736,8 +738,10 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			new NotConfigured("Set LOOPBACK_TOKENS to the tokens that open each space."),
 			new RetryLater("Loopback is being updated. Try again in a moment."),
 		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const client = await connectHere({ edge: breaking(error) });
 
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const result = await client.callTool({
 				name: "ask_question",
 				arguments: { questions: [{ question: "Configured?" }], project: "edge-test" },
@@ -745,6 +749,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 
 			expect(result.isError, error.name).toBe(true);
 			expect(textOf(result), error.name).toBe(error.message);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await client.close();
 		}
 	});
@@ -931,7 +936,9 @@ describe("the tools' schemas, as the server is handed them", () => {
 						{ unexpected: 1 },
 						{ questions: [{ question: "Valid?" }], project: "p" },
 					]) {
+						// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 						expect(await standIn["~standard"].validate(value)).toEqual(
+							// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 							await original["~standard"].validate(value),
 						);
 					}

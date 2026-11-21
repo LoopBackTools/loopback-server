@@ -99,10 +99,12 @@ const asked = async (input: QuestionInput = sessions) => {
 /** Waits until the agent's move on an ask is recorded, so the person's reply comes after it. */
 const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 	for (let tries = 0; tries < 50; tries++) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		if ((await read(caller, askId)).thread.length === entries) {
 			return;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await pause(100);
 	}
 
@@ -479,9 +481,11 @@ describe("close_ask", () => {
 		let askId: string | undefined;
 
 		for (let tries = 0; tries < 50 && askId === undefined; tries++) {
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			askId = ok(await core().Snapshots_read(caller, {})).body.open[0]?.id;
 
 			if (askId === undefined) {
+				// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 				await pause(100);
 			}
 		}

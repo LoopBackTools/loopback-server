@@ -324,6 +324,7 @@ export const textOf = (result: { readonly content?: unknown }) =>
 /** The open ask in the owner's space matching `test`, once it appears. */
 export const opened = async (test: (ask: Ask) => boolean, caller: Caller = OWNER): Promise<Ask> => {
 	for (let attempt = 0; attempt < 100; attempt += 1) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		const found = snapshot.body.open.find(test);
 
@@ -331,6 +332,7 @@ export const opened = async (test: (ask: Ask) => boolean, caller: Caller = OWNER
 			return found;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await new Promise((resolve) => {
 			setTimeout(resolve, 50);
 		});

@@ -85,6 +85,7 @@ const read = async (caller: Caller, askId: string): Promise<Ask> => {
 /** The space's one open ask, once a call still in flight has opened it. */
 const openedIn = async (caller: Caller): Promise<string> => {
 	for (let tries = 0; tries < 50; tries++) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		const id = snapshot.body.open[0]?.id;
 
@@ -92,6 +93,7 @@ const openedIn = async (caller: Caller): Promise<string> => {
 			return id;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await pause(100);
 	}
 
@@ -101,10 +103,12 @@ const openedIn = async (caller: Caller): Promise<string> => {
 /** Waits until the ask's thread holds `entries` turns, as a move still in flight makes one. */
 const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 	for (let tries = 0; tries < 50; tries++) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		if ((await read(caller, askId)).thread.length === entries) {
 			return;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await pause(100);
 	}
 
@@ -523,10 +527,12 @@ describe("review_plan", () => {
 		] as const;
 
 		for (const [version, revised] of rounds) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await reviewPlan(caller, planned(revised), waiting(300))).toMatchObject({
 				outcome: "waiting",
 				askId,
 			});
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await read(caller, askId), `round ${version}`).toMatchObject({
 				status: "awaiting_human",
 				version,
@@ -1200,6 +1206,7 @@ describe("ask_permission", () => {
 		const all = async () => [...(await asksIn(caller)), ...(await asksIn(ada))];
 
 		for (const [who, call] of calls) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await askPermission(who, call, waiting(300));
 		}
 
@@ -1207,6 +1214,7 @@ describe("ask_permission", () => {
 
 		// And each again rejoins its own.
 		for (const [who, call] of calls) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await askPermission(who, call, waiting(300));
 		}
 
@@ -1584,7 +1592,9 @@ describe("a hook's ask", () => {
 				waiters: state.getWebSockets().length,
 			}));
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		for (let tries = 0; tries < 50 && (await stateOf()).waiters === 0; tries++) {
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			await pause(100);
 		}
 
@@ -1647,6 +1657,7 @@ describe("a hook's ask", () => {
 		expect(await runDurableObjectAlarm(stubOf(caller))).toBe(true);
 
 		for (const askId of [expired, planId]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const ask = await read(caller, askId);
 			expect(ask.status, askId).toBe("closed");
 			expect(ask.thread.at(-1)).toEqual({
@@ -1896,6 +1907,7 @@ describe("terminal_answered", () => {
 			exitPlanMode(PLAN, "session-2"),
 			exitPlanMode(PLAN, "session-1", "a1"),
 		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await answered(caller, input), JSON.stringify(input)).toEqual(closed(0));
 		}
 
@@ -1999,6 +2011,7 @@ describe("terminal_answered", () => {
 			subagentStop(),
 			{ event: "subagent_turn", session: "session-1" } as const,
 		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await answered(caller, input), JSON.stringify(input)).toEqual(closed(0));
 		}
 
@@ -2115,6 +2128,7 @@ describe("terminal_answered", () => {
 			[prompted("rm -rf build", "a2"), a2],
 			[prompted("rm -rf build", "a1", "session-2"), other],
 		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await callAgain(caller, input), JSON.stringify(input)).toEqual({
 				askId,
 				answer: decided({ behavior: "allow" }),

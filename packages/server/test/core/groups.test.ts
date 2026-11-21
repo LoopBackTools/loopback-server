@@ -200,6 +200,7 @@ describe("a workspace's groups", () => {
 		// the core logs, and its caller is told only that the call died.
 		for (const members of [[""], ["x".repeat(257)]]) {
 			const setting = async () => core().Groups_setMembers(owner, { id: group.id, members });
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await expect(setting()).rejects.toThrow("A call to the core died. The core logged why.");
 		}
 
@@ -405,12 +406,18 @@ describe("a workspace's groups", () => {
 		] as const;
 
 		for (const [change, unmoved, moved] of changes) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const bos = await follow(bo);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await unmoved();
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await holdsOpen(workspaceStub(space), "bo"), change).toBe(true);
 			// The store hibernates with the socket open, and finds it again from what it keeps.
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await evictDurableObject(workspaceStub(space));
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await moved();
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await bos.closed, change).toEqual(GROUPS_CHANGED);
 		}
 

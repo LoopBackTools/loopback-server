@@ -342,6 +342,7 @@ describe("a declaring client", () => {
 			["tasks/cancel", { taskId }],
 			["tasks/update", { taskId, inputResponses: {} }],
 		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = await rpc(method, params, { edge, token: globex });
 			expect(refused.error, method).toEqual(never.error);
 		}
@@ -411,6 +412,7 @@ describe("a declaring client", () => {
 		expect(textIn(asked.result)).toMatch(incident);
 
 		for (const method of ["tasks/get", "tasks/cancel"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const answer = await rpc(method, { taskId: "ask_question:any:0" }, { edge });
 			expect(answer.error?.message, method).toMatch(incident);
 			expect(JSON.stringify(answer), method).not.toContain("SQLITE_FULL");

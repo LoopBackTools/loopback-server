@@ -485,8 +485,11 @@ describe("the ask-events port", () => {
 		let seen = 1;
 
 		for (const audience of steps) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const standing = await run(store.setAudience(asked.id, audience, ADA_IN_PERSON));
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await drain(recorded.stub, "outbox");
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const made = (await changes(recorded)).slice(seen);
 			seen += made.length;
 			// Each step changed the audience, so each recorded at least one change, every one of them
@@ -613,7 +616,9 @@ describe("the ask-events port", () => {
 		);
 		expect(await outboxRows(stub)).toBe(150);
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		for (let runs = 0; runs < 5 && (await outboxRows(stub)) > 0; runs += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			expect(await runDurableObjectAlarm(stub)).toBe(true);
 		}
 
@@ -660,15 +665,19 @@ describe("the ask-events port", () => {
 
 		// Five reviews of about 240 KiB each, within an ask's 256 KiB: four fit a mebibyte, not five.
 		for (let index = 0; index < 5; index += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const big = await run(store.open(review(`Big ${index}`, "x".repeat(240 * 1024))));
 			opened.push(big.id);
 		}
 
 		for (const text of ["Ship it?", "Merge it?"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			opened.push((await run(store.open(question(text)))).id);
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		for (let runs = 0; runs < 5 && (await outboxRows(stub)) > 0; runs += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			expect(await runDurableObjectAlarm(stub)).toBe(true);
 		}
 

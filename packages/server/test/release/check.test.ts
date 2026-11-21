@@ -205,7 +205,9 @@ const folderOf = (dir: string, name: string) => join(store(), dir, "node_modules
 const place = async (dir: string, name: string, files: Readonly<Record<string, string>>) => {
 	for (const [path, text] of Object.entries(files)) {
 		const file = join(folderOf(dir, name), path);
+		// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 		await mkdir(dirname(file), { recursive: true });
+		// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 		await writeFile(file, text);
 	}
 };
@@ -286,7 +288,9 @@ const installCopy = async (name: string, dir: string, effect: string, release = 
 const installRelease = async (release = RELEASE) => {
 	for (const name of [CONTRACT, SERVER, CLIENT]) {
 		const dir = dirOf(name, VERSION, "4.1.4");
+		// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 		await installCopy(name, dir, "4.1.4", release);
+		// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 		await relink(join(root, "node_modules", name), folderOf(dir, name));
 	}
 };
@@ -314,9 +318,13 @@ const installUi = async (release: Release = UI_RELEASE) => {
 		[INBOX, INBOX_DIR],
 		[APP, APP_DIR],
 	] as const) {
+		// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 		await place(dir, name, CONTENTS[name] ?? {});
+		// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 		await link(dir, "effect", "4.1.4");
+		// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 		await relink(folderOf(dir, CLIENT), folderOf(CLIENT_DIR, CLIENT));
+		// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 		await relink(join(root, "node_modules", name), folderOf(dir, name));
 	}
 
@@ -981,6 +989,7 @@ describe("release lines checked together", () => {
 		});
 
 		for (const ui of [INBOX_DIR, APP_DIR]) {
+			// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 			await relink(folderOf(ui, CLIENT), folderOf(dir, CLIENT));
 		}
 
@@ -1070,7 +1079,9 @@ describe("release lines checked together", () => {
 		const forked = join(root, "fork", "contract");
 
 		for (const [path, text] of Object.entries(CONTENTS[CONTRACT] ?? {})) {
+			// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 			await mkdir(dirname(join(forked, path)), { recursive: true });
+			// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 			await writeFile(join(forked, path), text);
 		}
 

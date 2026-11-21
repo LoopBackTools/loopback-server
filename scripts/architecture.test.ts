@@ -91,6 +91,7 @@ const strays = async (folder: string, allowed: ReadonlyArray<string>) => {
 	const found: Array<string> = [];
 
 	for (const file of await filesIn(folder)) {
+		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
 		for (const specifier of await importsOf(file)) {
 			if (!specifier.startsWith(".")) {
 				continue;
@@ -181,6 +182,7 @@ const offenders = async (part: string, allowed: ReadonlyArray<string>) => {
 	const found: Array<string> = [];
 
 	for (const file of await filesIn(part)) {
+		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
 		for (const specifier of await importsOf(file)) {
 			if (specifier.startsWith(".")) {
 				const target = relative(root, resolve(root, dirname(file), specifier));
@@ -206,6 +208,7 @@ const cyclesIn = async (folder: string): Promise<Array<Array<string>>> => {
 	for (const file of files) {
 		edges.set(
 			file,
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
 			(await importsOf(file))
 				.filter((specifier) => specifier.startsWith("."))
 				.map((specifier) => relative(root, resolve(root, dirname(file), specifier)))
@@ -251,6 +254,7 @@ const beyondNode = async (part: string, verified: ReadonlyArray<string>) => {
 	const found: Array<string> = [];
 
 	for (const file of await filesIn(part)) {
+		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
 		for (const { specifier, dynamic } of await loadsOf(file)) {
 			if (specifier === undefined) {
 				found.push(`${file} imports a module named at run time`);
@@ -272,6 +276,7 @@ const reaches = async (folder: string, forbidden: ReadonlyArray<string>) => {
 	const found: Array<string> = [];
 
 	for (const file of await filesIn(folder)) {
+		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
 		for (const specifier of await importsOf(file)) {
 			if (!specifier.startsWith(".")) {
 				continue;

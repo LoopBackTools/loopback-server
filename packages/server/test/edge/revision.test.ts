@@ -76,6 +76,7 @@ describe("the edge's check of its core's revision", () => {
 		] as const) {
 			const { core, calls } = coreAnswering(REVISION - 1);
 			const ready = revisionCheck({ retries, delayMs: 0 });
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await expect(ready("w", core, VOUCHED)).rejects.toBeInstanceOf(RetryLater);
 			expect(calls.revision, `retries: ${retries}`).toBe(asked);
 		}
@@ -169,6 +170,7 @@ describe("the edge's check of its core's revision", () => {
 
 		// Workspaces read from upload addresses or tickets anyone can type, past the limit.
 		for (const label of ["x1", "x2", "x3", "x1"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await ready(label, core, null);
 		}
 

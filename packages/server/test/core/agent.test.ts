@@ -75,6 +75,7 @@ const runTests: PermissionInput = {
 /** The space's one open ask, once a call still in flight has opened it. */
 const openedIn = async (caller: Caller): Promise<string> => {
 	for (let tries = 0; tries < 50; tries++) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		const id = snapshot.body.open[0]?.id;
 
@@ -82,6 +83,7 @@ const openedIn = async (caller: Caller): Promise<string> => {
 			return id;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await pause(100);
 	}
 
@@ -91,12 +93,14 @@ const openedIn = async (caller: Caller): Promise<string> => {
 /** Waits until the agent has made its move on an ask, so the person's reply comes after it. */
 const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 	for (let tries = 0; tries < 50; tries++) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		const read = await core().Asks_read(caller, { id: askId, owner: caller.actor.id });
 
 		if (read.status === 200 && read.body.thread.length === entries) {
 			return;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await pause(100);
 	}
 
@@ -136,6 +140,7 @@ const until = async (ready: () => boolean, what: string, tries = 100) => {
 			return;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await pause(50);
 	}
 
@@ -524,7 +529,9 @@ describe("the agent's operations, through the binding", () => {
 			`${opened.askId}:7`,
 			`${opened.askId}:-1`,
 		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await core().followTask(caller, taskId)).toBeNull();
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await core().cancelTask(caller, taskId)).toBeNull();
 		}
 	});
@@ -551,10 +558,12 @@ describe("the agent's operations, through the binding", () => {
 		let stillWaiting = true;
 
 		for (let tries = 0; stillWaiting && tries < 50; tries++) {
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			const ask = await core().Asks_read(caller, { id: gone.askId, owner: caller.actor.id });
 			stillWaiting = ask.status === 200 && ask.body.waiting;
 
 			if (stillWaiting) {
+				// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 				await pause(50);
 			}
 		}
@@ -760,6 +769,7 @@ describe("a blocking call's caller, through the binding", () => {
 			const rejoining = recording();
 			rejoining.leave();
 			expect(
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				await core().askQuestion(caller, colour, undefined, rejoining.wait, mode),
 				String(mode),
 			).toMatchObject({ outcome: "waiting", askId: left.askId });

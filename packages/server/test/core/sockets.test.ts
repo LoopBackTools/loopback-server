@@ -439,6 +439,7 @@ const tooLargeToSend = async (caller: Caller) => {
 
 	for (const letter of ["b", "c", "d", "e"]) {
 		expect(
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await core().updateAsk(caller, { askId: opened.askId, content: page(letter) }),
 		).toMatchObject({ outcome: "done" });
 	}
@@ -844,6 +845,7 @@ describe("a workspace socket being opened", () => {
 					throw new Error(`${counts[which]} of ${count} reads of ${person}'s asks ${which}.`);
 				}
 
+				// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 				await new Promise((resolve) => {
 					setTimeout(resolve, 5);
 				});
@@ -863,6 +865,7 @@ describe("a workspace socket being opened", () => {
 		const answered = await ask(ada);
 
 		for (const id of [unshared, answered]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await share(ada, id, everyone);
 		}
 
@@ -902,6 +905,7 @@ describe("a workspace socket being opened", () => {
 		const current = await ask(ada);
 
 		for (const id of [stale, current]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await share(ada, id, everyone);
 		}
 

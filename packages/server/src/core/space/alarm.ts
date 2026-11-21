@@ -117,7 +117,7 @@ export class Alarm<R> {
 				continue;
 			}
 
-			// One job at a time: they share the store, in the order they are named.
+			// oxlint-disable-next-line no-await-in-loop -- one job at a time: they share the store, and run in the order they are named
 			const exit = await this.#run(job.next.pipe(Effect.exit));
 
 			if (Exit.isSuccess(exit) && Exit.isSuccess(exit.value)) {
@@ -139,7 +139,7 @@ export class Alarm<R> {
 				continue;
 			}
 
-			// One job at a time: they share the store, in the order they are named.
+			// oxlint-disable-next-line no-await-in-loop -- one job at a time: they share the store, and run in the order they are named
 			const exit = await this.#run(
 				job.run.pipe(
 					Effect.exit,

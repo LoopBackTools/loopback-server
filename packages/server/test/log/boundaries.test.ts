@@ -109,6 +109,7 @@ const until = async (ready: () => boolean, what: string) => {
 			return;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await pause(50);
 	}
 
@@ -521,6 +522,7 @@ describe("a failure at a boundary", () => {
 			["request-1", fromTheCore],
 			["request-2", atTheEdge],
 		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const answered = await servingSessions(
 				cancelling(),
 				{

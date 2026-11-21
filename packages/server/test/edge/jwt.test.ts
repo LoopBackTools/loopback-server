@@ -209,6 +209,7 @@ describe("a JWT gate", () => {
 			await token({}, { audience: "https://elsewhere.test/mcp" }),
 			await token({}, { key: stranger.privateKey }),
 		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = refusal(await admit(bearer));
 			expect(refused).toHaveProperty("_tag", "Unauthorized");
 			expect(refused).toMatchObject({
@@ -239,12 +240,14 @@ describe("a JWT gate", () => {
 			.sign(new TextEncoder().encode("a-shared-secret-anyone-could-guess"));
 
 		for (const bearer of [unsigned, hmac]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(refusal(await admit(bearer))).toHaveProperty("_tag", "Unauthorized");
 		}
 	});
 
 	it("opens the space for a person whose token carries no usable name, naming them by id", async () => {
 		for (const name of ["", "   ", 42]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const exit = await admit(await token({ name }));
 			expect(Exit.isSuccess(exit) && exit.value.access.actor).toEqual({ id: "person-1" });
 		}
@@ -268,6 +271,7 @@ describe("a JWT gate", () => {
 			await token({ workspace: "" }),
 			await token({}, { subject: null }),
 		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = refusal(await admit(bearer));
 			expect(refused).toHaveProperty("_tag", "Unauthorized");
 			expect(refused).toMatchObject({

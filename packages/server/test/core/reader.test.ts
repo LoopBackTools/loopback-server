@@ -203,6 +203,7 @@ describe("reading an ask", () => {
 		};
 
 		for (const [name, read] of Object.entries(reads)) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(deathsOf(await exitOf(read)), name).toEqual([
 				expect.stringContaining('A call read as "ada" asked for the marks of "bo".'),
 			]);
@@ -218,6 +219,7 @@ describe("reading an ask", () => {
 		const kept = await opens(ada, { kind: "question", input: question("Kept?") });
 
 		for (const id of [archived, kept]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await run(ada.reply(id, dismissed, { id: ADA.id }));
 		}
 
@@ -236,6 +238,7 @@ describe("reading an ask", () => {
 		};
 
 		for (const [name, call] of Object.entries(calls)) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(deathsOf(await exitOf(call)), name).toEqual([
 				expect.stringContaining('A call read as "ada" asked for the marks of "bo".'),
 			]);
@@ -290,22 +293,26 @@ describe("replying to an ask", () => {
 		];
 
 		for (const [askId] of replies) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await store.share(askId, workspace(false));
 		}
 
 		const bo = store.as(BO);
 
 		for (const [askId, given] of replies) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(failureOf(await exitOf(bo.reply(askId, given, { id: BO.id }))), given.outcome).toBe(
 				"AskDenied decide",
 			);
 		}
 
 		for (const [askId] of replies) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await store.share(askId, workspace(true));
 		}
 
 		for (const [askId, given] of replies) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(failureOf(await exitOf(bo.reply(askId, given, { id: BO.id }))), given.outcome).toBe(
 				"succeeded",
 			);
@@ -534,6 +541,7 @@ describe("a person's store", () => {
 				const call = calls[name];
 				deaths.set(
 					name,
+					// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 					call === undefined ? ["not called"] : deathsOf(await exitOf(call(store.as(reader)))),
 				);
 			}

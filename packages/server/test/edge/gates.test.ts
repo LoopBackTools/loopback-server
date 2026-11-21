@@ -63,6 +63,7 @@ describe("a deployment's tokens", () => {
 
 	it("names every token's person an owner", async () => {
 		for (const token of Object.values(TOKENS).flatMap(({ inbox, agents }) => [inbox, agents])) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const admitted = await admit(SETTING, token);
 			expect(Exit.isSuccess(admitted) && admitted.value.access.role === "owner").toBe(true);
 		}
@@ -93,6 +94,7 @@ describe("a deployment's tokens", () => {
 
 	it("refuses a token not in the map, and a request with none", async () => {
 		for (const token of ["b".repeat(64), `${TOKENS.ada.inbox}x`, `${TOKENS.ada.agents}x`, null]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const error = failure(await admit(SETTING, token));
 			expect(error).toHaveProperty("_tag", "Unauthorized");
 		}
@@ -183,6 +185,7 @@ describe("a deployment's tokens", () => {
 			expect(readTokens(setting)).toEqual({ problem: expect.stringContaining(names) });
 
 			for (const token of [good, other, null]) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				const error = failure(await admit(setting, token));
 				assert.instanceOf(error, NotConfigured);
 				const { message } = error;

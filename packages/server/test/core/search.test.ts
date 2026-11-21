@@ -462,6 +462,7 @@ describe("searching", () => {
 
 		// What only their replies hold isn't found while they're open.
 		for (const words of ["pipeline", "rehearsal", "sandbox"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await idsFound(caller, words), words).toEqual([]);
 		}
 
@@ -558,6 +559,7 @@ describe("searching", () => {
 
 		for (const query of [undefined, "", "   "]) {
 			const input = query === undefined ? {} : { query };
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await search(caller, input)).asks.map((each) => each.id)).toEqual([
 				first,
 				third,
@@ -565,6 +567,7 @@ describe("searching", () => {
 			]);
 			// The inbox's search lists so with a project: without one, it pages through its lists.
 			expect(
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				(await list(caller, { ...input, project: "loopback" })).items.map((each) => each.id),
 			).toEqual([first, third, second]);
 		}
@@ -608,6 +611,7 @@ describe("searching", () => {
 		const caller = fresh();
 
 		for (const index of [1, 2, 3]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await ask(caller, asking(`Deploy, deploy, deploy: deploy ${index}?`));
 		}
 
@@ -624,10 +628,12 @@ describe("searching", () => {
 		const opened: Array<string> = [];
 
 		for (let index = 0; index < 200; index++) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			opened.push(await ask(caller, asking(`Ask ${index}?`)));
 		}
 
 		for (const id of opened.slice(10)) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await replyTo(caller, id, { outcome: "dismissed" });
 		}
 
@@ -655,6 +661,7 @@ describe("searching", () => {
 		const caller = fresh();
 
 		for (let index = 0; index < 12; index++) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await ask(caller, asking(`Question ${index}?`));
 		}
 
@@ -668,8 +675,11 @@ describe("searching", () => {
 		const ids: Array<string> = [];
 
 		for (let index = 0; index < 5; index++) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const id = await ask(caller, asking(`Closed ${index}?`));
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await pause(5);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await replyTo(caller, id, { outcome: "dismissed" });
 			ids.unshift(id);
 		}
@@ -898,6 +908,7 @@ describe("read_ask", () => {
 		await replyTo(caller, dismissed, { outcome: "dismissed" });
 
 		for (const id of [approved, dismissed]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const read = await core().readAsk(caller, { askId: id });
 
 			if (read.outcome !== "read") {

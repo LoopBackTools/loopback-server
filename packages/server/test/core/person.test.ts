@@ -93,7 +93,9 @@ describe("a person's store", () => {
 		const own: Array<string> = [];
 
 		for (const text of ["One?", "Two?", "Three?"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			own.push((await ask(ada, text)).askId);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await pause(5);
 		}
 
@@ -119,13 +121,18 @@ describe("a person's store", () => {
 		const theirs: Array<string> = [];
 
 		for (const text of ["One?", "Two?", "Three?"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			own.push((await ask(ada, text)).askId);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await pause(5);
 
 			if (theirs.length < 2) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				const { askId } = await ask(bo, `Bo's ${text}`);
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				await share(bo, askId);
 				theirs.push(askId);
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				await pause(5);
 			}
 		}
@@ -178,6 +185,7 @@ describe("a person's store", () => {
 
 		// All sixty closed at one moment: in each store, and in the workspace's pointers to Bo's.
 		for (const person of ["ada", "bo"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await runInDurableObject(personStub(space, person), (_object, state) => {
 				state.storage.sql.exec(
 					"UPDATE asks SET closed_at = ?, sort_at = ?",

@@ -285,6 +285,7 @@ const listOf = async (caller: Caller, list: "open" | "recent"): Promise<Array<As
 	for (let pages = 0; pages < 20; pages += 1) {
 		const listing = list === "open" ? { open: true } : {};
 
+		// oxlint-disable-next-line no-await-in-loop -- each page is read from where the page before it ended
 		const page = await core().Asks_list(
 			caller,
 			before === undefined ? listing : { ...listing, before },
@@ -358,6 +359,7 @@ const until = async (condition: () => boolean) => {
 			return;
 		}
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await new Promise((resolve) => {
 			setTimeout(resolve, 10);
 		});
@@ -439,6 +441,7 @@ const throughOutage = async (outage: number, tryAt: (run: number) => Promise<Exi
 	holdTheRelay(space);
 
 	for (const id of ids) {
+		// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 		await share(ada, id, everyone());
 	}
 
@@ -492,6 +495,7 @@ const throughOutage = async (outage: number, tryAt: (run: number) => Promise<Exi
 		const waits: Array<number | null> = [];
 
 		for (; run < outage; run += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- each run starts once the one before it has finished, as a store's alarm and the jobs it runs do
 			const next = await relayOnce();
 			waits.push(next === null ? null : next - now);
 		}
@@ -500,6 +504,7 @@ const throughOutage = async (outage: number, tryAt: (run: number) => Promise<Exi
 		// Answering again, it takes them, and the job runs until it has nothing left.
 		let runs = 0;
 
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		while ((await relayOnce()) !== null && runs < 5) {
 			runs += 1;
 		}
@@ -576,12 +581,19 @@ describe("an ask's audience", () => {
 
 		for (const owner of ["nobody", ""]) {
 			const statuses = [
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				(await core().Asks_read(member, { id, owner })).status,
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				(await core().Asks_reply(member, { id, owner, reply: followUp("Who?") })).status,
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				(await core().Asks_snooze(member, { id, owner, until: inAnHour() })).status,
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				(await core().Asks_wake(member, { id, owner })).status,
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				(await core().Asks_archive(member, { id, owner })).status,
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				(await core().Asks_unarchive(member, { id, owner })).status,
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				(await core().Files_read(member, { uploadId: "nofile00", owner })).status,
 			];
 
@@ -617,13 +629,16 @@ describe("an ask's audience", () => {
 		for (const id of [prompt.askId, plan.askId]) {
 			// Shared so others may decide: refused, and nothing changes.
 			for (const audience of [everyone(true), withGroups([g1], true)]) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				expect(await core().Asks_setAudience(ada, { id, owner: "ada", ...audience })).toMatchObject(
 					{ status: 422, body: { code: "audience.hook_undecidable" } },
 				);
 			}
 
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
 			// Shared for them to see and ask back: taken.
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await share(ada, id, withGroups([g1]));
 		}
 
@@ -831,8 +846,11 @@ describe("an ask's audience", () => {
 		const placed: Array<{ readonly caller: Caller; readonly id: string }> = [];
 
 		for (const [index, caller] of [cy, ada, cy, ada].entries()) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const id = await asked(caller, `Which, ${index}?`);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await renameAsk(space, caller.actor.id, id, id, { at: start + index * 1000 });
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await share(caller, id, everyone());
 			placed.push({ caller, id });
 		}
@@ -989,7 +1007,9 @@ describe("an ask's audience", () => {
 		await share(ada, id, withGroups([g1]));
 
 		for (const uploadId of [image, video]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await core().Files_read(bo, { uploadId, owner: "ada" })).status, uploadId).toBe(200);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await core().Files_read(cy, { uploadId, owner: "ada" })).status, uploadId).toBe(404);
 		}
 	});
@@ -1111,6 +1131,7 @@ describe("an ask's audience", () => {
 		const review = await reviewed(ada, "Long", page("a"));
 
 		for (const letter of ["b", "c", "d", "e"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await core().updateAsk(ada, { askId: review, content: page(letter) })).toMatchObject({
 				outcome: "done",
 			});
@@ -1193,6 +1214,7 @@ describe("an ask's audience", () => {
 		holdTheRelay(space);
 
 		for (const id of [broken, changed, fine]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await share(ada, id, everyone());
 		}
 
@@ -1224,6 +1246,7 @@ describe("an ask's audience", () => {
 		holdTheRelay(space);
 
 		for (const id of ids) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await share(ada, id, everyone());
 		}
 
@@ -1252,6 +1275,7 @@ describe("an ask's audience", () => {
 
 			// The job run five times on one store, as its alarm would, one back-off after another.
 			for (let run = 0; run < 5; run += 1) {
+				// oxlint-disable-next-line no-await-in-loop -- each run starts once the one before it has finished, as a store's alarm and the jobs it runs do
 				await Effect.runPromise(relayJob.run.pipe(Effect.provide(services)));
 			}
 

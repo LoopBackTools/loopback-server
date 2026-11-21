@@ -118,7 +118,9 @@ const drain = async (stub: Stub) => {
 					.one().n,
 		);
 
+	// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 	for (let run = 0; run < 10 && (await waiting()) > 0; run += 1) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 		await runDurableObjectAlarm(stub);
 	}
 };
@@ -173,6 +175,7 @@ const follow = async (caller: Caller, feed: "own" | "workspace") => {
 	/** The frames heard, once `matches` finds one among them, or within two seconds. */
 	const heard = async (matches: (frame: ServerEvent) => boolean) => {
 		for (let tries = 0; tries < 40 && !frames.some(matches); tries += 1) {
+			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
 			await new Promise((resolve) => {
 				setTimeout(resolve, 50);
 			});
@@ -677,10 +680,12 @@ describe("erasing a workspace", () => {
 		const ada = personStub(space, "ada");
 
 		for (const table of ["groups", "group_members", "shared", "shared_marks", "people"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await rowsOf(workspace, table), table).not.toEqual([]);
 		}
 
 		for (const table of ["relay", "ask_uploads", "asks"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await rowsOf(ada, table), table).not.toEqual([]);
 		}
 
@@ -691,6 +696,7 @@ describe("erasing a workspace", () => {
 		// Every table of every store empty, but each outbox's own first row, and the search backfill
 		// the workspace's store owes and never runs, as nothing searches it; no alarm in any.
 		for (const stub of [workspace, ada, personStub(space, "bo")]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const tables = await tablesOf(stub);
 			expect(Object.keys(tables)).toEqual(
 				expect.arrayContaining(["shared", "shared_marks", "relay", "outbox", "ask_uploads"]),
@@ -702,6 +708,7 @@ describe("erasing a workspace", () => {
 			expect(tables).toEqual(
 				Object.fromEntries(Object.keys(tables).map((name) => [name, kept(name)])),
 			);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await runInDurableObject(stub, (_object, state) => state.storage.getAlarm())).toBe(
 				null,
 			);
@@ -712,6 +719,7 @@ describe("erasing a workspace", () => {
 			refOf(space, "bo"),
 			exports.Space.idFromName(space).toString(),
 		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await env.FILES.list({ prefix: filesOf(ref) })).objects, ref).toEqual([]);
 		}
 

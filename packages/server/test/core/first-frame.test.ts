@@ -130,6 +130,7 @@ const pagesFrom = async (caller: Caller, open: boolean, before: string) => {
 
 	while (cursor !== undefined) {
 		const page: { readonly items: ReadonlyArray<Ask>; readonly nextBefore?: string } = ok(
+			// oxlint-disable-next-line no-await-in-loop -- each page is read from where the page before it ended
 			await core().Asks_list(caller, { open, before: cursor, limit: 50 }),
 		).body;
 

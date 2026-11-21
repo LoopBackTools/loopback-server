@@ -108,7 +108,9 @@ describe("the manifests an unreleased line is packed with", () => {
 
 		try {
 			for (const [name, bytes] of Object.entries(own)) {
+				// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 				await mkdir(join(root, "packages", name.split("/")[1]!), { recursive: true });
+				// oxlint-disable-next-line no-await-in-loop -- the fixture's files and links are made one after another, each where the one before it left the folders: made together, they would race on the folders they share
 				await writeFile(join(root, "packages", name.split("/")[1]!, "package.json"), bytes);
 			}
 

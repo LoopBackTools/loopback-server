@@ -364,23 +364,29 @@ describe("an update", () => {
 		] as const;
 
 		for (const [how, close] of closings) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const first = await sent();
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await close(first.caller, first.askId);
 
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const again = await done(
 				core().sendUpdate(first.caller, deployed, undefined, waiting(), undefined),
 			);
 
 			expect(again.askId, how).not.toBe(first.askId);
 			expect(again.message, how).toBe(`Sent: update "Deployed to staging" (${again.askId}).`);
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await read(first.caller, again.askId), how).toMatchObject({
 				status: "awaiting_human",
 				version: 1,
 				thread: [],
 			});
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await asksIn(first.caller), how).toEqual([first.askId, again.askId].toSorted());
 			// The new one is unread, so a retry of that call rejoins it.
 			expect(
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				await done(core().sendUpdate(first.caller, deployed, undefined, waiting(), undefined)),
 				how,
 			).toMatchObject({ askId: again.askId });
@@ -794,6 +800,7 @@ describe("an update named to the caller's wait", () => {
 		for (const mode of [undefined, "continue"] as const) {
 			const retry = naming();
 
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const rejoined = await done(
 				core().sendUpdate(caller, deployed, "claude-code 2.1.0", retry.wait, mode),
 			);
