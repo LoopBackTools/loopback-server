@@ -76,7 +76,9 @@ export default defineConfig({
 			// old config set a rule's options, they are its. The first sixteen are the correctness rules
 			// the preset's TypeScript-file override turns off because the compiler refuses the same code
 			// (no-unreachable is not one: tsconfig's allowUnreachableCode leaves it a hint) and its test
-			// override's unbound-method; they stay on as the old config had them.
+			// override's unbound-method, and require-awaited-expect-poll, which the preset runs in test files only
+			// and the old config ran on every file, the test helpers included; they stay on as the old
+			// config had them.
 			files: ["**/*.ts"],
 			rules: {
 				"constructor-super": "error",
@@ -95,6 +97,7 @@ export default defineConfig({
 				"no-unsafe-negation": "error",
 				"no-with": "error",
 				"typescript/unbound-method": "error",
+				"vitest/require-awaited-expect-poll": "error",
 
 				"block-scoped-var": "error",
 				"no-await-in-loop": "error",
