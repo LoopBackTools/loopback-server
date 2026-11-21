@@ -422,13 +422,13 @@ describe("removing a person from a workspace", () => {
 
 		const refused = await core()
 			.askQuestion(ada, { questions: [{ question: "Mid-removal?" }], project: "removal" })
-			.catch((failure: unknown) => failure);
+			.catch((error: unknown) => error);
 
 		expect(refused).toMatchObject({ outcome: "refused", status: 401, code: "auth.unauthorized" });
 
 		const ownInbox = await core()
 			.Snapshots_read(ada, {})
-			.catch((failure: unknown) => failure);
+			.catch((error: unknown) => error);
 
 		expect(ownInbox).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
 		expect(await rowsOf(personStub(space, "ada"), "identity")).toEqual([]);
@@ -641,7 +641,7 @@ describe("removing a person from a workspace", () => {
 
 			const ownFromCore = await core()
 				.EventTickets_issue(ada, { feed: "own" })
-				.catch((failure: unknown) => failure);
+				.catch((error: unknown) => error);
 
 			expect(ownFromCore).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
 

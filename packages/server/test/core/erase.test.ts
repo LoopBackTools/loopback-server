@@ -204,7 +204,7 @@ describe("an upload in flight across its person's erasure", () => {
 			})
 			.then(
 				(answer) => answer.status,
-				(failure: unknown) => failure,
+				(error: unknown) => error,
 			);
 
 		expect(erased).toBe(true);
@@ -447,13 +447,13 @@ describe("erasing a space partway", () => {
 
 		const read = await core()
 			.Asks_read(bo, { id, owner: "ada" })
-			.catch((failure: unknown) => failure);
+			.catch((error: unknown) => error);
 
 		expect(read).toMatchObject({ status: 404, body: { code: "not_found" } });
 
 		const snoozed = await core()
 			.Asks_snooze(bo, { id, owner: "ada", until: new Date(Date.now() + 3_600_000).toISOString() })
-			.catch((failure: unknown) => failure);
+			.catch((error: unknown) => error);
 
 		expect(snoozed).toMatchObject({ status: 404 });
 		const listed = ok(await core().Asks_list(bo, { open: true }));
@@ -759,7 +759,7 @@ describe("an agent waiting across its person's removal", () => {
 			// The erasure closes the wait's socket; it reconnects only once the removal got this far.
 			await remove(space);
 			reconnecting.release();
-			const outcome = await waited.catch((failure: unknown) => failure);
+			const outcome = await waited.catch((error: unknown) => error);
 			expect(await identityOf(space, "ada")).toEqual([]);
 			expect(await registryOf(space)).toEqual(left);
 			expect(outcome).toEqual({
@@ -826,7 +826,7 @@ describe("an agent's call taking its reply across its person's removal", () => {
 		// Her removal runs to its end before that call reaches her store.
 		await core().removePerson(space, "ada");
 		holding.release();
-		const outcome = await waited.catch((failure: unknown) => failure);
+		const outcome = await waited.catch((error: unknown) => error);
 		expect(await identityOf(space, "ada")).toEqual([]);
 		expect(await registryOf(space)).toEqual({
 			people: [],
@@ -874,7 +874,7 @@ describe("a sharee's call reaching an owner's erased store", () => {
 
 		const read = await core()
 			.Asks_read(bo, { id, owner: "ada" })
-			.catch((failure: unknown) => failure);
+			.catch((error: unknown) => error);
 
 		expect(await identityOf(space, "ada")).toEqual([]);
 		expect(read).toMatchObject({ status: 404 });

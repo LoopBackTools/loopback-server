@@ -141,12 +141,12 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 		try {
 			runtime = runtimeOf((this.constructor as typeof Core).stores, this.env);
-		} catch (failure) {
+		} catch (error) {
 			write.error(
 				EVENTS.coreNotConfigured,
 				"The core isn't configured, so no call can run",
 				ids,
-				failure,
+				error,
 			);
 			throw new CallDied();
 		}

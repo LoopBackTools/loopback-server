@@ -188,7 +188,7 @@ const socketFailed = () =>
 const sendQuietly = (socket: WebSocket, frame: string) => {
 	try {
 		socket.send(frame);
-	} catch (refused) {
+	} catch (error) {
 		if (socket.readyState !== WebSocket.READY_STATE_OPEN) {
 			return;
 		}
@@ -197,7 +197,7 @@ const sendQuietly = (socket: WebSocket, frame: string) => {
 			EVENTS.frameRefused,
 			"An inbox socket refused a frame, so it's closed",
 			{ "loopback.frame.chars": frame.length },
-			refused,
+			error,
 		);
 
 		try {
@@ -579,10 +579,10 @@ export abstract class Store<R = never> extends DurableObject {
 
 		try {
 			await this.admit(envelope.store, envelope.learns !== false);
-		} catch (refused) {
+		} catch (error) {
 			// A store that can't join the registry, while its workspace is erased or its person
 			// removed, refuses as itself, so the caller can tell that refusal from a fault.
-			return encodeExit(refused instanceof SpaceErasing ? Exit.fail(refused) : Exit.die(refused));
+			return encodeExit(error instanceof SpaceErasing ? Exit.fail(error) : Exit.die(error));
 		}
 
 		const operation = operations[method] as (
@@ -614,19 +614,19 @@ export abstract class Store<R = never> extends DurableObject {
 	override async fetch(request: Request): Promise<Response> {
 		try {
 			return await this.#open(request);
-		} catch (failure) {
-			if (platformRetryable(failure)) {
+		} catch (error) {
+			if (platformRetryable(error)) {
 				write.warn(
 					EVENTS.socketReset,
 					"A store was reset as it opened a socket, so it's asked again",
 					{},
-					failure,
+					error,
 				);
 
 				return retrySoon("This store was reset. Try again.");
 			}
 
-			write.error(EVENTS.socketFailed, "A store couldn't open a socket", {}, failure);
+			write.error(EVENTS.socketFailed, "A store couldn't open a socket", {}, error);
 
 			return socketFailed();
 		}
@@ -661,9 +661,9 @@ export abstract class Store<R = never> extends DurableObject {
 		if (waiting !== null && store !== null) {
 			try {
 				await this.admit(JSON.parse(store) as CallEnvelope["store"], false);
-			} catch (refused) {
-				if (!(refused instanceof SpaceErasing)) {
-					throw refused;
+			} catch (error) {
+				if (!(error instanceof SpaceErasing)) {
+					throw error;
 				}
 
 				return new Response("This store is being erased.", { status: ERASING_STATUS });
@@ -857,8 +857,8 @@ export abstract class Store<R = never> extends DurableObject {
 		try {
 			await this.ready();
 			await this.#alarm.fire();
-		} catch (failure) {
-			write.error(EVENTS.alarmFailed, "A store's alarm failed, and is tried again", {}, failure);
+		} catch (error) {
+			write.error(EVENTS.alarmFailed, "A store's alarm failed, and is tried again", {}, error);
 
 			try {
 				await this.#alarm.retry();

@@ -79,7 +79,6 @@ export default defineConfig({
 		"typescript/no-unsafe-member-access": "off", // migrating
 		"typescript/no-unsafe-return": "off", // migrating
 		"typescript/no-unsafe-type-assertion": "off", // migrating
-		"unicorn/catch-error-name": "off", // migrating
 		"unicorn/consistent-function-scoping": "off", // migrating
 	},
 });

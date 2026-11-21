@@ -129,12 +129,12 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
 			return async (...args: Array<unknown>) => {
 				try {
 					return await Reflect.apply(value, target, args);
-				} catch (failure) {
-					if (isRemote(failure)) {
-						failedCalls.set(failure, ids(name));
+				} catch (error) {
+					if (isRemote(error)) {
+						failedCalls.set(error, ids(name));
 					}
 
-					throw failure;
+					throw error;
 				}
 			};
 		},

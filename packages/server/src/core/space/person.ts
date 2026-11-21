@@ -175,10 +175,10 @@ export class Person extends Store<Workspace> {
 				);
 
 				return undefined;
-			} catch (failed) {
+			} catch (error) {
 				this.#known.name = undefined;
 
-				return { failed };
+				return { failed: error };
 			}
 		});
 

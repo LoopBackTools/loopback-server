@@ -59,7 +59,7 @@ describe("the client", () => {
 
 		const error = await client
 			.reply({ id: "ask-1", owner: "ada" }, { outcome: "dismissed" })
-			.catch((reason: unknown) => reason);
+			.catch((error_: unknown) => error_);
 
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 409, code: "ask.closed", message: "Already answered." });
@@ -264,7 +264,7 @@ describe("a person's own marks on an ask", () => {
 
 		const error = await client
 			.archive({ id: "ask-1", owner: "ada" })
-			.catch((reason: unknown) => reason);
+			.catch((error_: unknown) => error_);
 
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 409, code: "ask.open" });
@@ -375,7 +375,7 @@ describe("a workspace's groups", () => {
 		});
 
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		const error = await client.setMembers("g", ["bo"]).catch((reason: unknown) => reason);
+		const error = await client.setMembers("g", ["bo"]).catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 422, code: "groups.too_many" });
 	});
@@ -422,7 +422,7 @@ describe("a body that isn't the contract", () => {
 	it("is refused as invalid_body, not handed on as if it were", async () => {
 		const { fetch } = recording({ [`GET /api/v1/whoami`]: () => Response.json({ nope: true }) });
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		const error = await client.whoami().catch((reason: unknown) => reason);
+		const error = await client.whoami().catch((error_: unknown) => error_);
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 200, code: "invalid_body" });
 	});
@@ -494,7 +494,7 @@ describe("an update to Loopback under the client", () => {
 
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", fetch });
 		const stop = client.update.subscribe(() => undefined);
-		const error = await client.whoami().catch((reason: unknown) => reason);
+		const error = await client.whoami().catch((error_: unknown) => error_);
 		expect(error).toMatchObject({ status: 409, code: RELOAD_CODE });
 		await until(() => client.update.getSnapshot() === "required");
 		stop();
