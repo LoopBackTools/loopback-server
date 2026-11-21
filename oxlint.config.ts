@@ -58,7 +58,6 @@ export default defineConfig({
 		"anti-slop-effect/no-service-constructor-imports": "error",
 		"anti-slop-effect/prefer-effect-match": "error",
 
-		"@nkzw/no-instanceof": "off", // migrating
 		"quality/no-chained-type-assertions": "off", // migrating
 		"quality/no-conditional-empty-object-spread": "off", // migrating
 		"quality/no-known-value-widening": "off", // migrating

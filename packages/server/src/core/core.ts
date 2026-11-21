@@ -134,6 +134,7 @@ export class CallDied extends Error {
 
 /** Whether a call died of a store that never answered it (`SpaceUnreachable`), rather than a defect. */
 const unreachable = (cause: Cause.Cause<unknown>) =>
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	Cause.squash(cause) instanceof SpaceUnreachable;
 
 /**

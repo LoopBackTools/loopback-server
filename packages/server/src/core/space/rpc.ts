@@ -344,6 +344,7 @@ export const callSpace = <A>(send: () => Promise<A>, safeTwice: boolean): Effect
 const OUTDATED_RETRY = {
 	schedule: Schedule.exponential("50 millis").pipe(Schedule.jittered),
 	times: 6,
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	while: (failure: unknown) => failure instanceof Outdated,
 };
 
@@ -379,6 +380,7 @@ export const storeClient =
 						attempt(args).pipe(
 							Effect.retry(OUTDATED_RETRY),
 							Effect.catchIf(
+								// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 								(failure) => failure instanceof Outdated,
 								(outdated) =>
 									Effect.die(

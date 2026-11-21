@@ -282,6 +282,7 @@ describe("an inbox, through the client", () => {
 			baseUrl: ORIGIN,
 			token: ada,
 			fetch: (input, init) =>
+				// oxlint-disable-next-line @nkzw/no-instanceof -- fetch's input is a string, a URL or a Request, told apart by their classes
 				fetchEdge(input instanceof Request ? input.url : String(input), init, edge),
 			WebSocket: socketsThrough(edge) as unknown as typeof globalThis.WebSocket,
 		});

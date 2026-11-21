@@ -280,6 +280,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	});
 	// A refused ask is the deployment's answer, at a status no operation declares, and not a failure.
 	app.onError((error, c) =>
+		// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 		error instanceof Refused
 			? refusedWith(error.refusal)
 			: answerUnhandled(error, c.get("requestId")),

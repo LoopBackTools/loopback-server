@@ -582,6 +582,7 @@ export abstract class Store<R = never> extends DurableObject {
 		} catch (error) {
 			// A store that can't join the registry, while its workspace is erased or its person
 			// removed, refuses as itself, so the caller can tell that refusal from a fault.
+			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 			return encodeExit(error instanceof SpaceErasing ? Exit.fail(error) : Exit.die(error));
 		}
 
@@ -662,6 +663,7 @@ export abstract class Store<R = never> extends DurableObject {
 			try {
 				await this.admit(JSON.parse(store) as CallEnvelope["store"], false);
 			} catch (error) {
+				// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 				if (!(error instanceof SpaceErasing)) {
 					throw error;
 				}

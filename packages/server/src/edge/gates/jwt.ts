@@ -120,10 +120,12 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				catch: (error) => error,
 			}).pipe(
 				Effect.catch((error) => {
+					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 					if (error instanceof errors.JWTExpired) {
 						return Effect.fail(new Unauthorized({ reason: "The token has expired." }));
 					}
 
+					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 					if (refusals.some((refusal) => error instanceof refusal)) {
 						return Effect.fail(new Unauthorized({ reason: "The token is not valid." }));
 					}

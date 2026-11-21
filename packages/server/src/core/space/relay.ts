@@ -66,6 +66,7 @@ const unreadable = (cause: Cause.Cause<unknown>) => {
 
 	const defect = Cause.findDefect(cause);
 
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	return Result.isSuccess(defect) && defect.success instanceof ThreadUnreadable;
 };
 
@@ -76,6 +77,7 @@ const unreadable = (cause: Cause.Cause<unknown>) => {
 const unanswered = (cause: Cause.Cause<unknown>) => {
 	const defect = Cause.findDefect(cause);
 
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	return Result.isSuccess(defect) && defect.success instanceof SpaceUnreachable;
 };
 

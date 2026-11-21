@@ -15,6 +15,7 @@ import { serverLine } from "./server-line.ts";
 try {
 	await packRelease(serverLine(resolve(import.meta.dirname, "..")));
 } catch (error) {
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	if (!(error instanceof PackRefusal)) {
 		throw error;
 	}

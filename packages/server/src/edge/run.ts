@@ -62,12 +62,14 @@ export const run = async <A>(
 };
 
 /** The defect behind a failure, when `run` wrapped it. */
+// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 const defectOf = (error: unknown): unknown => (error instanceof Unhandled ? error.defect : error);
 
 /** The setting that is missing or wrong, when a failure is one. */
 export const notConfigured = (error: unknown): NotConfigured | undefined => {
 	const defect = defectOf(error);
 
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	return defect instanceof NotConfigured ? defect : undefined;
 };
 
@@ -75,6 +77,7 @@ export const notConfigured = (error: unknown): NotConfigured | undefined => {
 export const retryLater = (error: unknown): RetryLater | undefined => {
 	const defect = defectOf(error);
 
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	return defect instanceof RetryLater ? defect : undefined;
 };
 
@@ -86,6 +89,7 @@ export const retryLater = (error: unknown): RetryLater | undefined => {
 export const noCore = (error: unknown): NoCore | undefined => {
 	const defect = defectOf(error);
 
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	return defect instanceof NoCore ? defect : undefined;
 };
 
@@ -157,8 +161,10 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
  * - anything else as an error, with what failed: its type and frames, never its message.
  */
 export const logUnhandled = (error: unknown, requestId: string): void => {
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	const failure = error instanceof Unhandled ? error.died : error;
 
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 	if (error instanceof Unhandled && Cause.hasInterruptsOnly(error.died)) {
 		return;
 	}

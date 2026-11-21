@@ -59,6 +59,7 @@ beforeEach(() => {
 	fetched = [];
 	keySet = async () => Response.json(jwks);
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- fetch's input is a string, a URL or a Request, told apart by their classes
 		fetched.push(input instanceof Request ? input.url : String(input));
 
 		return keySet();
@@ -285,6 +286,7 @@ describe("a JWT gate", () => {
 
 		const fetcher = {
 			fetch: async (input: RequestInfo | URL) => {
+				// oxlint-disable-next-line @nkzw/no-instanceof -- fetch's input is a string, a URL or a Request, told apart by their classes
 				through.push(input instanceof Request ? input.url : String(input));
 
 				return Response.json(jwks);
