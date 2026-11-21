@@ -348,6 +348,30 @@ describe("answering an ask of several questions", () => {
 	);
 });
 
+// The reply as JSON, its answers' words and its comment together, at `bytes` in all.
+const sized = (bytes: number) => {
+	const bare = {
+		...answered(
+			1,
+			{ question: "Database", selected: ["Postgres"], text: "" },
+			{ question: "Region", selected: ["eu-west"] },
+		),
+		comment: "",
+	};
+
+	const room = bytes - new TextEncoder().encode(JSON.stringify(bare)).length;
+	const text = Math.floor(room / 2);
+
+	return {
+		...answered(
+			1,
+			{ question: "Database", selected: ["Postgres"], text: "t".repeat(text) },
+			{ question: "Region", selected: ["eu-west"] },
+		),
+		comment: "c".repeat(room - text),
+	};
+};
+
 describe("through the core, as an agent and an inbox reach it", () => {
 	it("refuses what an agent can't open with 422 content.invalid", async () => {
 		const caller = callerIn(crypto.randomUUID());
@@ -438,30 +462,6 @@ describe("through the core, as an agent and an inbox reach it", () => {
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
 		}
-
-		// The reply as JSON, its answers' words and its comment together, at `bytes` in all.
-		const sized = (bytes: number) => {
-			const bare = {
-				...answered(
-					1,
-					{ question: "Database", selected: ["Postgres"], text: "" },
-					{ question: "Region", selected: ["eu-west"] },
-				),
-				comment: "",
-			};
-
-			const room = bytes - new TextEncoder().encode(JSON.stringify(bare)).length;
-			const text = Math.floor(room / 2);
-
-			return {
-				...answered(
-					1,
-					{ question: "Database", selected: ["Postgres"], text: "t".repeat(text) },
-					{ question: "Region", selected: ["eu-west"] },
-				),
-				comment: "c".repeat(room - text),
-			};
-		};
 
 		expect(new TextEncoder().encode(JSON.stringify(sized(MAX_ASK_BYTES))).length).toBe(
 			MAX_ASK_BYTES,

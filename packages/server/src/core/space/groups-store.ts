@@ -134,6 +134,8 @@ export interface MembersSet {
 	readonly removed: ReadonlyArray<string>;
 }
 
+const people = (rows: ReadonlyArray<{ readonly userId: string }>) => rows.map((row) => row.userId);
+
 /**
  * Persistence for the workspace's groups and the people in each, by the ids its gate names them by.
  * Only the workspace's store keeps them. Every list of people it answers is in order of their ids,
@@ -177,9 +179,6 @@ export class GroupStore extends Context.Service<
 	static readonly make = (draw: () => string) =>
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
-
-			const people = (rows: ReadonlyArray<{ readonly userId: string }>) =>
-				rows.map((row) => row.userId);
 
 			const membersOf = (id: string) =>
 				sql<{ readonly userId: string }>`

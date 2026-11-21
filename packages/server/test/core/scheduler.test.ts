@@ -23,16 +23,16 @@ const memory = (): AlarmStorage & { at: number | null; sets: number } => {
 	return storage;
 };
 
+const job = (name: string, runs: Array<string>, next: number | null): AlarmJob<never> => ({
+	name,
+	run: Effect.sync(() => {
+		runs.push(name);
+
+		return next;
+	}),
+});
+
 describe("the alarm scheduler", () => {
-	const job = (name: string, runs: Array<string>, next: number | null): AlarmJob<never> => ({
-		name,
-		run: Effect.sync(() => {
-			runs.push(name);
-
-			return next;
-		}),
-	});
-
 	it("sets the alarm for the earliest job, later as well as earlier, and deletes it at none", async () => {
 		const storage = memory();
 

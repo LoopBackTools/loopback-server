@@ -170,6 +170,70 @@ describe("erasing a space", () => {
 	});
 });
 
+/**
+ * Ada's store, reached by its ref as an upload's address names it, which records an upload's
+ * bytes and then loses its first answer to that: the call is rejected with `refusal`, as the
+ * platform rejects one to a store reset, or overloaded, after it ran.
+ */
+const losingAnswer = (refusal: () => Error) => {
+	let lost = 0;
+	const real = bound.person();
+
+	const person = new Proxy(real, {
+		get: (target, key) => {
+			if (key !== "get") {
+				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+				const value: unknown = Reflect.get(target, key);
+
+				const forwarded: unknown = typeof value === "function" ? value.bind(target) : value;
+
+				return forwarded;
+			}
+
+			return (id: DurableObjectId) => {
+				const stub = target.get(id) as unknown as {
+					call: (...args: Array<unknown>) => Promise<unknown>;
+				};
+
+				return {
+					call: async (...args: Array<unknown>) => {
+						const answered = await stub.call(...args);
+
+						if (args[0] !== "completeUpload" || lost > 0) {
+							return answered;
+						}
+
+						lost += 1;
+						throw refusal();
+					},
+				};
+			};
+		},
+	});
+
+	return {
+		layer: Spaces.layer({ space: bound.space, person: () => person }, caller, undefined),
+		lost: () => lost,
+	};
+};
+
+/** Ada's upload of three bytes, through `storeUpload`, with her store reached through `spaces`. */
+const uploadThrough = async (space: string, spaces: ReturnType<typeof losingAnswer>) => {
+	const upload = issuedUpload(await core().createUpload(callerFor("ada", space), "image/png"));
+
+	const exit = await Effect.runPromiseExit(
+		storeUpload({
+			spaceId: upload.spaceId,
+			token: upload.token,
+			contentType: "image/png",
+			length: 3,
+			body: new Blob([new Uint8Array([1, 2, 3])]).stream(),
+		}).pipe(Effect.provide(spaces.layer), Effect.provide(Files.layer(env.FILES))),
+	);
+
+	return { upload, exit };
+};
+
 describe("an upload in flight across its person's erasure", () => {
 	it("leaves no file once the store it was for is gone", async () => {
 		const space = crypto.randomUUID();
@@ -210,70 +274,6 @@ describe("an upload in flight across its person's erasure", () => {
 		const left = await env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
 		expect(left.objects).toEqual([]);
 	});
-
-	/**
-	 * Ada's store, reached by its ref as an upload's address names it, which records an upload's
-	 * bytes and then loses its first answer to that: the call is rejected with `refusal`, as the
-	 * platform rejects one to a store reset, or overloaded, after it ran.
-	 */
-	const losingAnswer = (refusal: () => Error) => {
-		let lost = 0;
-		const real = bound.person();
-
-		const person = new Proxy(real, {
-			get: (target, key) => {
-				if (key !== "get") {
-					// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
-					const value: unknown = Reflect.get(target, key);
-
-					const forwarded: unknown = typeof value === "function" ? value.bind(target) : value;
-
-					return forwarded;
-				}
-
-				return (id: DurableObjectId) => {
-					const stub = target.get(id) as unknown as {
-						call: (...args: Array<unknown>) => Promise<unknown>;
-					};
-
-					return {
-						call: async (...args: Array<unknown>) => {
-							const answered = await stub.call(...args);
-
-							if (args[0] !== "completeUpload" || lost > 0) {
-								return answered;
-							}
-
-							lost += 1;
-							throw refusal();
-						},
-					};
-				};
-			},
-		});
-
-		return {
-			layer: Spaces.layer({ space: bound.space, person: () => person }, caller, undefined),
-			lost: () => lost,
-		};
-	};
-
-	/** Ada's upload of three bytes, through `storeUpload`, with her store reached through `spaces`. */
-	const uploadThrough = async (space: string, spaces: ReturnType<typeof losingAnswer>) => {
-		const upload = issuedUpload(await core().createUpload(callerFor("ada", space), "image/png"));
-
-		const exit = await Effect.runPromiseExit(
-			storeUpload({
-				spaceId: upload.spaceId,
-				token: upload.token,
-				contentType: "image/png",
-				length: 3,
-				body: new Blob([new Uint8Array([1, 2, 3])]).stream(),
-			}).pipe(Effect.provide(spaces.layer), Effect.provide(Files.layer(env.FILES))),
-		);
-
-		return { upload, exit };
-	};
 
 	it("answers the bytes of an upload sent once its person's removal erased the store with 404, no such upload, not an incident", async () => {
 		const space = crypto.randomUUID();
@@ -604,11 +604,7 @@ describe("erasing a space partway", () => {
  * sooner, whatever happened meanwhile.
  */
 const reconnectingOnRelease = () => {
-	let release = () => {};
-
-	const released = new Promise<void>((resolve) => {
-		release = resolve;
-	});
+	const { promise: released, resolve: release } = Promise.withResolvers<void>();
 
 	let waits = 0;
 	const real = bound.person();
@@ -662,11 +658,7 @@ const reconnectingOnRelease = () => {
  * `method` goes to the store only once `release` is called; every other call and wait goes through.
  */
 const holdingCallOnRelease = (method: string) => {
-	let release = () => {};
-
-	const released = new Promise<void>((resolve) => {
-		release = resolve;
-	});
+	const { promise: released, resolve: release } = Promise.withResolvers<void>();
 
 	let held = 0;
 	const real = bound.person();

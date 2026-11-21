@@ -119,6 +119,15 @@ const breaking = (error: unknown) =>
 		}),
 	});
 
+const region = (index: number) => ({
+	id: `r${index}`,
+	label: `Part ${index}`,
+	x: index,
+	y: 0,
+	width: 1,
+	height: 1,
+});
+
 describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mode) => {
 	const connectHere = (options: Parameters<typeof connect>[0] = {}) =>
 		connect({ mode, ...options });
@@ -309,15 +318,6 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 	it("refuses an image naming more than 200 regions, as the tool's input schema says, and opens nothing", async () => {
 		const client = await connectHere();
 		const title = `Regions (${mode}) ${crypto.randomUUID()}`;
-
-		const region = (index: number) => ({
-			id: `r${index}`,
-			label: `Part ${index}`,
-			x: index,
-			y: 0,
-			width: 1,
-			height: 1,
-		});
 
 		const shown = (count: number) =>
 			client.callTool({
@@ -824,6 +824,9 @@ describe("a blocking call", () => {
 	});
 });
 
+const count = (spies: ReadonlyArray<{ mock: { calls: ReadonlyArray<unknown> } }>) =>
+	spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+
 describe("the tools' schemas", () => {
 	it("converts each tool's schema once per isolate", async () => {
 		const registered = vi.spyOn(LoopbackMcpServer.prototype, "registerTool");
@@ -852,9 +855,6 @@ describe("the tools' schemas", () => {
 			await client.listTools();
 			await client.listTools();
 
-			const count = (spies: ReadonlyArray<{ mock: { calls: ReadonlyArray<unknown> } }>) =>
-				spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
-
 			expect(count(conversions)).toBe(0);
 			await client.close();
 		} finally {
@@ -862,6 +862,14 @@ describe("the tools' schemas", () => {
 		}
 	});
 });
+
+const register = (server: McpServer) => {
+	server.registerTool("greet", { inputSchema: { name: z.string() } }, async ({ name }) => ({
+		content: [{ type: "text", text: `Hello, ${name}.` }],
+	}));
+
+	return server;
+};
 
 describe("the tools' schemas, as the server is handed them", () => {
 	it("are stand-ins, each its schema in all but keeping its JSON Schema, frozen", async () => {
@@ -949,14 +957,6 @@ describe("the tools' schemas, as the server is handed them", () => {
 	});
 
 	it("leave the SDK what isn't a schema it converts itself: a raw shape of fields", async () => {
-		const register = (server: McpServer) => {
-			server.registerTool("greet", { inputSchema: { name: z.string() } }, async ({ name }) => ({
-				content: [{ type: "text", text: `Hello, ${name}.` }],
-			}));
-
-			return server;
-		};
-
 		const expected = await listingOf(() => register(new McpServer({ name: "t", version: "1" })));
 		expect(expected.map((tool) => tool.inputSchema)).toEqual([
 			expect.objectContaining({ type: "object", properties: { name: { type: "string" } } }),

@@ -221,6 +221,17 @@ interface SharedMarkRow {
 	readonly archivedAt: string | null;
 }
 
+const marksOf = (row: SharedMarkRow): Marks => ({
+	snoozedUntil: row.snoozedUntil,
+	archivedAt: row.archivedAt,
+});
+
+const changed = (statement: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
+	statement.pipe(
+		Effect.map((rows) => rows.length > 0),
+		Effect.orDie,
+	);
+
 /**
  * Persistence for each person's own marks on the asks shared with them, which live in other
  * people's stores: until when they snoozed one, and when they archived one, by the ask's owner and
@@ -261,17 +272,6 @@ export class SharedMarkStore extends Context.Service<
 			const columns = sql.literal(`
 				person, owner, ask_id AS askId, snoozed_until AS snoozedUntil, archived_at AS archivedAt
 			`);
-
-			const marksOf = (row: SharedMarkRow): Marks => ({
-				snoozedUntil: row.snoozedUntil,
-				archivedAt: row.archivedAt,
-			});
-
-			const changed = (statement: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
-				statement.pipe(
-					Effect.map((rows) => rows.length > 0),
-					Effect.orDie,
-				);
 
 			/** Forgets the person's row on the ask once it holds neither mark. */
 			const tidy = (person: string, { owner, id }: Required<AskRef>) =>

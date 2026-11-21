@@ -295,6 +295,11 @@ describe("waiting", () => {
 	);
 });
 
+const reset = () =>
+	Object.assign(new Error("Durable Object reset because its code was updated."), {
+		retryable: true,
+	});
+
 describe("asks", () => {
 	it.effect("opens a question awaiting the person", () =>
 		Effect.gen(function* () {
@@ -559,11 +564,6 @@ describe("asks", () => {
 				store: { space: name, person: OWNER.id },
 			});
 
-			const reset = () =>
-				Object.assign(new Error("Durable Object reset because its code was updated."), {
-					retryable: true,
-				});
-
 			refusals.push(reset());
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
 			expect(stubs).toHaveLength(2);
@@ -581,33 +581,33 @@ describe("asks", () => {
 	);
 });
 
+/** When the space holds an ask followed until, read from its storage. */
+const followedUntil = (stub: DurableObjectStub, askId: string) =>
+	Effect.promise(() =>
+		runInDurableObject(
+			stub,
+			(_object, state) =>
+				state.storage.sql
+					.exec<{ followed_until: string | null }>(
+						"SELECT followed_until FROM asks WHERE id = ?",
+						askId,
+					)
+					.one().followed_until,
+		),
+	);
+
+const followUntil = (stub: DurableObjectStub, askId: string, at: number) =>
+	Effect.promise(() =>
+		runInDurableObject(stub, (_object, state) => {
+			state.storage.sql.exec(
+				"UPDATE asks SET followed_until = ? WHERE id = ?",
+				new Date(at).toISOString(),
+				askId,
+			);
+		}),
+	);
+
 describe("presence", () => {
-	/** When the space holds an ask followed until, read from its storage. */
-	const followedUntil = (stub: DurableObjectStub, askId: string) =>
-		Effect.promise(() =>
-			runInDurableObject(
-				stub,
-				(_object, state) =>
-					state.storage.sql
-						.exec<{ followed_until: string | null }>(
-							"SELECT followed_until FROM asks WHERE id = ?",
-							askId,
-						)
-						.one().followed_until,
-			),
-		);
-
-	const followUntil = (stub: DurableObjectStub, askId: string, at: number) =>
-		Effect.promise(() =>
-			runInDurableObject(stub, (_object, state) => {
-				state.storage.sql.exec(
-					"UPDATE asks SET followed_until = ? WHERE id = ?",
-					new Date(at).toISOString(),
-					askId,
-				);
-			}),
-		);
-
 	it.live("shows a task followed until its grace passes, then tells the inbox", () =>
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
@@ -779,13 +779,13 @@ describe("retries", () => {
 	);
 });
 
-describe("a call that may only continue", () => {
-	/** Every ask the space holds, open or closed, by id. */
-	const asksIn = (space: ReturnType<typeof fresh>["space"]) =>
-		Effect.map(listed(space), (snapshot) =>
-			[...snapshot.open, ...snapshot.recent].map((ask) => ask.id).toSorted(),
-		);
+/** Every ask the space holds, open or closed, by id. */
+const asksIn = (space: ReturnType<typeof fresh>["space"]) =>
+	Effect.map(listed(space), (snapshot) =>
+		[...snapshot.open, ...snapshot.recent].map((ask) => ask.id).toSorted(),
+	);
 
+describe("a call that may only continue", () => {
 	it.effect("rejoins the ask a dropped call opened, as any call does", () =>
 		Effect.gen(function* () {
 			const { space } = fresh();

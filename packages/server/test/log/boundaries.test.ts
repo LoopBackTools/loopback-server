@@ -113,6 +113,114 @@ const until = async (ready: () => boolean, what: string) => {
 	throw new Error(`Never ${what}.`);
 };
 
+// A core being made or updated, from the cores port, and from the people port inside an effect.
+const later = () => new RetryLater("This workspace's core is being updated. Try again.");
+
+/** A 2025-era client's cancel of its call 3, in its session. */
+const cancelling = () =>
+	new Request("https://loopback.test/mcp", {
+		method: "POST",
+		headers: { "Content-Type": "application/json", "Mcp-Session-Id": "session-1" },
+		body: JSON.stringify({
+			jsonrpc: "2.0",
+			method: "notifications/cancelled",
+			params: { requestId: 3 },
+		}),
+	});
+
+const serve = async () => new Response(null, { status: 202 });
+
+/**
+ * Steers every person's store to fail as it gets ready, with an error quoting `words` that carries
+ * `marks`, as the platform marks a failure, while `during` runs.
+ */
+const unreadyWhile = async <A>(
+	words: string,
+	marks: Readonly<Record<string, boolean>>,
+	during: () => Promise<A>,
+): Promise<A> => {
+	const any = exports.Person.get(exports.Person.idFromName(personName("default", "owner")));
+
+	const steer = (unready: string | undefined, unreadyMarks: typeof marks | undefined) =>
+		runInDurableObject(any, (instance: Person) => {
+			instance.recording.unready = unready;
+			instance.recording.unreadyMarks = unreadyMarks;
+		});
+
+	await steer(words, marks);
+
+	try {
+		return await during();
+	} finally {
+		await steer(undefined, undefined);
+	}
+};
+
+/** An inbox socket's upgrade, as the core hands one to a person's store. */
+const inboxUpgrade = () =>
+	new Request("http://space/spaces/id/store/events?ticket=secret", {
+		headers: { Upgrade: "websocket" },
+	});
+
+/**
+ * A person's store whose alarm is set, for its outbox's change the refusing port left there, and
+ * which fails as it gets ready the next time it runs, with an error quoting `words`; `meanwhile`
+ * runs inside it first. What its alarm then throws, if anything, and when it's set for after.
+ */
+const failingAlarm = async (
+	words: string,
+	meanwhile: (state: DurableObjectState) => void = () => undefined,
+) => {
+	const person = `unready-${crypto.randomUUID()}`;
+
+	const caller: Caller = {
+		space: "default",
+		actor: { id: person, name: person },
+		role: "member",
+	};
+
+	const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
+
+	const steer = (accepting: boolean, unready: string | undefined) =>
+		runInDurableObject(store, (instance: Person) => {
+			instance.recording.accepting = accepting;
+			instance.recording.unready = unready;
+		});
+
+	let thrown: unknown;
+	let from = 0;
+	let to = 0;
+	await steer(false, undefined);
+
+	try {
+		// An ask opened leaves its store's outbox a change, which the refusing port leaves there:
+		// its alarm runs once, and is set again for the change's next try.
+		await core().askQuestion(caller, {
+			questions: [{ question: "Ready?", options: [{ label: "Yes" }, { label: "No" }] }],
+			project: "log-test",
+		});
+		await runDurableObjectAlarm(store);
+		await until(() => named("core.ask_events_refused").length > 0, "tried the port");
+		// The next time it runs, the store fails as it gets ready.
+		await steer(false, words);
+		await runInDurableObject(store, (_instance: Person, state) => meanwhile(state));
+		from = Date.now();
+		thrown = await runDurableObjectAlarm(store).then(
+			() => undefined,
+			(error: unknown) => error,
+		);
+		to = Date.now();
+	} finally {
+		await steer(true, undefined);
+	}
+
+	const at = await runInDurableObject(store, (_instance: Person, state) =>
+		state.storage.getAlarm(),
+	);
+
+	return { thrown, at, from, to };
+};
+
 describe("a failure at a boundary", () => {
 	it("logs a core defect once, as the core's error, and the edge's warning puts the incident beside it", async () => {
 		const askId = await question(`Garbled once? ${crypto.randomUUID()}`);
@@ -247,9 +355,6 @@ describe("a failure at a boundary", () => {
 	});
 
 	it("logs RetryLater as a warning, not an error", async () => {
-		// A core being made or updated, from the cores port, and from the people port inside an effect.
-		const later = () => new RetryLater("This workspace's core is being updated. Try again.");
-
 		const cores = deploy({
 			cores: () => ({
 				of: () => {
@@ -419,19 +524,6 @@ describe("a failure at a boundary", () => {
 	it("logs a cancel the core couldn't be told of as a warning, with what failed only when the edge was first to see it", async () => {
 		const words = secret();
 
-		/** A 2025-era client's cancel of its call 3, in its session. */
-		const cancelling = () =>
-			new Request("https://loopback.test/mcp", {
-				method: "POST",
-				headers: { "Content-Type": "application/json", "Mcp-Session-Id": "session-1" },
-				body: JSON.stringify({
-					jsonrpc: "2.0",
-					method: "notifications/cancelled",
-					params: { requestId: 3 },
-				}),
-			});
-
-		const serve = async () => new Response(null, { status: 202 });
 		// The core's own failure, sent back over RPC, which it logged; and the edge's own.
 		const fromTheCore = Object.assign(new Error(words), { remote: true });
 		const atTheEdge = new TypeError(words);
@@ -516,38 +608,6 @@ describe("a failure at a boundary", () => {
 		expect(`${body}${allText()}`).not.toContain(words);
 	});
 
-	/**
-	 * Steers every person's store to fail as it gets ready, with an error quoting `words` that carries
-	 * `marks`, as the platform marks a failure, while `during` runs.
-	 */
-	const unreadyWhile = async <A>(
-		words: string,
-		marks: Readonly<Record<string, boolean>>,
-		during: () => Promise<A>,
-	): Promise<A> => {
-		const any = exports.Person.get(exports.Person.idFromName(personName("default", "owner")));
-
-		const steer = (unready: string | undefined, unreadyMarks: typeof marks | undefined) =>
-			runInDurableObject(any, (instance: Person) => {
-				instance.recording.unready = unready;
-				instance.recording.unreadyMarks = unreadyMarks;
-			});
-
-		await steer(words, marks);
-
-		try {
-			return await during();
-		} finally {
-			await steer(undefined, undefined);
-		}
-	};
-
-	/** An inbox socket's upgrade, as the core hands one to a person's store. */
-	const inboxUpgrade = () =>
-		new Request("http://space/spaces/id/store/events?ticket=secret", {
-			headers: { Upgrade: "websocket" },
-		});
-
 	it.each([
 		["reset", { durableObjectReset: true }],
 		["marked retryable", { retryable: true }],
@@ -621,65 +681,6 @@ describe("a failure at a boundary", () => {
 		expect(written().filter(({ method }) => method === "error")).toEqual([]);
 		expect(allText()).not.toContain(words);
 	});
-
-	/**
-	 * A person's store whose alarm is set, for its outbox's change the refusing port left there, and
-	 * which fails as it gets ready the next time it runs, with an error quoting `words`; `meanwhile`
-	 * runs inside it first. What its alarm then throws, if anything, and when it's set for after.
-	 */
-	const failingAlarm = async (
-		words: string,
-		meanwhile: (state: DurableObjectState) => void = () => undefined,
-	) => {
-		const person = `unready-${crypto.randomUUID()}`;
-
-		const caller: Caller = {
-			space: "default",
-			actor: { id: person, name: person },
-			role: "member",
-		};
-
-		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
-
-		const steer = (accepting: boolean, unready: string | undefined) =>
-			runInDurableObject(store, (instance: Person) => {
-				instance.recording.accepting = accepting;
-				instance.recording.unready = unready;
-			});
-
-		let thrown: unknown;
-		let from = 0;
-		let to = 0;
-		await steer(false, undefined);
-
-		try {
-			// An ask opened leaves its store's outbox a change, which the refusing port leaves there:
-			// its alarm runs once, and is set again for the change's next try.
-			await core().askQuestion(caller, {
-				questions: [{ question: "Ready?", options: [{ label: "Yes" }, { label: "No" }] }],
-				project: "log-test",
-			});
-			await runDurableObjectAlarm(store);
-			await until(() => named("core.ask_events_refused").length > 0, "tried the port");
-			// The next time it runs, the store fails as it gets ready.
-			await steer(false, words);
-			await runInDurableObject(store, (_instance: Person, state) => meanwhile(state));
-			from = Date.now();
-			thrown = await runDurableObjectAlarm(store).then(
-				() => undefined,
-				(error: unknown) => error,
-			);
-			to = Date.now();
-		} finally {
-			await steer(true, undefined);
-		}
-
-		const at = await runInDurableObject(store, (_instance: Person, state) =>
-			state.storage.getAlarm(),
-		);
-
-		return { thrown, at, from, to };
-	};
 
 	it("logs a store's alarm that failed once, and sets it again ten seconds on rather than throwing", async () => {
 		const words = secret();

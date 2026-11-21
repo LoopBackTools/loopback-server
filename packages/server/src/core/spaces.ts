@@ -166,65 +166,65 @@ export class Spaces extends Context.Service<
 		namespaces: StoreNamespaces,
 		version: Version,
 		location: DurableObjectLocationHint | undefined,
-	) =>
-		Layer.sync(Spaces, () => {
-			const envelope = (reader: Me, store?: CallEnvelope["store"]): CallEnvelope => ({
-				...version,
-				reader,
-				...(store === undefined ? {} : { store }),
-			});
+	) => {
+		const envelope = (reader: Me, store?: CallEnvelope["store"]): CallEnvelope => ({
+			...version,
+			reader,
+			...(store === undefined ? {} : { store }),
+		});
 
-			const spaceStores = () => bound(namespaces.space());
-			const personStores = () => bound(namespaces.person());
-			const workspaceStub = (space: string) => storeStub(spaceStores(), space, location);
+		const spaceStores = () => bound(namespaces.space());
+		const personStores = () => bound(namespaces.person());
+		const workspaceStub = (space: string) => storeStub(spaceStores(), space, location);
 
-			const personStub = (space: string, person: string) =>
-				storeStub(personStores(), personName(space, person), location);
+		const personStub = (space: string, person: string) =>
+			storeStub(personStores(), personName(space, person), location);
 
-			const refOf = (space: string, person?: string) =>
-				person === undefined
-					? spaceStores().idFromName(space).toString()
-					: personRef(personStores().idFromName(personName(space, person)).toString());
+		const refOf = (space: string, person?: string) =>
+			person === undefined
+				? spaceStores().idFromName(space).toString()
+				: personRef(personStores().idFromName(personName(space, person)).toString());
 
-			/** A store's stub by its ref, if it is one; an id another core minted throws. */
-			const stubByRef = (
-				ref: string,
-			):
-				| { readonly kind: "space"; readonly stub: () => DurableObjectStub<Space> }
-				| { readonly kind: "person"; readonly stub: () => DurableObjectStub<Person> }
-				| undefined => {
-				const person = PERSON_REF.exec(ref)?.[1];
+		/** A store's stub by its ref, if it is one; an id another core minted throws. */
+		const stubByRef = (
+			ref: string,
+		):
+			| { readonly kind: "space"; readonly stub: () => DurableObjectStub<Space> }
+			| { readonly kind: "person"; readonly stub: () => DurableObjectStub<Person> }
+			| undefined => {
+			const person = PERSON_REF.exec(ref)?.[1];
 
-				if (person !== undefined) {
-					const id = personStores().idFromString(person);
+			if (person !== undefined) {
+				const id = personStores().idFromString(person);
 
-					return { kind: "person", stub: () => personStores().get(id) };
-				}
+				return { kind: "person", stub: () => personStores().get(id) };
+			}
 
-				if (!SPACE_REF.test(ref)) {
-					return undefined;
-				}
+			if (!SPACE_REF.test(ref)) {
+				return undefined;
+			}
 
-				const id = spaceStores().idFromString(ref);
+			const id = spaceStores().idFromString(ref);
 
-				return { kind: "space", stub: () => spaceStores().get(id) };
-			};
+			return { kind: "space", stub: () => spaceStores().get(id) };
+		};
 
-			/** A request to a store, named by this code alone, whatever it brought with it. */
-			const named = (request: Request) => {
-				const copy = new Request(request);
-				copy.headers.set(REVISION_HEADER, String(version.revision));
+		/** A request to a store, named by this code alone, whatever it brought with it. */
+		const named = (request: Request) => {
+			const copy = new Request(request);
+			copy.headers.set(REVISION_HEADER, String(version.revision));
 
-				if (version.build === undefined) {
-					copy.headers.delete(BUILD_HEADER);
-				} else {
-					copy.headers.set(BUILD_HEADER, version.build);
-				}
+			if (version.build === undefined) {
+				copy.headers.delete(BUILD_HEADER);
+			} else {
+				copy.headers.set(BUILD_HEADER, version.build);
+			}
 
-				return copy;
-			};
+			return copy;
+		};
 
-			return Spaces.of({
+		return Layer.sync(Spaces, () =>
+			Spaces.of({
 				workspace: (space, reader) =>
 					spaceClient(() => workspaceStub(space), envelope(reader, { space })),
 				person: (space, person, reader, learns) =>
@@ -366,6 +366,7 @@ export class Spaces extends Context.Service<
 
 						yield* workspace.endRemoval(person);
 					}),
-			});
-		});
+			}),
+		);
+	};
 }

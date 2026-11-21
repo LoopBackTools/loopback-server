@@ -389,6 +389,9 @@ const askIdIn = async (project: string): Promise<string> => {
 	return ask.id;
 };
 
+const decided = (decision: Record<string, unknown>) =>
+	JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
+
 describe('a refusal of "new asks"', () => {
 	it("answers a new ask_question, request_review, request_action or send_update with its message, and makes no ask", async () => {
 		const { edge } = refusing(NEW_ASKS);
@@ -582,9 +585,6 @@ describe('a refusal of "new asks"', () => {
 			session: crypto.randomUUID(),
 			cwd: `/Users/ada/${project}`,
 		};
-
-		const decided = (decision: Record<string, unknown>) =>
-			JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
 
 		const first = await callTool("ask_permission", input, { edge: impatient(), declare: false });
 		expect(textOf(first.result ?? {})).toBe(

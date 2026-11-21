@@ -281,6 +281,17 @@ const changedAt = (row: Pick<AskRow, "closedAt" | "updatedAt">): string =>
 /** How many asks the index is written for at once, when a space indexes every ask it holds. */
 const INDEX_PAGE = 200;
 
+const first = <A, R>(effect: Effect.Effect<Array<A>, never, R>) =>
+	Effect.map(effect, (rows) => Option.fromNullishOr(rows[0]));
+
+/** The records the reader may see, in the order given: the one check every read makes. */
+const seen = (records: ReadonlyArray<AskRecord>) =>
+	Effect.filter(records, (record) => visible(record));
+
+/** The first of the records read, if the reader may see it. */
+const firstSeen = (records: Effect.Effect<Array<AskRecord>>) =>
+	Effect.flatMap(records, (found) => first(seen(found.slice(0, 1))));
+
 /**
  * Persistence for asks and their threads. Storage failing is a defect, not an error to handle.
  *
@@ -519,17 +530,6 @@ export class AskStore extends Context.Service<
 
 			const asks = (statement: Effect.Effect<ReadonlyArray<AskRow>, unknown>) =>
 				statement.pipe(Effect.orDie, Effect.flatMap(readable));
-
-			const first = <A, R>(effect: Effect.Effect<Array<A>, never, R>) =>
-				Effect.map(effect, (rows) => Option.fromNullishOr(rows[0]));
-
-			/** The records the reader may see, in the order given: the one check every read makes. */
-			const seen = (records: ReadonlyArray<AskRecord>) =>
-				Effect.filter(records, (record) => visible(record));
-
-			/** The first of the records read, if the reader may see it. */
-			const firstSeen = (records: Effect.Effect<Array<AskRecord>>) =>
-				Effect.flatMap(records, (found) => first(seen(found.slice(0, 1))));
 
 			/** The ask with this id as stored, whoever reads it. */
 			const askById = (id: string) =>
@@ -1053,6 +1053,17 @@ interface MarkRow extends Marks {
 	readonly askId: string;
 }
 
+const marksOf = (row: MarkRow): Marks => ({
+	snoozedUntil: row.snoozedUntil,
+	archivedAt: row.archivedAt,
+});
+
+const changed = (statement: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
+	statement.pipe(
+		Effect.map((rows) => rows.length > 0),
+		Effect.orDie,
+	);
+
 /**
  * Persistence for each person's own marks on asks: until when they snoozed one, and when they archived
  * one. A person is named by their actor's id. A row left with neither mark is deleted. Each write
@@ -1084,17 +1095,6 @@ export class MarkStore extends Context.Service<
 			const columns = sql.literal(`
 				person, ask_id AS askId, snoozed_until AS snoozedUntil, archived_at AS archivedAt
 			`);
-
-			const marksOf = (row: MarkRow): Marks => ({
-				snoozedUntil: row.snoozedUntil,
-				archivedAt: row.archivedAt,
-			});
-
-			const changed = (statement: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
-				statement.pipe(
-					Effect.map((rows) => rows.length > 0),
-					Effect.orDie,
-				);
 
 			/** Forgets the person's row on the ask once it holds neither mark. */
 			const tidy = (person: string, askId: string) =>
@@ -1211,6 +1211,12 @@ export interface UploadRecord {
 	readonly expiresAt: string;
 }
 
+const one = (statement: Effect.Effect<ReadonlyArray<UploadRecord>, unknown>) =>
+	statement.pipe(
+		Effect.map((rows) => Option.fromNullishOr(rows[0])),
+		Effect.orDie,
+	);
+
 /**
  * Persistence for upload tickets and the uploads they produce, and for which asks show each upload,
  * which says who may read its file.
@@ -1249,12 +1255,6 @@ export class UploadStore extends Context.Service<
 				id, token_hash AS tokenHash, content_type AS contentType, max_bytes AS maxBytes,
 				status, size, created_at AS createdAt, expires_at AS expiresAt
 			`);
-
-			const one = (statement: Effect.Effect<ReadonlyArray<UploadRecord>, unknown>) =>
-				statement.pipe(
-					Effect.map((rows) => Option.fromNullishOr(rows[0])),
-					Effect.orDie,
-				);
 
 			return UploadStore.of({
 				insert: (record) =>

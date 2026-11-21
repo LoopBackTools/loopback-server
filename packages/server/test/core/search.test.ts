@@ -693,6 +693,13 @@ describe("searching", () => {
 	});
 });
 
+const day = (at: string | undefined) =>
+	new Date(at ?? "").toLocaleDateString("en-GB", {
+		day: "numeric",
+		month: "short",
+		timeZone: "UTC",
+	});
+
 describe("search_asks", () => {
 	it("answers one line per ask, with what each came to or whose move it is", async () => {
 		const caller = fresh();
@@ -754,13 +761,6 @@ describe("search_asks", () => {
 		}
 
 		const approved = await replyTo(caller, review.askId, { outcome: "approved", version: 1 });
-
-		const day = (at: string | undefined) =>
-			new Date(at ?? "").toLocaleDateString("en-GB", {
-				day: "numeric",
-				month: "short",
-				timeZone: "UTC",
-			});
 
 		const answeredAt = (await core().Asks_read(caller, { id: question, owner: caller.actor.id }))
 			.body;
@@ -982,18 +982,18 @@ const common = {
 
 const human = (reply: Reply): Entry => ({ author: "human", reply, at: AT });
 
-describe("renderSearch", () => {
-	const closed = (thread: ReadonlyArray<Entry>, title = "Billing copy"): ReviewAsk => ({
-		kind: "review",
-		id: "k3f6q2ab",
-		plan: false,
-		status: "closed",
-		closedAt: AT,
-		prompt: { title, content: [{ type: "markdown", text: "Flat." }] },
-		thread: [...thread],
-		...common,
-	});
+const closed = (thread: ReadonlyArray<Entry>, title = "Billing copy"): ReviewAsk => ({
+	kind: "review",
+	id: "k3f6q2ab",
+	plan: false,
+	status: "closed",
+	closedAt: AT,
+	prompt: { title, content: [{ type: "markdown", text: "Flat." }] },
+	thread: [...thread],
+	...common,
+});
 
+describe("renderSearch", () => {
 	it("dates a closed ask by when it closed, short, with its year only when it isn't this one", () => {
 		const approved = closed([human({ outcome: "approved", version: 1 })]);
 		expect(renderSearch([approved], "2026-12-01T00:00:00.000Z")).toBe(

@@ -17,6 +17,70 @@ const bound = {
 
 const ADA = { id: "ada", groups: [] };
 
+/**
+ * The core's `Space` namespace, whose first stubs are each broken by one of `refusals`, as a stub
+ * is once the space it reaches has reset: every call on it is rejected with that refusal. An
+ * `undefined` refusal leaves its stub whole. The stubs made after those reach the space. `made`
+ * counts the stubs, as they are made.
+ */
+const restarting = (...refusals: Array<unknown>) => {
+	let made = 0;
+
+	const stubOf = (real: DurableObjectStub<Space>) => {
+		made += 1;
+		const broken = refusals.shift();
+
+		if (broken === undefined) {
+			return real;
+		}
+
+		const refuse = () => Promise.reject(broken);
+
+		return { call: refuse, fetch: refuse, erase: refuse };
+	};
+
+	const namespace = {
+		get: (id: DurableObjectId) => stubOf(exports.Space.get(id)),
+		getByName: (name: string) => stubOf(exports.Space.getByName(name)),
+		idFromName: (name: string) => exports.Space.idFromName(name),
+		idFromString: (id: string) => exports.Space.idFromString(id),
+	} as unknown as DurableObjectNamespace<Space>;
+
+	return {
+		layer: Spaces.layer({ space: () => namespace, person: bound.person }, caller, undefined),
+		made: () => made,
+	};
+};
+
+/**
+ * A namespace that records the options each store is reached by name with, and reaches the real
+ * one: `seen` holds them in order.
+ */
+const recording = <T extends Rpc.DurableObjectBranded>(real: DurableObjectNamespace<T>) => {
+	const seen: Array<DurableObjectNamespaceGetDurableObjectOptions | undefined> = [];
+
+	const namespace = new Proxy(real, {
+		get: (target, key) => {
+			if (key === "getByName") {
+				return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+					seen.push(options);
+
+					return target.getByName(name, options);
+				};
+			}
+
+			// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+			const value: unknown = Reflect.get(target, key);
+
+			const forwarded: unknown = typeof value === "function" ? value.bind(target) : value;
+
+			return forwarded;
+		},
+	});
+
+	return { namespace: () => namespace, seen };
+};
+
 describe("the core's spaces", () => {
 	// A core created seconds ago can run before its `Space` class is bound: `exports.Space` was
 	// undefined on Cloudflare, then bound (measured on hosted Loopback's rehearsal, 2026-11-11). A
@@ -44,41 +108,6 @@ describe("the core's spaces", () => {
 			}).pipe(Effect.provide(Spaces.layer(lazy, caller, undefined)));
 		},
 	);
-
-	/**
-	 * The core's `Space` namespace, whose first stubs are each broken by one of `refusals`, as a stub
-	 * is once the space it reaches has reset: every call on it is rejected with that refusal. An
-	 * `undefined` refusal leaves its stub whole. The stubs made after those reach the space. `made`
-	 * counts the stubs, as they are made.
-	 */
-	const restarting = (...refusals: Array<unknown>) => {
-		let made = 0;
-
-		const stubOf = (real: DurableObjectStub<Space>) => {
-			made += 1;
-			const broken = refusals.shift();
-
-			if (broken === undefined) {
-				return real;
-			}
-
-			const refuse = () => Promise.reject(broken);
-
-			return { call: refuse, fetch: refuse, erase: refuse };
-		};
-
-		const namespace = {
-			get: (id: DurableObjectId) => stubOf(exports.Space.get(id)),
-			getByName: (name: string) => stubOf(exports.Space.getByName(name)),
-			idFromName: (name: string) => exports.Space.idFromName(name),
-			idFromString: (id: string) => exports.Space.idFromString(id),
-		} as unknown as DurableObjectNamespace<Space>;
-
-		return {
-			layer: Spaces.layer({ space: () => namespace, person: bound.person }, caller, undefined),
-			made: () => made,
-		};
-	};
 
 	it.live("hands an inbox's socket to the space again when its restart refused the first", () => {
 		const { layer, made } = restarting(new Error(RESTART_REASON));
@@ -131,35 +160,6 @@ describe("the core's spaces", () => {
 			expect(made()).toBe(1);
 		}).pipe(Effect.provide(layer));
 	});
-
-	/**
-	 * A namespace that records the options each store is reached by name with, and reaches the real
-	 * one: `seen` holds them in order.
-	 */
-	const recording = <T extends Rpc.DurableObjectBranded>(real: DurableObjectNamespace<T>) => {
-		const seen: Array<DurableObjectNamespaceGetDurableObjectOptions | undefined> = [];
-
-		const namespace = new Proxy(real, {
-			get: (target, key) => {
-				if (key === "getByName") {
-					return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
-						seen.push(options);
-
-						return target.getByName(name, options);
-					};
-				}
-
-				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
-				const value: unknown = Reflect.get(target, key);
-
-				const forwarded: unknown = typeof value === "function" ? value.bind(target) : value;
-
-				return forwarded;
-			},
-		});
-
-		return { namespace: () => namespace, seen };
-	};
 
 	it.effect("reaches every store with the deployment's location hint", () => {
 		const space = recording(bound.space());

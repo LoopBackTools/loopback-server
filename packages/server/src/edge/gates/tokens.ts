@@ -32,6 +32,8 @@ export type Tokens =
 	  }
 	| { readonly problem: string };
 
+const refused = (why: string): Tokens => ({ problem: `${why} ${TOKENS_HELP}` });
+
 /**
  * The people `LOOPBACK_TOKENS` names. A map that can't be trusted is refused outright: one that isn't
  * a JSON object or is empty; a person with no name, without both tokens, or with anything else; and
@@ -39,7 +41,6 @@ export type Tokens =
  * else's too. The map of one token for each person that came before is refused the same way.
  */
 export const readTokens = (setting: string): Tokens => {
-	const refused = (why: string): Tokens => ({ problem: `${why} ${TOKENS_HELP}` });
 	let parsed: unknown;
 
 	try {

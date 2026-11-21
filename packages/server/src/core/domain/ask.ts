@@ -647,6 +647,8 @@ const answersProblem = (
 	return undefined;
 };
 
+const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
+
 /**
  * Whether a person may make this reply now. The rules the contract cannot state as a schema:
  * whose turn it is, which outcomes fit which kind, that an answer, a verdict, a done, a can't or a
@@ -668,8 +670,6 @@ export const checkReply = (
 	if (record.status === "awaiting_agent" && reply.outcome !== "dismissed") {
 		return Effect.fail(new NotYourTurn({ askId: record.id, turn: "agent" }));
 	}
-
-	const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
 
 	switch (reply.outcome) {
 		case "dismissed":

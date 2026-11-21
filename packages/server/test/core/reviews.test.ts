@@ -441,6 +441,14 @@ describe("a review, round after round", () => {
 	});
 });
 
+/** The person's request for changes with one note, on `on`, as the inbox sends it. */
+const noting = (caller: Caller, askId: string, on: Anchor) =>
+	core().Asks_reply(caller, {
+		id: askId,
+		owner: "owner",
+		reply: { outcome: "changes_requested", version: 1, notes: [{ on, text: "why 2?" }] },
+	});
+
 describe("the person's reply on a review", () => {
 	const tagline: ReviewInput = {
 		title: "Tagline",
@@ -581,14 +589,6 @@ describe("the person's reply on a review", () => {
 			project: "loopback",
 		};
 
-		/** The person's request for changes with one note, on `on`, as the inbox sends it. */
-		const noting = (caller: Caller, askId: string, on: Anchor) =>
-			core().Asks_reply(caller, {
-				id: askId,
-				owner: "owner",
-				reply: { outcome: "changes_requested", version: 1, notes: [{ on, text: "why 2?" }] },
-			});
-
 		it("keeps a note naming a file of a two-file diff with its file, and tells the agent that file's line", async () => {
 			const { caller, askId, taskId } = await reviewed(twoFiles);
 			const on = { block: 1, lines: { start: 2, end: 2, file: "src/b.ts" } };
@@ -662,12 +662,12 @@ describe("the person's reply on a review", () => {
 	});
 });
 
-describe("what a review shows", () => {
-	const image = (
-		uploadId: string,
-		regions: NonNullable<Extract<Block, { type: "image" }>["regions"]>,
-	) => ({ type: "image", uploadId, width: 1200, height: 800, regions }) satisfies Block;
+const image = (
+	uploadId: string,
+	regions: NonNullable<Extract<Block, { type: "image" }>["regions"]>,
+) => ({ type: "image", uploadId, width: 1200, height: 800, regions }) satisfies Block;
 
+describe("what a review shows", () => {
 	it("refuses two regions sharing an id", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const shot = await uploaded(caller, "image/png");

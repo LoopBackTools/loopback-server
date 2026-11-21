@@ -418,13 +418,13 @@ const keysOf = (frame: ServerEvent | undefined) => {
 	return [...frame.snapshot.open, ...frame.snapshot.recent].map(askKey);
 };
 
+const page = (letter: string) => [{ type: "markdown" as const, text: letter.repeat(250 * 1024) }];
+
 /**
  * A review the caller's agent asks for and changes four times, a quarter of a megabyte a version,
  * until its thread, which keeps every version it replaced, is too large to relay whole.
  */
 const tooLargeToSend = async (caller: Caller) => {
-	const page = (letter: string) => [{ type: "markdown" as const, text: letter.repeat(250 * 1024) }];
-
 	const opened = await core().requestReview(caller, {
 		title: "Long",
 		content: page("a"),
@@ -740,6 +740,41 @@ describe("a shared ask's inboxes", () => {
 });
 
 /**
+ * Starts opening the caller's workspace socket, answering at once: `opened` is the socket once
+ * accepted, and `accepting()` whether its accept is still under way, when nothing it hears can
+ * have come any way but what was kept for it.
+ */
+const opening = async (caller: Caller) => {
+	const ticket = await ticketFor(caller, "workspace");
+	let done = false;
+
+	const opened = open(ticket).finally(() => {
+		done = true;
+	});
+
+	return { opened, accepting: () => !done };
+};
+
+/** A world where cy shares an ask with everyone, relayed: every first frame reads cy's store. */
+const sharing = async () => {
+	const space = crypto.randomUUID();
+	const ada = callerFor("ada", space);
+	const bo = callerFor("bo", space);
+	const cy = callerFor("cy", space);
+	const cys = await ask(cy);
+	await share(cy, cys, everyone);
+	await relayedFrom(cy);
+
+	return { space, ada, bo, cy, cys };
+};
+
+/** The copy of ada's ask `id` that a first frame holds on its open list. */
+const openCopy = (first: ServerEvent | undefined, id: string) =>
+	first?.type === "snapshot"
+		? first.snapshot.open.find((each) => askKey(each) === askKey({ id, owner: "ada" }))
+		: undefined;
+
+/**
  * A workspace socket's first frame is read from its people's stores, which takes a while, and what
  * is sent its person meanwhile is kept for it and sent once it is held, after its first frame.
  * Each test holds the workspace's read of cy's asks, waits until bo's accept is known to be waiting
@@ -769,13 +804,8 @@ describe("a workspace socket being opened", () => {
 	 * are polled from the test, as a store may not touch the test's timers.
 	 */
 	const readsOf = (person: string, hold: boolean) => {
-		let release = () => {};
-
-		const gate = hold
-			? new Promise<void>((resolve) => {
-					release = resolve;
-				})
-			: Promise.resolve();
+		const { promise: held, resolve: release } = Promise.withResolvers<void>();
+		const gate = hold ? held : Promise.resolve();
 
 		const counts = { arrived: 0, answered: 0 };
 		watched.set(person, { gate, counts });
@@ -824,41 +854,6 @@ describe("a workspace socket being opened", () => {
 			release: () => release(),
 		};
 	};
-
-	/**
-	 * Starts opening the caller's workspace socket, answering at once: `opened` is the socket once
-	 * accepted, and `accepting()` whether its accept is still under way, when nothing it hears can
-	 * have come any way but what was kept for it.
-	 */
-	const opening = async (caller: Caller) => {
-		const ticket = await ticketFor(caller, "workspace");
-		let done = false;
-
-		const opened = open(ticket).finally(() => {
-			done = true;
-		});
-
-		return { opened, accepting: () => !done };
-	};
-
-	/** A world where cy shares an ask with everyone, relayed: every first frame reads cy's store. */
-	const sharing = async () => {
-		const space = crypto.randomUUID();
-		const ada = callerFor("ada", space);
-		const bo = callerFor("bo", space);
-		const cy = callerFor("cy", space);
-		const cys = await ask(cy);
-		await share(cy, cys, everyone);
-		await relayedFrom(cy);
-
-		return { space, ada, bo, cy, cys };
-	};
-
-	/** The copy of ada's ask `id` that a first frame holds on its open list. */
-	const openCopy = (first: ServerEvent | undefined, id: string) =>
-		first?.type === "snapshot"
-			? first.snapshot.open.find((each) => askKey(each) === askKey({ id, owner: "ada" }))
-			: undefined;
 
 	it("sends it what changed while it opened, after its first frame", async () => {
 		const { ada, bo } = await sharing();

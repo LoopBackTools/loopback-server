@@ -111,6 +111,20 @@ describe("shorten", () => {
 	});
 });
 
+const titled = (...headers: Array<string | undefined>) => {
+	const ask: QuestionAsk = {
+		...question([human({ outcome: "dismissed" })]),
+		prompt: {
+			questions: headers.map((header, index) => ({
+				question: `Question ${index + 1}?`,
+				...(header === undefined ? {} : { header }),
+			})),
+		},
+	};
+
+	return last(ask).split("\n")[0]?.split(" (qa7mzdab)")[0];
+};
+
 describe("describeReply", () => {
 	it("says a question was answered, with the choice and their words", () => {
 		const ask = question([
@@ -402,20 +416,6 @@ describe("describeReply", () => {
 	});
 
 	it("titles a question ask by its headers as a list, leaving out a question with none", () => {
-		const titled = (...headers: Array<string | undefined>) => {
-			const ask: QuestionAsk = {
-				...question([human({ outcome: "dismissed" })]),
-				prompt: {
-					questions: headers.map((header, index) => ({
-						question: `Question ${index + 1}?`,
-						...(header === undefined ? {} : { header }),
-					})),
-				},
-			};
-
-			return last(ask).split("\n")[0]?.split(" (qa7mzdab)")[0];
-		};
-
 		expect(titled("Database")).toBe('Dismissed: question "Database"');
 		expect(titled("Database", undefined, "Region", "Cache")).toBe(
 			'Dismissed: question "Database, Region and Cache"',

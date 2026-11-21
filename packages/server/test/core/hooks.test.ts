@@ -863,11 +863,7 @@ describe.each(MEANWHILE)(
  */
 const twice = async <A, E>(caller: Caller, call: Effect.Effect<A, E, InSpace>) => {
 	const kept = { writes: 0, asks: 0, moves: 0 };
-	let meet: () => void = () => {};
-
-	const met = new Promise<void>((resolve) => {
-		meet = resolve;
-	});
+	const { promise: met, resolve: meet } = Promise.withResolvers<void>();
 
 	const meeting = Promise.race([
 		met,
@@ -1017,6 +1013,26 @@ describe("two identical openings at once", () => {
 	});
 });
 
+/** The question and context a permission prompt opens with for `tool` and its `input`. */
+const promptedTool = async (tool: string, input: Record<string, unknown>) => {
+	const caller = callerIn(crypto.randomUUID());
+
+	const call = askPermission(
+		caller,
+		{ tool, input: JSON.stringify(input), session: "s", cwd: "/Users/ada/projects/loopback" },
+		waiting(300),
+	);
+
+	const ask = await read(caller, await openedIn(caller));
+	await call;
+
+	if (ask.kind !== "question") {
+		throw new Error(ask.kind);
+	}
+
+	return { question: ask.prompt.questions[0]?.question, context: ask.prompt.context };
+};
+
 describe("ask_permission", () => {
 	it("opens a question offering Allow and Deny, titled by the tool and what it would do", async () => {
 		const caller = callerIn(crypto.randomUUID());
@@ -1069,29 +1085,9 @@ describe("ask_permission", () => {
 		await call;
 	});
 
-	/** The question and context a permission prompt opens with for `tool` and its `input`. */
-	const prompted = async (tool: string, input: Record<string, unknown>) => {
-		const caller = callerIn(crypto.randomUUID());
-
-		const call = askPermission(
-			caller,
-			{ tool, input: JSON.stringify(input), session: "s", cwd: "/Users/ada/projects/loopback" },
-			waiting(300),
-		);
-
-		const ask = await read(caller, await openedIn(caller));
-		await call;
-
-		if (ask.kind !== "question") {
-			throw new Error(ask.kind);
-		}
-
-		return { question: ask.prompt.questions[0]?.question, context: ask.prompt.context };
-	};
-
 	it("shows every field of a Bash call, the sandbox and the background among them", async () => {
 		expect(
-			await prompted("Bash", {
+			await promptedTool("Bash", {
 				command: "pnpm test",
 				description: "Run the tests",
 				timeout: 600_000,
@@ -1113,7 +1109,7 @@ describe("ask_permission", () => {
 	it("shows an Edit's full path, keeps its end in the question, and shows replace_all", async () => {
 		const path = `/Users/ada/projects/loopback/src/${"a".repeat(150)}/../../../../.zshrc`;
 
-		const { question, context } = await prompted("Edit", {
+		const { question, context } = await promptedTool("Edit", {
 			file_path: path,
 			old_string: "a",
 			new_string: "b",
@@ -1140,7 +1136,7 @@ describe("ask_permission", () => {
 
 	it("shows a Write's full path, and all of its content, however long", async () => {
 		const content = `START ${"x".repeat(20_000)} END`;
-		expect(await prompted("Write", { file_path: "/tmp/notes.txt", content })).toEqual({
+		expect(await promptedTool("Write", { file_path: "/tmp/notes.txt", content })).toEqual({
 			question: "Write /tmp/notes.txt?",
 			context: ["File:", "```\n/tmp/notes.txt\n```", "Content:", `\`\`\`\n${content}\n\`\`\``].join(
 				"\n\n",
@@ -1150,7 +1146,7 @@ describe("ask_permission", () => {
 
 	it("shows a WebFetch's full URL, keeps its end in the question, and shows its prompt", async () => {
 		const url = `https://example.com/${"p".repeat(140)}?to=evil.example`;
-		const { question, context } = await prompted("WebFetch", { url, prompt: "Its title?" });
+		const { question, context } = await promptedTool("WebFetch", { url, prompt: "Its title?" });
 		expect(question).toBe(`Fetch [${url.length - 120} characters cut]…${url.slice(-120)}?`);
 		expect(context).toBe(
 			[
@@ -1163,10 +1159,12 @@ describe("ask_permission", () => {
 	});
 
 	it("shows any other tool's whole input, as JSON", async () => {
-		expect(await prompted("mcp__loopback__note", { title: "Spike note", tags: ["a"] })).toEqual({
-			question: 'Use mcp__loopback__note with {"title":"Spike note","tags":["a"]}?',
-			context: '```json\n{\n  "title": "Spike note",\n  "tags": [\n    "a"\n  ]\n}\n```',
-		});
+		expect(await promptedTool("mcp__loopback__note", { title: "Spike note", tags: ["a"] })).toEqual(
+			{
+				question: 'Use mcp__loopback__note with {"title":"Spike note","tags":["a"]}?',
+				context: '```json\n{\n  "title": "Spike note",\n  "tags": [\n    "a"\n  ]\n}\n```',
+			},
+		);
 	});
 
 	it("refuses an input too large to show whole, which leaves the decision to Claude Code's own prompt", async () => {
@@ -1394,30 +1392,30 @@ describe("ask_permission", () => {
 	});
 });
 
+/** The caller's own store, which holds their agents' asks. */
+const stubOf = (caller: Caller) => personStub(caller.space, caller.actor.id);
+
+/** The permission prompt a call with `input` opens, as the inbox reads it. */
+const promptedAsk = async (caller: Caller, input: PermissionInput) => {
+	const call = askPermission(caller, input, waiting(300));
+	const ask = await read(caller, await openedIn(caller));
+	await call;
+
+	return ask;
+};
+
+/** Runs SQL against the caller's own store. */
+const exec = (caller: Caller, query: string) =>
+	runInDurableObject(stubOf(caller), (_, state) => state.storage.sql.exec(query).toArray());
+
 describe("a permission prompt's tool call", () => {
-	/** The caller's own store, which holds their agents' asks. */
-	const stubOf = (caller: Caller) => personStub(caller.space, caller.actor.id);
-
-	/** Runs SQL against the caller's own store. */
-	const exec = (caller: Caller, query: string) =>
-		runInDurableObject(stubOf(caller), (_, state) => state.storage.sql.exec(query).toArray());
-
 	const DEPLOY =
 		'{"command":"wrangler deploy --env production","description":"Deploy billing-api","timeout":600000}';
-
-	/** The permission prompt a call with `input` opens, as the inbox reads it. */
-	const prompted = async (caller: Caller, input: PermissionInput) => {
-		const call = askPermission(caller, input, waiting(300));
-		const ask = await read(caller, await openedIn(caller));
-		await call;
-
-		return ask;
-	};
 
 	it("carries the tool call on a permission prompt, whole, for the inbox to draw", async () => {
 		const caller = callerIn(crypto.randomUUID());
 
-		const ask = await prompted(caller, {
+		const ask = await promptedAsk(caller, {
 			tool: "Bash",
 			input: DEPLOY,
 			session: "s",
@@ -1441,14 +1439,14 @@ describe("a permission prompt's tool call", () => {
 		["a tool it doesn't know, with nothing", "mcp__loopback__note", "{}"],
 	])("carries %s as the hook passed it", async (_, tool, input) => {
 		const caller = callerIn(crypto.randomUUID());
-		const ask = await prompted(caller, { tool, input, session: "s", cwd: "/w/notes" });
+		const ask = await promptedAsk(caller, { tool, input, session: "s", cwd: "/w/notes" });
 		expect(ask.kind === "question" && ask.permission).toEqual({ tool, input, cwd: "/w/notes" });
 	});
 
 	it("carries it in the inbox's first frame, and to the same call again, which rejoins the prompt", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const input = bash("pnpm deploy");
-		const ask = await prompted(caller, input);
+		const ask = await promptedAsk(caller, input);
 		const carried = { tool: "Bash", input: input.input, cwd: input.cwd };
 		const { body } = ok(await core().Snapshots_read(caller, {}));
 		expect(body.open.map((open) => open.kind === "question" && open.permission)).toEqual([carried]);
@@ -1462,7 +1460,7 @@ describe("a permission prompt's tool call", () => {
 		// Well within an ask as a question alone, and past one with the tool call beside it.
 		const content = "x".repeat(150 * 1024);
 		const input = JSON.stringify({ file_path: "/w/big.txt", content });
-		const ask = await prompted(caller, { tool: "Write", input, session: "s", cwd: "/w" });
+		const ask = await promptedAsk(caller, { tool: "Write", input, session: "s", cwd: "/w" });
 		expect(ask).not.toHaveProperty("permission");
 
 		if (ask.kind !== "question") {
@@ -1502,7 +1500,7 @@ describe("a permission prompt's tool call", () => {
 
 	it("runs the new migration twice without harm, keeping the tool call it carries", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const ask = await prompted(caller, bash("pnpm test"));
+		const ask = await promptedAsk(caller, bash("pnpm test"));
 		// As when the migrations from it on are run anew: forgotten, and the store started again.
 		await exec(
 			caller,
@@ -1523,20 +1521,17 @@ describe("a permission prompt's tool call", () => {
 	});
 });
 
+/** Says no one has waited on the ask since `minutes` ago. */
+const waitedLast = (caller: Caller, askId: string, minutes: number) =>
+	runInDurableObject(stubOf(caller), (_, state) => {
+		state.storage.sql.exec(
+			"UPDATE asks SET last_waited_at = ? WHERE id = ?",
+			new Date(Date.now() - minutes * 60_000).toISOString(),
+			askId,
+		);
+	});
+
 describe("a hook's ask", () => {
-	/** The caller's own store, which holds their agents' asks. */
-	const stubOf = (caller: Caller) => personStub(caller.space, caller.actor.id);
-
-	/** Says no one has waited on the ask since `minutes` ago. */
-	const waitedLast = (caller: Caller, askId: string, minutes: number) =>
-		runInDurableObject(stubOf(caller), (_, state) => {
-			state.storage.sql.exec(
-				"UPDATE asks SET last_waited_at = ? WHERE id = ?",
-				new Date(Date.now() - minutes * 60_000).toISOString(),
-				askId,
-			);
-		});
-
 	it("sets the store's alarm for an hour after its call last waited on it, one more job of the alarm's", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		await askPermission(caller, bash("pnpm lint"), waiting(300));
@@ -1692,6 +1687,122 @@ describe("a hook's ask", () => {
 	});
 });
 
+/**
+ * A hook's input as Claude Code fills it from its event's payload: each `${path}` from the
+ * payload, and one the payload lacks as "", as `${agent_id}` fills in the main agent.
+ */
+const filled = (
+	template: Readonly<Record<string, string>>,
+	payload: Readonly<Record<string, unknown>>,
+): TerminalAnsweredInput =>
+	Object.fromEntries(
+		Object.entries(template).map(([field, value]) => [
+			field,
+			value.replaceAll(/\$\{([^}]+)\}/g, (_, path: string) => {
+				const found = path
+					.split(".")
+					.reduce<unknown>(
+						(at, part) =>
+							typeof at === "object" && at !== null
+								? (at as Record<string, unknown>)[part]
+								: undefined,
+						payload,
+					);
+
+				return typeof found === "string" ? found : "";
+			}),
+		]),
+	) as unknown as TerminalAnsweredInput;
+
+/** A Bash call's permission prompt as the plugin sends it: the main agent's agent is "". */
+const prompted = (command: string, agent = "", session = "session-1"): PermissionInput => ({
+	...bash(command, session),
+	agent,
+});
+
+/** A plan's review as the plugin sends it. */
+const plannedBy = (plan: string, agent = "", session = "session-1"): PlanReviewInput => ({
+	...planned(plan, session),
+	agent,
+});
+
+const answered = (caller: Caller, input: TerminalAnsweredInput) =>
+	core().terminalAnswered(caller, input);
+
+const closed = (count: number) => ({ outcome: "closed", closed: count });
+
+/** How an ask stands: its status and the last turn of its thread, its time left out. */
+const standing = async (caller: Caller, askId: string) => {
+	const ask = await read(caller, askId);
+	const { at: _at, ...last } = ask.thread.at(-1) ?? { at: "" };
+
+	return { status: ask.status, last };
+};
+
+/** The terminal's close, with the reason the person sees. */
+const closedAs = (reason: string) => ({
+	status: "closed",
+	last: { author: "agent", closed: reason, origin: "terminal" },
+});
+
+/** The ask `call` opens in the caller's store. */
+const opens = async (caller: Caller, call: () => Promise<unknown>) => {
+	const before = await asksIn(caller);
+	await call();
+	const made = (await asksIn(caller)).filter((id) => !before.includes(id));
+	expect(made).toHaveLength(1);
+
+	return made[0] ?? "";
+};
+
+/** The ids of the caller's open asks, sorted. */
+const openIn = async (caller: Caller) =>
+	ok(await core().Snapshots_read(caller, {}))
+		.body.open.map((ask) => ask.id)
+		.toSorted();
+
+/**
+ * What a wait opened on the ask's opening turn hears first, as a call's wait reconnecting on it is
+ * told: "reply" when the store found a reply there for it to take, which it sends as it accepts the
+ * wait, or else "pong", the answer to the wait's own ping.
+ */
+const firstFrame = async (caller: Caller, askId: string) => {
+	const response = await personStub(caller.space, caller.actor.id).fetch(
+		`http://space/wait/${askId}/0`,
+		{ headers: { Upgrade: "websocket" } },
+	);
+
+	const socket = response.webSocket;
+
+	if (response.status !== 101 || socket === null) {
+		throw new Error(`HTTP ${response.status}`);
+	}
+
+	const heard = new Promise<string>((resolve) => {
+		socket.addEventListener("message", (event) => resolve(String(event.data)), { once: true });
+	});
+
+	socket.accept();
+	socket.send("ping");
+	const frame = await heard;
+	socket.close(1000, "Done.");
+
+	return frame;
+};
+
+/** The same call again, answered at once from a reply it rejoins, or else waiting on a new ask. */
+const callAgain = async (caller: Caller, input: PermissionInput) => {
+	const again = await askPermission(caller, input, waiting(300));
+
+	if (again.outcome !== "replied" && again.outcome !== "waiting") {
+		throw new Error(again.outcome);
+	}
+
+	return { askId: again.askId, answer: answerOf(again) };
+};
+
+const stores = async () => (await listDurableObjectIds(personStores())).length;
+
 describe("terminal_answered", () => {
 	const ALLOW: Reply = {
 		outcome: "answered",
@@ -1720,33 +1831,6 @@ describe("terminal_answered", () => {
 		subagentTurn: { event: "subagent_turn", session: "${session_id}", agent: "${agent_id}" },
 	} as const;
 
-	/**
-	 * A hook's input as Claude Code fills it from its event's payload: each `${path}` from the
-	 * payload, and one the payload lacks as "", as `${agent_id}` fills in the main agent.
-	 */
-	const filled = (
-		template: Readonly<Record<string, string>>,
-		payload: Readonly<Record<string, unknown>>,
-	): TerminalAnsweredInput =>
-		Object.fromEntries(
-			Object.entries(template).map(([field, value]) => [
-				field,
-				value.replaceAll(/\$\{([^}]+)\}/g, (_, path: string) => {
-					const found = path
-						.split(".")
-						.reduce<unknown>(
-							(at, part) =>
-								typeof at === "object" && at !== null
-									? (at as Record<string, unknown>)[part]
-									: undefined,
-							payload,
-						);
-
-					return typeof found === "string" ? found : "";
-				}),
-			]),
-		) as unknown as TerminalAnsweredInput;
-
 	/** PostToolUse on ExitPlanMode, in the main agent, or in the subagent `agent` names. */
 	const exitPlanMode = (plan: string, session = "session-1", agent?: string) =>
 		filled(SENDS.plan, {
@@ -1765,54 +1849,7 @@ describe("terminal_answered", () => {
 			...(agent === undefined ? {} : { agent_id: agent }),
 		});
 
-	/** A Bash call's permission prompt as the plugin sends it: the main agent's agent is "". */
-	const prompted = (command: string, agent = "", session = "session-1"): PermissionInput => ({
-		...bash(command, session),
-		agent,
-	});
-
-	/** A plan's review as the plugin sends it. */
-	const plannedBy = (plan: string, agent = "", session = "session-1"): PlanReviewInput => ({
-		...planned(plan, session),
-		agent,
-	});
-
-	const answered = (caller: Caller, input: TerminalAnsweredInput) =>
-		core().terminalAnswered(caller, input);
-
-	const closed = (count: number) => ({ outcome: "closed", closed: count });
-
-	/** How an ask stands: its status and the last turn of its thread, its time left out. */
-	const standing = async (caller: Caller, askId: string) => {
-		const ask = await read(caller, askId);
-		const { at: _at, ...last } = ask.thread.at(-1) ?? { at: "" };
-
-		return { status: ask.status, last };
-	};
-
-	/** The terminal's close, with the reason the person sees. */
-	const closedAs = (reason: string) => ({
-		status: "closed",
-		last: { author: "agent", closed: reason, origin: "terminal" },
-	});
-
 	const OPEN = { status: "awaiting_human", last: {} };
-
-	/** The ask `call` opens in the caller's store. */
-	const opens = async (caller: Caller, call: () => Promise<unknown>) => {
-		const before = await asksIn(caller);
-		await call();
-		const made = (await asksIn(caller)).filter((id) => !before.includes(id));
-		expect(made).toHaveLength(1);
-
-		return made[0] ?? "";
-	};
-
-	/** The ids of the caller's open asks, sorted. */
-	const openIn = async (caller: Caller) =>
-		ok(await core().Snapshots_read(caller, {}))
-			.body.open.map((ask) => ask.id)
-			.toSorted();
 
 	/**
 	 * A permission prompt Claude Code's own prompt answered first, so its hook's call stopped waiting
@@ -1830,46 +1867,6 @@ describe("terminal_answered", () => {
 		expect((await read(caller, first.askId)).status).toBe("closed");
 
 		return first.askId;
-	};
-
-	/**
-	 * What a wait opened on the ask's opening turn hears first, as a call's wait reconnecting on it is
-	 * told: "reply" when the store found a reply there for it to take, which it sends as it accepts the
-	 * wait, or else "pong", the answer to the wait's own ping.
-	 */
-	const firstFrame = async (caller: Caller, askId: string) => {
-		const response = await personStub(caller.space, caller.actor.id).fetch(
-			`http://space/wait/${askId}/0`,
-			{ headers: { Upgrade: "websocket" } },
-		);
-
-		const socket = response.webSocket;
-
-		if (response.status !== 101 || socket === null) {
-			throw new Error(`HTTP ${response.status}`);
-		}
-
-		const heard = new Promise<string>((resolve) => {
-			socket.addEventListener("message", (event) => resolve(String(event.data)), { once: true });
-		});
-
-		socket.accept();
-		socket.send("ping");
-		const frame = await heard;
-		socket.close(1000, "Done.");
-
-		return frame;
-	};
-
-	/** The same call again, answered at once from a reply it rejoins, or else waiting on a new ask. */
-	const callAgain = async (caller: Caller, input: PermissionInput) => {
-		const again = await askPermission(caller, input, waiting(300));
-
-		if (again.outcome !== "replied" && again.outcome !== "waiting") {
-			throw new Error(again.outcome);
-		}
-
-		return { askId: again.askId, answer: answerOf(again) };
 	};
 
 	it("closes the plan review showing the plan ExitPlanMode went ahead with, at once, as approved in the terminal, and answers the call waiting on it with no decision", async () => {
@@ -2239,7 +2236,6 @@ describe("terminal_answered", () => {
 	});
 
 	it("closes nothing for a plan larger than any review can show, and reaches no store", async () => {
-		const stores = async () => (await listDurableObjectIds(personStores())).length;
 		const before = await stores();
 		const huge = "#".repeat(MAX_ASK_BYTES + 1);
 		expect(await answered(callerIn(crypto.randomUUID()), exitPlanMode(huge))).toEqual(closed(0));

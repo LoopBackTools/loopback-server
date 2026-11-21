@@ -189,35 +189,35 @@ describe("a space called by older code", () => {
 	);
 });
 
+/** The owner's inbox's socket onto their store, and the frames and close it hears. */
+const listen = async (stub: ReturnType<typeof freshSpace>) => {
+	const { secret } = await Effect.runPromise(clientOf(stub).issueTicket(OWNER.id));
+
+	const response = await stub().fetch(
+		new Request(`https://space/events?ticket=${encodeURIComponent(secret)}`, {
+			headers: { Upgrade: "websocket" },
+		}),
+	);
+
+	const socket = response.webSocket;
+
+	if (socket === null) {
+		throw new Error("no socket");
+	}
+
+	const frames: Array<string> = [];
+
+	const closed = new Promise<number>((resolve) => {
+		socket.addEventListener("close", (event) => resolve(event.code));
+	});
+
+	socket.addEventListener("message", (event) => frames.push(String(event.data)));
+	socket.accept();
+
+	return { socket, frames, closed };
+};
+
 describe("a space's inboxes", () => {
-	/** The owner's inbox's socket onto their store, and the frames and close it hears. */
-	const listen = async (stub: ReturnType<typeof freshSpace>) => {
-		const { secret } = await Effect.runPromise(clientOf(stub).issueTicket(OWNER.id));
-
-		const response = await stub().fetch(
-			new Request(`https://space/events?ticket=${encodeURIComponent(secret)}`, {
-				headers: { Upgrade: "websocket" },
-			}),
-		);
-
-		const socket = response.webSocket;
-
-		if (socket === null) {
-			throw new Error("no socket");
-		}
-
-		const frames: Array<string> = [];
-
-		const closed = new Promise<number>((resolve) => {
-			socket.addEventListener("close", (event) => resolve(event.code));
-		});
-
-		socket.addEventListener("message", (event) => frames.push(String(event.data)));
-		socket.accept();
-
-		return { socket, frames, closed };
-	};
-
 	it.live(
 		"are closed rather than sent what their page may not read, once other code accepted them",
 		() =>
@@ -249,19 +249,19 @@ describe("a space's inboxes", () => {
 	);
 });
 
+/** Whether a call died unread: what a space does with arguments it can't read. */
+const unread = <A, E>(exit: Exit.Exit<A, E>) =>
+	Exit.isFailure(exit) &&
+	Exit.hasDies(exit) &&
+	exit.cause.reasons.some(
+		(reason) =>
+			Cause.isDieReason(reason) && String(reason.defect).includes("can't read its arguments"),
+	);
+
+/** A call the space must refuse, typed as the caller never could. */
+const unchecked = (args: unknown) => args as never;
+
 describe("a space reading what it is called with", () => {
-	/** Whether a call died unread: what a space does with arguments it can't read. */
-	const unread = <A, E>(exit: Exit.Exit<A, E>) =>
-		Exit.isFailure(exit) &&
-		Exit.hasDies(exit) &&
-		exit.cause.reasons.some(
-			(reason) =>
-				Cause.isDieReason(reason) && String(reason.defect).includes("can't read its arguments"),
-		);
-
-	/** A call the space must refuse, typed as the caller never could. */
-	const unchecked = (args: unknown) => args as never;
-
 	it.live(
 		"refuses an ask of a kind it does not know, keeping nothing",
 		() =>
@@ -336,14 +336,20 @@ describe("a space reading what it is called with", () => {
 	);
 });
 
-describe("a space's stored asks", () => {
-	/** Each ask's revision, and each of its entries', as the space holds them. */
-	const revisions = (stub: DurableObjectStub) =>
-		runInDurableObject(stub, (_, state) => ({
-			asks: state.storage.sql.exec("SELECT id, revision FROM asks").toArray(),
-			entries: state.storage.sql.exec("SELECT ask_id, seq, revision FROM entries").toArray(),
-		}));
+/** Each ask's revision, and each of its entries', as the space holds them. */
+const revisions = (stub: DurableObjectStub) =>
+	runInDurableObject(stub, (_, state) => ({
+		asks: state.storage.sql.exec("SELECT id, revision FROM asks").toArray(),
+		entries: state.storage.sql.exec("SELECT ask_id, seq, revision FROM entries").toArray(),
+	}));
 
+/** Runs SQL against a space's storage, as other code might have left it. */
+const exec = (stub: DurableObjectStub, query: string, ...bindings: Array<unknown>) =>
+	Effect.promise(() =>
+		runInDurableObject(stub, (_, state) => state.storage.sql.exec(query, ...bindings).toArray()),
+	);
+
+describe("a space's stored asks", () => {
 	it.live(
 		"are stamped with the revision they were written at, as is each entry in their threads",
 		() =>
@@ -358,12 +364,6 @@ describe("a space's stored asks", () => {
 			}),
 		COLD_START,
 	);
-
-	/** Runs SQL against a space's storage, as other code might have left it. */
-	const exec = (stub: DurableObjectStub, query: string, ...bindings: Array<unknown>) =>
-		Effect.promise(() =>
-			runInDurableObject(stub, (_, state) => state.storage.sql.exec(query, ...bindings).toArray()),
-		);
 
 	it.live(
 		"from a later revision, as after a rollback, are left out, found by nothing, and left as they are",
@@ -501,6 +501,23 @@ describe("the client, refused as Outdated", () => {
 	);
 });
 
+/**
+ * What the platform rejected a call with, when the call died of the store's silence
+ * (`SpaceUnreachable`); undefined when it ended any other way.
+ */
+const unansweredWith = (exit: Exit.Exit<unknown, unknown>) => {
+	if (Exit.isSuccess(exit)) {
+		return undefined;
+	}
+
+	const defect = Cause.findDefect(exit.cause);
+
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+	return Result.isSuccess(defect) && defect.success instanceof SpaceUnreachable
+		? defect.success.cause
+		: undefined;
+};
+
 describe("the client, meeting a space's restart", () => {
 	/** A page of a store with nothing open, as one back from its restart answers. */
 	const back = { items: [], more: false };
@@ -526,23 +543,6 @@ describe("the client, meeting a space's restart", () => {
 		);
 
 		return { space, calls: () => calls };
-	};
-
-	/**
-	 * What the platform rejected a call with, when the call died of the store's silence
-	 * (`SpaceUnreachable`); undefined when it ended any other way.
-	 */
-	const unansweredWith = (exit: Exit.Exit<unknown, unknown>) => {
-		if (Exit.isSuccess(exit)) {
-			return undefined;
-		}
-
-		const defect = Cause.findDefect(exit.cause);
-
-		// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-		return Result.isSuccess(defect) && defect.success instanceof SpaceUnreachable
-			? defect.success.cause
-			: undefined;
 	};
 
 	it.live("tries a read again when the space's own restart refused it", () =>

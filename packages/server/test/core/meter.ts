@@ -101,30 +101,31 @@ export const populate = async (
 			(object as Partial<Metered>).meter?.exec ?? state.storage.sql.exec.bind(state.storage.sql);
 
 		const written: Array<Populated> = [];
-		state.storage.transactionSync(() => {
-			const insert = (index: number, isClosed: boolean) => {
-				const id = crypto.randomUUID();
-				const created = new Date(base + index * 60_000).toISOString();
-				const closedAt = isClosed ? new Date(base + index * 60_000 + 30_000).toISOString() : null;
-				exec(
-					`INSERT INTO asks (id, kind, key, status, prompt, audience, created_at, updated_at,
-						closed_at, revision, state, sort_at)
-					 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-					id,
-					crypto.randomUUID(),
-					isClosed ? "closed" : "awaiting_human",
-					PROMPT,
-					audience === undefined ? null : JSON.stringify(audience),
-					created,
-					closedAt ?? created,
-					closedAt,
-					REVISION,
-					isClosed ? 1 : 0,
-					Date.parse(closedAt ?? created),
-				);
-				written.push({ id, createdAt: created, closedAt });
-			};
 
+		const insert = (index: number, isClosed: boolean) => {
+			const id = crypto.randomUUID();
+			const created = new Date(base + index * 60_000).toISOString();
+			const closedAt = isClosed ? new Date(base + index * 60_000 + 30_000).toISOString() : null;
+			exec(
+				`INSERT INTO asks (id, kind, key, status, prompt, audience, created_at, updated_at,
+					closed_at, revision, state, sort_at)
+				 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				id,
+				crypto.randomUUID(),
+				isClosed ? "closed" : "awaiting_human",
+				PROMPT,
+				audience === undefined ? null : JSON.stringify(audience),
+				created,
+				closedAt ?? created,
+				closedAt,
+				REVISION,
+				isClosed ? 1 : 0,
+				Date.parse(closedAt ?? created),
+			);
+			written.push({ id, createdAt: created, closedAt });
+		};
+
+		state.storage.transactionSync(() => {
 			for (let index = 0; index < closed; index += 1) {
 				insert(index, true);
 			}

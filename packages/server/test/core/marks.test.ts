@@ -418,6 +418,8 @@ describe("marks on an ask the space doesn't hold", () => {
 	});
 });
 
+const minutes = (count: number) => new Date(Date.now() + count * 60 * 1000).toISOString();
+
 describe("an inbox's socket", () => {
 	it("starts from the space as its own person reads it", async () => {
 		const { space, ada, ben } = sharing();
@@ -510,7 +512,6 @@ describe("an inbox's socket", () => {
 		const spaced: Caller = callerFor(" ada", space);
 		const ada: Caller = callerFor("ada", space);
 		const askId = await shared(space);
-		const minutes = (count: number) => new Date(Date.now() + count * 60 * 1000).toISOString();
 		const marks = { 李: minutes(60), " ada": minutes(61), ada: minutes(62) };
 		await core().Asks_snooze(li, { id: askId, owner: SHARER, until: marks["李"] });
 		await core().Asks_snooze(spaced, { id: askId, owner: SHARER, until: marks[" ada"] });

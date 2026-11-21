@@ -54,10 +54,10 @@ const freshMetered = async () => {
 	return { stub, space: client };
 };
 
+const at = (id: string, ms: number) => ({ id, ms });
+
 describe("merging pages", () => {
 	it("merges sources newest first, ties broken by id, each ask once", () => {
-		const at = (id: string, ms: number) => ({ id, ms });
-
 		const merged = mergeNewest(
 			[
 				{ items: [at("b", 5), at("a", 5)], more: true },
@@ -367,33 +367,33 @@ describe("what a page reads", () => {
 	});
 });
 
+/**
+ * A workspace's own store, its SQL metered, in a workspace of its own, as `reader` reads it: the
+ * store that lists the asks shared with them, from a pointer per principal.
+ */
+const freshShared = () => {
+	const space = crypto.randomUUID();
+	const stub = exports.MeteredSpace.getByName(space);
+
+	const as = (reader: Me) =>
+		spaceClient(() => stub, { revision: REVISION, reader, store: { space } });
+
+	return { space, stub, as };
+};
+
+/** `count` asks a minute apart, open, as pointers name them. */
+const openAsks = (count: number) => {
+	const base = Date.now() - (count + 1) * 60_000;
+
+	return Array.from({ length: count }, (_, index) => ({
+		id: crypto.randomUUID(),
+		createdAt: new Date(base + index * 60_000).toISOString(),
+		closedAt: null,
+	}));
+};
+
 describe("what the workspace's page reads", () => {
-	/**
-	 * A workspace's own store, its SQL metered, in a workspace of its own, as `reader` reads it: the
-	 * store that lists the asks shared with them, from a pointer per principal.
-	 */
-	const freshShared = () => {
-		const space = crypto.randomUUID();
-		const stub = exports.MeteredSpace.getByName(space);
-
-		const as = (reader: Me) =>
-			spaceClient(() => stub, { revision: REVISION, reader, store: { space } });
-
-		return { space, stub, as };
-	};
-
 	const BO: Me = { id: "bo", groups: [] };
-
-	/** `count` asks a minute apart, open, as pointers name them. */
-	const openAsks = (count: number) => {
-		const base = Date.now() - (count + 1) * 60_000;
-
-		return Array.from({ length: count }, (_, index) => ({
-			id: crypto.randomUUID(),
-			createdAt: new Date(base + index * 60_000).toISOString(),
-			closedAt: null,
-		}));
-	};
 
 	it("reads about one row past the page for each principal", async () => {
 		const { stub, as } = freshShared();

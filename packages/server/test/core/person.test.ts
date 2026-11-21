@@ -69,6 +69,9 @@ const bytes = (...values: Array<number>): ReadableStream<Uint8Array> =>
 		},
 	});
 
+const opening = (person: string, index: number) =>
+	({ actor: { id: person }, kind: "question", input: question(`Tied ${index}?`) }) as const;
+
 describe("a person's store", () => {
 	it("keeps an agent's ask in its person's store", async () => {
 		const { space, ada } = people();
@@ -136,9 +139,6 @@ describe("a person's store", () => {
 	it("merges the two stores' pages without skipping or repeating a tie", async () => {
 		const { space, ada } = people();
 		const tied = "2026-03-04T05:06:07.008Z";
-
-		const opening = (person: string, index: number) =>
-			({ actor: { id: person }, kind: "question", input: question(`Tied ${index}?`) }) as const;
 
 		/**
 		 * Thirty asks of `person`'s, closed, each shared with everyone when `shared`: the first through

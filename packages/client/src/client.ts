@@ -301,6 +301,14 @@ const ownerQuery = ({ owner }: AskRef) => `?${new URLSearchParams({ owner }).toS
 const askPath = (ref: AskRef, after = "") =>
 	`/asks/${encodeURIComponent(ref.id)}${after}${ownerQuery(ref)}`;
 
+/** A response body that is not what the contract says it is. */
+const unreadable = (response: Response) => () =>
+	new ApiError({
+		status: response.status,
+		code: "invalid_body",
+		message: `Loopback answered ${response.status} with a body that could not be read.`,
+	});
+
 export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 	const base = config.baseUrl.replace(/\/+$/, "");
 
@@ -345,14 +353,6 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 
 		return Date.parse(build) > Date.parse(firstBuild) ? "available" : "none";
 	};
-
-	/** A response body that is not what the contract says it is. */
-	const unreadable = (response: Response) => () =>
-		new ApiError({
-			status: response.status,
-			code: "invalid_body",
-			message: `Loopback answered ${response.status} with a body that could not be read.`,
-		});
 
 	const request = (path: string, init: RequestInit = {}) =>
 		Effect.gen(function* () {

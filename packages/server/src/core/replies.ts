@@ -670,15 +670,15 @@ const fenced = (text: string, info: string): string => {
 	return `${fence}${info}\n${text.replace(/\r?\n$/, "")}\n${fence}`;
 };
 
+const caption = (text: string | undefined) =>
+	text === undefined ? "" : `: ${quoted(oneLine(text))}`;
+
 /**
  * A block as text, under a line naming it as notes cite it ("code 2"): markdown as written, code and
  * diffs fenced, images and video as their caption and their regions' labels, diagrams as their source.
  */
 const blockText = (block: Block, index: number): Array<string> => {
 	const name = `${block.type} ${index + 1}`;
-
-	const caption = (text: string | undefined) =>
-		text === undefined ? "" : `: ${quoted(oneLine(text))}`;
 
 	switch (block.type) {
 		case "markdown":

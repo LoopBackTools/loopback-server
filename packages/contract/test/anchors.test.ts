@@ -411,6 +411,13 @@ describe("anchorProblem", () => {
 	});
 });
 
+const timed = (work: () => unknown) => {
+	const start = performance.now();
+	work();
+
+	return performance.now() - start;
+};
+
 /**
  * A block may be as large as an ask: 256 KiB. Reading one is linear in its length, whatever an agent
  * puts in it, so a note on a pathological block costs what one on prose does. Prose of 64 KiB takes
@@ -422,13 +429,6 @@ describe("reading a block as large as an ask", () => {
 	const LARGEST = 256 * 1024;
 	const LINEAR_MS = 1000;
 	const filled = (pattern: string) => pattern.repeat(Math.floor(LARGEST / pattern.length));
-
-	const timed = (work: () => unknown) => {
-		const start = performance.now();
-		work();
-
-		return performance.now() - start;
-	};
 
 	it.each([
 		"**a ",

@@ -29,6 +29,11 @@ const ask = (
 	updatedAt: createdAt,
 });
 
+const closed = (id: string, closedAt: string): QuestionAsk => ({
+	...ask(id, "2026-01-01", "closed"),
+	closedAt,
+});
+
 describe("the inbox", () => {
 	it("starts from a snapshot", () => {
 		const state = applyEvent(initialInbox, {
@@ -95,11 +100,6 @@ describe("the inbox", () => {
 	});
 
 	it("leaves an ask the person archived out of recent, as the snapshot does, and puts it back where it closed once unarchived", () => {
-		const closed = (id: string, closedAt: string): QuestionAsk => ({
-			...ask(id, "2026-01-01", "closed"),
-			closedAt,
-		});
-
 		let state = applyEvent(initialInbox, {
 			type: "snapshot",
 			snapshot: {
@@ -209,35 +209,49 @@ describe("an inbox's two feeds", () => {
 	});
 });
 
+/** A client following both feeds, its sockets open and each feed's snapshot heard. */
+const following = async (
+	snapshots: { readonly own: Snapshot; readonly workspace: Snapshot },
+	pages: (url: URL) => Response | Promise<Response>,
+) => {
+	FakeSocket.opened.length = 0;
+
+	const { calls, fetch } = recording({
+		"POST /api/v1/events/tickets": ticketing(),
+		"GET /api/v1/asks": pages,
+	});
+
+	const client = createLoopbackClient({
+		baseUrl: "https://lb.test",
+		token: "secret",
+		fetch,
+		WebSocket: fakeSockets,
+	});
+
+	const stop = client.inbox.subscribe(() => undefined);
+	await until(() => FakeSocket.opened.length === 2);
+	feedSocket("own")?.receive({ type: "snapshot", snapshot: snapshots.own });
+	feedSocket("workspace")?.receive({ type: "snapshot", snapshot: snapshots.workspace });
+	await until(() => client.inbox.getSnapshot().status === "live");
+
+	return { client, calls, stop };
+};
+
+/** A closed question, closed at `closed`, in ms. */
+const shut = (id: string, closed: number): QuestionAsk => ({
+	...asked(id, closed - 100, closed),
+	status: "closed",
+	closedAt: at(closed),
+});
+
+const owned = (owner: string, ask: QuestionAsk): QuestionAsk => ({ ...ask, owner });
+
+const owners = (asks: ReadonlyArray<Ask>) => asks.map((item) => `${item.owner}/${item.id}`);
+
+/** Bo's ask, as one shared with the person reaches them on their workspace feed. */
+const his = (ask: QuestionAsk): Ask => ({ ...ask, owner: "bo" });
+
 describe("an inbox's pages, through the client", () => {
-	/** A client following both feeds, its sockets open and each feed's snapshot heard. */
-	const following = async (
-		snapshots: { readonly own: Snapshot; readonly workspace: Snapshot },
-		pages: (url: URL) => Response | Promise<Response>,
-	) => {
-		FakeSocket.opened.length = 0;
-
-		const { calls, fetch } = recording({
-			"POST /api/v1/events/tickets": ticketing(),
-			"GET /api/v1/asks": pages,
-		});
-
-		const client = createLoopbackClient({
-			baseUrl: "https://lb.test",
-			token: "secret",
-			fetch,
-			WebSocket: fakeSockets,
-		});
-
-		const stop = client.inbox.subscribe(() => undefined);
-		await until(() => FakeSocket.opened.length === 2);
-		feedSocket("own")?.receive({ type: "snapshot", snapshot: snapshots.own });
-		feedSocket("workspace")?.receive({ type: "snapshot", snapshot: snapshots.workspace });
-		await until(() => client.inbox.getSnapshot().status === "live");
-
-		return { client, calls, stop };
-	};
-
 	it("folds a loaded page in and carries on from it", async () => {
 		const full = Array.from({ length: 50 }, (_, index) => asked(`p${index}`, 98 - index));
 
@@ -316,11 +330,7 @@ describe("an inbox's pages, through the client", () => {
 	});
 
 	it("lets go of its pages when a feed starts afresh, and of a page that no longer carries on", async () => {
-		let release = () => {};
-
-		const held = new Promise<void>((resolve) => {
-			release = resolve;
-		});
+		const { promise: held, resolve: release } = Promise.withResolvers<void>();
 
 		let pages = 0;
 
@@ -369,13 +379,6 @@ describe("an inbox's pages, through the client", () => {
 	});
 
 	it("shows each list in order down to where it carries on, and pages on with none skipped", async () => {
-		/** A closed question, closed at `closed`, in ms. */
-		const shut = (id: string, closed: number): Ask => ({
-			...asked(id, closed - 100, closed),
-			status: "closed",
-			closedAt: at(closed),
-		});
-
 		// Each store's asks, interleaved in time: the workspace's fall between the person's own.
 		const own = {
 			open: [20, 16, 12, 8, 4].map((ms) => asked(`o${ms}`, ms)),
@@ -475,13 +478,6 @@ describe("an inbox's pages, through the client", () => {
 	});
 
 	it("leaves an ask archived from a loaded page out of recent, and shows it again once unarchived", async () => {
-		/** A closed question, closed at `closed`, in ms. */
-		const shut = (id: string, closed: number): Ask => ({
-			...asked(id, closed - 100, closed),
-			status: "closed",
-			closedAt: at(closed),
-		});
-
 		const { client, stop } = await following(
 			{
 				own: { open: [], recent: [shut("a", 500)], nextRecent: "500_a" },
@@ -505,12 +501,10 @@ describe("an inbox's pages, through the client", () => {
 	});
 
 	it("keeps two owners' asks with one id apart", async () => {
-		const owned = (owner: string, ask: QuestionAsk): QuestionAsk => ({ ...ask, owner });
 		const adas = owned("ada", asked("a", 300));
 		const bos = owned("bo", asked("a", 200));
 		const own = feedOf({ open: [adas], recent: [] });
 		const workspace = feedOf({ open: [bos], recent: [] });
-		const owners = (asks: ReadonlyArray<Ask>) => asks.map((item) => `${item.owner}/${item.id}`);
 		expect(owners(mergeInboxes(own, workspace, {}).open)).toEqual(["ada/a", "bo/a"]);
 
 		// A change to bo's "a" replaces his alone, and leaves ada's as it was.
@@ -561,23 +555,13 @@ describe("an inbox's pages, through the client", () => {
 		stop();
 	});
 
-	/** Bo's ask, as one shared with the person reaches them on their workspace feed. */
-	const his = (ask: QuestionAsk): Ask => ({ ...ask, owner: "bo" });
-
-	/** A closed question, closed at `closed`, in ms. */
-	const closedOne = (id: string, closed: number): QuestionAsk => ({
-		...asked(id, closed - 100, closed),
-		status: "closed",
-		closedAt: at(closed),
-	});
-
 	it("drops an ask the server removes, wherever it was", async () => {
 		const { client, stop } = await following(
 			{
 				own: { open: [], recent: [] },
 				workspace: {
 					open: [his(asked("o", 30))],
-					recent: [his(closedOne("r", 500))],
+					recent: [his(shut("r", 500))],
 					nextOpen: "30_o",
 				},
 			},
@@ -602,10 +586,9 @@ describe("an inbox's pages, through the client", () => {
 	});
 
 	it("drops only the ask the server removes, by its owner and id", async () => {
-		const owners = (asks: ReadonlyArray<Ask>) => asks.map((item) => `${item.owner}/${item.id}`);
 		const adas: Ask = { ...asked("a", 300), owner: "ada" };
 		const bos = his(asked("a", 200));
-		const held = feedOf({ open: [adas, bos], recent: [{ ...closedOne("a", 500), owner: "ada" }] });
+		const held = feedOf({ open: [adas, bos], recent: [{ ...shut("a", 500), owner: "ada" }] });
 		const removed = applyEvent(held, { type: "ask.removed", askId: "a", owner: "bo" });
 		expect(owners(removed.open)).toEqual(["ada/a"]);
 		expect(owners(removed.recent)).toEqual(["ada/a"]);

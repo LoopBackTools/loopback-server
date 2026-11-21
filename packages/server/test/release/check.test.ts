@@ -867,9 +867,9 @@ describe("the check that an install is the release", () => {
 	);
 });
 
-describe("release lines checked together", () => {
-	const both = () => checkReleases(root, [SERVER_LINE, UI_LINE]);
+const both = () => checkReleases(root, [SERVER_LINE, UI_LINE]);
 
+describe("release lines checked together", () => {
 	beforeEach(async () => {
 		await installRelease();
 		await installUi();

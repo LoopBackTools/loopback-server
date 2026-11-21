@@ -457,6 +457,15 @@ describe("what the relay costs a change", () => {
 	});
 });
 
+/** The rows the statements written to `table` wrote, of those `lines` ran. */
+const writtenTo = (table: string, lines: ReadonlyArray<MeterLine>) =>
+	lines
+		.filter((line) => new RegExp(`\\b${table}\\b`).test(line.sql))
+		.reduce((rows, line) => rows + line.rowsWritten, 0);
+
+/** The owner's store with the ask-events port, its SQL metered and its alarm calls counted. */
+const recording = () => counted("RecordingPerson");
+
 /**
  * What sharing and the ask-events port cost each change, as measurements.md section C has them (C0,
  * C5 and C8): the relay's rows and the outbox's in the owner's store, the workspace store's row for
@@ -473,15 +482,6 @@ describe("what sharing and the port cost a change", () => {
 		version: 1,
 		answers: [{ question: "1", selected: ["Red"] }],
 	};
-
-	/** The rows the statements written to `table` wrote, of those `lines` ran. */
-	const writtenTo = (table: string, lines: ReadonlyArray<MeterLine>) =>
-		lines
-			.filter((line) => new RegExp(`\\b${table}\\b`).test(line.sql))
-			.reduce((rows, line) => rows + line.rowsWritten, 0);
-
-	/** The owner's store with the ask-events port, its SQL metered and its alarm calls counted. */
-	const recording = () => counted("RecordingPerson");
 
 	it("writes two rows of the relay for each change to a shared ask: its row, and the job's delete", async () => {
 		const fresh = await counted("MeteredPerson");

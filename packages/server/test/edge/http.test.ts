@@ -53,6 +53,30 @@ import { issuedUpload, ok } from "../core/answered.ts";
 
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
+const audience = (groups: number) => ({
+	workspace: false,
+	groups: Array.from({ length: groups }, (_, index) => `group${String(index).padStart(5, "0")}`),
+	canDecide: false,
+});
+
+const registry = () =>
+	runInDurableObject(workspaceStub("default"), (_object, state) =>
+		state.storage.sql
+			.exec<{ person: string }>("SELECT person FROM people ORDER BY person")
+			.toArray()
+			.map((row) => row.person),
+	);
+
+const stores = async () => (await listDurableObjectIds(personStores())).length;
+
+const ids = async (query: string) => {
+	const response = await api(`/asks?${query}`);
+	expect(response.status, query).toBe(200);
+	const page: { items: Array<Ask>; nextBefore?: string } = await response.json();
+
+	return page.items.map((item) => item.id).toSorted();
+};
+
 describe("the API", () => {
 	it("serves the snapshot an inbox starts from", async () => {
 		const askId = await question("Snapshot me?");
@@ -170,15 +194,6 @@ describe("the API", () => {
 	it("refuses an audience of more than a hundred groups at the route, as the contract says", async () => {
 		const askId = await question("Shared with too many?");
 
-		const audience = (groups: number) => ({
-			workspace: false,
-			groups: Array.from(
-				{ length: groups },
-				(_, index) => `group${String(index).padStart(5, "0")}`,
-			),
-			canDecide: false,
-		});
-
 		const tooMany = await api(`/asks/${askId}/audience?owner=owner`, json(audience(101), "PUT"));
 		expect(tooMany.status).toBe(400);
 		expect(await tooMany.json()).toMatchObject({ code: "request.invalid" });
@@ -211,15 +226,6 @@ describe("the API", () => {
 	it("answers an owner no one in the workspace is as no ask, and makes no store for them", async () => {
 		const askId = await question("Whose is this?");
 
-		const registry = () =>
-			runInDurableObject(workspaceStub("default"), (_object, state) =>
-				state.storage.sql
-					.exec<{ person: string }>("SELECT person FROM people ORDER BY person")
-					.toArray()
-					.map((row) => row.person),
-			);
-
-		const stores = async () => (await listDurableObjectIds(personStores())).length;
 		const before = { people: await registry(), stores: await stores() };
 		expect(before.people).not.toContain("nobody");
 
@@ -370,14 +376,6 @@ describe("the API", () => {
 		const closed = await question(`Was ${marker} settled?`);
 		await reply(closed, { outcome: "dismissed" });
 
-		const ids = async (query: string) => {
-			const response = await api(`/asks?${query}`);
-			expect(response.status, query).toBe(200);
-			const page: { items: Array<Ask>; nextBefore?: string } = await response.json();
-
-			return page.items.map((item) => item.id).toSorted();
-		};
-
 		expect(await ids(`query=${marker}`)).toEqual([open, closed].toSorted());
 		expect(await ids(`query=${marker}&open=true`)).toEqual([open]);
 		expect(await ids(`query=${marker}&open=false&project=edge-test`)).toEqual([closed]);
@@ -405,6 +403,9 @@ describe("the API", () => {
 	});
 });
 
+/** The test Worker's deployment, with every core call it makes counted in `calls`. */
+const counting = (calls: Array<string>) => deploy({ meter: () => (core) => counted(core, calls) });
+
 describe("an agent's credential", () => {
 	/** What an agent's credential is told when it tries to answer for the person. */
 	const NOT_A_PERSON = {
@@ -423,10 +424,6 @@ describe("an agent's credential", () => {
 		code: "reply.not_a_person",
 		message: "Only the person can share an ask: this credential is an agent's.",
 	};
-
-	/** The test Worker's deployment, with every core call it makes counted in `calls`. */
-	const counting = (calls: Array<string>) =>
-		deploy({ meter: () => (core) => counted(core, calls) });
 
 	/**
 	 * Who may call each of the inbox's operations: only the person, or the person and their agents.
@@ -933,15 +930,15 @@ describe("a core behind the edge", () => {
 	}, 30_000);
 });
 
+const put = (path: string, body: BodyInit, type = "image/png") =>
+	fetchEdge(`${ORIGIN}${path}`, { method: "PUT", body, headers: { "Content-Type": type } });
+
+const at = (token: string, workspace = "default", space = ownerRef) =>
+	uploadPath({ workspace, spaceId: space, token });
+
+const ticket = async () => issuedUpload(await core().createUpload(OWNER, "image/png"));
+
 describe("uploads", () => {
-	const put = (path: string, body: BodyInit, type = "image/png") =>
-		fetchEdge(`${ORIGIN}${path}`, { method: "PUT", body, headers: { "Content-Type": type } });
-
-	const at = (token: string, workspace = "default", space = ownerRef) =>
-		uploadPath({ workspace, spaceId: space, token });
-
-	const ticket = async () => issuedUpload(await core().createUpload(OWNER, "image/png"));
-
 	it("hands an agent an address naming the workspace, which stores the image", async () => {
 		const response = await api("/agent/uploads", json({ contentType: "image/png" }));
 		expect(response.status).toBe(201);

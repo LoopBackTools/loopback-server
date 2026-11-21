@@ -83,6 +83,13 @@ describe("the version an unreleased line is packed at", () => {
 	});
 });
 
+const manifestsIn = (root: string) =>
+	Promise.all(
+		["inbox", "app"].map((folder) =>
+			readFile(join(root, "packages", folder, "package.json"), "utf8"),
+		),
+	);
+
 describe("the manifests an unreleased line is packed with", () => {
 	const STAMPED = "0.8.0-dev.0.r4.g34fd463";
 
@@ -124,13 +131,6 @@ describe("the manifests an unreleased line is packed with", () => {
 		names: [INBOX, APP],
 		scratch: root,
 	});
-
-	const manifestsIn = (root: string) =>
-		Promise.all(
-			["inbox", "app"].map((folder) =>
-				readFile(join(root, "packages", folder, "package.json"), "utf8"),
-			),
-		);
 
 	it("are at the stamped version and private while it is packed, so no registry takes them", async () => {
 		await inWorkspace(async (root) => {

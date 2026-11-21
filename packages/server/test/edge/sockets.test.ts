@@ -180,55 +180,55 @@ describe("what the socket forwards to the core", () => {
 	});
 });
 
-describe("an inbox, through the client", () => {
-	/**
-	 * A WebSocket class for the client that opens its socket through an edge's own `fetch`, as a
-	 * browser's would reach the edge's `/api/v1/events`.
-	 */
-	const socketsThrough = (edge: Edge) =>
-		class EdgeSocket extends EventTarget {
-			static readonly OPEN = 1;
-			readyState = 0;
-			#socket: WebSocket | null = null;
+/**
+ * A WebSocket class for the client that opens its socket through an edge's own `fetch`, as a
+ * browser's would reach the edge's `/api/v1/events`.
+ */
+const socketsThrough = (edge: Edge) =>
+	class EdgeSocket extends EventTarget {
+		static readonly OPEN = 1;
+		readyState = 0;
+		#socket: WebSocket | null = null;
 
-			constructor(url: string, protocols: Array<string>) {
-				super();
-				void fetchEdge(
-					url.replace(/^ws/, "http"),
-					{ headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": protocols.join(", ") } },
-					edge,
-				).then((response) => {
-					const socket = response.webSocket;
+		constructor(url: string, protocols: Array<string>) {
+			super();
+			void fetchEdge(
+				url.replace(/^ws/, "http"),
+				{ headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": protocols.join(", ") } },
+				edge,
+			).then((response) => {
+				const socket = response.webSocket;
 
-					if (socket === null) {
-						this.readyState = 3;
-						this.dispatchEvent(new Event("close"));
+				if (socket === null) {
+					this.readyState = 3;
+					this.dispatchEvent(new Event("close"));
 
-						return;
-					}
+					return;
+				}
 
-					socket.addEventListener("message", (event) => {
-						this.dispatchEvent(new MessageEvent("message", { data: event.data }));
-					});
-					socket.addEventListener("close", () => {
-						this.readyState = 3;
-						this.dispatchEvent(new Event("close"));
-					});
-					socket.accept();
-					this.readyState = 1;
-					this.#socket = socket;
+				socket.addEventListener("message", (event) => {
+					this.dispatchEvent(new MessageEvent("message", { data: event.data }));
 				});
-			}
+				socket.addEventListener("close", () => {
+					this.readyState = 3;
+					this.dispatchEvent(new Event("close"));
+				});
+				socket.accept();
+				this.readyState = 1;
+				this.#socket = socket;
+			});
+		}
 
-			send(data: string) {
-				this.#socket?.send(data);
-			}
+		send(data: string) {
+			this.#socket?.send(data);
+		}
 
-			close() {
-				this.#socket?.close();
-			}
-		};
+		close() {
+			this.#socket?.close();
+		}
+	};
 
+describe("an inbox, through the client", () => {
 	it("shows an ask shared with a person in their inbox, at once and live", async () => {
 		const { edge, token } = await jwtDeployment();
 		const workspace = crypto.randomUUID();

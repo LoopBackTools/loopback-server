@@ -348,6 +348,11 @@ const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
 	return await stampedWhile(workspace, stamped, () => packedAt(workspace, stamped, commit));
 };
 
+const listed = (tested: Readonly<Record<string, string>>, between = "@") =>
+	Object.entries(tested)
+		.map(([name, at]) => `${name}${between}${at}`)
+		.join(", ");
+
 /** Generates, builds and packs the line, checked out and installed, at `version`, from `commit`. */
 const packedAt = async (
 	workspace: Workspace,
@@ -440,11 +445,6 @@ const packedAt = async (
 		// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
 		console.log(`  ${entry.name}: ${Object.keys(entry.files).length} files`);
 	}
-
-	const listed = (tested: Readonly<Record<string, string>>, between = "@") =>
-		Object.entries(tested)
-			.map(([name, at]) => `${name}${between}${at}`)
-			.join(", ");
 
 	// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
 	console.log(`Carried by ${carrier}, in its ${RELEASE_FILE}.`);

@@ -1047,18 +1047,54 @@ describe("a blocking call's caller, through the binding", () => {
 	});
 });
 
+/**
+ * A wait named `call`, as an edge names a 2025-era MCP tool call, with laps far apart, so only a
+ * cancel of the call can stop it before the reply lands.
+ */
+const named = (call: string, budgetMs = 30_000) => {
+	const recorded = recording(budgetMs, 20_000);
+	const wait: Wait = { ...recorded.wait, call };
+
+	return { ...recorded, wait };
+};
+
+/**
+ * Runs `act` with the clock of the stores of `space` at `when`, where a cancel reads when it came
+ * in; timers run as ever.
+ */
+const atTime = async <A>(space: string, when: number, act: () => Promise<A>): Promise<A> => {
+	holdWorkspace(space, when);
+
+	try {
+		return await act();
+	} finally {
+		releaseWorkspace(space);
+	}
+};
+
+/** A named call handed the person's reply, and when the space marked it handed over. */
+const handedOver = async (call: string) => {
+	const caller = callerIn(crypto.randomUUID());
+	const calling = named(call);
+	const asking = core().askQuestion(caller, colour, undefined, calling.wait, undefined);
+	const askId = await openedIn(caller);
+	await until(() => calling.laps().length === 1, "told the caller the first lap");
+	await reply(caller, askId, {
+		outcome: "answered",
+		version: 1,
+		answers: [{ question: "1", selected: ["Red"] }],
+	});
+	expect(await asking).toMatchObject({ outcome: "replied", askId });
+	const [deliveredAt] = await deliveries(caller, askId);
+
+	if (deliveredAt === null || deliveredAt === undefined) {
+		throw new Error("Not handed over.");
+	}
+
+	return { caller, askId, deliveredAt };
+};
+
 describe("a blocking call its caller cancels on another request", () => {
-	/**
-	 * A wait named `call`, as an edge names a 2025-era MCP tool call, with laps far apart, so only a
-	 * cancel of the call can stop it before the reply lands.
-	 */
-	const named = (call: string, budgetMs = 30_000) => {
-		const recorded = recording(budgetMs, 20_000);
-		const wait: Wait = { ...recorded.wait, call };
-
-		return { ...recorded, wait };
-	};
-
 	it("stops waiting at once, and leaves the reply that lands then for the retry", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const calling = named("session-1:7");
@@ -1217,42 +1253,6 @@ describe("a blocking call its caller cancels on another request", () => {
 		 * between the reply going down the call's stream and the client's cancel coming in.
 		 */
 		const WINDOW_MS = 30_000;
-
-		/**
-		 * Runs `act` with the clock of the stores of `space` at `when`, where a cancel reads when it came
-		 * in; timers run as ever.
-		 */
-		const atTime = async <A>(space: string, when: number, act: () => Promise<A>): Promise<A> => {
-			holdWorkspace(space, when);
-
-			try {
-				return await act();
-			} finally {
-				releaseWorkspace(space);
-			}
-		};
-
-		/** A named call handed the person's reply, and when the space marked it handed over. */
-		const handedOver = async (call: string) => {
-			const caller = callerIn(crypto.randomUUID());
-			const calling = named(call);
-			const asking = core().askQuestion(caller, colour, undefined, calling.wait, undefined);
-			const askId = await openedIn(caller);
-			await until(() => calling.laps().length === 1, "told the caller the first lap");
-			await reply(caller, askId, {
-				outcome: "answered",
-				version: 1,
-				answers: [{ question: "1", selected: ["Red"] }],
-			});
-			expect(await asking).toMatchObject({ outcome: "replied", askId });
-			const [deliveredAt] = await deliveries(caller, askId);
-
-			if (deliveredAt === null || deliveredAt === undefined) {
-				throw new Error("Not handed over.");
-			}
-
-			return { caller, askId, deliveredAt };
-		};
 
 		it("a cancel 30 s after the handover takes the reply back, and the retry gets it", async () => {
 			const { caller, askId, deliveredAt } = await handedOver("session-1:20");

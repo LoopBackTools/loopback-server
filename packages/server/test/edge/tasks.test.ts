@@ -465,11 +465,24 @@ describe("a client without tasks", () => {
 	});
 });
 
-describe("the hooks' tools", () => {
-	/** A PermissionRequest hook's decision, as Claude Code reads it. */
-	const decided = (decision: Record<string, unknown>) =>
-		JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
+/** A PermissionRequest hook's decision, as Claude Code reads it. */
+const decided = (decision: Record<string, unknown>) =>
+	JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
 
+/** How an ask stands: its status and the last turn of its thread, its time left out. */
+const standing = async (askId: string) => {
+	const read = await core().Asks_read(OWNER, { id: askId, owner: "owner" });
+
+	if (read.status !== 200) {
+		throw new Error(JSON.stringify(read));
+	}
+
+	const { at: _at, ...last } = read.body.thread.at(-1) ?? { at: "" };
+
+	return { status: read.body.status, last };
+};
+
+describe("the hooks' tools", () => {
 	it("answer review_plan inline to a declaring client, with the hook's decision, never a task", async () => {
 		const plan = `# Plan: inline ${crypto.randomUUID()}\n\nOne step.`;
 
@@ -528,19 +541,6 @@ describe("the hooks' tools", () => {
 		expect(answer.result).not.toHaveProperty("taskId");
 		expect(textIn(answer.result)).toBe(decided({ behavior: "allow" }));
 	});
-
-	/** How an ask stands: its status and the last turn of its thread, its time left out. */
-	const standing = async (askId: string) => {
-		const read = await core().Asks_read(OWNER, { id: askId, owner: "owner" });
-
-		if (read.status !== 200) {
-			throw new Error(JSON.stringify(read));
-		}
-
-		const { at: _at, ...last } = read.body.thread.at(-1) ?? { at: "" };
-
-		return { status: read.body.status, last };
-	};
 
 	/** What a hook's tool answered when it answered nothing: one empty block of text, inline. */
 	const NOTHING = { resultType: "complete", content: [{ type: "text", text: "" }] };

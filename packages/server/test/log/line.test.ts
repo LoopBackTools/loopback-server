@@ -69,6 +69,10 @@ const withStack = (frames: number, frame = "    at handle (/worker/src/store.ts:
 	return error;
 };
 
+function readTheAsk() {
+	return new SyntaxError(`Unexpected token in JSON at "${SECRET}"`);
+}
+
 describe("a failure's exception.* fields", () => {
 	it("keeps a safe error's message, type and stack", () => {
 		const exception = exceptionOf(new Gone());
@@ -168,10 +172,6 @@ describe("a failure's exception.* fields", () => {
 	});
 
 	it("keeps a frame as its file, line and column alone, never its function's name", () => {
-		function readTheAsk() {
-			return new SyntaxError(`Unexpected token in JSON at "${SECRET}"`);
-		}
-
 		const exception = exceptionOf(readTheAsk());
 
 		expect(exception["exception.stacktrace"]).not.toContain("readTheAsk");
@@ -243,15 +243,15 @@ describe("a failure's exception.* fields", () => {
 	});
 });
 
+/** An Error whose name is `name`. */
+const named = (name: string) => {
+	const error = new Error("x");
+	error.name = name;
+
+	return error;
+};
+
 describe("a failure's exception.type", () => {
-	/** An Error whose name is `name`. */
-	const named = (name: string) => {
-		const error = new Error("x");
-		error.name = name;
-
-		return error;
-	};
-
 	it("is an identifier of 64 characters at most, or _OTHER, on the stack's first line too", () => {
 		const names = [SECRET, "Bad:Name", "Line\nBreak", "9Lives", "A".repeat(65), ""];
 

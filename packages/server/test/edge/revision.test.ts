@@ -99,11 +99,7 @@ describe("the edge's check of its core's revision", () => {
 	});
 
 	it("never awaits another call's pending check: each concurrent call asks the core itself", async () => {
-		let release: () => void = () => {};
-
-		const gate = new Promise<void>((resolve) => {
-			release = resolve;
-		});
+		const { promise: gate, resolve: release } = Promise.withResolvers<void>();
 
 		const calls = { revision: 0 };
 

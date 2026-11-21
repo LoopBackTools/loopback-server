@@ -106,23 +106,23 @@ const review = {
 	prompt: { title: "Copy", content: [{ type: "markdown", text: "Hello." }] },
 };
 
-describe("what an agent's move replaced", () => {
-	/** An ask of each kind as it stood at `version`. */
-	const replaced = (version: number) => [
-		{
-			kind: "question",
-			version,
-			prompt: { questions: [{ question: "Ship it?" }] },
-		},
-		{
-			kind: "review",
-			version,
-			prompt: { title: "Copy", content: [{ type: "markdown", text: "Hello." }] },
-		},
-		{ kind: "action", version, prompt: { title: "Add STRIPE_KEY" } },
-		{ kind: "update", version, prompt: { title: "Deployed" } },
-	];
+/** An ask of each kind as it stood at `version`. */
+const replaced = (version: number) => [
+	{
+		kind: "question",
+		version,
+		prompt: { questions: [{ question: "Ship it?" }] },
+	},
+	{
+		kind: "review",
+		version,
+		prompt: { title: "Copy", content: [{ type: "markdown", text: "Hello." }] },
+	},
+	{ kind: "action", version, prompt: { title: "Add STRIPE_KEY" } },
+	{ kind: "update", version, prompt: { title: "Deployed" } },
+];
 
+describe("what an agent's move replaced", () => {
 	it("names a version of at least 1, as an ask's version is, and refuses 0 of every kind", () => {
 		for (const stood of replaced(1)) {
 			expect(Schema.decodeUnknownSync(Revised)(stood), stood.kind).toEqual(stood);
@@ -135,6 +135,12 @@ describe("what an agent's move replaced", () => {
 		}
 	});
 });
+
+/** Every ask id a reply's message names: its header's `(id)`, and a `Next:` line's `askId "id"`. */
+const namedIn = (message: string): Array<string> =>
+	[...message.matchAll(/\(([a-z0-9]+)\)[.:,]|askId "([a-z0-9]+)"/g)].map(
+		(match) => match[1] ?? match[2] ?? "",
+	);
 
 describe("revision 4's examples", () => {
 	/** Every id an ask or an upload is named by, anywhere in `value`: an ask's, `askId`, `uploadId`. */
@@ -158,12 +164,6 @@ describe("revision 4's examples", () => {
 
 		return [...own, ...Object.values(record).flatMap(idsIn)];
 	};
-
-	/** Every ask id a reply's message names: its header's `(id)`, and a `Next:` line's `askId "id"`. */
-	const namedIn = (message: string): Array<string> =>
-		[...message.matchAll(/\(([a-z0-9]+)\)[.:,]|askId "([a-z0-9]+)"/g)].map(
-			(match) => match[1] ?? match[2] ?? "",
-		);
 
 	it("name asks and uploads as revision 4 does: eight characters of lowercase base32", () => {
 		const examples = JSON.parse(readFileSync(join(root, "revisions/4.examples.json"), "utf8")) as {

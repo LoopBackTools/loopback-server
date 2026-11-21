@@ -113,6 +113,9 @@ export const cursorAfter = (paged: Paged<Ask>, list: List): string | undefined =
 /** Where a list starts, newest first: a cursor on it pages the whole list. */
 const LIST_START: Position = { at: Number.MAX_SAFE_INTEGER, id: "" };
 
+const asksOf = (list: ReadonlyArray<number>, kept: number) =>
+	list.slice(0, kept).reduce((sum, size) => sum + size, Math.max(kept - 1, 0));
+
 /**
  * The first frame an inbox socket is sent, `{ type: "snapshot", snapshot }`, from a page of each
  * list, held to `bound` bytes of JSON: the open list is kept from its newest ask while the frame
@@ -156,9 +159,6 @@ export const boundedSnapshot = (
 
 	/** The frame's bytes with `open` and `closed` asks kept: its frame and cursors, then each ask. */
 	const bytes = (open: number, closed: number) => {
-		const asksOf = (list: ReadonlyArray<number>, kept: number) =>
-			list.slice(0, kept).reduce((sum, size) => sum + size, Math.max(kept - 1, 0));
-
 		return (
 			bytesOf({ type: "snapshot", snapshot: framed(open, closed, false) }) +
 			asksOf(sizes.open, open) +

@@ -91,11 +91,7 @@ const listened = async (response: Response) => {
 	}
 
 	const frames: Array<ServerEvent> = [];
-	let first: () => void = () => undefined;
-
-	const opened = new Promise<void>((resolve) => {
-		first = resolve;
-	});
+	const { promise: opened, resolve: first } = Promise.withResolvers<void>();
 
 	const closed = new Promise<{ readonly code: number; readonly reason: string }>((resolve) => {
 		socket.addEventListener("close", (event) =>

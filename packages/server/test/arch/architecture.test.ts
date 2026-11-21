@@ -49,6 +49,11 @@ const filesIn = async (folder: string): Promise<Array<string>> =>
 		.filter((name) => name.endsWith(".ts"))
 		.map((name) => join(folder, name));
 
+const specifiers = (javascript: string) =>
+	parse(javascript)[0].flatMap((entry) =>
+		typeof entry.specifier === "string" ? [entry.specifier] : [],
+	);
+
 /**
  * The modules a file names, read by a JavaScript lexer from the file with TypeScript's own syntax
  * erased, which the lexer can read reliably: `every` with type-only imports kept as imports, and
@@ -57,11 +62,6 @@ const filesIn = async (folder: string): Promise<Array<string>> =>
 const importsOf = async (file: string) => {
 	await init();
 	const source = await readFile(file, "utf8");
-
-	const specifiers = (javascript: string) =>
-		parse(javascript)[0].flatMap((entry) =>
-			typeof entry.specifier === "string" ? [entry.specifier] : [],
-		);
 
 	const typesAsValues = source
 		.replaceAll(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")

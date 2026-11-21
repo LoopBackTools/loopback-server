@@ -203,6 +203,23 @@ const deps: RouteDeps<AppEnv, EdgeCall> = {
 			: c.json(problem("request.invalid", "The request does not match the API contract."), 400),
 };
 
+// Protected resource metadata for the MCP endpoint, when the gate takes credentials from an
+// authorization server: clients find it at the well-known path or under it, by the resource's path.
+const protectedResource = async (c: Context<AppEnv>) => {
+	const servers = await authorizationServers(c);
+
+	if (servers.length === 0) {
+		return c.json(problem("not_found", "No such route."), 404);
+	}
+
+	return c.json({
+		resource: `${new URL(c.req.url).origin}/mcp`,
+		authorization_servers: servers,
+		bearer_methods_supported: ["header"],
+		resource_name: "Loopback",
+	});
+};
+
 /**
  * The edge's surface: the contract's routes, the event socket, the MCP endpoint agents connect to,
  * and the documents that describe them, each in front of the workspace's core. Built once; each
@@ -290,23 +307,6 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	app.get("/api/v1/openapi.json", (c) =>
 		c.body(DOCUMENT, 200, { "Content-Type": "application/json" }),
 	);
-
-	// Protected resource metadata for the MCP endpoint, when the gate takes credentials from an
-	// authorization server: clients find it at the well-known path or under it, by the resource's path.
-	const protectedResource = async (c: Context<AppEnv>) => {
-		const servers = await authorizationServers(c);
-
-		if (servers.length === 0) {
-			return c.json(problem("not_found", "No such route."), 404);
-		}
-
-		return c.json({
-			resource: `${new URL(c.req.url).origin}/mcp`,
-			authorization_servers: servers,
-			bearer_methods_supported: ["header"],
-			resource_name: "Loopback",
-		});
-	};
 
 	app.get(RESOURCE_METADATA_PATH, protectedResource);
 	app.get(`${RESOURCE_METADATA_PATH}/mcp`, protectedResource);

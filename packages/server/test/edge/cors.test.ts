@@ -11,6 +11,24 @@ const elsewhere = deploy({
 
 const auth = { Authorization: `Bearer ${TOKENS.owner.inbox}` };
 
+const preflight = (
+	origin: string,
+	method: string,
+	headers = "authorization,content-type,loopback-revision",
+) =>
+	fetchEdge(
+		`${BASE}/snapshot`,
+		{
+			method: "OPTIONS",
+			headers: {
+				Origin: origin,
+				"Access-Control-Request-Method": method,
+				"Access-Control-Request-Headers": headers,
+			},
+		},
+		elsewhere,
+	);
+
 describe("CORS for an inbox on another origin", () => {
 	it("lets the inbox's origin read the API", async () => {
 		const res = await fetchEdge(
@@ -37,24 +55,6 @@ describe("CORS for an inbox on another origin", () => {
 		expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
 		expect(res.headers.get("Access-Control-Expose-Headers")).toBeNull();
 	});
-
-	const preflight = (
-		origin: string,
-		method: string,
-		headers = "authorization,content-type,loopback-revision",
-	) =>
-		fetchEdge(
-			`${BASE}/snapshot`,
-			{
-				method: "OPTIONS",
-				headers: {
-					Origin: origin,
-					"Access-Control-Request-Method": method,
-					"Access-Control-Request-Headers": headers,
-				},
-			},
-			elsewhere,
-		);
 
 	// The client sends the revision header on every request; a browser preflights it.
 	it.each(["GET", "POST", "PUT"])(
@@ -173,14 +173,14 @@ describe("CORS for an inbox on the edge's own origin", () => {
 	});
 });
 
+const preflightFrom = (origin: string) => ({
+	Origin: origin,
+	"Access-Control-Request-Method": "GET",
+	"Access-Control-Request-Headers": "authorization",
+});
+
 describe("CORS for an inboxAt inbox", () => {
 	const atOrigin = deploy({ inbox: () => inboxAt(INBOX) });
-
-	const preflightFrom = (origin: string) => ({
-		Origin: origin,
-		"Access-Control-Request-Method": "GET",
-		"Access-Control-Request-Headers": "authorization",
-	});
 
 	it("allows a preflight from the inbox's origin", async () => {
 		const res = await fetchEdge(

@@ -11,10 +11,11 @@ import { RELAY_ASK_BYTES, relayed } from "../../src/core/space/relay.ts";
 const KiB = 1024;
 const MiB = 1024 * KiB;
 
+const sized = (sizes: ReadonlyArray<number>) => sizes.map((size, index) => ({ index, size }));
+
 describe("a batch", () => {
 	it("takes the first item always, then as many as fit the count and the bytes", () => {
 		const limits = { count: 50, bytes: MiB };
-		const sized = (sizes: ReadonlyArray<number>) => sizes.map((size, index) => ({ index, size }));
 
 		const take = (sizes: ReadonlyArray<number>) =>
 			firstBatch(sized(sizes), (item) => item.size, limits).map((item) => item.index);
@@ -34,24 +35,24 @@ describe("a batch", () => {
 	});
 });
 
-describe("a relayed ask", () => {
-	/** Ada's review, shared with the workspace, showing `bytes` of text. */
-	const review = (bytes: number): Ask => ({
-		kind: "review",
-		prompt: { title: "Big", content: [{ type: "markdown", text: "x".repeat(bytes) }] },
-		plan: false,
-		id: "abcdefgh",
-		status: "closed",
-		version: 1,
-		waiting: false,
-		thread: [],
-		createdAt: "2026-11-18T10:00:00.000Z",
-		updatedAt: "2026-11-18T11:00:00.000Z",
-		closedAt: "2026-11-18T11:00:00.000Z",
-		owner: "ada",
-		audience: { workspace: true, groups: [], canDecide: false },
-	});
+/** Ada's review, shared with the workspace, showing `bytes` of text. */
+const review = (bytes: number): Ask => ({
+	kind: "review",
+	prompt: { title: "Big", content: [{ type: "markdown", text: "x".repeat(bytes) }] },
+	plan: false,
+	id: "abcdefgh",
+	status: "closed",
+	version: 1,
+	waiting: false,
+	thread: [],
+	createdAt: "2026-11-18T10:00:00.000Z",
+	updatedAt: "2026-11-18T11:00:00.000Z",
+	closedAt: "2026-11-18T11:00:00.000Z",
+	owner: "ada",
+	audience: { workspace: true, groups: [], canDecide: false },
+});
 
+describe("a relayed ask", () => {
 	it("relays an ask past RELAY_ASK_BYTES by its head alone", () => {
 		const large = review(Math.ceil(1.1 * MiB));
 		expect(JSON.stringify(large).length).toBeGreaterThan(RELAY_ASK_BYTES);

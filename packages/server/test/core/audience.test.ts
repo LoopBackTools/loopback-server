@@ -398,6 +398,130 @@ const inAnHour = () => new Date(Date.now() + 60 * 60_000).toISOString();
 
 const followUp = (question: string): Reply => ({ outcome: "follow_up", question });
 
+const stores = async () => (await listDurableObjectIds(personStores())).length;
+
+// So does bo's workspace socket's first frame, and not cy's.
+const first = (frames: ReadonlyArray<ServerEvent>) => {
+	const [frame] = frames;
+
+	if (frame?.type !== "snapshot") {
+		throw new Error(`First heard ${frame?.type}.`);
+	}
+
+	return frame.snapshot.open.map(askKey);
+};
+
+const question = (ask: Ask) => (ask.kind === "question" ? ask.prompt.questions[0]?.question : "");
+
+const page = (letter: string): Array<Block> => [
+	{ type: "markdown", text: letter.repeat(250 * 1024) },
+];
+
+/**
+ * Ada's three asks shared with everyone and queued for her relay, which is then run inside her
+ * store for `outage` runs against a workspace's store that never answers on the merits: every try
+ * at a call to it, through its store client called as ada, gets what `tryAt(run)` gives. Then the
+ * store answers again, and the relay runs until it has nothing left. Answers the asks, and per
+ * run of the outage the tries, how long the job was put off, and every batch sent, with what was
+ * queued after the outage and after the store answered again.
+ */
+const throughOutage = async (outage: number, tryAt: (run: number) => Promise<ExitJson>) => {
+	const { space, ada } = await world();
+
+	const ids = [
+		await asked(ada, "Kept through the outage?"),
+		await asked(ada, "Behind it?"),
+		await asked(ada, "And behind that?"),
+	];
+
+	holdTheRelay(space);
+
+	for (const id of ids) {
+		await share(ada, id, everyone());
+	}
+
+	// Far more runs than sending the first ask alone and dropping it takes, twice over.
+	expect(outage).toBeGreaterThan(2 * (RELAY_ALONE_AFTER + 1));
+
+	const seen = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
+		let run = 0;
+		const tries: Array<number> = [];
+		const batches: Array<Array<string>> = [];
+
+		const client = spaceClient(
+			() => ({
+				call: (method, args, envelope) => {
+					if (run >= outage) {
+						return workspaceStub(space).call(method, args, envelope);
+					}
+
+					tries[run] = (tries[run] ?? 0) + 1;
+
+					return tryAt(run);
+				},
+			}),
+			{ revision: REVISION, reader: { id: "ada", groups: [] }, store: { space } },
+		);
+
+		const services = relayServices(
+			state,
+			"ada",
+			Workspace.of({
+				register: (person) => Effect.asVoid(client.register(person)),
+				applyShares: (person, asks) =>
+					Effect.andThen(
+						Effect.sync(() => batches.push(asks.map((relayed) => relayed.head.id))),
+						Effect.asVoid(client.applyShares(person, asks)),
+					),
+			}),
+		);
+
+		const relayOnce = () =>
+			Effect.runPromise(instantly(relayJob.run).pipe(Effect.provide(services)));
+
+		const queued = () =>
+			state.storage.sql
+				.exec<{ askId: string }>("SELECT ask_id AS askId FROM relay ORDER BY ask_id")
+				.toArray()
+				.map((row) => row.askId);
+
+		const now = heldAt(space);
+		// How long after now each run of the outage put the job off.
+		const waits: Array<number | null> = [];
+
+		for (; run < outage; run += 1) {
+			const next = await relayOnce();
+			waits.push(next === null ? null : next - now);
+		}
+
+		const kept = queued();
+		// Answering again, it takes them, and the job runs until it has nothing left.
+		let runs = 0;
+
+		while ((await relayOnce()) !== null && runs < 5) {
+			runs += 1;
+		}
+
+		return { tries, batches, waits, kept, left: queued() };
+	});
+
+	return { space, ids, ...seen };
+};
+
+/**
+ * Every ask still queued after an outage of `outage` runs, the job having backed off as for a
+ * batch not taken each run, and never once sent the first ask alone, nor dropped it: every run
+ * sent the whole queue, and the first once the store answered took it.
+ */
+const keptThrough = async (seen: Awaited<ReturnType<typeof throughOutage>>, outage: number) => {
+	const sorted = seen.ids.toSorted();
+	expect(seen.kept).toEqual(sorted);
+	expect(seen.waits).toEqual(Array.from({ length: outage }, (_, failed) => retryAfter(failed + 1)));
+	expect(seen.batches).toEqual(Array.from({ length: outage + 1 }, () => sorted));
+	expect(seen.left).toEqual([]);
+	expect((await pointers(seen.space)).map((pointer) => pointer.askId).toSorted()).toEqual(sorted);
+};
+
 describe("an ask's audience", () => {
 	it("lets the asker share an ask with a group, and tells her own inboxes", async () => {
 		const { ada, g1 } = await world();
@@ -445,7 +569,6 @@ describe("an ask's audience", () => {
 		const id = await asked(ada, "Whose is this?");
 		const member = callerFor("cy", space, "member");
 		const registry = () => Effect.runPromise(spaceClientFor(space).people());
-		const stores = async () => (await listDurableObjectIds(personStores())).length;
 		const before = { people: await registry(), stores: await stores() };
 		expect(before.people).toEqual(["ada"]);
 
@@ -763,17 +886,6 @@ describe("an ask's audience", () => {
 		expect(await keysIn(bo, "open")).toContain(key(id, "ada"));
 		expect(await keysIn(cy, "open")).not.toContain(key(id, "ada"));
 
-		// So does bo's workspace socket's first frame, and not cy's.
-		const first = (frames: ReadonlyArray<ServerEvent>) => {
-			const [frame] = frames;
-
-			if (frame?.type !== "snapshot") {
-				throw new Error(`First heard ${frame?.type}.`);
-			}
-
-			return frame.snapshot.open.map(askKey);
-		};
-
 		expect(first((await follow(bo, "workspace")).frames)).toContain(key(id, "ada"));
 		expect(first((await follow(cy, "workspace")).frames)).not.toContain(key(id, "ada"));
 		// Ada's own feed has her asks: her workspace feed leaves out even one shared with everyone.
@@ -923,9 +1035,6 @@ describe("an ask's audience", () => {
 				.toSorted(),
 		).toEqual(["ada", "bo"]);
 
-		const question = (ask: Ask) =>
-			ask.kind === "question" ? ask.prompt.questions[0]?.question : "";
-
 		expect(question(await read(cy, id, "ada"))).toBe("Ada's?");
 		expect(question(await read(cy, id, "bo"))).toBe("Bo's?");
 		await core().Asks_reply(cy, { id, owner: "bo", reply: followUp("Whose is this?") });
@@ -996,10 +1105,6 @@ describe("an ask's audience", () => {
 
 	it("relays an ask too large to send whole by its pointers, and the asks after it", async () => {
 		const { space, ada, bo } = await world();
-
-		const page = (letter: string): Array<Block> => [
-			{ type: "markdown", text: letter.repeat(250 * 1024) },
-		];
 
 		const review = await reviewed(ada, "Long", page("a"));
 
@@ -1154,113 +1259,6 @@ describe("an ask's audience", () => {
 		expect(sent).toEqual([ids.toSorted(), ids.toSorted(), ids.toSorted(), [poison], rest]);
 		expect(await relayRows(ada)).toEqual([]);
 	});
-
-	/**
-	 * Ada's three asks shared with everyone and queued for her relay, which is then run inside her
-	 * store for `outage` runs against a workspace's store that never answers on the merits: every try
-	 * at a call to it, through its store client called as ada, gets what `tryAt(run)` gives. Then the
-	 * store answers again, and the relay runs until it has nothing left. Answers the asks, and per
-	 * run of the outage the tries, how long the job was put off, and every batch sent, with what was
-	 * queued after the outage and after the store answered again.
-	 */
-	const throughOutage = async (outage: number, tryAt: (run: number) => Promise<ExitJson>) => {
-		const { space, ada } = await world();
-
-		const ids = [
-			await asked(ada, "Kept through the outage?"),
-			await asked(ada, "Behind it?"),
-			await asked(ada, "And behind that?"),
-		];
-
-		holdTheRelay(space);
-
-		for (const id of ids) {
-			await share(ada, id, everyone());
-		}
-
-		// Far more runs than sending the first ask alone and dropping it takes, twice over.
-		expect(outage).toBeGreaterThan(2 * (RELAY_ALONE_AFTER + 1));
-
-		const seen = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
-			let run = 0;
-			const tries: Array<number> = [];
-			const batches: Array<Array<string>> = [];
-
-			const client = spaceClient(
-				() => ({
-					call: (method, args, envelope) => {
-						if (run >= outage) {
-							return workspaceStub(space).call(method, args, envelope);
-						}
-
-						tries[run] = (tries[run] ?? 0) + 1;
-
-						return tryAt(run);
-					},
-				}),
-				{ revision: REVISION, reader: { id: "ada", groups: [] }, store: { space } },
-			);
-
-			const services = relayServices(
-				state,
-				"ada",
-				Workspace.of({
-					register: (person) => Effect.asVoid(client.register(person)),
-					applyShares: (person, asks) =>
-						Effect.andThen(
-							Effect.sync(() => batches.push(asks.map((relayed) => relayed.head.id))),
-							Effect.asVoid(client.applyShares(person, asks)),
-						),
-				}),
-			);
-
-			const relayOnce = () =>
-				Effect.runPromise(instantly(relayJob.run).pipe(Effect.provide(services)));
-
-			const queued = () =>
-				state.storage.sql
-					.exec<{ askId: string }>("SELECT ask_id AS askId FROM relay ORDER BY ask_id")
-					.toArray()
-					.map((row) => row.askId);
-
-			const now = heldAt(space);
-			// How long after now each run of the outage put the job off.
-			const waits: Array<number | null> = [];
-
-			for (; run < outage; run += 1) {
-				const next = await relayOnce();
-				waits.push(next === null ? null : next - now);
-			}
-
-			const kept = queued();
-			// Answering again, it takes them, and the job runs until it has nothing left.
-			let runs = 0;
-
-			while ((await relayOnce()) !== null && runs < 5) {
-				runs += 1;
-			}
-
-			return { tries, batches, waits, kept, left: queued() };
-		});
-
-		return { space, ids, ...seen };
-	};
-
-	/**
-	 * Every ask still queued after an outage of `outage` runs, the job having backed off as for a
-	 * batch not taken each run, and never once sent the first ask alone, nor dropped it: every run
-	 * sent the whole queue, and the first once the store answered took it.
-	 */
-	const keptThrough = async (seen: Awaited<ReturnType<typeof throughOutage>>, outage: number) => {
-		const sorted = seen.ids.toSorted();
-		expect(seen.kept).toEqual(sorted);
-		expect(seen.waits).toEqual(
-			Array.from({ length: outage }, (_, failed) => retryAfter(failed + 1)),
-		);
-		expect(seen.batches).toEqual(Array.from({ length: outage + 1 }, () => sorted));
-		expect(seen.left).toEqual([]);
-		expect((await pointers(seen.space)).map((pointer) => pointer.askId).toSorted()).toEqual(sorted);
-	};
 
 	it("drops nothing while the workspace's store doesn't answer, however long, and relays every queued ask once it does", async () => {
 		// What the platform rejects a call to a store that doesn't answer with: overloaded, which is
