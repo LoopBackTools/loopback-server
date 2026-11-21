@@ -375,9 +375,9 @@ describe("a space's stored asks", () => {
 				const ours = yield* space.open(question("Written by this code?"));
 				yield* exec(stub(), "UPDATE asks SET revision = ? WHERE id = ?", REVISION + 1, newer.id);
 				expect((yield* space.page("open", null, 50)).items.map((ask) => ask.id)).toEqual([ours.id]);
-				expect(yield* Effect.flip(space.get(newer.id))).toMatchObject({ _tag: "AskNotFound" });
+				expect(yield* Effect.flip(space.get(newer.id))).toHaveProperty("_tag", "AskNotFound");
 				const replied = space.reply(newer.id, { outcome: "dismissed" }, OWNER);
-				expect(yield* Effect.flip(replied)).toMatchObject({ _tag: "AskNotFound" });
+				expect(yield* Effect.flip(replied)).toHaveProperty("_tag", "AskNotFound");
 				expect(
 					yield* exec(stub(), "SELECT status, revision FROM asks WHERE id = ?", newer.id),
 				).toEqual([{ status: "awaiting_human", revision: REVISION + 1 }]);

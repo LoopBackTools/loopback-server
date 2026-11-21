@@ -94,7 +94,7 @@ describe("a deployment's tokens", () => {
 	it("refuses a token not in the map, and a request with none", async () => {
 		for (const token of ["b".repeat(64), `${TOKENS.ada.inbox}x`, `${TOKENS.ada.agents}x`, null]) {
 			const error = failure(await admit(SETTING, token));
-			expect(error).toMatchObject({ _tag: "Unauthorized" });
+			expect(error).toHaveProperty("_tag", "Unauthorized");
 		}
 
 		expect(failure(await admit(SETTING, null))).toMatchObject({

@@ -291,6 +291,7 @@ describe("the log line's writers", () => {
 					Effect.annotateLogs({ event: "core.retrying" }),
 				);
 				// An error log with nothing else to say what failed still says something did.
+				// oxlint-disable-next-line anti-slop-effect/no-manual-tagged-construction -- the test logs a plain tagged value, not an error, to hold what a line says of one
 				yield* Effect.logError({ _tag: "NotFound", said: SECRET }).pipe(
 					Effect.annotateLogs({ event: "core.not_found" }),
 				);

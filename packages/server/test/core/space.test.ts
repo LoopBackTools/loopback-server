@@ -509,8 +509,8 @@ describe("asks", () => {
 				space.open({ actor: OWNER, kind: "review", input: { ...copy, content: [huge] } }),
 			);
 
+			expect(review).toHaveProperty("_tag", "ContentInvalid");
 			expect(review).toMatchObject({
-				_tag: "ContentInvalid",
 				reason: expect.stringMatching(/too large to show/),
 			});
 
@@ -518,7 +518,7 @@ describe("asks", () => {
 				space.open({ actor: OWNER, kind: "question", input: { ...colour, context: huge.text } }),
 			);
 
-			expect(question).toMatchObject({ _tag: "ContentInvalid" });
+			expect(question).toHaveProperty("_tag", "ContentInvalid");
 		}),
 	);
 

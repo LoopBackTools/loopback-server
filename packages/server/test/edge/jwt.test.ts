@@ -151,7 +151,7 @@ describe("a JWT gate", () => {
 			.setExpirationTime("5m")
 			.encode();
 
-		expect(refusal(await admit(unsigned, options))).toMatchObject({ _tag: "Unauthorized" });
+		expect(refusal(await admit(unsigned, options))).toHaveProperty("_tag", "Unauthorized");
 		expect(read).toHaveLength(2);
 	});
 
@@ -194,8 +194,9 @@ describe("a JWT gate", () => {
 	});
 
 	it("refuses a request without a token", async () => {
-		expect(refusal(await admit(null))).toMatchObject({
-			_tag: "Unauthorized",
+		const refused = refusal(await admit(null));
+		expect(refused).toHaveProperty("_tag", "Unauthorized");
+		expect(refused).toMatchObject({
 			reason: "A bearer token is required.",
 		});
 	});
@@ -206,8 +207,9 @@ describe("a JWT gate", () => {
 			await token({}, { audience: "https://elsewhere.test/mcp" }),
 			await token({}, { key: stranger.privateKey }),
 		]) {
-			expect(refusal(await admit(bearer))).toMatchObject({
-				_tag: "Unauthorized",
+			const refused = refusal(await admit(bearer));
+			expect(refused).toHaveProperty("_tag", "Unauthorized");
+			expect(refused).toMatchObject({
 				reason: "The token is not valid.",
 			});
 		}
@@ -235,7 +237,7 @@ describe("a JWT gate", () => {
 			.sign(new TextEncoder().encode("a-shared-secret-anyone-could-guess"));
 
 		for (const bearer of [unsigned, hmac]) {
-			expect(refusal(await admit(bearer))).toMatchObject({ _tag: "Unauthorized" });
+			expect(refusal(await admit(bearer))).toHaveProperty("_tag", "Unauthorized");
 		}
 	});
 
@@ -264,8 +266,9 @@ describe("a JWT gate", () => {
 			await token({ workspace: "" }),
 			await token({}, { subject: null }),
 		]) {
-			expect(refusal(await admit(bearer))).toMatchObject({
-				_tag: "Unauthorized",
+			const refused = refusal(await admit(bearer));
+			expect(refused).toHaveProperty("_tag", "Unauthorized");
+			expect(refused).toMatchObject({
 				reason: "The token must name a person in `sub` and a space in `workspace`.",
 			});
 		}
@@ -274,7 +277,7 @@ describe("a JWT gate", () => {
 	it("fails as a fault, not a refusal, when the login's keys are out of reach", async () => {
 		keySet = async () => new Response("down", { status: 503 });
 		const error = refusal(await admit(await token()));
-		expect(error).not.toMatchObject({ _tag: "Unauthorized" });
+		expect(error).not.toHaveProperty("_tag", "Unauthorized");
 	});
 
 	it("fetches the key set through the `fetcher` it is given, and never through global fetch", async () => {
