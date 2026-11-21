@@ -228,6 +228,12 @@ const socketsThrough = (edge: Edge) =>
 		}
 	};
 
+/** A stand-in for the platform's `WebSocket`: a class whose sockets have some of a WebSocket's members. */
+type SocketClass = new (url: string, protocols: Array<string>) => Partial<WebSocket>;
+
+/** The sockets through `edge`, as a stand-in. */
+const standInFor = (edge: Edge): SocketClass => socketsThrough(edge);
+
 describe("an inbox, through the client", () => {
 	it("shows an ask shared with a person in their inbox, at once and live", async () => {
 		const { edge, token } = await jwtDeployment();
@@ -284,7 +290,7 @@ describe("an inbox, through the client", () => {
 			fetch: (input, init) =>
 				// oxlint-disable-next-line @nkzw/no-instanceof -- fetch's input is a string, a URL or a Request, told apart by their classes
 				fetchEdge(input instanceof Request ? input.url : String(input), init, edge),
-			WebSocket: socketsThrough(edge) as unknown as typeof globalThis.WebSocket,
+			WebSocket: standInFor(edge) as typeof globalThis.WebSocket,
 		});
 
 		const states: Array<InboxState> = [];

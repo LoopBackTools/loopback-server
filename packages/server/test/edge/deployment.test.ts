@@ -21,7 +21,7 @@ const ADMITTED: Admitted = { access: ACCESS, expiresAt: Number.POSITIVE_INFINITY
 /** A deployment whose cores record the workspace and access each lookup is made with. */
 const recording = () => {
 	const asked: Array<[string, Access | null]> = [];
-	const core = { revision: async () => REVISION } as unknown as CoreRpc;
+	const core = { revision: async () => REVISION } as CoreRpc;
 
 	const deployment = {
 		cores: {
@@ -35,7 +35,7 @@ const recording = () => {
 		meter: undefined,
 		inbox: APP_INBOX,
 		budgets: budgetsFor("free"),
-	} as unknown as Deployment;
+	} as Deployment;
 
 	return { deployment, asked };
 };

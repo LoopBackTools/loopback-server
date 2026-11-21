@@ -697,7 +697,7 @@ describe("the agent's operations, through the binding", () => {
 			title: "A hologram",
 			content: [{ type: "hologram", text: "?" }],
 			project: "loopback",
-		} as unknown as ReviewInput;
+		} as never;
 
 		const logged = vi.spyOn(console, "error");
 		const failure = await failureOf(core().requestReview(caller, fromTheFuture));

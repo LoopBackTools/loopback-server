@@ -9,6 +9,7 @@ import { storeUpload } from "../../src/core/inbox.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
+import type { Person, Space } from "../../src/core/index.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { core } from "./binding.ts";
@@ -193,7 +194,7 @@ const losingAnswer = (refusal: () => Error) => {
 			}
 
 			return (id: DurableObjectId) => {
-				const stub = target.get(id) as unknown as {
+				const stub = target.get(id) as {
 					call: (...args: Array<unknown>) => Promise<ExitJson>;
 				};
 
@@ -353,7 +354,7 @@ const bound = {
  * A namespace whose stubs run `before` ahead of the first call named `method`, and `after` once
  * the first `erase` resolves: a call landing at that moment of an erasure.
  */
-const landing = <T extends Rpc.DurableObjectBranded>(
+const landing = <T extends Space | Person>(
 	real: DurableObjectNamespace<T>,
 	hooks: {
 		readonly method?: string;
@@ -375,9 +376,11 @@ const landing = <T extends Rpc.DurableObjectBranded>(
 			}
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
-				const stub = target.getByName(name, options) as unknown as {
-					call: (...args: Array<unknown>) => Promise<ExitJson>;
-					erase: () => Promise<void>;
+				const real = target.getByName(name, options);
+
+				const stub = real as {
+					call(...args: Array<unknown>): Promise<ExitJson>;
+					erase(): Promise<void>;
 				};
 
 				return {
@@ -389,7 +392,7 @@ const landing = <T extends Rpc.DurableObjectBranded>(
 
 						return stub.call(...args);
 					},
-					fetch: (request: Request) => (stub as unknown as DurableObjectStub).fetch(request),
+					fetch: (request: Request) => real.fetch(request),
 					erase: async () => {
 						await stub.erase();
 
@@ -450,7 +453,7 @@ describe("erasing a space partway", () => {
 		// The erasure stopped after ada's store: the registry still holds her, so a call naming her
 		// reaches her store, which can't learn whose it is again and refuses.
 		await Effect.runPromise(spaceClientFor(space).beginErase());
-		await (personStub(space, "ada") as unknown as { erase(): Promise<void> }).erase();
+		await (personStub(space, "ada") as { erase(): Promise<void> }).erase();
 
 		const read = await settled(core().Asks_read(bo, { id, owner: "ada" }));
 
@@ -626,7 +629,7 @@ const reconnectingOnRelease = () => {
 			}
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
-				const stub = target.getByName(name, options) as unknown as {
+				const stub = target.getByName(name, options) as {
 					call: (...args: Array<unknown>) => Promise<ExitJson>;
 					fetch: (request: Request) => Promise<Response>;
 					erase: () => Promise<void>;
@@ -680,7 +683,7 @@ const holdingCallOnRelease = (method: string) => {
 			}
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
-				const stub = target.getByName(name, options) as unknown as {
+				const stub = target.getByName(name, options) as {
 					call: (...args: Array<unknown>) => Promise<ExitJson>;
 					fetch: (request: Request) => Promise<Response>;
 					erase: () => Promise<void>;
@@ -722,7 +725,7 @@ describe("an agent waiting across its person's removal", () => {
 			when: "while the removal is under way",
 			remove: async (space: string) => {
 				await Effect.runPromise(spaceClientFor(space).beginRemoval("ada"));
-				await (personStub(space, "ada") as unknown as { erase(): Promise<void> }).erase();
+				await (personStub(space, "ada") as { erase(): Promise<void> }).erase();
 			},
 			left: { people: [{ person: "ada" }], identity: [{ space: expect.any(String), person: "" }] },
 		},
@@ -879,7 +882,7 @@ describe("a sharee's call reaching an owner's erased store", () => {
 		expect((await core().Asks_read(bo, { id, owner: "ada" })).status).toBe(200);
 		// Her store is erased while the registry still holds her, as when a sharee's call found her
 		// registered a moment before her removal erased it and let her go.
-		await (personStub(space, "ada") as unknown as { erase(): Promise<void> }).erase();
+		await (personStub(space, "ada") as { erase(): Promise<void> }).erase();
 
 		const read = await settled(core().Asks_read(bo, { id, owner: "ada" }));
 

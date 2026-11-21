@@ -1695,8 +1695,8 @@ describe("a hook's ask", () => {
 const filled = (
 	template: Readonly<Record<string, string>>,
 	payload: JsonObject,
-): TerminalAnsweredInput =>
-	Object.fromEntries(
+): TerminalAnsweredInput => {
+	const input: Partial<TerminalAnsweredInput> = Object.fromEntries(
 		Object.entries(template).map(([field, value]) => [
 			field,
 			value.replaceAll(/\$\{([^}]+)\}/g, (_, path: string) => {
@@ -1710,7 +1710,10 @@ const filled = (
 				return Predicate.isString(found) ? found : "";
 			}),
 		]),
-	) as unknown as TerminalAnsweredInput;
+	);
+
+	return input as TerminalAnsweredInput;
+};
 
 /** A Bash call's permission prompt as the plugin sends it: the main agent's agent is "". */
 const prompted = (command: string, agent = "", session = "session-1"): PermissionInput => ({

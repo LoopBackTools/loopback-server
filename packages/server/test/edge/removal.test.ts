@@ -7,7 +7,6 @@ import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { Files, filesOf } from "../../src/core/files.ts";
 import { personName, personRef, spaceClient } from "../../src/core/space/rpc.ts";
-import type { StoreStub } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { api, callTool, core, TOKENS } from "./helpers.ts";
@@ -44,9 +43,9 @@ const callerIn = (space: string, person: string): Caller => ({
 });
 
 const personStub = (space: string, person: string) =>
-	exports.Person.getByName(personName(space, person)) as unknown as Stub;
+	exports.Person.getByName(personName(space, person)) as Stub;
 
-const workspaceStub = (space: string) => exports.Space.getByName(space) as unknown as Stub;
+const workspaceStub = (space: string) => exports.Space.getByName(space) as Stub;
 
 /** The ref a person's store's files are kept under. */
 const refOf = (space: string, person: string) =>
@@ -350,8 +349,7 @@ describe("removing a person from a workspace", () => {
 		const cy = callerIn(space, "cy");
 
 		// The people's stores, bound only so a test can count them (`vitest.config.ts`).
-		const namespace = (env as unknown as { readonly PERSON_STORES: DurableObjectNamespace })
-			.PERSON_STORES;
+		const namespace = env.PERSON_STORES;
 
 		const stores = async () => (await listDurableObjectIds(namespace)).length;
 		const people = () => rowsOf(workspaceStub(space), "people");
@@ -473,8 +471,7 @@ describe("removing a person from a workspace", () => {
 		]);
 		expect(await rowsOf(workspace, "people")).toEqual([{ person: "bo" }]);
 
-		const namespace = (env as unknown as { readonly PERSON_STORES: DurableObjectNamespace })
-			.PERSON_STORES;
+		const namespace = env.PERSON_STORES;
 
 		const stores = async () => (await listDurableObjectIds(namespace)).length;
 		const before = await stores();
@@ -598,7 +595,7 @@ describe("removing a person from a workspace", () => {
 		const ada = callerIn("default", "ada");
 		await asked(ada, "Ada's: known to the registry?");
 
-		const workspace = spaceClient(() => workspaceStub("default") as unknown as StoreStub, {
+		const workspace = spaceClient(() => exports.Space.getByName("default"), {
 			revision: REVISION,
 			reader: { id: "anyone", groups: [] },
 			store: { space: "default" },
@@ -636,7 +633,9 @@ describe("removing a person from a workspace", () => {
 
 			// Her store erased, as the removal's next step erases it, and stalled there: a pass onto her
 			// own feed would need the store to join the registry again, which refuses her.
-			await (personStub("default", "ada") as unknown as { erase(): Promise<void> }).erase();
+			await (
+				exports.Person.getByName(personName("default", "ada")) as { erase(): Promise<void> }
+			).erase();
 
 			const ownFromCore = await settled(core().EventTickets_issue(ada, { feed: "own" }));
 

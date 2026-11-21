@@ -78,8 +78,8 @@ type CoreRuntime = ManagedRuntime.ManagedRuntime<CoreServices, never>;
  * Read at every use: on a core created seconds ago they can be undefined at first.
  */
 const namespaces: StoreNamespaces = {
-	space: () => (exports as unknown as { readonly Space?: DurableObjectNamespace<Space> }).Space,
-	person: () => (exports as unknown as { readonly Person?: DurableObjectNamespace<Person> }).Person,
+	space: () => (exports as { readonly Space?: DurableObjectNamespace<Space> }).Space,
+	person: () => (exports as { readonly Person?: DurableObjectNamespace<Person> }).Person,
 };
 
 /**

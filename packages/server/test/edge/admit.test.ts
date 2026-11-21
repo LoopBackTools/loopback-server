@@ -297,7 +297,7 @@ const openingInputs = (project: string) =>
 
 /** The method and path the API serves an operation at, as the contract's document says. */
 const routeOf = (operationId: string) => {
-	const paths = openApiDocument.paths as unknown as Record<
+	const paths = openApiDocument.paths as Record<
 		string,
 		Record<string, { readonly operationId?: string }>
 	>;

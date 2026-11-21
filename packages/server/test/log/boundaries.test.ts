@@ -438,7 +438,7 @@ describe("a failure at a boundary", () => {
 
 	it("fails every call of a core that isn't configured with CallDied, logged once as an error", async () => {
 		// A deployment that set its stores' location to no location, which the core's error quotes.
-		const misplaced = env.MISPLACED_CORE as unknown as Service<Core>;
+		const misplaced = env.MISPLACED_CORE as Service<Core>;
 
 		const thrown: unknown = await rejected(misplaced.Session_whoami(OWNER, {}));
 
@@ -478,7 +478,7 @@ describe("a failure at a boundary", () => {
 		};
 
 		// As a new core's readiness is polled: its first call, before its stores' classes are bound.
-		const unbound = env.UNBOUND_CORE as unknown as Service<Core>;
+		const unbound = env.UNBOUND_CORE as Service<Core>;
 
 		const thrown: unknown = await rejected(unbound.Asks_read(caller, { id: "ask", owner: person }));
 

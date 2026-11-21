@@ -21,7 +21,7 @@ const coreAnswering = (...answers: Array<number>) => {
 
 			return answer;
 		},
-	} as unknown as CoreRpc;
+	} as CoreRpc;
 
 	return { core, calls };
 };
@@ -111,7 +111,7 @@ describe("the edge's check of its core's revision", () => {
 
 				return REVISION;
 			},
-		} as unknown as CoreRpc;
+		} as CoreRpc;
 
 		const ready = revisionCheck({ delayMs: 0 });
 		const first = ready("w", core, VOUCHED);
@@ -146,7 +146,7 @@ describe("the edge's check of its core's revision", () => {
 
 				return REVISION;
 			},
-		} as unknown as CoreRpc;
+		} as CoreRpc;
 
 		const ready = revisionCheck({ delayMs: 0 });
 		await expect(ready("w", core, VOUCHED)).rejects.toThrow("core unreachable");

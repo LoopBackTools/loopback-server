@@ -394,6 +394,8 @@ export const lineOf = (
 		}
 	}
 
+	const kept: Fields = Object.fromEntries(fitted(line));
+
 	// It holds `message`, `event` and `service.name`, set first and never shed.
-	return Object.fromEntries(fitted(line)) as unknown as Line;
+	return kept as Line;
 };

@@ -8,7 +8,7 @@ export class FakeSocket extends EventTarget {
 	static readonly opened: Array<FakeSocket> = [];
 	readonly url: string;
 	readonly protocols: Array<string>;
-	readyState = FakeSocket.OPEN;
+	readyState: WebSocket["readyState"] = FakeSocket.OPEN;
 	readonly sent: Array<string> = [];
 	closed = false;
 
@@ -41,8 +41,14 @@ export class FakeSocket extends EventTarget {
 export const feedSocket = (feed: "own" | "workspace") =>
 	FakeSocket.opened.find((socket) => socket.protocols[1]?.startsWith(`loopback.ticket.${feed}.`));
 
+/** A stand-in for the platform's `WebSocket`: a class whose sockets have some of a WebSocket's members. */
+export type SocketClass = new (url: string, protocols: Array<string>) => Partial<WebSocket>;
+
+/** The fake, as a stand-in. */
+const standIn: SocketClass = FakeSocket;
+
 /** The fake as the client's `WebSocket` option takes it. */
-export const fakeSockets = FakeSocket as unknown as typeof globalThis.WebSocket;
+export const fakeSockets = standIn as typeof globalThis.WebSocket;
 
 /**
  * A `fetch` answering `"<METHOD> <path>"` from `responses`, and 404 otherwise, with every call it

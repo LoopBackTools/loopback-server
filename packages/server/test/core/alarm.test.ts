@@ -252,11 +252,12 @@ describe("a store's alarm", () => {
 		// A change's transaction that sets the relay's alarm and then fails, run in the store as its
 		// operations run: the alarm goes back with its rows.
 		const died = await runInDurableObject(stub, async (object) => {
-			const exit = await (
-				object as unknown as {
-					run<A>(effect: Effect.Effect<A, never, AskStore | Host>): Promise<A>;
-				}
-			).run(
+			// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- the test runs an effect in the store through its protected run, which no public type names; making it public would change the published Person's API
+			const store = object as unknown as {
+				run<A>(effect: Effect.Effect<A, never, AskStore | Host>): Promise<A>;
+			};
+
+			const exit = await store.run(
 				Effect.exit(
 					Effect.gen(function* () {
 						const host = yield* Host;

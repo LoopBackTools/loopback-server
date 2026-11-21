@@ -366,6 +366,7 @@ const OUTDATED_RETRY = {
 export const storeClient =
 	<Ops extends Table, Refusal = never>(operations: Ops, idempotent: ReadonlySet<keyof Ops>) =>
 	(stub: () => StoreStub, envelope: CallEnvelope): StoreClient<Ops, Refusal> =>
+		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- the client is built from its table at run time, an object TypeScript types by a string index, which it relates to no type mapped over a generic table's names, so no single assertion reaches the client's type
 		Object.fromEntries(
 			(Object.keys(operations) as Array<keyof Ops & OperationName>).map((method) => {
 				// Only an operation that is safe to run twice is tried again, even after a reset: a reset
@@ -460,7 +461,7 @@ export const personClientByRef = (stub: () => StoreStub, envelope: CallEnvelope)
 					...args,
 				).pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new UploadNotFound()))),
 		]),
-	) as unknown as PersonByRefClient;
+	) as PersonByRefClient;
 
 /**
  * The client for the workspace's store. Registering a person again changes nothing, and nor does

@@ -33,8 +33,7 @@ export const personStub = (space: string, person: string) =>
  * in `vitest.config.ts`), for counting them with `listDurableObjectIds`: the core reaches them
  * through its own exports, which name no binding.
  */
-export const personStores = () =>
-	(env as unknown as { readonly PERSON_STORES: DurableObjectNamespace }).PERSON_STORES;
+export const personStores = () => env.PERSON_STORES;
 
 /** The workspace's own store: its registry, its groups and the pointers to its people's asks. */
 export const workspaceStub = (space: string) => exports.Space.getByName(space);
@@ -73,6 +72,7 @@ export const inStore = <A>(
 	effect: Effect.Effect<A, unknown, unknown>,
 ): Promise<A> =>
 	runInDurableObject(stub, (object) =>
+		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- the test runs an effect in the store through its protected run, which no public type names; making it public would change the published stores' API
 		(object as unknown as { run<B>(effect: Effect.Effect<B, unknown, unknown>): Promise<B> }).run(
 			effect.pipe(
 				Effect.provideService(Reader, { id: person, groups: [] }),

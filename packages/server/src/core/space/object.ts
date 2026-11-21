@@ -1243,7 +1243,7 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 				const space = known.space;
 
 				const namespace = (
-					ctx.exports as unknown as { readonly Person: DurableObjectNamespace<Store<unknown>> }
+					ctx.exports as { readonly Person: DurableObjectNamespace<Store<unknown>> }
 				).Person;
 
 				const owner = personClient(

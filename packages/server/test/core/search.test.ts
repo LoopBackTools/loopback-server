@@ -250,7 +250,7 @@ const meter = async <A>(caller: Caller, work: () => A) => {
 			return cursor;
 		};
 
-		(sql as unknown as { exec: typeof wrapped }).exec = wrapped;
+		(sql as { exec: typeof wrapped }).exec = wrapped;
 	});
 
 	try {

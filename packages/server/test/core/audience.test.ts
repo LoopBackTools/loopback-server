@@ -1354,8 +1354,8 @@ describe("an ask's audience", () => {
 			// Ada's store, read as bo, during whose read her removal begins (its mark written with SQL,
 			// as `beginRemoval`'s first write makes it).
 			const owners = Owners.of({
-				of: () =>
-					({
+				of: () => {
+					const store: Partial<OwnerStore> = {
 						get: () =>
 							Effect.sync(() => {
 								state.storage.sql.exec(
@@ -1365,7 +1365,10 @@ describe("an ask's audience", () => {
 
 								return ask;
 							}),
-					}) as unknown as OwnerStore,
+					};
+
+					return store as OwnerStore;
+				},
 			});
 
 			const services = Layer.mergeAll(

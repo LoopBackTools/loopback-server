@@ -35,7 +35,7 @@ export default defineConfig({
 		"oxc/no-accumulating-spread": "error",
 		"anti-slop/no-array-filter-map": "error",
 		"anti-slop/no-reduce-accumulator-copy": "error",
-		"anti-slop/no-chained-type-assertions": "off", // migrating
+		"anti-slop/no-chained-type-assertions": "error",
 		"anti-slop/no-conditional-empty-object-spread": "error",
 		"anti-slop/no-known-value-widening": "error",
 		"anti-slop/no-module-mocking": "error",
@@ -58,7 +58,7 @@ export default defineConfig({
 		"anti-slop-effect/no-service-constructor-imports": "error",
 		"anti-slop-effect/prefer-effect-match": "error",
 
-		"quality/no-chained-type-assertions": "off", // migrating
+		"quality/no-chained-type-assertions": "error",
 		"quality/no-unknown-returns": "error",
 		"typescript/no-unsafe-type-assertion": "off", // migrating
 	},

@@ -274,7 +274,7 @@ const counted = async (
 	});
 
 	const alarms = await runInDurableObject(stub, async (object, state) => {
-		const store = object as unknown as Counted;
+		const store = object as Counted;
 		// Metered from now on, as `MeteredPerson` is from its start: the SQL client reads `exec` off
 		// the store's `SqlStorage` at every statement.
 		store.meter ??= new Meter(state.storage.sql);
@@ -306,7 +306,7 @@ const counted = async (
 	await Effect.runPromise(client.page("open", null, 1));
 
 	return {
-		stub: stub as unknown as Fresh["stub"],
+		stub: stub as Fresh["stub"],
 		space: client,
 		/** The moment the store's clock is held at (ms). */
 		now: () => heldAt(space),

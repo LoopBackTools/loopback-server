@@ -6,7 +6,7 @@ import type { CoreRpc } from "../../src/rpc.ts";
 
 describe("a core reached on first use", () => {
 	it("is reached once, however many times the call asks for it", async () => {
-		const core = { revision: async () => 3 } as unknown as CoreRpc;
+		const core = { revision: async () => 3 } as CoreRpc;
 		let reached = 0;
 
 		const lazy = coreOnFirstUse(async () => {

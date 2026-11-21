@@ -36,8 +36,7 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 			return Effect.die(new Error("A person's store reached its workspace before it knew it."));
 		}
 
-		const namespace = (ctx.exports as unknown as { readonly Space: DurableObjectNamespace<Space> })
-			.Space;
+		const namespace = (ctx.exports as { readonly Space: DurableObjectNamespace<Space> }).Space;
 
 		const envelope: CallEnvelope = {
 			revision: REVISION,

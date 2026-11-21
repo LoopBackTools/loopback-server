@@ -11,8 +11,8 @@ import { personClientFor, spaceClientFor } from "./stores.ts";
 
 /** The core's own namespaces, as a core Worker binds them. */
 const bound = {
-	space: () => exports.Space as unknown as DurableObjectNamespace<Space>,
-	person: () => exports.Person as unknown as DurableObjectNamespace<Person>,
+	space: () => exports.Space as DurableObjectNamespace<Space>,
+	person: () => exports.Person as DurableObjectNamespace<Person>,
 };
 
 const ADA = { id: "ada", groups: [] };
@@ -44,7 +44,7 @@ const restarting = (...refusals: Array<unknown>) => {
 		getByName: (name: string) => stubOf(exports.Space.getByName(name)),
 		idFromName: (name: string) => exports.Space.idFromName(name),
 		idFromString: (id: string) => exports.Space.idFromString(id),
-	} as unknown as DurableObjectNamespace<Space>;
+	} as DurableObjectNamespace<Space>;
 
 	return {
 		layer: Spaces.layer({ space: () => namespace, person: bound.person }, caller, undefined),

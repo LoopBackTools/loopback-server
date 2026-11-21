@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Cause, Effect, Exit, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { ApiError, make } from "../src/index.ts";
+import type { SocketClass } from "./fakes.ts";
 
 /**
  * A socket whose connection is always refused: an error, then a close, once listeners are on. Each
@@ -12,7 +13,7 @@ const refusing = () => {
 
 	class Refused extends EventTarget {
 		static readonly OPEN = 1;
-		readyState = 0;
+		readyState: WebSocket["readyState"] = 0;
 		constructor(_url: string, protocols: Array<string>) {
 			super();
 			attempts.push(protocols[1] ?? "");
@@ -26,7 +27,9 @@ const refusing = () => {
 		close() {}
 	}
 
-	return { attempts, WebSocket: Refused as unknown as typeof globalThis.WebSocket };
+	const standIn: SocketClass = Refused;
+
+	return { attempts, WebSocket: standIn as typeof globalThis.WebSocket };
 };
 
 const notFetching = (() => Promise.reject(new Error("no network"))) as typeof globalThis.fetch;
