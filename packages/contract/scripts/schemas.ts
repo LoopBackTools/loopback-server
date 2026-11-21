@@ -176,8 +176,5 @@ export const generateSchemas = (root: string, declared: ReadonlyArray<number>) =
 };
 
 if (import.meta.main) {
-	generateSchemas(
-		join(import.meta.dirname, ".."),
-		OPENAPI_VERSIONS.map((revision) => Number(revision)),
-	);
+	generateSchemas(join(import.meta.dirname, ".."), OPENAPI_VERSIONS.map(Number));
 }
