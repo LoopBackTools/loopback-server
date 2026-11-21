@@ -1,22 +1,22 @@
-import {
-	type ActionPrompt,
-	type Actor,
-	type AskStatus,
-	type Audience,
-	type Entry,
-	type PermissionRequest,
-	type Position,
-	type UploadType,
-	type QuestionPrompt,
-	type ReviewPrompt,
-	type UpdatePrompt,
+import type {
+	ActionPrompt,
+	Actor,
+	AskStatus,
+	Audience,
+	Entry,
+	PermissionRequest,
+	Position,
+	UploadType,
+	QuestionPrompt,
+	ReviewPrompt,
+	UpdatePrompt,
 } from "@loopbacktools/contract";
 import * as Contract from "@loopbacktools/contract/schema";
 import { Context, Data, Effect, Layer, Option, Result, type Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { SafeMessage } from "../../log/index.ts";
-import { type AskRecord, type EntryRecord, type Marks } from "../domain/ask.ts";
+import type { AskRecord, EntryRecord, Marks } from "../domain/ask.ts";
 import type { Hook } from "../domain/hooks.ts";
 import { newId } from "../domain/ids.ts";
 import { type List, type Paged, SCAN_PAGES } from "../domain/pages.ts";

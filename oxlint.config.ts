@@ -59,7 +59,6 @@ export default defineConfig({
 		"anti-slop-effect/prefer-effect-match": "error",
 
 		"@nkzw/no-instanceof": "off", // migrating
-		"@typescript-eslint/no-import-type-side-effects": "off", // migrating
 		"import-x/no-namespace": "off", // migrating
 		"import/consistent-type-specifier-style": "off", // migrating
 		"no-console": "off", // migrating
