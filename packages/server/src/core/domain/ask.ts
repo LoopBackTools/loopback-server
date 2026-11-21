@@ -738,6 +738,7 @@ export const checkReply = (
 };
 
 /** Object keys sorted at every depth, so equal inputs serialise equally however they were built. */
+// oxlint-disable-next-line anti-slop/no-unknown-returns, quality/no-unknown-returns -- conflict: it walks whatever it is handed, the contract's interfaces included, which no JSON type takes; recursing, it must declare what it returns, and for any value that is unknown, or any, which no-explicit-any refuses
 const canonical = (value: unknown): unknown => {
 	if (Array.isArray(value)) {
 		return value.map(canonical);

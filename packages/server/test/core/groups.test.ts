@@ -388,9 +388,7 @@ describe("a workspace's groups", () => {
 		const set = (members: ReadonlyArray<string>) => () => fill(owner, group.id, members);
 
 		// Each change that moves bo, after one that leaves him where he is.
-		const changes: ReadonlyArray<
-			readonly [string, () => Promise<unknown>, () => Promise<unknown>]
-		> = [
+		const changes = [
 			[
 				"bo is added",
 				() => core().Groups_rename(owner, { id: group.id, name: "Platform" }),
@@ -403,7 +401,7 @@ describe("a workspace's groups", () => {
 				set(["bo", "dan"]),
 				() => core().Groups_remove(owner, { id: group.id }),
 			],
-		];
+		] as const;
 
 		for (const [change, unmoved, moved] of changes) {
 			const bos = await follow(bo);

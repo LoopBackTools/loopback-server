@@ -11,7 +11,8 @@ const INBOX = "@loopbacktools/inbox";
 const APP = "@loopbacktools/app";
 
 /** What `run` throws, or `undefined` when it returns. */
-const thrownBy = (run: () => unknown): unknown => {
+// oxlint-disable-next-line anti-slop/no-unknown-returns, quality/no-unknown-returns -- conflict: what a function throws is unknown, as its catch clause holds it, and naming it anything else is an assertion no-unsafe-type-assertion refuses
+const thrownBy = (run: () => void): unknown => {
 	try {
 		run();
 

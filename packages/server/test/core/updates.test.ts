@@ -348,13 +348,20 @@ describe("an update", () => {
 	});
 
 	it("opens a new update for the same one sent again once the first is read or closed: a repeat is news", async () => {
-		const closings: ReadonlyArray<
-			readonly [string, (caller: Caller, askId: string) => Promise<unknown>]
-		> = [
-			["read", (caller, askId) => reply(caller, askId, { outcome: "read", version: 1 })],
-			["dismissed", (caller, askId) => reply(caller, askId, { outcome: "dismissed" })],
-			["closed", (caller, askId) => done(core().closeAsk(caller, { askId, reason: "Old." }))],
-		];
+		const closings = [
+			[
+				"read",
+				(caller: Caller, askId: string) => reply(caller, askId, { outcome: "read", version: 1 }),
+			],
+			[
+				"dismissed",
+				(caller: Caller, askId: string) => reply(caller, askId, { outcome: "dismissed" }),
+			],
+			[
+				"closed",
+				(caller: Caller, askId: string) => done(core().closeAsk(caller, { askId, reason: "Old." })),
+			],
+		] as const;
 
 		for (const [how, close] of closings) {
 			const first = await sent();

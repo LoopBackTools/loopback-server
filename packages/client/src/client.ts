@@ -404,7 +404,7 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		(path: string, init?: RequestInit) =>
 			Effect.flatMap(request(path, init), (response) =>
 				Effect.tryPromise({
-					try: (): Promise<unknown> => response.json(),
+					try: (): Promise<Schema.Json> => response.json(),
 					catch: unreadable(response),
 				}).pipe(
 					Effect.flatMap((body) =>

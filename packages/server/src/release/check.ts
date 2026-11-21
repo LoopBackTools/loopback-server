@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { JsonObject } from "./json.ts";
+import type { Json, JsonObject } from "./json.ts";
 
 export interface ReleasedPackage {
 	/** An `@loopbacktools/*` package. */
@@ -462,9 +462,12 @@ interface Manifest {
 }
 
 /** What a manifest's bytes hold, or `undefined` when they are not JSON. */
-const parsed = (bytes: Buffer): unknown => {
+const parsed = (bytes: Buffer): Json | undefined => {
 	try {
-		return JSON.parse(bytes.toString("utf8"));
+		// oxlint-disable-next-line typescript/no-unsafe-assignment -- conflict: JSON.parse returns any, and what it parses is JSON
+		const value: Json = JSON.parse(bytes.toString("utf8"));
+
+		return value;
 	} catch {
 		return undefined;
 	}

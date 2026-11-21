@@ -131,10 +131,18 @@ const wroteIn = (told: string): string | null => {
  * How an agent asks a question through one surface, given the signal its request carries: what the
  * person wrote, as `wroteIn` reads it, or nothing when the call answered nothing.
  */
-type Surface = (edge: Edge, question: string, signal?: AbortSignal) => Promise<unknown>;
+type Surface = (
+	edge: Edge,
+	question: string,
+	signal?: AbortSignal,
+) => Promise<string | null | undefined>;
 
 /** Sends `request` to `edge`, and answers with the reply its body carries, once it has all come. */
-const send = async (edge: Edge, request: Request, read: (text: string) => unknown) => {
+const send = async (
+	edge: Edge,
+	request: Request,
+	read: (text: string) => string | null | undefined,
+) => {
 	const ctx = createExecutionContext();
 	const response = await edge.fetch(request, env, ctx);
 	const text = await response.text();
@@ -147,7 +155,7 @@ const send = async (edge: Edge, request: Request, read: (text: string) => unknow
  * What the person wrote, as an MCP tool call's streamed answer to the request `id` tells it: `null`
  * for no reply yet.
  */
-const mcpReply = (text: string, id = 1): unknown => {
+const mcpReply = (text: string, id = 1): string | null | undefined => {
 	const answer = text
 		.split("\n")
 		.filter((line) => line.startsWith("data:"))

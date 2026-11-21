@@ -57,9 +57,9 @@ export class Meter {
 }
 
 /** The rows `action` was billed on `stub`, and the statements behind them. */
-export const rowsDuring = async (
+export const rowsDuring = async <A>(
 	stub: DurableObjectStub<MeteredSpace> | DurableObjectStub<MeteredPerson>,
-	action: () => Promise<unknown>,
+	action: () => Promise<A>,
 ): Promise<{ rowsRead: number; rowsWritten: number; lines: Array<MeterLine> }> => {
 	await runInDurableObject(stub, (object: Metered) => void object.meter.take());
 	await action();

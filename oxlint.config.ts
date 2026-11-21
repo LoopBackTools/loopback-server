@@ -45,7 +45,7 @@ export default defineConfig({
 		"anti-slop/no-runtime-typeof": "off", // migrating
 		"anti-slop/no-shape-in-symbol-names": "error",
 		"anti-slop/no-unknown-parameters": "off", // migrating
-		"anti-slop/no-unknown-returns": "off", // migrating
+		"anti-slop/no-unknown-returns": "error",
 		"anti-slop/no-unknown-type-aliases": "error",
 		"anti-slop/no-unsafe-dictionary-type": "error",
 		"anti-slop/no-widen-then-assert": "error",
@@ -59,7 +59,7 @@ export default defineConfig({
 		"anti-slop-effect/prefer-effect-match": "error",
 
 		"quality/no-chained-type-assertions": "off", // migrating
-		"quality/no-unknown-returns": "off", // migrating
+		"quality/no-unknown-returns": "error",
 		"typescript/no-unsafe-type-assertion": "off", // migrating
 	},
 	overrides: [

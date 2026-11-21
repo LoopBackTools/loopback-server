@@ -106,6 +106,7 @@ const theirTurn = async (caller: Caller, askId: string, entries: number) => {
  * What a call failed with. An RPC promise is settled into a plain one before anything inspects it:
  * reading a property of an RPC promise pipelines another call, which fails too, unhandled.
  */
+// oxlint-disable-next-line anti-slop/no-unknown-returns, quality/no-unknown-returns -- conflict: what a call rejects with is unknown, as use-unknown-in-catch-callback-variable has its callback take it, and naming it anything else is an assertion no-unsafe-type-assertion refuses
 const failureOf = (call: Promise<unknown>): Promise<unknown> =>
 	call.then(
 		() => {

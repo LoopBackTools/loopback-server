@@ -21,8 +21,11 @@ const PROSE = new Set(["description", "title", "summary", "example", "examples",
  * A document's outline: its paths and schemas, without prose. The revision list itself is left out:
  * declaring a revision adds to it in every document, older ones included.
  */
-const outlineOf = (document: { paths?: unknown; components?: { schemas?: object } }) => {
-	const strip = (value: unknown): unknown => {
+const outlineOf = (document: {
+	readonly paths?: Schema.Json;
+	readonly components?: { readonly schemas?: Schema.JsonObject };
+}) => {
+	const strip = (value: Schema.Json): Schema.Json => {
 		if (Array.isArray(value)) {
 			return value.map(strip);
 		}
@@ -38,9 +41,12 @@ const outlineOf = (document: { paths?: unknown; components?: { schemas?: object 
 		);
 	};
 
-	const { Revisions: _, ...schemas } = (document.components?.schemas ?? {}) as Schema.JsonObject;
+	const { Revisions: _, ...schemas } = document.components?.schemas ?? {};
 
-	return strip({ paths: document.paths, schemas });
+	return {
+		paths: document.paths === undefined ? undefined : strip(document.paths),
+		schemas: strip(schemas),
+	};
 };
 
 const read = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8")) as object;

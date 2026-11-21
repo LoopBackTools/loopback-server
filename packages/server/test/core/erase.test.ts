@@ -8,6 +8,7 @@ import { askQuestion } from "../../src/core/agent.ts";
 import { storeUpload } from "../../src/core/inbox.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
+import type { ExitJson } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { core } from "./binding.ts";
@@ -192,7 +193,7 @@ const losingAnswer = (refusal: () => Error) => {
 
 			return (id: DurableObjectId) => {
 				const stub = target.get(id) as unknown as {
-					call: (...args: Array<unknown>) => Promise<unknown>;
+					call: (...args: Array<unknown>) => Promise<ExitJson>;
 				};
 
 				return {
@@ -354,8 +355,8 @@ const landing = <T extends Rpc.DurableObjectBranded>(
 	real: DurableObjectNamespace<T>,
 	hooks: {
 		readonly method?: string;
-		readonly before?: () => Promise<unknown>;
-		readonly after?: (name: string) => Promise<unknown>;
+		readonly before?: () => Promise<void>;
+		readonly after?: (name: string) => Promise<void>;
 	},
 ) => {
 	let fired = false;
@@ -373,7 +374,7 @@ const landing = <T extends Rpc.DurableObjectBranded>(
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const stub = target.getByName(name, options) as unknown as {
-					call: (...args: Array<unknown>) => Promise<unknown>;
+					call: (...args: Array<unknown>) => Promise<ExitJson>;
 					erase: () => Promise<void>;
 				};
 
@@ -622,7 +623,7 @@ const reconnectingOnRelease = () => {
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const stub = target.getByName(name, options) as unknown as {
-					call: (...args: Array<unknown>) => Promise<unknown>;
+					call: (...args: Array<unknown>) => Promise<ExitJson>;
 					fetch: (request: Request) => Promise<Response>;
 					erase: () => Promise<void>;
 				};
@@ -676,7 +677,7 @@ const holdingCallOnRelease = (method: string) => {
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const stub = target.getByName(name, options) as unknown as {
-					call: (...args: Array<unknown>) => Promise<unknown>;
+					call: (...args: Array<unknown>) => Promise<ExitJson>;
 					fetch: (request: Request) => Promise<Response>;
 					erase: () => Promise<void>;
 				};

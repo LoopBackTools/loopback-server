@@ -30,7 +30,7 @@ import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { personStores, personStub } from "./stores.ts";
 import { ok } from "./answered.ts";
-import type { JsonObject } from "../json.ts";
+import type { Json, JsonObject } from "../json.ts";
 
 /**
  * The tools the Loopback plugin's hooks call, through the binding as an edge reaches the core: plan
@@ -300,8 +300,8 @@ const handedTo = async (caller: Caller, ask: Ask): Promise<string | null> => {
 };
 
 /** The decision in a hook's answer, as Claude Code reads it. */
-const decisionOf = (answer: string | null): unknown =>
-	(JSON.parse(answer ?? "null") as { hookSpecificOutput?: { decision?: unknown } } | null)
+const decisionOf = (answer: string | null): Json | undefined =>
+	(JSON.parse(answer ?? "null") as { hookSpecificOutput?: { decision?: Json } } | null)
 		?.hookSpecificOutput?.decision;
 
 /** The hook's answer an outcome carries: the text its tool answers with. */
@@ -1745,7 +1745,7 @@ const closedAs = (reason: string) => ({
 });
 
 /** The ask `call` opens in the caller's store. */
-const opens = async (caller: Caller, call: () => Promise<unknown>) => {
+const opens = async <A>(caller: Caller, call: () => A) => {
 	const before = await asksIn(caller);
 	await call();
 	const made = (await asksIn(caller)).filter((id) => !before.includes(id));

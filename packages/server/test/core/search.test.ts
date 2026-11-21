@@ -237,7 +237,7 @@ let metered: Array<{
  * Meters a space's statements while `work` runs, by wrapping its storage's `exec`, the one the
  * space's SQL client calls: the rows each statement wrote, as its cursor counts them for billing.
  */
-const meter = async (caller: Caller, work: () => Promise<unknown>) => {
+const meter = async <A>(caller: Caller, work: () => A) => {
 	await runInDurableObject(stubOf(caller), (_, state) => {
 		const sql = state.storage.sql;
 		const exec = sql.exec.bind(sql);

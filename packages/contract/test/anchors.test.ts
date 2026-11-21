@@ -411,7 +411,7 @@ describe("anchorProblem", () => {
 	});
 });
 
-const timed = (work: () => unknown) => {
+const timed = (work: () => void) => {
 	const start = performance.now();
 	work();
 

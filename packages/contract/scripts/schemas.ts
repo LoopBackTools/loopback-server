@@ -15,6 +15,7 @@
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { make } from "@effect/openapi-generator/JsonSchemaGenerator";
+import type { Schema } from "effect";
 import type { Definitions } from "effect/JsonSchema";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
 
@@ -51,7 +52,7 @@ const GROWABLE: Growable = {
 const importedName = (code: string) => /^[\w$]+/.exec(code)?.[0] ?? code;
 
 /** The document with every sealed object marked closed in the form the generator reads. */
-const closed = (value: unknown): unknown => {
+const closed = (value: Schema.Json): Schema.Json => {
 	if (Array.isArray(value)) {
 		return value.map(closed);
 	}
@@ -102,7 +103,10 @@ export const generateSchemas = (root: string, declared: ReadonlyArray<number>) =
 	for (const revision of revisions) {
 		const source = `openapi/openapi.${revision}.json`;
 
-		const document = closed(JSON.parse(readFileSync(join(root, source), "utf8"))) as {
+		// oxlint-disable-next-line typescript/no-unsafe-assignment -- conflict: JSON.parse returns any, and what it parses is JSON
+		const parsed: Schema.Json = JSON.parse(readFileSync(join(root, source), "utf8"));
+
+		const document = closed(parsed) as {
 			components: { schemas: Definitions };
 		};
 

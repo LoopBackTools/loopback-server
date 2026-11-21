@@ -44,12 +44,10 @@ interface ToolDeps {
 }
 
 /** The tools a server lists once the generated `registerTools` has registered them. */
-const listTools = async (
-	registerTools: (...args: Array<never>) => unknown,
-): Promise<Array<Tool>> => {
+const listTools = async (registerTools: (...args: Array<never>) => void): Promise<Array<Tool>> => {
 	const handler = createMcpHandler(() => {
 		const server = new McpServer({ name: "loopback", version: "0.0.0" });
-		(registerTools as (server: McpServer, handlersFor: () => object, deps: ToolDeps) => unknown)(
+		(registerTools as (server: McpServer, handlersFor: () => object, deps: ToolDeps) => void)(
 			server,
 			() => ({}),
 			{
@@ -97,7 +95,7 @@ beforeAll(async () => {
 	}
 
 	const generated = (await import(file)) as {
-		readonly registerTools: (...args: Array<never>) => unknown;
+		readonly registerTools: (...args: Array<never>) => void;
 	};
 
 	listed = await listTools(generated.registerTools);

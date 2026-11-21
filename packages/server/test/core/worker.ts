@@ -10,6 +10,7 @@ import {
 	Space as CoreSpace,
 	withAskEvents,
 } from "../../src/core/index.ts";
+import type { ExitJson } from "../../src/core/space/rpc.ts";
 import { storeClock } from "./clock.ts";
 import { Meter } from "./meter.ts";
 
@@ -47,7 +48,7 @@ export class MeteredSpace extends Space {
  * opens. Everything else is the workspace's store as it is.
  */
 export class ParkedSpace extends Space {
-	meanwhile: (() => Promise<unknown>) | undefined;
+	meanwhile: (() => Promise<ExitJson>) | undefined;
 
 	protected override groupsOf(person: string) {
 		return super.groupsOf(person).pipe(

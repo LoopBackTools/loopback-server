@@ -61,37 +61,28 @@ export const run = async <A>(
 	throw new Unhandled(exit.cause);
 };
 
-/** The defect behind a failure, when `run` wrapped it. */
-// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-const defectOf = (error: unknown): unknown => (error instanceof Unhandled ? error.defect : error);
+/** The defect behind a failure, when `run` wrapped it, or else the failure, if it is a `kind`. */
+const defectOf = <E>(error: unknown, kind: abstract new (...args: never) => E): E | undefined => {
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+	const defect = error instanceof Unhandled ? error.defect : error;
+
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for the named class's own instances; a tag or name test would also take another class's error, or a copy
+	return defect instanceof kind ? defect : undefined;
+};
 
 /** The setting that is missing or wrong, when a failure is one. */
-export const notConfigured = (error: unknown): NotConfigured | undefined => {
-	const defect = defectOf(error);
-
-	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-	return defect instanceof NotConfigured ? defect : undefined;
-};
+export const notConfigured = (error: unknown): NotConfigured | undefined =>
+	defectOf(error, NotConfigured);
 
 /** The failure that says a workspace's core is being made or updated, when a failure is one. */
-export const retryLater = (error: unknown): RetryLater | undefined => {
-	const defect = defectOf(error);
-
-	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-	return defect instanceof RetryLater ? defect : undefined;
-};
+export const retryLater = (error: unknown): RetryLater | undefined => defectOf(error, RetryLater);
 
 /**
  * The failure that says an address names a workspace with no core, when a failure is one. A route
  * that is reached by an address chooses its own answer; anywhere else it is a defect, answered by
  * `answerUnhandled` as a 500 with an incident id.
  */
-export const noCore = (error: unknown): NoCore | undefined => {
-	const defect = defectOf(error);
-
-	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-	return defect instanceof NoCore ? defect : undefined;
-};
+export const noCore = (error: unknown): NoCore | undefined => defectOf(error, NoCore);
 
 /**
  * Whether a failure came back over RPC, from the core: the Workers runtime marks every error that
@@ -168,7 +159,8 @@ export const logUnhandled = (error: unknown, requestId: string): void => {
 	}
 
 	const ids = { "loopback.request.id": requestId };
-	const defect = defectOf(error);
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+	const defect = error instanceof Unhandled ? error.defect : error;
 
 	if (retryLater(error) !== undefined) {
 		write.warn(

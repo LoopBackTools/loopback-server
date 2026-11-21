@@ -1,4 +1,5 @@
 import type {
+	Ask,
 	Audience,
 	PermissionInput,
 	QuestionInput,
@@ -11,6 +12,7 @@ import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
+import type { Move } from "../../src/core/space/moves.ts";
 import { relayed } from "../../src/core/space/relay.ts";
 import { personClient, personName, spaceClient } from "../../src/core/space/rpc.ts";
 import { Meter, populate, rowsDuring } from "./meter.ts";
@@ -315,14 +317,14 @@ const counted = async (
 		/** When the store's alarm is set for, if it is. */
 		alarm: () => alarms.at,
 		/** The `setAlarm` calls the store made during `act`. */
-		setAlarms: async (act: () => Promise<unknown>) => {
+		setAlarms: async <A>(act: () => Promise<A>) => {
 			const before = alarms.set;
 			await act();
 
 			return alarms.set - before;
 		},
 		/** Every call on the store's alarm during `act`, `setAlarm` and `deleteAlarm` alike. */
-		alarmCalls: async (act: () => Promise<unknown>) => {
+		alarmCalls: async <A>(act: () => Promise<A>) => {
 			const before = alarms.set + alarms.deleted;
 			await act();
 
@@ -490,7 +492,7 @@ describe("what sharing and the port cost a change", () => {
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
 
-		const changes: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
+		const changes: ReadonlyArray<readonly [string, () => Promise<Ask | Move>]> = [
 			["shared", () => Effect.runPromise(fresh.space.setAudience(ask.id, everyone, OWNER))],
 			["asked back", () => Effect.runPromise(askBack(fresh.space, ask.id))],
 			["answered", () => Effect.runPromise(fresh.space.update({ askId: ask.id, message: "Red." }))],
@@ -542,7 +544,7 @@ describe("what sharing and the port cost a change", () => {
 		await drain(fresh.stub, "outbox");
 
 		// Each change to a shared ask records a change and queues its relay: one alarm for both.
-		const changes: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
+		const changes: ReadonlyArray<readonly [string, () => Promise<Ask | Move>]> = [
 			["shared", () => Effect.runPromise(fresh.space.setAudience(opened.id, everyone, OWNER))],
 			["asked back", () => Effect.runPromise(askBack(fresh.space, opened.id))],
 			[
@@ -619,7 +621,7 @@ describe("what sharing and the port cost a change", () => {
 		 * Runs a part of the life, counting it in, and answers the rows it wrote, but for the outbox
 		 * job's deletes of what it handed over.
 		 */
-		const part = async (act: () => Promise<unknown>) => {
+		const part = async <A>(act: () => Promise<A>) => {
 			let lines: ReadonlyArray<MeterLine> = [];
 			calls += await fresh.alarmCalls(async () => {
 				({ lines } = await rowsDuring(fresh.stub, act));
