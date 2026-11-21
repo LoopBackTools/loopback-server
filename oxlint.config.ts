@@ -39,7 +39,7 @@ export default defineConfig({
 		"anti-slop/no-conditional-empty-object-spread": "off", // migrating
 		"anti-slop/no-known-value-widening": "off", // migrating
 		"anti-slop/no-module-mocking": "error",
-		"anti-slop/no-object-parameters": "off", // migrating
+		"anti-slop/no-object-parameters": "error",
 		"anti-slop/no-reflect-apply": "off", // migrating
 		"anti-slop/no-reflect-get": "off", // migrating
 		"anti-slop/no-runtime-typeof": "off", // migrating
@@ -64,7 +64,6 @@ export default defineConfig({
 		"quality/no-chained-type-assertions": "off", // migrating
 		"quality/no-conditional-empty-object-spread": "off", // migrating
 		"quality/no-known-value-widening": "off", // migrating
-		"quality/no-object-parameters": "off", // migrating
 		"quality/no-reflect-apply": "off", // migrating
 		"quality/no-reflect-get": "off", // migrating
 		"quality/no-unknown-returns": "off", // migrating

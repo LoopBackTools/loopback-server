@@ -1,7 +1,7 @@
 import { Cause, Data } from "effect";
 import { describe, expect, it } from "vitest";
 import { exceptionOf, lineOf, MAX_STACK, SafeMessage } from "../../src/log/index.ts";
-import type { Exception, Service } from "../../src/log/index.ts";
+import type { Exception, Line, Service } from "../../src/log/index.ts";
 
 const SERVICE: Service = { name: "loopback-core", version: "0.8.0" };
 
@@ -59,7 +59,7 @@ const expectFramesOnly = (exception: Exception, heading: string) => {
 };
 
 /** The size of a line as Workers Logs receives it: its JSON, in UTF-8. */
-const bytesOf = (line: object) => new TextEncoder().encode(JSON.stringify(line)).length;
+const bytesOf = (line: Line) => new TextEncoder().encode(JSON.stringify(line)).length;
 
 /** An error whose stack is `frames` frames long, each one `frame`. */
 const withStack = (frames: number, frame = "    at handle (/worker/src/store.ts:120:15)") => {

@@ -36,13 +36,20 @@ let output: string;
 let diagnostics: ReadonlyArray<Diagnostic>;
 let listed: ReadonlyArray<Tool>;
 
+/** What the generated `registerTools` is handed beside the server and its handlers. */
+interface ToolDeps {
+	readonly permits: () => boolean;
+	readonly context: () => object;
+	readonly noContext: () => { readonly content: Array<never>; readonly isError: boolean };
+}
+
 /** The tools a server lists once the generated `registerTools` has registered them. */
 const listTools = async (
 	registerTools: (...args: Array<never>) => unknown,
 ): Promise<Array<Tool>> => {
 	const handler = createMcpHandler(() => {
 		const server = new McpServer({ name: "loopback", version: "0.0.0" });
-		(registerTools as (server: McpServer, handlersFor: () => object, deps: object) => unknown)(
+		(registerTools as (server: McpServer, handlersFor: () => object, deps: ToolDeps) => unknown)(
 			server,
 			() => ({}),
 			{

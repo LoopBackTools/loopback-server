@@ -96,8 +96,13 @@ const headOf =
 const scopeOf = (actor: string, session: string, agent: string | undefined) =>
 	fingerprint({ actor, session, agent: agent === "" ? undefined : agent });
 
+/** What a hook's ask asks, which tells one of a turn's asks from another: its hook, and its tool call. */
+type Asked =
+	| { readonly hook: "plan" }
+	| ({ readonly hook: "permission" } & Pick<PermissionInput, "tool" | "input" | "cwd">);
+
 /** A hook's ask's key: its scope, then what it asks. */
-const keyIn = (scope: string, asked: object) =>
+const keyIn = (scope: string, asked: Asked) =>
 	Effect.map(fingerprint(asked), (hash) => `${scope}.${hash}`);
 
 /** The newest ask under `key` a hook's call may rejoin, as a retried call rejoins (`findRetry`). */
