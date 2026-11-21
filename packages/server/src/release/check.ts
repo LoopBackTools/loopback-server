@@ -91,7 +91,7 @@ const isRelease = (value: unknown): value is Release =>
 	isStrings(value["contents"]);
 
 /** What a line releases, as `packRelease` is told it and a manifest records it. */
-interface LineShape {
+interface LineDeclaration {
 	readonly carrier: string;
 	readonly packages: ReadonlyArray<string>;
 	readonly superseded: ReadonlyArray<string>;
@@ -101,7 +101,11 @@ interface LineShape {
  * Why a line cannot be released as it stands, or `undefined` when it can: its carrier is one of its
  * packages, which are each released once, it supersedes none of them, and every name is one of ours.
  */
-export const problemWith = ({ carrier, packages, superseded }: LineShape): string | undefined => {
+export const problemWith = ({
+	carrier,
+	packages,
+	superseded,
+}: LineDeclaration): string | undefined => {
 	const stranger = [...packages, ...superseded].find(
 		(name) => !/^@loopbacktools\/[^/]+$/.test(name),
 	);

@@ -19,7 +19,7 @@ const ADA = {
 } as const;
 
 /** The setting's shape, which every refusal names. */
-const SHAPE = '{"owner": {"inbox": "<token>", "agents": "<token>"}}';
+const TOKENS_FORM = '{"owner": {"inbox": "<token>", "agents": "<token>"}}';
 
 const asking = (token: string | null) =>
 	new Request("https://edge.test/whoami", {
@@ -187,7 +187,7 @@ describe("a deployment's tokens", () => {
 				expect(error).toBeInstanceOf(NotConfigured);
 				const { message } = error as NotConfigured;
 				expect(message).toContain(names);
-				expect(message).toContain(SHAPE);
+				expect(message).toContain(TOKENS_FORM);
 				expect(message).not.toContain(good);
 				expect(message).not.toContain(other);
 				expect(message).not.toContain(besides);

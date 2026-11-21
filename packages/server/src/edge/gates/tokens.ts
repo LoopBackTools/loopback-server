@@ -15,7 +15,7 @@ import type { Access, Gate, People } from "../ports.ts";
 export const MIN_TOKEN_LENGTH = 32;
 
 /** What every refusal ends with: the setting's shape, and how to make a token for it. */
-const SHAPE =
+const TOKENS_HELP =
 	'LOOPBACK_TOKENS gives each person two tokens, one for their inbox and one for their agents, as {"owner": {"inbox": "<token>", "agents": "<token>"}}. Generate each with `openssl rand -hex 32`.';
 
 /**
@@ -39,7 +39,7 @@ export type Tokens =
  * else's too. The map of one token for each person that came before is refused the same way.
  */
 export const readTokens = (setting: string): Tokens => {
-	const refused = (why: string): Tokens => ({ problem: `${why} ${SHAPE}` });
+	const refused = (why: string): Tokens => ({ problem: `${why} ${TOKENS_HELP}` });
 	let parsed: unknown;
 
 	try {

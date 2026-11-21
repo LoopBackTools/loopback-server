@@ -17,10 +17,10 @@ const root = join(import.meta.dirname, "..");
 const PROSE = new Set(["description", "title", "summary", "example", "examples", "externalDocs"]);
 
 /**
- * A document's shape: its paths and schemas, without prose. The revision list itself is left out:
+ * A document's outline: its paths and schemas, without prose. The revision list itself is left out:
  * declaring a revision adds to it in every document, older ones included.
  */
-const shapeOf = (document: { paths?: unknown; components?: { schemas?: object } }) => {
+const outlineOf = (document: { paths?: unknown; components?: { schemas?: object } }) => {
 	const strip = (value: unknown): unknown => {
 		if (Array.isArray(value)) {
 			return value.map(strip);
@@ -72,8 +72,8 @@ describe("the contract's revisions", () => {
 	});
 
 	it.each(frozen)("still emit revision %s exactly as it was frozen", (revision) => {
-		expect(shapeOf(read(`openapi/openapi.${revision}.json`))).toEqual(
-			shapeOf(read(`revisions/${revision}.json`)),
+		expect(outlineOf(read(`openapi/openapi.${revision}.json`))).toEqual(
+			outlineOf(read(`revisions/${revision}.json`)),
 		);
 	});
 

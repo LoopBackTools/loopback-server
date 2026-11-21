@@ -102,10 +102,10 @@ describe("a failure's exception.* fields", () => {
 		rewritten.message = "Out of range";
 		// Fresh, with every line of its message in its stack's heading as it stands, one of them shaped
 		// as a frame in a script file, and a cause of the same.
-		const shapedAsScript = `\n    at /home/${SPACELESS[0]}/notes.js:3:4`;
+		const scriptFrame = `\n    at /home/${SPACELESS[0]}/notes.js:3:4`;
 
-		const fresh = new Error(`Bad input:${FRAMED}${shapedAsScript}`, {
-			cause: new SyntaxError(`Unexpected token:${FRAMED}${shapedAsScript}`),
+		const fresh = new Error(`Bad input:${FRAMED}${scriptFrame}`, {
+			cause: new SyntaxError(`Unexpected token:${FRAMED}${scriptFrame}`),
 		});
 
 		const exceptions = [
