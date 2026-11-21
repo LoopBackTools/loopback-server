@@ -5,11 +5,11 @@ import {
 	applyEvent,
 	awaitingHuman,
 	createLoopbackClient,
-	type InboxState,
 	initialInbox,
 	mergeInboxes,
 	RECENT_LIMIT,
 } from "../src/index.ts";
+import type { InboxState } from "../src/index.ts";
 import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
 
 const ask = (

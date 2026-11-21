@@ -1,12 +1,7 @@
-import { Cause, type Layer, Logger, type LogLevel, References } from "effect";
-import {
-	exceptionOf,
-	type Fields,
-	type Line,
-	lineOf,
-	type Service,
-	type Severity,
-} from "./line.ts";
+import { Cause, Logger, References } from "effect";
+import type { Layer, LogLevel } from "effect";
+import { exceptionOf, lineOf } from "./line.ts";
+import type { Fields, Line, Service, Severity } from "./line.ts";
 
 /** Writes one line: its event's name and fixed message, its ids, and what failed, if anything did. */
 export type Write = (event: string, message: string, fields?: Fields, failure?: unknown) => void;

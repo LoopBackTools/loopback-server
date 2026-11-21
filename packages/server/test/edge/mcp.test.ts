@@ -1,27 +1,24 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import {
-	createMcpHandler,
-	McpServer,
-	type StandardSchemaWithJSON,
-} from "@modelcontextprotocol/server";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import packageJson from "../../package.json" with { type: "json" };
-import { AGENT_OPERATIONS, type AgentCaller } from "../../src/edge/agent.ts";
+import { AGENT_OPERATIONS } from "../../src/edge/agent.ts";
+import type { AgentCaller } from "../../src/edge/agent.ts";
 import { registerTools } from "../../src/edge/generated/mcp.gen.ts";
 import { TasksExtension } from "../../src/edge/generated/mcp-runtime.gen.ts";
 import {
-	type Admitted,
 	budgetsFor,
-	type Gate,
 	INSTRUCTIONS,
 	NotConfigured,
 	RetryLater,
 	rpcOf,
 } from "../../src/edge/index.ts";
+import type { Admitted, Gate } from "../../src/edge/index.ts";
 import { LoopbackMcpServer } from "../../src/edge/mcp/server.ts";
 import { TASK_POLICY, taskStoreFor } from "../../src/edge/mcp/tasks.ts";
 import { CORE_BEHIND } from "../../src/edge/revision.ts";
@@ -32,7 +29,6 @@ import {
 	connect,
 	core,
 	deploy,
-	type Era,
 	fetchEdge,
 	opened,
 	ORIGIN,
@@ -43,6 +39,7 @@ import {
 	textOf,
 	TOKENS,
 } from "./helpers.ts";
+import type { Era } from "./helpers.ts";
 import { ok } from "../core/answered.ts";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

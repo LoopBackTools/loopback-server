@@ -2,7 +2,8 @@ import type { Role } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
 import { z } from "zod";
-import { type Admitted, type Gate, Unauthorized } from "../ports.ts";
+import { Unauthorized } from "../ports.ts";
+import type { Admitted, Gate } from "../ports.ts";
 import { credentialOf } from "./tokens.ts";
 
 /**

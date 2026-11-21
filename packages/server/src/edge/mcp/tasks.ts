@@ -1,14 +1,13 @@
 import type { AskOutcome, CoreRpc, TaskView } from "../../rpc.ts";
 import type { AgentCaller } from "../agent.ts";
 import type { ToolCall } from "../generated/mcp.gen.ts";
-import {
-	completed,
-	type DetailedTask,
-	type ResponseArm,
-	type TasksExtension,
-	type TaskStore,
-	type ToolTasks,
-	toolResult,
+import { completed, toolResult } from "../generated/mcp-runtime.gen.ts";
+import type {
+	DetailedTask,
+	ResponseArm,
+	TasksExtension,
+	TaskStore,
+	ToolTasks,
 } from "../generated/mcp-runtime.gen.ts";
 import {
 	ask_questionResponses,

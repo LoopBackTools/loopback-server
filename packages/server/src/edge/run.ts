@@ -1,6 +1,7 @@
 import { Cause, Effect, Exit, ManagedRuntime } from "effect";
 import { EVENTS } from "../log/events.ts";
-import { type Fields, log, loggerLayer, SafeMessage } from "../log/index.ts";
+import { log, loggerLayer, SafeMessage } from "../log/index.ts";
+import type { Fields } from "../log/index.ts";
 import { EDGE } from "../log/server.ts";
 import type { CoreRpc } from "../rpc.ts";
 import { NoCore, NotConfigured, problem, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";

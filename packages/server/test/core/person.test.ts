@@ -1,4 +1,5 @@
-import { type Audience, type QuestionInput, type Reply, UNSHARED } from "@loopbacktools/contract";
+import { UNSHARED } from "@loopbacktools/contract";
+import type { Audience, QuestionInput, Reply } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";

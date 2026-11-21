@@ -1,6 +1,7 @@
 import type { CoreRpc } from "../rpc.ts";
 import { wrapTicket } from "./addresses.ts";
-import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "./agent.ts";
+import { AGENT_OPERATIONS, coreOnFirstUse } from "./agent.ts";
+import type { AgentCaller } from "./agent.ts";
 import type { EdgeCall } from "./call.ts";
 import type { Operations } from "./generated/app.gen.ts";
 import type { Access } from "./ports.ts";

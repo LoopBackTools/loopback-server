@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "@effect/vitest";
 import { Effect } from "effect";
-import { Alarm, type AlarmJob, type AlarmStorage } from "../../src/core/space/alarm.ts";
+import { Alarm } from "../../src/core/space/alarm.ts";
+import type { AlarmJob, AlarmStorage } from "../../src/core/space/alarm.ts";
 import { loggerLayer } from "../../src/log/index.ts";
 import { CORE } from "../../src/log/server.ts";
 

@@ -2,17 +2,8 @@ import { describe, expect, it } from "vitest";
 import snapshot from "../../../contract/test/tools.r4.json" with { type: "json" };
 import type { Refusal } from "../../src/edge/index.ts";
 import instructions from "./instructions.r4.txt?raw";
-import {
-	callTool,
-	connect,
-	deploy,
-	type Edge,
-	fetchEdge,
-	opened,
-	ORIGIN,
-	reply,
-	TOKENS,
-} from "./helpers.ts";
+import { callTool, connect, deploy, fetchEdge, opened, ORIGIN, reply, TOKENS } from "./helpers.ts";
+import type { Edge } from "./helpers.ts";
 
 /**
  * What an agent's prompt cache holds steady, through the test Worker's real `/mcp`. A client keeps

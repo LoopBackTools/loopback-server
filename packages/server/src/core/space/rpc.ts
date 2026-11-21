@@ -1,5 +1,6 @@
 import type { Me } from "@loopbacktools/contract";
-import { Data, Effect, type Exit, Schedule, Schema } from "effect";
+import { Data, Effect, Schedule, Schema } from "effect";
+import type { Exit } from "effect";
 import { SafeMessage } from "../../log/index.ts";
 import {
 	AskChanged,
@@ -23,12 +24,8 @@ import {
 } from "../domain/errors.ts";
 import type { StoreName } from "./names.ts";
 import { SpaceUnreachable } from "./services.ts";
-import {
-	type askOperations,
-	type OperationName,
-	personOperations,
-	spaceOperations,
-} from "./tables.ts";
+import { personOperations, spaceOperations } from "./tables.ts";
+import type { askOperations, OperationName } from "./tables.ts";
 
 export type { OperationName };
 

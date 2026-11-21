@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
-import { type Access, type Gate, Unauthorized } from "../../src/edge/index.ts";
+import { Unauthorized } from "../../src/edge/index.ts";
+import type { Access, Gate } from "../../src/edge/index.ts";
 import { api, deploy, TOKENS } from "./helpers.ts";
 
 /**

@@ -1,13 +1,7 @@
 import { Cause, Data } from "effect";
 import { describe, expect, it } from "vitest";
-import {
-	type Exception,
-	exceptionOf,
-	lineOf,
-	MAX_STACK,
-	SafeMessage,
-	type Service,
-} from "../../src/log/index.ts";
+import { exceptionOf, lineOf, MAX_STACK, SafeMessage } from "../../src/log/index.ts";
+import type { Exception, Service } from "../../src/log/index.ts";
 
 const SERVICE: Service = { name: "loopback-core", version: "0.8.0" };
 

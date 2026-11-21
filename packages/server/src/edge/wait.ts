@@ -1,4 +1,5 @@
-import { type Departed, DEPARTURES, type Wait } from "../rpc.ts";
+import { DEPARTURES } from "../rpc.ts";
+import type { Departed, Wait } from "../rpc.ts";
 import { waitFor } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
 

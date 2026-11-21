@@ -6,7 +6,8 @@ import type { Effect, Option } from "effect";
 import type { AskRecord } from "../../src/core/domain/ask.ts";
 import type { Paged } from "../../src/core/domain/pages.ts";
 import type { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
-import { AskStore, type RecordPage } from "../../src/core/space/store.ts";
+import { AskStore } from "../../src/core/space/store.ts";
+import type { RecordPage } from "../../src/core/space/store.ts";
 
 // @ts-expect-error A store read needs a reader.
 const unread: Effect.Effect<Option.Option<AskRecord>, never, AskStore | StoreOwner> = AskStore.use(

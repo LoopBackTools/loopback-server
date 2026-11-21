@@ -1,27 +1,31 @@
-import { BUILD_HEADER, type Me, REVISION_HEADER } from "@loopbacktools/contract";
-import { Context, Data, Effect, Layer, Option, Queue, type Scope } from "effect";
+import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
+import type { Me } from "@loopbacktools/contract";
+import { Context, Data, Effect, Layer, Option, Queue } from "effect";
+import type { Scope } from "effect";
 import { SafeMessage } from "../log/index.ts";
 import { AskNotFound, SpaceErasing } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";
 import type { Person } from "./space/person.ts";
 import {
-	type CallEnvelope,
 	callSpace,
 	ERASING_STATUS,
 	LEFT_FRAME,
-	type PersonByRefClient,
-	type PersonClient,
 	personClient,
 	personClientByRef,
 	personName,
 	personRef,
 	REPLY_FRAME,
-	type SpaceClient,
 	spaceClient,
 	STORE_HEADER,
 	storeStub,
-	type Caller as Version,
 	waitPath,
+} from "./space/rpc.ts";
+import type {
+	CallEnvelope,
+	PersonByRefClient,
+	PersonClient,
+	SpaceClient,
+	Caller as Version,
 } from "./space/rpc.ts";
 import { SpaceUnreachable } from "./space/services.ts";
 

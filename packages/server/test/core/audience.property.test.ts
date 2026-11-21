@@ -1,4 +1,5 @@
-import { askKey, type Audience, type Me, permissionsOf, UNSHARED } from "@loopbacktools/contract";
+import { askKey, permissionsOf, UNSHARED } from "@loopbacktools/contract";
+import type { Audience, Me } from "@loopbacktools/contract";
 import { describe, expect, it } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import type { Caller } from "../../src/rpc.ts";

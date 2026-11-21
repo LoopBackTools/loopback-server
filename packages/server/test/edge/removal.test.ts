@@ -1,5 +1,6 @@
 import type { Audience, Reply, ServerEvent } from "@loopbacktools/contract";
-import { type AskChange, REVISION } from "@loopbacktools/contract/schema";
+import { REVISION } from "@loopbacktools/contract/schema";
+import type { AskChange } from "@loopbacktools/contract/schema";
 import { listDurableObjectIds, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
@@ -7,7 +8,8 @@ import { describe, expect, it } from "vitest";
 import { Files, filesOf } from "../../src/core/files.ts";
 import type { Space } from "../../src/core/space/object.ts";
 import type { Person } from "../../src/core/space/person.ts";
-import { personName, personRef, type StoreStub, spaceClient } from "../../src/core/space/rpc.ts";
+import { personName, personRef, spaceClient } from "../../src/core/space/rpc.ts";
+import type { StoreStub } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { api, callTool, core, TOKENS } from "./helpers.ts";

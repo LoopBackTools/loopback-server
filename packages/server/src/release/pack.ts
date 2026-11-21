@@ -14,14 +14,12 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 import {
 	digestOf,
 	filesOf,
-	type Pin,
 	problemWith,
 	RELEASE_FILE,
-	type Release,
-	type ReleasedPackage,
 	resolvedFolder,
 	resolvedVersion,
 } from "./check.ts";
+import type { Pin, Release, ReleasedPackage } from "./check.ts";
 
 /** Why a release was not packed. */
 export class PackRefusal extends Error {}

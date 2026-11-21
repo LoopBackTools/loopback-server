@@ -2,12 +2,14 @@ import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contr
 import { openApiDocument } from "@loopbacktools/contract/document";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Result } from "effect";
-import { type Context, Hono } from "hono";
+import { Hono } from "hono";
+import type { Context } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
 import { unwrapTicket } from "./addresses.ts";
 import type { EdgeCall } from "./call.ts";
 import { cors } from "./cors.ts";
-import { callFor, type Deployment } from "./deployment.ts";
+import { callFor } from "./deployment.ts";
+import type { Deployment } from "./deployment.ts";
 import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { handlersFor } from "./handlers.ts";

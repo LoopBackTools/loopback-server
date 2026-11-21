@@ -9,8 +9,10 @@ import type {
 	Whoami,
 } from "@loopbacktools/contract/schema";
 import { Cause, Effect, Exit, Fiber, Stream } from "effect";
-import { type ApiError, type LoopbackConfig, make, type Update } from "./client.ts";
-import { type InboxState, initialInbox } from "./inbox.ts";
+import { make } from "./client.ts";
+import type { ApiError, LoopbackConfig, Update } from "./client.ts";
+import { initialInbox } from "./inbox.ts";
+import type { InboxState } from "./inbox.ts";
 
 /** A value kept live as an external store: the shape React's `useSyncExternalStore` takes, and any other framework can. */
 export interface Store<A> {

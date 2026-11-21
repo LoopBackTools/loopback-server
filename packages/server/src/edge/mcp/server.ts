@@ -1,23 +1,26 @@
-import {
-	type AuthInfo,
-	createMcpHandler,
-	McpServer,
-	type RegisteredTool,
-	type ServerContext,
-	type StandardSchemaWithJSON,
-	type ToolCallback,
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import type {
+	AuthInfo,
+	RegisteredTool,
+	ServerContext,
+	StandardSchemaWithJSON,
+	ToolCallback,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { CoreRpc } from "../../rpc.ts";
-import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "../agent.ts";
+import { AGENT_OPERATIONS, coreOnFirstUse } from "../agent.ts";
+import type { AgentCaller } from "../agent.ts";
 import type { Budgets } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
-import { registerTools, type ToolCall } from "../generated/mcp.gen.ts";
-import { type ToolDeps, TasksExtension } from "../generated/mcp-runtime.gen.ts";
+import { registerTools } from "../generated/mcp.gen.ts";
+import type { ToolCall } from "../generated/mcp.gen.ts";
+import { TasksExtension } from "../generated/mcp-runtime.gen.ts";
+import type { ToolDeps } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
 import type { Access, Refusal } from "../ports.ts";
 import { incident, logUnhandled, notConfigured, retryLater } from "../run.ts";
-import { type Departure, waitOn } from "../wait.ts";
+import { waitOn } from "../wait.ts";
+import type { Departure } from "../wait.ts";
 import { VERSION } from "../../log/generated/version.gen.ts";
 import { callName, servingSessions, sessionOf } from "./cancel.ts";
 import { TASK_POLICY, taskStoreFor } from "./tasks.ts";

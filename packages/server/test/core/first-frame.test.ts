@@ -1,10 +1,5 @@
-import {
-	type Ask,
-	askPosition,
-	cursorOf,
-	type ServerEvent,
-	type Snapshot,
-} from "@loopbacktools/contract";
+import { askPosition, cursorOf } from "@loopbacktools/contract";
+import type { Ask, ServerEvent, Snapshot } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";

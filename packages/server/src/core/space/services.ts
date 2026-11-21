@@ -8,7 +8,8 @@ import type {
 	ServerEvent,
 	UploadReceipt,
 } from "@loopbacktools/contract";
-import { Context, Data, type Effect } from "effect";
+import { Context, Data } from "effect";
+import type { Effect } from "effect";
 import { SafeMessage } from "../../log/index.ts";
 import type {
 	AskChanged,

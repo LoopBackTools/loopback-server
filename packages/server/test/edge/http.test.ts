@@ -1,13 +1,5 @@
-import {
-	type Ask,
-	BUILD_HEADER,
-	type Group,
-	RELOAD_CODE,
-	type Reply,
-	REVISION_HEADER,
-	type Snapshot,
-	type UploadTicket,
-} from "@loopbacktools/contract";
+import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
+import type { Ask, Group, Reply, Snapshot, UploadTicket } from "@loopbacktools/contract";
 import { openApiDocument } from "@loopbacktools/contract/document";
 import * as Read from "@loopbacktools/contract/schema";
 import {
@@ -22,23 +14,10 @@ import { Context } from "hono";
 import { describe, expect, it } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import { handlersFor } from "../../src/edge/handlers.ts";
-import {
-	type Admitted,
-	APP_INBOX,
-	budgetsFor,
-	type Gate,
-	type Meter,
-	rpcOf,
-	unwrapTicket,
-	uploadPath,
-} from "../../src/edge/index.ts";
-import {
-	type AskNamed,
-	type Caller,
-	type CoreRpc,
-	OPERATIONS,
-	type Operation,
-} from "../../src/rpc.ts";
+import { APP_INBOX, budgetsFor, rpcOf, unwrapTicket, uploadPath } from "../../src/edge/index.ts";
+import type { Admitted, Gate, Meter } from "../../src/edge/index.ts";
+import { OPERATIONS } from "../../src/rpc.ts";
+import type { AskNamed, Caller, CoreRpc, Operation } from "../../src/rpc.ts";
 import { drain, personStores, personStub, workspaceStub } from "../core/stores.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {

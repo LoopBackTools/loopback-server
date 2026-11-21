@@ -1,35 +1,34 @@
 import {
-	type Ask,
 	askKey,
 	askPosition,
-	type Audience,
 	cursorOf,
-	type Feed,
 	mayManageGroups,
-	type Me,
-	type Position,
-	type Problem,
 	positionOf,
-	type Reply,
-	type Snapshot,
+} from "@loopbacktools/contract";
+import type {
+	Ask,
+	Audience,
+	Feed,
+	Me,
+	Position,
+	Problem,
+	Reply,
+	Snapshot,
 } from "@loopbacktools/contract";
 import { Cause, Effect, Option, Result } from "effect";
-import {
-	type AskClosed,
-	AskNotFound,
-	type AskOpen,
-	ERASING_MESSAGE,
-	type SnoozeInvalid,
-} from "./domain/errors.ts";
+import { AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
+import type { AskClosed, AskOpen, SnoozeInvalid } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
 import type { Answer, AskSearch, Caller, FileAnswer, Refusal } from "../rpc.ts";
-import { type List, mergeNewest, PAGE_SIZE } from "./domain/pages.ts";
+import { mergeNewest, PAGE_SIZE } from "./domain/pages.ts";
+import type { List } from "./domain/pages.ts";
 import { routeOf } from "./domain/route.ts";
 import { ftsQuery } from "./domain/search.ts";
 import { MAX_GROUPS_PER_PERSON } from "./space/groups.ts";
 import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
 import type { AskClient, SpaceClient } from "./space/rpc.ts";
-import { type Mark, SpaceUnreachable } from "./space/services.ts";
+import { SpaceUnreachable } from "./space/services.ts";
+import type { Mark } from "./space/services.ts";
 import { Spaces } from "./spaces.ts";
 
 /**

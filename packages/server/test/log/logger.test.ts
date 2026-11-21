@@ -1,6 +1,8 @@
 import { Cause, Effect, Exit, References } from "effect";
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { type Line, log, loggerLayer, SafeMessage, type Service } from "../../src/log/index.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
+import { log, loggerLayer, SafeMessage } from "../../src/log/index.ts";
+import type { Line, Service } from "../../src/log/index.ts";
 
 const SERVICE: Service = { name: "loopback-core", version: "0.8.0" };
 

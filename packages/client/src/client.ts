@@ -1,18 +1,9 @@
-import {
-	type AskRef,
-	askKey,
-	type Audience,
-	BUILD_HEADER,
-	type Problem,
-	RELOAD_CODE,
-	type Reply as ReplyBody,
-	REVISION_HEADER,
-} from "@loopbacktools/contract";
+import { askKey, BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
+import type { AskRef, Audience, Problem, Reply as ReplyBody } from "@loopbacktools/contract";
 import {
 	Ask,
 	AskPage,
 	EventTicket,
-	type Feed,
 	Group,
 	GroupList,
 	PeopleList,
@@ -21,6 +12,7 @@ import {
 	Snapshot,
 	Whoami,
 } from "@loopbacktools/contract/schema";
+import type { Feed } from "@loopbacktools/contract/schema";
 import {
 	Context,
 	Deferred,
@@ -35,14 +27,8 @@ import {
 	Stream,
 	SubscriptionRef,
 } from "effect";
-import {
-	applyEvent,
-	type FeedEvent,
-	type InboxState,
-	initialInbox,
-	mergeInboxes,
-	type PagedAsks,
-} from "./inbox.ts";
+import { applyEvent, initialInbox, mergeInboxes } from "./inbox.ts";
+import type { FeedEvent, InboxState, PagedAsks } from "./inbox.ts";
 
 /** A request Loopback refused, or one that never reached it (`status` 0). */
 export class ApiError extends Schema.TaggedError<ApiError>()("ApiError", {

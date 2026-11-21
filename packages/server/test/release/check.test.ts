@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { digestOf as digestOfFolder, releaseIn } from "../../src/release/check.ts";
-import { checkReleases, type Line, type Release, releaseOf } from "../../src/release/index.ts";
+import { checkReleases, releaseOf } from "../../src/release/index.ts";
+import type { Line, Release } from "../../src/release/index.ts";
 
 const VERSION = "0.8.0-dev.0";
 const CONTRACT = "@loopbacktools/contract";

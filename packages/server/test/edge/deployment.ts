@@ -1,13 +1,12 @@
 import {
 	APP_INBOX,
 	budgetsFor,
-	type Cores,
-	type EdgePorts,
 	NoCore,
 	rpcOf,
 	tokensGate,
 	tokensPeople,
 } from "../../src/edge/index.ts";
+import type { Cores, EdgePorts } from "../../src/edge/index.ts";
 
 /**
  * The test Worker's deployment of the edge: one space for each person `LOOPBACK_TOKENS` names, one

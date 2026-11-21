@@ -1,20 +1,15 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import {
-	type Ask,
-	type AskEvent,
 	askKey,
 	BUILD_HEADER,
 	groupPrincipal,
-	type Me,
 	permissionsOf,
 	personPrincipal,
-	type Position,
 	principalsOf,
 	readerPrincipals,
 	REVISION_HEADER,
-	type ServerEvent,
-	type Snapshot,
 } from "@loopbacktools/contract";
+import type { Ask, AskEvent, Me, Position, ServerEvent, Snapshot } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
@@ -27,7 +22,8 @@ import { Reader, StoreOwner } from "../domain/reader.ts";
 import { readArguments } from "./arguments.ts";
 import { sharedPage } from "./audience.ts";
 import { migrations } from "./migrations.ts";
-import { Alarm, type AlarmJob } from "./alarm.ts";
+import { Alarm } from "./alarm.ts";
+import type { AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { hooksJob } from "./hooks.ts";
 import {
@@ -41,24 +37,21 @@ import {
 import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import {
 	buildOf,
-	type CallEnvelope,
 	encodeExit,
 	ERASING_STATUS,
-	type ExitJson,
 	isLater,
 	LEFT_FRAME,
 	locationOf,
-	type OperationName,
 	Outdated,
 	personClient,
 	platformRetryable,
 	personName,
 	REPLY_FRAME,
 	RESTART_REASON,
-	type SpaceFailure,
 	STORE_HEADER,
 	storeStub,
 } from "./rpc.ts";
+import type { CallEnvelope, ExitJson, OperationName, SpaceFailure } from "./rpc.ts";
 import { AskNotFound, SpaceErasing, UploadNotFound } from "../domain/errors.ts";
 import { Host, Owners } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";

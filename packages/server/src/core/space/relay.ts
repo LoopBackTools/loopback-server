@@ -1,15 +1,19 @@
-import { type Ask, type Audience, UNSHARED } from "@loopbacktools/contract";
+import { UNSHARED } from "@loopbacktools/contract";
+import type { Ask, Audience } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Exit, Option, Result } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import type { Fields } from "../../log/index.ts";
 import type { AskRecord } from "../domain/ask.ts";
 import { bytesOf, firstBatch, retryAfter } from "../domain/batches.ts";
-import { type Reader, StoreOwner } from "../domain/reader.ts";
+import { StoreOwner } from "../domain/reader.ts";
+import type { Reader } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { findAsk, view } from "./asks.ts";
 import { RelayStore } from "./outbox-store.ts";
-import { Host, type RelayedAsk, SpaceUnreachable, Workspace } from "./services.ts";
-import { type AskStore, type MarkStore, ThreadUnreadable } from "./store.ts";
+import { Host, SpaceUnreachable, Workspace } from "./services.ts";
+import type { RelayedAsk } from "./services.ts";
+import { ThreadUnreadable } from "./store.ts";
+import type { AskStore, MarkStore } from "./store.ts";
 
 /**
  * A person's store's relay of its shared asks to its workspace's store, which keeps the pointers

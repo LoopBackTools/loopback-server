@@ -1,4 +1,5 @@
-import { type Block, type Entry, plainText } from "@loopbacktools/contract";
+import { plainText } from "@loopbacktools/contract";
+import type { Block, Entry } from "@loopbacktools/contract";
 import type { AskRecord } from "./ask.ts";
 
 /**

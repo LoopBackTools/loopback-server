@@ -1,24 +1,26 @@
 import {
-	type ActionAsk,
-	type Anchor,
-	type Answered,
-	type Approved,
-	type Ask,
-	type Block,
-	type CantDo,
-	type ChangesRequested,
-	type Done,
 	findNote,
 	firstLine,
 	foldNotes,
 	hasWords,
 	listNotes,
-	type NoteNode,
 	noteId,
-	type QuestionAsk,
 	questionKey,
 	regionAt,
-	type ReviewAsk,
+} from "@loopbacktools/contract";
+import type {
+	ActionAsk,
+	Anchor,
+	Answered,
+	Approved,
+	Ask,
+	Block,
+	CantDo,
+	ChangesRequested,
+	Done,
+	NoteNode,
+	QuestionAsk,
+	ReviewAsk,
 } from "@loopbacktools/contract";
 import type { Hook } from "./domain/hooks.ts";
 

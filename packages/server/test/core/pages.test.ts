@@ -1,4 +1,5 @@
-import { askKey, askPosition, type Me, type QuestionInput } from "@loopbacktools/contract";
+import { askKey, askPosition } from "@loopbacktools/contract";
+import type { Me, QuestionInput } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";

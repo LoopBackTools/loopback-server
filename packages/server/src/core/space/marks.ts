@@ -1,5 +1,6 @@
 import { Effect } from "effect";
-import { askClosed, type AskRecord } from "../domain/ask.ts";
+import { askClosed } from "../domain/ask.ts";
+import type { AskRecord } from "../domain/ask.ts";
 import { AskOpen, SnoozeInvalid } from "../domain/errors.ts";
 import { marksFor } from "../domain/reader.ts";
 import { findAsk, now, view } from "./asks.ts";

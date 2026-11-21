@@ -3,7 +3,8 @@ import { stripTypeScriptTypes } from "node:module";
 import { join, relative } from "node:path";
 import { projectFiles } from "archunit";
 import { init, parse } from "es-module-lexer";
-import { type Identifier, type Node, type PropertyDeclaration, SyntaxKind } from "typescript/ast";
+import { SyntaxKind } from "typescript/ast";
+import type { Identifier, Node, PropertyDeclaration } from "typescript/ast";
 import {
 	isBinaryExpression,
 	isComputedPropertyName,

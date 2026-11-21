@@ -6,18 +6,13 @@ import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { outboxJob } from "./events.ts";
 import type { StoreName } from "./names.ts";
-import { type Space, Store, type StoreServices } from "./object.ts";
+import { Store } from "./object.ts";
+import type { Space, StoreServices } from "./object.ts";
 import { page } from "./operations.ts";
 import { IdentityStore } from "./outbox-store.ts";
 import { relayJob } from "./relay.ts";
-import {
-	buildOf,
-	type CallEnvelope,
-	locationOf,
-	personRef,
-	spaceClient,
-	storeStub,
-} from "./rpc.ts";
+import { buildOf, locationOf, personRef, spaceClient, storeStub } from "./rpc.ts";
+import type { CallEnvelope } from "./rpc.ts";
 import { Workspace } from "./services.ts";
 import { personOperations } from "./tables.ts";
 

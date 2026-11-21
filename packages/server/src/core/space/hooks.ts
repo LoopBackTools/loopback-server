@@ -1,11 +1,10 @@
-import {
-	type Actor,
-	foldNotes,
-	type PermissionInput,
-	type PermissionRequest,
-	type PlanReviewInput,
-	type TerminalAnsweredInput,
-	UNSHARED,
+import { foldNotes, UNSHARED } from "@loopbacktools/contract";
+import type {
+	Actor,
+	PermissionInput,
+	PermissionRequest,
+	PlanReviewInput,
+	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import {
@@ -13,22 +12,22 @@ import {
 	equivalent,
 	fingerprint,
 	MAX_ASK_BYTES,
-	type OpenMode,
 	REATTACH_WINDOW_MS,
 	untaken,
 } from "../domain/ask.ts";
+import type { OpenMode } from "../domain/ask.ts";
 import { bytesOf } from "../domain/batches.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
 	APPROVED_IN_TERMINAL,
 	EXPIRED,
-	type Hook,
 	HOOK_TTL_MS,
 	permissionPrompt,
 	planPrompt,
 	projectOf,
 	TURN_ENDED,
 } from "../domain/hooks.ts";
+import type { Hook } from "../domain/hooks.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { dueHooks, findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
@@ -36,7 +35,8 @@ import { closeUnlessOwed, closeVoiding, hookRound } from "./moves.ts";
 import { TAKE_BACK_WINDOW_MS } from "./operations.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { Host } from "./services.ts";
-import { AskStore, type MarkStore } from "./store.ts";
+import { AskStore } from "./store.ts";
+import type { MarkStore } from "./store.ts";
 
 /**
  * The asks the Loopback plugin's hooks open, and how long they stay open: plan mode's plan as a

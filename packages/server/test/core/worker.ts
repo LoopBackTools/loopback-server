@@ -1,7 +1,8 @@
 // The core's tests run against the core exactly as a deployment exports it, its stores reading the
 // clock a test holds for its workspace (`clock.ts`).
 import type { AskChange } from "@loopbacktools/contract/schema";
-import { type Clock, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
+import type { Clock } from "effect";
 import {
 	AskEvents,
 	AskEventsUnavailable,

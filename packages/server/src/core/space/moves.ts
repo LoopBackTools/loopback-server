@@ -1,33 +1,29 @@
-import {
-	type AgentEntry,
-	type Ask,
-	type AskStatus,
-	type CloseOrigin,
-	foldNotes,
-	hasWords,
-	movesProblem,
-	type NoteMove,
-	type UpdateAskInput,
+import { foldNotes, hasWords, movesProblem } from "@loopbacktools/contract";
+import type {
+	AgentEntry,
+	Ask,
+	AskStatus,
+	CloseOrigin,
+	NoteMove,
+	UpdateAskInput,
 } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import {
 	askClosed,
-	type AskRecord,
 	blockingAfter,
 	choiceImages,
-	type EntryRecord,
 	checkSize,
 	equivalent,
 	fieldsProblem,
 	hookFieldsProblem,
 	replacedOf,
-	type Shown,
 	shownAfter,
 	statusAfter,
 	untaken,
 	uploadsShown,
 	withShown,
 } from "../domain/ask.ts";
+import type { AskRecord, EntryRecord, Shown } from "../domain/ask.ts";
 import { AskMoved, ContentInvalid } from "../domain/errors.ts";
 import type { Hook } from "../domain/hooks.ts";
 import {

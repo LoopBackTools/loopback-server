@@ -1,5 +1,6 @@
 import type { AskChange, UnknownChange } from "@loopbacktools/contract/schema";
-import { Context, type Effect, Schema } from "effect";
+import { Context, Schema } from "effect";
+import type { Effect } from "effect";
 
 /**
  * The core's one outward port: every change to an ask, handed to whatever its host does with them,

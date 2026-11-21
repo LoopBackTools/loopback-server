@@ -1,7 +1,8 @@
 import { Cause, Effect, Exit } from "effect";
 import { exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { jwtGate, type JwtGateOptions, roleOf } from "../../src/edge/gates/jwt.ts";
+import { jwtGate, roleOf } from "../../src/edge/gates/jwt.ts";
+import type { JwtGateOptions } from "../../src/edge/gates/jwt.ts";
 import type { Admitted } from "../../src/edge/ports.ts";
 
 const ISSUER = "https://login.test";

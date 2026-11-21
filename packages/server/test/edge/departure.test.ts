@@ -1,8 +1,10 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { describe, expect, it, type MockInstance, vi } from "vitest";
-import { budgetsFor, type Meter } from "../../src/edge/index.ts";
+import { describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
+import { budgetsFor } from "../../src/edge/index.ts";
+import type { Meter } from "../../src/edge/index.ts";
 import { CallerGone } from "../../src/edge/wait.ts";
 import type { AskNamed, CoreRpc, Wait } from "../../src/rpc.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
@@ -11,7 +13,6 @@ import {
 	connect,
 	core,
 	deploy,
-	type Edge,
 	opened,
 	ORIGIN,
 	OWNER,
@@ -19,6 +20,7 @@ import {
 	textOf,
 	TOKENS,
 } from "./helpers.ts";
+import type { Edge } from "./helpers.ts";
 import { ok } from "../core/answered.ts";
 
 /**

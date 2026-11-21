@@ -5,13 +5,15 @@ import type { Reply } from "@loopbacktools/contract";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect } from "effect";
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
 import type { Core } from "../../src/core/index.ts";
 import { RETRY_AFTER_MS } from "../../src/core/space/alarm.ts";
 import { personName, STORE_HEADER } from "../../src/core/space/rpc.ts";
 import { RetryLater, rpcOf } from "../../src/edge/index.ts";
 import { servingSessions } from "../../src/edge/mcp/cancel.ts";
-import { type Caller, StoreUnreachable } from "../../src/rpc.ts";
+import { StoreUnreachable } from "../../src/rpc.ts";
+import type { Caller } from "../../src/rpc.ts";
 import {
 	api,
 	BASE,
@@ -24,7 +26,8 @@ import {
 	question,
 	reply,
 } from "../edge/helpers.ts";
-import { GARBLED, MISPLACED, type Person } from "../edge/worker.ts";
+import { GARBLED, MISPLACED } from "../edge/worker.ts";
+import type { Person } from "../edge/worker.ts";
 
 const METHODS = ["error", "warn", "info", "debug", "log", "trace"] as const;
 

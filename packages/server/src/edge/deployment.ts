@@ -14,7 +14,8 @@ import type {
 	People,
 	RequestScope,
 } from "./ports.ts";
-import { makeRevisionCheck, type RevisionCheck } from "./revision.ts";
+import { makeRevisionCheck } from "./revision.ts";
+import type { RevisionCheck } from "./revision.ts";
 import { calling } from "./run.ts";
 
 /** A deployment's ports, read from one environment: what every request served from it shares. */

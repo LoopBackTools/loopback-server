@@ -7,7 +7,8 @@ import type {
 	ReviewInput,
 } from "@loopbacktools/contract";
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
-import { describe, expect, it, type MockInstance, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { MockInstance } from "vitest";
 import { ERASING_MESSAGE } from "../../src/core/domain/errors.ts";
 import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";

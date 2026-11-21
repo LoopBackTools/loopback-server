@@ -1,17 +1,11 @@
 import type { Actor, Ask, Block } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
-import {
-	type AskRecord,
-	blocksProblem,
-	marked,
-	type Shows,
-	toAsk,
-	uploadsIn,
-	uploadsShown,
-} from "../domain/ask.ts";
+import { blocksProblem, marked, toAsk, uploadsIn, uploadsShown } from "../domain/ask.ts";
+import type { AskRecord, Shows } from "../domain/ask.ts";
 import { AskNotFound, ContentInvalid } from "../domain/errors.ts";
 import { HOOK_TTL_MS } from "../domain/hooks.ts";
-import { marksFor, type Reader, type StoreOwner } from "../domain/reader.ts";
+import { marksFor } from "../domain/reader.ts";
+import type { Reader, StoreOwner } from "../domain/reader.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { Host } from "./services.ts";
 import { AskStore, MarkStore, UploadStore } from "./store.ts";

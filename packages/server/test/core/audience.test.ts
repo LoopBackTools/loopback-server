@@ -1,13 +1,12 @@
-import {
-	type Ask,
-	askKey,
-	type Audience,
-	type Block,
-	type Feed,
-	type Reply,
-	type ServerEvent,
-	UNSHARED,
-	type UploadType,
+import { askKey, UNSHARED } from "@loopbacktools/contract";
+import type {
+	Ask,
+	Audience,
+	Block,
+	Feed,
+	Reply,
+	ServerEvent,
+	UploadType,
 } from "@loopbacktools/contract";
 import {
 	evictDurableObject,
@@ -31,14 +30,10 @@ import {
 	relayed,
 	relayJob,
 } from "../../src/core/space/relay.ts";
-import { encodeExit, type ExitJson, Outdated, spaceClient } from "../../src/core/space/rpc.ts";
-import {
-	Host,
-	type OwnerStore,
-	Owners,
-	type RelayedAsk,
-	Workspace,
-} from "../../src/core/space/services.ts";
+import { encodeExit, Outdated, spaceClient } from "../../src/core/space/rpc.ts";
+import type { ExitJson } from "../../src/core/space/rpc.ts";
+import { Host, Owners, Workspace } from "../../src/core/space/services.ts";
+import type { OwnerStore, RelayedAsk } from "../../src/core/space/services.ts";
 import { SharedMarkStore } from "../../src/core/space/shared-store.ts";
 import { AskStore, MarkStore } from "../../src/core/space/store.ts";
 import type { Caller, Wait } from "../../src/rpc.ts";

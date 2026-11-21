@@ -1,9 +1,11 @@
-import { REVISION_HEADER, type ServerEvent } from "@loopbacktools/contract";
+import { REVISION_HEADER } from "@loopbacktools/contract";
+import type { ServerEvent } from "@loopbacktools/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Fiber, Stream } from "effect";
 import { describe, expect, it } from "vitest";
-import { type InboxState, make } from "../../../client/src/index.ts";
+import { make } from "../../../client/src/index.ts";
+import type { InboxState } from "../../../client/src/index.ts";
 import { rpcOf, unwrapTicket } from "../../src/edge/index.ts";
 import { drain, personStub } from "../core/stores.ts";
 import {
@@ -11,7 +13,6 @@ import {
 	BASE,
 	core,
 	deploy,
-	type Edge,
 	fetchEdge,
 	jwtDeployment,
 	ORIGIN,
@@ -20,6 +21,7 @@ import {
 	spaceId,
 	TOKENS,
 } from "./helpers.ts";
+import type { Edge } from "./helpers.ts";
 
 const upgrade = (
 	protocols: string,

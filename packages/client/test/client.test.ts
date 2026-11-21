@@ -1,7 +1,9 @@
 import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
-import { type Ask, REVISION } from "@loopbacktools/contract/schema";
+import { REVISION } from "@loopbacktools/contract/schema";
+import type { Ask } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
-import { ApiError, createLoopbackClient, type InboxState, type Update } from "../src/index.ts";
+import { ApiError, createLoopbackClient } from "../src/index.ts";
+import type { InboxState, Update } from "../src/index.ts";
 import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
 
 const ask: Ask = {

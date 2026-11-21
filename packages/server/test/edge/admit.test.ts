@@ -1,14 +1,8 @@
 import { openApiDocument } from "@loopbacktools/contract/document";
 import { describe, expect, it } from "vitest";
 import { TOOL_NAMES } from "../../src/edge/generated/mcp.gen.ts";
-import {
-	type Admit,
-	budgetsFor,
-	type Meter,
-	type Refusal,
-	rpcOf,
-	uploadPath,
-} from "../../src/edge/index.ts";
+import { budgetsFor, rpcOf, uploadPath } from "../../src/edge/index.ts";
+import type { Admit, Meter, Refusal } from "../../src/edge/index.ts";
 import { OPENING_OPERATIONS } from "../../src/edge/mcp/tasks.ts";
 import type { QuestionInput } from "@loopbacktools/contract";
 import type { Caller, CoreRpc, Wait } from "../../src/rpc.ts";
@@ -20,7 +14,6 @@ import {
 	core,
 	counted,
 	deploy,
-	type Era,
 	fetchEdge,
 	json,
 	jwtDeployment,
@@ -34,6 +27,7 @@ import {
 	TOKENS,
 	withoutMeta,
 } from "./helpers.ts";
+import type { Era } from "./helpers.ts";
 import { issuedUpload, ok } from "../core/answered.ts";
 
 /**

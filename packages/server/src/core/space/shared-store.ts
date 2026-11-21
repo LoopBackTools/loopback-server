@@ -1,8 +1,10 @@
-import { type AskRef, askKey, type Position } from "@loopbacktools/contract";
+import { askKey } from "@loopbacktools/contract";
+import type { AskRef, Position } from "@loopbacktools/contract";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import type { Marks } from "../domain/ask.ts";
-import { type List, type Paged, SCAN_PAGES } from "../domain/pages.ts";
+import { SCAN_PAGES } from "../domain/pages.ts";
+import type { List, Paged } from "../domain/pages.ts";
 
 /**
  * What the workspace's store keeps of the asks its people share, which live in the sharers' stores:

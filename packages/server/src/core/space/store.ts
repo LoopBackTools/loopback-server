@@ -12,15 +12,18 @@ import type {
 	UpdatePrompt,
 } from "@loopbacktools/contract";
 import * as Contract from "@loopbacktools/contract/schema";
-import { Context, Data, Effect, Layer, Option, Result, type Schema } from "effect";
+import { Context, Data, Effect, Layer, Option, Result } from "effect";
+import type { Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { SafeMessage } from "../../log/index.ts";
 import type { AskRecord, EntryRecord, Marks } from "../domain/ask.ts";
 import type { Hook } from "../domain/hooks.ts";
 import { newId } from "../domain/ids.ts";
-import { type List, type Paged, SCAN_PAGES } from "../domain/pages.ts";
-import { type Reader, type StoreOwner, visible } from "../domain/reader.ts";
+import { SCAN_PAGES } from "../domain/pages.ts";
+import type { List, Paged } from "../domain/pages.ts";
+import { visible } from "../domain/reader.ts";
+import type { Reader, StoreOwner } from "../domain/reader.ts";
 import { ftsQuery, indexedText } from "../domain/search.ts";
 import { read } from "./read.ts";
 import { Host } from "./services.ts";

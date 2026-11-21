@@ -1,8 +1,10 @@
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { budgetsFor } from "../../src/edge/budgets.ts";
-import { callFor, type Deployment } from "../../src/edge/deployment.ts";
-import { type Access, type Admitted, APP_INBOX } from "../../src/edge/ports.ts";
+import { callFor } from "../../src/edge/deployment.ts";
+import type { Deployment } from "../../src/edge/deployment.ts";
+import { APP_INBOX } from "../../src/edge/ports.ts";
+import type { Access, Admitted } from "../../src/edge/ports.ts";
 import { makeRevisionCheck } from "../../src/edge/revision.ts";
 import type { CoreRpc } from "../../src/rpc.ts";
 

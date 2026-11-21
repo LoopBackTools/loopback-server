@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-	anchorProblem,
-	type Block,
-	type DiffBlock,
-	diffFiles,
-	firstLine,
-	plainText,
-} from "../src/index.ts";
+import { anchorProblem, diffFiles, firstLine, plainText } from "../src/index.ts";
+import type { Block, DiffBlock } from "../src/index.ts";
 
 /**
  * What a note is on: a passage, lines, a region or a spot of one block of a review, as the person

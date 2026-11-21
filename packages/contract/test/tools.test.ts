@@ -1,8 +1,10 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpHandler, McpServer, type Tool } from "@modelcontextprotocol/server";
-import { compile, type Diagnostic, NodeHost } from "@typespec/compiler";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import type { Tool } from "@modelcontextprotocol/server";
+import { compile, NodeHost } from "@typespec/compiler";
+import type { Diagnostic } from "@typespec/compiler";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**

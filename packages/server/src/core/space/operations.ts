@@ -1,33 +1,28 @@
-import {
-	type ActionInput,
-	type Actor,
-	allows,
-	type Ask,
-	type AskPage,
-	type HumanEntry,
-	neededFor,
-	type Position,
-	type UploadType,
-	type QuestionInput,
-	type Reply,
-	type ReviewInput,
-	UNSHARED,
-	type UpdateInput,
-	type UploadReceipt,
+import { allows, neededFor, UNSHARED } from "@loopbacktools/contract";
+import type {
+	ActionInput,
+	Actor,
+	Ask,
+	AskPage,
+	HumanEntry,
+	Position,
+	UploadType,
+	QuestionInput,
+	Reply,
+	ReviewInput,
+	UpdateInput,
+	UploadReceipt,
 } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import {
 	actionPrompt,
-	type AskRecord,
 	choiceImages,
 	checkReply,
 	checkReplySize,
 	checkSize,
 	fingerprint,
 	marked,
-	type Marks,
-	type OpenMode,
 	questionPrompt,
 	REATTACH_WINDOW_MS,
 	reviewPrompt,
@@ -37,6 +32,7 @@ import {
 	untaken,
 	updatePrompt,
 } from "../domain/ask.ts";
+import type { AskRecord, Marks, OpenMode } from "../domain/ask.ts";
 import {
 	AskDenied,
 	AskNotFound,
@@ -47,13 +43,10 @@ import {
 	UploadNotFound,
 	UploadRejected,
 } from "../domain/errors.ts";
-import {
-	FOLLOW_SLACK_MS,
-	POLL_INTERVALS,
-	type PollIntervals,
-	pollEvery,
-} from "../domain/polling.ts";
-import { boundedSnapshot, type List, PAGE_SIZE, type Paged } from "../domain/pages.ts";
+import { FOLLOW_SLACK_MS, POLL_INTERVALS, pollEvery } from "../domain/polling.ts";
+import type { PollIntervals } from "../domain/polling.ts";
+import { boundedSnapshot, PAGE_SIZE } from "../domain/pages.ts";
+import type { List, Paged } from "../domain/pages.ts";
 import { marksFor, permissionsFor, Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import {
@@ -75,7 +68,8 @@ import { PeopleStore } from "./groups-store.ts";
 import type { RelayStore } from "./outbox-store.ts";
 import { relayChange, relayDue } from "./relay.ts";
 import { Host } from "./services.ts";
-import { AskStore, MarkStore, type SearchRequest, TicketStore, UploadStore } from "./store.ts";
+import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
+import type { SearchRequest } from "./store.ts";
 
 /** How long an upload ticket stays usable. */
 export const UPLOAD_TTL_MS = 15 * 60 * 1000;

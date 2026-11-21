@@ -6,16 +6,14 @@ import {
 	askKey,
 	cursorOf,
 	mayManageGroups,
-	type Me,
 	neededFor,
 	permissionsOf,
 	positionOf,
 	principalsOf,
 	readerPrincipals,
-	type Reply,
-	type Role,
 	UNSHARED,
 } from "../src/index.ts";
+import type { Me, Reply, Role } from "../src/index.ts";
 
 const people = ["ada", "bo", "cy"] as const;
 const groupIds = ["g1", "g2", "g3"] as const;

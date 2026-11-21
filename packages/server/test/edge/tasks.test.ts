@@ -5,7 +5,6 @@ import { TASK_OPERATIONS } from "../../src/edge/mcp/tasks.ts";
 import { CORE_BEHIND } from "../../src/edge/revision.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
-	type Answer,
 	api,
 	callTool,
 	connect,
@@ -20,6 +19,7 @@ import {
 	TASKS,
 	withoutMeta,
 } from "./helpers.ts";
+import type { Answer } from "./helpers.ts";
 
 /**
  * An agent's asks as MCP tasks, through the test Worker's real `/mcp`. Each request is sent as a

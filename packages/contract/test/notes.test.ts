@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-	type Entry,
-	foldNotes,
-	type NewNote,
-	type NoteMove,
-	type NoteReply,
-	verdictProblem,
-} from "../src/index.ts";
+import { foldNotes, verdictProblem } from "../src/index.ts";
+import type { Entry, NewNote, NoteMove, NoteReply } from "../src/index.ts";
 
 /**
  * Where every note of a review stands, folded from its thread, never stored: the server checks

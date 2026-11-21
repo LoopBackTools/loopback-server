@@ -60,7 +60,6 @@ export default defineConfig({
 
 		"@nkzw/no-instanceof": "off", // migrating
 		"import-x/no-namespace": "off", // migrating
-		"import/consistent-type-specifier-style": "off", // migrating
 		"no-console": "off", // migrating
 		"no-promise-executor-return": "off", // migrating
 		"quality/no-array-filter-map": "off", // migrating

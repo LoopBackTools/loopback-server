@@ -1,9 +1,11 @@
 // The edge's tests run against the edge as a deployment exports it, beside the core it calls, its
 // stores reading the clock a test holds for its workspace (`../core/clock.ts`).
 import type { Me } from "@loopbacktools/contract";
-import { type AskChange, REVISION } from "@loopbacktools/contract/schema";
+import { REVISION } from "@loopbacktools/contract/schema";
+import type { AskChange } from "@loopbacktools/contract/schema";
 import { exports } from "cloudflare:workers";
-import { type Clock, Effect, Layer } from "effect";
+import { Effect, Layer } from "effect";
+import type { Clock } from "effect";
 import {
 	AskEvents,
 	AskEventsUnavailable,

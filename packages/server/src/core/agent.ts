@@ -13,34 +13,37 @@ import type {
 } from "@loopbacktools/contract";
 import { Clock, Data, Effect, Option } from "effect";
 import { EVENTS } from "../log/events.ts";
-import { MAX_ASK_BYTES, type OpenMode, sha256 } from "./domain/ask.ts";
+import { MAX_ASK_BYTES, sha256 } from "./domain/ask.ts";
+import type { OpenMode } from "./domain/ask.ts";
 import { bytesOf } from "./domain/batches.ts";
-import {
-	type AskClosed,
-	type AskNotFound,
-	type ContentInvalid,
-	ERASING_MESSAGE,
-	type NotOpened,
-	type SpaceErasing,
+import { ERASING_MESSAGE } from "./domain/errors.ts";
+import type {
+	AskClosed,
+	AskNotFound,
+	ContentInvalid,
+	NotOpened,
+	SpaceErasing,
 } from "./domain/errors.ts";
-import { type Hook, terminalProblem } from "./domain/hooks.ts";
+import { terminalProblem } from "./domain/hooks.ts";
+import type { Hook } from "./domain/hooks.ts";
 import { answerSent, hookAnswer } from "./hooks.ts";
-import { POLL_INTERVALS, type PollIntervals, pollEvery } from "./domain/polling.ts";
-import {
-	type AgentUnauthorized,
-	type AskNamed,
-	type AskOutcome,
-	type AskRead,
-	type AskSearch,
-	type Caller,
-	type Departed,
-	DEPARTURES,
-	type Found,
-	type IssuedUpload,
-	type Replied,
-	type TaskView,
-	type TerminalOutcome,
-	type Wait,
+import { POLL_INTERVALS, pollEvery } from "./domain/polling.ts";
+import type { PollIntervals } from "./domain/polling.ts";
+import { DEPARTURES } from "../rpc.ts";
+import type {
+	AgentUnauthorized,
+	AskNamed,
+	AskOutcome,
+	AskRead,
+	AskSearch,
+	Caller,
+	Departed,
+	Found,
+	IssuedUpload,
+	Replied,
+	TaskView,
+	TerminalOutcome,
+	Wait,
 } from "../rpc.ts";
 import type { Delivery, TaskState } from "./space/operations.ts";
 import type { PersonClient } from "./space/rpc.ts";
@@ -52,9 +55,9 @@ import {
 	noReplyYet,
 	renderAsk,
 	renderSearch,
-	type Tool,
 	WAITING_FOR_THE_PERSON,
 } from "./replies.ts";
+import type { Tool } from "./replies.ts";
 import { Spaces } from "./spaces.ts";
 
 /**

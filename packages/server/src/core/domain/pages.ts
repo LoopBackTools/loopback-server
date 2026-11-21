@@ -1,12 +1,5 @@
-import {
-	type Ask,
-	askPosition,
-	cursorOf,
-	isNewer,
-	type Position,
-	reaches,
-	type Snapshot,
-} from "@loopbacktools/contract";
+import { askPosition, cursorOf, isNewer, reaches } from "@loopbacktools/contract";
+import type { Ask, Position, Snapshot } from "@loopbacktools/contract";
 import { bytesOf } from "./batches.ts";
 
 /** The two lists an inbox pages through: asks still open, and asks closed. */

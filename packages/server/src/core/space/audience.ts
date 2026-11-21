@@ -1,20 +1,16 @@
 import {
-	type Actor,
-	type Ask,
 	askKey,
-	type Audience,
 	EVERYONE,
 	groupPrincipal,
 	permissionsOf,
 	personPrincipal,
-	type Position,
 	principalsOf,
-	type Reply,
-	type ServerEvent,
 } from "@loopbacktools/contract";
+import type { Actor, Ask, Audience, Position, Reply, ServerEvent } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { EVENTS } from "../../log/events.ts";
-import { closedBy, marked, type Marks } from "../domain/ask.ts";
+import { closedBy, marked } from "../domain/ask.ts";
+import type { Marks } from "../domain/ask.ts";
 import {
 	AskClosed,
 	AskNotFound,
@@ -24,14 +20,17 @@ import {
 	SpaceErasing,
 	UploadNotFound,
 } from "../domain/errors.ts";
-import { type List, mergeNewest, type Paged } from "../domain/pages.ts";
+import { mergeNewest } from "../domain/pages.ts";
+import type { List, Paged } from "../domain/pages.ts";
 import { marksFor, Reader } from "../domain/reader.ts";
 import { announce, askOwner, findAsk, markedFor, now, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { relayChange, relayDue } from "./relay.ts";
-import { Host, type Mark, Owners, type RelayedAsk } from "./services.ts";
-import { type Pointer, SharedMarkStore, SharedStore } from "./shared-store.ts";
+import { Host, Owners } from "./services.ts";
+import type { Mark, RelayedAsk } from "./services.ts";
+import { SharedMarkStore, SharedStore } from "./shared-store.ts";
+import type { Pointer } from "./shared-store.ts";
 import { AskStore } from "./store.ts";
 
 /**

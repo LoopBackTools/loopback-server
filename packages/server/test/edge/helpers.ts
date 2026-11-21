@@ -1,4 +1,5 @@
-import { type Ask, type Reply, REVISION_HEADER } from "@loopbacktools/contract";
+import { REVISION_HEADER } from "@loopbacktools/contract";
+import type { Ask, Reply } from "@loopbacktools/contract";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
@@ -6,7 +7,8 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { Core } from "../../src/core/index.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
-import { createEdge, type EdgePorts, jwtGate } from "../../src/edge/index.ts";
+import { createEdge, jwtGate } from "../../src/edge/index.ts";
+import type { EdgePorts } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
 import { ok } from "../core/answered.ts";
 

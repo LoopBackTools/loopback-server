@@ -7,12 +7,12 @@ import { askPosition, BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contr
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import {
 	buildOf,
-	type Caller,
 	encodeExit,
 	Outdated,
 	personClient,
 	RESTART_REASON,
 } from "../../src/core/space/rpc.ts";
+import type { Caller } from "../../src/core/space/rpc.ts";
 import { caller } from "./caller.ts";
 import { personStub } from "./stores.ts";
 

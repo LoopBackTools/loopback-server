@@ -1,4 +1,5 @@
-import { type Me, type Permissions, permissionsOf } from "@loopbacktools/contract";
+import { permissionsOf } from "@loopbacktools/contract";
+import type { Me, Permissions } from "@loopbacktools/contract";
 import { Context, Effect } from "effect";
 import type { AskRecord } from "./ask.ts";
 

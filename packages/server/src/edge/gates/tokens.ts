@@ -1,6 +1,7 @@
 import { Effect } from "effect";
 import { NotConfigured } from "../problems.ts";
-import { type Access, type Gate, type People, Unauthorized } from "../ports.ts";
+import { Unauthorized } from "../ports.ts";
+import type { Access, Gate, People } from "../ports.ts";
 
 /**
  * What the token gate's setting must be: `LOOPBACK_TOKENS`, a JSON object from each person's id to

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_OPERATIONS, type AgentCaller, coreOnFirstUse } from "../../src/edge/agent.ts";
+import { AGENT_OPERATIONS, coreOnFirstUse } from "../../src/edge/agent.ts";
+import type { AgentCaller } from "../../src/edge/agent.ts";
 import { APP_INBOX } from "../../src/edge/ports.ts";
 import type { CoreRpc } from "../../src/rpc.ts";
 

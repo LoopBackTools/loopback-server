@@ -21,20 +21,14 @@ import * as agent from "./agent.ts";
 import type { CoreBindings } from "./env.ts";
 import { Files } from "./files.ts";
 import * as inbox from "./inbox.ts";
-import {
-	type Caller,
-	type CoreRpc,
-	type InboxOperations,
-	type OpenMode,
-	type PollIntervals,
-	StoreUnreachable,
-	type Wait,
-} from "../rpc.ts";
+import { StoreUnreachable } from "../rpc.ts";
+import type { Caller, CoreRpc, InboxOperations, OpenMode, PollIntervals, Wait } from "../rpc.ts";
 import type { Space } from "./space/object.ts";
 import type { Person } from "./space/person.ts";
 import { buildOf, locationOf } from "./space/rpc.ts";
 import { SpaceUnreachable } from "./space/services.ts";
-import { Spaces, type StoreNamespaces } from "./spaces.ts";
+import { Spaces } from "./spaces.ts";
+import type { StoreNamespaces } from "./spaces.ts";
 
 type CoreServices = Spaces | Files;
 

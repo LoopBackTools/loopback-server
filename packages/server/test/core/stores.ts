@@ -12,13 +12,8 @@ import { PAGE_SIZE } from "../../src/core/domain/pages.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { GroupStore } from "../../src/core/space/groups-store.ts";
 import type { StoreName } from "../../src/core/space/names.ts";
-import {
-	type AskClient,
-	type CallEnvelope,
-	personClient,
-	personName,
-	spaceClient,
-} from "../../src/core/space/rpc.ts";
+import { personClient, personName, spaceClient } from "../../src/core/space/rpc.ts";
+import type { AskClient, CallEnvelope } from "../../src/core/space/rpc.ts";
 
 /** A reader in no group, for a call that reads nothing of anyone's. */
 const ANYONE: Me = { id: "anyone", groups: [] };

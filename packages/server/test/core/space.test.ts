@@ -1,9 +1,5 @@
-import {
-	askPosition,
-	type QuestionInput,
-	type ReviewInput,
-	type ServerEvent,
-} from "@loopbacktools/contract";
+import { askPosition } from "@loopbacktools/contract";
+import type { QuestionInput, ReviewInput, ServerEvent } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";

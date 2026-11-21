@@ -1,14 +1,8 @@
 import type { UploadTicket } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-	type Access,
-	type Admitted,
-	type Gate,
-	rpcOf,
-	unwrapTicket,
-	wrapTicket,
-} from "../../src/edge/index.ts";
+import { rpcOf, unwrapTicket, wrapTicket } from "../../src/edge/index.ts";
+import type { Access, Admitted, Gate } from "../../src/edge/index.ts";
 import {
 	api,
 	BASE,
