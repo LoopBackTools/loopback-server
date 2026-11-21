@@ -468,9 +468,9 @@ const someoneWaiting = async (askId: string) => {
 const asksFor = async (question: string) => {
 	const snapshot = ok(await core().Snapshots_read(OWNER, {}));
 
-	return [...snapshot.body.open, ...snapshot.body.recent]
-		.filter((each) => each.kind === "question" && each.prompt.questions[0]?.question === question)
-		.map((each) => each.id);
+	return [...snapshot.body.open, ...snapshot.body.recent].flatMap((each) =>
+		each.kind === "question" && each.prompt.questions[0]?.question === question ? [each.id] : [],
+	);
 };
 
 /**

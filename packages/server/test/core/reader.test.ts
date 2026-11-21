@@ -537,7 +537,7 @@ describe("a person's store", () => {
 		};
 
 		const asBo = await callAs(BO);
-		expect([...asBo].filter(([, died]) => died.length === 0).map(([name]) => name)).toEqual([]);
+		expect([...asBo].flatMap(([name, died]) => (died.length === 0 ? [name] : []))).toEqual([]);
 
 		for (const [name, died] of asBo) {
 			expect(died, name).toEqual([

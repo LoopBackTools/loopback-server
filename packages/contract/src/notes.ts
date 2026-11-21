@@ -170,8 +170,8 @@ export const foldNotes = (thread: ReadonlyArray<Entry>): NoteTree => {
 
 	return {
 		notes,
-		owed: notes.filter((note) => note.state === "with_agent").map((note) => note.id),
-		open: notes.filter((note) => note.state !== "done").map((note) => note.id),
+		owed: notes.flatMap((note) => (note.state === "with_agent" ? [note.id] : [])),
+		open: notes.flatMap((note) => (note.state === "done" ? [] : [note.id])),
 	};
 };
 

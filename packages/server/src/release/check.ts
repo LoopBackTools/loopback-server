@@ -317,10 +317,15 @@ interface Copy {
 const copiesOf = (store: string, dirs: ReadonlyArray<string>, name: string): Array<Copy> => {
 	const prefix = `${name.replace("/", "+")}@`;
 
-	return dirs
-		.filter((dir) => dir.startsWith(prefix))
-		.map((dir) => ({ name, dir, folder: join(store, dir, "node_modules", name) }))
-		.filter((copy) => existsSync(copy.folder));
+	return dirs.flatMap((dir) => {
+		if (!dir.startsWith(prefix)) {
+			return [];
+		}
+
+		const copy = { name, dir, folder: join(store, dir, "node_modules", name) };
+
+		return existsSync(copy.folder) ? [copy] : [];
+	});
 };
 
 /** The folders in pnpm's virtual store, or none when there is no store. */
