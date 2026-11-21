@@ -35,7 +35,7 @@ const SESSION_HEADER = "Mcp-Session-Id";
 export const sessionOf = (request: Request): string | undefined => {
 	const named = request.headers.get(SESSION_HEADER);
 
-	return named !== null && /^[\x21-\x7e]{1,128}$/.test(named) ? named : undefined;
+	return named !== null && /^[\u0021-\u007e]{1,128}$/.test(named) ? named : undefined;
 };
 
 /**
