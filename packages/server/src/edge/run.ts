@@ -120,6 +120,7 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
 
 	return new Proxy(core, {
 		get(target, name) {
+			// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 			const value: unknown = Reflect.get(target, name);
 
 			if (typeof value !== "function" || typeof name !== "string") {
@@ -128,6 +129,7 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
 
 			return async (...args: Array<unknown>) => {
 				try {
+					// oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply -- calls the method on its own target; a typed value.call would be read off an RPC stub as a remote method
 					return await Reflect.apply(value, target, args);
 				} catch (error) {
 					if (isRemote(error)) {

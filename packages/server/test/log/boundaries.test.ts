@@ -171,7 +171,8 @@ describe("a failure at a boundary", () => {
 								? async () => {
 										throw Object.assign(new Error("The core's own failure."), { remote: true });
 									}
-								: Reflect.get(target, name),
+								: // oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+									Reflect.get(target, name),
 					}),
 			}),
 		});

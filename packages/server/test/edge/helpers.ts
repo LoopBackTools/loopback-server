@@ -326,6 +326,7 @@ export const question = async (text: string) => {
 export const counted = <T extends object>(core: T, calls: Array<string>): T =>
 	new Proxy(core, {
 		get(target, name) {
+			// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 			const value: unknown = Reflect.get(target, name);
 
 			if (typeof value !== "function" || typeof name !== "string") {
@@ -335,6 +336,7 @@ export const counted = <T extends object>(core: T, calls: Array<string>): T =>
 			return (...args: Array<unknown>) => {
 				calls.push(name);
 
+				// oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply -- calls the method on its own target; a typed value.call would be read off an RPC stub as a remote method
 				return Reflect.apply(value, target, args);
 			};
 		},

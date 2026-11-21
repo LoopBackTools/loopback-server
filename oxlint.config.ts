@@ -40,8 +40,8 @@ export default defineConfig({
 		"anti-slop/no-known-value-widening": "off", // migrating
 		"anti-slop/no-module-mocking": "error",
 		"anti-slop/no-object-parameters": "error",
-		"anti-slop/no-reflect-apply": "off", // migrating
-		"anti-slop/no-reflect-get": "off", // migrating
+		"anti-slop/no-reflect-apply": "error",
+		"anti-slop/no-reflect-get": "error",
 		"anti-slop/no-runtime-typeof": "off", // migrating
 		"anti-slop/no-shape-in-symbol-names": "off", // migrating
 		"anti-slop/no-unknown-parameters": "off", // migrating
@@ -64,8 +64,6 @@ export default defineConfig({
 		"quality/no-chained-type-assertions": "off", // migrating
 		"quality/no-conditional-empty-object-spread": "off", // migrating
 		"quality/no-known-value-widening": "off", // migrating
-		"quality/no-reflect-apply": "off", // migrating
-		"quality/no-reflect-get": "off", // migrating
 		"quality/no-unknown-returns": "off", // migrating
 		"quality/no-unsafe-dictionary-type": "off", // migrating
 		"typescript/no-unsafe-argument": "off", // migrating

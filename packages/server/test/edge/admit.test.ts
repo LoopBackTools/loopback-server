@@ -871,6 +871,7 @@ describe("a meter", () => {
 		const meter: Meter = (core) =>
 			new Proxy(core, {
 				get: (target, name) =>
+					// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 					name === "askQuestion" ? forwardingAsk(target, seen) : Reflect.get(target, name),
 			});
 

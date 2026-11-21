@@ -223,6 +223,7 @@ describe("an upload in flight across its person's erasure", () => {
 		const person = new Proxy(real, {
 			get: (target, key) => {
 				if (key !== "get") {
+					// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 					const value: unknown = Reflect.get(target, key);
 
 					return typeof value === "function" ? value.bind(target) : value;
@@ -360,6 +361,7 @@ const landing = <T extends Rpc.DurableObjectBranded>(
 	const namespace = new Proxy(real, {
 		get: (target, key) => {
 			if (key !== "getByName") {
+				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 				const value: unknown = Reflect.get(target, key);
 
 				return typeof value === "function" ? value.bind(target) : value;
@@ -610,6 +612,7 @@ const reconnectingOnRelease = () => {
 	const person = new Proxy(real, {
 		get: (target, key) => {
 			if (key !== "getByName") {
+				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 				const value: unknown = Reflect.get(target, key);
 
 				return typeof value === "function" ? value.bind(target) : value;
@@ -665,6 +668,7 @@ const holdingCallOnRelease = (method: string) => {
 	const person = new Proxy(real, {
 		get: (target, key) => {
 			if (key !== "getByName") {
+				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 				const value: unknown = Reflect.get(target, key);
 
 				return typeof value === "function" ? value.bind(target) : value;

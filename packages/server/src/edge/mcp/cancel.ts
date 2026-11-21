@@ -132,7 +132,9 @@ const cancelledIn = (
 		const params = message["params"];
 
 		const id =
-			typeof params === "object" && params !== null ? Reflect.get(params, "requestId") : undefined;
+			typeof params === "object" && params !== null && "requestId" in params
+				? params.requestId
+				: undefined;
 
 		return typeof id === "string" || typeof id === "number" ? [id] : [];
 	});

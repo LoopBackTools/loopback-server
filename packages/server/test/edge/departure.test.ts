@@ -91,7 +91,8 @@ const watching = (budgets = TEST_BUDGETS) => {
 
 							return target.askQuestion(caller, input, client, told, mode);
 						}) satisfies CoreRpc["askQuestion"])
-					: Reflect.get(target, name),
+					: // oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+						Reflect.get(target, name),
 		});
 
 	return { edge: deploy({ meter: () => meter, budgets: () => budgets }), waits, laps };

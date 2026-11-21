@@ -149,6 +149,7 @@ describe("the core's spaces", () => {
 					};
 				}
 
+				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 				const value: unknown = Reflect.get(target, key);
 
 				return typeof value === "function" ? value.bind(target) : value;
