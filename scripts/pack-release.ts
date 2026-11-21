@@ -19,6 +19,6 @@ try {
 		throw error;
 	}
 
-	console.error(`pack-release: ${error.message}`);
+	process.stderr.write(`pack-release: ${error.message}\n`);
 	process.exitCode = 1;
 }

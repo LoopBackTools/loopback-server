@@ -431,12 +431,12 @@ const packedAt = async (
 		throw new PackRefusal(`${carrier}'s tarball does not carry the ${RELEASE_FILE} written for it`);
 	}
 
-	console.log(
-		`\nPacked ${version}${unreleased === true ? ", unreleased" : ""}, from ${commit}, into ${out}:`,
+	process.stdout.write(
+		`\nPacked ${version}${unreleased === true ? ", unreleased" : ""}, from ${commit}, into ${out}:\n`,
 	);
 
 	for (const entry of packages) {
-		console.log(`  ${entry.name}: ${Object.keys(entry.files).length} files`);
+		process.stdout.write(`  ${entry.name}: ${Object.keys(entry.files).length} files\n`);
 	}
 
 	const listed = (tested: Readonly<Record<string, string>>, between = "@") =>
@@ -444,12 +444,16 @@ const packedAt = async (
 			.map(([name, at]) => `${name}${between}${at}`)
 			.join(", ");
 
-	console.log(`Carried by ${carrier}, in its ${RELEASE_FILE}.`);
-	console.log(`Superseding: ${superseded.length === 0 ? "nothing" : superseded.join(", ")}.`);
-	console.log(`Peers tested with: ${listed(release.peers)}.`);
-	console.log(`Peer ranges declared: ${listed(release.peerRanges, " ")}.`);
-	console.log(`Dependencies tested with: ${listed(release.dependencies)}.`);
-	console.log(`Their contents digested: ${Object.keys(release.contents).length} packages.`);
+	process.stdout.write(`Carried by ${carrier}, in its ${RELEASE_FILE}.\n`);
+	process.stdout.write(
+		`Superseding: ${superseded.length === 0 ? "nothing" : superseded.join(", ")}.\n`,
+	);
+	process.stdout.write(`Peers tested with: ${listed(release.peers)}.\n`);
+	process.stdout.write(`Peer ranges declared: ${listed(release.peerRanges, " ")}.\n`);
+	process.stdout.write(`Dependencies tested with: ${listed(release.dependencies)}.\n`);
+	process.stdout.write(
+		`Their contents digested: ${Object.keys(release.contents).length} packages.\n`,
+	);
 	// What a deployment holds its install to: the manifest's own bytes, as well as what it says.
 	const pin: Pin = { version, commit, manifest: sha256(manifest) };
 
@@ -458,10 +462,10 @@ const packedAt = async (
 			? `Revision ${openRevision} of the contract is open, so this line is for vendoring, never for publishing: its packages are private.\nA deployment that vendors it pins it, in its call to checkReleases, as:`
 			: "A deployment pins this release, in its call to checkReleases, as:";
 
-	console.log(
+	process.stdout.write(
 		`\n${pinned}\n  { ${Object.entries(pin)
 			.map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
-			.join(", ")} }`,
+			.join(", ")} }\n`,
 	);
 
 	return { pin };

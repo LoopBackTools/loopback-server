@@ -25,5 +25,5 @@ for (const revision of emitted) {
 	}
 
 	copyFileSync(join(root, "openapi", `openapi.${revision}.json`), frozen);
-	console.log(`Froze revision ${revision}.`);
+	process.stdout.write(`Froze revision ${revision}.\n`);
 }

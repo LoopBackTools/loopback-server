@@ -59,7 +59,6 @@ export default defineConfig({
 		"anti-slop-effect/prefer-effect-match": "error",
 
 		"@nkzw/no-instanceof": "off", // migrating
-		"no-console": "off", // migrating
 		"no-promise-executor-return": "off", // migrating
 		"quality/no-array-filter-map": "off", // migrating
 		"quality/no-chained-type-assertions": "off", // migrating
@@ -81,6 +80,12 @@ export default defineConfig({
 	},
 	overrides: [
 		...cloudflare.overrides,
+		{
+			// The one log helper: every line the core, the edge and each deployment write goes through
+			// it, each through the console method of its severity, which Workers Logs stores.
+			files: ["packages/server/src/log/logger.ts"],
+			rules: { "no-console": "off" },
+		},
 		{
 			// There's no React here: these type tests call an Effect service's `use` at the top level,
 			// which the rule takes for React's `use` hook.

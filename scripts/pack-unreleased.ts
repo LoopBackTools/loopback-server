@@ -21,6 +21,6 @@ try {
 		throw error;
 	}
 
-	console.error(`pack-unreleased: ${error.message}`);
+	process.stderr.write(`pack-unreleased: ${error.message}\n`);
 	process.exitCode = 1;
 }
