@@ -9,6 +9,7 @@
 		"packages/*/dist",
 		"**/*.gen.ts",
 		"**/openapi/openapi.*.json",
-		"packages/contract/revisions"
+		"packages/contract/revisions",
+		"tools/oxlint/anti-slop"
 	]
 }

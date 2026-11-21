@@ -7,7 +7,7 @@
 	"scripts": {
 		"generate": "pnpm -r generate",
 		"typecheck": "pnpm -r typecheck && tsc --noEmit -p scripts",
-		"lint": "oxlint --type-aware --deny-warnings --report-unused-disable-directives --ignore-pattern \"**/*.gen.ts\"",
+		"lint": "oxlint --deny-warnings",
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
 		"test": "vitest run scripts && pnpm -r test",
@@ -16,7 +16,9 @@
 		"pack:unreleased": "node scripts/pack-unreleased.ts"
 	},
 	"devDependencies": {
+		"@cloudflare/oxlint-config": "catalog:",
 		"@modelcontextprotocol/client": "catalog:",
+		"@oxlint/plugins": "catalog:",
 		"@types/node": "catalog:",
 		"es-module-lexer": "catalog:",
 		"oxfmt": "catalog:",

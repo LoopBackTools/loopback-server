@@ -180,7 +180,6 @@ export const tokensGate = (setting: string): Gate => {
 				const actual = yield* Effect.promise(() => digest(presented));
 				// Every token's digest is compared, the match included: `find` would stop at the match, and
 				// how long that takes would say whose token it is.
-				// oxlint-disable-next-line unicorn/prefer-array-find
 				const [credential] = every.filter((candidate) =>
 					crypto.subtle.timingSafeEqual(candidate.digest, actual),
 				);

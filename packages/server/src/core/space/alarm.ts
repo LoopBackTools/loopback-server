@@ -108,7 +108,6 @@ export class Alarm<R> {
 		for (const job of this.#jobs()) {
 			if (this.#times.has(job.name) || job.next === undefined) continue;
 			// One job at a time: they share the store, in the order they are named.
-			// oxlint-disable-next-line no-await-in-loop
 			const exit = await this.#run(job.next.pipe(Effect.exit));
 			if (Exit.isSuccess(exit) && Exit.isSuccess(exit.value)) {
 				this.#times.set(job.name, exit.value.value);
@@ -125,7 +124,6 @@ export class Alarm<R> {
 			const time = this.#times.get(job.name);
 			if (time !== undefined && (time === null || time > now)) continue;
 			// One job at a time: they share the store, in the order they are named.
-			// oxlint-disable-next-line no-await-in-loop
 			const exit = await this.#run(
 				job.run.pipe(
 					Effect.exit,
