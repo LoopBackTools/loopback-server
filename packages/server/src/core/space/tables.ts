@@ -70,7 +70,7 @@ export const askOperations = {
  * store's person, and a call read as anyone else dies, running nothing.
  */
 const ownerOnly =
-	<A extends readonly unknown[], X, E, R>(operation: (...args: A) => Effect.Effect<X, E, R>) =>
+	<A extends ReadonlyArray<unknown>, X, E, R>(operation: (...args: A) => Effect.Effect<X, E, R>) =>
 	(...args: A): Effect.Effect<X, E, R | Reader | StoreOwner> =>
 		Effect.gen(function* () {
 			const reader = yield* Reader;

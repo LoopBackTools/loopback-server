@@ -65,8 +65,8 @@ const LONG_LAPS = budgetsFor("free", { waitMs: 60_000, keepAliveMs: 30_000 });
  * and writes down each lap the core tells the caller, passing it on to the edge's own wait.
  */
 const watching = (budgets = TEST_BUDGETS) => {
-	const waits: Wait[] = [];
-	const laps: number[] = [];
+	const waits: Array<Wait> = [];
+	const laps: Array<number> = [];
 
 	const meter: Meter = (wrapped) =>
 		new Proxy(wrapped, {
@@ -142,7 +142,7 @@ const mcpReply = (text: string, id = 1): unknown => {
 		.map((line) => JSON.parse(line.slice(5).trim()) as { id?: number; result?: unknown })
 		.find((message) => message.id === id);
 
-	const content = (answer?.result as { content?: { text?: string }[] } | undefined)?.content;
+	const content = (answer?.result as { content?: Array<{ text?: string }> } | undefined)?.content;
 	const said = content?.[0]?.text;
 
 	return said === undefined ? undefined : wroteIn(said);
@@ -216,7 +216,7 @@ const overHttp: Surface = (edge, question, signal) =>
  * caught: the core runs in this Worker, and logs a departure as a fact. Each is read from the line's
  * ids alone, as `lap <n>, <waiting or handing over>, <what said the caller had gone>`.
  */
-const departuresIn = (logged: MockInstance<typeof console.info>, askId: string): string[] =>
+const departuresIn = (logged: MockInstance<typeof console.info>, askId: string): Array<string> =>
 	logged.mock.calls
 		.map(([line]) =>
 			typeof line === "object" && line !== null ? (line as Record<string, unknown>) : {},
@@ -494,8 +494,8 @@ interface Heard {
  * counts the client's cancels the edge has answered: the edge answers one once it has passed it on.
  */
 const listening = (edge: Edge) => {
-	const heard: Heard[] = [];
-	const given: (string | null)[] = [];
+	const heard: Array<Heard> = [];
+	const given: Array<string | null> = [];
 	let cancels = 0;
 
 	const wrapped: Edge = {

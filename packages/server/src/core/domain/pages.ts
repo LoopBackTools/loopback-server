@@ -38,7 +38,7 @@ export const SCAN_PAGES = 4;
  * from `stoppedAt` when it stopped short, past asks it left out, at a row it did not show.
  */
 export interface Paged<A> {
-	readonly items: readonly A[];
+	readonly items: ReadonlyArray<A>;
 	readonly more: boolean;
 	readonly stoppedAt?: Position;
 }
@@ -52,13 +52,13 @@ export interface Paged<A> {
  * newest such stop, even short of `limit`.
  */
 export const mergeNewest = <A>(
-	sources: readonly Paged<A>[],
+	sources: ReadonlyArray<Paged<A>>,
 	positionOf: (item: A) => Position,
 	idOf: (item: A) => string,
 	limit: number,
-): { readonly items: A[]; readonly next: Position | null } => {
+): { readonly items: Array<A>; readonly next: Position | null } => {
 	const seen = new Set<string>();
-	const all: A[] = [];
+	const all: Array<A> = [];
 
 	for (const source of sources) {
 		for (const item of source.items) {
@@ -163,7 +163,7 @@ export const boundedSnapshot = (
 
 	/** The frame's bytes with `open` and `closed` asks kept: its frame and cursors, then each ask. */
 	const bytes = (open: number, closed: number) => {
-		const asksOf = (list: readonly number[], kept: number) =>
+		const asksOf = (list: ReadonlyArray<number>, kept: number) =>
 			list.slice(0, kept).reduce((sum, size) => sum + size, Math.max(kept - 1, 0));
 
 		return (

@@ -154,7 +154,7 @@ const readAs = async (caller: Caller, askId: string, owner = SHARER): Promise<As
 	return read.body;
 };
 
-const historyOf = async (caller: Caller): Promise<readonly Ask[]> => {
+const historyOf = async (caller: Caller): Promise<ReadonlyArray<Ask>> => {
 	const page = await core().Asks_list(caller, { limit: 100 });
 
 	if (page.status !== 200) {
@@ -164,7 +164,7 @@ const historyOf = async (caller: Caller): Promise<readonly Ask[]> => {
 	return page.body.items;
 };
 
-const find = (asks: readonly Ask[], askId: string): Ask => {
+const find = (asks: ReadonlyArray<Ask>, askId: string): Ask => {
 	const found = asks.find((item) => item.id === askId);
 
 	if (found === undefined) {
@@ -204,7 +204,7 @@ const inbox = async (
 		throw new Error("No socket.");
 	}
 
-	const frames: ServerEvent[] = [];
+	const frames: Array<ServerEvent> = [];
 	const listeners = new Set<() => void>();
 	socket.addEventListener("message", (event) => {
 		frames.push(JSON.parse(String(event.data)) as ServerEvent);
@@ -217,7 +217,7 @@ const inbox = async (
 
 	/** Resolves once `count` frames have arrived. */
 	const until = (count: number) =>
-		new Promise<ServerEvent[]>((resolve) => {
+		new Promise<Array<ServerEvent>>((resolve) => {
 			const check = () => {
 				if (frames.length >= count) {
 					listeners.delete(check);

@@ -13,7 +13,7 @@ import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
 
 const root = join(import.meta.dirname, "..");
 
-const made: string[] = [];
+const made: Array<string> = [];
 
 afterEach(() => {
 	for (const folder of made.splice(0)) {
@@ -23,8 +23,8 @@ afterEach(() => {
 
 /** A package's generated folders, holding the latest revision and `stale`'s leftovers. */
 const checkout = (stale: {
-	readonly documents: readonly number[];
-	readonly modules: readonly number[];
+	readonly documents: ReadonlyArray<number>;
+	readonly modules: ReadonlyArray<number>;
 }) => {
 	const folder = mkdtempSync(join(tmpdir(), "contract-generate-"));
 	made.push(folder);

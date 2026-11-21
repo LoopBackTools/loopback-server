@@ -38,7 +38,7 @@ const common = {
 
 const human = (reply: Reply): Entry => ({ author: "human", reply, at: AT });
 
-const question = (thread: readonly Entry[], text = "Q"): QuestionAsk => ({
+const question = (thread: ReadonlyArray<Entry>, text = "Q"): QuestionAsk => ({
 	kind: "question",
 	id: "qa7mzdab",
 	prompt: { questions: [{ question: text, options: [{ label: "D1" }, { label: "SQLite" }] }] },
@@ -46,7 +46,7 @@ const question = (thread: readonly Entry[], text = "Q"): QuestionAsk => ({
 	...common,
 });
 
-const review = (thread: readonly Entry[], title = "T"): ReviewAsk => ({
+const review = (thread: ReadonlyArray<Entry>, title = "T"): ReviewAsk => ({
 	kind: "review",
 	id: "k3f6q2ab",
 	plan: false,
@@ -56,7 +56,7 @@ const review = (thread: readonly Entry[], title = "T"): ReviewAsk => ({
 });
 
 const action = (
-	thread: readonly Entry[],
+	thread: ReadonlyArray<Entry>,
 	title = "Add STRIPE_KEY to the Loopback vault",
 ): ActionAsk => ({
 	kind: "action",
@@ -66,7 +66,10 @@ const action = (
 	...common,
 });
 
-const update = (thread: readonly Entry[], title = "Migrating the sessions table"): UpdateAsk => ({
+const update = (
+	thread: ReadonlyArray<Entry>,
+	title = "Migrating the sessions table",
+): UpdateAsk => ({
 	kind: "update",
 	id: "u5d2kq7a",
 	prompt: { title, body: "Copying rows: 1.2M of 4M." },
@@ -330,7 +333,7 @@ describe("describeReply", () => {
 	});
 
 	it("says of the frozen revision 4 action, can't and then done, what its examples say", () => {
-		const frozenAction = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "a7p2ldqx");
+		const frozenAction = (frozen.Ask as unknown as Array<Ask>).find((ask) => ask.id === "a7p2ldqx");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "a7p2ldqx");
 
 		if (frozenAction === undefined || told.length !== 2) {
@@ -350,7 +353,7 @@ describe("describeReply", () => {
 	});
 
 	it("says of the frozen revision 4 update, sent, changed and read, what its examples say", () => {
-		const frozenUpdate = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "u5d2kq7a");
+		const frozenUpdate = (frozen.Ask as unknown as Array<Ask>).find((ask) => ask.id === "u5d2kq7a");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "u5d2kq7a");
 
 		if (frozenUpdate === undefined || told.length !== 2) {
@@ -363,7 +366,7 @@ describe("describeReply", () => {
 	});
 
 	it("says of the frozen revision 4 answer what its example says", () => {
-		const [ask] = frozen.Ask as unknown as QuestionAsk[];
+		const [ask] = frozen.Ask as unknown as Array<QuestionAsk>;
 		const [reply] = frozen.AgentReply;
 
 		if (ask === undefined || reply === undefined) {
@@ -386,7 +389,7 @@ describe("describeReply", () => {
 	});
 
 	it("says of the frozen revision 4 review, round after round, what its examples say", () => {
-		const review = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "k3fq2lab");
+		const review = (frozen.Ask as unknown as Array<Ask>).find((ask) => ask.id === "k3fq2lab");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "k3fq2lab");
 
 		if (review === undefined || told.length !== 3) {
@@ -399,7 +402,7 @@ describe("describeReply", () => {
 	});
 
 	it("titles a question ask by its headers as a list, leaving out a question with none", () => {
-		const titled = (...headers: (string | undefined)[]) => {
+		const titled = (...headers: Array<string | undefined>) => {
 			const ask: QuestionAsk = {
 				...question([human({ outcome: "dismissed" })]),
 				prompt: {
@@ -452,7 +455,7 @@ describe("describeReply", () => {
 });
 
 describe("notes, as the agent reads them", () => {
-	const shown: Block[] = [
+	const shown: Array<Block> = [
 		{
 			type: "markdown",
 			filename: "docs/plan.md",
@@ -483,14 +486,14 @@ describe("notes, as the agent reads them", () => {
 		{ type: "code", code: `const message = "${"x".repeat(80)}"` },
 	];
 
-	const marked = (thread: readonly Entry[]): ReviewAsk => ({
+	const marked = (thread: ReadonlyArray<Entry>): ReviewAsk => ({
 		...review(thread),
 		status: "awaiting_agent",
 		prompt: { title: "Plan", content: shown },
 	});
 
 	it("places each note as the agent would cite it", () => {
-		const notes: NewNote[] = [
+		const notes: Array<NewNote> = [
 			{ on: { block: 1, quote: "Sessions move\n to D1" }, text: "yes" },
 			{
 				on: {
@@ -530,7 +533,7 @@ describe("notes, as the agent reads them", () => {
 	});
 
 	it("names the replies on notes already made by what each answers, and owes a move on those left with the agent", () => {
-		const notes: NewNote[] = [
+		const notes: Array<NewNote> = [
 			{ on: { block: 1, quote: "Sessions move to D1" }, text: "yes" },
 			{ on: { block: 4 }, text: "darker" },
 			{ on: { block: 6, time: 42 }, text: "it stalls" },

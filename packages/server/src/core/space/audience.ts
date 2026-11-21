@@ -144,7 +144,7 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
  */
 export const applyShares = Effect.fn("Space.applyShares")(function* (
 	person: string,
-	asks: readonly RelayedAsk[],
+	asks: ReadonlyArray<RelayedAsk>,
 ) {
 	const reader = yield* Reader;
 
@@ -172,7 +172,7 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 				])).map(groupPrincipal),
 			);
 
-			const told: { relayed: RelayedAsk; reached: string[]; lost: string[] }[] = [];
+			const told: Array<{ relayed: RelayedAsk; reached: Array<string>; lost: Array<string> }> = [];
 
 			for (const relayed of asks) {
 				const { head, dropped } = relayed;
@@ -237,8 +237,8 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
  */
 const tellSharees = Effect.fnUntraced(function* (
 	{ head, ask }: RelayedAsk,
-	reached: readonly string[],
-	lost: readonly string[],
+	reached: ReadonlyArray<string>,
+	lost: ReadonlyArray<string>,
 ) {
 	const host = yield* Host;
 	const standing = { owner: head.owner, audience: head.audience };
@@ -473,7 +473,7 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 		pointers.scan(principal, list, before, limit, me.id),
 	);
 
-	const sources: Paged<Listed>[] = scans.map((scanned) => ({
+	const sources: Array<Paged<Listed>> = scans.map((scanned) => ({
 		...scanned,
 		items: scanned.items.map((pointer) => ({
 			position: { at: pointer.at, id: pointer.askId },
@@ -489,7 +489,7 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 		limit,
 	);
 
-	const byOwner = new Map<string, string[]>();
+	const byOwner = new Map<string, Array<string>>();
 
 	for (const item of merged.items) {
 		const ids = byOwner.get(item.pointer.owner);
@@ -505,7 +505,7 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 	const registry = yield* PeopleStore;
 	// A pointer to the ask of someone no longer here, left by a batch that landed as they were
 	// removed, is left out unread.
-	const reachable: [string, string[]][] = [];
+	const reachable: Array<[string, Array<string>]> = [];
 
 	for (const [owner, ids] of byOwner) {
 		if (yield* registry.has(owner)) {

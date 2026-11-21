@@ -88,7 +88,7 @@ const reachesBeyond = (audience: Audience | null) =>
  */
 export const relayChange = (
 	record: AskRecord,
-	dropped: readonly string[] = [],
+	dropped: ReadonlyArray<string> = [],
 ): Effect.Effect<boolean, never, RelayStore | Host> =>
 	Effect.gen(function* () {
 		if ((yield* Host).owner() === undefined) {
@@ -115,7 +115,7 @@ export const relayDue: Effect.Effect<void, never, Host> = Effect.gen(function* (
 });
 
 /** The ask as the relay sends it: whole, or by its head alone past `RELAY_ASK_BYTES`. */
-export const relayed = (ask: Ask, dropped: readonly string[]): RelayedAsk => ({
+export const relayed = (ask: Ask, dropped: ReadonlyArray<string>): RelayedAsk => ({
 	head: {
 		id: ask.id,
 		owner: ask.owner,
@@ -194,8 +194,11 @@ export const relayJob: AlarmJob<
 			});
 
 		// Read until what is read passes a batch's bytes: the batch can't take more than that.
-		const read: { readonly row: (typeof rows)[number]; readonly sent: RelayedAsk; size: number }[] =
-			[];
+		const read: Array<{
+			readonly row: (typeof rows)[number];
+			readonly sent: RelayedAsk;
+			size: number;
+		}> = [];
 
 		let bytes = 0;
 

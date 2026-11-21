@@ -20,7 +20,7 @@ const colour: QuestionInput = {
 	project: "loopback",
 };
 
-const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
+const bytes = (...values: Array<number>): ReadableStream<Uint8Array> =>
 	new ReadableStream({
 		type: "bytes",
 		start(controller) {
@@ -109,7 +109,7 @@ describe("the core, through its binding", () => {
 
 	it("waits for the reply, saying it is still there while it waits", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const steps: number[] = [];
+		const steps: Array<number> = [];
 
 		const waiting = core().askQuestion(caller, colour, undefined, {
 			budgetMs: 10_000,

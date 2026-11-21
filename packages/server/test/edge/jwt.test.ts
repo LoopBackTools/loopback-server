@@ -45,7 +45,7 @@ const token = (
 };
 
 /** The key set fetches seen by the global `fetch`, and how the login answers for its key set. */
-let fetched: string[] = [];
+let fetched: Array<string> = [];
 let keySet: () => Promise<Response> = async () => Response.json(jwks);
 
 beforeEach(() => {
@@ -111,7 +111,7 @@ describe("a JWT gate", () => {
 	});
 
 	it("says whether the token is the person's or an agent's, as the deployment reads its verified claims", async () => {
-		const read: Readonly<Record<string, unknown>>[] = [];
+		const read: Array<Readonly<Record<string, unknown>>> = [];
 
 		const options: JwtGateOptions = {
 			...OPTIONS,
@@ -271,7 +271,7 @@ describe("a JWT gate", () => {
 	});
 
 	it("fetches the key set through the `fetcher` it is given, and never through global fetch", async () => {
-		const through: string[] = [];
+		const through: Array<string> = [];
 
 		const fetcher = {
 			fetch: async (input: RequestInfo | URL) => {

@@ -70,7 +70,7 @@ const recording = async () => {
 type Recorded = Awaited<ReturnType<typeof recording>>;
 
 /** Every place a decoded change says it was read as `unknown`, by path. */
-const unknownsIn = (value: unknown, path = "$"): string[] => {
+const unknownsIn = (value: unknown, path = "$"): Array<string> => {
 	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
@@ -472,7 +472,7 @@ describe("the ask-events port", () => {
 		const { store } = recorded;
 		const asked = await run(store.open(question("Ship it?")));
 
-		const steps: readonly Audience[] = [
+		const steps: ReadonlyArray<Audience> = [
 			{ workspace: true, groups: ["g1"], canDecide: false },
 			{ workspace: false, groups: ["g1", "g2"], canDecide: false },
 			{ workspace: false, groups: ["g1", "g2"], canDecide: true },
@@ -654,7 +654,7 @@ describe("the ask-events port", () => {
 		const recorded = await recording();
 		holdTheOutbox(recorded.space);
 		const { store, stub } = recorded;
-		const opened: string[] = [];
+		const opened: Array<string> = [];
 
 		// Five reviews of about 240 KiB each, within an ask's 256 KiB: four fit a mebibyte, not five.
 		for (let index = 0; index < 5; index += 1) {

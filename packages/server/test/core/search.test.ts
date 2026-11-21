@@ -89,7 +89,7 @@ const FROM_ASK_TEXT_ON = `
 `;
 
 /** Runs SQL against a space's storage. */
-const exec = (caller: Caller, query: string, ...bindings: SqlStorageValue[]) =>
+const exec = (caller: Caller, query: string, ...bindings: Array<SqlStorageValue>) =>
 	runInDurableObject(stubOf(caller), (_, state) =>
 		state.storage.sql.exec(query, ...bindings).toArray(),
 	);
@@ -225,10 +225,10 @@ describe("the index", () => {
 });
 
 /** Every statement a space runs while it is metered, with the rows each wrote. */
-let metered: {
+let metered: Array<{
 	readonly sql: string;
 	readonly cursor: SqlStorageCursor<Record<string, SqlStorageValue>>;
-}[] = [];
+}> = [];
 
 /**
  * Meters a space's statements while `work` runs, by wrapping its storage's `exec`, the one the
@@ -240,7 +240,7 @@ const meter = async (caller: Caller, work: () => Promise<unknown>) => {
 		const exec = sql.exec.bind(sql);
 		metered = [];
 
-		const wrapped = (query: string, ...bindings: SqlStorageValue[]) => {
+		const wrapped = (query: string, ...bindings: Array<SqlStorageValue>) => {
 			const cursor = exec(query, ...bindings);
 			metered.push({ sql: query, cursor });
 
@@ -269,11 +269,11 @@ const meter = async (caller: Caller, work: () => Promise<unknown>) => {
 	return lines;
 };
 
-const written = (lines: readonly { readonly rowsWritten: number }[]) =>
+const written = (lines: ReadonlyArray<{ readonly rowsWritten: number }>) =>
 	lines.reduce((sum, line) => sum + line.rowsWritten, 0);
 
 /** The statements that wrote the index. */
-const indexWrites = (lines: readonly { readonly sql: string }[]) =>
+const indexWrites = (lines: ReadonlyArray<{ readonly sql: string }>) =>
 	lines.filter((line) => /INSERT\s+OR\s+REPLACE\s+INTO\s+ask_text\b/i.test(line.sql)).length;
 
 describe("writing the index", () => {
@@ -617,7 +617,7 @@ describe("searching", () => {
 	it("lists a page without words for about a page of rows read, however many asks the space holds", async () => {
 		const caller = fresh();
 		// The open asks are the oldest, under every closed one, as asks left unanswered end up.
-		const opened: string[] = [];
+		const opened: Array<string> = [];
 
 		for (let index = 0; index < 200; index++) {
 			opened.push(await ask(caller, asking(`Ask ${index}?`)));
@@ -661,7 +661,7 @@ describe("searching", () => {
 
 	it("pages back through the inbox's history by cursor, leaving out archived asks a search finds", async () => {
 		const caller = fresh();
-		const ids: string[] = [];
+		const ids: Array<string> = [];
 
 		for (let index = 0; index < 5; index++) {
 			const id = await ask(caller, asking(`Closed ${index}?`));
@@ -980,7 +980,7 @@ const common = {
 const human = (reply: Reply): Entry => ({ author: "human", reply, at: AT });
 
 describe("renderSearch", () => {
-	const closed = (thread: readonly Entry[], title = "Billing copy"): ReviewAsk => ({
+	const closed = (thread: ReadonlyArray<Entry>, title = "Billing copy"): ReviewAsk => ({
 		kind: "review",
 		id: "k3f6q2ab",
 		plan: false,

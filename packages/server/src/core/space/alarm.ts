@@ -36,7 +36,7 @@ export const RETRY_AFTER_MS = 10_000;
  */
 export class Alarm<R> {
 	readonly #storage: AlarmStorage;
-	readonly #jobs: () => readonly AlarmJob<R>[];
+	readonly #jobs: () => ReadonlyArray<AlarmJob<R>>;
 	readonly #run: <A>(effect: Effect.Effect<A, never, R>) => Promise<Exit.Exit<A, never>>;
 	readonly #now: () => number;
 	/** Each job's next time; a job that has not reported one since the object started is absent. */
@@ -46,7 +46,7 @@ export class Alarm<R> {
 
 	constructor(
 		storage: AlarmStorage,
-		jobs: () => readonly AlarmJob<R>[],
+		jobs: () => ReadonlyArray<AlarmJob<R>>,
 		run: <A>(effect: Effect.Effect<A, never, R>) => Promise<Exit.Exit<A, never>>,
 		now: () => number = () => Date.now(),
 	) {

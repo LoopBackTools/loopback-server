@@ -24,14 +24,14 @@ import {
 
 const root = join(import.meta.dirname, "..");
 
-type Examples = Record<string, readonly unknown[]>;
+type Examples = Record<string, ReadonlyArray<unknown>>;
 
 const exampleRevisions = readdirSync(join(root, "revisions"))
 	.flatMap((name) => /^(\d+)\.examples\.json$/.exec(name)?.[1] ?? [])
 	.map(Number);
 
 /** Every place a decoded message says it was read as `unknown`, by path. */
-const unknownsIn = (value: unknown, path = "$"): string[] => {
+const unknownsIn = (value: unknown, path = "$"): Array<string> => {
 	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
@@ -138,7 +138,7 @@ describe("what an agent's move replaced", () => {
 
 describe("revision 4's examples", () => {
 	/** Every id an ask or an upload is named by, anywhere in `value`: an ask's, `askId`, `uploadId`. */
-	const idsIn = (value: unknown): string[] => {
+	const idsIn = (value: unknown): Array<string> => {
 		if (Array.isArray(value)) {
 			return value.flatMap(idsIn);
 		}
@@ -160,14 +160,14 @@ describe("revision 4's examples", () => {
 	};
 
 	/** Every ask id a reply's message names: its header's `(id)`, and a `Next:` line's `askId "id"`. */
-	const namedIn = (message: string): string[] =>
+	const namedIn = (message: string): Array<string> =>
 		[...message.matchAll(/\(([a-z0-9]+)\)[.:,]|askId "([a-z0-9]+)"/g)].map(
 			(match) => match[1] ?? match[2] ?? "",
 		);
 
 	it("name asks and uploads as revision 4 does: eight characters of lowercase base32", () => {
 		const examples = JSON.parse(readFileSync(join(root, "revisions/4.examples.json"), "utf8")) as {
-			readonly AgentReply: readonly { readonly message: string }[];
+			readonly AgentReply: ReadonlyArray<{ readonly message: string }>;
 		};
 
 		const ids = [
@@ -182,7 +182,7 @@ describe("revision 4's examples", () => {
 
 describe("a change to an ask", () => {
 	const examples = JSON.parse(readFileSync(join(root, "revisions/4.examples.json"), "utf8")) as {
-		readonly AskChange?: readonly { readonly type: string }[];
+		readonly AskChange?: ReadonlyArray<{ readonly type: string }>;
 	};
 
 	it("has an example of each type in revision 4, each reading as itself", () => {

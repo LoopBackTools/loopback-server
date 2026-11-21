@@ -112,7 +112,7 @@ describe("the client", () => {
 			WebSocket: fakeSockets,
 		});
 
-		const states: InboxState[] = [];
+		const states: Array<InboxState> = [];
 		const stop = client.inbox.subscribe(() => states.push(client.inbox.getSnapshot()));
 		await until(() => FakeSocket.opened.length === 2);
 		const own = feedSocket("own");
@@ -462,7 +462,7 @@ describe("an update to Loopback under the client", () => {
 	it("is offered once a later build answers, and required once a later revision does, for good", async () => {
 		const server = serving({ build: BUILD });
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", fetch: server.fetch });
-		const heard: Update[] = [];
+		const heard: Array<Update> = [];
 		const stop = client.update.subscribe(() => heard.push(client.update.getSnapshot()));
 
 		const after = async (version: { build: string; revision?: number }) => {

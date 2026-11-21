@@ -187,7 +187,10 @@ const departureOf = (cause: unknown): Departed | "cancelled" | "refused" => {
 	}
 
 	const said = cause instanceof Error ? cause.message : undefined;
-	const named = (Object.keys(DEPARTURES) as Departed[]).find((key) => DEPARTURES[key] === said);
+
+	const named = (Object.keys(DEPARTURES) as Array<Departed>).find(
+		(key) => DEPARTURES[key] === said,
+	);
 
 	return named ?? "refused";
 };

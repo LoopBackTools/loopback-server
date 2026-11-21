@@ -45,7 +45,7 @@ export class IdentityStore extends Context.Service<
 }
 
 /** The principals a relay row says its ask was dropped from, or undefined when they don't read. */
-const droppedOf = (stored: string): readonly string[] | undefined => {
+const droppedOf = (stored: string): ReadonlyArray<string> | undefined => {
 	try {
 		const parsed: unknown = JSON.parse(stored);
 
@@ -61,7 +61,7 @@ const droppedOf = (stored: string): readonly string[] | undefined => {
 export interface RelayRow {
 	readonly askId: string;
 	readonly version: number;
-	readonly dropped: readonly string[];
+	readonly dropped: ReadonlyArray<string>;
 }
 
 /**
@@ -77,14 +77,14 @@ export class RelayStore extends Context.Service<
 		 * one leaves it, and `dropped`, the principals it no longer reaches, merged into those it held,
 		 * of which none, if what it held doesn't read.
 		 */
-		readonly enqueue: (askId: string, dropped: readonly string[]) => Effect.Effect<void>;
+		readonly enqueue: (askId: string, dropped: ReadonlyArray<string>) => Effect.Effect<void>;
 		/**
 		 * Up to `limit` of the asks queued, in order of their ids. One whose dropped principals don't
 		 * read is logged and read as dropping none: its pointers for those it no longer reaches stay,
 		 * which its owner's store, the truth for every read, keeps from showing it, where an unreadable
 		 * row would stop the queue for good.
 		 */
-		readonly next: (limit: number) => Effect.Effect<readonly RelayRow[]>;
+		readonly next: (limit: number) => Effect.Effect<ReadonlyArray<RelayRow>>;
 		/** Forgets the ask's row, if it is still at the version sent: one queued since stays. */
 		readonly done: (askId: string, version: number) => Effect.Effect<void>;
 		/** Whether any ask is queued. */
@@ -180,13 +180,13 @@ export class OutboxStore extends Context.Service<
 	OutboxStore,
 	{
 		/** Writes the changes down, in order, after any the outbox holds, each numbered one more. */
-		readonly append: (changes: readonly UnnumberedChange[]) => Effect.Effect<void>;
+		readonly append: (changes: ReadonlyArray<UnnumberedChange>) => Effect.Effect<void>;
 		/**
 		 * The oldest changes waiting, in order, each carrying its number: up to `limit` of them, as many
 		 * as begin within `bytes` of JSON, the first always. What one batch can take is among them, and
 		 * little more is read.
 		 */
-		readonly next: (limit: number, bytes: number) => Effect.Effect<readonly OutboxRow[]>;
+		readonly next: (limit: number, bytes: number) => Effect.Effect<ReadonlyArray<OutboxRow>>;
 		/**
 		 * The port has taken every change up to and including `throughSeq`: forgets each of them but
 		 * that last, which stays as the outbox's first row, with the one that held that place before.

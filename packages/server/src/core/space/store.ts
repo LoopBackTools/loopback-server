@@ -180,9 +180,9 @@ const entryOf = (row: EntryRow): Result.Result<EntryRecord, string> =>
 			);
 
 /** An ask's thread as this code reads it, from its entry rows in order, or why it can't be. */
-const threadOf = (rows: readonly EntryRow[]): Result.Result<EntryRecord[], string> =>
+const threadOf = (rows: ReadonlyArray<EntryRow>): Result.Result<Array<EntryRecord>, string> =>
 	Result.gen(function* () {
-		const thread: EntryRecord[] = [];
+		const thread: Array<EntryRecord> = [];
 
 		for (const row of rows) {
 			thread.push(
@@ -194,8 +194,8 @@ const threadOf = (rows: readonly EntryRow[]): Result.Result<EntryRecord[], strin
 	});
 
 /** Rows by the ask each is on, in the order they came. */
-const byAsk = (rows: readonly EntryRow[]): Map<string, EntryRow[]> => {
-	const grouped = new Map<string, EntryRow[]>();
+const byAsk = (rows: ReadonlyArray<EntryRow>): Map<string, Array<EntryRow>> => {
+	const grouped = new Map<string, Array<EntryRow>>();
 
 	for (const row of rows) {
 		const thread = grouped.get(row.askId);
@@ -249,7 +249,7 @@ export interface Revision {
 
 /** A page of asks, and where the next one starts, if one does. */
 export interface RecordPage {
-	readonly records: AskRecord[];
+	readonly records: Array<AskRecord>;
 	readonly nextBefore: string | null;
 }
 
@@ -298,8 +298,8 @@ export class AskStore extends Context.Service<
 		 * ids travel as one parameter, so as many may be named as a page holds.
 		 */
 		readonly findMany: (
-			ids: readonly string[],
-		) => Effect.Effect<AskRecord[], never, Reader | StoreOwner>;
+			ids: ReadonlyArray<string>,
+		) => Effect.Effect<Array<AskRecord>, never, Reader | StoreOwner>;
 		/**
 		 * The newest ask with this key, waited on since `since`, that a retry may rejoin: one still
 		 * open, or one closed holding a reply that never reached the agent. An update closed so only
@@ -329,7 +329,7 @@ export class AskStore extends Context.Service<
 		 * Ends every following that ran out at or before `at`, and names their asks. One statement,
 		 * so a poll that extends a following can't be undone by the alarm ending it.
 		 */
-		readonly endFollows: (at: string) => Effect.Effect<string[]>;
+		readonly endFollows: (at: string) => Effect.Effect<Array<string>>;
 		/** When the soonest following still running runs out, if any is. */
 		readonly nextFollowEnd: Effect.Effect<Option.Option<string>>;
 		/**
@@ -360,9 +360,11 @@ export class AskStore extends Context.Service<
 			at: string,
 		) => Effect.Effect<number>;
 		/** An ask's thread. One holding an entry this code can't read is a defect. */
-		readonly thread: (id: string) => Effect.Effect<EntryRecord[]>;
+		readonly thread: (id: string) => Effect.Effect<Array<EntryRecord>>;
 		/** The threads of several asks, leaving out each ask whose thread this code can't read. */
-		readonly threads: (ids: readonly string[]) => Effect.Effect<Map<string, EntryRecord[]>>;
+		readonly threads: (
+			ids: ReadonlyArray<string>,
+		) => Effect.Effect<Map<string, Array<EntryRecord>>>;
 		/**
 		 * One turn's write to the ask: appends the entries of `turn` to its thread and sets its
 		 * status, as one update of the ask's row. `state` and `sort_at`, which the inbox's index
@@ -372,12 +374,12 @@ export class AskStore extends Context.Service<
 		 */
 		readonly move: (
 			askId: string,
-			turn: readonly Entry[],
+			turn: ReadonlyArray<Entry>,
 			status: AskStatus,
 			at: string,
 			waited: boolean,
 			revision?: Revision,
-		) => Effect.Effect<EntryRecord[]>;
+		) => Effect.Effect<Array<EntryRecord>>;
 		/**
 		 * Marks the entry handed to the agent, by the blocking call `to` names when the caller named it
 		 * (`null` otherwise), so a cancel of that call can take it back.
@@ -477,7 +479,7 @@ export class AskStore extends Context.Service<
 			`);
 
 			/** The entries on the asks named, in order. */
-			const entriesOn = (ids: readonly string[]) =>
+			const entriesOn = (ids: ReadonlyArray<string>) =>
 				ids.length === 0
 					? Effect.succeed<ReadonlyArray<EntryRow>>([])
 					: sql<EntryRow>`
@@ -488,7 +490,7 @@ export class AskStore extends Context.Service<
 
 			/** The asks among `rows` this code can read. */
 			const readable = Effect.fnUntraced(function* (rows: ReadonlyArray<AskRow>) {
-				const records: AskRecord[] = [];
+				const records: Array<AskRecord> = [];
 
 				for (const row of rows) {
 					const record = askOf(row);
@@ -509,15 +511,15 @@ export class AskStore extends Context.Service<
 			const asks = (statement: Effect.Effect<ReadonlyArray<AskRow>, unknown>) =>
 				statement.pipe(Effect.orDie, Effect.flatMap(readable));
 
-			const first = <A, R>(effect: Effect.Effect<A[], never, R>) =>
+			const first = <A, R>(effect: Effect.Effect<Array<A>, never, R>) =>
 				Effect.map(effect, (rows) => Option.fromNullishOr(rows[0]));
 
 			/** The records the reader may see, in the order given: the one check every read makes. */
-			const seen = (records: readonly AskRecord[]) =>
+			const seen = (records: ReadonlyArray<AskRecord>) =>
 				Effect.filter(records, (record) => visible(record));
 
 			/** The first of the records read, if the reader may see it. */
-			const firstSeen = (records: Effect.Effect<AskRecord[]>) =>
+			const firstSeen = (records: Effect.Effect<Array<AskRecord>>) =>
 				Effect.flatMap(records, (found) => first(seen(found.slice(0, 1))));
 
 			/** The ask with this id as stored, whoever reads it. */
@@ -542,9 +544,9 @@ export class AskStore extends Context.Service<
 				);
 			});
 
-			const threads = Effect.fnUntraced(function* (ids: readonly string[]) {
+			const threads = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {
 				const rows = byAsk(yield* entriesOn(ids));
-				const byId = new Map<string, EntryRecord[]>();
+				const byId = new Map<string, Array<EntryRecord>>();
 
 				for (const id of ids) {
 					const each = threadOf(rows.get(id) ?? []);
@@ -566,7 +568,7 @@ export class AskStore extends Context.Service<
 			 * which a contentless-delete table takes, replaces the row it had: a plain `INSERT` of a rowid
 			 * it holds would keep both rows' words.
 			 */
-			const writeIndex = (record: AskRecord, entries: readonly EntryRecord[]) =>
+			const writeIndex = (record: AskRecord, entries: ReadonlyArray<EntryRecord>) =>
 				sql`
 					INSERT OR REPLACE INTO ask_text (rowid, text)
 					SELECT rowid, ${indexedText(
@@ -757,7 +759,7 @@ export class AskStore extends Context.Service<
 							SELECT COALESCE(MAX(seq), 0) AS last FROM entries WHERE ask_id = ${askId}
 						`;
 
-						const moved: EntryRecord[] = [];
+						const moved: Array<EntryRecord> = [];
 
 						for (const entry of turn) {
 							const seq = (row?.last ?? 0) + moved.length + 1;
@@ -857,7 +859,7 @@ export class AskStore extends Context.Service<
 
 					const scan = (
 						from: Position,
-						kept: readonly AskRecord[],
+						kept: ReadonlyArray<AskRecord>,
 						examined: number,
 					): Effect.Effect<Paged<AskRecord>, never, Reader | StoreOwner> =>
 						sql<AskRow & { readonly sortAt: number; readonly archived: number }>`
@@ -1051,7 +1053,10 @@ export class MarkStore extends Context.Service<
 	MarkStore,
 	{
 		/** The person's marks on each of the asks named that has any, by ask. */
-		readonly of: (person: string, askIds: readonly string[]) => Effect.Effect<Map<string, Marks>>;
+		readonly of: (
+			person: string,
+			askIds: ReadonlyArray<string>,
+		) => Effect.Effect<Map<string, Marks>>;
 		/** Every person's marks on the ask, by person. */
 		readonly on: (askId: string) => Effect.Effect<Map<string, Marks>>;
 		/** Snoozes the ask for the person until `until`, moving the time of a snooze already set. */
@@ -1221,9 +1226,9 @@ export class UploadStore extends Context.Service<
 		 * a move made of it. Kept once each, and never forgotten, as its thread keeps every version it
 		 * showed. Writes nothing for none.
 		 */
-		readonly show: (uploadIds: readonly string[], askId: string) => Effect.Effect<void>;
+		readonly show: (uploadIds: ReadonlyArray<string>, askId: string) => Effect.Effect<void>;
 		/** Every ask that shows the upload. */
-		readonly asksShowing: (uploadId: string) => Effect.Effect<readonly string[]>;
+		readonly asksShowing: (uploadId: string) => Effect.Effect<ReadonlyArray<string>>;
 	}
 >()("loopback/UploadStore") {
 	static readonly layer = Layer.effect(

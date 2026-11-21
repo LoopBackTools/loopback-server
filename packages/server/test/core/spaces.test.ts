@@ -51,7 +51,7 @@ describe("the core's spaces", () => {
 	 * `undefined` refusal leaves its stub whole. The stubs made after those reach the space. `made`
 	 * counts the stubs, as they are made.
 	 */
-	const restarting = (...refusals: unknown[]) => {
+	const restarting = (...refusals: Array<unknown>) => {
 		let made = 0;
 
 		const stubOf = (real: DurableObjectStub<Space>) => {
@@ -137,7 +137,7 @@ describe("the core's spaces", () => {
 	 * one: `seen` holds them in order.
 	 */
 	const recording = <T extends Rpc.DurableObjectBranded>(real: DurableObjectNamespace<T>) => {
-		const seen: (DurableObjectNamespaceGetDurableObjectOptions | undefined)[] = [];
+		const seen: Array<DurableObjectNamespaceGetDurableObjectOptions | undefined> = [];
 
 		const namespace = new Proxy(real, {
 			get: (target, key) => {

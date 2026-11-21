@@ -43,7 +43,7 @@ const handsOver = Effect.gen(function* () {
  * with an id of its own and the store's workspace and person, from the name it recorded.
  */
 export const recordChanges = (
-	drafts: readonly ChangeDraft[],
+	drafts: ReadonlyArray<ChangeDraft>,
 ): Effect.Effect<void, never, OutboxStore | IdentityStore | Host> =>
 	Effect.gen(function* () {
 		if (drafts.length === 0 || !(yield* handsOver)) {

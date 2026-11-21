@@ -5,10 +5,10 @@
  * behind it. In the queue's order, stopping at the first item that doesn't fit.
  */
 export const firstBatch = <A>(
-	items: readonly A[],
+	items: ReadonlyArray<A>,
 	sizeOf: (item: A) => number,
 	limits: { readonly count: number; readonly bytes: number },
-): readonly A[] => {
+): ReadonlyArray<A> => {
 	let bytes = 0;
 	let taken = 0;
 

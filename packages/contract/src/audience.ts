@@ -8,7 +8,7 @@ import type { Audience, Reply, Role } from "./generated/requests.gen.ts";
 /** Who is reading: their id and the ids of the groups they are in. */
 export interface Me {
 	readonly id: string;
-	readonly groups: readonly string[];
+	readonly groups: ReadonlyArray<string>;
 }
 
 /** What a rule about who may do what reads of an ask: whose it is and who it is shared with. */
@@ -71,7 +71,7 @@ export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
  * The principals an ask is held under: those who see it are exactly those who hold one of them. An
  * ask with no audience is its owner's alone.
  */
-export const principalsOf = (ask: Shareable): readonly string[] => {
+export const principalsOf = (ask: Shareable): ReadonlyArray<string> => {
 	const { owner, audience } = ask;
 
 	if (audience === undefined || audience === null) {
@@ -86,7 +86,7 @@ export const principalsOf = (ask: Shareable): readonly string[] => {
 };
 
 /** The principals a reader holds: themselves, the workspace and each group they are in. */
-export const readerPrincipals = (me: Me): readonly string[] => [
+export const readerPrincipals = (me: Me): ReadonlyArray<string> => [
 	personPrincipal(me.id),
 	EVERYONE,
 	...me.groups.map(groupPrincipal),

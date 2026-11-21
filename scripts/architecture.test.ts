@@ -28,7 +28,7 @@ import { describe, expect, it } from "vitest";
 const root = resolve(import.meta.dirname, "..");
 
 /** Each part of the workspace, by the folder or file its source is in, and the workspace modules it may import. */
-const ALLOWED: Readonly<Record<string, readonly string[]>> = {
+const ALLOWED: Readonly<Record<string, ReadonlyArray<string>>> = {
 	"packages/contract/src": [],
 	"packages/server/src/core": ["@loopbacktools/contract"],
 	"packages/server/src/rpc.ts": ["@loopbacktools/contract"],
@@ -51,7 +51,7 @@ const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
  */
 const SERVER_SRC = "packages/server/src";
 
-const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
+const FORBIDDEN_REACH: Readonly<Record<string, ReadonlyArray<string>>> = {
 	[`${SERVER_SRC}/core`]: [`${SERVER_SRC}/edge`, `${SERVER_SRC}/release`],
 };
 
@@ -61,7 +61,7 @@ const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
  * edge reaches the core through `rpc.ts` alone, so no other part of the package, tests included, and
  * no part added later, is open to it. A part that needs one more adds that entry here.
  */
-const ALLOWED_REACH: Readonly<Record<string, readonly string[]>> = {
+const ALLOWED_REACH: Readonly<Record<string, ReadonlyArray<string>>> = {
 	// Not the package's manifest: the version is generated into `log/`, so no package.json ships. The
 	// line's helper, which the edge writes through, and which names that version.
 	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`, `${SERVER_SRC}/log`],
@@ -77,13 +77,13 @@ const ALLOWED_REACH: Readonly<Record<string, readonly string[]>> = {
  * it holds the semver it would load to the server line's tested version and contents, then loads it.
  * A module named only at run time is refused, since no rule can read which it is.
  */
-const NODE_AND: Readonly<Record<string, readonly string[]>> = {
+const NODE_AND: Readonly<Record<string, ReadonlyArray<string>>> = {
 	[`${SERVER_SRC}/release`]: ["semver"],
 };
 
 /** Every relative import in `folder` that resolves outside it and outside `allowed`, as `"<file> imports <specifier>"`. */
-const strays = async (folder: string, allowed: readonly string[]) => {
-	const found: string[] = [];
+const strays = async (folder: string, allowed: ReadonlyArray<string>) => {
+	const found: Array<string> = [];
 
 	for (const file of await filesIn(folder)) {
 		for (const specifier of await importsOf(file)) {
@@ -111,13 +111,13 @@ const strays = async (folder: string, allowed: readonly string[]) => {
  * module ending in a subpath allows only that subpath. `@loopbacktools/contract` allows
  * `@loopbacktools/contract/schema`; `@loopbacktools/server/rpc` does not allow `@loopbacktools/server`.
  */
-const allows = (allowed: readonly string[], specifier: string) =>
+const allows = (allowed: ReadonlyArray<string>, specifier: string) =>
 	allowed.some((module) => specifier === module || specifier.startsWith(`${module}/`));
 
 const SOURCE = /\.(ts|tsx)$/;
 
 /** Every source file under a folder, or the file itself, relative to the workspace. */
-const filesIn = async (part: string): Promise<string[]> => {
+const filesIn = async (part: string): Promise<Array<string>> => {
 	if (SOURCE.test(part)) {
 		// Reading it fails if it is gone, so a moved file cannot leave its rule matching nothing.
 		await readFile(join(root, part), "utf8");
@@ -135,7 +135,7 @@ const filesIn = async (part: string): Promise<string[]> => {
  * erased, type-only imports kept as imports: a type is a dependency too. JSX is erased with it, so
  * the lexer reads only the imports at the top of a `.tsx` file.
  */
-const importsOf = async (file: string): Promise<string[]> =>
+const importsOf = async (file: string): Promise<Array<string>> =>
 	(await loadsOf(file)).flatMap(({ specifier }) => (specifier === undefined ? [] : [specifier]));
 
 /**
@@ -144,7 +144,7 @@ const importsOf = async (file: string): Promise<string[]> =>
  */
 const loadsOf = async (
 	file: string,
-): Promise<{ readonly specifier: string | undefined; readonly dynamic: boolean }[]> => {
+): Promise<Array<{ readonly specifier: string | undefined; readonly dynamic: boolean }>> => {
 	await init();
 	const source = await readFile(join(root, file), "utf8");
 
@@ -172,8 +172,8 @@ const loadsOf = async (
 };
 
 /** Every import in a part that its rule refuses, as `"<file> imports <module>"`. */
-const offenders = async (part: string, allowed: readonly string[]) => {
-	const found: string[] = [];
+const offenders = async (part: string, allowed: ReadonlyArray<string>) => {
+	const found: Array<string> = [];
 
 	for (const file of await filesIn(part)) {
 		for (const specifier of await importsOf(file)) {
@@ -193,10 +193,10 @@ const offenders = async (part: string, allowed: readonly string[]) => {
 };
 
 /** The import cycles among a folder's files, each as the files it passes through. */
-const cyclesIn = async (folder: string): Promise<string[][]> => {
+const cyclesIn = async (folder: string): Promise<Array<Array<string>>> => {
 	const files = await filesIn(folder);
 	const known = new Set(files);
-	const edges = new Map<string, string[]>();
+	const edges = new Map<string, Array<string>>();
 
 	for (const file of files) {
 		edges.set(
@@ -208,10 +208,10 @@ const cyclesIn = async (folder: string): Promise<string[][]> => {
 		);
 	}
 
-	const cycles: string[][] = [];
+	const cycles: Array<Array<string>> = [];
 	const done = new Set<string>();
 
-	const visit = (file: string, path: readonly string[]) => {
+	const visit = (file: string, path: ReadonlyArray<string>) => {
 		const seen = path.indexOf(file);
 
 		if (seen !== -1) {
@@ -242,8 +242,8 @@ const cyclesIn = async (folder: string): Promise<string[][]> => {
  * Every module a part imports that is neither one of Node's own, one of its files, nor one of
  * `verified` loaded with `import()`, as `"<file> imports <module>"`.
  */
-const beyondNode = async (part: string, verified: readonly string[]) => {
-	const found: string[] = [];
+const beyondNode = async (part: string, verified: ReadonlyArray<string>) => {
+	const found: Array<string> = [];
 
 	for (const file of await filesIn(part)) {
 		for (const { specifier, dynamic } of await loadsOf(file)) {
@@ -263,8 +263,8 @@ const beyondNode = async (part: string, verified: readonly string[]) => {
 };
 
 /** Every relative import in `folder` that leads into one of `forbidden`, as `"<file> imports <specifier>"`. */
-const reaches = async (folder: string, forbidden: readonly string[]) => {
-	const found: string[] = [];
+const reaches = async (folder: string, forbidden: ReadonlyArray<string>) => {
+	const found: Array<string> = [];
 
 	for (const file of await filesIn(folder)) {
 		for (const specifier of await importsOf(file)) {

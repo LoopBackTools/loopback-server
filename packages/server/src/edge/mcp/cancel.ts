@@ -96,7 +96,7 @@ const peek = async (request: Request): Promise<string | undefined> => {
 };
 
 /** The JSON-RPC messages a POST carries, or none when the edge can't read them ahead of the SDK. */
-const messagesIn = async (request: Request): Promise<readonly Record<string, unknown>[]> => {
+const messagesIn = async (request: Request): Promise<ReadonlyArray<Record<string, unknown>>> => {
 	if (request.method.toUpperCase() !== "POST" || request.body === null) {
 		return [];
 	}
@@ -121,7 +121,9 @@ const messagesIn = async (request: Request): Promise<readonly Record<string, unk
 };
 
 /** The requests a 2025-era client's `notifications/cancelled` cancel, by their JSON-RPC ids. */
-const cancelledIn = (messages: readonly Record<string, unknown>[]): readonly (string | number)[] =>
+const cancelledIn = (
+	messages: ReadonlyArray<Record<string, unknown>>,
+): ReadonlyArray<string | number> =>
 	messages.flatMap((message) => {
 		if (message["method"] !== "notifications/cancelled" || "id" in message) {
 			return [];
@@ -136,7 +138,7 @@ const cancelledIn = (messages: readonly Record<string, unknown>[]): readonly (st
 	});
 
 /** Whether the messages a request carries open a 2025-era connection: an `initialize`. */
-const connects = (messages: readonly Record<string, unknown>[]): boolean =>
+const connects = (messages: ReadonlyArray<Record<string, unknown>>): boolean =>
 	messages.some((message) => message["method"] === "initialize" && "id" in message);
 
 /**

@@ -6,7 +6,7 @@ import { RetryLater } from "../../src/edge/problems.ts";
 import { CORE_BEHIND, makeRevisionCheck } from "../../src/edge/revision.ts";
 
 /** A core that answers each `revision()` call with the next of `answers`, the last one for ever. */
-const coreAnswering = (...answers: number[]) => {
+const coreAnswering = (...answers: Array<number>) => {
 	const calls = { revision: 0 };
 
 	const core = {

@@ -156,7 +156,7 @@ const asked = (id: string, created: number, updated = created): QuestionAsk => (
 const feedOf = (snapshot: Snapshot): InboxState =>
 	applyEvent(initialInbox, { type: "snapshot", snapshot });
 
-const ids = (asks: readonly Ask[]) => asks.map((item) => item.id);
+const ids = (asks: ReadonlyArray<Ask>) => asks.map((item) => item.id);
 
 describe("an inbox's two feeds", () => {
 	it("merges both feeds into one inbox, newest first, each ask once", () => {
@@ -263,7 +263,7 @@ describe("an inbox's pages, through the client", () => {
 		// to 60, then the rest of a page's worth.
 		const rest = Array.from({ length: 49 }, (_, index) => asked(`r${index}`, 59 - index));
 
-		const pages: Record<string, { items: Ask[]; nextBefore?: string }> = {
+		const pages: Record<string, { items: Array<Ask>; nextBefore?: string }> = {
 			"99_a": { items: [], nextBefore: "80_" },
 			"80_": { items: [asked("b", 70)], nextBefore: "60_x" },
 			"60_x": { items: rest, nextBefore: "11_r48" },
@@ -394,7 +394,7 @@ describe("an inbox's pages, through the client", () => {
 			);
 
 		/** A page of `asks`, newest first, of `size`, and where it carries on when it does. */
-		const pageOf = (asks: readonly Ask[], list: List, size: number) => {
+		const pageOf = (asks: ReadonlyArray<Ask>, list: List, size: number) => {
 			const items = asks.slice(0, size);
 			const last = items.at(-1);
 
@@ -452,7 +452,7 @@ describe("an inbox's pages, through the client", () => {
 		shown("recent");
 		// One call of `more` loads the rest of each list, two pages of five: each comes back short of
 		// a page's worth with more to come, so the client asks on. Every state on the way skips none.
-		const states: InboxState[] = [];
+		const states: Array<InboxState> = [];
 		const watching = client.inbox.subscribe(() => states.push(client.inbox.getSnapshot()));
 		await client.more("open");
 		await client.more("recent");
@@ -508,7 +508,7 @@ describe("an inbox's pages, through the client", () => {
 		const bos = owned("bo", asked("a", 200));
 		const own = feedOf({ open: [adas], recent: [] });
 		const workspace = feedOf({ open: [bos], recent: [] });
-		const owners = (asks: readonly Ask[]) => asks.map((item) => `${item.owner}/${item.id}`);
+		const owners = (asks: ReadonlyArray<Ask>) => asks.map((item) => `${item.owner}/${item.id}`);
 		expect(owners(mergeInboxes(own, workspace, {}).open)).toEqual(["ada/a", "bo/a"]);
 
 		// A change to bo's "a" replaces his alone, and leaves ada's as it was.
@@ -600,7 +600,7 @@ describe("an inbox's pages, through the client", () => {
 	});
 
 	it("drops only the ask the server removes, by its owner and id", async () => {
-		const owners = (asks: readonly Ask[]) => asks.map((item) => `${item.owner}/${item.id}`);
+		const owners = (asks: ReadonlyArray<Ask>) => asks.map((item) => `${item.owner}/${item.id}`);
 		const adas: Ask = { ...asked("a", 300), owner: "ada" };
 		const bos = his(asked("a", 200));
 		const held = feedOf({ open: [adas, bos], recent: [{ ...closedOne("a", 500), owner: "ada" }] });

@@ -38,7 +38,8 @@ const TASK_TOOLS = new Set([
 
 /** The text a tool's result carries, its blocks joined. */
 const textIn = (result: unknown): string => {
-	const content = (result as { readonly content?: readonly { readonly text?: string }[] })?.content;
+	const content = (result as { readonly content?: ReadonlyArray<{ readonly text?: string }> })
+		?.content;
 
 	return (content ?? []).map((block) => block.text ?? "").join("\n");
 };
@@ -377,7 +378,7 @@ describe("a declaring client", () => {
 							const value: unknown = Reflect.get(target, name);
 
 							return typeof value === "function"
-								? (...args: unknown[]) => Reflect.apply(value, target, args)
+								? (...args: Array<unknown>) => Reflect.apply(value, target, args)
 								: value;
 						},
 					}),

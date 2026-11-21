@@ -84,7 +84,7 @@ const LOCATIONS = [
 	"oc",
 	"afr",
 	"me",
-] as const satisfies readonly DurableObjectLocationHint[];
+] as const satisfies ReadonlyArray<DurableObjectLocationHint>;
 
 /**
  * Where a deployment has every store made: its `LOOPBACK_STORE_LOCATION` setting, a location hint,
@@ -231,12 +231,16 @@ const decodeExit = (json: unknown) => Schema.decodeUnknownSync(exitCodec())(json
 
 /** What the Worker holds to reach a store: its object's single RPC entry point. */
 export interface StoreStub {
-	call(method: OperationName, args: readonly unknown[], envelope: CallEnvelope): Promise<ExitJson>;
+	call(
+		method: OperationName,
+		args: ReadonlyArray<unknown>,
+		envelope: CallEnvelope,
+	): Promise<ExitJson>;
 }
 
 /** A table of operations, each an Effect a store runs. */
 type Table = Readonly<
-	Record<string, (...args: never[]) => Effect.Effect<unknown, unknown, unknown>>
+	Record<string, (...args: Array<never>) => Effect.Effect<unknown, unknown, unknown>>
 >;
 
 /**
@@ -363,18 +367,18 @@ export const storeClient =
 	<Ops extends Table, Refusal = never>(operations: Ops, idempotent: ReadonlySet<keyof Ops>) =>
 	(stub: () => StoreStub, envelope: CallEnvelope): StoreClient<Ops, Refusal> =>
 		Object.fromEntries(
-			(Object.keys(operations) as (keyof Ops & OperationName)[]).map((method) => {
+			(Object.keys(operations) as Array<keyof Ops & OperationName>).map((method) => {
 				// Only an operation that is safe to run twice is tried again, even after a reset: a reset
 				// can land after the store ran the call and before its answer left, so a reply, say, may
 				// already be recorded, and running it again could apply it twice.
-				const attempt = (args: readonly unknown[]) =>
+				const attempt = (args: ReadonlyArray<unknown>) =>
 					callSpace(() => stub().call(method, args, envelope), idempotent.has(method)).pipe(
 						Effect.flatMap((json) => decodeExit(json)),
 					);
 
 				return [
 					method,
-					(...args: unknown[]) =>
+					(...args: Array<unknown>) =>
 						attempt(args).pipe(
 							Effect.retry(OUTDATED_RETRY),
 							Effect.catchIf(
@@ -450,8 +454,8 @@ export const personClientByRef = (stub: () => StoreStub, envelope: CallEnvelope)
 	Object.fromEntries(
 		Object.entries(personClientOfRef(stub, envelope)).map(([method, call]) => [
 			method,
-			(...args: unknown[]) =>
-				(call as (...args: unknown[]) => Effect.Effect<unknown, { readonly _tag: string }>)(
+			(...args: Array<unknown>) =>
+				(call as (...args: Array<unknown>) => Effect.Effect<unknown, { readonly _tag: string }>)(
 					...args,
 				).pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new UploadNotFound()))),
 		]),

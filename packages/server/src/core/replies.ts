@@ -56,7 +56,7 @@ export const shorten = (text: string, max: number, head: number, tail: number): 
 export const quoted = (text: string): string => `"${shorten(text, 80, 40, 30)}"`;
 
 /** "2", "2 and 3", "1, 2 and 3". */
-const listed = (items: readonly string[]): string =>
+const listed = (items: ReadonlyArray<string>): string =>
 	items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
 /**
@@ -112,7 +112,7 @@ const inOrder = (ask: QuestionAsk, reply: Answered) => {
  * question's header, or "Question" and its number when it has none; the choices picked, the one the
  * agent recommended marked; then their words. Then their comment on the whole, if they made one.
  */
-const answersOf = (ask: QuestionAsk, reply: Answered): string[] => {
+const answersOf = (ask: QuestionAsk, reply: Answered): Array<string> => {
 	const lines = inOrder(ask, reply).map(({ answer, index, question }) => {
 		const name = question?.header ?? `Question ${index === -1 ? answer.question : index + 1}`;
 
@@ -164,7 +164,7 @@ const codeLine = (line: string): string => Array.from(line.trim()).slice(0, 60).
  * names none), a spot by how far across and down it is, a diagram's node, or a moment of a video.
  * `content` is what the version the note is on shows.
  */
-const placeOf = (content: readonly Block[], on: Anchor): string => {
+const placeOf = (content: ReadonlyArray<Block>, on: Anchor): string => {
 	const block = content[on.block - 1];
 
 	if (block === undefined) {
@@ -242,7 +242,7 @@ const placeOf = (content: readonly Block[], on: Anchor): string => {
  * What a review showed at its version `version`: what it shows now, at its latest, or what a move
  * since replaced.
  */
-export const contentAt = (review: ReviewAsk, version: number): readonly Block[] => {
+export const contentAt = (review: ReviewAsk, version: number): ReadonlyArray<Block> => {
 	for (const entry of review.thread) {
 		if (entry.author !== "agent" || entry.replaced?.kind !== "review") {
 			continue;
@@ -260,7 +260,7 @@ export const contentAt = (review: ReviewAsk, version: number): readonly Block[] 
  * The move owed on a plan's review the person asked changes on: its next round is the revised plan,
  * which plan mode sends through ExitPlanMode, and which settles every note with the agent.
  */
-const revisePlan = (owed: readonly string[]): string =>
+const revisePlan = (owed: ReadonlyArray<string>): string =>
 	`Next: revise the plan${owed.length === 0 ? "" : ` for ${listNotes(owed)}`}, then call ExitPlanMode again.`;
 
 /** The move owed on a plan's review the person asked something back on. */
@@ -284,7 +284,7 @@ const verdictOn = (
 	const made = verdict.notes ?? [];
 	const replies = verdict.outcome === "changes_requested" ? (verdict.replies ?? []) : [];
 
-	const lines: (readonly [order: number, line: string])[] = made.map((note, index) => {
+	const lines: Array<readonly [order: number, line: string]> = made.map((note, index) => {
 		const order = before.notes.length + index;
 
 		return [order, `${noteId(order)} ${placeOf(content, note.on)}: ${note.text}`] as const;
@@ -639,7 +639,7 @@ const searchLine = (ask: Ask, now: string): string => {
  * What `search_asks` answers (docs/agent-tools.md, "Recall"): how many asks it found, then one line
  * for each, in the order found. Dates are short, and read against `now`.
  */
-export const renderSearch = (asks: readonly Ask[], now: string): string =>
+export const renderSearch = (asks: ReadonlyArray<Ask>, now: string): string =>
 	asks.length === 0
 		? "No asks match."
 		: [
@@ -672,7 +672,7 @@ const fenced = (text: string, info: string): string => {
  * A block as text, under a line naming it as notes cite it ("code 2"): markdown as written, code and
  * diffs fenced, images and video as their caption and their regions' labels, diagrams as their source.
  */
-const blockText = (block: Block, index: number): string[] => {
+const blockText = (block: Block, index: number): Array<string> => {
 	const name = `${block.type} ${index + 1}`;
 
 	const caption = (text: string | undefined) =>
@@ -714,11 +714,11 @@ const blockText = (block: Block, index: number): string[] => {
 };
 
 /** A titled section of markdown as written, when there is any. */
-const titledText = (title: string, text: string | undefined): string[][] =>
+const titledText = (title: string, text: string | undefined): Array<Array<string>> =>
 	text === undefined ? [] : [[`${title}:`, text]];
 
 /** What an ask shows now, section by section. */
-const shownText = (ask: Ask): string[][] => {
+const shownText = (ask: Ask): Array<Array<string>> => {
 	switch (ask.kind) {
 		case "question":
 			return [
@@ -753,7 +753,7 @@ const shownText = (ask: Ask): string[][] => {
 };
 
 /** "note n1", "notes n1 and n2". */
-const notesNamed = (ids: readonly string[]): string =>
+const notesNamed = (ids: ReadonlyArray<string>): string =>
 	`${ids.length === 1 ? "note" : "notes"} ${listNotes(ids)}`;
 
 /** A sentence as written, with a full stop when it ends without one. */
@@ -877,7 +877,7 @@ const noteText = (review: ReviewAsk, note: NoteNode): string => {
  * is closed, every one in full, with no move, since closing settled them all. An agent picking the
  * thread back up reads what the person wrote, an approval's notes among them, here.
  */
-const notesText = (ask: Ask): string[][] => {
+const notesText = (ask: Ask): Array<Array<string>> => {
 	if (ask.kind !== "review") {
 		return [];
 	}
@@ -898,7 +898,7 @@ const notesText = (ask: Ask): string[][] => {
 };
 
 /** The move the agent owes on an ask that is its move, as a `Next:` line. */
-const nextFor = (ask: Ask): string[][] => {
+const nextFor = (ask: Ask): Array<Array<string>> => {
 	if (ask.status !== "awaiting_agent") {
 		return [];
 	}

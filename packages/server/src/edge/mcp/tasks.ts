@@ -53,7 +53,7 @@ const isTaskOperation = (operationId: string): operationId is TaskOperation =>
 	TASK_OPERATIONS.some((listed) => listed === operationId);
 
 /** What each task tool answers, as the contract declares it: what its blocking call is answered by. */
-const ARMS: Readonly<Record<TaskOperation, readonly ResponseArm[]>> = {
+const ARMS: Readonly<Record<TaskOperation, ReadonlyArray<ResponseArm>>> = {
 	ask_question: ask_questionResponses,
 	request_review: request_reviewResponses,
 	request_action: request_actionResponses,

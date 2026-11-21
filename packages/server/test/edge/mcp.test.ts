@@ -104,7 +104,7 @@ const breaking = (error: unknown) =>
 						const value: unknown = Reflect.get(target, name);
 
 						return typeof value === "function"
-							? (...args: unknown[]) => Reflect.apply(value, target, args)
+							? (...args: Array<unknown>) => Reflect.apply(value, target, args)
 							: value;
 					},
 				}),
@@ -187,7 +187,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 
 	it("blocks ask_question until the person answers, reporting progress meanwhile", async () => {
 		const client = await connectHere({ edge: spending({ keepAliveMs: 200 }) });
-		const progress: number[] = [];
+		const progress: Array<number> = [];
 		const question = `Which database (${mode})?`;
 
 		const call = client.callTool(
@@ -844,7 +844,7 @@ describe("the tools' schemas", () => {
 			await client.listTools();
 			await client.listTools();
 
-			const count = (spies: readonly { mock: { calls: readonly unknown[] } }[]) =>
+			const count = (spies: ReadonlyArray<{ mock: { calls: ReadonlyArray<unknown> } }>) =>
 				spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
 
 			expect(count(conversions)).toBe(0);

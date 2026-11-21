@@ -43,7 +43,7 @@ const RUNTIME = new Set([
 ]);
 
 /** Every TypeScript file under a folder, as a path relative to the package. */
-const filesIn = async (folder: string): Promise<string[]> =>
+const filesIn = async (folder: string): Promise<Array<string>> =>
 	(await readdir(folder, { recursive: true }))
 		.filter((name) => name.endsWith(".ts"))
 		.map((name) => join(folder, name));
@@ -78,7 +78,7 @@ const offenders = async (
 	allowed: (specifier: string, file: string) => boolean,
 	which: "every" | "runtime" = "every",
 ) => {
-	const found: string[] = [];
+	const found: Array<string> = [];
 
 	for (const file of await filesIn(folder)) {
 		for (const specifier of (await importsOf(file))[which]) {
@@ -274,13 +274,13 @@ const safeMessagesIn = (
 	api: API,
 	file: string,
 	source: string,
-): { readonly misuses: string[]; readonly declared: string[] } => {
+): { readonly misuses: Array<string>; readonly declared: Array<string> } => {
 	const leased = api.createSourceFile(file, source);
 
 	try {
 		const tree = leased.sourceFile;
-		const found: string[] = [];
-		const declared: string[] = [];
+		const found: Array<string> = [];
+		const declared: Array<string> = [];
 		const lineOf = (node: Node) => tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
 		const at = (node: Node, what: string) => found.push(`${file}:${lineOf(node)} ${what}`);
 
@@ -324,7 +324,7 @@ const safeMessagesIn = (
 };
 
 /** Every misuse of the mark in one file's source, as `safeMessagesIn` finds them. */
-const safeMessageMisuses = (api: API, file: string, source: string): string[] =>
+const safeMessageMisuses = (api: API, file: string, source: string): Array<string> =>
 	safeMessagesIn(api, file, source).misuses;
 
 describe("the safe messages", () => {
@@ -338,8 +338,8 @@ describe("the safe messages", () => {
 	});
 
 	it("are each declared as a static readonly string literal, and nothing else writes one", async () => {
-		const found: string[] = [];
-		const declared: string[] = [];
+		const found: Array<string> = [];
+		const declared: Array<string> = [];
 
 		for (const file of await filesIn("src")) {
 			const read = safeMessagesIn(api, file, await readFile(file, "utf8"));

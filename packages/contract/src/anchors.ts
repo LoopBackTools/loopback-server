@@ -80,7 +80,7 @@ interface Run {
  */
 const unemphasiseParagraph = (text: string): string => {
 	const dropped = new Uint8Array(text.length);
-	const open = new Map<string, Run[]>();
+	const open = new Map<string, Array<Run>>();
 	let index = 0;
 
 	while (index < text.length) {
@@ -173,7 +173,7 @@ interface CodeSpan {
  * as many. A run with no such run after it shows as it is. Each run's partner is found by walking the
  * runs once, from the end.
  */
-const codeSpans = (text: string): CodeSpan[] => {
+const codeSpans = (text: string): Array<CodeSpan> => {
 	const runs = Array.from(text.matchAll(/`+/g), (match) => ({
 		start: match.index,
 		end: match.index + match[0].length,
@@ -194,7 +194,7 @@ const codeSpans = (text: string): CodeSpan[] => {
 		nextOfLength.set(length, index);
 	}
 
-	const spans: CodeSpan[] = [];
+	const spans: Array<CodeSpan> = [];
 
 	for (let index = 0; index < runs.length;) {
 		const opening = runs[index];
@@ -285,8 +285,11 @@ const fenceOf = (
  * the same mark, at least as long, with nothing after it. A backtick fence's opening line holds no
  * other backtick, and one left open runs to the end.
  */
-const holdFences = (lines: readonly string[], hold: (code: string) => string): string[] => {
-	const shown: string[] = [];
+const holdFences = (
+	lines: ReadonlyArray<string>,
+	hold: (code: string) => string,
+): Array<string> => {
+	const shown: Array<string> = [];
 
 	for (let index = 0; index < lines.length; index++) {
 		const line = lines[index] ?? "";
@@ -459,7 +462,7 @@ const shownLine = (line: string): string => {
  * a line's marks are read a line at a time, by hand.
  */
 export const plainText = (markdown: string): string => {
-	const held: string[] = [];
+	const held: Array<string> = [];
 	const hold = (text: string) => `\uE000${held.push(text) - 1}\uE001`;
 	// Fenced code shows as it is written, and inline code too: nothing in either is markup.
 	const fenced = holdFences(markdown.replace(/\r\n?/g, "\n").split("\n"), hold).join("\n");
@@ -494,7 +497,7 @@ export const plainText = (markdown: string): string => {
 const loose = (text: string): string => collapse(text.replace(/[*_~`|\\]/g, ""));
 
 /** The text a block shows, in each form a quote of it may be matched against. */
-const shownText = (block: Block): string[] => {
+const shownText = (block: Block): Array<string> => {
 	switch (block.type) {
 		case "markdown":
 			return [plainText(block.text)];
@@ -519,7 +522,7 @@ const shownText = (block: Block): string[] => {
  */
 const shownForms = new WeakMap<
 	Block,
-	readonly { readonly exact: string; readonly near: string }[]
+	ReadonlyArray<{ readonly exact: string; readonly near: string }>
 >();
 
 /**
@@ -548,7 +551,7 @@ const quotes = (block: Block, quote: string): boolean => {
 };
 
 /** The lines of code, the closing newline starting none. */
-const codeLines = (code: string): string[] => code.replace(/\r?\n$/, "").split(/\r?\n/);
+const codeLines = (code: string): Array<string> => code.replace(/\r?\n$/, "").split(/\r?\n/);
 
 /** The lines a code block numbers: from its startLine, or from 1. */
 export const codeLineRange = (block: CodeBlock): readonly [first: number, last: number] => {
@@ -585,7 +588,7 @@ const headerPath = (raw: string): string | undefined => {
  * hunk; inside a hunk that hasn't run its course, that pair is a removed line and an added one. A file is named as the inbox names it: where it is now, or where it was for one
  * deleted, and `filename` for one the diff doesn't name. Read a line at a time, by hand.
  */
-export const diffFiles = (diff: string, filename?: string): readonly DiffFileLines[] => {
+export const diffFiles = (diff: string, filename?: string): ReadonlyArray<DiffFileLines> => {
 	interface Building {
 		path: string | undefined;
 		from: string | undefined;
@@ -594,7 +597,7 @@ export const diffFiles = (diff: string, filename?: string): readonly DiffFileLin
 		readonly new: Map<number, string>;
 	}
 
-	const files: Building[] = [];
+	const files: Array<Building> = [];
 
 	const start = (): Building => {
 		const made: Building = {

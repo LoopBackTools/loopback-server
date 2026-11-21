@@ -41,7 +41,7 @@ export class Host extends Context.Service<
 		 * once, so it gives everyone who reads it alike the one event.
 		 */
 		readonly broadcastTo: (
-			principals: readonly string[],
+			principals: ReadonlyArray<string>,
 			admits: (reader: Me) => boolean,
 			eventFor: (actor: string) => ServerEvent,
 		) => Effect.Effect<void>;
@@ -54,7 +54,7 @@ export class Host extends Context.Service<
 		 * Closes the inbox sockets opened for each of `people`, whose groups changed, with 4001: each
 		 * reconnects holding the groups its person is in now, and starts afresh from its first frame.
 		 */
-		readonly regrouped: (people: readonly string[]) => Effect.Effect<void>;
+		readonly regrouped: (people: ReadonlyArray<string>) => Effect.Effect<void>;
 		/** Tells every agent waiting on the ask that a reply landed, for it to take. */
 		readonly wake: (askId: string) => Effect.Effect<void>;
 		/**
@@ -123,7 +123,7 @@ export interface RelayedAsk {
 	 */
 	readonly ask: Ask | null;
 	/** The principals it was dropped from since the last relay. */
-	readonly dropped: readonly string[];
+	readonly dropped: ReadonlyArray<string>;
 }
 
 /**
@@ -167,7 +167,7 @@ export class Workspace extends Context.Service<
 		 */
 		readonly applyShares: (
 			person: string,
-			asks: readonly RelayedAsk[],
+			asks: ReadonlyArray<RelayedAsk>,
 		) => Effect.Effect<void, SpaceErasing>;
 	}
 >()("loopback/Workspace") {}
@@ -179,7 +179,7 @@ export class Workspace extends Context.Service<
  */
 export interface OwnerStore {
 	/** The asks named that the reader may see, as no one in particular reads them. */
-	readonly findMany: (ids: readonly string[]) => Effect.Effect<readonly Ask[]>;
+	readonly findMany: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<Ask>>;
 	/** One ask, as no one in particular reads it, if the reader may see it. */
 	readonly get: (askId: string) => Effect.Effect<Ask, AskNotFound>;
 	readonly reply: (

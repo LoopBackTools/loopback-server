@@ -3,14 +3,14 @@ import type { ServerEvent } from "@loopbacktools/contract/schema";
 /** A WebSocket the test drives by hand. */
 export class FakeSocket extends EventTarget {
 	static readonly OPEN = 1;
-	static readonly opened: FakeSocket[] = [];
+	static readonly opened: Array<FakeSocket> = [];
 	readonly url: string;
-	readonly protocols: string[];
+	readonly protocols: Array<string>;
 	readyState = FakeSocket.OPEN;
-	readonly sent: string[] = [];
+	readonly sent: Array<string> = [];
 	closed = false;
 
-	constructor(url: string, protocols: string[]) {
+	constructor(url: string, protocols: Array<string>) {
 		super();
 		this.url = url;
 		this.protocols = protocols;
@@ -49,7 +49,7 @@ export const fakeSockets = FakeSocket as unknown as typeof globalThis.WebSocket;
 export const recording = (
 	responses: Record<string, (url: URL) => Response | Promise<Response>>,
 ) => {
-	const calls: { url: string; init: RequestInit | undefined }[] = [];
+	const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
 
 	const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;

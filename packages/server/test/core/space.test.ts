@@ -56,7 +56,7 @@ const failureTag = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E
 
 /** The frames a socket the test holds has received, and a wait for the next of them. */
 const framesOf = <F>(socket: WebSocket, read: (data: string) => F) => {
-	const frames: F[] = [];
+	const frames: Array<F> = [];
 	const listeners = new Set<() => void>();
 	socket.addEventListener("message", (event) => {
 		frames.push(read(String(event.data)));
@@ -69,7 +69,7 @@ const framesOf = <F>(socket: WebSocket, read: (data: string) => F) => {
 
 	/** Resolves once `count` frames have arrived. */
 	const until = (count: number) =>
-		new Promise<F[]>((resolve) => {
+		new Promise<Array<F>>((resolve) => {
 			const check = () => {
 				if (frames.length >= count) {
 					listeners.delete(check);
@@ -537,8 +537,8 @@ describe("asks", () => {
 		Effect.gen(function* () {
 			const name = crypto.randomUUID();
 			const stub = personStub(name, OWNER.id);
-			const refusals: Error[] = [];
-			const stubs: number[] = [];
+			const refusals: Array<Error> = [];
+			const stubs: Array<number> = [];
 
 			/** A stub to the store whose next call is refused with `refusals[0]`, when there is one. */
 			const flaky = () => {
@@ -810,7 +810,7 @@ describe("a call that may only continue", () => {
 			const { space } = fresh();
 			const before = yield* space.open({ actor: OWNER, kind: "question", input: colour });
 
-			const opening: readonly OpenRequest[] = [
+			const opening: ReadonlyArray<OpenRequest> = [
 				{
 					actor: OWNER,
 					kind: "question",

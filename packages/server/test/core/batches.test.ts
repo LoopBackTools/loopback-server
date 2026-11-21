@@ -14,9 +14,9 @@ const MiB = 1024 * KiB;
 describe("a batch", () => {
 	it("takes the first item always, then as many as fit the count and the bytes", () => {
 		const limits = { count: 50, bytes: MiB };
-		const sized = (sizes: readonly number[]) => sizes.map((size, index) => ({ index, size }));
+		const sized = (sizes: ReadonlyArray<number>) => sizes.map((size, index) => ({ index, size }));
 
-		const take = (sizes: readonly number[]) =>
+		const take = (sizes: ReadonlyArray<number>) =>
 			firstBatch(sized(sizes), (item) => item.size, limits).map((item) => item.index);
 
 		expect(take([600 * KiB, 300 * KiB, 200 * KiB])).toEqual([0, 1]);

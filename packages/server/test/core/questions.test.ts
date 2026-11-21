@@ -52,7 +52,7 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>): string =>
 				})
 				.join("\n");
 
-const answered = (version: number, ...answers: QuestionAnswer[]) =>
+const answered = (version: number, ...answers: Array<QuestionAnswer>) =>
 	({ outcome: "answered", version, answers }) satisfies Reply;
 
 /** The region question with no header, so it is named by its number. */
@@ -283,7 +283,7 @@ describe("answering an ask of several questions", () => {
 				},
 			});
 
-			const reply = (...answers: QuestionAnswer[]) =>
+			const reply = (...answers: Array<QuestionAnswer>) =>
 				Effect.exit(space.reply(ask.id, answered(1, ...answers), OWNER));
 
 			const elsewhere = yield* reply(

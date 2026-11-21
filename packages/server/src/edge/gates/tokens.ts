@@ -59,7 +59,9 @@ export const readTokens = (setting: string): Tokens => {
 
 	// Whose each token is so far, so that no token is anyone's twice.
 	const holders = new Map<string, { readonly id: string; readonly slot: string }>();
-	const people: { readonly id: string; readonly inbox: string; readonly agents: string }[] = [];
+
+	const people: Array<{ readonly id: string; readonly inbox: string; readonly agents: string }> =
+		[];
 
 	for (const [id, tokens] of entries) {
 		// A name as long as a token is most likely one, the map written the wrong way round: it is

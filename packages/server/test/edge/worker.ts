@@ -37,7 +37,7 @@ export class Space extends CoreSpace {
  * rejects a call to an object it can't reach, with an error quoting them.
  */
 const recording: {
-	readonly published: AskChange[][];
+	readonly published: Array<Array<AskChange>>;
 	accepting: boolean;
 	unready: string | undefined;
 	unreadyMarks: Readonly<Record<string, boolean>> | undefined;
@@ -72,7 +72,7 @@ const recorder = Layer.succeed(
 export const GARBLED = "garbled ";
 
 /** The words of a reply among a call's arguments that begin with `GARBLED`, if any do. */
-const garbledIn = (args: readonly unknown[]): string | undefined => {
+const garbledIn = (args: ReadonlyArray<unknown>): string | undefined => {
 	const found = new RegExp(String.raw`"(${GARBLED}[^"\\]*)"`).exec(JSON.stringify(args));
 
 	return found?.[1];
@@ -88,7 +88,7 @@ export class Person extends withAskEvents(() => recorder) {
 	readonly recording = recording;
 	#garbled: string | undefined;
 
-	override async call(method: OperationName, args: readonly unknown[], envelope: CallEnvelope) {
+	override async call(method: OperationName, args: ReadonlyArray<unknown>, envelope: CallEnvelope) {
 		const { unreachable } = recording;
 
 		if (unreachable !== undefined) {

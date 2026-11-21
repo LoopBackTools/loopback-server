@@ -161,7 +161,7 @@ const headingOf = (thrown: unknown): string => {
  * shape, at a script file, is dropped, and every function's name, so a line of a message shaped like
  * a frame yields at most a script's path, a line and a column, never prose.
  */
-const framesOf = (error: Error): string[] => {
+const framesOf = (error: Error): Array<string> => {
 	const { stack, name, message } = error;
 
 	if (typeof stack !== "string") {

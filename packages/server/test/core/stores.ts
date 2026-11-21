@@ -236,11 +236,11 @@ export const pointTo = async (
 	stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>,
 	owner: string,
 	principal: string,
-	asks: readonly {
+	asks: ReadonlyArray<{
 		readonly id: string;
 		readonly createdAt: string;
 		readonly closedAt: string | null;
-	}[],
+	}>,
 ): Promise<void> => {
 	await runInDurableObject(stub, (_object, state) => {
 		state.storage.transactionSync(() => {

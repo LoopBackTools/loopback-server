@@ -16,9 +16,9 @@ export interface InboxState {
 	 * Open asks, newest first. One the person snoozed is among them, with `snoozedUntil`: hide it
 	 * until then.
 	 */
-	readonly open: readonly Ask[];
+	readonly open: ReadonlyArray<Ask>;
 	/** Closed asks, most recently closed first, but for those the person archived. */
-	readonly recent: readonly Ask[];
+	readonly recent: ReadonlyArray<Ask>;
 	/**
 	 * Where each list carries on, as a cursor to pass to `list` (with `open: true` for the open
 	 * list); a list absent here has no more. Set by each snapshot, and by each page the client's
@@ -108,7 +108,7 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 };
 
 /** A list in order, newest first by position: created for the open list, closed for the rest. */
-const inOrder = (asks: readonly Ask[], list: List) =>
+const inOrder = (asks: ReadonlyArray<Ask>, list: List) =>
 	asks.toSorted((a, b) => {
 		const [pa, pb] = [askPosition(a, list), askPosition(b, list)];
 
@@ -206,5 +206,5 @@ export const mergeInboxes = (
 };
 
 /** Open asks waiting on the person rather than on an agent. */
-export const awaitingHuman = (state: InboxState): readonly Ask[] =>
+export const awaitingHuman = (state: InboxState): ReadonlyArray<Ask> =>
 	state.open.filter((ask) => ask.status === "awaiting_human");

@@ -76,7 +76,7 @@ export class SharedStore extends Context.Service<
 		 */
 		readonly dropOwner: (
 			owner: string,
-		) => Effect.Effect<readonly { readonly principal: string; readonly askId: string }[]>;
+		) => Effect.Effect<ReadonlyArray<{ readonly principal: string; readonly askId: string }>>;
 	}
 >()("loopback/SharedStore") {
 	static readonly layer = Layer.effect(
@@ -155,7 +155,7 @@ export class SharedStore extends Context.Service<
 
 					const scan = (
 						from: Position,
-						kept: readonly Pointer[],
+						kept: ReadonlyArray<Pointer>,
 						examined: number,
 					): Effect.Effect<Paged<Pointer>> =>
 						sql<Pointer & { readonly mine: number; readonly archived: number }>`
@@ -230,7 +230,7 @@ export class SharedMarkStore extends Context.Service<
 		/** The person's marks on each of the asks named that has any, by `askKey`. */
 		readonly of: (
 			person: string,
-			refs: readonly Required<AskRef>[],
+			refs: ReadonlyArray<Required<AskRef>>,
 		) => Effect.Effect<Map<string, Marks>>;
 		/** Every person's marks on one ask, by person. */
 		readonly on: (ref: Required<AskRef>) => Effect.Effect<Map<string, Marks>>;

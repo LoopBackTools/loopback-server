@@ -60,7 +60,7 @@ describe("the people a group can hold", () => {
 	});
 
 	it("lists the people of the workspace the caller's credential opens, and no other's", async () => {
-		const asked: Access[] = [];
+		const asked: Array<Access> = [];
 
 		const edge = deploy({
 			gate: () => twoWorkspaces,

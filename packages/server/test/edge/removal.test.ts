@@ -127,8 +127,8 @@ const drain = async (stub: Stub) => {
 const handedOver = (space: string, person: string) =>
 	runInDurableObject(personStub(space, person), (object) =>
 		(
-			(object as { readonly recording?: { readonly published: readonly AskChange[][] } }).recording
-				?.published ?? []
+			(object as { readonly recording?: { readonly published: ReadonlyArray<Array<AskChange>> } })
+				.recording?.published ?? []
 		)
 			.flat()
 			.filter((change) => change.workspace === space),
@@ -156,7 +156,7 @@ const follow = async (caller: Caller, feed: "own" | "workspace") => {
 		throw new Error(`HTTP ${response.status}`);
 	}
 
-	const frames: ServerEvent[] = [];
+	const frames: Array<ServerEvent> = [];
 
 	const closed = new Promise<number>((resolve) => {
 		socket.addEventListener("close", (event) => resolve(event.code));
@@ -182,7 +182,7 @@ const follow = async (caller: Caller, feed: "own" | "workspace") => {
 };
 
 /** Bytes for an upload's body. */
-const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
+const bytes = (...values: Array<number>): ReadableStream<Uint8Array> =>
 	new ReadableStream({
 		type: "bytes",
 		start(controller) {

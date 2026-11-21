@@ -162,7 +162,7 @@ export const checkReplySize = (reply: Reply): Effect.Effect<void, ReplyTooLarge>
  * recommendation that isn't among its question's options. The contract holds the rest: how many
  * questions, how many options, and how long a header may be.
  */
-const questionsProblem = (questions: readonly Question[]): string | undefined => {
+const questionsProblem = (questions: ReadonlyArray<Question>): string | undefined => {
 	const keys = questions.map(questionKey);
 
 	for (const [index, question] of questions.entries()) {
@@ -210,9 +210,9 @@ export const questionPrompt = (
 };
 
 /** The pictures a question ask's choices show. */
-export const choiceImages = (questions: readonly Question[]): Shows[] =>
+export const choiceImages = (questions: ReadonlyArray<Question>): Array<Shows> =>
 	questions.flatMap((question) =>
-		(question.options ?? []).flatMap((option): Shows[] =>
+		(question.options ?? []).flatMap((option): Array<Shows> =>
 			option.image === undefined ? [] : [{ uploadId: option.image, kind: "image" }],
 		),
 	);
@@ -262,14 +262,14 @@ const FIELD_KINDS = {
 	blocking: ["question", "review", "action"],
 	notes: ["review"],
 } as const satisfies Readonly<
-	Record<Exclude<keyof UpdateAskInput, "askId" | "message">, readonly AskKind[]>
+	Record<Exclude<keyof UpdateAskInput, "askId" | "message">, ReadonlyArray<AskKind>>
 >;
 
 /** A kind of ask with its article, as a refusal names it: "a question", "an action". */
 const aKind = (kind: AskKind): string => `${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}`;
 
 /** Kinds of ask named in the plural, as a refusal lists them: "questions and reviews". */
-const kindsNamed = (kinds: readonly AskKind[]): string => {
+const kindsNamed = (kinds: ReadonlyArray<AskKind>): string => {
 	const plural = kinds.map((kind) => `${kind}s`);
 
 	return plural.length <= 1
@@ -306,10 +306,9 @@ export const hookFieldsProblem = (hook: Hook | null, input: UpdateAskInput): str
 
 /** Why a move doesn't fit the kind of ask it is on, if it doesn't: the first field for another kind. */
 export const fieldsProblem = (kind: AskKind, input: UpdateAskInput): string | undefined => {
-	for (const [field, kinds] of Object.entries(FIELD_KINDS) as [
-		keyof typeof FIELD_KINDS,
-		readonly AskKind[],
-	][]) {
+	for (const [field, kinds] of Object.entries(FIELD_KINDS) as Array<
+		[keyof typeof FIELD_KINDS, ReadonlyArray<AskKind>]
+	>) {
 		if (input[field] !== undefined && !kinds.includes(kind)) {
 			return `"${field}" is for ${kindsNamed(kinds)}, and this ask is ${aKind(kind)}.`;
 		}
@@ -431,8 +430,8 @@ export interface Shows {
 }
 
 /** The uploads a set of blocks shows: images in image blocks, and videos in video blocks. */
-export const uploadsIn = (blocks: readonly Block[]): Shows[] =>
-	blocks.flatMap((block): Shows[] =>
+export const uploadsIn = (blocks: ReadonlyArray<Block>): Array<Shows> =>
+	blocks.flatMap((block): Array<Shows> =>
 		block.type === "image" || block.type === "video"
 			? [{ uploadId: block.uploadId, kind: block.type }]
 			: [],
@@ -442,7 +441,7 @@ export const uploadsIn = (blocks: readonly Block[]): Shows[] =>
  * The uploads an ask shows, which a read of the file is tied to: a question's picture choices, and
  * a review's and an update's image and video blocks. An action shows none.
  */
-export const uploadsShown = (shown: Shown): readonly string[] => {
+export const uploadsShown = (shown: Shown): ReadonlyArray<string> => {
 	switch (shown.kind) {
 		case "question":
 			return choiceImages(shown.prompt.questions).map((each) => each.uploadId);
@@ -462,7 +461,7 @@ export const uploadsShown = (shown: Shown): readonly string[] => {
  * in a region, nor a region checked against the image. The contract holds the rest: how many regions,
  * and how long an id or a label may be.
  */
-export const blocksProblem = (blocks: readonly Block[]): string | undefined => {
+export const blocksProblem = (blocks: ReadonlyArray<Block>): string | undefined => {
 	for (const [index, block] of blocks.entries()) {
 		if (block.type !== "image") {
 			continue;
@@ -507,7 +506,7 @@ export const blocksProblem = (blocks: readonly Block[]): string | undefined => {
 /** The ask in its wire shape. `owner` is the person whose store holds it, which it names. */
 export const toAsk = (
 	record: AskRecord,
-	thread: readonly EntryRecord[],
+	thread: ReadonlyArray<EntryRecord>,
 	waiting: boolean,
 	owner: string,
 ): Ask => {
@@ -576,14 +575,14 @@ export const marked = (ask: Ask, marks: Marks | undefined): Ask => {
  * Who closed a closed ask, from its thread: the agent, when its last turn is the agent's close, and
  * otherwise the person, whose reply closed it.
  */
-export const closedBy = (thread: readonly Entry[]): "human" | "agent" => {
+export const closedBy = (thread: ReadonlyArray<Entry>): "human" | "agent" => {
 	const last = thread.at(-1);
 
 	return last?.author === "agent" && last.closed !== undefined ? "agent" : "human";
 };
 
 /** The refusal of anything more on a closed ask, saying what it is and who closed it. */
-export const askClosed = (record: AskRecord, thread: readonly Entry[]): AskClosed =>
+export const askClosed = (record: AskRecord, thread: ReadonlyArray<Entry>): AskClosed =>
 	new AskClosed({ askId: record.id, kind: record.kind, closedBy: closedBy(thread) });
 
 /**
@@ -603,8 +602,8 @@ export const statusAfter = (reply: Reply): AskStatus =>
  * takes several. Questions are named to the person by their number, as the inbox shows them.
  */
 const answersProblem = (
-	questions: readonly Question[],
-	answers: readonly QuestionAnswer[],
+	questions: ReadonlyArray<Question>,
+	answers: ReadonlyArray<QuestionAnswer>,
 ): string | undefined => {
 	const keys = questions.map(questionKey);
 	const given = new Map<number, QuestionAnswer>();
@@ -662,7 +661,7 @@ const answersProblem = (
  */
 export const checkReply = (
 	record: AskRecord,
-	thread: readonly Entry[],
+	thread: ReadonlyArray<Entry>,
 	reply: Reply,
 ): Effect.Effect<void, AskClosed | NotYourTurn | AskChanged | ReplyInvalid> => {
 	if (record.status === "closed") {

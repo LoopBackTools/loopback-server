@@ -42,7 +42,7 @@ const ACME: Access = {
 };
 
 /** The workspaces the deployment's cores were asked for, in order, and the access each came with. */
-const routed: [string, Access | null][] = [];
+const routed: Array<[string, Access | null]> = [];
 
 /** Opens the owner's space in workspace `acme`, for a token that runs out at once. */
 const acme: Gate = {
@@ -205,7 +205,7 @@ describe("a call that needs no core", () => {
 
 describe("a workspace no gate vouched for", () => {
 	it("is asked its core's revision on every call, and never remembered", async () => {
-		const calls: string[] = [];
+		const calls: Array<string> = [];
 
 		const counting = deploy({
 			gate: () => acme,
@@ -238,7 +238,7 @@ describe("a workspace no gate vouched for", () => {
 
 describe("the meter", () => {
 	it("is told the workspace each core call is for, and who the gate let in, if anyone", async () => {
-		const metered: { workspace: unknown; admitted: unknown }[] = [];
+		const metered: Array<{ workspace: unknown; admitted: unknown }> = [];
 
 		const metering = deploy({
 			gate: () => acme,

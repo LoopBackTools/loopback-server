@@ -193,7 +193,10 @@ export interface AudienceApi {
 	 * Sets who is in a group: the people named, each once, and no one else. Refused with 422
 	 * `groups.too_many`, changing nothing, when it would put anyone in more than a hundred groups.
 	 */
-	readonly setMembers: (id: string, members: readonly string[]) => Effect.Effect<Group, ApiError>;
+	readonly setMembers: (
+		id: string,
+		members: ReadonlyArray<string>,
+	) => Effect.Effect<Group, ApiError>;
 	/** Everyone a group can hold, each once, as the deployment knows them. */
 	readonly people: Effect.Effect<PeopleList, ApiError>;
 	/**
@@ -280,7 +283,7 @@ const pagedAfter = (paged: PagedAsks, event: FeedEvent): PagedAsks => {
 const without = (
 	paged: PagedAsks,
 	ref: AskRef,
-	lists: readonly ("open" | "recent")[],
+	lists: ReadonlyArray<"open" | "recent">,
 ): PagedAsks => {
 	const key = askKey(ref);
 	const holding = lists.filter((list) => paged[list]?.items.some((ask) => askKey(ask) === key));

@@ -93,7 +93,7 @@ describe("who may do what with an ask", () => {
 					{ outcome: "done", version: 1 },
 					{ outcome: "cant_do", version: 1, reason: "No access." },
 					{ outcome: "read", version: 1 },
-				] satisfies Reply[]
+				] satisfies Array<Reply>
 			).map((reply) => neededFor(reply)),
 		).toEqual(["askBack", "dismiss", "decide", "decide", "decide", "decide", "decide", "decide"]));
 
@@ -114,7 +114,7 @@ describe("who may do what with an ask", () => {
 		const everything = { see: true, askBack: true, decide: true, dismiss: true, share: true };
 		const decideAlone = { see: false, askBack: false, decide: true, dismiss: false, share: false };
 
-		const finals: Reply[] = [
+		const finals: Array<Reply> = [
 			{ outcome: "done", version: 1 },
 			{ outcome: "cant_do", version: 1, reason: "The staging keys have expired." },
 			{ outcome: "read", version: 1 },

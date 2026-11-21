@@ -88,8 +88,8 @@ const listed = async (edge?: Edge): Promise<string> => {
 };
 
 /** The tools in an answer to `tools/list`. */
-const toolsIn = (answer: string): unknown[] =>
-	(JSON.parse(answer) as { readonly result: { readonly tools: unknown[] } }).result.tools;
+const toolsIn = (answer: string): Array<unknown> =>
+	(JSON.parse(answer) as { readonly result: { readonly tools: Array<unknown> } }).result.tools;
 
 describe("the tool list", () => {
 	it("is the same, byte for byte, for a caller let in, one refused all, and one refused new asks", async () => {
@@ -155,7 +155,7 @@ describe("a tool's result for a reply", () => {
 		});
 		const answer = await call;
 		expect(answer.error).toBeUndefined();
-		const content = answer.result?.["content"] as readonly { type: string; text: string }[];
+		const content = answer.result?.["content"] as ReadonlyArray<{ type: string; text: string }>;
 		expect(content).toHaveLength(1);
 		expect(content[0]?.type).toBe("text");
 		const text = content[0]?.text ?? "";

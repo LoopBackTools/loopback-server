@@ -557,7 +557,7 @@ export const removeGroup = (caller: Caller, id: string) =>
  * that would put anyone in more than `MAX_GROUPS_PER_PERSON` groups is refused with 422
  * `groups.too_many`, naming them, and changes nothing.
  */
-export const setMembers = (caller: Caller, id: string, members: readonly string[]) =>
+export const setMembers = (caller: Caller, id: string, members: ReadonlyArray<string>) =>
 	managing(
 		caller,
 		Effect.gen(function* () {

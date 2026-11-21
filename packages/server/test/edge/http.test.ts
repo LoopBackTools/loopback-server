@@ -76,7 +76,7 @@ describe("the API", () => {
 		expect(response.status).toBe(200);
 		expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
 		expect(response.headers.get("Referrer-Policy")).toBe("no-referrer");
-		const snapshot: { open: Ask[] } = await response.json();
+		const snapshot: { open: Array<Ask> } = await response.json();
 		expect(snapshot.open.map((open) => open.id)).toContain(askId);
 	});
 
@@ -153,7 +153,7 @@ describe("the API", () => {
 		// Anyone in the workspace lists them, as either of their credentials.
 		const listed = await api("/groups", { token: TOKENS.ada.agents });
 		expect(listed.status).toBe(200);
-		expect(((await listed.json()) as { groups: Group[] }).groups).toContainEqual(platform);
+		expect(((await listed.json()) as { groups: Array<Group> }).groups).toContainEqual(platform);
 		const tooLong = "x".repeat(81);
 		const many = Array.from({ length: 1_001 }, (_, index) => `person-${index}`);
 
@@ -209,7 +209,7 @@ describe("the API", () => {
 			await reply(await question(text), { outcome: "dismissed" });
 		}
 
-		const page: { items: Ask[]; nextBefore?: string } = await (
+		const page: { items: Array<Ask>; nextBefore?: string } = await (
 			await api("/asks?open=false&limit=2")
 		).json();
 
@@ -217,7 +217,7 @@ describe("the API", () => {
 		expect(page.items.map((item) => item.status)).toEqual(["closed", "closed"]);
 		expect(page.nextBefore).toBeDefined();
 
-		const next: { items: Ask[] } = await (
+		const next: { items: Array<Ask> } = await (
 			await api(`/asks?open=false&limit=2&before=${encodeURIComponent(page.nextBefore ?? "")}`)
 		).json();
 
@@ -353,7 +353,7 @@ describe("the API", () => {
 		const { open, recent } = (await snapshot.json()) as Snapshot;
 		const page = await api("/asks?open=true&limit=100");
 		expect(page.status).toBe(200);
-		const { items } = (await page.json()) as { items: Ask[] };
+		const { items } = (await page.json()) as { items: Array<Ask> };
 
 		for (const [list, asks] of Object.entries({ snapshot: [...open, ...recent], paged: items })) {
 			expect(
@@ -389,7 +389,7 @@ describe("the API", () => {
 		const ids = async (query: string) => {
 			const response = await api(`/asks?${query}`);
 			expect(response.status, query).toBe(200);
-			const page: { items: Ask[]; nextBefore?: string } = await response.json();
+			const page: { items: Array<Ask>; nextBefore?: string } = await response.json();
 
 			return page.items.map((item) => item.id).toSorted();
 		};
@@ -441,7 +441,8 @@ describe("an agent's credential", () => {
 	};
 
 	/** The test Worker's deployment, with every core call it makes counted in `calls`. */
-	const counting = (calls: string[]) => deploy({ meter: () => (core) => counted(core, calls) });
+	const counting = (calls: Array<string>) =>
+		deploy({ meter: () => (core) => counted(core, calls) });
 
 	/**
 	 * Who may call each of the inbox's operations: only the person, or the person and their agents.
@@ -542,7 +543,7 @@ describe("an agent's credential", () => {
 			const [url, init] = REQUESTS[operation]({ open, closed });
 			const headers = new Headers(init.headers);
 			headers.set("Authorization", `Bearer ${TOKENS.owner.agents}`);
-			const calls: string[] = [];
+			const calls: Array<string> = [];
 			const answered = await fetchEdge(url, { ...init, headers }, counting(calls));
 			const refused = answered.status === 403;
 			heard.push({
@@ -584,7 +585,7 @@ describe("an agent's credential", () => {
 		};
 
 		for (const token of [TOKENS.owner.agents, TOKENS.ada.agents]) {
-			const calls: string[] = [];
+			const calls: Array<string> = [];
 
 			const refused = await api(`/asks/${askId}/reply?owner=owner`, {
 				...json(answer),
@@ -627,7 +628,7 @@ describe("an agent's credential", () => {
 		];
 
 		for (const [path, init] of moves) {
-			const calls: string[] = [];
+			const calls: Array<string> = [];
 
 			const refused = await api(path, {
 				...init,
@@ -682,9 +683,9 @@ describe("an agent's credential", () => {
 		const listed = await rpc("tools/list", {}, asAgent);
 		expect(listed.error).toBeUndefined();
 
-		const tools = ((listed.result?.["tools"] ?? []) as readonly { readonly name: string }[]).map(
-			(tool) => tool.name,
-		);
+		const tools = (
+			(listed.result?.["tools"] ?? []) as ReadonlyArray<{ readonly name: string }>
+		).map((tool) => tool.name);
 
 		const question = `Called as an agent ${crypto.randomUUID()}?`;
 		// The question ask_question opens, which the calls after it move on and close.
@@ -1275,7 +1276,7 @@ describe("an agent over HTTP", () => {
 		const askId = await question(`Can ${marker} be found?`);
 		const found = await api(`/agent/asks?query=${marker}`);
 		expect(found.status).toBe(200);
-		const body: { asks: Ask[]; message: string } = await found.json();
+		const body: { asks: Array<Ask>; message: string } = await found.json();
 		expect(body.asks.map((each) => each.id)).toEqual([askId]);
 		expect(body.message).toBe(
 			`1 ask:\n${askId} · question · edge-test · open, their move · "Can ${marker} be found?"`,
@@ -1358,7 +1359,7 @@ describe("an agent over HTTP", () => {
 
 describe("a deployment's ports", () => {
 	it("admit can turn a caller away, before the core is called", async () => {
-		const calls: string[] = [];
+		const calls: Array<string> = [];
 
 		const edge = deploy({
 			cores: (bound) => ({
@@ -1398,7 +1399,7 @@ describe("a deployment's ports", () => {
 	});
 
 	it("admit lets a caller it answers nothing for through", async () => {
-		const admitted: string[] = [];
+		const admitted: Array<string> = [];
 
 		const edge = deploy({
 			admit:
@@ -1415,14 +1416,14 @@ describe("a deployment's ports", () => {
 	});
 
 	it("meter sees each core call", async () => {
-		const calls: string[] = [];
+		const calls: Array<string> = [];
 		const edge = deploy({ meter: () => (wrapped) => counted(wrapped, calls) });
 		expect((await api("/snapshot", { edge })).status).toBe(200);
 		expect(calls).toEqual(["Snapshots_read"]);
 	});
 
 	it("meter hears an ask open through the wait it passes on, while the call still waits", async () => {
-		const counted: AskNamed[] = [];
+		const counted: Array<AskNamed> = [];
 
 		// A meter that counts an ask as it opens: it passes on a wait whose `opened` counts it.
 		const counting =
@@ -1490,7 +1491,7 @@ describe("a deployment's ports", () => {
 	});
 
 	it("reads each port once for an environment, and again for another", async () => {
-		const reads: string[] = [];
+		const reads: Array<string> = [];
 
 		const edge = deploy({
 			gate: (bound) => {
@@ -1566,7 +1567,7 @@ describe("the event ticket", () => {
 });
 
 /** Every place a decoded message was read as `unknown`, by path: none, for what this edge sends. */
-const unknownsIn = (value: unknown, path = "$"): string[] => {
+const unknownsIn = (value: unknown, path = "$"): Array<string> => {
 	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}

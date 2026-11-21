@@ -54,7 +54,7 @@ type World = typeof worldArbitrary.Type;
  * Who an ask is shared with, as the world says: no one, which it opened with, the whole workspace,
  * or each of its groups once, in order, as a store keeps them.
  */
-const audienceOf = (spec: World["asks"][number], groupIds: readonly string[]): Audience => {
+const audienceOf = (spec: World["asks"][number], groupIds: ReadonlyArray<string>): Audience => {
 	if (spec.audience < 2) {
 		return UNSHARED;
 	}
@@ -69,7 +69,7 @@ const audienceOf = (spec: World["asks"][number], groupIds: readonly string[]): A
 };
 
 /** A group the caller makes and fills, through the core. */
-const made = (caller: Caller, index: number, members: readonly string[]) =>
+const made = (caller: Caller, index: number, members: ReadonlyArray<string>) =>
 	Effect.promise(async () => {
 		const created = await core().Groups_create(caller, { name: `Group ${index}` });
 
@@ -121,7 +121,7 @@ const opened = (caller: Caller, index: number, closed: boolean) =>
 /** Every ask of one of the caller's lists, paged through three at a time to its end. */
 const listed = (caller: Caller, list: "open" | "recent") =>
 	Effect.promise(async () => {
-		const keys: string[] = [];
+		const keys: Array<string> = [];
 		let before: string | undefined;
 
 		for (let pages = 0; pages < 50; pages += 1) {
@@ -155,13 +155,13 @@ const built = (world: World) =>
 			PEOPLE.map((person) => [person, callerFor(person, space)]),
 		) as Record<Person, Caller>;
 
-		const groupIds: string[] = [];
+		const groupIds: Array<string> = [];
 
 		for (const [index, members] of world.groups.entries()) {
 			groupIds.push(yield* made(callers.ada, index, members));
 		}
 
-		const asks: { id: string; asker: Person; at: number; audience: Audience }[] = [];
+		const asks: Array<{ id: string; asker: Person; at: number; audience: Audience }> = [];
 
 		for (const [index, spec] of world.asks.entries()) {
 			const ask = yield* opened(callers[spec.asker], index, spec.closed);

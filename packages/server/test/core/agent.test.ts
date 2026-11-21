@@ -141,8 +141,8 @@ const until = async (ready: () => boolean, what: string, tries = 100) => {
  * next `progress` rejects.
  */
 const recording = (budgetMs = 10_000, keepAliveMs = 200) => {
-	const heard: string[] = [];
-	const named: AskNamed[] = [];
+	const heard: Array<string> = [];
+	const named: Array<AskNamed> = [];
 	let left = false;
 
 	const wait: Wait = {
@@ -222,11 +222,13 @@ const asksIn = async (caller: Caller) => {
  * The calls that open an ask and wait for the person, each with the client `claude-code 2.1.0`, and
  * the kind it opens: the three openings, and the two the plugin's hooks make.
  */
-const OPENINGS: readonly (readonly [
-	tool: string,
-	open: (caller: Caller, wait: Wait) => Promise<AskOutcome>,
-	kind: AskNamed["kind"],
-])[] = [
+const OPENINGS: ReadonlyArray<
+	readonly [
+		tool: string,
+		open: (caller: Caller, wait: Wait) => Promise<AskOutcome>,
+		kind: AskNamed["kind"],
+	]
+> = [
 	[
 		"ask_question",
 		(caller, wait) => core().askQuestion(caller, colour, "claude-code 2.1.0", wait, undefined),
@@ -894,7 +896,7 @@ describe("a blocking call's caller, through the binding", () => {
 		"opens the ask and answers as usual when its opened callback %s",
 		async (_how, failing) => {
 			const caller = callerIn(crypto.randomUUID());
-			const tried: string[] = [];
+			const tried: Array<string> = [];
 			// The core's logs, which reach the console of the Worker the tests run in.
 			const logged = vi.spyOn(console, "warn");
 
@@ -1135,7 +1137,7 @@ describe("a blocking call its caller cancels on another request", () => {
 
 	it("isn't handed a reply when the cancel lands as the reply is about to be handed over", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const laps: string[] = [];
+		const laps: Array<string> = [];
 
 		// The caller still answers, but cancels the call on another request as the reply lands.
 		const wait: Wait = {

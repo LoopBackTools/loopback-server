@@ -108,7 +108,7 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>): string => {
 };
 
 /** What a call died of, by each defect's message; none for a call that didn't die. */
-const deathsOf = <A, E>(exit: Exit.Exit<A, E>): string[] =>
+const deathsOf = <A, E>(exit: Exit.Exit<A, E>): Array<string> =>
 	Exit.isSuccess(exit)
 		? []
 		: exit.cause.reasons.flatMap((reason) =>
@@ -128,7 +128,7 @@ const question = (text: string, image?: string): QuestionInput => ({
 	project: "reader",
 });
 
-const review = (title: string, content: Block[]): ReviewInput => ({
+const review = (title: string, content: Array<Block>): ReviewInput => ({
 	title,
 	content,
 	project: "reader",
@@ -152,7 +152,7 @@ const opens = async (
 		| { readonly kind: "action"; readonly input: { title: string; project: string } }
 		| {
 				readonly kind: "update";
-				readonly input: { title: string; content?: Block[]; project: string };
+				readonly input: { title: string; content?: Array<Block>; project: string };
 		  },
 ) => (await run(ada.open({ ...request, actor: { id: ADA.id } }))).id;
 
@@ -276,7 +276,7 @@ describe("replying to an ask", () => {
 			input: { title: "Deployed", project: "reader" },
 		});
 
-		const replies: readonly [string, Reply][] = [
+		const replies: ReadonlyArray<[string, Reply]> = [
 			[doing, { outcome: "done", version: 1 }],
 			[failing, { outcome: "cant_do", version: 1, reason: "No access." }],
 			[update, { outcome: "read", version: 1 }],
@@ -523,7 +523,7 @@ describe("a person's store", () => {
 				Record<string, ((on: PersonClient) => Effect.Effect<unknown, unknown>) | undefined>
 			>;
 
-			const deaths = new Map<string, string[]>();
+			const deaths = new Map<string, Array<string>>();
 
 			for (const name of names) {
 				const call = calls[name];

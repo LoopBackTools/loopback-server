@@ -164,7 +164,7 @@ const FOLLOW_STORED_AHEAD_MS = 60_000;
  * names reads them, with their own marks, or as no one in particular does, with none. A person
  * named must be the call's reader (`marksFor`).
  */
-const views = Effect.fnUntraced(function* (records: readonly AskRecord[], reader?: string) {
+const views = Effect.fnUntraced(function* (records: ReadonlyArray<AskRecord>, reader?: string) {
 	const person = yield* marksFor(reader);
 	const store = yield* AskStore;
 	const host = yield* Host;
@@ -838,7 +838,7 @@ export const page = Effect.fn("Space.page")(function* (
  * the reader, whose own marks on them it keeps itself. One the reader may not see, as one a stale
  * pointer names, is left out.
  */
-export const findMany = Effect.fn("Space.findMany")(function* (ids: readonly string[]) {
+export const findMany = Effect.fn("Space.findMany")(function* (ids: ReadonlyArray<string>) {
 	return yield* views(yield* (yield* AskStore).findMany(ids));
 });
 

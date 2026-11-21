@@ -46,9 +46,9 @@ const colour = (question: string): QuestionInput => ({
  * that says everything sent it so far has come (`caughtUp`).
  */
 const listen = (socket: WebSocket) => {
-	const frames: ServerEvent[] = [];
+	const frames: Array<ServerEvent> = [];
 	const listeners = new Set<() => void>();
-	const pongs: (() => void)[] = [];
+	const pongs: Array<() => void> = [];
 
 	const closed = new Promise<number>((resolve) => {
 		socket.addEventListener("close", (event) => resolve(event.code));
@@ -87,7 +87,7 @@ const listen = (socket: WebSocket) => {
 
 	/** The frames once `count` have come, or those that came within a second. */
 	const until = (count: number) =>
-		new Promise<ServerEvent[]>((resolve) => {
+		new Promise<Array<ServerEvent>>((resolve) => {
 			const check = () => {
 				if (frames.length < count) {
 					return;
@@ -202,7 +202,7 @@ const ask = async (caller: Caller) => {
 };
 
 /** Waits until every frame sent so far to each socket has come (`caughtUp`). */
-const caughtUp = (...sockets: readonly { readonly caughtUp: () => Promise<void> }[]) =>
+const caughtUp = (...sockets: ReadonlyArray<{ readonly caughtUp: () => Promise<void> }>) =>
 	Promise.all(sockets.map((each) => each.caughtUp()));
 
 const idsIn = (frame: ServerEvent | undefined) =>
@@ -367,14 +367,14 @@ const holdTheRelay = (space: string) => {
 const everyone: Audience = { workspace: true, groups: [], canDecide: false };
 
 /** Shared with these groups, and the whole workspace when `workspace` says so. */
-const withGroups = (groups: readonly string[], workspace = false): Audience => ({
+const withGroups = (groups: ReadonlyArray<string>, workspace = false): Audience => ({
 	workspace,
 	groups: [...groups],
 	canDecide: false,
 });
 
 /** A group the caller makes and fills, through the core. */
-const made = async (caller: Caller, name: string, members: readonly string[]) => {
+const made = async (caller: Caller, name: string, members: ReadonlyArray<string>) => {
 	const created = await core().Groups_create(caller, { name });
 
 	if (created.status !== 201) {
@@ -1052,7 +1052,7 @@ describe("a workspace socket being opened", () => {
 		const send = Object.getOwnPropertyDescriptor(WebSocket.prototype, "send")
 			?.value as WebSocket["send"];
 
-		const sent: string[] = [];
+		const sent: Array<string> = [];
 
 		const closing = vi.spyOn(WebSocket.prototype, "send").mockImplementation(function (
 			this: WebSocket,

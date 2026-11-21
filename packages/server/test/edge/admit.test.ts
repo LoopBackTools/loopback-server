@@ -82,7 +82,7 @@ const SUBSCRIBE: Refusal = {
  * other port it is given replaces the test Worker's.
  */
 const refusing = (refusal: Refusal, ports: Parameters<typeof deploy>[0] = {}) => {
-	const calls: string[] = [];
+	const calls: Array<string> = [];
 
 	const edge = deploy({
 		...ports,
@@ -241,7 +241,7 @@ describe("a refusal", () => {
 
 describe("admission", () => {
 	it("reads the verified token's claims, turning one token away and letting another in", async () => {
-		const seen: unknown[] = [];
+		const seen: Array<unknown> = [];
 
 		const overPlan: Admit = async ({ claims }) => {
 			seen.push(claims["plan"]);
@@ -349,7 +349,7 @@ const OTHER_TOOLS = [
  * Every other route a gate guards, each with a request that changes nothing another request here
  * reads, so a caller let in and a refused one can each make it in turn.
  */
-const OTHER_ROUTES: readonly (readonly [string, RequestInit])[] = [
+const OTHER_ROUTES: ReadonlyArray<readonly [string, RequestInit]> = [
 	["/whoami", {}],
 	["/events/tickets?feed=own", { method: "POST" }],
 	["/snapshot", {}],
@@ -831,7 +831,7 @@ describe('a refusal of "new asks"', () => {
  * on, the mode included, and each outcome seen.
  */
 const forwardingAsk =
-	(core: CoreRpc, seen: string[]): CoreRpc["askQuestion"] =>
+	(core: CoreRpc, seen: Array<string>): CoreRpc["askQuestion"] =>
 	async (caller, input, client, wait, mode) => {
 		const outcome = await core.askQuestion(caller, input, client, wait, mode);
 		seen.push(outcome.outcome);
@@ -872,7 +872,7 @@ void droppingUpdate;
 
 describe("a meter", () => {
 	it("that passes every argument on keeps a refusal of new asks, and sees the ask not opened", async () => {
-		const seen: string[] = [];
+		const seen: Array<string> = [];
 
 		const meter: Meter = (core) =>
 			new Proxy(core, {
@@ -913,7 +913,7 @@ describe("a refusal without a kind", () => {
 				}
 			}
 
-			const routes: readonly (readonly [string, RequestInit])[] = [
+			const routes: ReadonlyArray<readonly [string, RequestInit]> = [
 				...openings(project).map(
 					([, { method, path }, input]) => [path, json(input, method)] as const,
 				),

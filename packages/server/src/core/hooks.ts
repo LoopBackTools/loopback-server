@@ -22,11 +22,11 @@ type Decision =
 	| {
 			readonly behavior: "allow";
 			readonly updatedInput?: { readonly plan: string; readonly planFilePath?: string };
-			readonly updatedPermissions?: readonly {
+			readonly updatedPermissions?: ReadonlyArray<{
 				readonly type: "setMode";
 				readonly mode: string;
 				readonly destination: "session";
-			}[];
+			}>;
 	  }
 	| { readonly behavior: "deny"; readonly message: string };
 

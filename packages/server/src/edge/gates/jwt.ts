@@ -20,7 +20,7 @@ export interface JwtGateOptions {
 	/** The `iss` every token must carry; MCP clients are sent here to sign in. */
 	readonly issuer: string;
 	/** The audiences a token may be for; it must carry at least one of them in `aud`. */
-	readonly audience: string | readonly string[];
+	readonly audience: string | ReadonlyArray<string>;
 	/** The claim that names the space a token opens, which is also its workspace. A token without it opens nothing. */
 	readonly spaceClaim: string;
 	/** The claim that holds the caller's display name. `name` unless said otherwise. */
@@ -40,7 +40,7 @@ export interface JwtGateOptions {
 	readonly as: (claims: Readonly<Record<string, unknown>>) => "person" | "agent";
 }
 
-const ROLES = ["owner", "admin", "member"] as const satisfies readonly Role[];
+const ROLES = ["owner", "admin", "member"] as const satisfies ReadonlyArray<Role>;
 
 /** The highest role a claim names, or `member` when it names none. */
 export const roleOf = (claim: unknown): Role => {

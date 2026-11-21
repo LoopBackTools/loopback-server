@@ -43,9 +43,9 @@ const ticket = async () => {
 };
 
 const firstFrames = (socket: WebSocket, count: number) => {
-	const frames: ServerEvent[] = [];
+	const frames: Array<ServerEvent> = [];
 
-	const arrived = new Promise<ServerEvent[]>((resolve) => {
+	const arrived = new Promise<Array<ServerEvent>>((resolve) => {
 		socket.addEventListener("message", (event) => {
 			frames.push(JSON.parse(String(event.data)));
 
@@ -189,7 +189,7 @@ describe("an inbox, through the client", () => {
 			readyState = 0;
 			#socket: WebSocket | null = null;
 
-			constructor(url: string, protocols: string[]) {
+			constructor(url: string, protocols: Array<string>) {
 				super();
 				void fetchEdge(
 					url.replace(/^ws/, "http"),
@@ -282,7 +282,7 @@ describe("an inbox, through the client", () => {
 			WebSocket: socketsThrough(edge) as unknown as typeof globalThis.WebSocket,
 		});
 
-		const states: InboxState[] = [];
+		const states: Array<InboxState> = [];
 
 		const following = Effect.runFork(
 			Stream.runForEach(client.inbox, (state) => Effect.sync(() => states.push(state))),

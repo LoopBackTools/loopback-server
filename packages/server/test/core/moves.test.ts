@@ -53,7 +53,7 @@ const tagline: ReviewInput = {
 	project: "loopback",
 };
 
-const answered = (version: number, ...answers: QuestionAnswer[]) =>
+const answered = (version: number, ...answers: Array<QuestionAnswer>) =>
 	({ outcome: "answered", version, answers }) satisfies Reply;
 
 const reply = async (caller: Caller, askId: string, given: Reply) => {

@@ -48,16 +48,16 @@ export interface NoteNode {
 	readonly version: number;
 	readonly on: Anchor;
 	readonly state: NoteState;
-	readonly turns: readonly NoteTurn[];
+	readonly turns: ReadonlyArray<NoteTurn>;
 }
 
 /** A review's notes as its thread leaves them. */
 export interface NoteTree {
-	readonly notes: readonly NoteNode[];
+	readonly notes: ReadonlyArray<NoteNode>;
 	/** The notes the agent owes a move on, in order: those with it. */
-	readonly owed: readonly string[];
+	readonly owed: ReadonlyArray<string>;
 	/** The notes not done, in order. */
-	readonly open: readonly string[];
+	readonly open: ReadonlyArray<string>;
 }
 
 /** A note while the fold is building it. */
@@ -66,7 +66,7 @@ interface Building {
 	readonly version: number;
 	readonly on: Anchor;
 	state: NoteState;
-	readonly turns: NoteTurn[];
+	readonly turns: Array<NoteTurn>;
 }
 
 /** The id of a review's note at `index`, counting from 0: `n1` for the first. */
@@ -90,8 +90,8 @@ const closes = (entry: Entry): boolean =>
  * they are made: the agent reads them, and owes no move on them, and nothing on a closed review
  * waits on it.
  */
-export const foldNotes = (thread: readonly Entry[]): NoteTree => {
-	const notes: Building[] = [];
+export const foldNotes = (thread: ReadonlyArray<Entry>): NoteTree => {
+	const notes: Array<Building> = [];
 	const byId = new Map<string, Building>();
 
 	/** A verdict's turn on the notes: the notes it makes, then its replies on notes made before. */
@@ -180,7 +180,7 @@ export const findNote = (tree: NoteTree, id: string): NoteNode | undefined =>
 	tree.notes.find((note) => note.id === id);
 
 /** "n2", "n2 and n3", "n1, n2 and n3". */
-export const listNotes = (ids: readonly string[]): string =>
+export const listNotes = (ids: ReadonlyArray<string>): string =>
 	ids.length <= 1 ? (ids[0] ?? "") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`;
 
 /**
@@ -191,7 +191,7 @@ export const listNotes = (ids: readonly string[]): string =>
  * once, with words or resolved.
  */
 export const verdictProblem = (
-	content: readonly Block[],
+	content: ReadonlyArray<Block>,
 	tree: NoteTree,
 	verdict: Approved | ChangesRequested,
 ): string | null => {
@@ -253,7 +253,7 @@ export const verdictProblem = (
  */
 export const movesProblem = (
 	tree: NoteTree,
-	moves: readonly NoteMove[],
+	moves: ReadonlyArray<NoteMove>,
 	owed: boolean,
 ): string | null => {
 	const seen = new Set<string>();

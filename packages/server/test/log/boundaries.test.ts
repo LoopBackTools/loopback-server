@@ -55,11 +55,11 @@ afterEach(() => {
 interface Written {
 	readonly method: Method;
 	readonly line: Record<string, unknown>;
-	readonly args: readonly unknown[];
+	readonly args: ReadonlyArray<unknown>;
 }
 
 /** Every console call, as the method called and what it was handed, by method. */
-const written = (): Written[] =>
+const written = (): Array<Written> =>
 	METHODS.flatMap((method) =>
 		spies[method].mock.calls.map((args) => ({
 			method,

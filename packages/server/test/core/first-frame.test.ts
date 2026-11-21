@@ -130,11 +130,11 @@ const firstFrame = async (caller: Caller) => {
 
 /** Every ask of one list after `before`, page by page, as the inbox's `more` loads them. */
 const pagesFrom = async (caller: Caller, open: boolean, before: string) => {
-	const items: Ask[] = [];
+	const items: Array<Ask> = [];
 	let cursor: string | undefined = before;
 
 	while (cursor !== undefined) {
-		const page: { readonly items: readonly Ask[]; readonly nextBefore?: string } = ok(
+		const page: { readonly items: ReadonlyArray<Ask>; readonly nextBefore?: string } = ok(
 			await core().Asks_list(caller, { open, before: cursor, limit: 50 }),
 		).body;
 
@@ -145,7 +145,7 @@ const pagesFrom = async (caller: Caller, open: boolean, before: string) => {
 	return items;
 };
 
-const idsOf = (asks: readonly Ask[]) => asks.map((ask) => ask.id);
+const idsOf = (asks: ReadonlyArray<Ask>) => asks.map((ask) => ask.id);
 
 describe("an inbox socket's first frame", () => {
 	it("cuts the first frame at FIRST_FRAME_BYTES, with a cursor to the rest", async () => {

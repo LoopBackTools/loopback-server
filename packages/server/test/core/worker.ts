@@ -79,7 +79,7 @@ export class MeteredPerson extends Person {
  * when it is built, so a test turns it off and on between calls.
  */
 export interface Recording {
-	readonly published: AskChange[][];
+	readonly published: Array<Array<AskChange>>;
 	accepting: boolean;
 }
 

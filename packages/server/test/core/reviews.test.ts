@@ -31,7 +31,7 @@ const waiting = (budgetMs = 10_000): Wait => ({
 	progress: async () => {},
 });
 
-const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
+const bytes = (...values: Array<number>): ReadableStream<Uint8Array> =>
 	new ReadableStream({
 		type: "bytes",
 		start(controller) {
@@ -124,7 +124,7 @@ describe("a review, round after round", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const screenshot = await uploaded(caller, "image/png");
 
-		const round1: Block[] = [
+		const round1: Array<Block> = [
 			{ type: "markdown", text: "Billing is **a flat price of $20** a month, whatever you use." },
 			{
 				type: "code",
@@ -173,7 +173,7 @@ describe("a review, round after round", () => {
 			].join("\n"),
 		});
 
-		const round2: Block[] = [
+		const round2: Array<Block> = [
 			{ type: "image", uploadId: screenshot, width: 1200, height: 800 },
 			{ type: "markdown", text: "Billing is **$25 a month**, whatever you use." },
 		];
@@ -231,7 +231,7 @@ describe("a review, round after round", () => {
 			].join("\n"),
 		});
 
-		const round3: Block[] = [
+		const round3: Array<Block> = [
 			{ type: "image", uploadId: screenshot, width: 1200, height: 760 },
 			{ type: "markdown", text: "Billing is **$25 a month**, whatever you use." },
 		];
@@ -746,7 +746,7 @@ describe("what a review shows", () => {
 		const content = [
 			{ type: "markdown", text: "The card." },
 			{ type: "image", uploadId: shot, regions: [cta] },
-		] satisfies Block[];
+		] satisfies Array<Block>;
 
 		expect(
 			await core().requestReview(caller, { title: "Card", content, project: "loopback" }),

@@ -41,7 +41,7 @@ const UNNAMED_MESSAGE = "An Effect log with no message";
  * `Effect.logInfo("Processed", 3)` is a fact.
  */
 const failureOf = (
-	messages: readonly unknown[],
+	messages: ReadonlyArray<unknown>,
 	cause: Cause.Cause<unknown>,
 	severity: Severity,
 ): Cause.Cause<unknown> | undefined => {
@@ -62,7 +62,7 @@ const failureOf = (
  * The message of an Effect log: the first string among its messages, or else its failure's type. A
  * value that isn't a string is never written as one.
  */
-const messageOf = (messages: readonly unknown[], failure: Cause.Cause<unknown> | undefined) =>
+const messageOf = (messages: ReadonlyArray<unknown>, failure: Cause.Cause<unknown> | undefined) =>
 	messages.find((each): each is string => typeof each === "string") ??
 	(failure === undefined ? undefined : exceptionOf(failure)["exception.type"]) ??
 	UNNAMED_MESSAGE;
@@ -77,7 +77,7 @@ const lineOfLog = (
 	{ message, cause, fiber, logLevel }: Logger.Options<unknown>,
 ): Line => {
 	const { event, ...annotations } = fiber.getRef(References.CurrentLogAnnotations);
-	const messages: readonly unknown[] = Array.isArray(message) ? message : [message];
+	const messages: ReadonlyArray<unknown> = Array.isArray(message) ? message : [message];
 	const severity = severityOf(logLevel);
 	const failure = failureOf(messages, cause, severity);
 

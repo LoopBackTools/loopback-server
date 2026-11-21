@@ -86,7 +86,7 @@ describe("a store", () => {
 		}
 
 		expect(held.askId).toMatch(/^[a-z2-7]{8}$/);
-		const drawn: string[] = [];
+		const drawn: Array<string> = [];
 
 		const kept = await inSpace(
 			caller,
@@ -113,7 +113,7 @@ describe("a store", () => {
 		const caller = callerFor("owner");
 		const held = issuedUpload(await core().createUpload(caller, "image/png"));
 		expect(held.uploadId).toMatch(/^[a-z2-7]{8}$/);
-		const drawn: string[] = [];
+		const drawn: Array<string> = [];
 
 		const kept = await inSpace(
 			caller,

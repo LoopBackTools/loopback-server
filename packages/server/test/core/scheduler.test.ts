@@ -23,7 +23,7 @@ const memory = (): AlarmStorage & { at: number | null; sets: number } => {
 };
 
 describe("the alarm scheduler", () => {
-	const job = (name: string, runs: string[], next: number | null): AlarmJob<never> => ({
+	const job = (name: string, runs: Array<string>, next: number | null): AlarmJob<never> => ({
 		name,
 		run: Effect.sync(() => {
 			runs.push(name);
@@ -54,7 +54,7 @@ describe("the alarm scheduler", () => {
 	});
 
 	it("runs every job when it holds no times, then only those whose time has come", async () => {
-		const runs: string[] = [];
+		const runs: Array<string> = [];
 		const storage = memory();
 		let now = 1_000;
 
@@ -117,7 +117,7 @@ describe("the alarm scheduler", () => {
 	it("sets an alarm that failed past its jobs for ten seconds on, whatever it was set for", async () => {
 		const storage = memory();
 		storage.at = 4_000;
-		const runs: string[] = [];
+		const runs: Array<string> = [];
 		let now = 2_000;
 
 		const alarm = new Alarm(
@@ -156,8 +156,8 @@ describe("the alarm scheduler", () => {
 	it("asks a job that can say its time for it, and so drops an alarm no job needs", async () => {
 		const storage = memory();
 		storage.at = 4_000;
-		const runs: string[] = [];
-		const asked: string[] = [];
+		const runs: Array<string> = [];
+		const asked: Array<string> = [];
 
 		const knowing: AlarmJob<never> = {
 			...job("hooks", runs, 7_000),

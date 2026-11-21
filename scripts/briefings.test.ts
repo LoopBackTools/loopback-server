@@ -13,7 +13,7 @@ const root = resolve(import.meta.dirname, "..");
 const NAMES_THEM = /briefing/i;
 
 /** Every file in each package's `src` and `test`, past what tools install or leave behind. */
-const packageFiles = (): string[] =>
+const packageFiles = (): Array<string> =>
 	readdirSync(join(root, "packages"), { withFileTypes: true })
 		.filter((entry) => entry.isDirectory())
 		.flatMap((entry) => ["src", "test"].map((part) => join(root, "packages", entry.name, part)))
@@ -31,7 +31,7 @@ const packageFiles = (): string[] =>
 		);
 
 /** Each line of `paths` that names briefings, as `<path>:<line>`. */
-const naming = (paths: readonly string[]): string[] =>
+const naming = (paths: ReadonlyArray<string>): Array<string> =>
 	paths.flatMap((path) =>
 		readFileSync(join(root, path), "utf8")
 			.split("\n")

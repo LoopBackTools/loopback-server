@@ -22,9 +22,9 @@ export interface Release {
 	/** The package whose root holds `release.json`, beside its package.json. */
 	readonly carrier: string;
 	/** In the order they depend on each other. */
-	readonly packages: readonly ReleasedPackage[];
+	readonly packages: ReadonlyArray<ReleasedPackage>;
 	/** The packages the line's packages replaced: each one installed is a violation. */
-	readonly superseded: readonly string[];
+	readonly superseded: ReadonlyArray<string>;
 	/** Each peer the packages declare, other than one another, to the exact version the release was tested with. */
 	readonly peers: Readonly<Record<string, string>>;
 	/**
@@ -93,8 +93,8 @@ const isRelease = (value: unknown): value is Release =>
 /** What a line releases, as `packRelease` is told it and a manifest records it. */
 interface LineShape {
 	readonly carrier: string;
-	readonly packages: readonly string[];
-	readonly superseded: readonly string[];
+	readonly packages: ReadonlyArray<string>;
+	readonly superseded: ReadonlyArray<string>;
 }
 
 /**
@@ -198,11 +198,11 @@ export const releaseOf = (root: string, carrier: string): Release => {
 
 /** `work` done for each of `items`, at most `limit` at a time, the results in the items' order. */
 const pooled = async <T, R>(
-	items: readonly T[],
+	items: ReadonlyArray<T>,
 	limit: number,
 	work: (item: T) => Promise<R>,
-): Promise<R[]> => {
-	const results: R[] = [];
+): Promise<Array<R>> => {
+	const results: Array<R> = [];
 	let next = 0;
 
 	const worker = async (): Promise<void> => {
@@ -314,7 +314,7 @@ interface Copy {
 }
 
 /** Every copy of `name` in pnpm's virtual store, whose folders are named `<name with "/" as "+">@…`. */
-const copiesOf = (store: string, dirs: readonly string[], name: string): Copy[] => {
+const copiesOf = (store: string, dirs: ReadonlyArray<string>, name: string): Array<Copy> => {
 	const prefix = `${name.replace("/", "+")}@`;
 
 	return dirs
@@ -494,7 +494,7 @@ const differences = async (
 	copy: Copy,
 	released: ReleasedPackage,
 	line: Line,
-): Promise<string[]> => {
+): Promise<Array<string>> => {
 	const { release } = line;
 	const manifestFile = join(copy.folder, "package.json");
 
@@ -510,7 +510,7 @@ const differences = async (
 		return [`${label}: the release is ${release.version}`];
 	}
 
-	const found: string[] = [];
+	const found: Array<string> = [];
 	const installed = await filesOf(copy.folder);
 
 	if (copy.name === release.carrier) {
@@ -581,7 +581,7 @@ const resolution = async (
 	name: string,
 	kind: "peers" | "dependencies",
 	optional: boolean,
-): Promise<string[]> => {
+): Promise<Array<string>> => {
 	const { release } = line;
 	const of = install.lines.get(name);
 	const resolved = resolvedFolder(copy.folder, name);
@@ -680,7 +680,7 @@ const resolution = async (
 };
 
 /** The folders of the packages in a store folder's `node_modules`: its own, not the links beside it. */
-const packagesIn = async (modules: string): Promise<string[]> => {
+const packagesIn = async (modules: string): Promise<Array<string>> => {
 	if (!existsSync(modules)) {
 		return [];
 	}
@@ -717,7 +717,7 @@ const OURS = new RegExp(`(?:^|/node_modules/)(${SCOPE}/[^/]+)$`);
  * depth of its own `node_modules`, as `[name, path]`. pnpm links a package's dependencies beside it,
  * not inside it, so what is inside came in the package itself.
  */
-const bundledIn = async (packages: readonly string[], names: readonly string[]) => {
+const bundledIn = async (packages: ReadonlyArray<string>, names: ReadonlyArray<string>) => {
 	const found = await Promise.all(
 		packages.map(async (folder) => {
 			const modules = join(folder, "node_modules");
@@ -802,7 +802,7 @@ const verifiedSemver = async (install: Install): Promise<Satisfies | string> => 
 /** How the copies of one line's packages differ from its release, and its release from its pin. */
 const lineDifferences = async (
 	install: Install,
-	copies: ReadonlyMap<string, readonly Copy[]>,
+	copies: ReadonlyMap<string, ReadonlyArray<Copy>>,
 	line: Line,
 ) => {
 	const { release, pin } = line;
@@ -851,8 +851,8 @@ const lineDifferences = async (
  */
 export const checkReleases = async (
 	root: string,
-	lines: readonly Line[],
-): Promise<readonly string[]> => {
+	lines: ReadonlyArray<Line>,
+): Promise<ReadonlyArray<string>> => {
 	if (lines.length === 0) {
 		return ["no release line was given to check"];
 	}

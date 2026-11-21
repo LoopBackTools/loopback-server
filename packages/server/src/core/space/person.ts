@@ -101,7 +101,9 @@ export class Person extends Store<Workspace> {
 	 * Every store's jobs, the relay of the asks its person shares to the workspace's store, and the
 	 * outbox to its host's ask-events port.
 	 */
-	protected override jobs(): readonly AlarmJob<StoreServices | Workspace | Reader | StoreOwner>[] {
+	protected override jobs(): ReadonlyArray<
+		AlarmJob<StoreServices | Workspace | Reader | StoreOwner>
+	> {
 		return [...super.jobs(), relayJob, outboxJob];
 	}
 

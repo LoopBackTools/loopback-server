@@ -19,7 +19,7 @@ export class PeopleStore extends Context.Service<
 		 */
 		readonly register: (person: string) => Effect.Effect<{ readonly refused: boolean }>;
 		/** Every person registered, in order of their ids. */
-		readonly list: Effect.Effect<readonly string[]>;
+		readonly list: Effect.Effect<ReadonlyArray<string>>;
 		/**
 		 * Whether the person is registered, someone whose store has taken a call, and not being
 		 * removed: someone whose store may be reached.
@@ -29,7 +29,7 @@ export class PeopleStore extends Context.Service<
 		 * Records that the erasure has begun, once, and lists everyone registered: from then on no one
 		 * joins, so the list is everyone whose store the erasure must erase.
 		 */
-		readonly beginErase: (at: string) => Effect.Effect<readonly string[]>;
+		readonly beginErase: (at: string) => Effect.Effect<ReadonlyArray<string>>;
 		/** Whether the workspace's erasure has begun: from then on nothing more is written into it. */
 		readonly erasing: Effect.Effect<boolean>;
 		/**
@@ -130,8 +130,8 @@ const DRAWS = 8;
 /** What setting a group's members did: the group as it is now, and who joined it and who left. */
 export interface MembersSet {
 	readonly group: Group;
-	readonly added: readonly string[];
-	readonly removed: readonly string[];
+	readonly added: ReadonlyArray<string>;
+	readonly removed: ReadonlyArray<string>;
 }
 
 /**
@@ -143,7 +143,7 @@ export class GroupStore extends Context.Service<
 	GroupStore,
 	{
 		/** Every group, by name, then by id, with the people in it. */
-		readonly list: Effect.Effect<readonly Group[]>;
+		readonly list: Effect.Effect<ReadonlyArray<Group>>;
 		/** Makes a group with no one in it, under a new id: ten characters of lowercase base32. */
 		readonly create: (name: string) => Effect.Effect<Group>;
 		/** Renames a group, answering it as it is now; none when there is no such group. */
@@ -151,21 +151,24 @@ export class GroupStore extends Context.Service<
 		/** Removes a group and everyone from it, answering who they were; none for no such group. */
 		readonly remove: (
 			id: string,
-		) => Effect.Effect<Option.Option<{ readonly members: readonly string[] }>>;
+		) => Effect.Effect<Option.Option<{ readonly members: ReadonlyArray<string> }>>;
 		/**
 		 * Sets who is in a group: each of `members` once, and no one else. Answers the group as it is
 		 * now, who joined it and who left it; none for no such group.
 		 */
 		readonly setMembers: (
 			id: string,
-			members: readonly string[],
+			members: ReadonlyArray<string>,
 		) => Effect.Effect<Option.Option<MembersSet>>;
 		/** The ids of the groups a person is in, in order. */
-		readonly groupsOf: (person: string) => Effect.Effect<readonly string[]>;
+		readonly groupsOf: (person: string) => Effect.Effect<ReadonlyArray<string>>;
 		/** Those of `ids` that name no group, each once, in the order given. */
-		readonly unknown: (ids: readonly string[]) => Effect.Effect<readonly string[]>;
+		readonly unknown: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<string>>;
 		/** Those of `people` already in `cap` groups or more. */
-		readonly atCap: (people: readonly string[], cap: number) => Effect.Effect<readonly string[]>;
+		readonly atCap: (
+			people: ReadonlyArray<string>,
+			cap: number,
+		) => Effect.Effect<ReadonlyArray<string>>;
 		/** Takes the person out of every group they are in: they are being removed from the workspace. */
 		readonly leaveAll: (person: string) => Effect.Effect<void>;
 	}
@@ -194,7 +197,7 @@ export class GroupStore extends Context.Service<
 						ORDER BY group_id, user_id
 					`;
 
-					const byGroup = new Map<string, string[]>();
+					const byGroup = new Map<string, Array<string>>();
 
 					for (const { groupId, userId } of members) {
 						const held = byGroup.get(groupId);

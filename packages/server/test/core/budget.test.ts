@@ -55,7 +55,7 @@ type Fresh = Awaited<ReturnType<typeof metered>>;
 const written = async (
 	{ stub }: Fresh,
 	effect: Effect.Effect<unknown, unknown>,
-	ran: readonly RegExp[],
+	ran: ReadonlyArray<RegExp>,
 ) => {
 	const { rowsWritten, lines } = await rowsDuring(stub, () => Effect.runPromise(effect));
 
@@ -472,7 +472,7 @@ describe("what sharing and the port cost a change", () => {
 	};
 
 	/** The rows the statements written to `table` wrote, of those `lines` ran. */
-	const writtenTo = (table: string, lines: readonly MeterLine[]) =>
+	const writtenTo = (table: string, lines: ReadonlyArray<MeterLine>) =>
 		lines
 			.filter((line) => new RegExp(`\\b${table}\\b`).test(line.sql))
 			.reduce((rows, line) => rows + line.rowsWritten, 0);
@@ -487,7 +487,7 @@ describe("what sharing and the port cost a change", () => {
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
 
-		const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
+		const changes: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
 			["shared", () => Effect.runPromise(fresh.space.setAudience(ask.id, everyone, OWNER))],
 			["asked back", () => Effect.runPromise(askBack(fresh.space, ask.id))],
 			["answered", () => Effect.runPromise(fresh.space.update({ askId: ask.id, message: "Red." }))],
@@ -539,7 +539,7 @@ describe("what sharing and the port cost a change", () => {
 		await drain(fresh.stub, "outbox");
 
 		// Each change to a shared ask records a change and queues its relay: one alarm for both.
-		const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
+		const changes: ReadonlyArray<readonly [string, () => Promise<unknown>]> = [
 			["shared", () => Effect.runPromise(fresh.space.setAudience(opened.id, everyone, OWNER))],
 			["asked back", () => Effect.runPromise(askBack(fresh.space, opened.id))],
 			[
@@ -617,7 +617,7 @@ describe("what sharing and the port cost a change", () => {
 		 * job's deletes of what it handed over.
 		 */
 		const part = async (act: () => Promise<unknown>) => {
-			let lines: readonly MeterLine[] = [];
+			let lines: ReadonlyArray<MeterLine> = [];
 			calls += await fresh.alarmCalls(async () => {
 				({ lines } = await rowsDuring(fresh.stub, act));
 			});
@@ -704,7 +704,7 @@ describe("what sharing and the port cost a change", () => {
 	 * subagent's turn naming no agent, as an internal agent's might, or another agent, and a plan no
 	 * review shows.
 	 */
-	const NOTHING_TO_CLOSE: readonly TerminalAnsweredInput[] = [
+	const NOTHING_TO_CLOSE: ReadonlyArray<TerminalAnsweredInput> = [
 		{ event: "turn", session: "session-2" },
 		{ event: "subagent_turn", session: "session-1", agent: "" },
 		{ event: "subagent_turn", session: "session-1" },
@@ -834,7 +834,7 @@ describe("what sharing and the port cost a change", () => {
 			}).open({ actor: OWNER, kind: "question", input: colour }),
 		);
 
-		const relay = (audience: Audience, closed: boolean, dropped: readonly string[] = []) =>
+		const relay = (audience: Audience, closed: boolean, dropped: ReadonlyArray<string> = []) =>
 			rowsDuring(stub as unknown as DurableObjectStub<MeteredSpace>, () =>
 				Effect.runPromise(
 					as(OWNER.id).applyShares(OWNER.id, [

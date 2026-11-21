@@ -22,8 +22,8 @@ const limit: NewNote = { on: { block: 2, lines: { start: 42, end: 42 } }, text: 
 
 const changes = (
 	version: number,
-	notes: readonly NewNote[],
-	replies: readonly NoteReply[] = [],
+	notes: ReadonlyArray<NewNote>,
+	replies: ReadonlyArray<NoteReply> = [],
 ): Entry => ({
 	author: "human",
 	reply: {
@@ -35,9 +35,9 @@ const changes = (
 	at: AT,
 });
 
-const moved = (...notes: NoteMove[]): Entry => ({ author: "agent", notes, at: AT });
+const moved = (...notes: Array<NoteMove>): Entry => ({ author: "agent", notes, at: AT });
 
-const stateOf = (thread: readonly Entry[], id: string) =>
+const stateOf = (thread: ReadonlyArray<Entry>, id: string) =>
 	foldNotes(thread).notes.find((note) => note.id === id)?.state;
 
 describe("foldNotes", () => {
@@ -147,12 +147,12 @@ describe("foldNotes", () => {
 		const open = [
 			changes(1, [flat, limit]),
 			moved({ id: "n1", reply: "It's $20 on purpose." }),
-		] satisfies Entry[];
+		] satisfies Array<Entry>;
 
 		// Before the close, n1 is with the person and n2 with the agent.
 		expect(foldNotes(open)).toMatchObject({ owed: ["n2"], open: ["n1", "n2"] });
 
-		const closings: readonly Entry[] = [
+		const closings: ReadonlyArray<Entry> = [
 			{ author: "human", reply: { outcome: "approved", version: 1 }, at: AT },
 			{ author: "human", reply: { outcome: "dismissed" }, at: AT },
 			{ author: "agent", closed: "Settled in chat.", at: AT },
@@ -166,7 +166,7 @@ describe("foldNotes", () => {
 	});
 
 	it("passes over every other reply, and moves on notes it doesn't hold", () => {
-		const thread: Entry[] = [
+		const thread: Array<Entry> = [
 			{ author: "human", reply: { outcome: "follow_up", question: "Why?" }, at: AT },
 			moved({ id: "n7", done: true }),
 			{ author: "human", reply: { outcome: "dismissed" }, at: AT },
@@ -183,7 +183,7 @@ describe("verdictProblem", () => {
 		// read once per note, it took 2.7 s.
 		const block = { type: "markdown", text: `${"**a ".repeat(65_000)}the end` } as const;
 
-		const notes: NewNote[] = Array.from({ length: 200 }, (_, index) => ({
+		const notes: Array<NewNote> = Array.from({ length: 200 }, (_, index) => ({
 			on: { block: 1, quote: index % 2 === 0 ? "a a a" : "a the end" },
 			text: "this",
 		}));

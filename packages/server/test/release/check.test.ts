@@ -98,7 +98,7 @@ const digestOf = (files: Readonly<Record<string, string>>) =>
 	);
 
 /** Each dependency and peer of the fixture's release, at the version it was tested with. */
-const TESTED: readonly (readonly [string, string])[] = [
+const TESTED: ReadonlyArray<readonly [string, string]> = [
 	["@typespec/compiler", "1.17.0"],
 	["effect", "4.1.4"],
 	["@hono/zod-validator", "0.9.1"],

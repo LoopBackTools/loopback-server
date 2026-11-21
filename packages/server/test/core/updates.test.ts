@@ -29,7 +29,7 @@ const waiting = (budgetMs = 10_000): Wait => ({
 
 /** A wait that writes down each ask the core names to it, as a meter's does. */
 const naming = () => {
-	const named: AskNamed[] = [];
+	const named: Array<AskNamed> = [];
 	const wait: Wait = { ...waiting(), opened: (ask) => void named.push(ask) };
 
 	return { wait, named };
@@ -347,10 +347,9 @@ describe("an update", () => {
 	});
 
 	it("opens a new update for the same one sent again once the first is read or closed: a repeat is news", async () => {
-		const closings: readonly (readonly [
-			string,
-			(caller: Caller, askId: string) => Promise<unknown>,
-		])[] = [
+		const closings: ReadonlyArray<
+			readonly [string, (caller: Caller, askId: string) => Promise<unknown>]
+		> = [
 			["read", (caller, askId) => reply(caller, askId, { outcome: "read", version: 1 })],
 			["dismissed", (caller, askId) => reply(caller, askId, { outcome: "dismissed" })],
 			["closed", (caller, askId) => done(core().closeAsk(caller, { askId, reason: "Old." }))],

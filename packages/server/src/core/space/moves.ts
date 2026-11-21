@@ -87,7 +87,7 @@ const said = (input: UpdateAskInput): string | undefined =>
  * is done or a reply. A retry is matched against them as sent, so a move that isn't one never passes
  * as a retry of one that was.
  */
-const notesMoved = (input: UpdateAskInput): NoteMove[] =>
+const notesMoved = (input: UpdateAskInput): Array<NoteMove> =>
 	(input.notes ?? []).map(({ id, done, reply }) => ({
 		id,
 		...(done === undefined ? {} : { done }),
@@ -98,7 +98,7 @@ const notesMoved = (input: UpdateAskInput): NoteMove[] =>
  * Whether the agent's move at `index` of the thread handed the ask back: the entry before it is a
  * reply of the person's that left the move with the agent.
  */
-const handedBack = (thread: readonly EntryRecord[], index: number): boolean => {
+const handedBack = (thread: ReadonlyArray<EntryRecord>, index: number): boolean => {
 	const before = thread[index - 1]?.entry;
 
 	return before?.author === "human" && statusAfter(before.reply) === "awaiting_agent";
@@ -117,7 +117,7 @@ const handedBack = (thread: readonly EntryRecord[], index: number): boolean => {
  */
 const repeats = Effect.fnUntraced(function* (
 	record: AskRecord,
-	thread: readonly EntryRecord[],
+	thread: ReadonlyArray<EntryRecord>,
 	input: UpdateAskInput,
 ) {
 	if (fieldsProblem(record.kind, input) !== undefined) {
@@ -179,7 +179,7 @@ const repeats = Effect.fnUntraced(function* (
  */
 const asRead =
 	(read: AsRead) =>
-	(found: AskRecord, thread: readonly EntryRecord[]): Effect.Effect<void, AskMoved> =>
+	(found: AskRecord, thread: ReadonlyArray<EntryRecord>): Effect.Effect<void, AskMoved> =>
 		found.status === read.status &&
 		found.version === read.version &&
 		(thread.at(-1)?.seq ?? 0) === read.turn
@@ -198,7 +198,7 @@ const asRead =
 const moveOn = Effect.fnUntraced(function* <E>(
 	input: UpdateAskInput,
 	by: "agent" | "hook",
-	unmoved: (found: AskRecord, thread: readonly EntryRecord[]) => Effect.Effect<void, E>,
+	unmoved: (found: AskRecord, thread: ReadonlyArray<EntryRecord>) => Effect.Effect<void, E>,
 ) {
 	const store = yield* AskStore;
 	const uploads = yield* UploadStore;

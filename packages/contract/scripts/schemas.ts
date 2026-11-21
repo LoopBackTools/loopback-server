@@ -75,7 +75,7 @@ const replaceOnce = (code: string, pattern: RegExp, replacement: string, what: s
  * Writes the Effect schemas of each revision in `declared`, the revisions the spec declares, from
  * the documents the compile left in `<root>/openapi`, and `schemas.gen.ts`, naming the latest.
  */
-export const generateSchemas = (root: string, declared: readonly number[]) => {
+export const generateSchemas = (root: string, declared: ReadonlyArray<number>) => {
 	const revisions = declared.toSorted((a, b) => a - b);
 
 	// An earlier compile's documents and schemas for revisions the spec no longer declares.

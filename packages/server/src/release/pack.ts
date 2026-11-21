@@ -40,9 +40,9 @@ export interface PackOptions {
 	 * What a package's tarball must hold, as path prefixes. Code generated or built from a commit is
 	 * not committed, so a change to what a package ships could leave it behind without anything failing.
 	 */
-	readonly mustShip: Readonly<Record<string, readonly string[]>>;
+	readonly mustShip: Readonly<Record<string, ReadonlyArray<string>>>;
 	/** The packages the line's packages replaced. */
-	readonly superseded: readonly string[];
+	readonly superseded: ReadonlyArray<string>;
 	/**
 	 * The revision of the contract still being built, if one is (`OPEN_REVISION`): its shapes can
 	 * still change, and a published revision can't be taken back, so no line is released while one is.
@@ -59,18 +59,18 @@ export interface PackOptions {
 interface Manifest {
 	readonly name: string;
 	readonly version: string;
-	readonly files: readonly string[];
+	readonly files: ReadonlyArray<string>;
 	readonly dependencies?: Readonly<Record<string, string>>;
 	readonly peerDependencies?: Readonly<Record<string, string>>;
 }
 
 /** Runs a command in `cwd` with its output shown. */
-const run = (cwd: string, command: string, args: readonly string[]) => {
+const run = (cwd: string, command: string, args: ReadonlyArray<string>) => {
 	execFileSync(command, args, { cwd, stdio: "inherit" });
 };
 
 /** Runs a command in `cwd` and returns what it prints. */
-const read = (cwd: string, command: string, args: readonly string[]) =>
+const read = (cwd: string, command: string, args: ReadonlyArray<string>) =>
 	execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 
 const sha256 = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
@@ -108,10 +108,10 @@ export const unreleasedVersion = (version: string, revision: number, commit: str
  * that range, so a peer two of them declare with different ranges is refused, naming both.
  */
 export const peerRangesOf = (
-	manifests: readonly {
+	manifests: ReadonlyArray<{
 		readonly name: string;
 		readonly peerDependencies?: Readonly<Record<string, string>>;
-	}[],
+	}>,
 ): Record<string, string> => {
 	const own = new Set(manifests.map(({ name }) => name));
 	const ranges = new Map<string, { readonly range: string; readonly by: string }>();
@@ -144,7 +144,7 @@ interface Workspace {
 	readonly options: PackOptions;
 	readonly root: string;
 	/** The line's packages, in the order they depend on each other. */
-	readonly names: readonly string[];
+	readonly names: ReadonlyArray<string>;
 	readonly scratch: string;
 }
 

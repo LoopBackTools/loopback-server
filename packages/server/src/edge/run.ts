@@ -125,7 +125,7 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
 				return value;
 			}
 
-			return async (...args: unknown[]) => {
+			return async (...args: Array<unknown>) => {
 				try {
 					return await Reflect.apply(value, target, args);
 				} catch (failure) {

@@ -23,7 +23,7 @@ const OPTIONS = {
 };
 
 interface Snapshot {
-	readonly tools: readonly Tool[];
+	readonly tools: ReadonlyArray<Tool>;
 }
 
 const snapshot = (JSON.parse(readFileSync(join(root, "test/tools.r4.json"), "utf8")) as Snapshot)
@@ -31,11 +31,13 @@ const snapshot = (JSON.parse(readFileSync(join(root, "test/tools.r4.json"), "utf
 
 /** Generated inside the package, so the generated module resolves the package's dependencies. */
 let output: string;
-let diagnostics: readonly Diagnostic[];
-let listed: readonly Tool[];
+let diagnostics: ReadonlyArray<Diagnostic>;
+let listed: ReadonlyArray<Tool>;
 
 /** The tools a server lists once the generated `registerTools` has registered them. */
-const listTools = async (registerTools: (...args: never[]) => unknown): Promise<Tool[]> => {
+const listTools = async (
+	registerTools: (...args: Array<never>) => unknown,
+): Promise<Array<Tool>> => {
 	const handler = createMcpHandler(() => {
 		const server = new McpServer({ name: "loopback", version: "0.0.0" });
 		(registerTools as (server: McpServer, handlersFor: () => object, deps: object) => unknown)(
@@ -86,7 +88,7 @@ beforeAll(async () => {
 	}
 
 	const generated = (await import(file)) as {
-		readonly registerTools: (...args: never[]) => unknown;
+		readonly registerTools: (...args: Array<never>) => unknown;
 	};
 
 	listed = await listTools(generated.registerTools);

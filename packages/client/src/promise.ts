@@ -60,7 +60,7 @@ export interface LoopbackPromiseClient {
 	readonly createGroup: (name: string) => Promise<Group>;
 	readonly renameGroup: (id: string, name: string) => Promise<Group>;
 	readonly removeGroup: (id: string) => Promise<void>;
-	readonly setMembers: (id: string, members: readonly string[]) => Promise<Group>;
+	readonly setMembers: (id: string, members: ReadonlyArray<string>) => Promise<Group>;
 	/** Everyone a group can hold: see `AudienceApi.people`. */
 	readonly people: () => Promise<PeopleList>;
 	/** Shares one of this person's own asks: see `AudienceApi.setAudience`. */

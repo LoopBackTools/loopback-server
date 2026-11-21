@@ -8,12 +8,12 @@ import { ApiError, make } from "../src/index.ts";
  * attempt is kept as the ticket it offered.
  */
 const refusing = () => {
-	const attempts: string[] = [];
+	const attempts: Array<string> = [];
 
 	class Refused extends EventTarget {
 		static readonly OPEN = 1;
 		readyState = 0;
-		constructor(_url: string, protocols: string[]) {
+		constructor(_url: string, protocols: Array<string>) {
 			super();
 			attempts.push(protocols[1] ?? "");
 			queueMicrotask(() => {
@@ -42,7 +42,7 @@ const ticketing = (async (input: string) =>
 	)) as typeof globalThis.fetch;
 
 /** How many attempts were made on each feed. */
-const perFeed = (attempts: readonly string[]) => ({
+const perFeed = (attempts: ReadonlyArray<string>) => ({
 	own: attempts.filter((ticket) => ticket === "loopback.ticket.own.pass").length,
 	workspace: attempts.filter((ticket) => ticket === "loopback.ticket.workspace.pass").length,
 });
@@ -116,7 +116,7 @@ describe("the client, when things go wrong", () => {
 				fetch: (async () => new Response("<html>", { status: 200 })) as typeof globalThis.fetch,
 			});
 
-			const attempts: readonly Effect.Effect<unknown, ApiError>[] = [
+			const attempts: ReadonlyArray<Effect.Effect<unknown, ApiError>> = [
 				noToken.whoami,
 				garbled.whoami,
 				noToken.reply({ id: "a", owner: "ada" }, { outcome: "dismissed" }),

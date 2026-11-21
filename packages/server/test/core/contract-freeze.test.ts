@@ -19,7 +19,7 @@ const served = Object.getOwnPropertyNames(Core.prototype)
  * Each revision's recorded methods, by revision. A new revision of the contract fails the first test
  * below until its record is written here.
  */
-const recorded: Readonly<Record<number, { readonly methods: readonly string[] }>> = {
+const recorded: Readonly<Record<number, { readonly methods: ReadonlyArray<string> }>> = {
 	4: r4,
 };
 

@@ -166,7 +166,7 @@ describe("the inbox's order", () => {
 	it.live("pages closed asks tied on one millisecond without skipping one", () =>
 		Effect.gen(function* () {
 			const { stub, space } = freshSpace();
-			const ids: string[] = [];
+			const ids: Array<string> = [];
 
 			for (const text of ["One?", "Two?", "Three?"]) {
 				const ask = yield* space.open(question(text));
@@ -197,7 +197,7 @@ describe("the inbox's order", () => {
 	it.live("pages open asks newest created first, apart from the closed", () =>
 		Effect.gen(function* () {
 			const { space } = freshSpace();
-			const open: string[] = [];
+			const open: Array<string> = [];
 
 			for (const text of ["One?", "Two?", "Three?"]) {
 				open.unshift((yield* space.open(question(text))).id);
@@ -352,7 +352,7 @@ describe("what a page reads", () => {
 		expect(first.items).toEqual([]);
 		expect(first.more).toBe(true);
 		// It carries on from the last row it examined, and the reader's list is all there in the end.
-		const shown: string[] = [];
+		const shown: Array<string> = [];
 		let page = first;
 
 		for (let pages = 0; page.more && pages < 10; pages += 1) {
@@ -454,7 +454,7 @@ describe("what the workspace's page reads", () => {
 		expect(first.items).toEqual([]);
 		expect(first.more).toBe(true);
 		// It carries on from the last pointer it examined, and bo's list is all there in the end.
-		const shown: string[] = [];
+		const shown: Array<string> = [];
 		let page = first;
 
 		for (let pages = 0; page.more && pages < 10; pages += 1) {

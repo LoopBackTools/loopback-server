@@ -84,7 +84,7 @@ const world = async () => {
 };
 
 /** A group the caller makes and fills, through the core. */
-const made = async (caller: Caller, name: string, members: readonly string[] = []) => {
+const made = async (caller: Caller, name: string, members: ReadonlyArray<string> = []) => {
 	const created = await core().Groups_create(caller, { name });
 
 	if (created.status !== 201) {
@@ -107,7 +107,7 @@ const made = async (caller: Caller, name: string, members: readonly string[] = [
 const everyone = (canDecide = false): Audience => ({ workspace: true, groups: [], canDecide });
 
 /** Shared with these groups. */
-const withGroups = (groups: readonly string[], canDecide = false): Audience => ({
+const withGroups = (groups: ReadonlyArray<string>, canDecide = false): Audience => ({
 	workspace: false,
 	groups: [...groups],
 	canDecide,
@@ -128,7 +128,7 @@ const asked = async (caller: Caller, text: string) => {
 };
 
 /** A review the caller's agent asks for, as a background task. */
-const reviewed = async (caller: Caller, title: string, content: Block[]) => {
+const reviewed = async (caller: Caller, title: string, content: Array<Block>) => {
 	const outcome = await core().requestReview(caller, { title, content, project: "audience" });
 
 	if (outcome.outcome !== "started") {
@@ -208,7 +208,7 @@ const relayServices = (
  */
 const relayedBy = (space: string, person: string) =>
 	runInDurableObject(personStub(space, person), (_object, state) => {
-		const batches: (readonly RelayedAsk[])[] = [];
+		const batches: Array<ReadonlyArray<RelayedAsk>> = [];
 
 		const services = relayServices(
 			state,
@@ -283,8 +283,8 @@ const snapshotOf = async (caller: Caller) => {
 };
 
 /** Every ask of one of the caller's lists, paged through `Asks_list` to its end. */
-const listOf = async (caller: Caller, list: "open" | "recent"): Promise<Ask[]> => {
-	const asks: Ask[] = [];
+const listOf = async (caller: Caller, list: "open" | "recent"): Promise<Array<Ask>> => {
+	const asks: Array<Ask> = [];
 	let before: string | undefined;
 
 	for (let pages = 0; pages < 20; pages += 1) {
@@ -344,7 +344,7 @@ const follow = async (caller: Caller, feed: Feed) => {
 		throw new Error("No socket.");
 	}
 
-	const frames: ServerEvent[] = [];
+	const frames: Array<ServerEvent> = [];
 	socket.addEventListener("message", (event) => {
 		frames.push(JSON.parse(String(event.data)) as ServerEvent);
 	});
@@ -706,7 +706,7 @@ describe("an ask's audience", () => {
 		const cy = callerFor("cy", space);
 		// Cy's and ada's asks, shared with everyone, a second apart: cy's, ada's, cy's, ada's.
 		const start = Date.now() - 60_000;
-		const placed: { readonly caller: Caller; readonly id: string }[] = [];
+		const placed: Array<{ readonly caller: Caller; readonly id: string }> = [];
 
 		for (const [index, caller] of [cy, ada, cy, ada].entries()) {
 			const id = await asked(caller, `Which, ${index}?`);
@@ -767,7 +767,7 @@ describe("an ask's audience", () => {
 		expect(await keysIn(cy, "open")).not.toContain(key(id, "ada"));
 
 		// So does bo's workspace socket's first frame, and not cy's.
-		const first = (frames: readonly ServerEvent[]) => {
+		const first = (frames: ReadonlyArray<ServerEvent>) => {
 			const [frame] = frames;
 
 			if (frame?.type !== "snapshot") {
@@ -1000,7 +1000,7 @@ describe("an ask's audience", () => {
 	it("relays an ask too large to send whole by its pointers, and the asks after it", async () => {
 		const { space, ada, bo } = await world();
 
-		const page = (letter: string): Block[] => [
+		const page = (letter: string): Array<Block> => [
 			{ type: "markdown", text: letter.repeat(250 * 1024) },
 		];
 
@@ -1128,7 +1128,7 @@ describe("an ask's audience", () => {
 		// A workspace's store that takes nothing holding the first ask, which it refuses, as it would
 		// one whose arguments it can't read, and takes everything else.
 		const sent = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
-			const batches: string[][] = [];
+			const batches: Array<Array<string>> = [];
 
 			const services = relayServices(
 				state,
@@ -1186,8 +1186,8 @@ describe("an ask's audience", () => {
 
 		const seen = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
 			let run = 0;
-			const tries: number[] = [];
-			const batches: string[][] = [];
+			const tries: Array<number> = [];
+			const batches: Array<Array<string>> = [];
 
 			const client = spaceClient(
 				() => ({
@@ -1228,7 +1228,7 @@ describe("an ask's audience", () => {
 
 			const now = heldAt(space);
 			// How long after now each run of the outage put the job off.
-			const waits: (number | null)[] = [];
+			const waits: Array<number | null> = [];
 
 			for (; run < outage; run += 1) {
 				const next = await relayOnce();
@@ -1335,7 +1335,7 @@ describe("an ask's audience", () => {
 		const ask = await read(callerFor("bo", space), id, "ada");
 
 		const seen = await runInDurableObject(workspaceStub(space), async (_object, state) => {
-			const told: string[] = [];
+			const told: Array<string> = [];
 
 			const host = Host.of({
 				broadcast: () => Effect.void,

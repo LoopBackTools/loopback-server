@@ -56,7 +56,7 @@ const WORKSPACE: Audience = { workspace: true, groups: [], canDecide: false };
 const share = async (caller: Caller, id: string) =>
 	ok(await core().Asks_setAudience(caller, { id, owner: caller.actor.id, ...WORKSPACE }));
 
-const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
+const bytes = (...values: Array<number>): ReadableStream<Uint8Array> =>
 	new ReadableStream({
 		type: "bytes",
 		start(controller) {
@@ -83,7 +83,7 @@ describe("a person's store", () => {
 
 	it("lists a person's own asks, and no one else's", async () => {
 		const { ada, bo } = people();
-		const own: string[] = [];
+		const own: Array<string> = [];
 
 		for (const text of ["One?", "Two?", "Three?"]) {
 			own.push((await ask(ada, text)).askId);
@@ -108,8 +108,8 @@ describe("a person's store", () => {
 
 	it("lists a person's own asks and those shared with them, the two stores' pages merged", async () => {
 		const { space, ada, bo } = people();
-		const own: string[] = [];
-		const theirs: string[] = [];
+		const own: Array<string> = [];
+		const theirs: Array<string> = [];
 
 		for (const text of ["One?", "Two?", "Three?"]) {
 			own.push((await ask(ada, text)).askId);

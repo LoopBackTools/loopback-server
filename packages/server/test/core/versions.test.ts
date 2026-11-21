@@ -203,7 +203,7 @@ describe("a space's inboxes", () => {
 			throw new Error("no socket");
 		}
 
-		const frames: string[] = [];
+		const frames: Array<string> = [];
 
 		const closed = new Promise<number>((resolve) => {
 			socket.addEventListener("close", (event) => resolve(event.code));
@@ -308,7 +308,7 @@ describe("a space reading what it is called with", () => {
 				const poll = space.followTask as unknown as (
 					askId: string,
 					afterSeq: number,
-				) => typeof space.followTask extends (...args: never[]) => infer R ? R : never;
+				) => typeof space.followTask extends (...args: Array<never>) => infer R ? R : never;
 
 				expect(yield* poll(ask.id, 0)).toMatchObject({ status: "working" });
 				expect((yield* space.get(ask.id)).waiting).toBe(true);
@@ -355,7 +355,7 @@ describe("a space's stored asks", () => {
 	);
 
 	/** Runs SQL against a space's storage, as other code might have left it. */
-	const exec = (stub: DurableObjectStub, query: string, ...bindings: unknown[]) =>
+	const exec = (stub: DurableObjectStub, query: string, ...bindings: Array<unknown>) =>
 		Effect.promise(() =>
 			runInDurableObject(stub, (_, state) => state.storage.sql.exec(query, ...bindings).toArray()),
 		);
@@ -387,7 +387,7 @@ describe("a space's stored asks", () => {
 			Effect.gen(function* () {
 				const stub = freshSpace();
 				const space = clientOf(stub);
-				const closed: string[] = [];
+				const closed: Array<string> = [];
 
 				for (const text of ["First?", "Second?", "Third?"]) {
 					const ask = yield* space.open(question(text));

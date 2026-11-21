@@ -47,7 +47,7 @@ const group = async (space: string, name: string) => {
 	}
 };
 
-const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
+const bytes = (...values: Array<number>): ReadableStream<Uint8Array> =>
 	new ReadableStream({
 		type: "bytes",
 		start(controller) {
@@ -231,11 +231,11 @@ describe("an upload in flight across its person's erasure", () => {
 
 				return (id: DurableObjectId) => {
 					const stub = target.get(id) as unknown as {
-						call: (...args: unknown[]) => Promise<unknown>;
+						call: (...args: Array<unknown>) => Promise<unknown>;
 					};
 
 					return {
-						call: async (...args: unknown[]) => {
+						call: async (...args: Array<unknown>) => {
 							const answered = await stub.call(...args);
 
 							if (args[0] !== "completeUpload" || lost > 0) {
@@ -368,12 +368,12 @@ const landing = <T extends Rpc.DurableObjectBranded>(
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const stub = target.getByName(name, options) as unknown as {
-					call: (...args: unknown[]) => Promise<unknown>;
+					call: (...args: Array<unknown>) => Promise<unknown>;
 					erase: () => Promise<void>;
 				};
 
 				return {
-					call: async (...args: unknown[]) => {
+					call: async (...args: Array<unknown>) => {
 						if (!fired && args[0] === hooks.method && hooks.before !== undefined) {
 							fired = true;
 							await hooks.before();
@@ -618,13 +618,13 @@ const reconnectingOnRelease = () => {
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const stub = target.getByName(name, options) as unknown as {
-					call: (...args: unknown[]) => Promise<unknown>;
+					call: (...args: Array<unknown>) => Promise<unknown>;
 					fetch: (request: Request) => Promise<Response>;
 					erase: () => Promise<void>;
 				};
 
 				return {
-					call: (...args: unknown[]) => stub.call(...args),
+					call: (...args: Array<unknown>) => stub.call(...args),
 					erase: () => stub.erase(),
 					fetch: async (request: Request) => {
 						if (new URL(request.url).pathname.startsWith("/wait/")) {
@@ -673,13 +673,13 @@ const holdingCallOnRelease = (method: string) => {
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const stub = target.getByName(name, options) as unknown as {
-					call: (...args: unknown[]) => Promise<unknown>;
+					call: (...args: Array<unknown>) => Promise<unknown>;
 					fetch: (request: Request) => Promise<Response>;
 					erase: () => Promise<void>;
 				};
 
 				return {
-					call: async (...args: unknown[]) => {
+					call: async (...args: Array<unknown>) => {
 						if (args[0] === method && held === 0) {
 							held += 1;
 							await released;

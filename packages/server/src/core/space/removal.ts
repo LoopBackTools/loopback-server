@@ -39,7 +39,7 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 		}),
 	);
 
-	const reached = new Map<string, string[]>();
+	const reached = new Map<string, Array<string>>();
 
 	for (const { principal, askId } of dropped) {
 		const principals = reached.get(askId);

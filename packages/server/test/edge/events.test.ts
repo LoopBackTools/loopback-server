@@ -14,7 +14,7 @@ import { api, callTool, json, OWNER, TOKENS } from "./helpers.ts";
  */
 
 /** A store of the test deployment's, which holds what its port was handed if it has one. */
-type Recorded = { readonly recording?: { readonly published: readonly AskChange[][] } };
+type Recorded = { readonly recording?: { readonly published: ReadonlyArray<Array<AskChange>> } };
 
 /** The store of `person`'s asks in the test deployment's one workspace. */
 const storeOf = (person: string) =>
@@ -26,7 +26,7 @@ const storeOf = (person: string) =>
  * Hands over everything `person`'s store has written to its outbox, running its alarm until none is
  * left, at most ten times; then every change its port has been handed, in order.
  */
-const handedOver = async (person: string): Promise<AskChange[]> => {
+const handedOver = async (person: string): Promise<Array<AskChange>> => {
 	const stub = storeOf(person);
 
 	// Every row but the first, the last change handed over, which the outbox keeps.

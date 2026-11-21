@@ -32,7 +32,7 @@ export const ftsQuery = (text: string): string => {
  * labels of images, videos and diagrams. Code, diffs and a diagram's source are not prose, and are
  * left out.
  */
-const blockWords = (block: Block): string[] => {
+const blockWords = (block: Block): Array<string> => {
 	switch (block.type) {
 		case "markdown":
 			return [plainText(block.text)];
@@ -50,11 +50,11 @@ const blockWords = (block: Block): string[] => {
 };
 
 /** Markdown as it reads, when there is any. */
-const prose = (markdown: string | undefined): string[] =>
+const prose = (markdown: string | undefined): Array<string> =>
 	markdown === undefined ? [] : [plainText(markdown)];
 
 /** What an ask shows now, as words: its title, questions and choices, context, steps, body and content. */
-const shownWords = (ask: AskRecord): string[] => {
+const shownWords = (ask: AskRecord): Array<string> => {
 	switch (ask.kind) {
 		case "question":
 			return [
@@ -86,7 +86,7 @@ const shownWords = (ask: AskRecord): string[] => {
 };
 
 /** What one turn of a thread says, as words: every reply, note and message in it. */
-const turnWords = (entry: Entry): string[] => {
+const turnWords = (entry: Entry): Array<string> => {
 	if (entry.author === "agent") {
 		return [
 			...prose(entry.message),
@@ -127,5 +127,5 @@ const turnWords = (entry: Entry): string[] => {
  * The words an ask is found by, one line for each part: what it shows now, and every turn of its
  * thread, each read as it shows, markup aside. A version a change replaced is not among them.
  */
-export const indexedText = (ask: AskRecord, thread: readonly Entry[]): string =>
+export const indexedText = (ask: AskRecord, thread: ReadonlyArray<Entry>): string =>
 	[...shownWords(ask), ...thread.flatMap(turnWords)].filter((words) => words !== "").join("\n");

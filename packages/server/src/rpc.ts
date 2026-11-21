@@ -292,7 +292,7 @@ export interface InboxOperations {
 	 */
 	Groups_setMembers(
 		caller: Caller,
-		input: { readonly id: string; readonly members: readonly string[] },
+		input: { readonly id: string; readonly members: ReadonlyArray<string> },
 	): Promise<Answer<200, Group> | Refusal<403 | 404 | 422>>;
 	/**
 	 * The URL is the credential, so the caller is not consulted. `length` is the body's
@@ -333,7 +333,7 @@ export const OPERATIONS = [
 	"Groups_remove",
 	"Groups_setMembers",
 	"Uploads_store",
-] as const satisfies readonly Operation[];
+] as const satisfies ReadonlyArray<Operation>;
 
 /** The compiler's check that `OPERATIONS` lists every operation. */
 const everyOperationListed: [Exclude<Operation, (typeof OPERATIONS)[number]>] extends [never]
@@ -397,7 +397,7 @@ export interface AgentUnauthorized {
 /** What an agent's search found: the asks, as `AskSearch` orders them, and one line for each. */
 export interface Found {
 	readonly outcome: "found";
-	readonly asks: readonly Ask[];
+	readonly asks: ReadonlyArray<Ask>;
 	readonly message: string;
 }
 

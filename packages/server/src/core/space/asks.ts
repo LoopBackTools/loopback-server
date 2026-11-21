@@ -141,7 +141,7 @@ export const announce = Effect.fnUntraced(function* (type: "ask.opened" | "ask.u
  * Every upload an ask shows, in its blocks or as a picture choice, must be one this space holds, of
  * the kind what shows it takes: an image in an image block or a choice, a video in a video block.
  */
-export const checkUploads = Effect.fnUntraced(function* (shown: readonly Shows[]) {
+export const checkUploads = Effect.fnUntraced(function* (shown: ReadonlyArray<Shows>) {
 	const uploads = yield* UploadStore;
 
 	for (const { uploadId, kind } of shown) {
@@ -167,7 +167,7 @@ export const checkUploads = Effect.fnUntraced(function* (shown: readonly Shows[]
  * What a set of blocks shows must be fit to show: every upload one this space holds, of the kind
  * its block takes, and every image's regions within it (`blocksProblem`).
  */
-export const checkBlocks = Effect.fnUntraced(function* (blocks: readonly Block[]) {
+export const checkBlocks = Effect.fnUntraced(function* (blocks: ReadonlyArray<Block>) {
 	const problem = blocksProblem(blocks);
 
 	if (problem !== undefined) {

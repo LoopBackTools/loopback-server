@@ -69,7 +69,7 @@ export const removeGroup = Effect.fn("Space.removeGroup")(function* (id: string)
  */
 export const setMembers = Effect.fn("Space.setMembers")(function* (
 	id: string,
-	members: readonly string[],
+	members: ReadonlyArray<string>,
 ) {
 	const groups = yield* GroupStore;
 
@@ -102,6 +102,8 @@ export const setMembers = Effect.fn("Space.setMembers")(function* (
 });
 
 /** Those of `ids` that name no group in the workspace, each once. */
-export const unknownGroups = Effect.fn("Space.unknownGroups")(function* (ids: readonly string[]) {
+export const unknownGroups = Effect.fn("Space.unknownGroups")(function* (
+	ids: ReadonlyArray<string>,
+) {
 	return yield* (yield* GroupStore).unknown(ids);
 });

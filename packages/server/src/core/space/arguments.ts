@@ -147,7 +147,7 @@ void everyOperationRead;
  */
 export const readArguments = <K extends keyof Operations>(
 	method: K,
-	args: readonly unknown[],
+	args: ReadonlyArray<unknown>,
 ): Effect.Effect<Parameters<Operations[K]>> =>
 	Result.match(read(taking[method] as Schema.Codec<unknown, unknown>, args), {
 		onSuccess: (decoded) => Effect.succeed(decoded as Parameters<Operations[K]>),

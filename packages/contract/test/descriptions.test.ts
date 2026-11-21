@@ -16,14 +16,14 @@ const root = join(import.meta.dirname, "..");
 
 const listing = (
 	JSON.parse(readFileSync(join(root, "test/tools.r4.json"), "utf8")) as {
-		readonly tools: readonly { readonly name: string; readonly description?: string }[];
+		readonly tools: ReadonlyArray<{ readonly name: string; readonly description?: string }>;
 	}
 ).tools;
 
 const reference = readFileSync(join(root, "../../docs/agent-tools.md"), "utf8");
 
 /** The "Descriptions" section's lines, up to the next heading. */
-const section = (markdown: string): readonly string[] => {
+const section = (markdown: string): ReadonlyArray<string> => {
 	const lines = markdown.split("\n");
 	const start = lines.indexOf("### Descriptions");
 
@@ -40,7 +40,7 @@ const BULLET = /^- \*\*`([a-z_]+)`\*\*: (.*)$/;
 
 /** One paragraph of a description, unwrapped: each list item on a line of its own. */
 const unwrapParagraph = (paragraph: string): string => {
-	const joined: string[] = [];
+	const joined: Array<string> = [];
 
 	for (const line of paragraph.split("\n").map((each) => each.trim())) {
 		const last = joined.length - 1;
@@ -56,7 +56,7 @@ const unwrapParagraph = (paragraph: string): string => {
 };
 
 /** A bullet's description, unwrapped: its first line's text, then its lines indented beneath it. */
-const unwrap = (lines: readonly string[]): string =>
+const unwrap = (lines: ReadonlyArray<string>): string =>
 	lines
 		.join("\n")
 		.split(/\n\s*\n/)
@@ -65,8 +65,8 @@ const unwrap = (lines: readonly string[]): string =>
 
 /** Each tool the section describes, by name, with its description unwrapped. */
 const described = (markdown: string): ReadonlyMap<string, string> => {
-	const bullets = new Map<string, string[]>();
-	let current: string[] | undefined;
+	const bullets = new Map<string, Array<string>>();
+	let current: Array<string> | undefined;
 
 	for (const line of section(markdown)) {
 		const bullet = BULLET.exec(line);

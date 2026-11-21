@@ -40,7 +40,7 @@ const aSlotForEveryFile = {
 const coreProject = (
 	name: string,
 	groupOrder: number,
-	files: { readonly include: string[]; readonly exclude: string[] },
+	files: { readonly include: Array<string>; readonly exclude: Array<string> },
 ) => ({
 	plugins: [
 		cloudflareTest({

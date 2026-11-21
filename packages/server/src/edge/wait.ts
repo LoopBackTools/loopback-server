@@ -45,10 +45,10 @@ export class CallerGone extends Error {
 export const waitOn = (
 	call: Pick<EdgeCall, "signal" | "budgets" | "expiresAt">,
 	tell: (step: number) => Promise<void> = async () => {},
-	also: readonly Departure[] = [],
+	also: ReadonlyArray<Departure> = [],
 	named?: string,
 ): Wait => {
-	const departures: readonly Departure[] = [{ signal: call.signal, means: "signal" }, ...also];
+	const departures: ReadonlyArray<Departure> = [{ signal: call.signal, means: "signal" }, ...also];
 
 	const stillThere = () => {
 		const gone = departures.find((departure) => departure.signal.aborted);

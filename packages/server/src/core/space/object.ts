@@ -83,7 +83,7 @@ type Accepted =
 			readonly revision: number;
 			readonly build: string | null;
 			readonly actor: string;
-			readonly principals: readonly string[];
+			readonly principals: ReadonlyArray<string>;
 	  }
 	| {
 			readonly kind: "wait";
@@ -259,8 +259,8 @@ const ACCEPTING_CHARS = 4 * 1024 * 1024;
  */
 interface Accepting {
 	readonly reader: Me;
-	readonly principals: readonly string[];
-	readonly frames: { readonly event: ServerEvent; readonly frame: string }[];
+	readonly principals: ReadonlyArray<string>;
+	readonly frames: Array<{ readonly event: ServerEvent; readonly frame: string }>;
 	chars: number;
 	overflowed: boolean;
 }
@@ -294,7 +294,7 @@ type Runs<R> = StoreServices | R | Reader | StoreOwner;
  * the call's reader in the store's person's store.
  */
 export type OperationTable<R> = Readonly<
-	Record<string, (...args: never[]) => Effect.Effect<unknown, SpaceFailure, Runs<R>>>
+	Record<string, (...args: Array<never>) => Effect.Effect<unknown, SpaceFailure, Runs<R>>>
 >;
 
 /** What a kind of store is: what it serves, what it serves with, and how it is named. */
@@ -367,7 +367,7 @@ export abstract class Store<R = never> extends DurableObject {
 	}
 
 	/** The jobs this store's alarm runs, as the store's own person (`#asItsOwn`). */
-	protected jobs(): readonly AlarmJob<Runs<R>>[] {
+	protected jobs(): ReadonlyArray<AlarmJob<Runs<R>>> {
 		return [followsJob, hooksJob];
 	}
 
@@ -388,7 +388,9 @@ export abstract class Store<R = never> extends DurableObject {
 	 * The groups a person is in, which an inbox socket opened for them holds as principals: none in
 	 * a person's store, whose sockets are its person's alone. The workspace's store keeps its groups.
 	 */
-	protected groupsOf(_person: string): Effect.Effect<readonly string[], never, StoreServices | R> {
+	protected groupsOf(
+		_person: string,
+	): Effect.Effect<ReadonlyArray<string>, never, StoreServices | R> {
 		return Effect.succeed([]);
 	}
 
@@ -569,7 +571,7 @@ export abstract class Store<R = never> extends DurableObject {
 	 */
 	async call(
 		method: OperationName,
-		args: readonly unknown[],
+		args: ReadonlyArray<unknown>,
 		envelope: CallEnvelope,
 	): Promise<ExitJson> {
 		if (this.#outdatedFor(envelope)) {
@@ -591,7 +593,7 @@ export abstract class Store<R = never> extends DurableObject {
 		}
 
 		const operation = operations[method] as (
-			...args: readonly unknown[]
+			...args: ReadonlyArray<unknown>
 		) => Effect.Effect<unknown, SpaceFailure, Runs<R>>;
 
 		return encodeExit(
@@ -940,7 +942,11 @@ export abstract class Store<R = never> extends DurableObject {
 	}
 
 	/** Keeps an inbox socket under each of its principals. */
-	#hold(inboxes: Map<string, Set<WebSocket>>, socket: WebSocket, principals: readonly string[]) {
+	#hold(
+		inboxes: Map<string, Set<WebSocket>>,
+		socket: WebSocket,
+		principals: ReadonlyArray<string>,
+	) {
 		for (const principal of principals) {
 			const held = inboxes.get(principal);
 
@@ -959,7 +965,7 @@ export abstract class Store<R = never> extends DurableObject {
 	#release(
 		inboxes: Map<string, Set<WebSocket>>,
 		socket: WebSocket,
-		principals: readonly string[] = [...inboxes.keys()],
+		principals: ReadonlyArray<string> = [...inboxes.keys()],
 	) {
 		for (const principal of principals) {
 			const held = inboxes.get(principal);
@@ -981,7 +987,7 @@ export abstract class Store<R = never> extends DurableObject {
 	}
 
 	/** The wait sockets open on an ask. One closing is no longer counted. */
-	#waiters(askId: string): WebSocket[] {
+	#waiters(askId: string): Array<WebSocket> {
 		return this.ctx
 			.getWebSockets(waitTag(askId))
 			.filter((socket) => socket.readyState === WebSocket.READY_STATE_OPEN);
@@ -1048,7 +1054,7 @@ export abstract class Store<R = never> extends DurableObject {
 	 * newer.
 	 */
 	#broadcastTo(
-		principals: readonly string[],
+		principals: ReadonlyArray<string>,
 		admits: (reader: Me) => boolean,
 		eventFor: (actor: string) => ServerEvent,
 	): Effect.Effect<void> {
@@ -1141,7 +1147,7 @@ export abstract class Store<R = never> extends DurableObject {
 	 * `START_AFRESH`, and lets go of them: each reconnects holding the groups its person is in now.
 	 * One being accepted is closed by its accept, which counts the change (`#regroups`).
 	 */
-	#regrouped(people: readonly string[]): Effect.Effect<void> {
+	#regrouped(people: ReadonlyArray<string>): Effect.Effect<void> {
 		return Effect.sync(() => {
 			const inboxes = this.#byPrincipal();
 
@@ -1168,7 +1174,7 @@ export abstract class Store<R = never> extends DurableObject {
 	#closeAfresh(
 		inboxes: Map<string, Set<WebSocket>>,
 		socket: WebSocket,
-		principals: readonly string[] | undefined,
+		principals: ReadonlyArray<string> | undefined,
 		reason: string,
 	) {
 		this.#release(inboxes, socket, principals);
@@ -1366,7 +1372,9 @@ export class Space extends Store<
 		this.#known.space = undefined;
 	}
 
-	protected override groupsOf(person: string): Effect.Effect<readonly string[], never, GroupStore> {
+	protected override groupsOf(
+		person: string,
+	): Effect.Effect<ReadonlyArray<string>, never, GroupStore> {
 		return groupsIn(person);
 	}
 

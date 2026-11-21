@@ -11,7 +11,7 @@ type Metered = MeteredSpace | MeteredPerson;
 /** One SQL statement an object ran, and the rows it was billed. */
 export interface MeterLine {
 	readonly sql: string;
-	readonly bindings: readonly unknown[];
+	readonly bindings: ReadonlyArray<unknown>;
 	readonly rowsRead: number;
 	readonly rowsWritten: number;
 }
@@ -24,17 +24,17 @@ export interface MeterLine {
 export class Meter {
 	/** The unwrapped `exec`: what runs without being counted. */
 	readonly exec: SqlStorage["exec"];
-	#cursors: {
+	#cursors: Array<{
 		sql: string;
-		bindings: unknown[];
+		bindings: Array<unknown>;
 		cursor: SqlStorageCursor<Record<string, SqlStorageValue>>;
-	}[] = [];
+	}> = [];
 
 	constructor(sql: SqlStorage) {
 		const exec = sql.exec.bind(sql) as SqlStorage["exec"];
 		this.exec = exec;
-		(sql as { exec: unknown }).exec = (query: string, ...bindings: unknown[]) => {
-			const cursor = exec(query, ...(bindings as SqlStorageValue[]));
+		(sql as { exec: unknown }).exec = (query: string, ...bindings: Array<unknown>) => {
+			const cursor = exec(query, ...(bindings as Array<SqlStorageValue>));
 			this.#cursors.push({ sql: query, bindings, cursor });
 
 			return cursor;
@@ -42,7 +42,7 @@ export class Meter {
 	}
 
 	/** Every statement run since the last take, with its billed rows. */
-	take(): MeterLine[] {
+	take(): Array<MeterLine> {
 		const lines = this.#cursors.map(({ sql, bindings, cursor }) => ({
 			sql,
 			bindings,
@@ -60,7 +60,7 @@ export class Meter {
 export const rowsDuring = async (
 	stub: DurableObjectStub<MeteredSpace> | DurableObjectStub<MeteredPerson>,
 	action: () => Promise<unknown>,
-): Promise<{ rowsRead: number; rowsWritten: number; lines: MeterLine[] }> => {
+): Promise<{ rowsRead: number; rowsWritten: number; lines: Array<MeterLine> }> => {
 	await runInDurableObject(stub, (object: Metered) => void object.meter.take());
 	await action();
 	const lines = await runInDurableObject(stub, (object: Metered) => object.meter.take());
@@ -92,7 +92,7 @@ export interface Populated {
 export const populate = async (
 	stub: DurableObjectStub<Rpc.DurableObjectBranded | undefined>,
 	{ open, closed, audience }: { open: number; closed: number; audience?: Audience | undefined },
-): Promise<readonly Populated[]> => {
+): Promise<ReadonlyArray<Populated>> => {
 	const base = Date.now() - (open + closed + 1) * 60_000;
 
 	return runInDurableObject(stub, (object, state) => {
@@ -100,7 +100,7 @@ export const populate = async (
 		const exec =
 			(object as Partial<Metered>).meter?.exec ?? state.storage.sql.exec.bind(state.storage.sql);
 
-		const written: Populated[] = [];
+		const written: Array<Populated> = [];
 		state.storage.transactionSync(() => {
 			const insert = (index: number, isClosed: boolean) => {
 				const id = crypto.randomUUID();

@@ -589,7 +589,7 @@ describe("review_plan", () => {
 			{ outcome: "changes_requested", version: 1, comment: "Say which tests." },
 			"Comment: Say which tests.",
 		],
-	] satisfies [string, Reply, string][])(
+	] satisfies Array<[string, Reply, string]>)(
 		"hands a changed plan's call a request for changes %s that no call took, before its round",
 		async (_with, requested, told) => {
 			const caller = callerIn(crypto.randomUUID());

@@ -38,7 +38,7 @@ const made = async (caller: Caller, name: string): Promise<Group> => {
 };
 
 /** Sets who is in a group, through the core, which must take it. */
-const fill = async (caller: Caller, id: string, members: readonly string[]): Promise<Group> => {
+const fill = async (caller: Caller, id: string, members: ReadonlyArray<string>): Promise<Group> => {
 	const set = await core().Groups_setMembers(caller, { id, members: [...members] });
 
 	if (set.status !== 200) {
@@ -59,7 +59,7 @@ const attachments = (space: string) =>
 			(socket) =>
 				socket.deserializeAttachment() as {
 					readonly actor: string;
-					readonly principals: string[];
+					readonly principals: Array<string>;
 				},
 		),
 	);
@@ -89,7 +89,7 @@ const listened = async (response: Response) => {
 		throw new Error("No socket.");
 	}
 
-	const frames: ServerEvent[] = [];
+	const frames: Array<ServerEvent> = [];
 	let first: () => void = () => undefined;
 
 	const opened = new Promise<void>((resolve) => {
@@ -229,7 +229,7 @@ describe("a workspace's groups", () => {
 		const space = crypto.randomUUID();
 		const owner = callerFor("owner", space);
 		const taken = await made(owner, "Taken");
-		const drawn: string[] = [];
+		const drawn: Array<string> = [];
 
 		const kept = await inGroups(
 			space,
@@ -386,24 +386,25 @@ describe("a workspace's groups", () => {
 		const bo = callerFor("bo", space);
 		const group = await made(owner, "Backend");
 		const adas = await follow(callerFor("ada", space));
-		const set = (members: readonly string[]) => () => fill(owner, group.id, members);
+		const set = (members: ReadonlyArray<string>) => () => fill(owner, group.id, members);
 
 		// Each change that moves bo, after one that leaves him where he is.
-		const changes: readonly (readonly [string, () => Promise<unknown>, () => Promise<unknown>])[] =
+		const changes: ReadonlyArray<
+			readonly [string, () => Promise<unknown>, () => Promise<unknown>]
+		> = [
 			[
-				[
-					"bo is added",
-					() => core().Groups_rename(owner, { id: group.id, name: "Platform" }),
-					set(["bo", "cy"]),
-				],
-				["bo is removed", set(["bo", "cy", "dan"]), set(["cy"])],
-				["bo is added again", set(["cy", "dan"]), set(["bo", "cy"])],
-				[
-					"the group is removed",
-					set(["bo", "dan"]),
-					() => core().Groups_remove(owner, { id: group.id }),
-				],
-			];
+				"bo is added",
+				() => core().Groups_rename(owner, { id: group.id, name: "Platform" }),
+				set(["bo", "cy"]),
+			],
+			["bo is removed", set(["bo", "cy", "dan"]), set(["cy"])],
+			["bo is added again", set(["cy", "dan"]), set(["bo", "cy"])],
+			[
+				"the group is removed",
+				set(["bo", "dan"]),
+				() => core().Groups_remove(owner, { id: group.id }),
+			],
+		];
 
 		for (const [change, unmoved, moved] of changes) {
 			const bos = await follow(bo);

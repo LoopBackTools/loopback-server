@@ -199,7 +199,7 @@ type Result = Record<string, unknown>;
 export interface Answer {
 	readonly result?: Result;
 	readonly error?: { readonly code: number; readonly message: string; readonly data?: unknown };
-	readonly streamed: readonly Result[];
+	readonly streamed: ReadonlyArray<Result>;
 }
 
 /**
@@ -321,7 +321,7 @@ export const question = async (text: string) => {
 };
 
 /** A core that counts the calls made on it, and passes each one on. */
-export const counted = <T extends object>(core: T, calls: string[]): T =>
+export const counted = <T extends object>(core: T, calls: Array<string>): T =>
 	new Proxy(core, {
 		get(target, name) {
 			const value: unknown = Reflect.get(target, name);
@@ -330,7 +330,7 @@ export const counted = <T extends object>(core: T, calls: string[]): T =>
 				return value;
 			}
 
-			return (...args: unknown[]) => {
+			return (...args: Array<unknown>) => {
 				calls.push(name);
 
 				return Reflect.apply(value, target, args);
