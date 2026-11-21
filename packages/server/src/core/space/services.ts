@@ -8,7 +8,7 @@ import type {
 	ServerEvent,
 	UploadReceipt,
 } from "@loopbacktools/contract";
-import { Context, Data } from "effect";
+import { Context, Schema } from "effect";
 import type { Effect } from "effect";
 import { SafeMessage } from "../../log/index.ts";
 import type {
@@ -143,14 +143,19 @@ export type Mark = { readonly snooze: string } | "wake" | "archive" | "unarchive
  * tell a store's silence from its answer can, as the relay does. A defect the store returns in its
  * answer, or any other failure it gives, is its answer, never this.
  *
- * Its message is fixed text, whatever the platform said: it can cross a store's RPC as a defect, and
- * what the platform rejected the call with, its `cause`, is read by its type alone.
+ * It crosses a store's RPC as itself, the defect of the store that called the one that never
+ * answered (`rpc.ts`'s exit codec), so the core tells it by its class from a store away as it does
+ * from where it died. Its message is fixed text, whatever the platform said, and what the platform
+ * rejected the call with, its `cause`, is read by its type alone.
  */
-export class SpaceUnreachable extends Data.TaggedError("SpaceUnreachable")<{
-	readonly cause: unknown;
-	readonly message: string;
-}> {
+export class SpaceUnreachable extends Schema.TaggedError<SpaceUnreachable>()("SpaceUnreachable", {
+	cause: Schema.Defect(),
+}) {
 	static readonly [SafeMessage] = "A store didn't answer.";
+
+	override get message(): string {
+		return SpaceUnreachable[SafeMessage];
+	}
 }
 
 /** What a person's store reaches of its workspace's store. */

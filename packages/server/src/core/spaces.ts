@@ -2,7 +2,6 @@ import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
 import type { Me } from "@loopbacktools/contract";
 import { Context, Data, Effect, Layer, Option, Queue } from "effect";
 import type { Scope } from "effect";
-import { SafeMessage } from "../log/index.ts";
 import { AskNotFound, SpaceErasing } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";
 import type { Person } from "./space/person.ts";
@@ -71,10 +70,7 @@ const bound = <T extends Rpc.DurableObjectBranded | undefined>(
 		return namespace;
 	}
 
-	throw new SpaceUnreachable({
-		cause: "The store's class isn't bound yet.",
-		message: SpaceUnreachable[SafeMessage],
-	});
+	throw new SpaceUnreachable({ cause: "The store's class isn't bound yet." });
 };
 
 /** Who reads through a store reached by its ref: no one, as the ref is all the caller has. */

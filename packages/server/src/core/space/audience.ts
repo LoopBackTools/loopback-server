@@ -27,7 +27,7 @@ import { announce, askOwner, findAsk, markedFor, now, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { relayChange, relayDue } from "./relay.ts";
-import { Host, Owners } from "./services.ts";
+import { Host, Owners, SpaceUnreachable } from "./services.ts";
 import type { Mark, RelayedAsk } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
 import type { Pointer } from "./shared-store.ts";
@@ -436,6 +436,27 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 	return shown;
 });
 
+/**
+ * Logs why an owner's shared asks are left out of `reader`'s page, `cause` being what the read of
+ * them from their store died of: a store that never answered (`SpaceUnreachable`) as a warning,
+ * since it passes, as a store reset by a deploy answers again within moments; anything else as an
+ * error.
+ */
+const leftOut = (cause: unknown, owner: string, reader: string) => {
+	const ids = { "loopback.owner.id": owner, "loopback.reader.id": reader };
+
+	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+	return cause instanceof SpaceUnreachable
+		? Effect.logWarning(
+				"A person's store didn't answer for a page, so it leaves their shared asks out",
+				cause,
+			).pipe(Effect.annotateLogs({ event: EVENTS.sharedAsksUnreachable, ...ids }))
+		: Effect.logError(
+				"A person's shared asks couldn't be read for a page, so it leaves them out",
+				cause,
+			).pipe(Effect.annotateLogs({ event: EVENTS.sharedAsksUnreadable, ...ids }));
+};
+
 /** One item of the workspace's page as it is merged: a pointer to a shared ask. */
 interface Listed {
 	readonly position: Position;
@@ -452,8 +473,8 @@ interface Listed {
  * all owners at once, as the reader: one a stale pointer names, which the owner no longer shows
  * them or which has moved on from this list, is left out, and the page keeps the merge's cursor, so
  * it may come back short (RV-14). An owner whose store fails as it is read has their asks left out
- * the same way, the failure logged, so one store never fails everyone's page, nor the inbox sockets
- * it opens. So does an owner the registry doesn't hold, or whose removal has begun
+ * the same way, the failure logged (`leftOut`), so one store never fails everyone's page, nor the
+ * inbox sockets it opens. So does an owner the registry doesn't hold, or whose removal has begun
  * (`PeopleStore.has`): their store is never called, as calling it would make it learn its name and
  * join the registry again. Each shared ask carries the reader's own marks, when the call names
  * them.
@@ -520,23 +541,7 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 			owners
 				.of(owner, me)
 				.findMany(ids)
-				.pipe(
-					Effect.catchDefect((defect) =>
-						Effect.as(
-							Effect.logError(
-								"A person's shared asks couldn't be read for a page, so it leaves them out",
-								defect,
-							).pipe(
-								Effect.annotateLogs({
-									event: EVENTS.sharedAsksUnreadable,
-									"loopback.owner.id": owner,
-									"loopback.reader.id": me.id,
-								}),
-							),
-							[],
-						),
-					),
-				),
+				.pipe(Effect.catchDefect((defect) => Effect.as(leftOut(defect, owner, me.id), []))),
 		{ concurrency: "unbounded" },
 	);
 

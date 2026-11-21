@@ -4,7 +4,7 @@ import type { Me } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { AskChange } from "@loopbacktools/contract/schema";
 import { exports } from "cloudflare:workers";
-import { Effect, Layer } from "effect";
+import { Cause, Effect, Layer } from "effect";
 import type { Clock } from "effect";
 import {
 	AskEvents,
@@ -14,6 +14,7 @@ import {
 	withAskEvents,
 } from "../../src/core/index.ts";
 import type { CallEnvelope, OperationName } from "../../src/core/space/rpc.ts";
+import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { createEdge } from "../../src/edge/index.ts";
 import { storeClock } from "../core/clock.ts";
@@ -23,20 +24,39 @@ export default createEdge(PORTS);
 
 export { Core } from "../../src/core/index.ts";
 
-/** The workspace's store, as the core exports it, reading the clock its workspace is held at. */
+/**
+ * What a store a test steers unreachable rejects a call with, as the platform rejects a call to an
+ * object it can't reach: an error quoting the test's words, which the platform marks as nothing it
+ * may try again.
+ */
+const unreached = (words: string) => new Error(`internal error; reference = ${words}`);
+
+/**
+ * The workspace's store, as the core exports it, reading the clock its workspace is held at. While
+ * `unreachable` holds words, this store rejects every call (`unreached`).
+ */
 export class Space extends CoreSpace {
+	unreachable: string | undefined = undefined;
+
+	override async call(method: OperationName, args: ReadonlyArray<unknown>, envelope: CallEnvelope) {
+		if (this.unreachable !== undefined) {
+			throw unreached(this.unreachable);
+		}
+
+		return super.call(method, args, envelope);
+	}
+
 	protected override clock(): Clock.Clock {
 		return storeClock(this.ctx);
 	}
 }
 
-/** What the test Worker records, and how a test steers it. */
+/** What the test Worker records, and how a test steers every person's store. */
 interface Recording {
 	readonly published: Array<Array<AskChange>>;
 	accepting: boolean;
 	unready: string | undefined;
 	unreadyMarks: Readonly<Record<string, boolean>> | undefined;
-	unreachable: string | undefined;
 }
 
 /**
@@ -44,15 +64,13 @@ interface Recording {
  * takes the next: read each time the port is called, so a test turns it off and on between calls.
  * While `unready` holds words, a person's store fails as it gets ready, with an error quoting them,
  * which carries the marks `unreadyMarks` holds, as the platform marks a reset it says may be tried
- * again. While `unreachable` holds words, a person's store rejects every call, as the platform
- * rejects a call to an object it can't reach, with an error quoting them.
+ * again.
  */
 const recording: Recording = {
 	published: [],
 	accepting: true,
 	unready: undefined,
 	unreadyMarks: undefined,
-	unreachable: undefined,
 };
 
 /** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
@@ -88,16 +106,21 @@ const garbledIn = (args: ReadonlyArray<unknown>): string | undefined => {
  * a port that records what it takes, for a test to read and steer through the store. A reply whose
  * words begin with `GARBLED` dies as the store reads it, with the `SyntaxError` that `JSON.parse` of
  * the words throws, which quotes them: a foreign error holding what someone wrote, deep in a store.
+ *
+ * Each store is steered on its own as well. While `unreachable` holds words, it rejects every call
+ * (`unreached`). While `dying` holds words, every call it runs dies twice at once, as an operation
+ * that reached a store that never answered might while another part of it died: of
+ * `SpaceUnreachable`, and beside it of an error quoting them.
  */
 export class Person extends withAskEvents(() => recorder) {
 	readonly recording = recording;
+	unreachable: string | undefined = undefined;
+	dying: string | undefined = undefined;
 	#garbled: string | undefined;
 
 	override async call(method: OperationName, args: ReadonlyArray<unknown>, envelope: CallEnvelope) {
-		const { unreachable } = recording;
-
-		if (unreachable !== undefined) {
-			throw new Error(`internal error; reference = ${unreachable}`);
+		if (this.unreachable !== undefined) {
+			throw unreached(this.unreachable);
 		}
 
 		this.#garbled = method === "reply" ? garbledIn(args) : undefined;
@@ -118,6 +141,16 @@ export class Person extends withAskEvents(() => recorder) {
 	protected override reading(reader: Me) {
 		const garbled = this.#garbled;
 		this.#garbled = undefined;
+		const { dying } = this;
+
+		if (dying !== undefined) {
+			return Effect.failCause(
+				Cause.fromReasons<never>([
+					Cause.makeDieReason(new SpaceUnreachable({ cause: unreached(dying) })),
+					Cause.makeDieReason(new Error(`The store died beside it: ${dying}`)),
+				]),
+			);
+		}
 
 		return garbled === undefined
 			? super.reading(reader)

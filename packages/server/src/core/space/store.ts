@@ -20,8 +20,7 @@ import {
 	ReviewPrompt as ReviewPromptSchema,
 	UpdatePrompt as UpdatePromptSchema,
 } from "@loopbacktools/contract/schema";
-import { Context, Data, Effect, Layer, Option, Result } from "effect";
-import type { Schema } from "effect";
+import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { SafeMessage } from "../../log/index.ts";
@@ -85,13 +84,16 @@ const parsedJson = (json: string): Result.Result<Schema.Json, string> => {
  * An ask whose thread this code can't read, as a deploy once left half-written, say: a defect for an
  * operation, which must see the whole thread, and for the relay an ask it can never send. Its message
  * is fixed text: why the thread can't be read could quote what's in it, and it crosses the store's
- * RPC as a defect.
+ * RPC as a defect, as itself (`rpc.ts`'s exit codec).
  */
-export class ThreadUnreadable extends Data.TaggedError("ThreadUnreadable")<{
-	readonly askId: string;
-	readonly message: string;
-}> {
+export class ThreadUnreadable extends Schema.TaggedError<ThreadUnreadable>()("ThreadUnreadable", {
+	askId: Schema.String,
+}) {
 	static readonly [SafeMessage] = "An ask's thread can't be read.";
+
+	override get message(): string {
+		return ThreadUnreadable[SafeMessage];
+	}
 }
 
 /** Which hook opened an ask, as stored, or why it can't be read. */
@@ -561,9 +563,7 @@ export class AskStore extends Context.Service<
 					return entries.success;
 				}
 
-				return yield* Effect.die(
-					new ThreadUnreadable({ askId: id, message: ThreadUnreadable[SafeMessage] }),
-				);
+				return yield* Effect.die(new ThreadUnreadable({ askId: id }));
 			});
 
 			const threads = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {

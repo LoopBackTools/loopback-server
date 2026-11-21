@@ -271,9 +271,11 @@ Code runs, or approves how it works next.
   (`findMany`), all owners at once: a stale pointer, which the owner no longer shows them, is left
   out, and the page keeps the merge's cursor, so it may come back short. An owner whose store fails
   as it is read has their asks left out the same way, logged, so one person's store never fails
-  everyone's page and workspace feed. So has an owner the registry doesn't hold, or whose removal
-  has begun: their store is never called, which would make it learn its name and join the registry
-  again. The core merges that page with the reader's own store's, by `askKey`.
+  everyone's page and workspace feed: as a warning when the store never answered,
+  `core.shared_asks_unreachable`, and as an error, `core.shared_asks_unreadable`, when it died of
+  anything else. So has an owner the registry doesn't hold, or whose removal has begun: their
+  store is never called, which would make it learn its name and join the registry again. The core
+  merges that page with the reader's own store's, by `askKey`.
 - **One shared ask.** A sharee reads, replies to and reads the files of another person's ask through
   the workspace's store (`readTheirs`, `replyTheirs`, `fileTheirs`), which calls the owner's store
   as them, holding the groups it found; the owner's store applies the audience. An owner the
@@ -659,10 +661,16 @@ the same call and space and nothing of the failure: the edge names each call to 
 over RPC as it makes it (`calling`), and the workspace only where a gate vouched for it, never one
 read from an address. A store that never answered the core (`SpaceUnreachable`), as a new core's
 stores don't for its first seconds, nor can while its Worker's class isn't bound yet, is a warning,
-`core.store_unreachable`: it passes, and isn't the operator's to fix. A core that can't run any
-call, as with a `LOOPBACK_STORE_LOCATION` that is no location, logs each as an error a person must
-fix, `core.not_configured`, and fails it with `CallDied`. The edge logs a request that died once,
-where it answers it (`logUnhandled`):
+`core.store_unreachable`: it passes, and isn't the operator's to fix. So is a store that never
+answered another store the core called: the workspace's store reaching an owner's for a sharee's
+read, reply, file or mark, or a person's store registering with the workspace's on their first
+call. The store that called dies of it, and `SpaceUnreachable` crosses that store's RPC back to the
+core as itself, so the core tells it as it tells its own call's. A call that died of
+`SpaceUnreachable` with another defect beside it, as an operation that reached two stores at once
+might, is a defect of the call's, `core.call_died`. A core that can't run any call, as with a
+`LOOPBACK_STORE_LOCATION` that is no location, logs each as an error a person must fix,
+`core.not_configured`, and fails it with `CallDied`. The edge logs a request that died once, where
+it answers it (`logUnhandled`):
 
 - a workspace's core being made or updated (`RetryLater`), answered 503, as a warning,
   `edge.retry_later`;
@@ -688,7 +696,8 @@ as written. So:
   exception; only one that can't be set again throws `AlarmFailed`, fixed text, for the runtime to try
   again;
 - the errors of ours that cross a store's RPC, `SpaceUnreachable` and `ThreadUnreadable`, declare
-  their text;
+  their text, and cross it as themselves, decoded back into their classes by the exit codec
+  (`space/rpc.ts`), where any other defect crosses as an `Error` of its name;
 - a line never holds a foreign error's message, nor a line of its stack that isn't a frame.
 
 An error class declares its text as `static readonly [SafeMessage] = "…"`, a string literal, and the

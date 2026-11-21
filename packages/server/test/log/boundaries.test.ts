@@ -14,6 +14,7 @@ import { RetryLater, rpcOf } from "../../src/edge/index.ts";
 import { servingSessions } from "../../src/edge/mcp/cancel.ts";
 import { StoreUnreachable } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
+import { drain, personStub, workspaceStub } from "../core/stores.ts";
 import {
 	api,
 	BASE,
@@ -27,7 +28,7 @@ import {
 	reply,
 } from "../edge/helpers.ts";
 import { GARBLED, MISPLACED } from "../edge/worker.ts";
-import type { Person } from "../edge/worker.ts";
+import type { Person, Space } from "../edge/worker.ts";
 import type { JsonObject } from "../json.ts";
 import { rejected } from "../settled.ts";
 
@@ -221,6 +222,66 @@ const failingAlarm = async (
 	return { thrown, at, from, to };
 };
 
+/** Someone in the workspace `space`, as a gate lets them in. */
+const member = (space: string, person: string): Caller => ({
+	space,
+	actor: { id: person, name: person },
+	role: "member",
+});
+
+/**
+ * Steers a store to reject every call while `during` runs, with an error quoting `words`, as the
+ * platform rejects a call to an object it can't reach, and then to answer again.
+ */
+const unreachableWhile = async <A>(
+	stub: DurableObjectStub<Person> | DurableObjectStub<Space>,
+	words: string,
+	during: () => Promise<A>,
+): Promise<A> => {
+	const steer = (unreachable: string | undefined) =>
+		runInDurableObject(stub, (instance: Person | Space) => {
+			instance.unreachable = unreachable;
+		});
+
+	await steer(words);
+
+	try {
+		return await during();
+	} finally {
+		await steer(undefined);
+	}
+};
+
+/**
+ * An ask `owner`'s agent raises in `space`, which they share with the whole workspace, its relay
+ * sent, so the workspace's store points everyone in it to the ask.
+ */
+const sharedBy = async (space: string, owner: string) => {
+	const caller = member(space, owner);
+
+	const asked = await core().askQuestion(caller, {
+		questions: [{ question: "Shared?", options: [{ label: "Yes" }, { label: "No" }] }],
+		project: "log-test",
+	});
+
+	if (asked.outcome !== "started") {
+		throw new Error(`The question was ${asked.outcome}.`);
+	}
+
+	const set = await core().Asks_setAudience(caller, {
+		id: asked.askId,
+		owner,
+		workspace: true,
+		groups: [],
+		canDecide: false,
+	});
+
+	expect(set.status).toBe(200);
+	await drain(personStub(space, owner), "relay");
+
+	return asked.askId;
+};
+
 describe("a failure at a boundary", () => {
 	it("logs a core defect once, as the core's error, and the edge's warning puts the incident beside it", async () => {
 		const askId = await question(`Garbled once? ${crypto.randomUUID()}`);
@@ -394,7 +455,7 @@ describe("a failure at a boundary", () => {
 
 		const steer = (unreachable: string | undefined) =>
 			runInDurableObject(store, (instance: Person) => {
-				instance.recording.unreachable = unreachable;
+				instance.unreachable = unreachable;
 			});
 
 		let thrown: unknown;
@@ -509,6 +570,167 @@ describe("a failure at a boundary", () => {
 		]);
 		expect(written().filter(({ method }) => method === "error")).toEqual([]);
 		expect(allText()).not.toContain("exception.stacktrace");
+	});
+
+	it("fails a sharee's read as StoreUnreachable, logged once as a warning, when the owner's store never answers the workspace's", async () => {
+		const words = secret();
+		const space = crypto.randomUUID();
+		const askId = await sharedBy(space, "bo");
+		const ada = member(space, "ada");
+
+		// Ada reads Bo's ask through the workspace's store, which reaches Bo's store for it, and Bo's
+		// never answers: the workspace's store dies of it, and the core is a store away.
+		const thrown = await unreachableWhile(personStub(space, "bo"), words, () =>
+			rejected(core().Asks_read(ada, { id: askId, owner: "bo" })),
+		);
+
+		assert.instanceOf(thrown, Error);
+		expect(thrown).toMatchObject({
+			name: new StoreUnreachable().name,
+			message: "A store didn't answer. The core logged why.",
+			remote: true,
+		});
+		const { name, message, stack } = thrown;
+		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
+		expect(named("core.store_unreachable").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"warn",
+				{
+					message: "A store didn't answer a call to the core",
+					event: "core.store_unreachable",
+					"exception.type": "SpaceUnreachable",
+					"service.name": "loopback-core",
+					"service.version": expect.any(String),
+					"loopback.call": "Asks_read",
+					"loopback.space.id": space,
+				},
+			],
+		]);
+		expect(named("core.call_died")).toEqual([]);
+		expect(written().filter(({ method }) => method === "error")).toEqual([]);
+		expect(allText()).not.toContain(words);
+		// It passes: once Bo's store answers, so does the read.
+		expect((await core().Asks_read(ada, { id: askId, owner: "bo" })).status).toBe(200);
+	});
+
+	it("fails a person's first call as StoreUnreachable when their workspace's store never answers their registration", async () => {
+		const words = secret();
+		const space = crypto.randomUUID();
+		const cy = member(space, "cy");
+
+		// Cy's store learns whose it is from Cy's first call, registering with the workspace's store
+		// first, which never answers: Cy's store dies of it, and the core is a store away.
+		const thrown = await unreachableWhile(workspaceStub(space), words, () =>
+			rejected(core().Asks_read(cy, { id: "ask", owner: "cy" })),
+		);
+
+		assert.instanceOf(thrown, Error);
+		expect(thrown).toMatchObject({
+			name: new StoreUnreachable().name,
+			message: "A store didn't answer. The core logged why.",
+			remote: true,
+		});
+		expect(named("core.store_unreachable").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"warn",
+				{
+					message: "A store didn't answer a call to the core",
+					event: "core.store_unreachable",
+					"exception.type": "SpaceUnreachable",
+					"service.name": "loopback-core",
+					"service.version": expect.any(String),
+					"loopback.call": "Asks_read",
+					"loopback.space.id": space,
+				},
+			],
+		]);
+		expect(named("core.call_died")).toEqual([]);
+		expect(written().filter(({ method }) => method === "error")).toEqual([]);
+		expect(allText()).not.toContain(words);
+		// Cy's store learned nothing, so their next call registers it, and runs.
+		expect((await core().Asks_read(cy, { id: "ask", owner: "cy" })).status).toBe(404);
+	});
+
+	it("still pages a defect that died beside a store that never answered", async () => {
+		const words = secret();
+		const space = crypto.randomUUID();
+		const dee = member(space, "dee");
+
+		const steer = (dying: string | undefined) =>
+			runInDurableObject(personStub(space, "dee"), (instance: Person) => {
+				instance.dying = dying;
+			});
+
+		let thrown: unknown;
+		await steer(words);
+
+		try {
+			// Dee's store dies twice at once: of a store that never answered, and of a defect beside it.
+			thrown = await rejected(core().Asks_read(dee, { id: "ask", owner: "dee" }));
+		} finally {
+			await steer(undefined);
+		}
+
+		assert.instanceOf(thrown, Error);
+		expect(thrown).toMatchObject({
+			name: "CallDied",
+			message: "A call to the core died. The core logged why.",
+			remote: true,
+		});
+		expect(named("core.call_died").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"error",
+				expect.objectContaining({
+					message: "A call to the core died",
+					"exception.type": "SpaceUnreachable",
+					"loopback.failures": 2,
+					"loopback.call": "Asks_read",
+					"loopback.space.id": space,
+				}),
+			],
+		]);
+		expect(named("core.store_unreachable")).toEqual([]);
+		expect(allText()).not.toContain(words);
+	});
+
+	it("leaves an unreachable owner's asks out of a shared page with a warning, not an error", async () => {
+		const words = secret();
+		const space = crypto.randomUUID();
+		const askId = await sharedBy(space, "bo");
+		const ada = member(space, "ada");
+
+		// Ada's page reads Bo's shared ask from Bo's store, through the workspace's, and Bo's never
+		// answers.
+		const listed = await unreachableWhile(
+			personStub(space, "bo"),
+			words,
+			async () => await core().Asks_list(ada, { open: true }),
+		);
+
+		expect(listed).toEqual({ status: 200, body: { items: [] } });
+		expect(named("core.shared_asks_unreachable").map(({ method, line }) => [method, line])).toEqual(
+			[
+				[
+					"warn",
+					{
+						message:
+							"A person's store didn't answer for a page, so it leaves their shared asks out",
+						event: "core.shared_asks_unreachable",
+						"exception.type": "SpaceUnreachable",
+						"service.name": "loopback-core",
+						"service.version": expect.any(String),
+						"loopback.owner.id": "bo",
+						"loopback.reader.id": "ada",
+					},
+				],
+			],
+		);
+		expect(named("core.shared_asks_unreadable")).toEqual([]);
+		expect(written().filter(({ method }) => method === "error")).toEqual([]);
+		expect(allText()).not.toContain(words);
+		// It passes: once Bo's store answers, the page lists Bo's ask again.
+		const again = await core().Asks_list(ada, { open: true });
+		expect(again.status === 200 && again.body.items.map((ask) => ask.id)).toEqual([askId]);
 	});
 
 	it("logs a cancel the core couldn't be told of as a warning, with what failed only when the edge was first to see it", async () => {

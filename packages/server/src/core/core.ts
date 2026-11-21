@@ -135,10 +135,25 @@ export class CallDied extends Error {
 	}
 }
 
-/** Whether a call died of a store that never answered it (`SpaceUnreachable`), rather than a defect. */
-const unreachable = (cause: Cause.Cause<unknown>) =>
-	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-	Cause.squash(cause) instanceof SpaceUnreachable;
+/**
+ * Whether a call died only of stores that never answered (`SpaceUnreachable`), the core's call to
+ * one or one store's call to another, rather than of a defect: every failure its Cause holds,
+ * beside the interrupts of what it ran alongside, is such a death, and there is one. A defect of
+ * any other kind beside one is a defect of the call's, and pages.
+ */
+const unreachable = (cause: Cause.Cause<unknown>) => {
+	const failures = cause.reasons.filter((reason) => !Cause.isInterruptReason(reason));
+
+	return (
+		failures.length > 0 &&
+		failures.every(
+			(reason) =>
+				Cause.isDieReason(reason) &&
+				// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+				reason.defect instanceof SpaceUnreachable,
+		)
+	);
+};
 
 /**
  * The core: every workspace's stores, their asks and their files, served to edges over RPC and to
@@ -156,9 +171,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	/**
 	 * Runs a call. Its error channel is `never`: every declared error is already an answer. What remains
 	 * died, and is logged here, where it happened, with its type and frames and never its message:
-	 * - a store that never answered (`SpaceUnreachable`) as a warning, since it passes, as a new core's
-	 *   stores answer after its first seconds, and isn't the operator's to fix; the call fails with
-	 *   `StoreUnreachable`, which a caller that waits for a new core tells by name;
+	 * - a store that never answered (`SpaceUnreachable`), the core's call to it or another store's,
+	 *   as a warning, when nothing else died beside it (`unreachable`), since it passes, as a new
+	 *   core's stores answer after its first seconds, and isn't the operator's to fix; the call fails
+	 *   with `StoreUnreachable`, which a caller that waits for a new core tells by name;
 	 * - anything else as an error, and the call fails with `CallDied`.
 	 *
 	 * A runtime it can't build, as with a setting it can't use, is logged here too, as an error a person

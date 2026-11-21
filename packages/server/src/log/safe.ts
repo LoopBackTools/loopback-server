@@ -13,6 +13,8 @@
  * a subclass is foreign until it declares its own. A base class whose subclasses declare their own
  * types its text as `string`. A class that needs its instances' `message` to say the same, as the
  * runtime records an uncaught error's, passes its text to `super`: `super(StoreGone[SafeMessage])`.
+ * A schema's error class, whose instances its schema makes too, as it decodes them, returns it from
+ * a `message` getter instead.
  *
  * It's a registered symbol, so two copies of this module declare and read the same text.
  */

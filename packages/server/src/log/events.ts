@@ -57,6 +57,11 @@ export const EVENTS = {
 	threadUnreadable: "core.thread_unreadable",
 	/** The asks a person shares couldn't be read for someone's page, so the page leaves them out. */
 	sharedAsksUnreadable: "core.shared_asks_unreadable",
+	/**
+	 * A person's store didn't answer the workspace's for someone's page, so the page leaves out the
+	 * asks they share: a warning, as it passes.
+	 */
+	sharedAsksUnreachable: "core.shared_asks_unreachable",
 	/** That an agent started or stopped following an ask couldn't be told to its inboxes. */
 	followingUnannounced: "core.following_unannounced",
 

@@ -24,7 +24,14 @@ The three packages share one version.
 - A call to the core whose store never answered, as a new core's don't for its first seconds, fails
   with `StoreUnreachable`, fixed text that `@loopbacktools/server/rpc` exports, so a caller across
   RPC tells it by name from a call that died, and the core logs it as a warning,
-  `core.store_unreachable`, not an error.
+  `core.store_unreachable`, not an error. So does a call whose store never answered another store:
+  a sharee's read, reply, file read or mark of another person's ask while the owner's store doesn't
+  answer the workspace's, and a person's first call while the workspace's store doesn't answer
+  their registration. These used to fail as `CallDied`, logged as an error, since `SpaceUnreachable`
+  crossed the store's RPC as a plain `Error`; it and `ThreadUnreadable` now cross as themselves. A
+  call that died of a store that never answered with another defect beside it is still `CallDied`.
+  A shared page leaves out the asks of an owner whose store never answered with a warning,
+  `core.shared_asks_unreachable`, where it logged an error.
 - An incident is on a line: the edge writes a warning, `edge.core_failed`, for a call to the core that
   failed over RPC, naming the request, the call and its workspace and nothing of the failure, and the
   core's own line names the same call and space (`loopback.call`, `loopback.space.id`).

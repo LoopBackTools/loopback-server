@@ -1,7 +1,6 @@
 import type { Me } from "@loopbacktools/contract";
 import { Data, Effect, Predicate, Schedule, Schema } from "effect";
 import type { Exit } from "effect";
-import { SafeMessage } from "../../log/index.ts";
 import {
 	AskChanged,
 	AskClosed,
@@ -24,6 +23,7 @@ import {
 } from "../domain/errors.ts";
 import type { StoreName } from "./names.ts";
 import { SpaceUnreachable } from "./services.ts";
+import { ThreadUnreadable } from "./store.ts";
 import { personOperations, spaceOperations } from "./tables.ts";
 import type { askOperations, OperationName } from "./tables.ts";
 
@@ -211,8 +211,9 @@ export type SpaceFailure = typeof SpaceFailure.Type;
 
 /**
  * An operation's outcome as it crosses the RPC boundary. Errors do not survive structured clone
- * with their tags, so every answer is its Exit encoded as JSON; a defect crosses as its name and
- * message. Success values are the contract's own JSON shapes and pass through unchanged.
+ * with their tags, so every answer is its Exit encoded as JSON: a failure as itself, and a defect
+ * as itself when it is one of ours that dies in a store and crosses it, and otherwise as its name,
+ * message and stack. Success values are the contract's own JSON shapes and pass through unchanged.
  */
 export type ExitJson = Schema.Json;
 
@@ -221,13 +222,21 @@ const CallFailure = Schema.Union([...SpaceFailure.members, Outdated]);
 
 type CallFailure = typeof CallFailure.Type;
 
-// A defect keeps its stack across the hop, so it is logged where it happened: this codec only ever
-// runs between the Worker and its own Durable Object, never towards a client.
+// This codec only ever runs between the Worker and its own Durable Objects, or between two of them,
+// never towards a client. Our errors that die inside one store and cross it cross as themselves, so
+// a caller a store away tells them by their class, as the core's `unreachable` does: a store that
+// never answered the one calling it (`SpaceUnreachable`), and a thread it can't read
+// (`ThreadUnreadable`). Any other defect keeps its stack across the hop, so it is logged where it
+// happened.
 let codec: Schema.Codec<Exit.Exit<Schema.Json, CallFailure>, Schema.Json> | undefined;
 
 const exitCodec = () =>
 	(codec ??= Schema.toCodecJson(
-		Schema.Exit(Schema.Json, CallFailure, Schema.Defect({ includeStack: true })),
+		Schema.Exit(
+			Schema.Json,
+			CallFailure,
+			Schema.Union([SpaceUnreachable, ThreadUnreadable, Schema.Defect({ includeStack: true })]),
+		),
 	));
 
 export const encodeExit = (exit: Exit.Exit<unknown, CallFailure>): ExitJson =>
@@ -350,9 +359,7 @@ export const callSpace = <A>(send: () => Promise<A>, safeTwice: boolean): Effect
 	const once = Effect.tryPromise({ try: send, catch: (cause) => new Refused({ cause }) });
 
 	return (safeTwice ? Effect.retry(once, RETRY) : once).pipe(
-		Effect.catchTag("Refused", ({ cause }) =>
-			Effect.die(new SpaceUnreachable({ cause, message: SpaceUnreachable[SafeMessage] })),
-		),
+		Effect.catchTag("Refused", ({ cause }) => Effect.die(new SpaceUnreachable({ cause }))),
 	);
 };
 
@@ -407,13 +414,7 @@ export const storeClient =
 							Effect.catchIf(
 								// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 								(failure) => failure instanceof Outdated,
-								(outdated) =>
-									Effect.die(
-										new SpaceUnreachable({
-											cause: outdated,
-											message: SpaceUnreachable[SafeMessage],
-										}),
-									),
+								(outdated) => Effect.die(new SpaceUnreachable({ cause: outdated })),
 							),
 						),
 				];
