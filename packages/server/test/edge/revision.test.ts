@@ -4,6 +4,7 @@ import type { Access } from "../../src/edge/ports.ts";
 import type { CoreRpc } from "../../src/rpc.ts";
 import { RetryLater } from "../../src/edge/problems.ts";
 import { CORE_BEHIND, revisionCheck } from "../../src/edge/revision.ts";
+import { settled } from "../settled.ts";
 
 /** A core that answers each `revision()` call with the next of `answers`, the last one for ever. */
 const coreAnswering = (...answers: Array<number>) => {
@@ -57,7 +58,7 @@ describe("the edge's check of its core's revision", () => {
 	it("tells the caller to retry when the core stays behind, and asks again on the next call", async () => {
 		const { core, calls } = coreAnswering(REVISION - 1);
 		const ready = revisionCheck({ retries: 3, delayMs: 0 });
-		const refused = await ready("w", core, VOUCHED).catch((error: unknown) => error);
+		const refused = await settled(ready("w", core, VOUCHED));
 		expect(refused).toBeInstanceOf(RetryLater);
 		expect((refused as RetryLater).message).toBe(CORE_BEHIND);
 		expect(calls.revision).toBe(4);

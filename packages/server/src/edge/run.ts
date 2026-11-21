@@ -62,27 +62,27 @@ export const run = async <A>(
 };
 
 /** The defect behind a failure, when `run` wrapped it, or else the failure, if it is a `kind`. */
-const defectOf = <E>(error: unknown, kind: abstract new (...args: never) => E): E | undefined => {
+const defectOf = <E>(cause: unknown, kind: abstract new (...args: never) => E): E | undefined => {
 	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-	const defect = error instanceof Unhandled ? error.defect : error;
+	const defect = cause instanceof Unhandled ? cause.defect : cause;
 
 	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for the named class's own instances; a tag or name test would also take another class's error, or a copy
 	return defect instanceof kind ? defect : undefined;
 };
 
 /** The setting that is missing or wrong, when a failure is one. */
-export const notConfigured = (error: unknown): NotConfigured | undefined =>
-	defectOf(error, NotConfigured);
+export const notConfigured = (cause: unknown): NotConfigured | undefined =>
+	defectOf(cause, NotConfigured);
 
 /** The failure that says a workspace's core is being made or updated, when a failure is one. */
-export const retryLater = (error: unknown): RetryLater | undefined => defectOf(error, RetryLater);
+export const retryLater = (cause: unknown): RetryLater | undefined => defectOf(cause, RetryLater);
 
 /**
  * The failure that says an address names a workspace with no core, when a failure is one. A route
  * that is reached by an address chooses its own answer; anywhere else it is a defect, answered by
  * `answerUnhandled` as a 500 with an incident id.
  */
-export const noCore = (error: unknown): NoCore | undefined => defectOf(error, NoCore);
+export const noCore = (cause: unknown): NoCore | undefined => defectOf(cause, NoCore);
 
 /**
  * Whether a failure came back over RPC, from the core: the Workers runtime marks every error that
@@ -149,27 +149,27 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
  *   this puts the incident on a line beside it;
  * - anything else as an error, with what failed: its type and frames, never its message.
  */
-export const logUnhandled = (error: unknown, requestId: string): void => {
+export const logUnhandled = (cause: unknown, requestId: string): void => {
 	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-	const failure = error instanceof Unhandled ? error.died : error;
+	const failure = cause instanceof Unhandled ? cause.died : cause;
 
 	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-	if (error instanceof Unhandled && Cause.hasInterruptsOnly(error.died)) {
+	if (cause instanceof Unhandled && Cause.hasInterruptsOnly(cause.died)) {
 		return;
 	}
 
 	const ids = { "loopback.request.id": requestId };
 	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-	const defect = error instanceof Unhandled ? error.defect : error;
+	const defect = cause instanceof Unhandled ? cause.defect : cause;
 
-	if (retryLater(error) !== undefined) {
+	if (retryLater(cause) !== undefined) {
 		write.warn(
 			EVENTS.retryLater,
 			"A request was asked to retry while its workspace's core is made or updated",
 			ids,
 			failure,
 		);
-	} else if (notConfigured(error) !== undefined) {
+	} else if (notConfigured(cause) !== undefined) {
 		write.error(EVENTS.notConfigured, "The deployment isn't configured", ids, failure);
 	} else if (isRemote(defect)) {
 		write.warn(EVENTS.coreFailed, "A call to the core failed, which the core logged", {
@@ -190,9 +190,9 @@ export const incident = (requestId: string): string =>
  * while a core is being made or updated, a 500 naming a missing setting, or a 500 with an incident
  * id.
  */
-export const answerUnhandled = (error: unknown, requestId: string): Response => {
-	logUnhandled(error, requestId);
-	const later = retryLater(error);
+export const answerUnhandled = (cause: unknown, requestId: string): Response => {
+	logUnhandled(cause, requestId);
+	const later = retryLater(cause);
 
 	if (later !== undefined) {
 		return Response.json(problem("core.retry_later", later.message), {
@@ -201,7 +201,7 @@ export const answerUnhandled = (error: unknown, requestId: string): Response => 
 		});
 	}
 
-	const missing = notConfigured(error);
+	const missing = notConfigured(cause);
 
 	if (missing !== undefined) {
 		return Response.json(problem("server.not_configured", missing.message), { status: 500 });

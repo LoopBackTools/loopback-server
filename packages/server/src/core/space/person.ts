@@ -26,6 +26,7 @@ interface Known {
  * deployment's location, called as this code, reading as the store's person. It registers the
  * person, and relays the asks they share.
  */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the env the published stores take as unknown, handed on as it came: a narrower type here takes an assertion, or a check that would refuse an env the stores read today
 const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 	/** The workspace's store, as this store reaches it once it knows its name. */
 	const workspace = Effect.suspend(() => {
@@ -78,6 +79,7 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 export class Person extends Store<Workspace> {
 	readonly #known: Known;
 
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 	constructor(ctx: DurableObjectState, env: unknown, events?: Layer.Layer<AskEvents>) {
 		const known: Known = { name: undefined };
 		const workspace = workspaceOf(ctx, env, known);
@@ -201,6 +203,7 @@ export class Person extends Store<Workspace> {
  */
 export const withAskEvents = (provide: (env: never) => Layer.Layer<AskEvents>): typeof Person =>
 	class extends Person {
+		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 		constructor(ctx: DurableObjectState, env: unknown) {
 			super(ctx, env, provide(env as never));
 		}

@@ -13,6 +13,7 @@ import type { Caller } from "../../src/rpc.ts";
 import { api, callTool, core, TOKENS } from "./helpers.ts";
 import { issuedUpload, ok } from "../core/answered.ts";
 import { heldAt, holdWorkspace } from "../core/clock.ts";
+import { settled } from "../settled.ts";
 
 /**
  * Removing someone from a workspace erases them: everything their agents raised, shared asks among
@@ -420,15 +421,13 @@ describe("removing a person from a workspace", () => {
 		// would make her store anew, are refused 401 before it keeps anything.
 		expect((await core().Asks_read(cy, { id: sharedAsk, owner: "ada" })).status).toBe(404);
 
-		const refused = await core()
-			.askQuestion(ada, { questions: [{ question: "Mid-removal?" }], project: "removal" })
-			.catch((error: unknown) => error);
+		const refused = await settled(
+			core().askQuestion(ada, { questions: [{ question: "Mid-removal?" }], project: "removal" }),
+		);
 
 		expect(refused).toMatchObject({ outcome: "refused", status: 401, code: "auth.unauthorized" });
 
-		const ownInbox = await core()
-			.Snapshots_read(ada, {})
-			.catch((error: unknown) => error);
+		const ownInbox = await settled(core().Snapshots_read(ada, {}));
 
 		expect(ownInbox).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
 		expect(await rowsOf(personStub(space, "ada"), "identity")).toEqual([]);
@@ -639,9 +638,7 @@ describe("removing a person from a workspace", () => {
 			// own feed would need the store to join the registry again, which refuses her.
 			await (personStub("default", "ada") as unknown as { erase(): Promise<void> }).erase();
 
-			const ownFromCore = await core()
-				.EventTickets_issue(ada, { feed: "own" })
-				.catch((error: unknown) => error);
+			const ownFromCore = await settled(core().EventTickets_issue(ada, { feed: "own" }));
 
 			expect(ownFromCore).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
 

@@ -23,6 +23,7 @@ import {
 import type { Edge } from "./helpers.ts";
 import { ok } from "../core/answered.ts";
 import type { Json, JsonObject } from "../json.ts";
+import { settled } from "../settled.ts";
 
 /**
  * An edge learns that its client has left from its request's `signal`, and on MCP also from the
@@ -616,7 +617,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const { agent, cancels } = await agentOn(deploy({ budgets: () => LONG_LAPS }));
 		const leaving = new AbortController();
 		const logged = vi.spyOn(console, "info");
-		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+		const first = settled(askFrom(agent, question, leaving.signal));
 
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
@@ -650,7 +651,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 			const { agent, cancels } = await agentOn(shortLaps());
 			const leaving = new AbortController();
 			const logged = vi.spyOn(console, "info");
-			const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+			const first = settled(askFrom(agent, question, leaving.signal));
 
 			const open = await opened(
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
@@ -680,7 +681,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const { agent, cancels, heard } = await agentOn(shortLaps(5000));
 		const leaving = new AbortController();
 		const logged = vi.spyOn(console, "info");
-		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+		const first = settled(askFrom(agent, question, leaving.signal));
 
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
@@ -724,7 +725,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const question = `Turned away mid-call? ${crypto.randomUUID()}`;
 		const leaving = new AbortController();
 		const logged = vi.spyOn(console, "info");
-		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+		const first = settled(askFrom(agent, question, leaving.signal));
 
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
@@ -800,7 +801,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const { agent, cancels } = await agentOn(deploy({}));
 		const leaving = new AbortController();
 		const logged = vi.spyOn(console, "info");
-		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+		const first = settled(askFrom(agent, question, leaving.signal));
 
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,

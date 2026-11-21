@@ -4,7 +4,7 @@ import { exceptionOf, lineOf } from "./line.ts";
 import type { Fields, Line, Service, Severity } from "./line.ts";
 
 /** Writes one line: its event's name and fixed message, its ids, and what failed, if anything did. */
-export type Write = (event: string, message: string, fields?: Fields, failure?: unknown) => void;
+export type Write = (event: string, message: string, fields?: Fields, cause?: unknown) => void;
 
 /**
  * The line's writer for code that isn't Effect, for one service: a function for each severity.

@@ -8,7 +8,7 @@ import { Result, Schema } from "effect";
  */
 export const read = <A>(
 	schema: Schema.Codec<A, unknown>,
-	value: unknown,
+	value: Schema.Json | ReadonlyArray<unknown>,
 ): Result.Result<A, string> => {
 	const decoded = Schema.decodeUnknownResult(schema)(value);
 
@@ -24,7 +24,7 @@ export const read = <A>(
 };
 
 /** What a decoded message holds that this code can't read, if anything. */
-const unreadable = (value: unknown): string | undefined => {
+const unreadable = <A>(value: A): string | undefined => {
 	if (typeof value !== "object" || value === null) {
 		return undefined;
 	}

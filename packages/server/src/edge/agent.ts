@@ -34,7 +34,7 @@ export interface AgentCaller {
 	/** How long the call may wait for the person, and how it tells its client it is alive. */
 	readonly wait: Wait;
 	/** What the surface makes of a call that failed: thrown on, or turned into what the agent is told. */
-	readonly failed: (error: unknown) => never;
+	readonly failed: (cause: unknown) => never;
 	/**
 	 * Present when the deployment refused the caller new asks. An operation that opens an ask then
 	 * asks the core only to continue what is started, and answers a call that would have opened a

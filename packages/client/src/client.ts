@@ -626,7 +626,7 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 };
 
 /** A request carrying `body` as JSON. */
-const sending = (method: string, body: unknown): RequestInit => ({
+const sending = <A>(method: string, body: A): RequestInit => ({
 	method,
 	body: JSON.stringify(body),
 	headers: { "Content-Type": "application/json" },

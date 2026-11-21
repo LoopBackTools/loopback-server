@@ -71,7 +71,7 @@ const recording = async () => {
 type Recorded = Awaited<ReturnType<typeof recording>>;
 
 /** Every place a decoded change says it was read as `unknown`, by path. */
-const unknownsIn = (value: unknown, path = "$"): Array<string> => {
+const unknownsIn = <A>(value: A, path = "$"): Array<string> => {
 	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}

@@ -72,9 +72,12 @@ interface EntryRow {
 }
 
 /** A column holding JSON, parsed. */
-const parsedJson = (json: string): Result.Result<unknown, string> => {
+const parsedJson = (json: string): Result.Result<Schema.Json, string> => {
 	try {
-		return Result.succeed(JSON.parse(json));
+		// oxlint-disable-next-line typescript/no-unsafe-assignment -- conflict: JSON.parse returns any, and what it parses is JSON
+		const value: Schema.Json = JSON.parse(json);
+
+		return Result.succeed(value);
 	} catch {
 		return Result.fail("it is not JSON");
 	}
@@ -104,7 +107,7 @@ const parsed = <A>(schema: Schema.Codec<A, unknown>, json: string): Result.Resul
 	Result.flatMap(parsedJson(json), (value) => read(schema, value));
 
 /** A stored ask, its prompt parsed. */
-type Parsed = Omit<AskRow, "prompt"> & { readonly prompt: unknown };
+type Parsed = Omit<AskRow, "prompt"> & { readonly prompt: Schema.Json };
 
 /**
  * A stored ask as this code reads it, or why it can't: what a deploy once left half-written, say.

@@ -146,7 +146,7 @@ export const api = (
 	return fetchEdge(`${BASE}${path}`, { ...rest, headers }, edge);
 };
 
-export const json = (body: unknown, method = "POST") => ({
+export const json = <A>(body: A, method = "POST") => ({
 	method,
 	body: JSON.stringify(body),
 	headers: { "Content-Type": "application/json" },

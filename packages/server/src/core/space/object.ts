@@ -89,18 +89,13 @@ type Accepted =
 type Inbox = Extract<Accepted, { readonly kind: "inbox" }>;
 
 /** What a socket keeps through hibernation, whatever code wrote it; null for none. */
-const attachmentOf = (socket: WebSocket) => socket.deserializeAttachment() as unknown;
+const attachmentOf = (socket: WebSocket) => socket.deserializeAttachment() as Accepted | null;
 
-/** An inbox socket's attachment, if this code wrote it. */
-const inboxOf = (attached: unknown): Inbox | undefined => {
-	const inbox = attached as Partial<Inbox> | null;
-
-	return inbox?.kind === "inbox" &&
-		typeof inbox.actor === "string" &&
-		Array.isArray(inbox.principals)
-		? (inbox as Inbox)
-		: undefined;
-};
+/** Whether a socket's attachment is an inbox socket's, as this code writes one. */
+const isInbox = (attached: Accepted | null): attached is Inbox =>
+	attached?.kind === "inbox" &&
+	typeof attached.actor === "string" &&
+	Array.isArray(attached.principals);
 
 /** Who an inbox socket reads as: its actor, in the groups its principals name. */
 const readerOf = (inbox: Inbox): Me => {
@@ -348,6 +343,7 @@ export abstract class Store<R = never> extends DurableObject {
 	 */
 	readonly #accepting = new Set<Accepting>();
 
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 	constructor(ctx: DurableObjectState, env: unknown, kind: StoreKind<R>) {
 		super(ctx, env as never);
 		this.#kind = kind;
@@ -891,11 +887,11 @@ export abstract class Store<R = never> extends DurableObject {
 			// Already closed.
 		}
 
-		const accepted = attachmentOf(socket) as Accepted | null;
+		const accepted = attachmentOf(socket);
 
 		if (accepted?.kind !== "wait") {
 			if (this.#inboxes !== undefined) {
-				this.#release(this.#inboxes, socket, inboxOf(accepted)?.principals);
+				this.#release(this.#inboxes, socket, isInbox(accepted) ? accepted.principals : undefined);
 			}
 
 			return;
@@ -920,13 +916,13 @@ export abstract class Store<R = never> extends DurableObject {
 		this.#inboxes = inboxes;
 
 		for (const socket of this.ctx.getWebSockets()) {
-			const attached = attachmentOf(socket) as Accepted | null;
+			const attached = attachmentOf(socket);
 
 			if (attached?.kind === "wait" || socket.readyState !== WebSocket.READY_STATE_OPEN) {
 				continue;
 			}
 
-			const inbox = inboxOf(attached);
+			const inbox = isInbox(attached) ? attached : undefined;
 
 			if (inbox === undefined || this.#acceptedByOther(attached)) {
 				this.#reconnect(socket);
@@ -1088,8 +1084,8 @@ export abstract class Store<R = never> extends DurableObject {
 					}
 
 					reached.add(socket);
-					const attached = attachmentOf(socket) as Accepted | null;
-					const inbox = inboxOf(attached);
+					const attached = attachmentOf(socket);
+					const inbox = isInbox(attached) ? attached : undefined;
 
 					if (inbox === undefined || this.#acceptedByOther(attached)) {
 						this.#release(inboxes, socket, inbox?.principals);
@@ -1154,10 +1150,12 @@ export abstract class Store<R = never> extends DurableObject {
 
 				// A set lets go of what it has passed as it is iterated.
 				for (const socket of inboxes.get(personPrincipal(person)) ?? []) {
+					const attached = attachmentOf(socket);
+
 					this.#closeAfresh(
 						inboxes,
 						socket,
-						inboxOf(attachmentOf(socket))?.principals,
+						isInbox(attached) ? attached.principals : undefined,
 						"Your groups changed.",
 					);
 				}
@@ -1195,8 +1193,8 @@ export abstract class Store<R = never> extends DurableObject {
 			const inboxes = this.#byPrincipal();
 
 			for (const socket of inboxes.get(personPrincipal(reader)) ?? []) {
-				const attached = attachmentOf(socket) as Accepted | null;
-				const inbox = inboxOf(attached);
+				const attached = attachmentOf(socket);
+				const inbox = isInbox(attached) ? attached : undefined;
 
 				if (inbox === undefined || this.#acceptedByOther(attached)) {
 					this.#release(inboxes, socket, inbox?.principals);
@@ -1236,6 +1234,7 @@ interface KnownSpace {
  * is under way, is answered as the person's asks are to anyone once they are gone: no ask, and no
  * upload, which the caller answers 404; and a page leaves their asks out.
  */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the env the published stores take as unknown, handed on as it came: a narrower type here takes an assertion, or a check that would refuse an env the stores read today
 const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 	Layer.succeed(
 		Owners,
@@ -1302,6 +1301,7 @@ export class Space extends Store<
 > {
 	readonly #known: KnownSpace;
 
+	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 	constructor(ctx: DurableObjectState, env: unknown) {
 		const known: KnownSpace = { space: undefined };
 		super(ctx, env, {

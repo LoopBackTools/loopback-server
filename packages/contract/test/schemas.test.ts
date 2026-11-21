@@ -31,7 +31,7 @@ const exampleRevisions = readdirSync(join(root, "revisions"))
 	.map(Number);
 
 /** Every place a decoded message says it was read as `unknown`, by path. */
-const unknownsIn = (value: unknown, path = "$"): Array<string> => {
+const unknownsIn = <A>(value: A, path = "$"): Array<string> => {
 	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
@@ -144,7 +144,7 @@ const namedIn = (message: string): Array<string> =>
 
 describe("revision 4's examples", () => {
 	/** Every id an ask or an upload is named by, anywhere in `value`: an ask's, `askId`, `uploadId`. */
-	const idsIn = (value: unknown): Array<string> => {
+	const idsIn = <A>(value: A): Array<string> => {
 		if (Array.isArray(value)) {
 			return value.flatMap(idsIn);
 		}

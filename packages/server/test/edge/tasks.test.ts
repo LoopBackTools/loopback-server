@@ -20,7 +20,7 @@ import {
 	withoutMeta,
 } from "./helpers.ts";
 import type { Answer } from "./helpers.ts";
-import type { JsonObject } from "../json.ts";
+import type { Json, JsonObject } from "../json.ts";
 
 /**
  * An agent's asks as MCP tasks, through the test Worker's real `/mcp`. Each request is sent as a
@@ -38,7 +38,7 @@ const TASK_TOOLS = new Set([
 ]);
 
 /** The text a tool's result carries, its blocks joined. */
-const textIn = (result: unknown): string => {
+const textIn = (result: Json | undefined): string => {
 	const content = (result as { readonly content?: ReadonlyArray<{ readonly text?: string }> })
 		?.content;
 

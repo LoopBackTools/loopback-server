@@ -81,11 +81,10 @@ const isRelease = (value: unknown): value is Release =>
 	typeof value["carrier"] === "string" &&
 	Array.isArray(value["packages"]) &&
 	value["packages"].every(
-		(entry: unknown) =>
-			isObject(entry) && typeof entry["name"] === "string" && isStrings(entry["files"]),
+		(entry) => isObject(entry) && typeof entry["name"] === "string" && isStrings(entry["files"]),
 	) &&
 	Array.isArray(value["superseded"]) &&
-	value["superseded"].every((name: unknown) => typeof name === "string") &&
+	value["superseded"].every((name) => typeof name === "string") &&
 	isStrings(value["peers"]) &&
 	isStrings(value["peerRanges"]) &&
 	isStrings(value["dependencies"]) &&

@@ -1,9 +1,11 @@
+import type { Context } from "hono";
 import type { CoreRpc } from "../rpc.ts";
 import { wrapTicket } from "./addresses.ts";
 import { AGENT_OPERATIONS, coreOnFirstUse } from "./agent.ts";
 import type { AgentCaller } from "./agent.ts";
 import type { EdgeCall } from "./call.ts";
 import type { Operations } from "./generated/app.gen.ts";
+import type { AppEnv } from "./generated/runtime.gen.ts";
 import type { Access } from "./ports.ts";
 import { problem, Refused } from "./problems.ts";
 import { edgeRuntime, noCore, run } from "./run.ts";
@@ -179,4 +181,4 @@ export const HANDLERS = {
 } satisfies Operations<EdgeCall>;
 
 /** The factory the generated routes take: every request gets the same handlers. */
-export const handlersFor = (_c: unknown) => HANDLERS;
+export const handlersFor = (_c: Context<AppEnv>) => HANDLERS;

@@ -15,6 +15,7 @@ import { core } from "./binding.ts";
 import { caller, callerFor } from "./caller.ts";
 import { drain, personClientFor, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
 import { issuedUpload, ok } from "./answered.ts";
+import { settled } from "../settled.ts";
 
 /** Stores a file where an upload to the workspace's store would have put it. */
 const store = async (space: string, uploadId: string) => {
@@ -267,6 +268,7 @@ describe("an upload in flight across its person's erasure", () => {
 			})
 			.then(
 				(answer) => answer.status,
+				// oxlint-disable-next-line anti-slop/no-unknown-parameters -- conflict: use-unknown-in-catch-callback-variable has a rejection's callback take unknown, and catch-error-name names it error, where this rule takes unknown only of a parameter named cause
 				(error: unknown) => error,
 			);
 
@@ -450,15 +452,17 @@ describe("erasing a space partway", () => {
 		await Effect.runPromise(spaceClientFor(space).beginErase());
 		await (personStub(space, "ada") as unknown as { erase(): Promise<void> }).erase();
 
-		const read = await core()
-			.Asks_read(bo, { id, owner: "ada" })
-			.catch((error: unknown) => error);
+		const read = await settled(core().Asks_read(bo, { id, owner: "ada" }));
 
 		expect(read).toMatchObject({ status: 404, body: { code: "not_found" } });
 
-		const snoozed = await core()
-			.Asks_snooze(bo, { id, owner: "ada", until: new Date(Date.now() + 3_600_000).toISOString() })
-			.catch((error: unknown) => error);
+		const snoozed = await settled(
+			core().Asks_snooze(bo, {
+				id,
+				owner: "ada",
+				until: new Date(Date.now() + 3_600_000).toISOString(),
+			}),
+		);
 
 		expect(snoozed).toMatchObject({ status: 404 });
 		const listed = ok(await core().Asks_list(bo, { open: true }));
@@ -762,7 +766,7 @@ describe("an agent waiting across its person's removal", () => {
 			// The erasure closes the wait's socket; it reconnects only once the removal got this far.
 			await remove(space);
 			reconnecting.release();
-			const outcome = await waited.catch((error: unknown) => error);
+			const outcome = await settled(waited);
 			expect(await identityOf(space, "ada")).toEqual([]);
 			expect(await registryOf(space)).toEqual(left);
 			expect(outcome).toEqual({
@@ -831,7 +835,7 @@ describe("an agent's call taking its reply across its person's removal", () => {
 		// Her removal runs to its end before that call reaches her store.
 		await core().removePerson(space, "ada");
 		holding.release();
-		const outcome = await waited.catch((error: unknown) => error);
+		const outcome = await settled(waited);
 		expect(await identityOf(space, "ada")).toEqual([]);
 		expect(await registryOf(space)).toEqual({
 			people: [],
@@ -877,9 +881,7 @@ describe("a sharee's call reaching an owner's erased store", () => {
 		// registered a moment before her removal erased it and let her go.
 		await (personStub(space, "ada") as unknown as { erase(): Promise<void> }).erase();
 
-		const read = await core()
-			.Asks_read(bo, { id, owner: "ada" })
-			.catch((error: unknown) => error);
+		const read = await settled(core().Asks_read(bo, { id, owner: "ada" }));
 
 		expect(await identityOf(space, "ada")).toEqual([]);
 		expect(read).toMatchObject({ status: 404 });

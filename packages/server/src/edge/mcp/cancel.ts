@@ -44,7 +44,8 @@ export const sessionOf = (request: Request): string | undefined => {
  * and its client's cancel names the call: unique for the client, since a session is one connection's,
  * and the client numbers its requests in it. JSON, so no session and id can name another pair.
  */
-export const callName = (session: string, id: unknown): string => JSON.stringify([session, id]);
+export const callName = (session: string, id: string | number): string =>
+	JSON.stringify([session, id]);
 
 /**
  * The most the edge reads of a request's body ahead of the SDK, to find what the protocol's plumbing

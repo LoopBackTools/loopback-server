@@ -30,12 +30,12 @@ export interface SafeMessageClass {
  * holding a string is read. That it's a string literal, written where the class is declared and
  * never assigned after, is held of the server's source by its architecture rules.
  */
-export const safeMessage = (failure: unknown): string | undefined => {
-	if (!(failure instanceof Error)) {
+export const safeMessage = (cause: unknown): string | undefined => {
+	if (!(cause instanceof Error)) {
 		return undefined;
 	}
 
-	const { constructor } = failure;
+	const { constructor } = cause;
 
 	if (typeof constructor !== "function") {
 		return undefined;

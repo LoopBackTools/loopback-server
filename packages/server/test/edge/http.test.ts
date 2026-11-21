@@ -1566,7 +1566,7 @@ describe("the event ticket", () => {
 });
 
 /** Every place a decoded message was read as `unknown`, by path: none, for what this edge sends. */
-const unknownsIn = (value: unknown, path = "$"): Array<string> => {
+const unknownsIn = <A>(value: A, path = "$"): Array<string> => {
 	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError, createLoopbackClient } from "../src/index.ts";
 import type { InboxState, Update } from "../src/index.ts";
 import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
+import { settled } from "./settled.ts";
 
 const ask: Ask = {
 	kind: "question",
@@ -57,9 +58,9 @@ describe("the client", () => {
 			fetch,
 		});
 
-		const error = await client
-			.reply({ id: "ask-1", owner: "ada" }, { outcome: "dismissed" })
-			.catch((error_: unknown) => error_);
+		const error = await settled(
+			client.reply({ id: "ask-1", owner: "ada" }, { outcome: "dismissed" }),
+		);
 
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 409, code: "ask.closed", message: "Already answered." });
@@ -262,9 +263,7 @@ describe("a person's own marks on an ask", () => {
 
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 
-		const error = await client
-			.archive({ id: "ask-1", owner: "ada" })
-			.catch((error_: unknown) => error_);
+		const error = await settled(client.archive({ id: "ask-1", owner: "ada" }));
 
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 409, code: "ask.open" });
@@ -375,7 +374,7 @@ describe("a workspace's groups", () => {
 		});
 
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		const error = await client.setMembers("g", ["bo"]).catch((error_: unknown) => error_);
+		const error = await settled(client.setMembers("g", ["bo"]));
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 422, code: "groups.too_many" });
 	});
@@ -422,7 +421,7 @@ describe("a body that isn't the contract", () => {
 	it("is refused as invalid_body, not handed on as if it were", async () => {
 		const { fetch } = recording({ [`GET /api/v1/whoami`]: () => Response.json({ nope: true }) });
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		const error = await client.whoami().catch((error_: unknown) => error_);
+		const error = await settled(client.whoami());
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 200, code: "invalid_body" });
 	});
@@ -436,7 +435,7 @@ describe("an update to Loopback under the client", () => {
 
 	/** A server whose answers name the version `serving` holds at the time. */
 	const serving = (version: { build: string; revision?: number }) => {
-		const answer = (body: unknown, status = 200) =>
+		const answer = <A>(body: A, status = 200) =>
 			Response.json(body, {
 				status,
 				headers: {
@@ -496,7 +495,7 @@ describe("an update to Loopback under the client", () => {
 
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", fetch });
 		const stop = client.update.subscribe(() => undefined);
-		const error = await client.whoami().catch((error_: unknown) => error_);
+		const error = await settled(client.whoami());
 		expect(error).toMatchObject({ status: 409, code: RELOAD_CODE });
 		await until(() => client.update.getSnapshot() === "required");
 		stop();

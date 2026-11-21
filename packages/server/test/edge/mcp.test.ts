@@ -80,7 +80,7 @@ const toldIn = (result: { readonly content?: unknown; readonly structuredContent
 };
 
 /** Whether a value, and everything in it, is frozen. */
-const deeplyFrozen = (value: unknown): boolean =>
+const deeplyFrozen = <A>(value: A): boolean =>
 	typeof value !== "object" ||
 	value === null ||
 	(Object.isFrozen(value) && Object.values(value).every(deeplyFrozen));
@@ -90,7 +90,7 @@ const spending = (budgets: Parameters<typeof budgetsFor>[1]) =>
 	deploy({ budgets: () => budgetsFor("free", { ...TEST_BUDGETS, ...budgets }) });
 
 /** A deployment whose core throws `error` when asked a question, and answers everything else. */
-const breaking = (error: unknown) =>
+const breaking = (error: Error) =>
 	deploy({
 		cores: (bound) => ({
 			of: () =>

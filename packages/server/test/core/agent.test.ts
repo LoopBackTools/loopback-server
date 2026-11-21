@@ -112,6 +112,7 @@ const failureOf = (call: Promise<unknown>): Promise<unknown> =>
 		() => {
 			throw new Error("The call succeeded.");
 		},
+		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- conflict: use-unknown-in-catch-callback-variable has a rejection's callback take unknown, and catch-error-name names it error, where this rule takes unknown only of a parameter named cause
 		(error: unknown) => error,
 	);
 

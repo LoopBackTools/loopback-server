@@ -44,9 +44,16 @@ export interface JwtGateOptions {
 
 const ROLES = ["owner", "admin", "member"] as const satisfies ReadonlyArray<Role>;
 
+/** A claim of a token's, when it holds a string. */
+const stringClaim = (payload: Readonly<JWTPayload>, name: string): string | undefined => {
+	const read = z.string().safeParse(payload[name]);
+
+	return read.success ? read.data : undefined;
+};
+
 /** The highest role a claim names, or `member` when it names none. */
-export const roleOf = (claim: unknown): Role => {
-	if (typeof claim !== "string") {
+export const roleOf = (claim: string | undefined): Role => {
+	if (claim === undefined) {
 		return "member";
 	}
 
@@ -62,8 +69,8 @@ const caller = z.object({
 });
 
 /** The caller's display name, when the token carries a usable one; it never decides access. */
-const nameOf = (claim: unknown): string | undefined =>
-	typeof claim === "string" && claim.trim() !== "" ? claim : undefined;
+const nameOf = (claim: string | undefined): string | undefined =>
+	claim !== undefined && claim.trim() !== "" ? claim : undefined;
 
 /** The signature algorithms a token may use. `none` and the HMAC family are never among them. */
 const ALGORITHMS = ["EdDSA", "ES256", "RS256"];
@@ -147,7 +154,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 			}
 
 			const { sub, space } = parsed.data;
-			const name = nameOf(verified.payload[nameClaim]);
+			const name = nameOf(stringClaim(verified.payload, nameClaim));
 			const { exp } = verified.payload;
 
 			const admitted: Admitted = {
@@ -155,7 +162,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 					workspace: space,
 					space,
 					actor: name === undefined ? { id: sub } : { id: sub, name },
-					role: roleOf(verified.payload[roleClaim]),
+					role: roleOf(stringClaim(verified.payload, roleClaim)),
 					as: options.as(verified.payload),
 				},
 				expiresAt: typeof exp === "number" ? exp * 1000 : Number.POSITIVE_INFINITY,

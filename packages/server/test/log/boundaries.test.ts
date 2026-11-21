@@ -29,6 +29,7 @@ import {
 import { GARBLED, MISPLACED } from "../edge/worker.ts";
 import type { Person } from "../edge/worker.ts";
 import type { JsonObject } from "../json.ts";
+import { rejected } from "../settled.ts";
 
 const METHODS = ["error", "warn", "info", "debug", "log", "trace"] as const;
 
@@ -79,6 +80,7 @@ const named = (event: string) => written().filter(({ line }) => line["event"] ==
 const allText = () =>
 	JSON.stringify(
 		written().map(({ args }) => args),
+		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- conflict: JSON.stringify hands its replacer any value, and typed any, as the replacer's signature has it, its return is one no-unsafe-return refuses
 		(_key, value: unknown) =>
 			value instanceof Error
 				? { name: value.name, message: value.message, stack: value.stack }
@@ -205,10 +207,7 @@ const failingAlarm = async (
 		await steer(false, words);
 		await runInDurableObject(store, (_instance: Person, state) => meanwhile(state));
 		from = Date.now();
-		thrown = await runDurableObjectAlarm(store).then(
-			() => undefined,
-			(error: unknown) => error,
-		);
+		thrown = await rejected(runDurableObjectAlarm(store));
 		to = Date.now();
 	} finally {
 		await steer(true, undefined);
@@ -336,12 +335,9 @@ describe("a failure at a boundary", () => {
 		const body = await response.text();
 
 		// And straight over the binding the edge reaches the core by: what the core throws.
-		const thrown: unknown = await core()
-			.Asks_reply(OWNER, { id: askId, owner: "owner", reply: garbled(words) })
-			.then(
-				() => undefined,
-				(error: unknown) => error,
-			);
+		const thrown: unknown = await rejected(
+			core().Asks_reply(OWNER, { id: askId, owner: "owner", reply: garbled(words) }),
+		);
 
 		expect(response.status).toBe(500);
 		expect(body).not.toContain(words);
@@ -406,12 +402,7 @@ describe("a failure at a boundary", () => {
 		try {
 			// Over the binding the edge reaches the core by, as a new core's first calls are made before
 			// its stores answer: the platform rejects each call to the store, quoting what it likes.
-			thrown = await core()
-				.Asks_read(caller, { id: "ask", owner: person })
-				.then(
-					() => undefined,
-					(error: unknown) => error,
-				);
+			thrown = await rejected(core().Asks_read(caller, { id: "ask", owner: person }));
 		} finally {
 			await steer(undefined);
 		}
@@ -449,10 +440,7 @@ describe("a failure at a boundary", () => {
 		// A deployment that set its stores' location to no location, which the core's error quotes.
 		const misplaced = env.MISPLACED_CORE as unknown as Service<Core>;
 
-		const thrown: unknown = await misplaced.Session_whoami(OWNER, {}).then(
-			() => undefined,
-			(error: unknown) => error,
-		);
+		const thrown: unknown = await rejected(misplaced.Session_whoami(OWNER, {}));
 
 		expect(thrown).toBeInstanceOf(Error);
 		expect(thrown).toMatchObject({
@@ -492,10 +480,7 @@ describe("a failure at a boundary", () => {
 		// As a new core's readiness is polled: its first call, before its stores' classes are bound.
 		const unbound = env.UNBOUND_CORE as unknown as Service<Core>;
 
-		const thrown: unknown = await unbound.Asks_read(caller, { id: "ask", owner: person }).then(
-			() => undefined,
-			(error: unknown) => error,
-		);
+		const thrown: unknown = await rejected(unbound.Asks_read(caller, { id: "ask", owner: person }));
 
 		expect(thrown).toBeInstanceOf(Error);
 		expect(thrown).toMatchObject({

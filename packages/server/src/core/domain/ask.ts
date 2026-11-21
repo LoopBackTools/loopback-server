@@ -124,8 +124,8 @@ export const MAX_ASK_BYTES = 256 * 1024;
  * Refuses what an agent sends when it is too large to keep and show, with advice that fits what it
  * was sending: an ask can be split into several, an answer can only show less.
  */
-export const checkSize = (
-	content: unknown,
+export const checkSize = <A>(
+	content: A,
 	advice = "Show the part that matters.",
 ): Effect.Effect<void, ContentInvalid> => {
 	const bytes = bytesOf(content);
@@ -738,7 +738,7 @@ export const checkReply = (
 };
 
 /** Object keys sorted at every depth, so equal inputs serialise equally however they were built. */
-// oxlint-disable-next-line anti-slop/no-unknown-returns, quality/no-unknown-returns -- conflict: it walks whatever it is handed, the contract's interfaces included, which no JSON type takes; recursing, it must declare what it returns, and for any value that is unknown, or any, which no-explicit-any refuses
+// oxlint-disable-next-line anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns, quality/no-unknown-returns -- conflict: it walks whatever it is handed, the contract's interfaces included, which no JSON type takes, and the parts Object.entries types any; recursing, it must declare what it takes and returns, and for any value that is unknown, or any, which no-explicit-any refuses
 const canonical = (value: unknown): unknown => {
 	if (Array.isArray(value)) {
 		return value.map(canonical);
@@ -757,7 +757,7 @@ const canonical = (value: unknown): unknown => {
 };
 
 /** Whether two messages hold the same, however their keys are ordered. */
-export const equivalent = (a: unknown, b: unknown): boolean =>
+export const equivalent = <A>(a: A, b: A): boolean =>
 	JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
 
 /**
@@ -765,7 +765,7 @@ export const equivalent = (a: unknown, b: unknown): boolean =>
  * which client, for which project. Equal inputs from another session share it too, which is why a
  * match only counts inside `REATTACH_WINDOW_MS`.
  */
-export const fingerprint = (subject: unknown): Effect.Effect<string> =>
+export const fingerprint = <A>(subject: A): Effect.Effect<string> =>
 	sha256(JSON.stringify(canonical(subject)));
 
 /** The hex SHA-256 of some text: how secrets are kept at rest, and how asks are fingerprinted. */

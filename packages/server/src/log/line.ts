@@ -142,14 +142,14 @@ const typeOf = (error: Error): string => {
 };
 
 /** A stack's first line: the type, and the message its class declares, if it declares one. */
-const headingOf = (thrown: unknown): string => {
-	if (!(thrown instanceof Error)) {
+const headingOf = (cause: unknown): string => {
+	if (!(cause instanceof Error)) {
 		return OTHER;
 	}
 
-	const message = safeMessage(thrown);
+	const message = safeMessage(cause);
 
-	return message === undefined ? typeOf(thrown) : `${typeOf(thrown)}: ${message}`;
+	return message === undefined ? typeOf(cause) : `${typeOf(cause)}: ${message}`;
 };
 
 /**
@@ -185,12 +185,12 @@ const framesOf = (error: Error): Array<string> => {
  * the frames, then each cause's, indented. A message, a cause's included, is in it only when it's
  * safe. A cause that isn't an Error has no frames, since its stack would be made from its text.
  */
-const stackOf = (pretty: Error, thrown: unknown, depth = 0): string => {
-	const lines = [headingOf(thrown), ...(thrown instanceof Error ? framesOf(pretty) : [])];
+const stackOf = (pretty: Error, cause: unknown, depth = 0): string => {
+	const lines = [headingOf(cause), ...(cause instanceof Error ? framesOf(pretty) : [])];
 
 	if (pretty.cause instanceof Error && depth < MAX_CAUSES) {
-		const cause = thrown instanceof Error ? thrown.cause : undefined;
-		const [heading, ...rest] = stackOf(pretty.cause, cause, depth + 1).split("\n");
+		const inner = cause instanceof Error ? cause.cause : undefined;
+		const [heading, ...rest] = stackOf(pretty.cause, inner, depth + 1).split("\n");
 		lines.push(`  [cause]: ${heading}`, ...rest.map((line) => `  ${line}`));
 	}
 
@@ -245,9 +245,9 @@ const ofCause = (cause: Cause.Cause<unknown>): Exception => {
  * Whatever isn't a Cause is read as the defect of one, so everything thrown takes the same path. It
  * never throws: an error whose properties throw as they're read is `_OTHER` too.
  */
-export const exceptionOf = (failure: unknown): Exception => {
+export const exceptionOf = (cause: unknown): Exception => {
 	try {
-		return ofCause(Cause.isCause(failure) ? failure : Cause.die(failure));
+		return ofCause(Cause.isCause(cause) ? cause : Cause.die(cause));
 	} catch {
 		return { "exception.type": OTHER };
 	}
@@ -353,10 +353,10 @@ export const lineOf = (
 	event: string,
 	message: string,
 	fields?: Fields,
-	failure?: unknown,
+	cause?: unknown,
 ): Line => {
 	const own = fieldsOf(fields);
-	const exception = failure === undefined ? {} : exceptionOf(failure);
+	const exception = cause === undefined ? {} : exceptionOf(cause);
 
 	const line = new Map<string, FieldValue>([
 		["message", message],

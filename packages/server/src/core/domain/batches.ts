@@ -27,7 +27,7 @@ export const firstBatch = <A>(
 };
 
 /** The bytes of a value as JSON, as a batch carries it. */
-export const bytesOf = (value: unknown): number =>
+export const bytesOf = <A>(value: A): number =>
 	new TextEncoder().encode(JSON.stringify(value)).length;
 
 /** How long a batch that wasn't taken waits before it is sent again, at first. */

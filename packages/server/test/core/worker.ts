@@ -34,7 +34,7 @@ export class Person extends CorePerson {
 export class MeteredSpace extends Space {
 	readonly meter: Meter;
 
-	constructor(ctx: DurableObjectState, env: unknown) {
+	constructor(ctx: DurableObjectState, env: Env) {
 		// Installed before the space's own constructor, whose runtime captures `sql.exec`.
 		const meter = new Meter(ctx.storage.sql);
 		super(ctx, env);
@@ -67,7 +67,7 @@ export class ParkedSpace extends Space {
 export class MeteredPerson extends Person {
 	readonly meter: Meter;
 
-	constructor(ctx: DurableObjectState, env: unknown) {
+	constructor(ctx: DurableObjectState, env: Env) {
 		// Installed before the store's own constructor, whose runtime captures `sql.exec`.
 		const meter = new Meter(ctx.storage.sql);
 		super(ctx, env);

@@ -39,7 +39,7 @@ const FRAMED = [
 const FRAME = /^ {4}at [^\s()]+:\d+:\d+$/;
 
 /** Holds `value` to none of what someone wrote, with spaces or without. */
-const expectNothingWritten = (value: unknown) => {
+const expectNothingWritten = (value: Exception) => {
 	const json = JSON.stringify(value);
 
 	for (const written of [SECRET, ...SPACELESS]) {

@@ -89,6 +89,7 @@ const LOCATIONS = [
  * learn where that was, so the hint is the deployment's. Unset or empty, no hint is given. A value
  * that is no location throws, saying what it must be.
  */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a setting from the env the published stores take as unknown: a schema in its place would refuse in other words, and a narrower type takes an assertion
 export const locationOf = (env: unknown): DurableObjectLocationHint | undefined => {
 	const value = (env as { readonly LOOPBACK_STORE_LOCATION?: unknown }).LOOPBACK_STORE_LOCATION;
 
@@ -153,6 +154,7 @@ export const waitPath = (askId: string, afterSeq: number, call?: string) =>
 	}`;
 
 /** A deployment's build, from its version metadata binding, if it has one. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a setting from the env the published stores take as unknown: a schema in its place would refuse in other words, and a narrower type takes an assertion
 export const buildOf = (env: unknown): string | undefined => {
 	const metadata = (env as { readonly CF_VERSION_METADATA?: { readonly timestamp?: unknown } })
 		.CF_VERSION_METADATA;
@@ -224,7 +226,7 @@ const exitCodec = () =>
 export const encodeExit = (exit: Exit.Exit<unknown, CallFailure>): ExitJson =>
 	Schema.encodeSync(exitCodec())(exit as Exit.Exit<Schema.Json, CallFailure>);
 
-const decodeExit = (json: unknown) => Schema.decodeUnknownSync(exitCodec())(json);
+const decodeExit = (json: ExitJson) => Schema.decodeUnknownSync(exitCodec())(json);
 
 /** What the Worker holds to reach a store: its object's single RPC entry point. */
 export interface StoreStub {
@@ -280,8 +282,8 @@ type PlatformMarks =
  * a storage operation that ran past its timeout, an internal storage error, or the storage cache
  * overflowing the isolate's memory. It reads a call's rejection and a failure inside a store alike.
  */
-export const platformRetryable = (failure: unknown): boolean => {
-	const marks = failure as PlatformMarks;
+export const platformRetryable = (cause: unknown): boolean => {
+	const marks = cause as PlatformMarks;
 
 	return (
 		marks?.overloaded !== true && (marks?.retryable === true || marks?.durableObjectReset === true)
@@ -345,7 +347,7 @@ const OUTDATED_RETRY = {
 	schedule: Schedule.exponential("50 millis").pipe(Schedule.jittered),
 	times: 6,
 	// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-	while: (failure: unknown) => failure instanceof Outdated,
+	while: (failure: unknown): failure is Outdated => failure instanceof Outdated,
 };
 
 /**

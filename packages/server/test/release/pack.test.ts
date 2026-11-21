@@ -5,6 +5,7 @@ import { valid } from "semver";
 import { describe, expect, it } from "vitest";
 import { PackRefusal, packRelease } from "../../src/release/index.ts";
 import { peerRangesOf, stampedWhile, unreleasedVersion } from "../../src/release/pack.ts";
+import { settled } from "../settled.ts";
 
 const CLIENT = "@loopbacktools/client";
 const INBOX = "@loopbacktools/inbox";
@@ -157,9 +158,11 @@ describe("the manifests an unreleased line is packed with", () => {
 		await inWorkspace(async (root) => {
 			const failure = new PackRefusal(`${APP}'s tarball holds nothing under dist/`);
 
-			const thrown = await stampedWhile(workspaceAt(root), STAMPED, async () => {
-				throw failure;
-			}).catch((error: unknown) => error);
+			const thrown = await settled(
+				stampedWhile(workspaceAt(root), STAMPED, async () => {
+					throw failure;
+				}),
+			);
 
 			expect(thrown).toBe(failure);
 			expect(await manifestsIn(root)).toStrictEqual([own[INBOX], own[APP]]);
@@ -231,9 +234,7 @@ describe("packing a release", () => {
 			`the tarballs' folder, /nonexistent/workspace/packages/app/release, is in ${APP}'s folder, which packing would empty`,
 		],
 	])("refuses %s before anything is built", async (_, refused, reason) => {
-		expect(await packRelease(refused).catch((error: unknown) => error)).toStrictEqual(
-			new PackRefusal(reason),
-		);
+		expect(await settled(packRelease(refused))).toStrictEqual(new PackRefusal(reason));
 	});
 
 	it("refuses tarballs written into a package through a link to the workspace", async () => {
@@ -244,9 +245,7 @@ describe("packing a release", () => {
 			await mkdir(join(workspace, "packages", "app"), { recursive: true });
 			await symlink(workspace, join(at, "link"), "dir");
 			const out = join(at, "link", "packages", "app", "release");
-			expect(
-				await packRelease({ ...options, root: workspace, out }).catch((error: unknown) => error),
-			).toStrictEqual(
+			expect(await settled(packRelease({ ...options, root: workspace, out }))).toStrictEqual(
 				new PackRefusal(
 					`the tarballs' folder, ${out}, is in ${APP}'s folder, which packing would empty`,
 				),

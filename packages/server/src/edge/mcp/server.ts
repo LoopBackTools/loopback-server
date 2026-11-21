@@ -236,9 +236,9 @@ const progressTo =
  */
 const failedFor =
 	(requestId: string) =>
-	(error: unknown): never => {
-		logUnhandled(error, requestId);
-		const told = notConfigured(error) ?? retryLater(error);
+	(cause: unknown): never => {
+		logUnhandled(cause, requestId);
+		const told = notConfigured(cause) ?? retryLater(cause);
 		throw new Error(told === undefined ? incident(requestId) : told.message);
 	};
 

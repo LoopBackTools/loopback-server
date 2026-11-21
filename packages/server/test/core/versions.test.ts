@@ -12,7 +12,7 @@ import {
 	personClient,
 	RESTART_REASON,
 } from "../../src/core/space/rpc.ts";
-import type { Caller } from "../../src/core/space/rpc.ts";
+import type { Caller, ExitJson } from "../../src/core/space/rpc.ts";
 import { caller } from "./caller.ts";
 import { personStub } from "./stores.ts";
 
@@ -61,7 +61,7 @@ const openIn = (stub: ReturnType<typeof freshSpace>) =>
 	Effect.map(clientOf(stub).page("open", null, 50), (page) => page.items);
 
 /** Whether a call's encoded answer is the space refusing it as Outdated. */
-const isOutdated = (json: unknown) => JSON.stringify(json).includes('"_tag":"Outdated"');
+const isOutdated = (json: ExitJson) => JSON.stringify(json).includes('"_tag":"Outdated"');
 
 /**
  * Each test starts a space from cold, which can take seconds while the rest of the suite runs
@@ -118,6 +118,7 @@ describe("a space called by newer code", () => {
 			// call the space serves fails.
 			const outcome = await held.call("page", page, { ...caller, reader: READER }).then(
 				(answered) => (isOutdated(answered) ? "refused" : "served"),
+				// oxlint-disable-next-line anti-slop/no-unknown-parameters -- conflict: use-unknown-in-catch-callback-variable has a rejection's callback take unknown, and catch-error-name names it error, where this rule takes unknown only of a parameter named cause
 				(error: unknown) => (String(error).includes(RESTART_REASON) ? "reset" : String(error)),
 			);
 
@@ -259,7 +260,7 @@ const unread = <A, E>(exit: Exit.Exit<A, E>) =>
 	);
 
 /** A call the space must refuse, typed as the caller never could. */
-const unchecked = (args: unknown) => args as never;
+const unchecked = <A>(args: A) => args as never;
 
 describe("a space reading what it is called with", () => {
 	it.live(
@@ -526,7 +527,7 @@ describe("the client, meeting a space's restart", () => {
 	 * A client whose first call is rejected with `refusal`, as one that reaches a space as it restarts
 	 * is, and whose calls after that are answered with `back`; and how many calls it has made.
 	 */
-	const restartingUnder = (refusal: unknown) => {
+	const restartingUnder = (refusal: Error) => {
 		let calls = 0;
 
 		const space = personClient(
@@ -624,6 +625,7 @@ describe("the client, meeting a space's restart", () => {
 
 						return {
 							call: (method, args, from) =>
+								// oxlint-disable-next-line anti-slop/no-unknown-parameters -- conflict: use-unknown-in-catch-callback-variable has a rejection's callback take unknown, and catch-error-name names it error, where this rule takes unknown only of a parameter named cause
 								held.call(method, args, from).catch((error: unknown) => {
 									met = error;
 									throw error;
