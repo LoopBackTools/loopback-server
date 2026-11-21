@@ -73,9 +73,29 @@ export default defineConfig({
 			// The rules of the old config's correctness, suspicious and
 			// perf categories that the preset lacks and that apply to code other than a page's, kept on
 			// for the back end, which is every file here, as this repository has no page code. Where the
-			// old config set a rule's options, they are its.
+			// old config set a rule's options, they are its. The first sixteen are the correctness rules
+			// the preset's TypeScript-file override turns off because the compiler refuses the same code
+			// (no-unreachable is not one: tsconfig's allowUnreachableCode leaves it a hint) and its test
+			// override's unbound-method; they stay on as the old config had them.
 			files: ["**/*.ts"],
 			rules: {
+				"constructor-super": "error",
+				"getter-return": "error",
+				"no-class-assign": "error",
+				"no-const-assign": "error",
+				"no-dupe-class-members": "error",
+				"no-dupe-keys": "error",
+				"no-func-assign": "error",
+				"no-import-assign": "error",
+				"no-new-native-nonconstructor": "error",
+				"no-obj-calls": "error",
+				"no-setter-return": "error",
+				"no-this-before-super": "error",
+				"no-unreachable": "error",
+				"no-unsafe-negation": "error",
+				"no-with": "error",
+				"typescript/unbound-method": "error",
+
 				"block-scoped-var": "error",
 				"no-await-in-loop": "error",
 				"no-caller": "error",
