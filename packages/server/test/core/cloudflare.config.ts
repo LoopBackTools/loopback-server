@@ -20,6 +20,8 @@ export default defineConfig({
 			CORE: bindings.worker({ worker: name, exportName: "Core" }),
 			// The core as dispatch reaches it: its default export, which takes no entrypoint.
 			CORE_DEFAULT: bindings.worker({ worker: name }),
+			// A core made moments ago, whose Worker's Person class isn't bound yet.
+			UNBOUND_CORE: bindings.worker({ worker: name, exportName: "UnboundCore" }),
 			// The core over R2 that fails a call's first read and first delete, and over R2 that fails
 			// its first three of each.
 			FLAKY_FILES_CORE: bindings.worker({ worker: name, exportName: "FlakyFilesCore" }),

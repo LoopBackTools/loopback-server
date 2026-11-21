@@ -68,8 +68,12 @@ export const personName = (space: string, person: string) => JSON.stringify([spa
  */
 export const personRef = (objectId: string) => `p${objectId}`;
 
-/** Every place a store can be asked to be made near. */
-const LOCATIONS = [
+/**
+ * Every place a store can be asked to be made near, as a deployment names one in its
+ * `LOOPBACK_STORE_LOCATION`: the core refuses any other, which stops every store. Published, so a
+ * deployment that chooses where each workspace's stores go, as hosted does, offers only these.
+ */
+export const STORE_LOCATIONS = [
 	"wnam",
 	"enam",
 	"sam",
@@ -83,6 +87,13 @@ const LOCATIONS = [
 	"me",
 ] as const satisfies ReadonlyArray<DurableObjectLocationHint>;
 
+/** A place a store can be made near: one of `STORE_LOCATIONS`. */
+export type StoreLocation = (typeof STORE_LOCATIONS)[number];
+
+/** Whether a value is a place a store can be made near, exactly as `STORE_LOCATIONS` names it. */
+export const isStoreLocation = (value: unknown): value is StoreLocation =>
+	STORE_LOCATIONS.some((location) => location === value);
+
 /**
  * Where a deployment has every store made: its `LOOPBACK_STORE_LOCATION` setting, a location hint,
  * which hosted sets per workspace. A store's place is chosen when it is made, and the core can't
@@ -90,7 +101,7 @@ const LOCATIONS = [
  * that is no location throws, saying what it must be.
  */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a setting from the env the published stores take as unknown: a schema in its place would refuse in other words, and a narrower type takes an assertion
-export const locationOf = (env: unknown): DurableObjectLocationHint | undefined => {
+export const locationOf = (env: unknown): StoreLocation | undefined => {
 	// SAFETY: the env is the one the platform hands a store's class, an object of the deployment's
 	// bindings and settings; the setting is read as unknown and checked below.
 	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the env is read as the platform hands it: a check that it is an object would answer an env of null or undefined with no location, where reading it throws today
@@ -100,15 +111,13 @@ export const locationOf = (env: unknown): DurableObjectLocationHint | undefined 
 		return undefined;
 	}
 
-	const known = LOCATIONS.find((location) => location === value);
-
-	if (known === undefined) {
+	if (!isStoreLocation(value)) {
 		throw new Error(
-			`LOOPBACK_STORE_LOCATION must be one of ${LOCATIONS.join(", ")}, not ${JSON.stringify(value)}.`,
+			`LOOPBACK_STORE_LOCATION must be one of ${STORE_LOCATIONS.join(", ")}, not ${JSON.stringify(value)}.`,
 		);
 	}
 
-	return known;
+	return value;
 };
 
 /** A store reached by its name, made at the deployment's location when it is made. */
@@ -494,11 +503,11 @@ export const personClientByRef = (stub: () => StoreStub, envelope: CallEnvelope)
 
 /**
  * The client for the workspace's store. Registering a person again changes nothing, and nor does
- * beginning an erasure already begun, either end of a person's removal again, renaming a group
- * again or setting its members again. Making a group again makes another, and removing one again
- * finds none. Of what it serves for a sharee, reading another person's ask or its file and marking
- * it are safe twice, and so is moving the pointers a relayed batch names, which are set as the batch
- * says; a reply to another person's ask is not, as a reply never is.
+ * answering that it serves, beginning an erasure already begun, either end of a person's removal
+ * again, renaming a group again or setting its members again. Making a group again makes another,
+ * and removing one again finds none. Of what it serves for a sharee, reading another person's ask or
+ * its file and marking it are safe twice, and so is moving the pointers a relayed batch names, which
+ * are set as the batch says; a reply to another person's ask is not, as a reply never is.
  */
 export const spaceClient = storeClient(
 	spaceOperations,
@@ -506,6 +515,7 @@ export const spaceClient = storeClient(
 		"page",
 		"register",
 		"people",
+		"ready",
 		"beginErase",
 		"beginRemoval",
 		"endRemoval",

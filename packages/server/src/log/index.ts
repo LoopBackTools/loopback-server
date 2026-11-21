@@ -9,7 +9,10 @@
  *   Effect.
  * - `lineOf` and `exceptionOf` build a line, and a failure's fields, without writing them.
  * - `SafeMessage` is how an error class declares its message, fixed text a line may keep.
- * - `EVENTS` names every event the server's core and edge log.
+ * - `isRemote` and `local` tell a failure that came back over RPC, which the Worker it came from
+ *   logged, from one to log here, and `answeredAt` is the boundary a Worker answers a call at:
+ *   what failed there logged once, unless it came back over RPC, and fixed text in its place.
+ * - `EVENTS` names every event the server's core and edge log, and the boundary's.
  */
 export {
 	type Exception,
@@ -22,6 +25,8 @@ export {
 	type Service,
 	type Severity,
 } from "./line.ts";
+
+export { answeredAt, type AnsweredWith, isRemote, local } from "./boundary.ts";
 
 export { EVENTS, type Event } from "./events.ts";
 

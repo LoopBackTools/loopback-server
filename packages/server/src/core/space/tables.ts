@@ -38,6 +38,7 @@ import {
 	open,
 	page,
 	people,
+	ready,
 	register,
 	reply,
 	search,
@@ -125,17 +126,18 @@ export const personOperations = {
 
 /**
  * What the workspace's store serves: the asks its people share with the reader, a page at a time
- * (`sharedPage`); the registry of its people's stores, the mark that its erasure has begun, the two
- * ends of a person's removal, and its groups; the pointers its people's stores relay
- * (`applyShares`); and, for a sharee, another person's ask read, replied to, marked and its files
- * found in that person's store. Its event socket's tickets refuse someone being removed
- * (`issueWorkspaceTicket`).
+ * (`sharedPage`); the registry of its people's stores, an answer that it serves (`ready`), the mark
+ * that its erasure has begun, the two ends of a person's removal, and its groups; the pointers its
+ * people's stores relay (`applyShares`); and, for a sharee, another person's ask read, replied to,
+ * marked and its files found in that person's store. Its event socket's tickets refuse someone being
+ * removed (`issueWorkspaceTicket`).
  */
 export const spaceOperations = {
 	page: sharedPage,
 	issueTicket: issueWorkspaceTicket,
 	register,
 	people,
+	ready,
 	beginErase,
 	beginRemoval,
 	endRemoval,

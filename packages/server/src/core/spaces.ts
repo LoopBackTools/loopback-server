@@ -99,6 +99,13 @@ export class Spaces extends Context.Service<
 		 * every call of it as `SpaceErasing`, registering no one.
 		 */
 		readonly person: (space: string, person: string, reader: Me, learns?: false) => PersonClient;
+		/**
+		 * Answers once the workspace's store answers, and the people's stores' class is bound, so a
+		 * call can reach any store of the workspace. It reaches no person's store, so none is made and
+		 * no one registers. Until then it dies as `SpaceUnreachable`, as a call to a store that never
+		 * answered does.
+		 */
+		readonly ready: (space: string) => Effect.Effect<void>;
 		/** The ref of the workspace's store, or of a person's store in it. */
 		readonly refOf: (space: string, person?: string) => string;
 		/** A store by its ref. None when the ref is not one this core minted. */
@@ -228,6 +235,13 @@ export class Spaces extends Context.Service<
 						learns === false ? { ...called, learns } : called,
 					);
 				},
+				// The people's stores' class is read, never a store of it: none is made.
+				ready: (space) =>
+					Effect.suspend(() => {
+						personStores();
+
+						return spaceClient(() => workspaceStub(space), envelope(NO_READER, { space })).ready();
+					}).pipe(Effect.asVoid),
 				refOf,
 				byRef: (ref) => {
 					let found: ReturnType<typeof stubByRef>;

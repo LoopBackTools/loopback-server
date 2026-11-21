@@ -124,6 +124,7 @@ const taking = {
 	issueTicket: Schema.Tuple([Id]),
 	register: Schema.Tuple([Id]),
 	people: Schema.Tuple([]),
+	ready: Schema.Tuple([]),
 	beginErase: Schema.Tuple([]),
 	beginRemoval: Schema.Tuple([Id]),
 	endRemoval: Schema.Tuple([Id]),

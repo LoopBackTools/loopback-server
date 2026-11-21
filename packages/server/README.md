@@ -2,13 +2,13 @@
 
 The [Loopback](https://github.com/LoopBackTools/loopback) server, in five entry points:
 
-| Entry point                     | What it is                                                                            |
-| ------------------------------- | ------------------------------------------------------------------------------------- |
-| `@loopbacktools/server/core`    | The core: each person's asks in a `Person` Durable Object, their images in R2.        |
-| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, `operationsOf` and `StoreUnreachable`.   |
-| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in.      |
-| `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes, and the server's `EVENTS`.  |
-| `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, and the check that an install is them. |
+| Entry point                     | What it is                                                                                                                              |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/server/core`    | The core: each person's asks in a `Person` Durable Object, their images in R2, and `STORE_LOCATIONS`, where its stores may be made.     |
+| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, `CORE_CALLS`, `REPEATABLE_CALLS`, `operationsOf` and `StoreUnreachable`.                   |
+| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in.                                                        |
+| `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes, its boundary `answeredAt`, `isRemote` and `local`, and the server's `EVENTS`. |
+| `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, and the check that an install is them.                                                   |
 
 ```sh
 pnpm add @loopbacktools/server effect

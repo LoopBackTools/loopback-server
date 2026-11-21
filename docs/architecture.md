@@ -19,13 +19,13 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 
 ## The five entry points of `server`
 
-| Entry point                     | Runs in        | What it is                                                                            |
-| ------------------------------- | -------------- | ------------------------------------------------------------------------------------- |
-| `@loopbacktools/server/core`    | a core Worker  | `Core` (the default export), and the `Space` and `Person` Durable Objects. No route.  |
-| `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `operationsOf` and `StoreUnreachable`. |
-| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.       |
-| `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), and the server's `EVENTS`.    |
-| `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them. |
+| Entry point                     | Runs in        | What it is                                                                                                                           |
+| ------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `@loopbacktools/server/core`    | a core Worker  | `Core` (the default export), the `Space` and `Person` Durable Objects, and `STORE_LOCATIONS`. No route.                              |
+| `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `CORE_CALLS`, `REPEATABLE_CALLS`, `operationsOf` and `StoreUnreachable`.              |
+| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.                                                      |
+| `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundary (`answeredAt`, `isRemote`, `local`), and the server's `EVENTS`. |
+| `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them.                                                |
 
 The core holds each person's asks in a `Person` Durable Object of their own, and each workspace's
 registry, groups and pointers to shared asks in its `Space`, each with its own SQLite database, and
@@ -600,12 +600,27 @@ One core serves every workspace, so `cores.of` ignores its arguments. A deployme
 to a core per workspace returns a different binding for each, and makes or repairs a missing core
 only for a workspace whose `access` a gate verified. The edge in front of it is the same.
 
+A host that makes a core waits on the core's `ready(space)` before the workspace's first call, as a
+new core's stores can't be reached for its first seconds. It answers once the workspace's store
+answers and the core's class for its people's stores is bound, and fails with `StoreUnreachable`
+until then. It makes no person's store and registers no one, so it may be called for a workspace no
+one has opened, as often as the host likes (`test/core/ready.test.ts`).
+
+A deployment that wraps its core call by call, as a router or a meter does, builds the wrapper from
+`CORE_CALLS` (`@loopbacktools/server/rpc`), every call `CoreRpc` serves, which the compiler holds
+complete, since a binding's stub answers to every name. It makes a call again, after one that
+never answered (`StoreUnreachable`), only if it is in `REPEATABLE_CALLS`: a call whose second run,
+with the same arguments, answers as the first did and changes nothing the first left. Each is made
+twice in `test/core/calls.test.ts`, and so are the reply, the tickets and the group made, which
+aren't, to show what their second run changes.
+
 The core Worker declares `Space` and `Person` as SQLite Durable Objects, binds `FILES` to an R2
 bucket, declares `CF_VERSION_METADATA`, and sets `LOOPBACK_STORE_LOCATION` where its stores
-should be made, if anywhere. A deployment that takes the changes to its asks exports
-`withAskEvents(provide)` as `Person` instead ("The ask-events port"). Give it no route: its default
-export is `Core`, so a public address would answer anyone. `test/edge/cloudflare.config.ts` shows
-both Workers' bindings.
+should be made, if anywhere: one of `STORE_LOCATIONS` (`@loopbacktools/server/core`), which
+`isStoreLocation` tells, as the core refuses any other, which stops every store. A deployment that
+takes the changes to its asks exports `withAskEvents(provide)` as `Person` instead ("The ask-events
+port"). Give it no route: its default export is `Core`, so a public address would answer anyone.
+`test/edge/cloudflare.config.ts` shows both Workers' bindings.
 
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older.
 The edge asks each workspace's core for its `revision()` once, and a core still behind is asked
@@ -653,7 +668,8 @@ left its wait.
 **Each failure is logged once, where it's handled.** Across RPC the callee logs, and the caller
 doesn't: the Workers runtime marks every error that crosses a binding `remote` (measured for a
 service binding, a loopback entrypoint, a Durable Object's method and `fetch`, and a callback's
-rejection back to the core), and the edge logs nothing of what failed when a failure is marked so.
+rejection back to the core), and the edge logs nothing of what failed when a failure is marked so
+(`isRemote`).
 So a core defect is one error line, `core.call_died`, in the core, naming the call (`loopback.call`,
 the method) and the space it was for (`loopback.space.id`). The edge answers it 500 with an
 incident, and writes a warning, `edge.core_failed`, that puts the incident, its request id, beside
@@ -718,6 +734,20 @@ architecture rules hold every one in `src` to that, and nothing to assigning it 
 (`test/arch/architecture.test.ts`). `test/log/boundaries.test.ts` holds the rest, in the edge's test
 Worker: a store that fails on a reply's words, quoted by a `SyntaxError`, leaves them in no line, no
 error that leaves the core, and no answer.
+
+**A deployment's Worker keeps the same rules** with the log's own helpers, never copies of them:
+
+- `isRemote(failure)` tells a failure the runtime marked `remote`, and `local(failure)` is the
+  failure to write beside a line, or nothing for one marked so, which the Worker it came from
+  logged;
+- `answeredAt(call, Safe)` is the boundary a Worker answers a call at, as its RPC members or its
+  fetch handler run it. A failure of its own, typed or a defect, is logged there once, as an error,
+  `boundary.call_failed`, naming the call (`loopback.call`), and the call dies with `Safe`, an error
+  class whose text is fixed (`SafeMessage`), in its place. A failure marked `remote`, or one already
+  answered with `Safe`, as by a boundary inside it, goes on as it came, unlogged, so a caller across
+  RPC still tells `StoreUnreachable` by its name. Its line goes through the fiber's logger, so the
+  Worker provides `loggerLayer` for its own service where it runs it. `test/log/boundary.test.ts`
+  holds it.
 
 ## Uploads and tickets
 

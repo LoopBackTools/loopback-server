@@ -1,6 +1,7 @@
 // The core's tests run against the core exactly as a deployment exports it, its stores reading the
 // clock a test holds for its workspace (`clock.ts`).
 import type { AskChange } from "@loopbacktools/contract/schema";
+import { exports } from "cloudflare:workers";
 import { Effect, Layer } from "effect";
 import type { Clock } from "effect";
 import {
@@ -12,6 +13,7 @@ import {
 	withAskEvents,
 } from "../../src/core/index.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
+import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { storeClock } from "./clock.ts";
 import { Meter } from "./meter.ts";
 import { flaky } from "./r2.ts";
@@ -115,6 +117,17 @@ export class RecordingPerson extends withAskEvents(() => recorder) {
 	protected override clock(): Clock.Clock {
 		return storeClock(this.ctx);
 	}
+}
+
+/**
+ * A core made moments ago, as it is for its first seconds: its Worker's `Person` class isn't bound
+ * yet, and its `Space` is.
+ */
+export class UnboundCore extends Core {
+	protected static override readonly stores: StoreNamespaces = {
+		space: () => exports.Space,
+		person: () => undefined,
+	};
 }
 
 /**

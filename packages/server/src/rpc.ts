@@ -670,4 +670,89 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	removePerson(space: string, person: string): Promise<void>;
 	/** The revision of the contract this core speaks. An edge newer than its core is deployed first. */
 	revision(): Promise<number>;
+	/**
+	 * Answers once the space's store answers and the core can reach its people's stores: what a host
+	 * that makes a core per workspace waits on before the workspace's first call, as a new core's
+	 * stores can't be reached for its first seconds. It makes no person's store and registers no one,
+	 * so it may be called for a space no one has opened, as often as a host likes, and leaves its
+	 * erasure nothing to erase for whoever called it. Until then it fails with `StoreUnreachable`, and
+	 * the host calls it again.
+	 */
+	ready(space: string): Promise<void>;
 }
+
+/**
+ * Every call the `Core` entrypoint serves, in `CoreRpc`'s order: the contract's operations, an
+ * agent's, and the host's. A binding's stub answers to every name, so a deployment that wraps its
+ * core call by call, as a router or a meter does, builds the wrapper from this list, and a new call
+ * reaches it here.
+ */
+export const CORE_CALLS = [
+	...OPERATIONS,
+	"askQuestion",
+	"requestReview",
+	"requestAction",
+	"sendUpdate",
+	"reviewPlan",
+	"askPermission",
+	"terminalAnswered",
+	"updateAsk",
+	"closeAsk",
+	"searchAsks",
+	"readAsk",
+	"followTask",
+	"cancelTask",
+	"cancelCall",
+	"createUpload",
+	"fetch",
+	"erase",
+	"removePerson",
+	"revision",
+	"ready",
+] as const satisfies ReadonlyArray<keyof CoreRpc>;
+
+/** One of the calls `CORE_CALLS` lists. */
+type CoreCall = (typeof CORE_CALLS)[number];
+
+/** The compiler's check that `CORE_CALLS` lists every call. */
+const everyCallListed: [Exclude<keyof CoreRpc, CoreCall>] extends [never]
+	? true
+	: Exclude<keyof CoreRpc, CoreCall> = true;
+
+void everyCallListed;
+
+/**
+ * The calls whose second run, with the same arguments, answers as the first did and changes nothing
+ * the first left, so a caller that never heard a call's answer, as from a store that never answered
+ * (`StoreUnreachable`), may make it again. They are the reads; a person's own snooze and archive and
+ * their undoing, which their store keeps as the first run left them; renaming a group and setting
+ * its members; an agent's close of its ask, which a second close finds closed as it said; the host's
+ * erasure and removal of a person, which a second run finds done; and the revision and readiness.
+ *
+ * Every other call may change something the second time, or answer otherwise: a reply, which the
+ * second finds answered; issuing an event ticket or an upload's, which the second issues again;
+ * making or removing a group; sharing an ask; storing an upload's bytes; an agent's openings and
+ * moves, and the polls and cancels of its tasks and calls, which write as they run; and a socket's
+ * upgrade.
+ */
+export const REPEATABLE_CALLS: ReadonlySet<keyof CoreRpc> = new Set<keyof CoreRpc>([
+	"Session_whoami",
+	"Snapshots_read",
+	"Asks_list",
+	"Asks_read",
+	"Asks_snooze",
+	"Asks_wake",
+	"Asks_archive",
+	"Asks_unarchive",
+	"Files_read",
+	"Groups_list",
+	"Groups_rename",
+	"Groups_setMembers",
+	"closeAsk",
+	"searchAsks",
+	"readAsk",
+	"erase",
+	"removePerson",
+	"revision",
+	"ready",
+]);

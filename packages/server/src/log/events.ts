@@ -85,6 +85,13 @@ export const EVENTS = {
 	 * the request, the call and its workspace, so the incident the caller is told is on a line.
 	 */
 	coreFailed: "edge.core_failed",
+
+	// Any Worker's boundary, as a deployment answers a call at it (`answeredAt`).
+	/**
+	 * A call failed at the boundary it was answered at, by a failure of the Worker's own, and was
+	 * answered with fixed text: an error.
+	 */
+	callFailed: "boundary.call_failed",
 } as const;
 
 /** One of the server's events. */

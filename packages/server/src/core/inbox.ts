@@ -714,6 +714,15 @@ export const connect = (request: Request) =>
 	});
 
 /**
+ * Answers once the workspace's store answers and the core can reach its people's stores, making no
+ * person's store and registering no one: what a host waits on before a new core's first call.
+ */
+export const ready = (space: string) =>
+	Effect.gen(function* () {
+		yield* (yield* Spaces).ready(space);
+	});
+
+/**
  * Deletes everything a workspace holds, every person's store and its own, each with its files,
  * before the workspace's store and its registry of people go. Running it again finishes what a
  * failed run left, wherever it stopped, as the registry stays until the last.

@@ -1121,6 +1121,12 @@ export const people = Effect.fn("Space.people")(function* () {
 });
 
 /**
+ * Answers null, as JSON can, and reads and writes nothing more than every call does: the workspace's
+ * store answering it is what the core's `ready` waits on.
+ */
+export const ready = () => Effect.succeed(null);
+
+/**
  * Begins the workspace's erasure: records it, so the registry takes no one new, and answers
  * everyone it holds, whose stores the erasure must erase. Beginning again answers the same.
  */

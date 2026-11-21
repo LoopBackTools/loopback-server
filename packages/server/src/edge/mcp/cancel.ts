@@ -1,9 +1,8 @@
 import { Predicate } from "effect";
 import type { Schema } from "effect";
 import { EVENTS } from "../../log/events.ts";
-import { log } from "../../log/index.ts";
+import { local, log } from "../../log/index.ts";
 import { EDGE } from "../../log/server.ts";
-import { isRemote } from "../run.ts";
 
 /** The edge's writer, for what it makes of a cancel the core couldn't be told of. */
 const write = log(EDGE);
@@ -192,7 +191,7 @@ export const servingSessions = async (
 						EVENTS.cancelNotPassed,
 						"A cancelled MCP call couldn't be passed on to the core, so it goes on waiting",
 						{ "loopback.request.id": requestId },
-						isRemote(error) ? undefined : error,
+						local(error),
 					);
 				}
 			}),

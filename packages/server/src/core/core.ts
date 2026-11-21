@@ -46,6 +46,7 @@ import {
 	listGroups,
 	read,
 	readFile,
+	ready,
 	removeGroup,
 	removePerson,
 	renameGroup,
@@ -434,5 +435,9 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	async revision() {
 		return REVISION;
+	}
+
+	ready(space: string) {
+		return this.#run("ready", space, ready(space));
 	}
 }

@@ -1,6 +1,6 @@
 import { Cause, Effect, Exit, ManagedRuntime, Predicate } from "effect";
 import { EVENTS } from "../log/events.ts";
-import { log, loggerLayer, SafeMessage } from "../log/index.ts";
+import { isRemote, log, loggerLayer, SafeMessage } from "../log/index.ts";
 import type { Fields } from "../log/index.ts";
 import { EDGE } from "../log/server.ts";
 import type { CoreRpc } from "../rpc.ts";
@@ -83,14 +83,6 @@ export const retryLater = (cause: unknown): RetryLater | undefined => defectOf(c
  * `answerUnhandled` as a 500 with an incident id.
  */
 export const noCore = (cause: unknown): NoCore | undefined => defectOf(cause, NoCore);
-
-/**
- * Whether a failure came back over RPC, from the core: the Workers runtime marks every error that
- * crosses a binding `remote`. The core logged it where it happened, so the edge logs nothing of what
- * failed again.
- */
-export const isRemote = (failure: unknown): failure is object =>
-	Predicate.isObjectOrArray(failure) && "remote" in failure && failure.remote === true;
 
 /**
  * The call to the core each failure the core sent back came from, as `calling` saw it fail: its
