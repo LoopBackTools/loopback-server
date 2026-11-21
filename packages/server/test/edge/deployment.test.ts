@@ -21,8 +21,13 @@ const ADMITTED: Admitted = { access: ACCESS, expiresAt: Number.POSITIVE_INFINITY
 /** A deployment whose cores record the workspace and access each lookup is made with. */
 const recording = () => {
 	const asked: Array<[string, Access | null]> = [];
+	// SAFETY: the revision check calls the core's revision, and nothing else of it.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
 	const core = { revision: async () => REVISION } as CoreRpc;
 
+	// SAFETY: the code under test reads a deployment's cores, its revision check, meter, inbox and
+	// budgets, which this has.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
 	const deployment = {
 		cores: {
 			of: (workspace: string, access: Access | null) => {

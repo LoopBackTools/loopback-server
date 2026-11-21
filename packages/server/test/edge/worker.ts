@@ -121,7 +121,12 @@ export class Person extends withAskEvents(() => recorder) {
 
 		return garbled === undefined
 			? super.reading(reader)
-			: Effect.sync(() => JSON.parse(garbled) as Me);
+			: Effect.sync(
+					// SAFETY: a test garbles the reader on purpose, as the JSON of a reader the store reads
+					// as a Me, to see what the store does with it.
+					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the garbled reader is handed on unchecked, which is the point: checking it would refuse what the test means the store to meet
+					() => JSON.parse(garbled) as Me,
+				);
 	}
 
 	protected override clock(): Clock.Clock {

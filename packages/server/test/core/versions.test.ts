@@ -259,7 +259,13 @@ const unread = <A, E>(exit: Exit.Exit<A, E>) =>
 			Cause.isDieReason(reason) && String(reason.defect).includes("can't read its arguments"),
 	);
 
-/** A call the space must refuse, typed as the caller never could. */
+/**
+ * A call the space must refuse, typed as the caller never could.
+ *
+ * SAFETY: what is handed in is what the space must refuse, which a call typed as the caller is
+ * never is.
+ */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test hands the space what its type refuses, to see it refused: typed as what the space takes, it would be nothing to refuse
 const unchecked = <A>(args: A) => args as never;
 
 describe("a space reading what it is called with", () => {
@@ -638,7 +644,7 @@ describe("the client, meeting a space's restart", () => {
 				expect((yield* space.page("open", null, 50)).items).toEqual([]);
 				expect(stubs).toBe(2);
 				// Answered `Outdated` instead, the call would succeed by the other retry, proving nothing.
-				expect((met as Error | undefined)?.message).toBe(RESTART_REASON);
+				expect(met).toHaveProperty("message", RESTART_REASON);
 			}),
 		COLD_START,
 	);

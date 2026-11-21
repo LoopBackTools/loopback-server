@@ -40,7 +40,7 @@ describe("the client", () => {
 		expect(closed.status).toBe("closed");
 		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/reply?owner=ada");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
-		expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({
+		expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Tabs"] }],
@@ -210,7 +210,7 @@ describe("an ask's owner", () => {
 		expect(calls[0]?.init?.method).toBe("PUT");
 		expect(new Headers(calls[0]?.init?.headers).get("Content-Type")).toBe("application/json");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
-		expect(JSON.parse(calls[0]?.init?.body as string)).toEqual(audience);
+		expect(JSON.parse(String(calls[0]?.init?.body))).toEqual(audience);
 	});
 });
 
@@ -231,7 +231,7 @@ describe("a person's own marks on an ask", () => {
 		expect(calls[0]?.init?.method).toBe("POST");
 		expect(new Headers(calls[0]?.init?.headers).get("Content-Type")).toBe("application/json");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
-		expect(JSON.parse(calls[0]?.init?.body as string)).toEqual({ until });
+		expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ until });
 
 		expect(await client.wake(ask)).not.toHaveProperty("snoozedUntil");
 		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze?owner=ada");

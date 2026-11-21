@@ -207,7 +207,7 @@ const inbox = async (
 	const frames: Array<ServerEvent> = [];
 	const listeners = new Set<() => void>();
 	socket.addEventListener("message", (event) => {
-		frames.push(JSON.parse(String(event.data)) as ServerEvent);
+		frames.push(JSON.parse(String(event.data)));
 
 		for (const listener of listeners) {
 			listener();

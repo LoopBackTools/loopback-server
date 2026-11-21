@@ -29,12 +29,20 @@ const refusing = () => {
 
 	const standIn: SocketClass = Refused;
 
+	// SAFETY: the client opens a socket with a URL and its protocols, listens on it, and sends,
+	// closes and reads the state of it, which these sockets do.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake has the members of a WebSocket the client uses; giving it every member would answer, with what the fake made up, a call the client makes by mistake, which throws today
 	return { attempts, WebSocket: standIn as typeof globalThis.WebSocket };
 };
 
-const notFetching = (() => Promise.reject(new Error("no network"))) as typeof globalThis.fetch;
+const notFetching: typeof globalThis.fetch = () => Promise.reject(new Error("no network"));
 
-/** A server that hands out event tickets, each naming the feed it was asked for, and nothing else. */
+/**
+ * A server that hands out event tickets, each naming the feed it was asked for, and nothing else.
+ *
+ * SAFETY: the client fetches with a URL as a string, which is what this takes.
+ */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stand-in takes the URL string the client fetches with; taking any fetch input would have it read a Request or a URL in ways of its own, where new URL refuses a Request today
 const ticketing = (async (input: string) =>
 	Response.json(
 		{

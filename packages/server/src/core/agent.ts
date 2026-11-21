@@ -184,6 +184,9 @@ const CANCELLED = "The caller cancelled the call on another request.";
  * some other reason. A rejection's message is compared with the departures' fixed texts, and never
  * written.
  */
+/** Whether a key is one of the departures' own. */
+const isDeparted = (key: string): key is Departed => Object.hasOwn(DEPARTURES, key);
+
 const departureOf = (cause: unknown): Departed | "cancelled" | "refused" => {
 	if (cause === CANCELLED) {
 		return "cancelled";
@@ -191,8 +194,8 @@ const departureOf = (cause: unknown): Departed | "cancelled" | "refused" => {
 
 	const said = cause instanceof Error ? cause.message : undefined;
 
-	const named = (Object.keys(DEPARTURES) as Array<Departed>).find(
-		(key) => DEPARTURES[key] === said,
+	const named = Object.keys(DEPARTURES).find(
+		(key): key is Departed => isDeparted(key) && DEPARTURES[key] === said,
 	);
 
 	return named ?? "refused";

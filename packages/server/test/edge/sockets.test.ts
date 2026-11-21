@@ -290,6 +290,9 @@ describe("an inbox, through the client", () => {
 			fetch: (input, init) =>
 				// oxlint-disable-next-line @nkzw/no-instanceof -- fetch's input is a string, a URL or a Request, told apart by their classes
 				fetchEdge(input instanceof Request ? input.url : String(input), init, edge),
+			// SAFETY: the client opens a socket with a URL and its protocols, listens on it, and sends,
+			// closes and reads the state of it, which the stand-in's sockets do.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stand-in has the members of a WebSocket the client uses; giving it every member would answer, with what the stand-in made up, a call the client makes by mistake, which throws today
 			WebSocket: standInFor(edge) as typeof globalThis.WebSocket,
 		});
 

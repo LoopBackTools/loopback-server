@@ -10,6 +10,9 @@ export const ok = <A extends { readonly status: number; readonly body?: unknown 
 		throw new Error(`Refused ${answer.status}: ${JSON.stringify(answer.body)}`);
 	}
 
+	// SAFETY: a core call succeeds with 200, 201 or 204 and refuses with 400 or above, so an answer
+	// below 300 is a success.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check of the status against 200, 201 and 204 would refuse another 2xx, which this hands back today
 	return answer as Extract<A, { readonly status: 200 | 201 | 204 }>;
 };
 

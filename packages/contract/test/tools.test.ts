@@ -28,8 +28,9 @@ interface Snapshot {
 	readonly tools: ReadonlyArray<Tool>;
 }
 
-const snapshot = (JSON.parse(readFileSync(join(root, "test/tools.r4.json"), "utf8")) as Snapshot)
-	.tools;
+const { tools: snapshot }: Snapshot = JSON.parse(
+	readFileSync(join(root, "test/tools.r4.json"), "utf8"),
+);
 
 /** Generated inside the package, so the generated module resolves the package's dependencies. */
 let output: string;
@@ -43,19 +44,18 @@ interface ToolDeps {
 	readonly noContext: () => { readonly content: Array<never>; readonly isError: boolean };
 }
 
+/** The generated `registerTools`, as it registers the tools on a server. */
+type RegisterTools = (server: McpServer, handlersFor: () => object, deps: ToolDeps) => void;
+
 /** The tools a server lists once the generated `registerTools` has registered them. */
-const listTools = async (registerTools: (...args: Array<never>) => void): Promise<Array<Tool>> => {
+const listTools = async (registerTools: RegisterTools): Promise<Array<Tool>> => {
 	const handler = createMcpHandler(() => {
 		const server = new McpServer({ name: "loopback", version: "0.0.0" });
-		(registerTools as (server: McpServer, handlersFor: () => object, deps: ToolDeps) => void)(
-			server,
-			() => ({}),
-			{
-				permits: () => true,
-				context: () => ({}),
-				noContext: () => ({ content: [], isError: true }),
-			},
-		);
+		registerTools(server, () => ({}), {
+			permits: () => true,
+			context: () => ({}),
+			noContext: () => ({ content: [], isError: true }),
+		});
 
 		return server;
 	});
@@ -94,9 +94,7 @@ beforeAll(async () => {
 		return;
 	}
 
-	const generated = (await import(file)) as {
-		readonly registerTools: (...args: Array<never>) => void;
-	};
+	const generated: { readonly registerTools: RegisterTools } = await import(file);
 
 	listed = await listTools(generated.registerTools);
 }, 120_000);

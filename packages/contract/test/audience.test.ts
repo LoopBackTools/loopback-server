@@ -13,7 +13,7 @@ import {
 	readerPrincipals,
 	UNSHARED,
 } from "../src/index.ts";
-import type { Me, Reply, Role } from "../src/index.ts";
+import type { Me, Reply } from "../src/index.ts";
 
 const people = ["ada", "bo", "cy"] as const;
 const groupIds = ["g1", "g2", "g3"] as const;
@@ -125,7 +125,7 @@ describe("who may do what with an ask", () => {
 	});
 
 	it("lets owners and admins manage groups", () =>
-		expect(["owner", "admin", "member"].map((role) => mayManageGroups(role as Role))).toEqual([
+		expect((["owner", "admin", "member"] as const).map((role) => mayManageGroups(role))).toEqual([
 			true,
 			true,
 			false,

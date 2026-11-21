@@ -24,13 +24,23 @@ interface Tokens {
 	readonly agents: string;
 }
 
-/** The two people the test deployment's `LOOPBACK_TOKENS` lets in, by their tokens. */
+/**
+ * The two people the test deployment's `LOOPBACK_TOKENS` lets in, by their tokens.
+ *
+ * SAFETY: the test project's config sets LOOPBACK_TOKENS to the JSON of these two people's tokens.
+ */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the setting is read as the test's config writes it: checking it would add a refusal no test makes today
 export const TOKENS = JSON.parse(env.LOOPBACK_TOKENS) as {
 	readonly owner: Tokens;
 	readonly ada: Tokens;
 };
 
-/** The core as the edge reaches it, for setting up and looking at what the edge did. */
+/**
+ * The core as the edge reaches it, for setting up and looking at what the edge did.
+ *
+ * SAFETY: the test project binds CORE to the core Worker's Core entrypoint.
+ */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher; typing it by the Worker's config would have the test project's config refer to itself
 export const core = () => env.CORE as Service<Core>;
 
 /** Who either of the owner's tokens calls as, as the core is told. */
@@ -270,12 +280,18 @@ export const rpc = async (
 
 	const text = await response.text();
 
-	const messages = text.startsWith("{")
-		? [JSON.parse(text) as Result]
+	const sent = text.startsWith("{")
+		? [text]
 		: text
 				.split("\n")
 				.filter((line) => line.startsWith("data:"))
-				.map((line) => JSON.parse(line.slice(5).trim()) as Result);
+				.map((line) => line.slice(5).trim());
+
+	const messages = sent.map(
+		// SAFETY: an answer to `/mcp` is a JSON-RPC message, or a stream of them, each a JSON object.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a message is read as it came: checking it's an object would add a refusal, in words of its own, of one each test reads today
+		(message) => JSON.parse(message) as Result,
+	);
 
 	const answer = messages.find((message) => message["id"] === 1);
 

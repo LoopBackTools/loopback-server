@@ -33,8 +33,8 @@ export class Meter {
 	constructor(sql: SqlStorage) {
 		const exec = sql.exec.bind<SqlStorage["exec"]>(sql);
 		this.exec = exec;
-		(sql as { exec: unknown }).exec = (query: string, ...bindings: Array<unknown>) => {
-			const cursor = exec(query, ...(bindings as Array<SqlStorageValue>));
+		(sql as { exec: unknown }).exec = (query: string, ...bindings: Array<SqlStorageValue>) => {
+			const cursor = exec(query, ...bindings);
 			this.#cursors.push({ sql: query, bindings, cursor });
 
 			return cursor;
@@ -98,6 +98,8 @@ export const populate = async (
 	return runInDurableObject(stub, (object, state) => {
 		// A metered store's own SQL counts what runs through it; this goes round it.
 		const exec =
+			// SAFETY: a metered store has a meter, and any other store none, which is read as such.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the store is read for a meter where it has one: telling a metered one apart would take a class check, or one of its own that adds a refusal no test makes today
 			(object as Partial<Metered>).meter?.exec ?? state.storage.sql.exec.bind(state.storage.sql);
 
 		const written: Array<Populated> = [];

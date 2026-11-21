@@ -90,7 +90,7 @@ export const noCore = (cause: unknown): NoCore | undefined => defectOf(cause, No
  * failed again.
  */
 export const isRemote = (failure: unknown): failure is object =>
-	Predicate.isObjectOrArray(failure) && (failure as { readonly remote?: unknown }).remote === true;
+	Predicate.isObjectOrArray(failure) && "remote" in failure && failure.remote === true;
 
 /**
  * The call to the core each failure the core sent back came from, as `calling` saw it fail: its

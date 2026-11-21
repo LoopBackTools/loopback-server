@@ -20,7 +20,8 @@ export const createEdge = <E extends EdgeEnv>(ports: EdgePorts<E>): EdgeWorker<E
 		let deployment = deployments.get(env);
 
 		if (deployment === undefined) {
-			// The app's environment is the one `fetch` was handed, which is an `E`.
+			// SAFETY: the app's environment is the one `fetch` was handed, which is an `E`.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the app's routes take the env as the EdgeEnv they read; making the deployment in fetch, where the env is an E, would read every port for requests no route asks a deployment of
 			deployment = deploymentFrom(ports, env as E);
 			deployments.set(env, deployment);
 		}

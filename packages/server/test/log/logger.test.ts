@@ -111,7 +111,11 @@ describe("the log line's writers", () => {
 		);
 
 		expect(
-			calls().map(({ method, args }) => [method, (args[0] as Line)["exception.type"]]),
+			calls().map(({ method, args }) => {
+				const line: Line = args[0];
+
+				return [method, line["exception.type"]];
+			}),
 		).toEqual([
 			["warn", "Gone"],
 			["warn", "Gone"],
@@ -186,7 +190,11 @@ describe("the log line's writers", () => {
 		);
 
 		expect(
-			calls().map(({ method, args }) => [method, (args[0] as { event: string }).event]),
+			calls().map(({ method, args }) => {
+				const line: { event: string } = args[0];
+
+				return [method, line.event];
+			}),
 		).toEqual([
 			["error", "fatal"],
 			["debug", "trace"],

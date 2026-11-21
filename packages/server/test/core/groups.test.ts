@@ -56,13 +56,14 @@ const groupsOf = (space: string, person: string) =>
 /** What the workspace's store keeps with each inbox socket open on it. */
 const attachments = (space: string) =>
 	runInDurableObject(workspaceStub(space), (_object, state) =>
-		state.getWebSockets().map(
-			(socket) =>
-				socket.deserializeAttachment() as {
-					readonly actor: string;
-					readonly principals: Array<string>;
-				},
-		),
+		state.getWebSockets().map((socket) => {
+			const attached: {
+				readonly actor: string;
+				readonly principals: Array<string>;
+			} = socket.deserializeAttachment();
+
+			return attached;
+		}),
 	);
 
 /** A ticket onto the caller's workspace feed, as an edge asks the core for one: `<ref>.<secret>`. */
@@ -100,7 +101,7 @@ const listened = async (response: Response) => {
 	});
 
 	socket.addEventListener("message", (event) => {
-		frames.push(JSON.parse(String(event.data)) as ServerEvent);
+		frames.push(JSON.parse(String(event.data)));
 		first();
 	});
 	socket.accept();
@@ -133,7 +134,7 @@ const holdsOpen = (
 ): Promise<boolean> =>
 	runInDurableObject(stub, (_object, state) =>
 		state.getWebSockets().some((socket) => {
-			const attached = socket.deserializeAttachment() as { readonly actor?: unknown } | null;
+			const attached: { readonly actor?: unknown } | null = socket.deserializeAttachment();
 
 			return attached?.actor === person && socket.readyState === WebSocket.READY_STATE_OPEN;
 		}),

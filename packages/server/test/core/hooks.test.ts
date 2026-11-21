@@ -300,9 +300,11 @@ const handedTo = async (caller: Caller, ask: Ask): Promise<string | null> => {
 };
 
 /** The decision in a hook's answer, as Claude Code reads it. */
-const decisionOf = (answer: string | null): Json | undefined =>
-	(JSON.parse(answer ?? "null") as { hookSpecificOutput?: { decision?: Json } } | null)
-		?.hookSpecificOutput?.decision;
+const decisionOf = (answer: string | null): Json | undefined => {
+	const parsed: { hookSpecificOutput?: { decision?: Json } } | null = JSON.parse(answer ?? "null");
+
+	return parsed?.hookSpecificOutput?.decision;
+};
 
 /** The hook's answer an outcome carries: the text its tool answers with. */
 const answerOf = (outcome: AskOutcome): string => {
@@ -1703,7 +1705,10 @@ const filled = (
 				const found = path
 					.split(".")
 					.reduce<unknown>(
-						(at, part) => (Predicate.isObjectOrArray(at) ? (at as JsonObject)[part] : undefined),
+						(at, part) =>
+							Predicate.isObjectOrArray(at) && Predicate.hasProperty(at, part)
+								? at[part]
+								: undefined,
 						payload,
 					);
 
@@ -1712,6 +1717,8 @@ const filled = (
 		]),
 	);
 
+	// SAFETY: the templates fill in every field of a terminal answer, each a string.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the filled template is read as this shape: checking it would add a refusal the test doesn't make today
 	return input as TerminalAnsweredInput;
 };
 

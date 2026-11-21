@@ -79,8 +79,11 @@ const listed = async (edge?: Edge): Promise<string> => {
 };
 
 /** The tools in an answer to `tools/list`. */
-const toolsIn = (answer: string): Array<unknown> =>
-	(JSON.parse(answer) as { readonly result: { readonly tools: Array<unknown> } }).result.tools;
+const toolsIn = (answer: string): Array<unknown> => {
+	const listed: { readonly result: { readonly tools: Array<unknown> } } = JSON.parse(answer);
+
+	return listed.result.tools;
+};
 
 describe("the tool list", () => {
 	it("is the same, byte for byte, for a caller let in, one refused all, and one refused new asks", async () => {
@@ -146,6 +149,8 @@ describe("a tool's result for a reply", () => {
 		});
 		const answer = await call;
 		expect(answer.error).toBeUndefined();
+		// SAFETY: a tool's result holds its content as an array of blocks, each with a type and text.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the tool's result is read as this shape: checking it would add a refusal the test doesn't make today
 		const content = answer.result?.["content"] as ReadonlyArray<{ type: string; text: string }>;
 		expect(content).toHaveLength(1);
 		expect(content[0]?.type).toBe("text");

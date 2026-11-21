@@ -4,8 +4,11 @@ import { describe, expect, it } from "vitest";
 
 const root = join(import.meta.dirname, "..");
 
-const pathsOf = (path: string) =>
-	Object.keys((JSON.parse(readFileSync(join(root, path), "utf8")) as { paths: object }).paths);
+const pathsOf = (path: string) => {
+	const document: { paths: object } = JSON.parse(readFileSync(join(root, path), "utf8"));
+
+	return Object.keys(document.paths);
+};
 
 describe("the upload route", () => {
 	it("puts the workspace in front of the space", () => {

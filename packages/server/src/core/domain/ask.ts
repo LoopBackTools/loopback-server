@@ -262,6 +262,10 @@ const FIELD_KINDS = {
 	Record<Exclude<keyof UpdateAskInput, "askId" | "message">, ReadonlyArray<AskKind>>
 >;
 
+/** Whether a name is one of the fields of a move that `FIELD_KINDS` places. */
+const isMoveField = (name: string): name is keyof typeof FIELD_KINDS =>
+	Object.hasOwn(FIELD_KINDS, name);
+
 /** A kind of ask with its article, as a refusal names it: "a question", "an action". */
 const aKind = (kind: AskKind): string => `${/^[aeiou]/.test(kind) ? "an" : "a"} ${kind}`;
 
@@ -303,10 +307,8 @@ export const hookFieldsProblem = (hook: Hook | null, input: UpdateAskInput): str
 
 /** Why a move doesn't fit the kind of ask it is on, if it doesn't: the first field for another kind. */
 export const fieldsProblem = (kind: AskKind, input: UpdateAskInput): string | undefined => {
-	for (const [field, kinds] of Object.entries(FIELD_KINDS) as Array<
-		[keyof typeof FIELD_KINDS, ReadonlyArray<AskKind>]
-	>) {
-		if (input[field] !== undefined && !kinds.includes(kind)) {
+	for (const [field, kinds] of Object.entries<ReadonlyArray<AskKind>>(FIELD_KINDS)) {
+		if (isMoveField(field) && input[field] !== undefined && !kinds.includes(kind)) {
 			return `"${field}" is for ${kindsNamed(kinds)}, and this ask is ${aKind(kind)}.`;
 		}
 	}

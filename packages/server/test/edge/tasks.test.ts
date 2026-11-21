@@ -40,6 +40,8 @@ const TASK_TOOLS = new Set([
 
 /** The text a tool's result carries, its blocks joined. */
 const textIn = (result: Json | undefined): string => {
+	// SAFETY: a tool's result, where there is one, is a JSON object holding its content as blocks.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the result is read as this shape: checking it would add a refusal the test doesn't make today
 	const content = (result as { readonly content?: ReadonlyArray<{ readonly text?: string }> })
 		?.content;
 

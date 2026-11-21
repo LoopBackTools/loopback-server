@@ -179,6 +179,9 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		let runtime: CoreRuntime;
 
 		try {
+			// SAFETY: an entrypoint is made by its class, Core or a deployment's subclass of it, so its
+			// constructor is that class, which holds the stores as a static of its own or Core's.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stores are read off the class that made this entrypoint, which a subclass declares in Core's place: read off Core, they would be the core's own, whatever class made it
 			runtime = runtimeOf((this.constructor as typeof Core).stores, this.env);
 		} catch (error) {
 			write.error(

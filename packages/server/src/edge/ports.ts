@@ -74,7 +74,8 @@ export interface Cores {
  * `of: () => rpcOf(env.CORE)`. A binding that names its Worker's entrypoint is typed as a plain
  * `Fetcher`, which says nothing of the entrypoint's methods.
  */
-// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- published: a deployment hands in its binding as the plain Fetcher the platform types it, which no type relates to the RPC its core serves; taking the core's own type would change rpcOf's API
+// SAFETY: a cores port's binding names a core Worker's `Core` entrypoint, which serves CoreRpc.
+// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- published: a deployment hands in its binding as the plain Fetcher the platform types it, which no type relates to the RPC its core serves; taking the core's own type would change rpcOf's API
 export const rpcOf = (binding: Fetcher): CoreRpc => binding as unknown as CoreRpc;
 
 /** Why admission turned a caller away, which each surface answers in its own terms. */

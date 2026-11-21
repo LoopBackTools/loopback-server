@@ -89,7 +89,11 @@ type Accepted =
 type Inbox = Extract<Accepted, { readonly kind: "inbox" }>;
 
 /** What a socket keeps through hibernation, whatever code wrote it; null for none. */
-const attachmentOf = (socket: WebSocket) => socket.deserializeAttachment() as Accepted | null;
+const attachmentOf = (socket: WebSocket) =>
+	// SAFETY: a socket's attachment is what `#acceptInbox` or `#acceptWait` serialized, an
+	// `Accepted`, or null for none; one older code wrote is told apart where it is read (`isInbox`).
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what a socket kept through hibernation is read as it was written, by this code or older code: decoding it would refuse an attachment each reader checks for itself today
+	socket.deserializeAttachment() as Accepted | null;
 
 /** Whether a socket's attachment is an inbox socket's, as this code writes one. */
 const isInbox = (attached: Accepted | null): attached is Inbox =>
@@ -345,6 +349,9 @@ export abstract class Store<R = never> extends DurableObject {
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 	constructor(ctx: DurableObjectState, env: unknown, kind: StoreKind<R>) {
+		// SAFETY: the env is the one the platform hands this store's class, which DurableObject keeps
+		// as it came; the store reads it only through checks of its own (`buildOf`, `locationOf`).
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- published: DurableObject types its env as the Cloudflare.Env a deployment's subclass reads, and taking it so, or DurableObject<unknown>, would change the published stores' types
 		super(ctx, env as never);
 		this.#kind = kind;
 		this.#ownBuild = buildOf(env);
@@ -582,6 +589,9 @@ export abstract class Store<R = never> extends DurableObject {
 			return encodeExit(error instanceof SpaceErasing ? Exit.fail(error) : Exit.die(error));
 		}
 
+		// SAFETY: `method` is an operation the table holds (`Object.hasOwn` above), and the arguments
+		// it runs on are the ones `readArguments` decoded for that operation, by its own schema.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an operation found by name runs on the arguments read for that name, a pairing the table's string index loses; typing the table by name would change the published Store constructor's type
 		const operation = operations[method] as (
 			...args: ReadonlyArray<unknown>
 		) => Effect.Effect<unknown, SpaceFailure, Runs<R>>;
@@ -657,6 +667,9 @@ export abstract class Store<R = never> extends DurableObject {
 
 		if (waiting !== null && store !== null) {
 			try {
+				// SAFETY: the header is the store as the core's client wrote it into the wait's request,
+				// a call envelope's store, as JSON.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the wait's store is read as the core wrote it: decoding it would refuse, in words of its own, a header `admit` reads as it came today
 				await this.admit(JSON.parse(store) as CallEnvelope["store"], false);
 			} catch (error) {
 				// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy

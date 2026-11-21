@@ -211,17 +211,17 @@ const pooled = async <T, R>(
 	work: (item: T) => Promise<R>,
 ): Promise<Array<R>> => {
 	const results: Array<R> = [];
-	let next = 0;
+	const queue = items.entries();
 
 	const worker = async (): Promise<void> => {
-		const at = next;
-		next += 1;
+		const taken = queue.next();
 
-		if (at >= items.length) {
+		if (taken.done === true) {
 			return;
 		}
 
-		results[at] = await work(items[at] as T);
+		const [at, item] = taken.value;
+		results[at] = await work(item);
 
 		return worker();
 	};
@@ -302,6 +302,8 @@ const versionIn = (folder: string) => {
 		return undefined;
 	}
 
+	// SAFETY: a package.json is a JSON object, and its version is read as unknown and checked here.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the manifest is read as it came: checking it's an object would add a refusal, in words of its own, where one that isn't declares no version here or throws as it's read
 	const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version?: unknown };
 
 	return isString(version) ? version : undefined;
@@ -517,6 +519,9 @@ const differences = async (
 		return [`${copy.name} (${copy.dir}): has no package.json`];
 	}
 
+	// SAFETY: an installed package.json is a JSON object, its version read as unknown, and the
+	// ranges each of these lists names are the strings pnpm installed it by.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the manifest is read as it came: checking its shape would add a refusal, in words of its own, of a copy whose differences are reported today
 	const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as Manifest;
 	const label = `${copy.name}@${String(manifest.version)} (${copy.dir})`;
 
@@ -783,6 +788,9 @@ const oursIn = async (modules: string) => {
  */
 const verifiedSemver = async (install: Install): Promise<Satisfies | string> => {
 	const manifest = join(SERVER_ROOT, "package.json");
+	// SAFETY: the server's own package.json is a JSON object, and its name is read as unknown and
+	// checked on the next line.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the manifest is read as it came: checking it's an object would add a refusal, in words of its own, where one that isn't names no line below or throws as it's read
 	const { name: own } = JSON.parse(readFileSync(manifest, "utf8")) as { name?: unknown };
 	const line = isString(own) ? install.lines.get(own) : undefined;
 

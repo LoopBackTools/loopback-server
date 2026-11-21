@@ -61,8 +61,14 @@ const AskFields = Schema.Struct({
 	archivedAt: Schema.optionalKey(Schema.String),
 });
 
-/** The union member for an ask this reader can't read, given the statuses it knows. */
-export const unknownAsk = <Status extends string>(statuses: Schema.Codec<Status>) => {
+/**
+ * The union member for an ask this reader can't read, given the statuses it knows and the one it
+ * shows an ask as whose own status isn't among them.
+ */
+export const unknownAsk = <Status extends string>(
+	statuses: Schema.Codec<Status>,
+	closed: NoInfer<Status>,
+) => {
 	const known = Schema.is(statuses);
 
 	return AskFields.pipe(
@@ -88,7 +94,7 @@ export const unknownAsk = <Status extends string>(statuses: Schema.Codec<Status>
 					...rest,
 					kind: "unknown" as const,
 					was: kind,
-					status: known(status) ? status : ("closed" as Status),
+					status: known(status) ? status : closed,
 					waiting: waiting ?? false,
 				})),
 				encode: SchemaGetter.transform(({ was, ...rest }) => ({ ...rest, kind: was })),

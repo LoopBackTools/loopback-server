@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { NoCore, rpcOf, wrapTicket } from "../../src/edge/index.ts";
 import { strangerCores } from "./deployment.ts";
 import { createExecutionContext } from "cloudflare:test";
@@ -128,8 +128,8 @@ describe("an upload's body cancel", () => {
 		});
 
 		const response = await Promise.race([answered, timeout]);
-		expect(response).not.toBe("late");
-		expect((response as Response).status).toBe(404);
+		assert(response !== "late");
+		expect(response.status).toBe(404);
 		await expect.poll(() => state.cancelled).toBe(true);
 	});
 

@@ -343,7 +343,7 @@ const follow = async (caller: Caller, feed: Feed) => {
 
 	const frames: Array<ServerEvent> = [];
 	socket.addEventListener("message", (event) => {
-		frames.push(JSON.parse(String(event.data)) as ServerEvent);
+		frames.push(JSON.parse(String(event.data)));
 	});
 	socket.accept();
 	await until(() => frames.length > 0);
@@ -1367,6 +1367,8 @@ describe("an ask's audience", () => {
 							}),
 					};
 
+					// SAFETY: the removal reads the owner's store's get, and nothing else of it.
+					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
 					return store as OwnerStore;
 				},
 			});

@@ -10,6 +10,9 @@ import { Predicate } from "effect";
 
 const root = join(import.meta.dirname, "..");
 const manifest = join(root, "package.json");
+
+// SAFETY: package.json is a JSON object, and its version is read as unknown, checked just below.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the manifest is read as it came: checking it's an object would add a refusal, in words of its own, where one that isn't names no version below or throws as it's read
 const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version?: unknown };
 
 if (!Predicate.isString(version)) {

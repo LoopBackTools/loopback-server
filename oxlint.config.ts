@@ -60,7 +60,6 @@ export default defineConfig({
 
 		"quality/no-chained-type-assertions": "error",
 		"quality/no-unknown-returns": "error",
-		"typescript/no-unsafe-type-assertion": "off", // migrating
 	},
 	overrides: [
 		...cloudflare.overrides,

@@ -194,6 +194,8 @@ const losingAnswer = (refusal: () => Error) => {
 			}
 
 			return (id: DurableObjectId) => {
+				// SAFETY: a space's stub serves the store's call, which takes the client's arguments.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub is read for the calls the wrapper forwards, with whatever the client called them with: typing it by the store's own signatures would fix what each forwards
 				const stub = target.get(id) as {
 					call: (...args: Array<unknown>) => Promise<ExitJson>;
 				};
@@ -629,6 +631,9 @@ const reconnectingOnRelease = () => {
 			}
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+				// SAFETY: a store's stub serves the store's call, fetch and erase, each taking what the
+				// client hands it.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub is read for the calls the wrapper forwards, with whatever the client called them with: typing it by the store's own signatures would fix what each forwards
 				const stub = target.getByName(name, options) as {
 					call: (...args: Array<unknown>) => Promise<ExitJson>;
 					fetch: (request: Request) => Promise<Response>;
@@ -683,6 +688,9 @@ const holdingCallOnRelease = (method: string) => {
 			}
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
+				// SAFETY: a store's stub serves the store's call, fetch and erase, each taking what the
+				// client hands it.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub is read for the calls the wrapper forwards, with whatever the client called them with: typing it by the store's own signatures would fix what each forwards
 				const stub = target.getByName(name, options) as {
 					call: (...args: Array<unknown>) => Promise<ExitJson>;
 					fetch: (request: Request) => Promise<Response>;

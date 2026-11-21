@@ -6,6 +6,8 @@ import type { CoreRpc } from "../../src/rpc.ts";
 
 describe("a core reached on first use", () => {
 	it("is reached once, however many times the call asks for it", async () => {
+		// SAFETY: the core is only handed back by the lazy reach, and never called.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
 		const core = { revision: async () => 3 } as CoreRpc;
 		let reached = 0;
 

@@ -1,5 +1,5 @@
 import { Cause, Effect, Exit } from "effect";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { DEFAULT_SPACE, readTokens, tokensGate } from "../../src/edge/gates/tokens.ts";
 import { NotConfigured } from "../../src/edge/problems.ts";
 import type { Admitted } from "../../src/edge/ports.ts";
@@ -184,8 +184,8 @@ describe("a deployment's tokens", () => {
 
 			for (const token of [good, other, null]) {
 				const error = failure(await admit(setting, token));
-				expect(error).toBeInstanceOf(NotConfigured);
-				const { message } = error as NotConfigured;
+				assert.instanceOf(error, NotConfigured);
+				const { message } = error;
 				expect(message).toContain(names);
 				expect(message).toContain(TOKENS_FORM);
 				expect(message).not.toContain(good);

@@ -161,12 +161,16 @@ const fenced = (text: string, info = ""): string => {
 	return `${fence}${info}\n${text.replace(/\r?\n$/, "")}\n${fence}`;
 };
 
+/** Whether a JSON value is an object, not an array, a string, a number, a boolean or null. */
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => Predicate.isObject(value);
+
 /** A tool's input, parsed from the JSON the hook passes it as, when it is a JSON object. */
 const fieldsOf = (input: string): Schema.JsonObject | undefined => {
 	try {
-		const parsed: unknown = JSON.parse(input);
+		// oxlint-disable-next-line typescript/no-unsafe-assignment -- conflict: JSON.parse returns any, and what it parses is JSON
+		const parsed: Schema.Json = JSON.parse(input);
 
-		return Predicate.isObject(parsed) ? (parsed as Schema.JsonObject) : undefined;
+		return isJsonObject(parsed) ? parsed : undefined;
 	} catch {
 		return undefined;
 	}

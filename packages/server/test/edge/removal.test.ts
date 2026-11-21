@@ -125,14 +125,17 @@ const drain = async (stub: Stub) => {
 
 /** Every change the port has been handed from the workspace's stores. */
 const handedOver = (space: string, person: string) =>
-	runInDurableObject(personStub(space, person), (object) =>
-		(
-			(object as { readonly recording?: { readonly published: ReadonlyArray<Array<AskChange>> } })
-				.recording?.published ?? []
-		)
+	runInDurableObject(personStub(space, person), (object) => {
+		// SAFETY: the person's store is a RecordingPerson, whose recording is read where it has one.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the store is read as the recording one it is: telling it apart would take a class check, or one of its own that adds a refusal the test doesn't make today
+		const recorded = object as {
+			readonly recording?: { readonly published: ReadonlyArray<Array<AskChange>> };
+		};
+
+		return (recorded.recording?.published ?? [])
 			.flat()
-			.filter((change) => change.workspace === space),
-	);
+			.filter((change) => change.workspace === space);
+	});
 
 /** An inbox socket on one of the caller's feeds, opened through the core, and what it hears. */
 const follow = async (caller: Caller, feed: "own" | "workspace") => {
@@ -163,7 +166,7 @@ const follow = async (caller: Caller, feed: "own" | "workspace") => {
 	});
 
 	socket.addEventListener("message", (event) => {
-		frames.push(JSON.parse(String(event.data)) as ServerEvent);
+		frames.push(JSON.parse(String(event.data)));
 	});
 	socket.accept();
 

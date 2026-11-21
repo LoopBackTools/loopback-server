@@ -107,11 +107,8 @@ describe("the manifests an unreleased line is packed with", () => {
 
 		try {
 			for (const [name, bytes] of Object.entries(own)) {
-				await mkdir(join(root, "packages", name.split("/")[1] as string), { recursive: true });
-				await writeFile(
-					join(root, "packages", name.split("/")[1] as string, "package.json"),
-					bytes,
-				);
+				await mkdir(join(root, "packages", name.split("/")[1]!), { recursive: true });
+				await writeFile(join(root, "packages", name.split("/")[1]!, "package.json"), bytes);
 			}
 
 			await run(root);

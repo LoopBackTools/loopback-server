@@ -39,6 +39,9 @@ const restarting = (...refusals: Array<unknown>) => {
 		return { call: refuse, fetch: refuse, erase: refuse };
 	};
 
+	// SAFETY: the core reaches a space through get, getByName, idFromName and idFromString, which
+	// this has.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
 	const namespace = {
 		get: (id: DurableObjectId) => stubOf(exports.Space.get(id)),
 		getByName: (name: string) => stubOf(exports.Space.getByName(name)),

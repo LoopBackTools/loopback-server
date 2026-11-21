@@ -54,7 +54,7 @@ const listen = (socket: WebSocket) => {
 			return;
 		}
 
-		frames.push(JSON.parse(String(event.data)) as ServerEvent);
+		frames.push(JSON.parse(String(event.data)));
 
 		for (const listener of listeners) {
 			listener();
@@ -276,9 +276,11 @@ describe("an inbox's socket", () => {
 
 			// Logged once, as an error, with the refusal's type and frames: never its message, which
 			// a foreign error could fill with anything.
-			const refused = logged.mock.calls.filter(
-				([line]) => (line as { event?: unknown } | undefined)?.event === "core.frame_refused",
-			);
+			const refused = logged.mock.calls.filter(([line]) => {
+				const written: { event?: unknown } | undefined = line;
+
+				return written?.event === "core.frame_refused";
+			});
 
 			expect(refused).toEqual([
 				[
@@ -701,10 +703,10 @@ describe("a shared ask's inboxes", () => {
 			await Promise.all(readers.map((reader) => reader.heard(changed)));
 
 			const frames = written.mock.calls.filter(([value]) => {
-				const event = value as {
+				const event: {
 					readonly type?: unknown;
 					readonly ask?: { readonly id?: unknown };
-				};
+				} = value;
 
 				return event?.type === "ask.updated" && event.ask?.id === askId;
 			});
@@ -1041,8 +1043,10 @@ describe("a workspace socket being opened", () => {
 
 		// The socket closes under the accept: every frame sent to it throws, as one closed does. Only
 		// the frames a store sends are refused: the test runner's own socket shares this isolate.
-		const send = Object.getOwnPropertyDescriptor(WebSocket.prototype, "send")
-			?.value as WebSocket["send"];
+		const send: WebSocket["send"] = Object.getOwnPropertyDescriptor(
+			WebSocket.prototype,
+			"send",
+		)?.value;
 
 		const sent: Array<string> = [];
 
@@ -1070,10 +1074,13 @@ describe("a workspace socket being opened", () => {
 			closing.mockRestore();
 		}
 
-		expect(sent.map((frame) => (JSON.parse(frame) as ServerEvent).type)).toEqual([
-			"snapshot",
-			"ask.removed",
-		]);
+		expect(
+			sent.map((frame) => {
+				const event: ServerEvent = JSON.parse(frame);
+
+				return event.type;
+			}),
+		).toEqual(["snapshot", "ask.removed"]);
 		socket.socket.close();
 	});
 

@@ -153,6 +153,8 @@ const built = (world: World) =>
 	Effect.gen(function* () {
 		const space = crypto.randomUUID();
 
+		// SAFETY: the record holds a caller for each of PEOPLE, by their name.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Object.fromEntries types its keys as strings; telling each is a Person would add a refusal the test doesn't make today
 		const callers = Object.fromEntries(
 			PEOPLE.map((person) => [person, callerFor(person, space)]),
 		) as Record<Person, Caller>;

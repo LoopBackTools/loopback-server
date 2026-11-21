@@ -126,6 +126,9 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 			raisedBy:
 				row.raisedBy === null ? null : ((yield* parsed(ActorSchema, row.raisedBy)) as Actor),
 			audience:
+				// SAFETY: the column holds an audience this code wrote, decoded by the contract's own
+				// schema of it, which reads the groups as a fresh array.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record holds the contract's published types, whose arrays are mutable where the schema's are readonly; no check narrows readonly to mutable, and typing either side the other's way would change the contract's published types
 				row.audience === null ? null : ((yield* parsed(AudienceSchema, row.audience)) as Audience),
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt,
@@ -143,12 +146,18 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 			case "question": {
 				const prompt = yield* read(QuestionPromptSchema, row.prompt);
 
+				// SAFETY: the prompt is decoded by the contract's own schema of it, and `read` refused
+				// anything in it from a newer revision.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record holds the contract's published types, whose arrays are mutable where the schema's are readonly; no check narrows readonly to mutable, and typing either side the other's way would change the contract's published types
 				return { ...head, kind: "question", prompt: prompt as QuestionPrompt } as const;
 			}
 
 			case "review": {
 				const prompt = yield* read(ReviewPromptSchema, row.prompt);
 
+				// SAFETY: the prompt is decoded by the contract's own schema of it, and `read` refused
+				// anything in it from a newer revision, as an unknown block of content.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record holds the contract's published types, whose arrays are mutable where the schema's are readonly; no check narrows readonly to mutable, and typing either side the other's way would change the contract's published types, and its blocks' unknown member is one `read` refused
 				return { ...head, kind: "review", prompt: prompt as ReviewPrompt } as const;
 			}
 
@@ -161,6 +170,9 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 			case "update": {
 				const prompt = yield* read(UpdatePromptSchema, row.prompt);
 
+				// SAFETY: the prompt is decoded by the contract's own schema of it, and `read` refused
+				// anything in it from a newer revision, as an unknown block of content.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record holds the contract's published types, whose arrays are mutable where the schema's are readonly; no check narrows readonly to mutable, and typing either side the other's way would change the contract's published types, and its blocks' unknown member is one `read` refused
 				return { ...head, kind: "update", prompt: prompt as UpdatePrompt } as const;
 			}
 
@@ -185,6 +197,9 @@ const entryOf = (row: EntryRow): Result.Result<EntryRecord, string> =>
 				(entry) => ({
 					askId: row.askId,
 					seq: row.seq,
+					// SAFETY: the entry is decoded by the contract's own schema of it, and `read` refused
+					// anything in it from a newer revision, as an unknown outcome of a reply.
+					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record holds the contract's published types, whose arrays are mutable where the schema's are readonly; no check narrows readonly to mutable, and typing either side the other's way would change the contract's published types, and its replies' unknown member is one `read` refused
 					entry: entry as Entry,
 					deliveredAt: row.deliveredAt,
 					voidedAt: row.voidedAt,

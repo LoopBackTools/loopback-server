@@ -512,11 +512,18 @@ describe("a line", () => {
 		const circular: Record<string, Json> = {};
 		circular["self"] = circular;
 
+		// SAFETY: none of the five fields asserted below holds a field's value; lineOf is to drop each,
+		// as it reads every field for what it is.
 		const line = lineOf(SERVICE, "error", "e", "m", {
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test hands lineOf what its type refuses, to see it dropped; marking these as type errors instead stops the compiler reporting the excess key `message`, which the marker below holds it to
 			"loopback.x": {} as never,
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test hands lineOf what its type refuses, to see it dropped; marking these as type errors instead stops the compiler reporting the excess key `message`, which the marker below holds it to
 			"loopback.circular": circular as never,
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test hands lineOf what its type refuses, to see it dropped; marking these as type errors instead stops the compiler reporting the excess key `message`, which the marker below holds it to
 			"loopback.big": 1n as never,
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test hands lineOf what its type refuses, to see it dropped; marking these as type errors instead stops the compiler reporting the excess key `message`, which the marker below holds it to
 			"loopback.call": (() => SECRET) as never,
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test hands lineOf what its type refuses, to see it dropped; marking these as type errors instead stops the compiler reporting the excess key `message`, which the marker below holds it to
 			"loopback.symbol": Symbol(SECRET) as never,
 			"loopback.nan": Number.NaN,
 			"loopback.kept": "id-1",
@@ -546,7 +553,8 @@ describe("a line", () => {
 		lineOf(SERVICE, "error", "e", "m", { name: "Ada" });
 		// @ts-expect-error error.type is a string.
 		lineOf(SERVICE, "error", "e", "m", { "error.type": 500 });
-		expect(lineOf(SERVICE, "error", "e", "m", { "loopback.x": 1n as never })).not.toHaveProperty([
+		// @ts-expect-error A field is never a bigint, and one passed anyway is dropped.
+		expect(lineOf(SERVICE, "error", "e", "m", { "loopback.x": 1n })).not.toHaveProperty([
 			"loopback.x",
 		]);
 	});

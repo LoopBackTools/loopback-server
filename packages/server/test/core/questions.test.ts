@@ -37,7 +37,9 @@ const region: Question = {
 const databaseAndRegion: QuestionInput = { questions: [database, region], project: "loopback" };
 
 /** What failed an Exit: each error's tag and reason, or each defect. */
-const failureOf = <A, E>(exit: Exit.Exit<A, E>): string =>
+const failureOf = <A, E extends { readonly _tag: string; readonly reason?: string }>(
+	exit: Exit.Exit<A, E>,
+): string =>
 	Exit.isSuccess(exit)
 		? "succeeded"
 		: exit.cause.reasons
@@ -46,7 +48,7 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>): string =>
 						return Cause.pretty(Cause.fromReasons([reason]));
 					}
 
-					const error = reason.error as { readonly _tag: string; readonly reason?: string };
+					const { error } = reason;
 
 					return `${error._tag}: ${error.reason ?? ""}`;
 				})

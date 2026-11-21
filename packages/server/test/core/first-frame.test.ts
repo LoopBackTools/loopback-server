@@ -114,7 +114,7 @@ const firstFrame = async (caller: Caller) => {
 	socket.accept();
 	const text = await sent;
 	socket.close();
-	const frame = JSON.parse(text) as ServerEvent;
+	const frame: ServerEvent = JSON.parse(text);
 
 	if (frame.type !== "snapshot") {
 		throw new Error(`The first frame was ${frame.type}.`);

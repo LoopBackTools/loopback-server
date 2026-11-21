@@ -47,7 +47,13 @@ export type SocketClass = new (url: string, protocols: Array<string>) => Partial
 /** The fake, as a stand-in. */
 const standIn: SocketClass = FakeSocket;
 
-/** The fake as the client's `WebSocket` option takes it. */
+/**
+ * The fake as the client's `WebSocket` option takes it.
+ *
+ * SAFETY: the client opens a socket with a URL and its protocols, listens on it, and sends, closes
+ * and reads the state of it, which the fake's sockets do.
+ */
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the fake has the members of a WebSocket the client uses; giving it every member would answer, with what the fake made up, a call the client makes by mistake, which throws today
 export const fakeSockets = standIn as typeof globalThis.WebSocket;
 
 /**

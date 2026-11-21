@@ -670,9 +670,10 @@ describe("an agent's credential", () => {
 		const listed = await rpc("tools/list", {}, asAgent);
 		expect(listed.error).toBeUndefined();
 
-		const tools = (
-			(listed.result?.["tools"] ?? []) as ReadonlyArray<{ readonly name: string }>
-		).map((tool) => tool.name);
+		// SAFETY: a `tools/list` result holds its tools as an array, each named.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the list is read as this shape: checking it would add a refusal the test doesn't make today
+		const named = (listed.result?.["tools"] ?? []) as ReadonlyArray<{ readonly name: string }>;
+		const tools = named.map((tool) => tool.name);
 
 		const question = `Called as an agent ${crypto.randomUUID()}?`;
 		// The question ask_question opens, which the calls after it move on and close.
@@ -1571,11 +1572,12 @@ const unknownsIn = <A>(value: A, path = "$"): Array<string> => {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
 
-	if (!Predicate.isObjectOrArray(value)) {
+	// Arrays are walked above, so what's left to walk is an object.
+	if (!Predicate.isObject(value)) {
 		return [];
 	}
 
-	const record = value as JsonObject;
+	const record = value;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
 
 	return [
@@ -1757,7 +1759,7 @@ describe("a JWT-gated deployment", () => {
 		});
 
 		socket.webSocket?.accept();
-		const frame = JSON.parse(await first) as { type: string; snapshot: Snapshot };
+		const frame: { type: string; snapshot: Snapshot } = JSON.parse(await first);
 		expect(frame.type).toBe("snapshot");
 		expect(frame.snapshot.open.map((item) => item.id)).not.toContain(asked.askId);
 		socket.webSocket?.close();

@@ -77,6 +77,8 @@ const column = (stub: Fresh["stub"], askId: string, name: string) =>
 	runInDurableObject(
 		stub,
 		(object: MeteredPerson) =>
+			// SAFETY: the columns read are the ask's text columns, each a string or null.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the column is read as this shape: checking it would add a refusal the test doesn't make today
 			object.meter.exec(`SELECT ${name} AS value FROM asks WHERE id = ?`, askId).one().value as
 				| string
 				| null,
@@ -274,6 +276,9 @@ const counted = async (
 	});
 
 	const alarms = await runInDurableObject(stub, async (object, state) => {
+		// SAFETY: the stub is to a MeteredPerson, given a meter and a count of alarms here if it has
+		// none yet.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the store is read as what the test makes of it: telling it apart would take a class check, or one of its own that adds a refusal the test doesn't make today
 		const store = object as Counted;
 		// Metered from now on, as `MeteredPerson` is from its start: the SQL client reads `exec` off
 		// the store's `SqlStorage` at every statement.
@@ -306,6 +311,9 @@ const counted = async (
 	await Effect.runPromise(client.page("open", null, 1));
 
 	return {
+		// SAFETY: either store the test names is a person's store given a meter above, which is all a
+		// metered person's stub is read for.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stub is read as a metered person's: telling which store it is would add a refusal the test doesn't make today
 		stub: stub as Fresh["stub"],
 		space: client,
 		/** The moment the store's clock is held at (ms). */

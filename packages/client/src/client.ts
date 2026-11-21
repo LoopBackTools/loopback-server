@@ -380,6 +380,9 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 				return response;
 			}
 
+			// SAFETY: a refusal's body is the contract's Problem as the edge writes it, or `{}` when it
+			// isn't JSON, and each of its fields is read below with a fallback for when it's missing.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the refusal's body is read as it came: decoding it would refuse, in words of its own, a body whose code or message ApiError's own fields refuse today
 			const problem = (yield* Effect.promise(() =>
 				response.json().catch(() => ({})),
 			)) as Partial<Problem>;

@@ -92,8 +92,10 @@ const standInFor = <S extends StandardSchemaWithJSON | undefined>(schema: S): S 
 
 	const known = STAND_INS.get(schema);
 
-	// The stand-in for an `S` is made only here, from that `S`.
 	if (known !== undefined) {
+		// SAFETY: the stand-in for an `S` is made only here, from that `S`, and the server reads
+		// nothing of a tool's schema but `~standard`, which the stand-in carries in full.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stand-in is not an S, only its ~standard; handing the server the schema itself would work out its JSON Schema again on every list, which the stand-in is there to stop
 		return known as S;
 	}
 
@@ -128,7 +130,9 @@ const standInFor = <S extends StandardSchemaWithJSON | undefined>(schema: S): S 
 
 	STAND_INS.set(schema, standIn);
 
-	// The server reads nothing of a tool's schema but `~standard`, which the stand-in carries in full.
+	// SAFETY: the server reads nothing of a tool's schema but `~standard`, which the stand-in carries
+	// in full.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the stand-in is not an S, only its ~standard; handing the server the schema itself would work out its JSON Schema again on every list, which the stand-in is there to stop
 	return standIn as S;
 };
 

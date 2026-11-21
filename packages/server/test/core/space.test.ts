@@ -97,7 +97,11 @@ const connect = async (stub: DurableObjectStub, space: ReturnType<typeof fresh>[
 		throw new Error("no socket");
 	}
 
-	return framesOf(response.webSocket, (data) => JSON.parse(data) as ServerEvent);
+	return framesOf(response.webSocket, (data) => {
+		const frame: ServerEvent = JSON.parse(data);
+
+		return frame;
+	});
 };
 
 /** An agent's wait on one turn of an ask, as the Worker holds it: the space's answer to the upgrade. */

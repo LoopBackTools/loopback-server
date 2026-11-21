@@ -36,11 +36,12 @@ const unknownsIn = <A>(value: A, path = "$"): Array<string> => {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
 
-	if (!Predicate.isObjectOrArray(value)) {
+	// Arrays are walked above, so what's left to walk is an object.
+	if (!Predicate.isObject(value)) {
 		return [];
 	}
 
-	const record = value as Schema.JsonObject;
+	const record = value;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
 
 	return [
@@ -60,18 +61,15 @@ describe("the generated schemas", () => {
 	});
 
 	describe.each(exampleRevisions)("revision %s's examples", (revision) => {
-		const examples = JSON.parse(
+		const examples: Examples = JSON.parse(
 			readFileSync(join(root, `revisions/${revision}.examples.json`), "utf8"),
-		) as Examples;
+		);
 
 		it("each decode exactly, at their own revision, as what they are", async () => {
-			const generated = (await import(`../src/generated/schemas.r${revision}.gen.ts`)) as Record<
-				string,
-				Schema.Top
-			>;
+			const generated = await import(`../src/generated/schemas.r${revision}.gen.ts`);
 
 			for (const [name, messages] of Object.entries(examples)) {
-				const schema = generated[name] as Schema.Codec<unknown>;
+				const schema: Schema.Codec<unknown> = generated[name];
 				expect(schema, name).toBeDefined();
 
 				for (const message of messages) {
@@ -149,11 +147,12 @@ describe("revision 4's examples", () => {
 			return value.flatMap(idsIn);
 		}
 
-		if (!Predicate.isObjectOrArray(value)) {
+		// Arrays are walked above, so what's left to walk is an object.
+		if (!Predicate.isObject(value)) {
 			return [];
 		}
 
-		const record = value as Schema.JsonObject;
+		const record = value;
 
 		const own = Object.entries(record).flatMap(([key, field]) =>
 			Predicate.isString(field) &&
@@ -166,9 +165,9 @@ describe("revision 4's examples", () => {
 	};
 
 	it("name asks and uploads as revision 4 does: eight characters of lowercase base32", () => {
-		const examples = JSON.parse(readFileSync(join(root, "revisions/4.examples.json"), "utf8")) as {
+		const examples: {
 			readonly AgentReply: ReadonlyArray<{ readonly message: string }>;
-		};
+		} = JSON.parse(readFileSync(join(root, "revisions/4.examples.json"), "utf8"));
 
 		const ids = [
 			...idsIn(examples),
@@ -181,9 +180,9 @@ describe("revision 4's examples", () => {
 });
 
 describe("a change to an ask", () => {
-	const examples = JSON.parse(readFileSync(join(root, "revisions/4.examples.json"), "utf8")) as {
+	const examples: {
 		readonly AskChange?: ReadonlyArray<{ readonly type: string }>;
-	};
+	} = JSON.parse(readFileSync(join(root, "revisions/4.examples.json"), "utf8"));
 
 	it("has an example of each type in revision 4, each reading as itself", () => {
 		const changes = examples.AskChange ?? [];

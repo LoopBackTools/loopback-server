@@ -148,9 +148,15 @@ interface Workspace {
 }
 
 const folderOf = ({ root, options }: Workspace, name: string) =>
+	// SAFETY: every name packed is one of the options' folders' own keys, as packRelease takes the
+	// line's names from them.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a name with no folder throws join's TypeError today; a check here would throw its own
 	join(root, options.folders[name] as string);
 
 const manifestOf = (workspace: Workspace, name: string) =>
+	// SAFETY: a package of the workspace has a package.json, a JSON object that names it, its
+	// version and its files, as pnpm packs it by.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the manifest is read as it came: checking its shape would add a refusal, in words of its own, of a package pnpm packs today
 	JSON.parse(readFileSync(join(folderOf(workspace, name), "package.json"), "utf8")) as Manifest;
 
 /** Packs the package `name` into `destination`, as `pnpm publish` packs it, and returns the tarball. */
@@ -162,6 +168,8 @@ const pack = (workspace: Workspace, name: string, destination: string) => {
 		"--json",
 	]);
 
+	// SAFETY: `pnpm pack --json` prints a JSON object whose filename is the tarball it wrote.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- pnpm's output is read as it came: checking its shape would add a refusal, in words of its own, where output without a filename throws resolve's TypeError today
 	const { filename } = JSON.parse(printed) as { filename: string };
 
 	return resolve(destination, filename);
@@ -172,6 +180,9 @@ const unpacked = async ({ root, scratch }: Workspace, tarball: string) => {
 	const into = mkdtempSync(join(scratch, "unpacked-"));
 	run(root, "tar", ["-xzf", tarball, "-C", into]);
 	const folder = join(into, "package");
+	// SAFETY: a tarball pnpm packed holds the package's package.json, a JSON object that names it,
+	// its version and its files.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the packed manifest is read as it came: checking its shape would add a refusal, in words of its own, of a tarball pnpm packs today
 	const manifest = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as Manifest;
 
 	return { files: await filesOf(folder), manifest };
@@ -264,6 +275,9 @@ export const stampedWhile = async <T>(
 
 	try {
 		for (const { file, bytes } of manifests) {
+			// SAFETY: a package.json is a JSON object, spread here whole with its version and privacy
+			// stamped over it.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the manifest is stamped as it came: checking it's an object would add a refusal, in words of its own, of a manifest that spreads today
 			const manifest = JSON.parse(bytes.toString("utf8")) as JsonObject;
 			const stamped = { ...manifest, version, private: true };
 			writeFileSync(file, `${JSON.stringify(stamped, null, "\t")}\n`);
@@ -368,13 +382,14 @@ const packedAt = async (
 
 	// The carrier's manifest is in its own tarball, so the carrier is packed once to learn its files,
 	// and again with the manifest of the line.
-	const tarballs = names.map((name) =>
-		pack(workspace, name, name === carrier ? workspace.scratch : out),
-	);
+	const tarballs = names.map((name) => ({
+		name,
+		tarball: pack(workspace, name, name === carrier ? workspace.scratch : out),
+	}));
 
 	const packed = await Promise.all(
-		names.map(async (name, at) => {
-			const { files, manifest } = await unpacked(workspace, tarballs[at] as string);
+		tarballs.map(async ({ name, tarball }) => {
+			const { files, manifest } = await unpacked(workspace, tarball);
 
 			for (const prefix of mustShip[name] ?? []) {
 				if (!Object.keys(files).some((path) => path.startsWith(prefix))) {

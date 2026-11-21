@@ -164,6 +164,11 @@ export const readArguments = <K extends keyof Operations>(
 	args: ReadonlyArray<unknown>,
 ): Effect.Effect<Parameters<Operations[K]>> =>
 	Result.match(read(taking[method] as Schema.Codec<unknown, unknown>, args), {
-		onSuccess: (decoded) => Effect.succeed(decoded as Parameters<Operations[K]>),
+		onSuccess: (decoded) =>
+			// SAFETY: the arguments are decoded by the operation's own schema, which takes everything
+			// the operation does (`everyOperationRead`), and `read` refused anything from a newer
+			// revision, which the operation's own types leave out.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a schema's type holds the newer revisions' unknown members and readonly arrays, where the operations take the contract's published types; no check narrows readonly to mutable
+			Effect.succeed(decoded as Parameters<Operations[K]>),
 		onFailure: (why) => Effect.die(new Error(`Store.${method} can't read its arguments: ${why}`)),
 	});

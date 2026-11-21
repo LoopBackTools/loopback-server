@@ -26,6 +26,10 @@ import {
 
 const AT = "2026-11-18T09:00:00.000Z";
 
+// SAFETY: the frozen examples' asks are revision 4's, each an Ask, as schemas.test.ts holds.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the frozen examples are imported as JSON, which TypeScript types with strings where the contract has literals; decoding them would add a refusal the test doesn't make today, where schemas.test.ts holds that each decodes
+const FROZEN_ASKS = frozen.Ask as Array<Ask>;
+
 const common = {
 	status: "closed",
 	version: 1,
@@ -353,7 +357,7 @@ describe("describeReply", () => {
 	});
 
 	it("says of the frozen revision 4 action, can't and then done, what its examples say", () => {
-		const frozenAction = (frozen.Ask as Array<Ask>).find((ask) => ask.id === "a7p2ldqx");
+		const frozenAction = FROZEN_ASKS.find((ask) => ask.id === "a7p2ldqx");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "a7p2ldqx");
 
 		if (frozenAction === undefined || told.length !== 2) {
@@ -373,7 +377,7 @@ describe("describeReply", () => {
 	});
 
 	it("says of the frozen revision 4 update, sent, changed and read, what its examples say", () => {
-		const frozenUpdate = (frozen.Ask as Array<Ask>).find((ask) => ask.id === "u5d2kq7a");
+		const frozenUpdate = FROZEN_ASKS.find((ask) => ask.id === "u5d2kq7a");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "u5d2kq7a");
 
 		if (frozenUpdate === undefined || told.length !== 2) {
@@ -386,6 +390,8 @@ describe("describeReply", () => {
 	});
 
 	it("says of the frozen revision 4 answer what its example says", () => {
+		// SAFETY: the first of the frozen examples' asks is revision 4's question.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the frozen examples are imported as JSON, which TypeScript types with strings where the contract has literals; decoding them would add a refusal the test doesn't make today, where schemas.test.ts holds that each decodes
 		const [ask] = frozen.Ask as Array<QuestionAsk>;
 		const [reply] = frozen.AgentReply;
 
@@ -397,6 +403,8 @@ describe("describeReply", () => {
 	});
 
 	it("says of the frozen revision 4 review, changed and then closed, what its examples say", () => {
+		// SAFETY: the second of the frozen examples' asks is revision 4's review.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the frozen examples are imported as JSON, which TypeScript types with strings where the contract has literals; decoding them would add a refusal the test doesn't make today, where schemas.test.ts holds that each decodes
 		const review = frozen.Ask[1] as ReviewAsk;
 		const [, askedBack, , closed] = frozen.AgentReply;
 
@@ -409,7 +417,7 @@ describe("describeReply", () => {
 	});
 
 	it("says of the frozen revision 4 review, round after round, what its examples say", () => {
-		const review = (frozen.Ask as Array<Ask>).find((ask) => ask.id === "k3fq2lab");
+		const review = FROZEN_ASKS.find((ask) => ask.id === "k3fq2lab");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "k3fq2lab");
 
 		if (review === undefined || told.length !== 3) {

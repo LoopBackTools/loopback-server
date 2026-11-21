@@ -5,7 +5,7 @@ import type { Reply } from "@loopbacktools/contract";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Predicate } from "effect";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import type { Core } from "../../src/core/index.ts";
 import { RETRY_AFTER_MS } from "../../src/core/space/alarm.ts";
@@ -66,11 +66,11 @@ interface Written {
 /** Every console call, as the method called and what it was handed, by method. */
 const written = (): Array<Written> =>
 	METHODS.flatMap((method) =>
-		spies[method].mock.calls.map((args) => ({
-			method,
-			args,
-			line: Predicate.isObjectOrArray(args[0]) ? (args[0] as JsonObject) : {},
-		})),
+		spies[method].mock.calls.map((args) => {
+			const first: JsonObject | undefined = args[0];
+
+			return { method, args, line: Predicate.isObjectOrArray(first) ? first : {} };
+		}),
 	);
 
 /** The lines naming `event`. */
@@ -341,10 +341,10 @@ describe("a failure at a boundary", () => {
 
 		expect(response.status).toBe(500);
 		expect(body).not.toContain(words);
-		expect(thrown).toBeInstanceOf(Error);
+		assert.instanceOf(thrown, Error);
 		// Marked as having crossed RPC, which is how the edge knows the core logged it.
 		expect(thrown).toMatchObject({ remote: true });
-		const { name, message, stack } = thrown as Error;
+		const { name, message, stack } = thrown;
 		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
 		expect(named("core.call_died")).toHaveLength(2);
 		expect(allText()).not.toContain(words);
@@ -407,7 +407,7 @@ describe("a failure at a boundary", () => {
 			await steer(undefined);
 		}
 
-		expect(thrown).toBeInstanceOf(Error);
+		assert.instanceOf(thrown, Error);
 		// The name a caller across RPC tells it by, as hosted's router does, and the text it declares.
 		expect(thrown).toMatchObject({
 			name: "StoreUnreachable",
@@ -415,8 +415,8 @@ describe("a failure at a boundary", () => {
 			remote: true,
 		});
 		// As a caller tells it: by an instance's name, of the class it imports from `/rpc`, never a copy.
-		expect((thrown as Error).name).toBe(new StoreUnreachable().name);
-		const { name, message, stack } = thrown as Error;
+		expect(thrown.name).toBe(new StoreUnreachable().name);
+		const { name, message, stack } = thrown;
 		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
 		// Transient, as a new core's first seconds are, and not the operator's to fix: a warning.
 		expect(named("core.store_unreachable").map(({ method, line }) => [method, line])).toEqual([
@@ -438,17 +438,19 @@ describe("a failure at a boundary", () => {
 
 	it("fails every call of a core that isn't configured with CallDied, logged once as an error", async () => {
 		// A deployment that set its stores' location to no location, which the core's error quotes.
+		// SAFETY: the test project binds MISPLACED_CORE to that core Worker's Core entrypoint.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher; typing it by the Worker's config would have the test project's config refer to itself
 		const misplaced = env.MISPLACED_CORE as Service<Core>;
 
 		const thrown: unknown = await rejected(misplaced.Session_whoami(OWNER, {}));
 
-		expect(thrown).toBeInstanceOf(Error);
+		assert.instanceOf(thrown, Error);
 		expect(thrown).toMatchObject({
 			name: "CallDied",
 			message: "A call to the core died. The core logged why.",
 			remote: true,
 		});
-		const { name, message, stack } = thrown as Error;
+		const { name, message, stack } = thrown;
 		expect(JSON.stringify({ name, message, stack })).not.toContain(MISPLACED);
 		expect(named("core.not_configured").map(({ method, line }) => [method, line])).toEqual([
 			[
@@ -478,6 +480,8 @@ describe("a failure at a boundary", () => {
 		};
 
 		// As a new core's readiness is polled: its first call, before its stores' classes are bound.
+		// SAFETY: the test project binds UNBOUND_CORE to that core Worker's Core entrypoint.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher; typing it by the Worker's config would have the test project's config refer to itself
 		const unbound = env.UNBOUND_CORE as Service<Core>;
 
 		const thrown: unknown = await rejected(unbound.Asks_read(caller, { id: "ask", owner: person }));
@@ -707,6 +711,8 @@ describe("a failure at a boundary", () => {
 			name: "AlarmFailed",
 			message: "A store's alarm failed. The store logged why.",
 		});
+		// SAFETY: what the runtime is handed for a failed alarm is the store's AlarmFailed, an Error.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what the alarm threw is read for an error's fields: checking it is one would add a refusal the test doesn't make today
 		const { name, message, stack } = thrown as Error;
 		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
 		expect(allText()).not.toContain(words);

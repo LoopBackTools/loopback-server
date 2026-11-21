@@ -19,7 +19,6 @@ import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { heldAt, holdWorkspace } from "./clock.ts";
 import { drain, inStore, personClientFor, personStub, waitingIn } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
-import type { JsonObject } from "../json.ts";
 
 /**
  * Every change to an ask goes out through the ask-events port its host gives a person's store: the
@@ -76,11 +75,12 @@ const unknownsIn = <A>(value: A, path = "$"): Array<string> => {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
 
-	if (!Predicate.isObjectOrArray(value)) {
+	// Arrays are walked above, so what's left to walk is an object.
+	if (!Predicate.isObject(value)) {
 		return [];
 	}
 
-	const record = value as JsonObject;
+	const record = value;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
 
 	return [

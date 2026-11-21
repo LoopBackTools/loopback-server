@@ -161,10 +161,16 @@ const mcpReply = (text: string, id = 1): string | null | undefined => {
 	const answer = text
 		.split("\n")
 		.filter((line) => line.startsWith("data:"))
-		.map((line) => JSON.parse(line.slice(5).trim()) as { id?: number; result?: unknown })
+		.map((line) => {
+			const message: { id?: number; result?: { content?: Array<{ text?: string }> } } = JSON.parse(
+				line.slice(5).trim(),
+			);
+
+			return message;
+		})
 		.find((message) => message.id === id);
 
-	const content = (answer?.result as { content?: Array<{ text?: string }> } | undefined)?.content;
+	const content = answer?.result?.content;
 	const said = content?.[0]?.text;
 
 	return said === undefined ? undefined : wroteIn(said);
@@ -238,9 +244,11 @@ const httpInit = (question: string, signal: AbortSignal | undefined) => {
 
 /** `PUT /api/v1/agent/questions`. */
 const overHttp: Surface = (edge, question, signal) =>
-	send(edge, new Request(`${BASE}/agent/questions`, httpInit(question, signal)), (text) =>
-		wroteIn((JSON.parse(text) as { message: string }).message),
-	);
+	send(edge, new Request(`${BASE}/agent/questions`, httpInit(question, signal)), (text) => {
+		const answered: { message: string } = JSON.parse(text);
+
+		return wroteIn(answered.message);
+	});
 
 /**
  * The core's notes that a caller left the wait on `askId`, among the lines a spy on `console.info`
@@ -249,7 +257,7 @@ const overHttp: Surface = (edge, question, signal) =>
  */
 const departuresIn = (logged: MockInstance<typeof console.info>, askId: string): Array<string> =>
 	logged.mock.calls
-		.map(([line]) => (Predicate.isObjectOrArray(line) ? (line as JsonObject) : {}))
+		.flatMap(([line]) => (Predicate.isObject(line) ? [line] : []))
 		.filter((line) => line["event"] === "core.caller_left" && line["loopback.ask.id"] === askId)
 		.map(
 			(line) =>

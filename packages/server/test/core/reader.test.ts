@@ -91,7 +91,9 @@ const run = Effect.runPromise;
 const exitOf = Effect.runPromiseExit;
 
 /** The tag of the error a call failed with, and its action when it was refused one. */
-const failureOf = <A, E>(exit: Exit.Exit<A, E>): string => {
+const failureOf = <A, E extends { readonly _tag: string; readonly action?: string }>(
+	exit: Exit.Exit<A, E>,
+): string => {
 	if (Exit.isSuccess(exit)) {
 		return "succeeded";
 	}
@@ -102,7 +104,7 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>): string => {
 		return "died";
 	}
 
-	const error = reason.error as { readonly _tag: string; readonly action?: string };
+	const { error } = reason;
 
 	return error.action === undefined ? error._tag : `${error._tag} ${error.action}`;
 };

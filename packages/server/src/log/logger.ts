@@ -81,6 +81,9 @@ const lineOfLog = (
 		severity,
 		Predicate.isString(event) ? event : UNNAMED_EVENT,
 		messageOf(messages, failure),
+		// SAFETY: lineOf reads each annotation for what it is, keeping only an error.type that's a
+		// string and a loopback.* field that's a string, a finite number or a boolean.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Effect types a log's annotations as unknown values; typing lineOf's fields so would change the published log helper's signature, and a check here would drop in its own words what lineOf drops
 		annotations as Fields,
 		failure,
 	);

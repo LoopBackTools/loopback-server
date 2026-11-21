@@ -888,6 +888,9 @@ describe("the tools' schemas, as the server is handed them", () => {
 				for (const key of ["inputSchema", "outputSchema"] as const) {
 					const original = config[key];
 
+					// SAFETY: the server registers each tool with the stand-in standInFor made for the
+					// tool's schema, a Standard Schema with its JSON Schema, or none where it has none.
+					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the registration is read as this shape: checking it would add a refusal the test doesn't make today
 					const standIn = registered.mock.calls[index]?.[1][key] as
 						| StandardSchemaWithJSON
 						| undefined;
@@ -1000,7 +1003,11 @@ describe("listen streams", () => {
 		const frames = body
 			.split("\n")
 			.filter((line) => line.startsWith("data:"))
-			.map((line) => JSON.parse(line.slice(5).trim()) as JsonObject);
+			.map((line) => {
+				const frame: JsonObject = JSON.parse(line.slice(5).trim());
+
+				return frame;
+			});
 
 		expect(frames).toHaveLength(2);
 		expect(frames[0]).toMatchObject({

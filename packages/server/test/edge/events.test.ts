@@ -47,6 +47,8 @@ const handedOver = async (person: string): Promise<Array<AskChange>> => {
 
 	return runInDurableObject(
 		stub,
+		// SAFETY: the stub is to a RecordingPerson, whose recording is read where it has one.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the store is read as the recording one it is: telling it apart would take a class check, or one of its own that adds a refusal the test doesn't make today
 		(object) => (object as Recorded).recording?.published.flat() ?? [],
 	);
 };

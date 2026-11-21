@@ -396,6 +396,7 @@ export const lineOf = (
 
 	const kept: Fields = Object.fromEntries(fitted(line));
 
-	// It holds `message`, `event` and `service.name`, set first and never shed.
+	// SAFETY: it holds `message`, `event` and `service.name`, set first and never shed.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check would add a refusal, on every line written, of a line without them, which lineOf never builds
 	return kept as Line;
 };

@@ -194,7 +194,11 @@ const deliveries = (caller: Caller, askId: string) =>
 
 /** The lines among those a spy on a console method caught: the core runs in the Worker the tests run in. */
 const linesIn = (logged: MockInstance<typeof console.warn>) =>
-	logged.mock.calls.map(([line]) => (Predicate.isObjectOrArray(line) ? (line as JsonObject) : {}));
+	logged.mock.calls.map(([line]) => {
+		const written: JsonObject | undefined = line;
+
+		return Predicate.isObjectOrArray(written) ? written : {};
+	});
 
 /** The core's warnings about ask `askId`, among the lines a spy on `console.warn` caught. */
 const warningsIn = (logged: MockInstance<typeof console.warn>, askId: string) =>
@@ -697,9 +701,10 @@ describe("the agent's operations, through the binding", () => {
 			title: "A hologram",
 			content: [{ type: "hologram", text: "?" }],
 			project: "loopback",
-		} as never;
+		};
 
 		const logged = vi.spyOn(console, "error");
+		// @ts-expect-error A hologram is a block from a newer revision, which no caller here could send.
 		const failure = await failureOf(core().requestReview(caller, fromTheFuture));
 		const died = linesIn(logged).filter((line) => line["event"] === "core.call_died");
 		logged.mockRestore();

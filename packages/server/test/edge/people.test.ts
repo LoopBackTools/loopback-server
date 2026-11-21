@@ -49,7 +49,8 @@ const twoWorkspaces: Gate = {
 
 describe("the people a group can hold", () => {
 	it("lists each named person once, as someone a group can hold", async () => {
-		const named = Object.keys(JSON.parse(env.LOOPBACK_TOKENS) as object);
+		const tokens: object = JSON.parse(env.LOOPBACK_TOKENS);
+		const named = Object.keys(tokens);
 		expect(named).toEqual(["owner", "ada"]);
 		const people = named.map((id) => ({ id, name: id }));
 

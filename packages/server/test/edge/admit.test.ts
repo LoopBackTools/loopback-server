@@ -755,6 +755,9 @@ describe('a refusal of "new asks"', () => {
 		const done = await rpc("tasks/get", { taskId }, { edge });
 		expect(done.error).toBeUndefined();
 		expect(done.result).toMatchObject({ taskId, status: "completed" });
+		// SAFETY: a completed task's result is the tool's result, a JSON object, whose content the
+		// test reads as the blocks it holds.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the task's result is read as this shape: checking it would add a refusal the test doesn't make today
 		const result = done.result?.["result"] as { readonly content?: unknown };
 		expect(textOf(result)).toBe(
 			`Answered: question "Opened before the wall?" (${outcome.askId}).\nQuestion 1. They wrote: "Yes"`,

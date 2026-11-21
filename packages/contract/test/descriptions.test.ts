@@ -14,11 +14,11 @@ import { describe, expect, it } from "vitest";
 
 const root = join(import.meta.dirname, "..");
 
-const listing = (
-	JSON.parse(readFileSync(join(root, "test/tools.r4.json"), "utf8")) as {
-		readonly tools: ReadonlyArray<{ readonly name: string; readonly description?: string }>;
-	}
-).tools;
+const {
+	tools: listing,
+}: {
+	readonly tools: ReadonlyArray<{ readonly name: string; readonly description?: string }>;
+} = JSON.parse(readFileSync(join(root, "test/tools.r4.json"), "utf8"));
 
 const reference = readFileSync(join(root, "../../docs/agent-tools.md"), "utf8");
 

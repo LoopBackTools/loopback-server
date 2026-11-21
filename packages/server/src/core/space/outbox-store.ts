@@ -243,6 +243,9 @@ export class OutboxStore extends Context.Service<
 						return rows.map((row): OutboxRow => ({
 							seq: row.seq,
 							change: {
+								// SAFETY: a row's change is one this store wrote, as JSON, an unnumbered change
+								// numbered here by its row.
+								// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stored change is handed on as this store wrote it: decoding it would refuse, in words of its own, or read as unknown, one the outbox hands on today
 								...(JSON.parse(row.change) as UnnumberedChange),
 								seq: row.seq,
 							} as AskChange,

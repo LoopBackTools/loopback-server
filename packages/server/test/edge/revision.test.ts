@@ -1,5 +1,5 @@
 import { REVISION } from "@loopbacktools/contract/schema";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import type { Access } from "../../src/edge/ports.ts";
 import type { CoreRpc } from "../../src/rpc.ts";
 import { RetryLater } from "../../src/edge/problems.ts";
@@ -10,6 +10,8 @@ import { settled } from "../settled.ts";
 const coreAnswering = (...answers: Array<number>) => {
 	const calls = { revision: 0 };
 
+	// SAFETY: the revision check calls the core's revision, and nothing else of it.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
 	const core = {
 		revision: async () => {
 			const answer = answers[Math.min(calls.revision, answers.length - 1)];
@@ -59,8 +61,8 @@ describe("the edge's check of its core's revision", () => {
 		const { core, calls } = coreAnswering(REVISION - 1);
 		const ready = revisionCheck({ retries: 3, delayMs: 0 });
 		const refused = await settled(ready("w", core, VOUCHED));
-		expect(refused).toBeInstanceOf(RetryLater);
-		expect((refused as RetryLater).message).toBe(CORE_BEHIND);
+		assert.instanceOf(refused, RetryLater);
+		expect(refused.message).toBe(CORE_BEHIND);
 		expect(calls.revision).toBe(4);
 		await expect(ready("w", core, VOUCHED)).rejects.toBeInstanceOf(RetryLater);
 		expect(calls.revision).toBe(8);
@@ -104,6 +106,8 @@ describe("the edge's check of its core's revision", () => {
 
 		const calls = { revision: 0 };
 
+		// SAFETY: the revision check calls the core's revision, and nothing else of it.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
 		const core = {
 			revision: async () => {
 				calls.revision += 1;
@@ -136,6 +140,8 @@ describe("the edge's check of its core's revision", () => {
 	it("does not remember a failure", async () => {
 		const calls = { revision: 0 };
 
+		// SAFETY: the revision check calls the core's revision, and nothing else of it.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
 		const core = {
 			revision: async () => {
 				calls.revision += 1;

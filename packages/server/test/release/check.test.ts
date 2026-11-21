@@ -28,9 +28,9 @@ const SEMVER_FOLDER = realpathSync(
 	dirname(createRequire(import.meta.url).resolve("semver/package.json")),
 );
 
-const SEMVER_VERSION = (
-	JSON.parse(readFileSync(join(SEMVER_FOLDER, "package.json"), "utf8")) as { version: string }
-).version;
+const { version: SEMVER_VERSION }: { version: string } = JSON.parse(
+	readFileSync(join(SEMVER_FOLDER, "package.json"), "utf8"),
+);
 
 const manifest = (name: string, fields: JsonObject = {}) =>
 	`${JSON.stringify({ name, version: VERSION, type: "module", peerDependencies: { effect: "^4.1.4" }, ...fields }, null, 2)}\n`;

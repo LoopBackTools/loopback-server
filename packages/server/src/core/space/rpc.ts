@@ -91,6 +91,9 @@ const LOCATIONS = [
  */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a setting from the env the published stores take as unknown: a schema in its place would refuse in other words, and a narrower type takes an assertion
 export const locationOf = (env: unknown): DurableObjectLocationHint | undefined => {
+	// SAFETY: the env is the one the platform hands a store's class, an object of the deployment's
+	// bindings and settings; the setting is read as unknown and checked below.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the env is read as the platform hands it: a check that it is an object would answer an env of null or undefined with no location, where reading it throws today
 	const value = (env as { readonly LOOPBACK_STORE_LOCATION?: unknown }).LOOPBACK_STORE_LOCATION;
 
 	if (value === undefined || value === "") {
@@ -156,6 +159,10 @@ export const waitPath = (askId: string, afterSeq: number, call?: string) =>
 /** A deployment's build, from its version metadata binding, if it has one. */
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- the read of a setting from the env the published stores take as unknown: a schema in its place would refuse in other words, and a narrower type takes an assertion
 export const buildOf = (env: unknown): string | undefined => {
+	// SAFETY: the env is the one the platform hands a store's class, an object of the deployment's
+	// bindings, whose version metadata binding, when it has one, is an object; its timestamp is read
+	// as unknown and checked below.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the env is read as the platform hands it: a check that it is an object would answer an env of null or undefined with no build, where reading it throws today
 	const metadata = (env as { readonly CF_VERSION_METADATA?: { readonly timestamp?: unknown } })
 		.CF_VERSION_METADATA;
 
@@ -224,6 +231,9 @@ const exitCodec = () =>
 	));
 
 export const encodeExit = (exit: Exit.Exit<unknown, CallFailure>): ExitJson =>
+	// SAFETY: what an operation succeeds with is JSON, as the contract's messages and the store's
+	// records are, and the codec checks it is as it encodes it.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the codec refuses, as it encodes, a result that isn't JSON; a check before it would refuse the same result with another error
 	Schema.encodeSync(exitCodec())(exit as Exit.Exit<Schema.Json, CallFailure>);
 
 const decodeExit = (json: ExitJson) => Schema.decodeUnknownSync(exitCodec())(json);
@@ -276,6 +286,13 @@ type PlatformMarks =
 	| undefined;
 
 /**
+ * What the platform marked a failure with: its own properties and its class's, when it is an object or
+ * a function. Anything else holds no marks, as a string's or a number's properties are none of them.
+ */
+const marksOf = (cause: unknown): PlatformMarks =>
+	Predicate.isObjectKeyword(cause) ? cause : undefined;
+
+/**
  * Whether the platform says what failed may be tried again: never when the object is overloaded;
  * otherwise when Cloudflare marks it retryable, or the object was reset. Cloudflare marks any reset
  * of the object `durableObjectReset`: an abort, as a space's own restart onto newer code is, but also
@@ -283,7 +300,7 @@ type PlatformMarks =
  * overflowing the isolate's memory. It reads a call's rejection and a failure inside a store alike.
  */
 export const platformRetryable = (cause: unknown): boolean => {
-	const marks = cause as PlatformMarks;
+	const marks = marksOf(cause);
 
 	return (
 		marks?.overloaded !== true && (marks?.retryable === true || marks?.durableObjectReset === true)
@@ -303,10 +320,10 @@ class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {
 	 * with every try, so no refusal is tried again more than `RETRY.times` times.
 	 */
 	get retryable(): boolean {
-		const cause = this.cause as PlatformMarks;
+		const marks = marksOf(this.cause);
 
 		return (
-			platformRetryable(cause) || (cause?.overloaded !== true && cause?.message === RESTART_REASON)
+			platformRetryable(marks) || (marks?.overloaded !== true && marks?.message === RESTART_REASON)
 		);
 	}
 }
@@ -366,8 +383,13 @@ const OUTDATED_RETRY = {
 export const storeClient =
 	<Ops extends Table, Refusal = never>(operations: Ops, idempotent: ReadonlySet<keyof Ops>) =>
 	(stub: () => StoreStub, envelope: CallEnvelope): StoreClient<Ops, Refusal> =>
-		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- the client is built from its table at run time, an object TypeScript types by a string index, which it relates to no type mapped over a generic table's names, so no single assertion reaches the client's type
+		// SAFETY: the client holds one entry for each operation of the table, by its name, which calls
+		// that operation in the store and answers as it does, failing as well with the store's Refusal.
+		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the client is built from its table at run time, an object TypeScript types by a string index, which it relates to no type mapped over a generic table's names, so no single assertion reaches the client's type, and no check could tell its functions' types
 		Object.fromEntries(
+			// SAFETY: a store's table is one of the tables of operations, whose names are the
+			// operations' names, so each of its own keys is an OperationName.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a check of each name against the operations' would add a refusal of a table's name that isn't one, which the store refuses today when the call reaches it
 			(Object.keys(operations) as Array<keyof Ops & OperationName>).map((method) => {
 				// Only an operation that is safe to run twice is tried again, even after a reset: a reset
 				// can land after the store ran the call and before its answer left, so a reply, say, may
@@ -453,10 +475,16 @@ const personClientOfRef = storeClient<typeof personOperations, SpaceErasing>(
  * answers 404 "No such upload.".
  */
 export const personClientByRef = (stub: () => StoreStub, envelope: CallEnvelope) =>
+	// SAFETY: each entry is the person's client's own call by its name, answering as it does but
+	// with SpaceErasing read as UploadNotFound, the PersonByRefClient's refusal in its place.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the client is built from the person's client at run time, an object TypeScript types by a string index, which it relates to no client's type, and no check could tell its functions' types
 	Object.fromEntries(
 		Object.entries(personClientOfRef(stub, envelope)).map(([method, call]) => [
 			method,
 			(...args: Array<unknown>) =>
+				// SAFETY: `call` is one of the person's client's calls, each an Effect failing with a
+				// tagged error, called with the arguments its caller gave it.
+				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a call found by its name is called with its own caller's arguments, a pairing Object.entries loses; no check could tell a function's type
 				(call as (...args: Array<unknown>) => Effect.Effect<unknown, { readonly _tag: string }>)(
 					...args,
 				).pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new UploadNotFound()))),

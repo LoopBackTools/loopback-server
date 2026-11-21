@@ -53,7 +53,11 @@ const outlineOf = (document: {
 	};
 };
 
-const read = (path: string) => JSON.parse(readFileSync(join(root, path), "utf8")) as object;
+const read = (path: string): object => {
+	const parsed: object = JSON.parse(readFileSync(join(root, path), "utf8"));
+
+	return parsed;
+};
 
 const revisionsIn = (folder: string, pattern: RegExp) =>
 	readdirSync(join(root, folder))
@@ -86,10 +90,10 @@ describe("the contract's revisions", () => {
 	});
 
 	it("publish the latest as the package's OpenAPI document", () => {
-		const manifest = read("package.json") as {
+		const manifest: {
 			exports: Schema.JsonObject;
 			publishConfig: { exports: Schema.JsonObject };
-		};
+		} = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
 		const latest = `./openapi/openapi.${emitted.at(-1)}.json`;
 		expect(manifest.exports["./openapi.json"]).toBe(latest);

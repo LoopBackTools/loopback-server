@@ -30,9 +30,9 @@ describe("the server line, as pnpm pack:release packs it", () => {
 		const root = join(import.meta.dirname, "..");
 
 		for (const folder of Object.values(line.folders)) {
-			const manifest = JSON.parse(readFileSync(join(root, folder, "package.json"), "utf8")) as {
-				readonly private?: unknown;
-			};
+			const manifest: { readonly private?: unknown } = JSON.parse(
+				readFileSync(join(root, folder, "package.json"), "utf8"),
+			);
 
 			expect(manifest, folder).not.toHaveProperty("private");
 		}
@@ -70,9 +70,9 @@ describe("the server line, as pnpm pack:release packs it", () => {
 	it("ships every file the server's published exports name, and no other entry point", () => {
 		const root = join(import.meta.dirname, "..");
 
-		const manifest = JSON.parse(
-			readFileSync(join(root, "packages/server/package.json"), "utf8"),
-		) as { readonly publishConfig: { readonly exports: Record<string, Record<string, string>> } };
+		const manifest: {
+			readonly publishConfig: { readonly exports: Record<string, Record<string, string>> };
+		} = JSON.parse(readFileSync(join(root, "packages/server/package.json"), "utf8"));
 
 		const named = Object.values(manifest.publishConfig.exports).flatMap((conditions) =>
 			Object.values(conditions).map((target) => target.replace(/^\.\//, "")),

@@ -204,6 +204,9 @@ export const withAskEvents = (provide: (env: never) => Layer.Layer<AskEvents>): 
 	class extends Person {
 		// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 		constructor(ctx: DurableObjectState, env: unknown) {
+			// SAFETY: `provide` is the deployment's own, typed by its Env, and the env is the one the
+			// platform hands the deployment's class, so it is the deployment's Env.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- published: provide takes the env as never so a deployment's (env: Env) => … is one, and typing it otherwise would change withAskEvents' API
 			super(ctx, env, provide(env as never));
 		}
 	};

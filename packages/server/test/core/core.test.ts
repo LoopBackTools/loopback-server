@@ -336,7 +336,7 @@ describe("the core, through its binding", () => {
 			token: issued.token,
 			"Content-Type": "video/webm",
 			length: size,
-			body: new Response(new Uint8Array(size)).body as ReadableStream<Uint8Array>,
+			body: new Response(new Uint8Array(size)).body!,
 		});
 
 		expect(stored).toMatchObject({ status: 201, body: { uploadId: issued.uploadId, size } });

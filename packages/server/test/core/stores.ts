@@ -72,7 +72,9 @@ export const inStore = <A>(
 	effect: Effect.Effect<A, unknown, unknown>,
 ): Promise<A> =>
 	runInDurableObject(stub, (object) =>
-		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions -- the test runs an effect in the store through its protected run, which no public type names; making it public would change the published stores' API
+		// SAFETY: every store has a protected run, which runs an effect in the store as its operations
+		// run, with its own services.
+		// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the test runs an effect in the store through its protected run, which no public type names; making it public would change the published stores' API, and no check could tell the store's protected run apart
 		(object as unknown as { run<B>(effect: Effect.Effect<B, unknown, unknown>): Promise<B> }).run(
 			effect.pipe(
 				Effect.provideService(Reader, { id: person, groups: [] }),

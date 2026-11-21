@@ -29,15 +29,18 @@ const unreadable = <A>(value: A): string | undefined => {
 		return undefined;
 	}
 
-	const record = value as Schema.JsonObject;
-
-	for (const tag of ["kind", "type", "outcome"]) {
-		if (record[tag] === "unknown" && Predicate.isString(record["was"])) {
-			return `the ${tag} "${record["was"]}"`;
+	for (const tag of ["kind", "type", "outcome"] as const) {
+		if (
+			Predicate.hasProperty(value, tag) &&
+			value[tag] === "unknown" &&
+			Predicate.hasProperty(value, "was") &&
+			Predicate.isString(value.was)
+		) {
+			return `the ${tag} "${value.was}"`;
 		}
 	}
 
-	for (const inner of Object.values(record)) {
+	for (const inner of Object.values(value)) {
 		const found = unreadable(inner);
 
 		if (found !== undefined) {

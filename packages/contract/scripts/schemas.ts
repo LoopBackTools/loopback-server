@@ -42,7 +42,7 @@ interface Growable {
  * there.
  */
 const GROWABLE: Growable = {
-	Ask: { member: "unknownAsk(AskStatus)", type: "UnknownAsk<AskStatus>" },
+	Ask: { member: 'unknownAsk(AskStatus, "closed")', type: "UnknownAsk<AskStatus>" },
 	Block: { member: "unknownBlock", type: "UnknownBlock" },
 	Reply: { member: "unknownReply", type: "UnknownReply" },
 	ServerEvent: { member: "unknownEvent", type: "UnknownEvent" },
@@ -110,6 +110,9 @@ export const generateSchemas = (root: string, declared: ReadonlyArray<number>) =
 		// oxlint-disable-next-line typescript/no-unsafe-assignment -- conflict: JSON.parse returns any, and what it parses is JSON
 		const parsed: Schema.Json = JSON.parse(readFileSync(join(root, source), "utf8"));
 
+		// SAFETY: the document is the OpenAPI document the contract's TypeSpec compiles to, whose
+		// components hold every schema of the revision, as the generator takes its definitions.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the compiled document is read as it came: checking its shape would refuse, in words of its own, a document whose missing components throw today as they're read
 		const document = closed(parsed) as {
 			components: { schemas: Definitions };
 		};
