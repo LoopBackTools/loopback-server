@@ -14,8 +14,8 @@
  */
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import * as Generator from "@effect/openapi-generator/JsonSchemaGenerator";
-import type * as JsonSchema from "effect/JsonSchema";
+import { make } from "@effect/openapi-generator/JsonSchemaGenerator";
+import type { Definitions } from "effect/JsonSchema";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
 
 /** The name of the synthetic schema that makes the generator emit every other one. */
@@ -96,13 +96,13 @@ export const generateSchemas = (root: string, declared: ReadonlyArray<number>) =
 		const source = `openapi/openapi.${revision}.json`;
 
 		const document = closed(JSON.parse(readFileSync(join(root, source), "utf8"))) as {
-			components: { schemas: JsonSchema.Definitions };
+			components: { schemas: Definitions };
 		};
 
 		const { schemas } = document.components;
 		// The generator emits what its roots reach. One synthetic root that refers to every schema
 		// reaches them all, each emitted once; the root itself is cut off below.
-		const generator = Generator.make();
+		const generator = make();
 		generator.addSchema(ROOT, {
 			type: "object",
 			properties: Object.fromEntries(

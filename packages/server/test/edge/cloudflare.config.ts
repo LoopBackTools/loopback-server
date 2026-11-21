@@ -2,6 +2,7 @@
 // core through a service binding to this Worker's own `Core` entrypoint, so every call crosses a real
 // binding as it does between two deployed Workers.
 import { bindings, defineConfig, exports } from "cf/config";
+// oxlint-disable-next-line import-x/no-namespace -- cf reads a Worker as the module namespace its `cf-worker` import gives; a named import would hand it one export instead.
 import * as entrypoint from "./worker.ts" with { type: "cf-worker" };
 
 const name = "loopback-edge-test";

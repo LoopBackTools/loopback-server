@@ -17,10 +17,48 @@ import { Cause, Effect, Exit, Layer, ManagedRuntime } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { log, loggerLayer, SafeMessage } from "../log/index.ts";
 import { CORE } from "../log/server.ts";
-import * as agent from "./agent.ts";
+import {
+	askPermission,
+	askQuestion,
+	cancelCall,
+	cancelTask,
+	closeAsk,
+	createUpload,
+	followTask,
+	readAsk,
+	requestAction,
+	requestReview,
+	reviewPlan,
+	searchAsks,
+	sendUpdate,
+	terminalAnswered,
+	updateAsk,
+} from "./agent.ts";
 import type { CoreBindings } from "./env.ts";
 import { Files } from "./files.ts";
-import * as inbox from "./inbox.ts";
+import {
+	archive,
+	connect,
+	createGroup,
+	erase,
+	issueTicket,
+	list,
+	listGroups,
+	read,
+	readFile,
+	removeGroup,
+	removePerson,
+	renameGroup,
+	reply,
+	setAudience,
+	setMembers,
+	snapshot,
+	snooze,
+	storeUpload,
+	unarchive,
+	wake,
+	whoami,
+} from "./inbox.ts";
 import { StoreUnreachable } from "../rpc.ts";
 import type { Caller, CoreRpc, InboxOperations, OpenMode, PollIntervals, Wait } from "../rpc.ts";
 import type { Space } from "./space/object.ts";
@@ -177,55 +215,47 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	}
 
 	Session_whoami(caller: Caller, _input: Record<string, never>) {
-		return this.#run("Session_whoami", caller.space, inbox.whoami(caller));
+		return this.#run("Session_whoami", caller.space, whoami(caller));
 	}
 
 	EventTickets_issue(caller: Caller, input: { readonly feed: Feed }) {
-		return this.#run("EventTickets_issue", caller.space, inbox.issueTicket(caller, input.feed));
+		return this.#run("EventTickets_issue", caller.space, issueTicket(caller, input.feed));
 	}
 
 	Snapshots_read(caller: Caller, _input: Record<string, never>) {
-		return this.#run("Snapshots_read", caller.space, inbox.snapshot(caller));
+		return this.#run("Snapshots_read", caller.space, snapshot(caller));
 	}
 
 	Asks_list(caller: Caller, input: Parameters<InboxOperations["Asks_list"]>[1]) {
-		return this.#run("Asks_list", caller.space, inbox.list(caller, input));
+		return this.#run("Asks_list", caller.space, list(caller, input));
 	}
 
 	Asks_read(caller: Caller, input: Parameters<InboxOperations["Asks_read"]>[1]) {
-		return this.#run("Asks_read", caller.space, inbox.read(caller, input.id, input.owner));
+		return this.#run("Asks_read", caller.space, read(caller, input.id, input.owner));
 	}
 
 	Asks_reply(caller: Caller, input: Parameters<InboxOperations["Asks_reply"]>[1]) {
-		return this.#run(
-			"Asks_reply",
-			caller.space,
-			inbox.reply(caller, input.id, input.owner, input.reply),
-		);
+		return this.#run("Asks_reply", caller.space, reply(caller, input.id, input.owner, input.reply));
 	}
 
 	Asks_snooze(caller: Caller, input: Parameters<InboxOperations["Asks_snooze"]>[1]) {
 		return this.#run(
 			"Asks_snooze",
 			caller.space,
-			inbox.snooze(caller, input.id, input.owner, input.until),
+			snooze(caller, input.id, input.owner, input.until),
 		);
 	}
 
 	Asks_wake(caller: Caller, input: Parameters<InboxOperations["Asks_wake"]>[1]) {
-		return this.#run("Asks_wake", caller.space, inbox.wake(caller, input.id, input.owner));
+		return this.#run("Asks_wake", caller.space, wake(caller, input.id, input.owner));
 	}
 
 	Asks_archive(caller: Caller, input: Parameters<InboxOperations["Asks_archive"]>[1]) {
-		return this.#run("Asks_archive", caller.space, inbox.archive(caller, input.id, input.owner));
+		return this.#run("Asks_archive", caller.space, archive(caller, input.id, input.owner));
 	}
 
 	Asks_unarchive(caller: Caller, input: Parameters<InboxOperations["Asks_unarchive"]>[1]) {
-		return this.#run(
-			"Asks_unarchive",
-			caller.space,
-			inbox.unarchive(caller, input.id, input.owner),
-		);
+		return this.#run("Asks_unarchive", caller.space, unarchive(caller, input.id, input.owner));
 	}
 
 	Asks_setAudience(caller: Caller, input: Parameters<InboxOperations["Asks_setAudience"]>[1]) {
@@ -234,43 +264,35 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#run(
 			"Asks_setAudience",
 			caller.space,
-			inbox.setAudience(caller, input.id, input.owner, { workspace, groups, canDecide }),
+			setAudience(caller, input.id, input.owner, { workspace, groups, canDecide }),
 		);
 	}
 
 	Files_read(caller: Caller, input: Parameters<InboxOperations["Files_read"]>[1]) {
-		return this.#run(
-			"Files_read",
-			caller.space,
-			inbox.readFile(caller, input.uploadId, input.owner),
-		);
+		return this.#run("Files_read", caller.space, readFile(caller, input.uploadId, input.owner));
 	}
 
 	Groups_list(caller: Caller, _input: Record<string, never>) {
-		return this.#run("Groups_list", caller.space, inbox.listGroups(caller));
+		return this.#run("Groups_list", caller.space, listGroups(caller));
 	}
 
 	Groups_create(caller: Caller, input: Parameters<InboxOperations["Groups_create"]>[1]) {
-		return this.#run("Groups_create", caller.space, inbox.createGroup(caller, input.name));
+		return this.#run("Groups_create", caller.space, createGroup(caller, input.name));
 	}
 
 	Groups_rename(caller: Caller, input: Parameters<InboxOperations["Groups_rename"]>[1]) {
-		return this.#run(
-			"Groups_rename",
-			caller.space,
-			inbox.renameGroup(caller, input.id, input.name),
-		);
+		return this.#run("Groups_rename", caller.space, renameGroup(caller, input.id, input.name));
 	}
 
 	Groups_remove(caller: Caller, input: Parameters<InboxOperations["Groups_remove"]>[1]) {
-		return this.#run("Groups_remove", caller.space, inbox.removeGroup(caller, input.id));
+		return this.#run("Groups_remove", caller.space, removeGroup(caller, input.id));
 	}
 
 	Groups_setMembers(caller: Caller, input: Parameters<InboxOperations["Groups_setMembers"]>[1]) {
 		return this.#run(
 			"Groups_setMembers",
 			caller.space,
-			inbox.setMembers(caller, input.id, input.members),
+			setMembers(caller, input.id, input.members),
 		);
 	}
 
@@ -278,7 +300,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#run(
 			"Uploads_store",
 			undefined,
-			inbox.storeUpload({
+			storeUpload({
 				spaceId: input.spaceId,
 				token: input.token,
 				contentType: input["Content-Type"],
@@ -291,18 +313,14 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	// Each argument past the input is optional here, where an edge from before it sends fewer.
 	// `CoreRpc` requires them in position, so every edge and wrapper passes each one on.
 	askQuestion(caller: Caller, input: QuestionInput, client?: string, wait?: Wait, mode?: OpenMode) {
-		return this.#run(
-			"askQuestion",
-			caller.space,
-			agent.askQuestion(caller, input, client, wait, mode),
-		);
+		return this.#run("askQuestion", caller.space, askQuestion(caller, input, client, wait, mode));
 	}
 
 	requestReview(caller: Caller, input: ReviewInput, client?: string, wait?: Wait, mode?: OpenMode) {
 		return this.#run(
 			"requestReview",
 			caller.space,
-			agent.requestReview(caller, input, client, wait, mode),
+			requestReview(caller, input, client, wait, mode),
 		);
 	}
 
@@ -310,16 +328,12 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#run(
 			"requestAction",
 			caller.space,
-			agent.requestAction(caller, input, client, wait, mode),
+			requestAction(caller, input, client, wait, mode),
 		);
 	}
 
 	sendUpdate(caller: Caller, input: UpdateInput, client?: string, wait?: Wait, mode?: OpenMode) {
-		return this.#run(
-			"sendUpdate",
-			caller.space,
-			agent.sendUpdate(caller, input, client, wait, mode),
-		);
+		return this.#run("sendUpdate", caller.space, sendUpdate(caller, input, client, wait, mode));
 	}
 
 	// Always blocking: a hook's call waits for the person, and is never a task.
@@ -330,11 +344,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		wait: Wait,
 		mode?: OpenMode,
 	) {
-		return this.#run(
-			"reviewPlan",
-			caller.space,
-			agent.reviewPlan(caller, input, client, wait, mode),
-		);
+		return this.#run("reviewPlan", caller.space, reviewPlan(caller, input, client, wait, mode));
 	}
 
 	askPermission(
@@ -347,56 +357,56 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#run(
 			"askPermission",
 			caller.space,
-			agent.askPermission(caller, input, client, wait, mode),
+			askPermission(caller, input, client, wait, mode),
 		);
 	}
 
 	terminalAnswered(caller: Caller, input: TerminalAnsweredInput) {
-		return this.#run("terminalAnswered", caller.space, agent.terminalAnswered(caller, input));
+		return this.#run("terminalAnswered", caller.space, terminalAnswered(caller, input));
 	}
 
 	updateAsk(caller: Caller, input: UpdateAskInput, wait?: Wait) {
-		return this.#run("updateAsk", caller.space, agent.updateAsk(caller, input, wait));
+		return this.#run("updateAsk", caller.space, updateAsk(caller, input, wait));
 	}
 
 	closeAsk(caller: Caller, input: CloseAskInput) {
-		return this.#run("closeAsk", caller.space, agent.closeAsk(caller, input));
+		return this.#run("closeAsk", caller.space, closeAsk(caller, input));
 	}
 
 	searchAsks(caller: Caller, input: Parameters<CoreRpc["searchAsks"]>[1]) {
-		return this.#run("searchAsks", caller.space, agent.searchAsks(caller, input));
+		return this.#run("searchAsks", caller.space, searchAsks(caller, input));
 	}
 
 	readAsk(caller: Caller, input: Parameters<CoreRpc["readAsk"]>[1]) {
-		return this.#run("readAsk", caller.space, agent.readAsk(caller, input));
+		return this.#run("readAsk", caller.space, readAsk(caller, input));
 	}
 
 	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals) {
-		return this.#run("followTask", caller.space, agent.followTask(caller, taskId, pollMs));
+		return this.#run("followTask", caller.space, followTask(caller, taskId, pollMs));
 	}
 
 	cancelTask(caller: Caller, taskId: string, pollMs?: PollIntervals) {
-		return this.#run("cancelTask", caller.space, agent.cancelTask(caller, taskId, pollMs));
+		return this.#run("cancelTask", caller.space, cancelTask(caller, taskId, pollMs));
 	}
 
 	cancelCall(caller: Caller, call: string) {
-		return this.#run("cancelCall", caller.space, agent.cancelCall(caller, call));
+		return this.#run("cancelCall", caller.space, cancelCall(caller, call));
 	}
 
 	createUpload(caller: Caller, contentType: UploadType) {
-		return this.#run("createUpload", caller.space, agent.createUpload(caller, contentType));
+		return this.#run("createUpload", caller.space, createUpload(caller, contentType));
 	}
 
 	override fetch(request: Request) {
-		return this.#run("fetch", undefined, inbox.connect(request));
+		return this.#run("fetch", undefined, connect(request));
 	}
 
 	erase(space: string) {
-		return this.#run("erase", space, inbox.erase(space));
+		return this.#run("erase", space, erase(space));
 	}
 
 	removePerson(space: string, person: string) {
-		return this.#run("removePerson", space, inbox.removePerson(space, person));
+		return this.#run("removePerson", space, removePerson(space, person));
 	}
 
 	async revision() {

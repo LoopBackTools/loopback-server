@@ -1,7 +1,12 @@
 import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
 import type { Ask, Group, Reply, Snapshot, UploadTicket } from "@loopbacktools/contract";
 import { openApiDocument } from "@loopbacktools/contract/document";
-import * as Read from "@loopbacktools/contract/schema";
+import {
+	Ask as AskSchema,
+	REVISION,
+	Snapshot as SnapshotSchema,
+	Whoami,
+} from "@loopbacktools/contract/schema";
 import {
 	createExecutionContext,
 	listDurableObjectIds,
@@ -351,7 +356,7 @@ describe("the API", () => {
 		}
 
 		const answer = await api("/asks?limit=2", {
-			headers: { [REVISION_HEADER]: String(Read.REVISION) },
+			headers: { [REVISION_HEADER]: String(REVISION) },
 		});
 
 		expect(answer.status).toBe(200);
@@ -803,7 +808,7 @@ describe("caching", () => {
 });
 
 describe("the version", () => {
-	const later = { [REVISION_HEADER]: String(Read.REVISION + 1) };
+	const later = { [REVISION_HEADER]: String(REVISION + 1) };
 
 	it("is named on every answer, refusals included", async () => {
 		const answers = [
@@ -816,7 +821,7 @@ describe("the version", () => {
 		expect(answers.map((answer) => answer.status)).toEqual([200, 401, 404, 409]);
 
 		for (const answer of answers) {
-			expect(answer.headers.get(REVISION_HEADER)).toBe(String(Read.REVISION));
+			expect(answer.headers.get(REVISION_HEADER)).toBe(String(REVISION));
 			expect(answer.headers.get(BUILD_HEADER)).toBe(env.CF_VERSION_METADATA.timestamp);
 		}
 	});
@@ -874,7 +879,7 @@ describe("the version", () => {
 	});
 
 	it("takes an agent's ask_question over MCP naming revision 4, and refuses it naming revision 3", async () => {
-		const current = await connect({ revision: String(Read.REVISION) });
+		const current = await connect({ revision: String(REVISION) });
 		const text = "Ship revision 4 alone?";
 
 		const call = current.callTool({
@@ -894,7 +899,7 @@ describe("the version", () => {
 	});
 
 	it("serves a client writing this revision, or naming none", async () => {
-		for (const headers of [{ [REVISION_HEADER]: String(Read.REVISION) }, {}]) {
+		for (const headers of [{ [REVISION_HEADER]: String(REVISION) }, {}]) {
 			const answer = await api("/whoami", { headers });
 			expect(answer.status).toBe(200);
 		}
@@ -903,7 +908,7 @@ describe("the version", () => {
 	it("refuses an answer in another shape than this revision's", async () => {
 		const askId = await question("Answered in an old shape?");
 
-		for (const revision of [undefined, String(Read.REVISION)]) {
+		for (const revision of [undefined, String(REVISION)]) {
 			const refused = await api(`/asks/${askId}/reply?owner=owner`, {
 				...json({ outcome: "answered", selected: ["Yes"] }),
 				headers: {
@@ -1590,19 +1595,22 @@ describe("what the edge sends", () => {
 			notes: [{ on: { block: 2, lines: { start: 1, end: 1 } }, text: "Why one?" }],
 		});
 
-		const snapshot = Schema.decodeUnknownSync(Read.Snapshot)(await (await api("/snapshot")).json());
+		const snapshot = Schema.decodeUnknownSync(SnapshotSchema)(
+			await (await api("/snapshot")).json(),
+		);
+
 		expect(new Set(snapshot.open.map((item) => item.kind))).toEqual(
 			new Set(["question", "review"]),
 		);
 		expect(unknownsIn(snapshot)).toEqual([]);
 
-		const one = Schema.decodeUnknownSync(Read.Ask)(
+		const one = Schema.decodeUnknownSync(AskSchema)(
 			await (await api(`/asks/${review.askId}?owner=owner`)).json(),
 		);
 
 		expect(unknownsIn(one)).toEqual([]);
 		expect(
-			unknownsIn(Schema.decodeUnknownSync(Read.Whoami)(await (await api("/whoami")).json())),
+			unknownsIn(Schema.decodeUnknownSync(Whoami)(await (await api("/whoami")).json())),
 		).toEqual([]);
 	});
 });

@@ -1,4 +1,20 @@
-import * as Contract from "@loopbacktools/contract/schema";
+import {
+	ActionInput,
+	Actor,
+	Ask,
+	Audience,
+	GroupInput,
+	GroupMembers,
+	PermissionInput,
+	PlanReviewInput,
+	QuestionInput,
+	Reply,
+	ReviewInput,
+	TerminalAnsweredInput,
+	UpdateAskInput,
+	UpdateInput,
+	UploadType,
+} from "@loopbacktools/contract/schema";
 import { Effect, Result, Schema } from "effect";
 import { read } from "./read.ts";
 import type { Operations } from "./tables.ts";
@@ -13,18 +29,18 @@ const Id = Schema.String;
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 
 /** A group's name, within the contract's limits. */
-const GroupName = Contract.GroupInput.fields.name;
+const GroupName = GroupInput.fields.name;
 
 /** An ask as a person's store relays it to the workspace's store (`RelayedAsk`). */
 const RelayedAsk = Schema.Struct({
 	head: Schema.Struct({
 		id: Id,
 		owner: Id,
-		audience: Contract.Audience,
+		audience: Audience,
 		createdAt: Schema.String,
 		closedAt: Schema.NullOr(Schema.String),
 	}),
-	ask: Schema.NullOr(Contract.Ask),
+	ask: Schema.NullOr(Ask),
 	dropped: Schema.Array(Schema.String),
 });
 
@@ -39,7 +55,7 @@ const opening = <const Kind extends string, Input extends Schema.Top>(kind: Kind
 		kind: Schema.Literal(kind),
 		input,
 		client: Schema.optionalKey(Schema.String),
-		actor: Contract.Actor,
+		actor: Actor,
 		// A call that names no mode opens: only one that may only rejoin an ask, as a hook's while
 		// new asks are refused, names `continue`.
 		mode: Schema.optionalKey(Schema.Literals(["open", "continue"])),
@@ -47,10 +63,10 @@ const opening = <const Kind extends string, Input extends Schema.Top>(kind: Kind
 	});
 
 const OpenRequest = Schema.Union([
-	opening("question", Contract.QuestionInput),
-	opening("review", Contract.ReviewInput),
-	opening("action", Contract.ActionInput),
-	opening("update", Contract.UpdateInput),
+	opening("question", QuestionInput),
+	opening("review", ReviewInput),
+	opening("action", ActionInput),
+	opening("update", UpdateInput),
 ]);
 
 /** What a hook asks, as `HookRequest` has it. */
@@ -58,7 +74,7 @@ const hooking = <Input extends Schema.Top>(input: Input) =>
 	Schema.Struct({
 		input,
 		client: Schema.optionalKey(Schema.String),
-		actor: Contract.Actor,
+		actor: Actor,
 		mode: Schema.optionalKey(Schema.Literals(["open", "continue"])),
 	});
 
@@ -73,12 +89,10 @@ const SearchRequest = Schema.Struct({
 
 const taking = {
 	open: Schema.Tuple([OpenRequest]),
-	plan: Schema.Tuple([hooking(Contract.PlanReviewInput)]),
-	permission: Schema.Tuple([hooking(Contract.PermissionInput)]),
-	terminal: Schema.Tuple([
-		Schema.Struct({ input: Contract.TerminalAnsweredInput, actor: Contract.Actor }),
-	]),
-	update: Schema.Tuple([Contract.UpdateAskInput]),
+	plan: Schema.Tuple([hooking(PlanReviewInput)]),
+	permission: Schema.Tuple([hooking(PermissionInput)]),
+	terminal: Schema.Tuple([Schema.Struct({ input: TerminalAnsweredInput, actor: Actor })]),
+	update: Schema.Tuple([UpdateAskInput]),
 	close: Schema.Tuple([Id, Schema.String]),
 	takeReply: Schema.Tuple([Id, Count]),
 	// A call its edge named, as an MCP call is, names it, so its cancel can take the reply back; one
@@ -88,7 +102,7 @@ const taking = {
 	// A call that names no poll intervals follows the task at the store's own (`POLL_INTERVALS`).
 	followTask: Schema.Tuple([Id, Count, Schema.optional(Schema.Tuple([Count, Count, Count]))]),
 	cancelTask: Schema.Tuple([Id, Count]),
-	reply: Schema.Tuple([Id, Contract.Reply, Contract.Actor]),
+	reply: Schema.Tuple([Id, Reply, Actor]),
 	// A read that names no reader, as an agent's or another store's is, reads as no one in
 	// particular, with no one's marks.
 	get: Schema.Tuple([Id, Schema.optional(Id)]),
@@ -103,7 +117,7 @@ const taking = {
 	wake: Schema.Tuple([Id, Id]),
 	archive: Schema.Tuple([Id, Id]),
 	unarchive: Schema.Tuple([Id, Id]),
-	createUpload: Schema.Tuple([Contract.UploadType]),
+	createUpload: Schema.Tuple([UploadType]),
 	claimUpload: Schema.Tuple([Schema.String, Schema.String]),
 	completeUpload: Schema.Tuple([Id, Count]),
 	findUpload: Schema.Tuple([Id]),
@@ -117,13 +131,13 @@ const taking = {
 	createGroup: Schema.Tuple([GroupName]),
 	renameGroup: Schema.Tuple([Id, GroupName]),
 	removeGroup: Schema.Tuple([Id]),
-	setMembers: Schema.Tuple([Id, Contract.GroupMembers.fields.members]),
+	setMembers: Schema.Tuple([Id, GroupMembers.fields.members]),
 	unknownGroups: Schema.Tuple([Schema.Array(Id)]),
-	setAudience: Schema.Tuple([Id, Contract.Audience, Contract.Actor]),
+	setAudience: Schema.Tuple([Id, Audience, Actor]),
 	findMany: Schema.Tuple([Schema.Array(Id)]),
 	applyShares: Schema.Tuple([Id, Schema.Array(RelayedAsk)]),
 	readTheirs: Schema.Tuple([Id, Id]),
-	replyTheirs: Schema.Tuple([Id, Id, Contract.Reply, Contract.Actor]),
+	replyTheirs: Schema.Tuple([Id, Id, Reply, Actor]),
 	fileTheirs: Schema.Tuple([Id, Id]),
 	markShared: Schema.Tuple([Id, Id, Mark]),
 };

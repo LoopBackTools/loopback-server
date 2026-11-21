@@ -1,6 +1,7 @@
 // The Worker the core's tests run against: the core as a deployment composes it, called by tests
 // through a service binding to its own `Core` entrypoint, so every call crosses a real binding.
 import { bindings, defineConfig, exports } from "cf/config";
+// oxlint-disable-next-line import-x/no-namespace -- cf reads a Worker as the module namespace its `cf-worker` import gives; a named import would hand it one export instead.
 import * as entrypoint from "./worker.ts" with { type: "cf-worker" };
 
 const name = "loopback-core-test";

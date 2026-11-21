@@ -10,7 +10,18 @@ import type {
 	ReviewPrompt,
 	UpdatePrompt,
 } from "@loopbacktools/contract";
-import * as Contract from "@loopbacktools/contract/schema";
+import {
+	ActionPrompt as ActionPromptSchema,
+	Actor as ActorSchema,
+	AskStatus as AskStatusSchema,
+	Audience as AudienceSchema,
+	Entry as EntrySchema,
+	PermissionRequest as PermissionRequestSchema,
+	QuestionPrompt as QuestionPromptSchema,
+	REVISION,
+	ReviewPrompt as ReviewPromptSchema,
+	UpdatePrompt as UpdatePromptSchema,
+} from "@loopbacktools/contract/schema";
 import { Context, Data, Effect, Layer, Option, Result } from "effect";
 import type { Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -26,8 +37,6 @@ import type { Reader, StoreOwner } from "../domain/reader.ts";
 import { ftsQuery, indexedText } from "../domain/search.ts";
 import { read } from "./read.ts";
 import { Host } from "./services.ts";
-
-const { REVISION } = Contract;
 
 interface AskRow {
 	readonly id: string;
@@ -106,17 +115,15 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 		const head = {
 			id: row.id,
 			key: row.key,
-			status: yield* read(Contract.AskStatus, row.status),
+			status: yield* read(AskStatusSchema, row.status),
 			version: row.version,
 			blocking: row.blocking,
 			project: row.project,
 			client: row.client,
 			raisedBy:
-				row.raisedBy === null ? null : ((yield* parsed(Contract.Actor, row.raisedBy)) as Actor),
+				row.raisedBy === null ? null : ((yield* parsed(ActorSchema, row.raisedBy)) as Actor),
 			audience:
-				row.audience === null
-					? null
-					: ((yield* parsed(Contract.Audience, row.audience)) as Audience),
+				row.audience === null ? null : ((yield* parsed(AudienceSchema, row.audience)) as Audience),
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt,
 			closedAt: row.closedAt,
@@ -126,30 +133,30 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 			hookRequest:
 				row.hookRequest === null
 					? null
-					: ((yield* parsed(Contract.PermissionRequest, row.hookRequest)) as PermissionRequest),
+					: ((yield* parsed(PermissionRequestSchema, row.hookRequest)) as PermissionRequest),
 		};
 
 		switch (row.kind) {
 			case "question": {
-				const prompt = yield* read(Contract.QuestionPrompt, row.prompt);
+				const prompt = yield* read(QuestionPromptSchema, row.prompt);
 
 				return { ...head, kind: "question", prompt: prompt as QuestionPrompt } as const;
 			}
 
 			case "review": {
-				const prompt = yield* read(Contract.ReviewPrompt, row.prompt);
+				const prompt = yield* read(ReviewPromptSchema, row.prompt);
 
 				return { ...head, kind: "review", prompt: prompt as ReviewPrompt } as const;
 			}
 
 			case "action": {
-				const prompt = yield* read(Contract.ActionPrompt, row.prompt);
+				const prompt = yield* read(ActionPromptSchema, row.prompt);
 
 				return { ...head, kind: "action", prompt } as const;
 			}
 
 			case "update": {
-				const prompt = yield* read(Contract.UpdatePrompt, row.prompt);
+				const prompt = yield* read(UpdatePromptSchema, row.prompt);
 
 				return { ...head, kind: "update", prompt: prompt as UpdatePrompt } as const;
 			}
@@ -171,7 +178,7 @@ const entryOf = (row: EntryRow): Result.Result<EntryRecord, string> =>
 	row.revision > REVISION
 		? Result.fail(`it was written at revision ${row.revision}, after this code's`)
 		: Result.map(
-				Result.flatMap(parsedJson(row.body), (body) => read(Contract.Entry, body)),
+				Result.flatMap(parsedJson(row.body), (body) => read(EntrySchema, body)),
 				(entry) => ({
 					askId: row.askId,
 					seq: row.seq,

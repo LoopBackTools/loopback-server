@@ -4,7 +4,7 @@ import { env, exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { ERASING_MESSAGE } from "../../src/core/domain/errors.ts";
 import { fileKey, Files, filesOf } from "../../src/core/files.ts";
-import * as agent from "../../src/core/agent.ts";
+import { askQuestion } from "../../src/core/agent.ts";
 import { storeUpload } from "../../src/core/inbox.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
@@ -735,14 +735,12 @@ describe("an agent waiting across its person's removal", () => {
 			const reconnecting = reconnectingOnRelease();
 
 			const waited = Effect.runPromise(
-				agent
-					.askQuestion(
-						ada,
-						{ questions: [{ question: "Still there?" }], project: "erase-test" },
-						undefined,
-						{ budgetMs: 20_000, keepAliveMs: 200, progress: async () => {} },
-					)
-					.pipe(Effect.provide(reconnecting.layer)),
+				askQuestion(
+					ada,
+					{ questions: [{ question: "Still there?" }], project: "erase-test" },
+					undefined,
+					{ budgetMs: 20_000, keepAliveMs: 200, progress: async () => {} },
+				).pipe(Effect.provide(reconnecting.layer)),
 			);
 
 			// Her store has learned whose it is, and holds the ask her agent waits on.
@@ -777,17 +775,15 @@ describe("an agent's call taking its reply across its person's removal", () => {
 		const holding = holdingCallOnRelease("takeReply");
 
 		const waited = Effect.runPromise(
-			agent
-				.askQuestion(
-					ada,
-					{
-						questions: [{ question: "Still there?", options: [{ label: "Yes" }, { label: "No" }] }],
-						project: "erase-test",
-					},
-					undefined,
-					{ budgetMs: 20_000, keepAliveMs: 200, progress: async () => {} },
-				)
-				.pipe(Effect.provide(holding.layer)),
+			askQuestion(
+				ada,
+				{
+					questions: [{ question: "Still there?", options: [{ label: "Yes" }, { label: "No" }] }],
+					project: "erase-test",
+				},
+				undefined,
+				{ budgetMs: 20_000, keepAliveMs: 200, progress: async () => {} },
+			).pipe(Effect.provide(holding.layer)),
 		);
 
 		let askId: string | undefined;
