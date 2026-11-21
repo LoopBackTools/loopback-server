@@ -99,18 +99,18 @@ describe("a person's store", () => {
 
 		const theirs = [(await ask(bo, "Bo's one?")).askId, (await ask(bo, "Bo's two?")).askId];
 		const snapshot = ok(await core().Snapshots_read(ada, {}));
-		const open = snapshot.body.open;
-		expect(open.map((item) => item.id).toSorted()).toEqual(own.toSorted());
+		const openAsks = snapshot.body.open;
+		expect(openAsks.map((item) => item.id).toSorted()).toEqual(own.toSorted());
 
 		for (const id of theirs) {
-			expect(open.map((item) => item.id)).not.toContain(id);
+			expect(openAsks.map((item) => item.id)).not.toContain(id);
 		}
 
-		const newestFirst = open.toSorted((a, b) =>
+		const newestFirst = openAsks.toSorted((a, b) =>
 			a.createdAt === b.createdAt ? (a.id < b.id ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1,
 		);
 
-		expect(open.map((item) => item.id)).toEqual(newestFirst.map((item) => item.id));
+		expect(openAsks.map((item) => item.id)).toEqual(newestFirst.map((item) => item.id));
 	});
 
 	it("lists a person's own asks and those shared with them, the two stores' pages merged", async () => {
@@ -131,9 +131,9 @@ describe("a person's store", () => {
 		}
 
 		await drain(personStub(space, "bo"), "relay");
-		const { open } = ok(await core().Snapshots_read(ada, {})).body;
+		const { open: openAsks } = ok(await core().Snapshots_read(ada, {})).body;
 		// Bo's fall between hers, so the pages were merged, not laid end to end.
-		expect(open.map((item) => item.id)).toEqual([own[2], theirs[1], own[1], theirs[0], own[0]]);
+		expect(openAsks.map((item) => item.id)).toEqual([own[2], theirs[1], own[1], theirs[0], own[0]]);
 	});
 
 	it("merges the two stores' pages without skipping or repeating a tie", async () => {
@@ -163,9 +163,9 @@ describe("a person's store", () => {
 					Array.from({ length: 29 }, (_, index) => index + 1),
 					(index) =>
 						open(opening(person, index)).pipe(
-							Effect.tap((ask) => (shared ? setAudience(ask.id, WORKSPACE, actor) : Effect.void)),
-							Effect.tap((ask) => reply(ask.id, { outcome: "dismissed" }, actor)),
-							Effect.map((ask) => ask.id),
+							Effect.tap((made) => (shared ? setAudience(made.id, WORKSPACE, actor) : Effect.void)),
+							Effect.tap((made) => reply(made.id, { outcome: "dismissed" }, actor)),
+							Effect.map((made) => made.id),
 						),
 				),
 			);
@@ -263,14 +263,19 @@ describe("a person's store", () => {
 		const { askId, taskId } = await ask(ada, "Follow me?");
 		expect(await core().followTask(ada, taskId)).toMatchObject({ status: "working" });
 
-		const reply: Reply = {
+		const given: Reply = {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Yes"] }],
 		};
 
-		expect((await core().Asks_reply(ada, { id: askId, owner: "ada", reply })).status).toBe(200);
-		expect(await core().followTask(ada, taskId)).toMatchObject({ status: "completed", reply });
+		expect((await core().Asks_reply(ada, { id: askId, owner: "ada", reply: given })).status).toBe(
+			200,
+		);
+		expect(await core().followTask(ada, taskId)).toMatchObject({
+			status: "completed",
+			reply: given,
+		});
 		expect(await core().followTask(bo, taskId)).toBeNull();
 	});
 

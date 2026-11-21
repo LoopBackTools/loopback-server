@@ -405,7 +405,8 @@ describe("the API", () => {
 });
 
 /** The test Worker's deployment, with every core call it makes counted in `calls`. */
-const counting = (calls: Array<string>) => deploy({ meter: () => (core) => counted(core, calls) });
+const counting = (calls: Array<string>) =>
+	deploy({ meter: () => (metered) => counted(metered, calls) });
 
 /** What each hook's ask is, by the tool that opens it. */
 interface HookAsks {
@@ -675,7 +676,7 @@ describe("an agent's credential", () => {
 		const named = (listed.result?.["tools"] ?? []) as ReadonlyArray<{ readonly name: string }>;
 		const tools = named.map((tool) => tool.name);
 
-		const question = `Called as an agent ${crypto.randomUUID()}?`;
+		const asking = `Called as an agent ${crypto.randomUUID()}?`;
 		// The question ask_question opens, which the calls after it move on and close.
 		let asked = "";
 		// What the hooks' calls name, and the session they are from.
@@ -689,7 +690,7 @@ describe("an agent's credential", () => {
 		};
 
 		const calls: ReadonlyArray<readonly [string, () => JsonObject]> = [
-			["ask_question", () => ({ questions: [{ question }], project: "edge-test" })],
+			["ask_question", () => ({ questions: [{ question: asking }], project: "edge-test" })],
 			[
 				"request_review",
 				() => ({
@@ -701,7 +702,7 @@ describe("an agent's credential", () => {
 			["request_action", () => ({ title: "Sign in as an agent", project: "edge-test" })],
 			["send_update", () => ({ title: "Told as an agent", project: "edge-test" })],
 			["update_ask", () => ({ askId: asked, blocking: "the release" })],
-			["search_asks", () => ({ query: question })],
+			["search_asks", () => ({ query: asking })],
 			["read_ask", () => ({ askId: asked })],
 			["open_inbox", () => ({})],
 			["create_upload", () => ({ contentType: "image/png" })],
@@ -750,7 +751,7 @@ describe("an agent's credential", () => {
 			if (name === "ask_question") {
 				asked = (
 					await opened(
-						(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
+						(open) => open.kind === "question" && open.prompt.questions[0]?.question === asking,
 					)
 				).id;
 			}
@@ -1413,13 +1414,13 @@ describe("a deployment's ports", () => {
 	});
 
 	it("meter hears an ask open through the wait it passes on, while the call still waits", async () => {
-		const counted: Array<AskNamed> = [];
+		const counts: Array<AskNamed> = [];
 
 		// A meter that counts an ask as it opens: it passes on a wait whose `opened` counts it.
-		const counting =
-			(core: CoreRpc): CoreRpc["askQuestion"] =>
+		const countingAsks =
+			(metered: CoreRpc): CoreRpc["askQuestion"] =>
 			(caller, input, client, wait, mode) =>
-				core.askQuestion(
+				metered.askQuestion(
 					caller,
 					input,
 					client,
@@ -1428,17 +1429,17 @@ describe("a deployment's ports", () => {
 						: {
 								...wait,
 								opened: (named) => {
-									counted.push(named);
+									counts.push(named);
 								},
 							},
 					mode,
 				);
 
-		const meter: Meter = (core) =>
-			new Proxy(core, {
+		const meter: Meter = (metered) =>
+			new Proxy(metered, {
 				get: (target, name) => {
 					if (name === "askQuestion") {
-						return counting(target);
+						return countingAsks(target);
 					}
 
 					// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
@@ -1462,13 +1463,13 @@ describe("a deployment's ports", () => {
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === text,
 		);
 
-		for (let tries = 0; counted.length === 0 && tries < 40; tries++) {
+		for (let tries = 0; counts.length === 0 && tries < 40; tries++) {
 			await new Promise((resolve) => {
 				setTimeout(resolve, 50);
 			});
 		}
 
-		expect(counted).toEqual([{ askId: ask.id, kind: "question" }]);
+		expect(counts).toEqual([{ askId: ask.id, kind: "question" }]);
 		expect(answered).toBe(false);
 		await reply(ask.id, {
 			outcome: "answered",
@@ -1481,7 +1482,7 @@ describe("a deployment's ports", () => {
 			askId: ask.id,
 			reply: { answers: [{ text: "Yes" }] },
 		});
-		expect(counted).toHaveLength(1);
+		expect(counts).toHaveLength(1);
 	});
 
 	it("handlers are built once, not for each request", () => {
@@ -1774,19 +1775,19 @@ describe("a JWT-gated deployment", () => {
 		// An ask both read: Ada's, shared with everyone, which Ben reads through the workspace's store.
 		const adaCaller = { ...OWNER, space: workspace, actor: { id: "ada", name: "ada" } };
 
-		const opened = await core().askQuestion(adaCaller, {
+		const agentAsked = await core().askQuestion(adaCaller, {
 			questions: [{ question: "Snooze me?" }],
 			project: "edge-test",
 		});
 
-		if (opened.outcome !== "started") {
-			throw new Error(opened.outcome);
+		if (agentAsked.outcome !== "started") {
+			throw new Error(agentAsked.outcome);
 		}
 
 		const relayed = () => drain(personStub(workspace, "ada"), "relay");
 
 		const set = await core().Asks_setAudience(adaCaller, {
-			id: opened.askId,
+			id: agentAsked.askId,
 			owner: "ada",
 			workspace: true,
 			groups: [],
@@ -1795,7 +1796,7 @@ describe("a JWT-gated deployment", () => {
 
 		expect(set.status).toBe(200);
 		await relayed();
-		const asked = { askId: opened.askId };
+		const asked = { askId: agentAsked.askId };
 		const path = `/asks/${asked.askId}`;
 		const owned = "?owner=ada";
 		const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();

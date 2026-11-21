@@ -831,13 +831,13 @@ describe("an update named to the caller's wait", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const heard = naming();
 
-		const answer = await AGENT_OPERATIONS.send_update(
+		const updateSent = await AGENT_OPERATIONS.send_update(
 			{ ...agentCaller(caller), wait: heard.wait },
 			deployed,
 		);
 
 		const [askId] = await asksIn(caller);
-		expect(answer).toMatchObject({
+		expect(updateSent).toMatchObject({
 			status: 200,
 			body: `Sent: update "Deployed to staging" (${askId}).`,
 		});

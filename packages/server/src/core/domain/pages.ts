@@ -155,12 +155,12 @@ export const boundedSnapshot = (
 		const nextOpen = cursor("open", open);
 		const nextRecent = cursor("recent", closed);
 
-		const lists = {
+		const shown = {
 			open: asks ? opened.items.slice(0, open) : [],
 			recent: asks ? recent.items.slice(0, closed) : [],
 		};
 
-		const opens = nextOpen === undefined ? lists : { ...lists, nextOpen };
+		const opens = nextOpen === undefined ? shown : { ...shown, nextOpen };
 
 		return nextRecent === undefined ? opens : { ...opens, nextRecent };
 	};

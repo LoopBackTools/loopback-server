@@ -80,9 +80,9 @@ const listed = async (edge?: Edge): Promise<string> => {
 
 /** The tools in an answer to `tools/list`. */
 const toolsIn = (answer: string): Array<unknown> => {
-	const listed: { readonly result: { readonly tools: Array<unknown> } } = JSON.parse(answer);
+	const toolList: { readonly result: { readonly tools: Array<unknown> } } = JSON.parse(answer);
 
-	return listed.result.tools;
+	return toolList.result.tools;
 };
 
 describe("the tool list", () => {

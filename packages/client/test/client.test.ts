@@ -217,24 +217,27 @@ describe("an ask's owner", () => {
 });
 
 describe("a person's own marks on an ask", () => {
-	const until = "2026-01-01T09:00:00.000Z";
+	const snoozeUntil = "2026-01-01T09:00:00.000Z";
 	const closed: Ask = { ...ask, status: "closed", closedAt: "2026-01-01T00:05:00.000Z" };
 	const archivedAt = "2026-01-01T00:10:00.000Z";
 
 	it("snooze it until a time, with POST /asks/<id>/snooze, and wake it with DELETE", async () => {
 		const { calls, fetch } = recording({
-			"POST /api/v1/asks/ask-1/snooze": () => Response.json({ ...ask, snoozedUntil: until }),
+			"POST /api/v1/asks/ask-1/snooze": () => Response.json({ ...ask, snoozedUntil: snoozeUntil }),
 			"DELETE /api/v1/asks/ask-1/snooze": () => Response.json(ask),
 		});
 
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
-		expect(await client.snooze(ask, until)).toMatchObject({ id: "ask-1", snoozedUntil: until });
+		expect(await client.snooze(ask, snoozeUntil)).toMatchObject({
+			id: "ask-1",
+			snoozedUntil: snoozeUntil,
+		});
 		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze?owner=ada");
 		expect(calls[0]?.init?.method).toBe("POST");
 		expect(new Headers(calls[0]?.init?.headers).get("Content-Type")).toBe("application/json");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
 		const sent = calls[0]?.init?.body;
-		expect(Predicate.isString(sent) ? JSON.parse(sent) : sent).toEqual({ until });
+		expect(Predicate.isString(sent) ? JSON.parse(sent) : sent).toEqual({ until: snoozeUntil });
 
 		expect(await client.wake(ask)).not.toHaveProperty("snoozedUntil");
 		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze?owner=ada");

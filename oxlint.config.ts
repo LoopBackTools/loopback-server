@@ -82,7 +82,7 @@ export default defineConfig({
 				"no-extend-native": "error",
 				"no-iterator": "error",
 				"no-new": "error",
-				"no-shadow": "off", // migrating
+				"no-shadow": "error",
 				"no-unassigned-vars": "error",
 				"no-unmodified-loop-condition": "error",
 				"no-unneeded-ternary": "error",

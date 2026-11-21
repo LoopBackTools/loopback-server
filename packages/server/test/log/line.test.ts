@@ -401,7 +401,7 @@ describe("a safe error's message", () => {
 	});
 
 	it("isn't a static getter's, declared on the class or defined on it later", () => {
-		class Refused extends Error {
+		class RefusedByGetter extends Error {
 			static get [SafeMessage]() {
 				return `The port refused: ${SECRET}`;
 			}
@@ -413,20 +413,20 @@ describe("a safe error's message", () => {
 
 		Object.defineProperty(Redefined, SafeMessage, { get: () => `The store is gone: ${SECRET}` });
 		// Either getter is what anyone reading the class's text gets.
-		expect([Refused[SafeMessage], Redefined[SafeMessage]]).toEqual([
+		expect([RefusedByGetter[SafeMessage], Redefined[SafeMessage]]).toEqual([
 			`The port refused: ${SECRET}`,
 			`The store is gone: ${SECRET}`,
 		]);
 
-		const exceptions = [exceptionOf(new Refused()), exceptionOf(new Redefined())];
+		const exceptions = [exceptionOf(new RefusedByGetter()), exceptionOf(new Redefined())];
 
 		expect(exceptions.map((exception) => exception["exception.type"])).toEqual([
-			"Refused",
+			"RefusedByGetter",
 			"Redefined",
 		]);
 		expect(
 			exceptions.map((exception) => exception["exception.stacktrace"]?.split("\n")[0]),
-		).toEqual(["Refused", "Redefined"]);
+		).toEqual(["RefusedByGetter", "Redefined"]);
 
 		for (const exception of exceptions) {
 			expect(exception).not.toHaveProperty(["exception.message"]);

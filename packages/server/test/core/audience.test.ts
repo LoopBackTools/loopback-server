@@ -472,7 +472,7 @@ const throughOutage = async (outage: number, tryAt: (run: number) => Promise<Exi
 				register: (person) => Effect.asVoid(client.register(person)),
 				applyShares: (person, asks) =>
 					Effect.andThen(
-						Effect.sync(() => batches.push(asks.map((relayed) => relayed.head.id))),
+						Effect.sync(() => batches.push(asks.map((relayedAsk) => relayedAsk.head.id))),
 						Effect.asVoid(client.applyShares(person, asks)),
 					),
 			}),
@@ -845,19 +845,19 @@ describe("an ask's audience", () => {
 			state.storage.sql.exec("ALTER TABLE entries RENAME TO entries_gone");
 		});
 		// Bo's first page of two, ada's newest and cy's, holds cy's alone, and carries on past ada's.
-		const first = await core().Asks_list(bo, { open: true, limit: 2 });
+		const firstPage = await core().Asks_list(bo, { open: true, limit: 2 });
 
-		if (first.status !== 200) {
-			throw new Error(`Not listed: ${JSON.stringify(first.body)}`);
+		if (firstPage.status !== 200) {
+			throw new Error(`Not listed: ${JSON.stringify(firstPage.body)}`);
 		}
 
-		expect(first.body.items.map(askKey)).toEqual([key(cy2 ?? "", "cy")]);
-		expect(first.body.nextBefore).toBe(`${start + 2000}_${cy2}`);
+		expect(firstPage.body.items.map(askKey)).toEqual([key(cy2 ?? "", "cy")]);
+		expect(firstPage.body.nextBefore).toBe(`${start + 2000}_${cy2}`);
 
 		const second = await core().Asks_list(bo, {
 			open: true,
 			limit: 2,
-			before: first.body.nextBefore ?? "",
+			before: firstPage.body.nextBefore ?? "",
 		});
 
 		if (second.status !== 200) {
@@ -917,20 +917,20 @@ describe("an ask's audience", () => {
 		// Bo is in g2 alone; cy is in both.
 		const g1 = await made(ada, "g1", ["cy"]);
 		const g2 = await made(ada, "g2", ["bo", "cy"]);
-		const first = await asked(ada, "For g1?");
+		const firstAsked = await asked(ada, "For g1?");
 		const second = await asked(ada, "For g2?");
-		await share(ada, first, withGroups([g1]));
+		await share(ada, firstAsked, withGroups([g1]));
 		await share(ada, second, withGroups([g2]));
 		await relayedFrom(ada);
 		expect(await keysIn(bo, "open")).toEqual([key(second, "ada")]);
-		expect((await core().Asks_read(bo, { id: first, owner: "ada" })).status).toBe(404);
+		expect((await core().Asks_read(bo, { id: firstAsked, owner: "ada" })).status).toBe(404);
 		expect((await core().Asks_read(bo, { id: second, owner: "ada" })).status).toBe(200);
 		// A reader in both groups lists each group's ask, from a scan of each.
 		expect((await keysIn(cy, "open")).toSorted()).toEqual(
-			[key(first, "ada"), key(second, "ada")].toSorted(),
+			[key(firstAsked, "ada"), key(second, "ada")].toSorted(),
 		);
 		expect((await snapshotOf(cy)).open.toSorted()).toEqual(
-			[key(first, "ada"), key(second, "ada")].toSorted(),
+			[key(firstAsked, "ada"), key(second, "ada")].toSorted(),
 		);
 	});
 
@@ -1117,10 +1117,10 @@ describe("an ask's audience", () => {
 		}
 
 		expect(JSON.stringify(await read(ada, review, "ada")).length).toBeGreaterThan(RELAY_ASK_BYTES);
-		const question = await asked(ada, "And a small one?");
+		const smallQuestion = await asked(ada, "And a small one?");
 		holdTheRelay(space);
 		await share(ada, review, everyone());
-		await share(ada, question, everyone());
+		await share(ada, smallQuestion, everyone());
 		// What the relay job sends: the review by its head alone, and the question whole, in one batch.
 		const batches = await relayedBy(space, "ada");
 		expect(
@@ -1130,15 +1130,15 @@ describe("an ask's audience", () => {
 		).toEqual([
 			[
 				{ id: review, whole: false },
-				{ id: question, whole: true },
+				{ id: smallQuestion, whole: true },
 			].toSorted(byId),
 		]);
 		await relayedFrom(ada);
 		expect((await pointers(space)).map((pointer) => pointer.askId).toSorted()).toEqual(
-			[review, question].toSorted(),
+			[review, smallQuestion].toSorted(),
 		);
 		expect((await snapshotOf(bo)).open).toEqual(
-			expect.arrayContaining([key(review, "ada"), key(question, "ada")]),
+			expect.arrayContaining([key(review, "ada"), key(smallQuestion, "ada")]),
 		);
 	});
 
@@ -1240,7 +1240,7 @@ describe("an ask's audience", () => {
 				Workspace.of({
 					register: () => Effect.void,
 					applyShares: (_person, asks) => {
-						const named = asks.map((relayed) => relayed.head.id);
+						const named = asks.map((relayedAsk) => relayedAsk.head.id);
 						batches.push(named);
 
 						return named.includes(poison ?? "")
@@ -1304,10 +1304,10 @@ describe("an ask's audience", () => {
 
 	it("moves the pointers a relayed batch names together, or none of them", async () => {
 		const { space, ada } = await world();
-		const first = await asked(ada, "Moved with the rest?");
+		const firstMoved = await asked(ada, "Moved with the rest?");
 		const second = await asked(ada, "Or not at all?");
 		holdTheRelay(space);
-		await share(ada, first, everyone());
+		await share(ada, firstMoved, everyone());
 		await share(ada, second, everyone());
 		const sent = relayed(await read(ada, second, "ada"), []);
 
@@ -1315,7 +1315,7 @@ describe("an ask's audience", () => {
 		// after the first ask's pointers are set: they go with the refusal.
 		const exit = await Effect.runPromiseExit(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [
-				relayed(await read(ada, first, "ada"), []),
+				relayed(await read(ada, firstMoved, "ada"), []),
 				{ ...sent, head: { ...sent.head, owner: "bo" } },
 			]),
 		);

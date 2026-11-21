@@ -405,26 +405,26 @@ describe("describeReply", () => {
 	it("says of the frozen revision 4 review, changed and then closed, what its examples say", () => {
 		// SAFETY: the second of the frozen examples' asks is revision 4's review.
 		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the frozen examples are imported as JSON, which TypeScript types with strings where the contract has literals; decoding them would add a refusal the test doesn't make today, where schemas.test.ts holds that each decodes
-		const review = frozen.Ask[1] as ReviewAsk;
+		const frozenReview = frozen.Ask[1] as ReviewAsk;
 		const [, askedBack, , closed] = frozen.AgentReply;
 
 		if (askedBack === undefined || closed === undefined) {
 			throw new Error("No frozen example.");
 		}
 
-		expect(describeReply(review, 1)).toBe(askedBack.message);
-		expect(describeReply(review, 3)).toBe(closed.message);
+		expect(describeReply(frozenReview, 1)).toBe(askedBack.message);
+		expect(describeReply(frozenReview, 3)).toBe(closed.message);
 	});
 
 	it("says of the frozen revision 4 review, round after round, what its examples say", () => {
-		const review = FROZEN_ASKS.find((ask) => ask.id === "k3fq2lab");
+		const roundsReview = FROZEN_ASKS.find((ask) => ask.id === "k3fq2lab");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "k3fq2lab");
 
-		if (review === undefined || told.length !== 3) {
+		if (roundsReview === undefined || told.length !== 3) {
 			throw new Error("No frozen example.");
 		}
 
-		expect([1, 3, 5].map((seq) => describeReply(review, seq))).toEqual(
+		expect([1, 3, 5].map((seq) => describeReply(roundsReview, seq))).toEqual(
 			told.map((reply) => reply.message),
 		);
 	});

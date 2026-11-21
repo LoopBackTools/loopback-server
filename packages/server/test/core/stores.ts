@@ -217,7 +217,7 @@ export const dieAtCommit = (stub: DurableObjectStub<Rpc.DurableObjectBranded | u
 		});
 
 		return () =>
-			runInDurableObject(stub, (_object, restored) => {
+			runInDurableObject(stub, (_restoredObject, restored) => {
 				for (const method of ["transaction", "getAlarm", "setAlarm", "deleteAlarm"]) {
 					Reflect.deleteProperty(restored.storage, method);
 				}

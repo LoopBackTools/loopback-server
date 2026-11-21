@@ -255,11 +255,11 @@ describe("a store's alarm", () => {
 			// SAFETY: every store has a protected run, which runs an effect in the store as its
 			// operations run, with its own services.
 			// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the test runs an effect in the store through its protected run, which no public type names; making it public would change the published Person's API, and no check could tell the store's protected run apart
-			const store = object as unknown as {
+			const runner = object as unknown as {
 				run<A>(effect: Effect.Effect<A, never, AskStore | Host>): Promise<A>;
 			};
 
-			const exit = await store.run(
+			const exit = await runner.run(
 				Effect.exit(
 					Effect.gen(function* () {
 						const host = yield* Host;

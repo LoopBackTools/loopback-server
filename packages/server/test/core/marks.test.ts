@@ -125,8 +125,8 @@ const closedInStore = (caller: Caller, from: number, to: number) =>
 					kind: "question",
 					input: { questions: [{ question: `Is ${index} the one?` }], project: "loopback" },
 				}).pipe(
-					Effect.tap((ask) => reply(ask.id, { outcome: "dismissed" }, caller.actor)),
-					Effect.map((ask) => ask.id),
+					Effect.tap((openedAsk) => reply(openedAsk.id, { outcome: "dismissed" }, caller.actor)),
+					Effect.map((dismissedAsk) => dismissedAsk.id),
 				),
 		),
 	);

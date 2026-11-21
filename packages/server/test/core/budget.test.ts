@@ -293,9 +293,9 @@ const counted = async (
 
 			Object.assign(state.storage, {
 				getAlarm: async () => kept.at,
-				setAlarm: async (at: number | Date) => {
+				setAlarm: async (when: number | Date) => {
 					kept.set += 1;
-					kept.at = Predicate.isNumber(at) ? at : at.getTime();
+					kept.at = Predicate.isNumber(when) ? when : when.getTime();
 				},
 				deleteAlarm: async () => {
 					kept.deleted += 1;
@@ -319,8 +319,8 @@ const counted = async (
 		/** The moment the store's clock is held at (ms). */
 		now: () => heldAt(space),
 		/** Holds the store's clock at `at` (ms) from now on. */
-		hold: (at: number) => {
-			holdWorkspace(space, at);
+		hold: (moment: number) => {
+			holdWorkspace(space, moment);
 		},
 		/** When the store's alarm is set for, if it is. */
 		alarm: () => alarms.at,
@@ -699,15 +699,15 @@ describe("what sharing and the port cost a change", () => {
 		"costs a hook's ask's life no more rows or alarm calls when the terminal closes it than when it expires (%s)",
 		async (namespace, whenExpired, whenAnswered) => {
 			const expired = await life(namespace, false);
-			const answered = await life(namespace, true);
+			const answeredLife = await life(namespace, true);
 			expect(expired, "expired").toEqual(whenExpired);
-			expect(answered, "closed by the terminal").toEqual(whenAnswered);
+			expect(answeredLife, "closed by the terminal").toEqual(whenAnswered);
 			// The terminal's close is the expiry's move under another reason, and writes what it writes.
-			expect(answered.close).toBe(expired.close);
-			expect(answered.rows).toBe(expired.rows);
+			expect(answeredLife.close).toBe(expired.close);
+			expect(answeredLife.rows).toBe(expired.rows);
 			// It sets the hooks job's time to none, so the store's alarm never wakes at the hour for the
 			// ask: with the port, that wake's clearing of the alarm is one call fewer.
-			expect(answered.calls).toBeLessThanOrEqual(expired.calls);
+			expect(answeredLife.calls).toBeLessThanOrEqual(expired.calls);
 		},
 	);
 

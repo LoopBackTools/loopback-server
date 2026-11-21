@@ -69,7 +69,7 @@ const search = async (
 ) => found(await core().searchAsks(caller, input));
 
 const idsFound = async (caller: Caller, query: string) =>
-	(await search(caller, { query })).asks.map((found) => found.id);
+	(await search(caller, { query })).asks.map((hit) => hit.id);
 
 /** What the inbox's `GET /asks` answers. */
 const list = async (
@@ -241,11 +241,11 @@ let metered: Array<{
 const meter = async <A>(caller: Caller, work: () => A) => {
 	await runInDurableObject(stubOf(caller), (_, state) => {
 		const sql = state.storage.sql;
-		const exec = sql.exec.bind(sql);
+		const unwrapped = sql.exec.bind(sql);
 		metered = [];
 
 		const wrapped = (query: string, ...bindings: Array<SqlStorageValue>) => {
-			const cursor = exec(query, ...bindings);
+			const cursor = unwrapped(query, ...bindings);
 			metered.push({ sql: query, cursor });
 
 			return cursor;
@@ -479,7 +479,7 @@ describe("searching", () => {
 		await replyTo(caller, updateId, { outcome: "read", version: 1 });
 
 		const closed = async (words: string) =>
-			(await search(caller, { query: words, open: false })).asks.map((found) => found.id);
+			(await search(caller, { query: words, open: false })).asks.map((hit) => hit.id);
 
 		expect(await closed("pipeline")).toEqual([promptId]);
 		expect(await closed("rehearsal")).toEqual([planId]);
@@ -520,9 +520,9 @@ describe("searching", () => {
 	])("matches %j as words, never as FTS5 syntax, and never fails", async (query, words) => {
 		const caller = fresh();
 		const id = await ask(caller, asking(`Is ${query} a fair thing to search for?`));
-		const found = await search(caller, { query });
-		expect(found.asks.map((each) => each.id)).toEqual(words ? [id] : []);
-		expect(found.message).toMatch(words ? /^1 ask:\n/ : /^No asks match\.$/);
+		const searched = await search(caller, { query });
+		expect(searched.asks.map((each) => each.id)).toEqual(words ? [id] : []);
+		expect(searched.message).toMatch(words ? /^1 ask:\n/ : /^No asks match\.$/);
 		const listed = await list(caller, { query });
 		expect(listed.items.map((each) => each.id)).toEqual(words ? [id] : []);
 	});
@@ -613,8 +613,8 @@ describe("searching", () => {
 
 		const closed = await ask(caller, asking("Did the deploy go out?"));
 		await replyTo(caller, closed, { outcome: "dismissed" });
-		const found = await search(caller, { query: "deploy", open: false, limit: 1 });
-		expect(found.asks.map((each) => each.id)).toEqual([closed]);
+		const firstFound = await search(caller, { query: "deploy", open: false, limit: 1 });
+		expect(firstFound.asks.map((each) => each.id)).toEqual([closed]);
 	});
 
 	// Four hundred calls fill the space, which under a full run's load can take past the default.
@@ -689,8 +689,10 @@ describe("searching", () => {
 		expect(rest.items.map((each) => each.id)).toEqual(ids.slice(3));
 		expect(rest).not.toHaveProperty("nextBefore");
 		// A search finds the archived one, with the reader's own archive on it.
-		const found = await list(caller, { project: "loopback", open: false, limit: 10 });
-		expect(found.items.find((each) => each.id === ids[1])?.archivedAt).toEqual(expect.any(String));
+		const listedAsks = await list(caller, { project: "loopback", open: false, limit: 10 });
+		expect(listedAsks.items.find((each) => each.id === ids[1])?.archivedAt).toEqual(
+			expect.any(String),
+		);
 	});
 });
 
@@ -1007,7 +1009,7 @@ describe("renderSearch", () => {
 
 	it("says in a few words what each closed ask came to, and shortens a long title", () => {
 		const now = "2026-11-18T00:00:00.000Z";
-		const outcome = (ask: Ask) => renderSearch([ask], now).split(": ").at(-1);
+		const outcome = (shown: Ask) => renderSearch([shown], now).split(": ").at(-1);
 		expect(
 			outcome(closed([human({ outcome: "changes_requested", version: 1, comment: "No." })])),
 		).toBe("changes requested");

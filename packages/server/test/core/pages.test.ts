@@ -231,7 +231,7 @@ describe("the inbox's first page", () => {
 			state.storage.transactionSync(() => {
 				for (let index = 0; index < 120; index += 1) {
 					const closed = index < 60;
-					const at = new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString();
+					const openedAt = new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString();
 					state.storage.sql.exec(
 						`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, closed_at,
 							revision, state, sort_at)
@@ -242,11 +242,11 @@ describe("the inbox's first page", () => {
 						JSON.stringify({
 							questions: [{ question: "Which?", options: [{ label: "A" }, { label: "B" }] }],
 						}),
-						at,
-						at,
-						closed ? at : null,
+						openedAt,
+						openedAt,
+						closed ? openedAt : null,
 						closed ? 1 : 0,
-						Date.parse(at),
+						Date.parse(openedAt),
 					);
 				}
 			});

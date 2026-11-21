@@ -238,18 +238,18 @@ const following = async (
 };
 
 /** A closed question, closed at `closed`, in ms. */
-const shut = (id: string, closed: number): QuestionAsk => ({
-	...asked(id, closed - 100, closed),
+const shut = (id: string, closedAtMs: number): QuestionAsk => ({
+	...asked(id, closedAtMs - 100, closedAtMs),
 	status: "closed",
-	closedAt: at(closed),
+	closedAt: at(closedAtMs),
 });
 
-const owned = (owner: string, ask: QuestionAsk): QuestionAsk => ({ ...ask, owner });
+const owned = (owner: string, theirAsk: QuestionAsk): QuestionAsk => ({ ...theirAsk, owner });
 
 const owners = (asks: ReadonlyArray<Ask>) => asks.map((item) => `${item.owner}/${item.id}`);
 
 /** Bo's ask, as one shared with the person reaches them on their workspace feed. */
-const his = (ask: QuestionAsk): Ask => ({ ...ask, owner: "bo" });
+const his = (theirs: QuestionAsk): Ask => ({ ...theirs, owner: "bo" });
 
 /** The server's pages, by the cursor each is asked for before. */
 interface PagesBefore {
@@ -532,11 +532,11 @@ describe("an inbox's pages, through the client", () => {
 		]);
 
 		// One archived from a loaded page leaves only its own.
-		const shut = (ask: QuestionAsk, closed: number): Ask => ({
-			...ask,
+		const shutAt = (openAsk: QuestionAsk, closedAtMs: number): Ask => ({
+			...openAsk,
 			status: "closed",
-			updatedAt: at(closed),
-			closedAt: at(closed),
+			updatedAt: at(closedAtMs),
+			closedAt: at(closedAtMs),
 		});
 
 		const { client, stop } = await following(
@@ -544,14 +544,14 @@ describe("an inbox's pages, through the client", () => {
 				own: { open: [], recent: [], nextRecent: "500_z" },
 				workspace: { open: [], recent: [] },
 			},
-			() => Response.json({ items: [shut(adas, 400), shut(bos, 300)] }),
+			() => Response.json({ items: [shutAt(adas, 400), shutAt(bos, 300)] }),
 		);
 
 		await client.more("recent");
 		await until(() => client.inbox.getSnapshot().recent.length === 2);
 		feedSocket("workspace")?.receive({
 			type: "ask.updated",
-			ask: { ...shut(bos, 300), archivedAt: at(600) },
+			ask: { ...shutAt(bos, 300), archivedAt: at(600) },
 		});
 		await until(() => client.inbox.getSnapshot().recent.length === 1);
 		expect(owners(client.inbox.getSnapshot().recent)).toEqual(["ada/a"]);

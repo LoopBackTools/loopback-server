@@ -378,11 +378,11 @@ const landing = <T extends Space | Person>(
 			}
 
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
-				const real = target.getByName(name, options);
+				const realStub = target.getByName(name, options);
 
 				// SAFETY: a person's store's stub serves its call and its erase, each taking what the
 				// client hands it, which the wrapper forwards as it came.
-				const stub = real as {
+				const stub = realStub as {
 					call(...args: Array<unknown>): Promise<ExitJson>;
 					erase(): Promise<void>;
 				};
@@ -396,7 +396,7 @@ const landing = <T extends Space | Person>(
 
 						return stub.call(...args);
 					},
-					fetch: (request: Request) => real.fetch(request),
+					fetch: (request: Request) => realStub.fetch(request),
 					erase: async () => {
 						await stub.erase();
 

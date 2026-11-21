@@ -52,7 +52,7 @@ describe("plainText, pairing marks as CommonMark does", () => {
 	});
 
 	it("reads each line's block marks: quotes, headings, lists, tables, breaks and fences", () => {
-		const markdown = [
+		const documented = [
 			"> # Title",
 			"",
 			"- [x] done",
@@ -74,7 +74,7 @@ describe("plainText, pairing marks as CommonMark does", () => {
 			"after",
 		].join("\n");
 
-		expect(plainText(markdown)).toBe("Title done a b 1 2 Setext **kept** as `written` after");
+		expect(plainText(documented)).toBe("Title done a b 1 2 Setext **kept** as `written` after");
 	});
 
 	it("reads a line of backticks with a backtick after it as code, not a fence", () => {

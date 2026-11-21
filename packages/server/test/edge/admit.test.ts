@@ -330,8 +330,8 @@ const impatient = () =>
 	deploy({ budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }) });
 
 /** What a blocking `ask_question` whose wait ran out is told, of the ask `askId` asking `question`. */
-const callAgain = (question: string, askId: string) =>
-	`No reply yet: question "${question}" (${askId}).\nNext: ask_question again with the same arguments, to keep waiting. It rejoins this ask.`;
+const callAgain = (questionText: string, askId: string) =>
+	`No reply yet: question "${questionText}" (${askId}).\nNext: ask_question again with the same arguments, to keep waiting. It rejoins this ask.`;
 
 /** A valid call of every other tool. */
 const OTHER_TOOLS = [
@@ -832,9 +832,9 @@ describe('a refusal of "new asks"', () => {
  * on, the mode included, and each outcome seen.
  */
 const forwardingAsk =
-	(core: CoreRpc, seen: Array<string>): CoreRpc["askQuestion"] =>
+	(metered: CoreRpc, seen: Array<string>): CoreRpc["askQuestion"] =>
 	async (caller, input, client, wait, mode) => {
-		const outcome = await core.askQuestion(caller, input, client, wait, mode);
+		const outcome = await metered.askQuestion(caller, input, client, wait, mode);
 		seen.push(outcome.outcome);
 
 		return outcome;
@@ -846,28 +846,28 @@ const forwardingAsk =
  * position, and dropping it is an error, not a convention.
  */
 const droppingAsk =
-	(core: CoreRpc): CoreRpc["askQuestion"] =>
+	(metered: CoreRpc): CoreRpc["askQuestion"] =>
 	(caller, input, named, wait) =>
 		// @ts-expect-error -- Expected 5 arguments: a wrapper must pass the mode on.
-		core.askQuestion(caller, input, named, wait);
+		metered.askQuestion(caller, input, named, wait);
 
 void droppingAsk;
 
 /** The same, forwarding the four parameters it declares by spreading them. */
 const spreadingAsk =
-	(core: CoreRpc) =>
+	(metered: CoreRpc) =>
 	(...args: [caller: Caller, input: QuestionInput, named?: string, wait?: Wait]) =>
 		// @ts-expect-error -- Expected 5 arguments: spreading four parameters drops the mode.
-		core.askQuestion(...args);
+		metered.askQuestion(...args);
 
 void spreadingAsk;
 
 /** The same for `sendUpdate`, whose arguments are required in position as the others' are. */
 const droppingUpdate =
-	(core: CoreRpc): CoreRpc["sendUpdate"] =>
+	(metered: CoreRpc): CoreRpc["sendUpdate"] =>
 	(caller, input, named, wait) =>
 		// @ts-expect-error -- Expected 5 arguments: a wrapper must pass the mode on.
-		core.sendUpdate(caller, input, named, wait);
+		metered.sendUpdate(caller, input, named, wait);
 
 void droppingUpdate;
 
@@ -875,8 +875,8 @@ describe("a meter", () => {
 	it("that passes every argument on keeps a refusal of new asks, and sees the ask not opened", async () => {
 		const seen: Array<string> = [];
 
-		const meter: Meter = (core) =>
-			new Proxy(core, {
+		const meter: Meter = (metered) =>
+			new Proxy(metered, {
 				get: (target, name) => {
 					if (name === "askQuestion") {
 						return forwardingAsk(target, seen);

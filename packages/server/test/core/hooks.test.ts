@@ -335,8 +335,8 @@ const REVISED = [
 
 const PLAN_FILE = "/Users/ada/.claude/plans/plan-farewell.md";
 
-const planned = (plan: string, session = "session-1"): PlanReviewInput => ({
-	plan,
+const planned = (planText: string, session = "session-1"): PlanReviewInput => ({
+	plan: planText,
 	planFile: PLAN_FILE,
 	session,
 	cwd: "/Users/ada/projects/loopback",
@@ -522,15 +522,15 @@ describe("review_plan", () => {
 			[4, REVISED],
 		] as const;
 
-		for (const [version, plan] of rounds) {
-			expect(await reviewPlan(caller, planned(plan), waiting(300))).toMatchObject({
+		for (const [version, revised] of rounds) {
+			expect(await reviewPlan(caller, planned(revised), waiting(300))).toMatchObject({
 				outcome: "waiting",
 				askId,
 			});
 			expect(await read(caller, askId), `round ${version}`).toMatchObject({
 				status: "awaiting_human",
 				version,
-				prompt: { content: [{ type: "markdown", text: plan, filename: PLAN_FILE }] },
+				prompt: { content: [{ type: "markdown", text: revised, filename: PLAN_FILE }] },
 			});
 		}
 
@@ -1452,7 +1452,9 @@ describe("a permission prompt's tool call", () => {
 		const ask = await promptedAsk(caller, input);
 		const carried = { tool: "Bash", input: input.input, cwd: input.cwd };
 		const { body } = ok(await core().Snapshots_read(caller, {}));
-		expect(body.open.map((open) => open.kind === "question" && open.permission)).toEqual([carried]);
+		expect(body.open.map((openAsk) => openAsk.kind === "question" && openAsk.permission)).toEqual([
+			carried,
+		]);
 		const again = await askPermission(caller, input, waiting(300));
 		expect(again).toMatchObject({ outcome: "waiting", askId: ask.id });
 		expect(await asksIn(caller)).toEqual([ask.id]);
@@ -1633,9 +1635,9 @@ describe("a hook's ask", () => {
 
 		const expired = idOf('Run "pnpm test"?');
 		const recent = idOf('Run "pnpm build"?');
-		const plan = idOf("Plan: add farewell");
+		const planId = idOf("Plan: add farewell");
 		await waitedLast(caller, expired, 61);
-		await waitedLast(caller, plan, 61);
+		await waitedLast(caller, planId, 61);
 		await waitedLast(caller, recent, 59);
 		await waitedLast(caller, plain.askId, 61);
 
@@ -1644,7 +1646,7 @@ describe("a hook's ask", () => {
 		await evictDurableObject(stubOf(caller));
 		expect(await runDurableObjectAlarm(stubOf(caller))).toBe(true);
 
-		for (const askId of [expired, plan]) {
+		for (const askId of [expired, planId]) {
 			const ask = await read(caller, askId);
 			expect(ask.status, askId).toBe("closed");
 			expect(ask.thread.at(-1)).toEqual({
@@ -1729,8 +1731,8 @@ const prompted = (command: string, agent = "", session = "session-1"): Permissio
 });
 
 /** A plan's review as the plugin sends it. */
-const plannedBy = (plan: string, agent = "", session = "session-1"): PlanReviewInput => ({
-	...planned(plan, session),
+const plannedBy = (planText: string, agent = "", session = "session-1"): PlanReviewInput => ({
+	...planned(planText, session),
 	agent,
 });
 
@@ -1841,12 +1843,16 @@ describe("terminal_answered", () => {
 	} as const;
 
 	/** PostToolUse on ExitPlanMode, in the main agent, or in the subagent `agent` names. */
-	const exitPlanMode = (plan: string, session = "session-1", agent?: string) =>
+	const exitPlanMode = (planText: string, session = "session-1", agent?: string) =>
 		filled(
 			SENDS.plan,
 			agent === undefined
-				? { session_id: session, tool_response: { plan, filePath: PLAN_FILE } }
-				: { session_id: session, agent_id: agent, tool_response: { plan, filePath: PLAN_FILE } },
+				? { session_id: session, tool_response: { plan: planText, filePath: PLAN_FILE } }
+				: {
+						session_id: session,
+						agent_id: agent,
+						tool_response: { plan: planText, filePath: PLAN_FILE },
+					},
 		);
 
 	/** Stop: the main agent's turn ended. */
@@ -1929,17 +1935,17 @@ describe("terminal_answered", () => {
 		const reviewId = await openedIn(planCaller);
 		await reply(planCaller, reviewId, { outcome: "approved", version: 1 });
 		await planning;
-		const decided = await read(planCaller, reviewId);
+		const planDecided = await read(planCaller, reviewId);
 		expect(await answered(planCaller, exitPlanMode(PLAN))).toEqual(closed(0));
 		expect(await answered(planCaller, stop())).toEqual(closed(0));
-		expect(await read(planCaller, reviewId)).toEqual(decided);
+		expect(await read(planCaller, reviewId)).toEqual(planDecided);
 	});
 
 	it("closes at the main agent's turn end, as Stop sends it, that agent's open hook asks alone", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const short = waiting(300);
 		const main = await opens(caller, () => askPermission(caller, prompted("main"), short));
-		const plan = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), short));
+		const planAsk = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), short));
 		// The same input from two subagents, and from the main agent of another session.
 		const a1 = await opens(caller, () => askPermission(caller, prompted("main", "a1"), short));
 		const a2 = await opens(caller, () => askPermission(caller, prompted("main", "a2"), short));
@@ -1964,7 +1970,9 @@ describe("terminal_answered", () => {
 		expect(await answered(caller, stop())).toEqual(closed(2));
 		expect(await openIn(caller)).toEqual([a1, a2, other, plain.askId].toSorted());
 		expect(await standing(caller, main)).toEqual(closedAs("Closed when the agent's turn ended."));
-		expect(await standing(caller, plan)).toEqual(closedAs("Closed when the agent's turn ended."));
+		expect(await standing(caller, planAsk)).toEqual(
+			closedAs("Closed when the agent's turn ended."),
+		);
 		expect(await answered(caller, stop())).toEqual(closed(0));
 	});
 
@@ -1983,7 +1991,7 @@ describe("terminal_answered", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const short = waiting(300);
 		const main = await opens(caller, () => askPermission(caller, prompted("pnpm test"), short));
-		const plan = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), short));
+		const planAsk = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), short));
 		const a1 = await opens(caller, () => askPermission(caller, prompted("pnpm test", "a1"), short));
 		expect(subagentStop()).toEqual({ event: "subagent_turn", session: "session-1", agent: "" });
 
@@ -1994,7 +2002,7 @@ describe("terminal_answered", () => {
 			expect(await answered(caller, input), JSON.stringify(input)).toEqual(closed(0));
 		}
 
-		expect(await openIn(caller)).toEqual([main, plan, a1].toSorted());
+		expect(await openIn(caller)).toEqual([main, planAsk, a1].toSorted());
 	});
 
 	it("leaves at a turn's end, for the agent's next call, a plan's review that owes it a reply no call has taken, and closes a prompt that owes one", async () => {
