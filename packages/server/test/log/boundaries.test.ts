@@ -28,7 +28,7 @@ import {
 	reply,
 } from "../edge/helpers.ts";
 import { GARBLED, MISPLACED } from "../edge/worker.ts";
-import type { Person, Space } from "../edge/worker.ts";
+import type { Person, Space, Unready } from "../edge/worker.ts";
 import type { JsonObject } from "../json.ts";
 import { rejected } from "../settled.ts";
 
@@ -135,28 +135,34 @@ const cancelling = () =>
 const serve = async () => new Response(null, { status: 202 });
 
 /**
- * Steers every person's store to fail as it gets ready, with an error quoting `words` that carries
- * `marks`, as the platform marks a failure, while `during` runs.
+ * Steers every person's store to fail as it gets ready, as `through` says, with an error quoting
+ * `words` that carries `marks`, as the platform marks a failure, while `during` runs.
  */
 const unreadyWhile = async <A>(
 	words: string,
 	marks: Readonly<Record<string, boolean>>,
 	during: () => Promise<A>,
+	through: Unready = "defect",
 ): Promise<A> => {
 	const any = exports.Person.get(exports.Person.idFromName(personName("default", "owner")));
 
-	const steer = (unready: string | undefined, unreadyMarks: typeof marks | undefined) =>
+	const steer = (
+		unready: string | undefined,
+		unreadyMarks: typeof marks | undefined,
+		unreadyThrough: Unready,
+	) =>
 		runInDurableObject(any, (instance: Person) => {
 			instance.recording.unready = unready;
 			instance.recording.unreadyMarks = unreadyMarks;
+			instance.recording.unreadyThrough = unreadyThrough;
 		});
 
-	await steer(words, marks);
+	await steer(words, marks, through);
 
 	try {
 		return await during();
 	} finally {
-		await steer(undefined, undefined);
+		await steer(undefined, undefined, "defect");
 	}
 };
 
@@ -855,6 +861,143 @@ describe("a failure at a boundary", () => {
 			expect(`${body}${allText()}`).not.toContain(words);
 		},
 	);
+
+	it.each([
+		["reset", { durableObjectReset: true }],
+		["marked retryable", { retryable: true }],
+	])(
+		"answers a socket whose store's SQL was %s with a 503 asking for a retry, as a warning",
+		async (_what, marks) => {
+			const words = secret();
+
+			const store = exports.Person.get(
+				exports.Person.idFromName(personName("default", `sql-reset-${crypto.randomUUID()}`)),
+			);
+
+			// The store's storage throws the marked error as it reads whose store it is, which SQLite on
+			// a Durable Object hands back wrapped in a `SqlError`, the marks two levels down.
+			const response = await unreadyWhile(words, marks, () => store.fetch(inboxUpgrade()), "sql");
+
+			expect(response.status).toBe(503);
+			expect(response.headers.get("Retry-After")).toBe("1");
+			const body = await response.text();
+			expect(body).toBe("This store was reset. Try again.");
+			expect(named("core.socket_reset").map(({ method, line }) => [method, line])).toEqual([
+				[
+					"warn",
+					{
+						message: "A store was reset as it opened a socket, so it's asked again",
+						event: "core.socket_reset",
+						"exception.type": "StorageFailed",
+						"service.name": "loopback-core",
+						"service.version": expect.any(String),
+					},
+				],
+			]);
+			expect(written().filter(({ method }) => method === "error")).toEqual([]);
+			expect(`${body}${allText()}`).not.toContain(words);
+		},
+	);
+
+	it("writes every failure of a socket that failed twice, as loopback.failures", async () => {
+		const words = secret();
+
+		const store = exports.Person.get(
+			exports.Person.idFromName(personName("default", `twice-${crypto.randomUUID()}`)),
+		);
+
+		// An error quoting the words first, and the reset beside it: the reset is no Cause's first.
+		const response = await unreadyWhile(
+			words,
+			{ durableObjectReset: true },
+			() => store.fetch(inboxUpgrade()),
+			"twice",
+		);
+
+		expect(named("core.socket_reset").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"warn",
+				{
+					message: "A store was reset as it opened a socket, so it's asked again",
+					event: "core.socket_reset",
+					"exception.type": "Error",
+					"loopback.failures": 2,
+					"service.name": "loopback-core",
+					"service.version": expect.any(String),
+				},
+			],
+		]);
+		expect(written().filter(({ method }) => method === "error")).toEqual([]);
+		expect(response.status).toBe(503);
+		expect(allText()).not.toContain(words);
+	});
+
+	it("doesn't log a socket interrupted by its store's erasure as an error", async () => {
+		const person = `erased-${crypto.randomUUID()}`;
+		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
+		const issued = await core().EventTickets_issue(member("default", person), { feed: "own" });
+
+		if (issued.status !== 201) {
+			throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+		}
+
+		const [ref = "", spent = ""] = issued.body.ticket.split(".");
+
+		// The store is erased as the socket's accept asks whether to refuse its person, the erasure
+		// interrupting the accept as it disposes of the runtime it ran in.
+		await runInDurableObject(store, (instance: Person) => {
+			instance.erasesOnAccept = true;
+		});
+
+		const response = await store.fetch(
+			new Request(`http://space/spaces/id/${ref}/events?ticket=${encodeURIComponent(spent)}`, {
+				headers: { Upgrade: "websocket" },
+			}),
+		);
+
+		expect(named("core.socket_failed")).toEqual([]);
+		expect(named("core.socket_reset")).toEqual([]);
+		expect(written().filter(({ method }) => method === "error")).toEqual([]);
+		// Tried again, it reaches the store as its erasure left it.
+		expect(response.status).toBe(503);
+		expect(response.headers.get("Retry-After")).toBe("1");
+		expect(await response.text()).toBe("This store was erased as it opened the socket. Try again.");
+	});
+
+	it("logs a wait's close that failed once, with its event, and throws nothing past the handler", async () => {
+		const words = secret();
+
+		const store = exports.Person.get(
+			exports.Person.idFromName(personName("default", `closing-${crypto.randomUUID()}`)),
+		);
+
+		// A wait's socket the store holds closes, and the store fails as it gets ready to say so.
+		const thrown = await unreadyWhile(words, {}, () =>
+			rejected(
+				runInDurableObject(store, (instance: Person, state) => {
+					const { 1: server } = new WebSocketPair();
+					state.acceptWebSocket(server, ["wait:ask"]);
+					server.serializeAttachment({ kind: "wait", askId: "ask" });
+
+					return instance.webSocketClose(server, 1000, "The agent stopped waiting.");
+				}),
+			),
+		);
+
+		expect(thrown).toBeUndefined();
+		expect(named("core.socket_close_failed").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"error",
+				expect.objectContaining({
+					message: "A store couldn't tell its inboxes that an agent's wait closed",
+					"service.name": "loopback-core",
+					"exception.type": "Error",
+				}),
+			],
+		]);
+		expect(written()).toHaveLength(1);
+		expect(allText()).not.toContain(words);
+	});
 
 	it("answers a socket its overloaded store refused with a 500, as an error, whatever else it's marked", async () => {
 		const words = secret();

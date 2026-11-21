@@ -33,6 +33,12 @@ export const EVENTS = {
 	 * and it answered with a 503 asking for a retry.
 	 */
 	socketReset: "core.socket_reset",
+	/**
+	 * A store couldn't tell its inboxes that an agent's wait closed, and threw nothing to the runtime:
+	 * an error, or a warning when the platform says what failed may be tried again, as a reset of the
+	 * store, which closes its sockets too.
+	 */
+	socketCloseFailed: "core.socket_close_failed",
 	/** A store's alarm failed, and is set again for a while later. */
 	alarmFailed: "core.alarm_failed",
 	/** One of a store's alarm jobs died, and is due again a while later. */

@@ -51,26 +51,37 @@ export class Space extends CoreSpace {
 	}
 }
 
+/**
+ * How a person's store fails as it gets ready, with an error quoting a test's words that carries the
+ * marks the test gives it: of that error itself (`defect`); of that error thrown by its storage as
+ * it reads whose store it is, as the platform throws one, which SQLite on a Durable Object wraps in a
+ * `SqlError` (`sql`); or twice at once, of an error quoting the words and, beside it, the marked one
+ * (`twice`).
+ */
+export type Unready = "defect" | "sql" | "twice";
+
 /** What the test Worker records, and how a test steers every person's store. */
 interface Recording {
 	readonly published: Array<Array<AskChange>>;
 	accepting: boolean;
 	unready: string | undefined;
 	unreadyMarks: Readonly<Record<string, boolean>> | undefined;
+	unreadyThrough: Unready;
 }
 
 /**
  * Every batch the deployment's ask-events port has taken, in order, from every store, and whether it
  * takes the next: read each time the port is called, so a test turns it off and on between calls.
- * While `unready` holds words, a person's store fails as it gets ready, with an error quoting them,
- * which carries the marks `unreadyMarks` holds, as the platform marks a reset it says may be tried
- * again.
+ * While `unready` holds words, a person's store fails as it gets ready, as `unreadyThrough` says,
+ * with an error quoting them, which carries the marks `unreadyMarks` holds, as the platform marks a
+ * reset it says may be tried again.
  */
 const recording: Recording = {
 	published: [],
 	accepting: true,
 	unready: undefined,
 	unreadyMarks: undefined,
+	unreadyThrough: "defect",
 };
 
 /** An ask-events port that keeps each batch it is handed, or refuses it while it isn't accepting. */
@@ -110,12 +121,15 @@ const garbledIn = (args: ReadonlyArray<unknown>): string | undefined => {
  * Each store is steered on its own as well. While `unreachable` holds words, it rejects every call
  * (`unreached`). While `dying` holds words, every call it runs dies twice at once, as an operation
  * that reached a store that never answered might while another part of it died: of
- * `SpaceUnreachable`, and beside it of an error quoting them.
+ * `SpaceUnreachable`, and beside it of an error quoting them. Once `erasesOnAccept` is set, the
+ * next inbox socket it accepts erases it as it asks whether to refuse the socket's person
+ * (`refusesInbox`), and waits on the erasure, which interrupts it.
  */
 export class Person extends withAskEvents(() => recorder) {
 	readonly recording = recording;
 	unreachable: string | undefined = undefined;
 	dying: string | undefined = undefined;
+	erasesOnAccept = false;
 	#garbled: string | undefined;
 
 	override async call(method: OperationName, args: ReadonlyArray<unknown>, envelope: CallEnvelope) {
@@ -128,14 +142,60 @@ export class Person extends withAskEvents(() => recorder) {
 		return super.call(method, args, envelope);
 	}
 
-	protected override async ready(): Promise<void> {
-		const { unready, unreadyMarks } = recording;
+	protected override ready() {
+		return Effect.suspend(() => {
+			const { unready, unreadyMarks, unreadyThrough } = recording;
 
-		if (unready !== undefined) {
-			throw Object.assign(new Error(`The store isn't ready: ${unready}`), unreadyMarks);
+			if (unready === undefined) {
+				return super.ready();
+			}
+
+			const failure = Object.assign(new Error(`The store isn't ready: ${unready}`), unreadyMarks);
+
+			switch (unreadyThrough) {
+				case "defect":
+					return Effect.die(failure);
+				case "sql":
+					return Effect.acquireUseRelease(
+						Effect.sync(() => {
+							const { sql } = this.ctx.storage;
+
+							Object.assign(sql, {
+								exec: () => {
+									throw failure;
+								},
+							});
+
+							return sql;
+						}),
+						() => super.ready(),
+						(sql) =>
+							Effect.sync(() => {
+								Reflect.deleteProperty(sql, "exec");
+							}),
+					);
+				case "twice":
+					return Effect.failCause(
+						Cause.fromReasons<never>([
+							Cause.makeDieReason(new Error(`The store failed beside it: ${unready}`)),
+							Cause.makeDieReason(failure),
+						]),
+					);
+			}
+		});
+	}
+
+	protected override refusesInbox(person: string) {
+		if (!this.erasesOnAccept) {
+			return super.refusesInbox(person);
 		}
 
-		await super.ready();
+		this.erasesOnAccept = false;
+
+		return Effect.andThen(
+			Effect.promise(() => this.erase()),
+			Effect.never,
+		);
 	}
 
 	protected override reading(reader: Me) {

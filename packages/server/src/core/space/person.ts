@@ -106,20 +106,18 @@ export class Person extends Store<Workspace> {
 	}
 
 	/** Reads whose store this is, once a wake, when it has been recorded. */
-	protected override async ready(): Promise<void> {
-		if (this.#known.name !== undefined) {
-			return;
-		}
+	protected override ready(): Effect.Effect<void, never, IdentityStore> {
+		return Effect.gen({ self: this }, function* () {
+			if (this.#known.name !== undefined) {
+				return;
+			}
 
-		const recorded = await this.run(
-			Effect.gen(function* () {
-				return yield* (yield* IdentityStore).read;
-			}),
-		);
+			const recorded = yield* (yield* IdentityStore).read;
 
-		if (Option.isSome(recorded) && recorded.value.person !== undefined) {
-			this.#known.name = { space: recorded.value.space, person: recorded.value.person };
-		}
+			if (Option.isSome(recorded) && recorded.value.person !== undefined) {
+				this.#known.name = { space: recorded.value.space, person: recorded.value.person };
+			}
+		});
 	}
 
 	/**
@@ -131,7 +129,7 @@ export class Person extends Store<Workspace> {
 	 * on an ask such a store can't hold; and the workspace's store's call for an owner.
 	 */
 	protected override async admit(store: CallEnvelope["store"], learns: boolean): Promise<void> {
-		await this.ready();
+		await this.run(this.ready());
 
 		if (this.#known.name === undefined) {
 			if (store === undefined || !learns) {

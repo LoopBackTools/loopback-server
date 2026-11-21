@@ -2,9 +2,11 @@ import { askKey } from "@loopbacktools/contract";
 import type { AskRef, Position } from "@loopbacktools/contract";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
+import type { SqlError } from "effect/sql";
 import type { Marks } from "../domain/ask.ts";
 import { SCAN_PAGES } from "../domain/pages.ts";
 import type { List, Paged } from "../domain/pages.ts";
+import { stored } from "./storage.ts";
 
 /**
  * What the workspace's store keeps of the asks its people share, which live in the sharers' stores:
@@ -113,7 +115,7 @@ export class SharedStore extends Context.Service<
 							DO UPDATE SET can_decide = excluded.can_decide
 							WHERE can_decide != excluded.can_decide
 						`;
-					}).pipe(Effect.orDie),
+					}).pipe(stored),
 				drop: (principal, askId, owner, createdAt, closedAt) =>
 					Effect.gen(function* () {
 						yield* sql`
@@ -131,7 +133,7 @@ export class SharedStore extends Context.Service<
 							WHERE principal = ${principal} AND state = 1 AND at = ${closedAt}
 								AND ask_id = ${askId} AND owner = ${owner}
 						`;
-					}).pipe(Effect.orDie),
+					}).pipe(stored),
 				// A page reads a page's pointers and one more, newest first, and keeps those it may show:
 				// not one to an ask the reader owns, nor, on the closed list, one they archived, which a
 				// probe of `shared_marks` finds. It reads on past those until it has a page and one more,
@@ -167,7 +169,7 @@ export class SharedStore extends Context.Service<
 								AND (at, ask_id) < (${from.at}, ${from.id})
 							ORDER BY at DESC, ask_id DESC, owner DESC LIMIT ${size}
 						`.pipe(
-							Effect.orDie,
+							stored,
 							Effect.flatMap((rows) => {
 								const items = [...kept];
 
@@ -202,11 +204,11 @@ export class SharedStore extends Context.Service<
 					return scan(before ?? { at: Number.MAX_SAFE_INTEGER, id: "" }, [], 0);
 				},
 				dropPrincipal: (principal) =>
-					sql`DELETE FROM shared WHERE principal = ${principal}`.pipe(Effect.asVoid, Effect.orDie),
+					sql`DELETE FROM shared WHERE principal = ${principal}`.pipe(Effect.asVoid, stored),
 				dropOwner: (owner) =>
 					sql<{ readonly principal: string; readonly askId: string }>`
 						DELETE FROM shared WHERE owner = ${owner} RETURNING principal, ask_id AS askId
-					`.pipe(Effect.orDie),
+					`.pipe(stored),
 			});
 		}),
 	);
@@ -226,10 +228,10 @@ const marksOf = (row: SharedMarkRow): Marks => ({
 	archivedAt: row.archivedAt,
 });
 
-const changed = (statement: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
+const changed = (statement: Effect.Effect<ReadonlyArray<unknown>, SqlError.SqlError>) =>
 	statement.pipe(
 		Effect.map((rows) => rows.length > 0),
-		Effect.orDie,
+		stored,
 	);
 
 /**
@@ -279,7 +281,7 @@ export class SharedMarkStore extends Context.Service<
 					DELETE FROM shared_marks
 					WHERE person = ${person} AND owner = ${owner} AND ask_id = ${id}
 						AND snoozed_until IS NULL AND archived_at IS NULL
-				`.pipe(Effect.asVoid, Effect.orDie);
+				`.pipe(Effect.asVoid, stored);
 
 			return SharedMarkStore.of({
 				// The asks travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
@@ -303,14 +305,14 @@ export class SharedMarkStore extends Context.Service<
 											]),
 										),
 								),
-								Effect.orDie,
+								stored,
 							),
 				on: ({ owner, id }) =>
 					sql<SharedMarkRow>`
 						SELECT ${columns} FROM shared_marks WHERE owner = ${owner} AND ask_id = ${id}
 					`.pipe(
 						Effect.map((rows) => new Map(rows.map((row) => [row.person, marksOf(row)]))),
-						Effect.orDie,
+						stored,
 					),
 				snooze: (person, { owner, id }, until) =>
 					changed(sql`
@@ -347,7 +349,7 @@ export class SharedMarkStore extends Context.Service<
 					Effect.all([
 						sql`DELETE FROM shared_marks WHERE person = ${person}`,
 						sql`DELETE FROM shared_marks WHERE owner = ${person}`,
-					]).pipe(Effect.asVoid, Effect.orDie),
+					]).pipe(Effect.asVoid, stored),
 			});
 		}),
 	);

@@ -32,6 +32,15 @@ The three packages share one version.
   call that died of a store that never answered with another defect beside it is still `CallDied`.
   A shared page leaves out the asks of an owner whose store never answered with a warning,
   `core.shared_asks_unreachable`, where it logged an error.
+- A store reset as a socket opened is answered with a 503 asking for a retry, as a warning,
+  `core.socket_reset`, when the reset surfaced through the store's SQL too: SQLite on a Durable
+  Object wraps what the platform threw in a `SqlError`, two levels above its marks, so such a reset
+  was answered 500 and logged as an error. A store's SQL now dies only as `StorageFailed`, fixed
+  text, which carries the platform's marks as its own. A store's `fetch` and `webSocketClose` each
+  run as one fiber, and log every failure in it, counted as `loopback.failures`, where only the
+  first was read: a reset beside another failure is still a reset. A socket the store's erasure
+  interrupted is answered with that 503, unlogged, where it was logged as an error; and a wait's
+  close that fails is logged once, `core.socket_close_failed`, where it was thrown to the runtime.
 - An incident is on a line: the edge writes a warning, `edge.core_failed`, for a call to the core that
   failed over RPC, naming the request, the call and its workspace and nothing of the failure, and the
   core's own line names the same call and space (`loopback.call`, `loopback.space.id`).

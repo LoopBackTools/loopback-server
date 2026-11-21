@@ -2,6 +2,7 @@ import type { Group } from "@loopbacktools/contract";
 import { Context, Effect, Layer, Option } from "effect";
 import { SqlClient } from "effect/sql";
 import { newGroupId } from "../domain/ids.ts";
+import { stored } from "./storage.ts";
 
 /**
  * Persistence for the workspace's registry of its people's stores: each person whose store has
@@ -71,15 +72,15 @@ export class PeopleStore extends Context.Service<
 						`;
 
 						return { refused: (yield* begun) || (yield* removing(person)) };
-					}).pipe(Effect.orDie),
-				list: list.pipe(Effect.orDie),
+					}).pipe(stored),
+				list: list.pipe(stored),
 				has: (person) =>
 					sql`
 						SELECT 1 FROM people WHERE person = ${person}
 							AND NOT EXISTS (SELECT 1 FROM removals WHERE person = ${person})
 					`.pipe(
 						Effect.map((rows) => rows.length > 0),
-						Effect.orDie,
+						stored,
 					),
 				beginErase: (at) =>
 					sql
@@ -93,8 +94,8 @@ export class PeopleStore extends Context.Service<
 								return yield* list;
 							}),
 						)
-						.pipe(Effect.orDie),
-				erasing: begun.pipe(Effect.orDie),
+						.pipe(stored),
+				erasing: begun.pipe(stored),
 				beginRemoval: (person, at) =>
 					sql
 						.withTransaction(
@@ -108,8 +109,8 @@ export class PeopleStore extends Context.Service<
 								return registered.length > 0;
 							}),
 						)
-						.pipe(Effect.orDie),
-				removing: (person) => removing(person).pipe(Effect.orDie),
+						.pipe(stored),
+				removing: (person) => removing(person).pipe(stored),
 				endRemoval: (person) =>
 					sql
 						.withTransaction(
@@ -118,7 +119,7 @@ export class PeopleStore extends Context.Service<
 								sql`DELETE FROM removals WHERE person = ${person}`,
 							]),
 						)
-						.pipe(Effect.asVoid, Effect.orDie),
+						.pipe(Effect.asVoid, stored),
 			});
 		}),
 	);
@@ -209,7 +210,7 @@ export class GroupStore extends Context.Service<
 					}
 
 					return groups.map(({ id, name }) => ({ id, name, members: byGroup.get(id) ?? [] }));
-				}).pipe(Effect.orDie),
+				}).pipe(stored),
 				// An id another group has is drawn again: fifty bits make it rare, not impossible.
 				create: (name) =>
 					Effect.gen(function* () {
@@ -230,7 +231,7 @@ export class GroupStore extends Context.Service<
 						return yield* Effect.die(
 							new Error(`No id drawn for a new group was free, in ${DRAWS} draws.`),
 						);
-					}).pipe(Effect.orDie),
+					}).pipe(stored),
 				rename: (id, name) =>
 					Effect.gen(function* () {
 						const renamed =
@@ -241,7 +242,7 @@ export class GroupStore extends Context.Service<
 						}
 
 						return Option.some<Group>({ id, name, members: yield* membersOf(id) });
-					}).pipe(Effect.orDie),
+					}).pipe(stored),
 				remove: (id) =>
 					sql
 						.withTransaction(
@@ -259,7 +260,7 @@ export class GroupStore extends Context.Service<
 								return Option.some({ members: people(left).toSorted() });
 							}),
 						)
-						.pipe(Effect.orDie),
+						.pipe(stored),
 				// The people travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
 				setMembers: (id, members) =>
 					sql
@@ -297,14 +298,14 @@ export class GroupStore extends Context.Service<
 								});
 							}),
 						)
-						.pipe(Effect.orDie),
+						.pipe(stored),
 				groupsOf: (person) =>
 					sql<{ readonly groupId: string }>`
 						SELECT group_id AS groupId FROM group_members WHERE user_id = ${person}
 						ORDER BY group_id
 					`.pipe(
 						Effect.map((rows) => rows.map((row) => row.groupId)),
-						Effect.orDie,
+						stored,
 					),
 				unknown: (ids) =>
 					ids.length === 0
@@ -315,7 +316,7 @@ export class GroupStore extends Context.Service<
 								ORDER BY key
 							`.pipe(
 								Effect.map((rows) => [...new Set(rows.map((row) => row.id))]),
-								Effect.orDie,
+								stored,
 							),
 				atCap: (candidates, cap) =>
 					candidates.length === 0
@@ -326,12 +327,9 @@ export class GroupStore extends Context.Service<
 								GROUP BY user_id
 								HAVING COUNT(*) >= ${cap}
 								ORDER BY user_id
-							`.pipe(Effect.map(people), Effect.orDie),
+							`.pipe(Effect.map(people), stored),
 				leaveAll: (person) =>
-					sql`DELETE FROM group_members WHERE user_id = ${person}`.pipe(
-						Effect.asVoid,
-						Effect.orDie,
-					),
+					sql`DELETE FROM group_members WHERE user_id = ${person}`.pipe(Effect.asVoid, stored),
 			});
 		});
 

@@ -687,10 +687,20 @@ as written. So:
 - the core's `run` fails a call that died with `CallDied`, whose message is fixed, whatever died,
   and one whose store never answered with `StoreUnreachable`, fixed too, which `src/rpc.ts` exports
   so a caller across RPC, as a router waiting for a new core, tells it by name;
-- a store's `fetch` that fails logs it, `core.socket_failed`, and answers a 500 that says nothing of
-  it, but for a failure the platform says may be tried again, a reset that isn't for overload: that
-  is a warning, `core.socket_reset`, answered with the 503 and `Retry-After` its restart onto newer
-  code answers, which its inbox reconnects on;
+- a store's entry points other than `call` and `alarm`, its `fetch` and its `webSocketClose`, each
+  run all they do as one fiber of the store's runtime, and log what failed once, with the whole
+  Cause, so the line counts every failure in it (`loopback.failures`). A failure the platform says
+  may be tried again, a reset that isn't for overload, by any defect the Cause holds, is a warning,
+  and anything else an error. A socket that fails is `core.socket_failed`, answered with a 500 that
+  says nothing of it, and one whose store was reset `core.socket_reset`, answered with the 503 and
+  `Retry-After` its restart onto newer code answers, which its inbox reconnects on; one the store's
+  erasure interrupted is answered with that 503 too, and not logged. A wait's close that fails is
+  `core.socket_close_failed`, and throws nothing to the runtime;
+- a store's SQL dies of a `SqlError` only as `StorageFailed` (`space/storage.ts`), fixed text, which
+  carries as its own the marks the platform put on what its storage threw, two levels down in the
+  `SqlError` that SQLite on a Durable Object wraps it in, so a reset that surfaced through SQL is
+  answered as a reset; the architecture rules hold `src/core/space` to it, with no `Effect.orDie` and
+  no `SqlError` caught by its tag outside that file;
 - a store's alarm that fails logs it, `core.alarm_failed`, and sets itself again ten seconds on, as a
   job that died runs again, rather than throwing, which the runtime would record as an uncaught
   exception; only one that can't be set again throws `AlarmFailed`, fixed text, for the runtime to try

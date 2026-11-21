@@ -15,6 +15,7 @@ import { DurableObject } from "cloudflare:workers";
 import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option, Predicate } from "effect";
 import type { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
+import type { Event } from "../../log/events.ts";
 import { log, loggerLayer, SafeMessage } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
 import type { List, Paged } from "../domain/pages.ts";
@@ -177,6 +178,48 @@ const socketFailed = () =>
 		{ code: "server.defect", message: "The store couldn't open the socket." },
 		{ status: 500 },
 	);
+
+/**
+ * How one of a store's entry points other than `call` and `alarm` came out (`Store.#enter`): what it
+ * ran answered; or it was only interrupted, as the store's erasure interrupts everything its runtime
+ * runs; or it failed, in a way the platform says may be tried again (`retryable`), or not.
+ */
+type Entered<A> =
+	| { readonly ended: "answered"; readonly value: A }
+	| { readonly ended: "interrupted" | "retryable" | "failed" };
+
+/**
+ * What an entry point writes of a failure, an event and its fixed message: as a warning when the
+ * platform says it may be tried again, and otherwise as an error.
+ */
+interface EntryLines {
+	readonly retryable: readonly [event: Event, message: string];
+	readonly failed: readonly [event: Event, message: string];
+}
+
+/** What `fetch` writes of a socket it couldn't open. */
+const OPENING: EntryLines = {
+	retryable: [EVENTS.socketReset, "A store was reset as it opened a socket, so it's asked again"],
+	failed: [EVENTS.socketFailed, "A store couldn't open a socket"],
+};
+
+/** What `webSocketClose` writes of a wait's close it couldn't tell the store's inboxes of. */
+const CLOSE_FAILED = [
+	EVENTS.socketCloseFailed,
+	"A store couldn't tell its inboxes that an agent's wait closed",
+] as const;
+
+/** One event for a close that failed, at the severity of how it failed. */
+const CLOSING: EntryLines = { retryable: CLOSE_FAILED, failed: CLOSE_FAILED };
+
+/**
+ * Whether the platform says what failed may be tried again (`platformRetryable`), as a reset of the
+ * store, by any defect a Cause holds. A Cause can hold several, as what ran beside the reset failed
+ * with it, and the reset needn't be the first: `Cause.squash`, which keeps only the first, would
+ * answer such a reset as a fault.
+ */
+const retryable = (cause: Cause.Cause<unknown>) =>
+	cause.reasons.some((reason) => Cause.isDieReason(reason) && platformRetryable(reason.defect));
 
 /**
  * Sends an inbox socket a frame. One that is closing misses it, and gets a fresh first frame on
@@ -374,8 +417,14 @@ export abstract class Store<R = never> extends DurableObject {
 	 */
 	protected async admit(_store: CallEnvelope["store"], _learns: boolean): Promise<void> {}
 
-	/** What the store must know before it accepts a socket or runs its alarm. */
-	protected async ready(): Promise<void> {}
+	/**
+	 * What the store must know before it accepts a socket or runs its alarm, run in the fiber of
+	 * whatever needs it: `fetch` and `webSocketClose` run it with the rest of what they do, so what it
+	 * fails with is in their Cause, whole.
+	 */
+	protected ready(): Effect.Effect<void, never, StoreServices | R> {
+		return Effect.void;
+	}
 
 	/** Forgets what the store knew of itself, once it is erased. */
 	protected forget(): void {}
@@ -609,85 +658,128 @@ export abstract class Store<R = never> extends DurableObject {
 	}
 
 	/**
+	 * Runs `effect`, all that one of the store's entry points other than `call` and `alarm` does, as
+	 * one fiber, and says how it came out. Nothing it fails with leaves it: what failed is logged here,
+	 * once, with its whole Cause, so the line counts every failure it holds (`loopback.failures`). A
+	 * failure the platform says may be tried again, by any defect the Cause holds (`retryable`), is a
+	 * warning, and anything else an error, each written as `lines` says. One only interrupted, as the
+	 * store's erasure interrupts everything its old runtime runs, is not logged.
+	 */
+	async #enter<A, E>(
+		effect: Effect.Effect<A, E, StoreServices | R>,
+		lines: EntryLines,
+	): Promise<Entered<A>> {
+		const exit = await this.#runtime.runPromiseExit(effect);
+
+		if (Exit.isSuccess(exit)) {
+			return { ended: "answered", value: exit.value };
+		}
+
+		if (Cause.hasInterruptsOnly(exit.cause)) {
+			return { ended: "interrupted" };
+		}
+
+		if (retryable(exit.cause)) {
+			write.warn(...lines.retryable, {}, exit.cause);
+
+			return { ended: "retryable" };
+		}
+
+		write.error(...lines.failed, {}, exit.cause);
+
+		return { ended: "failed" };
+	}
+
+	/**
 	 * Accepts a WebSocket: an inbox's event socket, opened with a ticket this store issued and sent
 	 * the store as its reader sees it, or an agent's wait on one turn of an ask
 	 * (`/wait/<askId>/<afterSeq>`), which is only ever sent the reply frame. Nothing it fails with
-	 * leaves it: it logs what failed, once, here, and answers with what says nothing of it, which the
-	 * core hands on as it hands on any refusal of a socket. A failure the platform says may be tried
-	 * again (`platformRetryable`), as a reset of the store by a storage operation that ran past its
-	 * timeout, is a warning, answered with a 503 asking for a retry; anything else an error, answered
-	 * with a 500.
+	 * leaves it: it runs as one of the store's entry points (`#enter`), which logs what failed, once,
+	 * and answers with what says nothing of it, which the core hands on as it hands on any refusal of a
+	 * socket. A failure the platform says may be tried again (`platformRetryable`), as a reset of the
+	 * store by a storage operation that ran past its timeout, whether it surfaced as itself or through
+	 * the store's SQL (`StorageFailed`), is a warning, answered with a 503 asking for a retry; anything
+	 * else an error, answered with a 500.
+	 * One the store's erasure interrupted is answered with a 503 too, unlogged: tried again, it reaches
+	 * the store as the erasure left it.
 	 */
 	override async fetch(request: Request): Promise<Response> {
-		try {
-			return await this.#open(request);
-		} catch (error) {
-			if (platformRetryable(error)) {
-				write.warn(
-					EVENTS.socketReset,
-					"A store was reset as it opened a socket, so it's asked again",
-					{},
-					error,
-				);
+		const opened = await this.#enter(this.#open(request), OPENING);
 
+		switch (opened.ended) {
+			case "answered":
+				return opened.value;
+			case "interrupted":
+				return retrySoon("This store was erased as it opened the socket. Try again.");
+			case "retryable":
 				return retrySoon("This store was reset. Try again.");
-			}
-
-			write.error(EVENTS.socketFailed, "A store couldn't open a socket", {}, error);
-
-			return socketFailed();
+			case "failed":
+				return socketFailed();
 		}
 	}
 
 	/** Opens the socket `fetch` was asked for, or refuses it. */
-	async #open(request: Request): Promise<Response> {
-		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-			return new Response("Expected a WebSocket upgrade.", { status: 426 });
-		}
+	#open(request: Request): Effect.Effect<Response, never, StoreServices | R> {
+		return Effect.gen({ self: this }, function* () {
+			if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+				return new Response("Expected a WebSocket upgrade.", { status: 426 });
+			}
 
-		// The inbox or the Worker reconnects, by then to the space on the new code.
-		const revision = request.headers.get(REVISION_HEADER);
+			// The inbox or the Worker reconnects, by then to the space on the new code.
+			const revision = request.headers.get(REVISION_HEADER);
 
-		const handedBy = {
-			revision: revision === null ? undefined : Number(revision),
-			build: request.headers.get(BUILD_HEADER) ?? undefined,
-		};
+			const handedBy = {
+				revision: revision === null ? undefined : Number(revision),
+				build: request.headers.get(BUILD_HEADER) ?? undefined,
+			};
 
-		if (this.#outdatedFor(handedBy)) {
-			return retrySoon("This space is restarting onto newer code.");
-		}
+			if (this.#outdatedFor(handedBy)) {
+				return retrySoon("This space is restarting onto newer code.");
+			}
 
-		await this.ready();
-		const url = new URL(request.url);
-		const waiting = WAIT_PATH.exec(url.pathname);
-		// A wait names its store as a call does, and is admitted as one is, but never makes the store
-		// learn whose it is: it waits on an ask the store holds, which only a store that knows does.
-		// One that doesn't, erased with its person or its workspace, refuses it, registering no one.
-		const store = request.headers.get(STORE_HEADER);
+			yield* this.ready();
+			const url = new URL(request.url);
+			const waiting = WAIT_PATH.exec(url.pathname);
+			// A wait names its store as a call does, and is admitted as one is, but never makes the store
+			// learn whose it is: it waits on an ask the store holds, which only a store that knows does.
+			// One that doesn't, erased with its person or its workspace, refuses it, registering no one.
+			const store = request.headers.get(STORE_HEADER);
 
-		if (waiting !== null && store !== null) {
-			try {
-				// SAFETY: the header is the store as the core's client wrote it into the wait's request,
-				// a call envelope's store, as JSON.
-				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the wait's store is read as the core wrote it: decoding it would refuse, in words of its own, a header `admit` reads as it came today
-				await this.admit(JSON.parse(store) as CallEnvelope["store"], false);
-			} catch (error) {
-				// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-				if (!(error instanceof SpaceErasing)) {
-					throw error;
-				}
-
+			if (waiting !== null && store !== null && (yield* this.#refusesWait(store))) {
 				return new Response("This store is being erased.", { status: ERASING_STATUS });
 			}
-		}
 
-		return waiting === null
-			? this.#acceptInbox(request)
-			: this.#acceptWait(
-					decodeURIComponent(waiting[1] ?? ""),
-					Number(waiting[2]),
-					url.searchParams.get("call") ?? undefined,
-				);
+			if (waiting === null) {
+				return yield* this.#acceptInbox(request);
+			}
+
+			return yield* this.#acceptWait(
+				decodeURIComponent(waiting[1] ?? ""),
+				Number(waiting[2]),
+				url.searchParams.get("call") ?? undefined,
+			);
+		});
+	}
+
+	/**
+	 * Admits a wait as a call is admitted (`admit`), for the store its request names, `store`, as the
+	 * core's client wrote it, never making the store learn whose it is: true when the store refuses it
+	 * as `SpaceErasing`. Anything else that fails is a defect of the socket's.
+	 */
+	#refusesWait(store: string): Effect.Effect<boolean> {
+		return Effect.promise(async () => {
+			// SAFETY: the header is the store as the core's client wrote it into the wait's request, a
+			// call envelope's store, as JSON.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the wait's store is read as the core wrote it: decoding it would refuse, in words of its own, a header `admit` reads as it came today
+			await this.admit(JSON.parse(store) as CallEnvelope["store"], false);
+
+			return false;
+		}).pipe(
+			Effect.catchDefect((defect) =>
+				// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+				defect instanceof SpaceErasing ? Effect.succeed(true) : Effect.die(defect),
+			),
+		);
 	}
 
 	/**
@@ -703,52 +795,66 @@ export abstract class Store<R = never> extends DurableObject {
 	 * person's groups changed meanwhile is closed instead, as an open socket would have been, and so
 	 * is one sent more than it keeps: each reconnects and starts afresh.
 	 */
-	async #acceptInbox(request: Request): Promise<Response> {
-		const secret = new URL(request.url).searchParams.get("ticket");
+	#acceptInbox(request: Request): Effect.Effect<Response, never, StoreServices | R> {
+		return Effect.gen({ self: this }, function* () {
+			const secret = new URL(request.url).searchParams.get("ticket");
 
-		if (secret === null) {
-			return ticketRefused();
-		}
+			if (secret === null) {
+				return ticketRefused();
+			}
 
-		const redeemed = await this.#runtime.runPromise(
-			redeemTicket(secret).pipe(
+			const redeemed = yield* redeemTicket(secret).pipe(
 				Effect.map(({ actorId }) => actorId),
 				Effect.catchTag("TicketInvalid", () => Effect.succeed(undefined)),
-			),
-		);
-
-		if (redeemed === undefined) {
-			return ticketRefused();
-		}
-
-		const regroups = this.#regroups.get(redeemed) ?? 0;
-
-		// Counted before it is asked: a removal that begins after this is a regroup, which closes it.
-		if (await this.#runtime.runPromise(this.refusesInbox(redeemed))) {
-			return ticketRefused();
-		}
-
-		const reader: Me = {
-			id: redeemed,
-			groups: await this.#runtime.runPromise(this.groupsOf(redeemed)),
-		};
-
-		const accepting: Accepting = {
-			reader,
-			principals: readerPrincipals(reader),
-			frames: [],
-			chars: 0,
-			overflowed: false,
-		};
-
-		this.#accepting.add(accepting);
-
-		try {
-			// Read the store first: a socket is only accepted once there is something to send it.
-			const current = await this.#runtime.runPromise(
-				this.#readAs(snapshot(this.#kind.page), reader),
 			);
 
+			if (redeemed === undefined) {
+				return ticketRefused();
+			}
+
+			const regroups = this.#regroups.get(redeemed) ?? 0;
+
+			// Counted before it is asked: a removal that begins after this is a regroup, which closes it.
+			if (yield* this.refusesInbox(redeemed)) {
+				return ticketRefused();
+			}
+
+			const reader: Me = { id: redeemed, groups: yield* this.groupsOf(redeemed) };
+
+			const accepting: Accepting = {
+				reader,
+				principals: readerPrincipals(reader),
+				frames: [],
+				chars: 0,
+				overflowed: false,
+			};
+
+			this.#accepting.add(accepting);
+
+			return yield* this.#hand(request, accepting, regroups).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						this.#accepting.delete(accepting);
+					}),
+				),
+			);
+		});
+	}
+
+	/**
+	 * Hands an inbox the socket being accepted for it, `accepting`, once it has read the store as its
+	 * reader sees it, with what was sent their person meanwhile after it (`#acceptInbox`). Their
+	 * person's groups counted `regroups` changes as the accept began.
+	 */
+	#hand(
+		request: Request,
+		accepting: Accepting,
+		regroups: number,
+	): Effect.Effect<Response, never, StoreServices | R> {
+		const { reader } = accepting;
+
+		// Read the store first: a socket is only accepted once there is something to send it.
+		return Effect.map(this.#readAs(snapshot(this.#kind.page), reader), (current) => {
 			const inboxes = this.#byPrincipal();
 			const { 0: client, 1: server } = new WebSocketPair();
 			this.ctx.acceptWebSocket(server);
@@ -766,7 +872,7 @@ export abstract class Store<R = never> extends DurableObject {
 			const first: ServerEvent = { type: "snapshot", snapshot: current };
 			sendQuietly(server, JSON.stringify(first));
 
-			if ((this.#regroups.get(redeemed) ?? 0) !== regroups) {
+			if ((this.#regroups.get(reader.id) ?? 0) !== regroups) {
 				// Their groups changed after this read them: it reconnects, as an open socket would have.
 				this.#closeAfresh(inboxes, server, accepted.principals, "Your groups changed.");
 			} else if (accepting.overflowed) {
@@ -800,9 +906,7 @@ export abstract class Store<R = never> extends DurableObject {
 						}
 					: { status: 101, webSocket: client },
 			);
-		} finally {
-			this.#accepting.delete(accepting);
-		}
+		});
 	}
 
 	/**
@@ -815,48 +919,56 @@ export abstract class Store<R = never> extends DurableObject {
 	 * opened, is told so at once. It is tagged before it is checked, so a cancel that lands meanwhile
 	 * finds it either way. The core opens a wait for the person whose store it is, as whom it runs.
 	 */
-	async #acceptWait(askId: string, afterSeq: number, call?: string): Promise<Response> {
-		const { 0: client, 1: server } = new WebSocketPair();
-		this.ctx.acceptWebSocket(server, [
-			waitTag(askId),
-			...(call === undefined ? [] : [callTag(call)]),
-		]);
+	#acceptWait(
+		askId: string,
+		afterSeq: number,
+		call?: string,
+	): Effect.Effect<Response, never, StoreServices | R> {
+		return Effect.gen({ self: this }, function* () {
+			const { 0: client, 1: server } = new WebSocketPair();
+			this.ctx.acceptWebSocket(server, [
+				waitTag(askId),
+				...(call === undefined ? [] : [callTag(call)]),
+			]);
 
-		const accepted: Accepted = {
-			kind: "wait",
-			askId,
-			revision: REVISION,
-			build: this.#ownBuild ?? null,
-		};
+			const accepted: Accepted = {
+				kind: "wait",
+				askId,
+				revision: REVISION,
+				build: this.#ownBuild ?? null,
+			};
 
-		server.serializeAttachment(accepted);
+			server.serializeAttachment(accepted);
 
-		const started = await this.#runtime.runPromiseExit(
-			this.#asItsOwn(
+			// Never handed over, so never counted as an agent waiting.
+			const unstarted = Effect.sync(() => {
+				try {
+					server.close(1000, "No wait was started.");
+				} catch {
+					// Closing already, as the store's erasure closes every socket.
+				}
+			});
+
+			const started = yield* this.#asItsOwn(
 				startWaiting(askId, afterSeq).pipe(
 					Effect.catchTag("AskNotFound", () => Effect.succeed("missing" as const)),
 				),
-			),
-		);
+			).pipe(Effect.onError(() => unstarted));
 
-		if (Exit.isFailure(started) || started.value === "missing") {
-			// Never handed over, so never counted as an agent waiting.
-			server.close(1000, "No wait was started.");
+			if (started === "missing") {
+				yield* unstarted;
 
-			if (Exit.isFailure(started)) {
-				throw Cause.squash(started.cause);
+				return new Response("No such ask.", { status: 404 });
 			}
 
-			return new Response("No such ask.", { status: 404 });
-		}
+			if (call !== undefined && (yield* callCancelled(call))) {
+				server.send(LEFT_FRAME);
+			} else if (started) {
+				server.send(REPLY_FRAME);
+			}
 
-		if (call !== undefined && (await this.#runtime.runPromise(callCancelled(call)))) {
-			server.send(LEFT_FRAME);
-		} else if (started.value) {
-			server.send(REPLY_FRAME);
-		}
-
-		return new Response(null, { status: 101, webSocket: client });
+			return new Response(null, { status: 101, webSocket: client });
+		});
 	}
 
 	/**
@@ -869,7 +981,7 @@ export abstract class Store<R = never> extends DurableObject {
 	 */
 	override async alarm(): Promise<void> {
 		try {
-			await this.ready();
+			await this.run(this.ready());
 			await this.#alarm.fire();
 		} catch (error) {
 			write.error(EVENTS.alarmFailed, "A store's alarm failed, and is tried again", {}, error);
@@ -890,7 +1002,9 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/**
 	 * A socket closed. An inbox's is no longer sent changes. A wait's closing is what tells inboxes
-	 * its agent has stopped waiting, as the store's own person, whose agent it was.
+	 * its agent has stopped waiting, as the store's own person, whose agent it was. It runs as one of
+	 * the store's entry points (`#enter`): what fails is logged once, and nothing is thrown to the
+	 * runtime, which would record it as an uncaught exception.
 	 */
 	override async webSocketClose(socket: WebSocket, code: number, reason: string): Promise<void> {
 		// Completes the close on compatibility dates before automatic replies to a close (2026-04-07).
@@ -910,8 +1024,13 @@ export abstract class Store<R = never> extends DurableObject {
 			return;
 		}
 
-		await this.ready();
-		await this.#runtime.runPromise(this.#asItsOwn(stopWaiting(accepted.askId)));
+		const { askId } = accepted;
+
+		await this.#enter(
+			// As the store's own person, whom `ready` finds: `#asItsOwn` reads them as it's called.
+			Effect.andThen(this.ready(), () => this.#asItsOwn(stopWaiting(askId))),
+			CLOSING,
+		);
 	}
 
 	/**
@@ -1337,20 +1456,18 @@ export class Space extends Store<
 	}
 
 	/** Reads which workspace's store this is, once a wake, when it has been recorded. */
-	protected override async ready(): Promise<void> {
-		if (this.#known.space !== undefined) {
-			return;
-		}
+	protected override ready(): Effect.Effect<void, never, IdentityStore> {
+		return Effect.gen({ self: this }, function* () {
+			if (this.#known.space !== undefined) {
+				return;
+			}
 
-		const recorded = await this.run(
-			Effect.gen(function* () {
-				return yield* (yield* IdentityStore).read;
-			}),
-		);
+			const recorded = yield* (yield* IdentityStore).read;
 
-		if (Option.isSome(recorded) && recorded.value.person === undefined) {
-			this.#known.space = recorded.value.space;
-		}
+			if (Option.isSome(recorded) && recorded.value.person === undefined) {
+				this.#known.space = recorded.value.space;
+			}
+		});
 	}
 
 	/**
@@ -1359,7 +1476,7 @@ export class Space extends Store<
 	 * registers no one, so whether the call may make a person's store learn is no concern of it.
 	 */
 	protected override async admit(store: CallEnvelope["store"], _learns: boolean): Promise<void> {
-		await this.ready();
+		await this.run(this.ready());
 
 		if (store === undefined) {
 			return;

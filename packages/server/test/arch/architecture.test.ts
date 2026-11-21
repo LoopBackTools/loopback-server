@@ -7,6 +7,7 @@ import { SyntaxKind } from "typescript/ast";
 import type { Identifier, Node, PropertyDeclaration } from "typescript/ast";
 import {
 	isBinaryExpression,
+	isCallExpression,
 	isComputedPropertyName,
 	isDeleteExpression,
 	isElementAccessExpression,
@@ -14,9 +15,13 @@ import {
 	isIdentifier,
 	isImportSpecifier,
 	isNoSubstitutionTemplateLiteral,
+	isObjectLiteralExpression,
 	isPostfixUnaryExpression,
 	isPrefixUnaryExpression,
+	isPropertyAccessExpression,
+	isPropertyAssignment,
 	isPropertyDeclaration,
+	isShorthandPropertyAssignment,
 	isStringLiteral,
 	isTypeQueryNode,
 } from "typescript/ast/is";
@@ -395,6 +400,111 @@ describe("the safe messages", () => {
 			"src/edge/fixture.ts:9 writes SafeMessage",
 			"src/edge/fixture.ts:10 hands SafeMessage on",
 			"src/edge/fixture.ts:11 names the mark's key",
+		]);
+	});
+});
+
+/** The one file under `src/core/space` that maps a store's SQL failures (`stored`). */
+const STORAGE_FILE = "src/core/space/storage.ts";
+
+/** Whether a call's argument names `SqlError`: as a tag, or as a key of the tags it catches. */
+const namesSqlError = (argument: Node) =>
+	(isStringLiteral(argument) && argument.text === "SqlError") ||
+	(isObjectLiteralExpression(argument) &&
+		argument.properties.some(
+			(property) =>
+				(isPropertyAssignment(property) || isShorthandPropertyAssignment(property)) &&
+				(isIdentifier(property.name) || isStringLiteral(property.name)) &&
+				property.name.text === "SqlError",
+		));
+
+/**
+ * Every place in one file's source that dies of a failure as it came, `Effect.orDie`, or catches a
+ * `SqlError` by its tag (`catchTag`, `catchTags`), as `"<file>:<line> <what>"`, read from the syntax
+ * tree TypeScript's own parser builds (`api`), so a comment that names either is none.
+ */
+const storageMappingsIn = (api: API, file: string, source: string): Array<string> => {
+	const leased = api.createSourceFile(file, source);
+
+	try {
+		const tree = leased.sourceFile;
+		const found: Array<string> = [];
+		const lineOf = (node: Node) => tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
+
+		const visit = (node: Node) => {
+			if (
+				isPropertyAccessExpression(node) &&
+				isIdentifier(node.expression) &&
+				node.expression.text === "Effect" &&
+				node.name.text === "orDie"
+			) {
+				found.push(`${file}:${lineOf(node)} dies as it came`);
+			}
+
+			if (
+				isCallExpression(node) &&
+				isPropertyAccessExpression(node.expression) &&
+				(node.expression.name.text === "catchTag" || node.expression.name.text === "catchTags") &&
+				node.arguments.some(namesSqlError)
+			) {
+				found.push(`${file}:${lineOf(node)} catches a SqlError by its tag`);
+			}
+
+			node.forEachChild(visit);
+		};
+
+		visit(tree);
+
+		return found;
+	} finally {
+		leased.dispose();
+	}
+};
+
+describe("the store's storage", () => {
+	// TypeScript's parser, which runs in a process of its own.
+	let api: API;
+	beforeAll(() => {
+		api = new API({ cwd: process.cwd() });
+	});
+	afterAll(() => {
+		api.close();
+	});
+
+	// A store's SQL dies of a `SqlError` only as `StorageFailed`, which keeps the platform's marks
+	// where `platformRetryable` reads them: one `orDie`, or one `SqlError` caught by its tag, would
+	// drop them again, and a reset that surfaced through SQL would page.
+	it("maps a SqlError only in storage.ts, and nothing in the space dies as it came", async () => {
+		const files = await filesIn("src/core/space");
+		const found: Array<string> = [];
+
+		for (const file of files.filter((each) => each !== STORAGE_FILE)) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+			found.push(...storageMappingsIn(api, file, await readFile(file, "utf8")));
+		}
+
+		expect(found).toEqual([]);
+		// A rule over a file that does not exist passes by matching nothing: the mapping is there.
+		expect(files).toContain(STORAGE_FILE);
+	});
+
+	it("refuses Effect.orDie, and a SqlError caught by its tag, but not a comment naming either", () => {
+		const source = [
+			'import { Effect, Layer } from "effect";',
+			"const a = statement.pipe(Effect.orDie);",
+			'const b = statement.pipe(Effect.catchTag("SqlError", Effect.die));',
+			'const c = Effect.catchTag(statement, "SqlError", Effect.die);',
+			"const d = statement.pipe(Effect.catchTags({ SqlError: Effect.die }));",
+			'// Effect.orDie, and catchTag("SqlError"), named in a comment.',
+			'const e = statement.pipe(Effect.catchTag("AskNotFound", Effect.die));',
+			"const f = layer.pipe(Layer.orDie);",
+		].join("\n");
+
+		expect(storageMappingsIn(api, "src/core/space/fixture.ts", source)).toEqual([
+			"src/core/space/fixture.ts:2 dies as it came",
+			"src/core/space/fixture.ts:3 catches a SqlError by its tag",
+			"src/core/space/fixture.ts:4 catches a SqlError by its tag",
+			"src/core/space/fixture.ts:5 catches a SqlError by its tag",
 		]);
 	});
 });

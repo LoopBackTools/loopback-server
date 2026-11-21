@@ -22,6 +22,7 @@ import {
 } from "@loopbacktools/contract/schema";
 import { Context, Effect, Layer, Option, Result, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import type { SqlError } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { SafeMessage } from "../../log/index.ts";
 import type { AskRecord, EntryRecord, Marks } from "../domain/ask.ts";
@@ -34,6 +35,7 @@ import type { Reader, StoreOwner } from "../domain/reader.ts";
 import { ftsQuery, indexedText } from "../domain/search.ts";
 import { read } from "./read.ts";
 import { Host } from "./services.ts";
+import { stored } from "./storage.ts";
 
 interface AskRow {
 	readonly id: string;
@@ -97,10 +99,10 @@ export class ThreadUnreadable extends Schema.TaggedError<ThreadUnreadable>()("Th
 }
 
 /** Which hook opened an ask, as stored, or why it can't be read. */
-const hookOf = (stored: string | null): Result.Result<Hook | null, string> =>
-	stored === null || stored === "plan" || stored === "permission"
-		? Result.succeed(stored)
-		: Result.fail(`it was opened by the hook "${stored}"`);
+const hookOf = (column: string | null): Result.Result<Hook | null, string> =>
+	column === null || column === "plan" || column === "permission"
+		? Result.succeed(column)
+		: Result.fail(`it was opened by the hook "${column}"`);
 
 /** A column holding a message as JSON, decoded. */
 const parsed = <A>(schema: Schema.Codec<A, unknown>, json: string): Result.Result<A, string> =>
@@ -521,7 +523,7 @@ export class AskStore extends Context.Service<
 							SELECT ${entryColumns} FROM entries
 							WHERE ask_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
 							ORDER BY ask_id, seq
-						`.pipe(Effect.orDie);
+						`.pipe(stored);
 
 			/** The asks among `rows` this code can read. */
 			const readable = Effect.fnUntraced(function* (rows: ReadonlyArray<AskRow>) {
@@ -543,8 +545,8 @@ export class AskStore extends Context.Service<
 				return records;
 			});
 
-			const asks = (statement: Effect.Effect<ReadonlyArray<AskRow>, unknown>) =>
-				statement.pipe(Effect.orDie, Effect.flatMap(readable));
+			const asks = (statement: Effect.Effect<ReadonlyArray<AskRow>, SqlError.SqlError>) =>
+				statement.pipe(stored, Effect.flatMap(readable));
 
 			/** The ask with this id as stored, whoever reads it. */
 			const askById = (id: string) =>
@@ -555,7 +557,7 @@ export class AskStore extends Context.Service<
 				const rows = yield* sql<EntryRow>`
 					SELECT ${entryColumns} FROM entries
 					WHERE ask_id = ${id} ORDER BY seq
-				`.pipe(Effect.orDie);
+				`.pipe(stored);
 
 				const entries = threadOf(rows);
 
@@ -597,7 +599,7 @@ export class AskStore extends Context.Service<
 						record,
 						entries.map((row) => row.entry),
 					)} FROM asks WHERE id = ${record.id}
-				`.pipe(Effect.asVoid, Effect.orDie);
+				`.pipe(Effect.asVoid, stored);
 
 			/** Where a search narrows its asks to a project, when it names one. */
 			const inProject = (project: string | undefined) =>
@@ -693,28 +695,25 @@ export class AskStore extends Context.Service<
 								RETURNING id
 							`.pipe(
 								Effect.map((rows) => rows.length > 0),
-								Effect.orDie,
+								stored,
 							),
 						"ask",
 					),
 
 				touchWaited: (id, at) =>
-					sql`UPDATE asks SET last_waited_at = ${at} WHERE id = ${id}`.pipe(
-						Effect.asVoid,
-						Effect.orDie,
-					),
+					sql`UPDATE asks SET last_waited_at = ${at} WHERE id = ${id}`.pipe(Effect.asVoid, stored),
 
 				setAudience: (id, audience) =>
 					sql`
 						UPDATE asks
 						SET audience = ${JSON.stringify(audience)}, revision = MAX(revision, ${REVISION})
 						WHERE id = ${id}
-					`.pipe(Effect.asVoid, Effect.orDie),
+					`.pipe(Effect.asVoid, stored),
 
 				followUntil: (id, until) =>
 					sql`UPDATE asks SET followed_until = ${until} WHERE id = ${id}`.pipe(
 						Effect.asVoid,
-						Effect.orDie,
+						stored,
 					),
 
 				endFollows: (at) =>
@@ -724,14 +723,14 @@ export class AskStore extends Context.Service<
 						RETURNING id
 					`.pipe(
 						Effect.map((rows) => rows.map((row) => row.id)),
-						Effect.orDie,
+						stored,
 					),
 
 				nextFollowEnd: sql<{ readonly until: string | null }>`
 					SELECT MIN(followed_until) AS until FROM asks WHERE followed_until IS NOT NULL
 				`.pipe(
 					Effect.map((rows) => Option.fromNullishOr(rows[0]?.until)),
-					Effect.orDie,
+					stored,
 				),
 
 				// Read from `asks_open_hooks`, which holds the open hooks' asks alone, so it costs what they do.
@@ -744,7 +743,7 @@ export class AskStore extends Context.Service<
 					SELECT id, key, hook, last_waited_at AS lastWaitedAt FROM asks
 					WHERE hook IS NOT NULL AND status != 'closed'
 					ORDER BY last_waited_at
-				`.pipe(Effect.orDie),
+				`.pipe(stored),
 
 				// The scope's asks are read by their keys (`asks_by_key`), every key in it beginning with the
 				// scope and a dot, and those are filtered as `findRetry` filters what it may rejoin. The
@@ -768,7 +767,7 @@ export class AskStore extends Context.Service<
 						RETURNING ask_id AS askId
 					`.pipe(
 						Effect.map((rows) => rows.length),
-						Effect.orDie,
+						stored,
 					),
 
 				thread,
@@ -815,27 +814,27 @@ export class AskStore extends Context.Service<
 						`;
 
 						return moved;
-					}).pipe(Effect.orDie),
+					}).pipe(stored),
 
 				markDelivered: (askId, seq, at, to) =>
 					sql`
 						UPDATE entries SET delivered_at = ${at}, delivered_to = ${to}
 						WHERE ask_id = ${askId} AND seq = ${seq} AND delivered_at IS NULL
-					`.pipe(Effect.asVoid, Effect.orDie),
+					`.pipe(Effect.asVoid, stored),
 
 				markAllDelivered: (askId, at) =>
 					sql`
 						UPDATE entries SET delivered_at = COALESCE(delivered_at, ${at}), delivered_to = NULL
 						WHERE ask_id = ${askId} AND author = 'human' AND voided_at IS NULL
 							AND NOT (delivered_at IS NOT NULL AND delivered_to IS NULL)
-					`.pipe(Effect.asVoid, Effect.orDie),
+					`.pipe(Effect.asVoid, stored),
 
 				voidUntakenOn: (askId, at) =>
 					sql`
 						UPDATE entries SET voided_at = ${at}
 						WHERE ask_id = ${askId} AND author = 'human'
 							AND delivered_at IS NULL AND voided_at IS NULL
-					`.pipe(Effect.asVoid, Effect.orDie),
+					`.pipe(Effect.asVoid, stored),
 
 				cancelCall: (call, at, forgetBefore) =>
 					Effect.all([
@@ -844,19 +843,19 @@ export class AskStore extends Context.Service<
 							INSERT OR IGNORE INTO call_cancellations (call, cancelled_at)
 							VALUES (${call}, ${at})
 						`,
-					]).pipe(Effect.asVoid, Effect.orDie),
+					]).pipe(Effect.asVoid, stored),
 
 				callCancelled: (call) =>
 					sql`SELECT 1 FROM call_cancellations WHERE call = ${call}`.pipe(
 						Effect.map((rows) => rows.length > 0),
-						Effect.orDie,
+						stored,
 					),
 
 				takeBack: (call, since) =>
 					sql`
 						UPDATE entries SET delivered_at = NULL, delivered_to = NULL
 						WHERE delivered_to = ${call} AND delivered_at >= ${since} AND voided_at IS NULL
-					`.pipe(Effect.asVoid, Effect.orDie),
+					`.pipe(Effect.asVoid, stored),
 
 				// A page reads a page's rows and one more, newest first, and keeps those it may show: not an
 				// ask that can't be read, nor one the reader may not see, nor one the reader archived, from
@@ -890,7 +889,7 @@ export class AskStore extends Context.Service<
 								AND revision <= ${REVISION}
 							ORDER BY sort_at DESC, id DESC LIMIT ${size}
 						`.pipe(
-							Effect.orDie,
+							stored,
 							Effect.flatMap(
 								Effect.fnUntraced(function* (rows) {
 									const shown = yield* seen(
@@ -954,7 +953,7 @@ export class AskStore extends Context.Service<
 								AND ${inProject(project)} AND ${status} AND ${earlier}
 							ORDER BY bm25(ask_text), COALESCE(asks.closed_at, asks.updated_at) DESC
 							LIMIT ${limit}
-						`.pipe(Effect.orDie);
+						`.pipe(stored);
 
 						return { records: yield* matching(rows, open), nextBefore: null };
 					}
@@ -975,7 +974,7 @@ export class AskStore extends Context.Service<
 						WHERE revision <= ${REVISION} AND ${inProject(project)} AND ${wanted}
 							AND ${before === undefined ? sql.literal("1") : sql`COALESCE(closed_at, updated_at) < ${before}`}
 						ORDER BY COALESCE(closed_at, updated_at) DESC LIMIT ${limit + 1}
-					`.pipe(Effect.orDie);
+					`.pipe(stored);
 
 					const page = rows.slice(0, limit);
 					const last = page.at(-1);
@@ -1005,7 +1004,7 @@ export class AskStore extends Context.Service<
 							SELECT rowid AS position, ${columns} FROM asks
 							WHERE rowid > ${after} AND revision <= ${REVISION}
 							ORDER BY rowid LIMIT ${INDEX_PAGE}
-						`.pipe(Effect.orDie);
+						`.pipe(stored);
 
 						const last = rows.at(-1);
 
@@ -1031,7 +1030,7 @@ export class AskStore extends Context.Service<
 					sql`
 						INSERT OR IGNORE INTO task_cancellations (ask_id, after_seq, cancelled_at)
 						VALUES (${askId}, ${afterSeq}, ${at})
-					`.pipe(Effect.asVoid, Effect.orDie),
+					`.pipe(Effect.asVoid, stored),
 
 				taskCancelledAt: (askId, afterSeq) =>
 					sql<{ readonly cancelledAt: string }>`
@@ -1041,14 +1040,13 @@ export class AskStore extends Context.Service<
 						Effect.map((rows) =>
 							Option.map(Option.fromNullishOr(rows[0]), (row) => row.cancelledAt),
 						),
-						Effect.orDie,
+						stored,
 					),
 
 				// A transaction that fails takes back any alarm a change set in it (`Host.arm`), so the
 				// store's host forgets the time it last set.
-				transaction: (effect) =>
-					sql.withTransaction(effect).pipe(
-						Effect.catchTag("SqlError", Effect.die),
+				transaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+					stored<A, E, R>(sql.withTransaction(effect)).pipe(
 						Effect.onError(() =>
 							Effect.flatMap(Effect.serviceOption(Host), (host) =>
 								Option.isSome(host) ? host.value.rolledBack : Effect.void,
@@ -1071,10 +1069,10 @@ const marksOf = (row: MarkRow): Marks => ({
 	archivedAt: row.archivedAt,
 });
 
-const changed = (statement: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
+const changed = (statement: Effect.Effect<ReadonlyArray<unknown>, SqlError.SqlError>) =>
 	statement.pipe(
 		Effect.map((rows) => rows.length > 0),
-		Effect.orDie,
+		stored,
 	);
 
 /**
@@ -1115,7 +1113,7 @@ export class MarkStore extends Context.Service<
 					DELETE FROM marks
 					WHERE person = ${person} AND ask_id = ${askId}
 						AND snoozed_until IS NULL AND archived_at IS NULL
-				`.pipe(Effect.asVoid, Effect.orDie);
+				`.pipe(Effect.asVoid, stored);
 
 			return MarkStore.of({
 				// The ids travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
@@ -1128,12 +1126,12 @@ export class MarkStore extends Context.Service<
 									AND ask_id IN (SELECT value FROM json_each(${JSON.stringify(askIds)}))
 							`.pipe(
 								Effect.map((rows) => new Map(rows.map((row) => [row.askId, marksOf(row)]))),
-								Effect.orDie,
+								stored,
 							),
 				on: (askId) =>
 					sql<MarkRow>`SELECT ${columns} FROM marks WHERE ask_id = ${askId}`.pipe(
 						Effect.map((rows) => new Map(rows.map((row) => [row.person, marksOf(row)]))),
-						Effect.orDie,
+						stored,
 					),
 				snooze: (person, askId, until) =>
 					changed(sql`
@@ -1192,22 +1190,19 @@ export class TicketStore extends Context.Service<
 						token_hash: tokenHash,
 						actor_id: actorId,
 						expires_at: expiresAt,
-					})}`.pipe(Effect.asVoid, Effect.orDie),
+					})}`.pipe(Effect.asVoid, stored),
 				take: (tokenHash) =>
 					sql<{ readonly actorId: string; readonly expiresAt: string }>`
 						DELETE FROM event_tickets WHERE token_hash = ${tokenHash}
 						RETURNING actor_id AS actorId, expires_at AS expiresAt
 					`.pipe(
 						Effect.map((rows) => Option.fromNullishOr(rows[0])),
-						Effect.orDie,
+						stored,
 					),
 				purge: (at) =>
-					sql`DELETE FROM event_tickets WHERE expires_at < ${at}`.pipe(Effect.asVoid, Effect.orDie),
+					sql`DELETE FROM event_tickets WHERE expires_at < ${at}`.pipe(Effect.asVoid, stored),
 				forget: (actorId) =>
-					sql`DELETE FROM event_tickets WHERE actor_id = ${actorId}`.pipe(
-						Effect.asVoid,
-						Effect.orDie,
-					),
+					sql`DELETE FROM event_tickets WHERE actor_id = ${actorId}`.pipe(Effect.asVoid, stored),
 			});
 		}),
 	);
@@ -1224,10 +1219,10 @@ export interface UploadRecord {
 	readonly expiresAt: string;
 }
 
-const one = (statement: Effect.Effect<ReadonlyArray<UploadRecord>, unknown>) =>
+const one = (statement: Effect.Effect<ReadonlyArray<UploadRecord>, SqlError.SqlError>) =>
 	statement.pipe(
 		Effect.map((rows) => Option.fromNullishOr(rows[0])),
-		Effect.orDie,
+		stored,
 	);
 
 /**
@@ -1289,7 +1284,7 @@ export class UploadStore extends Context.Service<
 								RETURNING id
 							`.pipe(
 								Effect.map((rows) => rows.length > 0),
-								Effect.orDie,
+								stored,
 							),
 						"upload",
 					),
@@ -1299,7 +1294,7 @@ export class UploadStore extends Context.Service<
 				setStatus: (id, status, size) =>
 					sql`UPDATE uploads SET status = ${status}, size = ${size} WHERE id = ${id}`.pipe(
 						Effect.asVoid,
-						Effect.orDie,
+						stored,
 					),
 				// The ids travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
 				show: (uploadIds, askId) =>
@@ -1308,13 +1303,13 @@ export class UploadStore extends Context.Service<
 						: sql`
 								INSERT OR IGNORE INTO ask_uploads (upload_id, ask_id)
 								SELECT value, ${askId} FROM json_each(${JSON.stringify(uploadIds)})
-							`.pipe(Effect.asVoid, Effect.orDie),
+							`.pipe(Effect.asVoid, stored),
 				asksShowing: (uploadId) =>
 					sql<{ readonly askId: string }>`
 						SELECT ask_id AS askId FROM ask_uploads WHERE upload_id = ${uploadId}
 					`.pipe(
 						Effect.map((rows) => rows.map((row) => row.askId)),
-						Effect.orDie,
+						stored,
 					),
 			});
 		}),

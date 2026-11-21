@@ -3,6 +3,7 @@ import { Context, Effect, Layer, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import type { StoreName } from "./names.ts";
+import { stored } from "./storage.ts";
 
 /**
  * Persistence for whose store a store is, recorded on its first call by name, in one row, so every
@@ -32,22 +33,22 @@ export class IdentityStore extends Context.Service<
 							person === "" ? { space } : { space, person },
 						),
 					),
-					Effect.orDie,
+					stored,
 				),
 				record: ({ space, person }) =>
 					sql`
 						INSERT INTO identity (space, person)
 						SELECT ${space}, ${person ?? ""} WHERE NOT EXISTS (SELECT 1 FROM identity)
-					`.pipe(Effect.asVoid, Effect.orDie),
+					`.pipe(Effect.asVoid, stored),
 			});
 		}),
 	);
 }
 
 /** The principals a relay row says its ask was dropped from, or undefined when they don't read. */
-const droppedOf = (stored: string): ReadonlyArray<string> | undefined => {
+const droppedOf = (column: string): ReadonlyArray<string> | undefined => {
 	try {
-		const parsed: unknown = JSON.parse(stored);
+		const parsed: unknown = JSON.parse(column);
 
 		return Array.isArray(parsed) && parsed.every((each) => Predicate.isString(each))
 			? parsed
@@ -113,12 +114,12 @@ export class RelayStore extends Context.Service<
 									ORDER BY value
 								)
 							)
-					`.pipe(Effect.asVoid, Effect.orDie),
+					`.pipe(Effect.asVoid, stored),
 				next: (limit) =>
 					sql<{ readonly askId: string; readonly version: number; readonly dropped: string }>`
 						SELECT ask_id AS askId, version, dropped FROM relay ORDER BY ask_id LIMIT ${limit}
 					`.pipe(
-						Effect.orDie,
+						stored,
 						Effect.flatMap((rows) =>
 							Effect.forEach(rows, (row) => {
 								const dropped = droppedOf(row.dropped);
@@ -143,11 +144,11 @@ export class RelayStore extends Context.Service<
 				done: (askId, version) =>
 					sql`DELETE FROM relay WHERE ask_id = ${askId} AND version = ${version}`.pipe(
 						Effect.asVoid,
-						Effect.orDie,
+						stored,
 					),
 				waiting: sql`SELECT 1 FROM relay LIMIT 1`.pipe(
 					Effect.map((rows) => rows.length > 0),
-					Effect.orDie,
+					stored,
 				),
 			});
 		}),
@@ -207,7 +208,7 @@ export class OutboxStore extends Context.Service<
 						changes,
 						(change) => sql`INSERT INTO outbox (change) VALUES (${JSON.stringify(change)})`,
 						{ discard: true },
-					).pipe(Effect.orDie),
+					).pipe(stored),
 				// The sizes first, which reads no change, then only the changes that begin within the
 				// bytes: a change can be half a mebibyte, so a hundred of them are never read at once.
 				// The first row is the last change taken, or the migration's, and never waits.
@@ -250,12 +251,12 @@ export class OutboxStore extends Context.Service<
 								seq: row.seq,
 							},
 						}));
-					}).pipe(Effect.orDie),
+					}).pipe(stored),
 				done: (throughSeq) =>
-					sql`DELETE FROM outbox WHERE seq < ${throughSeq}`.pipe(Effect.asVoid, Effect.orDie),
+					sql`DELETE FROM outbox WHERE seq < ${throughSeq}`.pipe(Effect.asVoid, stored),
 				waiting: sql`SELECT 1 FROM outbox WHERE seq > (SELECT MIN(seq) FROM outbox) LIMIT 1`.pipe(
 					Effect.map((rows) => rows.length > 0),
-					Effect.orDie,
+					stored,
 				),
 			});
 		}),
