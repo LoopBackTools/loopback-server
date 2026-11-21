@@ -225,8 +225,8 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	// A browser client on the inbox's origin, when that is not the edge's own.
 	app.use("/api/v1/*", cors);
 	// A client naming any revision of the contract but this code's is from other code, as a page
-	// loaded before a rollback is: it is refused before anything runs, and reloads onto this code. One
-	// that names no revision is taken to write this one.
+	// loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
+	// One that names no revision is taken to write this one.
 	app.use(async (c, next) => {
 		const named = c.req.header(REVISION_HEADER);
 		if (named !== undefined && Number(named) !== REVISION) {

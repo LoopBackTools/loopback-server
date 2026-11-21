@@ -6,9 +6,9 @@ import { generateSchemas } from "../scripts/schemas.ts";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
 
 /**
- * `pnpm generate` writes the schemas of the revisions the spec declares, whatever an earlier compile
- * left beside them: `tsp compile` removes no document it emitted once, so a checkout that generated
- * an older spec still holds that spec's revisions.
+ * `pnpm generate` writes the schemas of the revisions the spec declares, whatever an earlier
+ * compile left beside them: `tsp compile` removes no document it emitted once, so a checkout that
+ * generated an older spec still holds that spec's revisions.
  */
 
 const root = join(import.meta.dirname, "..");

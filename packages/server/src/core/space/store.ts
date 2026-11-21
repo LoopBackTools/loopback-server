@@ -153,8 +153,8 @@ const askOf = (written: AskRow): Result.Result<AskRecord, string> =>
 	Result.flatMap(parsedJson(written.prompt), (prompt) => recordOf({ ...written, prompt }));
 
 /**
- * A stored thread entry as this code reads it, or why it can't: each entry is stamped once, with the
- * revision it was written at, and one from a later revision than this code's is never read.
+ * A stored thread entry as this code reads it, or why it can't: each entry is stamped once, with
+ * the revision it was written at, and one from a later revision than this code's is never read.
  */
 const entryOf = (row: EntryRow): Result.Result<EntryRecord, string> =>
 	row.revision > REVISION
@@ -787,11 +787,10 @@ export class AskStore extends Context.Service<
 
 				// A page reads a page's rows and one more, newest first, and keeps those it may show: not an
 				// ask that can't be read, nor one the reader may not see, nor one the reader archived, from
-				// the closed list. It reads on
-				// past those until it has a page and one more, the one that says the list carries on, but
-				// examines no more than `SCAN_PAGES` pages' rows: past them it stops short, with more to
-				// come, at the last row it examined. So what a page reads never grows with what it leaves
-				// out, however much the reader archived or may not see.
+				// the closed list. It reads on past those until it has a page and one more, the one that
+				// says the list carries on, but examines no more than `SCAN_PAGES` pages' rows: past them
+				// it stops short, with more to come, at the last row it examined. So what a page reads
+				// never grows with what it leaves out, however much the reader archived or may not see.
 				page: (list, before, limit, unarchivedBy) => {
 					const state = list === "open" ? 0 : 1;
 					const archived =

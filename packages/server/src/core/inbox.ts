@@ -164,10 +164,10 @@ export const whoami = (caller: Caller) =>
 
 /**
  * A ticket onto one of the caller's two feeds: `own`, their store's asks, or `workspace`, the asks
- * the workspace's people share with them. An inbox follows both. The store it
- * names spends it as the socket opens, and keeps who the socket is for. Someone whose removal from
- * the workspace has begun is refused one onto its feed with 401; and onto their own, once their
- * store is erased and can't join the registry again (`SpaceErasing`), with 401 as well.
+ * the workspace's people share with them. An inbox follows both. The store it names spends it as
+ * the socket opens, and keeps who the socket is for. Someone whose removal from the workspace has
+ * begun is refused one onto its feed with 401; and onto their own, once their store is erased and
+ * can't join the registry again (`SpaceErasing`), with 401 as well.
  */
 export const issueTicket = (caller: Caller, feed: Feed) =>
 	Effect.gen(function* () {

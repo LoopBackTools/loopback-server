@@ -93,24 +93,25 @@ people's asks can share one: outside its store an ask is named by its owner and 
   answered 401 when its wait reconnects; one naming them as an owner that reaches their store
   anyway, no ask, 404, and a page leaves their asks out; an agent's task, no task; a cancel,
   nothing. Then, in one transaction, it drops every pointer to their asks, every mark they made in
-  `shared_marks` or that sits on an ask of theirs, and their place in every group; each person a dropped pointer reached hears `ask.removed` on their workspace
-  sockets, and their own workspace sockets are closed with 4001. Then their store is erased, its
-  sockets closed and its alarm, relay and outbox with it, then their files, and last the registry
-  lets them go (`endRemoval`), taking the mark with it. As with a workspace's erasure, every step is
-  safe to run again and the mark and the registry stay until the end, so a run that stops anywhere
-  is finished by the next. For someone the registry doesn't hold, put in a group before they ever
-  opened Loopback, the workspace's store's side runs all the same and no store or files are reached:
-  none is made for them. Their replies on other people's asks stay, part of those asks. If the same
-  id joins again, their store starts empty. The workspace's store voids every event ticket it issued
-  them as the removal begins, in the same transaction as the rest, and issues them none while it is
-  under way (401); it refuses them an inbox socket too. Their own feed's tickets go with their
-  store's erasure, and once it is erased a new one onto it is refused 401 as well: the store can't
-  join the registry again, and refuses as `SpaceErasing`. A ticket is the one credential no gate
-  checks again, so none issued before outlives the removal; after it, a new one needs the gate to
-  let them in, which their credentials no longer do. Self-host has no way today to erase a departed
-  token's asks and the pointers to what it shared: removing a token is a deploy, which disconnects
-  every socket and stops the token being let in, and everything its agents raised stays, its shared
-  asks still listed for the people they reach.
+  `shared_marks` or that sits on an ask of theirs, and their place in every group; each person a
+  dropped pointer reached hears `ask.removed` on their workspace sockets, and their own workspace
+  sockets are closed with 4001. Then their store is erased, its sockets closed and its alarm, relay
+  and outbox with it, then their files, and last the registry lets them go (`endRemoval`), taking
+  the mark with it. As with a workspace's erasure, every step is safe to run again and the mark and
+  the registry stay until the end, so a run that stops anywhere is finished by the next. For someone
+  the registry doesn't hold, put in a group before they ever opened Loopback, the workspace's
+  store's side runs all the same and no store or files are reached: none is made for them. Their
+  replies on other people's asks stay, part of those asks. If the same id joins again, their store
+  starts empty. The workspace's store voids every event ticket it issued them as the removal begins,
+  in the same transaction as the rest, and issues them none while it is under way (401); it refuses
+  them an inbox socket too. Their own feed's tickets go with their store's erasure, and once it is
+  erased a new one onto it is refused 401 as well: the store can't join the registry again, and
+  refuses as `SpaceErasing`. A ticket is the one credential no gate checks again, so none issued
+  before outlives the removal; after it, a new one needs the gate to let them in, which their
+  credentials no longer do. Self-host has no way today to erase a departed token's asks and the
+  pointers to what it shared: removing a token is a deploy, which disconnects every socket and stops
+  the token being let in, and everything its agents raised stays, its shared asks still listed for
+  the people they reach.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:
@@ -157,10 +158,11 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   their count moved while it was accepted.
 - **A change goes only to the sockets that may see it.** A store keeps its inbox sockets in a map
   from each principal to the sockets that hold it. A change to an ask goes to the sockets under the
-  ask's principals (`principalsOf`), each once, whose reader `permissionsOf` lets see it: a
-  person's ask reaches its owner's sockets, and those of everyone it is shared with. Hibernation keeps the sockets and not the map, so the map is built from the sockets'
-  attachments on its first use after a wake; a closing socket leaves it. An inbox socket another
-  build accepted is closed with 1012 as it is found, so it reconnects onto this code.
+  ask's principals (`principalsOf`), each once, whose reader `permissionsOf` lets see it: a person's
+  ask reaches its owner's sockets, and those of everyone it is shared with. Hibernation keeps the
+  sockets and not the map, so the map is built from the sockets' attachments on its first use after
+  a wake; a closing socket leaves it. An inbox socket another build accepted is closed with 1012 as
+  it is found, so it reconnects onto this code.
 - **A shared ask reaches its people through the workspace's store.** Its owner's store tells only
   its owner's sockets; the relay carries it to the workspace's store, where `applyShares`, once it
   has moved the pointers, sends it to the workspace sockets under the principals it reaches whose
@@ -260,18 +262,18 @@ Code runs, or approves how it works next.
   so a removal never lands between them, and a batch that fails partway moves none. The relay is
   not the ask-events port: it runs in self-host too.
 - **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
-  sockets' first frame) is one scan of `shared` per principal the reader holds beyond themselves: the workspace, and each group the
-  store finds them in on every call. Each scan leaves out the reader's own asks and, on the closed
-  list, those they archived, and examines at most four pages' rows (`SCAN_PAGES`), as a person's
-  store's page does, so a page's cost is about a page per principal, never what was archived.
-  `mergeNewest` merges them by position, each ask once by `askKey`. Then each owner's asks it names
-  are read from that owner's store as the reader (`findMany`), all owners at once: a stale pointer,
-  which the owner no longer shows them, is left out, and the page keeps the merge's cursor, so it
-  may come back short. An owner whose store fails as it is read has their asks left out the same
-  way, logged, so one person's store never fails everyone's page and workspace feed. So has an
-  owner the registry doesn't hold, or whose removal has begun: their store is never called, which
-  would make it learn its name and join the registry again. The core merges that page with the
-  reader's own store's, by `askKey`.
+  sockets' first frame) is one scan of `shared` per principal the reader holds beyond themselves:
+  the workspace, and each group the store finds them in on every call. Each scan leaves out the
+  reader's own asks and, on the closed list, those they archived, and examines at most four pages'
+  rows (`SCAN_PAGES`), as a person's store's page does, so a page's cost is about a page per
+  principal, never what was archived. `mergeNewest` merges them by position, each ask once by
+  `askKey`. Then each owner's asks it names are read from that owner's store as the reader
+  (`findMany`), all owners at once: a stale pointer, which the owner no longer shows them, is left
+  out, and the page keeps the merge's cursor, so it may come back short. An owner whose store fails
+  as it is read has their asks left out the same way, logged, so one person's store never fails
+  everyone's page and workspace feed. So has an owner the registry doesn't hold, or whose removal
+  has begun: their store is never called, which would make it learn its name and join the registry
+  again. The core merges that page with the reader's own store's, by `askKey`.
 - **One shared ask.** A sharee reads, replies to and reads the files of another person's ask through
   the workspace's store (`readTheirs`, `replyTheirs`, `fileTheirs`), which calls the owner's store
   as them, holding the groups it found; the owner's store applies the audience. An owner the

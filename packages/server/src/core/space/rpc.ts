@@ -376,8 +376,9 @@ export const storeClient =
 		) as unknown as StoreClient<Ops, Refusal>;
 
 /**
- * Reads, and writes that leave a store as the first run did, a person's marks among them, which
- * every store serves. A reply or an event ticket is not: a second run is refused, or issues another.
+ * Reads, and writes that leave a store as the first run did, a person's marks among them, which a
+ * person's store serves; the workspace's serves only `page` of them. A reply or an event ticket is
+ * not: a second run is refused, or issues another.
  */
 const SAFE_TWICE = ["get", "page", "snooze", "wake", "archive", "unarchive", "findUpload"] as const;
 

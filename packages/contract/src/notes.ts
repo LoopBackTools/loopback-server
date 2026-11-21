@@ -85,9 +85,10 @@ const closes = (entry: Entry): boolean =>
  * Where every note of a review stands, from its thread. A verdict's new notes are numbered on from
  * the notes before them, each on the version its verdict named, and its replies follow them, so a
  * reply may resolve a note the same verdict made, though none the person sends does, since each
- * names a note made before it. Replies and moves on a note the thread doesn't hold change nothing. A turn that closes the review settles every
- * note still open, so an approval's notes are done as they are made: the agent reads them, and owes
- * no move on them, and nothing on a closed review waits on it.
+ * names a note made before it. Replies and moves on a note the thread doesn't hold change nothing.
+ * A turn that closes the review settles every note still open, so an approval's notes are done as
+ * they are made: the agent reads them, and owes no move on them, and nothing on a closed review
+ * waits on it.
  */
 export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 	const notes: Building[] = [];

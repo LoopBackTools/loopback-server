@@ -102,10 +102,10 @@ const LIST_START: Position = { at: Number.MAX_SAFE_INTEGER, id: "" };
 /**
  * The first frame an inbox socket is sent, `{ type: "snapshot", snapshot }`, from a page of each
  * list, held to `bound` bytes of JSON: the open list is kept from its newest ask while the frame
- * holds it, and then the closed list from the bytes left. A list kept whole keeps its page's cursor.
- * A list cut short carries its cursor on the last ask kept, or on its start when it keeps none, so
- * the inbox pages on from there (`more`) without skipping an ask. Each ask is measured once; what
- * else the frame holds, its cursors included, is measured whole for each count tried.
+ * holds it, and then the closed list from the bytes left. A list kept whole keeps its page's
+ * cursor. A list cut short carries its cursor on the last ask kept, or on its start when it keeps
+ * none, so the inbox pages on from there (`more`) without skipping an ask. Each ask is measured
+ * once; what else the frame holds, its cursors included, is measured whole for each count tried.
  */
 export const boundedSnapshot = (
 	opened: Paged<Ask>,

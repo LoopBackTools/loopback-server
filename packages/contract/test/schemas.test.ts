@@ -18,8 +18,8 @@ import {
 /**
  * Readers decode the contract with the generated schemas. Every revision's messages are frozen as
  * examples in `revisions/<n>.examples.json`, and current code must read them all: each decodes
- * exactly at its own revision. A message from a newer revision decodes to an `unknown` member rather
- * than failing what holds it.
+ * exactly at its own revision. A message from a newer revision decodes to an `unknown` member
+ * rather than failing what holds it.
  */
 
 const root = join(import.meta.dirname, "..");

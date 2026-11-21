@@ -82,8 +82,8 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 			const before = principalsOf({ owner: person, audience: found.audience });
 			const added = reaches.filter((principal) => !before.includes(principal));
 			const dropped = before.filter((principal) => !reached.has(principal));
-			// Who may decide changed, and no one came or went: the record still hears of it. An ask shared
-			// with no one lets no sharee decide.
+			// Who may decide changed, and no one came or went: the record still hears of it. An ask
+			// shared with no one lets no sharee decide.
 			const decidesOnly =
 				added.length === 0 &&
 				dropped.length === 0 &&
@@ -366,19 +366,19 @@ interface Listed {
 }
 
 /**
- * The workspace's page of a list for its reader: the asks shared with the reader, newest first. They
- * are one scan of the pointers for each principal the reader holds beyond themselves, the workspace
- * and each of their groups, each a page within RB-I1's bound, leaving out the reader's own asks,
- * which their own feed has, and, on the closed list, those they archived, merged so each ask is kept
- * once (`askKey`). Then
- * each owner's asks it names are read from that owner's store, all owners at once, as the reader:
- * one a stale pointer names, which the owner no longer shows them or which has moved on from this
- * list, is left out, and the page keeps the merge's cursor, so it may come back short (RV-14). An
- * owner whose store fails as it is read has their asks left out the same way, the failure logged,
- * so one store never fails everyone's page, nor the inbox sockets it opens. So does an owner the
- * registry doesn't hold, or whose removal has begun (`PeopleStore.has`): their store is never
- * called, as calling it would make it learn its name and join the registry again. Each shared ask
- * carries the reader's own marks, when the call names them.
+ * The workspace's page of a list for its reader: the asks shared with the reader, newest first.
+ * They are one scan of the pointers for each principal the reader holds beyond themselves, the
+ * workspace and each of their groups, each a page within RB-I1's bound, leaving out the reader's
+ * own asks, which their own feed has, and, on the closed list, those they archived, merged so each
+ * ask is kept once (`askKey`). Then each owner's asks it names are read from that owner's store,
+ * all owners at once, as the reader: one a stale pointer names, which the owner no longer shows
+ * them or which has moved on from this list, is left out, and the page keeps the merge's cursor, so
+ * it may come back short (RV-14). An owner whose store fails as it is read has their asks left out
+ * the same way, the failure logged, so one store never fails everyone's page, nor the inbox sockets
+ * it opens. So does an owner the registry doesn't hold, or whose removal has begun
+ * (`PeopleStore.has`): their store is never called, as calling it would make it learn its name and
+ * join the registry again. Each shared ask carries the reader's own marks, when the call names
+ * them.
  */
 export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 	list: List,

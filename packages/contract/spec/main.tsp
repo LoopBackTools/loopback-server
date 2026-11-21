@@ -12,8 +12,9 @@ using OpenAPI;
 /**
  * Loopback puts what an agent needs from a person in front of them and hands the reply back.
  *
- * An agent asks over MCP; a person answers through this API, usually from the web inbox. Live updates
- * arrive over the WebSocket at `/api/v1/events`, which sends a `SnapshotEvent` and then `AskEvent`s.
+ * An agent asks over MCP; a person answers through this API, usually from the web inbox. Live
+ * updates arrive over the WebSocket at `/api/v1/events`, which sends a `SnapshotEvent` and then
+ * `AskEvent`s.
  *
  * Every response names the code that answered: `Loopback-Revision`, the revision of this contract the
  * server writes, and `Loopback-Build`, when the deploy it is from was made. A client that names the
@@ -59,7 +60,6 @@ enum AskKind {
 	 * something back about it.
 	 */
 	update,
-
 }
 
 /** Where an ask stands. While it is open, it is either the person's move or the agent's. */
@@ -226,7 +226,6 @@ model Question {
  * together may be at most 256 KiB.
  */
 model QuestionInput {
-
 	/** Your questions, in the same shape as Claude Code's AskUserQuestion. */
 	@minItems(1) @maxItems(6) questions: Question[];
 
@@ -1373,8 +1372,8 @@ model Unprocessable {
 	@body body: Problem;
 }
 
-// What a reply answers: the ask it moved on, or why it was refused. Not a doc comment: a union's doc
-// would describe each of its responses.
+// What a reply answers: the ask it moved on, or why it was refused. Not a doc comment: a union's
+// doc would describe each of its responses.
 union ReplyAnswer {
 	Ask,
 	NotFound,

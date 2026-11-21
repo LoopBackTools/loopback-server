@@ -20,8 +20,9 @@ import {
 import { issuedUpload, ok } from "./answered.ts";
 
 /**
- * Each person's asks live in a store of their own, which the core reaches by the caller. Through the core's binding, as an edge reaches it,
- * with two people, ada and bo, in one fresh workspace per test.
+ * Each person's asks live in a store of their own, which the core reaches by the caller. Through
+ * the core's binding, as an edge reaches it, with two people, ada and bo, in one fresh workspace
+ * per test.
  */
 
 const people = () => {
@@ -120,8 +121,8 @@ describe("a person's store", () => {
 			({ actor: { id: person }, kind: "question", input: question(`Tied ${index}?`) }) as const;
 		/**
 		 * Thirty asks of `person`'s, closed, each shared with everyone when `shared`: the first through
-		 * their store's client, as the core calls it, so the store learns whose it is, and the others by
-		 * the store's own operations inside it, in one call (`inStore`).
+		 * their store's client, as the core calls it, so the store learns whose it is, and the others
+		 * by the store's own operations inside it, in one call (`inStore`).
 		 */
 		const closedOf = async (person: string, shared: boolean) => {
 			const client = personClientFor(space, person);

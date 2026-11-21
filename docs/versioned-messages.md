@@ -1,7 +1,7 @@
 # Versioned messages between Loopback's parts
 
-**Status:** built. Revision 4 is the contract's first and only revision: the three numbered before it
-were never launched, and nothing reads them. The rules below are how every later revision works.
+**Status:** built. Revision 4 is the contract's first and only revision: the three numbered before
+it were never launched, and nothing reads them. The rules below are how every later revision works.
 
 For a while after every deploy, the parts of a Loopback deployment run different versions of the
 code. Anything a deploy changes can then reach a part that doesn't understand it. This note is how

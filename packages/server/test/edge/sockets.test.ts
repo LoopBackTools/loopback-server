@@ -211,7 +211,8 @@ describe("an inbox, through the client", () => {
 		const { edge, token } = await jwtDeployment();
 		const workspace = crypto.randomUUID();
 		const ada = await token({ workspace }, "ada");
-		// Bo's agent's, in his store, shared with everyone: Ada's inbox has it from the workspace's feed.
+		// Bo's agent's, in his store, shared with everyone: Ada's inbox has it from the workspace's
+		// feed.
 		const bo = { space: workspace, actor: { id: "bo" }, role: "member" } as const;
 		const his = await core().askQuestion(bo, {
 			questions: [{ question: "Keep the old cache?" }],

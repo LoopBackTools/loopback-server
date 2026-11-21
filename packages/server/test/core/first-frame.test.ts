@@ -18,9 +18,10 @@ import { personStub } from "./stores.ts";
 
 /**
  * An inbox socket's first frame is one WebSocket message, so it is held to `FIRST_FRAME_BYTES`:
- * each list is cut at the bytes the frame has left, and its cursor is then the last ask kept, so the
- * inbox pages on from there. Through the core's binding, as an edge reaches it, over asks written
- * straight into the person's store: as large as an ask may show, with a thread as large again.
+ * each list is cut at the bytes the frame has left, and its cursor is then the last ask kept, so
+ * the inbox pages on from there. Through the core's binding, as an edge reaches it, over asks
+ * written straight into the person's store: as large as an ask may show, with a thread as large
+ * again.
  */
 
 /** The bytes of a frame as the socket sends it: UTF-8. */
@@ -37,8 +38,8 @@ interface Seeded {
 
 /**
  * A person's store holding `open` open asks and `recent` closed ones, each a minute apart, the
- * closed ones the older. Each shows a question with `shows` bytes of context, and with `answered`, a
- * question asked back of `shows` bytes too, as its thread's one turn. Written in one transaction,
+ * closed ones the older. Each shows a question with `shows` bytes of context, and with `answered`,
+ * a question asked back of `shows` bytes too, as its thread's one turn. Written in one transaction,
  * once the store knows whose it is. Answers the caller.
  */
 const seeded = async ({ open, recent, shows, answered = false }: Seeded): Promise<Caller> => {

@@ -39,7 +39,8 @@ const opening = <const Kind extends string, Input extends Schema.Top>(kind: Kind
 		input,
 		client: Schema.optionalKey(Schema.String),
 		actor: Contract.Actor,
-		// Code from before a call could be asked only to continue sends no mode, which opens.
+		// A call that names no mode opens: only one that may only rejoin an ask, as a hook's while
+		// new asks are refused, names `continue`.
 		mode: Schema.optionalKey(Schema.Literals(["open", "continue"])),
 		asTask: Schema.optionalKey(Schema.Boolean),
 	});
@@ -79,14 +80,16 @@ const taking = {
 	update: Schema.Tuple([Contract.UpdateAskInput]),
 	close: Schema.Tuple([Id, Schema.String]),
 	takeReply: Schema.Tuple([Id, Count]),
-	// Code from before a call could be cancelled on another request names no call.
+	// A call its edge named, as an MCP call is, names it, so its cancel can take the reply back; one
+	// over HTTP names none.
 	markDelivered: Schema.Tuple([Id, Count, Schema.optional(Id)]),
 	cancelCall: Schema.Tuple([Id]),
-	// Code from before deployments set their own poll intervals sends only the ask and the turn.
+	// A call that names no poll intervals follows the task at the store's own (`POLL_INTERVALS`).
 	followTask: Schema.Tuple([Id, Count, Schema.optional(Schema.Tuple([Count, Count, Count]))]),
 	cancelTask: Schema.Tuple([Id, Count]),
 	reply: Schema.Tuple([Id, Contract.Reply, Contract.Actor]),
-	// Code from before each person's marks names no reader, and reads as no one in particular.
+	// A read that names no reader, as an agent's or another store's is, reads as no one in
+	// particular, with no one's marks.
 	get: Schema.Tuple([Id, Schema.optional(Id)]),
 	page: Schema.Tuple([
 		Schema.Literals(["open", "recent"]),

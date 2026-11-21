@@ -20,9 +20,9 @@ import { AskStore, TicketStore } from "./store.ts";
  * one reaches their store and their store can't join the registry; then, in one transaction, drops
  * every pointer to their asks, every mark they made or that sits on their asks, and their place in
  * every group, and voids every pass onto its event socket issued them and not yet spent, which no
- * gate would check again. Each person a
- * dropped pointer reached hears `ask.removed` for it on their workspace sockets, and the person's
- * own workspace sockets are closed (`Host.regrouped`), their reconnect refused here and at the gate.
+ * gate would check again. Each person a dropped pointer reached hears `ask.removed` for it on their
+ * workspace sockets, and the person's own workspace sockets are closed (`Host.regrouped`), their
+ * reconnect refused here and at the gate.
  * Safe to run again: a run after one that stopped partway finds what is left.
  */
 export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: string) {

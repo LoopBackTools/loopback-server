@@ -34,12 +34,12 @@ The three packages share one version.
 
 ### Contract revision 4 (being built)
 
-- Revision 4 is the contract's first and only revision. The three before it, from before launch,
-  are gone: their specs, frozen documents and examples, every upgrade that read what they wrote, in
-  the contract, the edge and the stores, and revision 2's addresses. A caller naming any other
-  revision in `Loopback-Revision` is refused with 409 `reload` before anything runs, as one from
-  newer code already was. The stores' migrations keep their numbers: `0013_close_asks_read_as_closed`
-  stays, applied and empty.
+- Revision 4 is the contract's first and only revision. The three before it, from before launch, are
+  gone: their specs, frozen documents and examples, every upgrade that read what they wrote, in the
+  contract, the edge and the stores, and revision 2's addresses. A caller naming any other revision
+  in `Loopback-Revision` is refused with 409 `reload` before anything runs, as one from newer code
+  already was. The stores' migrations keep their numbers: `0013_close_asks_read_as_closed` stays,
+  applied and empty.
 - Every ask has an `owner`, the person whose agent raised it, and every single-ask call and file
   read names it; the workspace's store holds no asks of its own. `ask.removed` names its owner, and
   `Whoami` its `credential`, always.
@@ -550,8 +550,9 @@ The three packages share one version.
 - They belong to the person, not the ask: on a shared ask, one person's snooze or archive never
   hides it from another. Every read of an ask carries the reader's own `snoozedUntil` and
   `archivedAt`, each left out when unset: the snapshot, a read, history, and every `ask.opened` and
-  `ask.updated` frame, each inbox's socket hearing the ask as its own person reads it. A snooze shows
-  only while the ask is open. A change to a person's marks is heard by their own sockets alone.
+  `ask.updated` frame, each inbox's socket hearing the ask as its own person reads it. A snooze
+  shows only while the ask is open. A change to a person's marks is heard by their own sockets
+  alone.
 - `CoreRpc` gains `Asks_snooze`, `Asks_wake`, `Asks_archive` and `Asks_unarchive`, and
   `operationsOf` hands them on. An inbox's socket's person is who its event ticket was issued to,
   never whom the upgrade's headers name. A person's marks on their own asks are kept in the store that

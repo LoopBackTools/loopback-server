@@ -42,8 +42,8 @@ const Actor = Schema.Struct({ id: Schema.String, name: Schema.optionalKey(Schema
 /**
  * What an unknown ask is read for: what every ask has had in every revision, which a list of asks
  * shows and sorts by, and the reader's own marks on it, which say whether a list shows it at all.
- * Only the identity, the owner, status and times are required, so an ask from a newer revision that has dropped
- * anything else still reads as one.
+ * Only the identity, the owner, status and times are required, so an ask from a newer revision that
+ * has dropped anything else still reads as one.
  */
 const AskFields = Schema.Struct({
 	kind: Schema.String,
