@@ -1,5 +1,37 @@
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Data, Effect, Layer, Option, Schedule } from "effect";
+import { SafeMessage } from "../log/index.ts";
 import { UploadIncomplete } from "./domain/errors.ts";
+
+/**
+ * R2 failing a file's read, delete or erasure, as it does now and then under load, which is tried
+ * again (`tried`) and, once its tries are spent, is a defect: nothing the client sent caused it, and
+ * an R2 that keeps failing is the operator's to see. Its message is fixed text, whatever R2 said,
+ * and what R2 rejected with, its `cause`, is read by its type alone.
+ */
+class FilesUnavailable extends Data.TaggedError("FilesUnavailable")<{
+	readonly cause: unknown;
+}> {
+	static readonly [SafeMessage] = "R2 failed to read or delete files.";
+
+	override get message(): string {
+		return FilesUnavailable[SafeMessage];
+	}
+}
+
+/**
+ * Runs `attempt`, a read or a delete of R2's, or an erasure's run of them, and runs it again, up to
+ * twice, backing off from 100 ms with jitter, if R2 rejects it, so that one transient error under
+ * load passes. Each is safe to run again: a read changes nothing, and a delete of what is gone does
+ * nothing. A failure past the last try dies, as `FilesUnavailable`.
+ */
+const tried = <A>(attempt: () => Promise<A>): Effect.Effect<A> =>
+	Effect.tryPromise({ try: attempt, catch: (cause) => new FilesUnavailable({ cause }) }).pipe(
+		Effect.retry({
+			times: 2,
+			schedule: Schedule.exponential("100 millis").pipe(Schedule.jittered),
+		}),
+		Effect.orDie,
+	);
 
 /** Uploaded images, kept in R2 under the space that holds them. */
 export class Files extends Context.Service<
@@ -8,7 +40,8 @@ export class Files extends Context.Service<
 		/**
 		 * Stores exactly `length` bytes from `body`. A body that turns out longer or shorter than it
 		 * declared is refused by the stream itself, so the size limit holds whatever the client claims.
-		 * R2 failing is a defect: nothing the client sent caused it.
+		 * R2 failing is a defect: nothing the client sent caused it. It isn't tried again, as a read
+		 * or a delete is (`tried`): the body is a stream, which the try that failed has spent.
 		 */
 		readonly put: (
 			key: string,
@@ -16,10 +49,14 @@ export class Files extends Context.Service<
 			length: number,
 			contentType: string,
 		) => Effect.Effect<void, UploadIncomplete>;
+		/** Reads one file, if it is there. R2 failing it is tried again, and then a defect. */
 		readonly get: (key: string) => Effect.Effect<Option.Option<ReadableStream<Uint8Array>>>;
-		/** Deletes one file, if it is there. */
+		/** Deletes one file, if it is there. R2 failing it is tried again, and then a defect. */
 		readonly delete: (key: string) => Effect.Effect<void>;
-		/** Deletes every file a space holds. Running it again finishes what a failed run left. */
+		/**
+		 * Deletes every file a space holds. Running it again finishes what a failed run left, so R2
+		 * failing it is tried again, from the start, and then a defect.
+		 */
 		readonly erase: (spaceId: string) => Effect.Effect<void>;
 	}
 >()("loopback/Files") {
@@ -67,11 +104,11 @@ export class Files extends Context.Service<
 						}
 					}),
 				get: (key) =>
-					Effect.promise(() => bucket.get(key)).pipe(
+					tried(() => bucket.get(key)).pipe(
 						Effect.map((object) => Option.map(Option.fromNullishOr(object), (found) => found.body)),
 					),
-				delete: (key) => Effect.promise(() => bucket.delete(key)),
-				erase: (spaceId) => Effect.promise(() => eraseUnder(bucket, filesOf(spaceId))),
+				delete: (key) => tried(() => bucket.delete(key)),
+				erase: (spaceId) => tried(() => eraseUnder(bucket, filesOf(spaceId))),
 			}),
 		);
 }

@@ -6,6 +6,7 @@ import type { Clock } from "effect";
 import {
 	AskEvents,
 	AskEventsUnavailable,
+	Core,
 	Person as CorePerson,
 	Space as CoreSpace,
 	withAskEvents,
@@ -13,6 +14,7 @@ import {
 import type { ExitJson } from "../../src/core/space/rpc.ts";
 import { storeClock } from "./clock.ts";
 import { Meter } from "./meter.ts";
+import { flaky } from "./r2.ts";
 
 export { default, Core } from "../../src/core/index.ts";
 
@@ -112,5 +114,25 @@ export class RecordingPerson extends withAskEvents(() => recorder) {
 
 	protected override clock(): Clock.Clock {
 		return storeClock(this.ctx);
+	}
+}
+
+/**
+ * The core over R2 as it is now and then under load (`flaky`): the first read and the first delete
+ * each of its calls asks R2 for fail, and R2 answers the rest.
+ */
+export class FlakyFilesCore extends Core {
+	constructor(ctx: ExecutionContext, env: Env) {
+		super(ctx, { ...env, FILES: flaky(env.FILES, 1) });
+	}
+}
+
+/**
+ * The core over R2 that keeps failing: the first three reads and the first three deletes each of
+ * its calls asks R2 for fail, as many as the core tries one, and R2 answers the rest.
+ */
+export class FailingFilesCore extends Core {
+	constructor(ctx: ExecutionContext, env: Env) {
+		super(ctx, { ...env, FILES: flaky(env.FILES, 3) });
 	}
 }

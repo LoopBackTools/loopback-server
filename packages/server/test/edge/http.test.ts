@@ -16,7 +16,7 @@ import {
 import { env } from "cloudflare:workers";
 import { Effect, Predicate, Schema } from "effect";
 import { Context } from "hono";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import { handlersFor } from "../../src/edge/handlers.ts";
 import { APP_INBOX, budgetsFor, rpcOf, unwrapTicket, uploadPath } from "../../src/edge/index.ts";
@@ -1051,6 +1051,31 @@ describe("uploads", () => {
 	it("answers 404 for a file that was never stored", async () => {
 		const issued = await ticket();
 		expect((await api(`/files/${issued.uploadId}?owner=owner`)).status).toBe(404);
+	});
+
+	it("stores an image and serves it while R2 fails the first read of each call, logging no error", async () => {
+		const edge = deploy({ cores: (bound) => ({ of: () => rpcOf(bound.FLAKY_FILES_CORE) }) });
+		const issued = await ticket();
+		const logged = vi.spyOn(console, "error");
+
+		const stored = await fetchEdge(
+			`${ORIGIN}${at(issued.token)}`,
+			{
+				method: "PUT",
+				body: png,
+				headers: { "Content-Type": "image/png", "Content-Length": String(png.byteLength) },
+			},
+			edge,
+		);
+
+		const file = await api(`/files/${issued.uploadId}?owner=owner`, { edge });
+		const errors = logged.mock.calls.length;
+		logged.mockRestore();
+		expect(stored.status).toBe(201);
+		expect(file.status).toBe(200);
+		expect(file.headers.get("Content-Type")).toBe("image/png");
+		expect(new Uint8Array(await file.arrayBuffer())).toEqual(png);
+		expect(errors).toBe(0);
 	});
 });
 

@@ -331,6 +331,12 @@ The three packages share one version.
 - A read of the client's interrupted while its body is coming aborts its request, as one interrupted
   before its headers came did, where a file left mid-download, as by leaving the ask that shows it,
   downloaded to its end: each read's body is read under the signal its fetch was given.
+- A file's read from R2, a file's delete and a space's erasure of its files are tried again, up to
+  twice, backing off from 100 ms with jitter, when R2 rejects one, as it does now and then under
+  load: one such error used to kill the call, logged as an error (`core.call_died`), and an image's
+  read was answered 500. Each is safe to run again. R2 failing all three tries still kills the call,
+  logged once as `core.call_died`, as `FilesUnavailable`, fixed text. A file's put isn't tried
+  again, as its body is a stream that the try that failed has spent.
 
 ### Removing a person
 

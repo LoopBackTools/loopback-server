@@ -27,6 +27,8 @@ export default defineConfig({
 			UNBOUND_CORE: bindings.worker({ worker: name, exportName: "UnboundCore" }),
 			// A core whose deployment set its stores' location to no location.
 			MISPLACED_CORE: bindings.worker({ worker: name, exportName: "MisplacedCore" }),
+			// A core over R2 that fails each call's first read and first delete.
+			FLAKY_FILES_CORE: bindings.worker({ worker: name, exportName: "FlakyFilesCore" }),
 			// Each person's two tokens: their inbox's, which answers, and their agents', which asks.
 			LOOPBACK_TOKENS: bindings.text(
 				JSON.stringify({

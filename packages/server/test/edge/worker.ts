@@ -18,6 +18,7 @@ import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { createEdge } from "../../src/edge/index.ts";
 import { storeClock } from "../core/clock.ts";
+import { flaky } from "../core/r2.ts";
 import { PORTS } from "./deployment.ts";
 
 export default createEdge(PORTS);
@@ -252,6 +253,16 @@ export const MISPLACED = "the-moon";
 export class MisplacedCore extends Core {
 	constructor(ctx: ExecutionContext, env: Env) {
 		super(ctx, { ...env, LOOPBACK_STORE_LOCATION: MISPLACED });
+	}
+}
+
+/**
+ * A core over R2 as it is now and then under load (`flaky`): the first read and the first delete
+ * each of its calls asks R2 for fail, and R2 answers the rest.
+ */
+export class FlakyFilesCore extends Core {
+	constructor(ctx: ExecutionContext, env: Env) {
+		super(ctx, { ...env, FILES: flaky(env.FILES, 1) });
 	}
 }
 

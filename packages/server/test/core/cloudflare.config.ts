@@ -20,6 +20,10 @@ export default defineConfig({
 			CORE: bindings.worker({ worker: name, exportName: "Core" }),
 			// The core as dispatch reaches it: its default export, which takes no entrypoint.
 			CORE_DEFAULT: bindings.worker({ worker: name }),
+			// The core over R2 that fails a call's first read and first delete, and over R2 that fails
+			// its first three of each.
+			FLAKY_FILES_CORE: bindings.worker({ worker: name, exportName: "FlakyFilesCore" }),
+			FAILING_FILES_CORE: bindings.worker({ worker: name, exportName: "FailingFilesCore" }),
 		},
 		exports: {
 			Space: exports.durableObject({ storage: "sqlite" }),
