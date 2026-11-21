@@ -22,6 +22,8 @@ export default defineConfig({
 			OLD_CORE: bindings.worker({ worker: name, exportName: "OldCore" }),
 			// A core that answers a socket upgrade with the headers the edge forwarded it.
 			ECHO_CORE: bindings.worker({ worker: name, exportName: "EchoCore" }),
+			// A core made moments ago, whose Worker's Person class isn't bound yet.
+			UNBOUND_CORE: bindings.worker({ worker: name, exportName: "UnboundCore" }),
 			// A core whose deployment set its stores' location to no location.
 			MISPLACED_CORE: bindings.worker({ worker: name, exportName: "MisplacedCore" }),
 			// Each person's two tokens: their inbox's, which answers, and their agents', which asks.

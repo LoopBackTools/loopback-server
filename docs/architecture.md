@@ -649,10 +649,11 @@ incident, and writes a warning, `edge.core_failed`, that puts the incident, its 
 the same call and space and nothing of the failure: the edge names each call to a core that fails
 over RPC as it makes it (`calling`), and the workspace only where a gate vouched for it, never one
 read from an address. A store that never answered the core (`SpaceUnreachable`), as a new core's
-stores don't for its first seconds, is a warning, `core.store_unreachable`: it passes, and isn't the
-operator's to fix. A core that can't run any call, as with a `LOOPBACK_STORE_LOCATION` that is no
-location, logs each as an error a person must fix, `core.not_configured`, and fails it with
-`CallDied`. The edge logs a request that died once, where it answers it (`logUnhandled`):
+stores don't for its first seconds, nor can while its Worker's class isn't bound yet, is a warning,
+`core.store_unreachable`: it passes, and isn't the operator's to fix. A core that can't run any
+call, as with a `LOOPBACK_STORE_LOCATION` that is no location, logs each as an error a person must
+fix, `core.not_configured`, and fails it with `CallDied`. The edge logs a request that died once,
+where it answers it (`logUnhandled`):
 
 - a workspace's core being made or updated (`RetryLater`), answered 503, as a warning,
   `edge.retry_later`;

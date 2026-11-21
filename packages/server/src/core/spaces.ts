@@ -1,5 +1,6 @@
 import { BUILD_HEADER, type Me, REVISION_HEADER } from "@loopbacktools/contract";
 import { Context, Data, Effect, Layer, Option, Queue, type Scope } from "effect";
+import { SafeMessage } from "../log/index.ts";
 import { AskNotFound, SpaceErasing } from "./domain/errors.ts";
 import type { Space } from "./space/object.ts";
 import type { Person } from "./space/person.ts";
@@ -22,6 +23,7 @@ import {
 	type Caller as Version,
 	waitPath,
 } from "./space/rpc.ts";
+import { SpaceUnreachable } from "./space/services.ts";
 
 /** A store that could not take a wait just now: restarting onto new code, or unreachable. */
 export class SpaceUnavailable extends Data.TaggedError("SpaceUnavailable")<{
@@ -44,11 +46,29 @@ export type StoreByRef =
 	| { readonly kind: "space"; readonly client: SpaceClient }
 	| { readonly kind: "person"; readonly client: PersonByRefClient };
 
-/** The core's two kinds of store, as a core Worker binds them. */
+/**
+ * The core's two kinds of store, as a core Worker binds them: read at every use, and `undefined`
+ * while the Worker's class isn't bound yet, as on a core made moments ago.
+ */
 export interface StoreNamespaces {
-	readonly space: () => DurableObjectNamespace<Space>;
-	readonly person: () => DurableObjectNamespace<Person>;
+	readonly space: () => DurableObjectNamespace<Space> | undefined;
+	readonly person: () => DurableObjectNamespace<Person> | undefined;
 }
+
+/**
+ * A kind of store's namespace, once its class is bound. Until then no store of it can be reached,
+ * which is `SpaceUnreachable`, as for a call to one that never answered: thrown here as it's read,
+ * whether that's inside a call to a store, which fails so, or outside one, as a store's ref is read.
+ */
+const bound = <T extends Rpc.DurableObjectBranded | undefined>(
+	namespace: DurableObjectNamespace<T> | undefined,
+): DurableObjectNamespace<T> => {
+	if (namespace !== undefined) return namespace;
+	throw new SpaceUnreachable({
+		cause: "The store's class isn't bound yet.",
+		message: SpaceUnreachable[SafeMessage],
+	});
+};
 
 /** Who reads through a store reached by its ref: no one, as the ref is all the caller has. */
 const NO_READER: Me = { id: "", groups: [] };
@@ -146,13 +166,15 @@ export class Spaces extends Context.Service<
 				reader,
 				...(store === undefined ? {} : { store }),
 			});
-			const workspaceStub = (space: string) => storeStub(namespaces.space(), space, location);
+			const spaceStores = () => bound(namespaces.space());
+			const personStores = () => bound(namespaces.person());
+			const workspaceStub = (space: string) => storeStub(spaceStores(), space, location);
 			const personStub = (space: string, person: string) =>
-				storeStub(namespaces.person(), personName(space, person), location);
+				storeStub(personStores(), personName(space, person), location);
 			const refOf = (space: string, person?: string) =>
 				person === undefined
-					? namespaces.space().idFromName(space).toString()
-					: personRef(namespaces.person().idFromName(personName(space, person)).toString());
+					? spaceStores().idFromName(space).toString()
+					: personRef(personStores().idFromName(personName(space, person)).toString());
 			/** A store's stub by its ref, if it is one; an id another core minted throws. */
 			const stubByRef = (
 				ref: string,
@@ -162,12 +184,12 @@ export class Spaces extends Context.Service<
 				| undefined => {
 				const person = PERSON_REF.exec(ref)?.[1];
 				if (person !== undefined) {
-					const id = namespaces.person().idFromString(person);
-					return { kind: "person", stub: () => namespaces.person().get(id) };
+					const id = personStores().idFromString(person);
+					return { kind: "person", stub: () => personStores().get(id) };
 				}
 				if (!SPACE_REF.test(ref)) return undefined;
-				const id = namespaces.space().idFromString(ref);
-				return { kind: "space", stub: () => namespaces.space().get(id) };
+				const id = spaceStores().idFromString(ref);
+				return { kind: "space", stub: () => spaceStores().get(id) };
 			};
 			/** A request to a store, named by this code alone, whatever it brought with it. */
 			const named = (request: Request) => {

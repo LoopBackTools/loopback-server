@@ -288,8 +288,8 @@ describe("a failure at a boundary", () => {
 			message: "A store didn't answer. The core logged why.",
 			remote: true,
 		});
-		// As a caller tells it: by the name of the class it imports from `/rpc`, never a copy of it.
-		expect((thrown as Error).name).toBe(StoreUnreachable.name);
+		// As a caller tells it: by an instance's name, of the class it imports from `/rpc`, never a copy.
+		expect((thrown as Error).name).toBe(new StoreUnreachable().name);
 		const { name, message, stack } = thrown as Error;
 		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
 		// Transient, as a new core's first seconds are, and not the operator's to fix: a warning.
@@ -343,6 +343,45 @@ describe("a failure at a boundary", () => {
 			],
 		]);
 		expect(allText()).not.toContain(MISPLACED);
+	});
+
+	it("fails a call as StoreUnreachable while its core's store class isn't bound yet, logged once as a warning", async () => {
+		const person = `unbound-${crypto.randomUUID()}`;
+		const caller: Caller = {
+			space: "default",
+			actor: { id: person, name: person },
+			role: "member",
+		};
+
+		// As a new core's readiness is polled: its first call, before its stores' classes are bound.
+		const unbound = env.UNBOUND_CORE as unknown as Service<Core>;
+		const thrown: unknown = await unbound.Asks_read(caller, { id: "ask", owner: person }).then(
+			() => undefined,
+			(error: unknown) => error,
+		);
+
+		expect(thrown).toBeInstanceOf(Error);
+		expect(thrown).toMatchObject({
+			name: new StoreUnreachable().name,
+			message: "A store didn't answer. The core logged why.",
+			remote: true,
+		});
+		expect(named("core.store_unreachable").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"warn",
+				{
+					message: "A store didn't answer a call to the core",
+					event: "core.store_unreachable",
+					"exception.type": "SpaceUnreachable",
+					"service.name": "loopback-core",
+					"service.version": expect.any(String),
+					"loopback.call": "Asks_read",
+					"loopback.space.id": "default",
+				},
+			],
+		]);
+		expect(written().filter(({ method }) => method === "error")).toEqual([]);
+		expect(allText()).not.toContain("exception.stacktrace");
 	});
 
 	it("logs a cancel the core couldn't be told of as a warning, with what failed only when the edge was first to see it", async () => {

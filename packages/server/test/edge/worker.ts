@@ -2,6 +2,7 @@
 // stores reading the clock a test holds for its workspace (`../core/clock.ts`).
 import type { Me } from "@loopbacktools/contract";
 import { type AskChange, REVISION } from "@loopbacktools/contract/schema";
+import { exports } from "cloudflare:workers";
 import { type Clock, Effect, Layer } from "effect";
 import {
 	AskEvents,
@@ -11,6 +12,7 @@ import {
 	withAskEvents,
 } from "../../src/core/index.ts";
 import type { CallEnvelope, OperationName } from "../../src/core/space/rpc.ts";
+import type { StoreNamespaces } from "../../src/core/spaces.ts";
 import { createEdge } from "../../src/edge/index.ts";
 import { storeClock } from "../core/clock.ts";
 import { PORTS } from "./deployment.ts";
@@ -117,6 +119,17 @@ export class OldCore extends Core {
 	override async revision() {
 		return REVISION - 1;
 	}
+}
+
+/**
+ * A core made moments ago, as it is for its first seconds: its Worker's `Person` class isn't bound
+ * yet, and its `Space` is.
+ */
+export class UnboundCore extends Core {
+	protected static override readonly stores: StoreNamespaces = {
+		space: () => exports.Space as unknown as DurableObjectNamespace<CoreSpace>,
+		person: () => undefined,
+	};
 }
 
 /** What a misplaced core's `LOOPBACK_STORE_LOCATION` is set to: no location at all. */

@@ -291,11 +291,11 @@ describe("an upload in flight across its person's erasure", () => {
 	});
 });
 
-/** The core's own namespaces, as a core Worker binds them. */
-const bound: StoreNamespaces = {
+/** The core's own namespaces, as a core Worker binds them, which this test Worker always has. */
+const bound = {
 	space: () => exports.Space as unknown as DurableObjectNamespace<Space>,
 	person: () => exports.Person as unknown as DurableObjectNamespace<Person>,
-};
+} satisfies StoreNamespaces;
 
 /**
  * A namespace whose stubs run `before` ahead of the first call named `method`, and `after` once

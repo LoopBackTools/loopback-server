@@ -135,8 +135,9 @@ export type Departed = keyof typeof DEPARTURES;
  * that dies fails with `CallDied`.
  *
  * Across RPC it arrives as an `Error` of this name, marked `remote`, and a caller tells it by its
- * name alone: `error.name === StoreUnreachable.name`. The store may have run the call before it
- * failed to answer, so only a call that is safe to make twice is made again.
+ * name alone, read from an instance: `error.name === new StoreUnreachable().name`, which a bundler
+ * that renames the class can't change, as it can the class's own `name`. The store may have run the
+ * call before it failed to answer, so only a call that is safe to make twice is made again.
  */
 export class StoreUnreachable extends Error {
 	static readonly [SafeMessage] = "A store didn't answer. The core logged why.";

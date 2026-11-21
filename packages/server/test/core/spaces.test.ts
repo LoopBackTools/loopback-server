@@ -4,6 +4,7 @@ import { Effect, Exit } from "effect";
 import type { Space } from "../../src/core/space/object.ts";
 import type { Person } from "../../src/core/space/person.ts";
 import { personName, personRef, RESTART_REASON } from "../../src/core/space/rpc.ts";
+import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import { caller } from "./caller.ts";
 import { personClientFor, spaceClientFor } from "./stores.ts";
@@ -25,13 +26,14 @@ describe("the core's spaces", () => {
 		() => {
 			let ready = false;
 			const lazy = {
-				space: () => (ready ? bound.space() : (undefined as never)),
-				person: () => (ready ? bound.person() : (undefined as never)),
+				space: () => (ready ? bound.space() : undefined),
+				person: () => (ready ? bound.person() : undefined),
 			};
 			return Effect.gen(function* () {
 				const spaces = yield* Spaces;
-				expect(() => spaces.refOf("lazy")).toThrow(TypeError);
-				expect(() => spaces.refOf("lazy", "ada")).toThrow(TypeError);
+				// Until then, no store of theirs can be reached, as for a call one never answered.
+				expect(() => spaces.refOf("lazy")).toThrow(SpaceUnreachable);
+				expect(() => spaces.refOf("lazy", "ada")).toThrow(SpaceUnreachable);
 				ready = true;
 				expect(spaces.refOf("lazy")).toBe(exports.Space.idFromName("lazy").toString());
 				expect(spaces.refOf("lazy", "ada")).toBe(
