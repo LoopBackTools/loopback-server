@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { exports } from "cloudflare:workers";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Option } from "effect";
 import type { Space } from "../../src/core/space/object.ts";
 import type { Person } from "../../src/core/space/person.ts";
 import { personName, personRef, RESTART_REASON } from "../../src/core/space/rpc.ts";
@@ -213,8 +213,8 @@ describe("the core's spaces", () => {
 			const ref = spaces.refOf(name, "ada");
 			expect(ref).toMatch(/^p[0-9a-f]{64}$/);
 			const found = spaces.byRef(ref);
-			expect(found._tag === "Some" && found.value.kind).toBe("person");
-			expect(spaces.byRef(spaces.refOf(name))._tag === "Some").toBe(true);
+			expect(Option.isSome(found) && found.value.kind).toBe("person");
+			expect(Option.isSome(spaces.byRef(spaces.refOf(name)))).toBe(true);
 			expect(spaces.byRef(`p${"f".repeat(64)}`)._tag).toBe("None");
 			expect(spaces.byRef("f".repeat(64))._tag).toBe("None");
 			expect(spaces.byRef("nonsense")._tag).toBe("None");

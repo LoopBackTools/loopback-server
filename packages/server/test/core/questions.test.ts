@@ -42,7 +42,7 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>): string =>
 		? "succeeded"
 		: exit.cause.reasons
 				.map((reason) => {
-					if (reason._tag !== "Fail") {
+					if (!Cause.isFailReason(reason)) {
 						return Cause.pretty(Cause.fromReasons([reason]));
 					}
 

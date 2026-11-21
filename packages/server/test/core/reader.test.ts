@@ -8,7 +8,7 @@ import type {
 	UploadType,
 } from "@loopbacktools/contract";
 import { runInDurableObject } from "cloudflare:test";
-import { Effect, Exit } from "effect";
+import { Cause, Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import type { PersonClient } from "../../src/core/space/rpc.ts";
 import { personOperations } from "../../src/core/space/tables.ts";
@@ -112,7 +112,7 @@ const deathsOf = <A, E>(exit: Exit.Exit<A, E>): Array<string> =>
 	Exit.isSuccess(exit)
 		? []
 		: exit.cause.reasons.flatMap((reason) =>
-				reason._tag === "Die" ? [String(reason.defect)] : [],
+				Cause.isDieReason(reason) ? [String(reason.defect)] : [],
 			);
 
 const question = (text: string, image?: string): QuestionInput => ({

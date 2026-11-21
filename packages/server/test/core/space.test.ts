@@ -47,7 +47,9 @@ const copy: ReviewInput = {
 
 const failureTag = <A, E extends { readonly _tag: string }>(exit: Exit.Exit<A, E>) =>
 	Exit.isFailure(exit)
-		? exit.cause.reasons.flatMap((reason) => (reason._tag === "Fail" ? [reason.error._tag] : []))
+		? exit.cause.reasons.flatMap((reason) =>
+				Cause.isFailReason(reason) ? [reason.error._tag] : [],
+			)
 		: [];
 
 /** The frames a socket the test holds has received, and a wait for the next of them. */

@@ -256,7 +256,7 @@ describe("a space reading what it is called with", () => {
 		Exit.hasDies(exit) &&
 		exit.cause.reasons.some(
 			(reason) =>
-				reason._tag === "Die" && String(reason.defect).includes("can't read its arguments"),
+				Cause.isDieReason(reason) && String(reason.defect).includes("can't read its arguments"),
 		);
 
 	/** A call the space must refuse, typed as the caller never could. */
