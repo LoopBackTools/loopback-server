@@ -237,6 +237,7 @@ let metered: Array<{
  * Meters a space's statements while `work` runs, by wrapping its storage's `exec`, the one the
  * space's SQL client calls: the rows each statement wrote, as its cursor counts them for billing.
  */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown in the type of a call whose answer is only awaited, and no declared type takes what every caller's call answers
 const meter = async <A>(caller: Caller, work: () => A) => {
 	await runInDurableObject(stubOf(caller), (_, state) => {
 		const sql = state.storage.sql;

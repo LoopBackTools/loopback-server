@@ -24,6 +24,7 @@ export const read = <A>(
 };
 
 /** What a decoded message holds that this code can't read, if anything. */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown for a value the walk recurses into, which is of any kind, as Object.values hands it on, and no declared type takes every one
 const unreadable = <A>(value: A): string | undefined => {
 	if (!Predicate.isObjectOrArray(value)) {
 		return undefined;

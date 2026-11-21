@@ -265,7 +265,7 @@ const unread = <A, E>(exit: Exit.Exit<A, E>) =>
  * SAFETY: what is handed in is what the space must refuse, which a call typed as the caller is
  * never is.
  */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the test hands the space what its type refuses, to see it refused: typed as what the space takes, it would be nothing to refuse
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion, typescript/no-unnecessary-type-parameters -- the test hands the space what its type refuses, to see it refused: typed as what the space takes, it would be nothing to refuse; and conflict: no-unknown-parameters refuses unknown for what the test hands the space, which is of any kind, as a refusal's test needs, and no declared type takes every one
 const unchecked = <A>(args: A) => args as never;
 
 describe("a space reading what it is called with", () => {

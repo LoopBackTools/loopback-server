@@ -1754,6 +1754,7 @@ const closedAs = (reason: string) => ({
 });
 
 /** The ask `call` opens in the caller's store. */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown in the type of a call whose answer is only awaited, and no declared type takes what every caller's call answers
 const opens = async <A>(caller: Caller, call: () => A) => {
 	const before = await asksIn(caller);
 	await call();

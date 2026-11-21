@@ -52,6 +52,7 @@ const textIn = (result: Json | undefined): string => {
 const taskOf = (answer: Answer) => {
 	expect(answer.error).toBeUndefined();
 	expect(answer.result).toMatchObject({ resultType: "task", status: "working" });
+	// oxlint-disable-next-line typescript/no-base-to-string -- a task's id is the text the edge writes into its result, read as String reads it; narrowing it to a string first would add a refusal the test doesn't make today
 	const taskId = String(answer.result?.["taskId"]);
 	const askId = taskId.split(":")[1] ?? "";
 

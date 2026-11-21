@@ -80,6 +80,7 @@ const toldIn = (result: { readonly content?: unknown; readonly structuredContent
 };
 
 /** Whether a value, and everything in it, is frozen. */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown for a value the walk recurses into, which is of any kind, as Object.values hands it on, and no declared type takes every one
 const deeplyFrozen = <A>(value: A): boolean =>
 	!Predicate.isObjectOrArray(value) ||
 	(Object.isFrozen(value) && Object.values(value).every(deeplyFrozen));

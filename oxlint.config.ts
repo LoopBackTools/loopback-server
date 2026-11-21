@@ -104,7 +104,7 @@ export default defineConfig({
 				"oxc/no-this-in-exported-function": "error",
 				"oxc/only-used-in-recursion": "error",
 
-				"typescript/no-base-to-string": "off", // migrating
+				"typescript/no-base-to-string": "error",
 				"typescript/no-extraneous-class": "error",
 				"typescript/no-generated-empty-object-type": "error",
 				"typescript/no-implied-eval": "error",
@@ -112,7 +112,7 @@ export default defineConfig({
 				"typescript/no-redundant-type-constituents": "error",
 				"typescript/no-this-alias": "error",
 				"typescript/no-unnecessary-template-expression": "error",
-				"typescript/no-unnecessary-type-parameters": "off", // migrating
+				"typescript/no-unnecessary-type-parameters": "error",
 				"typescript/no-unsafe-enum-assignment": "error",
 				"typescript/no-unsafe-enum-comparison": "error",
 				"typescript/no-useless-default-assignment": "error",
@@ -134,7 +134,7 @@ export default defineConfig({
 				"unicorn/no-useless-fallback-in-spread": "error",
 				"unicorn/no-useless-length-check": "error",
 				"unicorn/prefer-add-event-listener": "error",
-				"unicorn/prefer-array-find": "off", // migrating
+				"unicorn/prefer-array-find": "error",
 				"unicorn/prefer-string-starts-ends-with": "error",
 				"unicorn/require-module-specifiers": "error",
 				"unicorn/require-post-message-target-origin": "error",

@@ -27,6 +27,7 @@ export const firstBatch = <A>(
 };
 
 /** The bytes of a value as JSON, as a batch carries it. */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown and no-object-parameters object for a value JSON.stringify takes as it comes, and no declared type takes every caller's
 export const bytesOf = <A>(value: A): number =>
 	new TextEncoder().encode(JSON.stringify(value)).length;
 

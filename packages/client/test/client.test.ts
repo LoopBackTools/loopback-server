@@ -40,7 +40,8 @@ describe("the client", () => {
 		expect(closed.status).toBe("closed");
 		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/reply?owner=ada");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
-		expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({
+		const sent = calls[0]?.init?.body;
+		expect(Predicate.isString(sent) ? JSON.parse(sent) : sent).toEqual({
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Tabs"] }],
@@ -210,7 +211,8 @@ describe("an ask's owner", () => {
 		expect(calls[0]?.init?.method).toBe("PUT");
 		expect(new Headers(calls[0]?.init?.headers).get("Content-Type")).toBe("application/json");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
-		expect(JSON.parse(String(calls[0]?.init?.body))).toEqual(audience);
+		const sent = calls[0]?.init?.body;
+		expect(Predicate.isString(sent) ? JSON.parse(sent) : sent).toEqual(audience);
 	});
 });
 
@@ -231,7 +233,8 @@ describe("a person's own marks on an ask", () => {
 		expect(calls[0]?.init?.method).toBe("POST");
 		expect(new Headers(calls[0]?.init?.headers).get("Content-Type")).toBe("application/json");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
-		expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ until });
+		const sent = calls[0]?.init?.body;
+		expect(Predicate.isString(sent) ? JSON.parse(sent) : sent).toEqual({ until });
 
 		expect(await client.wake(ask)).not.toHaveProperty("snoozedUntil");
 		expect(calls[1]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze?owner=ada");
@@ -436,6 +439,7 @@ describe("an update to Loopback under the client", () => {
 
 	/** A server whose answers name the version `serving` holds at the time. */
 	const serving = (version: { build: string; revision?: number }) => {
+		// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown and no-object-parameters object for a value JSON.stringify takes as it comes, and no declared type takes every caller's
 		const answer = <A>(body: A, status = 200) =>
 			Response.json(body, {
 				status,

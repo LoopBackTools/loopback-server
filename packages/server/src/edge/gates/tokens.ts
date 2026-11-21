@@ -226,6 +226,7 @@ export const tokensGate = (setting: string): Gate => {
 
 				// Every token's digest is compared, the match included: `find` would stop at the match, and
 				// how long that takes would say whose token it is.
+				// oxlint-disable-next-line unicorn/prefer-array-find -- find stops at the match, so how long the check takes would say whose token it is
 				const [credential] = every.filter((candidate) =>
 					crypto.subtle.timingSafeEqual(candidate.digest, actual),
 				);

@@ -630,6 +630,7 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 };
 
 /** A request carrying `body` as JSON. */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown and no-object-parameters object for a value JSON.stringify takes as it comes, and no declared type takes every caller's
 const sending = <A>(method: string, body: A): RequestInit => ({
 	method,
 	body: JSON.stringify(body),

@@ -59,6 +59,7 @@ const askedThroughMcp = async (question: string) => {
 	});
 
 	expect(answered.result).toMatchObject({ resultType: "task", status: "working" });
+	// oxlint-disable-next-line typescript/no-base-to-string -- a task's id is the text the edge writes into its result, read as String reads it; narrowing it to a string first would add a refusal the test doesn't make today
 	const askId = String(answered.result?.["taskId"]).split(":")[1];
 
 	if (askId === undefined || askId === "") {

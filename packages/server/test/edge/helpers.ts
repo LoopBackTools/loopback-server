@@ -157,6 +157,7 @@ export const api = (
 	return fetchEdge(`${BASE}${path}`, { ...rest, headers }, edge);
 };
 
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown and no-object-parameters object for a value JSON.stringify takes as it comes, and no declared type takes every caller's
 export const json = <A>(body: A, method = "POST") => ({
 	method,
 	body: JSON.stringify(body),

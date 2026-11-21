@@ -70,6 +70,7 @@ const recording = async () => {
 type Recorded = Awaited<ReturnType<typeof recording>>;
 
 /** Every place a decoded change says it was read as `unknown`, by path. */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown for a value the walk recurses into, which is of any kind, as Object.values hands it on, and no declared type takes every one
 const unknownsIn = <A>(value: A, path = "$"): Array<string> => {
 	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));

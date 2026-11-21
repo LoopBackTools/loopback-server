@@ -124,6 +124,7 @@ export const MAX_ASK_BYTES = 256 * 1024;
  * Refuses what an agent sends when it is too large to keep and show, with advice that fits what it
  * was sending: an ask can be split into several, an answer can only show less.
  */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown and no-object-parameters object for a value JSON.stringify takes as it comes, and no declared type takes every caller's
 export const checkSize = <A>(
 	content: A,
 	advice = "Show the part that matters.",
@@ -767,6 +768,7 @@ export const equivalent = <A>(a: A, b: A): boolean =>
  * which client, for which project. Equal inputs from another session share it too, which is why a
  * match only counts inside `REATTACH_WINDOW_MS`.
  */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown and no-object-parameters object for a value JSON.stringify takes as it comes, and no declared type takes every caller's
 export const fingerprint = <A>(subject: A): Effect.Effect<string> =>
 	sha256(JSON.stringify(canonical(subject)));
 
