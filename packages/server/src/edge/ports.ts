@@ -178,15 +178,19 @@ export interface MeterScope extends RequestScope {
  */
 export type Meter = (core: CoreRpc, scope: MeterScope) => CoreRpc;
 
-/** An inbox a link opens: the space, or one of its asks. */
-export interface InboxLink {
+/** An inbox a link opens: the space, or one of its asks, named by its owner and its id. */
+export type InboxLink = {
 	readonly origin: string;
 	readonly workspace: string;
 	readonly space: string;
-	readonly askId?: string;
-	/** The person whose store holds the ask, which the inbox names when it reads it. */
-	readonly owner?: string;
-}
+} & (
+	| { readonly askId?: never; readonly owner?: never }
+	| {
+			readonly askId: string;
+			/** The person whose store holds the ask, which the inbox names when it reads it. */
+			readonly owner: string;
+	  }
+);
 
 /** Where a person finds their inbox, as the links an agent hands them. */
 export interface Inbox {
@@ -200,15 +204,15 @@ export interface Inbox {
 
 /**
  * The inbox `@loopbacktools/app` serves, on the edge's own origin: `/w/<space>`, and
- * `/w/<space>/asks/<askId>?owner=<owner>` for an ask, without `owner` when the link names none.
+ * `/w/<space>/asks/<askId>?owner=<owner>` for an ask.
  */
 export const APP_INBOX: Inbox = {
 	home: (origin) => origin,
-	url: ({ origin, space, askId, owner }) => {
-		const inbox = `${origin}/w/${encodeURIComponent(space)}`;
-		if (askId === undefined) return inbox;
-		const ask = `${inbox}/asks/${encodeURIComponent(askId)}`;
-		return owner === undefined ? ask : `${ask}?${new URLSearchParams({ owner }).toString()}`;
+	url: (link) => {
+		const inbox = `${link.origin}/w/${encodeURIComponent(link.space)}`;
+		if (link.askId === undefined) return inbox;
+		const owner = new URLSearchParams({ owner: link.owner }).toString();
+		return `${inbox}/asks/${encodeURIComponent(link.askId)}?${owner}`;
 	},
 };
 

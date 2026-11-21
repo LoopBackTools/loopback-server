@@ -46,12 +46,35 @@ describe("inboxAt", () => {
 			"https://inbox.example/w/main",
 		);
 		expect(
-			inbox.url({ origin: "https://api.example", workspace: "w", space: "a b", askId: "q/1" }),
-		).toBe("https://inbox.example/w/a%20b/asks/q%2F1");
+			inbox.url({
+				origin: "https://api.example",
+				workspace: "w",
+				space: "a b",
+				askId: "q/1",
+				owner: "ada lovelace",
+			}),
+		).toBe("https://inbox.example/w/a%20b/asks/q%2F1?owner=ada+lovelace");
+	});
+
+	it("names the owner of every ask it links to", () => {
+		const space = { origin: "https://api.example", workspace: "w", space: "main" } as const;
+		// @ts-expect-error A link to an ask names its owner, the person whose store holds it.
+		void inbox.url({ ...space, askId: "q/1" });
+		// @ts-expect-error An owner names the ask's store, so it comes with an ask.
+		void inbox.url({ ...space, owner: "ada" });
+		expect(inbox.url({ ...space, askId: "q/1", owner: "ada" })).toBe(
+			"https://inbox.example/w/main/asks/q%2F1?owner=ada",
+		);
 	});
 
 	it("links the way APP_INBOX does on the same origin", () => {
-		const link = { origin: "https://inbox.example", workspace: "w", space: "main", askId: "ask-1" };
+		const link = {
+			origin: "https://inbox.example",
+			workspace: "w",
+			space: "main",
+			askId: "ask-1",
+			owner: "ada",
+		};
 		expect(inbox.url(link)).toBe(APP_INBOX.url(link));
 	});
 });

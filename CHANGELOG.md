@@ -117,8 +117,8 @@ The three packages share one version.
   own store and registry. It marks the erasure as begun first, and the workspace's store registers
   no one new until it is done (`SpaceErasing`), so a call landing meanwhile records nothing. A run
   that stops anywhere is finished by the next.
-- An inbox link to an ask names its owner, `/w/<space>/asks/<askId>?owner=<owner>`
-  (`InboxLink.owner`).
+- An inbox link to an ask names its owner, `/w/<space>/asks/<askId>?owner=<owner>`: the edge's
+  `InboxLink` port type requires `owner` whenever it names an `askId`, and allows neither alone.
 - The client names every ask it calls on by its owner and id ("An ask's audience").
 
 ### An inbox's two feeds
