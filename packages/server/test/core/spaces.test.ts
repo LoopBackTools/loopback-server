@@ -2,7 +2,6 @@ import { describe, expect, it } from "@effect/vitest";
 import { exports } from "cloudflare:workers";
 import { Effect, Exit, Option, Predicate } from "effect";
 import type { Space } from "../../src/core/space/object.ts";
-import type { Person } from "../../src/core/space/person.ts";
 import { personName, personRef, RESTART_REASON } from "../../src/core/space/rpc.ts";
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import { Spaces } from "../../src/core/spaces.ts";
@@ -11,8 +10,8 @@ import { personClientFor, spaceClientFor } from "./stores.ts";
 
 /** The core's own namespaces, as a core Worker binds them. */
 const bound = {
-	space: () => exports.Space as DurableObjectNamespace<Space>,
-	person: () => exports.Person as DurableObjectNamespace<Person>,
+	space: () => exports.Space,
+	person: () => exports.Person,
 };
 
 const ADA = { id: "ada", groups: [] };

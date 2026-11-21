@@ -248,7 +248,7 @@ export class OutboxStore extends Context.Service<
 								// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stored change is handed on as this store wrote it: decoding it would refuse, in words of its own, or read as unknown, one the outbox hands on today
 								...(JSON.parse(row.change) as UnnumberedChange),
 								seq: row.seq,
-							} as AskChange,
+							},
 						}));
 					}).pipe(Effect.orDie),
 				done: (throughSeq) =>

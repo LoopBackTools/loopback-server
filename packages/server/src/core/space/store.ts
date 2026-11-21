@@ -1,9 +1,7 @@
 import type {
-	Actor,
 	AskStatus,
 	Audience,
 	Entry,
-	PermissionRequest,
 	Position,
 	UploadType,
 	QuestionPrompt,
@@ -123,8 +121,7 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 			blocking: row.blocking,
 			project: row.project,
 			client: row.client,
-			raisedBy:
-				row.raisedBy === null ? null : ((yield* parsed(ActorSchema, row.raisedBy)) as Actor),
+			raisedBy: row.raisedBy === null ? null : yield* parsed(ActorSchema, row.raisedBy),
 			audience:
 				// SAFETY: the column holds an audience this code wrote, decoded by the contract's own
 				// schema of it, which reads the groups as a fresh array.
@@ -137,9 +134,7 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 			followedUntil: row.followedUntil,
 			hook: yield* hookOf(row.hook),
 			hookRequest:
-				row.hookRequest === null
-					? null
-					: ((yield* parsed(PermissionRequestSchema, row.hookRequest)) as PermissionRequest),
+				row.hookRequest === null ? null : yield* parsed(PermissionRequestSchema, row.hookRequest),
 		};
 
 		switch (row.kind) {

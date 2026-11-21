@@ -302,6 +302,8 @@ const safeMessagesIn = (api: API, file: string, source: string): MarkUses => {
 					isComputedPropertyName(node.parent) &&
 					isPropertyDeclaration(member)
 				) {
+					// SAFETY: a property declaration's parent is the class it is declared in, which has a
+					// name unless it is an anonymous class expression.
 					const owner = member.parent as Node & { readonly name?: Identifier };
 					declared.push(`${file}:${lineOf(node)} declares ${owner.name?.text ?? "a class"}'s`);
 				}

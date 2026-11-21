@@ -42,10 +42,10 @@ const callerIn = (space: string, person: string): Caller => ({
 	role: "owner",
 });
 
-const personStub = (space: string, person: string) =>
-	exports.Person.getByName(personName(space, person)) as Stub;
+const personStub = (space: string, person: string): Stub =>
+	exports.Person.getByName(personName(space, person));
 
-const workspaceStub = (space: string) => exports.Space.getByName(space) as Stub;
+const workspaceStub = (space: string): Stub => exports.Space.getByName(space);
 
 /** The ref a person's store's files are kept under. */
 const refOf = (space: string, person: string) =>
@@ -636,9 +636,7 @@ describe("removing a person from a workspace", () => {
 
 			// Her store erased, as the removal's next step erases it, and stalled there: a pass onto her
 			// own feed would need the store to join the registry again, which refuses her.
-			await (
-				exports.Person.getByName(personName("default", "ada")) as { erase(): Promise<void> }
-			).erase();
+			await exports.Person.getByName(personName("default", "ada")).erase();
 
 			const ownFromCore = await settled(core().EventTickets_issue(ada, { feed: "own" }));
 

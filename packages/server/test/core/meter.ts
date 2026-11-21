@@ -33,12 +33,14 @@ export class Meter {
 	constructor(sql: SqlStorage) {
 		const exec = sql.exec.bind<SqlStorage["exec"]>(sql);
 		this.exec = exec;
-		(sql as { exec: unknown }).exec = (query: string, ...bindings: Array<SqlStorageValue>) => {
-			const cursor = exec(query, ...bindings);
-			this.#cursors.push({ sql: query, bindings, cursor });
+		Object.assign(sql, {
+			exec: (query: string, ...bindings: Array<SqlStorageValue>) => {
+				const cursor = exec(query, ...bindings);
+				this.#cursors.push({ sql: query, bindings, cursor });
 
-			return cursor;
-		};
+				return cursor;
+			},
+		});
 	}
 
 	/** Every statement run since the last take, with its billed rows. */

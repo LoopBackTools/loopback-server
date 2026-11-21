@@ -17,10 +17,8 @@ import { api, callTool, json, OWNER, TOKENS } from "./helpers.ts";
 type Recorded = { readonly recording?: { readonly published: ReadonlyArray<Array<AskChange>> } };
 
 /** The store of `person`'s asks in the test deployment's one workspace. */
-const storeOf = (person: string) =>
-	exports.Person.getByName(personName(OWNER.space, person)) as DurableObjectStub<
-		Rpc.DurableObjectBranded | undefined
-	>;
+const storeOf = (person: string): DurableObjectStub<Rpc.DurableObjectBranded | undefined> =>
+	exports.Person.getByName(personName(OWNER.space, person));
 
 /**
  * Hands over everything `person`'s store has written to its outbox, running its alarm until none is

@@ -327,7 +327,7 @@ describe("a workspace's groups", () => {
 			return {
 				method: call?.init?.method ?? "GET",
 				url: call?.url,
-				body: Predicate.isString(body) ? (JSON.parse(body) as unknown) : body,
+				body: Predicate.isString(body) ? JSON.parse(body) : body,
 				json: new Headers(call?.init?.headers).get("Content-Type") === "application/json",
 			};
 		};

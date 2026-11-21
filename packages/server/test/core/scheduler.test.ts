@@ -7,8 +7,8 @@ import { CORE } from "../../src/log/server.ts";
 
 /** An alarm's storage held in memory. */
 const memory = (): AlarmStorage & { at: number | null; sets: number } => {
-	const storage = {
-		at: null as number | null,
+	const storage: AlarmStorage & { at: number | null; sets: number } = {
+		at: null,
 		sets: 0,
 		getAlarm: async () => storage.at,
 		setAlarm: async (at: number) => {

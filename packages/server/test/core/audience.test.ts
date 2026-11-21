@@ -267,7 +267,7 @@ const relayRows = (caller: Caller) =>
 				"SELECT ask_id AS askId, dropped FROM relay ORDER BY ask_id",
 			)
 			.toArray()
-			.map((row) => ({ askId: row.askId, dropped: JSON.parse(row.dropped) as unknown })),
+			.map((row) => ({ askId: row.askId, dropped: JSON.parse(row.dropped) })),
 	);
 
 /** What the caller's inbox starts from, each ask by its owner and id. */

@@ -1255,6 +1255,8 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 			of: (person, reader) => {
 				const space = known.space;
 
+				// SAFETY: a deployment's Worker exports the people's stores as Person, as the core's does,
+				// and the runtime binds each Durable Object class a Worker exports in its ctx.exports.
 				const namespace = (
 					ctx.exports as { readonly Person: DurableObjectNamespace<Store<unknown>> }
 				).Person;

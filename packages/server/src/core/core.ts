@@ -78,7 +78,10 @@ type CoreRuntime = ManagedRuntime.ManagedRuntime<CoreServices, never>;
  * Read at every use: on a core created seconds ago they can be undefined at first.
  */
 const namespaces: StoreNamespaces = {
+	// SAFETY: a core Worker exports its stores' classes as Space and Person, which the runtime binds
+	// in `exports`, each undefined until it is bound.
 	space: () => (exports as { readonly Space?: DurableObjectNamespace<Space> }).Space,
+	// SAFETY: as for Space, with the people's stores' class.
 	person: () => (exports as { readonly Person?: DurableObjectNamespace<Person> }).Person,
 };
 

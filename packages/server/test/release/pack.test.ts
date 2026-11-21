@@ -5,6 +5,7 @@ import { valid } from "semver";
 import { describe, expect, it } from "vitest";
 import { PackRefusal, packRelease } from "../../src/release/index.ts";
 import { peerRangesOf, stampedWhile, unreleasedVersion } from "../../src/release/pack.ts";
+import type { Json } from "../json.ts";
 import { settled } from "../settled.ts";
 
 const CLIENT = "@loopbacktools/client";
@@ -134,7 +135,11 @@ describe("the manifests an unreleased line is packed with", () => {
 	it("are at the stamped version and private while it is packed, so no registry takes them", async () => {
 		await inWorkspace(async (root) => {
 			const packed = await stampedWhile(workspaceAt(root), STAMPED, async () =>
-				(await manifestsIn(root)).map((text) => JSON.parse(text) as unknown),
+				(await manifestsIn(root)).map((text) => {
+					const manifest: Json = JSON.parse(text);
+
+					return manifest;
+				}),
 			);
 
 			expect(packed).toStrictEqual([

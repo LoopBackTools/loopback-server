@@ -250,14 +250,14 @@ const meter = async <A>(caller: Caller, work: () => A) => {
 			return cursor;
 		};
 
-		(sql as { exec: typeof wrapped }).exec = wrapped;
+		Object.assign(sql, { exec: wrapped });
 	});
 
 	try {
 		await work();
 	} finally {
 		await runInDurableObject(stubOf(caller), (_, state) => {
-			delete (state.storage.sql as { exec?: unknown }).exec;
+			Reflect.deleteProperty(state.storage.sql, "exec");
 		});
 	}
 

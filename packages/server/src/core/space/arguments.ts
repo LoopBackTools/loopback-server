@@ -162,8 +162,10 @@ void everyOperationRead;
 export const readArguments = <K extends keyof Operations>(
 	method: K,
 	args: ReadonlyArray<unknown>,
-): Effect.Effect<Parameters<Operations[K]>> =>
-	Result.match(read(taking[method] as Schema.Codec<unknown, unknown>, args), {
+): Effect.Effect<Parameters<Operations[K]>> => {
+	const schema: Schema.Codec<unknown, unknown> = taking[method];
+
+	return Result.match(read(schema, args), {
 		onSuccess: (decoded) =>
 			// SAFETY: the arguments are decoded by the operation's own schema, which takes everything
 			// the operation does (`everyOperationRead`), and `read` refused anything from a newer
@@ -172,3 +174,4 @@ export const readArguments = <K extends keyof Operations>(
 			Effect.succeed(decoded as Parameters<Operations[K]>),
 		onFailure: (why) => Effect.die(new Error(`Store.${method} can't read its arguments: ${why}`)),
 	});
+};

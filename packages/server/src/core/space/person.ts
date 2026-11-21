@@ -36,6 +36,8 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 			return Effect.die(new Error("A person's store reached its workspace before it knew it."));
 		}
 
+		// SAFETY: a deployment's Worker exports the workspace's store as Space, as the core's does,
+		// and the runtime binds each Durable Object class a Worker exports in its ctx.exports.
 		const namespace = (ctx.exports as { readonly Space: DurableObjectNamespace<Space> }).Space;
 
 		const envelope: CallEnvelope = {

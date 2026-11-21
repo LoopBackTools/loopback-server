@@ -44,6 +44,8 @@ const putStreamed = async (
 ) =>
 	fetchEdge(
 		path,
+		// SAFETY: a streamed body is sent with duplex "half", which the runtime takes and RequestInit's
+		// type leaves out; the rest is a RequestInit's.
 		{
 			method: "PUT",
 			body,
@@ -113,12 +115,17 @@ describe("an upload's body cancel", () => {
 		const ctx = createExecutionContext();
 
 		const answered = edge.fetch(
-			new Request(`${BASE}/uploads/missing/${spaceId}/any-token`, {
-				method: "PUT",
-				body,
-				duplex: "half",
-				headers: { "Content-Type": "image/png", "Content-Length": String(png.byteLength) },
-			} as RequestInit),
+			new Request(
+				`${BASE}/uploads/missing/${spaceId}/any-token`,
+				// SAFETY: a streamed body is sent with duplex "half", which the runtime takes and
+				// RequestInit's type leaves out; the rest is a RequestInit's.
+				{
+					method: "PUT",
+					body,
+					duplex: "half",
+					headers: { "Content-Type": "image/png", "Content-Length": String(png.byteLength) },
+				} as RequestInit,
+			),
 			env,
 			ctx,
 		);

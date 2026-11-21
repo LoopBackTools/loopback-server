@@ -524,9 +524,9 @@ describe("a person's store", () => {
 		const names = Object.keys(personOperations).filter((name) => !exempt.has(name));
 
 		const callAs = async (reader: Me) => {
-			const calls = guarded(askId, reader.id) as Readonly<
+			const calls: Readonly<
 				Record<string, ((on: PersonClient) => Effect.Effect<unknown, unknown>) | undefined>
-			>;
+			> = guarded(askId, reader.id);
 
 			const deaths = new Map<string, Array<string>>();
 

@@ -299,6 +299,7 @@ export const rpc = async (
 		throw new Error(`No answer to ${method}: HTTP ${response.status} ${text}`);
 	}
 
+	// SAFETY: a JSON-RPC answer holds the result of the call or the error it failed with.
 	return { ...(answer as Omit<Answer, "streamed">), streamed: messages };
 };
 

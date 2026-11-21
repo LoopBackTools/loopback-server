@@ -380,6 +380,8 @@ const landing = <T extends Space | Person>(
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const real = target.getByName(name, options);
 
+				// SAFETY: a person's store's stub serves its call and its erase, each taking what the
+				// client hands it, which the wrapper forwards as it came.
 				const stub = real as {
 					call(...args: Array<unknown>): Promise<ExitJson>;
 					erase(): Promise<void>;
@@ -455,7 +457,7 @@ describe("erasing a space partway", () => {
 		// The erasure stopped after ada's store: the registry still holds her, so a call naming her
 		// reaches her store, which can't learn whose it is again and refuses.
 		await Effect.runPromise(spaceClientFor(space).beginErase());
-		await (personStub(space, "ada") as { erase(): Promise<void> }).erase();
+		await personStub(space, "ada").erase();
 
 		const read = await settled(core().Asks_read(bo, { id, owner: "ada" }));
 
@@ -733,7 +735,7 @@ describe("an agent waiting across its person's removal", () => {
 			when: "while the removal is under way",
 			remove: async (space: string) => {
 				await Effect.runPromise(spaceClientFor(space).beginRemoval("ada"));
-				await (personStub(space, "ada") as { erase(): Promise<void> }).erase();
+				await personStub(space, "ada").erase();
 			},
 			left: { people: [{ person: "ada" }], identity: [{ space: expect.any(String), person: "" }] },
 		},
@@ -890,7 +892,7 @@ describe("a sharee's call reaching an owner's erased store", () => {
 		expect((await core().Asks_read(bo, { id, owner: "ada" })).status).toBe(200);
 		// Her store is erased while the registry still holds her, as when a sharee's call found her
 		// registered a moment before her removal erased it and let her go.
-		await (personStub(space, "ada") as { erase(): Promise<void> }).erase();
+		await personStub(space, "ada").erase();
 
 		const read = await settled(core().Asks_read(bo, { id, owner: "ada" }));
 
