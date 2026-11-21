@@ -45,7 +45,9 @@ The three packages share one version.
   asks its other jobs theirs there, where it asked them in fibers of their own, whose reads would
   have waited for the transaction holding the store's one connection, and so hung the store. A call
   to its alarm that the platform rejects dies as `StorageFailed`, as its SQL does, where it died of
-  the platform's own error.
+  the platform's own error. Its `core.alarm_failed` line counts every failure in it, as
+  `loopback.failures`, where only the first was read, and an alarm its store's erasure interrupted is
+  set again unlogged.
 - An incident is on a line: the edge writes a warning, `edge.core_failed`, for a call to the core that
   failed over RPC, naming the request, the call and its workspace and nothing of the failure, and the
   core's own line names the same call and space (`loopback.call`, `loopback.space.id`).

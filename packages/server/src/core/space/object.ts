@@ -978,25 +978,34 @@ export abstract class Store<R = never> extends DurableObject {
 	}
 
 	/**
-	 * Wakes for the earliest of its jobs, and runs each that is due. A job that dies is logged and
-	 * due again (`Alarm`). Anything else that fails, as its storage, is logged here, once, and the
-	 * alarm set again for a while later (`Alarm.retry`), as a job that died is, rather than thrown: the
-	 * runtime records a throw as an uncaught exception, and stops trying after a few. Only an alarm
-	 * that can't be set again, its storage failing that too, is thrown, as `AlarmFailed`, which says
-	 * nothing of it, for the runtime to try again.
+	 * Wakes for the earliest of its jobs, and runs each that is due, as one fiber of the store's
+	 * runtime. A job that dies is logged and due again (`Alarm`). Anything else that fails, as its
+	 * storage, is logged here, once, with its whole Cause, so the line counts every failure it holds
+	 * (`loopback.failures`), and the alarm set again for a while later (`Alarm.retry`), as a job that
+	 * died is, rather than thrown: the runtime records a throw as an uncaught exception, and stops
+	 * trying after a few. One only interrupted, as the store's erasure interrupts everything its old
+	 * runtime runs, is set again the same way, and not logged. Only an alarm that can't be set again,
+	 * its storage failing that too, is thrown, as `AlarmFailed`, which says nothing of it, for the
+	 * runtime to try again.
 	 */
 	override async alarm(): Promise<void> {
-		try {
-			await this.run(Effect.andThen(this.ready(), () => this.#alarm.fire()));
-		} catch (error) {
-			write.error(EVENTS.alarmFailed, "A store's alarm failed, and is tried again", {}, error);
+		const exit = await this.#runtime.runPromiseExit(
+			Effect.andThen(this.ready(), () => this.#alarm.fire()),
+		);
 
-			try {
-				// Outside the store's runtime, which may be what failed: setting it needs nothing of it.
-				await Effect.runPromise(this.#alarm.retry());
-			} catch {
-				throw new AlarmFailed();
-			}
+		if (Exit.isSuccess(exit)) {
+			return;
+		}
+
+		if (!Cause.hasInterruptsOnly(exit.cause)) {
+			write.error(EVENTS.alarmFailed, "A store's alarm failed, and is tried again", {}, exit.cause);
+		}
+
+		try {
+			// Outside the store's runtime, which may be what failed: setting it needs nothing of it.
+			await Effect.runPromise(this.#alarm.retry());
+		} catch {
+			throw new AlarmFailed();
 		}
 	}
 

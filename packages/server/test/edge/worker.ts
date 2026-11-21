@@ -124,7 +124,9 @@ const garbledIn = (args: ReadonlyArray<unknown>): string | undefined => {
  * that reached a store that never answered might while another part of it died: of
  * `SpaceUnreachable`, and beside it of an error quoting them. Once `erasesOnAccept` is set, the
  * next inbox socket it accepts erases it as it asks whether to refuse the socket's person
- * (`refusesInbox`), and waits on the erasure, which interrupts it.
+ * (`refusesInbox`), and waits on the erasure, which interrupts it. Once `holdAlarm` is called, the
+ * next run of its alarm holds at its last job until `letAlarmGo`, as a job waiting on something
+ * slow holds it, and `alarmHeld` resolves once it holds there.
  */
 export class Person extends withAskEvents(() => recorder) {
 	readonly recording = recording;
@@ -132,6 +134,48 @@ export class Person extends withAskEvents(() => recorder) {
 	dying: string | undefined = undefined;
 	erasesOnAccept = false;
 	#garbled: string | undefined;
+	/** What the alarm's last job waits on, while a test holds the alarm. */
+	#hold: PromiseWithResolvers<void> | undefined;
+	#held = Promise.withResolvers<void>();
+
+	/** Holds the next run of the store's alarm at its last job, until `letAlarmGo`. */
+	holdAlarm(): void {
+		this.#hold = Promise.withResolvers();
+		this.#held = Promise.withResolvers();
+	}
+
+	/** Resolves once the alarm holds at its last job. */
+	get alarmHeld(): Promise<void> {
+		return this.#held.promise;
+	}
+
+	/** Lets the alarm go on past its last job, if it holds there. */
+	letAlarmGo(): void {
+		this.#hold?.resolve();
+		this.#hold = undefined;
+	}
+
+	protected override jobs() {
+		const held = {
+			name: "held",
+			run: Effect.suspend(() => {
+				const hold = this.#hold;
+
+				if (hold === undefined) {
+					return Effect.succeed(null);
+				}
+
+				this.#held.resolve();
+
+				return Effect.as(
+					Effect.promise(() => hold.promise),
+					null,
+				);
+			}),
+		};
+
+		return [...super.jobs(), held];
+	}
 
 	override async call(method: OperationName, args: ReadonlyArray<unknown>, envelope: CallEnvelope) {
 		if (this.unreachable !== undefined) {

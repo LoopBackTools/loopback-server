@@ -14,6 +14,7 @@ import { RetryLater, rpcOf } from "../../src/edge/index.ts";
 import { servingSessions } from "../../src/edge/mcp/cancel.ts";
 import { StoreUnreachable } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
+import { holdWorkspace, releaseWorkspace } from "../core/clock.ts";
 import { drain, personStub, workspaceStub } from "../core/stores.ts";
 import {
 	api,
@@ -87,6 +88,8 @@ const allText = () =>
 				? { name: value.name, message: value.message, stack: value.stack }
 				: value,
 	);
+
+const DAY = 24 * 60 * 60_000;
 
 /** Something only this test wrote, short enough that `JSON.parse` quotes all of it in its error. */
 const secret = () => `tulip-${Math.floor(Math.random() * 10_000)}`;
@@ -174,12 +177,14 @@ const inboxUpgrade = () =>
 
 /**
  * A person's store whose alarm is set, for its outbox's change the refusing port left there, and
- * which fails as it gets ready the next time it runs, with an error quoting `words`; `meanwhile`
- * runs inside it first. What its alarm then throws, if anything, and when it's set for after.
+ * which fails as it gets ready the next time it runs, as `through` says, with an error quoting
+ * `words`; `meanwhile` runs inside it first. What its alarm then throws, if anything, and when it's
+ * set for after.
  */
 const failingAlarm = async (
 	words: string,
 	meanwhile: (state: DurableObjectState) => void = () => undefined,
+	through: Unready = "defect",
 ) => {
 	const person = `unready-${crypto.randomUUID()}`;
 
@@ -191,16 +196,17 @@ const failingAlarm = async (
 
 	const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
 
-	const steer = (accepting: boolean, unready: string | undefined) =>
+	const steer = (accepting: boolean, unready: string | undefined, unreadyThrough: Unready) =>
 		runInDurableObject(store, (instance: Person) => {
 			instance.recording.accepting = accepting;
 			instance.recording.unready = unready;
+			instance.recording.unreadyThrough = unreadyThrough;
 		});
 
 	let thrown: unknown;
 	let from = 0;
 	let to = 0;
-	await steer(false, undefined);
+	await steer(false, undefined, "defect");
 
 	try {
 		// An ask opened leaves its store's outbox a change, which the refusing port leaves there:
@@ -212,13 +218,13 @@ const failingAlarm = async (
 		await runDurableObjectAlarm(store);
 		await until(() => named("core.ask_events_refused").length > 0, "tried the port");
 		// The next time it runs, the store fails as it gets ready.
-		await steer(false, words);
+		await steer(false, words, through);
 		await runInDurableObject(store, (_instance: Person, state) => meanwhile(state));
 		from = Date.now();
 		thrown = await rejected(runDurableObjectAlarm(store));
 		to = Date.now();
 	} finally {
-		await steer(true, undefined);
+		await steer(true, undefined, "defect");
 	}
 
 	const at = await runInDurableObject(store, (_instance: Person, state) =>
@@ -1083,6 +1089,63 @@ describe("a failure at a boundary", () => {
 		const { name, message, stack } = thrown as Error;
 		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
 		expect(allText()).not.toContain(words);
+	});
+
+	it("writes every failure of a store's alarm that failed twice, as loopback.failures", async () => {
+		const words = secret();
+
+		// It fails as it gets ready, of an error quoting the words and another beside it.
+		const { thrown } = await failingAlarm(words, undefined, "twice");
+
+		expect(named("core.alarm_failed").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"error",
+				expect.objectContaining({
+					message: "A store's alarm failed, and is tried again",
+					"exception.type": "Error",
+					"loopback.failures": 2,
+				}),
+			],
+		]);
+		expect(thrown).toBeUndefined();
+		expect(allText()).not.toContain(words);
+	});
+
+	it("logs nothing of a store's alarm its erasure interrupted, and sets it again ten seconds on", async () => {
+		const space = crypto.randomUUID();
+		const store = exports.Person.get(exports.Person.idFromName(personName(space, "ada")));
+		// Held a day ahead, the alarm the ask sets is a day out, and runs only when the test runs it.
+		const held = Date.now() + DAY;
+		holdWorkspace(space, held);
+
+		try {
+			await core().askQuestion(member(space, "ada"), {
+				questions: [{ question: "Erased?", options: [{ label: "Yes" }, { label: "No" }] }],
+				project: "log-test",
+			});
+			await runInDurableObject(store, (instance: Person) => {
+				instance.holdAlarm();
+			});
+
+			const alarmed = runDurableObjectAlarm(store);
+			await runInDurableObject(store, (instance: Person) => instance.alarmHeld);
+			// Erased while a job of its alarm is under way, which the erasure interrupts as it disposes
+			// of the runtime the alarm runs in.
+			await store.erase();
+			await runInDurableObject(store, (instance: Person) => {
+				instance.letAlarmGo();
+			});
+
+			expect(await alarmed).toBe(true);
+			expect(named("core.alarm_failed")).toEqual([]);
+			expect(written().filter(({ method }) => method === "error")).toEqual([]);
+			// Set again ten seconds on, as an alarm that failed is.
+			expect(
+				await runInDurableObject(store, (_instance: Person, state) => state.storage.getAlarm()),
+			).toBe(held + RETRY_AFTER_MS);
+		} finally {
+			releaseWorkspace(space);
+		}
 	});
 
 	it("logs from an alarm with service.name and no request", async () => {

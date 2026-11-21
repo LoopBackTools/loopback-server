@@ -702,9 +702,11 @@ as written. So:
   answered as a reset, and a call to its alarm that the platform rejects dies as `StorageFailed` too
   (`storedCall`); the architecture rules hold `src/core/space` to it, with no `Effect.orDie` and no
   `SqlError` caught by its tag outside that file;
-- a store's alarm that fails logs it, `core.alarm_failed`, and sets itself again ten seconds on, as a
-  job that died runs again, rather than throwing, which the runtime would record as an uncaught
-  exception; only one that can't be set again throws `AlarmFailed`, fixed text, for the runtime to try
+- a store's alarm that fails logs it once, `core.alarm_failed`, with the whole Cause, so the line
+  counts every failure in it (`loopback.failures`), and sets itself again ten seconds on, as a job
+  that died runs again, rather than throwing, which the runtime would record as an uncaught exception;
+  one only interrupted, as the store's erasure interrupts it, is set again the same way and not
+  logged; only one that can't be set again throws `AlarmFailed`, fixed text, for the runtime to try
   again;
 - the errors of ours that cross a store's RPC, `SpaceUnreachable` and `ThreadUnreadable`, declare
   their text, and cross it as themselves, decoded back into their classes by the exit codec
