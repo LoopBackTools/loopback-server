@@ -123,6 +123,9 @@ The three packages share one version.
 
 ### An inbox's two feeds
 
+- An inbox socket's first frame holds at most `FIRST_FRAME_BYTES` of JSON, 16 MiB until the
+  rehearsal measures the platform's limit for a message sent. Each list is cut at the bytes left,
+  the open list first, with its cursor on the last ask kept, so `more` pages on from there.
 - An inbox follows two feeds, each on a socket of its own: `own`, its person's store, and
   `workspace`, the workspace's store, with the asks shared with them. `POST /events/tickets` takes
   `feed` (revision 4, required; `Feed` is `own` or `workspace`), and a socket opened with a token

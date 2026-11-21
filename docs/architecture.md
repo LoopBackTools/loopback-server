@@ -184,6 +184,13 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   The closed list leaves out the asks its reader archived. A page reads on past what it leaves out,
   but examines at most four pages' rows (`AskStore.page`): past them it stops short, and its cursor
   is the last row it examined, so a page's cost never grows with how much its reader archived.
+- **The first frame is bounded by bytes.** It is one WebSocket message, so it holds at most
+  `FIRST_FRAME_BYTES` of JSON, 16 MiB (`src/core/domain/pages.ts`): half the 32 MiB Cloudflare
+  documents for a message a Worker receives, as it documents none for one it sends, until the
+  rehearsal measures what is delivered. `boundedSnapshot` keeps the open list from its newest ask
+  while the frame holds it, then the closed list from the bytes left. A list cut short carries its
+  cursor on the last ask kept, or on its start when it keeps none, so the inbox's `more` pages on
+  from there and skips none. Measuring is CPU only: each ask's JSON once.
 - **The client merges the feeds** (`mergeInboxes`, `packages/client/src/inbox.ts`) into the one
   `InboxState` the UI reads. Each feed is kept with `applyEvent`. Each ask, by `askKey`, shows once,
   the copy with the later `updatedAt` (a feed's over a loaded page's on a tie), in `open` while open

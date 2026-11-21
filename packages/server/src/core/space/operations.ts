@@ -11,7 +11,6 @@ import {
 	type QuestionInput,
 	type Reply,
 	type ReviewInput,
-	type Snapshot,
 	UNSHARED,
 	type UpdateInput,
 	type UploadReceipt,
@@ -54,7 +53,7 @@ import {
 	type PollIntervals,
 	pollEvery,
 } from "../domain/polling.ts";
-import { cursorAfter, type List, PAGE_SIZE, type Paged } from "../domain/pages.ts";
+import { boundedSnapshot, type List, PAGE_SIZE, type Paged } from "../domain/pages.ts";
 import { marksFor, permissionsFor, Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import {
@@ -716,7 +715,8 @@ export const findMany = Effect.fn("Space.findMany")(function* (ids: readonly str
  * What an inbox's socket starts from: the newest open asks and the most recently closed, from the
  * store's kind's page (`pageOf`), of those the call's reader may see, with their own marks and
  * leaving out the closed asks they archived, and where each list carries on. A person's store's
- * page is its own asks; the workspace's is those shared with the reader.
+ * page is its own asks; the workspace's is those shared with the reader. It is held to
+ * `FIRST_FRAME_BYTES` as the socket's first frame (`boundedSnapshot`).
  */
 export const snapshot = <R>(
 	pageOf: (
@@ -730,15 +730,7 @@ export const snapshot = <R>(
 		const { id } = yield* Reader;
 		const opened = yield* pageOf("open", null, PAGE_SIZE, id);
 		const recent = yield* pageOf("recent", null, PAGE_SIZE, id);
-		const nextOpen = cursorAfter(opened, "open");
-		const nextRecent = cursorAfter(recent, "recent");
-		const current: Snapshot = {
-			open: [...opened.items],
-			recent: [...recent.items],
-			...(nextOpen === undefined ? {} : { nextOpen }),
-			...(nextRecent === undefined ? {} : { nextRecent }),
-		};
-		return current;
+		return boundedSnapshot(opened, recent);
 	});
 
 /**
