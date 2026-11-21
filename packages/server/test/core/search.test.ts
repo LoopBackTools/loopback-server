@@ -1003,7 +1003,7 @@ describe("renderSearch", () => {
 
 	it("says in a few words what each closed ask came to, and shortens a long title", () => {
 		const now = "2026-11-18T00:00:00.000Z";
-		const outcome = (ask: Ask) => renderSearch([ask], now).split(": ").slice(-1)[0];
+		const outcome = (ask: Ask) => renderSearch([ask], now).split(": ").at(-1);
 		expect(
 			outcome(closed([human({ outcome: "changes_requested", version: 1, comment: "No." })])),
 		).toBe("changes requested");
