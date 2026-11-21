@@ -64,6 +64,7 @@ const AskFields = Schema.Struct({
 /** The union member for an ask this reader can't read, given the statuses it knows. */
 export const unknownAsk = <Status extends string>(statuses: Schema.Codec<Status>) => {
 	const known = Schema.is(statuses);
+
 	return AskFields.pipe(
 		Schema.decodeTo(
 			Schema.Struct({
@@ -109,6 +110,7 @@ export interface UnknownBlock {
 	readonly type: "unknown";
 	readonly was: string;
 }
+
 export const unknownBlock = unknownType;
 
 /** A frame on the event socket of a type this reader doesn't know. Readers skip it. */
@@ -116,6 +118,7 @@ export interface UnknownEvent {
 	readonly type: "unknown";
 	readonly was: string;
 }
+
 export const unknownEvent = unknownType;
 
 /**
@@ -167,6 +170,7 @@ export interface UnknownReply {
 	readonly outcome: "unknown";
 	readonly was: string;
 }
+
 export const unknownReply = Schema.Struct({ outcome: Schema.String }).pipe(
 	Schema.decodeTo(Schema.Struct({ outcome: Schema.Literal("unknown"), was: Schema.String }), {
 		decode: SchemaGetter.transform(({ outcome }) => ({

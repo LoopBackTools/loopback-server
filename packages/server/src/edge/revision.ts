@@ -54,10 +54,13 @@ export const makeRevisionCheck = ({
 		if ((await core.revision()) >= REVISION) {
 			return;
 		}
+
 		if (left <= 0) {
 			throw new RetryLater(CORE_BEHIND);
 		}
+
 		await new Promise((resolve) => setTimeout(resolve, delayMs));
+
 		return caughtUp(core, left - 1);
 	};
 
@@ -65,13 +68,17 @@ export const makeRevisionCheck = ({
 		if (checked.has(workspace)) {
 			return;
 		}
+
 		await caughtUp(core, retries);
+
 		if (access === null) {
 			return;
 		}
+
 		if (checked.size >= limit) {
 			checked.clear();
 		}
+
 		checked.add(workspace);
 	};
 };

@@ -33,6 +33,7 @@ const handsOver = Effect.gen(function* () {
 	if ((yield* Host).owner() === undefined) {
 		return false;
 	}
+
 	return Option.isSome(yield* Effect.serviceOption(AskEvents));
 });
 
@@ -48,12 +49,15 @@ export const recordChanges = (
 		if (drafts.length === 0 || !(yield* handsOver)) {
 			return;
 		}
+
 		const name = yield* (yield* IdentityStore).read;
+
 		if (Option.isNone(name) || name.value.person === undefined) {
 			return yield* Effect.die(
 				new Error("A person's store recorded a change before it knew whose store it is."),
 			);
 		}
+
 		const { space, person } = name.value;
 		yield* (yield* OutboxStore).append(
 			drafts.map((draft) => ({ ...draft, id: crypto.randomUUID(), workspace: space, person })),
@@ -69,9 +73,11 @@ export const recordChanges = (
  */
 export const outboxDue: Effect.Effect<void, never, Host> = Effect.gen(function* () {
 	const host = yield* Host;
+
 	if (!(yield* handsOver) || failures.has(host)) {
 		return;
 	}
+
 	yield* host.arm("outbox", yield* Clock.currentTimeMillis);
 });
 
@@ -87,22 +93,29 @@ export const outboxJob: AlarmJob<OutboxStore | Host> = {
 	name: "outbox",
 	run: Effect.gen(function* () {
 		const port = yield* Effect.serviceOption(AskEvents);
+
 		if (Option.isNone(port)) {
 			return null;
 		}
+
 		const outbox = yield* OutboxStore;
 		const host = yield* Host;
 		const now = yield* Clock.currentTimeMillis;
 		const rows = yield* outbox.next(OUTBOX_BATCH, OUTBOX_BATCH_BYTES);
+
 		const batch = firstBatch(rows, (row) => bytesOf(row.change), {
 			count: OUTBOX_BATCH,
 			bytes: OUTBOX_BATCH_BYTES,
 		});
+
 		const last = batch.at(-1);
+
 		if (last === undefined) {
 			return null;
 		}
+
 		const sent = yield* Effect.exit(port.value.publish(batch.map((row) => row.change)));
+
 		if (Exit.isFailure(sent)) {
 			const failed = (failures.get(host) ?? 0) + 1;
 			failures.set(host, failed);
@@ -116,16 +129,20 @@ export const outboxJob: AlarmJob<OutboxStore | Host> = {
 					"loopback.attempt": failed,
 				}),
 			);
+
 			return now + retryAfter(failed);
 		}
+
 		failures.delete(host);
 		yield* outbox.done(last.seq);
+
 		return (yield* outbox.waiting) ? now : null;
 	}),
 	next: Effect.gen(function* () {
 		if (Option.isNone(yield* Effect.serviceOption(AskEvents))) {
 			return null;
 		}
+
 		return (yield* (yield* OutboxStore).waiting) ? yield* Clock.currentTimeMillis : null;
 	}),
 };

@@ -18,9 +18,11 @@ import type { AskRecord } from "./ask.ts";
  */
 export const ftsQuery = (text: string): string => {
 	const words = text.split(/[^\p{L}\p{N}\p{M}]+/u).filter((word) => word !== "");
+
 	if (words.length === 0) {
 		return text.trim() === "" ? "" : '""';
 	}
+
 	// A word holds no quote, nor anything else FTS5 reads as syntax inside one.
 	return words.map((word) => `"${word}"`).join(" OR ");
 };
@@ -92,7 +94,9 @@ const turnWords = (entry: Entry): string[] => {
 			...prose(entry.closed),
 		];
 	}
+
 	const { reply } = entry;
+
 	switch (reply.outcome) {
 		case "answered":
 			return [

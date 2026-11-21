@@ -20,6 +20,7 @@ import { issuedUpload, ok } from "./answered.ts";
 const store = async (space: string, uploadId: string) => {
 	const key = fileKey(exports.Space.idFromName(space).toString(), uploadId);
 	await env.FILES.put(key, new Uint8Array([1, 2, 3]));
+
 	return key;
 };
 
@@ -33,12 +34,14 @@ const erase = (space: string) => core().erase(space);
 /** The names of the groups a workspace's store holds. */
 const groupsIn = async (space: string) => {
 	const listed = await core().Groups_list(callerFor("owner", space), {});
+
 	return listed.body.groups.map((group) => group.name);
 };
 
 /** A group made in the workspace's store, by one of its owners. */
 const group = async (space: string, name: string) => {
 	const made = await core().Groups_create(callerFor("owner", space), { name });
+
 	if (made.status !== 201) {
 		throw new Error(JSON.stringify(made));
 	}
@@ -61,21 +64,26 @@ describe("erasing a space", () => {
 		const keptFile = await store("kept", "one");
 
 		const { secret } = await Effect.runPromise(spaceClientFor("doomed").issueTicket("anyone"));
+
 		const upgrade = await workspaceStub("doomed").fetch(
 			new Request(`https://loopback.test/?ticket=${encodeURIComponent(secret)}`, {
 				headers: { Upgrade: "websocket" },
 			}),
 		);
+
 		const socket = upgrade.webSocket!;
+
 		const closed = new Promise<string>((resolve) => {
 			socket.addEventListener("close", (event) => resolve(event.reason));
 		});
+
 		socket.accept();
 
 		await erase("doomed");
 
 		expect(await closed).toBe("The space was erased.");
 		expect(await groupsIn("doomed")).toEqual([]);
+
 		for (const key of doomedFiles) {
 			expect(await env.FILES.head(key)).toBeNull();
 		}
@@ -86,15 +94,19 @@ describe("erasing a space", () => {
 
 	it("carries on as an empty space that takes new asks", async () => {
 		const owner = callerFor("owner", "reused");
+
 		const before = await core().askQuestion(owner, {
 			questions: [{ question: "Before?" }],
 			project: "erase-test",
 		});
+
 		await erase("reused");
+
 		const after = await core().askQuestion(owner, {
 			questions: [{ question: "After?" }],
 			project: "erase-test",
 		});
+
 		const snapshot = ok(await core().Snapshots_read(owner, {}));
 		expect(snapshot.body.open.map((item) => item.id)).toEqual([
 			after.outcome === "started" && after.askId,
@@ -106,9 +118,11 @@ describe("erasing a space", () => {
 		await erase("never-used");
 		await store("half-done", "left-behind");
 		await erase("half-done");
+
 		const listed = await env.FILES.list({
 			prefix: filesOf(exports.Space.idFromName("half-done").toString()),
 		});
+
 		expect(listed.objects).toEqual([]);
 	});
 
@@ -117,6 +131,7 @@ describe("erasing a space", () => {
 		const ada = callerFor("ada", space);
 		const bo = callerFor("bo", space);
 		const upload = issuedUpload(await core().createUpload(ada, "image/png"));
+
 		const stored = await core().Uploads_store(ada, {
 			spaceId: upload.spaceId,
 			token: upload.token,
@@ -124,19 +139,24 @@ describe("erasing a space", () => {
 			length: 3,
 			body: bytes(1, 2, 3),
 		});
+
 		expect(stored.status).toBe(201);
+
 		const asked = await core().requestReview(ada, {
 			title: "With a picture",
 			content: [{ type: "image", uploadId: upload.uploadId }],
 			project: "erase-test",
 		});
+
 		const theirs = await core().askQuestion(bo, {
 			questions: [{ question: "Bo's?" }],
 			project: "erase-test",
 		});
+
 		if (asked.outcome !== "started" || theirs.outcome !== "started") {
 			throw new Error("setup");
 		}
+
 		const files = (person: string) => env.FILES.list({ prefix: filesOf(refOf(space, person)) });
 		expect((await files("ada")).objects).toHaveLength(1);
 		expect(await Effect.runPromise(spaceClientFor(space).people())).toEqual(["ada", "bo"]);
@@ -159,6 +179,7 @@ describe("an upload in flight across its person's erasure", () => {
 		// The bytes come only once the workspace, and ada's store and files with it, are erased: the
 		// ticket was claimed before, and the file is put after.
 		let erased = false;
+
 		const body: ReadableStream<Uint8Array> = new ReadableStream({
 			type: "bytes",
 			async pull(controller) {
@@ -166,10 +187,12 @@ describe("an upload in flight across its person's erasure", () => {
 					erased = true;
 					await erase(space);
 				}
+
 				controller.enqueue(new Uint8Array([1, 2, 3]));
 				controller.close();
 			},
 		});
+
 		const stored = await core()
 			.Uploads_store(ada, {
 				spaceId: upload.spaceId,
@@ -182,6 +205,7 @@ describe("an upload in flight across its person's erasure", () => {
 				(answer) => answer.status,
 				(failure: unknown) => failure,
 			);
+
 		expect(erased).toBe(true);
 		expect(stored).not.toBe(201);
 		const left = await env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
@@ -196,22 +220,28 @@ describe("an upload in flight across its person's erasure", () => {
 	const losingAnswer = (refusal: () => Error) => {
 		let lost = 0;
 		const real = bound.person();
+
 		const person = new Proxy(real, {
 			get: (target, key) => {
 				if (key !== "get") {
 					const value: unknown = Reflect.get(target, key);
+
 					return typeof value === "function" ? value.bind(target) : value;
 				}
+
 				return (id: DurableObjectId) => {
 					const stub = target.get(id) as unknown as {
 						call: (...args: unknown[]) => Promise<unknown>;
 					};
+
 					return {
 						call: async (...args: unknown[]) => {
 							const answered = await stub.call(...args);
+
 							if (args[0] !== "completeUpload" || lost > 0) {
 								return answered;
 							}
+
 							lost += 1;
 							throw refusal();
 						},
@@ -219,6 +249,7 @@ describe("an upload in flight across its person's erasure", () => {
 				};
 			},
 		});
+
 		return {
 			layer: Spaces.layer({ space: bound.space, person: () => person }, caller, undefined),
 			lost: () => lost,
@@ -228,6 +259,7 @@ describe("an upload in flight across its person's erasure", () => {
 	/** Ada's upload of three bytes, through `storeUpload`, with her store reached through `spaces`. */
 	const uploadThrough = async (space: string, spaces: ReturnType<typeof losingAnswer>) => {
 		const upload = issuedUpload(await core().createUpload(callerFor("ada", space), "image/png"));
+
 		const exit = await Effect.runPromiseExit(
 			storeUpload({
 				spaceId: upload.spaceId,
@@ -237,6 +269,7 @@ describe("an upload in flight across its person's erasure", () => {
 				body: new Blob([new Uint8Array([1, 2, 3])]).stream(),
 			}).pipe(Effect.provide(spaces.layer), Effect.provide(Files.layer(env.FILES))),
 		);
+
 		return { upload, exit };
 	};
 
@@ -246,6 +279,7 @@ describe("an upload in flight across its person's erasure", () => {
 		const upload = issuedUpload(await core().createUpload(ada, "image/png"));
 		// Her removal erases her store within the ticket's fifteen minutes, before her PUT arrives.
 		await core().removePerson(space, "ada");
+
 		const stored = await core().Uploads_store(ada, {
 			spaceId: upload.spaceId,
 			token: upload.token,
@@ -253,6 +287,7 @@ describe("an upload in flight across its person's erasure", () => {
 			length: 3,
 			body: bytes(1, 2, 3),
 		});
+
 		expect(stored).toMatchObject({ status: 404, body: { message: "No such upload." } });
 		const left = await env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
 		expect(left.objects).toEqual([]);
@@ -260,11 +295,13 @@ describe("an upload in flight across its person's erasure", () => {
 
 	it("keeps the file of an upload its store recorded and was reset before answering, and answers the receipt when tried again", async () => {
 		const space = crypto.randomUUID();
+
 		const spaces = losingAnswer(() =>
 			Object.assign(new Error("Durable Object reset because its code was updated."), {
 				durableObjectReset: true,
 			}),
 		);
+
 		const { upload, exit } = await uploadThrough(space, spaces);
 		expect(spaces.lost()).toBe(1);
 		expect(exit).toEqual(
@@ -282,12 +319,14 @@ describe("an upload in flight across its person's erasure", () => {
 
 	it("keeps the file of an upload its store recorded and then never answered for", async () => {
 		const space = crypto.randomUUID();
+
 		// Overloaded, which is never tried again: the call fails, and the store has the bytes recorded.
 		const spaces = losingAnswer(() =>
 			Object.assign(new Error("Durable Object is overloaded. Too many requests queued."), {
 				overloaded: true,
 			}),
 		);
+
 		const { upload, exit } = await uploadThrough(space, spaces);
 		expect(spaces.lost()).toBe(1);
 		expect(Exit.hasDies(exit)).toBe(true);
@@ -318,28 +357,34 @@ const landing = <T extends Rpc.DurableObjectBranded>(
 	},
 ) => {
 	let fired = false;
+
 	const namespace = new Proxy(real, {
 		get: (target, key) => {
 			if (key !== "getByName") {
 				const value: unknown = Reflect.get(target, key);
+
 				return typeof value === "function" ? value.bind(target) : value;
 			}
+
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const stub = target.getByName(name, options) as unknown as {
 					call: (...args: unknown[]) => Promise<unknown>;
 					erase: () => Promise<void>;
 				};
+
 				return {
 					call: async (...args: unknown[]) => {
 						if (!fired && args[0] === hooks.method && hooks.before !== undefined) {
 							fired = true;
 							await hooks.before();
 						}
+
 						return stub.call(...args);
 					},
 					fetch: (request: Request) => (stub as unknown as DurableObjectStub).fetch(request),
 					erase: async () => {
 						await stub.erase();
+
 						if (!fired && hooks.after !== undefined) {
 							fired = true;
 							await hooks.after(name);
@@ -349,6 +394,7 @@ const landing = <T extends Rpc.DurableObjectBranded>(
 			};
 		},
 	});
+
 	return { namespace: () => namespace, fired: () => fired };
 };
 
@@ -369,13 +415,16 @@ describe("erasing a space partway", () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
 		const bo = callerFor("bo", space);
+
 		const asked = await core().askQuestion(ada, {
 			questions: [{ question: "Ada's, for everyone?" }],
 			project: "erase-test",
 		});
+
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);
 		}
+
 		const id = asked.askId;
 		ok(
 			await core().Asks_setAudience(ada, {
@@ -398,10 +447,13 @@ describe("erasing a space partway", () => {
 		const read = await core()
 			.Asks_read(bo, { id, owner: "ada" })
 			.catch((failure: unknown) => failure);
+
 		expect(read).toMatchObject({ status: 404, body: { code: "not_found" } });
+
 		const snoozed = await core()
 			.Asks_snooze(bo, { id, owner: "ada", until: new Date(Date.now() + 3_600_000).toISOString() })
 			.catch((failure: unknown) => failure);
+
 		expect(snoozed).toMatchObject({ status: 404 });
 		const listed = ok(await core().Asks_list(bo, { open: true }));
 		expect(listed.body.items.filter((ask) => ask.owner === "ada")).toEqual([]);
@@ -436,6 +488,7 @@ describe("erasing a space partway", () => {
 	it.live("erases a person who registered just before the erasure began", () => {
 		const space = crypto.randomUUID();
 		let asked = "";
+
 		const hooked = landing(bound.space(), {
 			method: "beginErase",
 			before: async () => {
@@ -443,6 +496,7 @@ describe("erasing a space partway", () => {
 					.id;
 			},
 		});
+
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			yield* spaces.erase(space, (yield* Files).erase);
@@ -459,6 +513,7 @@ describe("erasing a space partway", () => {
 	it.live("leaves no store outside the registry when a call lands mid-erase", () => {
 		const space = crypto.randomUUID();
 		let landed: Exit.Exit<unknown, unknown> | undefined;
+
 		const hooked = landing(bound.person(), {
 			// As the store is erased, its agent calls again, as one with a live token can.
 			after: async () => {
@@ -467,6 +522,7 @@ describe("erasing a space partway", () => {
 				);
 			},
 		});
+
 		return Effect.gen(function* () {
 			yield* Effect.promise(async () => {
 				await core().askQuestion(callerFor("ada", space), {
@@ -494,10 +550,12 @@ describe("erasing a space partway", () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
 		const adaFiles = () => env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
+
 		return Effect.gen(function* () {
 			const upload = yield* Effect.promise(async () =>
 				issuedUpload(await core().createUpload(ada, "image/png")),
 			);
+
 			const stored = yield* Effect.promise(
 				async () =>
 					(
@@ -510,15 +568,18 @@ describe("erasing a space partway", () => {
 						})
 					).status,
 			);
+
 			expect(stored).toBe(201);
 			const spaces = yield* Spaces;
 			const files = yield* Files;
+
 			// R2 fails as the first run reaches ada's files.
 			const first = yield* Effect.exit(
 				spaces.erase(space, (ref) =>
 					ref === refOf(space, "ada") ? Effect.die(new Error("R2 is down.")) : files.erase(ref),
 				),
 			);
+
 			expect(Exit.hasDies(first)).toBe(true);
 			expect((yield* Effect.promise(adaFiles)).objects).toHaveLength(1);
 
@@ -539,39 +600,48 @@ describe("erasing a space partway", () => {
  */
 const reconnectingOnRelease = () => {
 	let release = () => {};
+
 	const released = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+
 	let waits = 0;
 	const real = bound.person();
+
 	const person = new Proxy(real, {
 		get: (target, key) => {
 			if (key !== "getByName") {
 				const value: unknown = Reflect.get(target, key);
+
 				return typeof value === "function" ? value.bind(target) : value;
 			}
+
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const stub = target.getByName(name, options) as unknown as {
 					call: (...args: unknown[]) => Promise<unknown>;
 					fetch: (request: Request) => Promise<Response>;
 					erase: () => Promise<void>;
 				};
+
 				return {
 					call: (...args: unknown[]) => stub.call(...args),
 					erase: () => stub.erase(),
 					fetch: async (request: Request) => {
 						if (new URL(request.url).pathname.startsWith("/wait/")) {
 							waits += 1;
+
 							if (waits > 1) {
 								await released;
 							}
 						}
+
 						return stub.fetch(request);
 					},
 				};
 			};
 		},
 	});
+
 	return {
 		layer: Spaces.layer({ ...bound, person: () => person }, caller, undefined),
 		release,
@@ -585,29 +655,36 @@ const reconnectingOnRelease = () => {
  */
 const holdingCallOnRelease = (method: string) => {
 	let release = () => {};
+
 	const released = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+
 	let held = 0;
 	const real = bound.person();
+
 	const person = new Proxy(real, {
 		get: (target, key) => {
 			if (key !== "getByName") {
 				const value: unknown = Reflect.get(target, key);
+
 				return typeof value === "function" ? value.bind(target) : value;
 			}
+
 			return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 				const stub = target.getByName(name, options) as unknown as {
 					call: (...args: unknown[]) => Promise<unknown>;
 					fetch: (request: Request) => Promise<Response>;
 					erase: () => Promise<void>;
 				};
+
 				return {
 					call: async (...args: unknown[]) => {
 						if (args[0] === method && held === 0) {
 							held += 1;
 							await released;
 						}
+
 						return stub.call(...args);
 					},
 					erase: () => stub.erase(),
@@ -616,6 +693,7 @@ const holdingCallOnRelease = (method: string) => {
 			};
 		},
 	});
+
 	return {
 		layer: Spaces.layer({ ...bound, person: () => person }, caller, undefined),
 		release,
@@ -656,6 +734,7 @@ describe("an agent waiting across its person's removal", () => {
 			const space = crypto.randomUUID();
 			const ada = callerFor("ada", space);
 			const reconnecting = reconnectingOnRelease();
+
 			const waited = Effect.runPromise(
 				agent
 					.askQuestion(
@@ -666,13 +745,16 @@ describe("an agent waiting across its person's removal", () => {
 					)
 					.pipe(Effect.provide(reconnecting.layer)),
 			);
+
 			// Her store has learned whose it is, and holds the ask her agent waits on.
 			for (let tries = 0; reconnecting.waits() === 0; tries += 1) {
 				if (tries === 50) {
 					throw new Error("No wait opened.");
 				}
+
 				await new Promise((resolve) => setTimeout(resolve, 100));
 			}
+
 			// The erasure closes the wait's socket; it reconnects only once the removal got this far.
 			await remove(space);
 			reconnecting.release();
@@ -694,6 +776,7 @@ describe("an agent's call taking its reply across its person's removal", () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
 		const holding = holdingCallOnRelease("takeReply");
+
 		const waited = Effect.runPromise(
 			agent
 				.askQuestion(
@@ -707,16 +790,21 @@ describe("an agent's call taking its reply across its person's removal", () => {
 				)
 				.pipe(Effect.provide(holding.layer)),
 		);
+
 		let askId: string | undefined;
+
 		for (let tries = 0; askId === undefined; tries += 1) {
 			if (tries === 50) {
 				throw new Error("No ask opened.");
 			}
+
 			askId = ok(await core().Snapshots_read(ada, {})).body.open[0]?.id;
+
 			if (askId === undefined) {
 				await new Promise((resolve) => setTimeout(resolve, 100));
 			}
 		}
+
 		// The person answers: the reply frame reaches the wait, whose call to take the reply is held.
 		ok(
 			await core().Asks_reply(ada, {
@@ -725,12 +813,15 @@ describe("an agent's call taking its reply across its person's removal", () => {
 				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
 			}),
 		);
+
 		for (let tries = 0; holding.held() === 0; tries += 1) {
 			if (tries === 50) {
 				throw new Error("The reply was never taken.");
 			}
+
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
+
 		// Her removal runs to its end before that call reaches her store.
 		await core().removePerson(space, "ada");
 		holding.release();
@@ -754,13 +845,16 @@ describe("a sharee's call reaching an owner's erased store", () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
 		const bo = callerFor("bo", space);
+
 		const asked = await core().askQuestion(ada, {
 			questions: [{ question: "Ada's, for everyone?" }],
 			project: "erase-test",
 		});
+
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);
 		}
+
 		const id = asked.askId;
 		ok(
 			await core().Asks_setAudience(ada, {
@@ -776,9 +870,11 @@ describe("a sharee's call reaching an owner's erased store", () => {
 		// Her store is erased while the registry still holds her, as when a sharee's call found her
 		// registered a moment before her removal erased it and let her go.
 		await (personStub(space, "ada") as unknown as { erase(): Promise<void> }).erase();
+
 		const read = await core()
 			.Asks_read(bo, { id, owner: "ada" })
 			.catch((failure: unknown) => failure);
+
 		expect(await identityOf(space, "ada")).toEqual([]);
 		expect(read).toMatchObject({ status: 404 });
 	});

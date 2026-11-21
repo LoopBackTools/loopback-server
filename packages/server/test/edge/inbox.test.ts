@@ -75,6 +75,7 @@ describe("inboxAt", () => {
 			askId: "ask-1",
 			owner: "ada",
 		};
+
 		expect(inbox.url(link)).toBe(APP_INBOX.url(link));
 	});
 });

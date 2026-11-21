@@ -10,16 +10,20 @@ import { join } from "node:path";
 import { OPEN_REVISION } from "./open-revision.ts";
 
 const root = join(import.meta.dirname, "..");
+
 const emitted = readdirSync(join(root, "openapi")).flatMap((name) => {
 	const match = /^openapi\.(\d+)\.json$/.exec(name);
+
 	return match === null ? [] : [match[1]];
 });
 
 for (const revision of emitted) {
 	const frozen = join(root, "revisions", `${revision}.json`);
+
 	if (existsSync(frozen) || revision === String(OPEN_REVISION)) {
 		continue;
 	}
+
 	copyFileSync(join(root, "openapi", `openapi.${revision}.json`), frozen);
 	console.log(`Froze revision ${revision}.`);
 }

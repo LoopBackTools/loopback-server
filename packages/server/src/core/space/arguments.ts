@@ -11,6 +11,7 @@ import type { Operations } from "./tables.ts";
 
 const Id = Schema.String;
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+
 /** A group's name, within the contract's limits. */
 const GroupName = Contract.GroupInput.fields.name;
 
@@ -136,6 +137,7 @@ type Narrower = {
 
 /** The compiler's check that every operation has a schema, and that none refuses what it accepts. */
 const everyOperationRead: [Narrower] extends [never] ? true : Narrower = true;
+
 void everyOperationRead;
 
 /**

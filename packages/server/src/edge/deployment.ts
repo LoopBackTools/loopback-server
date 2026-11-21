@@ -40,6 +40,7 @@ export const deploymentFrom = <E extends EdgeEnv>(ports: EdgePorts<E>, env: E): 
 	const gate = ports.gate(env);
 	const cores = ports.cores(env);
 	const budgets = ports.budgets(env);
+
 	return {
 		gate,
 		cores,
@@ -76,9 +77,11 @@ export const callFor = (
 		// What the gate verified vouches for its own workspace only; any other is read from an address.
 		const access =
 			admitted !== null && admitted.access.workspace === workspace ? admitted.access : null;
+
 		// Each call that fails over RPC is named, for the line the edge writes of it.
 		const core = calling(deployment.cores.of(workspace, access), workspace, access !== null);
 		await deployment.checkRevision(workspace, core, access);
+
 		return deployment.meter === undefined
 			? core
 			: deployment.meter(core, { ...scope, workspace, admitted });

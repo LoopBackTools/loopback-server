@@ -11,14 +11,18 @@ export const firstBatch = <A>(
 ): readonly A[] => {
 	let bytes = 0;
 	let taken = 0;
+
 	for (const item of items) {
 		const size = sizeOf(item);
+
 		if (taken > 0 && (taken >= limits.count || bytes + size > limits.bytes)) {
 			break;
 		}
+
 		bytes += size;
 		taken += 1;
 	}
+
 	return items.slice(0, taken);
 };
 

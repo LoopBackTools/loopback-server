@@ -52,6 +52,7 @@ const newestFirst = (a: Ask, b: Ask) =>
 
 const lastClosedFirst = (a: Ask, b: Ask) => {
 	const [x, y] = [a.closedAt ?? "", b.closedAt ?? ""];
+
 	return x < y ? 1 : x > y ? -1 : 0;
 };
 
@@ -79,19 +80,24 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 			const key = askKey(ask);
 			const open = state.open.filter((item) => askKey(item) !== key);
 			const recent = state.recent.filter((item) => askKey(item) !== key);
+
 			if (ask.status !== "closed") {
 				return { ...state, open: [...open, ask].toSorted(newestFirst), recent };
 			}
+
 			// One the person archived leaves their recent asks, as it leaves the snapshot's, and one
 			// they unarchived comes back where it closed.
 			if (ask.archivedAt !== undefined) {
 				return { ...state, open, recent };
 			}
+
 			return { ...state, open, recent: [ask, ...recent].toSorted(lastClosedFirst) };
 		}
+
 		case "ask.removed": {
 			// One shared with the person that no longer is leaves wherever it was.
 			const key = askKey({ id: event.askId, owner: event.owner });
+
 			return {
 				...state,
 				open: state.open.filter((item) => askKey(item) !== key),
@@ -105,6 +111,7 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 const inOrder = (asks: readonly Ask[], list: List) =>
 	asks.toSorted((a, b) => {
 		const [pa, pb] = [askPosition(a, list), askPosition(b, list)];
+
 		return isNewer(pa, pb) ? -1 : isNewer(pb, pa) ? 1 : 0;
 	});
 
@@ -113,7 +120,9 @@ const newerCursor = (a: string | undefined, b: string | undefined) => {
 	if (a === undefined || b === undefined) {
 		return a ?? b;
 	}
+
 	const [pa, pb] = [positionOf(a), positionOf(b)];
+
 	return pa !== undefined && pb !== undefined && isNewer(pb, pa) ? b : a;
 };
 
@@ -138,7 +147,9 @@ export const mergeInboxes = (
 			: own.status === "reconnecting" || workspace.status === "reconnecting"
 				? "reconnecting"
 				: "connecting";
+
 	const latest = new Map<string, Ask>();
+
 	for (const asks of [
 		own.open,
 		own.recent,
@@ -150,21 +161,27 @@ export const mergeInboxes = (
 		for (const ask of asks) {
 			const key = askKey(ask);
 			const held = latest.get(key);
+
 			if (held === undefined || Date.parse(ask.updatedAt) > Date.parse(held.updatedAt)) {
 				latest.set(key, ask);
 			}
 		}
 	}
+
 	const asks = [...latest.values()];
+
 	const moreOf = (list: List) => {
 		const page = paged[list];
+
 		return page === undefined
 			? newerCursor(own.more?.[list], workspace.more?.[list])
 			: page.nextBefore;
 	};
+
 	/** A list's asks in order, down to where it carries on. */
 	const listed = (list: List, more: string | undefined) => {
 		const stop = more === undefined ? undefined : positionOf(more);
+
 		return inOrder(
 			asks.filter(
 				(ask) =>
@@ -174,7 +191,9 @@ export const mergeInboxes = (
 			list,
 		);
 	};
+
 	const [open, recent] = [moreOf("open"), moreOf("recent")];
+
 	return {
 		status,
 		open: listed("open", open),

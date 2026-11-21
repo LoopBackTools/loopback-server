@@ -34,6 +34,7 @@ export class Files extends Context.Service<
 						// body itself did decides whose fault it was.
 						let seen = 0;
 						let ended = false;
+
 						const counted = body.pipeThrough(
 							new TransformStream<Uint8Array, Uint8Array>({
 								transform: (chunk, controller) => {
@@ -45,18 +46,22 @@ export class Files extends Context.Service<
 								},
 							}),
 						);
+
 						const [stored, piped] = yield* Effect.promise(() =>
 							Promise.allSettled([
 								bucket.put(key, sized.readable, { httpMetadata: { contentType } }),
 								counted.pipeTo(sized.writable),
 							]),
 						);
+
 						if (seen > length || (ended && seen !== length)) {
 							return yield* new UploadIncomplete();
 						}
+
 						if (stored.status === "rejected") {
 							return yield* Effect.die(stored.reason);
 						}
+
 						if (piped.status === "rejected") {
 							return yield* Effect.die(piped.reason);
 						}
@@ -74,9 +79,11 @@ export class Files extends Context.Service<
 /** Deletes every file under a prefix, a page of listings at a time. */
 const eraseUnder = async (bucket: R2Bucket, prefix: string): Promise<void> => {
 	const listed = await bucket.list({ prefix, limit: 1000 });
+
 	if (listed.objects.length > 0) {
 		await bucket.delete(listed.objects.map(({ key }) => key));
 	}
+
 	if (listed.truncated) {
 		await eraseUnder(bucket, prefix);
 	}

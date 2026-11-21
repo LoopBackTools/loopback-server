@@ -27,6 +27,7 @@ const MAX_AGE = "600";
 export const allowedOrigin = (deployment: Deployment, own: string): string | undefined => {
 	try {
 		const { origin } = new URL(deployment.inbox.home(own));
+
 		return origin === own ? undefined : origin;
 	} catch {
 		return undefined;
@@ -47,27 +48,34 @@ export const cors: MiddlewareHandler<AppEnv> = async (c, next) => {
 	// Only a real preflight is answered here: any other OPTIONS is the route's.
 	if (c.req.method === "OPTIONS" && c.req.header("Access-Control-Request-Method") !== undefined) {
 		const headers = new Headers({ Vary: "Origin" });
+
 		if (permitted) {
 			headers.set("Access-Control-Allow-Origin", allowed);
 			headers.set("Access-Control-Allow-Methods", METHODS);
 			headers.set("Access-Control-Allow-Headers", REQUEST_HEADERS);
 			headers.set("Access-Control-Max-Age", MAX_AGE);
 		}
+
 		return new Response(null, { status: 204, headers });
 	}
 
 	await next();
+
 	if (allowed === undefined) {
 		return;
 	}
+
 	// A response the core sent through the binding can't have its headers changed.
 	if (c.res.status === 101) {
 		return;
 	}
+
 	c.res = new Response(c.res.body, c.res);
+
 	if (!(c.res.headers.get("Vary") ?? "").split(",").some((v) => v.trim() === "Origin")) {
 		c.res.headers.append("Vary", "Origin");
 	}
+
 	if (permitted) {
 		c.res.headers.set("Access-Control-Allow-Origin", allowed);
 		c.res.headers.set("Access-Control-Expose-Headers", EXPOSED);

@@ -14,6 +14,7 @@ export const pollEvery = (
 	intervals: PollIntervals = POLL_INTERVALS,
 ): number => {
 	const age = now - Date.parse(startedAt);
+
 	return age < 2 * 60_000 ? intervals[0] : age < 30 * 60_000 ? intervals[1] : intervals[2];
 };
 

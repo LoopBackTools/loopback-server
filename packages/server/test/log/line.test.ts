@@ -46,6 +46,7 @@ const FRAME = /^ {4}at [^\s()]+:\d+:\d+$/;
 /** Holds `value` to none of what someone wrote, with spaces or without. */
 const expectNothingWritten = (value: unknown) => {
 	const json = JSON.stringify(value);
+
 	for (const written of [SECRET, ...SPACELESS]) {
 		expect(json).not.toContain(written);
 	}
@@ -57,6 +58,7 @@ const expectFramesOnly = (exception: Exception, heading: string) => {
 	const [first, ...frames] = (exception["exception.stacktrace"] ?? "").split("\n");
 	expect(first).toBe(heading);
 	expect(frames.length).toBeGreaterThan(0);
+
 	for (const frame of frames) {
 		expect(frame).toMatch(FRAME);
 	}
@@ -69,6 +71,7 @@ const bytesOf = (line: object) => new TextEncoder().encode(JSON.stringify(line))
 const withStack = (frames: number, frame = "    at handle (/worker/src/store.ts:120:15)") => {
 	const error = new Gone();
 	error.stack = `Error\n${`${frame}\n`.repeat(frames)}`;
+
 	return error;
 };
 
@@ -106,6 +109,7 @@ describe("a failure's exception.* fields", () => {
 		// Fresh, with every line of its message in its stack's heading as it stands, one of them shaped
 		// as a frame in a script file, and a cause of the same.
 		const shapedAsScript = `\n    at /home/${SPACELESS[0]}/notes.js:3:4`;
+
 		const fresh = new Error(`Bad input:${FRAMED}${shapedAsScript}`, {
 			cause: new SyntaxError(`Unexpected token:${FRAMED}${shapedAsScript}`),
 		});
@@ -125,9 +129,11 @@ describe("a failure's exception.* fields", () => {
 			"RangeError",
 			"Error",
 		]);
+
 		for (const exception of exceptions) {
 			expectNothingWritten(exception);
 		}
+
 		expect(exceptions[1]?.["exception.stacktrace"]).toMatch(/\n {2}\[cause\]: Error\n/);
 		expect(exceptions[4]?.["exception.stacktrace"]).toMatch(/^Error\n {4}at /);
 		expect(exceptions[4]?.["exception.stacktrace"]).toMatch(
@@ -191,14 +197,18 @@ describe("a failure's exception.* fields", () => {
 		for (const exception of exceptions) {
 			expectNothingWritten(exception);
 		}
+
 		const [stack, text] = exceptions.map((exception) =>
 			(exception["exception.stacktrace"] ?? "").split("\n"),
 		);
+
 		const cause = stack?.indexOf("  [cause]: Error") ?? -1;
 		expect(cause).toBeGreaterThan(0);
+
 		for (const frame of stack?.slice(cause + 1) ?? []) {
 			expect(frame).toMatch(/^ {6}at [^\s()]+:\d+:\d+$/);
 		}
+
 		expect(text?.at(-1)).toBe("  [cause]: _OTHER");
 	});
 
@@ -244,6 +254,7 @@ describe("a failure's exception.type", () => {
 	const named = (name: string) => {
 		const error = new Error("x");
 		error.name = name;
+
 		return error;
 	};
 
@@ -257,6 +268,7 @@ describe("a failure's exception.type", () => {
 			expect(exception["exception.stacktrace"]?.split("\n")[0]).toBe("_OTHER");
 			expect(JSON.stringify(exception)).not.toContain(SECRET);
 		}
+
 		expect(
 			["A".repeat(64), "$_Ok9"].map((name) => exceptionOf(named(name))["exception.type"]),
 		).toEqual(["A".repeat(64), "$_Ok9"]);
@@ -264,13 +276,16 @@ describe("a failure's exception.type", () => {
 
 	it("is a subclass's own name when it extends a built-in error without naming itself", () => {
 		class InvalidAsk extends RangeError {}
+
 		class StoreMissing extends Error {}
+
 		class ReadFailed extends TypeError {
 			constructor() {
 				super("x");
 				this.name = "JsonReadFailed";
 			}
 		}
+
 		class Tagged extends Data.TaggedError("StoreGone") {}
 
 		const errors = [
@@ -318,6 +333,7 @@ describe("a safe error's message", () => {
 		expect(
 			exceptions.map((exception) => exception["exception.stacktrace"]?.split("\n")[0]),
 		).toEqual(["CoreFailure: A core call failed.", "Refused: The port refused."]);
+
 		for (const exception of exceptions) {
 			expect(JSON.stringify(exception)).not.toContain(SECRET);
 		}
@@ -329,6 +345,7 @@ describe("a safe error's message", () => {
 				super(`Can't read ${input}`);
 			}
 		}
+
 		class RefusedBecause extends Refused {
 			constructor(why: string) {
 				super({ message: `The port refused: ${why}` });
@@ -341,10 +358,12 @@ describe("a safe error's message", () => {
 			"BadInput",
 			"Refused",
 		]);
+
 		for (const exception of exceptions) {
 			expect(exception).not.toHaveProperty(["exception.message"]);
 			expect(JSON.stringify(exception)).not.toContain(SECRET);
 		}
+
 		// Each base still declares its own.
 		expect(exceptionOf(new CoreFailure())["exception.message"]).toBe("A core call failed.");
 		expect(exceptionOf(new Refused({}))["exception.message"]).toBe("The port refused.");
@@ -359,6 +378,7 @@ describe("a safe error's message", () => {
 				return `Can't read ${this.input}`;
 			}
 		}
+
 		class RefusedBecause extends Refused {
 			constructor(readonly why: string) {
 				super({});
@@ -367,6 +387,7 @@ describe("a safe error's message", () => {
 				return `The port refused: ${this.why}`;
 			}
 		}
+
 		const errors = [new BadInput(SECRET), new RefusedBecause(SECRET)];
 		// The getter is what anyone reading the error's message gets.
 		expect(errors.map((error) => error.message)).toEqual([
@@ -380,6 +401,7 @@ describe("a safe error's message", () => {
 			expect(exception).not.toHaveProperty(["exception.message"]);
 			expect(JSON.stringify(exception)).not.toContain(SECRET);
 		}
+
 		expect(exceptionOf(new CoreFailure())["exception.message"]).toBe("A core call failed.");
 	});
 
@@ -389,9 +411,11 @@ describe("a safe error's message", () => {
 				return `The port refused: ${SECRET}`;
 			}
 		}
+
 		class Redefined extends Error {
 			static readonly [SafeMessage] = "The store is gone.";
 		}
+
 		Object.defineProperty(Redefined, SafeMessage, { get: () => `The store is gone: ${SECRET}` });
 		// Either getter is what anyone reading the class's text gets.
 		expect([Refused[SafeMessage], Redefined[SafeMessage]]).toEqual([
@@ -408,6 +432,7 @@ describe("a safe error's message", () => {
 		expect(
 			exceptions.map((exception) => exception["exception.stacktrace"]?.split("\n")[0]),
 		).toEqual(["Refused", "Redefined"]);
+
 		for (const exception of exceptions) {
 			expect(exception).not.toHaveProperty(["exception.message"]);
 			expect(JSON.stringify(exception)).not.toContain(SECRET);
@@ -480,6 +505,7 @@ describe("a line", () => {
 				"service.version": "0.8.0",
 			});
 		}
+
 		expect(lineOf(SERVICE, "error", "e", "m", {}, new Gone())).toMatchObject({
 			"exception.type": "Gone",
 			"exception.message": "The store is gone.",
@@ -531,6 +557,7 @@ describe("a line", () => {
 	it("caps the stack at MAX_STACK and keeps a line under 32 KB", () => {
 		expect(MAX_STACK).toBe(16_384);
 		const huge = withStack(20_000);
+
 		const fat = Object.fromEntries(
 			Array.from({ length: 200 }, (_, at) => [`loopback.field${at}`, "x".repeat(100_000)]),
 		);

@@ -27,9 +27,11 @@ export const now = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toIS
 export const findAsk = Effect.fnUntraced(function* (askId: string) {
 	const store = yield* AskStore;
 	const found = yield* store.find(askId);
+
 	if (Option.isNone(found)) {
 		return yield* new AskNotFound({ askId });
 	}
+
 	return found.value;
 });
 
@@ -39,6 +41,7 @@ export const findAsk = Effect.fnUntraced(function* (askId: string) {
  */
 export const followed = (host: Host["Service"], record: AskRecord, at: string) => {
 	const lease = host.leases.get(record.id);
+
 	return lease !== undefined
 		? lease > Date.parse(at)
 		: record.followedUntil !== null && record.followedUntil > at;
@@ -50,6 +53,7 @@ export const followed = (host: Host["Service"], record: AskRecord, at: string) =
  */
 const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
 	const host = yield* Host;
+
 	return host.waiters(record.id) > 0 || followed(host, record, yield* now);
 });
 
@@ -67,9 +71,11 @@ export const shownNow = Effect.fnUntraced(function* (record: AskRecord) {
  */
 const ownerOf = (host: Host["Service"]): string => {
 	const owner = host.owner();
+
 	if (owner === undefined) {
 		throw new Error("The workspace's store holds no asks to show.");
 	}
+
 	return owner;
 };
 
@@ -92,6 +98,7 @@ export const raiserOf = (record: AskRecord, host: Host["Service"]): Actor =>
 export const markedFor = Effect.fnUntraced(function* (ask: Ask, reader: string) {
 	yield* marksFor(reader);
 	const marks = yield* MarkStore;
+
 	return marked(ask, (yield* marks.of(reader, [ask.id])).get(ask.id));
 });
 
@@ -103,12 +110,14 @@ export const markedFor = Effect.fnUntraced(function* (ask: Ask, reader: string) 
 export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: string) {
 	const person = yield* marksFor(reader);
 	const store = yield* AskStore;
+
 	const ask = toAsk(
 		record,
 		yield* store.thread(record.id),
 		yield* isWaiting(record),
 		yield* askOwner,
 	);
+
 	return person === undefined ? ask : yield* markedFor(ask, person);
 });
 
@@ -123,6 +132,7 @@ export const announce = Effect.fnUntraced(function* (type: "ask.opened" | "ask.u
 	const plain = { type, ask };
 	yield* host.broadcast((reader) => {
 		const theirs = reader === undefined ? undefined : marks.get(reader);
+
 		return theirs === undefined ? plain : { type, ask: marked(ask, theirs) };
 	});
 });
@@ -133,14 +143,18 @@ export const announce = Effect.fnUntraced(function* (type: "ask.opened" | "ask.u
  */
 export const checkUploads = Effect.fnUntraced(function* (shown: readonly Shows[]) {
 	const uploads = yield* UploadStore;
+
 	for (const { uploadId, kind } of shown) {
 		const upload = yield* uploads.find(uploadId);
+
 		if (Option.isNone(upload) || upload.value.status !== "stored") {
 			return yield* new ContentInvalid({
 				reason: `No uploaded ${kind} "${uploadId}". Upload it with create_upload first.`,
 			});
 		}
+
 		const held = upload.value.contentType.startsWith("video/") ? "video" : "image";
+
 		if (held !== kind) {
 			return yield* new ContentInvalid({
 				reason: `"${uploadId}" is ${held === "video" ? "a video" : "an image"}: show it in ${held === "video" ? "a video" : "an image"} block.`,
@@ -155,9 +169,11 @@ export const checkUploads = Effect.fnUntraced(function* (shown: readonly Shows[]
  */
 export const checkBlocks = Effect.fnUntraced(function* (blocks: readonly Block[]) {
 	const problem = blocksProblem(blocks);
+
 	if (problem !== undefined) {
 		return yield* new ContentInvalid({ reason: problem });
 	}
+
 	yield* checkUploads(uploadsIn(blocks));
 });
 
@@ -182,12 +198,15 @@ const NOTE_HOOK_WAITING_EVERY_MS = 60_000;
 export const nextHookDue = Effect.fnUntraced(function* () {
 	const store = yield* AskStore;
 	let soonest: number | null = null;
+
 	for (const { lastWaitedAt } of yield* store.openHooks) {
 		const due = (lastWaitedAt === null ? 0 : Date.parse(lastWaitedAt)) + HOOK_TTL_MS;
+
 		if (soonest === null || due < soonest) {
 			soonest = due;
 		}
 	}
+
 	return soonest;
 });
 
@@ -203,11 +222,14 @@ export const dueHooks = Effect.gen(function* () {
  */
 export const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: string) {
 	const every = record.hook === null ? NOTE_WAITING_EVERY_MS : NOTE_HOOK_WAITING_EVERY_MS;
+
 	const since =
 		record.lastWaitedAt === null ? Infinity : Date.parse(at) - Date.parse(record.lastWaitedAt);
+
 	if (since >= every) {
 		yield* (yield* AskStore).touchWaited(record.id, at);
 	}
+
 	if (record.hook !== null) {
 		yield* dueHooks;
 	}
@@ -219,6 +241,7 @@ export const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: s
  */
 export const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string) {
 	yield* noteWaiting(record, at);
+
 	return yield* view(record);
 });
 
@@ -246,17 +269,22 @@ export const keepNew = Effect.fnUntraced(function* (
 	const store = yield* AskStore;
 	const uploads = yield* UploadStore;
 	const host = yield* Host;
+
 	const { record, opened } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* twin;
+
 			if (Option.isSome(found)) {
 				return { record: found.value, opened: false };
 			}
+
 			const kept = yield* store.insert(draft);
 			yield* uploads.show(uploadsShown(kept), kept.id);
+
 			if (host.searched) {
 				yield* store.index(kept.id);
 			}
+
 			yield* recordChanges([
 				{
 					type: "opened",
@@ -267,21 +295,27 @@ export const keepNew = Effect.fnUntraced(function* (
 				},
 			]);
 			yield* outboxDue;
+
 			// When the hooks job finds it due: an hour after it was last waited on, which is its opening.
 			// After the outbox's, which is sooner, so with the port this finds the alarm set already.
 			if (kept.hook !== null) {
 				yield* host.arm("hooks", Date.parse(kept.createdAt) + HOOK_TTL_MS);
 			}
+
 			return { record: kept, opened: true };
 		}),
 	);
+
 	if (!opened) {
 		return yield* rejoin(record, yield* now);
 	}
+
 	if (record.hook !== null) {
 		yield* dueHooks;
 	}
+
 	const ask = yield* view(record);
 	yield* announce("ask.opened", ask);
+
 	return ask;
 });

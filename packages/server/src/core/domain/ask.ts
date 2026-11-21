@@ -131,6 +131,7 @@ export const checkSize = (
 	advice = "Show the part that matters.",
 ): Effect.Effect<void, ContentInvalid> => {
 	const bytes = bytesOf(content);
+
 	return bytes <= MAX_ASK_BYTES
 		? Effect.void
 		: Effect.fail(
@@ -146,6 +147,7 @@ export const checkSize = (
  */
 export const checkReplySize = (reply: Reply): Effect.Effect<void, ReplyTooLarge> => {
 	const bytes = bytesOf(reply);
+
 	return bytes <= MAX_ASK_BYTES
 		? Effect.void
 		: Effect.fail(
@@ -162,18 +164,23 @@ export const checkReplySize = (reply: Reply): Effect.Effect<void, ReplyTooLarge>
  */
 const questionsProblem = (questions: readonly Question[]): string | undefined => {
 	const keys = questions.map(questionKey);
+
 	for (const [index, question] of questions.entries()) {
 		const number = index + 1;
 		const named = keys.indexOf(keys[index] ?? "");
+
 		if (named !== index) {
 			const other = questions[named];
+
 			return other?.header === undefined
 				? `Question ${number}'s header "${question.header}" is how question ${named + 1}, which has none, is named. Give it another.`
 				: question.header === undefined
 					? `Question ${named + 1}'s header "${other.header}" is how question ${number}, which has none, is named. Give it another.`
 					: `Questions ${named + 1} and ${number} share the header "${question.header}". Give each its own.`;
 		}
+
 		const { recommended } = question;
+
 		if (
 			recommended !== undefined &&
 			!(question.options ?? []).some((option) => option.label === recommended)
@@ -181,6 +188,7 @@ const questionsProblem = (questions: readonly Question[]): string | undefined =>
 			return `Question ${number} recommends "${recommended}", which is not one of its options.`;
 		}
 	}
+
 	return undefined;
 };
 
@@ -192,6 +200,7 @@ export const questionPrompt = (
 	input: Pick<QuestionInput, "questions" | "context">,
 ): Effect.Effect<QuestionPrompt, ContentInvalid> => {
 	const problem = questionsProblem(input.questions);
+
 	return problem === undefined
 		? Effect.succeed({
 				questions: input.questions,
@@ -262,6 +271,7 @@ const aKind = (kind: AskKind): string => `${/^[aeiou]/.test(kind) ? "an" : "a"} 
 /** Kinds of ask named in the plural, as a refusal lists them: "questions and reviews". */
 const kindsNamed = (kinds: readonly AskKind[]): string => {
 	const plural = kinds.map((kind) => `${kind}s`);
+
 	return plural.length <= 1
 		? (plural[0] ?? "")
 		: `${plural.slice(0, -1).join(", ")} and ${plural.at(-1)}`;
@@ -280,12 +290,15 @@ export const hookFieldsProblem = (hook: Hook | null, input: UpdateAskInput): str
 	if (hook === null) {
 		return undefined;
 	}
+
 	const given = Object.entries(input).find(
 		([name, value]) => value !== undefined && !HOOK_FIELDS.has(name),
 	)?.[0];
+
 	if (given === undefined) {
 		return undefined;
 	}
+
 	return hook === "plan"
 		? `"${given}" isn't for a plan's review: revise the plan and call ExitPlanMode again.`
 		: `"${given}" isn't for a permission prompt: its question is the tool call's own.`;
@@ -301,6 +314,7 @@ export const fieldsProblem = (kind: AskKind, input: UpdateAskInput): string | un
 			return `"${field}" is for ${kindsNamed(kinds)}, and this ask is ${aKind(kind)}.`;
 		}
 	}
+
 	return undefined;
 };
 
@@ -318,7 +332,9 @@ export const shownAfter = (
 			if (input.questions === undefined && input.context === undefined) {
 				return Effect.succeed(shown);
 			}
+
 			const context = input.context ?? shown.prompt.context;
+
 			return Effect.map(
 				questionPrompt({
 					questions: input.questions ?? shown.prompt.questions,
@@ -327,8 +343,10 @@ export const shownAfter = (
 				(prompt): Shown => ({ kind: "question", prompt }),
 			);
 		}
+
 		case "review": {
 			const summary = input.summary ?? shown.prompt.summary;
+
 			return Effect.succeed({
 				kind: "review",
 				prompt: reviewPrompt({
@@ -338,8 +356,10 @@ export const shownAfter = (
 				}),
 			});
 		}
+
 		case "action": {
 			const steps = input.steps ?? shown.prompt.steps;
+
 			return Effect.succeed({
 				kind: "action",
 				prompt: actionPrompt({
@@ -348,9 +368,11 @@ export const shownAfter = (
 				}),
 			});
 		}
+
 		case "update": {
 			const body = input.body ?? shown.prompt.body;
 			const content = input.content ?? shown.prompt.content;
+
 			return Effect.succeed({
 				kind: "update",
 				prompt: updatePrompt({
@@ -372,15 +394,19 @@ export const withShown = (record: AskRecord, shown: Shown): AskRecord => {
 	if (record.kind === "question" && shown.kind === "question") {
 		return { ...record, prompt: shown.prompt };
 	}
+
 	if (record.kind === "review" && shown.kind === "review") {
 		return { ...record, prompt: shown.prompt };
 	}
+
 	if (record.kind === "action" && shown.kind === "action") {
 		return { ...record, prompt: shown.prompt };
 	}
+
 	if (record.kind === "update" && shown.kind === "update") {
 		return { ...record, prompt: shown.prompt };
 	}
+
 	return record;
 };
 
@@ -441,30 +467,40 @@ export const blocksProblem = (blocks: readonly Block[]): string | undefined => {
 		if (block.type !== "image") {
 			continue;
 		}
+
 		const number = index + 1;
 		const { width, height } = block;
+
 		if ((width === undefined) !== (height === undefined)) {
 			const given = width === undefined ? "height" : "width";
 			const missing = width === undefined ? "width" : "height";
+
 			return `Block ${number} gives its ${given} without its ${missing}: give both, or neither.`;
 		}
+
 		if (width === undefined && (block.regions ?? []).length > 0) {
 			return `Block ${number} gives regions without the width and height they're measured in: give both.`;
 		}
+
 		const ids = new Set<string>();
+
 		for (const region of block.regions ?? []) {
 			if (ids.has(region.id)) {
 				return `Block ${number} has two regions with the id "${region.id}". Give each its own.`;
 			}
+
 			ids.add(region.id);
+
 			if (width !== undefined && region.x + region.width > width) {
 				return `Region "${region.id}" of block ${number} reaches past the image's width, ${width}.`;
 			}
+
 			if (height !== undefined && region.y + region.height > height) {
 				return `Region "${region.id}" of block ${number} reaches past the image's height, ${height}.`;
 			}
 		}
 	}
+
 	return undefined;
 };
 
@@ -491,6 +527,7 @@ export const toAsk = (
 		...(record.audience === null ? {} : { audience: record.audience }),
 		...(record.closedAt === null ? {} : { closedAt: record.closedAt }),
 	};
+
 	switch (record.kind) {
 		case "question":
 			return {
@@ -525,7 +562,9 @@ export const marked = (ask: Ask, marks: Marks | undefined): Ask => {
 	if (marks === undefined) {
 		return ask;
 	}
+
 	const { snoozedUntil, archivedAt } = marks;
+
 	return {
 		...ask,
 		...(snoozedUntil === null || ask.status === "closed" ? {} : { snoozedUntil }),
@@ -539,6 +578,7 @@ export const marked = (ask: Ask, marks: Marks | undefined): Ask => {
  */
 export const closedBy = (thread: readonly Entry[]): "human" | "agent" => {
 	const last = thread.at(-1);
+
 	return last?.author === "agent" && last.closed !== undefined ? "agent" : "human";
 };
 
@@ -568,35 +608,46 @@ const answersProblem = (
 ): string | undefined => {
 	const keys = questions.map(questionKey);
 	const given = new Map<number, QuestionAnswer>();
+
 	for (const answer of answers) {
 		const index = keys.indexOf(answer.question);
+
 		if (index === -1) {
 			return `This ask has no question "${answer.question}".`;
 		}
+
 		if (given.has(index)) {
 			return `Question ${index + 1} is answered more than once.`;
 		}
+
 		given.set(index, answer);
 	}
+
 	for (const [index, question] of questions.entries()) {
 		const number = index + 1;
 		const answer = given.get(index);
 		const selected = answer?.selected ?? [];
+
 		if (selected.length === 0 && !hasWords(answer?.text)) {
 			return `Question ${number} needs a choice or some text.`;
 		}
+
 		const offered = new Set((question.options ?? []).map((option) => option.label));
 		const unknown = selected.filter((label) => !offered.has(label));
+
 		if (unknown.length > 0) {
 			return `Not among question ${number}'s choices: ${unknown.map((l) => `"${l}"`).join(", ")}.`;
 		}
+
 		if (new Set(selected).size !== selected.length) {
 			return `Question ${number} has a choice selected more than once.`;
 		}
+
 		if (question.multiSelect !== true && selected.length > 1) {
 			return `Question ${number} takes one choice.`;
 		}
 	}
+
 	return undefined;
 };
 
@@ -617,10 +668,13 @@ export const checkReply = (
 	if (record.status === "closed") {
 		return Effect.fail(askClosed(record, thread));
 	}
+
 	if (record.status === "awaiting_agent" && reply.outcome !== "dismissed") {
 		return Effect.fail(new NotYourTurn({ askId: record.id, turn: "agent" }));
 	}
+
 	const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
+
 	switch (reply.outcome) {
 		case "dismissed":
 		case "follow_up":
@@ -629,6 +683,7 @@ export const checkReply = (
 			if (record.kind !== "update") {
 				return invalid(`"read" is a reply to an update, and this ask is ${aKind(record.kind)}.`);
 			}
+
 			return reply.version === record.version
 				? Effect.void
 				: Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
@@ -639,28 +694,37 @@ export const checkReply = (
 					`"${reply.outcome}" is a reply to a review, and this ask is ${aKind(record.kind)}.`,
 				);
 			}
+
 			if (reply.version !== record.version) {
 				return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
 			}
+
 			if (reply.outcome === "approved" && reply.mode !== undefined && record.hook !== "plan") {
 				return invalid(`"mode" is for a plan's approval, and this review isn't a plan.`);
 			}
+
 			// The version the verdict names is the one the ask is at, so its notes are on what it shows.
 			const problem = verdictProblem(record.prompt.content, foldNotes(thread), reply);
+
 			return problem === null ? Effect.void : invalid(problem);
 		}
+
 		case "answered": {
 			if (record.kind !== "question") {
 				return invalid(
 					`"answered" is a reply to a question, and this ask is ${aKind(record.kind)}.`,
 				);
 			}
+
 			if (reply.version !== record.version) {
 				return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
 			}
+
 			const problem = answersProblem(record.prompt.questions, reply.answers);
+
 			return problem === undefined ? Effect.void : invalid(problem);
 		}
+
 		case "done":
 		case "cant_do": {
 			if (record.kind !== "action") {
@@ -668,9 +732,11 @@ export const checkReply = (
 					`"${reply.outcome}" is a reply to an action, and this ask is ${aKind(record.kind)}.`,
 				);
 			}
+
 			if (reply.version !== record.version) {
 				return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
 			}
+
 			return reply.outcome === "cant_do" && !hasWords(reply.reason)
 				? invalid("Say why they can't.")
 				: Effect.void;
@@ -683,9 +749,11 @@ const canonical = (value: unknown): unknown => {
 	if (Array.isArray(value)) {
 		return value.map(canonical);
 	}
+
 	if (typeof value !== "object" || value === null) {
 		return value;
 	}
+
 	return Object.fromEntries(
 		Object.entries(value)
 			.filter(([, field]) => field !== undefined)
@@ -712,5 +780,6 @@ export const sha256 = (text: string): Effect.Effect<string> =>
 		const digest = new Uint8Array(
 			await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
 		);
+
 		return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 	});

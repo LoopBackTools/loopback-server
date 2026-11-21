@@ -18,6 +18,7 @@ try {
 	if (!(error instanceof PackRefusal)) {
 		throw error;
 	}
+
 	console.error(`pack-release: ${error.message}`);
 	process.exitCode = 1;
 }

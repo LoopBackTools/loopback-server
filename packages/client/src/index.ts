@@ -1,7 +1,9 @@
 // What a frontend reads, as the SDK decodes it: each union a release can grow has an `unknown` member.
 export type * from "@loopbacktools/contract/schema";
+
 // What a frontend sends with a reply.
 export type { Reply as ReplyBody } from "@loopbacktools/contract";
+
 export type {
 	AskRef,
 	Me,
@@ -13,6 +15,7 @@ export type {
 	Position,
 	Shareable,
 } from "@loopbacktools/contract";
+
 export {
 	allows,
 	anchorProblem,
@@ -36,6 +39,7 @@ export {
 	UNSHARED,
 	verdictProblem,
 } from "@loopbacktools/contract";
+
 export {
 	ApiError,
 	type AudienceApi,
@@ -47,6 +51,7 @@ export {
 	TICKET_PROTOCOL_PREFIX,
 	type Update,
 } from "./client.ts";
+
 export {
 	applyEvent,
 	awaitingHuman,
@@ -58,6 +63,7 @@ export {
 	type PagedAsks,
 	RECENT_LIMIT,
 } from "./inbox.ts";
+
 export {
 	createLoopbackClient,
 	type InboxStore,

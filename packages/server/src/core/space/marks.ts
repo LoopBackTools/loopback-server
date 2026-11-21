@@ -21,9 +21,11 @@ import { AskStore, MarkStore } from "./store.ts";
 const marked = Effect.fnUntraced(function* (record: AskRecord, reader: string, changed: boolean) {
 	// `view` holds the reader to the call's.
 	const ask = yield* view(record, reader);
+
 	if (changed) {
 		yield* (yield* Host).tell(reader, { type: "ask.updated", ask });
 	}
+
 	return ask;
 });
 
@@ -40,25 +42,31 @@ export const snooze = Effect.fn("Space.snooze")(function* (
 	const store = yield* AskStore;
 	const marks = yield* MarkStore;
 	const at = yield* now;
+
 	const { record, changed } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
+
 			if (found.status === "closed") {
 				return yield* askClosed(
 					found,
 					(yield* store.thread(found.id)).map((row) => row.entry),
 				);
 			}
+
 			const wakes = Date.parse(until);
+
 			if (Number.isNaN(wakes) || wakes <= Date.parse(at)) {
 				return yield* new SnoozeInvalid({ reason: "Snooze it until a time in the future." });
 			}
+
 			return {
 				record: found,
 				changed: yield* marks.snooze(reader, found.id, new Date(wakes).toISOString()),
 			};
 		}),
 	);
+
 	return yield* marked(record, reader, changed);
 });
 
@@ -67,6 +75,7 @@ export const wake = Effect.fn("Space.wake")(function* (askId: string, reader: st
 	yield* marksFor(reader);
 	const marks = yield* MarkStore;
 	const record = yield* findAsk(askId);
+
 	return yield* marked(record, reader, yield* marks.wake(reader, record.id));
 });
 
@@ -80,15 +89,19 @@ export const archive = Effect.fn("Space.archive")(function* (askId: string, read
 	const store = yield* AskStore;
 	const marks = yield* MarkStore;
 	const at = yield* now;
+
 	const { record, changed } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
+
 			if (found.status !== "closed") {
 				return yield* new AskOpen({ askId: found.id });
 			}
+
 			return { record: found, changed: yield* marks.archive(reader, found.id, at) };
 		}),
 	);
+
 	return yield* marked(record, reader, changed);
 });
 
@@ -97,5 +110,6 @@ export const unarchive = Effect.fn("Space.unarchive")(function* (askId: string, 
 	yield* marksFor(reader);
 	const marks = yield* MarkStore;
 	const record = yield* findAsk(askId);
+
 	return yield* marked(record, reader, yield* marks.unarchive(reader, record.id));
 });

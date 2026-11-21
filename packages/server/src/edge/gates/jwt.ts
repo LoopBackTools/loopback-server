@@ -47,7 +47,9 @@ export const roleOf = (claim: unknown): Role => {
 	if (typeof claim !== "string") {
 		return "member";
 	}
+
 	const named = new Set(claim.split(",").map((part) => part.trim()));
+
 	return ROLES.find((role) => named.has(role)) ?? "member";
 };
 
@@ -89,19 +91,24 @@ const refusals = [
  */
 export const jwtGate = (options: JwtGateOptions): Gate => {
 	const { fetcher } = options;
+
 	const keys = createRemoteJWKSet(
 		new URL(options.jwksUrl),
 		fetcher === undefined ? {} : { [customFetch]: (url, init) => fetcher.fetch(url, init) },
 	);
+
 	const nameClaim = options.nameClaim ?? "name";
 	const roleClaim = options.roleClaim ?? "role";
 	const audience = typeof options.audience === "string" ? options.audience : [...options.audience];
+
 	return {
 		authenticate: Effect.fnUntraced(function* (request: Request) {
 			const presented = credentialOf(request);
+
 			if (presented === undefined) {
 				return yield* new Unauthorized({ reason: "A bearer token is required." });
 			}
+
 			const verified = yield* Effect.tryPromise({
 				try: () =>
 					jwtVerify(presented, keys, {
@@ -115,24 +122,30 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 					if (error instanceof errors.JWTExpired) {
 						return Effect.fail(new Unauthorized({ reason: "The token has expired." }));
 					}
+
 					if (refusals.some((refusal) => error instanceof refusal)) {
 						return Effect.fail(new Unauthorized({ reason: "The token is not valid." }));
 					}
+
 					return Effect.die(error);
 				}),
 			);
+
 			const parsed = caller.safeParse({
 				sub: verified.payload.sub,
 				space: verified.payload[options.spaceClaim],
 			});
+
 			if (!parsed.success) {
 				return yield* new Unauthorized({
 					reason: `The token must name a person in \`sub\` and a space in \`${options.spaceClaim}\`.`,
 				});
 			}
+
 			const { sub, space } = parsed.data;
 			const name = nameOf(verified.payload[nameClaim]);
 			const { exp } = verified.payload;
+
 			const admitted: Admitted = {
 				access: {
 					workspace: space,
@@ -144,6 +157,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				expiresAt: typeof exp === "number" ? exp * 1000 : Number.POSITIVE_INFINITY,
 				claims: verified.payload,
 			};
+
 			return admitted;
 		}),
 		authorizationServers: Effect.succeed([options.issuer]),

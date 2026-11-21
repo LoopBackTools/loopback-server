@@ -40,8 +40,10 @@ const until = async (ready: () => boolean | Promise<boolean>, what: string) => {
 		if (await ready()) {
 			return;
 		}
+
 		await pause(50);
 	}
+
 	throw new Error(`Never ${what}.`);
 };
 
@@ -65,6 +67,7 @@ const LONG_LAPS = budgetsFor("free", { waitMs: 60_000, keepAliveMs: 30_000 });
 const watching = (budgets = TEST_BUDGETS) => {
 	const waits: Wait[] = [];
 	const laps: number[] = [];
+
 	const meter: Meter = (wrapped) =>
 		new Proxy(wrapped, {
 			get: (target, name) =>
@@ -73,7 +76,9 @@ const watching = (budgets = TEST_BUDGETS) => {
 							if (wait === undefined) {
 								return target.askQuestion(caller, input, client, wait, mode);
 							}
+
 							waits.push(wait);
+
 							const told: Wait = {
 								...wait,
 								progress: async (step) => {
@@ -81,10 +86,12 @@ const watching = (budgets = TEST_BUDGETS) => {
 									await wait.progress(step);
 								},
 							};
+
 							return target.askQuestion(caller, input, client, told, mode);
 						}) satisfies CoreRpc["askQuestion"])
 					: Reflect.get(target, name),
 		});
+
 	return { edge: deploy({ meter: () => meter, budgets: () => budgets }), waits, laps };
 };
 
@@ -97,11 +104,14 @@ const wroteIn = (told: string): string | null => {
 	if (told.startsWith("No reply yet: question ")) {
 		return null;
 	}
+
 	const wrote =
 		/^Answered: question "[^\n]*" \([a-z2-7]{8}\)\.\nQuestion 1\. They wrote: "(.*)"$/s.exec(told);
+
 	if (wrote === null) {
 		throw new Error(`The agent was told no answer in their words: ${told}`);
 	}
+
 	return wrote[1] ?? "";
 };
 
@@ -117,6 +127,7 @@ const send = async (edge: Edge, request: Request, read: (text: string) => unknow
 	const response = await edge.fetch(request, env, ctx);
 	const text = await response.text();
 	await waitOnExecutionContext(ctx);
+
 	return read(text);
 };
 
@@ -130,8 +141,10 @@ const mcpReply = (text: string, id = 1): unknown => {
 		.filter((line) => line.startsWith("data:"))
 		.map((line) => JSON.parse(line.slice(5).trim()) as { id?: number; result?: unknown })
 		.find((message) => message.id === id);
+
 	const content = (answer?.result as { content?: { text?: string }[] } | undefined)?.content;
 	const said = content?.[0]?.text;
+
 	return said === undefined ? undefined : wroteIn(said);
 };
 
@@ -140,6 +153,7 @@ type Era = "legacy" | "modern";
 /** An MCP `tools/call` for `ask_question`, in either protocol era, with no progress token. */
 const mcpRequest = (era: Era, question: string, signal?: AbortSignal) => {
 	const modern = era === "modern";
+
 	const headers: Record<string, string> = {
 		Authorization: `Bearer ${TOKENS.owner.agents}`,
 		"Content-Type": "application/json",
@@ -152,6 +166,7 @@ const mcpRequest = (era: Era, question: string, signal?: AbortSignal) => {
 				}
 			: {}),
 	};
+
 	const params = {
 		name: "ask_question",
 		arguments: { questions: [{ question }], project: "edge-test" },
@@ -165,6 +180,7 @@ const mcpRequest = (era: Era, question: string, signal?: AbortSignal) => {
 				}
 			: {}),
 	};
+
 	return new Request(`${ORIGIN}/mcp`, {
 		method: "POST",
 		headers,
@@ -227,11 +243,14 @@ const retryHears = async (ask: Surface, question: string, askId: string, said: s
 		deploy({ budgets: () => budgetsFor("free", { waitMs: RETRY_WAIT_MS, keepAliveMs: 1_000 }) }),
 		question,
 	);
+
 	expect(again).toBe(said);
 	const snapshot = ok(await core().Snapshots_read(OWNER, {}));
+
 	const asked = [...snapshot.body.open, ...snapshot.body.recent].filter(
 		(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 	);
+
 	expect(asked.map((each) => each.id)).toEqual([askId]);
 };
 
@@ -248,13 +267,17 @@ describe.each<[string, Surface]>([
 			const leaving = new AbortController();
 			const logged = vi.spyOn(console, "info");
 			const first = ask(edge, question, leaving.signal);
+
 			const open = await opened(
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 			);
+
 			const [wait] = waits;
+
 			if (wait === undefined) {
 				throw new Error("The edge handed the core no wait.");
 			}
+
 			const named: AskNamed = { askId: open.id, kind: "question" };
 			await expect(wait.progress(100)).resolves.toBeUndefined();
 			await expect(Promise.resolve().then(() => wait.opened?.(named))).resolves.toBeUndefined();
@@ -290,9 +313,11 @@ describe.each<[string, Surface]>([
 			const leaving = new AbortController();
 			const logged = vi.spyOn(console, "info");
 			const first = ask(edge, question, leaving.signal);
+
 			const open = await opened(
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 			);
+
 			// The wait has told its first lap, and its next is half a minute off.
 			await until(() => laps.length === 1, "told the caller the first lap");
 			// The client leaves. Nothing breaks the core's callbacks into this request: only the signal says.
@@ -329,14 +354,18 @@ describe.each<Era>(["legacy", "modern"])("an agent over MCP (%s era)", (era) => 
 			const request = mcpRequest(era, question);
 			const response = await edge.fetch(request, env, ctx);
 			const body = response.body;
+
 			if (body === null) {
 				throw new Error("The call answered with no stream.");
 			}
+
 			const reader = body.getReader();
 			const reading = reader.read();
+
 			const open = await opened(
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 			);
+
 			// The wait has told its first lap, and its next is half a minute off.
 			await until(() => laps.length === 1, "told the caller the first lap");
 			await reader.cancel();
@@ -365,18 +394,23 @@ describe("an agent over MCP's 2025 era", () => {
 			// The SDK's 2025-era server listens for its request's abort only once it has built the server
 			// and connected it, so a client gone by then never aborts the signal the SDK gives the call.
 			const leaving = new AbortController();
+
 			const edge = deploy({
 				admit: () => async () => {
 					leaving.abort();
+
 					return undefined;
 				},
 			});
+
 			const question = `Gone before the SDK knew? ${crypto.randomUUID()}`;
 			const logged = vi.spyOn(console, "info");
 			const first = overMcp("legacy")(edge, question, leaving.signal);
+
 			const open = await opened(
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 			);
+
 			await pause(100);
 			await reply(open.id, {
 				outcome: "answered",
@@ -416,15 +450,18 @@ const askFrom = (client: Client, question: string, signal?: AbortSignal) =>
 /** Whether the inbox shows an agent waiting on the ask. */
 const someoneWaiting = async (askId: string) => {
 	const read = await core().Asks_read(OWNER, { id: askId, owner: "owner" });
+
 	if (read.status !== 200) {
 		throw new Error(`No ask ${askId}.`);
 	}
+
 	return read.body.waiting;
 };
 
 /** Every ask the owner's space holds for `question`, open or closed, by id. */
 const asksFor = async (question: string) => {
 	const snapshot = ok(await core().Snapshots_read(OWNER, {}));
+
 	return [...snapshot.body.open, ...snapshot.body.recent]
 		.filter((each) => each.kind === "question" && each.prompt.questions[0]?.question === question)
 		.map((each) => each.id);
@@ -439,6 +476,7 @@ const retryOverMcpHears = async (question: string, askId: string, said: string) 
 	const retrying = await agentOf2025(
 		deploy({ budgets: () => budgetsFor("free", { waitMs: RETRY_WAIT_MS, keepAliveMs: 1_000 }) }),
 	);
+
 	const again = await askFrom(retrying, question);
 	await retrying.close();
 	expect(wroteIn(textOf(again))).toBe(said);
@@ -459,6 +497,7 @@ const listening = (edge: Edge) => {
 	const heard: Heard[] = [];
 	const given: (string | null)[] = [];
 	let cancels = 0;
+
 	const wrapped: Edge = {
 		...edge,
 		fetch: async (request, environment, ctx) => {
@@ -466,23 +505,29 @@ const listening = (edge: Edge) => {
 				request.method === "POST"
 					? ((await request.clone().json()) as Record<string, unknown>)
 					: undefined;
+
 			if (body !== undefined) {
 				heard.push({ body, session: request.headers.get("Mcp-Session-Id") });
 			}
+
 			const response = await edge.fetch(request, environment, ctx);
 			given.push(response.headers.get("Mcp-Session-Id"));
+
 			if (body?.["method"] === "notifications/cancelled") {
 				cancels += 1;
 			}
+
 			return response;
 		},
 	};
+
 	return { edge: wrapped, heard, given, cancels: () => cancels };
 };
 
 /** An agent of the 2025 era on `edge`, and what the edge heard from it. */
 const agentOn = async (edge: Edge) => {
 	const heard = listening(edge);
+
 	return { ...heard, agent: await agentOf2025(heard.edge) };
 };
 
@@ -493,6 +538,7 @@ const post2025 = (
 	options: { readonly session?: string; readonly token?: string } = {},
 ) => {
 	const ctx = createExecutionContext();
+
 	const request = new Request(`${ORIGIN}/mcp`, {
 		method: "POST",
 		headers: {
@@ -503,6 +549,7 @@ const post2025 = (
 		},
 		body: JSON.stringify({ jsonrpc: "2.0", ...body }),
 	});
+
 	return edge.fetch(request, env, ctx);
 };
 
@@ -541,9 +588,11 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const leaving = new AbortController();
 		const logged = vi.spyOn(console, "info");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
+
 		expect(await someoneWaiting(open.id)).toBe(true);
 		leaving.abort();
 		expect(String(await first)).toMatch(/aborted/i);
@@ -573,9 +622,11 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 			const leaving = new AbortController();
 			const logged = vi.spyOn(console, "info");
 			const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+
 			const open = await opened(
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 			);
+
 			leaving.abort();
 			expect(String(await first)).toMatch(/aborted/i);
 			await until(() => cancels() === 1, "passed the cancel on");
@@ -601,9 +652,11 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const leaving = new AbortController();
 		const logged = vi.spyOn(console, "info");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
+
 		leaving.abort();
 		expect(String(await first)).toMatch(/aborted/i);
 		await until(() => cancels() === 1, "passed the cancel on");
@@ -629,6 +682,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 
 	it("keeps its reply, though its deployment came to refuse it everything after its call began, for a retry once it is let in again", async () => {
 		let refusing = false;
+
 		const { agent, cancels } = await agentOn(
 			deploy({
 				admit: () => async () =>
@@ -637,13 +691,16 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 						: undefined,
 			}),
 		);
+
 		const question = `Turned away mid-call? ${crypto.randomUUID()}`;
 		const leaving = new AbortController();
 		const logged = vi.spyOn(console, "info");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
+
 		refusing = true;
 		leaving.abort();
 		expect(String(await first)).toMatch(/aborted/i);
@@ -661,6 +718,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 
 	it("gets back on its retry a reply handed over just before its cancel arrived", async () => {
 		const edge = shortLaps();
+
 		const handshake = await post2025(edge, {
 			id: 0,
 			method: "initialize",
@@ -670,9 +728,11 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 				clientInfo: { name: "departure-test", version: "1.0.0" },
 			},
 		});
+
 		await handshake.text();
 		const session = handshake.headers.get("Mcp-Session-Id") ?? "a session the edge never gave";
 		const question = `Handed over, then cancelled? ${crypto.randomUUID()}`;
+
 		const call = await post2025(
 			edge,
 			{
@@ -686,10 +746,13 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 			},
 			{ session },
 		);
+
 		const streamed = call.text();
+
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
+
 		await reply(open.id, {
 			outcome: "answered",
 			version: 1,
@@ -709,9 +772,11 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const leaving = new AbortController();
 		const logged = vi.spyOn(console, "info");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);
+
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
+
 		leaving.abort();
 		expect(String(await first)).toMatch(/aborted/i);
 		// It sends its cancel, then closes. A client that closes before its cancel is sent has simply
@@ -734,25 +799,32 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		const heard = listening(edge);
 		const agent = await agentOf2025(heard.edge);
 		const first = askFrom(agent, question);
+
 		const open = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
+
 		const asked = heard.heard.find((each) => each.body["method"] === "tools/call");
+
 		if (asked === undefined || asked.session === null) {
 			throw new Error("No session named the call.");
 		}
+
 		// Its own cancel of another request, and another person's of this one in its session.
 		const other = await post2025(edge, cancelling(Number(asked.body["id"]) + 100), {
 			session: asked.session,
 		});
+
 		const someoneElse = await post2025(edge, cancelling(asked.body["id"]), {
 			session: asked.session,
 			token: TOKENS.ada.agents,
 		});
+
 		// And a cancel of a request of the same number in another of its sessions.
 		const otherSession = await post2025(edge, cancelling(asked.body["id"]), {
 			session: crypto.randomUUID(),
 		});
+
 		expect([other.status, someoneElse.status, otherSession.status]).toEqual([202, 202, 202]);
 		// Each cancel was passed on before it was answered; none reached this call, which still waits
 		// and is handed the reply at once.
@@ -763,6 +835,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 			answers: [{ question: "1", selected: [], text: "Here you are." }],
 		});
 		expect(wroteIn(textOf(await first))).toBe("Here you are.");
+
 		// Handed over once: the same question again is a new ask, not that reply again.
 		const again = await askFrom(
 			await agentOf2025(
@@ -770,6 +843,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 			),
 			question,
 		);
+
 		expect(wroteIn(textOf(again))).toBeNull();
 		const asks = await asksFor(question);
 		expect(asks).toHaveLength(2);

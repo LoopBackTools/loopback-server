@@ -58,6 +58,7 @@ describe("who may do what with an ask", () => {
 			owner: "bo",
 			audience: { workspace: false, groups: ["g1"], canDecide: false },
 		};
+
 		expect(permissionsOf(shared, ada)).toEqual({
 			see: true,
 			askBack: true,
@@ -112,11 +113,13 @@ describe("who may do what with an ask", () => {
 	it("needs decide for each final answer revision 4 adds: done, can't do, and read", () => {
 		const everything = { see: true, askBack: true, decide: true, dismiss: true, share: true };
 		const decideAlone = { see: false, askBack: false, decide: true, dismiss: false, share: false };
+
 		const finals: Reply[] = [
 			{ outcome: "done", version: 1 },
 			{ outcome: "cant_do", version: 1, reason: "The staging keys have expired." },
 			{ outcome: "read", version: 1 },
 		];
+
 		for (const reply of finals) {
 			expect(allows({ ...everything, decide: false }, reply), reply.outcome).toBe(false);
 			expect(allows(decideAlone, reply), reply.outcome).toBe(true);
@@ -137,10 +140,12 @@ describe("who may do what with an ask", () => {
 			const got = permissionsOf(ask, me);
 			const isOwner = ask.owner === me.id;
 			const audience = "audience" in ask ? ask.audience : undefined;
+
 			const sharee =
 				!isOwner &&
 				audience !== undefined &&
 				(audience.workspace || audience.groups.some((group) => me.groups.includes(group)));
+
 			return (
 				got.see === principalsOf(ask).some((p) => readerPrincipals(me).includes(p)) &&
 				got.see === (isOwner || sharee) &&
@@ -177,6 +182,7 @@ describe("a list's cursor", () => {
 describe("an ask named outside its store", () => {
 	it("names an ask by its owner and id", () => {
 		expect(askKey({ id: "a", owner: "x" })).not.toBe(askKey({ id: "a", owner: "y" }));
+
 		// Pairs a key joined by `/` or `,`, or quoted without escaping, would run together: each names
 		// one ask.
 		const runTogether = [
@@ -193,6 +199,7 @@ describe("an ask named outside its store", () => {
 				{ id: 'b","c', owner: "a" },
 			],
 		] as const;
+
 		for (const [one, other] of runTogether) {
 			expect(askKey(one), JSON.stringify([one, other])).not.toBe(askKey(other));
 		}

@@ -13,16 +13,19 @@ const ACCESS: Access = {
 	role: "owner",
 	as: "person",
 };
+
 const ADMITTED: Admitted = { access: ACCESS, expiresAt: Number.POSITIVE_INFINITY, claims: {} };
 
 /** A deployment whose cores record the workspace and access each lookup is made with. */
 const recording = () => {
 	const asked: [string, Access | null][] = [];
 	const core = { revision: async () => REVISION } as unknown as CoreRpc;
+
 	const deployment = {
 		cores: {
 			of: (workspace: string, access: Access | null) => {
 				asked.push([workspace, access]);
+
 				return core;
 			},
 		},
@@ -31,6 +34,7 @@ const recording = () => {
 		inbox: APP_INBOX,
 		budgets: budgetsFor("free"),
 	} as unknown as Deployment;
+
 	return { deployment, asked };
 };
 

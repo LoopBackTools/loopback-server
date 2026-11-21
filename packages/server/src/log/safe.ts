@@ -34,11 +34,15 @@ export const safeMessage = (failure: unknown): string | undefined => {
 	if (!(failure instanceof Error)) {
 		return undefined;
 	}
+
 	const { constructor } = failure;
+
 	if (typeof constructor !== "function") {
 		return undefined;
 	}
+
 	const declared = Object.getOwnPropertyDescriptor(constructor, SafeMessage);
+
 	return declared !== undefined && "value" in declared && typeof declared.value === "string"
 		? declared.value
 		: undefined;

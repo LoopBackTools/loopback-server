@@ -58,6 +58,7 @@ const answered = (version: number, ...answers: QuestionAnswer[]) =>
 
 const reply = async (caller: Caller, askId: string, given: Reply) => {
 	const replied = await core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
+
 	if (replied.status !== 200) {
 		throw new Error(JSON.stringify(replied));
 	}
@@ -65,18 +66,22 @@ const reply = async (caller: Caller, askId: string, given: Reply) => {
 
 const read = async (caller: Caller, askId: string): Promise<Ask> => {
 	const found = await core().Asks_read(caller, { id: askId, owner: "owner" });
+
 	if (found.status !== 200) {
 		throw new Error(JSON.stringify(found));
 	}
+
 	return found.body;
 };
 
 /** An outcome that must be a started task: the ask opened, or the move made, without a wait. */
 const started = async (outcome: Promise<AskOutcome>) => {
 	const settled = await outcome;
+
 	if (settled.outcome !== "started") {
 		throw new Error(JSON.stringify(settled));
 	}
+
 	return settled;
 };
 
@@ -84,6 +89,7 @@ const started = async (outcome: Promise<AskOutcome>) => {
 const asked = async (input: QuestionInput = sessions) => {
 	const caller = callerIn(crypto.randomUUID());
 	const opened = await started(core().askQuestion(caller, input, undefined, undefined, undefined));
+
 	return { caller, ...opened };
 };
 
@@ -93,8 +99,10 @@ const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 		if ((await read(caller, askId)).thread.length === entries) {
 			return;
 		}
+
 		await pause(100);
 	}
+
 	throw new Error(`Ask ${askId} never reached ${entries} entries.`);
 };
 
@@ -112,12 +120,14 @@ const invalid = (message: string) =>
 describe("update_ask on the person's move", () => {
 	it("changes the options as version 2, leaves the move theirs, and answers at once", async () => {
 		const { caller, askId, taskId } = await asked();
+
 		// A wait as long as the test: a call that waited for the person would never answer in time.
 		const changed = await core().updateAsk(
 			caller,
 			{ askId, questions: [withD1] },
 			waiting(600_000),
 		);
+
 		expect(changed).toEqual({
 			outcome: "done",
 			askId,
@@ -159,11 +169,13 @@ describe("update_ask on the person's move", () => {
 	it("refuses an answer to the version it replaced with 409 ask.changed, then takes one to the new version", async () => {
 		const { caller, askId, taskId } = await asked();
 		await core().updateAsk(caller, { askId, questions: [withD1] });
+
 		const stale = await core().Asks_reply(caller, {
 			id: askId,
 			owner: "owner",
 			reply: answered(1, { question: "Database", selected: ["Postgres"] }),
 		});
+
 		expect(stale).toEqual({
 			status: 409,
 			body: {
@@ -174,11 +186,13 @@ describe("update_ask on the person's move", () => {
 		});
 		// Nothing of the stale answer was kept.
 		expect((await read(caller, askId)).thread.map((entry) => entry.author)).toEqual(["agent"]);
+
 		const fresh = await core().Asks_reply(caller, {
 			id: askId,
 			owner: "owner",
 			reply: answered(2, { question: "Database", selected: ["D1"] }),
 		});
+
 		expect(fresh).toMatchObject({ status: 200, body: { status: "closed", version: 2 } });
 		expect(await core().followTask(caller, taskId)).toMatchObject({
 			status: "completed",
@@ -220,9 +234,11 @@ describe("update_ask on the person's move", () => {
 
 	it("changes a review's title and content as its next version", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const opened = await started(
 			core().requestReview(caller, tagline, undefined, undefined, undefined),
 		);
+
 		const content = [{ type: "markdown", text: "Ask anything, from anywhere." }] as const;
 		expect(
 			await core().updateAsk(caller, {
@@ -276,6 +292,7 @@ describe("update_ask on the agent's move", () => {
 			{ askId, message: "About $20 a month.", questions: [withD1] },
 			waiting(),
 		);
+
 		await theirTurn(caller, askId, 2);
 		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", version: 2 });
 		await reply(caller, askId, answered(2, { question: "Database", selected: ["D1"] }));
@@ -290,9 +307,11 @@ describe("update_ask on the agent's move", () => {
 
 	it("says what to do next after a review was asked about, naming its content", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const opened = await started(
 			core().requestReview(caller, tagline, undefined, undefined, undefined),
 		);
+
 		await reply(caller, opened.askId, { outcome: "follow_up", question: "Why?" });
 		expect(await core().followTask(caller, opened.taskId)).toMatchObject({
 			message: [
@@ -350,16 +369,20 @@ describe("a retried update_ask", () => {
 
 	it("rejoins a hand back the agent retries after changing the ask since, never undoing that change", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const opened = await started(
 			core().requestReview(caller, tagline, undefined, undefined, undefined),
 		);
+
 		const { askId } = opened;
 		await reply(caller, askId, { outcome: "follow_up", question: "Is it short enough?" });
+
 		const handBack = {
 			askId,
 			message: "Shorter now.",
 			content: [{ type: "markdown", text: "Ask." }],
 		} satisfies UpdateAskInput;
+
 		// A blocking call hands the move back, as version 2, and its wait runs out.
 		expect(await core().updateAsk(caller, handBack, waiting(300))).toMatchObject({
 			outcome: "waiting",
@@ -451,15 +474,19 @@ describe("close_ask", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const asking = core().askQuestion(caller, sessions, undefined, waiting(), undefined);
 		let askId: string | undefined;
+
 		for (let tries = 0; tries < 50 && askId === undefined; tries++) {
 			askId = ok(await core().Snapshots_read(caller, {})).body.open[0]?.id;
+
 			if (askId === undefined) {
 				await pause(100);
 			}
 		}
+
 		if (askId === undefined) {
 			throw new Error("No ask opened.");
 		}
+
 		await core().closeAsk(caller, { askId, reason: "Overtaken." });
 		expect(await asking).toEqual({
 			outcome: "replied",
@@ -508,12 +535,14 @@ describe("on a closed ask", () => {
 
 	it("refuses an ask that isn't there with 404", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const missing = {
 			outcome: "refused",
 			status: 404,
 			code: "not_found",
 			message: 'No ask "missing".',
 		};
+
 		expect(await core().updateAsk(caller, { askId: "missing", message: "Hello?" })).toEqual(
 			missing,
 		);
@@ -530,9 +559,11 @@ describe("a move that doesn't fit", () => {
 				content: [{ type: "markdown", text: "Not a question's." }],
 			}),
 		).toEqual(invalid('"content" is for reviews and updates, and this ask is a question.'));
+
 		const review = await started(
 			core().requestReview(caller, tagline, undefined, undefined, undefined),
 		);
+
 		expect(await core().updateAsk(caller, { askId: review.askId, questions: [withD1] })).toEqual(
 			invalid('"questions" is for questions, and this ask is a review.'),
 		);
@@ -543,9 +574,11 @@ describe("a move that doesn't fit", () => {
 
 	it("refuses a move on a note the review doesn't have", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const review = await started(
 			core().requestReview(caller, tagline, undefined, undefined, undefined),
 		);
+
 		expect(
 			await core().updateAsk(caller, { askId: review.askId, notes: [{ id: "n1", done: true }] }),
 		).toEqual(invalid('This review has no note "n1".'));
@@ -553,9 +586,11 @@ describe("a move that doesn't fit", () => {
 
 	it("refuses a move that changes nothing and says nothing", async () => {
 		const { caller, askId } = await asked();
+
 		const nothing = invalid(
 			"This move changes nothing and says nothing: send what changed, or a message.",
 		);
+
 		expect(await core().updateAsk(caller, { askId })).toEqual(nothing);
 		expect(await core().updateAsk(caller, { askId, questions: [database] })).toEqual(nothing);
 		expect((await read(caller, askId)).thread).toEqual([]);

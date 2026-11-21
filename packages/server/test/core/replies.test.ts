@@ -94,6 +94,7 @@ describe("shorten", () => {
 		// Fifty characters, though a hundred UTF-16 units.
 		expect(shorten(fifty, 80, 40, 30)).toBe(fifty);
 		expect(shorten(fifty, 45, 20, 10)).toBe(`${"😀".repeat(20)}…${"😀".repeat(10)}`);
+
 		for (const [max, head, tail] of [
 			[45, 20, 10],
 			[49, 21, 27],
@@ -116,6 +117,7 @@ describe("describeReply", () => {
 				answers: [{ question: "1", selected: ["D1"], text: "Keep it simple" }],
 			}),
 		]);
+
 		expect(last(ask)).toBe(
 			'Answered: question "Q" (qa7mzdab).\nQuestion 1: "D1". They wrote: "Keep it simple"',
 		);
@@ -129,6 +131,7 @@ describe("describeReply", () => {
 				answers: [{ question: "1", selected: [], text: "Neither" }],
 			}),
 		]);
+
 		expect(last(ask)).toBe('Answered: question "Q" (qa7mzdab).\nQuestion 1. They wrote: "Neither"');
 	});
 
@@ -191,6 +194,7 @@ describe("describeReply", () => {
 	it("reads a reply as the ask stood when it landed, whatever came after", () => {
 		const asked = human({ outcome: "follow_up", question: "Why?" });
 		const then = describeReply(question([asked]), 1);
+
 		const later = question([
 			asked,
 			{ author: "agent", message: "Because.", at: AT },
@@ -200,6 +204,7 @@ describe("describeReply", () => {
 				answers: [{ question: "1", selected: ["SQLite"] }],
 			}),
 		]);
+
 		expect(describeReply(later, 1)).toBe(then);
 		expect(describeReply(later, 3)).toBe(
 			'Answered: question "Q" (qa7mzdab).\nQuestion 1: "SQLite"',
@@ -209,6 +214,7 @@ describe("describeReply", () => {
 	it("reads a reply at the version it landed on, though the agent changed the ask since", () => {
 		const asked = human({ outcome: "follow_up", question: "Why?" });
 		const before = question([asked], "Which store?");
+
 		// The agent answered, and changed the question: its move keeps version 1, which it replaced.
 		const changed: QuestionAsk = {
 			...question(
@@ -230,6 +236,7 @@ describe("describeReply", () => {
 			),
 			version: 2,
 		};
+
 		expect(describeReply(changed, 1)).toBe(describeReply(before, 1));
 		expect(describeReply(changed, 1)).toContain('question "Which store?"');
 		expect(describeReply(changed, 3)).toBe(
@@ -275,6 +282,7 @@ describe("describeReply", () => {
 				],
 			},
 		};
+
 		expect(last(ask)).toBe(
 			[
 				'Answered: question "Database and Region" (qa7mzdab).',
@@ -324,9 +332,11 @@ describe("describeReply", () => {
 	it("says of the frozen revision 4 action, can't and then done, what its examples say", () => {
 		const frozenAction = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "a7p2ldqx");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "a7p2ldqx");
+
 		if (frozenAction === undefined || told.length !== 2) {
 			throw new Error("No frozen example.");
 		}
+
 		// The can't names the action as it stood then, and done the version it was done on.
 		expect([1, 3].map((seq) => describeReply(frozenAction, seq))).toEqual(
 			told.map((reply) => reply.message),
@@ -342,9 +352,11 @@ describe("describeReply", () => {
 	it("says of the frozen revision 4 update, sent, changed and read, what its examples say", () => {
 		const frozenUpdate = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "u5d2kq7a");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "u5d2kq7a");
+
 		if (frozenUpdate === undefined || told.length !== 2) {
 			throw new Error("No frozen example.");
 		}
+
 		expect([describeSent(frozenUpdate), describeChange(frozenUpdate, 1, null)]).toEqual(
 			told.map((reply) => reply.message),
 		);
@@ -353,18 +365,22 @@ describe("describeReply", () => {
 	it("says of the frozen revision 4 answer what its example says", () => {
 		const [ask] = frozen.Ask as unknown as QuestionAsk[];
 		const [reply] = frozen.AgentReply;
+
 		if (ask === undefined || reply === undefined) {
 			throw new Error("No frozen example.");
 		}
+
 		expect(describeReply(ask, 1)).toBe(reply.message);
 	});
 
 	it("says of the frozen revision 4 review, changed and then closed, what its examples say", () => {
 		const [, review] = frozen.Ask as unknown as [QuestionAsk, ReviewAsk];
 		const [, askedBack, , closed] = frozen.AgentReply;
+
 		if (askedBack === undefined || closed === undefined) {
 			throw new Error("No frozen example.");
 		}
+
 		expect(describeReply(review, 1)).toBe(askedBack.message);
 		expect(describeReply(review, 3)).toBe(closed.message);
 	});
@@ -372,9 +388,11 @@ describe("describeReply", () => {
 	it("says of the frozen revision 4 review, round after round, what its examples say", () => {
 		const review = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "k3fq2lab");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "k3fq2lab");
+
 		if (review === undefined || told.length !== 3) {
 			throw new Error("No frozen example.");
 		}
+
 		expect([1, 3, 5].map((seq) => describeReply(review, seq))).toEqual(
 			told.map((reply) => reply.message),
 		);
@@ -391,13 +409,16 @@ describe("describeReply", () => {
 					})),
 				},
 			};
+
 			return last(ask).split("\n")[0]?.split(" (qa7mzdab)")[0];
 		};
+
 		expect(titled("Database")).toBe('Dismissed: question "Database"');
 		expect(titled("Database", undefined, "Region", "Cache")).toBe(
 			'Dismissed: question "Database, Region and Cache"',
 		);
 		expect(titled(undefined, undefined)).toBe('Dismissed: question "Question 1?"');
+
 		// Six headers of twelve characters run past 80, and are shortened as any title is.
 		const six = [
 			"Sessionstore",
@@ -407,6 +428,7 @@ describe("describeReply", () => {
 			"Bucketimages",
 			"Secretsvault",
 		];
+
 		const listed = `${six.slice(0, -1).join(", ")} and Secretsvault`;
 		expect(Array.from(listed).length).toBeGreaterThan(80);
 		expect(titled(...six)).toBe(`Dismissed: question "${shorten(listed, 80, 40, 30)}"`);
@@ -488,6 +510,7 @@ describe("notes, as the agent reads them", () => {
 			{ on: { block: 7, lines: { start: 1, end: 1 } }, text: "shorter" },
 			{ on: { block: 4 }, text: "darker" },
 		];
+
 		const ask = marked([human({ outcome: "changes_requested", version: 1, notes })]);
 		expect(last(ask).split("\n")).toEqual([
 			'Changes requested: review "Plan" (k3f6q2ab), round 1. 11 notes:',
@@ -512,6 +535,7 @@ describe("notes, as the agent reads them", () => {
 			{ on: { block: 4 }, text: "darker" },
 			{ on: { block: 6, time: 42 }, text: "it stalls" },
 		];
+
 		const ask = marked([
 			human({ outcome: "changes_requested", version: 1, notes }),
 			{
@@ -533,6 +557,7 @@ describe("notes, as the agent reads them", () => {
 				],
 			}),
 		]);
+
 		expect(last(ask)).toBe(
 			[
 				'Changes requested: review "Plan" (k3f6q2ab), round 1. 3 replies:',
@@ -562,6 +587,7 @@ describe("what the agent is told of an update", () => {
 			},
 			at: AT,
 		};
+
 		expect(describeChange(update([changed]), 1, null)).toBe(
 			'Changed update "Migrating the sessions table" (u5d2kq7a), now version 2. Still theirs to read: what they reply reaches the task or call waiting on this update, if there is one.',
 		);

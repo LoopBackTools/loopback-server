@@ -30,13 +30,17 @@ export const wrapTicket = (workspace: string, coreTicket: string): string =>
  */
 export const unwrapTicket = (offered: string): WrappedTicket | undefined => {
 	const parts = offered.split(".");
+
 	if (parts.some((part) => part === "")) {
 		return undefined;
 	}
+
 	if (parts.length !== 3) {
 		return undefined;
 	}
+
 	const [workspace = "", spaceId = "", secret = ""] = parts;
+
 	try {
 		return { workspace: decodeURIComponent(workspace), ticket: `${spaceId}.${secret}` };
 	} catch {

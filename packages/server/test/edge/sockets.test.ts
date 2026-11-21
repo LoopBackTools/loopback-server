@@ -38,20 +38,25 @@ const ticket = async () => {
 	const response = await api("/events/tickets?feed=own", { method: "POST" });
 	expect(response.status).toBe(201);
 	const issued: { ticket: string; expiresAt: string } = await response.json();
+
 	return issued.ticket;
 };
 
 const firstFrames = (socket: WebSocket, count: number) => {
 	const frames: ServerEvent[] = [];
+
 	const arrived = new Promise<ServerEvent[]>((resolve) => {
 		socket.addEventListener("message", (event) => {
 			frames.push(JSON.parse(String(event.data)));
+
 			if (frames.length === count) {
 				resolve(frames);
 			}
 		});
 	});
+
 	socket.accept();
+
 	return arrived;
 };
 
@@ -62,9 +67,11 @@ describe("the event socket", () => {
 		expect(response.status).toBe(101);
 		expect(response.headers.get("Sec-WebSocket-Protocol")).toBe("loopback.v1");
 		const socket = response.webSocket;
+
 		if (socket === null) {
 			throw new Error("no socket");
 		}
+
 		const frames = firstFrames(socket, 2);
 		const askId = await question("Stream me?");
 		const [first, second] = await frames;
@@ -87,11 +94,14 @@ describe("the event socket", () => {
 			undefined,
 			"?feed=own",
 		);
+
 		expect(response.status).toBe(101);
 		const socket = response.webSocket;
+
 		if (socket === null) {
 			throw new Error("no socket");
 		}
+
 		const [first] = await firstFrames(socket, 1);
 		expect(first?.type).toBe("snapshot");
 		socket.close();
@@ -151,6 +161,7 @@ describe("what the socket forwards to the core", () => {
 
 	it("is the upgrade's own headers, never a cookie or a token", async () => {
 		const pass = await ticket();
+
 		for (const response of [
 			// A browser with a ticket, sending its cookies along.
 			await upgrade(`loopback.v1, loopback.ticket.${pass}`, credentials, echoing),
@@ -186,11 +197,14 @@ describe("an inbox, through the client", () => {
 					edge,
 				).then((response) => {
 					const socket = response.webSocket;
+
 					if (socket === null) {
 						this.readyState = 3;
 						this.dispatchEvent(new Event("close"));
+
 						return;
 					}
+
 					socket.addEventListener("message", (event) => {
 						this.dispatchEvent(new MessageEvent("message", { data: event.data }));
 					});
@@ -220,15 +234,19 @@ describe("an inbox, through the client", () => {
 		// Bo's agent's, in his store, shared with everyone: Ada's inbox has it from the workspace's
 		// feed.
 		const bo = { space: workspace, actor: { id: "bo" }, role: "member" } as const;
+
 		const his = await core().askQuestion(bo, {
 			questions: [{ question: "Keep the old cache?" }],
 			project: "feeds",
 		});
+
 		if (his.outcome !== "started") {
 			throw new Error(`The question was ${his.outcome}.`);
 		}
+
 		const shared = his.askId;
 		const relayed = () => drain(personStub(workspace, "bo"), "relay");
+
 		const set = await core().Asks_setAudience(bo, {
 			id: shared,
 			owner: "bo",
@@ -236,9 +254,11 @@ describe("an inbox, through the client", () => {
 			groups: [],
 			canDecide: false,
 		});
+
 		expect(set.status).toBe(200);
 		await relayed();
 		await new Promise((resolve) => setTimeout(resolve, 5));
+
 		// Her agent's, in her store: the JWT gate names her by the token's subject.
 		const hers = await core().askQuestion(
 			{ space: workspace, actor: { id: "ada" }, role: "member" },
@@ -249,6 +269,7 @@ describe("an inbox, through the client", () => {
 				project: "feeds",
 			},
 		);
+
 		if (hers.outcome !== "started") {
 			throw new Error(`The question was ${hers.outcome}.`);
 		}
@@ -260,10 +281,13 @@ describe("an inbox, through the client", () => {
 				fetchEdge(input instanceof Request ? input.url : String(input), init, edge),
 			WebSocket: socketsThrough(edge) as unknown as typeof globalThis.WebSocket,
 		});
+
 		const states: InboxState[] = [];
+
 		const following = Effect.runFork(
 			Stream.runForEach(client.inbox, (state) => Effect.sync(() => states.push(state))),
 		);
+
 		const latest = () => states.at(-1);
 		await expect.poll(() => latest()?.status, { timeout: 3_000 }).toBe("live");
 		// Hers, from her store's feed, and Bo's, from the workspace's: newest first.
@@ -274,6 +298,7 @@ describe("an inbox, through the client", () => {
 			owner: "bo",
 			reply: { outcome: "dismissed" },
 		});
+
 		expect(replied.status).toBe(200);
 		await relayed();
 		await expect

@@ -239,17 +239,22 @@ const unfollowed: Followed = { own: initialInbox, workspace: initialInbox, paged
 const follow = (followed: Followed, next: FeedEvent | LoadedPage): Followed => {
 	if ("page" in next) {
 		const merged = mergeInboxes(followed.own, followed.workspace, followed.paged);
+
 		if (merged.more?.[next.list] !== next.before) {
 			return followed;
 		}
+
 		const loaded = followed.paged[next.list];
 		const { nextBefore } = next.page;
+
 		const page: AskPage = {
 			items: [...(loaded?.items ?? []), ...next.page.items],
 			...(nextBefore === undefined ? {} : { nextBefore }),
 		};
+
 		return { ...followed, paged: { ...followed.paged, [next.list]: page } };
 	}
+
 	return {
 		...followed,
 		[next.feed]: applyEvent(followed[next.feed], next),
@@ -279,16 +284,21 @@ const without = (
 ): PagedAsks => {
 	const key = askKey(ref);
 	const holding = lists.filter((list) => paged[list]?.items.some((ask) => askKey(ask) === key));
+
 	if (holding.length === 0) {
 		return paged;
 	}
+
 	const kept: { -readonly [List in keyof PagedAsks]: PagedAsks[List] } = { ...paged };
+
 	for (const list of holding) {
 		const page = paged[list];
+
 		if (page !== undefined) {
 			kept[list] = { ...page, items: page.items.filter((ask) => askKey(ask) !== key) };
 		}
 	}
+
 	return kept;
 };
 
@@ -304,11 +314,14 @@ const askPath = (ref: AskRef, after = "") =>
 
 export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 	const base = config.baseUrl.replace(/\/+$/, "");
+
 	// The globals are looked up per call, so a polyfill or stub installed after this runs is used.
 	const fetcher: typeof globalThis.fetch =
 		config.fetch ?? ((input, init) => globalThis.fetch(input, init));
+
 	const socketClass = () => config.WebSocket ?? globalThis.WebSocket;
 	const { token: source } = config;
+
 	const token = Effect.tryPromise({
 		try: async () => (source === undefined || typeof source === "string" ? source : source()),
 		catch: (error) =>
@@ -320,20 +333,27 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 	});
 
 	const updates = Effect.runSync(SubscriptionRef.make<Update>("none"));
+
 	const raise = (to: Update) =>
 		SubscriptionRef.update(updates, (now) => (urgency[to] > urgency[now] ? to : now));
+
 	/** The build that answered first, which the page is taken to be from. */
 	let firstBuild: string | undefined;
+
 	/** What a response says of the code that sent it, measured against this client's. */
 	const heard = (response: Response): Update => {
 		if (Number(response.headers.get(REVISION_HEADER)) > REVISION) {
 			return "required";
 		}
+
 		const build = response.headers.get(BUILD_HEADER);
+
 		if (build === null) {
 			return "none";
 		}
+
 		firstBuild ??= build;
+
 		return Date.parse(build) > Date.parse(firstBuild) ? "available" : "none";
 	};
 
@@ -350,9 +370,11 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 			const headers = new Headers(init.headers);
 			headers.set(REVISION_HEADER, String(REVISION));
 			const credential = yield* token;
+
 			if (credential !== undefined) {
 				headers.set("Authorization", `Bearer ${credential}`);
 			}
+
 			const response = yield* Effect.tryPromise({
 				try: (signal) => fetcher(`${base}/api/v1${path}`, { ...init, headers, signal }),
 				catch: (error) =>
@@ -362,16 +384,21 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 						message: error instanceof Error ? error.message : String(error),
 					}),
 			});
+
 			yield* raise(heard(response));
+
 			if (response.ok) {
 				return response;
 			}
+
 			const problem = (yield* Effect.promise(() =>
 				response.json().catch(() => ({})),
 			)) as Partial<Problem>;
+
 			if (response.status === 409 && problem.code === RELOAD_CODE) {
 				yield* raise("required");
 			}
+
 			return yield* new ApiError({
 				status: response.status,
 				code: problem.code ?? "unknown",
@@ -407,14 +434,17 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		Stream.callback<FeedEvent, SocketClosed>((queue) =>
 			Effect.gen(function* () {
 				const Socket = socketClass();
+
 				const { ticket } = yield* Effect.mapError(
 					read(EventTicket)(`/events/tickets?${new URLSearchParams({ feed }).toString()}`, {
 						method: "POST",
 					}),
 					() => new SocketClosed(),
 				);
+
 				const url = `${base.replace(/^http/, "ws")}/api/v1/events`;
 				const closed = yield* Deferred.make<void>();
+
 				const socket = yield* Effect.acquireRelease(
 					Effect.try({
 						try: () => new Socket(url, [EVENTS_PROTOCOL, `${TICKET_PROTOCOL_PREFIX}${ticket}`]),
@@ -422,38 +452,48 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 					}),
 					(open) => Effect.sync(() => open.close()),
 				);
+
 				let live = false;
 				socket.addEventListener("message", (message) => {
 					if (typeof message.data !== "string" || message.data === "pong") {
 						return;
 					}
+
 					let frame: unknown;
+
 					try {
 						frame = JSON.parse(message.data);
 					} catch {
 						return;
 					}
+
 					// A frame of a type this client doesn't know, from a newer revision, is skipped.
 					const event = decodeFrame(frame);
+
 					if (Option.isNone(event) || event.value.type === "unknown") {
 						return;
 					}
+
 					live = true;
 					Queue.offerUnsafe(queue, { ...event.value, feed });
 				});
 				const close = () => Deferred.doneUnsafe(closed, Exit.void);
 				socket.addEventListener("close", close);
 				socket.addEventListener("error", close);
+
 				const ping = setInterval(() => {
 					if (socket.readyState === Socket.OPEN) {
 						socket.send("ping");
 					}
 				}, PING_MS);
+
 				yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(ping)));
 				yield* Deferred.await(closed);
+
 				if (live) {
 					Queue.offerUnsafe(queue, { type: "disconnected", feed });
 				}
+
 				return yield* new SocketClosed();
 			}),
 		);
@@ -487,22 +527,29 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 
 	const list: LoopbackApi["list"] = (page = {}) => {
 		const query = new URLSearchParams();
+
 		if (page.query !== undefined) {
 			query.set("query", page.query);
 		}
+
 		if (page.project !== undefined) {
 			query.set("project", page.project);
 		}
+
 		if (page.open !== undefined) {
 			query.set("open", String(page.open));
 		}
+
 		if (page.before !== undefined) {
 			query.set("before", page.before);
 		}
+
 		if (page.limit !== undefined) {
 			query.set("limit", String(page.limit));
 		}
+
 		const search = query.size === 0 ? "" : `?${query}`;
+
 		return read(AskPage)(`/asks${search}`);
 	};
 
@@ -521,6 +568,7 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 			Effect.tap((page) => PubSub.publish(loaded, { list: which, before, page })),
 			Effect.flatMap((page) => {
 				const count = gathered + page.items.length;
+
 				return page.nextBefore === undefined || count >= PAGE
 					? Effect.void
 					: loadFrom(which, page.nextBefore, count);
@@ -572,6 +620,7 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		more: (which) =>
 			Effect.suspend(() => {
 				const before = latest.more?.[which];
+
 				return before === undefined ? Effect.void : loadFrom(which, before, 0);
 			}),
 		groups: read(GroupList)("/groups"),

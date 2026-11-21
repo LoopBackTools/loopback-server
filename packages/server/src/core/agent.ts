@@ -69,9 +69,11 @@ const taskOf = (
 ): Option.Option<{ readonly askId: string; readonly turn: number }> => {
 	const split = taskId.lastIndexOf(":");
 	const turn = Number(taskId.slice(split + 1));
+
 	if (split <= 0 || !Number.isSafeInteger(turn) || turn < 0) {
 		return Option.none();
 	}
+
 	return Option.some({ askId: taskId.slice(0, split), turn });
 };
 
@@ -123,6 +125,7 @@ const toolTells = (tool: Tool): Telling => ({
 /** What a hook's tool is told, either way: the hook's decision, as Claude Code reads it. */
 const hookTells = (hook: Hook): Telling => {
 	const answer = hookAnswer(hook);
+
 	return { reply: answer, none: (ask) => answer(ask, null) };
 };
 
@@ -155,6 +158,7 @@ const replied = (
 const latestTurn = (ask: Ask): readonly [turn: number, at: string] => {
 	const last = ask.thread.findLastIndex((entry) => entry.author === "agent");
 	const entry = ask.thread[last];
+
 	return entry === undefined ? [0, ask.createdAt] : [last + 1, entry.at];
 };
 
@@ -181,8 +185,10 @@ const departureOf = (cause: unknown): Departed | "cancelled" | "refused" => {
 	if (cause === CANCELLED) {
 		return "cancelled";
 	}
+
 	const said = cause instanceof Error ? cause.message : undefined;
 	const named = (Object.keys(DEPARTURES) as Departed[]).find((key) => DEPARTURES[key] === said);
+
 	return named ?? "refused";
 };
 
@@ -250,15 +256,18 @@ const replyTo = (
 	Effect.gen(function* () {
 		const askId = ask.id;
 		const spaces = yield* Spaces;
+
 		const space = spaces.person(
 			caller.space,
 			caller.actor.id,
 			{ id: caller.actor.id, groups: [] },
 			false,
 		);
+
 		const call = wait.call === undefined ? undefined : yield* callKeyOf(caller, wait.call);
 		let step = 0;
 		let drops = 0;
+
 		/**
 		 * Tells the caller the call is alive, which fails `CallerLeft` once it has gone: as a lap, or
 		 * as the check before a reply is handed over.
@@ -266,35 +275,45 @@ const replyTo = (
 		const stillThere = (handingOver: boolean) => {
 			const lap = step;
 			step += 1;
+
 			return Effect.tryPromise({
 				try: () => wait.progress(lap),
 				catch: (cause) => new CallerLeft({ cause, lap, handingOver }),
 			});
 		};
+
 		for (;;) {
 			const taken = yield* Effect.scoped(
 				Effect.gen(function* () {
 					const waiter = yield* spaces.wait(caller.space, caller.actor.id, askId, turn, call);
+
 					for (;;) {
 						const left = until - Date.now();
+
 						if (left <= 0) {
 							return notYet(tell, ask);
 						}
+
 						yield* stillThere(false);
 						const said = yield* Effect.timeoutOption(waiter.next, Math.min(wait.keepAliveMs, left));
+
 						if (Option.isNone(said)) {
 							// A lap with the socket alive: the drops before it are behind us.
 							drops = 0;
 							yield* waiter.ping;
 							continue;
 						}
+
 						if (said.value === "closed") {
 							return null;
 						}
+
 						if (said.value === "left") {
 							return yield* new CallerLeft({ cause: CANCELLED, lap: step, handingOver: false });
 						}
+
 						const delivery = yield* space.takeReply(askId, turn);
+
 						if (delivery !== null) {
 							// What the reply says is read before it is handed over: a call that fails reading
 							// it leaves the reply undelivered, for its retry.
@@ -302,6 +321,7 @@ const replyTo = (
 							// A caller can leave in the middle of a lap. Only one still there is handed the
 							// reply: the reply of one that has gone stays undelivered, for its retry.
 							yield* stillThere(true);
+
 							// The space hands it over only if the caller hasn't cancelled the call meanwhile.
 							if (!(yield* space.markDelivered(askId, delivery.seq, call))) {
 								return yield* new CallerLeft({
@@ -310,19 +330,25 @@ const replyTo = (
 									handingOver: true,
 								});
 							}
+
 							const outcome: AskOutcome = { outcome: "replied", ...aboutOf(ask), ...told };
+
 							return outcome;
 						}
 					}
 				}),
 			).pipe(Effect.catchTag("SpaceUnavailable", () => Effect.succeed(null)));
+
 			if (taken !== null) {
 				return taken;
 			}
+
 			drops += 1;
+
 			if (drops > RECONNECTS) {
 				return yield* Effect.die(new Error(`The wait on ask ${askId} kept dropping.`));
 			}
+
 			yield* Effect.sleep(Math.min(100 * 2 ** (drops - 1), 5_000) * (0.5 + Math.random()));
 		}
 	}).pipe(
@@ -365,9 +391,11 @@ const settle = (
  */
 const tellOpened = (wait: Wait, named: AskNamed, until: number): Effect.Effect<void> => {
 	const opened = wait.opened;
+
 	if (opened === undefined) {
 		return Effect.void;
 	}
+
 	return Effect.suspend(() => {
 		// Called now, however short the bound: only the core's waiting on it is cut short.
 		const telling = (async () => opened(named))();
@@ -375,6 +403,7 @@ const tellOpened = (wait: Wait, named: AskNamed, until: number): Effect.Effect<v
 		telling.catch(() => {});
 		const bound = Math.max(0, Math.min(wait.keepAliveMs, until - Date.now()));
 		const ids = { "loopback.ask.id": named.askId };
+
 		return Effect.timeoutOption(
 			Effect.tryPromise(() => telling),
 			bound,
@@ -409,6 +438,7 @@ const tellOpened = (wait: Wait, named: AskNamed, until: number): Effect.Effect<v
 const spaceOf = (caller: Caller) =>
 	Effect.gen(function* () {
 		const spaces = yield* Spaces;
+
 		return spaces.person(caller.space, caller.actor.id, { id: caller.actor.id, groups: [] });
 	});
 
@@ -433,11 +463,14 @@ const opening = (
 		const space = yield* spaceOf(caller);
 		const ask = yield* open(space);
 		const [turn, at] = latestTurn(ask);
+
 		if (wait === undefined) {
 			return started(ask, turn, at);
 		}
+
 		const until = deadlineOf(wait);
 		yield* tellOpened(wait, aboutOf(ask), until);
+
 		return yield* replyTo(caller, ask, turn, toolTells(tool), wait, until);
 	}).pipe(
 		Effect.catchTags({
@@ -466,6 +499,7 @@ const hooked = (
 		const [turn] = latestTurn(ask);
 		const until = deadlineOf(wait);
 		yield* tellOpened(wait, aboutOf(ask), until);
+
 		return yield* replyTo(caller, ask, turn, hookTells(hook), wait, until);
 	}).pipe(
 		Effect.catchTags({
@@ -539,6 +573,7 @@ const NONE_CLOSED: TerminalOutcome = { outcome: "closed", closed: 0 };
 export const terminalAnswered = (caller: Caller, input: TerminalAnsweredInput) =>
 	Effect.gen(function* () {
 		const problem = terminalProblem(input);
+
 		if (problem !== undefined) {
 			const unsaid: TerminalOutcome = {
 				outcome: "refused",
@@ -546,19 +581,25 @@ export const terminalAnswered = (caller: Caller, input: TerminalAnsweredInput) =
 				code: "content.invalid",
 				message: problem,
 			};
+
 			return unsaid;
 		}
+
 		if (input.event === "subagent_turn" && (input.agent ?? "") === "") {
 			return NONE_CLOSED;
 		}
+
 		if (input.plan !== undefined && bytesOf(input.plan) > MAX_ASK_BYTES) {
 			return NONE_CLOSED;
 		}
+
 		const space = yield* spaceOf(caller);
+
 		const closed: TerminalOutcome = {
 			outcome: "closed",
 			closed: yield* space.terminal({ input, actor: caller.actor }),
 		};
+
 		return closed;
 	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
 
@@ -642,6 +683,7 @@ export const sendUpdate = (
 ) =>
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);
+
 		const ask = yield* space.open({
 			kind: "update",
 			input,
@@ -650,12 +692,16 @@ export const sendUpdate = (
 			// Only a task takes the reading, so only a task rejoins an update read since.
 			asTask: wait === undefined,
 		});
+
 		if (wait === undefined) {
 			const [turn, at] = latestTurn(ask);
+
 			return started(ask, turn, at);
 		}
+
 		yield* tellOpened(wait, aboutOf(ask), deadlineOf(wait));
 		const sent: AskOutcome = { outcome: "done", ...aboutOf(ask), message: describeSent(ask) };
+
 		return sent;
 	}).pipe(
 		Effect.catchTags({
@@ -699,19 +745,25 @@ export const updateAsk = (caller: Caller, input: UpdateAskInput, wait: Wait | un
 		const space = yield* spaceOf(caller);
 		// A retried move rejoins the move it repeats, which a reply since may have followed.
 		const { ask, turn, handsBack, hook } = yield* space.update(input);
+
 		if (!handsBack) {
 			const done: AskOutcome = {
 				outcome: "done",
 				...aboutOf(ask),
 				message: describeChange(ask, turn, hook),
 			};
+
 			return done;
 		}
+
 		if (hook !== null) {
 			const sent: AskOutcome = { outcome: "done", ...aboutOf(ask), message: answerSent(ask, hook) };
+
 			return sent;
 		}
+
 		const move = ask.thread[turn - 1];
+
 		return yield* settle("update_ask", caller, ask, turn, move?.at ?? ask.updatedAt, wait);
 	}).pipe(
 		Effect.catchTags({
@@ -728,6 +780,7 @@ export const closeAsk = (caller: Caller, input: CloseAskInput) =>
 		const space = yield* spaceOf(caller);
 		const ask = yield* space.close(input.askId, input.reason);
 		const done: AskOutcome = { outcome: "done", ...aboutOf(ask), message: describeClose(ask) };
+
 		return done;
 	}).pipe(
 		Effect.catchTags({
@@ -751,17 +804,20 @@ export const searchAsks = (caller: Caller, input: AskSearch & { readonly limit?:
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);
 		const { query, project, open, limit } = input;
+
 		const { items } = yield* space.search({
 			query,
 			project,
 			open,
 			limit: limit ?? SEARCH_LIMIT,
 		});
+
 		const found: Found = {
 			outcome: "found",
 			asks: items,
 			message: renderSearch(items, yield* today),
 		};
+
 		return found;
 	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
 
@@ -771,6 +827,7 @@ export const readAsk = (caller: Caller, input: { readonly askId: string }) =>
 		const space = yield* spaceOf(caller);
 		const ask = yield* space.get(input.askId);
 		const read: AskRead = { outcome: "read", ask, message: renderAsk(ask, yield* today) };
+
 		return read;
 	}).pipe(
 		Effect.catchTags({
@@ -798,6 +855,7 @@ const taskView = (
 		lastUpdatedAt: state.lastUpdatedAt,
 		pollIntervalMs: pollEvery(state.createdAt, Date.now(), pollMs),
 	};
+
 	switch (state.status) {
 		case "working":
 			return Effect.succeed({ ...times, status: "working", message: WAITING_FOR_THE_PERSON });
@@ -828,6 +886,7 @@ const task = (
 				const space = yield* spaceOf(caller);
 				const state = yield* program(space, askId, turn);
 				const reply = state.reply === null ? null : yield* replied(space, state.reply);
+
 				return yield* taskView(taskId, state, pollMs, reply);
 			}).pipe(
 				Effect.catchTags({
@@ -870,5 +929,6 @@ export const createUpload = (caller: Caller, contentType: UploadType) =>
 	Effect.gen(function* () {
 		const space = yield* spaceOf(caller);
 		const issued: IssuedUpload = { outcome: "issued", ...(yield* space.createUpload(contentType)) };
+
 		return issued;
 	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));

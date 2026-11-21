@@ -36,6 +36,7 @@ export class Meter {
 		(sql as { exec: unknown }).exec = (query: string, ...bindings: unknown[]) => {
 			const cursor = exec(query, ...(bindings as SqlStorageValue[]));
 			this.#cursors.push({ sql: query, bindings, cursor });
+
 			return cursor;
 		};
 	}
@@ -48,7 +49,9 @@ export class Meter {
 			rowsRead: cursor.rowsRead,
 			rowsWritten: cursor.rowsWritten,
 		}));
+
 		this.#cursors = [];
+
 		return lines;
 	}
 }
@@ -61,6 +64,7 @@ export const rowsDuring = async (
 	await runInDurableObject(stub, (object: Metered) => void object.meter.take());
 	await action();
 	const lines = await runInDurableObject(stub, (object: Metered) => object.meter.take());
+
 	return {
 		rowsRead: lines.reduce((n, line) => n + line.rowsRead, 0),
 		rowsWritten: lines.reduce((n, line) => n + line.rowsWritten, 0),
@@ -90,10 +94,12 @@ export const populate = async (
 	{ open, closed, audience }: { open: number; closed: number; audience?: Audience | undefined },
 ): Promise<readonly Populated[]> => {
 	const base = Date.now() - (open + closed + 1) * 60_000;
+
 	return runInDurableObject(stub, (object, state) => {
 		// A metered store's own SQL counts what runs through it; this goes round it.
 		const exec =
 			(object as Partial<Metered>).meter?.exec ?? state.storage.sql.exec.bind(state.storage.sql);
+
 		const written: Populated[] = [];
 		state.storage.transactionSync(() => {
 			const insert = (index: number, isClosed: boolean) => {
@@ -118,13 +124,16 @@ export const populate = async (
 				);
 				written.push({ id, createdAt: created, closedAt });
 			};
+
 			for (let index = 0; index < closed; index += 1) {
 				insert(index, true);
 			}
+
 			for (let index = 0; index < open; index += 1) {
 				insert(closed + index, false);
 			}
 		});
+
 		return written;
 	});
 };

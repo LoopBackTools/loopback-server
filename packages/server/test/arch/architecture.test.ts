@@ -56,13 +56,16 @@ const filesIn = async (folder: string): Promise<string[]> =>
 const importsOf = async (file: string) => {
 	await init();
 	const source = await readFile(file, "utf8");
+
 	const specifiers = (javascript: string) =>
 		parse(javascript)[0].flatMap((entry) =>
 			typeof entry.specifier === "string" ? [entry.specifier] : [],
 		);
+
 	const typesAsValues = source
 		.replace(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
 		.replace(/\bexport\s+type\s+(?=[{*])/g, "export ");
+
 	return {
 		every: specifiers(stripTypeScriptTypes(typesAsValues, { mode: "strip" })),
 		runtime: specifiers(stripTypeScriptTypes(source, { mode: "strip" })),
@@ -76,6 +79,7 @@ const offenders = async (
 	which: "every" | "runtime" = "every",
 ) => {
 	const found: string[] = [];
+
 	for (const file of await filesIn(folder)) {
 		for (const specifier of (await importsOf(file))[which]) {
 			if (!allowed(specifier, file)) {
@@ -83,6 +87,7 @@ const offenders = async (
 			}
 		}
 	}
+
 	return found;
 };
 
@@ -129,6 +134,7 @@ describe("the core's dependencies", () => {
 			.dependOnFiles()
 			.inFolder("src/core/space/**")
 			.check();
+
 		expect(violations).toEqual([]);
 		expect(
 			await offenders(
@@ -193,6 +199,7 @@ const isFixedText = (declaration: PropertyDeclaration) => {
 	const modifiers = declaration.modifiers ?? [];
 	const has = (kind: SyntaxKind) => modifiers.some((modifier) => modifier.kind === kind);
 	const value = declaration.initializer;
+
 	return (
 		has(SyntaxKind.StaticKeyword) &&
 		has(SyntaxKind.ReadonlyKeyword) &&
@@ -204,6 +211,7 @@ const isFixedText = (declaration: PropertyDeclaration) => {
 /** Whether `access` is written to: assigned, compound-assigned, counted up or down, or deleted. */
 const isWritten = (access: Node) => {
 	const { parent } = access;
+
 	return (
 		(isBinaryExpression(parent) &&
 			parent.left === access &&
@@ -227,25 +235,33 @@ const isWritten = (access: Node) => {
  */
 const misuseOf = (name: Identifier, file: string): string | undefined => {
 	const { parent } = name;
+
 	if (isImportSpecifier(parent) || isExportSpecifier(parent)) {
 		return parent.propertyName === undefined ? undefined : "renames SafeMessage";
 	}
+
 	if (isComputedPropertyName(parent)) {
 		const member = parent.parent;
+
 		if (member.kind === SyntaxKind.PropertySignature) {
 			return undefined;
 		}
+
 		if (isPropertyDeclaration(member) && isFixedText(member)) {
 			return undefined;
 		}
+
 		return "declares SafeMessage other than as a static readonly string literal";
 	}
+
 	if (isElementAccessExpression(parent) && parent.argumentExpression === name) {
 		return isWritten(parent) ? "writes SafeMessage" : undefined;
 	}
+
 	if (isTypeQueryNode(parent)) {
 		return undefined;
 	}
+
 	return file === SAFE_FILE ? undefined : "hands SafeMessage on";
 };
 
@@ -260,19 +276,24 @@ const safeMessagesIn = (
 	source: string,
 ): { readonly misuses: string[]; readonly declared: string[] } => {
 	const leased = api.createSourceFile(file, source);
+
 	try {
 		const tree = leased.sourceFile;
 		const found: string[] = [];
 		const declared: string[] = [];
 		const lineOf = (node: Node) => tree.getLineAndCharacterOfPosition(node.getStart()).line + 1;
 		const at = (node: Node, what: string) => found.push(`${file}:${lineOf(node)} ${what}`);
+
 		const visit = (node: Node) => {
 			if (isIdentifier(node) && node.text === "SafeMessage") {
 				const misuse = misuseOf(node, file);
+
 				if (misuse !== undefined) {
 					at(node, misuse);
 				}
+
 				const member = node.parent.parent;
+
 				if (
 					misuse === undefined &&
 					isComputedPropertyName(node.parent) &&
@@ -282,6 +303,7 @@ const safeMessagesIn = (
 					declared.push(`${file}:${lineOf(node)} declares ${owner.name?.text ?? "a class"}'s`);
 				}
 			}
+
 			if (
 				(isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) &&
 				node.text.includes(SAFE_KEY) &&
@@ -289,9 +311,12 @@ const safeMessagesIn = (
 			) {
 				at(node, "names the mark's key");
 			}
+
 			node.forEachChild(visit);
 		};
+
 		visit(tree);
+
 		return { misuses: found, declared };
 	} finally {
 		leased.dispose();
@@ -315,11 +340,13 @@ describe("the safe messages", () => {
 	it("are each declared as a static readonly string literal, and nothing else writes one", async () => {
 		const found: string[] = [];
 		const declared: string[] = [];
+
 		for (const file of await filesIn("src")) {
 			const read = safeMessagesIn(api, file, await readFile(file, "utf8"));
 			found.push(...read.misuses);
 			declared.push(...read.declared);
 		}
+
 		expect(found).toEqual([]);
 		// A rule that finds no declaration passes by matching nothing: the server's own are there.
 		expect(declared.map((each) => each.replace(/:\d+ /, " "))).toEqual(

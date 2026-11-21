@@ -126,23 +126,32 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 					? null
 					: ((yield* parsed(Contract.PermissionRequest, row.hookRequest)) as PermissionRequest),
 		};
+
 		switch (row.kind) {
 			case "question": {
 				const prompt = yield* read(Contract.QuestionPrompt, row.prompt);
+
 				return { ...head, kind: "question", prompt: prompt as QuestionPrompt } as const;
 			}
+
 			case "review": {
 				const prompt = yield* read(Contract.ReviewPrompt, row.prompt);
+
 				return { ...head, kind: "review", prompt: prompt as ReviewPrompt } as const;
 			}
+
 			case "action": {
 				const prompt = yield* read(Contract.ActionPrompt, row.prompt);
+
 				return { ...head, kind: "action", prompt: prompt as ActionPrompt } as const;
 			}
+
 			case "update": {
 				const prompt = yield* read(Contract.UpdatePrompt, row.prompt);
+
 				return { ...head, kind: "update", prompt: prompt as UpdatePrompt } as const;
 			}
+
 			default:
 				return yield* Result.fail(`it is of the kind "${row.kind}"`);
 		}
@@ -174,25 +183,30 @@ const entryOf = (row: EntryRow): Result.Result<EntryRecord, string> =>
 const threadOf = (rows: readonly EntryRow[]): Result.Result<EntryRecord[], string> =>
 	Result.gen(function* () {
 		const thread: EntryRecord[] = [];
+
 		for (const row of rows) {
 			thread.push(
 				yield* Result.mapError(entryOf(row), (why) => `entry ${row.seq} can't, as ${why}`),
 			);
 		}
+
 		return thread;
 	});
 
 /** Rows by the ask each is on, in the order they came. */
 const byAsk = (rows: readonly EntryRow[]): Map<string, EntryRow[]> => {
 	const grouped = new Map<string, EntryRow[]>();
+
 	for (const row of rows) {
 		const thread = grouped.get(row.askId);
+
 		if (thread === undefined) {
 			grouped.set(row.askId, [row]);
 		} else {
 			thread.push(row);
 		}
 	}
+
 	return grouped;
 };
 
@@ -212,10 +226,12 @@ const underNewId = <A extends { readonly id: string }>(
 	Effect.gen(function* () {
 		for (let draw = 0; draw < DRAWS; draw++) {
 			const drawn = row(newId());
+
 			if (yield* insert(drawn)) {
 				return drawn;
 			}
 		}
+
 		return yield* Effect.die(
 			new Error(`No id drawn for a new ${what} was free, in ${DRAWS} draws.`),
 		);
@@ -447,6 +463,7 @@ export class AskStore extends Context.Service<
 		AskStore,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			// Rows from a later revision are left out by every query, never read.
 			const columns = sql.literal(`
 				id, kind, key, status, prompt, version, blocking, project, client,
@@ -454,9 +471,11 @@ export class AskStore extends Context.Service<
 				closed_at AS closedAt, last_waited_at AS lastWaitedAt, followed_until AS followedUntil,
 				hook, hook_request AS hookRequest, revision
 			`);
+
 			const entryColumns = sql.literal(`
 				ask_id AS askId, seq, body, delivered_at AS deliveredAt, voided_at AS voidedAt, revision
 			`);
+
 			/** The entries on the asks named, in order. */
 			const entriesOn = (ids: readonly string[]) =>
 				ids.length === 0
@@ -466,11 +485,14 @@ export class AskStore extends Context.Service<
 							WHERE ask_id IN (SELECT value FROM json_each(${JSON.stringify(ids)}))
 							ORDER BY ask_id, seq
 						`.pipe(Effect.orDie);
+
 			/** The asks among `rows` this code can read. */
 			const readable = Effect.fnUntraced(function* (rows: ReadonlyArray<AskRow>) {
 				const records: AskRecord[] = [];
+
 				for (const row of rows) {
 					const record = askOf(row);
+
 					// Why it can't be read could quote what it holds, so its line names it alone.
 					if (Result.isSuccess(record)) {
 						records.push(record.success);
@@ -480,18 +502,24 @@ export class AskStore extends Context.Service<
 						);
 					}
 				}
+
 				return records;
 			});
+
 			const asks = (statement: Effect.Effect<ReadonlyArray<AskRow>, unknown>) =>
 				statement.pipe(Effect.orDie, Effect.flatMap(readable));
+
 			const first = <A, R>(effect: Effect.Effect<A[], never, R>) =>
 				Effect.map(effect, (rows) => Option.fromNullishOr(rows[0]));
+
 			/** The records the reader may see, in the order given: the one check every read makes. */
 			const seen = (records: readonly AskRecord[]) =>
 				Effect.filter(records, (record) => visible(record));
+
 			/** The first of the records read, if the reader may see it. */
 			const firstSeen = (records: Effect.Effect<AskRecord[]>) =>
 				Effect.flatMap(records, (found) => first(seen(found.slice(0, 1))));
+
 			/** The ask with this id as stored, whoever reads it. */
 			const askById = (id: string) =>
 				asks(sql<AskRow>`SELECT ${columns} FROM asks WHERE id = ${id} AND revision <= ${REVISION}`);
@@ -502,10 +530,13 @@ export class AskStore extends Context.Service<
 					SELECT ${entryColumns} FROM entries
 					WHERE ask_id = ${id} ORDER BY seq
 				`.pipe(Effect.orDie);
+
 				const entries = threadOf(rows);
+
 				if (Result.isSuccess(entries)) {
 					return entries.success;
 				}
+
 				return yield* Effect.die(
 					new ThreadUnreadable({ askId: id, message: ThreadUnreadable[SafeMessage] }),
 				);
@@ -514,8 +545,10 @@ export class AskStore extends Context.Service<
 			const threads = Effect.fnUntraced(function* (ids: readonly string[]) {
 				const rows = byAsk(yield* entriesOn(ids));
 				const byId = new Map<string, EntryRecord[]>();
+
 				for (const id of ids) {
 					const each = threadOf(rows.get(id) ?? []);
+
 					if (Result.isSuccess(each)) {
 						byId.set(id, each.success);
 					} else {
@@ -524,6 +557,7 @@ export class AskStore extends Context.Service<
 						);
 					}
 				}
+
 				return byId;
 			});
 
@@ -722,7 +756,9 @@ export class AskStore extends Context.Service<
 						const [row] = yield* sql<{ readonly last: number }>`
 							SELECT COALESCE(MAX(seq), 0) AS last FROM entries WHERE ask_id = ${askId}
 						`;
+
 						const moved: EntryRecord[] = [];
+
 						for (const entry of turn) {
 							const seq = (row?.last ?? 0) + moved.length + 1;
 							yield* sql`INSERT INTO entries ${sql.insert({
@@ -735,6 +771,7 @@ export class AskStore extends Context.Service<
 							})}`;
 							moved.push({ askId, seq, entry, deliveredAt: null, voidedAt: null });
 						}
+
 						// Closing is the one turn that moves the ask in the inbox, and it is computed here, in
 						// the one way a position is, so a cursor and the index can't disagree.
 						const closing = status === "closed";
@@ -752,6 +789,7 @@ export class AskStore extends Context.Service<
 								}
 							WHERE id = ${askId}
 						`;
+
 						return moved;
 					}).pipe(Effect.orDie),
 
@@ -804,6 +842,7 @@ export class AskStore extends Context.Service<
 				// never grows with what it leaves out, however much the reader archived or may not see.
 				page: (list, before, limit, unarchivedBy) => {
 					const state = list === "open" ? 0 : 1;
+
 					const archived =
 						list === "open" || unarchivedBy === undefined
 							? sql.literal("0")
@@ -813,7 +852,9 @@ export class AskStore extends Context.Service<
 										AND marks.ask_id = asks.id
 										AND marks.archived_at IS NOT NULL
 								)`;
+
 					const size = limit + 1;
+
 					const scan = (
 						from: Position,
 						kept: readonly AskRecord[],
@@ -831,44 +872,58 @@ export class AskStore extends Context.Service<
 									const shown = yield* seen(
 										yield* readable(rows.filter((row) => row.archived === 0)),
 									);
+
 									const records = new Map(shown.map((record) => [record.id, record]));
 									const items = [...kept];
+
 									for (const row of rows) {
 										const record = records.get(row.id);
+
 										if (record === undefined) {
 											continue;
 										}
+
 										if (items.length === limit) {
 											return { items, more: true };
 										}
+
 										items.push(record);
 									}
+
 									const last = rows.at(-1);
+
 									if (rows.length < size || last === undefined) {
 										return { items, more: false };
 									}
+
 									const stop = { at: last.sortAt, id: last.id };
+
 									if (examined + rows.length >= SCAN_PAGES * size) {
 										return { items, more: true, stoppedAt: stop };
 									}
+
 									return yield* scan(stop, items, examined + rows.length);
 								}),
 							),
 						);
+
 					return scan(before ?? { at: Number.MAX_SAFE_INTEGER, id: "" }, [], 0);
 				},
 
 				search: Effect.fnUntraced(function* ({ query, project, open, limit, before }) {
 					const words = ftsQuery(query ?? "");
+
 					if (words !== "") {
 						const status =
 							open === undefined
 								? sql.literal("1")
 								: sql.literal(open ? "asks.status != 'closed'" : "asks.status = 'closed'");
+
 						const earlier =
 							before === undefined
 								? sql.literal("1")
 								: sql`COALESCE(asks.closed_at, asks.updated_at) < ${before}`;
+
 						const rows = yield* sql<AskRow>`
 							SELECT ${columns} FROM ask_text JOIN asks ON asks.rowid = ask_text.rowid
 							WHERE ask_text MATCH ${words} AND asks.revision <= ${REVISION}
@@ -876,8 +931,10 @@ export class AskStore extends Context.Service<
 							ORDER BY bm25(ask_text), COALESCE(asks.closed_at, asks.updated_at) DESC
 							LIMIT ${limit}
 						`.pipe(Effect.orDie);
+
 						return { records: yield* matching(rows, open), nextBefore: null };
 					}
+
 					// Without words, newest first, by when each last changed, one row past the page.
 					// Read down `asks_by_changed`, a page costs about a page of rows, whatever the
 					// space holds. Only open asks are read from the inbox's index (`state` 0) instead:
@@ -888,14 +945,17 @@ export class AskStore extends Context.Service<
 						open === undefined
 							? sql.literal("1")
 							: sql.literal(open ? "state = 0" : "+status = 'closed'");
+
 					const rows = yield* sql<AskRow>`
 						SELECT ${columns} FROM asks
 						WHERE revision <= ${REVISION} AND ${inProject(project)} AND ${wanted}
 							AND ${before === undefined ? sql.literal("1") : sql`COALESCE(closed_at, updated_at) < ${before}`}
 						ORDER BY COALESCE(closed_at, updated_at) DESC LIMIT ${limit + 1}
 					`.pipe(Effect.orDie);
+
 					const page = rows.slice(0, limit);
 					const last = page.at(-1);
+
 					return {
 						records: yield* matching(page, open),
 						// Counted before any is left out, as a closed page's is.
@@ -905,29 +965,37 @@ export class AskStore extends Context.Service<
 
 				index: Effect.fnUntraced(function* (id) {
 					const record = yield* first(askById(id));
+
 					if (Option.isNone(record)) {
 						return;
 					}
+
 					yield* writeIndex(record.value, yield* thread(id));
 				}),
 
 				indexEvery: Effect.gen(function* () {
 					let after = 0;
+
 					for (;;) {
 						const rows = yield* sql<AskRow & { readonly position: number }>`
 							SELECT rowid AS position, ${columns} FROM asks
 							WHERE rowid > ${after} AND revision <= ${REVISION}
 							ORDER BY rowid LIMIT ${INDEX_PAGE}
 						`.pipe(Effect.orDie);
+
 						const last = rows.at(-1);
+
 						if (last === undefined) {
 							return;
 						}
+
 						after = last.position;
 						const records = yield* readable(rows);
 						const ofEach = yield* threads(records.map((record) => record.id));
+
 						for (const record of records) {
 							const entries = ofEach.get(record.id);
+
 							if (entries !== undefined) {
 								yield* writeIndex(record, entries);
 							}
@@ -998,18 +1066,22 @@ export class MarkStore extends Context.Service<
 		MarkStore,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			const columns = sql.literal(`
 				person, ask_id AS askId, snoozed_until AS snoozedUntil, archived_at AS archivedAt
 			`);
+
 			const marksOf = (row: MarkRow): Marks => ({
 				snoozedUntil: row.snoozedUntil,
 				archivedAt: row.archivedAt,
 			});
+
 			const changed = (statement: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
 				statement.pipe(
 					Effect.map((rows) => rows.length > 0),
 					Effect.orDie,
 				);
+
 			/** Forgets the person's row on the ask once it holds neither mark. */
 			const tidy = (person: string, askId: string) =>
 				sql`
@@ -1017,6 +1089,7 @@ export class MarkStore extends Context.Service<
 					WHERE person = ${person} AND ask_id = ${askId}
 						AND snoozed_until IS NULL AND archived_at IS NULL
 				`.pipe(Effect.asVoid, Effect.orDie);
+
 			return MarkStore.of({
 				// The ids travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
 				of: (person, askIds) =>
@@ -1085,6 +1158,7 @@ export class TicketStore extends Context.Service<
 		TicketStore,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			return TicketStore.of({
 				insert: (tokenHash, actorId, expiresAt) =>
 					sql`INSERT INTO event_tickets ${sql.insert({
@@ -1156,15 +1230,18 @@ export class UploadStore extends Context.Service<
 		UploadStore,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			const columns = sql.literal(`
 				id, token_hash AS tokenHash, content_type AS contentType, max_bytes AS maxBytes,
 				status, size, created_at AS createdAt, expires_at AS expiresAt
 			`);
+
 			const one = (statement: Effect.Effect<ReadonlyArray<UploadRecord>, unknown>) =>
 				statement.pipe(
 					Effect.map((rows) => Option.fromNullishOr(rows[0])),
 					Effect.orDie,
 				);
+
 			return UploadStore.of({
 				insert: (record) =>
 					underNewId(

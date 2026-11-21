@@ -39,6 +39,7 @@ const TASK_TOOLS = new Set([
 /** The text a tool's result carries, its blocks joined. */
 const textIn = (result: unknown): string => {
 	const content = (result as { readonly content?: readonly { readonly text?: string }[] })?.content;
+
 	return (content ?? []).map((block) => block.text ?? "").join("\n");
 };
 
@@ -48,6 +49,7 @@ const taskOf = (answer: Answer) => {
 	expect(answer.result).toMatchObject({ resultType: "task", status: "working" });
 	const taskId = String(answer.result?.["taskId"]);
 	const askId = taskId.split(":")[1] ?? "";
+
 	return { taskId, askId };
 };
 
@@ -57,6 +59,7 @@ describe("a declaring client", () => {
 			questions: [{ question: "Follow me as a task?" }],
 			project: "edge-test",
 		});
+
 		const { taskId, askId } = taskOf(created);
 		// The operation, then the core's task: the ask and the agent's turn on it, 0 for opening it.
 		expect(taskId).toMatch(/^ask_question:[^:]+:0$/);
@@ -118,6 +121,7 @@ describe("a declaring client", () => {
 
 	it("follows an update_ask that hands the move back as a task, and answers one that doesn't inline", async () => {
 		const question = `Hand it back? ${crypto.randomUUID()}`;
+
 		const { askId } = taskOf(
 			await callTool("ask_question", { questions: [{ question }], project: "edge-test" }),
 		);
@@ -128,6 +132,7 @@ describe("a declaring client", () => {
 			askId,
 			questions: [{ question: `${question} As a task?` }],
 		});
+
 		expect(changed.error).toBeUndefined();
 		expect(changed.result).toMatchObject({ resultType: "complete" });
 		expect(changed.result).not.toHaveProperty("taskId");
@@ -157,6 +162,7 @@ describe("a declaring client", () => {
 
 	it("follows a request_action as a task: a can't hands the move back, and new steps bring done", async () => {
 		const title = `Add STRIPE_KEY to the vault ${crypto.randomUUID()}`;
+
 		const { taskId, askId } = taskOf(
 			await callTool("request_action", {
 				title,
@@ -164,6 +170,7 @@ describe("a declaring client", () => {
 				project: "edge-test",
 			}),
 		);
+
 		expect(taskId).toBe(`request_action:${askId}:0`);
 
 		expect(
@@ -182,6 +189,7 @@ describe("a declaring client", () => {
 		const another = taskOf(
 			await callTool("update_ask", { askId, steps: "Use the Personal vault, and share it." }),
 		);
+
 		expect(another.taskId).toBe(`update_ask:${askId}:2`);
 		expect(
 			(await reply(askId, { outcome: "done", version: 2, note: "item Stripe test" })).status,
@@ -195,9 +203,11 @@ describe("a declaring client", () => {
 
 	it("answers send_update with a task for a client that declares Tasks, completing when they ask back", async () => {
 		const title = `Webhook retries are live ${crypto.randomUUID()}`;
+
 		const { taskId, askId } = taskOf(
 			await callTool("send_update", { title, project: "billing-api" }),
 		);
+
 		expect(taskId).toBe(`send_update:${askId}:0`);
 		expect((await rpc("tasks/get", { taskId })).result).toMatchObject({ status: "working" });
 
@@ -214,6 +224,7 @@ describe("a declaring client", () => {
 		const answered = taskOf(
 			await callTool("update_ask", { askId, message: "Three customers, one each." }),
 		);
+
 		expect(answered.taskId).toBe(`update_ask:${askId}:2`);
 		expect((await reply(askId, { outcome: "read", version: 1 })).status).toBe(200);
 		const read = await rpc("tasks/get", { taskId: answered.taskId });
@@ -240,6 +251,7 @@ describe("a declaring client", () => {
 			content: [{ type: "image", uploadId: "nope" }],
 			project: "edge-test",
 		};
+
 		const declared = await callTool("request_review", args);
 		const plain = await callTool("request_review", args, { declare: false });
 		expect(declared.result).toMatchObject({ resultType: "complete", isError: true });
@@ -258,6 +270,7 @@ describe("a declaring client", () => {
 				project: "edge-test",
 			}),
 		);
+
 		expect(taskId).toMatch(/^request_review:[^:]+:0$/);
 		const cancelled = await rpc("tasks/cancel", { taskId });
 		expect(cancelled.error).toBeUndefined();
@@ -286,13 +299,16 @@ describe("a declaring client", () => {
 				project: "edge-test",
 			}),
 		);
+
 		expect(taskId).toMatch(/^request_review:[^:]+:0$/);
 		const updated = await rpc("tasks/update", { taskId, inputResponses: {} });
 		expect(withoutMeta(updated.result)).toEqual({ resultType: "complete" });
+
 		const unknown = await rpc("tasks/update", {
 			taskId: "request_review:no-such-ask:0",
 			inputResponses: {},
 		});
+
 		expect(unknown.error).toMatchObject({ code: -32602, message: "Task not found" });
 	});
 
@@ -300,6 +316,7 @@ describe("a declaring client", () => {
 		const { edge, token } = await jwtDeployment();
 		const acme = await token({ workspace: "acme" });
 		const globex = await token({ workspace: "globex" });
+
 		const { taskId } = taskOf(
 			await callTool(
 				"ask_question",
@@ -307,11 +324,13 @@ describe("a declaring client", () => {
 				{ edge, token: acme },
 			),
 		);
+
 		expect((await rpc("tasks/get", { taskId }, { edge, token: acme })).result).toMatchObject({
 			status: "working",
 		});
 		const never = await rpc("tasks/get", { taskId: "ask_question:never:0" }, { edge, token: acme });
 		expect(never.error).toEqual({ code: -32602, message: "Task not found" });
+
 		for (const [method, params] of [
 			["tasks/get", { taskId }],
 			["tasks/cancel", { taskId }],
@@ -320,6 +339,7 @@ describe("a declaring client", () => {
 			const refused = await rpc(method, params, { edge, token: globex });
 			expect(refused.error, method).toEqual(never.error);
 		}
+
 		// Another space's cancel did nothing to the task.
 		expect((await rpc("tasks/get", { taskId }, { edge, token: acme })).result).toMatchObject({
 			status: "working",
@@ -328,11 +348,13 @@ describe("a declaring client", () => {
 
 	it("is told what a core being updated means, not handed a task or the SDK's words", async () => {
 		const edge = deploy({ cores: (bound) => ({ of: () => rpcOf(bound.OLD_CORE) }) });
+
 		const asked = await callTool(
 			"ask_question",
 			{ questions: [{ question: "Behind, as a task?" }], project: "edge-test" },
 			{ edge },
 		);
+
 		expect(asked.result).not.toHaveProperty("taskId");
 		expect(asked.result).toMatchObject({ resultType: "complete", isError: true });
 		expect(textIn(asked.result)).toBe(CORE_BEHIND);
@@ -351,7 +373,9 @@ describe("a declaring client", () => {
 									throw new Error("SQLITE_FULL: secret internals");
 								};
 							}
+
 							const value: unknown = Reflect.get(target, name);
+
 							return typeof value === "function"
 								? (...args: unknown[]) => Reflect.apply(value, target, args)
 								: value;
@@ -359,15 +383,19 @@ describe("a declaring client", () => {
 					}),
 			}),
 		});
+
 		const incident = /^Something went wrong in Loopback\. Incident \S+\.$/;
+
 		const asked = await callTool(
 			"ask_question",
 			{ questions: [{ question: "Break, as a task?" }], project: "edge-test" },
 			{ edge },
 		);
+
 		expect(asked.result).not.toHaveProperty("taskId");
 		expect(asked.result).toMatchObject({ isError: true });
 		expect(textIn(asked.result)).toMatch(incident);
+
 		for (const method of ["tasks/get", "tasks/cancel"]) {
 			const answer = await rpc(method, { taskId: "ask_question:any:0" }, { edge });
 			expect(answer.error?.message, method).toMatch(incident);
@@ -381,15 +409,19 @@ describe("a client without tasks", () => {
 		const edge = deploy({
 			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, keepAliveMs: 200 }),
 		});
+
 		const question = "Block me, as before?";
+
 		const call = callTool(
 			"ask_question",
 			{ questions: [{ question }], project: "edge-test" },
 			{ declare: false, edge, progressToken: 7 },
 		);
+
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 		);
+
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		await reply(ask.id, {
 			outcome: "answered",
@@ -403,17 +435,21 @@ describe("a client without tasks", () => {
 		expect(textIn(answer.result)).toBe(
 			`Answered: question "${question}" (${ask.id}).\nQuestion 1. They wrote: "Still blocking"`,
 		);
+
 		const progress = answer.streamed.filter(
 			(message) => message["method"] === "notifications/progress",
 		);
+
 		expect(progress.length).toBeGreaterThan(1);
 		expect(progress[0]).toMatchObject({ params: { progressToken: 7 } });
+
 		// And no tasks/* method is open to it.
 		const refused = await rpc(
 			"tasks/get",
 			{ taskId: `ask_question:${ask.id}:0` },
 			{ declare: false },
 		);
+
 		expect(refused.error).toMatchObject({ code: -32021 });
 	});
 });
@@ -425,18 +461,21 @@ describe("the hooks' tools", () => {
 
 	it("answer review_plan inline to a declaring client, with the hook's decision, never a task", async () => {
 		const plan = `# Plan: inline ${crypto.randomUUID()}\n\nOne step.`;
+
 		const call = callTool("review_plan", {
 			plan,
 			planFile: "/Users/ada/.claude/plans/inline.md",
 			session: crypto.randomUUID(),
 			cwd: "/Users/ada/edge-test",
 		});
+
 		const ask = await opened(
 			(open) =>
 				open.kind === "review" &&
 				open.prompt.content[0]?.type === "markdown" &&
 				open.prompt.content[0].text === plan,
 		);
+
 		expect(ask).toMatchObject({ plan: true, project: "edge-test", waiting: true });
 		await reply(ask.id, { outcome: "approved", version: 1, mode: "acceptEdits" });
 		const answer = await call;
@@ -455,16 +494,19 @@ describe("the hooks' tools", () => {
 
 	it("answer ask_permission inline to a declaring client, with the hook's decision, never a task", async () => {
 		const command = `echo ${crypto.randomUUID()}`;
+
 		const call = callTool("ask_permission", {
 			tool: "Bash",
 			input: JSON.stringify({ command }),
 			session: crypto.randomUUID(),
 			cwd: "/Users/ada/edge-test",
 		});
+
 		const ask = await opened(
 			(open) =>
 				open.kind === "question" && open.prompt.questions[0]?.question === `Run "${command}"?`,
 		);
+
 		await reply(ask.id, {
 			outcome: "answered",
 			version: 1,
@@ -479,10 +521,13 @@ describe("the hooks' tools", () => {
 	/** How an ask stands: its status and the last turn of its thread, its time left out. */
 	const standing = async (askId: string) => {
 		const read = await core().Asks_read(OWNER, { id: askId, owner: "owner" });
+
 		if (read.status !== 200) {
 			throw new Error(JSON.stringify(read));
 		}
+
 		const { at: _at, ...last } = read.body.thread.at(-1) ?? { at: "" };
+
 		return { status: read.body.status, last };
 	};
 
@@ -492,6 +537,7 @@ describe("the hooks' tools", () => {
 	it("close through terminal_answered, as ExitPlanMode's hook sends it, the plan review showing the plan that went ahead, answering nothing, and the call waiting on it is given no decision", async () => {
 		const session = crypto.randomUUID();
 		const plan = `# Plan: went ahead ${session}\n\nOne step.`;
+
 		const waited = callTool("review_plan", {
 			plan,
 			planFile: "/Users/ada/.claude/plans/ahead.md",
@@ -499,15 +545,18 @@ describe("the hooks' tools", () => {
 			agent: "",
 			cwd: "/Users/ada/edge-test",
 		});
+
 		const review = await opened(
 			(open) => open.kind === "review" && open.prompt.title === `Plan: went ahead ${session}`,
 		);
+
 		const answered = await callTool("terminal_answered", {
 			event: "plan",
 			session,
 			agent: "",
 			plan,
 		});
+
 		expect(answered.error).toBeUndefined();
 		expect(withoutMeta(answered.result)).toEqual(NOTHING);
 		expect(await standing(review.id)).toEqual({
@@ -520,6 +569,7 @@ describe("the hooks' tools", () => {
 	it("close through terminal_answered, as Stop sends it, the main agent's hook asks of a turn that ended, answering nothing, over MCP and HTTP alike", async () => {
 		const session = crypto.randomUUID();
 		const command = `echo ${session}`;
+
 		const waited = callTool("ask_permission", {
 			tool: "Bash",
 			input: JSON.stringify({ command }),
@@ -527,10 +577,12 @@ describe("the hooks' tools", () => {
 			agent: "",
 			cwd: "/w/edge-test",
 		});
+
 		const ask = await opened(
 			(open) =>
 				open.kind === "question" && open.prompt.questions[0]?.question === `Run "${command}"?`,
 		);
+
 		// A subagent's prompt in the same session, which the main agent's turn leaves open.
 		await callTool(
 			"ask_permission",
@@ -550,17 +602,20 @@ describe("the hooks' tools", () => {
 			last: { author: "agent", closed: "Closed when the agent's turn ended.", origin: "terminal" },
 		});
 		expect(withoutMeta((await waited).result)).toEqual(NOTHING);
+
 		const subagents = await opened(
 			(open) =>
 				open.kind === "question" &&
 				open.prompt.questions[0]?.question === `Run "${command}"?` &&
 				open.id !== ask.id,
 		);
+
 		// SubagentStop names it: its own closes. The route answers the same: nothing, as text.
 		const routed = await api(
 			"/agent/terminal",
 			json({ event: "subagent_turn", session, agent: "a1" }, "PUT"),
 		);
+
 		expect(routed.status).toBe(200);
 		expect(routed.headers.get("Content-Type")).toMatch(/^text\/plain/);
 		expect(await routed.text()).toBe("");
@@ -572,15 +627,18 @@ describe("the hooks' tools", () => {
 			event: "plan",
 			session: crypto.randomUUID(),
 		});
+
 		expect(withoutMeta(refused.result)).toEqual({
 			resultType: "complete",
 			content: [{ type: "text", text: 'A "plan" names the plan that went ahead.' }],
 			isError: true,
 		});
+
 		const routed = await api(
 			"/agent/terminal",
 			json({ event: "turn", session: "s", agent: "a1" }, "PUT"),
 		);
+
 		expect(routed.status).toBe(422);
 		expect(await routed.json()).toEqual({
 			code: "content.invalid",
@@ -605,6 +663,7 @@ describe("the task tools", () => {
 		expect(tools).toHaveLength(13);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
+
 		for (const tool of tools) {
 			expect(tool.outputSchema, tool.name).toBeUndefined();
 		}

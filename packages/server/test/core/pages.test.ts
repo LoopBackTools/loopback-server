@@ -30,6 +30,7 @@ const question = (
 /** The owner's store in a workspace of its own, where their agents' asks are kept. */
 const freshSpace = () => {
 	const name = crypto.randomUUID();
+
 	return { stub: personStub(name, OWNER.id), space: personClientFor(name, OWNER.id) };
 };
 
@@ -40,18 +41,22 @@ const freshSpace = () => {
 const freshMetered = async () => {
 	const space = crypto.randomUUID();
 	const stub = exports.MeteredPerson.getByName(personName(space, OWNER.id));
+
 	const client = personClient(() => stub, {
 		revision: REVISION,
 		reader: { id: OWNER.id, groups: [] },
 		store: { space, person: OWNER.id },
 	});
+
 	await Effect.runPromise(client.page("open", null, 1));
+
 	return { stub, space: client };
 };
 
 describe("merging pages", () => {
 	it("merges sources newest first, ties broken by id, each ask once", () => {
 		const at = (id: string, ms: number) => ({ id, ms });
+
 		const merged = mergeNewest(
 			[
 				{ items: [at("b", 5), at("a", 5)], more: true },
@@ -61,6 +66,7 @@ describe("merging pages", () => {
 			(x) => x.id,
 			2,
 		);
+
 		expect(merged.items.map((x) => x.id)).toEqual(["c", "b"]);
 		expect(merged.next).toEqual({ at: 5, id: "b" });
 	});
@@ -75,6 +81,7 @@ describe("merging pages", () => {
 			(x) => x.id,
 			2,
 		);
+
 		expect(merged.items.map((x) => x.id)).toEqual(["b", "a"]);
 		expect(merged.next).toBeNull();
 	});
@@ -96,6 +103,7 @@ describe("merging pages", () => {
 			(x) => x.id,
 			5,
 		);
+
 		expect(merged.items.map((x) => x.id)).toEqual(["x", "y"]);
 		expect(merged.next).toEqual({ at: 9, id: "y" });
 	});
@@ -116,14 +124,17 @@ describe("merging pages", () => {
 			(x) => x.id,
 			5,
 		);
+
 		expect(merged.items.map((x) => x.id)).toEqual(["x", "y"]);
 		expect(merged.next).toEqual({ at: 6, id: "w" });
+
 		const empty = mergeNewest(
 			[{ items: [], more: true, stoppedAt: { at: 6, id: "w" } }],
 			(x: { id: string; ms: number }) => ({ at: x.ms, id: x.id }),
 			(x) => x.id,
 			5,
 		);
+
 		expect(empty).toEqual({ items: [], next: { at: 6, id: "w" } });
 	});
 });
@@ -132,6 +143,7 @@ describe("the inbox's order", () => {
 	it.live("orders an old row by when it closed", () =>
 		Effect.gen(function* () {
 			const stub = workspaceStub(crypto.randomUUID());
+
 			const row = yield* Effect.promise(() =>
 				runInDurableObject(stub, (_, state) => {
 					const sql = state.storage.sql;
@@ -142,9 +154,11 @@ describe("the inbox's order", () => {
 					);
 					sql.exec("UPDATE asks SET state = 0, sort_at = 0");
 					sql.exec(BACKFILL_INBOX_ORDER);
+
 					return sql.exec("SELECT state, sort_at FROM asks WHERE id = 'old'").one();
 				}),
 			);
+
 			expect(row).toEqual({ state: 1, sort_at: Date.parse("2026-01-02T03:04:05.678Z") });
 		}),
 	);
@@ -153,11 +167,13 @@ describe("the inbox's order", () => {
 		Effect.gen(function* () {
 			const { stub, space } = freshSpace();
 			const ids: string[] = [];
+
 			for (const text of ["One?", "Two?", "Three?"]) {
 				const ask = yield* space.open(question(text));
 				yield* space.reply(ask.id, { outcome: "dismissed" }, OWNER);
 				ids.push(ask.id);
 			}
+
 			const tied = "2026-03-04T05:06:07.008Z";
 			yield* Effect.promise(() =>
 				runInDurableObject(stub, (_, state) =>
@@ -182,10 +198,12 @@ describe("the inbox's order", () => {
 		Effect.gen(function* () {
 			const { space } = freshSpace();
 			const open: string[] = [];
+
 			for (const text of ["One?", "Two?", "Three?"]) {
 				open.unshift((yield* space.open(question(text))).id);
 				yield* Effect.sleep("5 millis");
 			}
+
 			const closing = yield* space.open(question("Closing?"));
 			yield* space.reply(closing.id, { outcome: "dismissed" }, OWNER);
 			const first = yield* space.page("open", null, 2);
@@ -232,19 +250,25 @@ describe("the inbox's first page", () => {
 		expect(snapshot.body.recent).toHaveLength(50);
 		expect(snapshot.body.nextOpen).toBeDefined();
 		expect(snapshot.body.nextRecent).toBeDefined();
+
 		const rest = await core().Asks_list(callerIn, {
 			open: true,
 			before: snapshot.body.nextOpen ?? "",
 		});
+
 		expect(rest.status).toBe(200);
+
 		if (rest.status !== 200) {
 			return;
 		}
+
 		expect(rest.body.items).toHaveLength(10);
 		expect(rest.body.nextBefore).toBeUndefined();
+
 		const closed = await core().Asks_list(callerIn, {
 			before: snapshot.body.nextRecent ?? "",
 		});
+
 		expect(closed.status === 200 && closed.body.items).toHaveLength(10);
 	});
 
@@ -261,9 +285,11 @@ describe("what a page reads", () => {
 	it("reads one row past the page whatever the store holds", async () => {
 		const { stub, space } = await freshMetered();
 		await populate(stub, { open: 0, closed: 1_000 });
+
 		const { lines } = await rowsDuring(stub, () =>
 			Effect.runPromise(space.page("recent", null, 50)),
 		);
+
 		const scan = lines.filter((line) => /FROM asks/.test(line.sql));
 		expect(scan.length).toBeGreaterThan(0);
 		expect(scan.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(51);
@@ -273,9 +299,11 @@ describe("what a page reads", () => {
 		const { stub, space } = await freshMetered();
 		await populate(stub, { open: 1_000, closed: 5_000 });
 		const open = await rowsDuring(stub, () => Effect.runPromise(space.page("open", null, 50)));
+
 		const more = await rowsDuring(stub, () =>
 			Effect.runPromise(space.page("recent", { at: Date.now(), id: "" }, 50)),
 		);
+
 		for (const { lines } of [open, more]) {
 			const scan = lines.filter((line) => /FROM asks/.test(line.sql));
 			expect(scan.length).toBeGreaterThan(0);
@@ -286,10 +314,12 @@ describe("what a page reads", () => {
 	it("reads one row past the page for a reader, whatever the store holds", async () => {
 		const { stub, space } = await freshMetered();
 		await populate(stub, { open: 1_000, closed: 5_000 });
+
 		for (const list of ["open", "recent"] as const) {
 			const { lines } = await rowsDuring(stub, () =>
 				Effect.runPromise(space.page(list, null, 50, OWNER.id)),
 			);
+
 			const scan = lines.filter((line) => /FROM asks/.test(line.sql));
 			expect(
 				scan.reduce((n, line) => n + line.rowsRead, 0),
@@ -309,9 +339,11 @@ describe("what a page reads", () => {
 				new Date().toISOString(),
 			);
 		});
+
 		const { lines } = await rowsDuring(stub, () =>
 			Effect.runPromise(space.page("recent", null, 50, OWNER.id)),
 		);
+
 		// Each of four pages of rows examined is read once, with the mark that leaves each row out,
 		// and the row it carries on from once more.
 		const scan = lines.filter((line) => /FROM asks/.test(line.sql));
@@ -322,11 +354,13 @@ describe("what a page reads", () => {
 		// It carries on from the last row it examined, and the reader's list is all there in the end.
 		const shown: string[] = [];
 		let page = first;
+
 		for (let pages = 0; page.more && pages < 10; pages += 1) {
 			const from = page.stoppedAt ?? askPosition(page.items.at(-1)!, "recent");
 			page = await Effect.runPromise(space.page("recent", from, 50, OWNER.id));
 			shown.push(...page.items.map((ask) => ask.id));
 		}
+
 		expect(page.more).toBe(false);
 		expect(new Set(shown).size).toBe(100);
 	});
@@ -340,8 +374,10 @@ describe("what the workspace's page reads", () => {
 	const freshShared = () => {
 		const space = crypto.randomUUID();
 		const stub = exports.MeteredSpace.getByName(space);
+
 		const as = (reader: Me) =>
 			spaceClient(() => stub, { revision: REVISION, reader, store: { space } });
+
 		return { space, stub, as };
 	};
 
@@ -350,6 +386,7 @@ describe("what the workspace's page reads", () => {
 	/** `count` asks a minute apart, open, as pointers name them. */
 	const openAsks = (count: number) => {
 		const base = Date.now() - (count + 1) * 60_000;
+
 		return Array.from({ length: count }, (_, index) => ({
 			id: crypto.randomUUID(),
 			createdAt: new Date(base + index * 60_000).toISOString(),
@@ -363,17 +400,21 @@ describe("what the workspace's page reads", () => {
 		await Effect.runPromise(as(BO).setMembers(group.id, ["bo"]));
 		await pointTo(stub, "ada", "w", openAsks(1_000));
 		await pointTo(stub, "ada", `g:${group.id}`, openAsks(1_000));
+
 		const { lines } = await rowsDuring(stub, () =>
 			Effect.runPromise(as(BO).page("open", null, 50, BO.id)),
 		);
+
 		// One scan of `shared` for each of bo's principals, the workspace and g1, never his own.
 		const scans = lines.filter((line) => /FROM shared\s/.test(line.sql));
+
 		const principals = scans.flatMap((line) =>
 			line.bindings.filter(
 				(bound): bound is string =>
 					bound === "w" || (typeof bound === "string" && /^[gu]:/.test(bound)),
 			),
 		);
+
 		expect(principals.toSorted()).toEqual([`g:${group.id}`, "w"].toSorted());
 		expect(scans.reduce((n, line) => n + line.rowsRead, 0)).toBeLessThanOrEqual(2 * 51);
 	});
@@ -382,11 +423,13 @@ describe("what the workspace's page reads", () => {
 		const { space, stub, as } = freshShared();
 		// Her store knows whose it is, as every store that holds asks does, from a call of her own.
 		await Effect.runPromise(personClientFor(space, "ada").page("open", null, 1));
+
 		const written = await populate(personStub(space, "ada"), {
 			open: 0,
 			closed: 1_100,
 			audience: { workspace: true, groups: [], canDecide: false },
 		});
+
 		await pointTo(stub, "ada", "w", written);
 		await runInDurableObject(stub, (object: MeteredSpace) => {
 			object.meter.exec(
@@ -397,9 +440,11 @@ describe("what the workspace's page reads", () => {
 				new Date().toISOString(),
 			);
 		});
+
 		const { lines } = await rowsDuring(stub, () =>
 			Effect.runPromise(as(BO).page("recent", null, 50, BO.id)),
 		);
+
 		// Each of four pages of pointers examined is read once, with the mark that leaves each out,
 		// and the pointer it carries on from once more: the bound a person's store's page keeps.
 		const scans = lines.filter((line) => /FROM shared\s/.test(line.sql));
@@ -411,11 +456,13 @@ describe("what the workspace's page reads", () => {
 		// It carries on from the last pointer it examined, and bo's list is all there in the end.
 		const shown: string[] = [];
 		let page = first;
+
 		for (let pages = 0; page.more && pages < 10; pages += 1) {
 			const from = page.stoppedAt ?? askPosition(page.items.at(-1)!, "recent");
 			page = await Effect.runPromise(as(BO).page("recent", from, 50, BO.id));
 			shown.push(...page.items.map(askKey));
 		}
+
 		expect(page.more).toBe(false);
 		expect(shown).toHaveLength(100);
 		expect(new Set(shown).size).toBe(100);

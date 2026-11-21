@@ -33,6 +33,7 @@ const twoWorkspaces: Gate = {
 	authenticate: (request) => {
 		const token = /^Bearer (\S+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
 		const access = token === undefined ? undefined : OPENS[token];
+
 		return access === undefined
 			? Effect.fail(new Unauthorized({ reason: "Not one of the two." }))
 			: Effect.succeed({ access, expiresAt: Number.POSITIVE_INFINITY, claims: {} });
@@ -45,6 +46,7 @@ describe("the people a group can hold", () => {
 		const named = Object.keys(JSON.parse(env.LOOPBACK_TOKENS) as object);
 		expect(named).toEqual(["owner", "ada"]);
 		const people = named.map((id) => ({ id, name: id }));
+
 		for (const token of [
 			TOKENS.owner.inbox,
 			TOKENS.owner.agents,
@@ -59,22 +61,27 @@ describe("the people a group can hold", () => {
 
 	it("lists the people of the workspace the caller's credential opens, and no other's", async () => {
 		const asked: Access[] = [];
+
 		const edge = deploy({
 			gate: () => twoWorkspaces,
 			people: () => ({
 				list: (access) => {
 					asked.push(access);
+
 					return Effect.succeed(
 						access.workspace === "acme" ? [{ id: "ada" }, { id: "bea" }] : [{ id: "zed" }],
 					);
 				},
 			}),
 		});
+
 		const listed = async (token: string) => {
 			const answer = await api("/people", { token, edge });
 			expect(answer.status).toBe(200);
+
 			return answer.json();
 		};
+
 		expect(await listed("acme-token")).toEqual({ people: [{ id: "ada" }, { id: "bea" }] });
 		expect(await listed("zeta-token")).toEqual({ people: [{ id: "zed" }] });
 		expect(asked).toEqual([OPENS["acme-token"], OPENS["zeta-token"]]);

@@ -38,11 +38,13 @@ export const budgetsFor = (plan: Plan, overrides: Partial<Budgets> = {}): Budget
 	const budgets = { ...PLANS[plan], ...overrides };
 	positive("waitMs", budgets.waitMs);
 	positive("keepAliveMs", budgets.keepAliveMs);
+
 	if (budgets.keepAliveMs > MAX_KEEP_ALIVE_MS) {
 		throw new Error(
 			`Loopback's keepAliveMs budget is at most ${MAX_KEEP_ALIVE_MS} ms: a client gives up after 60 s without progress.`,
 		);
 	}
+
 	return budgets;
 };
 

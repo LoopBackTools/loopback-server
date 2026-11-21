@@ -86,6 +86,7 @@ describe("foldNotes", () => {
 			changes(1, [flat, limit]),
 			moved({ id: "n1", done: true }, { id: "n2", done: true }),
 		];
+
 		expect(foldNotes(thread)).toMatchObject({ owed: [], open: [] });
 		expect(stateOf(thread, "n1")).toBe("done");
 	});
@@ -96,6 +97,7 @@ describe("foldNotes", () => {
 			moved({ id: "n1", done: true }),
 			changes(2, [], [{ note: "n1", text: "still $20 in the footer" }]),
 		];
+
 		expect(stateOf(thread, "n1")).toBe("with_agent");
 		expect(foldNotes(thread).owed).toEqual(["n1"]);
 	});
@@ -106,6 +108,7 @@ describe("foldNotes", () => {
 			moved({ id: "n1", reply: "Why $25?" }, { id: "n2", done: true }),
 			changes(2, [], [{ note: "n1", text: "fine, keep it.", resolved: true }]),
 		];
+
 		expect(stateOf(thread, "n1")).toBe("done");
 		expect(foldNotes(thread)).toMatchObject({ owed: [], open: [] });
 	});
@@ -124,6 +127,7 @@ describe("foldNotes", () => {
 			reply: { outcome: "approved", version: 3, notes: [flat], comment: "Ship it." },
 			at: AT,
 		};
+
 		expect(foldNotes([approved])).toEqual({
 			notes: [
 				{
@@ -144,13 +148,16 @@ describe("foldNotes", () => {
 			changes(1, [flat, limit]),
 			moved({ id: "n1", reply: "It's $20 on purpose." }),
 		] satisfies Entry[];
+
 		// Before the close, n1 is with the person and n2 with the agent.
 		expect(foldNotes(open)).toMatchObject({ owed: ["n2"], open: ["n1", "n2"] });
+
 		const closings: readonly Entry[] = [
 			{ author: "human", reply: { outcome: "approved", version: 1 }, at: AT },
 			{ author: "human", reply: { outcome: "dismissed" }, at: AT },
 			{ author: "agent", closed: "Settled in chat.", at: AT },
 		];
+
 		for (const closing of closings) {
 			const tree = foldNotes([...open, closing]);
 			expect(tree, JSON.stringify(closing)).toMatchObject({ owed: [], open: [] });
@@ -164,6 +171,7 @@ describe("foldNotes", () => {
 			moved({ id: "n7", done: true }),
 			{ author: "human", reply: { outcome: "dismissed" }, at: AT },
 		];
+
 		expect(foldNotes(thread)).toEqual({ notes: [], owed: [], open: [] });
 	});
 });
@@ -174,10 +182,12 @@ describe("verdictProblem", () => {
 		// the verdict takes about 80 ms, and well under a second on a machine loaded past its cores;
 		// read once per note, it took 2.7 s.
 		const block = { type: "markdown", text: `${"**a ".repeat(65_000)}the end` } as const;
+
 		const notes: NewNote[] = Array.from({ length: 200 }, (_, index) => ({
 			on: { block: 1, quote: index % 2 === 0 ? "a a a" : "a the end" },
 			text: "this",
 		}));
+
 		const start = performance.now();
 		expect(
 			verdictProblem([block], foldNotes([]), { outcome: "changes_requested", version: 1, notes }),

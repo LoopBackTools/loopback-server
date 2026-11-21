@@ -83,10 +83,12 @@ export class SharedStore extends Context.Service<
 		SharedStore,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			return SharedStore.of({
 				set: ({ principal, askId, owner, createdAt, closedAt, canDecide }) =>
 					Effect.gen(function* () {
 						const decides = canDecide ? 1 : 0;
+
 						if (closedAt !== null) {
 							// The pointer it had while open moves to where it closed, replacing any there.
 							const moved = yield* sql`
@@ -95,10 +97,12 @@ export class SharedStore extends Context.Service<
 									AND ask_id = ${askId} AND owner = ${owner}
 								RETURNING 1
 							`;
+
 							if (moved.length > 0) {
 								return;
 							}
 						}
+
 						const { state, at } = placeOf(createdAt, closedAt);
 						yield* sql`
 							INSERT INTO shared (principal, state, at, ask_id, owner, can_decide)
@@ -115,9 +119,11 @@ export class SharedStore extends Context.Service<
 							WHERE principal = ${principal} AND state = 0 AND at = ${createdAt}
 								AND ask_id = ${askId} AND owner = ${owner}
 						`;
+
 						if (closedAt === null) {
 							return;
 						}
+
 						yield* sql`
 							DELETE FROM shared
 							WHERE principal = ${principal} AND state = 1 AND at = ${closedAt}
@@ -133,6 +139,7 @@ export class SharedStore extends Context.Service<
 				// of their owners, and a cursor names no owner (RV-2).
 				scan: (principal, list, before, limit, reader) => {
 					const state = list === "open" ? 0 : 1;
+
 					const archived =
 						list === "open"
 							? sql.literal("0")
@@ -143,7 +150,9 @@ export class SharedStore extends Context.Service<
 										AND shared_marks.ask_id = shared.ask_id
 										AND shared_marks.archived_at IS NOT NULL
 								)`;
+
 					const size = limit + 1;
+
 					const scan = (
 						from: Position,
 						kept: readonly Pointer[],
@@ -159,26 +168,35 @@ export class SharedStore extends Context.Service<
 							Effect.orDie,
 							Effect.flatMap((rows) => {
 								const items = [...kept];
+
 								for (const row of rows) {
 									if (row.mine !== 0 || row.archived !== 0) {
 										continue;
 									}
+
 									if (items.length === limit) {
 										return Effect.succeed({ items, more: true });
 									}
+
 									items.push({ askId: row.askId, owner: row.owner, at: row.at });
 								}
+
 								const last = rows.at(-1);
+
 								if (rows.length < size || last === undefined) {
 									return Effect.succeed({ items, more: false });
 								}
+
 								const stop = { at: last.at, id: last.askId };
+
 								if (examined + rows.length >= SCAN_PAGES * size) {
 									return Effect.succeed({ items, more: true, stoppedAt: stop });
 								}
+
 								return scan(stop, items, examined + rows.length);
 							}),
 						);
+
 					return scan(before ?? { at: Number.MAX_SAFE_INTEGER, id: "" }, [], 0);
 				},
 				dropPrincipal: (principal) =>
@@ -237,18 +255,22 @@ export class SharedMarkStore extends Context.Service<
 		SharedMarkStore,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			const columns = sql.literal(`
 				person, owner, ask_id AS askId, snoozed_until AS snoozedUntil, archived_at AS archivedAt
 			`);
+
 			const marksOf = (row: SharedMarkRow): Marks => ({
 				snoozedUntil: row.snoozedUntil,
 				archivedAt: row.archivedAt,
 			});
+
 			const changed = (statement: Effect.Effect<ReadonlyArray<unknown>, unknown>) =>
 				statement.pipe(
 					Effect.map((rows) => rows.length > 0),
 					Effect.orDie,
 				);
+
 			/** Forgets the person's row on the ask once it holds neither mark. */
 			const tidy = (person: string, { owner, id }: Required<AskRef>) =>
 				sql`
@@ -256,6 +278,7 @@ export class SharedMarkStore extends Context.Service<
 					WHERE person = ${person} AND owner = ${owner} AND ask_id = ${id}
 						AND snoozed_until IS NULL AND archived_at IS NULL
 				`.pipe(Effect.asVoid, Effect.orDie);
+
 			return SharedMarkStore.of({
 				// The asks travel as one JSON parameter: SQLite in a Durable Object binds at most 100.
 				of: (person, refs) =>

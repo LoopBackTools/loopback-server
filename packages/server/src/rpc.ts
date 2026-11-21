@@ -339,6 +339,7 @@ export const OPERATIONS = [
 const everyOperationListed: [Exclude<Operation, (typeof OPERATIONS)[number]>] extends [never]
 	? true
 	: Exclude<Operation, (typeof OPERATIONS)[number]> = true;
+
 void everyOperationListed;
 
 /**

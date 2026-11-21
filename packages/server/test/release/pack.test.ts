@@ -14,6 +14,7 @@ const APP = "@loopbacktools/app";
 const thrownBy = (run: () => unknown): unknown => {
 	try {
 		run();
+
 		return undefined;
 	} catch (error) {
 		return error;
@@ -84,6 +85,7 @@ describe("the version an unreleased line is packed at", () => {
 
 describe("the manifests an unreleased line is packed with", () => {
 	const STAMPED = "0.8.0-dev.0.r4.g34fd463";
+
 	// Each manifest as committed, the second without a final newline: its own bytes are put back.
 	const own = {
 		[INBOX]: `{\n\t"name": "${INBOX}",\n\t"version": "0.8.0-dev.0",\n\t"files": ["dist"]\n}\n`,
@@ -93,6 +95,7 @@ describe("the manifests an unreleased line is packed with", () => {
 	/** A workspace holding the two packages, as committed, and what `run` makes of it. */
 	const inWorkspace = async (run: (root: string) => Promise<void>) => {
 		const root = await mkdtemp(join(tmpdir(), "pack-stamp-"));
+
 		try {
 			for (const [name, bytes] of Object.entries(own)) {
 				await mkdir(join(root, "packages", name.split("/")[1] as string), { recursive: true });
@@ -101,6 +104,7 @@ describe("the manifests an unreleased line is packed with", () => {
 					bytes,
 				);
 			}
+
 			await run(root);
 		} finally {
 			await rm(root, { recursive: true, force: true });
@@ -133,6 +137,7 @@ describe("the manifests an unreleased line is packed with", () => {
 			const packed = await stampedWhile(workspaceAt(root), STAMPED, async () =>
 				(await manifestsIn(root)).map((text) => JSON.parse(text) as unknown),
 			);
+
 			expect(packed).toStrictEqual([
 				{ name: INBOX, version: STAMPED, files: ["dist"], private: true },
 				{ name: APP, version: STAMPED, private: true },
@@ -150,9 +155,11 @@ describe("the manifests an unreleased line is packed with", () => {
 	it("are their own bytes again when packing fails, and the failure is what it throws", async () => {
 		await inWorkspace(async (root) => {
 			const failure = new PackRefusal(`${APP}'s tarball holds nothing under dist/`);
+
 			const thrown = await stampedWhile(workspaceAt(root), STAMPED, async () => {
 				throw failure;
 			}).catch((error: unknown) => error);
+
 			expect(thrown).toBe(failure);
 			expect(await manifestsIn(root)).toStrictEqual([own[INBOX], own[APP]]);
 		});
@@ -230,6 +237,7 @@ describe("packing a release", () => {
 
 	it("refuses tarballs written into a package through a link to the workspace", async () => {
 		const at = await mkdtemp(join(tmpdir(), "pack-out-"));
+
 		try {
 			const workspace = join(at, "workspace");
 			await mkdir(join(workspace, "packages", "app"), { recursive: true });

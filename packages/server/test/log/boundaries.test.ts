@@ -27,6 +27,7 @@ import {
 import { GARBLED, MISPLACED, type Person } from "../edge/worker.ts";
 
 const METHODS = ["error", "warn", "info", "debug", "log", "trace"] as const;
+
 type Method = (typeof METHODS)[number];
 
 let spies: Record<Method, MockInstance>;
@@ -99,8 +100,10 @@ const until = async (ready: () => boolean, what: string) => {
 		if (ready()) {
 			return;
 		}
+
 		await pause(50);
 	}
+
 	throw new Error(`Never ${what}.`);
 };
 
@@ -155,6 +158,7 @@ describe("a failure at a boundary", () => {
 	it("names no workspace on the edge's warning for a call to the core no gate vouched for", async () => {
 		// A workspace read from a ticket anyone can type is a stranger's word.
 		const stranger = secret();
+
 		const failing = deploy({
 			cores: () => ({
 				of: () =>
@@ -206,6 +210,7 @@ describe("a failure at a boundary", () => {
 		// Through the edge, as the inbox replies.
 		const response = await reply(askId, garbled(words));
 		const body = await response.text();
+
 		// And straight over the binding the edge reaches the core by: what the core throws.
 		const thrown: unknown = await core()
 			.Asks_reply(OWNER, { id: askId, owner: "owner", reply: garbled(words) })
@@ -228,6 +233,7 @@ describe("a failure at a boundary", () => {
 	it("logs RetryLater as a warning, not an error", async () => {
 		// A core being made or updated, from the cores port, and from the people port inside an effect.
 		const later = () => new RetryLater("This workspace's core is being updated. Try again.");
+
 		const cores = deploy({
 			cores: () => ({
 				of: () => {
@@ -235,6 +241,7 @@ describe("a failure at a boundary", () => {
 				},
 			}),
 		});
+
 		const people = deploy({ people: () => ({ list: () => Effect.die(later()) }) });
 
 		const answers = [await api("/asks", { edge: cores }), await api("/people", { edge: people })];
@@ -258,18 +265,23 @@ describe("a failure at a boundary", () => {
 	it("fails a call whose store didn't answer with StoreUnreachable, by name and fixed text, logged once as a warning", async () => {
 		const words = secret();
 		const person = `unreachable-${crypto.randomUUID()}`;
+
 		const caller: Caller = {
 			space: "default",
 			actor: { id: person, name: person },
 			role: "member",
 		};
+
 		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
+
 		const steer = (unreachable: string | undefined) =>
 			runInDurableObject(store, (instance: Person) => {
 				instance.recording.unreachable = unreachable;
 			});
+
 		let thrown: unknown;
 		await steer(words);
+
 		try {
 			// Over the binding the edge reaches the core by, as a new core's first calls are made before
 			// its stores answer: the platform rejects each call to the store, quoting what it likes.
@@ -349,6 +361,7 @@ describe("a failure at a boundary", () => {
 
 	it("fails a call as StoreUnreachable while its core's store class isn't bound yet, logged once as a warning", async () => {
 		const person = `unbound-${crypto.randomUUID()}`;
+
 		const caller: Caller = {
 			space: "default",
 			actor: { id: person, name: person },
@@ -357,6 +370,7 @@ describe("a failure at a boundary", () => {
 
 		// As a new core's readiness is polled: its first call, before its stores' classes are bound.
 		const unbound = env.UNBOUND_CORE as unknown as Service<Core>;
+
 		const thrown: unknown = await unbound.Asks_read(caller, { id: "ask", owner: person }).then(
 			() => undefined,
 			(error: unknown) => error,
@@ -388,6 +402,7 @@ describe("a failure at a boundary", () => {
 
 	it("logs a cancel the core couldn't be told of as a warning, with what failed only when the edge was first to see it", async () => {
 		const words = secret();
+
 		/** A 2025-era client's cancel of its call 3, in its session. */
 		const cancelling = () =>
 			new Request("https://loopback.test/mcp", {
@@ -399,6 +414,7 @@ describe("a failure at a boundary", () => {
 					params: { requestId: 3 },
 				}),
 			});
+
 		const serve = async () => new Response(null, { status: 202 });
 		// The core's own failure, sent back over RPC, which it logged; and the edge's own.
 		const fromTheCore = Object.assign(new Error(words), { remote: true });
@@ -419,6 +435,7 @@ describe("a failure at a boundary", () => {
 				},
 				serve,
 			);
+
 			expect(answered.status).toBe(202);
 		}
 
@@ -489,12 +506,15 @@ describe("a failure at a boundary", () => {
 		during: () => Promise<A>,
 	): Promise<A> => {
 		const any = exports.Person.get(exports.Person.idFromName(personName("default", "owner")));
+
 		const steer = (unready: string | undefined, unreadyMarks: typeof marks | undefined) =>
 			runInDurableObject(any, (instance: Person) => {
 				instance.recording.unready = unready;
 				instance.recording.unreadyMarks = unreadyMarks;
 			});
+
 		await steer(words, marks);
+
 		try {
 			return await during();
 		} finally {
@@ -515,6 +535,7 @@ describe("a failure at a boundary", () => {
 		"answers a socket its store was %s opening with a 503 asking for a retry, as a warning",
 		async (_what, marks) => {
 			const words = secret();
+
 			const store = exports.Person.get(
 				exports.Person.idFromName(personName("default", `reset-${crypto.randomUUID()}`)),
 			);
@@ -544,6 +565,7 @@ describe("a failure at a boundary", () => {
 
 	it("answers a socket its overloaded store refused with a 500, as an error, whatever else it's marked", async () => {
 		const words = secret();
+
 		const store = exports.Person.get(
 			exports.Person.idFromName(personName("default", `overloaded-${crypto.randomUUID()}`)),
 		);
@@ -590,21 +612,26 @@ describe("a failure at a boundary", () => {
 		meanwhile: (state: DurableObjectState) => void = () => undefined,
 	) => {
 		const person = `unready-${crypto.randomUUID()}`;
+
 		const caller: Caller = {
 			space: "default",
 			actor: { id: person, name: person },
 			role: "member",
 		};
+
 		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
+
 		const steer = (accepting: boolean, unready: string | undefined) =>
 			runInDurableObject(store, (instance: Person) => {
 				instance.recording.accepting = accepting;
 				instance.recording.unready = unready;
 			});
+
 		let thrown: unknown;
 		let from = 0;
 		let to = 0;
 		await steer(false, undefined);
+
 		try {
 			// An ask opened leaves its store's outbox a change, which the refusing port leaves there:
 			// its alarm runs once, and is set again for the change's next try.
@@ -626,9 +653,11 @@ describe("a failure at a boundary", () => {
 		} finally {
 			await steer(true, undefined);
 		}
+
 		const at = await runInDurableObject(store, (_instance: Person, state) =>
 			state.storage.getAlarm(),
 		);
+
 		return { thrown, at, from, to };
 	};
 
@@ -679,17 +708,22 @@ describe("a failure at a boundary", () => {
 
 	it("logs from an alarm with service.name and no request", async () => {
 		const person = `alarmed-${crypto.randomUUID()}`;
+
 		const caller: Caller = {
 			space: "default",
 			actor: { id: person, name: person },
 			role: "member",
 		};
+
 		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
+
 		const accepting = (now: boolean) =>
 			runInDurableObject(store, (instance: Person) => {
 				instance.recording.accepting = now;
 			});
+
 		await accepting(false);
+
 		try {
 			// An ask opened in the person's store leaves a change in its outbox, which only its alarm
 			// hands to the ask-events port, here refusing it.
@@ -697,6 +731,7 @@ describe("a failure at a boundary", () => {
 				questions: [{ question: "Which colour?", options: [{ label: "Red" }, { label: "Blue" }] }],
 				project: "log-test",
 			});
+
 			expect(opening.outcome).toBe("started");
 			await runDurableObjectAlarm(store);
 			await until(() => named("core.ask_events_refused").length > 0, "logged the refused batch");
@@ -719,20 +754,25 @@ describe("a failure at a boundary", () => {
 	it("writes no line through console.log anywhere in the server", async () => {
 		// A whole ask: the agent asks over HTTP and waits, the person replies, and the agent hears it.
 		const text = `All the way round? ${crypto.randomUUID()}`;
+
 		const asking = api("/agent/questions", {
 			...json({ questions: [{ question: text }], project: "log-test" }, "PUT"),
 		});
+
 		const ask = await opened(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === text,
 		);
+
 		const replied = await reply(ask.id, {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: [], text: "All the way." }],
 		});
+
 		const asked = await asking;
 		// And a call that dies in the core, and one the edge asks to retry.
 		const died = await reply(await question(`And dies? ${crypto.randomUUID()}`), garbled(secret()));
+
 		const retried = await api("/people", {
 			edge: deploy({
 				people: () => ({ list: () => Effect.die(new RetryLater("A core is being made.")) }),
@@ -746,6 +786,7 @@ describe("a failure at a boundary", () => {
 		expect(named("edge.retry_later")).toHaveLength(1);
 		expect(spies.log).not.toHaveBeenCalled();
 		expect(spies.trace).not.toHaveBeenCalled();
+
 		for (const { args, line } of written()) {
 			expect(args).toHaveLength(1);
 			expect(line).not.toHaveProperty(["level"]);

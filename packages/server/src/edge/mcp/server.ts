@@ -24,16 +24,19 @@ import { TASK_POLICY, taskStoreFor } from "./tasks.ts";
 
 /** How a schema is turned into JSON Schema, and what it is asked with. */
 type Converter = StandardSchemaWithJSON["~standard"]["jsonSchema"];
+
 type ConversionOptions = Parameters<Converter["input"]>[0];
 
 /** A JSON Schema, and everything in it, frozen: what one reader is handed, the next is too. */
 const frozen = <T>(value: T): T => {
 	if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
 		Object.freeze(value);
+
 		for (const inner of Object.values(value)) {
 			frozen(inner);
 		}
 	}
+
 	return value;
 };
 
@@ -49,10 +52,13 @@ const convertible = (schema: unknown): schema is StandardSchemaWithJSON => {
 	if (schema === null || (typeof schema !== "object" && typeof schema !== "function")) {
 		return false;
 	}
+
 	if (!("~standard" in schema)) {
 		return false;
 	}
+
 	const standard = schema["~standard"];
+
 	return (
 		typeof standard === "object" &&
 		standard !== null &&
@@ -77,26 +83,34 @@ const standInFor = <S extends StandardSchemaWithJSON | undefined>(schema: S): S 
 	if (!convertible(schema)) {
 		return schema;
 	}
+
 	const known = STAND_INS.get(schema);
+
 	// The stand-in for an `S` is made only here, from that `S`.
 	if (known !== undefined) {
 		return known as S;
 	}
+
 	const converted = new Map<string, Record<string, unknown>>();
+
 	const convert =
 		(io: keyof Converter) =>
 		(options: ConversionOptions): Record<string, unknown> => {
 			if (options.libraryOptions !== undefined) {
 				return schema["~standard"].jsonSchema[io](options);
 			}
+
 			const key = `${io} ${options.target}`;
 			let json = converted.get(key);
+
 			if (json === undefined) {
 				json = frozen(schema["~standard"].jsonSchema[io](options));
 				converted.set(key, json);
 			}
+
 			return json;
 		};
+
 	const standIn: StandardSchemaWithJSON = {
 		"~standard": {
 			version: schema["~standard"].version,
@@ -105,7 +119,9 @@ const standInFor = <S extends StandardSchemaWithJSON | undefined>(schema: S): S 
 			jsonSchema: { input: convert("input"), output: convert("output") },
 		},
 	};
+
 	STAND_INS.set(schema, standIn);
+
 	// The server reads nothing of a tool's schema but `~standard`, which the stand-in carries in full.
 	return standIn as S;
 };
@@ -176,12 +192,15 @@ const clientInfoSchema = z.object({ name: z.string(), version: z.string().option
 const clientOf = (context: ServerContext): string | undefined => {
 	const envelope: Record<string, unknown> = context.mcpReq.envelope ?? {};
 	const meta: Record<string, unknown> = context.mcpReq._meta ?? {};
+
 	const parsed = clientInfoSchema.safeParse(
 		envelope["io.modelcontextprotocol/clientInfo"] ?? meta["io.modelcontextprotocol/clientInfo"],
 	);
+
 	if (!parsed.success) {
 		return undefined;
 	}
+
 	return parsed.data.version === undefined
 		? parsed.data.name
 		: `${parsed.data.name} ${parsed.data.version}`;
@@ -195,9 +214,11 @@ const progressTo =
 	(context: ServerContext) =>
 	async (step: number): Promise<void> => {
 		const progressToken = context.mcpReq._meta?.progressToken;
+
 		if (progressToken === undefined) {
 			return;
 		}
+
 		await context.mcpReq.notify({
 			method: "notifications/progress",
 			params: { progressToken, progress: step, message: "Waiting for the person to reply" },
@@ -239,6 +260,7 @@ const sdkEnded = (context: ServerContext): Departure => ({
 const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets): AgentCaller => {
 	const { call, core, session } = request;
 	const client = clientOf(context);
+
 	return {
 		surface: "mcp",
 		access: call.access,
@@ -300,28 +322,34 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 		{ name: "loopback", version: VERSION },
 		{ instructions: INSTRUCTIONS },
 	);
+
 	// Loopback's tools never change, and it publishes nothing else, so a client's
 	// `subscriptions/listen` is acknowledged and closed at once rather than held open for hours.
 	// Declared before the first tool: the SDK fills in `listChanged: true` only when it is unset.
 	server.server.registerCapabilities({ tools: { listChanged: false } });
 	const { call, core, refused } = request;
 	const principal = JSON.stringify([call.access.workspace, call.access.space]);
+
 	const tasks = new TasksExtension(
 		taskStoreFor({ caller: call.caller, core, failed: failedFor(call.requestId) }),
 		// The core keeps a task as long as its ask, which is until the space is erased.
 		{ principal: () => principal, defaultTtlMs: null },
 	);
+
 	// Before the tools: they are registered to answer with its tasks.
 	tasks.attach(server);
 	const newAsks = refused?.kind === "new asks" ? refused : undefined;
 	const refusedAll = refused !== undefined && newAsks === undefined;
+
 	const deps: ToolDeps<AgentCaller & { readonly tasks: TasksExtension }, ToolCall> = {
 		permits: () => true,
 		context: (context) => {
 			if (refusedAll) {
 				return null;
 			}
+
 			const agent = { ...agentOf(request, context, budgets), tasks };
+
 			return newAsks === undefined ? agent : { ...agent, refuseNewAsk: refusingWith(newAsks) };
 		},
 		// Only the calls of a caller refused all are answered here. A request without access is
@@ -332,7 +360,9 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 		}),
 		tasks: newAsks === undefined ? TASK_POLICY : INLINE,
 	};
+
 	registerTools(server, handlers, deps);
+
 	return server;
 };
 
@@ -346,17 +376,21 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
  */
 export const makeMcp = (budgets: Budgets) => {
 	const requests = new WeakMap<AuthInfo, McpRequest>();
+
 	const handler = createMcpHandler(
 		(context) => {
 			const request = context.authInfo === undefined ? undefined : requests.get(context.authInfo);
+
 			if (request === undefined) {
 				throw new Error("An MCP request reached the server without access.");
 			}
+
 			return serverFor(request, budgets);
 		},
 		// Always stream, so a long wait starts its response at once and keep-alive frames flow.
 		{ responseMode: "sse", keepAliveMs: budgets.keepAliveMs },
 	);
+
 	// `call` is `request`'s, built from the request as the runtime handed it to the edge.
 	return (
 		request: Request,
@@ -364,13 +398,16 @@ export const makeMcp = (budgets: Budgets) => {
 		refused: Refusal | undefined,
 	): Promise<Response> => {
 		const authInfo: AuthInfo = { token: "", clientId: call.access.actor.id, scopes: [] };
+
 		const served: McpRequest = {
 			call,
 			core: coreOnFirstUse(() => call.core(call.access.workspace)),
 			refused,
 			session: sessionOf(request),
 		};
+
 		requests.set(authInfo, served);
+
 		return servingSessions(
 			request,
 			{

@@ -47,8 +47,10 @@ const listTools = async (registerTools: (...args: never[]) => unknown): Promise<
 				noContext: () => ({ content: [], isError: true }),
 			},
 		);
+
 		return server;
 	});
+
 	const client = new Client({ name: "tools-test", version: "1.0.0" });
 	await client.connect(
 		new StreamableHTTPClientTransport(new URL("http://tools.test/mcp"), {
@@ -57,11 +59,13 @@ const listTools = async (registerTools: (...args: never[]) => unknown): Promise<
 	);
 	const { tools } = await client.listTools();
 	await client.close();
+
 	return tools;
 };
 
 beforeAll(async () => {
 	output = mkdtempSync(join(root, "test", ".tools-"));
+
 	const program = await compile(NodeHost, join(root, "spec/main.tsp"), {
 		outputDir: output,
 		emit: ["typespec-http-mcp"],
@@ -70,16 +74,21 @@ beforeAll(async () => {
 			"typespec-http-mcp": { ...OPTIONS["typespec-http-mcp"], "emitter-output-dir": output },
 		},
 	});
+
 	diagnostics = program.diagnostics;
 	// A contract that selects no tool gets no tools file at all.
 	const file = join(output, "mcp.gen.ts");
+
 	if (!existsSync(file)) {
 		listed = [];
+
 		return;
 	}
+
 	const generated = (await import(file)) as {
 		readonly registerTools: (...args: never[]) => unknown;
 	};
+
 	listed = await listTools(generated.registerTools);
 }, 120_000);
 

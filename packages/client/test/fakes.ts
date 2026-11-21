@@ -50,21 +50,26 @@ export const recording = (
 	responses: Record<string, (url: URL) => Response | Promise<Response>>,
 ) => {
 	const calls: { url: string; init: RequestInit | undefined }[] = [];
+
 	const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 		calls.push({ url, init });
 		const parsed = new URL(url);
 		const respond = responses[`${init?.method ?? "GET"} ${parsed.pathname}`];
+
 		return respond === undefined ? new Response("{}", { status: 404 }) : respond(parsed);
 	};
+
 	return { calls, fetch: fetch as typeof globalThis.fetch };
 };
 
 /** A server's event ticket for the feed a ticket request names: `<feed>.pass<n>` for the nth. */
 export const ticketing = () => {
 	let issued = 0;
+
 	return (url: URL) => {
 		issued += 1;
+
 		return Response.json(
 			{
 				ticket: `${url.searchParams.get("feed") ?? "none"}.pass${issued}`,
@@ -80,7 +85,9 @@ export const until = async (condition: () => boolean) => {
 		if (condition()) {
 			return;
 		}
+
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
+
 	throw new Error("condition never held");
 };

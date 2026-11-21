@@ -48,10 +48,13 @@ const failureOf = (
 	const failure = messages
 		.filter((each) => each instanceof Error)
 		.reduce<Cause.Cause<unknown>>((sum, error) => Cause.combine(sum, Cause.die(error)), cause);
+
 	if (failure.reasons.length > 0) {
 		return failure;
 	}
+
 	const other = messages.findIndex((each) => typeof each !== "string");
+
 	return severity === "error" && other !== -1 ? Cause.die(messages[other]) : undefined;
 };
 
@@ -77,6 +80,7 @@ const lineOfLog = (
 	const messages: readonly unknown[] = Array.isArray(message) ? message : [message];
 	const severity = severityOf(logLevel);
 	const failure = failureOf(messages, cause, severity);
+
 	return lineOf(
 		service,
 		severity,
@@ -126,6 +130,7 @@ export const loggerLayer = (service: Service): Layer.Layer<never> => {
 	const leveled = Logger.withLeveledConsole(
 		Logger.make((options: Logger.Options<unknown>) => lineOfLog(service, options)),
 	);
+
 	return Logger.layer([
 		Logger.make((options: Logger.Options<unknown>) =>
 			leveled.log({ ...options, logLevel: LEVELS[severityOf(options.logLevel)] }),

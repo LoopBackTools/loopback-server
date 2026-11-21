@@ -100,6 +100,7 @@ const notesMoved = (input: UpdateAskInput): NoteMove[] =>
  */
 const handedBack = (thread: readonly EntryRecord[], index: number): boolean => {
 	const before = thread[index - 1]?.entry;
+
 	return before?.author === "human" && statusAfter(before.reply) === "awaiting_agent";
 };
 
@@ -122,30 +123,39 @@ const repeats = Effect.fnUntraced(function* (
 	if (fieldsProblem(record.kind, input) !== undefined) {
 		return undefined;
 	}
+
 	const message = said(input);
 	const moved = notesMoved(input);
 	// What the ask showed right after the move looked at: as it stands, for the latest.
 	let after: Shown = record;
 	let latest = true;
+
 	for (let index = thread.length - 1; index >= 0; index--) {
 		const row = thread[index];
+
 		if (row === undefined) {
 			continue;
 		}
+
 		const { entry } = row;
+
 		if (entry.author === "human") {
 			if (row.deliveredAt !== null) {
 				return undefined;
 			}
+
 			continue;
 		}
+
 		if (entry.closed !== undefined) {
 			return undefined;
 		}
+
 		// What the ask showed before the move: the version it replaced, or else what it showed after.
 		const before: Shown = entry.replaced ?? after;
 		const made = yield* Effect.option(shownAfter(before, input));
 		const blocks = !latest || blockingAfter(record.blocking, input) === record.blocking;
+
 		if (
 			entry.message === message &&
 			equivalent(entry.notes ?? [], moved) &&
@@ -155,9 +165,11 @@ const repeats = Effect.fnUntraced(function* (
 		) {
 			return { turn: row.seq, handsBack: handedBack(thread, index) };
 		}
+
 		after = before;
 		latest = false;
 	}
+
 	return undefined;
 });
 
@@ -192,31 +204,39 @@ const moveOn = Effect.fnUntraced(function* <E>(
 	const uploads = yield* UploadStore;
 	const host = yield* Host;
 	const at = yield* now;
+
 	const { record, turn, handsBack, made } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(input.askId);
 			const hooked = by === "agent" ? hookFieldsProblem(found.hook, input) : undefined;
+
 			if (hooked !== undefined) {
 				return yield* new ContentInvalid({ reason: hooked });
 			}
+
 			const thread = yield* store.thread(found.id);
 			// A hook's round is never a retry: its call rejoins an unchanged plan before it gets here,
 			// so a plan changed back to an earlier round's text is the next round, not that one again.
 			const repeated = by === "agent" ? yield* repeats(found, thread, input) : undefined;
+
 			if (repeated !== undefined) {
 				return { record: found, ...repeated, made: false };
 			}
+
 			if (found.status === "closed") {
 				return yield* askClosed(
 					found,
 					thread.map((row) => row.entry),
 				);
 			}
+
 			yield* unmoved(found, thread);
 			const misfit = fieldsProblem(found.kind, input);
+
 			if (misfit !== undefined) {
 				return yield* new ContentInvalid({ reason: misfit });
 			}
+
 			const message = said(input);
 			const moved = notesMoved(input);
 			const shown = yield* shownAfter(found, input);
@@ -228,37 +248,48 @@ const moveOn = Effect.fnUntraced(function* <E>(
 			const theirsNext = found.status === "awaiting_agent";
 			const asked = thread.findLast((row) => row.entry.author === "human")?.entry;
 			const owed = asked?.author === "human" ? asked.reply.outcome : undefined;
+
 			if (theirsNext && owed === "follow_up" && message === undefined) {
 				return yield* new ContentInvalid({ reason: "Answer what they asked in message." });
 			}
+
 			if (theirsNext && owed === "cant_do" && !changed && message === undefined) {
 				return yield* new ContentInvalid({
 					reason: "Give them another way: new steps or a new title, or say it in message.",
 				});
 			}
+
 			if (found.kind === "review") {
 				const tree = foldNotes(thread.map((row) => row.entry));
 				const problem = movesProblem(tree, input.notes ?? [], theirsNext);
+
 				if (problem !== null) {
 					return yield* new ContentInvalid({ reason: problem });
 				}
 			}
+
 			if (!changed && blocking === found.blocking && message === undefined && moved.length === 0) {
 				return yield* new ContentInvalid({
 					reason: "This move changes nothing and says nothing: send what changed, or a message.",
 				});
 			}
+
 			yield* checkSize({ prompt: shown.prompt, message, notes: moved });
+
 			if (shown.kind === "question") {
 				yield* checkUploads(choiceImages(shown.prompt.questions));
 			}
+
 			if (shown.kind === "review") {
 				yield* checkBlocks(shown.prompt.content);
 			}
+
 			if (shown.kind === "update") {
 				yield* checkBlocks(shown.prompt.content ?? []);
 			}
+
 			const replaced = changed ? replacedOf(found, found.version) : undefined;
+
 			const entry: AgentEntry = {
 				author: "agent",
 				...(message === undefined ? {} : { message }),
@@ -266,25 +297,31 @@ const moveOn = Effect.fnUntraced(function* <E>(
 				...(replaced === undefined ? {} : { replaced }),
 				at,
 			};
+
 			// Answering what the person asked, or the changes they asked for, shows the agent had it.
 			if (theirsNext) {
 				yield* store.markAllDelivered(found.id, at);
 			}
+
 			const version = changed ? found.version + 1 : found.version;
+
 			// The move, what it made of the ask and, on the agent's own move, its waiting, in one write.
 			const [kept] = yield* store.move(found.id, [entry], "awaiting_human", at, theirsNext, {
 				prompt: shown.prompt,
 				version,
 				blocking,
 			});
+
 			// What the ask shows changed: the uploads its new version shows are recorded with it, and its
 			// row of the search index, if the store keeps one, is written anew.
 			if (changed) {
 				yield* uploads.show(uploadsShown(shown), found.id);
 			}
+
 			if (changed && host.searched) {
 				yield* store.index(found.id);
 			}
+
 			const updated: AskRecord = {
 				...withShown(found, shown),
 				version,
@@ -292,6 +329,7 @@ const moveOn = Effect.fnUntraced(function* <E>(
 				status: "awaiting_human",
 				updatedAt: at,
 			};
+
 			const change = { at, askId: found.id, actor: raiserOf(found, host) } as const;
 			yield* recordChanges([
 				{ ...change, type: "answered", entry },
@@ -299,18 +337,25 @@ const moveOn = Effect.fnUntraced(function* <E>(
 					? [{ ...change, type: "revised" as const, ask: yield* shownNow(updated) }]
 					: []),
 			]);
+
 			if (yield* relayChange(updated)) {
 				yield* relayDue;
 			}
+
 			yield* outboxDue;
+
 			return { record: updated, turn: kept?.seq ?? 0, handsBack: theirsNext, made: true };
 		}),
 	);
+
 	const ask = yield* view(record);
+
 	if (made) {
 		yield* announce("ask.updated", ask);
 	}
+
 	const move: Move = { ask, turn, handsBack, hook: record.hook };
+
 	return move;
 });
 
@@ -385,10 +430,12 @@ export const closeAs = Effect.fn("Space.closeAs")(function* (
 	origin: CloseOrigin,
 ) {
 	const closed = yield* closing(askId, reason, origin, "delivered");
+
 	// Refused only for a reply owed, which this close never asks about.
 	if (closed === undefined) {
 		return yield* Effect.die(new Error(`The close of ${askId} was refused.`));
 	}
+
 	return closed;
 });
 
@@ -420,10 +467,12 @@ export const closeVoiding = Effect.fn("Space.closeVoiding")(function* (
 	origin: CloseOrigin,
 ) {
 	const closed = yield* closing(askId, reason, origin, "voided");
+
 	// Refused only for a reply owed, which this close never asks about.
 	if (closed === undefined) {
 		return yield* Effect.die(new Error(`The close of ${askId} was refused.`));
 	}
+
 	return closed;
 });
 
@@ -442,12 +491,15 @@ const closing = Effect.fnUntraced(function* (
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const at = yield* now;
+
 	const { record, made, owed } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
+
 			if (found.status === "closed") {
 				const thread = (yield* store.thread(found.id)).map((row) => row.entry);
 				const last = thread.at(-1);
+
 				if (
 					last?.author === "agent" &&
 					last.closed === reason &&
@@ -455,19 +507,24 @@ const closing = Effect.fnUntraced(function* (
 				) {
 					return { record: found, made: false, owed: false };
 				}
+
 				return yield* askClosed(found, thread);
 			}
+
 			if (replies === "unlessOwed") {
 				const rows = yield* store.thread(found.id);
+
 				if (rows.some((row) => row.entry.author === "human" && untaken(row))) {
 					return { record: found, made: false, owed: true };
 				}
 			}
+
 			// A turn's end voids what no call took; otherwise closing the ask shows the agent had every
 			// reply on it. Delivered, but for what was voided.
 			if (replies === "voided") {
 				yield* store.voidUntakenOn(found.id, at);
 			}
+
 			yield* store.markAllDelivered(found.id, at);
 			yield* store.move(
 				found.id,
@@ -476,30 +533,40 @@ const closing = Effect.fnUntraced(function* (
 				at,
 				false,
 			);
+
 			// Closed, it is found by every turn of its thread, in a store that keeps the index.
 			if (host.searched) {
 				yield* store.index(found.id);
 			}
+
 			const closed: AskRecord = { ...found, status: "closed", updatedAt: at, closedAt: at };
 			yield* recordChanges([
 				{ type: "closed", at, askId: found.id, actor: raiserOf(found, host), reason, origin },
 			]);
+
 			if (yield* relayChange(closed)) {
 				yield* relayDue;
 			}
+
 			yield* outboxDue;
+
 			return { record: closed, made: true, owed: false };
 		}),
 	);
+
 	if (owed) {
 		return undefined;
 	}
+
 	if (made) {
 		yield* host.wake(askId);
 	}
+
 	const ask = yield* view(record);
+
 	if (made) {
 		yield* announce("ask.updated", ask);
 	}
+
 	return ask;
 });

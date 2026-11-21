@@ -69,6 +69,7 @@ const seeded = async ({ open, recent, shows, answered = false }: Seeded): Promis
 					closed ? 1 : 0,
 					Date.parse(at),
 				);
+
 				if (answered) {
 					state.storage.sql.exec(
 						`INSERT INTO entries (ask_id, seq, author, body, revision) VALUES (?, 1, 'human', ?, ?)`,
@@ -84,36 +85,46 @@ const seeded = async ({ open, recent, shows, answered = false }: Seeded): Promis
 			}
 		});
 	});
+
 	return caller;
 };
 
 /** The first frame of the caller's own inbox socket, as it was sent, and what it holds. */
 const firstFrame = async (caller: Caller) => {
 	const issued = await core().EventTickets_issue(caller, { feed: "own" });
+
 	if (issued.status !== 201) {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 	}
+
 	const [ref = "", secret = ""] = issued.body.ticket.split(".");
+
 	const response = await core().fetch(
 		new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
 			headers: { Upgrade: "websocket" },
 		}),
 	);
+
 	expect(response.status).toBe(101);
 	const socket = response.webSocket;
+
 	if (socket === null) {
 		throw new Error("No socket.");
 	}
+
 	const sent = new Promise<string>((resolve) => {
 		socket.addEventListener("message", (event) => resolve(String(event.data)), { once: true });
 	});
+
 	socket.accept();
 	const text = await sent;
 	socket.close();
 	const frame = JSON.parse(text) as ServerEvent;
+
 	if (frame.type !== "snapshot") {
 		throw new Error(`The first frame was ${frame.type}.`);
 	}
+
 	return { bytes: bytesOf(text), snapshot: frame.snapshot };
 };
 
@@ -121,13 +132,16 @@ const firstFrame = async (caller: Caller) => {
 const pagesFrom = async (caller: Caller, open: boolean, before: string) => {
 	const items: Ask[] = [];
 	let cursor: string | undefined = before;
+
 	while (cursor !== undefined) {
 		const page: { readonly items: readonly Ask[]; readonly nextBefore?: string } = ok(
 			await core().Asks_list(caller, { open, before: cursor, limit: 50 }),
 		).body;
+
 		items.push(...page.items);
 		cursor = page.nextBefore;
 	}
+
 	return items;
 };
 
@@ -142,9 +156,11 @@ describe("an inbox socket's first frame", () => {
 		expect(snapshot.open.length).toBeGreaterThan(0);
 		expect(snapshot.open.length).toBeLessThan(50);
 		const last = snapshot.open.at(-1);
+
 		if (last === undefined) {
 			throw new Error("No ask was kept.");
 		}
+
 		expect(snapshot.nextOpen).toBe(cursorOf(askPosition(last, "open")));
 		expect(snapshot.recent).toEqual([]);
 		expect(snapshot).not.toHaveProperty("nextRecent");
@@ -160,10 +176,12 @@ describe("an inbox socket's first frame", () => {
 		expect(cut.nextOpen).toBeDefined();
 		expect(cut.nextRecent).toBeDefined();
 		const open = [...idsOf(cut.open), ...idsOf(await pagesFrom(caller, true, cut.nextOpen ?? ""))];
+
 		const recent = [
 			...idsOf(cut.recent),
 			...idsOf(await pagesFrom(caller, false, cut.nextRecent ?? "")),
 		];
+
 		expect(open).toHaveLength(50);
 		expect(new Set(open).size).toBe(50);
 		expect(recent).toHaveLength(50);

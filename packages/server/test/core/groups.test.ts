@@ -29,18 +29,22 @@ import {
 /** A group the caller makes, through the core. */
 const made = async (caller: Caller, name: string): Promise<Group> => {
 	const created = await core().Groups_create(caller, { name });
+
 	if (created.status !== 201) {
 		throw new Error(`Not made: ${JSON.stringify(created.body)}`);
 	}
+
 	return created.body;
 };
 
 /** Sets who is in a group, through the core, which must take it. */
 const fill = async (caller: Caller, id: string, members: readonly string[]): Promise<Group> => {
 	const set = await core().Groups_setMembers(caller, { id, members: [...members] });
+
 	if (set.status !== 200) {
 		throw new Error(`Not set: ${JSON.stringify(set.body)}`);
 	}
+
 	return set.body;
 };
 
@@ -63,10 +67,13 @@ const attachments = (space: string) =>
 /** A ticket onto the caller's workspace feed, as an edge asks the core for one: `<ref>.<secret>`. */
 const ticketFor = async (caller: Caller) => {
 	const issued = await core().EventTickets_issue(caller, { feed: "workspace" });
+
 	if (issued.status !== 201) {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 	}
+
 	const [ref = "", secret = ""] = issued.body.ticket.split(".");
+
 	return { ref, secret };
 };
 
@@ -77,25 +84,31 @@ const ticketFor = async (caller: Caller) => {
 const listened = async (response: Response) => {
 	expect(response.status).toBe(101);
 	const socket = response.webSocket;
+
 	if (socket === null) {
 		throw new Error("No socket.");
 	}
+
 	const frames: ServerEvent[] = [];
 	let first: () => void = () => undefined;
+
 	const opened = new Promise<void>((resolve) => {
 		first = resolve;
 	});
+
 	const closed = new Promise<{ readonly code: number; readonly reason: string }>((resolve) => {
 		socket.addEventListener("close", (event) =>
 			resolve({ code: event.code, reason: event.reason }),
 		);
 	});
+
 	socket.addEventListener("message", (event) => {
 		frames.push(JSON.parse(String(event.data)) as ServerEvent);
 		first();
 	});
 	socket.accept();
 	await opened;
+
 	return { socket, frames, closed };
 };
 
@@ -124,6 +137,7 @@ const holdsOpen = (
 	runInDurableObject(stub, (_object, state) =>
 		state.getWebSockets().some((socket) => {
 			const attached = socket.deserializeAttachment() as { readonly actor?: unknown } | null;
+
 			return attached?.actor === person && socket.readyState === WebSocket.READY_STATE_OPEN;
 		}),
 	);
@@ -181,12 +195,14 @@ describe("a workspace's groups", () => {
 		const group = await made(owner, "Backend");
 		const longest = "x".repeat(256);
 		expect((await fill(owner, group.id, ["a", longest])).members).toEqual(["a", longest]);
+
 		// The edge refuses these before the core hears of them; a store reads them as a fault, which
 		// the core logs, and its caller is told only that the call died.
 		for (const members of [[""], ["x".repeat(257)]]) {
 			const setting = async () => core().Groups_setMembers(owner, { id: group.id, members });
 			await expect(setting()).rejects.toThrow("A call to the core died. The core logged why.");
 		}
+
 		expect((await core().Groups_list(owner, {})).body.groups[0]?.members).toEqual(["a", longest]);
 	});
 
@@ -214,14 +230,17 @@ describe("a workspace's groups", () => {
 		const owner = callerFor("owner", space);
 		const taken = await made(owner, "Taken");
 		const drawn: string[] = [];
+
 		const kept = await inGroups(
 			space,
 			(groups) => groups.create("Second"),
 			() => {
 				drawn.push(drawn.length === 0 ? taken.id : "fresh00001");
+
 				return drawn.at(-1) ?? "";
 			},
 		);
+
 		expect(drawn).toEqual([taken.id, "fresh00001"]);
 		expect(kept).toEqual({ id: "fresh00001", name: "Second", members: [] });
 		// The group whose id was drawn first keeps its name.
@@ -236,6 +255,7 @@ describe("a workspace's groups", () => {
 				(groups) => groups.create("Never"),
 				() => {
 					draws += 1;
+
 					return taken.id;
 				},
 			),
@@ -249,10 +269,12 @@ describe("a workspace's groups", () => {
 		const design = await made(owner, "Design");
 		const backend = await made(owner, "Backend");
 		const platform = await made(owner, "Platform");
+
 		// As an audience will be checked: each id the workspace lacks, once, in the order given.
 		const unknown = await Effect.runPromise(
 			spaceClientFor(space).unknownGroups([platform.id, "gone", design.id, "gone", "never"]),
 		);
+
 		expect(unknown).toEqual(["gone", "never"]);
 		expect(
 			await Effect.runPromise(spaceClientFor(space).unknownGroups([backend.id, design.id])),
@@ -262,6 +284,7 @@ describe("a workspace's groups", () => {
 	it("lets owners and admins manage groups, and turns a member away", async () => {
 		const space = crypto.randomUUID();
 		const member = callerFor("ada", space, "member");
+
 		const refused = {
 			status: 403,
 			body: {
@@ -269,6 +292,7 @@ describe("a workspace's groups", () => {
 				message: "Only the workspace's owners and admins manage groups.",
 			},
 		};
+
 		expect(await core().Groups_create(member, { name: "Backend" })).toEqual(refused);
 		const admin = callerFor("bo", space, "admin");
 		const group = await made(admin, "Backend");
@@ -295,12 +319,15 @@ describe("a workspace's groups", () => {
 	it("opens a workspace socket with the groups its reader is in as it opens, not as its ticket was issued", async () => {
 		const space = crypto.randomUUID();
 		const owner = callerFor("owner", space);
+
 		const [first, second, third] = await Promise.all(
 			["One", "Two", "Three"].map((name) => made(owner, name)),
 		);
+
 		if (first === undefined || second === undefined || third === undefined) {
 			throw new Error();
 		}
+
 		await fill(owner, first.id, ["ada"]);
 		await fill(owner, third.id, ["bo"]);
 		// The caller names no groups: the store finds hers when the socket opens.
@@ -316,16 +343,20 @@ describe("a workspace's groups", () => {
 	it("closes a workspace socket whose reader a membership change moved while it opened", async () => {
 		const space = crypto.randomUUID();
 		const stub = exports.ParkedSpace.getByName(space);
+
 		const envelope = (reader: string): CallEnvelope => ({
 			revision: REVISION,
 			reader: { id: reader, groups: [] },
 			store: { space },
 		});
+
 		const store = spaceClient(() => stub, envelope("owner"));
 		const group = await Effect.runPromise(store.createGroup("Backend"));
 		await Effect.runPromise(store.setMembers(group.id, ["bo"]));
+
 		const upgrade = async () => {
 			const { secret } = await Effect.runPromise(store.issueTicket("bo"));
+
 			return listened(
 				await stub.fetch(
 					new Request(`http://space/events?ticket=${encodeURIComponent(secret)}`, {
@@ -334,6 +365,7 @@ describe("a workspace's groups", () => {
 				),
 			);
 		};
+
 		// Bo is taken out once his accept has read his groups and before it holds his socket.
 		await runInDurableObject(stub, (instance) => {
 			instance.meanwhile = () => instance.call("setMembers", [group.id, []], envelope("owner"));
@@ -355,6 +387,7 @@ describe("a workspace's groups", () => {
 		const group = await made(owner, "Backend");
 		const adas = await follow(callerFor("ada", space));
 		const set = (members: readonly string[]) => () => fill(owner, group.id, members);
+
 		// Each change that moves bo, after one that leaves him where he is.
 		const changes: readonly (readonly [string, () => Promise<unknown>, () => Promise<unknown>])[] =
 			[
@@ -371,6 +404,7 @@ describe("a workspace's groups", () => {
 					() => core().Groups_remove(owner, { id: group.id }),
 				],
 			];
+
 		for (const [change, unmoved, moved] of changes) {
 			const bos = await follow(bo);
 			await unmoved();
@@ -380,6 +414,7 @@ describe("a workspace's groups", () => {
 			await moved();
 			expect(await bos.closed, change).toEqual(GROUPS_CHANGED);
 		}
+
 		// Ada was never in it: hers stays open throughout.
 		expect(await holdsOpen(workspaceStub(space), "ada")).toBe(true);
 		expect(adas.socket.readyState).toBe(WebSocket.READY_STATE_OPEN);
@@ -405,17 +440,22 @@ describe("a workspace's groups", () => {
 		const owner = callerFor("owner", space);
 		const [ofHis] = await groupsHolding(space, "bo", 100);
 		const another = await made(owner, "One too many");
+
 		const tooMany = {
 			status: 422,
 			body: { code: "groups.too_many", message: "These people are already in 100 groups: bo." },
 		};
+
 		expect(
 			await core().Groups_setMembers(owner, { id: another.id, members: ["ada", "bo"] }),
 		).toEqual(tooMany);
+
 		const membersOf = async (id: string) => {
 			const listed = await core().Groups_list(owner, {});
+
 			return listed.body.groups.find((group) => group.id === id)?.members;
 		};
+
 		expect(await membersOf(another.id)).toEqual([]);
 		expect(await groupsOf(space, "ada")).toEqual([]);
 		expect((await fill(owner, another.id, ["ada", "cy"])).members).toEqual(["ada", "cy"]);
@@ -425,10 +465,12 @@ describe("a workspace's groups", () => {
 		).toEqual(tooMany);
 		expect(await membersOf(another.id)).toEqual(["ada", "cy"]);
 		expect(await groupsOf(space, "bo")).toHaveLength(100);
+
 		// A group he is in already adds no one, so it is set.
 		if (ofHis === undefined) {
 			throw new Error("No group of his.");
 		}
+
 		expect((await fill(owner, ofHis, ["ada", "bo"])).members).toEqual(["ada", "bo"]);
 	});
 
@@ -438,18 +480,22 @@ describe("a workspace's groups", () => {
 		const bo = callerFor("bo", space);
 		const group = await made(ada, "Backend");
 		await fill(ada, group.id, ["bo"]);
+
 		const asked = await core().askQuestion(ada, {
 			questions: [{ question: "Seen by the backend?" }],
 			project: "groups",
 		});
+
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);
 		}
+
 		const audience = { workspace: false, groups: [group.id], canDecide: false };
 		expect(
 			(await core().Asks_setAudience(ada, { id: asked.askId, owner: "ada", ...audience })).status,
 		).toBe(200);
 		await drain(personStub(space, "ada"), "relay");
+
 		const pointers = () =>
 			runInDurableObject(workspaceStub(space), (_object, state) =>
 				state.storage.sql
@@ -457,13 +503,17 @@ describe("a workspace's groups", () => {
 					.toArray()
 					.map((row) => row.principal),
 			);
+
 		const listedFor = async () => {
 			const page = await core().Asks_list(bo, { open: true });
+
 			if (page.status !== 200) {
 				throw new Error(JSON.stringify(page.body));
 			}
+
 			return page.body.items.map((ask) => ask.id);
 		};
+
 		expect(await pointers()).toEqual([`g:${group.id}`]);
 		expect(await listedFor()).toEqual([asked.askId]);
 		expect((await core().Groups_remove(ada, { id: group.id })).status).toBe(204);

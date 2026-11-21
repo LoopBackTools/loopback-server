@@ -43,9 +43,11 @@ const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
 /** An upload of this type, stored in the caller's space. */
 const uploaded = async (caller: Caller, type: "image/png" | "video/mp4") => {
 	const issued = issuedUpload(await core().createUpload(caller, type));
+
 	if (issued.outcome !== "issued") {
 		throw new Error(issued.outcome);
 	}
+
 	const stored = await core().Uploads_store(caller, {
 		spaceId: issued.spaceId,
 		token: issued.token,
@@ -53,34 +55,42 @@ const uploaded = async (caller: Caller, type: "image/png" | "video/mp4") => {
 		length: 3,
 		body: bytes(1, 2, 3),
 	});
+
 	if (stored.status !== 201) {
 		throw new Error(JSON.stringify(stored));
 	}
+
 	return issued.uploadId;
 };
 
 const reply = async (caller: Caller, askId: string, given: Reply) => {
 	const replied = await core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
+
 	if (replied.status !== 200) {
 		throw new Error(JSON.stringify(replied));
 	}
+
 	return replied.body;
 };
 
 const read = async (caller: Caller, askId: string): Promise<Ask> => {
 	const found = await core().Asks_read(caller, { id: askId, owner: "owner" });
+
 	if (found.status !== 200) {
 		throw new Error(JSON.stringify(found));
 	}
+
 	return found.body;
 };
 
 /** An outcome that must be a started task: the ask opened, or the move made, without a wait. */
 const started = async (outcome: Promise<AskOutcome>) => {
 	const settled = await outcome;
+
 	if (settled.outcome !== "started") {
 		throw new Error(JSON.stringify(settled));
 	}
+
 	return settled;
 };
 
@@ -90,8 +100,10 @@ const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 		if ((await read(caller, askId)).thread.length === entries) {
 			return;
 		}
+
 		await pause(100);
 	}
+
 	throw new Error(`Ask ${askId} never reached ${entries} entries.`);
 };
 
@@ -103,6 +115,7 @@ const reviewed = async (input: ReviewInput, caller = callerIn(crypto.randomUUID(
 	const opened = await started(
 		core().requestReview(caller, input, undefined, undefined, undefined),
 	);
+
 	return { caller, ...opened };
 };
 
@@ -110,6 +123,7 @@ describe("a review, round after round", () => {
 	it("brings each round's notes as the spec's text, takes each next round with update_ask, and is approved in round 3", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const screenshot = await uploaded(caller, "image/png");
+
 		const round1: Block[] = [
 			{ type: "markdown", text: "Billing is **a flat price of $20** a month, whatever you use." },
 			{
@@ -129,6 +143,7 @@ describe("a review, round after round", () => {
 				],
 			},
 		];
+
 		const { askId, taskId } = await reviewed(
 			{ title: "Billing copy", content: round1, project: "loopback" },
 			caller,
@@ -162,6 +177,7 @@ describe("a review, round after round", () => {
 			{ type: "image", uploadId: screenshot, width: 1200, height: 800 },
 			{ type: "markdown", text: "Billing is **$25 a month**, whatever you use." },
 		];
+
 		const second = core().updateAsk(
 			caller,
 			{
@@ -175,6 +191,7 @@ describe("a review, round after round", () => {
 			},
 			waiting(),
 		);
+
 		await theirTurn(caller, askId, 2);
 		const round2Ask = await read(caller, askId);
 		expect(round2Ask).toMatchObject({
@@ -218,11 +235,13 @@ describe("a review, round after round", () => {
 			{ type: "image", uploadId: screenshot, width: 1200, height: 760 },
 			{ type: "markdown", text: "Billing is **$25 a month**, whatever you use." },
 		];
+
 		const third = core().updateAsk(
 			caller,
 			{ askId, content: round3, notes: [{ id: "n4", done: true }] },
 			waiting(),
 		);
+
 		await theirTurn(caller, askId, 4);
 		await reply(caller, askId, { outcome: "approved", version: 3 });
 		expect(await third).toMatchObject({
@@ -235,6 +254,7 @@ describe("a review, round after round", () => {
 	it("names a spot inside two nested regions by the smaller", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const shot = await uploaded(caller, "image/png");
+
 		const { askId, taskId } = await reviewed(
 			{
 				title: "Pricing card",
@@ -254,6 +274,7 @@ describe("a review, round after round", () => {
 			},
 			caller,
 		);
+
 		await reply(caller, askId, {
 			outcome: "changes_requested",
 			version: 1,
@@ -274,6 +295,7 @@ describe("a review, round after round", () => {
 			content: [{ type: "markdown", text: "Ask **anything**, from anywhere." }],
 			project: "loopback",
 		});
+
 		await reply(caller, askId, {
 			outcome: "changes_requested",
 			version: 1,
@@ -283,11 +305,13 @@ describe("a review, round after round", () => {
 				{ on: { block: 1 }, text: "shorter" },
 			],
 		});
+
 		const partly: UpdateAskInput = {
 			askId,
 			content: [{ type: "markdown", text: "Ask us anything." }],
 			notes: [{ id: "n1", done: true }],
 		};
+
 		expect(await core().updateAsk(caller, partly, undefined)).toEqual(
 			invalid("Move on every note they wrote: n2 and n3 are missing."),
 		);
@@ -326,6 +350,7 @@ describe("a review, round after round", () => {
 			},
 			undefined,
 		);
+
 		expect(whole).toMatchObject({ outcome: "started", askId, turn: 2 });
 		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", version: 2 });
 	});
@@ -336,16 +361,19 @@ describe("a review, round after round", () => {
 			content: [{ type: "markdown", text: "Ask anything." }],
 			project: "loopback",
 		});
+
 		await reply(caller, askId, {
 			outcome: "changes_requested",
 			version: 1,
 			notes: [{ on: { block: 1, quote: "anything" }, text: "warmer" }],
 		});
+
 		const move: UpdateAskInput = {
 			askId,
 			content: [{ type: "markdown", text: "Ask us anything." }],
 			notes: [{ id: "n1", reply: "Warmer how?" }],
 		};
+
 		const first = await core().updateAsk(caller, move, undefined);
 		const again = await core().updateAsk(caller, move, undefined);
 		expect(again).toEqual(first);
@@ -358,6 +386,7 @@ describe("a review, round after round", () => {
 			content: [{ type: "markdown", text: "Ask anything, from anywhere." }],
 			project: "loopback",
 		});
+
 		await reply(caller, askId, {
 			outcome: "approved",
 			version: 1,
@@ -380,6 +409,7 @@ describe("a review, round after round", () => {
 			content: [{ type: "markdown", text: "Ask anything." }],
 			project: "loopback",
 		});
+
 		await reply(caller, askId, {
 			outcome: "changes_requested",
 			version: 1,
@@ -419,16 +449,19 @@ describe("the person's reply on a review", () => {
 
 	it("takes a note on linked and emphasised words, as they read", async () => {
 		const { caller, askId } = await reviewed(tagline);
+
 		const ask = await reply(caller, askId, {
 			outcome: "changes_requested",
 			version: 1,
 			notes: [{ on: { block: 1, quote: "the pricing page first" }, text: "which page?" }],
 		});
+
 		expect(ask.status).toBe("awaiting_agent");
 	});
 
 	it("refuses a note whose quote isn't in its block, or on a block the review doesn't have", async () => {
 		const { caller, askId } = await reviewed(tagline);
+
 		for (const [on, reason] of [
 			[{ block: 1, quote: "no such words" }, "The quote isn't in block 1."],
 			[{ block: 2 }, "This review has no block 2."],
@@ -446,6 +479,7 @@ describe("the person's reply on a review", () => {
 	it("refuses a spot naming a region other than the smallest holding it, as the agent would act on it", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const shot = await uploaded(caller, "image/png");
+
 		const { askId } = await reviewed(
 			{
 				title: "Pricing card",
@@ -465,6 +499,7 @@ describe("the person's reply on a review", () => {
 			},
 			caller,
 		);
+
 		const on = { block: 1, point: { x: 0.15, y: 0.15 } };
 		expect(
 			await core().Asks_reply(caller, {
@@ -570,6 +605,7 @@ describe("the person's reply on a review", () => {
 
 		it("refuses a note naming no file of the diff, or a line its file doesn't have", async () => {
 			const { caller, askId } = await reviewed(twoFiles);
+
 			for (const [lines, reason] of [
 				[{ start: 1, end: 1, file: "src/c.ts" }, 'Block 1 has no file "src/c.ts".'],
 				[{ start: 3, end: 3, file: "src/a.ts" }, "src/a.ts in block 1 has no new line 3."],
@@ -579,6 +615,7 @@ describe("the person's reply on a review", () => {
 					body: { code: "reply.invalid", message: reason },
 				});
 			}
+
 			expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human", thread: [] });
 		});
 
@@ -588,6 +625,7 @@ describe("the person's reply on a review", () => {
 				content: [{ type: "code", code: "const a = 1;\nconst b = 2;", filename: "src/a.ts" }],
 				project: "loopback",
 			});
+
 			expect(
 				await noting(caller, askId, { block: 1, lines: { start: 1, end: 1, file: "src/a.ts" } }),
 			).toEqual({
@@ -607,11 +645,13 @@ describe("the person's reply on a review", () => {
 			{ askId, content: [{ type: "markdown", text: "Ask us anything." }] },
 			undefined,
 		);
+
 		const stale = await core().Asks_reply(caller, {
 			id: askId,
 			owner: "owner",
 			reply: { outcome: "approved", version: 1 },
 		});
+
 		expect(stale).toMatchObject({ status: 409, body: { code: "ask.changed" } });
 		expect(await reply(caller, askId, { outcome: "approved", version: 2 })).toMatchObject({
 			status: "closed",
@@ -670,6 +710,7 @@ describe("what a review shows", () => {
 				project: "loopback",
 			}),
 		).toEqual(invalid(`"${shot}" is an image: show it in an image block.`));
+
 		const shown = await core().requestReview(caller, {
 			title: "Both",
 			content: [
@@ -678,6 +719,7 @@ describe("what a review shows", () => {
 			],
 			project: "loopback",
 		});
+
 		expect(shown).toMatchObject({ outcome: "started", kind: "review" });
 	});
 
@@ -697,12 +739,15 @@ describe("what a review shows", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const shot = await uploaded(caller, "image/png");
 		const cta = { id: "cta", label: "CTA", x: 0, y: 0, width: 10, height: 10 };
+
 		const reason =
 			"Block 2 gives regions without the width and height they're measured in: give both.";
+
 		const content = [
 			{ type: "markdown", text: "The card." },
 			{ type: "image", uploadId: shot, regions: [cta] },
 		] satisfies Block[];
+
 		expect(
 			await core().requestReview(caller, { title: "Card", content, project: "loopback" }),
 		).toEqual(invalid(reason));

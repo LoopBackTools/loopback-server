@@ -8,7 +8,9 @@ const TOKENS = {
 	owner: { inbox: "a".repeat(31) + "b", agents: "e".repeat(31) + "f" },
 	ada: { inbox: "c".repeat(31) + "d", agents: "g".repeat(31) + "h" },
 };
+
 const SETTING = JSON.stringify(TOKENS);
+
 const ADA = {
 	workspace: "default",
 	space: "default",
@@ -32,6 +34,7 @@ const failure = (exit: Exit.Exit<Admitted, unknown>) => {
 	if (Exit.isSuccess(exit)) {
 		throw new Error("expected a failure");
 	}
+
 	return Cause.squash(exit.cause);
 };
 
@@ -93,6 +96,7 @@ describe("a deployment's tokens", () => {
 			const error = failure(await admit(SETTING, token));
 			expect(error).toMatchObject({ _tag: "Unauthorized" });
 		}
+
 		expect(failure(await admit(SETTING, null))).toMatchObject({
 			reason: "A bearer token is required.",
 		});
@@ -177,6 +181,7 @@ describe("a deployment's tokens", () => {
 		"answers every request with NotConfigured for a map it can't trust, naming the shape: %s",
 		async (_case, setting, names) => {
 			expect(readTokens(setting)).toEqual({ problem: expect.stringContaining(names) });
+
 			for (const token of [good, other, null]) {
 				const error = failure(await admit(setting, token));
 				expect(error).toBeInstanceOf(NotConfigured);

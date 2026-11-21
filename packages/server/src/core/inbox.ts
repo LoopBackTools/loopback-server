@@ -70,6 +70,7 @@ const readerOf = (caller: Caller): Me => ({ id: caller.actor.id, groups: [] });
 const storesOf = (caller: Caller) =>
 	Effect.gen(function* () {
 		const spaces = yield* Spaces;
+
 		return {
 			own: spaces.person(caller.space, caller.actor.id, readerOf(caller)),
 			workspace: spaces.workspace(caller.space, readerOf(caller)),
@@ -99,6 +100,7 @@ const holderOf = (caller: Caller, owner: string) =>
 	Effect.gen(function* () {
 		const spaces = yield* Spaces;
 		const route = routeOf(caller.actor.id, owner);
+
 		switch (route.to) {
 			case "own":
 				return {
@@ -127,17 +129,22 @@ const marking = (caller: Caller, holder: Holder, id: string, mark: Mark) => {
 			.markShared(holder.owner, id, mark)
 			.pipe(Effect.catchTag("SpaceErasing", () => Effect.fail(new AskNotFound({ askId: id }))));
 	}
+
 	const { store } = holder;
 	const reader = caller.actor.id;
+
 	if (mark === "wake") {
 		return store.wake(id, reader);
 	}
+
 	if (mark === "archive") {
 		return store.archive(id, reader);
 	}
+
 	if (mark === "unarchive") {
 		return store.unarchive(id, reader);
 	}
+
 	return store.snooze(id, reader, mark.snooze);
 };
 
@@ -153,6 +160,7 @@ const never = (error: AskClosed | AskOpen | SnoozeInvalid) => Effect.die(error);
 const pageOf = (caller: Caller, list: List, before: Position | null, limit: number) =>
 	Effect.gen(function* () {
 		const { own, workspace } = yield* storesOf(caller);
+
 		const pages = yield* Effect.all(
 			[
 				own.page(list, before, limit, caller.actor.id),
@@ -160,8 +168,10 @@ const pageOf = (caller: Caller, list: List, before: Position | null, limit: numb
 			],
 			{ concurrency: "unbounded" },
 		);
+
 		// Two people's asks can share an id: each is kept by its owner and id (RV-1).
 		const merged = mergeNewest(pages, (ask: Ask) => askPosition(ask, list), askKey, limit);
+
 		return { items: merged.items, next: merged.next === null ? undefined : cursorOf(merged.next) };
 	});
 
@@ -179,6 +189,7 @@ export const issueTicket = (caller: Caller, feed: Feed) =>
 	Effect.gen(function* () {
 		const stores = yield* storesOf(caller);
 		const issued = yield* stores[feed].issueTicket(caller.actor.id);
+
 		return answer(201, {
 			ticket: `${issued.spaceId}.${issued.secret}`,
 			expiresAt: issued.expiresAt,
@@ -195,12 +206,14 @@ export const snapshot = (caller: Caller) =>
 			[pageOf(caller, "open", null, PAGE_SIZE), pageOf(caller, "recent", null, PAGE_SIZE)],
 			{ concurrency: "unbounded" },
 		);
+
 		const current: Snapshot = {
 			open: opened.items,
 			recent: recent.items,
 			...(opened.next === undefined ? {} : { nextOpen: opened.next }),
 			...(recent.next === undefined ? {} : { nextRecent: recent.next }),
 		};
+
 		return answer(200, current);
 	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
 
@@ -220,11 +233,14 @@ export const list = (
 	Effect.gen(function* () {
 		const { query, project, open, before, limit } = input;
 		const position = before === undefined ? null : positionOf(before);
+
 		if (position === undefined) {
 			return refusal(422, "asks.cursor_invalid", "That is not a cursor this API gave out.");
 		}
+
 		if (ftsQuery(query ?? "") !== "" || project !== undefined) {
 			const { own } = yield* storesOf(caller);
+
 			const found = yield* own.search(
 				{
 					query,
@@ -235,6 +251,7 @@ export const list = (
 				},
 				caller.actor.id,
 			);
+
 			return answer(200, {
 				items: found.items,
 				...(found.nextBefore === undefined
@@ -242,8 +259,10 @@ export const list = (
 					: { nextBefore: cursorOf({ at: Date.parse(found.nextBefore), id: "" }) }),
 			});
 		}
+
 		const which = open === true ? "open" : "recent";
 		const paged = yield* pageOf(caller, which, position, limit ?? PAGE_SIZE);
+
 		return answer(200, {
 			items: paged.items,
 			...(paged.next === undefined ? {} : { nextBefore: paged.next }),
@@ -253,6 +272,7 @@ export const list = (
 export const read = (caller: Caller, id: string, owner: string) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
+
 		return answer(
 			200,
 			holder.to === "theirs"
@@ -273,6 +293,7 @@ export const read = (caller: Caller, id: string, owner: string) =>
 export const reply = (caller: Caller, id: string, owner: string, given: Reply) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
+
 		return answer(
 			200,
 			holder.to === "theirs"
@@ -320,6 +341,7 @@ export const reply = (caller: Caller, id: string, owner: string, given: Reply) =
 export const snooze = (caller: Caller, id: string, owner: string, until: string) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
+
 		return answer(200, yield* marking(caller, holder, id, { snooze: until }));
 	}).pipe(
 		Effect.catchTags({
@@ -336,6 +358,7 @@ export const snooze = (caller: Caller, id: string, owner: string, until: string)
 export const wake = (caller: Caller, id: string, owner: string) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
+
 		return answer(200, yield* marking(caller, holder, id, "wake"));
 	}).pipe(
 		Effect.catchTags({
@@ -354,6 +377,7 @@ export const wake = (caller: Caller, id: string, owner: string) =>
 export const archive = (caller: Caller, id: string, owner: string) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
+
 		return answer(200, yield* marking(caller, holder, id, "archive"));
 	}).pipe(
 		Effect.catchTags({
@@ -369,6 +393,7 @@ export const archive = (caller: Caller, id: string, owner: string) =>
 export const unarchive = (caller: Caller, id: string, owner: string) =>
 	Effect.gen(function* () {
 		const holder = yield* holderOf(caller, owner);
+
 		return answer(200, yield* marking(caller, holder, id, "unarchive"));
 	}).pipe(
 		Effect.catchTags({
@@ -389,15 +414,20 @@ export const readFile = (caller: Caller, uploadId: string, owner: string) =>
 	Effect.gen(function* () {
 		const files = yield* Files;
 		const holder = yield* holderOf(caller, owner);
+
 		const upload =
 			holder.to === "theirs"
 				? yield* holder.workspace.fileTheirs(holder.owner, uploadId)
 				: yield* holder.store.findUpload(uploadId);
+
 		const body = yield* files.get(fileKey(holder.ref, uploadId));
+
 		if (Option.isNone(body)) {
 			return yield* notFound(`No file ${uploadId}.`);
 		}
+
 		const found: FileAnswer = { status: 200, contentType: upload.contentType, body: body.value };
+
 		return found;
 	}).pipe(
 		Effect.catchTags({
@@ -426,6 +456,7 @@ export const setAudience = (caller: Caller, id: string, owner: string, audience:
 		if (owner !== caller.actor.id) {
 			return yield* notFound(`No ask ${id}.`);
 		}
+
 		if (audience.groups.length > MAX_AUDIENCE_GROUPS) {
 			return refusal(
 				422,
@@ -433,8 +464,10 @@ export const setAudience = (caller: Caller, id: string, owner: string, audience:
 				`Share an ask with at most ${MAX_AUDIENCE_GROUPS} groups.`,
 			);
 		}
+
 		const { own, workspace } = yield* storesOf(caller);
 		const unknown = yield* workspace.unknownGroups(audience.groups);
+
 		if (unknown.length > 0) {
 			return refusal(
 				422,
@@ -442,6 +475,7 @@ export const setAudience = (caller: Caller, id: string, owner: string, audience:
 				`This workspace has no group ${unknown.join(", ")}.`,
 			);
 		}
+
 		return answer(200, yield* own.setAudience(id, audience, caller.actor));
 	}).pipe(
 		Effect.catchTags({
@@ -485,6 +519,7 @@ const managing = <A, E, R>(
 export const listGroups = (caller: Caller) =>
 	Effect.gen(function* () {
 		const groups = yield* (yield* workspaceOf(caller)).listGroups();
+
 		return answer(200, { groups: [...groups] });
 	});
 
@@ -501,6 +536,7 @@ export const renameGroup = (caller: Caller, id: string, name: string) =>
 		caller,
 		Effect.gen(function* () {
 			const renamed = yield* (yield* workspaceOf(caller)).renameGroup(id, name);
+
 			return renamed === null ? noGroup(id) : answer(200, renamed);
 		}),
 	);
@@ -511,6 +547,7 @@ export const removeGroup = (caller: Caller, id: string) =>
 		caller,
 		Effect.gen(function* () {
 			const removed = yield* (yield* workspaceOf(caller)).removeGroup(id);
+
 			return removed ? answer(204, undefined) : noGroup(id);
 		}),
 	);
@@ -525,6 +562,7 @@ export const setMembers = (caller: Caller, id: string, members: readonly string[
 		caller,
 		Effect.gen(function* () {
 			const set = yield* (yield* workspaceOf(caller)).setMembers(id, members);
+
 			return set === null ? noGroup(id) : answer(200, set);
 		}).pipe(
 			Effect.catchTag("TooManyGroups", (error) =>
@@ -547,7 +585,9 @@ const refusedBy = (cause: Cause.Cause<unknown>) => {
 	if (Option.isSome(Cause.findErrorOption(cause))) {
 		return true;
 	}
+
 	const defect = Cause.findDefect(cause);
+
 	return Result.isSuccess(defect) && !(defect.success instanceof SpaceUnreachable);
 };
 
@@ -578,35 +618,46 @@ export const storeUpload = (input: {
 	Effect.suspend(() => {
 		const { length, body } = input;
 		let handed = false;
+
 		const release = Effect.suspend(() =>
 			handed || body === null ? Effect.void : Effect.promise(() => body.cancel().catch(() => {})),
 		);
+
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const files = yield* Files;
 			const found = spaces.byRef(input.spaceId);
+
 			if (Option.isNone(found) || found.value.kind !== "person") {
 				return yield* notFound("No such upload.");
 			}
+
 			const space = found.value.client;
+
 			if (!Number.isSafeInteger(length) || length <= 0 || body === null) {
 				return refusal(422, "upload.length_required", "Send the file with a Content-Length.");
 			}
+
 			// Refused before the ticket is claimed, by the type the sender declares, so it stays good
 			// for a file that fits.
 			if (length > uploadMaxBytes(input.contentType)) {
 				return tooLarge();
 			}
+
 			const claimed = yield* space.claimUpload(input.token, input.contentType);
+
 			if (length > claimed.maxBytes) {
 				return tooLarge();
 			}
+
 			handed = true;
 			const key = fileKey(input.spaceId, claimed.uploadId);
 			yield* files.put(key, body, length, claimed.contentType);
+
 			const completed = yield* space
 				.completeUpload(claimed.uploadId, length)
 				.pipe(Effect.onError((cause) => (refusedBy(cause) ? files.delete(key) : Effect.void)));
+
 			return answer(201, completed);
 		}).pipe(Effect.ensuring(release));
 	}).pipe(
@@ -645,15 +696,20 @@ export const connect = (request: Request) =>
 		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
 			return refused(426, "events.upgrade_required", "Connect with a WebSocket.");
 		}
+
 		const url = new URL(request.url);
 		const ref = EVENTS_PATH.exec(url.pathname)?.[1];
+
 		if (ref === undefined) {
 			return refused(404, "not_found", "No such route.");
 		}
+
 		const spaces = yield* Spaces;
+
 		if (Option.isNone(spaces.byRef(ref)) || !url.searchParams.has("ticket")) {
 			return refused(401, "auth.unauthorized", "The event ticket is not valid.");
 		}
+
 		return yield* spaces.connect(ref, request);
 	});
 

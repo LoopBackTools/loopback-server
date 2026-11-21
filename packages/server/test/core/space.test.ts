@@ -22,6 +22,7 @@ const OWNER_READER = { id: OWNER.id, groups: [] };
 /** The owner's store in a workspace of its own, where their agents' asks live. */
 const fresh = () => {
 	const name = crypto.randomUUID();
+
 	return { stub: personStub(name, OWNER.id), space: personClientFor(name, OWNER.id) };
 };
 
@@ -59,11 +60,13 @@ const framesOf = <F>(socket: WebSocket, read: (data: string) => F) => {
 	const listeners = new Set<() => void>();
 	socket.addEventListener("message", (event) => {
 		frames.push(read(String(event.data)));
+
 		for (const listener of listeners) {
 			listener();
 		}
 	});
 	socket.accept();
+
 	/** Resolves once `count` frames have arrived. */
 	const until = (count: number) =>
 		new Promise<F[]>((resolve) => {
@@ -73,23 +76,29 @@ const framesOf = <F>(socket: WebSocket, read: (data: string) => F) => {
 					resolve(frames.slice());
 				}
 			};
+
 			listeners.add(check);
 			check();
 		});
+
 	return { socket, frames, until };
 };
 
 /** The owner's inbox's event socket on their store, opened with a ticket the store issued. */
 const connect = async (stub: DurableObjectStub, space: ReturnType<typeof fresh>["space"]) => {
 	const { secret } = await Effect.runPromise(space.issueTicket(OWNER.id));
+
 	const response = await stub.fetch(`http://space/events?ticket=${encodeURIComponent(secret)}`, {
 		headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },
 	});
+
 	expect(response.status).toBe(101);
 	expect(response.headers.get("Sec-WebSocket-Protocol")).toBe("loopback.v1");
+
 	if (response.webSocket === null) {
 		throw new Error("no socket");
 	}
+
 	return framesOf(response.webSocket, (data) => JSON.parse(data) as ServerEvent);
 };
 
@@ -101,9 +110,11 @@ const upgradeWait = (stub: DurableObjectStub, askId: string, afterSeq = 0) =>
 const waitOn = async (stub: DurableObjectStub, askId: string, afterSeq = 0) => {
 	const response = await upgradeWait(stub, askId, afterSeq);
 	expect(response.status).toBe(101);
+
 	if (response.webSocket === null) {
 		throw new Error("no socket");
 	}
+
 	return framesOf(response.webSocket, (data) => data);
 };
 
@@ -111,12 +122,15 @@ const waitOn = async (stub: DurableObjectStub, askId: string, afterSeq = 0) => {
 const eventually = (check: () => Effect.Effect<boolean, unknown>, ms = 1_000) =>
 	Effect.gen(function* () {
 		const until = Date.now() + ms;
+
 		while (!(yield* check())) {
 			if (Date.now() > until) {
 				return false;
 			}
+
 			yield* Effect.sleep("20 millis");
 		}
+
 		return true;
 	});
 
@@ -161,10 +175,13 @@ describe("waiting", () => {
 			const waiter = yield* Effect.promise(() => waitOn(stub, ask.id));
 			expect((yield* space.get(ask.id)).waiting).toBe(true);
 			waiter.socket.close(1000, "The agent stopped waiting.");
+
 			const gone = yield* eventually(() =>
 				Effect.map(space.get(ask.id), (current) => !current.waiting),
 			);
+
 			expect(gone).toBe(true);
+
 			// The inbox hears it on its own socket, which may arrive after the RPC's answer.
 			const told = yield* eventually(() =>
 				Effect.succeed(
@@ -174,6 +191,7 @@ describe("waiting", () => {
 					),
 				),
 			);
+
 			expect(told).toBe(true);
 			inbox.socket.close();
 		}),
@@ -246,20 +264,24 @@ describe("waiting", () => {
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+
 			const rename = (from: string, to: string) =>
 				Effect.promise(() =>
 					runInDurableObject(stub, (_object, state) => {
 						state.storage.sql.exec(`ALTER TABLE ${from} RENAME TO ${to}`);
 					}),
 				);
+
 			// The thread can't be read, so starting the wait dies after its socket was accepted.
 			yield* rename("entries", "entries_away");
+
 			const upgrade = yield* Effect.promise(() =>
 				upgradeWait(stub, ask.id).then(
 					(response) => response.status,
 					() => "refused" as const,
 				),
 			);
+
 			yield* rename("entries_away", "entries");
 			expect(upgrade).not.toBe(101);
 			expect((yield* space.get(ask.id)).waiting).toBe(false);
@@ -279,12 +301,14 @@ describe("asks", () => {
 	it.effect("opens a question awaiting the person", () =>
 		Effect.gen(function* () {
 			const { space } = fresh();
+
 			const ask = yield* space.open({
 				actor: OWNER,
 				kind: "question",
 				input: colour,
 				client: "test 1.0",
 			});
+
 			expect(ask).toMatchObject({
 				kind: "question",
 				status: "awaiting_human",
@@ -304,11 +328,13 @@ describe("asks", () => {
 		Effect.gen(function* () {
 			const { space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+
 			const closed = yield* space.reply(
 				ask.id,
 				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Blue"] }] },
 				OWNER,
 			);
+
 			expect(closed.status).toBe("closed");
 			expect(closed.closedAt).toBeDefined();
 			const handed = yield* space.takeReply(ask.id, 0);
@@ -337,6 +363,7 @@ describe("asks", () => {
 		() =>
 			Effect.gen(function* () {
 				const { space } = fresh();
+
 				for (let n = 0; n < 101; n += 1) {
 					yield* space.open({
 						actor: OWNER,
@@ -344,19 +371,24 @@ describe("asks", () => {
 						input: { questions: [{ question: `Question ${n}?` }], project: "loopback" },
 					});
 				}
+
 				const first = yield* space.page("open", null, 50);
 				expect(first.items).toHaveLength(50);
 				const seen = new Set(first.items.map((ask) => ask.id));
 				const end = first.items.at(-1);
 				let cursor = first.more && end !== undefined ? askPosition(end, "open") : null;
+
 				while (cursor !== null) {
 					const next = yield* space.page("open", cursor, 50);
+
 					for (const ask of next.items) {
 						seen.add(ask.id);
 					}
+
 					const last = next.items.at(-1);
 					cursor = next.more && last !== undefined ? askPosition(last, "open") : null;
 				}
+
 				expect(seen.size).toBe(101);
 			}),
 		30_000,
@@ -366,6 +398,7 @@ describe("asks", () => {
 		Effect.gen(function* () {
 			const { space } = fresh();
 			const ask = yield* space.open({ actor: OWNER, kind: "review", input: copy });
+
 			const asked = yield* space.reply(
 				ask.id,
 				{
@@ -374,6 +407,7 @@ describe("asks", () => {
 				},
 				OWNER,
 			);
+
 			expect(asked.status).toBe("awaiting_agent");
 			expect(yield* space.takeReply(ask.id, 0)).toMatchObject({
 				reply: { outcome: "follow_up", question: "Why this tone?" },
@@ -419,8 +453,10 @@ describe("asks", () => {
 			const { space } = fresh();
 			const question = yield* space.open({ actor: OWNER, kind: "question", input: colour });
 			const review = yield* space.open({ actor: OWNER, kind: "review", input: copy });
+
 			const refused = (askId: string, reply: Parameters<typeof space.reply>[1]) =>
 				Effect.map(Effect.exit(space.reply(askId, reply, OWNER)), failureTag);
+
 			expect(
 				yield* refused(question.id, {
 					outcome: "answered",
@@ -470,16 +506,20 @@ describe("asks", () => {
 		Effect.gen(function* () {
 			const { space } = fresh();
 			const huge = { type: "markdown", text: "x".repeat(300 * 1024) } as const;
+
 			const review = yield* Effect.flip(
 				space.open({ actor: OWNER, kind: "review", input: { ...copy, content: [huge] } }),
 			);
+
 			expect(review).toMatchObject({
 				_tag: "ContentInvalid",
 				reason: expect.stringMatching(/too large to show/),
 			});
+
 			const question = yield* Effect.flip(
 				space.open({ actor: OWNER, kind: "question", input: { ...colour, context: huge.text } }),
 			);
+
 			expect(question).toMatchObject({ _tag: "ContentInvalid" });
 		}),
 	);
@@ -499,23 +539,28 @@ describe("asks", () => {
 			const stub = personStub(name, OWNER.id);
 			const refusals: Error[] = [];
 			const stubs: number[] = [];
+
 			/** A stub to the store whose next call is refused with `refusals[0]`, when there is one. */
 			const flaky = () => {
 				stubs.push(stubs.length);
+
 				return {
 					call: (...[method, args, envelope]: Parameters<typeof stub.call>) => {
 						const refusal = refusals.shift();
+
 						return refusal === undefined
 							? stub.call(method, args, envelope)
 							: Promise.reject(refusal);
 					},
 				};
 			};
+
 			const space = personClient(flaky, {
 				revision: REVISION,
 				reader: OWNER_READER,
 				store: { space: name, person: OWNER.id },
 			});
+
 			const reset = () =>
 				Object.assign(new Error("Durable Object reset because its code was updated."), {
 					retryable: true,
@@ -553,6 +598,7 @@ describe("presence", () => {
 						.one().followed_until,
 			),
 		);
+
 	const followUntil = (stub: DurableObjectStub, askId: string, at: number) =>
 		Effect.promise(() =>
 			runInDurableObject(stub, (_object, state) => {
@@ -644,25 +690,30 @@ describe("retries", () => {
 	it.effect("rejoin the ask a dropped call opened", () =>
 		Effect.gen(function* () {
 			const { space } = fresh();
+
 			const first = yield* space.open({
 				actor: OWNER,
 				kind: "question",
 				input: colour,
 				client: "test 1.0",
 			});
+
 			const retried = yield* space.open({
 				actor: OWNER,
 				kind: "question",
 				input: colour,
 				client: "test 1.0",
 			});
+
 			expect(retried.id).toBe(first.id);
+
 			const other = yield* space.open({
 				actor: OWNER,
 				kind: "question",
 				input: colour,
 				client: "other 2.0",
 			});
+
 			expect(other.id).not.toBe(first.id);
 		}),
 	);
@@ -677,12 +728,14 @@ describe("retries", () => {
 			expect(second.id).not.toBe(first.id);
 			expect(first.raisedBy).toEqual(ada);
 			expect(second.raisedBy).toEqual(bea);
+
 			// The store's person answers, as the call's reader: a reply names who gave it.
 			const answered = yield* space.reply(
 				second.id,
 				{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 				OWNER,
 			);
+
 			expect(answered.thread).toMatchObject([{ author: "human", by: OWNER }]);
 		}),
 	);
@@ -739,12 +792,14 @@ describe("a call that may only continue", () => {
 		Effect.gen(function* () {
 			const { space } = fresh();
 			const first = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+
 			const rejoined = yield* space.open({
 				actor: OWNER,
 				kind: "question",
 				input: colour,
 				mode: "continue",
 			});
+
 			expect(rejoined.id).toBe(first.id);
 			expect(yield* asksIn(space)).toEqual([first.id]);
 		}),
@@ -754,6 +809,7 @@ describe("a call that may only continue", () => {
 		Effect.gen(function* () {
 			const { space } = fresh();
 			const before = yield* space.open({ actor: OWNER, kind: "question", input: colour });
+
 			const opening: readonly OpenRequest[] = [
 				{
 					actor: OWNER,
@@ -762,10 +818,12 @@ describe("a call that may only continue", () => {
 				},
 				{ actor: OWNER, kind: "review", input: copy },
 			];
+
 			for (const request of opening) {
 				const exit = yield* Effect.exit(space.open({ ...request, mode: "continue" }));
 				expect(failureTag(exit), request.kind).toEqual(["NotOpened"]);
 			}
+
 			expect(yield* asksIn(space)).toEqual([before.id]);
 		}),
 	);
@@ -781,6 +839,7 @@ describe("a call that may only continue", () => {
 					{ outcome: "changes_requested", version: 1, comment: "Warmer." },
 					OWNER,
 				);
+
 				const exit = yield* Effect.exit(
 					space.open({
 						actor: OWNER,
@@ -789,6 +848,7 @@ describe("a call that may only continue", () => {
 						mode: "continue",
 					}),
 				);
+
 				expect(failureTag(exit)).toEqual(["NotOpened"]);
 				expect(yield* asksIn(space)).toEqual([first.id]);
 				// The next round is the same review's next version, which no wall refuses.
@@ -847,22 +907,26 @@ describe("uploads", () => {
 	it.effect("are the only images a review may show", () =>
 		Effect.gen(function* () {
 			const { space } = fresh();
+
 			const shot: ReviewInput = {
 				title: "Screenshot",
 				content: [{ type: "image", uploadId: "nope" }],
 				project: "loopback",
 			};
+
 			expect(
 				failureTag(yield* Effect.exit(space.open({ actor: OWNER, kind: "review", input: shot }))),
 			).toEqual(["ContentInvalid"]);
 			const ticket = yield* space.createUpload("image/png");
 			yield* space.claimUpload(ticket.token, "image/png");
 			yield* space.completeUpload(ticket.uploadId, 10);
+
 			const ask = yield* space.open({
 				actor: OWNER,
 				kind: "review",
 				input: { ...shot, content: [{ type: "image", uploadId: ticket.uploadId }] },
 			});
+
 			expect(ask.kind).toBe("review");
 		}),
 	);
@@ -916,15 +980,18 @@ describe("an ask on the agent's move", () => {
 		() =>
 			Effect.gen(function* () {
 				const { space } = fresh();
+
 				for (const opening of [
 					{ actor: OWNER, kind: "review", input: copy } as const,
 					{ actor: OWNER, kind: "question", input: colour } as const,
 				]) {
 					const ask = yield* space.open(opening);
 					yield* space.reply(ask.id, { outcome: "follow_up", question: "Why?" }, OWNER);
+
 					const again = yield* Effect.exit(
 						space.reply(ask.id, { outcome: "follow_up", question: "And?" }, OWNER),
 					);
+
 					expect(failureTag(again)).toEqual(["NotYourTurn"]);
 					const dismissed = yield* space.reply(ask.id, { outcome: "dismissed" }, OWNER);
 					expect(dismissed.status).toBe("closed");

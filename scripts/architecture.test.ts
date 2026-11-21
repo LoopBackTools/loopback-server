@@ -50,6 +50,7 @@ const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
  * nothing.
  */
 const SERVER_SRC = "packages/server/src";
+
 const FORBIDDEN_REACH: Readonly<Record<string, readonly string[]>> = {
 	[`${SERVER_SRC}/core`]: [`${SERVER_SRC}/edge`, `${SERVER_SRC}/release`],
 };
@@ -83,20 +84,25 @@ const NODE_AND: Readonly<Record<string, readonly string[]>> = {
 /** Every relative import in `folder` that resolves outside it and outside `allowed`, as `"<file> imports <specifier>"`. */
 const strays = async (folder: string, allowed: readonly string[]) => {
 	const found: string[] = [];
+
 	for (const file of await filesIn(folder)) {
 		for (const specifier of await importsOf(file)) {
 			if (!specifier.startsWith(".")) {
 				continue;
 			}
+
 			const target = relative(root, resolve(root, dirname(file), specifier));
+
 			const inside = [folder, ...allowed].some(
 				(to) => target === to || target.startsWith(`${to}/`),
 			);
+
 			if (!inside) {
 				found.push(`${file} imports ${specifier}`);
 			}
 		}
 	}
+
 	return found;
 };
 
@@ -115,8 +121,10 @@ const filesIn = async (part: string): Promise<string[]> => {
 	if (SOURCE.test(part)) {
 		// Reading it fails if it is gone, so a moved file cannot leave its rule matching nothing.
 		await readFile(join(root, part), "utf8");
+
 		return [part];
 	}
+
 	return (await readdir(join(root, part), { recursive: true }))
 		.filter((name) => SOURCE.test(name) && !name.endsWith(".d.ts"))
 		.map((name) => join(part, name));
@@ -139,9 +147,11 @@ const loadsOf = async (
 ): Promise<{ readonly specifier: string | undefined; readonly dynamic: boolean }[]> => {
 	await init();
 	const source = await readFile(join(root, file), "utf8");
+
 	const typesAsValues = source
 		.replace(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
 		.replace(/\bexport\s+type\s+(?=[{*])/g, "export ");
+
 	const imports = file.endsWith(".tsx")
 		? (
 				typesAsValues.match(
@@ -149,11 +159,14 @@ const loadsOf = async (
 				) ?? []
 			).join("\n")
 		: typesAsValues;
+
 	return parse(stripTypeScriptTypes(imports, { mode: "strip" }))[0].flatMap((entry) => {
 		if (entry.type === "import-meta") {
 			return [];
 		}
+
 		const specifier = typeof entry.specifier === "string" ? entry.specifier : undefined;
+
 		return [{ specifier, dynamic: entry.type === "dynamic" }];
 	});
 };
@@ -161,10 +174,12 @@ const loadsOf = async (
 /** Every import in a part that its rule refuses, as `"<file> imports <module>"`. */
 const offenders = async (part: string, allowed: readonly string[]) => {
 	const found: string[] = [];
+
 	for (const file of await filesIn(part)) {
 		for (const specifier of await importsOf(file)) {
 			if (specifier.startsWith(".")) {
 				const target = relative(root, resolve(root, dirname(file), specifier));
+
 				if (!target.startsWith(`${packageOf(part)}/`)) {
 					found.push(`${file} imports ${specifier}, outside ${packageOf(part)}`);
 				}
@@ -173,6 +188,7 @@ const offenders = async (part: string, allowed: readonly string[]) => {
 			}
 		}
 	}
+
 	return found;
 };
 
@@ -181,6 +197,7 @@ const cyclesIn = async (folder: string): Promise<string[][]> => {
 	const files = await filesIn(folder);
 	const known = new Set(files);
 	const edges = new Map<string, string[]>();
+
 	for (const file of files) {
 		edges.set(
 			file,
@@ -190,25 +207,34 @@ const cyclesIn = async (folder: string): Promise<string[][]> => {
 				.filter((target) => known.has(target)),
 		);
 	}
+
 	const cycles: string[][] = [];
 	const done = new Set<string>();
+
 	const visit = (file: string, path: readonly string[]) => {
 		const seen = path.indexOf(file);
+
 		if (seen !== -1) {
 			cycles.push([...path.slice(seen), file]);
+
 			return;
 		}
+
 		if (done.has(file)) {
 			return;
 		}
+
 		for (const next of edges.get(file) ?? []) {
 			visit(next, [...path, file]);
 		}
+
 		done.add(file);
 	};
+
 	for (const file of files) {
 		visit(file, []);
 	}
+
 	return cycles;
 };
 
@@ -218,6 +244,7 @@ const cyclesIn = async (folder: string): Promise<string[][]> => {
  */
 const beyondNode = async (part: string, verified: readonly string[]) => {
 	const found: string[] = [];
+
 	for (const file of await filesIn(part)) {
 		for (const { specifier, dynamic } of await loadsOf(file)) {
 			if (specifier === undefined) {
@@ -231,23 +258,28 @@ const beyondNode = async (part: string, verified: readonly string[]) => {
 			}
 		}
 	}
+
 	return found;
 };
 
 /** Every relative import in `folder` that leads into one of `forbidden`, as `"<file> imports <specifier>"`. */
 const reaches = async (folder: string, forbidden: readonly string[]) => {
 	const found: string[] = [];
+
 	for (const file of await filesIn(folder)) {
 		for (const specifier of await importsOf(file)) {
 			if (!specifier.startsWith(".")) {
 				continue;
 			}
+
 			const target = relative(root, resolve(root, dirname(file), specifier));
+
 			if (forbidden.some((into) => target === into || target.startsWith(`${into}/`))) {
 				found.push(`${file} imports ${specifier}`);
 			}
 		}
 	}
+
 	return found;
 };
 

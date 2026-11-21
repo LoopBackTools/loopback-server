@@ -24,12 +24,15 @@ describe("the client", () => {
 		const { calls, fetch } = recording({
 			[`POST /api/v1/asks/ask-1/reply`]: () => Response.json({ ...ask, status: "closed" }),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test/", token: "secret", fetch });
+
 		const closed = await client.reply(ask, {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Tabs"] }],
 		});
+
 		expect(closed.status).toBe("closed");
 		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/reply?owner=ada");
 		expect(new Headers(calls[0]?.init?.headers).get("Authorization")).toBe("Bearer secret");
@@ -45,14 +48,17 @@ describe("the client", () => {
 			[`POST /api/v1/asks/ask-1/reply`]: () =>
 				Response.json({ code: "ask.closed", message: "Already answered." }, { status: 409 }),
 		});
+
 		const client = createLoopbackClient({
 			baseUrl: "https://lb.test",
 			token: async () => "fresh",
 			fetch,
 		});
+
 		const error = await client
 			.reply({ id: "ask-1", owner: "ada" }, { outcome: "dismissed" })
 			.catch((reason: unknown) => reason);
+
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 409, code: "ask.closed", message: "Already answered." });
 	});
@@ -60,44 +66,52 @@ describe("the client", () => {
 	it("opens one socket for each feed, each with a ticket for it", async () => {
 		FakeSocket.opened.length = 0;
 		const { calls, fetch } = recording({ "POST /api/v1/events/tickets": ticketing() });
+
 		const client = createLoopbackClient({
 			baseUrl: "https://lb.test",
 			token: "secret",
 			fetch,
 			WebSocket: fakeSockets,
 		});
+
 		const stop = client.inbox.subscribe(() => undefined);
 		await until(() => FakeSocket.opened.length === 2);
 		expect(calls.map((call) => call.url).toSorted()).toEqual([
 			"https://lb.test/api/v1/events/tickets?feed=own",
 			"https://lb.test/api/v1/events/tickets?feed=workspace",
 		]);
+
 		for (const call of calls) {
 			expect(new Headers(call.init?.headers).get("Authorization")).toBe("Bearer secret");
 		}
+
 		// Each socket opens with its own feed's one-time ticket; the token goes only in a header.
 		expect(FakeSocket.opened.map((socket) => socket.url)).toEqual([
 			"wss://lb.test/api/v1/events",
 			"wss://lb.test/api/v1/events",
 		]);
+
 		for (const feed of ["own", "workspace"] as const) {
 			expect(feedSocket(feed)?.protocols).toEqual([
 				"loopback.v1",
 				expect.stringMatching(new RegExp(`^loopback\\.ticket\\.${feed}\\.pass\\d$`)),
 			]);
 		}
+
 		stop();
 	});
 
 	it("follows the inbox live, and reconnects a feed whose socket drops", async () => {
 		FakeSocket.opened.length = 0;
 		const { fetch } = recording({ "POST /api/v1/events/tickets": ticketing() });
+
 		const client = createLoopbackClient({
 			baseUrl: "https://lb.test",
 			token: "secret",
 			fetch,
 			WebSocket: fakeSockets,
 		});
+
 		const states: InboxState[] = [];
 		const stop = client.inbox.subscribe(() => states.push(client.inbox.getSnapshot()));
 		await until(() => FakeSocket.opened.length === 2);
@@ -152,6 +166,7 @@ describe("an ask's owner", () => {
 			"DELETE /api/v1/asks/a/archive": () => Response.json(hers),
 			"GET /api/v1/files/u": () => new Response(new Uint8Array([1, 2, 3])),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 		await client.reply({ id: "a", owner: "bo" }, { outcome: "approved", version: 1 });
 		await client.file("u", { id: "a", owner: "ada" });
@@ -174,9 +189,11 @@ describe("an ask's owner", () => {
 
 	it("sets an ask's audience", async () => {
 		const audience = { workspace: true, groups: [], canDecide: false };
+
 		const { calls, fetch } = recording({
 			"PUT /api/v1/asks/a/audience": () => Response.json({ ...hers, audience }),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 		expect(await client.setAudience({ id: "a", owner: "ada" }, audience)).toMatchObject({
 			id: "a",
@@ -203,6 +220,7 @@ describe("a person's own marks on an ask", () => {
 			"POST /api/v1/asks/ask-1/snooze": () => Response.json({ ...ask, snoozedUntil: until }),
 			"DELETE /api/v1/asks/ask-1/snooze": () => Response.json(ask),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 		expect(await client.snooze(ask, until)).toMatchObject({ id: "ask-1", snoozedUntil: until });
 		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/snooze?owner=ada");
@@ -221,6 +239,7 @@ describe("a person's own marks on an ask", () => {
 			"POST /api/v1/asks/ask-1/archive": () => Response.json({ ...closed, archivedAt }),
 			"DELETE /api/v1/asks/ask-1/archive": () => Response.json(closed),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 		expect(await client.archive(closed)).toMatchObject({ id: "ask-1", archivedAt });
 		expect(calls[0]?.url).toBe("https://lb.test/api/v1/asks/ask-1/archive?owner=ada");
@@ -238,10 +257,13 @@ describe("a person's own marks on an ask", () => {
 					{ status: 409 },
 				),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+
 		const error = await client
 			.archive({ id: "ask-1", owner: "ada" })
 			.catch((reason: unknown) => reason);
+
 		expect(error).toBeInstanceOf(ApiError);
 		expect(error).toMatchObject({ status: 409, code: "ask.open" });
 	});
@@ -250,10 +272,12 @@ describe("a person's own marks on an ask", () => {
 describe("searching asks", () => {
 	it("sends the words, the project, whether open and the page with GET /asks, and reads the page", async () => {
 		const closed: Ask = { ...ask, status: "closed", closedAt: "2026-01-01T00:05:00.000Z" };
+
 		const { calls, fetch } = recording({
 			"GET /api/v1/asks": () =>
 				Response.json({ items: [closed], nextBefore: "2026-01-01T00:05:00.000Z" }),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 		expect(
 			await client.list({
@@ -281,6 +305,7 @@ describe("searching asks", () => {
 describe("a workspace's groups", () => {
 	it("manages groups through their routes", async () => {
 		const group = { id: "g", name: "Backend", members: [] };
+
 		const { calls, fetch } = recording({
 			"GET /api/v1/groups": () => Response.json({ groups: [group] }),
 			"POST /api/v1/groups": () => Response.json(group, { status: 201 }),
@@ -289,11 +314,14 @@ describe("a workspace's groups", () => {
 			"DELETE /api/v1/groups/g": () => new Response(null, { status: 204 }),
 			"GET /api/v1/people": () => Response.json({ people: [{ id: "ada", name: "ada" }] }),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
+
 		/** The method, URL and JSON body of the nth call. */
 		const sent = (index: number) => {
 			const call = calls[index];
 			const body = call?.init?.body;
+
 			return {
 				method: call?.init?.method ?? "GET",
 				url: call?.url,
@@ -301,6 +329,7 @@ describe("a workspace's groups", () => {
 				json: new Headers(call?.init?.headers).get("Content-Type") === "application/json",
 			};
 		};
+
 		expect(await client.createGroup("Backend")).toEqual(group);
 		expect(sent(0)).toEqual({
 			method: "POST",
@@ -328,6 +357,7 @@ describe("a workspace's groups", () => {
 		expect(sent(4)).toMatchObject({ method: "DELETE", url: "https://lb.test/api/v1/groups/g" });
 		expect(await client.people()).toEqual({ people: [{ id: "ada", name: "ada" }] });
 		expect(sent(5)).toMatchObject({ method: "GET", url: "https://lb.test/api/v1/people" });
+
 		for (const index of [0, 1, 2, 3, 4, 5]) {
 			expect(new Headers(calls[index]?.init?.headers).get("Authorization")).toBe("Bearer secret");
 		}
@@ -341,6 +371,7 @@ describe("a workspace's groups", () => {
 					{ status: 422 },
 				),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 		const error = await client.setMembers("g", ["bo"]).catch((reason: unknown) => reason);
 		expect(error).toBeInstanceOf(ApiError);
@@ -354,6 +385,7 @@ describe("a message from a newer revision of the contract", () => {
 			[`GET /api/v1/snapshot`]: () =>
 				Response.json({ open: [ask, { ...ask, id: "ask-2", kind: "poll" }], recent: [] }),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 		const snapshot = await client.snapshot();
 		expect(snapshot.open.map((item) => item.kind)).toEqual(["question", "unknown"]);
@@ -363,12 +395,14 @@ describe("a message from a newer revision of the contract", () => {
 	it("on the event socket, of a type the client doesn't know, is skipped", async () => {
 		FakeSocket.opened.length = 0;
 		const { fetch } = recording({ "POST /api/v1/events/tickets": ticketing() });
+
 		const client = createLoopbackClient({
 			baseUrl: "https://lb.test",
 			token: "secret",
 			fetch,
 			WebSocket: fakeSockets,
 		});
+
 		const stop = client.inbox.subscribe(() => undefined);
 		await until(() => FakeSocket.opened.length === 2);
 		feedSocket("workspace")?.receive({ type: "snapshot", snapshot: { open: [], recent: [] } });
@@ -408,6 +442,7 @@ describe("an update to Loopback under the client", () => {
 					[BUILD_HEADER]: version.build,
 				},
 			});
+
 		return {
 			version,
 			...recording({
@@ -429,12 +464,15 @@ describe("an update to Loopback under the client", () => {
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", fetch: server.fetch });
 		const heard: Update[] = [];
 		const stop = client.update.subscribe(() => heard.push(client.update.getSnapshot()));
+
 		const after = async (version: { build: string; revision?: number }) => {
 			Object.assign(server.version, version);
 			await client.whoami();
 			await new Promise((resolve) => setTimeout(resolve, 10));
+
 			return client.update.getSnapshot();
 		};
+
 		expect(await after({ build: BUILD })).toBe("none");
 		expect(await after({ build: BUILD })).toBe("none");
 		// An isolate still finishing on the code from before is no update.
@@ -451,6 +489,7 @@ describe("an update to Loopback under the client", () => {
 			"GET /api/v1/whoami": () =>
 				Response.json({ code: RELOAD_CODE, message: "Reload it." }, { status: 409 }),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", fetch });
 		const stop = client.update.subscribe(() => undefined);
 		const error = await client.whoami().catch((reason: unknown) => reason);
@@ -462,11 +501,13 @@ describe("an update to Loopback under the client", () => {
 	it("is heard from the answer each connection of the event socket begins with", async () => {
 		FakeSocket.opened.length = 0;
 		const { fetch } = serving({ build: BUILD, revision: REVISION + 1 });
+
 		const client = createLoopbackClient({
 			baseUrl: "https://lb.test",
 			fetch,
 			WebSocket: fakeSockets,
 		});
+
 		const following = client.inbox.subscribe(() => undefined);
 		const stop = client.update.subscribe(() => undefined);
 		await until(() => FakeSocket.opened.length >= 1);
@@ -483,6 +524,7 @@ describe("how agents sign in", () => {
 			"GET /.well-known/oauth-protected-resource/mcp": () =>
 				Response.json({ resource: "https://lb.test/mcp", authorization_servers: [] }),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", fetch });
 		expect(await client.agentSignIn()).toBe("oauth");
 	});
@@ -499,6 +541,7 @@ describe("paging", () => {
 		const { fetch, calls } = recording({
 			[`GET /api/v1/asks`]: () => Response.json({ items: [ask] }),
 		});
+
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", token: "secret", fetch });
 		const page = await client.list({ open: true, before: "5_a" });
 		expect(page.items.map((item) => item.id)).toEqual(["ask-1"]);

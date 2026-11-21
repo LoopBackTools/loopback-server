@@ -22,6 +22,7 @@ export class IdentityStore extends Context.Service<
 		IdentityStore,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			return IdentityStore.of({
 				read: sql<{ readonly space: string; readonly person: string }>`
 					SELECT space, person FROM identity LIMIT 1
@@ -47,6 +48,7 @@ export class IdentityStore extends Context.Service<
 const droppedOf = (stored: string): readonly string[] | undefined => {
 	try {
 		const parsed: unknown = JSON.parse(stored);
+
 		return Array.isArray(parsed) && parsed.every((each) => typeof each === "string")
 			? parsed
 			: undefined;
@@ -93,6 +95,7 @@ export class RelayStore extends Context.Service<
 		RelayStore,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			return RelayStore.of({
 				// The principals travel as one JSON parameter, and are merged as a set, in order.
 				enqueue: (askId, dropped) =>
@@ -120,6 +123,7 @@ export class RelayStore extends Context.Service<
 							Effect.forEach(rows, (row) => {
 								const dropped = droppedOf(row.dropped);
 								const read = { askId: row.askId, version: row.version, dropped: dropped ?? [] };
+
 								return dropped === undefined
 									? Effect.as(
 											Effect.logError(
@@ -196,6 +200,7 @@ export class OutboxStore extends Context.Service<
 		OutboxStore,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			return OutboxStore.of({
 				append: (changes) =>
 					Effect.forEach(
@@ -212,22 +217,29 @@ export class OutboxStore extends Context.Service<
 							SELECT seq, octet_length(change) AS size FROM outbox
 							WHERE seq > (SELECT MIN(seq) FROM outbox) ORDER BY seq LIMIT ${limit}
 						`;
+
 						let through: number | undefined;
 						let read = 0;
+
 						for (const { seq, size } of sizes) {
 							if (through !== undefined && read >= bytes) {
 								break;
 							}
+
 							through = seq;
 							read += size;
 						}
+
 						const from = sizes[0]?.seq;
+
 						if (through === undefined || from === undefined) {
 							return [];
 						}
+
 						const rows = yield* sql<{ readonly seq: number; readonly change: string }>`
 							SELECT seq, change FROM outbox WHERE seq >= ${from} AND seq <= ${through} ORDER BY seq
 						`;
+
 						return rows.map((row): OutboxRow => ({
 							seq: row.seq,
 							change: {

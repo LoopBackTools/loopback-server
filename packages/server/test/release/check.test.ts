@@ -12,6 +12,7 @@ const VERSION = "0.8.0-dev.0";
 const CONTRACT = "@loopbacktools/contract";
 const SERVER = "@loopbacktools/server";
 const CLIENT = "@loopbacktools/client";
+
 // The UI line: the inbox, and the app that carries its release, both on the server line's client.
 const INBOX = "@loopbacktools/inbox";
 const APP = "@loopbacktools/app";
@@ -24,6 +25,7 @@ const APP = "@loopbacktools/app";
 const SEMVER_FOLDER = realpathSync(
 	dirname(createRequire(import.meta.url).resolve("semver/package.json")),
 );
+
 const SEMVER_VERSION = (
 	JSON.parse(readFileSync(join(SEMVER_FOLDER, "package.json"), "utf8")) as { version: string }
 ).version;
@@ -223,6 +225,7 @@ const FORKED_HONO = {
 	...registryFiles("hono", "4.13.14"),
 	"index.js": 'export default "hono@4.13.14, changed";\n',
 };
+
 const HONO_DIFFERS = "hono@4.13.14 differs from the release's tested contents";
 
 /** Writes a package outside the virtual store, at `path` under the install's root, as a fork is. */
@@ -230,6 +233,7 @@ const fork = async (path: string, name: string, version: string) => {
 	const folder = join(root, path);
 	await mkdir(folder, { recursive: true });
 	await writeFile(join(folder, "package.json"), JSON.stringify({ name, version }));
+
 	return folder;
 };
 
@@ -240,14 +244,18 @@ const fork = async (path: string, name: string, version: string) => {
 const installCopy = async (name: string, dir: string, effect: string, release = RELEASE) => {
 	await place(dir, name, CONTENTS[name] ?? {});
 	await link(dir, "effect", effect);
+
 	if (name === CONTRACT) {
 		return;
 	}
+
 	// The contract the server and the client depend on is the release's copy of it.
 	await relink(folderOf(dir, CONTRACT), folderOf(SIBLING_DIR, CONTRACT));
+
 	if (name !== SERVER) {
 		return;
 	}
+
 	await link(dir, "hono", "4.13.14");
 	// pnpm names a package's folder for its peers' resolutions too: here, hono's.
 	await link(dir, "@hono/zod-validator", "0.9.1", "@hono+zod-validator@0.9.1_hono@4.13.14");
@@ -279,6 +287,7 @@ const CLIENT_COPY = `${CLIENT}@${VERSION} (${CLIENT_DIR})`;
 /** The folder pnpm's virtual store gives a copy of a UI package, named for its peers' resolutions. */
 const uiDirOf = (name: string) =>
 	`${name.replace("/", "+")}@${VERSION}_${CLIENT.replace("/", "+")}@${VERSION}_effect@4.1.4`;
+
 const INBOX_DIR = uiDirOf(INBOX);
 const INBOX_COPY = `${INBOX}@${VERSION} (${INBOX_DIR})`;
 const APP_DIR = uiDirOf(APP);
@@ -298,6 +307,7 @@ const installUi = async (release: Release = UI_RELEASE) => {
 		await relink(folderOf(dir, CLIENT), folderOf(CLIENT_DIR, CLIENT));
 		await relink(join(root, "node_modules", name), folderOf(dir, name));
 	}
+
 	await relink(folderOf(APP_DIR, INBOX), folderOf(INBOX_DIR, INBOX));
 	await relink(folderOf(INBOX_DIR, CONTRACT), folderOf(SIBLING_DIR, CONTRACT));
 	await place(APP_DIR, APP, { "release.json": JSON.stringify(release) });
@@ -458,6 +468,7 @@ describe("the check that an install is the release", () => {
 		const folder = folderOf(SERVER_DIR, SERVER);
 		const changed = "export const http = () => 1;\n";
 		await writeFile(join(folder, "dist/src/edge/http.js"), changed);
+
 		// The patch writes a manifest its own files match into the same copy, which is the one a
 		// deployment's test reads.
 		const forged = JSON.stringify({
@@ -468,6 +479,7 @@ describe("the check that an install is the release", () => {
 					: entry,
 			),
 		});
+
 		await writeFile(join(folder, "release.json"), forged);
 		expect(await checkReleases(root, [{ release: releaseIn(folder), pin: PIN }])).toEqual([
 			`${SERVER_COPY}: release.json has sha256 ${sha256(forged)}, but this deployment pins ${PIN.manifest}`,
@@ -544,6 +556,7 @@ describe("the check that an install is the release", () => {
 
 	/** A record of the workspace's packages, from the install's root, or none. */
 	type Recorded = (at: string) => string | undefined;
+
 	it.each<[string, Recorded]>([
 		["missing", () => undefined],
 		["unreadable", () => "{"],
@@ -567,9 +580,11 @@ describe("the check that an install is the release", () => {
 		await writeFile(join(root, "pnpm-workspace.yaml"), "packages:\n  - packages/*\n");
 		await mkdir(join(root, "packages", "app"), { recursive: true });
 		const recorded = record(root);
+
 		if (recorded !== undefined) {
 			await writeFile(join(root, "node_modules", ".pnpm-workspace-state-v1.json"), recorded);
 		}
+
 		expect(await checkReleases(root, [SERVER_LINE])).toEqual([
 			"the workspace's packages can't be found: node_modules/.pnpm-workspace-state-v1.json is missing, unreadable or out of date (run pnpm install)",
 		]);
@@ -884,6 +899,7 @@ describe("release lines checked together", () => {
 			...UI_RELEASE,
 			contents: { ...UI_RELEASE.contents, [`${CLIENT}@${VERSION}`]: sha256("another build") },
 		};
+
 		await installUi(other);
 		expect(await checkReleases(root, [SERVER_LINE, lineOf(other)])).toEqual([
 			`${INBOX_COPY}: ${CLIENT}@${VERSION} is not the build ${APP}'s release was tested with`,
@@ -894,11 +910,13 @@ describe("release lines checked together", () => {
 	it("a client at another version in the UI line's range passes on the range alone", async () => {
 		// The UI line was tested with a later client, whose build the deployment does not run.
 		const { [`${CLIENT}@${VERSION}`]: _client, ...contents } = UI_RELEASE.contents;
+
 		const later = {
 			...UI_RELEASE,
 			peers: { ...UI_RELEASE.peers, [CLIENT]: "0.8.0-dev.1" },
 			contents: { ...contents, [`${CLIENT}@0.8.0-dev.1`]: sha256("a later build") },
 		};
+
 		await installUi(later);
 		expect(await checkReleases(root, [SERVER_LINE, lineOf(later)])).toEqual([]);
 	});
@@ -908,6 +926,7 @@ describe("release lines checked together", () => {
 			...UI_RELEASE,
 			peerRanges: { ...UI_RELEASE.peerRanges, [CLIENT]: "^0.9.0-dev.0" },
 		};
+
 		await installUi(ahead);
 		expect(await checkReleases(root, [SERVER_LINE, lineOf(ahead)])).toEqual([
 			`${INBOX_COPY}: ${CLIENT} resolves to ${VERSION}, outside the release's range ^0.9.0-dev.0`,
@@ -948,9 +967,11 @@ describe("release lines checked together", () => {
 		await place(dir, CLIENT, {
 			"package.json": `${JSON.stringify({ name: CLIENT, version: "0.8.0-dev.1" })}\n`,
 		});
+
 		for (const ui of [INBOX_DIR, APP_DIR]) {
 			await relink(folderOf(ui, CLIENT), folderOf(dir, CLIENT));
 		}
+
 		expect(await checkReleases(root, [UI_LINE])).toEqual([
 			`${INBOX_COPY}: ${CLIENT} resolves to 0.8.0-dev.1, the release was tested with ${VERSION}`,
 			`${APP_COPY}: ${CLIENT} resolves to 0.8.0-dev.1, the release was tested with ${VERSION}`,
@@ -1035,10 +1056,12 @@ describe("release lines checked together", () => {
 	it("a dependency another line releases, outside its copies, is named", async () => {
 		// A copy of the contract's own files, at its version, outside the store.
 		const forked = join(root, "fork", "contract");
+
 		for (const [path, text] of Object.entries(CONTENTS[CONTRACT] ?? {})) {
 			await mkdir(dirname(join(forked, path)), { recursive: true });
 			await writeFile(join(forked, path), text);
 		}
+
 		await relink(folderOf(INBOX_DIR, CONTRACT), forked);
 		expect(await both()).toEqual([
 			`${INBOX_COPY}: ${CONTRACT} resolves to fork/contract, not an installed copy of the release`,
@@ -1067,6 +1090,7 @@ describe("release lines checked together", () => {
 			...RELEASE,
 			contents: { ...RELEASE.contents, [`semver@${SEMVER_VERSION}`]: sha256("another semver") },
 		};
+
 		await installRelease(other);
 		const unverified = `not matched to the release's range ^${VERSION}: semver is not verified, semver@${SEMVER_VERSION} differs from the ${SERVER} release's tested contents`;
 		expect(await checkReleases(root, [lineOf(other), UI_LINE])).toEqual([
@@ -1092,6 +1116,7 @@ describe("release lines checked together", () => {
 				"effect@4.1.4": digestOf(registryFiles("effect", "4.1.4")),
 			},
 		};
+
 		await place(CLIENT_DIR, CLIENT, { "release.json": JSON.stringify(clientLine) });
 		const unverified = `not matched to the release's range ^${VERSION}: semver is not verified, as the ${SERVER} line is not among the lines checked`;
 		expect(await checkReleases(root, [lineOf(clientLine), UI_LINE])).toEqual([

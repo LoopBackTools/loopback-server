@@ -37,6 +37,7 @@ const unshared: Audience = { workspace: false, groups: [], canDecide: false };
 /** ada's store in a workspace of its own, as `reader` reads it, and how to share one of its asks. */
 const fresh = () => {
 	const space = crypto.randomUUID();
+
 	return {
 		space,
 		as: (reader: Me): PersonClient => personClientFor(space, ADA.id, reader),
@@ -94,11 +95,15 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>): string => {
 	if (Exit.isSuccess(exit)) {
 		return "succeeded";
 	}
+
 	const [reason] = exit.cause.reasons;
+
 	if (reason?._tag !== "Fail") {
 		return "died";
 	}
+
 	const error = reason.error as { readonly _tag: string; readonly action?: string };
+
 	return error.action === undefined ? error._tag : `${error._tag} ${error.action}`;
 };
 
@@ -134,6 +139,7 @@ const answered: Reply = {
 	version: 1,
 	answers: [{ question: "1", selected: ["Yes"] }],
 };
+
 const askBack = (text: string): Reply => ({ outcome: "follow_up", question: text });
 const dismissed: Reply = { outcome: "dismissed" };
 
@@ -155,6 +161,7 @@ const stored = async (ada: PersonClient, type: UploadType) => {
 	const ticket = await run(ada.createUpload(type));
 	await run(ada.claimUpload(ticket.token, type));
 	await run(ada.completeUpload(ticket.uploadId, 3));
+
 	return ticket.uploadId;
 };
 
@@ -181,11 +188,13 @@ describe("reading an ask", () => {
 		const until = inAnHour();
 		await run(ada.snooze(askId, ADA.id, until));
 		expect(await run(ada.get(askId, ADA.id))).toMatchObject({ id: askId, snoozedUntil: until });
+
 		const reads: Readonly<Record<string, Effect.Effect<unknown, unknown>>> = {
 			get: ada.get(askId, BO.id),
 			page: ada.page("open", null, 10, BO.id),
 			search: ada.search({ limit: 10 }, BO.id),
 		};
+
 		for (const [name, read] of Object.entries(reads)) {
 			expect(deathsOf(await exitOf(read)), name).toEqual([
 				expect.stringContaining('A call read as "ada" asked for the marks of "bo".'),
@@ -200,13 +209,16 @@ describe("reading an ask", () => {
 		const snoozed = await opens(ada, { kind: "question", input: question("Snoozed?") });
 		const archived = await opens(ada, { kind: "question", input: question("Archived?") });
 		const kept = await opens(ada, { kind: "question", input: question("Kept?") });
+
 		for (const id of [archived, kept]) {
 			await run(ada.reply(id, dismissed, { id: ADA.id }));
 		}
+
 		// bo's own marks, which a call naming bo would change: a snooze to wake, an archive to undo.
 		await store.mark(BO.id, snoozed, { snoozedUntil: inAnHour() });
 		await store.mark(BO.id, archived, { archivedAt: new Date().toISOString() });
 		const before = await store.written();
+
 		// Called as ada, each naming bo, as each would write for bo.
 		const calls: Readonly<Record<string, Effect.Effect<unknown, unknown>>> = {
 			reply: ada.reply(open, answered, { id: BO.id }),
@@ -215,11 +227,13 @@ describe("reading an ask", () => {
 			archive: ada.archive(kept, BO.id),
 			unarchive: ada.unarchive(archived, BO.id),
 		};
+
 		for (const [name, call] of Object.entries(calls)) {
 			expect(deathsOf(await exitOf(call)), name).toEqual([
 				expect.stringContaining('A call read as "ada" asked for the marks of "bo".'),
 			]);
 		}
+
 		expect(await store.written()).toEqual(before);
 	});
 });
@@ -246,35 +260,44 @@ describe("replying to an ask", () => {
 	it("holds revision 4's final answers to decide: done, can't do and read", async () => {
 		const store = fresh();
 		const ada = store.as(ADA);
+
 		const doing = await opens(ada, {
 			kind: "action",
 			input: { title: "Rotate the key", project: "reader" },
 		});
+
 		const failing = await opens(ada, {
 			kind: "action",
 			input: { title: "Renew the domain", project: "reader" },
 		});
+
 		const update = await opens(ada, {
 			kind: "update",
 			input: { title: "Deployed", project: "reader" },
 		});
+
 		const replies: readonly [string, Reply][] = [
 			[doing, { outcome: "done", version: 1 }],
 			[failing, { outcome: "cant_do", version: 1, reason: "No access." }],
 			[update, { outcome: "read", version: 1 }],
 		];
+
 		for (const [askId] of replies) {
 			await store.share(askId, workspace(false));
 		}
+
 		const bo = store.as(BO);
+
 		for (const [askId, given] of replies) {
 			expect(failureOf(await exitOf(bo.reply(askId, given, { id: BO.id }))), given.outcome).toBe(
 				"AskDenied decide",
 			);
 		}
+
 		for (const [askId] of replies) {
 			await store.share(askId, workspace(true));
 		}
+
 		for (const [askId, given] of replies) {
 			expect(failureOf(await exitOf(bo.reply(askId, given, { id: BO.id }))), given.outcome).toBe(
 				"succeeded",
@@ -313,10 +336,12 @@ describe("an upload", () => {
 		const store = fresh();
 		const ada = store.as(ADA);
 		const image = await stored(ada, "image/png");
+
 		const askId = await opens(ada, {
 			kind: "review",
 			input: review("The header", [{ type: "image", uploadId: image }]),
 		});
+
 		expect(await fileFor(store, BO, image)).toBe("UploadNotFound");
 		await store.share(askId, workspace());
 		expect(await fileFor(store, BO, image)).toBe("succeeded");
@@ -327,6 +352,7 @@ describe("an upload", () => {
 		const ada = store.as(ADA);
 		const video = await stored(ada, "video/mp4");
 		const picture = await stored(ada, "image/png");
+
 		const update = await opens(ada, {
 			kind: "update",
 			input: {
@@ -335,10 +361,12 @@ describe("an upload", () => {
 				project: "reader",
 			},
 		});
+
 		const choosing = await opens(ada, {
 			kind: "question",
 			input: question("This one?", picture),
 		});
+
 		expect(await fileFor(store, BO, video)).toBe("UploadNotFound");
 		expect(await fileFor(store, BO, picture)).toBe("UploadNotFound");
 		await store.share(update, workspace());
@@ -352,14 +380,17 @@ describe("an upload", () => {
 		const store = fresh();
 		const ada = store.as(ADA);
 		const image = await stored(ada, "image/png");
+
 		const first = await opens(ada, {
 			kind: "review",
 			input: review("First look", [{ type: "image", uploadId: image }]),
 		});
+
 		const second = await opens(ada, {
 			kind: "review",
 			input: review("Second look", [{ type: "image", uploadId: image }]),
 		});
+
 		await store.share(second, workspace());
 		expect(await fileFor(store, BO, image)).toBe("succeeded");
 		await store.share(second, unshared);
@@ -380,6 +411,7 @@ describe("an upload", () => {
 		const ada = store.as(ADA);
 		const image = await stored(ada, "image/png");
 		const video = await stored(ada, "video/mp4");
+
 		const askId = await opens(ada, {
 			kind: "review",
 			input: review("Both", [
@@ -387,6 +419,7 @@ describe("an upload", () => {
 				{ type: "video", uploadId: video },
 			]),
 		});
+
 		expect(await store.uploadsShown()).toEqual(
 			[
 				{ uploadId: image, askId },
@@ -398,13 +431,16 @@ describe("an upload", () => {
 	it("records the uploads a new version shows", async () => {
 		const store = fresh();
 		const ada = store.as(ADA);
+
 		const askId = await opens(ada, {
 			kind: "review",
 			input: review("Words first", [{ type: "markdown", text: "The plan." }]),
 		});
+
 		await store.share(askId, workspace());
 		const image = await stored(ada, "image/png");
 		expect(await fileFor(store, BO, image)).toBe("UploadNotFound");
+
 		const moved = await run(
 			ada.update({
 				askId,
@@ -414,6 +450,7 @@ describe("an upload", () => {
 				],
 			}),
 		);
+
 		expect(moved.ask.version).toBe(2);
 		expect(await fileFor(store, BO, image)).toBe("succeeded");
 	});
@@ -468,6 +505,7 @@ describe("a person's store", () => {
 	it("serves every other operation of a person's store to its own person alone", async () => {
 		const store = fresh();
 		const askId = await opens(store.as(ADA), { kind: "question", input: question("Mine alone?") });
+
 		const exempt: ReadonlySet<string> = new Set<Open>([
 			"get",
 			"reply",
@@ -476,13 +514,17 @@ describe("a person's store", () => {
 			"claimUpload",
 			"completeUpload",
 		]);
+
 		// Read from the table, so an operation added to it later is called here too.
 		const names = Object.keys(personOperations).filter((name) => !exempt.has(name));
+
 		const callAs = async (reader: Me) => {
 			const calls = guarded(askId, reader.id) as Readonly<
 				Record<string, ((on: PersonClient) => Effect.Effect<unknown, unknown>) | undefined>
 			>;
+
 			const deaths = new Map<string, string[]>();
+
 			for (const name of names) {
 				const call = calls[name];
 				deaths.set(
@@ -490,10 +532,13 @@ describe("a person's store", () => {
 					call === undefined ? ["not called"] : deathsOf(await exitOf(call(store.as(reader)))),
 				);
 			}
+
 			return deaths;
 		};
+
 		const asBo = await callAs(BO);
 		expect([...asBo].filter(([, died]) => died.length === 0).map(([name]) => name)).toEqual([]);
+
 		for (const [name, died] of asBo) {
 			expect(died, name).toEqual([
 				expect.stringContaining(
@@ -501,6 +546,7 @@ describe("a person's store", () => {
 				),
 			]);
 		}
+
 		const asAda = await callAs(ADA);
 		expect([...asAda].filter(([, died]) => died.length > 0)).toEqual([]);
 	});

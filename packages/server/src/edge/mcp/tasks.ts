@@ -73,11 +73,14 @@ export const taskOf = (
 	taskId: string,
 ): { operationId: TaskOperation; coreTaskId: string } | undefined => {
 	const split = taskId.indexOf(":");
+
 	if (split < 0) {
 		return undefined;
 	}
+
 	const operationId = taskId.slice(0, split);
 	const coreTaskId = taskId.slice(split + 1);
+
 	return isTaskOperation(operationId) && coreTaskId !== ""
 		? { operationId, coreTaskId }
 		: undefined;
@@ -103,6 +106,7 @@ const detailed = async (
 		ttlMs: null,
 		pollIntervalMs: view.pollIntervalMs,
 	};
+
 	switch (view.status) {
 		case "working":
 			return { ...task, status: "working", statusMessage: view.message };
@@ -114,6 +118,7 @@ const detailed = async (
 				operationId,
 				{ status: 200, contentType: "text/plain", body: view.message },
 			);
+
 			return { ...task, status: "completed", result: completed(answer) };
 		}
 	}
@@ -140,22 +145,27 @@ export const taskStoreFor = (agent: Pick<AgentCaller, "caller" | "core" | "faile
 			return agent.failed(error);
 		}
 	};
+
 	/** One call on a task the id names, `null` for one the caller's space does not hold. */
 	const onTask = async <A>(
 		taskId: string,
 		work: (core: CoreRpc, task: NonNullable<ReturnType<typeof taskOf>>) => Promise<A | null>,
 	): Promise<A | null> => {
 		const task = taskOf(taskId);
+
 		return task === undefined ? null : onCore((core) => work(core, task));
 	};
+
 	return {
 		/** The task of the ask the policy opened: the core holds it before this resolves. */
 		create: async (params) => {
 			const taskId = params.context?.["taskId"];
 			const at = params.context?.["at"];
+
 			if (typeof taskId !== "string" || typeof at !== "string") {
 				throw new Error("A task was created without the ask the core opened for it.");
 			}
+
 			return {
 				taskId,
 				status: "working",
@@ -168,6 +178,7 @@ export const taskStoreFor = (agent: Pick<AgentCaller, "caller" | "core" | "faile
 		get: async (taskId) =>
 			(await onTask(taskId, async (core, { operationId, coreTaskId }) => {
 				const view = await core.followTask(agent.caller, coreTaskId);
+
 				return view === null ? null : detailed(taskId, operationId, view);
 			})) ?? undefined,
 		/** An acknowledgement: these tasks never ask the client for input. */
@@ -227,12 +238,14 @@ export const TASK_POLICY: ToolTasks<TaskCaller, ToolCall> = {
 	async decide(call, agent) {
 		try {
 			const outcome = await open(await agent.core(), agent, call);
+
 			switch (outcome.outcome) {
 				case "refused":
 				case "done":
 					return "inline";
 				case "started":
 					STARTED.set(call, outcome);
+
 					return "task";
 				default:
 					throw new Error(`The core answered "${outcome.outcome}" to a call made without a wait.`);
@@ -244,9 +257,11 @@ export const TASK_POLICY: ToolTasks<TaskCaller, ToolCall> = {
 	async create(call, agent, context) {
 		try {
 			const started = STARTED.get(call);
+
 			if (started === undefined || !isTaskOperation(call.operationId)) {
 				throw new Error(`No ask was opened for this ${call.operationId} call.`);
 			}
+
 			return await agent.tasks.create(context, {
 				context: { taskId: taskIdOf(call.operationId, started.taskId), at: started.at },
 			});

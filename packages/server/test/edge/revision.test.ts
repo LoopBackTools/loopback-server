@@ -8,15 +8,18 @@ import { CORE_BEHIND, makeRevisionCheck } from "../../src/edge/revision.ts";
 /** A core that answers each `revision()` call with the next of `answers`, the last one for ever. */
 const coreAnswering = (...answers: number[]) => {
 	const calls = { revision: 0 };
+
 	const core = {
 		revision: async () => {
 			const answer = answers[Math.min(calls.revision, answers.length - 1)];
 			calls.revision += 1;
 			// An RPC answers on a later turn, so calls made together are all in flight before it does.
 			await new Promise((resolve) => setTimeout(resolve, 1));
+
 			return answer;
 		},
 	} as unknown as CoreRpc;
+
 	return { core, calls };
 };
 
@@ -95,17 +98,22 @@ describe("the edge's check of its core's revision", () => {
 
 	it("never awaits another call's pending check: each concurrent call asks the core itself", async () => {
 		let release: () => void = () => {};
+
 		const gate = new Promise<void>((resolve) => {
 			release = resolve;
 		});
+
 		const calls = { revision: 0 };
+
 		const core = {
 			revision: async () => {
 				calls.revision += 1;
 				await gate;
+
 				return REVISION;
 			},
 		} as unknown as CoreRpc;
+
 		const ready = makeRevisionCheck({ delayMs: 0 });
 		const first = ready("w", core, VOUCHED);
 		const second = ready("w", core, VOUCHED);
@@ -128,15 +136,19 @@ describe("the edge's check of its core's revision", () => {
 
 	it("does not remember a failure", async () => {
 		const calls = { revision: 0 };
+
 		const core = {
 			revision: async () => {
 				calls.revision += 1;
+
 				if (calls.revision === 1) {
 					throw new Error("core unreachable");
 				}
+
 				return REVISION;
 			},
 		} as unknown as CoreRpc;
+
 		const ready = makeRevisionCheck({ delayMs: 0 });
 		await expect(ready("w", core, VOUCHED)).rejects.toThrow("core unreachable");
 		await ready("w", core, VOUCHED);
@@ -149,10 +161,12 @@ describe("the edge's check of its core's revision", () => {
 		const ready = makeRevisionCheck({ delayMs: 0, limit: 2 });
 		await ready("w", core, VOUCHED);
 		expect(calls.revision).toBe(1);
+
 		// Workspaces read from upload addresses or tickets anyone can type, past the limit.
 		for (const label of ["x1", "x2", "x3", "x1"]) {
 			await ready(label, core, null);
 		}
+
 		expect(calls.revision).toBe(5);
 		// The vouched-for workspace is still remembered, and a stranger can read what it holds.
 		await ready("w", core, VOUCHED);

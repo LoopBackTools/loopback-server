@@ -40,21 +40,27 @@ export type Tokens =
 export const readTokens = (setting: string): Tokens => {
 	const refused = (why: string): Tokens => ({ problem: `${why} ${SHAPE}` });
 	let parsed: unknown;
+
 	try {
 		parsed = JSON.parse(setting);
 	} catch {
 		return refused("LOOPBACK_TOKENS must be a JSON object.");
 	}
+
 	if (!isObject(parsed)) {
 		return refused("LOOPBACK_TOKENS must be a JSON object.");
 	}
+
 	const entries = Object.entries(parsed);
+
 	if (entries.length === 0) {
 		return refused("LOOPBACK_TOKENS has no one in it.");
 	}
+
 	// Whose each token is so far, so that no token is anyone's twice.
 	const holders = new Map<string, { readonly id: string; readonly slot: string }>();
 	const people: { readonly id: string; readonly inbox: string; readonly agents: string }[] = [];
+
 	for (const [id, tokens] of entries) {
 		// A name as long as a token is most likely one, the map written the wrong way round: it is
 		// refused without being repeated, since every other refusal names the person.
@@ -63,63 +69,81 @@ export const readTokens = (setting: string): Tokens => {
 				`LOOPBACK_TOKENS names someone with ${id.length} characters, as long as a token: put each person's name first.`,
 			);
 		}
+
 		if (id.trim() === "") {
 			return refused("LOOPBACK_TOKENS has a person with no name.");
 		}
+
 		if (typeof tokens === "string") {
 			return refused(
 				`LOOPBACK_TOKENS gives "${id}" a single token, which their agents could answer their asks with.`,
 			);
 		}
+
 		if (!isObject(tokens)) {
 			return refused(`LOOPBACK_TOKENS gives "${id}" something other than their two tokens.`);
 		}
+
 		const { inbox, agents } = tokens;
+
 		if (inbox === undefined) {
 			return refused(`LOOPBACK_TOKENS has no inbox token for "${id}".`);
 		}
+
 		if (agents === undefined) {
 			return refused(`LOOPBACK_TOKENS has no agents token for "${id}".`);
 		}
+
 		// Anything else is refused without being named: a key in the wrong place may be a token.
 		if (Object.keys(tokens).length !== 2) {
 			return refused(
 				`LOOPBACK_TOKENS gives "${id}" something besides their inbox and agents tokens.`,
 			);
 		}
+
 		if (typeof inbox !== "string") {
 			return refused(`The inbox token for "${id}" in LOOPBACK_TOKENS must be a string.`);
 		}
+
 		if (typeof agents !== "string") {
 			return refused(`The agents token for "${id}" in LOOPBACK_TOKENS must be a string.`);
 		}
+
 		for (const [slot, token] of [
 			["inbox", inbox],
 			["agents", agents],
 		] as const) {
 			const named = `The ${slot} token for "${id}" in LOOPBACK_TOKENS`;
+
 			if (token.length < MIN_TOKEN_LENGTH) {
 				return refused(`${named} is shorter than ${MIN_TOKEN_LENGTH} characters.`);
 			}
+
 			if (new Set(token).size === 1) {
 				return refused(`${named} is one character repeated, which anyone could guess.`);
 			}
+
 			const holder = holders.get(token);
+
 			// The inbox's comes first, so a person's own second token can only match it.
 			if (holder?.id === id) {
 				return refused(
 					`LOOPBACK_TOKENS gives "${id}" the same token for their inbox and their agents, so their agents could answer for them.`,
 				);
 			}
+
 			if (holder !== undefined) {
 				return refused(
 					`In LOOPBACK_TOKENS the ${holder.slot} token for "${holder.id}" and the ${slot} token for "${id}" are the same: give each their own.`,
 				);
 			}
+
 			holders.set(token, { id, slot });
 		}
+
 		people.push({ id, inbox, agents });
 	}
+
 	return { people };
 };
 
@@ -156,9 +180,11 @@ interface Credential {
  */
 const credentialsIn = (setting: string): Effect.Effect<ReadonlyArray<Credential>> => {
 	const tokens = readTokens(setting);
+
 	if ("problem" in tokens) {
 		return Effect.die(new NotConfigured(tokens.problem));
 	}
+
 	return Effect.promise(() =>
 		Promise.all(
 			tokens.people.flatMap(({ id, inbox, agents }) => [
@@ -181,23 +207,29 @@ const credentialsIn = (setting: string): Effect.Effect<ReadonlyArray<Credential>
  */
 export const tokensGate = (setting: string): Gate => {
 	const credentials = Effect.runSync(Effect.cached(credentialsIn(setting)));
+
 	return {
 		authenticate: (request) =>
 			Effect.gen(function* () {
 				const every = yield* credentials;
 				const presented = credentialOf(request);
+
 				if (presented === undefined) {
 					return yield* new Unauthorized({ reason: "A bearer token is required." });
 				}
+
 				const actual = yield* Effect.promise(() => digest(presented));
+
 				// Every token's digest is compared, the match included: `find` would stop at the match, and
 				// how long that takes would say whose token it is.
 				const [credential] = every.filter((candidate) =>
 					crypto.subtle.timingSafeEqual(candidate.digest, actual),
 				);
+
 				if (credential === undefined) {
 					return yield* new Unauthorized({ reason: "The token is not valid." });
 				}
+
 				return {
 					access: {
 						workspace: DEFAULT_SPACE,
@@ -223,9 +255,11 @@ export const tokensGate = (setting: string): Gate => {
  */
 export const tokensPeople = (setting: string): People => {
 	const tokens = readTokens(setting);
+
 	const everyone =
 		"problem" in tokens
 			? Effect.die(new NotConfigured(tokens.problem))
 			: Effect.succeed(tokens.people.map(({ id }) => ({ id, name: id })));
+
 	return { list: () => everyone };
 };

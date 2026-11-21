@@ -36,9 +36,11 @@ const token = (
 		.setIssuer(issuer)
 		.setAudience(audience)
 		.setIssuedAt();
+
 	if (expires !== null) {
 		jwt = jwt.setExpirationTime(expires);
 	}
+
 	return (subject === null ? jwt : jwt.setSubject(subject)).sign(key);
 };
 
@@ -51,6 +53,7 @@ beforeEach(() => {
 	keySet = async () => Response.json(jwks);
 	vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
 		fetched.push(input instanceof Request ? input.url : String(input));
+
 		return keySet();
 	});
 });
@@ -72,6 +75,7 @@ const refusal = (exit: Exit.Exit<Admitted, unknown>) => {
 	if (Exit.isSuccess(exit)) {
 		throw new Error("expected a failure");
 	}
+
 	return Cause.squash(exit.cause);
 };
 
@@ -91,8 +95,10 @@ describe("a JWT gate", () => {
 	it("reads the role claim, highest first", async () => {
 		const roleOfToken = async (claims: Record<string, unknown>, options = OPTIONS) => {
 			const exit = await admit(await token(claims), options);
+
 			return Exit.isSuccess(exit) ? exit.value.access.role : undefined;
 		};
+
 		expect(await roleOfToken({ role: "member,owner" })).toBe("owner");
 		expect(await roleOfToken({ role: "admin" })).toBe("admin");
 		expect(await roleOfToken({})).toBe("member");
@@ -106,13 +112,16 @@ describe("a JWT gate", () => {
 
 	it("says whether the token is the person's or an agent's, as the deployment reads its verified claims", async () => {
 		const read: Readonly<Record<string, unknown>>[] = [];
+
 		const options: JwtGateOptions = {
 			...OPTIONS,
 			as: (claims) => {
 				read.push(claims);
+
 				return OPTIONS.as(claims);
 			},
 		};
+
 		const agent = await admit(await token({ kind: "agent" }), options);
 		expect(Exit.isSuccess(agent) && agent.value.access).toEqual({
 			workspace: "acme",
@@ -127,12 +136,14 @@ describe("a JWT gate", () => {
 			expect.objectContaining({ sub: "person-1", kind: "agent", iss: ISSUER }),
 			expect.objectContaining({ sub: "person-1", kind: "person", iss: ISSUER }),
 		]);
+
 		const unsigned = new UnsecuredJWT({ workspace: "acme", kind: "person" })
 			.setSubject("person-1")
 			.setIssuer(ISSUER)
 			.setAudience(AUDIENCE)
 			.setExpirationTime("5m")
 			.encode();
+
 		expect(refusal(await admit(unsigned, options))).toMatchObject({ _tag: "Unauthorized" });
 		expect(read).toHaveLength(2);
 	});
@@ -148,9 +159,11 @@ describe("a JWT gate", () => {
 	it("hands admission every claim of the verified token, its own included", async () => {
 		const exp = Math.floor(Date.now() / 1000) + 600;
 		const exit = await admit(await token({ plan: "free" }, { expires: exp }));
+
 		if (Exit.isFailure(exit)) {
 			throw new Error("expected the token to be admitted");
 		}
+
 		expect(exit.value.claims).toEqual({
 			plan: "free",
 			workspace: "acme",
@@ -205,6 +218,7 @@ describe("a JWT gate", () => {
 			.setAudience(AUDIENCE)
 			.setExpirationTime("5m")
 			.encode();
+
 		const hmac = await new SignJWT({ workspace: "acme" })
 			.setProtectedHeader({ alg: "HS256", kid: "login-1" })
 			.setSubject("person-1")
@@ -212,6 +226,7 @@ describe("a JWT gate", () => {
 			.setAudience(AUDIENCE)
 			.setExpirationTime("5m")
 			.sign(new TextEncoder().encode("a-shared-secret-anyone-could-guess"));
+
 		for (const bearer of [unsigned, hmac]) {
 			expect(refusal(await admit(bearer))).toMatchObject({ _tag: "Unauthorized" });
 		}
@@ -229,6 +244,7 @@ describe("a JWT gate", () => {
 			...OPTIONS,
 			nameClaim: "display",
 		});
+
 		expect(Exit.isSuccess(exit) && exit.value.access.actor).toEqual({
 			id: "person-1",
 			name: "Ada L.",
@@ -256,12 +272,15 @@ describe("a JWT gate", () => {
 
 	it("fetches the key set through the `fetcher` it is given, and never through global fetch", async () => {
 		const through: string[] = [];
+
 		const fetcher = {
 			fetch: async (input: RequestInfo | URL) => {
 				through.push(input instanceof Request ? input.url : String(input));
+
 				return Response.json(jwks);
 			},
 		};
+
 		const exit = await admit(await token(), { ...OPTIONS, fetcher: fetcher as never });
 		expect(Exit.isSuccess(exit)).toBe(true);
 		expect(through).toEqual([JWKS_URL]);

@@ -79,22 +79,27 @@ const world = async () => {
 	const space = crypto.randomUUID();
 	const ada = callerFor("ada", space);
 	const g1 = await made(ada, "g1", ["bo"]);
+
 	return { space, ada, bo: callerFor("bo", space), cy: callerFor("cy", space), g1 };
 };
 
 /** A group the caller makes and fills, through the core. */
 const made = async (caller: Caller, name: string, members: readonly string[] = []) => {
 	const created = await core().Groups_create(caller, { name });
+
 	if (created.status !== 201) {
 		throw new Error(`Not made: ${JSON.stringify(created.body)}`);
 	}
+
 	const set = await core().Groups_setMembers(caller, {
 		id: created.body.id,
 		members: [...members],
 	});
+
 	if (set.status !== 200) {
 		throw new Error(`Not filled: ${JSON.stringify(set.body)}`);
 	}
+
 	return created.body.id;
 };
 
@@ -114,36 +119,44 @@ const asked = async (caller: Caller, text: string) => {
 		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
 		project: "audience",
 	});
+
 	if (outcome.outcome !== "started") {
 		throw new Error(`The question was ${outcome.outcome}.`);
 	}
+
 	return outcome.askId;
 };
 
 /** A review the caller's agent asks for, as a background task. */
 const reviewed = async (caller: Caller, title: string, content: Block[]) => {
 	const outcome = await core().requestReview(caller, { title, content, project: "audience" });
+
 	if (outcome.outcome !== "started") {
 		throw new Error(`The review was ${outcome.outcome}.`);
 	}
+
 	return outcome.askId;
 };
 
 /** The caller sets the audience of their own ask, which must take it. */
 const share = async (caller: Caller, id: string, audience: Audience) => {
 	const set = await core().Asks_setAudience(caller, { id, owner: caller.actor.id, ...audience });
+
 	if (set.status !== 200) {
 		throw new Error(`Not shared: ${JSON.stringify(set.body)}`);
 	}
+
 	return set.body;
 };
 
 /** The ask as the caller reads it, named by its owner. */
 const read = async (caller: Caller, id: string, owner: string) => {
 	const found = await core().Asks_read(caller, { id, owner });
+
 	if (found.status !== 200) {
 		throw new Error(`Not read: ${JSON.stringify(found.body)}`);
 	}
+
 	return found.body;
 };
 
@@ -178,6 +191,7 @@ const relayServices = (
 		owner: () => person,
 		searched: true,
 	});
+
 	return Layer.mergeAll(AskStore.layer, MarkStore.layer, RelayStore.layer).pipe(
 		Layer.provide(SqliteClient.layer({ storage: state.storage })),
 		Layer.merge(Layer.succeed(Host, host)),
@@ -195,6 +209,7 @@ const relayServices = (
 const relayedBy = (space: string, person: string) =>
 	runInDurableObject(personStub(space, person), (_object, state) => {
 		const batches: (readonly RelayedAsk[])[] = [];
+
 		const services = relayServices(
 			state,
 			person,
@@ -207,6 +222,7 @@ const relayedBy = (space: string, person: string) =>
 					),
 			}),
 		);
+
 		return Effect.runPromise(Effect.as(relayJob.run.pipe(Effect.provide(services)), batches));
 	});
 
@@ -262,6 +278,7 @@ const relayRows = (caller: Caller) =>
 /** What the caller's inbox starts from, each ask by its owner and id. */
 const snapshotOf = async (caller: Caller) => {
 	const { body } = ok(await core().Snapshots_read(caller, {}));
+
 	return { open: body.open.map(askKey), recent: body.recent.map(askKey) };
 };
 
@@ -269,20 +286,25 @@ const snapshotOf = async (caller: Caller) => {
 const listOf = async (caller: Caller, list: "open" | "recent"): Promise<Ask[]> => {
 	const asks: Ask[] = [];
 	let before: string | undefined;
+
 	for (let pages = 0; pages < 20; pages += 1) {
 		const page = await core().Asks_list(caller, {
 			...(list === "open" ? { open: true } : {}),
 			...(before === undefined ? {} : { before }),
 		});
+
 		if (page.status !== 200) {
 			throw new Error(`Not listed: ${JSON.stringify(page.body)}`);
 		}
+
 		asks.push(...page.body.items);
 		before = page.body.nextBefore;
+
 		if (before === undefined) {
 			return asks;
 		}
 	}
+
 	throw new Error("The list never ended.");
 };
 
@@ -295,32 +317,40 @@ const key = (id: string, owner: string) => askKey({ id, owner });
 /** A ticket onto one of the caller's feeds, as an edge asks the core for one. */
 const ticketFor = async (caller: Caller, feed: Feed) => {
 	const issued = await core().EventTickets_issue(caller, { feed });
+
 	if (issued.status !== 201) {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 	}
+
 	const [ref = "", secret = ""] = issued.body.ticket.split(".");
+
 	return { ref, secret };
 };
 
 /** An inbox socket on one of the caller's feeds, opened as an edge opens it, and its frames. */
 const follow = async (caller: Caller, feed: Feed) => {
 	const { ref, secret } = await ticketFor(caller, feed);
+
 	const response = await core().fetch(
 		new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
 			headers: { Upgrade: "websocket" },
 		}),
 	);
+
 	expect(response.status).toBe(101);
 	const socket = response.webSocket;
+
 	if (socket === null) {
 		throw new Error("No socket.");
 	}
+
 	const frames: ServerEvent[] = [];
 	socket.addEventListener("message", (event) => {
 		frames.push(JSON.parse(String(event.data)) as ServerEvent);
 	});
 	socket.accept();
 	await until(() => frames.length > 0);
+
 	return { socket, frames };
 };
 
@@ -330,17 +360,21 @@ const until = async (condition: () => boolean) => {
 		if (condition()) {
 			return;
 		}
+
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
+
 	throw new Error("It never happened.");
 };
 
 /** An upload of `type` the caller's agent stores, through the core. */
 const uploaded = async (caller: Caller, type: UploadType) => {
 	const issued = issuedUpload(await core().createUpload(caller, type));
+
 	if (issued.outcome !== "issued") {
 		throw new Error(issued.outcome);
 	}
+
 	const stored = await core().Uploads_store(caller, {
 		spaceId: issued.spaceId,
 		token: issued.token,
@@ -348,9 +382,11 @@ const uploaded = async (caller: Caller, type: UploadType) => {
 		length: 3,
 		body: new Blob([new Uint8Array([1, 2, 3])]).stream(),
 	});
+
 	if (stored.status !== 201) {
 		throw new Error(JSON.stringify(stored.body));
 	}
+
 	return issued.uploadId;
 };
 
@@ -376,9 +412,11 @@ describe("an ask's audience", () => {
 		await until(() =>
 			own.frames.some((frame) => frame.type === "ask.updated" && frame.ask.id === id),
 		);
+
 		const heard = own.frames.flatMap((frame) =>
 			frame.type === "ask.updated" && frame.ask.id === id ? [frame.ask] : [],
 		);
+
 		expect(heard.map((ask) => ask.audience)).toEqual([audience]);
 		expect((await read(ada, id, "ada")).audience).toEqual(audience);
 	});
@@ -391,11 +429,13 @@ describe("an ask's audience", () => {
 		expect((await share(ada, id, withGroups([g2, g1, g2]))).audience?.groups).toEqual(
 			[g1, g2].toSorted(),
 		);
+
 		const tooMany = await core().Asks_setAudience(ada, {
 			id,
 			owner: "ada",
 			...withGroups(Array.from({ length: 101 }, () => g1)),
 		});
+
 		expect(tooMany).toMatchObject({
 			status: 422,
 			body: { code: "audience.too_many_groups" },
@@ -411,6 +451,7 @@ describe("an ask's audience", () => {
 		const stores = async () => (await listDurableObjectIds(personStores())).length;
 		const before = { people: await registry(), stores: await stores() };
 		expect(before.people).toEqual(["ada"]);
+
 		for (const owner of ["nobody", ""]) {
 			const statuses = [
 				(await core().Asks_read(member, { id, owner })).status,
@@ -421,13 +462,16 @@ describe("an ask's audience", () => {
 				(await core().Asks_unarchive(member, { id, owner })).status,
 				(await core().Files_read(member, { uploadId: "nofile00", owner })).status,
 			];
+
 			expect(statuses, JSON.stringify(owner)).toEqual([404, 404, 404, 404, 404, 404, 404]);
 		}
+
 		expect({ people: await registry(), stores: await stores() }).toEqual(before);
 	});
 
 	it("lets the people a hook's ask is shared with see it and ask back, and never decide it", async () => {
 		const { ada, bo, g1 } = await world();
+
 		const prompt = await core().askPermission(
 			ada,
 			{ tool: "Bash", input: '{"command":"rm -rf build"}', session: "s", cwd: "/p/audience" },
@@ -435,6 +479,7 @@ describe("an ask's audience", () => {
 			waiting(200),
 			undefined,
 		);
+
 		const plan = await core().reviewPlan(
 			ada,
 			{ plan: "# Plan: tidy\n\n1. Remove build.", planFile: "/p/plan.md", session: "s", cwd: "/p" },
@@ -442,9 +487,11 @@ describe("an ask's audience", () => {
 			waiting(200),
 			undefined,
 		);
+
 		if (prompt.outcome !== "waiting" || plan.outcome !== "waiting") {
 			throw new Error("setup");
 		}
+
 		for (const id of [prompt.askId, plan.askId]) {
 			// Shared so others may decide: refused, and nothing changes.
 			for (const audience of [everyone(true), withGroups([g1], true)]) {
@@ -452,18 +499,22 @@ describe("an ask's audience", () => {
 					{ status: 422, body: { code: "audience.hook_undecidable" } },
 				);
 			}
+
 			expect((await read(ada, id, "ada")).audience).toEqual(UNSHARED);
 			// Shared for them to see and ask back: taken.
 			await share(ada, id, withGroups([g1]));
 		}
+
 		await relayedFrom(ada);
 		// Bo sees the prompt, and asks back, but his Allow is refused.
 		expect((await read(bo, prompt.askId, "ada")).id).toBe(prompt.askId);
+
 		const allow: Reply = {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Allow"] }],
 		};
+
 		expect(
 			await core().Asks_reply(bo, { id: prompt.askId, owner: "ada", reply: allow }),
 		).toMatchObject({
@@ -506,11 +557,13 @@ describe("an ask's audience", () => {
 	it("refuses a group the workspace doesn't have", async () => {
 		const { ada, g1 } = await world();
 		const id = await asked(ada, "Shared with whom?");
+
 		const refused = await core().Asks_setAudience(ada, {
 			id,
 			owner: "ada",
 			...withGroups([g1, "nogroup000"]),
 		});
+
 		expect(refused).toMatchObject({
 			status: 422,
 			body: { code: "audience.unknown_group", message: expect.stringContaining("nogroup000") },
@@ -544,14 +597,17 @@ describe("an ask's audience", () => {
 
 	it("relays the agent's moves on a shared ask to the people it's shared with", async () => {
 		const { space, ada, bo, g1 } = await world();
+
 		const opened = await core().requestReview(ada, {
 			title: "Copy",
 			content: [{ type: "markdown", text: "Version one." }],
 			project: "audience",
 		});
+
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
 		}
+
 		const review = opened.askId;
 		await share(ada, review, withGroups([g1]));
 		await relayedFrom(ada);
@@ -585,9 +641,11 @@ describe("an ask's audience", () => {
 			waiting(200),
 			undefined,
 		);
+
 		if (prompt.outcome !== "waiting") {
 			throw new Error(prompt.outcome);
 		}
+
 		await share(ada, prompt.askId, withGroups([g1]));
 		await relayedFrom(ada);
 		expect(await keysIn(bo, "open")).toContain(key(prompt.askId, "ada"));
@@ -649,12 +707,14 @@ describe("an ask's audience", () => {
 		// Cy's and ada's asks, shared with everyone, a second apart: cy's, ada's, cy's, ada's.
 		const start = Date.now() - 60_000;
 		const placed: { readonly caller: Caller; readonly id: string }[] = [];
+
 		for (const [index, caller] of [cy, ada, cy, ada].entries()) {
 			const id = await asked(caller, `Which, ${index}?`);
 			await renameAsk(space, caller.actor.id, id, id, { at: start + index * 1_000 });
 			await share(caller, id, everyone());
 			placed.push({ caller, id });
 		}
+
 		await relayedFrom(ada);
 		await relayedFrom(cy);
 		const [cy0, , cy2] = placed.map(({ id }) => id);
@@ -664,19 +724,24 @@ describe("an ask's audience", () => {
 		});
 		// Bo's first page of two, ada's newest and cy's, holds cy's alone, and carries on past ada's.
 		const first = await core().Asks_list(bo, { open: true, limit: 2 });
+
 		if (first.status !== 200) {
 			throw new Error(`Not listed: ${JSON.stringify(first.body)}`);
 		}
+
 		expect(first.body.items.map(askKey)).toEqual([key(cy2 ?? "", "cy")]);
 		expect(first.body.nextBefore).toBe(`${start + 2_000}_${cy2}`);
+
 		const second = await core().Asks_list(bo, {
 			open: true,
 			limit: 2,
 			before: first.body.nextBefore ?? "",
 		});
+
 		if (second.status !== 200) {
 			throw new Error(`Not listed: ${JSON.stringify(second.body)}`);
 		}
+
 		expect(second.body.items.map(askKey)).toEqual([key(cy0 ?? "", "cy")]);
 		// His inbox opens on the workspace's feed all the same.
 		const bos = await follow(bo, "workspace");
@@ -700,14 +765,18 @@ describe("an ask's audience", () => {
 		expect((await snapshotOf(cy)).open).not.toContain(key(id, "ada"));
 		expect(await keysIn(bo, "open")).toContain(key(id, "ada"));
 		expect(await keysIn(cy, "open")).not.toContain(key(id, "ada"));
+
 		// So does bo's workspace socket's first frame, and not cy's.
 		const first = (frames: readonly ServerEvent[]) => {
 			const [frame] = frames;
+
 			if (frame?.type !== "snapshot") {
 				throw new Error(`First heard ${frame?.type}.`);
 			}
+
 			return frame.snapshot.open.map(askKey);
 		};
+
 		expect(first((await follow(bo, "workspace")).frames)).toContain(key(id, "ada"));
 		expect(first((await follow(cy, "workspace")).frames)).not.toContain(key(id, "ada"));
 		// Ada's own feed has her asks: her workspace feed leaves out even one shared with everyone.
@@ -774,13 +843,16 @@ describe("an ask's audience", () => {
 				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] },
 			}),
 		).toMatchObject({ status: 403, body: { code: "ask.denied" } });
+
 		const action = await core().requestAction(ada, {
 			title: "Rotate the keys",
 			project: "audience",
 		});
+
 		if (action.outcome !== "started") {
 			throw new Error(action.outcome);
 		}
+
 		await share(ada, action.askId, withGroups([g1]));
 		expect(
 			await core().Asks_reply(bo, {
@@ -797,11 +869,14 @@ describe("an ask's audience", () => {
 		const { ada, bo, cy, g1 } = await world();
 		const image = await uploaded(ada, "image/png");
 		const video = await uploaded(ada, "video/mp4");
+
 		const id = await reviewed(ada, "Screens", [
 			{ type: "image", uploadId: image },
 			{ type: "video", uploadId: video },
 		]);
+
 		await share(ada, id, withGroups([g1]));
+
 		for (const uploadId of [image, video]) {
 			expect((await core().Files_read(bo, { uploadId, owner: "ada" })).status, uploadId).toBe(200);
 			expect((await core().Files_read(cy, { uploadId, owner: "ada" })).status, uploadId).toBe(404);
@@ -850,8 +925,10 @@ describe("an ask's audience", () => {
 				.map((ask) => ask.owner)
 				.toSorted(),
 		).toEqual(["ada", "bo"]);
+
 		const question = (ask: Ask) =>
 			ask.kind === "question" ? ask.prompt.questions[0]?.question : "";
+
 		expect(question(await read(cy, id, "ada"))).toBe("Ada's?");
 		expect(question(await read(cy, id, "bo"))).toBe("Bo's?");
 		await core().Asks_reply(cy, { id, owner: "bo", reply: followUp("Whose is this?") });
@@ -886,6 +963,7 @@ describe("an ask's audience", () => {
 		expect((await read(bo, id, "ada")).snoozedUntil).toBe(wakes);
 		expect((await read(ada, id, "ada")).snoozedUntil).toBeUndefined();
 		expect((await read(cy, id, "ada")).snoozedUntil).toBeUndefined();
+
 		const marksOf = async () => ({
 			owners: await runInDurableObject(personStub(space, "ada"), (_object, state) =>
 				state.storage.sql.exec("SELECT person, ask_id AS askId FROM marks").toArray(),
@@ -899,6 +977,7 @@ describe("an ask's audience", () => {
 					.toArray(),
 			),
 		});
+
 		expect(await marksOf()).toEqual({
 			owners: [],
 			shared: [{ person: "bo", owner: "ada", askId: id, snoozedUntil: wakes, archivedAt: null }],
@@ -920,15 +999,19 @@ describe("an ask's audience", () => {
 
 	it("relays an ask too large to send whole by its pointers, and the asks after it", async () => {
 		const { space, ada, bo } = await world();
+
 		const page = (letter: string): Block[] => [
 			{ type: "markdown", text: letter.repeat(250 * 1024) },
 		];
+
 		const review = await reviewed(ada, "Long", page("a"));
+
 		for (const letter of ["b", "c", "d", "e"]) {
 			expect(await core().updateAsk(ada, { askId: review, content: page(letter) })).toMatchObject({
 				outcome: "done",
 			});
 		}
+
 		expect(JSON.stringify(await read(ada, review, "ada")).length).toBeGreaterThan(RELAY_ASK_BYTES);
 		const question = await asked(ada, "And a small one?");
 		holdTheRelay(space);
@@ -1004,9 +1087,11 @@ describe("an ask's audience", () => {
 		const changed = await asked(ada, "Changed again?");
 		const fine = await asked(ada, "Still relayed?");
 		holdTheRelay(space);
+
 		for (const id of [broken, changed, fine]) {
 			await share(ada, id, everyone());
 		}
+
 		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
 			state.storage.sql.exec(
 				"UPDATE relay SET dropped = 'not json' WHERE ask_id IN (?, ?)",
@@ -1025,20 +1110,26 @@ describe("an ask's audience", () => {
 
 	it("sends the first queued ask alone once the workspace's store has refused a batch three times in a row, and drops it if that is refused too", async () => {
 		const { space, ada } = await world();
+
 		const ids = [
 			await asked(ada, "Refused every time?"),
 			await asked(ada, "Behind it?"),
 			await asked(ada, "And behind that?"),
 		];
+
 		holdTheRelay(space);
+
 		for (const id of ids) {
 			await share(ada, id, everyone());
 		}
+
 		const [poison, ...rest] = ids.toSorted();
+
 		// A workspace's store that takes nothing holding the first ask, which it refuses, as it would
 		// one whose arguments it can't read, and takes everything else.
 		const sent = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
 			const batches: string[][] = [];
+
 			const services = relayServices(
 				state,
 				"ada",
@@ -1047,18 +1138,22 @@ describe("an ask's audience", () => {
 					applyShares: (_person, asks) => {
 						const named = asks.map((relayed) => relayed.head.id);
 						batches.push(named);
+
 						return named.includes(poison ?? "")
 							? Effect.die(new Error("Store.applyShares can't read its arguments."))
 							: Effect.void;
 					},
 				}),
 			);
+
 			// The job run five times on one store, as its alarm would, one back-off after another.
 			for (let run = 0; run < 5; run += 1) {
 				await Effect.runPromise(relayJob.run.pipe(Effect.provide(services)));
 			}
+
 			return batches;
 		});
+
 		expect(sent).toEqual([ids.toSorted(), ids.toSorted(), ids.toSorted(), [poison], rest]);
 		expect(await relayRows(ada)).toEqual([]);
 	});
@@ -1073,33 +1168,42 @@ describe("an ask's audience", () => {
 	 */
 	const throughOutage = async (outage: number, tryAt: (run: number) => Promise<ExitJson>) => {
 		const { space, ada } = await world();
+
 		const ids = [
 			await asked(ada, "Kept through the outage?"),
 			await asked(ada, "Behind it?"),
 			await asked(ada, "And behind that?"),
 		];
+
 		holdTheRelay(space);
+
 		for (const id of ids) {
 			await share(ada, id, everyone());
 		}
+
 		// Far more runs than sending the first ask alone and dropping it takes, twice over.
 		expect(outage).toBeGreaterThan(2 * (RELAY_ALONE_AFTER + 1));
+
 		const seen = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
 			let run = 0;
 			const tries: number[] = [];
 			const batches: string[][] = [];
+
 			const client = spaceClient(
 				() => ({
 					call: (method, args, envelope) => {
 						if (run >= outage) {
 							return workspaceStub(space).call(method, args, envelope);
 						}
+
 						tries[run] = (tries[run] ?? 0) + 1;
+
 						return tryAt(run);
 					},
 				}),
 				{ revision: REVISION, reader: { id: "ada", groups: [] }, store: { space } },
 			);
+
 			const services = relayServices(
 				state,
 				"ada",
@@ -1112,28 +1216,36 @@ describe("an ask's audience", () => {
 						),
 				}),
 			);
+
 			const relayOnce = () =>
 				Effect.runPromise(instantly(relayJob.run).pipe(Effect.provide(services)));
+
 			const queued = () =>
 				state.storage.sql
 					.exec<{ askId: string }>("SELECT ask_id AS askId FROM relay ORDER BY ask_id")
 					.toArray()
 					.map((row) => row.askId);
+
 			const now = heldAt(space);
 			// How long after now each run of the outage put the job off.
 			const waits: (number | null)[] = [];
+
 			for (; run < outage; run += 1) {
 				const next = await relayOnce();
 				waits.push(next === null ? null : next - now);
 			}
+
 			const kept = queued();
 			// Answering again, it takes them, and the job runs until it has nothing left.
 			let runs = 0;
+
 			while ((await relayOnce()) !== null && runs < 5) {
 				runs += 1;
 			}
+
 			return { tries, batches, waits, kept, left: queued() };
 		});
+
 		return { space, ids, ...seen };
 	};
 
@@ -1167,10 +1279,13 @@ describe("an ask's audience", () => {
 					durableObjectReset: true,
 				}),
 		];
+
 		const outage = 4 * silences.length;
+
 		const seen = await throughOutage(outage, (run) =>
 			Promise.reject(silences[run % silences.length]?.()),
 		);
+
 		await keptThrough(seen, outage);
 		// Each call tried as the store client tries any: an overload once, the others until spent.
 		expect(seen.tries).toEqual(Array.from({ length: outage }, (_, at) => [1, 6, 6][at % 3]));
@@ -1180,9 +1295,11 @@ describe("an ask's audience", () => {
 		// The store refuses every try as `Outdated`, running nothing, as one that never restarts onto
 		// the caller's code does, until the store client gives up waiting for it.
 		const outage = 9;
+
 		const seen = await throughOutage(outage, () =>
 			Promise.resolve(encodeExit(Exit.fail(new Outdated()))),
 		);
+
 		await keptThrough(seen, outage);
 		// Each call tried as the store client tries one refused as `Outdated`: until it gives up.
 		expect(seen.tries).toEqual(Array.from({ length: outage }, () => 7));
@@ -1196,6 +1313,7 @@ describe("an ask's audience", () => {
 		await share(ada, first, everyone());
 		await share(ada, second, everyone());
 		const sent = relayed(await read(ada, second, "ada"), []);
+
 		// The batch's second ask names another owner, which the workspace's store refuses as a defect
 		// after the first ask's pointers are set: they go with the refusal.
 		const exit = await Effect.runPromiseExit(
@@ -1204,6 +1322,7 @@ describe("an ask's audience", () => {
 				{ ...sent, head: { ...sent.head, owner: "bo" } },
 			]),
 		);
+
 		expect(Exit.hasDies(exit)).toBe(true);
 		expect(await pointers(space)).toEqual([]);
 	});
@@ -1214,8 +1333,10 @@ describe("an ask's audience", () => {
 		await share(ada, id, everyone());
 		await relayedFrom(ada);
 		const ask = await read(callerFor("bo", space), id, "ada");
+
 		const seen = await runInDurableObject(workspaceStub(space), async (_object, state) => {
 			const told: string[] = [];
+
 			const host = Host.of({
 				broadcast: () => Effect.void,
 				broadcastTo: () => Effect.void,
@@ -1232,6 +1353,7 @@ describe("an ask's audience", () => {
 				owner: () => undefined,
 				searched: false,
 			});
+
 			// Ada's store, read as bo, during whose read her removal begins (its mark written with SQL,
 			// as `beginRemoval`'s first write makes it).
 			const owners = Owners.of({
@@ -1243,10 +1365,12 @@ describe("an ask's audience", () => {
 									"INSERT INTO removals (person, began_at) VALUES ('ada', ?)",
 									new Date().toISOString(),
 								);
+
 								return ask;
 							}),
 					}) as unknown as OwnerStore,
 			});
+
 			const services = Layer.mergeAll(
 				AskStore.layer,
 				MarkStore.layer,
@@ -1259,18 +1383,22 @@ describe("an ask's audience", () => {
 				Layer.merge(Layer.succeed(Reader, { id: "bo", groups: [] })),
 				Layer.merge(Layer.succeed(StoreOwner, { person: null })),
 			);
+
 			const exit = await Effect.runPromiseExit(
 				markShared("ada", id, { snooze: inAnHour() }).pipe(Effect.provide(services)),
 			);
+
 			const marks = state.storage.sql
 				.exec<{ person: string }>("SELECT person FROM shared_marks")
 				.toArray();
+
 			return {
 				refused: Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "marked",
 				marks,
 				told,
 			};
 		});
+
 		expect(seen.refused).toContain("AskNotFound");
 		expect(seen.marks).toEqual([]);
 		expect(seen.told).toEqual([]);

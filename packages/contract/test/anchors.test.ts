@@ -79,6 +79,7 @@ describe("plainText, pairing marks as CommonMark does", () => {
 			"```",
 			"after",
 		].join("\n");
+
 		expect(plainText(markdown)).toBe("Title done a b 1 2 Setext **kept** as `written` after");
 	});
 
@@ -177,6 +178,7 @@ describe("anchorProblem", () => {
 				" };",
 			].join("\n"),
 		};
+
 		expect(anchorProblem(diff, { block: 1, lines: { start: 41, end: 41 } })).toBeNull();
 		expect(
 			anchorProblem(diff, { block: 1, lines: { start: 41, end: 41, side: "old" } }),
@@ -215,6 +217,7 @@ describe("anchorProblem", () => {
 	it("takes a diff's lines in the file they name, numbered as that file numbers them", () => {
 		const on = (lines: { start: number; end: number; side?: "old" | "new"; file?: string }) =>
 			anchorProblem(twoFiles, { block: 1, lines });
+
 		expect(on({ start: 2, end: 3, file: "src/b.ts" })).toBeNull();
 		expect(on({ start: 2, end: 2, side: "old", file: "src/a.ts" })).toBeNull();
 		expect(on({ start: 3, end: 3, file: "src/a.ts" })).toBe(
@@ -253,6 +256,7 @@ describe("anchorProblem", () => {
 				" export const limit = 5;",
 			].join("\n"),
 		};
+
 		expect(diffFiles(trimmed.diff).map((file) => file.path)).toEqual(["src/a.ts", "src/b.ts"]);
 		expect(
 			anchorProblem(trimmed, { block: 1, lines: { start: 2, end: 2, file: "src/b.ts" } }),
@@ -298,6 +302,7 @@ describe("anchorProblem", () => {
 			"@@ -0,0 +1 @@",
 			"+export const added = true;",
 		].join("\n");
+
 		expect(diffFiles(diff).map((file) => file.path)).toEqual([
 			"new/name.ts",
 			"gone.ts",
@@ -330,6 +335,7 @@ describe("anchorProblem", () => {
 				{ id: "3F:12", label: "Pricing card › CTA", x: 700, y: 550, width: 300, height: 100 },
 			],
 		};
+
 		expect(anchorProblem(image, { block: 3, region: "3F:12" })).toBeNull();
 		expect(anchorProblem(image, { block: 3, region: "3F:99" })).toBe(
 			'Block 3 has no region "3F:99".',
@@ -347,6 +353,7 @@ describe("anchorProblem", () => {
 				{ id: "cta", label: "Pricing card › CTA", x: 100, y: 100, width: 200, height: 200 },
 			],
 		};
+
 		const inCta = { x: 0.15, y: 0.15 };
 		expect(anchorProblem(card, { block: 1, point: inCta, region: "cta" })).toBeNull();
 		expect(anchorProblem(card, { block: 1, point: inCta, region: "card" })).toBe(
@@ -368,6 +375,7 @@ describe("anchorProblem", () => {
 	it("refuses a spot outside the image", () => {
 		const image: Block = { type: "image", uploadId: "u4hx7c2m" };
 		expect(anchorProblem(image, { block: 1, point: { x: 0.32, y: 0.6 } })).toBeNull();
+
 		for (const point of [
 			{ x: 1.2, y: 0.5 },
 			{ x: 0.5, y: -0.1 },
@@ -384,6 +392,7 @@ describe("anchorProblem", () => {
 			syntax: "mermaid",
 			source: "flowchart LR\n  App --> Stripe[Stripe checkout]",
 		};
+
 		expect(anchorProblem(diagram, { block: 3, region: "Stripe" })).toBeNull();
 		expect(anchorProblem(diagram, { block: 3, region: "Strip" })).toBe(
 			'Block 3 has no node "Strip".',
@@ -419,9 +428,11 @@ describe("reading a block as large as an ask", () => {
 	const LARGEST = 256 * 1024;
 	const LINEAR_MS = 1_000;
 	const filled = (pattern: string) => pattern.repeat(Math.floor(LARGEST / pattern.length));
+
 	const timed = (work: () => unknown) => {
 		const start = performance.now();
 		work();
+
 		return performance.now() - start;
 	};
 
@@ -488,19 +499,23 @@ describe("reading a block as large as an ask", () => {
 
 	it("finds a diagram's node in its source under a second", () => {
 		const diagram: Block = { type: "diagram", syntax: "mermaid", source: filled("a") };
+
 		const elapsed = timed(() =>
 			expect(anchorProblem(diagram, { block: 1, region: `${"a".repeat(99)}b` })).toBe(
 				`Block 1 has no node "${"a".repeat(99)}b".`,
 			),
 		);
+
 		expect(elapsed).toBeLessThan(LINEAR_MS);
 	}, 120_000);
 
 	it("checks a quote against it under a second", () => {
 		const block = markdown(`${filled("**a ")}the end`);
+
 		const elapsed = timed(() =>
 			expect(anchorProblem(block, { block: 1, quote: "a the end" })).toBeNull(),
 		);
+
 		expect(elapsed).toBeLessThan(LINEAR_MS);
 	}, 60_000);
 });

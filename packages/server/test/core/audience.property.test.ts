@@ -15,6 +15,7 @@ import { drain, personStub, renameAsk } from "./stores.ts";
  */
 
 const PEOPLE = ["ada", "bo", "cy"] as const;
+
 type Person = (typeof PEOPLE)[number];
 
 /** A number from `minimum` to `maximum`. */
@@ -46,6 +47,7 @@ const worldArbitrary = Schema.Struct({
 		}),
 	).check(Schema.isMinLength(4), Schema.isMaxLength(12)),
 });
+
 type World = typeof worldArbitrary.Type;
 
 /**
@@ -56,10 +58,13 @@ const audienceOf = (spec: World["asks"][number], groupIds: readonly string[]): A
 	if (spec.audience < 2) {
 		return UNSHARED;
 	}
+
 	if (spec.audience < 4) {
 		return { workspace: true, groups: [], canDecide: spec.canDecide };
 	}
+
 	const groups = spec.groups.flatMap((index) => groupIds[index % groupIds.length] ?? []);
+
 	return { workspace: false, groups: [...new Set(groups)].toSorted(), canDecide: spec.canDecide };
 };
 
@@ -67,16 +72,20 @@ const audienceOf = (spec: World["asks"][number], groupIds: readonly string[]): A
 const made = (caller: Caller, index: number, members: readonly string[]) =>
 	Effect.promise(async () => {
 		const created = await core().Groups_create(caller, { name: `Group ${index}` });
+
 		if (created.status !== 201) {
 			throw new Error(JSON.stringify(created.body));
 		}
+
 		const set = await core().Groups_setMembers(caller, {
 			id: created.body.id,
 			members: [...new Set(members)],
 		});
+
 		if (set.status !== 200) {
 			throw new Error(JSON.stringify(set.body));
 		}
+
 		return created.body.id;
 	});
 
@@ -87,19 +96,25 @@ const opened = (caller: Caller, index: number, closed: boolean) =>
 			questions: [{ question: `Ask ${index}?` }],
 			project: "property",
 		});
+
 		if (outcome.outcome !== "started") {
 			throw new Error(outcome.outcome);
 		}
+
 		if (closed) {
 			const done = await core().closeAsk(caller, { askId: outcome.askId, reason: "Closed." });
+
 			if (done.outcome !== "done") {
 				throw new Error(done.outcome);
 			}
 		}
+
 		const read = await core().Asks_read(caller, { id: outcome.askId, owner: caller.actor.id });
+
 		if (read.status !== 200) {
 			throw new Error(JSON.stringify(read.body));
 		}
+
 		return { id: outcome.askId, at: Date.parse(read.body.closedAt ?? read.body.createdAt) };
 	});
 
@@ -108,21 +123,26 @@ const listed = (caller: Caller, list: "open" | "recent") =>
 	Effect.promise(async () => {
 		const keys: string[] = [];
 		let before: string | undefined;
+
 		for (let pages = 0; pages < 50; pages += 1) {
 			const page = await core().Asks_list(caller, {
 				limit: 3,
 				...(list === "open" ? { open: true } : {}),
 				...(before === undefined ? {} : { before }),
 			});
+
 			if (page.status !== 200) {
 				throw new Error(JSON.stringify(page.body));
 			}
+
 			keys.push(...page.body.items.map(askKey));
 			before = page.body.nextBefore;
+
 			if (before === undefined) {
 				return keys;
 			}
 		}
+
 		throw new Error("The list never ended.");
 	});
 
@@ -130,41 +150,54 @@ const listed = (caller: Caller, list: "open" | "recent") =>
 const built = (world: World) =>
 	Effect.gen(function* () {
 		const space = crypto.randomUUID();
+
 		const callers = Object.fromEntries(
 			PEOPLE.map((person) => [person, callerFor(person, space)]),
 		) as Record<Person, Caller>;
+
 		const groupIds: string[] = [];
+
 		for (const [index, members] of world.groups.entries()) {
 			groupIds.push(yield* made(callers.ada, index, members));
 		}
+
 		const asks: { id: string; asker: Person; at: number; audience: Audience }[] = [];
+
 		for (const [index, spec] of world.asks.entries()) {
 			const ask = yield* opened(callers[spec.asker], index, spec.closed);
 			asks.push({ ...ask, asker: spec.asker, audience: audienceOf(spec, groupIds) });
 		}
+
 		// Some take the id of an earlier ask of another person's, a second after every ask holding it.
 		for (const [index, spec] of world.asks.entries()) {
 			const twin = spec.twinOf === null ? undefined : asks[spec.twinOf];
 			const ask = asks[index];
+
 			if (twin === undefined || ask === undefined || spec.twinOf === null) {
 				continue;
 			}
+
 			if (spec.twinOf >= index) {
 				continue;
 			}
+
 			const holding = asks.filter((other) => other.id === twin.id);
+
 			if (holding.some((other) => other.asker === ask.asker)) {
 				continue;
 			}
+
 			const at = Math.max(...holding.map((other) => other.at)) + 1_000;
 			yield* Effect.promise(() => renameAsk(space, ask.asker, ask.id, twin.id, { at }));
 			ask.id = twin.id;
 			ask.at = at;
 		}
+
 		for (const ask of asks) {
 			if (ask.audience === UNSHARED) {
 				continue;
 			}
+
 			const set = yield* Effect.promise(async () =>
 				core().Asks_setAudience(callers[ask.asker], {
 					id: ask.id,
@@ -172,15 +205,19 @@ const built = (world: World) =>
 					...ask.audience,
 				}),
 			);
+
 			if (set.status !== 200) {
 				throw new Error(JSON.stringify(set.body));
 			}
+
 			// The store keeps the audience the world says, as the check reads it.
 			expect(set.body.audience).toEqual(ask.audience);
 		}
+
 		for (const person of PEOPLE) {
 			yield* Effect.promise(() => drain(personStub(space, person), "relay"));
 		}
+
 		return { callers, groupIds, asks };
 	});
 
@@ -191,18 +228,22 @@ describe("an ask's audience, whatever is shared", () => {
 		({ world }) =>
 			Effect.gen(function* () {
 				const { callers, groupIds, asks } = yield* built(world);
+
 				for (const person of PEOPLE) {
 					const me: Me = {
 						id: person,
 						groups: groupIds.filter((_, index) => world.groups[index]?.includes(person)),
 					};
+
 					const keys = [
 						...(yield* listed(callers[person], "open")),
 						...(yield* listed(callers[person], "recent")),
 					];
+
 					const allowed = asks
 						.filter((ask) => permissionsOf({ owner: ask.asker, audience: ask.audience }, me).see)
 						.map((ask) => askKey({ id: ask.id, owner: ask.asker }));
+
 					expect(keys.toSorted(), person).toEqual(allowed.toSorted());
 				}
 			}),

@@ -59,7 +59,9 @@ const unreadable = (cause: Cause.Cause<unknown>) => {
 	if (Option.isSome(Cause.findErrorOption(cause))) {
 		return true;
 	}
+
 	const defect = Cause.findDefect(cause);
+
 	return Result.isSuccess(defect) && defect.success instanceof ThreadUnreadable;
 };
 
@@ -69,6 +71,7 @@ const unreadable = (cause: Cause.Cause<unknown>) => {
  */
 const unanswered = (cause: Cause.Cause<unknown>) => {
 	const defect = Cause.findDefect(cause);
+
 	return Result.isSuccess(defect) && defect.success instanceof SpaceUnreachable;
 };
 
@@ -91,10 +94,13 @@ export const relayChange = (
 		if ((yield* Host).owner() === undefined) {
 			return false;
 		}
+
 		if (!reachesBeyond(record.audience) && dropped.length === 0) {
 			return false;
 		}
+
 		yield* (yield* RelayStore).enqueue(record.id, dropped);
+
 		return true;
 	});
 
@@ -150,16 +156,21 @@ export const relayJob: AlarmJob<
 		const host = yield* Host;
 		const { person } = yield* StoreOwner;
 		const now = yield* Clock.currentTimeMillis;
+
 		if (person === null) {
 			return null;
 		}
+
 		const rows = yield* relay.next(RELAY_BATCH);
+
 		// Nothing queued, and nothing awaited that a change could land in: not until asked.
 		if (rows.length === 0) {
 			return null;
 		}
+
 		const { failed, refused } = streaks.get(host) ?? { failed: 0, refused: 0 };
 		const alone = refused >= RELAY_ALONE_AFTER;
+
 		// A batch not sent: the job is put off, and once more counted refused when the workspace's
 		// store refused it by its answer. Each is a warning, its event and message saying why, and its
 		// failure's type alone.
@@ -178,19 +189,25 @@ export const relayJob: AlarmJob<
 						"loopback.attempt": streak.failed,
 					}),
 				);
+
 				return now + retryAfter(streak.failed);
 			});
+
 		// Read until what is read passes a batch's bytes: the batch can't take more than that.
 		const read: { readonly row: (typeof rows)[number]; readonly sent: RelayedAsk; size: number }[] =
 			[];
+
 		let bytes = 0;
+
 		for (const row of alone ? rows.slice(0, 1) : rows) {
 			if (bytes > RELAY_BATCH_BYTES) {
 				break;
 			}
+
 			const standing = yield* Effect.exit(
 				Effect.flatMap(findAsk(row.askId), (found) => view(found)),
 			);
+
 			if (Exit.isFailure(standing)) {
 				if (!unreadable(standing.cause)) {
 					return yield* backOff(
@@ -203,21 +220,25 @@ export const relayJob: AlarmJob<
 						false,
 					);
 				}
+
 				yield* Effect.logError("An ask can't be read, so it isn't relayed", standing.cause).pipe(
 					Effect.annotateLogs({ event: EVENTS.relayAskUnreadable, "loopback.ask.id": row.askId }),
 				);
 				yield* relay.done(row.askId, row.version);
 				continue;
 			}
+
 			const sent = relayed(standing.value, row.dropped);
 			const size = bytesOf(sent);
 			bytes += size;
 			read.push({ row, sent, size });
 		}
+
 		const batch = firstBatch(read, (item) => item.size, {
 			count: RELAY_BATCH,
 			bytes: RELAY_BATCH_BYTES,
 		});
+
 		if (batch.length > 0) {
 			const sent = yield* Effect.exit(
 				(yield* Workspace).applyShares(
@@ -225,6 +246,7 @@ export const relayJob: AlarmJob<
 					batch.map((item) => item.sent),
 				),
 			);
+
 			if (Exit.isFailure(sent)) {
 				if (unanswered(sent.cause)) {
 					return yield* backOff(
@@ -237,8 +259,10 @@ export const relayJob: AlarmJob<
 						false,
 					);
 				}
+
 				const erasing = Option.isSome(Cause.findErrorOption(sent.cause));
 				const [only] = batch;
+
 				if (alone && !erasing && only !== undefined) {
 					yield* Effect.logError(
 						"The workspace's store refused an ask sent on its own, so it isn't relayed",
@@ -252,8 +276,10 @@ export const relayJob: AlarmJob<
 					);
 					yield* relay.done(only.row.askId, only.row.version);
 					streaks.delete(host);
+
 					return now;
 				}
+
 				return yield* backOff(
 					{
 						event: EVENTS.relayNotTaken,
@@ -264,11 +290,14 @@ export const relayJob: AlarmJob<
 					true,
 				);
 			}
+
 			streaks.delete(host);
+
 			for (const { row } of batch) {
 				yield* relay.done(row.askId, row.version);
 			}
 		}
+
 		return (yield* relay.waiting) ? now : null;
 	}),
 	next: Effect.gen(function* () {

@@ -82,11 +82,13 @@ describe("the API", () => {
 
 	it("takes a reply, once", async () => {
 		const askId = await question("Reply to me?");
+
 		const replied = await reply(askId, {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Yes"] }],
 		});
+
 		expect(replied.status).toBe(200);
 		expect(await replied.json()).toMatchObject({ id: askId, status: "closed" });
 		const again = await reply(askId, { outcome: "dismissed" });
@@ -96,19 +98,23 @@ describe("the API", () => {
 
 	it("answers 422 for a reply that does not fit, 400 for one the contract refuses", async () => {
 		const askId = await question("Fit me?");
+
 		const misfit = await api(
 			`/asks/${askId}/reply?owner=owner`,
 			json({ outcome: "approved", version: 1 }),
 		);
+
 		expect(misfit.status).toBe(422);
 		expect(await misfit.json()).toMatchObject({ code: "reply.invalid" });
 		const malformed = await api(`/asks/${askId}/reply?owner=owner`, json({ outcome: "maybe" }));
 		expect(malformed.status).toBe(400);
 		expect(await malformed.json()).toMatchObject({ code: "request.invalid" });
+
 		const extra = await api(
 			`/asks/${askId}/reply?owner=owner`,
 			json({ outcome: "dismissed", why: "no" }),
 		);
+
 		expect(extra.status).toBe(400);
 	});
 
@@ -135,10 +141,12 @@ describe("the API", () => {
 		const renamed = await api(`/groups/${group.id}`, json({ name: "Platform" }, "PUT"));
 		expect(renamed.status).toBe(200);
 		expect(await renamed.json()).toEqual({ ...group, name: "Platform" });
+
 		const filled = await api(
 			`/groups/${group.id}/members`,
 			json({ members: ["owner", "ada"] }, "PUT"),
 		);
+
 		expect(filled.status).toBe(200);
 		const platform = { id: group.id, name: "Platform", members: ["ada", "owner"] };
 		expect(await filled.json()).toEqual(platform);
@@ -148,6 +156,7 @@ describe("the API", () => {
 		expect(((await listed.json()) as { groups: Group[] }).groups).toContainEqual(platform);
 		const tooLong = "x".repeat(81);
 		const many = Array.from({ length: 1_001 }, (_, index) => `person-${index}`);
+
 		for (const [path, init] of [
 			["/groups", json({ name: "" })],
 			["/groups", json({ name: tooLong })],
@@ -160,6 +169,7 @@ describe("the API", () => {
 			expect(refused.status, `${init.method} ${path}`).toBe(400);
 			expect(await refused.json()).toMatchObject({ code: "request.invalid" });
 		}
+
 		// A person's id is 1 to 256 characters.
 		const longest = "x".repeat(256);
 		const atMost = await api(`/groups/${group.id}/members`, json({ members: [longest] }, "PUT"));
@@ -175,6 +185,7 @@ describe("the API", () => {
 
 	it("refuses an audience of more than a hundred groups at the route, as the contract says", async () => {
 		const askId = await question("Shared with too many?");
+
 		const audience = (groups: number) => ({
 			workspace: false,
 			groups: Array.from(
@@ -183,6 +194,7 @@ describe("the API", () => {
 			),
 			canDecide: false,
 		});
+
 		const tooMany = await api(`/asks/${askId}/audience?owner=owner`, json(audience(101), "PUT"));
 		expect(tooMany.status).toBe(400);
 		expect(await tooMany.json()).toMatchObject({ code: "request.invalid" });
@@ -196,20 +208,25 @@ describe("the API", () => {
 		for (const text of ["One?", "Two?", "Three?"]) {
 			await reply(await question(text), { outcome: "dismissed" });
 		}
+
 		const page: { items: Ask[]; nextBefore?: string } = await (
 			await api("/asks?open=false&limit=2")
 		).json();
+
 		expect(page.items).toHaveLength(2);
 		expect(page.items.map((item) => item.status)).toEqual(["closed", "closed"]);
 		expect(page.nextBefore).toBeDefined();
+
 		const next: { items: Ask[] } = await (
 			await api(`/asks?open=false&limit=2&before=${encodeURIComponent(page.nextBefore ?? "")}`)
 		).json();
+
 		expect(next.items.map((item) => item.id)).not.toContain(page.items[0]?.id);
 	});
 
 	it("answers an owner no one in the workspace is as no ask, and makes no store for them", async () => {
 		const askId = await question("Whose is this?");
+
 		const registry = () =>
 			runInDurableObject(workspaceStub("default"), (_object, state) =>
 				state.storage.sql
@@ -217,9 +234,11 @@ describe("the API", () => {
 					.toArray()
 					.map((row) => row.person),
 			);
+
 		const stores = async () => (await listDurableObjectIds(personStores())).length;
 		const before = { people: await registry(), stores: await stores() };
 		expect(before.people).not.toContain("nobody");
+
 		for (const owner of ["nobody", ""]) {
 			const query = `owner=${owner}`;
 			// An agent's credential reads asks and files.
@@ -228,6 +247,7 @@ describe("the API", () => {
 			expect((await api(`/files/nofile00?${query}`, { token: agents })).status, query).toBe(404);
 			// The person's own credential answers and marks them too.
 			const person = TOKENS.ada.inbox;
+
 			for (const [path, init] of [
 				[`/asks/${askId}?${query}`, {}],
 				[`/asks/${askId}/reply?${query}`, json({ outcome: "follow_up", question: "Who?" })],
@@ -237,19 +257,23 @@ describe("the API", () => {
 				expect((await api(path, { ...init, token: person })).status, path).toBe(404);
 			}
 		}
+
 		expect({ people: await registry(), stores: await stores() }).toEqual(before);
 	});
 
 	it("lets someone an ask is shared with give a final answer only when its asker lets them decide", async () => {
 		const ada = { ...OWNER, actor: { id: "ada", name: "ada" } };
+
 		const asked = async (text: string, canDecide: boolean) => {
 			const outcome = await core().askQuestion(ada, {
 				questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
 				project: "edge-test",
 			});
+
 			if (outcome.outcome !== "started") {
 				throw new Error(outcome.outcome);
 			}
+
 			const set = await core().Asks_setAudience(ada, {
 				id: outcome.askId,
 				owner: "ada",
@@ -257,23 +281,29 @@ describe("the API", () => {
 				groups: [],
 				canDecide,
 			});
+
 			expect(set.status).toBe(200);
+
 			return outcome.askId;
 		};
+
 		const decides = await asked("Yours to decide?", true);
 		const asksBack = await asked("Only to ask back on?", false);
 		await drain(personStub("default", "ada"), "relay");
+
 		const answer: Reply = {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Yes"] }],
 		};
+
 		const answered = await api(`/asks/${decides}/reply?owner=ada`, json(answer));
 		expect(answered.status).toBe(200);
 		expect(await answered.json()).toMatchObject({ id: decides, owner: "ada", status: "closed" });
 		const refused = await api(`/asks/${asksBack}/reply?owner=ada`, json(answer));
 		expect(refused.status).toBe(403);
 		expect(await refused.json()).toMatchObject({ code: "ask.denied" });
+
 		// Unshared again, so no other test in this workspace lists them.
 		for (const id of [decides, asksBack]) {
 			const set = await core().Asks_setAudience(ada, {
@@ -283,20 +313,25 @@ describe("the API", () => {
 				groups: [],
 				canDecide: false,
 			});
+
 			expect(set.status).toBe(200);
 		}
+
 		await drain(personStub("default", "ada"), "relay");
 	});
 
 	it("lists a caller its own asks and those shared with it", async () => {
 		const ada = { ...OWNER, actor: { id: "ada", name: "ada" } };
+
 		const asked = await core().askQuestion(ada, {
 			questions: [{ question: "Seen by everyone?" }],
 			project: "edge-test",
 		});
+
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);
 		}
+
 		const share = async (workspace: boolean) => {
 			const set = await core().Asks_setAudience(ada, {
 				id: asked.askId,
@@ -305,9 +340,11 @@ describe("the API", () => {
 				groups: [],
 				canDecide: false,
 			});
+
 			expect(set.status).toBe(200);
 			await drain(personStub("default", "ada"), "relay");
 		};
+
 		await share(true);
 		const mine = await question("And one of mine?");
 		/** Every ask the caller is listed: the snapshot's, and the open list's pages. */
@@ -317,12 +354,14 @@ describe("the API", () => {
 		const page = await api("/asks?open=true&limit=100");
 		expect(page.status).toBe(200);
 		const { items } = (await page.json()) as { items: Ask[] };
+
 		for (const [list, asks] of Object.entries({ snapshot: [...open, ...recent], paged: items })) {
 			expect(
 				asks.map((ask) => ask.id),
 				list,
 			).toEqual(expect.arrayContaining([mine, asked.askId]));
 		}
+
 		// Unshared again, so no other test in this workspace lists it.
 		await share(false);
 	});
@@ -331,9 +370,11 @@ describe("the API", () => {
 		for (const text of ["Cursor one?", "Cursor two?", "Cursor three?"]) {
 			await reply(await question(text), { outcome: "dismissed" });
 		}
+
 		const answer = await api("/asks?limit=2", {
 			headers: { [REVISION_HEADER]: String(Read.REVISION) },
 		});
+
 		expect(answer.status).toBe(200);
 		const page: { nextBefore?: string } = await answer.json();
 		expect(page.nextBefore).toMatch(/^\d+_.+$/);
@@ -344,12 +385,15 @@ describe("the API", () => {
 		const open = await question(`Is ${marker} still open?`);
 		const closed = await question(`Was ${marker} settled?`);
 		await reply(closed, { outcome: "dismissed" });
+
 		const ids = async (query: string) => {
 			const response = await api(`/asks?${query}`);
 			expect(response.status, query).toBe(200);
 			const page: { items: Ask[]; nextBefore?: string } = await response.json();
+
 			return page.items.map((item) => item.id).toSorted();
 		};
+
 		expect(await ids(`query=${marker}`)).toEqual([open, closed].toSorted());
 		expect(await ids(`query=${marker}&open=true`)).toEqual([open]);
 		expect(await ids(`query=${marker}&open=false&project=edge-test`)).toEqual([closed]);
@@ -493,6 +537,7 @@ describe("an agent's credential", () => {
 			"Groups_setMembers",
 		]);
 		const heard = [];
+
 		for (const operation of OPERATIONS) {
 			const [url, init] = REQUESTS[operation]({ open, closed });
 			const headers = new Headers(init.headers);
@@ -506,6 +551,7 @@ describe("an agent's credential", () => {
 				...(refused ? { body: await answered.json(), reachedCore: calls.length > 0 } : {}),
 			});
 		}
+
 		// Each person-only operation refused before the core hears of it; every other let through.
 		expect(heard).toEqual(
 			OPERATIONS.map((operation) =>
@@ -530,28 +576,35 @@ describe("an agent's credential", () => {
 
 	it("is refused a reply with 403 reply.not_a_person, before the core hears of it, and the person's inbox is answered", async () => {
 		const askId = await question("May I approve my own plan?");
+
 		const answer: Reply = {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Yes"] }],
 		};
+
 		for (const token of [TOKENS.owner.agents, TOKENS.ada.agents]) {
 			const calls: string[] = [];
+
 			const refused = await api(`/asks/${askId}/reply?owner=owner`, {
 				...json(answer),
 				token,
 				edge: counting(calls),
 			});
+
 			expect(refused.status).toBe(403);
 			expect(await refused.json()).toEqual(NOT_A_PERSON);
 			expect(calls).toEqual([]);
+
 			const dismissing = await api(`/asks/${askId}/reply?owner=owner`, {
 				...json({ outcome: "dismissed" }),
 				token,
 			});
+
 			expect(dismissing.status).toBe(403);
 			expect(await dismissing.json()).toEqual(NOT_A_PERSON);
 		}
+
 		expect((await core().Asks_read(OWNER, { id: askId, owner: "owner" })).body).toMatchObject({
 			status: "awaiting_human",
 		});
@@ -565,19 +618,23 @@ describe("an agent's credential", () => {
 		const closed = await question("Archive me for the person?");
 		expect((await reply(closed, { outcome: "dismissed" })).status).toBe(200);
 		const until = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
 		const moves: ReadonlyArray<readonly [string, RequestInit]> = [
 			[`/asks/${open}/snooze?owner=owner`, json({ until })],
 			[`/asks/${open}/snooze?owner=owner`, { method: "DELETE" }],
 			[`/asks/${closed}/archive?owner=owner`, { method: "POST" }],
 			[`/asks/${closed}/archive?owner=owner`, { method: "DELETE" }],
 		];
+
 		for (const [path, init] of moves) {
 			const calls: string[] = [];
+
 			const refused = await api(path, {
 				...init,
 				token: TOKENS.owner.agents,
 				edge: counting(calls),
 			});
+
 			expect(refused.status, `${init.method} ${path}`).toBe(403);
 			expect(await refused.json()).toEqual(NOT_A_PERSON);
 			expect(calls).toEqual([]);
@@ -610,10 +667,12 @@ describe("an agent's credential", () => {
 			201,
 		);
 		const upload = issuedUpload(await core().createUpload(OWNER, "image/png"));
+
 		const stored = await fetchEdge(
 			`${ORIGIN}${uploadPath({ workspace: "default", spaceId: upload.spaceId, token: upload.token })}`,
 			{ method: "PUT", body: png, headers: { "Content-Type": "image/png" } },
 		);
+
 		expect(stored.status).toBe(201);
 		expect((await api(`/files/${upload.uploadId}?owner=owner`, asAgent)).status).toBe(200);
 	});
@@ -622,20 +681,24 @@ describe("an agent's credential", () => {
 		const asAgent = { token: TOKENS.owner.agents };
 		const listed = await rpc("tools/list", {}, asAgent);
 		expect(listed.error).toBeUndefined();
+
 		const tools = ((listed.result?.["tools"] ?? []) as readonly { readonly name: string }[]).map(
 			(tool) => tool.name,
 		);
+
 		const question = `Called as an agent ${crypto.randomUUID()}?`;
 		// The question ask_question opens, which the calls after it move on and close.
 		let asked = "";
 		// What the hooks' calls name, and the session they are from.
 		const hooked = `As an agent ${crypto.randomUUID()}`;
 		const session = crypto.randomUUID();
+
 		const HOOK_ASKS: Readonly<Record<string, (ask: Ask) => boolean>> = {
 			review_plan: (ask) => ask.kind === "review" && ask.prompt.title === hooked,
 			ask_permission: (ask) =>
 				ask.kind === "question" && ask.prompt.questions[0]?.question === `Run "${hooked}"?`,
 		};
+
 		const calls: ReadonlyArray<readonly [string, () => Record<string, unknown>]> = [
 			["ask_question", () => ({ questions: [{ question }], project: "edge-test" })],
 			[
@@ -670,24 +733,31 @@ describe("an agent's credential", () => {
 			// What the hooks say the terminal answered: here, a turn of a session with nothing open.
 			["terminal_answered", () => ({ event: "turn", session: crypto.randomUUID() })],
 		];
+
 		expect(calls.map(([name]) => name).toSorted()).toEqual(tools.toSorted());
 		const hookAnswers: Record<string, unknown> = {};
+
 		for (const [name, args] of calls) {
 			const call = callTool(name, args(), asAgent);
 			// A hook's call waits for the person, never as a task: they dismiss it, which decides nothing.
 			const asks = HOOK_ASKS[name];
+
 			if (asks !== undefined) {
 				const dismissed = await reply((await opened(asks)).id, { outcome: "dismissed" });
+
 				if (dismissed.status !== 200) {
 					throw new Error(`${name}: ${dismissed.status}`);
 				}
 			}
+
 			const answer = await call;
 			expect(answer.error, name).toBeUndefined();
 			expect(answer.result?.["isError"], `${name}: ${JSON.stringify(answer.result)}`).toBeFalsy();
+
 			if (asks !== undefined) {
 				hookAnswers[name] = answer.result?.["content"];
 			}
+
 			if (name === "ask_question") {
 				asked = (
 					await opened(
@@ -696,6 +766,7 @@ describe("an agent's credential", () => {
 				).id;
 			}
 		}
+
 		expect((await core().Asks_read(OWNER, { id: asked, owner: "owner" })).body).toMatchObject({
 			status: "closed",
 			blocking: "the release",
@@ -704,6 +775,7 @@ describe("an agent's credential", () => {
 			review_plan: [{ type: "text", text: "" }],
 			ask_permission: [{ type: "text", text: "" }],
 		});
+
 		// The person dismisses what the other tools opened, leaving the space as the test found it.
 		for (const title of ["Review me as an agent", "Sign in as an agent", "Told as an agent"]) {
 			const ask = await opened((open) => "title" in open.prompt && open.prompt.title === title);
@@ -715,6 +787,7 @@ describe("an agent's credential", () => {
 describe("caching", () => {
 	it("lets public documents be cached, and nothing else", async () => {
 		const jwt = await jwtDeployment();
+
 		const answers = [
 			["/api/v1/openapi.json", await api("/openapi.json", { token: null })],
 			["/llms.txt", await fetchEdge(`${ORIGIN}/llms.txt`)],
@@ -727,11 +800,14 @@ describe("caching", () => {
 				await fetchEdge(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`, {}, jwt.edge),
 			],
 		] as const;
+
 		for (const [path, answer] of answers) {
 			expect(answer.status, path).toBe(200);
 			expect(answer.headers.get("Cache-Control"), path).toBe("public, max-age=300");
 		}
+
 		const askId = await question("Cache me?");
+
 		for (const answer of [
 			await api("/whoami"),
 			await api("/snapshot"),
@@ -756,7 +832,9 @@ describe("the version", () => {
 			await api("/nowhere"),
 			await api("/whoami", { headers: later }),
 		];
+
 		expect(answers.map((answer) => answer.status)).toEqual([200, 401, 404, 409]);
+
 		for (const answer of answers) {
 			expect(answer.headers.get(REVISION_HEADER)).toBe(String(Read.REVISION));
 			expect(answer.headers.get(BUILD_HEADER)).toBe(env.CF_VERSION_METADATA.timestamp);
@@ -765,10 +843,12 @@ describe("the version", () => {
 
 	it("refuses a client writing a later revision, which reloads, before anything runs", async () => {
 		const askId = await question("Reply from the future?");
+
 		const refused = await api(`/asks/${askId}/reply?owner=owner`, {
 			...json({ outcome: "dismissed" }),
 			headers: { "Content-Type": "application/json", ...later },
 		});
+
 		expect(refused.status).toBe(409);
 		expect(await refused.json()).toMatchObject({ code: RELOAD_CODE });
 		expect((await core().Asks_read(OWNER, { id: askId, owner: "owner" })).body).toMatchObject({
@@ -778,17 +858,20 @@ describe("the version", () => {
 
 	it("refuses a client naming revision 1, 2 or 3 the same way, which reloads, before anything runs", async () => {
 		const askId = await question("Reply from before the first revision?");
+
 		for (const revision of ["1", "2", "3"]) {
 			const refused = await api(`/asks/${askId}/reply?owner=owner`, {
 				...json({ outcome: "answered", selected: ["Yes"] }),
 				headers: { "Content-Type": "application/json", [REVISION_HEADER]: revision },
 			});
+
 			expect(refused.status, revision).toBe(409);
 			expect(await refused.json(), revision).toMatchObject({ code: RELOAD_CODE });
 			const asked = await api("/whoami", { headers: { [REVISION_HEADER]: revision } });
 			expect(asked.status, revision).toBe(409);
 			expect(await asked.json(), revision).toMatchObject({ code: RELOAD_CODE });
 		}
+
 		expect((await core().Asks_read(OWNER, { id: askId, owner: "owner" })).body).toMatchObject({
 			status: "awaiting_human",
 		});
@@ -805,6 +888,7 @@ describe("the version", () => {
 			},
 			body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
 		});
+
 		expect(refused.status).toBe(409);
 		expect(await refused.json()).toMatchObject({ code: RELOAD_CODE });
 	});
@@ -812,13 +896,16 @@ describe("the version", () => {
 	it("takes an agent's ask_question over MCP naming revision 4, and refuses it naming revision 3", async () => {
 		const current = await connect({ revision: String(Read.REVISION) });
 		const text = "Ship revision 4 alone?";
+
 		const call = current.callTool({
 			name: "ask_question",
 			arguments: { questions: [{ question: text }], project: "edge-test" },
 		});
+
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === text,
 		);
+
 		expect(ask).toMatchObject({ owner: "owner", status: "awaiting_human" });
 		await reply(ask.id, { outcome: "dismissed" });
 		expect((await call).isError).toBeFalsy();
@@ -835,6 +922,7 @@ describe("the version", () => {
 
 	it("refuses an answer in another shape than this revision's", async () => {
 		const askId = await question("Answered in an old shape?");
+
 		for (const revision of [undefined, String(Read.REVISION)]) {
 			const refused = await api(`/asks/${askId}/reply?owner=owner`, {
 				...json({ outcome: "answered", selected: ["Yes"] }),
@@ -843,6 +931,7 @@ describe("the version", () => {
 					...(revision === undefined ? {} : { [REVISION_HEADER]: revision }),
 				},
 			});
+
 			expect(refused.status, String(revision)).toBe(400);
 			expect(await refused.json()).toMatchObject({ code: "request.invalid" });
 		}
@@ -862,8 +951,10 @@ describe("a core behind the edge", () => {
 describe("uploads", () => {
 	const put = (path: string, body: BodyInit, type = "image/png") =>
 		fetchEdge(`${ORIGIN}${path}`, { method: "PUT", body, headers: { "Content-Type": type } });
+
 	const at = (token: string, workspace = "default", space = ownerRef) =>
 		uploadPath({ workspace, spaceId: space, token });
+
 	const ticket = async () => issuedUpload(await core().createUpload(OWNER, "image/png"));
 
 	it("hands an agent an address naming the workspace, which stores the image", async () => {
@@ -908,12 +999,14 @@ describe("uploads", () => {
 
 	it("refuses an image sent without its length, leaving the ticket for one that has it", async () => {
 		const issued = await ticket();
+
 		const unsized = new ReadableStream<Uint8Array>({
 			start(controller) {
 				controller.enqueue(png);
 				controller.close();
 			},
 		});
+
 		const response = await put(at(issued.token), unsized);
 		expect(response.status).toBe(422);
 		expect(await response.json()).toMatchObject({ code: "upload.length_required" });
@@ -954,9 +1047,11 @@ describe("an agent over HTTP", () => {
 				"PUT",
 			),
 		);
+
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === "Over HTTP?",
 		);
+
 		await reply(ask.id, {
 			outcome: "answered",
 			version: 1,
@@ -975,10 +1070,12 @@ describe("an agent over HTTP", () => {
 
 	it("waits for the person to do what it asked, and hears that it's done", async () => {
 		const title = `Sign in to the dashboard ${crypto.randomUUID()}`;
+
 		const asked = api(
 			"/agent/actions",
 			json({ title, steps: "Use the team account.", project: "edge-test" }, "PUT"),
 		);
+
 		const ask = await opened((open) => open.kind === "action" && open.prompt.title === title);
 		expect(ask).toMatchObject({ version: 1, prompt: { steps: "Use the team account." } });
 		const done = await reply(ask.id, { outcome: "done", version: 1, note: "signed in" });
@@ -1018,14 +1115,17 @@ describe("an agent over HTTP", () => {
 		const text = `Still yours after leaving? ${crypto.randomUUID()}`;
 		const body = { questions: [{ question: text }], project: "edge-test" };
 		const leaving = new AbortController();
+
 		// Through the test Worker's own fetch, so the runtime cancels the request when the client goes.
 		const first = api("/agent/questions", { ...json(body, "PUT"), signal: leaving.signal }).then(
 			() => "answered",
 			() => "aborted",
 		);
+
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === text,
 		);
+
 		leaving.abort();
 		expect(await first).toBe("aborted");
 		// Well inside the wait's lap of TEST_BUDGETS.keepAliveMs, so no lap has found the client gone.
@@ -1044,15 +1144,18 @@ describe("an agent over HTTP", () => {
 			...json(body, "PUT"),
 			edge: deploy({ budgets: () => budgetsFor("free", { waitMs: 5_000, keepAliveMs: 1_000 }) }),
 		});
+
 		expect(again.status).toBe(200);
 		expect(await again.json()).toMatchObject({
 			askId: ask.id,
 			reply: { answers: [{ text: "Here" }] },
 		});
 		const snapshot = ok(await core().Snapshots_read(OWNER, {}));
+
 		const asked = [...snapshot.body.open, ...snapshot.body.recent].filter(
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === text,
 		);
+
 		expect(asked.map((each) => each.id)).toEqual([ask.id]);
 	}, 20_000);
 
@@ -1061,12 +1164,14 @@ describe("an agent over HTTP", () => {
 			"/agent/moves",
 			json({ askId: "missing", message: "Hello?" }, "PUT"),
 		);
+
 		expect(response.status).toBe(404);
 		expect(response.headers.get("Content-Type")).toMatch(/^application\/json\b/);
 		expect(await response.json()).toEqual({ code: "not_found", message: 'No ask "missing".' });
 		const closing = await api("/agent/closes", json({ askId: "missing", reason: "Gone." }, "PUT"));
 		expect(closing.status).toBe(404);
 		expect(await closing.json()).toEqual({ code: "not_found", message: 'No ask "missing".' });
+
 		// What an MCP client is told as text alone is the problem's message here, beside its code.
 		const unshown = await api(
 			"/agent/reviews",
@@ -1079,6 +1184,7 @@ describe("an agent over HTTP", () => {
 				"PUT",
 			),
 		);
+
 		expect(unshown.status).toBe(422);
 		expect(unshown.headers.get("Content-Type")).toMatch(/^application\/json\b/);
 		expect(await unshown.json()).toEqual({
@@ -1089,6 +1195,7 @@ describe("an agent over HTTP", () => {
 
 	it("changes an ask, so the person's answer to the version it replaced is refused with 409 ask.changed, and closes it", async () => {
 		const askId = await question("Change me while they answer?");
+
 		const changed = await api(
 			"/agent/moves",
 			json(
@@ -1104,6 +1211,7 @@ describe("an agent over HTTP", () => {
 				"PUT",
 			),
 		);
+
 		expect(changed.status).toBe(200);
 		expect(await changed.json()).toEqual({
 			askId,
@@ -1116,6 +1224,7 @@ describe("an agent over HTTP", () => {
 			version: 1,
 			answers: [{ question: "1", selected: ["Yes"] }],
 		});
+
 		expect(stale.status).toBe(409);
 		expect(await stale.json()).toEqual({
 			code: "ask.changed",
@@ -1127,6 +1236,7 @@ describe("an agent over HTTP", () => {
 			"/agent/closes",
 			json({ askId, reason: "Settled another way." }, "PUT"),
 		);
+
 		expect(closed.status).toBe(200);
 		expect(await closed.json()).toEqual({
 			askId,
@@ -1149,11 +1259,13 @@ describe("an agent over HTTP", () => {
 				{ question: "Answer the new version?", options: [{ label: "Yes, now" }, { label: "No" }] },
 			],
 		});
+
 		const fresh = await reply(askId, {
 			outcome: "answered",
 			version: 2,
 			answers: [{ question: "1", selected: ["Yes, now"] }],
 		});
+
 		expect(fresh.status).toBe(200);
 		expect(await fresh.json()).toMatchObject({ id: askId, status: "closed", version: 2 });
 	});
@@ -1188,6 +1300,7 @@ describe("an agent over HTTP", () => {
 		expect(await refused.json()).toMatchObject({ code: "request.invalid" });
 		expect((await api("/agent/asks?limit=50")).status).toBe(200);
 		expect((await api("/agent/asks?limit=0")).status).toBe(400);
+
 		for (const path of ["/agent/asks", "/asks"]) {
 			const long = await api(`${path}?query=${"x".repeat(501)}`);
 			expect(long.status, path).toBe(400);
@@ -1221,9 +1334,11 @@ describe("an agent over HTTP", () => {
 				}),
 			authorizationServers: Effect.succeed([]),
 		};
+
 		// The deployment's own budget would wait 10 s.
 		expect(TEST_BUDGETS.waitMs).toBe(10_000);
 		const started = Date.now();
+
 		const answered = await api("/agent/questions", {
 			...json(
 				{ questions: [{ question: "Before the token runs out?" }], project: "edge-test" },
@@ -1231,6 +1346,7 @@ describe("an agent over HTTP", () => {
 			),
 			edge: deploy({ gate: () => expiring }),
 		});
+
 		expect(Date.now() - started).toBeLessThan(1_000);
 		expect(answered.status).toBe(200);
 		expect(await answered.json()).toMatchObject({
@@ -1243,29 +1359,36 @@ describe("an agent over HTTP", () => {
 describe("a deployment's ports", () => {
 	it("admit can turn a caller away, before the core is called", async () => {
 		const calls: string[] = [];
+
 		const edge = deploy({
 			cores: (bound) => ({
 				of: (workspace) => {
 					calls.push(`of ${workspace}`);
+
 					return counted(rpcOf(bound.CORE), calls);
 				},
 			}),
 			admit: () => async () => ({ status: 429, code: "rate_limited", message: "Slow down." }),
 		});
+
 		const snapshot = await api("/snapshot", { edge });
 		expect(snapshot.status).toBe(429);
 		expect(await snapshot.json()).toEqual({ code: "rate_limited", message: "Slow down." });
+
 		const events = await api("/events", {
 			edge,
 			headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },
 		});
+
 		expect(events.status).toBe(429);
+
 		// MCP serves the request, and answers the tool call with the refusal's words.
 		const mcp = await callTool(
 			"ask_question",
 			{ questions: [{ question: "Admit me?" }], project: "t" },
 			{ edge, declare: false },
 		);
+
 		expect(withoutMeta(mcp.result)).toEqual({
 			resultType: "complete",
 			isError: true,
@@ -1276,14 +1399,17 @@ describe("a deployment's ports", () => {
 
 	it("admit lets a caller it answers nothing for through", async () => {
 		const admitted: string[] = [];
+
 		const edge = deploy({
 			admit:
 				() =>
 				async ({ access }) => {
 					admitted.push(access.actor.id);
+
 					return undefined;
 				},
 		});
+
 		expect((await api("/snapshot", { edge })).status).toBe(200);
 		expect(admitted).toEqual(["owner"]);
 	});
@@ -1297,6 +1423,7 @@ describe("a deployment's ports", () => {
 
 	it("meter hears an ask open through the wait it passes on, while the call still waits", async () => {
 		const counted: AskNamed[] = [];
+
 		// A meter that counts an ask as it opens: it passes on a wait whose `opened` counts it.
 		const counting =
 			(core: CoreRpc): CoreRpc["askQuestion"] =>
@@ -1315,25 +1442,31 @@ describe("a deployment's ports", () => {
 							},
 					mode,
 				);
+
 		const meter: Meter = (core) =>
 			new Proxy(core, {
 				get: (target, name) =>
 					name === "askQuestion" ? counting(target) : Reflect.get(target, name),
 			});
+
 		const text = `Counted at once? ${crypto.randomUUID()}`;
 		let answered = false;
+
 		const asked = api("/agent/questions", {
 			...json({ questions: [{ question: text }], project: "edge-test" }, "PUT"),
 			edge: deploy({ meter: () => meter }),
 		}).finally(() => {
 			answered = true;
 		});
+
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === text,
 		);
+
 		for (let tries = 0; counted.length === 0 && tries < 40; tries++) {
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
+
 		expect(counted).toEqual([{ askId: ask.id, kind: "question" }]);
 		expect(answered).toBe(false);
 		await reply(ask.id, {
@@ -1358,34 +1491,43 @@ describe("a deployment's ports", () => {
 
 	it("reads each port once for an environment, and again for another", async () => {
 		const reads: string[] = [];
+
 		const edge = deploy({
 			gate: (bound) => {
 				reads.push("gate");
+
 				return PORTS.gate(bound);
 			},
 			cores: (bound) => {
 				reads.push("cores");
+
 				return PORTS.cores(bound);
 			},
 			budgets: (bound) => {
 				reads.push("budgets");
+
 				return PORTS.budgets(bound);
 			},
 			inbox: (bound) => {
 				reads.push("inbox");
+
 				return PORTS.inbox(bound);
 			},
 		});
+
 		for (const path of ["/whoami", "/snapshot", "/agent/inbox"]) {
 			expect((await api(path, { edge })).status, path).toBe(200);
 		}
+
 		expect(reads).toEqual(["gate", "cores", "budgets", "inbox"]);
 		const ctx = createExecutionContext();
+
 		const another = await edge.fetch(
 			new Request(`${BASE}/whoami`, { headers: { Authorization: `Bearer ${TOKENS.owner.inbox}` } }),
 			{ ...env },
 			ctx,
 		);
+
 		await waitOnExecutionContext(ctx);
 		expect(another.status).toBe(200);
 		expect(reads).toEqual([
@@ -1428,11 +1570,14 @@ const unknownsIn = (value: unknown, path = "$"): string[] => {
 	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
+
 	if (typeof value !== "object" || value === null) {
 		return [];
 	}
+
 	const record = value as Record<string, unknown>;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
+
 	return [
 		...here,
 		...Object.entries(record).flatMap(([key, inner]) => unknownsIn(inner, `${path}.${key}`)),
@@ -1443,6 +1588,7 @@ describe("what the edge sends", () => {
 	it("a reader decodes as what it is, at the contract's latest revision", async () => {
 		const askId = await question("Read me?");
 		await reply(askId, { outcome: "follow_up", question: "Which?" });
+
 		const review = await core().requestReview(OWNER, {
 			title: "Every block",
 			summary: "Read in full.",
@@ -1453,9 +1599,11 @@ describe("what the edge sends", () => {
 			],
 			project: "edge-test",
 		});
+
 		if (review.outcome !== "started") {
 			throw new Error(review.outcome);
 		}
+
 		await reply(review.askId, {
 			outcome: "changes_requested",
 			version: 1,
@@ -1467,9 +1615,11 @@ describe("what the edge sends", () => {
 			new Set(["question", "review"]),
 		);
 		expect(unknownsIn(snapshot)).toEqual([]);
+
 		const one = Schema.decodeUnknownSync(Read.Ask)(
 			await (await api(`/asks/${review.askId}?owner=owner`)).json(),
 		);
+
 		expect(unknownsIn(one)).toEqual([]);
 		expect(
 			unknownsIn(Schema.decodeUnknownSync(Read.Whoami)(await (await api("/whoami")).json())),
@@ -1508,20 +1658,25 @@ describe("a JWT-gated deployment", () => {
 			role: "admin",
 			credential: "person",
 		});
+
 		const asked = await core().askQuestion(
 			{ space: workspace, actor: { id: "person-1" }, role: "admin" },
 			{ questions: [{ question: "Ship it on Friday?" }], project: "edge-test" },
 		);
+
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);
 		}
+
 		const path = `/asks/${asked.askId}/reply?owner=person-1`;
 		const ownersAgent = await token({ workspace, role: "owner", kind: "agent" });
+
 		const refused = await api(path, {
 			edge,
 			token: ownersAgent,
 			...json({ outcome: "dismissed" }),
 		});
+
 		expect(refused.status).toBe(403);
 		const answered = await api(path, { edge, token: admin, ...json({ outcome: "dismissed" }) });
 		expect(answered.status).toBe(200);
@@ -1529,6 +1684,7 @@ describe("a JWT-gated deployment", () => {
 
 	it("refuses a request without a token, pointing MCP clients at its resource metadata", async () => {
 		const { edge } = await jwtDeployment();
+
 		for (const response of [
 			await api("/whoami", { edge, token: null }),
 			await fetchEdge(
@@ -1547,13 +1703,16 @@ describe("a JWT-gated deployment", () => {
 	it("keeps each space's asks, files and events to the tokens that name it", async () => {
 		const { edge, token } = await jwtDeployment();
 		const acmeCaller: Caller = { space: "acme", actor: { id: "person-1" }, role: "owner" };
+
 		const asked = await core().askQuestion(acmeCaller, {
 			questions: [{ question: "Only for acme?" }],
 			project: "edge-test",
 		});
+
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);
 		}
+
 		const acme = await token({ workspace: "acme" });
 		const globex = await token({ workspace: "globex" });
 		const askedFor = `/asks/${asked.askId}?owner=person-1`;
@@ -1563,6 +1722,7 @@ describe("a JWT-gated deployment", () => {
 		expect(snapshot.open.map((item) => item.id)).not.toContain(asked.askId);
 
 		const upload = issuedUpload(await core().createUpload(acmeCaller, "image/png"));
+
 		const stored = await fetchEdge(
 			`${ORIGIN}${uploadPath({ workspace: "acme", spaceId: upload.spaceId, token: upload.token })}`,
 			{
@@ -1573,6 +1733,7 @@ describe("a JWT-gated deployment", () => {
 			},
 			edge,
 		);
+
 		expect(stored.status).toBe(201);
 		const file = `/files/${upload.uploadId}?owner=person-1`;
 		expect((await api(file, { edge, token: acme })).status).toBe(200);
@@ -1583,12 +1744,15 @@ describe("a JWT-gated deployment", () => {
 			token: globex,
 			headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },
 		});
+
 		expect(socket.status).toBe(101);
+
 		const first = new Promise<string>((resolve) =>
 			socket.webSocket?.addEventListener("message", (event) => resolve(String(event.data)), {
 				once: true,
 			}),
 		);
+
 		socket.webSocket?.accept();
 		const frame = JSON.parse(await first) as { type: string; snapshot: Snapshot };
 		expect(frame.type).toBe("snapshot");
@@ -1603,14 +1767,18 @@ describe("a JWT-gated deployment", () => {
 		const ben = await token({ workspace }, "ben");
 		// An ask both read: Ada's, shared with everyone, which Ben reads through the workspace's store.
 		const adaCaller = { ...OWNER, space: workspace, actor: { id: "ada", name: "ada" } };
+
 		const opened = await core().askQuestion(adaCaller, {
 			questions: [{ question: "Snooze me?" }],
 			project: "edge-test",
 		});
+
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
 		}
+
 		const relayed = () => drain(personStub(workspace, "ada"), "relay");
+
 		const set = await core().Asks_setAudience(adaCaller, {
 			id: opened.askId,
 			owner: "ada",
@@ -1618,6 +1786,7 @@ describe("a JWT-gated deployment", () => {
 			groups: [],
 			canDecide: false,
 		});
+
 		expect(set.status).toBe(200);
 		await relayed();
 		const asked = { askId: opened.askId };
@@ -1634,18 +1803,22 @@ describe("a JWT-gated deployment", () => {
 		expect(await (await api(`${path}${owned}`, { edge, token: ben })).json()).not.toHaveProperty(
 			"snoozedUntil",
 		);
+
 		const past = await api(`${path}/snooze${owned}`, {
 			edge,
 			token: ada,
 			...json({ until: new Date(Date.now() - 60 * 1000).toISOString() }),
 		});
+
 		expect(past.status).toBe(422);
 		expect(await past.json()).toMatchObject({ code: "snooze.invalid" });
+
 		const malformed = await api(`${path}/snooze${owned}`, {
 			edge,
 			token: ada,
 			...json({ until: "tomorrow" }),
 		});
+
 		expect(malformed.status).toBe(400);
 		const woken = await api(`${path}/snooze${owned}`, { edge, token: ada, method: "DELETE" });
 		expect(woken.status).toBe(200);
@@ -1657,11 +1830,13 @@ describe("a JWT-gated deployment", () => {
 			code: "ask.open",
 			message: "Only a closed ask can be archived.",
 		});
+
 		const dismissed = await api(`${path}/reply${owned}`, {
 			edge,
 			token: ada,
 			...json({ outcome: "dismissed" }),
 		});
+
 		expect(dismissed.status).toBe(200);
 		await relayed();
 		const archived = await api(`${path}/archive${owned}`, { edge, token: ada, method: "POST" });
@@ -1670,10 +1845,12 @@ describe("a JWT-gated deployment", () => {
 			status: "closed",
 			archivedAt: expect.any(String),
 		});
+
 		const recentOf = async (as: string) =>
 			((await (await api("/snapshot", { edge, token: as })).json()) as Snapshot).recent.map(
 				(item) => item.id,
 			);
+
 		expect(await recentOf(ada)).not.toContain(asked.askId);
 		expect(await recentOf(ben)).toContain(asked.askId);
 		const unarchived = await api(`${path}/archive${owned}`, { edge, token: ada, method: "DELETE" });
@@ -1685,40 +1862,49 @@ describe("a JWT-gated deployment", () => {
 	it("refuses a reply from a token the deployment reads as an agent's, and takes the person's", async () => {
 		const { edge, token } = await jwtDeployment();
 		const workspace = `roles-${crypto.randomUUID()}`;
+
 		const asked = await core().askQuestion(
 			{ space: workspace, actor: { id: "person-1" }, role: "member" },
 			{ questions: [{ question: "Approve it myself?" }], project: "edge-test" },
 		);
+
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);
 		}
+
 		const path = `/asks/${asked.askId}/reply?owner=person-1`;
+
 		for (const kind of ["agent", undefined]) {
 			const refused = await api(path, {
 				edge,
 				token: await token({ workspace, kind }),
 				...json({ outcome: "dismissed" }),
 			});
+
 			expect(refused.status, String(kind)).toBe(403);
 			expect(await refused.json()).toEqual({
 				code: "reply.not_a_person",
 				message: "Only the person can answer an ask: this credential is an agent's.",
 			});
 		}
+
 		const agent = await token({ workspace, kind: "agent" });
 		expect((await api(`/asks/${asked.askId}?owner=person-1`, { edge, token: agent })).status).toBe(
 			200,
 		);
+
 		const answered = await api(path, {
 			edge,
 			token: await token({ workspace }),
 			...json({ outcome: "dismissed" }),
 		});
+
 		expect(answered.status).toBe(200);
 	});
 
 	it("serves protected resource metadata naming its login, at both well-known paths", async () => {
 		const { edge } = await jwtDeployment();
+
 		for (const path of [
 			"/.well-known/oauth-protected-resource",
 			"/.well-known/oauth-protected-resource/mcp",
@@ -1761,9 +1947,11 @@ describe("a token-gated deployment", () => {
 	it("tells agents in its llms.txt where the person's inbox is, as its inbox port says", async () => {
 		const own = await (await fetchEdge(`${ORIGIN}/llms.txt`)).text();
 		expect(own).toContain(`they answer from their inbox at ${ORIGIN}, across all their projects`);
+
 		const elsewhere = deploy({
 			inbox: () => ({ home: () => "https://inbox.example/start", url: APP_INBOX.url }),
 		});
+
 		const text = await (await fetchEdge(`${ORIGIN}/llms.txt`, {}, elsewhere)).text();
 		expect(text).toContain("they answer from their inbox at https://inbox.example/start, across");
 		// The MCP server and the API stay the edge's own.
@@ -1780,6 +1968,7 @@ describe("a token-gated deployment", () => {
 		expect(text).toContain("Run it where LOOPBACK_TOKEN holds the person's agents token.");
 		expect(text).toContain("claude plugin install loopback --marketplace LoopBackTools/loopback");
 		expect(text).not.toContain("OAuth");
+
 		for (const secret of Object.values(TOKENS).flatMap(({ inbox, agents }) => [inbox, agents])) {
 			expect(text).not.toContain(secret);
 		}

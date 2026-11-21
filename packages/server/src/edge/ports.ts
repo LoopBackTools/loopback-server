@@ -210,10 +210,13 @@ export const APP_INBOX: Inbox = {
 	home: (origin) => origin,
 	url: (link) => {
 		const inbox = `${link.origin}/w/${encodeURIComponent(link.space)}`;
+
 		if (link.askId === undefined) {
 			return inbox;
 		}
+
 		const owner = new URLSearchParams({ owner: link.owner }).toString();
+
 		return `${inbox}/asks/${encodeURIComponent(link.askId)}?${owner}`;
 	},
 };
@@ -236,18 +239,23 @@ export const inboxAt = (origin: string): Inbox => ({
  */
 export const inboxOrigin = (value: string): string => {
 	const given = value.trim();
+
 	const refused = new Error(
 		`An inbox's address must be an http(s) URL with its scheme, such as https://inbox.example, not "${given}".`,
 	);
+
 	let url: URL;
+
 	try {
 		url = new URL(given);
 	} catch {
 		throw refused;
 	}
+
 	if (url.protocol !== "https:" && url.protocol !== "http:") {
 		throw refused;
 	}
+
 	return url.origin;
 };
 

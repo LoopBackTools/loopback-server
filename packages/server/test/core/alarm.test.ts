@@ -28,6 +28,7 @@ const colour: QuestionInput = {
 /** The owner's store in a workspace of its own. */
 const fresh = () => {
 	const name = crypto.randomUUID();
+
 	return {
 		workspace: name,
 		stub: personStub(name, OWNER.id),
@@ -44,6 +45,7 @@ const DAY = 24 * 60 * 60_000;
 const holdTheClock = (space: string) => {
 	const at = Date.now() + DAY;
 	holdWorkspace(space, at);
+
 	return at;
 };
 
@@ -75,9 +77,11 @@ const followedUntil = (stub: DurableObjectStub, askId: string) =>
 describe("a store's alarm", () => {
 	it("drops the alarm when the only follow is cancelled", async () => {
 		const { stub, space } = fresh();
+
 		const ask = await Effect.runPromise(
 			space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
 		expect(await alarmOf(stub)).not.toBeNull();
 		await Effect.runPromise(space.cancelTask(ask.id, 0));
@@ -86,9 +90,11 @@ describe("a store's alarm", () => {
 
 	it("runs every job once the object has restarted", async () => {
 		const { stub, space } = fresh();
+
 		const ask = await Effect.runPromise(
 			space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
 		await runInDurableObject(stub, (_object, state) => {
 			state.storage.sql.exec(
@@ -105,9 +111,11 @@ describe("a store's alarm", () => {
 
 	it("moves the alarm later when a poll pushes the stored end back", async () => {
 		const { workspace, stub, space } = fresh();
+
 		const ask = await Effect.runPromise(
 			space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		const start = Date.now();
 		holdWorkspace(workspace, start);
 		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
@@ -121,9 +129,11 @@ describe("a store's alarm", () => {
 
 	it("ends a follow within a minute of the last poll", async () => {
 		const { workspace, stub, space } = fresh();
+
 		const ask = await Effect.runPromise(
 			space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		const start = Date.now();
 		holdWorkspace(workspace, start);
 		await Effect.runPromise(space.followTask(ask.id, 0, POLL_INTERVALS));
@@ -150,14 +160,17 @@ describe("a store's alarm", () => {
 		await runInDurableObject(stub, (object: RecordingPerson) => {
 			object.recording.accepting = true;
 		});
+
 		const store = personClient(() => stub, {
 			revision: REVISION,
 			reader: { id: OWNER.id, groups: [] },
 			store: { space, person: OWNER.id },
 		});
+
 		const ask = await Effect.runPromise(
 			store.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		await drain(stub, "outbox");
 		expect(await alarmOf(stub)).toBeNull();
 
@@ -168,25 +181,30 @@ describe("a store's alarm", () => {
 		// The reply's rows are there, and so is the alarm that hands them over.
 		expect(await alarmOf(stub)).not.toBeNull();
 		await drain(stub, "outbox");
+
 		const published = await runInDurableObject(stub, (object: RecordingPerson) =>
 			object.recording.published
 				.flat()
 				.filter((change) => change.workspace === space)
 				.map((change) => change.type),
 		);
+
 		expect(published).toEqual(["opened", "replied", "closed"]);
 	});
 
 	it("sets the relay's alarm with the change, so a store that dies as it commits sends it", async () => {
 		const space = crypto.randomUUID();
 		holdTheClock(space);
+
 		const { stub, space: store } = {
 			stub: personStub(space, OWNER.id),
 			space: personClientFor(space, OWNER.id),
 		};
+
 		const ask = await Effect.runPromise(
 			store.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		await Effect.runPromise(
 			store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON),
 		);
@@ -200,6 +218,7 @@ describe("a store's alarm", () => {
 		// The reply's relay row is there, and so is the alarm that sends it.
 		expect(await alarmOf(stub)).not.toBeNull();
 		await drain(stub, "relay");
+
 		const pointers = await runInDurableObject(workspaceStub(space), (_object, state) =>
 			state.storage.sql
 				.exec<{ principal: string; state: number; askId: string }>(
@@ -207,19 +226,23 @@ describe("a store's alarm", () => {
 				)
 				.toArray(),
 		);
+
 		expect(pointers).toEqual([{ principal: "w", state: 1, askId: ask.id }]);
 	});
 
 	it("sets the alarm for a change after one whose transaction failed once it had set it", async () => {
 		const space = crypto.randomUUID();
 		const held = holdTheClock(space);
+
 		const { stub, space: store } = {
 			stub: personStub(space, OWNER.id),
 			space: personClientFor(space, OWNER.id),
 		};
+
 		const ask = await Effect.runPromise(
 			store.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		await Effect.runPromise(
 			store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON),
 		);
@@ -237,6 +260,7 @@ describe("a store's alarm", () => {
 				Effect.exit(
 					Effect.gen(function* () {
 						const host = yield* Host;
+
 						return yield* (yield* AskStore).transaction(
 							Effect.andThen(
 								host.arm("relay", held),
@@ -246,8 +270,10 @@ describe("a store's alarm", () => {
 					}),
 				),
 			);
+
 			return Exit.hasDies(exit);
 		});
+
 		expect(died).toBe(true);
 		expect(await alarmOf(stub)).toBeNull();
 
@@ -259,10 +285,12 @@ describe("a store's alarm", () => {
 	it("sets a permission prompt's expiry alarm with its ask, so a self-hosted store that dies as it commits still closes it", async () => {
 		const space = crypto.randomUUID();
 		const held = holdTheClock(space);
+
 		const { stub, space: store } = {
 			stub: personStub(space, OWNER.id),
 			space: personClientFor(space, OWNER.id),
 		};
+
 		// The store knows whose it is: its first call records that, in a transaction of its own.
 		await Effect.runPromise(store.page("open", null, 1));
 		expect(await alarmOf(stub)).toBeNull();
@@ -283,12 +311,14 @@ describe("a store's alarm", () => {
 		);
 		await restore();
 		await evictDurableObject(stub);
+
 		// The prompt's ask is there, and so is the alarm that closes it an hour on.
 		const prompts = await runInDurableObject(stub, (_object, state) =>
 			state.storage.sql
 				.exec<{ hook: string; status: string }>("SELECT hook, status FROM asks")
 				.toArray(),
 		);
+
 		expect(prompts).toEqual([{ hook: "permission", status: "awaiting_human" }]);
 		expect(await alarmOf(stub)).toBe(held + HOOK_TTL_MS);
 	});

@@ -19,17 +19,20 @@ const edge = deploy({ cores: strangerCores });
 /** An upload whose body is a stream that records when it is cancelled, and a way to await that. */
 const streamed = (settle = true) => {
 	const state = { cancelled: false };
+
 	const body = new ReadableStream<Uint8Array>({
 		pull: (controller) => {
 			controller.enqueue(png);
 		},
 		cancel: () => {
 			state.cancelled = true;
+
 			if (!settle) {
 				return new Promise<void>(() => undefined);
 			}
 		},
 	});
+
 	return { state, body };
 };
 
@@ -78,6 +81,7 @@ describe("an address that names no core", () => {
 			},
 			edge,
 		);
+
 		expect(response.status).toBe(401);
 		expect(response.headers.get("WWW-Authenticate")).toBe('Bearer realm="loopback"');
 		expect(await response.json()).toEqual({
@@ -94,6 +98,7 @@ describe("an address that names no core", () => {
 				},
 			}),
 		});
+
 		const response = await api("/snapshot", { edge: vouched });
 		expect(response.status).toBe(500);
 		const problem: { code: string; message: string } = await response.json();
@@ -106,6 +111,7 @@ describe("an upload's body cancel", () => {
 	it("never holds the answer back, however long the body's cancel takes", async () => {
 		const { state, body } = streamed(false);
 		const ctx = createExecutionContext();
+
 		const answered = edge.fetch(
 			new Request(`${BASE}/uploads/missing/${spaceId}/any-token`, {
 				method: "PUT",
@@ -116,6 +122,7 @@ describe("an upload's body cancel", () => {
 			env,
 			ctx,
 		);
+
 		const timeout = new Promise<"late">((resolve) => setTimeout(() => resolve("late"), 2_000));
 		const response = await Promise.race([answered, timeout]);
 		expect(response).not.toBe("late");
@@ -125,18 +132,21 @@ describe("an upload's body cancel", () => {
 
 	it("leaves a stored upload alone: 201, and the file is stored", async () => {
 		const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
+
 		const body = new ReadableStream<Uint8Array>({
 			start: (controller) => {
 				controller.enqueue(png);
 				controller.close();
 			},
 		});
+
 		const response = await putStreamed(
 			"default",
 			body,
 			edge,
 			`${BASE}/uploads/default/${issued.spaceId}/${issued.token}`,
 		);
+
 		expect(response.status).toBe(201);
 		expect(await response.json()).toMatchObject({ uploadId: issued.uploadId });
 	});

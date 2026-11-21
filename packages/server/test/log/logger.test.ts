@@ -13,6 +13,7 @@ class Gone extends Error {
 const SECRET = "my secret plan";
 
 const METHODS = ["error", "warn", "info", "debug", "log", "trace"] as const;
+
 type Method = (typeof METHODS)[number];
 
 let spies: Record<Method, MockInstance>;
@@ -70,14 +71,17 @@ describe("the log line's writers", () => {
 
 		const written = calls();
 		expect(written).toHaveLength(8);
+
 		for (const { method, args } of written) {
 			// One argument, the line itself, from the method its event is named for.
 			expect(args).toHaveLength(1);
 			expect(args[0]).toMatchObject({ event: `test.${method}`, "service.name": "loopback-core" });
 			expect(args[0]).not.toHaveProperty(["level"]);
 		}
+
 		expect(spies.log).not.toHaveBeenCalled();
 		expect(spies.trace).not.toHaveBeenCalled();
+
 		for (const method of ["error", "warn", "info", "debug"] as const) {
 			expect(spies[method]).toHaveBeenCalledTimes(2);
 		}
@@ -114,11 +118,13 @@ describe("the log line's writers", () => {
 			["debug", "Gone"],
 			["debug", "Gone"],
 		]);
+
 		for (const { args } of calls()) {
 			expect(args[0]).toHaveProperty(["error.type"], "RetryLater");
 			expect(args[0]).not.toHaveProperty(["exception.stacktrace"]);
 			expect(args[0]).not.toHaveProperty(["exception.message"]);
 		}
+
 		expect(JSON.stringify(calls())).not.toContain(SECRET);
 	});
 
@@ -154,6 +160,7 @@ describe("the log line's writers", () => {
 		const exit = Effect.runSyncExit(
 			Effect.fail(new Gone()).pipe(Effect.ensuring(Effect.die(new TypeError("my secret plan")))),
 		);
+
 		if (!Exit.isFailure(exit)) {
 			throw new Error("The effect was meant to fail.");
 		}
@@ -314,6 +321,7 @@ describe("the log line's writers", () => {
 			"service.name": "loopback-core",
 			"service.version": "0.8.0",
 		};
+
 		expect(spies.warn.mock.calls).toStrictEqual([
 			// The first string is the message, and a warning's other values aren't a failure.
 			[{ message: "A second message", ...unnamed }],

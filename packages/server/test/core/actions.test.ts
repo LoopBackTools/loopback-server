@@ -35,26 +35,32 @@ const answer = (caller: Caller, askId: string, given: Reply) =>
 
 const reply = async (caller: Caller, askId: string, given: Reply) => {
 	const replied = await answer(caller, askId, given);
+
 	if (replied.status !== 200) {
 		throw new Error(JSON.stringify(replied));
 	}
+
 	return replied.body;
 };
 
 const read = async (caller: Caller, askId: string): Promise<Ask> => {
 	const found = await core().Asks_read(caller, { id: askId, owner: "owner" });
+
 	if (found.status !== 200) {
 		throw new Error(JSON.stringify(found));
 	}
+
 	return found.body;
 };
 
 /** An outcome that must be a started task: the ask opened, or the move made, without a wait. */
 const started = async (outcome: Promise<AskOutcome>) => {
 	const settled = await outcome;
+
 	if (settled.outcome !== "started") {
 		throw new Error(JSON.stringify(settled));
 	}
+
 	return settled;
 };
 
@@ -66,6 +72,7 @@ const requested = async (
 	const opened = await started(
 		core().requestAction(caller, input, undefined, undefined, undefined),
 	);
+
 	return { caller, ...opened };
 };
 
@@ -75,14 +82,17 @@ const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 		if ((await read(caller, askId)).thread.length === entries) {
 			return;
 		}
+
 		await pause(100);
 	}
+
 	throw new Error(`Ask ${askId} never reached ${entries} entries.`);
 };
 
 /** Every ask in the caller's space, open or recently closed, by id. */
 const asksIn = async (caller: Caller) => {
 	const { body } = ok(await core().Snapshots_read(caller, {}));
+
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
@@ -106,11 +116,13 @@ describe("an action", () => {
 
 	it("done with a note closes, and reads as the spec's line", async () => {
 		const { caller, askId, taskId } = await requested();
+
 		const closed = await reply(caller, askId, {
 			outcome: "done",
 			version: 1,
 			note: "item Stripe test",
 		});
+
 		expect(closed).toMatchObject({ status: "closed", closedAt: expect.any(String) });
 		expect(await core().followTask(caller, taskId)).toMatchObject({
 			status: "completed",
@@ -138,15 +150,19 @@ describe("an action", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const call = core().requestAction(caller, stripeKey, "claude-code 2.1.0", waiting(), undefined);
 		let askId: string | undefined;
+
 		for (let tries = 0; tries < 50 && askId === undefined; tries++) {
 			askId = (await asksIn(caller))[0];
+
 			if (askId === undefined) {
 				await pause(100);
 			}
 		}
+
 		if (askId === undefined) {
 			throw new Error("No action opened.");
 		}
+
 		await reply(caller, askId, { outcome: "done", version: 1, note: "item Stripe test" });
 		expect(await call).toEqual({
 			outcome: "replied",
@@ -191,11 +207,13 @@ describe("an action", () => {
 		await core().followTask(caller, taskId);
 
 		const steps = "Add it to the Personal vault instead, and share the item with me.";
+
 		const next = core().updateAsk(
 			caller,
 			{ askId, steps, message: "The Personal vault works as well." },
 			waiting(),
 		);
+
 		await theirTurn(caller, askId, 2);
 		const ask = await read(caller, askId);
 		expect(ask).toMatchObject({
@@ -234,9 +252,11 @@ describe("an action", () => {
 		const retitled = await requested();
 		await reply(retitled.caller, retitled.askId, { outcome: "cant_do", version: 1, reason: "No." });
 		const title = "Add STRIPE_KEY to the Personal vault";
+
 		const moved = await started(
 			core().updateAsk(retitled.caller, { askId: retitled.askId, title }, undefined),
 		);
+
 		expect(moved.taskId).toBe(`${retitled.askId}:2`);
 		expect(await read(retitled.caller, retitled.askId)).toMatchObject({
 			status: "awaiting_human",
@@ -352,6 +372,7 @@ describe("the person's reply on an action", () => {
 				undefined,
 			),
 		);
+
 		for (const given of [
 			{ outcome: "done", version: 1 },
 			{ outcome: "cant_do", version: 1, reason: "No." },
@@ -423,9 +444,11 @@ describe("request_action for a caller refused new asks", () => {
 	it("still rejoins the action a call whose wait ran out opened", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const left = await core().requestAction(caller, stripeKey, undefined, waiting(300), undefined);
+
 		if (left.outcome !== "waiting") {
 			throw new Error(JSON.stringify(left));
 		}
+
 		expect(left.message).toBe(
 			[
 				`No reply yet: action "Add STRIPE_KEY to the Loopback vault" (${left.askId}).`,

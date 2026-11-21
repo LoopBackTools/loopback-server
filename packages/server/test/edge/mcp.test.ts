@@ -50,10 +50,12 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** The tools a client sees listed by a server `serve` builds for each request, in an era. */
 const listingOf = async (serve: () => McpServer, mode: Era = "auto") => {
 	const handler = createMcpHandler(serve, { responseMode: "sse" });
+
 	const client = new Client(
 		{ name: "loopback-test", version: "1.0.0" },
 		{ versionNegotiation: { mode } },
 	);
+
 	await client.connect(
 		new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
 			fetch: (url, init) => handler.fetch(new Request(url, init)),
@@ -61,6 +63,7 @@ const listingOf = async (serve: () => McpServer, mode: Era = "auto") => {
 	);
 	const { tools } = await client.listTools();
 	await client.close();
+
 	return tools;
 };
 
@@ -71,6 +74,7 @@ const listingOf = async (serve: () => McpServer, mode: Era = "auto") => {
 const toldIn = (result: { readonly content?: unknown; readonly structuredContent?: unknown }) => {
 	expect(result.structuredContent).toBeUndefined();
 	expect(result.content).toEqual([{ type: "text", text: expect.any(String) }]);
+
 	return textOf(result);
 };
 
@@ -96,7 +100,9 @@ const breaking = (error: unknown) =>
 								throw error;
 							};
 						}
+
 						const value: unknown = Reflect.get(target, name);
+
 						return typeof value === "function"
 							? (...args: unknown[]) => Reflect.apply(value, target, args)
 							: value;
@@ -151,6 +157,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		// the same tasks, so the same tools publish no output schema.
 		const expected = await listingOf(() => {
 			const server = new McpServer({ name: "loopback", version: packageJson.version });
+
 			const unreached = taskStoreFor({
 				caller: OWNER,
 				core: () => Promise.reject(new Error("A listing reaches no core.")),
@@ -158,6 +165,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 					throw error;
 				},
 			});
+
 			new TasksExtension(unreached).attach(server);
 			registerTools(server, () => AGENT_OPERATIONS, {
 				permits: () => true,
@@ -165,8 +173,10 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 				noContext: () => ({ content: [], isError: true }),
 				tasks: TASK_POLICY,
 			});
+
 			return server;
 		}, mode);
+
 		expect(expected).toHaveLength(13);
 		const client = await connectHere();
 		// The first listing may be the one that converts; the second is answered from what it kept.
@@ -179,6 +189,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const client = await connectHere({ edge: spending({ keepAliveMs: 200 }) });
 		const progress: number[] = [];
 		const question = `Which database (${mode})?`;
+
 		const call = client.callTool(
 			{
 				name: "ask_question",
@@ -189,9 +200,11 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			},
 			{ onprogress: (update) => progress.push(update.progress) },
 		);
+
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 		);
+
 		expect(ask.project).toBe("edge-test");
 		// Only the 2026-07-28 envelope names the client on every request.
 		expect(ask.client).toBe(mode === "auto" ? "loopback-test 1.0.0" : undefined);
@@ -213,6 +226,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 	it("runs a review through a follow-up to approval", async () => {
 		const client = await connectHere();
 		const title = `Release notes (${mode})`;
+
 		const review = client.callTool({
 			name: "request_review",
 			arguments: {
@@ -221,6 +235,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 				project: "edge-test",
 			},
 		});
+
 		const ask = await opened((open) => open.kind === "review" && open.prompt.title === title);
 		await reply(ask.id, { outcome: "follow_up", question: "Is 0.1 the right number?" });
 		const followUp = await review;
@@ -232,6 +247,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			name: "update_ask",
 			arguments: { askId: ask.id, message: "Yes: it is the first release." },
 		});
+
 		await opened((open) => open.id === ask.id && open.status === "awaiting_human");
 		await reply(ask.id, { outcome: "approved", version: 1, comment: "Ship it" });
 		expect(toldIn(await answer)).toBe(
@@ -243,6 +259,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 	it("runs a review round after round, with notes on what it shows, through update_ask", async () => {
 		const client = await connectHere();
 		const title = `Billing copy (${mode}) ${crypto.randomUUID()}`;
+
 		const review = client.callTool({
 			name: "request_review",
 			arguments: {
@@ -251,6 +268,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 				project: "edge-test",
 			},
 		});
+
 		const ask = await opened((open) => open.kind === "review" && open.prompt.title === title);
 		await reply(ask.id, {
 			outcome: "changes_requested",
@@ -273,6 +291,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 				notes: [{ id: "n1", done: true }],
 			},
 		});
+
 		await opened((open) => open.id === ask.id && open.status === "awaiting_human");
 		await reply(ask.id, { outcome: "approved", version: 2 });
 		expect(toldIn(await round2)).toBe(`Approved: review "${title}" (${ask.id}), round 2.`);
@@ -282,6 +301,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 	it("refuses an image naming more than 200 regions, as the tool's input schema says, and opens nothing", async () => {
 		const client = await connectHere();
 		const title = `Regions (${mode}) ${crypto.randomUUID()}`;
+
 		const region = (index: number) => ({
 			id: `r${index}`,
 			label: `Part ${index}`,
@@ -290,6 +310,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			width: 1,
 			height: 1,
 		});
+
 		const shown = (count: number) =>
 			client.callTool({
 				name: "request_review",
@@ -307,6 +328,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 					project: "edge-test",
 				},
 			});
+
 		const refused = await shown(201);
 		expect(refused.isError).toBe(true);
 		expect(textOf(refused)).toMatch(
@@ -326,6 +348,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 	it("changes the options while the person answers, so their answer to the old ones is refused, and the new one reaches the call", async () => {
 		const client = await connectHere();
 		const question = `Which region (${mode}) ${crypto.randomUUID()}?`;
+
 		const asking = client.callTool({
 			name: "ask_question",
 			arguments: {
@@ -333,9 +356,11 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 				project: "edge-test",
 			},
 		});
+
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 		);
+
 		const changed = await client.callTool({
 			name: "update_ask",
 			arguments: {
@@ -348,22 +373,27 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 				],
 			},
 		});
+
 		expect(changed.isError).toBeFalsy();
 		expect(toldIn(changed)).toBe(
 			`Changed question "${question}" (${ask.id}), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments.`,
 		);
+
 		const stale = await reply(ask.id, {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["eu-west"] }],
 		});
+
 		expect(stale.status).toBe(409);
 		expect(await stale.json()).toMatchObject({ code: "ask.changed" });
+
 		const fresh = await reply(ask.id, {
 			outcome: "answered",
 			version: 2,
 			answers: [{ question: "1", selected: ["ap-south"] }],
 		});
+
 		expect(fresh.status).toBe(200);
 		expect(toldIn(await asking)).toBe(
 			`Answered: question "${question}" (${ask.id}).\nQuestion 1: "ap-south"`,
@@ -374,24 +404,30 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 	it("closes an ask the agent opened, and the call waiting on it hears it closed", async () => {
 		const client = await connectHere();
 		const question = `Still needed (${mode}) ${crypto.randomUUID()}?`;
+
 		const asking = client.callTool({
 			name: "ask_question",
 			arguments: { questions: [{ question }], project: "edge-test" },
 		});
+
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 		);
+
 		const closed = await client.callTool({
 			name: "close_ask",
 			arguments: { askId: ask.id, reason: "Settled it in the code." },
 		});
+
 		expect(closed.isError).toBeFalsy();
 		expect(toldIn(closed)).toBe(`Closed question "${question}" (${ask.id}).`);
 		expect(toldIn(await asking)).toBe("You closed it.");
+
 		const again = await client.callTool({
 			name: "update_ask",
 			arguments: { askId: ask.id, message: "One more thing." },
 		});
+
 		expect(again.isError).toBe(true);
 		expect(textOf(again)).toBe("That ask is closed. Open a new ask for anything still to settle.");
 		expect(again.structuredContent).toBeUndefined();
@@ -402,10 +438,12 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const client = await connectHere();
 		const marker = `marker${crypto.randomUUID().replaceAll("-", "")}`;
 		const askId = await openQuestion(`Where is ${marker} (${mode})?`);
+
 		const found = await client.callTool({
 			name: "search_asks",
 			arguments: { query: marker, open: true },
 		});
+
 		expect(found.isError).toBeFalsy();
 		expect(toldIn(found)).toBe(
 			`1 ask:\n${askId} · question · edge-test · open, their move · "Where is ${marker} (${mode})?"`,
@@ -424,10 +462,12 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		expect(textOf(tooMany)).toMatch(
 			/^Input validation error: Invalid arguments for tool search_asks: limit/,
 		);
+
 		const tooLong = await client.callTool({
 			name: "search_asks",
 			arguments: { query: "x".repeat(501) },
 		});
+
 		expect(tooLong.isError).toBe(true);
 		expect(textOf(tooLong)).toMatch(
 			/^Input validation error: Invalid arguments for tool search_asks: query/,
@@ -448,10 +488,12 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 
 	it("refuses an ask that does not name its project", async () => {
 		const client = await connectHere();
+
 		const result = await client.callTool({
 			name: "ask_question",
 			arguments: { questions: [{ question: "Who am I?" }] },
 		});
+
 		expect(result.isError).toBe(true);
 		await client.close();
 	});
@@ -459,6 +501,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 	it("refuses a seventh question, as the tool's input schema says, and opens nothing", async () => {
 		const client = await connectHere();
 		const marker = `Seventh (${mode}) ${crypto.randomUUID()}`;
+
 		const result = await client.callTool({
 			name: "ask_question",
 			arguments: {
@@ -466,6 +509,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 				project: "edge-test",
 			},
 		});
+
 		expect(result.isError).toBe(true);
 		const snapshot = ok(await core().Snapshots_read(OWNER, {}));
 		expect(
@@ -480,10 +524,12 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 
 	it("refuses update_ask for an ask it doesn't know, in the contract's words", async () => {
 		const client = await connectHere();
+
 		const result = await client.callTool({
 			name: "update_ask",
 			arguments: { askId: "missing", message: "Hello?" },
 		});
+
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toBe('No ask "missing".');
 		expect(result.structuredContent).toBeUndefined();
@@ -492,10 +538,12 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 
 	it("uploads an image at an address naming the workspace, and shows it in a review", async () => {
 		const client = await connectHere();
+
 		const issued = await client.callTool({
 			name: "create_upload",
 			arguments: { contentType: "image/png" },
 		});
+
 		expect(issued.structuredContent).toBeUndefined();
 		const text = textOf(issued);
 		const uploadId = /^Upload ready \(([a-z2-7]{8})\)/.exec(text)?.[1] ?? "";
@@ -512,11 +560,13 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 				`Then put uploadId "${uploadId}" in an image or video block. It expires in fifteen minutes.`,
 			].join("\n"),
 		);
+
 		const stored = await fetchEdge(uploadUrl, {
 			method: "PUT",
 			body: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
 			headers: { "Content-Type": "image/png" },
 		});
+
 		expect(stored.status).toBe(201);
 
 		const missing = await client.callTool({
@@ -527,10 +577,12 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 				project: "edge-test",
 			},
 		});
+
 		expect(missing.isError).toBe(true);
 		expect(textOf(missing)).toContain("create_upload");
 
 		const title = `Screenshot (${mode})`;
+
 		const review = client.callTool({
 			name: "request_review",
 			arguments: {
@@ -539,6 +591,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 				project: "edge-test",
 			},
 		});
+
 		const ask = await opened((open) => open.kind === "review" && open.prompt.title === title);
 		expect(ask.id).toMatch(/^[a-z2-7]{8}$/);
 		await reply(ask.id, { outcome: "dismissed" });
@@ -550,16 +603,20 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 
 	it("issues a video ticket whose command declares the video's type", async () => {
 		const client = await connectHere();
+
 		const issued = await client.callTool({
 			name: "create_upload",
 			arguments: { contentType: "video/mp4" },
 		});
+
 		expect(issued.isError ?? false).toBe(false);
 		expect(textOf(issued)).toContain("-H 'Content-Type: video/mp4'");
+
 		const bad = await client.callTool({
 			name: "create_upload",
 			arguments: { contentType: "video/quicktime" },
 		});
+
 		expect(bad.isError).toBe(true);
 		await client.close();
 	});
@@ -570,28 +627,36 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const client = await connectHere();
 		const stop = new AbortController();
 		const question = `Abandon me (${mode})?`;
+
 		const call = client.callTool(
 			{ name: "ask_question", arguments: { questions: [{ question }], project: "edge-test" } },
 			{ signal: stop.signal },
 		);
+
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 		);
+
 		stop.abort();
 		await expect(call).rejects.toThrow();
 		await client.close();
 		let waiting = true;
+
 		for (let tries = 0; waiting && tries < 60; tries += 1) {
 			const read = await core().Asks_read(OWNER, { id: ask.id, owner: "owner" });
+
 			if (read.status !== 200) {
 				throw new Error(`The ask is ${read.status}.`);
 			}
+
 			expect(read.body.status).toBe("awaiting_human");
 			waiting = read.body.waiting;
+
 			if (waiting) {
 				await pause(100);
 			}
 		}
+
 		expect(waiting).toBe(false);
 	});
 
@@ -601,9 +666,11 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const input = { questions: [{ question: asked }], project: "edge-test" };
 		const first = await client.callTool({ name: "ask_question", arguments: input });
 		expect(first.isError ?? false).toBe(false);
+
 		const { id: askId } = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === asked,
 		);
+
 		expect(toldIn(first)).toBe(
 			`No reply yet: question "${asked}" (${askId}).\nNext: ask_question again with the same arguments, to keep waiting. It rejoins this ask.`,
 		);
@@ -623,10 +690,12 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const client = await connectHere({
 			edge: breaking(new Error("SQLITE_FULL: secret internals")),
 		});
+
 		const result = await client.callTool({
 			name: "ask_question",
 			arguments: { questions: [{ question: "Break?" }], project: "edge-test" },
 		});
+
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toMatch(/^Something went wrong in Loopback\. Incident \S+\.$/);
 		expect(textOf(result)).not.toContain("SQLITE_FULL");
@@ -637,14 +706,17 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		const client = await connectHere({
 			edge: deploy({ cores: (bound) => ({ of: () => rpcOf(bound.OLD_CORE) }) }),
 		});
+
 		expect((await client.listTools()).tools).toHaveLength(13);
 		// A call that needs no core is answered as ever.
 		const inbox = await client.callTool({ name: "open_inbox", arguments: {} });
 		expect(textOf(inbox)).toBe(`${ORIGIN}/w/default`);
+
 		const asked = await client.callTool({
 			name: "ask_question",
 			arguments: { questions: [{ question: `Behind (${mode})?` }], project: "edge-test" },
 		});
+
 		expect(asked.isError).toBe(true);
 		expect(textOf(asked)).toBe(CORE_BEHIND);
 		await client.close();
@@ -656,10 +728,12 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			new RetryLater("Loopback is being updated. Try again in a moment."),
 		]) {
 			const client = await connectHere({ edge: breaking(error) });
+
 			const result = await client.callTool({
 				name: "ask_question",
 				arguments: { questions: [{ question: "Configured?" }], project: "edge-test" },
 			});
+
 			expect(result.isError, error.name).toBe(true);
 			expect(textOf(result), error.name).toBe(error.message);
 			await client.close();
@@ -673,15 +747,18 @@ describe("a blocking call", () => {
 		expect(TEST_BUDGETS.keepAliveMs).toBe(1_000);
 		const client = await connect({ token: TOKENS.ada.agents });
 		const question = "Past the client's timeout?";
+
 		const call = client.callTool(
 			{ name: "ask_question", arguments: { questions: [{ question }], project: "edge-test" } },
 			{ timeout: 2_000, resetTimeoutOnProgress: true, onprogress: () => {} },
 		);
+
 		// Ada's agent asks, so the ask is in Ada's own inbox, and she replies.
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 			{ space: "default", actor: { id: "ada", name: "ada" }, role: "owner" },
 		);
+
 		await pause(3_500);
 		await reply(
 			ask.id,
@@ -716,10 +793,12 @@ describe("a blocking call", () => {
 				}),
 			authorizationServers: Effect.succeed([]),
 		};
+
 		// The deployment's own budget would wait 10 s.
 		expect(TEST_BUDGETS.waitMs).toBe(10_000);
 		const client = await connect({ edge: deploy({ gate: () => expiring }) });
 		const started = Date.now();
+
 		const result = await client.callTool({
 			name: "ask_question",
 			arguments: {
@@ -727,6 +806,7 @@ describe("a blocking call", () => {
 				project: "edge-test",
 			},
 		});
+
 		expect(Date.now() - started).toBeLessThan(1_000);
 		expect(result.isError ?? false).toBe(false);
 		expect(toldIn(result)).toMatch(
@@ -739,26 +819,34 @@ describe("a blocking call", () => {
 describe("the tools' schemas", () => {
 	it("converts each tool's schema once per isolate", async () => {
 		const registered = vi.spyOn(LoopbackMcpServer.prototype, "registerTool");
+
 		try {
 			const client = await connect();
 			await client.listTools();
 			// The schemas the generated tools hand the server: the ones it converts to JSON Schema.
 			// Every tool answers in text, so none hands it an output schema.
 			const inputs = new Set<StandardSchemaWithJSON>();
+
 			for (const [name, config] of registered.mock.calls) {
 				if (config.inputSchema !== undefined) {
 					inputs.add(config.inputSchema as StandardSchemaWithJSON);
 				}
+
 				expect(config.outputSchema, name).toBeUndefined();
 			}
+
 			expect(inputs.size).toBe(13);
+
 			const conversions = [...inputs].map((schema) =>
 				vi.spyOn(schema["~standard"].jsonSchema, "input"),
 			);
+
 			await client.listTools();
 			await client.listTools();
+
 			const count = (spies: readonly { mock: { calls: readonly unknown[] } }[]) =>
 				spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+
 			expect(count(conversions)).toBe(0);
 			await client.close();
 		} finally {
@@ -771,6 +859,7 @@ describe("the tools' schemas, as the server is handed them", () => {
 	it("are stand-ins, each its schema in all but keeping its JSON Schema, frozen", async () => {
 		const given = vi.spyOn(LoopbackMcpServer.prototype, "registerTool");
 		const registered = vi.spyOn(McpServer.prototype, "registerTool");
+
 		try {
 			const client = await connect();
 			await client.listTools();
@@ -778,20 +867,26 @@ describe("the tools' schemas, as the server is handed them", () => {
 			expect(given.mock.calls.length).toBeGreaterThanOrEqual(7);
 			expect(registered.mock.calls).toHaveLength(given.mock.calls.length);
 			let checked = 0;
+
 			for (const [index, [name, config]] of given.mock.calls.entries()) {
 				for (const key of ["inputSchema", "outputSchema"] as const) {
 					const original = config[key] as StandardSchemaWithJSON | undefined;
+
 					const standIn = registered.mock.calls[index]?.[1][key] as
 						| StandardSchemaWithJSON
 						| undefined;
+
 					// A schema the tool leaves out is left out of its registration too.
 					expect(standIn === undefined, `${name}'s ${key}`).toBe(original === undefined);
+
 					if (original === undefined || standIn === undefined) {
 						continue;
 					}
+
 					expect(standIn, `${name}'s ${key}`).not.toBe(original);
 					expect(standIn["~standard"].vendor).toBe(original["~standard"].vendor);
 					expect(standIn["~standard"].version).toBe(original["~standard"].version);
+
 					for (const io of ["input", "output"] as const) {
 						for (const target of ["draft-2020-12", "draft-07"] as const) {
 							const json = standIn["~standard"].jsonSchema[io]({ target });
@@ -800,14 +895,17 @@ describe("the tools' schemas, as the server is handed them", () => {
 							// Kept, for the next server to be handed the same.
 							expect(standIn["~standard"].jsonSchema[io]({ target })).toBe(json);
 						}
+
 						expect(standIn["~standard"].jsonSchema[io]({ target: "draft-07" })).not.toBe(
 							standIn["~standard"].jsonSchema[io]({ target: "draft-2020-12" }),
 						);
 					}
+
 					// Kept for each direction apart: no tool lists one schema both ways, so only this shows it.
 					expect(standIn["~standard"].jsonSchema.output({ target: "draft-2020-12" })).not.toBe(
 						standIn["~standard"].jsonSchema.input({ target: "draft-2020-12" }),
 					);
+
 					for (const value of [
 						{},
 						{ unexpected: 1 },
@@ -817,12 +915,15 @@ describe("the tools' schemas, as the server is handed them", () => {
 							await original["~standard"].validate(value),
 						);
 					}
+
 					// What the memo can't key goes to the schema itself, every time.
 					const asked = vi.spyOn(original["~standard"].jsonSchema, "input");
+
 					const options = {
 						target: "draft-2020-12",
 						libraryOptions: { unrepresentable: "any" },
 					} as const;
+
 					standIn["~standard"].jsonSchema.input(options);
 					standIn["~standard"].jsonSchema.input(options);
 					expect(asked.mock.calls).toEqual([[options], [options]]);
@@ -830,6 +931,7 @@ describe("the tools' schemas, as the server is handed them", () => {
 					checked += 1;
 				}
 			}
+
 			// Each registration's input, and nothing else: no tool publishes an output schema, since every
 			// tool answers in text.
 			expect(checked).toBe(given.mock.calls.length);
@@ -843,8 +945,10 @@ describe("the tools' schemas, as the server is handed them", () => {
 			server.registerTool("greet", { inputSchema: { name: z.string() } }, async ({ name }) => ({
 				content: [{ type: "text", text: `Hello, ${name}.` }],
 			}));
+
 			return server;
 		};
+
 		const expected = await listingOf(() => register(new McpServer({ name: "t", version: "1" })));
 		expect(expected.map((tool) => tool.inputSchema)).toEqual([
 			expect.objectContaining({ type: "object", properties: { name: { type: "string" } } }),
@@ -880,13 +984,16 @@ describe("listen streams", () => {
 				},
 			}),
 		});
+
 		// A stream left open never ends: read it for two seconds at most.
 		const body = await Promise.race([response.text(), pause(2_000).then(() => "still open")]);
 		expect(body).not.toBe("still open");
+
 		const frames = body
 			.split("\n")
 			.filter((line) => line.startsWith("data:"))
 			.map((line) => JSON.parse(line.slice(5).trim()) as Record<string, unknown>);
+
 		expect(frames).toHaveLength(2);
 		expect(frames[0]).toMatchObject({
 			method: "notifications/subscriptions/acknowledged",
@@ -912,6 +1019,7 @@ describe("what the edge reads of an MCP request before the SDK does", () => {
 
 	it("answers a request whose body fails as it is read as the SDK answers it, not as a fault of its own", async () => {
 		const ctx = createExecutionContext();
+
 		const response = await deploy({}).fetch(
 			new Request(`${ORIGIN}/mcp`, {
 				method: "POST",
@@ -930,6 +1038,7 @@ describe("what the edge reads of an MCP request before the SDK does", () => {
 			env,
 			ctx,
 		);
+
 		await waitOnExecutionContext(ctx);
 		expect({ status: response.status, body: await response.json() }).toEqual({
 			status: 400,

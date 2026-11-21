@@ -49,20 +49,26 @@ const listen = (socket: WebSocket) => {
 	const frames: ServerEvent[] = [];
 	const listeners = new Set<() => void>();
 	const pongs: (() => void)[] = [];
+
 	const closed = new Promise<number>((resolve) => {
 		socket.addEventListener("close", (event) => resolve(event.code));
 	});
+
 	socket.addEventListener("message", (event) => {
 		if (event.data === "pong") {
 			pongs.shift()?.();
+
 			return;
 		}
+
 		frames.push(JSON.parse(String(event.data)) as ServerEvent);
+
 		for (const listener of listeners) {
 			listener();
 		}
 	});
 	socket.accept();
+
 	/**
 	 * Waits until every frame the store had sent the socket before now has come: the store's runtime
 	 * answers a ping with a pong on the same socket, after whatever it was already sending, and one
@@ -78,6 +84,7 @@ const listen = (socket: WebSocket) => {
 			});
 			socket.send("ping");
 		});
+
 	/** The frames once `count` have come, or those that came within a second. */
 	const until = (count: number) =>
 		new Promise<ServerEvent[]>((resolve) => {
@@ -85,9 +92,11 @@ const listen = (socket: WebSocket) => {
 				if (frames.length < count) {
 					return;
 				}
+
 				listeners.delete(check);
 				resolve(frames.slice());
 			};
+
 			listeners.add(check);
 			setTimeout(() => {
 				listeners.delete(check);
@@ -95,31 +104,38 @@ const listen = (socket: WebSocket) => {
 			}, 1_000);
 			check();
 		});
+
 	/** The first frame `matches`, once it has come, failing if none has within two seconds. */
 	const heard = (matches: (frame: ServerEvent) => boolean) =>
 		new Promise<ServerEvent>((resolve, reject) => {
 			const check = () => {
 				const found = frames.find(matches);
+
 				if (found === undefined) {
 					return;
 				}
+
 				listeners.delete(check);
 				clearTimeout(timer);
 				resolve(found);
 			};
+
 			const timer = setTimeout(() => {
 				listeners.delete(check);
 				reject(new Error(`No such frame came; heard ${JSON.stringify(frames.map(typeOf))}.`));
 			}, 2_000);
+
 			listeners.add(check);
 			check();
 		});
+
 	/** How the socket closed within a second, or that it is still open. */
 	const closedSoon = () =>
 		Promise.race([
 			closed,
 			new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1_000)),
 		]);
+
 	return { socket, frames, closed, until, heard, closedSoon, caughtUp };
 };
 
@@ -141,15 +157,18 @@ const upgradeAt = (ref: string, secret: string) =>
 /** A ticket's two parts, `<ref>.<secret>`. */
 const partsOf = (ticket: string) => {
 	const [ref = "", secret = ""] = ticket.split(".");
+
 	return { ref, secret };
 };
 
 /** A ticket onto one of the caller's feeds, as the edge asks the core for one. */
 const ticketFor = async (caller: Caller, feed: Feed) => {
 	const issued = await core().EventTickets_issue(caller, { feed });
+
 	if (issued.status !== 201) {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 	}
+
 	return partsOf(issued.body.ticket);
 };
 
@@ -157,9 +176,11 @@ const ticketFor = async (caller: Caller, feed: Feed) => {
 const open = async ({ ref, secret }: { ref: string; secret: string }) => {
 	const response = await upgradeAt(ref, secret);
 	expect(response.status).toBe(101);
+
 	if (response.webSocket === null) {
 		throw new Error("No socket.");
 	}
+
 	return listen(response.webSocket);
 };
 
@@ -172,9 +193,11 @@ const follow = async (caller: Caller, feed: Feed) => open(await ticketFor(caller
  */
 const ask = async (caller: Caller) => {
 	const opened = await core().askQuestion(caller, colour(crypto.randomUUID()));
+
 	if (opened.outcome !== "started") {
 		throw new Error(`Not opened: ${opened.outcome}.`);
 	}
+
 	return opened.askId;
 };
 
@@ -193,11 +216,13 @@ describe("an inbox's socket", () => {
 		const inbox = await follow(ada, "own");
 		await inbox.until(1);
 		await evictDurableObject(personStub(space, "ada"));
+
 		const replied = await core().Asks_reply(ada, {
 			id: askId,
 			owner: "ada",
 			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 		});
+
 		expect(replied.status).toBe(200);
 		const [, heard] = await inbox.until(2);
 		expect(heard).toMatchObject({ type: "ask.updated", ask: { id: askId, status: "closed" } });
@@ -225,6 +250,7 @@ describe("an inbox's socket", () => {
 		await caughtUp(bos, onHers);
 		expect(bos.frames).toHaveLength(1);
 		expect(onHers.frames).toHaveLength(1);
+
 		for (const each of [adas, bos, onHers]) {
 			each.socket.close();
 		}
@@ -238,22 +264,27 @@ describe("an inbox's socket", () => {
 		// The store's end of her socket refuses the next frame, as the platform refuses one too large.
 		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
 			const [socket] = state.getWebSockets();
+
 			if (socket === undefined) {
 				throw new Error("No socket held.");
 			}
+
 			socket.send = () => {
 				throw new TypeError("The message is too large.");
 			};
 		});
 		const logged = vi.spyOn(console, "error");
+
 		try {
 			await ask(ada);
 			expect(await adas.closedSoon()).toBe(1009);
+
 			// Logged once, as an error, with the refusal's type and frames: never its message, which
 			// a foreign error could fill with anything.
 			const refused = logged.mock.calls.filter(
 				([line]) => (line as { event?: unknown } | undefined)?.event === "core.frame_refused",
 			);
+
 			expect(refused).toEqual([
 				[
 					expect.objectContaining({
@@ -345,22 +376,27 @@ const withGroups = (groups: readonly string[], workspace = false): Audience => (
 /** A group the caller makes and fills, through the core. */
 const made = async (caller: Caller, name: string, members: readonly string[]) => {
 	const created = await core().Groups_create(caller, { name });
+
 	if (created.status !== 201) {
 		throw new Error(`Not made: ${JSON.stringify(created.body)}`);
 	}
+
 	const set = await core().Groups_setMembers(caller, {
 		id: created.body.id,
 		members: [...members],
 	});
+
 	if (set.status !== 200) {
 		throw new Error(`Not filled: ${JSON.stringify(set.body)}`);
 	}
+
 	return created.body.id;
 };
 
 /** The caller sets the audience of their own ask, which must take it. */
 const share = async (caller: Caller, id: string, audience: Audience) => {
 	const set = await core().Asks_setAudience(caller, { id, owner: caller.actor.id, ...audience });
+
 	if (set.status !== 200) {
 		throw new Error(`Not shared: ${JSON.stringify(set.body)}`);
 	}
@@ -383,6 +419,7 @@ const keysOf = (frame: ServerEvent | undefined) => {
 	if (frame?.type !== "snapshot") {
 		throw new Error(`First heard ${frame?.type}.`);
 	}
+
 	return [...frame.snapshot.open, ...frame.snapshot.recent].map(askKey);
 };
 
@@ -392,21 +429,26 @@ const keysOf = (frame: ServerEvent | undefined) => {
  */
 const tooLargeToSend = async (caller: Caller) => {
 	const page = (letter: string) => [{ type: "markdown" as const, text: letter.repeat(250 * 1024) }];
+
 	const opened = await core().requestReview(caller, {
 		title: "Long",
 		content: page("a"),
 		project: "sockets",
 	});
+
 	if (opened.outcome !== "started") {
 		throw new Error(`Not opened: ${opened.outcome}.`);
 	}
+
 	for (const letter of ["b", "c", "d", "e"]) {
 		expect(
 			await core().updateAsk(caller, { askId: opened.askId, content: page(letter) }),
 		).toMatchObject({ outcome: "done" });
 	}
+
 	const read = await core().Asks_read(caller, { id: opened.askId, owner: caller.actor.id });
 	expect(JSON.stringify(read.body).length).toBeGreaterThan(RELAY_ASK_BYTES);
+
 	return opened.askId;
 };
 
@@ -428,12 +470,14 @@ describe("a shared ask's inboxes", () => {
 		const hers = await follow(ada, "workspace");
 		const bos = await follow(bo, "workspace");
 		await Promise.all([own.until(1), hers.until(1), bos.until(1)]);
+
 		// Ada asks back, and her agent answers with update_ask.
 		const askedBack = await core().Asks_reply(ada, {
 			id: askId,
 			owner: "ada",
 			reply: { outcome: "follow_up", question: "Which red?" },
 		});
+
 		expect(askedBack.status).toBe(200);
 		expect(
 			await core().updateAsk(ada, { askId, message: "The darker one, for the logo." }),
@@ -445,6 +489,7 @@ describe("a shared ask's inboxes", () => {
 		expect(own.frames.filter(answered)).toHaveLength(1);
 		// She is in the workspace, and her workspace socket hears nothing of her own ask.
 		expect(hers.frames.filter(about(askId))).toEqual([]);
+
 		for (const each of [own, hers, bos]) {
 			each.socket.close();
 		}
@@ -480,6 +525,7 @@ describe("a shared ask's inboxes", () => {
 		const [his, theirs] = await Promise.all([bos.heard(changed), cys.heard(changed)]);
 		expect(his).toMatchObject({ ask: { snoozedUntil: wakes } });
 		expect(theirs.type === "ask.updated" && theirs.ask).not.toHaveProperty("snoozedUntil");
+
 		for (const each of [bos, cys]) {
 			each.socket.close();
 		}
@@ -501,6 +547,7 @@ describe("a shared ask's inboxes", () => {
 		await caughtUp(bos, hers);
 		expect(bos.frames.filter(about(askId))).toHaveLength(1);
 		expect(hers.frames.filter(about(askId))).toEqual([]);
+
 		for (const each of [hers, bos]) {
 			each.socket.close();
 		}
@@ -546,6 +593,7 @@ describe("a shared ask's inboxes", () => {
 		// Its pointer moved all the same: the next page has it.
 		const again = await follow(bo, "workspace");
 		expect(keysOf((await again.until(1))[0])).toContain(askKey({ id: review, owner: "ada" }));
+
 		for (const each of [bos, again]) {
 			each.socket.close();
 		}
@@ -633,11 +681,14 @@ describe("a shared ask's inboxes", () => {
 		expect((await core().Asks_snooze(eve, { id: askId, owner: "ada", until: wakes })).status).toBe(
 			200,
 		);
+
 		const readers = await Promise.all(
 			["bo", "cy", "dan", "eve"].map((person) => follow(callerFor(person, space), "workspace")),
 		);
+
 		await Promise.all(readers.map((reader) => reader.until(1)));
 		const written = vi.spyOn(JSON, "stringify");
+
 		try {
 			expect(
 				await core().updateAsk(ada, {
@@ -653,18 +704,22 @@ describe("a shared ask's inboxes", () => {
 			await relayedFrom(ada);
 			const changed = updated(askId, "ada", (each) => each.version === 2);
 			await Promise.all(readers.map((reader) => reader.heard(changed)));
+
 			const frames = written.mock.calls.filter(([value]) => {
 				const event = value as {
 					readonly type?: unknown;
 					readonly ask?: { readonly id?: unknown };
 				};
+
 				return event?.type === "ask.updated" && event.ask?.id === askId;
 			});
+
 			// One for bo, cy and dan, who have no marks on it, and one for eve's snooze.
 			expect(frames).toHaveLength(2);
 		} finally {
 			written.mockRestore();
 		}
+
 		for (const reader of readers) {
 			reader.socket.close();
 		}
@@ -720,22 +775,27 @@ describe("a workspace socket being opened", () => {
 	 */
 	const readsOf = (person: string, hold: boolean) => {
 		let release = () => {};
+
 		const gate = hold
 			? new Promise<void>((resolve) => {
 					release = resolve;
 				})
 			: Promise.resolve();
+
 		const counts = { arrived: 0, answered: 0 };
 		watched.set(person, { gate, counts });
+
 		if (!vi.isMockFunction(personOperations.findMany)) {
 			const findMany = personOperations.findMany;
 			vi.spyOn(personOperations, "findMany").mockImplementation(
 				(ids) =>
 					Effect.flatMap(StoreOwner, ({ person: owner }) => {
 						const watch = owner === null ? undefined : watched.get(owner);
+
 						if (watch === undefined) {
 							return findMany(ids);
 						}
+
 						return Effect.promise(async () => {
 							watch.counts.arrived += 1;
 							await watch.gate;
@@ -750,14 +810,17 @@ describe("a workspace socket being opened", () => {
 					}) as ReturnType<typeof findMany>,
 			);
 		}
+
 		const reached = async (which: keyof typeof counts, count: number) => {
 			for (let tries = 0; counts[which] < count; tries += 1) {
 				if (tries === 400) {
 					throw new Error(`${counts[which]} of ${count} reads of ${person}'s asks ${which}.`);
 				}
+
 				await new Promise((resolve) => setTimeout(resolve, 5));
 			}
 		};
+
 		return {
 			arrived: (count = 1) => reached("arrived", count),
 			answered: (count = 1) => reached("answered", count),
@@ -773,9 +836,11 @@ describe("a workspace socket being opened", () => {
 	const opening = async (caller: Caller) => {
 		const ticket = await ticketFor(caller, "workspace");
 		let done = false;
+
 		const opened = open(ticket).finally(() => {
 			done = true;
 		});
+
 		return { opened, accepting: () => !done };
 	};
 
@@ -788,6 +853,7 @@ describe("a workspace socket being opened", () => {
 		const cys = await ask(cy);
 		await share(cy, cys, everyone);
 		await relayedFrom(cy);
+
 		return { space, ada, bo, cy, cys };
 	};
 
@@ -801,9 +867,11 @@ describe("a workspace socket being opened", () => {
 		const { ada, bo } = await sharing();
 		const unshared = await ask(ada);
 		const answered = await ask(ada);
+
 		for (const id of [unshared, answered]) {
 			await share(ada, id, everyone);
 		}
+
 		await relayedFrom(ada);
 		const cys = readsOf("cy", true);
 		const adas = readsOf("ada", false);
@@ -811,11 +879,13 @@ describe("a workspace socket being opened", () => {
 		// His first frame has ada's asks as they were, and waits on cy's.
 		await Promise.all([cys.arrived(), adas.answered()]);
 		await share(ada, unshared, UNSHARED);
+
 		const askedBack = await core().Asks_reply(ada, {
 			id: answered,
 			owner: "ada",
 			reply: { outcome: "follow_up", question: "Which red?" },
 		});
+
 		expect(askedBack.status).toBe(200);
 		await relayedFrom(ada);
 		expect(bos.accepting()).toBe(true);
@@ -836,17 +906,23 @@ describe("a workspace socket being opened", () => {
 		const { space, ada, bo } = await sharing();
 		const stale = await ask(ada);
 		const current = await ask(ada);
+
 		for (const id of [stale, current]) {
 			await share(ada, id, everyone);
 		}
+
 		await relayedFrom(ada);
+
 		const readAsAda = async (id: string) => {
 			const read = await core().Asks_read(ada, { id, owner: "ada" });
+
 			if (read.status !== 200) {
 				throw new Error(JSON.stringify(read.body));
 			}
+
 			return read.body;
 		};
+
 		// The stale copy, read before ada asked back on it.
 		const older = await readAsAda(stale);
 		expect(
@@ -970,30 +1046,38 @@ describe("a workspace socket being opened", () => {
 		await share(ada, id, UNSHARED);
 		await relayedFrom(ada);
 		expect(bos.accepting()).toBe(true);
+
 		// The socket closes under the accept: every frame sent to it throws, as one closed does. Only
 		// the frames a store sends are refused: the test runner's own socket shares this isolate.
 		const send = Object.getOwnPropertyDescriptor(WebSocket.prototype, "send")
 			?.value as WebSocket["send"];
+
 		const sent: string[] = [];
+
 		const closing = vi.spyOn(WebSocket.prototype, "send").mockImplementation(function (
 			this: WebSocket,
 			message,
 		) {
 			if (typeof message !== "string" || !/^\{"type":"(snapshot|ask\.)/.test(message)) {
 				send.call(this, message);
+
 				return;
 			}
+
 			sent.push(message);
 			throw new TypeError("Can't call WebSocket send() after close().");
 		});
+
 		cys.release();
 		// It is answered as accepted all the same, its first frame and what was kept tried in turn.
 		let socket: Awaited<typeof bos.opened>;
+
 		try {
 			socket = await bos.opened;
 		} finally {
 			closing.mockRestore();
 		}
+
 		expect(sent.map((frame) => (JSON.parse(frame) as ServerEvent).type)).toEqual([
 			"snapshot",
 			"ask.removed",
@@ -1007,19 +1091,23 @@ describe("a workspace socket being opened", () => {
 		await share(ada, id, everyone);
 		await relayedFrom(ada);
 		const read = await core().Asks_read(ada, { id, owner: "ada" });
+
 		if (read.status !== 200 || read.body.kind !== "question") {
 			throw new Error("Not read.");
 		}
+
 		const question = read.body;
 		const cys = readsOf("cy", true);
 		const bos = await opening(bo);
 		await cys.arrived();
+
 		// Five asks of nearly a megabyte each, past the four megabytes kept for a socket being opened.
 		const large = Array.from({ length: 5 }, (_, index) => ({
 			...question,
 			id: `large00${index}`,
 			prompt: { ...question.prompt, context: "x".repeat(900_000) },
 		}));
+
 		await Effect.runPromise(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares(
 				"ada",

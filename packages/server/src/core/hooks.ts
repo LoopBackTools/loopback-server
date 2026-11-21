@@ -66,19 +66,24 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved) => {
 	const [block] = contentAt(review, verdict.version);
 	const text = block?.type === "markdown" ? block.text : "";
 	const file = block?.type === "markdown" ? block.filename : undefined;
+
 	const notes = (verdict.notes ?? []).map(
 		(note) =>
 			`- ${note.on.quote === undefined ? "" : `On ${quoted(oneLine(note.on.quote))}: `}${note.text}`,
 	);
+
 	const comment = verdict.comment?.trim() ?? "";
+
 	const said = [
 		...(comment === "" ? [] : [comment]),
 		...(notes.length === 0 ? [] : [notes.join("\n")]),
 	];
+
 	const plan =
 		said.length === 0
 			? text
 			: `${text.trimEnd()}\n\n## Notes from review\n\n${said.join("\n\n")}\n`;
+
 	return { plan, ...(file === undefined ? {} : { planFilePath: file }) };
 };
 
@@ -89,6 +94,7 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved) => {
  */
 const closedInTerminal = (ask: Ask, delivery: Delivery): boolean => {
 	const entry = ask.thread[delivery.seq - 1];
+
 	return entry?.author === "agent" && entry.closed !== undefined && entry.origin === "terminal";
 };
 
@@ -109,18 +115,23 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null): string => {
 	if (delivery === null) {
 		return decided({ behavior: "deny", message: PLAN_WAITING });
 	}
+
 	const { reply } = delivery;
+
 	if (reply === null) {
 		return closedInTerminal(ask, delivery)
 			? NO_DECISION
 			: decided({ behavior: "deny", message: PLAN_CLOSED });
 	}
+
 	switch (reply.outcome) {
 		case "approved": {
 			if (ask.kind !== "review") {
 				return NO_DECISION;
 			}
+
 			const mode = reply.mode;
+
 			return decided({
 				behavior: "allow",
 				updatedInput: approvedPlan(ask, reply),
@@ -129,6 +140,7 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null): string => {
 					: { updatedPermissions: [{ type: "setMode", mode, destination: "session" }] }),
 			});
 		}
+
 		case "changes_requested":
 		case "follow_up":
 			return decided({ behavior: "deny", message: describeReply(ask, delivery.seq) });
@@ -152,21 +164,28 @@ export const permissionAnswer = (ask: Ask, delivery: Delivery | null): string =>
 	if (delivery === null) {
 		return decided({ behavior: "deny", message: PERMISSION_WAITING });
 	}
+
 	const { reply } = delivery;
+
 	if (reply === null) {
 		return NO_DECISION;
 	}
+
 	switch (reply.outcome) {
 		case "answered": {
 			const [answer] = reply.answers;
+
 			if (answer?.selected.length === 1 && answer.selected[0] === ALLOW) {
 				return decided({ behavior: "allow" });
 			}
+
 			const words = [answer?.text, reply.comment]
 				.flatMap((said) => (said === undefined || !hasWords(said) ? [] : [said.trim()]))
 				.join("\n\n");
+
 			return decided({ behavior: "deny", message: words === "" ? DENIED : words });
 		}
+
 		case "follow_up":
 			return decided({
 				behavior: "deny",

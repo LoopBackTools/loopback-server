@@ -61,18 +61,22 @@ describe("the core, through its binding", () => {
 	it("opens a question and, asked not to wait, starts it as a task", async () => {
 		const opened = await core().askQuestion(callerIn(crypto.randomUUID()), colour);
 		expect(opened.outcome).toBe("started");
+
 		if (opened.outcome !== "started") {
 			return;
 		}
+
 		expect(opened.taskId).toBe(`${opened.askId}:0`);
 	});
 
 	it("reads an open ask, and answers 404 for one it does not hold", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
+
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
 		}
+
 		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		expect(snapshot.status).toBe(200);
 		expect(JSON.stringify(snapshot.body)).toContain(opened.askId);
@@ -84,14 +88,17 @@ describe("the core, through its binding", () => {
 	it("takes a reply, and refuses a second one", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
+
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
 		}
+
 		const reply: Reply = {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Red"] }],
 		};
+
 		const own = { id: opened.askId, owner: "owner", reply };
 		expect((await core().Asks_reply(caller, own)).status).toBe(200);
 		expect(await core().Asks_reply(caller, own)).toMatchObject({
@@ -103,6 +110,7 @@ describe("the core, through its binding", () => {
 	it("waits for the reply, saying it is still there while it waits", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const steps: number[] = [];
+
 		const waiting = core().askQuestion(caller, colour, undefined, {
 			budgetMs: 10_000,
 			keepAliveMs: 200,
@@ -110,18 +118,23 @@ describe("the core, through its binding", () => {
 				steps.push(step);
 			},
 		});
+
 		// The person replies once the agent is waiting.
 		let askId: string | undefined;
+
 		for (let tries = 0; askId === undefined && tries < 50; tries++) {
 			await new Promise((resolve) => setTimeout(resolve, 100));
 			const snapshot = ok(await core().Snapshots_read(caller, {}));
+
 			if (snapshot.status === 200) {
 				askId = snapshot.body.open[0]?.id;
 			}
 		}
+
 		if (askId === undefined) {
 			throw new Error("The question never opened.");
 		}
+
 		await new Promise((resolve) => setTimeout(resolve, 500));
 		await core().Asks_reply(caller, {
 			id: askId,
@@ -130,9 +143,11 @@ describe("the core, through its binding", () => {
 		});
 		const outcome = await waiting;
 		expect(outcome).toMatchObject({ outcome: "replied", askId });
+
 		if (outcome.outcome !== "replied") {
 			return;
 		}
+
 		expect(outcome.message).toBe(
 			`Answered: question "Which colour should the button be?" (${askId}).\nQuestion 1: "Red"`,
 		);
@@ -145,10 +160,13 @@ describe("the core, through its binding", () => {
 			keepAliveMs: 200,
 			progress: async () => {},
 		});
+
 		expect(outcome).toMatchObject({ outcome: "waiting" });
+
 		if (outcome.outcome !== "waiting") {
 			return;
 		}
+
 		expect(outcome.message).toBe(
 			`No reply yet: question "Which colour should the button be?" (${outcome.askId}).\nNext: ask_question again with the same arguments, to keep waiting. It rejoins this ask.`,
 		);
@@ -157,9 +175,11 @@ describe("the core, through its binding", () => {
 	it("issues an upload, stores its bytes, and reads them back", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const issued = issuedUpload(await core().createUpload(caller, "image/png"));
+
 		if (issued.outcome !== "issued") {
 			throw new Error(issued.outcome);
 		}
+
 		const stored = await core().Uploads_store(caller, {
 			spaceId: issued.spaceId,
 			token: issued.token,
@@ -167,23 +187,29 @@ describe("the core, through its binding", () => {
 			length: 3,
 			body: bytes(1, 2, 3),
 		});
+
 		expect(stored).toMatchObject({ status: 201, body: { uploadId: issued.uploadId, size: 3 } });
 		const file = await core().Files_read(caller, { uploadId: issued.uploadId, owner: "owner" });
 		expect(file.status).toBe(200);
+
 		if (file.status !== 200) {
 			return;
 		}
+
 		expect(file.contentType).toBe("image/png");
 		expect(await read(file.body as ReadableStream<Uint8Array>)).toEqual([1, 2, 3]);
 	});
 
 	it("refuses a body that runs past or stops short of its length", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		for (const body of [bytes(1, 2, 3, 4), bytes(1, 2)]) {
 			const issued = issuedUpload(await core().createUpload(caller, "image/png"));
+
 			if (issued.outcome !== "issued") {
 				throw new Error(issued.outcome);
 			}
+
 			const stored = await core().Uploads_store(caller, {
 				spaceId: issued.spaceId,
 				token: issued.token,
@@ -191,6 +217,7 @@ describe("the core, through its binding", () => {
 				length: 3,
 				body,
 			});
+
 			expect(stored).toMatchObject({ status: 422, body: { code: "upload.incomplete" } });
 			expect(
 				(await core().Files_read(caller, { uploadId: issued.uploadId, owner: "owner" })).status,
@@ -206,20 +233,24 @@ describe("the core, through its binding", () => {
 			length: 3,
 			body: bytes(1, 2, 3),
 		});
+
 		expect(stored.status).toBe(404);
 	});
 
 	it("refuses an image over the limit before spending its ticket", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const issued = issuedUpload(await core().createUpload(caller, "image/png"));
+
 		if (issued.outcome !== "issued") {
 			throw new Error(issued.outcome);
 		}
+
 		const upload = {
 			spaceId: issued.spaceId,
 			token: issued.token,
 			"Content-Type": "image/png",
 		} as const;
+
 		expect(
 			await core().Uploads_store(caller, {
 				...upload,
@@ -238,10 +269,13 @@ describe("the core, through its binding", () => {
 		const VIDEO = 52_428_800;
 		const image = issuedUpload(await core().createUpload(caller, "image/png"));
 		const video = issuedUpload(await core().createUpload(caller, "video/mp4"));
+
 		if (image.outcome !== "issued" || video.outcome !== "issued") {
 			throw new Error("setup");
 		}
+
 		expect([image.maxBytes, video.maxBytes]).toEqual([IMAGE, VIDEO]);
+
 		const store = (
 			ticket: typeof image,
 			contentType: string,
@@ -255,12 +289,15 @@ describe("the core, through its binding", () => {
 				length,
 				body,
 			});
+
 		// A length is refused before the body is read, so the limits are tried by length alone.
 		const over = await store(image, "image/png", IMAGE + 1, bytes(1));
 		expect(over).toMatchObject({ status: 413, body: { code: "upload.too_large" } });
+
 		if (over.status !== 413) {
 			return;
 		}
+
 		expect(over.body.message).toMatch(/image/i);
 		expect(over.body.message).toMatch(/video/i);
 		expect(await store(video, "video/mp4", VIDEO + 1, bytes(1))).toMatchObject({
@@ -282,11 +319,14 @@ describe("the core, through its binding", () => {
 	it("stores a video past an image's limit and serves it back as the video it is", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const issued = issuedUpload(await core().createUpload(caller, "video/webm"));
+
 		if (issued.outcome !== "issued") {
 			throw new Error(issued.outcome);
 		}
+
 		expect(issued.maxBytes).toBe(52_428_800);
 		const size = 10_485_761;
+
 		const stored = await core().Uploads_store(caller, {
 			spaceId: issued.spaceId,
 			token: issued.token,
@@ -294,11 +334,14 @@ describe("the core, through its binding", () => {
 			length: size,
 			body: new Response(new Uint8Array(size)).body as ReadableStream<Uint8Array>,
 		});
+
 		expect(stored).toMatchObject({ status: 201, body: { uploadId: issued.uploadId, size } });
 		const file = await core().Files_read(caller, { uploadId: issued.uploadId, owner: "owner" });
+
 		if (file.status !== 200) {
 			throw new Error(String(file.status));
 		}
+
 		expect(file.contentType).toBe("video/webm");
 		expect(
 			(await new Response(file.body as ReadableStream<Uint8Array>).arrayBuffer()).byteLength,
@@ -308,27 +351,35 @@ describe("the core, through its binding", () => {
 	it("accepts an inbox's socket by ticket, sending the space first", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const issued = await core().EventTickets_issue(caller, { feed: "own" });
+
 		if (issued.status !== 201) {
 			throw new Error(String(issued.status));
 		}
+
 		const [spaceId, secret] = issued.body.ticket.split(".");
+
 		const upgrade = await core().fetch(
 			new Request(`http://core/spaces/id/${spaceId}/events?ticket=${secret}`, {
 				headers: { Upgrade: "websocket" },
 			}),
 		);
+
 		expect(upgrade.status).toBe(101);
 		const socket = upgrade.webSocket;
+
 		if (socket === null) {
 			throw new Error("No socket.");
 		}
+
 		expect(await firstFrame(socket)).toMatchObject({ type: "snapshot" });
 		socket.close();
+
 		const spent = await core().fetch(
 			new Request(`http://core/spaces/id/${spaceId}/events?ticket=${secret}`, {
 				headers: { Upgrade: "websocket" },
 			}),
 		);
+
 		expect(spent.status).toBe(401);
 		const plain = await core().fetch(new Request(`http://core/spaces/id/${spaceId}/events`));
 		expect(plain.status).toBe(426);
@@ -338,9 +389,11 @@ describe("the core, through its binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
 		const issued = issuedUpload(await core().createUpload(caller, "image/png"));
+
 		if (opened.outcome !== "started" || issued.outcome !== "issued") {
 			throw new Error("setup");
 		}
+
 		await core().Uploads_store(caller, {
 			spaceId: issued.spaceId,
 			token: issued.token,

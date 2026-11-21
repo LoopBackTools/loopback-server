@@ -9,6 +9,7 @@ export const ok = <A extends { readonly status: number; readonly body?: unknown 
 	if (answer.status >= 300) {
 		throw new Error(`Refused ${answer.status}: ${JSON.stringify(answer.body)}`);
 	}
+
 	return answer as Extract<A, { readonly status: 200 | 201 | 204 }>;
 };
 
@@ -17,6 +18,7 @@ export const issuedUpload = (upload: IssuedUpload | AgentUnauthorized): IssuedUp
 	if (upload.outcome !== "issued") {
 		throw new Error(`Refused ${upload.status}: ${upload.message}`);
 	}
+
 	return upload;
 };
 
@@ -25,5 +27,6 @@ export const found = (search: Found | AgentUnauthorized): Found => {
 	if (search.outcome !== "found") {
 		throw new Error(`Refused ${search.status}: ${search.message}`);
 	}
+
 	return search;
 };

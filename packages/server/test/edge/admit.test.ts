@@ -83,16 +83,19 @@ const SUBSCRIBE: Refusal = {
  */
 const refusing = (refusal: Refusal, ports: Parameters<typeof deploy>[0] = {}) => {
 	const calls: string[] = [];
+
 	const edge = deploy({
 		...ports,
 		cores: (bound) => ({
 			of: (workspace) => {
 				calls.push(`of ${workspace}`);
+
 				return counted(rpcOf(bound.CORE), calls);
 			},
 		}),
 		admit: () => async () => refusal,
 	});
+
 	return { edge, calls };
 };
 
@@ -120,6 +123,7 @@ describe("a caller admission turns away", () => {
 			edge,
 			headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },
 		});
+
 		expect(events.status).toBe(402);
 		expect(await events.json()).toEqual({ code: SUBSCRIBE.code, message: SUBSCRIBE.message });
 		expect(calls).toEqual([]);
@@ -161,6 +165,7 @@ describe("a caller admission turns away", () => {
 				{ questions: [{ question: "Am I let in?" }], project: "edge-test" },
 				{ edge, declare },
 			);
+
 			expect(asked.error).toBeUndefined();
 			expect(withoutMeta(asked.result)).toEqual(REFUSED_CALL);
 			// A tool that needs no core is refused the same way.
@@ -172,10 +177,12 @@ describe("a caller admission turns away", () => {
 
 	it("has its tool call answered with the refusal's words by a client of the 2025 handshake", async () => {
 		const client = await connect({ edge, mode: "legacy" });
+
 		const result = await client.callTool({
 			name: "ask_question",
 			arguments: { questions: [{ question: "Am I let in, the old way?" }], project: "edge-test" },
 		});
+
 		expect(result.isError).toBe(true);
 		expect(textOf(result)).toBe(SUBSCRIBE.message);
 		await client.close();
@@ -184,13 +191,16 @@ describe("a caller admission turns away", () => {
 
 	it("still follows a task it opened before it was turned away", async () => {
 		const following = refusing(SUBSCRIBE);
+
 		const outcome = await core().askQuestion(OWNER, {
 			questions: [{ question: "Opened while let in?" }],
 			project: "edge-test",
 		});
+
 		if (outcome.outcome !== "started") {
 			throw new Error(`The question was ${outcome.outcome}.`);
 		}
+
 		const taskId = `ask_question:${outcome.taskId}`;
 		const followed = await rpc("tasks/get", { taskId }, { edge: following.edge });
 		expect(followed.error).toBeUndefined();
@@ -207,14 +217,17 @@ describe("a refusal", () => {
 			message: "Slow down.",
 			retryAfterSeconds: 5,
 		});
+
 		const snapshot = await api("/snapshot", { edge });
 		expect(snapshot.status).toBe(429);
 		expect(snapshot.headers.get("Retry-After")).toBe("5");
 		expect(await snapshot.json()).toEqual({ code: "rate_limited", message: "Slow down." });
+
 		const events = await api("/events", {
 			edge,
 			headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" },
 		});
+
 		expect(events.status).toBe(429);
 		expect(events.headers.get("Retry-After")).toBe("5");
 		expect(calls).toEqual([]);
@@ -229,10 +242,13 @@ describe("a refusal", () => {
 describe("admission", () => {
 	it("reads the verified token's claims, turning one token away and letting another in", async () => {
 		const seen: unknown[] = [];
+
 		const overPlan: Admit = async ({ claims }) => {
 			seen.push(claims["plan"]);
+
 			return claims["plan"] === "over" ? SUBSCRIBE : undefined;
 		};
+
 		const { edge, token } = await jwtDeployment({ admit: () => overPlan });
 		const over = await token({ plan: "over" });
 		const free = await token({ plan: "free" });
@@ -289,6 +305,7 @@ const routeOf = (operationId: string) => {
 		string,
 		Record<string, { readonly operationId?: string }>
 	>;
+
 	for (const [path, item] of Object.entries(paths)) {
 		for (const [method, operation] of Object.entries(item)) {
 			if (operation.operationId === operationId) {
@@ -296,6 +313,7 @@ const routeOf = (operationId: string) => {
 			}
 		}
 	}
+
 	throw new Error(`The contract serves ${operationId} at no route.`);
 };
 
@@ -305,6 +323,7 @@ const routeOf = (operationId: string) => {
  */
 const openings = (project: string) => {
 	const inputs = openingInputs(project);
+
 	return NEW_ASK_OPERATIONS.map((tool) => [tool, routeOf(tool), inputs[tool]] as const);
 };
 
@@ -354,21 +373,25 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2
 /** Every ask in the owner's space, open or recently closed, by id. */
 const asksNow = async () => {
 	const { body } = ok(await core().Snapshots_read(OWNER, {}));
+
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
 /** The asks in the owner's space, open or recently closed, opened in `project`. */
 const asksIn = async (project: string) => {
 	const { body } = ok(await core().Snapshots_read(OWNER, {}));
+
 	return [...body.open, ...body.recent].filter((ask) => ask.project === project);
 };
 
 /** The ask a question opened in `project`, by its id. */
 const askIdIn = async (project: string): Promise<string> => {
 	const [ask, ...more] = await asksIn(project);
+
 	if (ask === undefined || more.length > 0) {
 		throw new Error(`Not one ask in ${project}.`);
 	}
+
 	return ask.id;
 };
 
@@ -377,17 +400,21 @@ describe('a refusal of "new asks"', () => {
 		const { edge } = refusing(NEW_ASKS);
 		const project = crypto.randomUUID();
 		const before = await asksNow();
+
 		for (const [tool, , input] of openings(project)) {
 			const answer = await callTool(tool, input, { edge, declare: false });
 			expect(answer.error, tool).toBeUndefined();
 			expect(withoutMeta(answer.result), tool).toEqual(answeredWith("M"));
 		}
+
 		// A client of the 2025 handshake is answered the same.
 		const client = await connect({ edge, mode: "legacy" });
+
 		const legacy = await client.callTool({
 			name: "ask_question",
 			arguments: openingInputs(project).ask_question,
 		});
+
 		await client.close();
 		expect(legacy.isError).toBe(true);
 		expect(textOf(legacy)).toBe("M");
@@ -399,12 +426,14 @@ describe('a refusal of "new asks"', () => {
 		const { edge } = refusing(NEW_ASKS);
 		const project = crypto.randomUUID();
 		const before = await asksNow();
+
 		for (const [tool, , input] of openings(project)) {
 			const answer = await callTool(tool, input, { edge, declare: true });
 			expect(answer.error, tool).toBeUndefined();
 			expect(answer.result, tool).not.toHaveProperty("taskId");
 			expect(withoutMeta(answer.result), tool).toEqual(answeredWith("M"));
 		}
+
 		expect(await asksNow()).toEqual(before);
 		expect(await asksIn(project)).toEqual([]);
 	});
@@ -473,14 +502,17 @@ describe('a refusal of "new asks"', () => {
 	it("lets the next round of a review the person asked changes on through, as update_ask", async () => {
 		const project = crypto.randomUUID();
 		const content = [{ type: "markdown" as const, text: "Ask anything." }];
+
 		const reviewed = await core().requestReview(OWNER, {
 			title: "Before the wall",
 			content,
 			project,
 		});
+
 		if (reviewed.outcome !== "started") {
 			throw new Error(`The review was ${reviewed.outcome}.`);
 		}
+
 		await reply(reviewed.askId, {
 			outcome: "changes_requested",
 			version: 1,
@@ -490,6 +522,7 @@ describe('a refusal of "new asks"', () => {
 		const { edge } = refusing(NEW_ASKS, {
 			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
 		});
+
 		const next = await callTool(
 			"update_ask",
 			{
@@ -499,6 +532,7 @@ describe('a refusal of "new asks"', () => {
 			},
 			{ edge, declare: false },
 		);
+
 		expect(next.result?.["isError"]).toBeUndefined();
 		expect(textOf(next.result ?? {})).toMatch(/^No reply yet: review "Before the wall" /);
 		expect(await asksIn(project)).toMatchObject([{ id: reviewed.askId, version: 2 }]);
@@ -509,6 +543,7 @@ describe('a refusal of "new asks"', () => {
 			{ title: "After the wall", content, project },
 			{ edge, declare: false },
 		);
+
 		expect(withoutMeta(fresh.result)).toEqual(answeredWith("M"));
 		expect(await asksIn(project)).toHaveLength(1);
 	});
@@ -520,10 +555,12 @@ describe('a refusal of "new asks"', () => {
 			const project = crypto.randomUUID();
 			const session = crypto.randomUUID();
 			const cwd = `/Users/ada/${project}`;
+
 			const hooks = [
 				["review_plan", { plan: "# Plan\n\nPast the wall.", planFile: "/p.md", session, cwd }],
 				["ask_permission", { tool: "Bash", input: '{"command":"ls"}', session, cwd }],
 			] as const;
+
 			for (const [tool, input] of hooks) {
 				const answer = await callTool(tool, input, { edge, declare });
 				expect(answer.error, tool).toBeUndefined();
@@ -532,6 +569,7 @@ describe('a refusal of "new asks"', () => {
 					content: [{ type: "text", text: "" }],
 				});
 			}
+
 			// Over HTTP the same: no decision, as text.
 			const planned = await api("/agent/plans", { ...json(hooks[0][1], "PUT"), edge });
 			expect(planned.status).toBe(200);
@@ -543,14 +581,17 @@ describe('a refusal of "new asks"', () => {
 
 	it("serves a rejoin of a permission prompt asked before the wall, which opens nothing", async () => {
 		const project = crypto.randomUUID();
+
 		const input = {
 			tool: "Bash",
 			input: JSON.stringify({ command: `echo ${project}` }),
 			session: crypto.randomUUID(),
 			cwd: `/Users/ada/${project}`,
 		};
+
 		const decided = (decision: Record<string, unknown>) =>
 			JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
+
 		const first = await callTool("ask_permission", input, { edge: impatient(), declare: false });
 		expect(textOf(first.result ?? {})).toBe(
 			decided({
@@ -574,12 +615,14 @@ describe('a refusal of "new asks"', () => {
 
 	it("serves a later round of a plan's review opened before the wall", async () => {
 		const project = crypto.randomUUID();
+
 		const input = {
 			plan: "# Plan: before the wall\n\nOne step.",
 			planFile: "/p.md",
 			session: crypto.randomUUID(),
 			cwd: `/Users/ada/${project}`,
 		};
+
 		// Waiting as long as a deployment lets it, so the reply reaches it however slowly it is found.
 		const first = callTool("review_plan", input, { declare: false });
 		const askId = (await opened((ask) => ask.project === project)).id;
@@ -589,11 +632,13 @@ describe('a refusal of "new asks"', () => {
 		const { edge } = refusing(NEW_ASKS, {
 			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
 		});
+
 		const next = await callTool(
 			"review_plan",
 			{ ...input, plan: "# Plan: past the wall\n\nTwo steps." },
 			{ edge, declare: false },
 		);
+
 		expect(next.result?.["isError"]).toBeUndefined();
 		expect(textOf(next.result ?? {})).toBe(
 			JSON.stringify({
@@ -641,15 +686,19 @@ describe('a refusal of "new asks"', () => {
 			content: [{ type: "markdown", text: "One wall." }],
 			project: "edge-test",
 		});
+
 		if (review.outcome !== "started") {
 			throw new Error(`The review was ${review.outcome}.`);
 		}
+
 		await reply(review.askId, { outcome: "changes_requested", version: 1, comment: "Two." });
+
 		const revising = callTool(
 			"update_ask",
 			{ askId: review.askId, content: [{ type: "markdown", text: "Two walls." }] },
 			{ edge },
 		);
+
 		await opened((ask) => ask.id === review.askId && ask.status === "awaiting_human");
 		await reply(review.askId, { outcome: "approved", version: 2 });
 		expect(textOf((await revising).result ?? {})).toBe(
@@ -686,13 +735,16 @@ describe('a refusal of "new asks"', () => {
 
 	it("lets tasks/get follow a task opened before the refusal to the person's reply", async () => {
 		const { edge, calls } = refusing(NEW_ASKS);
+
 		const outcome = await core().askQuestion(OWNER, {
 			questions: [{ question: "Opened before the wall?" }],
 			project: "edge-test",
 		});
+
 		if (outcome.outcome !== "started") {
 			throw new Error(`The question was ${outcome.outcome}.`);
 		}
+
 		const taskId = `ask_question:${outcome.taskId}`;
 
 		const working = await rpc("tasks/get", { taskId }, { edge });
@@ -721,13 +773,16 @@ describe('a refusal of "new asks"', () => {
 		expect(snapshot.status).toBe(200);
 
 		const askId = await question("Answered past the wall?");
+
 		const replied = await api(`/asks/${askId}/reply?owner=owner`, {
 			...json({ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] }),
 			edge,
 		});
+
 		expect(replied.status).toBe(200);
 
 		const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
+
 		const stored = await fetchEdge(
 			`${ORIGIN}${uploadPath({ workspace: "default", spaceId: issued.spaceId, token: issued.token })}`,
 			{
@@ -738,6 +793,7 @@ describe('a refusal of "new asks"', () => {
 			},
 			edge,
 		);
+
 		expect(stored.status).toBe(201);
 
 		const events = await api("/events?feed=own", { ...UPGRADE, edge });
@@ -758,11 +814,13 @@ describe('a refusal of "new asks"', () => {
 		const { edge } = refusing(NEW_ASKS);
 		const project = crypto.randomUUID();
 		const before = await asksNow();
+
 		for (const [, { method, path }, input] of openings(project)) {
 			const refused = await api(path, { ...json(input, method), edge });
 			expect(refused.status, path).toBe(402);
 			expect(await refused.json(), path).toEqual({ code: "plan.subscribe", message: "M" });
 		}
+
 		expect(await asksNow()).toEqual(before);
 		expect(await asksIn(project)).toEqual([]);
 	});
@@ -777,6 +835,7 @@ const forwardingAsk =
 	async (caller, input, client, wait, mode) => {
 		const outcome = await core.askQuestion(caller, input, client, wait, mode);
 		seen.push(outcome.outcome);
+
 		return outcome;
 	};
 
@@ -790,6 +849,7 @@ const droppingAsk =
 	(caller, input, named, wait) =>
 		// @ts-expect-error -- Expected 5 arguments: a wrapper must pass the mode on.
 		core.askQuestion(caller, input, named, wait);
+
 void droppingAsk;
 
 /** The same, forwarding the four parameters it declares by spreading them. */
@@ -798,6 +858,7 @@ const spreadingAsk =
 	(...args: [caller: Caller, input: QuestionInput, named?: string, wait?: Wait]) =>
 		// @ts-expect-error -- Expected 5 arguments: spreading four parameters drops the mode.
 		core.askQuestion(...args);
+
 void spreadingAsk;
 
 /** The same for `sendUpdate`, whose arguments are required in position as the others' are. */
@@ -806,22 +867,27 @@ const droppingUpdate =
 	(caller, input, named, wait) =>
 		// @ts-expect-error -- Expected 5 arguments: a wrapper must pass the mode on.
 		core.sendUpdate(caller, input, named, wait);
+
 void droppingUpdate;
 
 describe("a meter", () => {
 	it("that passes every argument on keeps a refusal of new asks, and sees the ask not opened", async () => {
 		const seen: string[] = [];
+
 		const meter: Meter = (core) =>
 			new Proxy(core, {
 				get: (target, name) =>
 					name === "askQuestion" ? forwardingAsk(target, seen) : Reflect.get(target, name),
 			});
+
 		const { edge } = refusing(NEW_ASKS, { meter: () => meter });
 		const project = crypto.randomUUID();
+
 		const answer = await callTool("ask_question", openingInputs(project).ask_question, {
 			edge,
 			declare: false,
 		});
+
 		expect(withoutMeta(answer.result)).toEqual(answeredWith("M"));
 		expect(seen).toEqual(["not_opened"]);
 		expect(await asksIn(project)).toEqual([]);
@@ -834,16 +900,19 @@ describe("a refusal without a kind", () => {
 		async (refusal) => {
 			const { edge, calls } = refusing(refusal);
 			const project = crypto.randomUUID();
+
 			for (const declare of [true, false]) {
 				for (const [tool, , input] of openings(project)) {
 					const answer = await callTool(tool, input, { edge, declare });
 					expect(withoutMeta(answer.result), tool).toEqual(answeredWith(refusal.message));
 				}
+
 				for (const [tool, input] of OTHER_TOOLS) {
 					const answer = await callTool(tool, input, { edge, declare });
 					expect(withoutMeta(answer.result), tool).toEqual(answeredWith(refusal.message));
 				}
 			}
+
 			const routes: readonly (readonly [string, RequestInit])[] = [
 				...openings(project).map(
 					([, { method, path }, input]) => [path, json(input, method)] as const,
@@ -851,6 +920,7 @@ describe("a refusal without a kind", () => {
 				...OTHER_ROUTES,
 				["/events", UPGRADE],
 			];
+
 			for (const [path, init] of routes) {
 				const refused = await api(path, { ...init, edge });
 				expect(refused.status, path).toBe(refusal.status);
@@ -859,6 +929,7 @@ describe("a refusal without a kind", () => {
 					message: refusal.message,
 				});
 			}
+
 			expect(calls).toEqual([]);
 			expect(await asksIn(project)).toEqual([]);
 		},

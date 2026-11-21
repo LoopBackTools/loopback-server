@@ -35,21 +35,26 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 	/** The workspace's store, as this store reaches it once it knows its name. */
 	const workspace = Effect.suspend(() => {
 		const name = known.name;
+
 		if (name === undefined) {
 			return Effect.die(new Error("A person's store reached its workspace before it knew it."));
 		}
+
 		const namespace = (ctx.exports as unknown as { readonly Space: DurableObjectNamespace<Space> })
 			.Space;
+
 		const envelope: CallEnvelope = {
 			revision: REVISION,
 			build: buildOf(env),
 			reader: { id: name.person, groups: [] },
 			store: { space: name.space },
 		};
+
 		return Effect.succeed(
 			spaceClient(() => storeStub(namespace, name.space, locationOf(env)), envelope),
 		);
 	});
+
 	return Layer.succeed(
 		Workspace,
 		Workspace.of({
@@ -105,11 +110,13 @@ export class Person extends Store<Workspace> {
 		if (this.#known.name !== undefined) {
 			return;
 		}
+
 		const recorded = await this.run(
 			Effect.gen(function* () {
 				return yield* (yield* IdentityStore).read;
 			}),
 		);
+
 		if (Option.isSome(recorded) && recorded.value.person !== undefined) {
 			this.#known.name = { space: recorded.value.space, person: recorded.value.person };
 		}
@@ -125,16 +132,21 @@ export class Person extends Store<Workspace> {
 	 */
 	protected override async admit(store: CallEnvelope["store"], learns: boolean): Promise<void> {
 		await this.ready();
+
 		if (this.#known.name === undefined) {
 			if (store === undefined || !learns) {
 				throw new SpaceErasing();
 			}
+
 			if (store.person === undefined) {
 				throw new Error("A person's store is first reached by its name, which says whose it is.");
 			}
+
 			await this.#learn({ space: store.space, person: store.person });
 		}
+
 		const known = this.#known.name;
+
 		if (store !== undefined && (store.space !== known?.space || store.person !== known.person)) {
 			const meant = JSON.stringify(store);
 			throw new Error(`A call meant for ${meant} reached the store of ${JSON.stringify(known)}.`);
@@ -153,8 +165,10 @@ export class Person extends Store<Workspace> {
 			if (this.#known.name !== undefined) {
 				return undefined;
 			}
+
 			// The workspace's store is reached by this name.
 			this.#known.name = name;
+
 			try {
 				await this.run(
 					Effect.gen(function* () {
@@ -162,12 +176,15 @@ export class Person extends Store<Workspace> {
 						yield* (yield* IdentityStore).record(name);
 					}),
 				);
+
 				return undefined;
 			} catch (failed) {
 				this.#known.name = undefined;
+
 				return { failed };
 			}
 		});
+
 		if (refused !== undefined) {
 			throw refused.failed;
 		}

@@ -75,6 +75,7 @@ const ownerOnly =
 		Effect.gen(function* () {
 			const reader = yield* Reader;
 			const { person } = yield* StoreOwner;
+
 			if (reader.id !== person) {
 				return yield* Effect.die(
 					new Error(
@@ -82,6 +83,7 @@ const ownerOnly =
 					),
 				);
 			}
+
 			return yield* operation(...args);
 		});
 

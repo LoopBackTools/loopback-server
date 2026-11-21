@@ -57,11 +57,13 @@ const recording = async () => {
 		object.recording.published.length = 0;
 		object.recording.accepting = true;
 	});
+
 	const store = personClient(() => stub, {
 		revision: REVISION,
 		reader: { id: ADA.id, groups: [] },
 		store: { space, person: ADA.id },
 	});
+
 	return { space, stub, store };
 };
 
@@ -72,11 +74,14 @@ const unknownsIn = (value: unknown, path = "$"): string[] => {
 	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
+
 	if (typeof value !== "object" || value === null) {
 		return [];
 	}
+
 	const record = value as Record<string, unknown>;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
+
 	return [
 		...here,
 		...Object.entries(record).flatMap(([key, inner]) => unknownsIn(inner, `${path}.${key}`)),
@@ -90,6 +95,7 @@ const unknownsIn = (value: unknown, path = "$"): string[] => {
 const asTheContractReads = (change: AskChange) => {
 	const decoded = Schema.decodeUnknownSync(AskChange)(change, { onExcessProperty: "error" });
 	expect(unknownsIn(decoded), JSON.stringify(change).slice(0, 120)).toEqual([]);
+
 	return change;
 };
 
@@ -219,6 +225,7 @@ describe("the ask-events port", () => {
 			"closed",
 		]);
 		expect(new Set(batch.map((change) => change.id)).size).toBe(5);
+
 		for (const change of batch) {
 			expect(change).toMatchObject({
 				workspace: recorded.space,
@@ -226,6 +233,7 @@ describe("the ask-events port", () => {
 				askId: asked.id,
 			});
 		}
+
 		// The agent's open and move are its person's, as their ask names them; each reply is hers.
 		expect(batch.map((change) => change.actor)).toEqual([
 			ADA,
@@ -355,6 +363,7 @@ describe("the ask-events port", () => {
 		const prompt = await run(
 			store.permission({ actor: ADA, client: "claude-code", input: bash("pnpm build") }),
 		);
+
 		await drain(stub, "outbox");
 		await runInDurableObject(stub, (_object, state) => {
 			state.storage.sql.exec(
@@ -462,6 +471,7 @@ describe("the ask-events port", () => {
 		const recorded = await recording();
 		const { store } = recorded;
 		const asked = await run(store.open(question("Ship it?")));
+
 		const steps: readonly Audience[] = [
 			{ workspace: true, groups: ["g1"], canDecide: false },
 			{ workspace: false, groups: ["g1", "g2"], canDecide: false },
@@ -469,7 +479,9 @@ describe("the ask-events port", () => {
 			{ workspace: false, groups: ["g2"], canDecide: false },
 			{ workspace: false, groups: [], canDecide: false },
 		];
+
 		let seen = 1;
+
 		for (const audience of steps) {
 			const standing = await run(store.setAudience(asked.id, audience, ADA_IN_PERSON));
 			await drain(recorded.stub, "outbox");
@@ -478,6 +490,7 @@ describe("the ask-events port", () => {
 			// Each step changed the audience, so each recorded at least one change, every one of them
 			// carrying the audience the ask has once it was made.
 			expect(made.length, JSON.stringify(audience)).toBeGreaterThan(0);
+
 			for (const change of made) {
 				expect(change, JSON.stringify(audience)).toMatchObject({ audience: standing.audience });
 			}
@@ -497,11 +510,13 @@ describe("the ask-events port", () => {
 		);
 		// Bo, in g1, replies in Ada's store, as the workspace's store reaches it for him.
 		const bo: Actor = { id: "bo", name: "Bo" };
+
 		const asBo = personClient(() => stub, {
 			revision: REVISION,
 			reader: { id: bo.id, groups: ["g1"] },
 			store: { space, person: ADA.id },
 		});
+
 		await run(asBo.reply(asked.id, yes(), bo));
 		await drain(stub, "outbox");
 		expect((await changes(recorded)).slice(-2)).toEqual([
@@ -595,9 +610,11 @@ describe("the ask-events port", () => {
 			),
 		);
 		expect(await outboxRows(stub)).toBe(150);
+
 		for (let runs = 0; runs < 5 && (await outboxRows(stub)) > 0; runs += 1) {
 			expect(await runDurableObjectAlarm(stub)).toBe(true);
 		}
+
 		expect((await published(recorded)).map((batch) => batch.length)).toEqual([100, 50]);
 		expect(await outboxRows(stub)).toBe(0);
 	});
@@ -614,11 +631,13 @@ describe("the ask-events port", () => {
 			askId: "rvw4plnm",
 			actor: ADA,
 		}));
+
 		const read = await runInDurableObject(personStub(crypto.randomUUID(), ADA.id), (_o, state) =>
 			Effect.runPromise(
 				Effect.gen(function* () {
 					const outbox = yield* OutboxStore;
 					yield* outbox.append(large);
+
 					return yield* outbox.next(OUTBOX_BATCH, OUTBOX_BATCH_BYTES);
 				}).pipe(
 					Effect.provide(
@@ -627,6 +646,7 @@ describe("the ask-events port", () => {
 				),
 			),
 		);
+
 		expect(read.map((row) => row.change.id)).toEqual(large.slice(0, 2).map((change) => change.id));
 	});
 
@@ -635,17 +655,21 @@ describe("the ask-events port", () => {
 		holdTheOutbox(recorded.space);
 		const { store, stub } = recorded;
 		const opened: string[] = [];
+
 		// Five reviews of about 240 KiB each, within an ask's 256 KiB: four fit a mebibyte, not five.
 		for (let index = 0; index < 5; index += 1) {
 			const big = await run(store.open(review(`Big ${index}`, "x".repeat(240 * 1024))));
 			opened.push(big.id);
 		}
+
 		for (const text of ["Ship it?", "Merge it?"]) {
 			opened.push((await run(store.open(question(text)))).id);
 		}
+
 		for (let runs = 0; runs < 5 && (await outboxRows(stub)) > 0; runs += 1) {
 			expect(await runDurableObjectAlarm(stub)).toBe(true);
 		}
+
 		const batches = await published(recorded);
 		expect(batches.map((batch) => batch.length)).toEqual([4, 3]);
 		expect(batches.flat().map((change) => change.askId)).toEqual(opened);

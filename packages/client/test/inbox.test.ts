@@ -35,6 +35,7 @@ describe("the inbox", () => {
 			type: "snapshot",
 			snapshot: { open: [ask("a", "2026-01-02")], recent: [ask("b", "2026-01-01", "closed")] },
 		});
+
 		expect(state.status).toBe("live");
 		expect(state.open.map((item) => item.id)).toEqual(["a"]);
 		expect(state.recent.map((item) => item.id)).toEqual(["b"]);
@@ -60,6 +61,7 @@ describe("the inbox", () => {
 			type: "snapshot",
 			snapshot: { open: [], recent: [], nextOpen: "5_a", nextRecent: "4_b" },
 		});
+
 		expect(state.more).toEqual({ open: "5_a", recent: "4_b" });
 		const ended = applyEvent(state, { type: "snapshot", snapshot: { open: [], recent: [] } });
 		expect(ended.more).toEqual({});
@@ -67,12 +69,14 @@ describe("the inbox", () => {
 
 	it("keeps every closed ask it hears of", () => {
 		let state = applyEvent(initialInbox, { type: "snapshot", snapshot: { open: [], recent: [] } });
+
 		for (let index = 0; index <= RECENT_LIMIT; index += 1) {
 			state = applyEvent(state, {
 				type: "ask.updated",
 				ask: ask(`c${index}`, "2026-01-01", "closed"),
 			});
 		}
+
 		expect(state.recent).toHaveLength(RECENT_LIMIT + 1);
 		expect(state.recent[0]?.id).toBe(`c${RECENT_LIMIT}`);
 	});
@@ -82,6 +86,7 @@ describe("the inbox", () => {
 			type: "snapshot",
 			snapshot: { open: [ask("a", "2026-01-02")], recent: [] },
 		});
+
 		state = applyEvent(state, {
 			type: "ask.updated",
 			ask: { ...ask("a", "2026-01-02"), snoozedUntil: "2026-01-03T09:00:00.000Z" },
@@ -94,6 +99,7 @@ describe("the inbox", () => {
 			...ask(id, "2026-01-01", "closed"),
 			closedAt,
 		});
+
 		let state = applyEvent(initialInbox, {
 			type: "snapshot",
 			snapshot: {
@@ -105,6 +111,7 @@ describe("the inbox", () => {
 				],
 			},
 		});
+
 		state = applyEvent(state, {
 			type: "ask.updated",
 			ask: { ...closed("middle", "2026-01-02T00:00:00.000Z"), archivedAt: "2026-01-04" },
@@ -131,6 +138,7 @@ describe("the inbox", () => {
 				recent: [],
 			},
 		});
+
 		expect(awaitingHuman(state).map((item) => item.id)).toEqual(["mine"]);
 	});
 });
@@ -208,26 +216,31 @@ describe("an inbox's pages, through the client", () => {
 		pages: (url: URL) => Response | Promise<Response>,
 	) => {
 		FakeSocket.opened.length = 0;
+
 		const { calls, fetch } = recording({
 			"POST /api/v1/events/tickets": ticketing(),
 			"GET /api/v1/asks": pages,
 		});
+
 		const client = createLoopbackClient({
 			baseUrl: "https://lb.test",
 			token: "secret",
 			fetch,
 			WebSocket: fakeSockets,
 		});
+
 		const stop = client.inbox.subscribe(() => undefined);
 		await until(() => FakeSocket.opened.length === 2);
 		feedSocket("own")?.receive({ type: "snapshot", snapshot: snapshots.own });
 		feedSocket("workspace")?.receive({ type: "snapshot", snapshot: snapshots.workspace });
 		await until(() => client.inbox.getSnapshot().status === "live");
+
 		return { client, calls, stop };
 	};
 
 	it("folds a loaded page in and carries on from it", async () => {
 		const full = Array.from({ length: 50 }, (_, index) => asked(`p${index}`, 98 - index));
+
 		const { client, calls, stop } = await following(
 			{
 				own: { open: [asked("a", 100)], recent: [], nextOpen: "99_a" },
@@ -235,6 +248,7 @@ describe("an inbox's pages, through the client", () => {
 			},
 			() => Response.json({ items: full, nextBefore: "49_p49" }),
 		);
+
 		expect(client.inbox.getSnapshot().more?.open).toBe("99_a");
 		await client.more("open");
 		expect(calls.at(-1)?.url).toBe("https://lb.test/api/v1/asks?open=true&before=99_a&limit=50");
@@ -248,11 +262,13 @@ describe("an inbox's pages, through the client", () => {
 		// The server stopped looking past asks it left out: nothing to show down to 80, then one down
 		// to 60, then the rest of a page's worth.
 		const rest = Array.from({ length: 49 }, (_, index) => asked(`r${index}`, 59 - index));
+
 		const pages: Record<string, { items: Ask[]; nextBefore?: string }> = {
 			"99_a": { items: [], nextBefore: "80_" },
 			"80_": { items: [asked("b", 70)], nextBefore: "60_x" },
 			"60_x": { items: rest, nextBefore: "11_r48" },
 		};
+
 		const { client, calls, stop } = await following(
 			{
 				own: { open: [asked("a", 100)], recent: [], nextOpen: "99_a" },
@@ -260,6 +276,7 @@ describe("an inbox's pages, through the client", () => {
 			},
 			(url) => Response.json(pages[url.searchParams.get("before") ?? ""] ?? { items: [] }),
 		);
+
 		await client.more("open");
 		expect(calls.filter((call) => call.url.includes("/asks")).map((call) => call.url)).toEqual([
 			"https://lb.test/api/v1/asks?open=true&before=99_a&limit=50",
@@ -280,6 +297,7 @@ describe("an inbox's pages, through the client", () => {
 			},
 			() => Response.json({ items: [asked("y", 7), asked("z", 5, 5), asked("x", 4)] }),
 		);
+
 		// An agent answers on z, which is past the page the inbox holds, and then on a, which isn't.
 		feedSocket("own")?.receive({ type: "ask.updated", ask: asked("z", 5, 12) });
 		feedSocket("own")?.receive({ type: "ask.updated", ask: asked("a", 10, 13) });
@@ -299,10 +317,13 @@ describe("an inbox's pages, through the client", () => {
 
 	it("lets go of its pages when a feed starts afresh, and of a page that no longer carries on", async () => {
 		let release = () => {};
+
 		const held = new Promise<void>((resolve) => {
 			release = resolve;
 		});
+
 		let pages = 0;
+
 		const { client, stop } = await following(
 			{
 				own: { open: [asked("a", 10)], recent: [], nextOpen: "10_a" },
@@ -310,12 +331,15 @@ describe("an inbox's pages, through the client", () => {
 			},
 			async () => {
 				pages += 1;
+
 				if (pages === 2) {
 					await held;
 				}
+
 				return Response.json({ items: [asked(`p${pages}`, 8)] });
 			},
 		);
+
 		await client.more("open");
 		await until(() => client.inbox.getSnapshot().open.length === 2);
 		// The own feed reconnects, and its snapshot starts the lists afresh.
@@ -349,33 +373,41 @@ describe("an inbox's pages, through the client", () => {
 			status: "closed",
 			closedAt: at(closed),
 		});
+
 		// Each store's asks, interleaved in time: the workspace's fall between the person's own.
 		const own = {
 			open: [20, 16, 12, 8, 4].map((ms) => asked(`o${ms}`, ms)),
 			recent: [530, 526, 522, 518, 514].map((ms) => shut(`o${ms}`, ms)),
 		};
+
 		const workspace = {
 			open: [19, 18, 17, 15, 14, 13, 11, 10, 9].map((ms) => asked(`w${ms}`, ms)),
 			recent: [529, 528, 527, 525, 524, 523, 521, 520, 519].map((ms) => shut(`w${ms}`, ms)),
 		};
+
 		type List = "open" | "recent";
+
 		/** Every ask of a list, in the order the server keeps it. */
 		const every = (list: List) =>
 			[...own[list], ...workspace[list]].toSorted((a, b) =>
 				isNewer(askPosition(a, list), askPosition(b, list)) ? -1 : 1,
 			);
+
 		/** A page of `asks`, newest first, of `size`, and where it carries on when it does. */
 		const pageOf = (asks: readonly Ask[], list: List, size: number) => {
 			const items = asks.slice(0, size);
 			const last = items.at(-1);
+
 			return asks.length > size && last !== undefined
 				? { items, next: cursorOf(askPosition(last, list)) }
 				: { items, next: undefined };
 		};
+
 		/** A store's first frame: a page of three of each list. */
 		const firstOf = (store: typeof own): Snapshot => {
 			const open = pageOf(store.open, "open", 3);
 			const recent = pageOf(store.recent, "recent", 3);
+
 			return {
 				open: open.items,
 				recent: recent.items,
@@ -383,26 +415,33 @@ describe("an inbox's pages, through the client", () => {
 				...(recent.next === undefined ? {} : { nextRecent: recent.next }),
 			};
 		};
+
 		const { client, stop } = await following(
 			{ own: firstOf(own), workspace: firstOf(workspace) },
 			// The server's page of both stores merged: the five asks before the cursor.
 			(url) => {
 				const list: List = url.searchParams.get("open") === "true" ? "open" : "recent";
 				const before = positionOf(url.searchParams.get("before") ?? "");
+
 				const past = every(list).filter(
 					(item) => before !== undefined && isNewer(before, askPosition(item, list)),
 				);
+
 				const { items, next } = pageOf(past, list, 5);
+
 				return Response.json({ items, ...(next === undefined ? {} : { nextBefore: next }) });
 			},
 		);
+
 		/** What each list must show: every ask down to where it carries on, each once. */
 		const shown = (list: List, state: InboxState = client.inbox.getSnapshot()) => {
 			const end = state.more?.[list];
 			const position = end === undefined ? undefined : positionOf(end);
+
 			const expected = every(list).filter(
 				(item) => position === undefined || !isNewer(position, askPosition(item, list)),
 			);
+
 			expect(ids(state[list]), list).toEqual(ids(expected));
 		};
 
@@ -420,10 +459,12 @@ describe("an inbox's pages, through the client", () => {
 		await until(() => Object.keys(client.inbox.getSnapshot().more ?? {}).length === 0);
 		watching();
 		expect(states.length).toBeGreaterThanOrEqual(4);
+
 		for (const state of states) {
 			shown("open", state);
 			shown("recent", state);
 		}
+
 		const { open, recent, more } = client.inbox.getSnapshot();
 		expect(ids(open)).toEqual(ids(every("open")));
 		expect(ids(recent)).toEqual(ids(every("recent")));
@@ -438,6 +479,7 @@ describe("an inbox's pages, through the client", () => {
 			status: "closed",
 			closedAt: at(closed),
 		});
+
 		const { client, stop } = await following(
 			{
 				own: { open: [], recent: [shut("a", 500)], nextRecent: "500_a" },
@@ -445,6 +487,7 @@ describe("an inbox's pages, through the client", () => {
 			},
 			() => Response.json({ items: [shut("b", 400), shut("c", 300)] }),
 		);
+
 		await client.more("recent");
 		await until(() => ids(client.inbox.getSnapshot().recent).join() === "a,b,c");
 		// Archiving leaves its `updatedAt` as it was, so only `archivedAt` tells the page's copy apart.
@@ -467,19 +510,23 @@ describe("an inbox's pages, through the client", () => {
 		const workspace = feedOf({ open: [bos], recent: [] });
 		const owners = (asks: readonly Ask[]) => asks.map((item) => `${item.owner}/${item.id}`);
 		expect(owners(mergeInboxes(own, workspace, {}).open)).toEqual(["ada/a", "bo/a"]);
+
 		// A change to bo's "a" replaces his alone, and leaves ada's as it was.
 		const changed = applyEvent(workspace, {
 			type: "ask.updated",
 			ask: { ...bos, updatedAt: at(400) },
 		});
+
 		const merged = mergeInboxes(own, changed, {}).open;
 		expect(owners(merged)).toEqual(["ada/a", "bo/a"]);
 		expect(merged.map((item) => item.updatedAt)).toEqual([at(300), at(400)]);
+
 		// A sharee's workspace feed holds both: the change still reaches bo's alone.
 		const shared = applyEvent(feedOf({ open: [adas, bos], recent: [] }), {
 			type: "ask.updated",
 			ask: { ...bos, updatedAt: at(400) },
 		});
+
 		expect(shared.open.map((item) => `${item.owner}/${item.updatedAt}`)).toEqual([
 			`ada/${at(300)}`,
 			`bo/${at(400)}`,
@@ -492,6 +539,7 @@ describe("an inbox's pages, through the client", () => {
 			updatedAt: at(closed),
 			closedAt: at(closed),
 		});
+
 		const { client, stop } = await following(
 			{
 				own: { open: [], recent: [], nextRecent: "500_z" },
@@ -499,6 +547,7 @@ describe("an inbox's pages, through the client", () => {
 			},
 			() => Response.json({ items: [shut(adas, 400), shut(bos, 300)] }),
 		);
+
 		await client.more("recent");
 		await until(() => client.inbox.getSnapshot().recent.length === 2);
 		feedSocket("workspace")?.receive({
@@ -532,15 +581,19 @@ describe("an inbox's pages, through the client", () => {
 			},
 			() => Response.json({ items: [his(asked("p", 20))] }),
 		);
+
 		await client.more("open");
 		await until(() => ids(client.inbox.getSnapshot().open).join() === "o,p");
 		expect(ids(client.inbox.getSnapshot().recent)).toEqual(["r"]);
+
 		// Bo unshares the open ask the feed holds, the closed one, and the one a loaded page holds.
 		for (const askId of ["o", "r", "p"]) {
 			feedSocket("workspace")?.receive({ type: "ask.removed", askId, owner: "bo" });
 		}
+
 		await until(() => {
 			const { open, recent } = client.inbox.getSnapshot();
+
 			return open.length === 0 && recent.length === 0;
 		});
 		stop();
@@ -563,6 +616,7 @@ describe("an inbox's pages, through the client", () => {
 			},
 			() => Response.json({ items: [adas, bos] }),
 		);
+
 		await client.more("open");
 		await until(() => client.inbox.getSnapshot().open.length === 2);
 		feedSocket("workspace")?.receive({ type: "ask.removed", askId: "a", owner: "bo" });
@@ -579,6 +633,7 @@ describe("an inbox's pages, through the client", () => {
 			},
 			() => Response.json({ items: [his(asked("p", 20))], nextBefore: "20_p" }),
 		);
+
 		await client.more("open");
 		await until(() => ids(client.inbox.getSnapshot().open).join() === "o,p");
 		expect(client.inbox.getSnapshot().more?.open).toBe("20_p");
@@ -600,6 +655,7 @@ describe("an inbox's pages, through the client", () => {
 			{ own: { open: [], recent: [] }, workspace: { open: [], recent: [] } },
 			() => Response.json({ items: [] }),
 		);
+
 		await client.more("recent");
 		expect(calls.filter((call) => call.url.includes("/asks"))).toEqual([]);
 		stop();

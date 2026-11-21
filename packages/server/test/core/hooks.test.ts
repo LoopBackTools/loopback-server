@@ -53,23 +53,28 @@ const waiting = (budgetMs = 10_000): Wait => ({
 
 const reply = async (caller: Caller, askId: string, given: Reply) => {
 	const replied = await core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
+
 	if (replied.status !== 200) {
 		throw new Error(JSON.stringify(replied));
 	}
+
 	return replied.body;
 };
 
 /** How the person's reply fared: taken, or refused with its status and code. */
 const replyFared = async (caller: Caller, askId: string, given: Reply): Promise<string> => {
 	const replied = await core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
+
 	return replied.status === 200 ? "taken" : `${replied.status} ${replied.body.code}`;
 };
 
 const read = async (caller: Caller, askId: string): Promise<Ask> => {
 	const found = await core().Asks_read(caller, { id: askId, owner: "owner" });
+
 	if (found.status !== 200) {
 		throw new Error(JSON.stringify(found));
 	}
+
 	return found.body;
 };
 
@@ -78,11 +83,14 @@ const openedIn = async (caller: Caller): Promise<string> => {
 	for (let tries = 0; tries < 50; tries++) {
 		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		const id = snapshot.body.open[0]?.id;
+
 		if (id !== undefined) {
 			return id;
 		}
+
 		await pause(100);
 	}
+
 	throw new Error("No ask opened.");
 };
 
@@ -92,14 +100,17 @@ const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 		if ((await read(caller, askId)).thread.length === entries) {
 			return;
 		}
+
 		await pause(100);
 	}
+
 	throw new Error(`Ask ${askId} never reached ${entries} entries.`);
 };
 
 /** Every ask the space holds, open or closed, by id. */
 const asksIn = async (caller: Caller) => {
 	const { body } = ok(await core().Snapshots_read(caller, {}));
+
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
@@ -133,6 +144,7 @@ const inSpace = <A, E>(
 ) =>
 	runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) => {
 		const sql = SqliteClient.layer({ storage: state.storage });
+
 		const host = Layer.succeed(
 			Host,
 			Host.of({
@@ -152,6 +164,7 @@ const inSpace = <A, E>(
 				searched: true,
 			}),
 		);
+
 		const others = Layer.mergeAll(
 			MarkStore.layer,
 			UploadStore.layer,
@@ -162,14 +175,17 @@ const inSpace = <A, E>(
 			Layer.succeed(Reader, { id: caller.actor.id, groups: [] }),
 			Layer.succeed(StoreOwner, { person: caller.actor.id }),
 		);
+
 		const asIs: AsIs = (effect) =>
 			effect.pipe(Effect.provide(Layer.mergeAll(AskStore.layer, others).pipe(Layer.provide(sql))));
+
 		const wrapped = Layer.effect(
 			AskStore,
 			Effect.gen(function* () {
 				return AskStore.of(wrap(yield* AskStore, asIs));
 			}),
 		).pipe(Layer.provide(AskStore.layer));
+
 		return Effect.runPromise(
 			program.pipe(Effect.provide(Layer.mergeAll(wrapped, others).pipe(Layer.provide(sql)))),
 		);
@@ -198,13 +214,16 @@ const replyingFirst =
 	(askId: string, answer: Reply, by: Actor) =>
 	(store: Store, asIs: AsIs): Store => {
 		let landed = false;
+
 		return {
 			...store,
 			transaction: (effect) => {
 				if (landed) {
 					return store.transaction(effect);
 				}
+
 				landed = true;
+
 				return Effect.andThen(
 					Effect.orDie(asIs(replyIn(askId, answer, by))),
 					store.transaction(effect),
@@ -221,13 +240,16 @@ const twinBetweenReads =
 	(twin: Effect.Effect<unknown, unknown, InSpace>) =>
 	(store: Store, asIs: AsIs): Store => {
 		let ran = false;
+
 		return {
 			...store,
 			thread: (id) => {
 				if (ran) {
 					return store.thread(id);
 				}
+
 				ran = true;
+
 				return Effect.andThen(Effect.orDie(asIs(twin)), store.thread(id));
 			},
 		};
@@ -268,6 +290,7 @@ const repliesOn = (caller: Caller, askId: string) =>
 const handedTo = async (caller: Caller, ask: Ask): Promise<string | null> => {
 	const turn = ask.thread.findLastIndex((entry) => entry.author === "agent") + 1;
 	const delivery = await inSpace(caller, takeReply(ask.id, turn));
+
 	// What it says is read from the ask as it stands once it holds the reply, as the call reads it.
 	return delivery === null ? null : planAnswer(await inSpace(caller, get(ask.id)), delivery);
 };
@@ -282,6 +305,7 @@ const answerOf = (outcome: AskOutcome): string => {
 	if (outcome.outcome !== "replied" && outcome.outcome !== "waiting") {
 		throw new Error(JSON.stringify(outcome));
 	}
+
 	return outcome.message;
 };
 
@@ -484,12 +508,14 @@ describe("review_plan", () => {
 		const caller = callerIn(crypto.randomUUID());
 		await reviewPlan(caller, planned(PLAN), waiting(300));
 		const askId = (await asksIn(caller))[0] ?? "";
+
 		// On the person's move: A, then B, then A again, then B again, each the review's next round.
 		const rounds = [
 			[2, REVISED],
 			[3, PLAN],
 			[4, REVISED],
 		] as const;
+
 		for (const [version, plan] of rounds) {
 			expect(await reviewPlan(caller, planned(plan), waiting(300))).toMatchObject({
 				outcome: "waiting",
@@ -501,6 +527,7 @@ describe("review_plan", () => {
 				prompt: { content: [{ type: "markdown", text: plan, filename: PLAN_FILE }] },
 			});
 		}
+
 		const approved = reviewPlan(caller, planned(REVISED));
 		await reply(caller, askId, { outcome: "approved", version: 4 });
 		expect(answerOf(await approved)).toBe(
@@ -514,11 +541,13 @@ describe("review_plan", () => {
 		await reviewPlan(caller, planned(PLAN), waiting(300));
 		const askId = (await asksIn(caller))[0] ?? "";
 		await reply(caller, askId, { outcome: "approved", version: 1 });
+
 		// The call read the review just before the person approved it, and sends its next round after.
 		const opened = await inSpaceRacing(
 			caller,
 			plan({ input: planned(REVISED), actor: caller.actor }),
 		);
+
 		expect(opened.id).not.toBe(askId);
 		expect(opened).toMatchObject({
 			kind: "review",
@@ -674,20 +703,25 @@ describe("review_plan", () => {
 
 	it("is a review apart from one an agent opened with request_review, whose approval takes no mode", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const opened = await core().requestReview(caller, {
 			title: "Plan: add farewell",
 			content: [{ type: "markdown", text: PLAN }],
 			project: "loopback",
 		});
+
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
 		}
+
 		expect(await read(caller, opened.askId)).toMatchObject({ kind: "review", plan: false });
+
 		const refused = await core().Asks_reply(caller, {
 			id: opened.askId,
 			owner: "owner",
 			reply: { outcome: "approved", version: 1, mode: "auto" },
 		});
+
 		expect(refused).toEqual({
 			status: 422,
 			body: {
@@ -767,12 +801,14 @@ describe.each(MEANWHILE)(
 			await reviewPlan(caller, planned(PLAN), waiting(300));
 			const askId = (await asksIn(caller))[0] ?? "";
 			const sent = answer(1);
+
 			// The call read the review on the person's move, and they replied before it sent its round.
 			const raced = await inSpace(
 				caller,
 				plan({ input: planned(REVISED), actor: caller.actor }),
 				replyingFirst(askId, sent, caller.actor),
 			);
+
 			expect(raced).toMatchObject({
 				id: askId,
 				status: "awaiting_agent",
@@ -796,9 +832,11 @@ describe.each(MEANWHILE)(
 			await theirTurn(caller, askId, 1);
 			// Sent on version 1, the one they saw, and once more on the round if that was refused.
 			const sent = [await replyFared(caller, askId, answer(1))];
+
 			if (sent[0] !== "taken") {
 				sent.push(await replyFared(caller, askId, answer(2)));
 			}
+
 			expect(sent).toEqual(fared);
 			expect(decisionOf(answerOf(await call))).toEqual({
 				behavior: "deny",
@@ -823,15 +861,18 @@ describe.each(MEANWHILE)(
 const twice = async <A, E>(caller: Caller, call: Effect.Effect<A, E, InSpace>) => {
 	const kept = { writes: 0, asks: 0, moves: 0 };
 	let meet: () => void = () => {};
+
 	const met = new Promise<void>((resolve) => {
 		meet = resolve;
 	});
+
 	const meeting = Promise.race([
 		met,
 		pause(3_000).then(() => {
 			throw new Error("Only one of the two calls began a write.");
 		}),
 	]);
+
 	const results = await inSpace(
 		caller,
 		Effect.all([call, call], { concurrency: "unbounded" }),
@@ -841,9 +882,11 @@ const twice = async <A, E>(caller: Caller, call: Effect.Effect<A, E, InSpace>) =
 				Effect.andThen(
 					Effect.promise(() => {
 						kept.writes += 1;
+
 						if (kept.writes === 2) {
 							meet();
 						}
+
 						return meeting;
 					}),
 					store.transaction(effect),
@@ -851,34 +894,41 @@ const twice = async <A, E>(caller: Caller, call: Effect.Effect<A, E, InSpace>) =
 			insert: (draft) =>
 				Effect.suspend(() => {
 					kept.asks += 1;
+
 					return store.insert(draft);
 				}),
 			move: (...made) =>
 				Effect.suspend(() => {
 					kept.moves += 1;
+
 					return store.move(...made);
 				}),
 		}),
 	);
+
 	return { results, kept };
 };
 
 describe("two identical hook calls at once", () => {
 	it("open one plan's review, the second rejoining it, and both take the person's decision", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const {
 			results: [first, second],
 			kept,
 		} = await twice(caller, plan({ input: planned(PLAN), actor: caller.actor }));
+
 		// Both began the write that opens a review, and only one opened one.
 		expect(kept).toEqual({ writes: 2, asks: 1, moves: 0 });
 		expect(second.id).toBe(first.id);
 		expect(await asksIn(caller)).toEqual([first.id]);
 		await reply(caller, first.id, { outcome: "approved", version: 1 });
+
 		const allow = decided({
 			behavior: "allow",
 			updatedInput: { plan: PLAN, planFilePath: PLAN_FILE },
 		});
+
 		expect([await handedTo(caller, first), await handedTo(caller, second)]).toEqual([allow, allow]);
 	});
 
@@ -886,20 +936,24 @@ describe("two identical hook calls at once", () => {
 		const caller = callerIn(crypto.randomUUID());
 		await reviewPlan(caller, planned(PLAN), waiting(300));
 		const askId = (await asksIn(caller))[0] ?? "";
+
 		const {
 			results: [first, second],
 			kept,
 		} = await twice(caller, plan({ input: planned(REVISED), actor: caller.actor }));
+
 		// Both began the write that sends the round, and only one sent it.
 		expect(kept).toEqual({ writes: 2, asks: 0, moves: 1 });
 		expect([first.id, second.id]).toEqual([askId, askId]);
 		expect([first.version, second.version]).toEqual([2, 2]);
 		expect((await read(caller, askId)).thread).toMatchObject([{ author: "agent" }]);
 		await reply(caller, askId, { outcome: "approved", version: 2 });
+
 		const allow = decided({
 			behavior: "allow",
 			updatedInput: { plan: REVISED, planFilePath: PLAN_FILE },
 		});
+
 		expect([await handedTo(caller, first), await handedTo(caller, second)]).toEqual([allow, allow]);
 		expect(await asksIn(caller)).toEqual([askId]);
 	});
@@ -922,10 +976,12 @@ describe("two identical hook calls at once", () => {
 
 	it("open one permission question, the second rejoining it", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const {
 			results: [first, second],
 			kept,
 		} = await twice(caller, permission({ input: bash("pnpm test"), actor: caller.actor }));
+
 		expect(kept).toEqual({ writes: 2, asks: 1, moves: 0 });
 		expect(second.id).toBe(first.id);
 		expect(await asksIn(caller)).toEqual([first.id]);
@@ -935,6 +991,7 @@ describe("two identical hook calls at once", () => {
 describe("two identical openings at once", () => {
 	it("open one ask, the second rejoining it, as a retry does", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const {
 			results: [first, second],
 			kept,
@@ -950,6 +1007,7 @@ describe("two identical openings at once", () => {
 				actor: caller.actor,
 			}),
 		);
+
 		expect(kept).toEqual({ writes: 2, asks: 1, moves: 0 });
 		expect(second.id).toBe(first.id);
 		expect(await asksIn(caller)).toEqual([first.id]);
@@ -993,11 +1051,13 @@ describe("ask_permission", () => {
 		],
 	])("names what %s would do", async (tool, input, question) => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const call = askPermission(
 			caller,
 			{ tool, input: JSON.stringify(input), session: "s", cwd: "/Users/ada/projects/loopback" },
 			waiting(300),
 		);
+
 		const askId = await openedIn(caller);
 		const ask = await read(caller, askId);
 		expect(ask.kind === "question" && ask.prompt.questions).toEqual([
@@ -1009,16 +1069,20 @@ describe("ask_permission", () => {
 	/** The question and context a permission prompt opens with for `tool` and its `input`. */
 	const prompted = async (tool: string, input: Record<string, unknown>) => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const call = askPermission(
 			caller,
 			{ tool, input: JSON.stringify(input), session: "s", cwd: "/Users/ada/projects/loopback" },
 			waiting(300),
 		);
+
 		const ask = await read(caller, await openedIn(caller));
 		await call;
+
 		if (ask.kind !== "question") {
 			throw new Error(ask.kind);
 		}
+
 		return { question: ask.prompt.questions[0]?.question, context: ask.prompt.context };
 	};
 
@@ -1045,12 +1109,14 @@ describe("ask_permission", () => {
 
 	it("shows an Edit's full path, keeps its end in the question, and shows replace_all", async () => {
 		const path = `/Users/ada/projects/loopback/src/${"a".repeat(150)}/../../../../.zshrc`;
+
 		const { question, context } = await prompted("Edit", {
 			file_path: path,
 			old_string: "a",
 			new_string: "b",
 			replace_all: true,
 		});
+
 		// From the working directory: `src/`, the folder, and the climb out to `.zshrc`.
 		const shown = path.slice("/Users/ada/projects/loopback/".length);
 		expect(question).toBe(`Edit [${shown.length - 120} characters cut]…${shown.slice(-120)}?`);
@@ -1118,22 +1184,28 @@ describe("ask_permission", () => {
 		const ada = { ...caller, actor: { id: "ada" } };
 		const input = JSON.stringify({ command: "pnpm test" });
 		const cwd = "/Users/ada/projects/loopback";
+
 		const calls = [
 			[caller, { tool: "Bash", input, session: "s-1", cwd }],
 			[caller, { tool: "Bash", input, session: "s-2", cwd }],
 			[caller, { tool: "mcp__shell__run", input, session: "s-1", cwd }],
 			[ada, { tool: "Bash", input, session: "s-1", cwd }],
 		] as const;
+
 		// Each person's in their own store: three of the owner's, and Ada's one.
 		const all = async () => [...(await asksIn(caller)), ...(await asksIn(ada))];
+
 		for (const [who, call] of calls) {
 			await askPermission(who, call, waiting(300));
 		}
+
 		expect(await all()).toHaveLength(4);
+
 		// And each again rejoins its own.
 		for (const [who, call] of calls) {
 			await askPermission(who, call, waiting(300));
 		}
+
 		expect(await all()).toHaveLength(4);
 	});
 
@@ -1141,21 +1213,25 @@ describe("ask_permission", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const here = { ...bash("rm -rf build"), cwd: "/Users/ada/projects/loopback/packages/a" };
 		const first = await askPermission(caller, here, waiting(300));
+
 		if (first.outcome !== "waiting") {
 			throw new Error(first.outcome);
 		}
+
 		// The person allows it late in the inbox, seeing it in packages/a.
 		await reply(caller, first.askId, {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Allow"] }],
 		});
+
 		// The byte-identical call from packages/b would delete another directory: it asks afresh.
 		const elsewhere = await askPermission(
 			caller,
 			{ ...here, cwd: "/Users/ada/projects/loopback/packages/b" },
 			waiting(300),
 		);
+
 		expect(elsewhere.outcome === "waiting" && elsewhere.askId).not.toBe(first.askId);
 		expect(answerOf(elsewhere)).toBe(
 			decided({
@@ -1331,17 +1407,20 @@ describe("a permission prompt's tool call", () => {
 		const call = askPermission(caller, input, waiting(300));
 		const ask = await read(caller, await openedIn(caller));
 		await call;
+
 		return ask;
 	};
 
 	it("carries the tool call on a permission prompt, whole, for the inbox to draw", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const ask = await prompted(caller, {
 			tool: "Bash",
 			input: DEPLOY,
 			session: "s",
 			cwd: "/w/billing-api",
 		});
+
 		expect(ask.kind === "question" && ask.permission).toEqual({
 			tool: "Bash",
 			input: DEPLOY,
@@ -1382,9 +1461,11 @@ describe("a permission prompt's tool call", () => {
 		const input = JSON.stringify({ file_path: "/w/big.txt", content });
 		const ask = await prompted(caller, { tool: "Write", input, session: "s", cwd: "/w" });
 		expect(ask).not.toHaveProperty("permission");
+
 		if (ask.kind !== "question") {
 			throw new Error(ask.kind);
 		}
+
 		expect(ask.prompt.questions[0]?.question).toBe("Write big.txt?");
 		expect(ask.prompt.context).toContain(`\`\`\`\n${content}\n\`\`\``);
 	});
@@ -1400,6 +1481,7 @@ describe("a permission prompt's tool call", () => {
 
 	it("carries no tool call on an agent's own question", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		const asked = await core().askQuestion(
 			caller,
 			{ questions: [{ question: "Deploy billing-api?" }], project: "billing-api" },
@@ -1407,9 +1489,11 @@ describe("a permission prompt's tool call", () => {
 			undefined,
 			undefined,
 		);
+
 		if (asked.outcome !== "started") {
 			throw new Error(JSON.stringify(asked));
 		}
+
 		expect(await read(caller, asked.askId)).not.toHaveProperty("permission");
 	});
 
@@ -1453,12 +1537,14 @@ describe("a hook's ask", () => {
 	it("sets the store's alarm for an hour after its call last waited on it, one more job of the alarm's", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		await askPermission(caller, bash("pnpm lint"), waiting(300));
+
 		const waited = await runInDurableObject(stubOf(caller), (_, state) => ({
 			alarm: state.storage.getAlarm(),
 			last: state.storage.sql
 				.exec<{ last: string }>("SELECT last_waited_at AS last FROM asks WHERE hook IS NOT NULL")
 				.one().last,
 		}));
+
 		expect(await waited.alarm).toBe(Date.parse(waited.last) + 60 * 60_000);
 	});
 
@@ -1469,6 +1555,7 @@ describe("a hook's ask", () => {
 		await waitedLast(caller, askId, 2);
 		// The same call again rejoins the ask, and waits on it.
 		await askPermission(caller, bash("pnpm lint"), waiting(300));
+
 		const last = await runInDurableObject(stubOf(caller), (_, state) =>
 			Date.parse(
 				state.storage.sql
@@ -1476,6 +1563,7 @@ describe("a hook's ask", () => {
 					.one().last,
 			),
 		);
+
 		expect(Date.now() - last).toBeLessThan(60_000);
 	});
 
@@ -1483,6 +1571,7 @@ describe("a hook's ask", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const call = askPermission(caller, bash("pnpm lint"), waiting(20_000));
 		const askId = await openedIn(caller);
+
 		const stateOf = () =>
 			runInDurableObject(stubOf(caller), async (_, state) => ({
 				alarm: await state.storage.getAlarm(),
@@ -1491,9 +1580,11 @@ describe("a hook's ask", () => {
 					.one().last,
 				waiters: state.getWebSockets().length,
 			}));
+
 		for (let tries = 0; tries < 50 && (await stateOf()).waiters === 0; tries++) {
 			await pause(100);
 		}
+
 		const waited = await stateOf();
 		expect(waited.waiters).toBeGreaterThan(0);
 		expect(waited.alarm).toBe(Date.parse(waited.last) + 60 * 60_000);
@@ -1517,6 +1608,7 @@ describe("a hook's ask", () => {
 		await askPermission(caller, bash("pnpm test"), waiting(300));
 		await askPermission(caller, bash("pnpm build"), waiting(300));
 		await reviewPlan(caller, planned(PLAN), waiting(300));
+
 		const plain = await core().askQuestion(
 			caller,
 			{ questions: [{ question: "Not a hook's?" }], project: "loopback" },
@@ -1524,16 +1616,20 @@ describe("a hook's ask", () => {
 			undefined,
 			undefined,
 		);
+
 		if (plain.outcome !== "started") {
 			throw new Error(plain.outcome);
 		}
+
 		const { body } = ok(await core().Snapshots_read(caller, {}));
+
 		const idOf = (title: string) =>
 			body.open.find((ask) =>
 				ask.kind === "question"
 					? ask.prompt.questions[0]?.question === title
 					: ask.prompt.title === title,
 			)?.id ?? "";
+
 		const expired = idOf('Run "pnpm test"?');
 		const recent = idOf('Run "pnpm build"?');
 		const plan = idOf("Plan: add farewell");
@@ -1557,6 +1653,7 @@ describe("a hook's ask", () => {
 				at: expect.any(String),
 			});
 		}
+
 		expect((await read(caller, recent)).status).toBe("awaiting_human");
 		expect((await read(caller, plain.askId)).status).toBe("awaiting_human");
 
@@ -1574,9 +1671,11 @@ describe("a hook's ask", () => {
 	it("voids, as it expires, a reply on it no call has taken, as a question asked back", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const first = await askPermission(caller, bash("rm -rf build"), waiting(300));
+
 		if (first.outcome !== "waiting") {
 			throw new Error(first.outcome);
 		}
+
 		await reply(caller, first.askId, { outcome: "follow_up", question: "Which build?" });
 		await waitedLast(caller, first.askId, 61);
 		await evictDurableObject(stubOf(caller));
@@ -1639,6 +1738,7 @@ describe("terminal_answered", () => {
 									: undefined,
 							payload,
 						);
+
 					return typeof found === "string" ? found : "";
 				}),
 			]),
@@ -1683,6 +1783,7 @@ describe("terminal_answered", () => {
 	const standing = async (caller: Caller, askId: string) => {
 		const ask = await read(caller, askId);
 		const { at: _at, ...last } = ask.thread.at(-1) ?? { at: "" };
+
 		return { status: ask.status, last };
 	};
 
@@ -1700,6 +1801,7 @@ describe("terminal_answered", () => {
 		await call();
 		const made = (await asksIn(caller)).filter((id) => !before.includes(id));
 		expect(made).toHaveLength(1);
+
 		return made[0] ?? "";
 	};
 
@@ -1716,11 +1818,14 @@ describe("terminal_answered", () => {
 	 */
 	const allowedLate = async (caller: Caller, input: PermissionInput) => {
 		const first = await askPermission(caller, input, waiting(300));
+
 		if (first.outcome !== "waiting") {
 			throw new Error(first.outcome);
 		}
+
 		expect(await replyFared(caller, first.askId, ALLOW)).toBe("taken");
 		expect((await read(caller, first.askId)).status).toBe("closed");
+
 		return first.askId;
 	};
 
@@ -1734,26 +1839,33 @@ describe("terminal_answered", () => {
 			`http://space/wait/${askId}/0`,
 			{ headers: { Upgrade: "websocket" } },
 		);
+
 		const socket = response.webSocket;
+
 		if (response.status !== 101 || socket === null) {
 			throw new Error(`HTTP ${response.status}`);
 		}
+
 		const heard = new Promise<string>((resolve) => {
 			socket.addEventListener("message", (event) => resolve(String(event.data)), { once: true });
 		});
+
 		socket.accept();
 		socket.send("ping");
 		const frame = await heard;
 		socket.close(1000, "Done.");
+
 		return frame;
 	};
 
 	/** The same call again, answered at once from a reply it rejoins, or else waiting on a new ask. */
 	const callAgain = async (caller: Caller, input: PermissionInput) => {
 		const again = await askPermission(caller, input, waiting(300));
+
 		if (again.outcome !== "replied" && again.outcome !== "waiting") {
 			throw new Error(again.outcome);
 		}
+
 		return { askId: again.askId, answer: answerOf(again) };
 	};
 
@@ -1761,6 +1873,7 @@ describe("terminal_answered", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const waited = reviewPlan(caller, plannedBy(PLAN));
 		const askId = await openedIn(caller);
+
 		// Another plan is a round the terminal never saw; another session's or a subagent's is theirs.
 		for (const input of [
 			exitPlanMode(REVISED),
@@ -1769,6 +1882,7 @@ describe("terminal_answered", () => {
 		]) {
 			expect(await answered(caller, input), JSON.stringify(input)).toEqual(closed(0));
 		}
+
 		expect(await standing(caller, askId)).toEqual(OPEN);
 		expect(await answered(caller, exitPlanMode(PLAN))).toEqual(closed(1));
 		expect(await standing(caller, askId)).toEqual(closedAs("Approved in the terminal."));
@@ -1819,9 +1933,11 @@ describe("terminal_answered", () => {
 		// The same input from two subagents, and from the main agent of another session.
 		const a1 = await opens(caller, () => askPermission(caller, prompted("main", "a1"), short));
 		const a2 = await opens(caller, () => askPermission(caller, prompted("main", "a2"), short));
+
 		const other = await opens(caller, () =>
 			askPermission(caller, prompted("main", "", "session-2"), short),
 		);
+
 		const plain = await core().askQuestion(
 			caller,
 			{ questions: [{ question: "Not a hook's?" }], project: "loopback" },
@@ -1829,9 +1945,11 @@ describe("terminal_answered", () => {
 			undefined,
 			undefined,
 		);
+
 		if (plain.outcome !== "started") {
 			throw new Error(plain.outcome);
 		}
+
 		expect(stop()).toEqual({ event: "turn", session: "session-1" });
 		expect(await answered(caller, stop())).toEqual(closed(2));
 		expect(await openIn(caller)).toEqual([a1, a2, other, plain.askId].toSorted());
@@ -1858,12 +1976,14 @@ describe("terminal_answered", () => {
 		const plan = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), short));
 		const a1 = await opens(caller, () => askPermission(caller, prompted("pnpm test", "a1"), short));
 		expect(subagentStop()).toEqual({ event: "subagent_turn", session: "session-1", agent: "" });
+
 		for (const input of [
 			subagentStop(),
 			{ event: "subagent_turn", session: "session-1" } as const,
 		]) {
 			expect(await answered(caller, input), JSON.stringify(input)).toEqual(closed(0));
 		}
+
 		expect(await openIn(caller)).toEqual([main, plan, a1].toSorted());
 	});
 
@@ -1939,11 +2059,13 @@ describe("terminal_answered", () => {
 
 	it("ends a prompt for good at its turn's end though its abandoned call took the late Allow: that call's cancel after hands it to no later call", async () => {
 		const caller = callerIn(crypto.randomUUID());
+
 		// The hook's call Claude Code left waiting once its own prompt answered, under its name.
 		const abandoned = askPermission(caller, prompted("rm -rf build"), {
 			...waiting(10_000),
 			call: "call-1",
 		});
+
 		const askId = await openedIn(caller);
 		// The person allows it in the inbox, late: the waiting call takes the Allow.
 		await reply(caller, askId, ALLOW);
@@ -1967,6 +2089,7 @@ describe("terminal_answered", () => {
 		const again = await callAgain(caller, prompted("rm -rf build", "a1"));
 		expect(again.answer).toBe(WAITING_DENY);
 		expect(again.askId).not.toBe(a1);
+
 		// The main agent, the other subagent and the same subagent of another session are still in
 		// their turns: each identical call is handed the person's Allow.
 		for (const [input, askId] of [
@@ -1993,9 +2116,11 @@ describe("terminal_answered", () => {
 	it("leaves a plan's review approved late in the inbox to the next call with that plan, past its turn's end", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const first = await reviewPlan(caller, plannedBy(PLAN), waiting(300));
+
 		if (first.outcome !== "waiting") {
 			throw new Error(first.outcome);
 		}
+
 		await reply(caller, first.askId, { outcome: "approved", version: 1 });
 		expect((await read(caller, first.askId)).status).toBe("closed");
 		expect(await answered(caller, stop())).toEqual(closed(0));
@@ -2009,12 +2134,14 @@ describe("terminal_answered", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const review = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), waiting(300)));
 		const changes: Reply = { outcome: "changes_requested", version: 1, comment: "Two steps." };
+
 		// The turn's end finds the review open, owing nothing; the request lands before it would close.
 		const closedThen = await inSpace(
 			caller,
 			terminal({ input: stop(), actor: caller.actor }),
 			replyingFirst(review, changes, caller.actor),
 		);
+
 		expect(closedThen).toBe(0);
 		expect((await read(caller, review)).status).toBe("awaiting_agent");
 		// Never marked delivered by a close: the agent's next ExitPlanMode is handed it.
@@ -2028,9 +2155,11 @@ describe("terminal_answered", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const owing = await opens(caller, () => reviewPlan(caller, plannedBy(PLAN), waiting(300)));
 		await reply(caller, owing, { outcome: "changes_requested", version: 1, comment: "Two steps." });
+
 		const owingNothing = await opens(caller, () =>
 			reviewPlan(caller, plannedBy(PLAN, "a1"), waiting(300)),
 		);
+
 		expect(await inSpace(caller, closeUnlessOwed(owing, TURN_ENDED, "terminal"))).toBeUndefined();
 		expect((await read(caller, owing)).status).toBe("awaiting_agent");
 		expect(await deliveries(caller, owing)).toEqual([{ seq: 1, deliveredAt: null }]);

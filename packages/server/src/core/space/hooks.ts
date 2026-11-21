@@ -103,6 +103,7 @@ const keyIn = (scope: string, asked: object) =>
 /** The newest ask under `key` a hook's call may rejoin, as a retried call rejoins (`findRetry`). */
 const rejoinable = Effect.fnUntraced(function* (key: string, at: string) {
 	const store = yield* AskStore;
+
 	return yield* store.findRetry(key, new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString());
 });
 
@@ -136,22 +137,27 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 	const scope = yield* scopeOf(request.actor.id, request.input.session, request.input.agent);
 	const key = yield* keyIn(scope, { hook: "plan" });
 	const found = yield* rejoinable(key, at);
+
 	if (Option.isSome(found) && found.value.kind === "review") {
 		const review = found.value;
 		const rows = yield* store.thread(review.id);
 		const thread = rows.map((row) => row.entry);
 		const asked = rows.findLast((row) => row.entry.author === "human");
+
 		// On the agent's move, what the person said last comes first: an answer to what they asked
 		// back, or their request for changes itself, while no call has been handed it.
 		const owesAnswer =
 			review.status === "awaiting_agent" &&
 			asked?.entry.author === "human" &&
 			(asked.entry.reply.outcome === "follow_up" || untaken(asked));
+
 		if (owesAnswer || equivalent(review.prompt.content, shown.content)) {
 			return yield* rejoin(review, at);
 		}
+
 		if (review.status !== "closed") {
 			const owed = review.status === "awaiting_agent" ? foldNotes(thread).owed : [];
+
 			const sent = yield* hookRound(
 				{
 					askId: review.id,
@@ -175,17 +181,21 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 						),
 				}),
 			);
+
 			if (Option.isSome(sent)) {
 				return sent.value;
 			}
 		}
 	}
+
 	if (request.mode === "continue") {
 		return yield* new NotOpened();
 	}
+
 	yield* checkSize(shown, "Claude Code's own prompt decides it.");
 	// A review the call found decided, and passed over, is no twin's: only one opened since is.
 	const passed = Option.map(found, (review) => review.id);
+
 	return yield* keepNew(
 		(id) => ({ ...headOf(request, key, at, "plan")(id), kind: "review", prompt: shown }),
 		Effect.map(
@@ -215,23 +225,29 @@ export const permission = Effect.fn("Space.permission")(function* (
 ) {
 	const at = yield* now;
 	const { tool, input, session, agent, cwd } = request.input;
+
 	const key = yield* keyIn(yield* scopeOf(request.actor.id, session, agent), {
 		hook: "permission",
 		tool,
 		input,
 		cwd,
 	});
+
 	const found = yield* rejoinable(key, at);
+
 	if (Option.isSome(found)) {
 		return yield* rejoin(found.value, at);
 	}
+
 	if (request.mode === "continue") {
 		return yield* new NotOpened();
 	}
+
 	const prompt = permissionPrompt(request.input);
 	yield* checkSize(prompt, "Claude Code's own prompt decides it.");
 	const call: PermissionRequest = { tool, input, cwd };
 	const asked = bytesOf({ prompt, permission: call }) <= MAX_ASK_BYTES ? call : null;
+
 	return yield* keepNew(
 		(id) => ({ ...headOf(request, key, at, "permission", asked)(id), kind: "question", prompt }),
 		rejoinable(key, at),
@@ -282,31 +298,41 @@ export interface TerminalRequest {
 export const terminal = Effect.fn("Space.terminal")(function* (request: TerminalRequest) {
 	const store = yield* AskStore;
 	const { event, session, agent, plan: ranPlan } = request.input;
+
 	if (event === "subagent_turn" && (agent === undefined || agent === "")) {
 		return 0;
 	}
+
 	const scope = yield* scopeOf(request.actor.id, session, event === "turn" ? undefined : agent);
 	const planKey = event === "plan" ? yield* keyIn(scope, { hook: "plan" }) : undefined;
 	let closed = 0;
+
 	for (const { id, key, hook } of yield* store.openHooks) {
 		if (planKey === undefined ? !key.startsWith(`${scope}.`) : key !== planKey) {
 			continue;
 		}
+
 		const done = yield* Effect.gen(function* () {
 			if (planKey !== undefined) {
 				const review = yield* findAsk(id);
 				const [block] = review.kind === "review" ? review.prompt.content : [];
+
 				if (block?.type !== "markdown" || block.text !== ranPlan) {
 					return false;
 				}
+
 				yield* closeVoiding(id, APPROVED_IN_TERMINAL, "terminal");
+
 				return true;
 			}
+
 			if (hook === "plan") {
 				return (yield* closeUnlessOwed(id, TURN_ENDED, "terminal")) !== undefined;
 			}
+
 			// A permission prompt: a reply on it no call took, as a question asked back, is voided.
 			yield* closeVoiding(id, TURN_ENDED, "terminal");
+
 			return true;
 		}).pipe(
 			// Decided, or closed, since it was found open: it is left as it is.
@@ -315,19 +341,23 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 				AskClosed: () => Effect.succeed(false),
 			}),
 		);
+
 		if (done) {
 			closed += 1;
 		}
 	}
+
 	if (planKey === undefined) {
 		const at = yield* now;
 		const since = new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString();
 		const takenSince = new Date(Date.parse(at) - TAKE_BACK_WINDOW_MS).toISOString();
 		yield* store.voidReplies(scope, since, takenSince, at);
 	}
+
 	if (closed > 0) {
 		yield* dueHooks;
 	}
+
 	return closed;
 });
 
@@ -352,12 +382,15 @@ export const hooksJob: AlarmJob<
 		const stamp = yield* now;
 		const at = Date.parse(stamp);
 		let soonest: number | null = null;
+
 		for (const { id, lastWaitedAt } of yield* store.openHooks) {
 			let due = (lastWaitedAt === null ? 0 : Date.parse(lastWaitedAt)) + HOOK_TTL_MS;
+
 			if (due <= at && host.waiters(id) > 0) {
 				yield* store.touchWaited(id, stamp);
 				due = at + HOOK_TTL_MS;
 			}
+
 			if (due <= at) {
 				yield* closeVoiding(id, EXPIRED, "expiry").pipe(
 					Effect.catchTags({ AskNotFound: () => Effect.void, AskClosed: () => Effect.void }),
@@ -366,6 +399,7 @@ export const hooksJob: AlarmJob<
 				soonest = due;
 			}
 		}
+
 		return soonest;
 	}),
 	next: nextHookDue(),

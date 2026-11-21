@@ -49,12 +49,15 @@ export const waitOn = (
 	named?: string,
 ): Wait => {
 	const departures: readonly Departure[] = [{ signal: call.signal, means: "signal" }, ...also];
+
 	const stillThere = () => {
 		const gone = departures.find((departure) => departure.signal.aborted);
+
 		if (gone !== undefined) {
 			throw new CallerGone(gone);
 		}
 	};
+
 	return {
 		budgetMs: waitFor(call.budgets, call.expiresAt),
 		keepAliveMs: call.budgets.keepAliveMs,

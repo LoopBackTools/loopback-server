@@ -61,12 +61,14 @@ const edge = deploy({
 	cores: (bound) => ({
 		of: (workspace, access) => {
 			routed.push([workspace, access]);
+
 			return rpcOf(bound.CORE);
 		},
 	}),
 });
 
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
 const put = (path: string) =>
 	fetchEdge(
 		`${ORIGIN}${path}`,
@@ -94,6 +96,7 @@ describe("a call reaches its workspace's core", () => {
 			...json({ questions: [{ question: "Routed to acme?" }], project: "edge-test" }, "PUT"),
 			edge,
 		});
+
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({ reply: null });
 		expect(routed).toEqual([["acme", ACME]]);
@@ -117,9 +120,11 @@ describe("a call reaches its workspace's core", () => {
 
 	it("for an event socket, the workspace its ticket names", async () => {
 		const issued = await core().EventTickets_issue(OWNER, { feed: "own" });
+
 		if (issued.status !== 201) {
 			throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 		}
+
 		const response = await fetchEdge(
 			`${BASE}/events`,
 			{
@@ -130,6 +135,7 @@ describe("a call reaches its workspace's core", () => {
 			},
 			edge,
 		);
+
 		expect(response.status).toBe(101);
 		response.webSocket?.accept();
 		response.webSocket?.close();
@@ -149,6 +155,7 @@ describe("a call reaches its workspace's core", () => {
 			},
 			edge,
 		);
+
 		expect(response.status).toBe(101);
 		response.webSocket?.accept();
 		response.webSocket?.close();
@@ -181,10 +188,12 @@ describe("a call that needs no core", () => {
 		const uploads = json({ contentType: "image/png" });
 		expect((await api("/agent/uploads", { ...uploads, edge })).status).toBe(201);
 		expect(routed).toEqual([["acme", ACME]]);
+
 		const upload = await client.callTool({
 			name: "create_upload",
 			arguments: { contentType: "image/png" },
 		});
+
 		expect(upload.isError ?? false).toBe(false);
 		expect(routed).toEqual([
 			["acme", ACME],
@@ -197,11 +206,14 @@ describe("a call that needs no core", () => {
 describe("a workspace no gate vouched for", () => {
 	it("is asked its core's revision on every call, and never remembered", async () => {
 		const calls: string[] = [];
+
 		const counting = deploy({
 			gate: () => acme,
 			cores: (bound) => ({ of: () => counted(rpcOf(bound.CORE), calls) }),
 		});
+
 		const revisions = () => calls.filter((call) => call === "revision").length;
+
 		const stranger = (attempt: number) =>
 			fetchEdge(
 				`${BASE}/uploads/anything-at-all/${ownerRef}/not-a-token-${attempt}`,
@@ -212,6 +224,7 @@ describe("a workspace no gate vouched for", () => {
 				},
 				counting,
 			);
+
 		// A stranger's upload address, twice: the core refuses each, and the edge remembers nothing.
 		expect((await stranger(1)).status).toBe(404);
 		expect((await stranger(2)).status).toBe(404);
@@ -226,14 +239,18 @@ describe("a workspace no gate vouched for", () => {
 describe("the meter", () => {
 	it("is told the workspace each core call is for, and who the gate let in, if anyone", async () => {
 		const metered: { workspace: unknown; admitted: unknown }[] = [];
+
 		const metering = deploy({
 			gate: () => acme,
 			meter: () => (wrapped, scope) => {
 				metered.push({ workspace: scope.workspace, admitted: scope.admitted });
+
 				return wrapped;
 			},
 		});
+
 		const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
+
 		const upload = await fetchEdge(
 			`${BASE}/uploads/zeta/${issued.spaceId}/${issued.token}`,
 			{
@@ -243,6 +260,7 @@ describe("the meter", () => {
 			},
 			metering,
 		);
+
 		expect(upload.status).toBe(201);
 		expect((await api("/snapshot", { edge: metering })).status).toBe(200);
 		expect(metered).toEqual([

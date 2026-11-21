@@ -38,6 +38,7 @@ const question = (text: string) => ({
 });
 
 let spaces = 0;
+
 /**
  * The owner's store in a workspace of its own for each test, on the code the tests run, and which
  * store that is. A stub is no use once its object has reset, so each is taken anew, as the Worker's
@@ -45,6 +46,7 @@ let spaces = 0;
  */
 const freshSpace = () => {
 	const name = `versions-${(spaces += 1)}`;
+
 	return Object.assign(() => personStub(name, OWNER.id), {
 		store: { space: name, person: OWNER.id },
 	});
@@ -79,12 +81,14 @@ describe("a space called by newer code", () => {
 		"refuses, running nothing, and restarts onto it",
 		async () => {
 			const stub = freshSpace();
+
 			const refused = await stub().call("open", [question("From the future?")], {
 				revision: REVISION,
 				build: later,
 				reader: READER,
 				store: stub.store,
 			});
+
 			expect(isOutdated(refused)).toBe(true);
 			await restarted();
 			expect(await Effect.runPromise(openIn(stub))).toEqual([]);
@@ -104,6 +108,7 @@ describe("a space called by newer code", () => {
 				reader: READER,
 				store: stub.store,
 			});
+
 			// The space restarts a moment after it refuses newer code. A call from its own code that
 			// lands before then is refused too; one that lands after finds the space reset under the stub
 			// it was made on. Which comes first is the scheduler's to say, so either passes, and only a
@@ -112,6 +117,7 @@ describe("a space called by newer code", () => {
 				(answered) => (isOutdated(answered) ? "refused" : "served"),
 				(error: unknown) => (String(error).includes(RESTART_REASON) ? "reset" : String(error)),
 			);
+
 			expect(["refused", "reset"]).toContain(outcome);
 			await restarted();
 		},
@@ -122,11 +128,13 @@ describe("a space called by newer code", () => {
 		"refuses a call writing a later revision of the contract, where there is no build to compare",
 		async () => {
 			const stub = freshSpace();
+
 			const refused = await stub().call("open", [question("From a later contract?")], {
 				revision: REVISION + 1,
 				reader: READER,
 				store: stub.store,
 			});
+
 			expect(isOutdated(refused)).toBe(true);
 			await restarted();
 			expect(await Effect.runPromise(openIn(stub))).toEqual([]);
@@ -142,6 +150,7 @@ describe("a space called by newer code", () => {
 					headers: { Upgrade: "websocket", [REVISION_HEADER]: String(REVISION + 1) },
 				}),
 			);
+
 			expect(response.status).toBe(503);
 			await restarted();
 		},
@@ -156,6 +165,7 @@ describe("a space called by newer code", () => {
 					headers: { Upgrade: "websocket", [BUILD_HEADER]: later },
 				}),
 			);
+
 			expect(response.status).toBe(503);
 			await restarted();
 		},
@@ -180,21 +190,28 @@ describe("a space's inboxes", () => {
 	/** The owner's inbox's socket onto their store, and the frames and close it hears. */
 	const listen = async (stub: ReturnType<typeof freshSpace>) => {
 		const { secret } = await Effect.runPromise(clientOf(stub).issueTicket(OWNER.id));
+
 		const response = await stub().fetch(
 			new Request(`https://space/events?ticket=${encodeURIComponent(secret)}`, {
 				headers: { Upgrade: "websocket" },
 			}),
 		);
+
 		const socket = response.webSocket;
+
 		if (socket === null) {
 			throw new Error("no socket");
 		}
+
 		const frames: string[] = [];
+
 		const closed = new Promise<number>((resolve) => {
 			socket.addEventListener("close", (event) => resolve(event.code));
 		});
+
 		socket.addEventListener("message", (event) => frames.push(String(event.data)));
 		socket.accept();
+
 		return { socket, frames, closed };
 	};
 
@@ -254,11 +271,13 @@ describe("a space reading what it is called with", () => {
 		() =>
 			Effect.gen(function* () {
 				const space = clientOf(freshSpace());
+
 				const chart = {
 					actor: OWNER,
 					kind: "review",
 					input: { title: "Revenue", content: [{ type: "chart", series: [1, 2, 3] }] },
 				};
+
 				expect(unread(yield* Effect.exit(space.open(unchecked(chart))))).toBe(true);
 				expect((yield* space.page("open", null, 50)).items).toEqual([]);
 			}),
@@ -284,11 +303,13 @@ describe("a space reading what it is called with", () => {
 			Effect.gen(function* () {
 				const space = clientOf(freshSpace());
 				const ask = yield* space.open(question("Polled by older code?"));
+
 				// Older code polls with the ask and the turn only.
 				const poll = space.followTask as unknown as (
 					askId: string,
 					afterSeq: number,
 				) => typeof space.followTask extends (...args: never[]) => infer R ? R : never;
+
 				expect(yield* poll(ask.id, 0)).toMatchObject({ status: "working" });
 				expect((yield* space.get(ask.id)).waiting).toBe(true);
 			}),
@@ -367,12 +388,14 @@ describe("a space's stored asks", () => {
 				const stub = freshSpace();
 				const space = clientOf(stub);
 				const closed: string[] = [];
+
 				for (const text of ["First?", "Second?", "Third?"]) {
 					const ask = yield* space.open(question(text));
 					yield* space.reply(ask.id, { outcome: "dismissed" }, OWNER);
 					closed.unshift(ask.id);
 					yield* Effect.sleep("5 millis");
 				}
+
 				const [third, second, first] = closed;
 				yield* exec(stub(), "UPDATE asks SET prompt = '{}' WHERE id = ?", second);
 				// A page reads on past the ask it can't read, to fill itself and to say the list goes on.
@@ -384,11 +407,13 @@ describe("a space's stored asks", () => {
 				expect(page.items.map((ask) => ask.id)).toEqual([third]);
 				expect(page.more).toBe(true);
 				const last = page.items.at(-1);
+
 				const rest = yield* space.page(
 					"recent",
 					last === undefined ? null : askPosition(last, "recent"),
 					1,
 				);
+
 				expect(rest.items.map((ask) => ask.id)).toEqual([first]);
 				expect(rest.more).toBe(false);
 				// A search without words pages through them the same way.
@@ -429,19 +454,24 @@ describe("the client, refused as Outdated", () => {
 				const ask = yield* space.open(question("Retried?"));
 				let refusals = 2;
 				let calls = 0;
+
 				const restarting = personClient(
 					() => ({
 						call: (method, args, from) => {
 							calls += 1;
+
 							if (refusals > 0) {
 								refusals -= 1;
+
 								return Promise.resolve(encodeExit(Exit.fail(new Outdated())));
 							}
+
 							return stub().call(method, args, from);
 						},
 					}),
 					{ ...caller, reader: READER, store: stub.store },
 				);
+
 				const closed = yield* restarting.reply(ask.id, { outcome: "dismissed" }, OWNER);
 				expect(closed.status).toBe("closed");
 				expect(calls).toBe(3);
@@ -458,6 +488,7 @@ describe("the client, refused as Outdated", () => {
 					() => ({ call: () => Promise.resolve(encodeExit(Exit.fail(new Outdated()))) }),
 					{ ...caller, reader: READER },
 				);
+
 				const exit = yield* Effect.exit(never.page("open", null, 1));
 				expect(Exit.hasDies(exit)).toBe(true);
 			}),
@@ -475,10 +506,12 @@ describe("the client, meeting a space's restart", () => {
 	 */
 	const restartingUnder = (refusal: unknown) => {
 		let calls = 0;
+
 		const space = personClient(
 			() => ({
 				call: () => {
 					calls += 1;
+
 					return calls === 1
 						? Promise.reject(refusal)
 						: Promise.resolve(encodeExit(Exit.succeed(back)));
@@ -486,6 +519,7 @@ describe("the client, meeting a space's restart", () => {
 			}),
 			{ ...caller, reader: READER },
 		);
+
 		return { space, calls: () => calls };
 	};
 
@@ -497,7 +531,9 @@ describe("the client, meeting a space's restart", () => {
 		if (Exit.isSuccess(exit)) {
 			return undefined;
 		}
+
 		const defect = Cause.findDefect(exit.cause);
+
 		return Result.isSuccess(defect) && defect.success instanceof SpaceUnreachable
 			? defect.success.cause
 			: undefined;
@@ -516,6 +552,7 @@ describe("the client, meeting a space's restart", () => {
 			const { space, calls } = restartingUnder(
 				Object.assign(new Error("Durable Object reset."), { durableObjectReset: true }),
 			);
+
 			expect(yield* space.page("open", null, 1)).toEqual(back);
 			expect(calls()).toBe(2);
 		}),
@@ -570,12 +607,15 @@ describe("the client, meeting a space's restart", () => {
 				let stubs = 0;
 				/** What the held stub's call met: the restart, unless the space had not yet restarted. */
 				let met: unknown;
+
 				const space = personClient(
 					() => {
 						stubs += 1;
+
 						if (stubs > 1) {
 							return stub();
 						}
+
 						return {
 							call: (method, args, from) =>
 								held.call(method, args, from).catch((error: unknown) => {
@@ -586,6 +626,7 @@ describe("the client, meeting a space's restart", () => {
 					},
 					{ ...caller, reader: READER, store: stub.store },
 				);
+
 				expect((yield* space.page("open", null, 50)).items).toEqual([]);
 				expect(stubs).toBe(2);
 				// Answered `Outdated` instead, the call would succeed by the other retry, proving nothing.

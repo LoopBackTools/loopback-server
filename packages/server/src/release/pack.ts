@@ -91,11 +91,14 @@ const SEMVER =
  */
 export const unreleasedVersion = (version: string, revision: number, commit: string): string => {
 	const parts = SEMVER.exec(version)?.groups;
+
 	if (parts?.["release"] === undefined) {
 		throw new PackRefusal(`the line's version, ${version}, is not a semver version`);
 	}
+
 	const stamp = `r${revision}.g${commit.slice(0, 7)}`;
 	const { release, prerelease, build } = parts;
+
 	return `${release}-${prerelease === undefined ? stamp : `${prerelease}.${stamp}`}${build === undefined ? "" : `+${build}`}`;
 };
 
@@ -112,20 +115,25 @@ export const peerRangesOf = (
 ): Record<string, string> => {
 	const own = new Set(manifests.map(({ name }) => name));
 	const ranges = new Map<string, { readonly range: string; readonly by: string }>();
+
 	for (const { name, peerDependencies } of manifests) {
 		for (const [peer, range] of Object.entries(peerDependencies ?? {})) {
 			if (own.has(peer)) {
 				continue;
 			}
+
 			const declared = ranges.get(peer);
+
 			if (declared !== undefined && declared.range !== range) {
 				throw new PackRefusal(
 					`${peer} is declared ${declared.range} by ${declared.by} and ${range} by ${name}: declare one range`,
 				);
 			}
+
 			ranges.set(peer, declared ?? { range, by: name });
 		}
 	}
+
 	return Object.fromEntries(
 		[...ranges].map(([peer, { range }]) => [peer, range] as const).toSorted(byKey),
 	);
@@ -154,7 +162,9 @@ const pack = (workspace: Workspace, name: string, destination: string) => {
 		destination,
 		"--json",
 	]);
+
 	const { filename } = JSON.parse(printed) as { filename: string };
+
 	return resolve(destination, filename);
 };
 
@@ -164,6 +174,7 @@ const unpacked = async ({ root, scratch }: Workspace, tarball: string) => {
 	run(root, "tar", ["-xzf", tarball, "-C", into]);
 	const folder = join(into, "package");
 	const manifest = JSON.parse(readFileSync(join(folder, "package.json"), "utf8")) as Manifest;
+
 	return { files: await filesOf(folder), manifest };
 };
 
@@ -178,25 +189,31 @@ const testedVersions = (
 	folders: Map<string, Set<string>>,
 ) => {
 	const versions: Record<string, string> = {};
+
 	for (const name of workspace.names) {
 		const named = Object.keys(field(manifestOf(workspace, name)) ?? {});
+
 		for (const tested of named.filter((of) => !workspace.names.includes(of))) {
 			const from = folderOf(workspace, name);
 			const resolved = resolvedVersion(from, tested);
 			const folder = resolvedFolder(from, tested);
+
 			if (resolved === undefined || folder === undefined) {
 				throw new PackRefusal(`${tested}, ${what} of ${name}, is not installed in this workspace`);
 			}
+
 			if (versions[tested] !== undefined && versions[tested] !== resolved) {
 				throw new PackRefusal(
 					`${tested} resolves to both ${versions[tested]} and ${resolved} here`,
 				);
 			}
+
 			versions[tested] = resolved;
 			const at = `${tested}@${resolved}`;
 			folders.set(at, (folders.get(at) ?? new Set()).add(realpathSync(folder)));
 		}
 	}
+
 	return Object.fromEntries(Object.entries(versions).toSorted(byKey));
 };
 
@@ -212,14 +229,19 @@ const testedContents = async (folders: ReadonlyMap<string, ReadonlySet<string>>)
 				[tested, new Set(await Promise.all([...of].map((folder) => digestOf(folder))))] as const,
 		),
 	);
+
 	const contents: Record<string, string> = {};
+
 	for (const [tested, digests] of digested) {
 		const [digest] = digests;
+
 		if (digests.size !== 1 || digest === undefined) {
 			throw new PackRefusal(`${tested} is installed with different files in this workspace`);
 		}
+
 		contents[tested] = digest;
 	}
+
 	return Object.fromEntries(Object.entries(contents).toSorted(byKey));
 };
 
@@ -237,14 +259,17 @@ export const stampedWhile = async <T>(
 ): Promise<T> => {
 	const manifests = workspace.names.map((name) => {
 		const file = join(folderOf(workspace, name), "package.json");
+
 		return { file, bytes: readFileSync(file) };
 	});
+
 	try {
 		for (const { file, bytes } of manifests) {
 			const manifest = JSON.parse(bytes.toString("utf8")) as Record<string, unknown>;
 			const stamped = { ...manifest, version, private: true };
 			writeFileSync(file, `${JSON.stringify(stamped, null, "\t")}\n`);
 		}
+
 		return await work();
 	} finally {
 		for (const { file, bytes } of manifests) {
@@ -259,15 +284,18 @@ const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
 	// Everything the tarballs hold comes from the commit: the packages, and the workspace's catalog,
 	// TypeScript settings and licence they are built and packed with.
 	const changes = read(root, "git", ["status", "--porcelain"]);
+
 	if (changes !== "") {
 		throw new PackRefusal(
 			`commit or stash these first; a release is packed from a commit:\n${changes}`,
 		);
 	}
+
 	const commit = read(root, "git", ["rev-parse", "HEAD"]).trim();
 
 	const versions = new Set(names.map((name) => manifestOf(workspace, name).version));
 	const [version] = versions;
+
 	if (versions.size !== 1 || version === undefined) {
 		throw new PackRefusal(
 			`the packages are released at one version, not ${[...versions].join(", ")}`,
@@ -289,9 +317,11 @@ const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
 			),
 		),
 	]);
+
 	for (const path of outputs.split("\n").filter((line) => line !== "")) {
 		rmSync(join(root, path), { recursive: true, force: true });
 	}
+
 	rmSync(out, { recursive: true, force: true });
 	mkdirSync(out);
 	// The install is the lockfile's, exactly: the release is built against it, and the versions and
@@ -299,19 +329,24 @@ const packIn = async (workspace: Workspace): Promise<{ pin: Pin }> => {
 	// that checkout held.
 	run(root, "pnpm", ["install", "--frozen-lockfile"]);
 	const installed = read(root, "git", ["status", "--porcelain"]);
+
 	if (installed !== "") {
 		throw new PackRefusal(
 			`installing changed the commit's files, so it is not the release:\n${installed}`,
 		);
 	}
+
 	const { unreleased, openRevision } = workspace.options;
+
 	if (unreleased !== true || openRevision === undefined) {
 		return await packedAt(workspace, version, commit);
 	}
+
 	// An unreleased line is packed at a version that names the open revision and the commit. It is
 	// written into the packages' manifests only now, after the checks of the commit and its install,
 	// before the server generates its version from its own, and put back however packing ends.
 	const stamped = unreleasedVersion(version, openRevision, commit);
+
 	return await stampedWhile(workspace, stamped, () => packedAt(workspace, stamped, commit));
 };
 
@@ -332,34 +367,41 @@ const packedAt = async (
 	const tarballs = names.map((name) =>
 		pack(workspace, name, name === carrier ? workspace.scratch : out),
 	);
+
 	const packed = await Promise.all(
 		names.map(async (name, at) => {
 			const { files, manifest } = await unpacked(workspace, tarballs[at] as string);
+
 			for (const prefix of mustShip[name] ?? []) {
 				if (!Object.keys(files).some((path) => path.startsWith(prefix))) {
 					throw new PackRefusal(`${name}'s tarball holds nothing under ${prefix}`);
 				}
 			}
+
 			return { released: { name, files } satisfies ReleasedPackage, manifest };
 		}),
 	);
+
 	const packages = packed.map(({ released }) => released);
 
 	// The line's packages depend on one another at the release's version, and are hashed: they are
 	// neither its peers nor its dependencies.
 	const folders = new Map<string, Set<string>>();
+
 	const peers = testedVersions(
 		workspace,
 		(manifest) => manifest.peerDependencies,
 		"a peer",
 		folders,
 	);
+
 	const dependencies = testedVersions(
 		workspace,
 		(manifest) => manifest.dependencies,
 		"a dependency",
 		folders,
 	);
+
 	const release: Release = {
 		version,
 		commit,
@@ -372,6 +414,7 @@ const packedAt = async (
 		dependencies,
 		contents: await testedContents(folders),
 	};
+
 	const manifest = `${JSON.stringify(release, null, "\t")}\n`;
 	writeFileSync(join(folderOf(workspace, carrier), RELEASE_FILE), manifest);
 
@@ -379,11 +422,13 @@ const packedAt = async (
 	const { files: sent } = await unpacked(workspace, pack(workspace, carrier, out));
 	const { [RELEASE_FILE]: carried, ...rest } = sent;
 	const described = packages.find((entry) => entry.name === carrier)?.files;
+
 	if (JSON.stringify(rest) !== JSON.stringify(described)) {
 		throw new PackRefusal(
 			`${carrier} packed with its manifest holds files the manifest does not describe`,
 		);
 	}
+
 	if (carried !== sha256(manifest)) {
 		throw new PackRefusal(`${carrier}'s tarball does not carry the ${RELEASE_FILE} written for it`);
 	}
@@ -391,13 +436,16 @@ const packedAt = async (
 	console.log(
 		`\nPacked ${version}${unreleased === true ? ", unreleased" : ""}, from ${commit}, into ${out}:`,
 	);
+
 	for (const entry of packages) {
 		console.log(`  ${entry.name}: ${Object.keys(entry.files).length} files`);
 	}
+
 	const listed = (tested: Readonly<Record<string, string>>, between = "@") =>
 		Object.entries(tested)
 			.map(([name, at]) => `${name}${between}${at}`)
 			.join(", ");
+
 	console.log(`Carried by ${carrier}, in its ${RELEASE_FILE}.`);
 	console.log(`Superseding: ${superseded.length === 0 ? "nothing" : superseded.join(", ")}.`);
 	console.log(`Peers tested with: ${listed(release.peers)}.`);
@@ -406,15 +454,18 @@ const packedAt = async (
 	console.log(`Their contents digested: ${Object.keys(release.contents).length} packages.`);
 	// What a deployment holds its install to: the manifest's own bytes, as well as what it says.
 	const pin: Pin = { version, commit, manifest: sha256(manifest) };
+
 	const pinned =
 		unreleased === true
 			? `Revision ${openRevision} of the contract is open, so this line is for vendoring, never for publishing: its packages are private.\nA deployment that vendors it pins it, in its call to checkReleases, as:`
 			: "A deployment pins this release, in its call to checkReleases, as:";
+
 	console.log(
 		`\n${pinned}\n  { ${Object.entries(pin)
 			.map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
 			.join(", ")} }`,
 	);
+
 	return { pin };
 };
 
@@ -437,12 +488,15 @@ const within = (path: string, folder: string) =>
  */
 const outProblem = (root: string, out: string, folders: Readonly<Record<string, string>>) => {
 	const at = really(out);
+
 	if (within(really(root), at)) {
 		return `the tarballs' folder, ${out}, holds the workspace, which packing would empty`;
 	}
+
 	const inside = Object.entries(folders).find(([, folder]) =>
 		within(at, really(join(root, folder))),
 	);
+
 	return inside === undefined
 		? undefined
 		: `the tarballs' folder, ${out}, is in ${inside[0]}'s folder, which packing would empty`;
@@ -477,15 +531,19 @@ export const packRelease = async (options: PackOptions): Promise<{ pin: Pin }> =
 			`revision ${options.openRevision} of the contract is open: freeze it (pnpm freeze, after setting OPEN_REVISION to undefined) before releasing, as a published revision can't be taken back`,
 		);
 	}
+
 	const names = Object.keys(options.folders);
+
 	const problem = problemWith({
 		carrier: options.carrier,
 		packages: names,
 		superseded: options.superseded,
 	});
+
 	if (problem !== undefined) {
 		throw new PackRefusal(problem);
 	}
+
 	for (const [name, prefixes] of Object.entries(options.mustShip)) {
 		if (!names.includes(name)) {
 			throw new PackRefusal(
@@ -493,13 +551,17 @@ export const packRelease = async (options: PackOptions): Promise<{ pin: Pin }> =
 			);
 		}
 	}
+
 	const root = resolve(options.root);
 	const out = resolve(root, options.out);
 	const misplaced = outProblem(root, out, options.folders);
+
 	if (misplaced !== undefined) {
 		throw new PackRefusal(misplaced);
 	}
+
 	const scratch = mkdtempSync(join(tmpdir(), "pack-release-"));
+
 	try {
 		return await packIn({ options: { ...options, out }, root, names, scratch });
 	} finally {

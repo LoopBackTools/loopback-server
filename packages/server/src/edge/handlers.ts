@@ -13,6 +13,7 @@ const accessOf = (call: EdgeCall): Access => {
 	if (call.access === null) {
 		throw new Error("A gated operation was called without access.");
 	}
+
 	return call.access;
 };
 
@@ -49,6 +50,7 @@ const asPerson = async <R>(call: EdgeCall, refused: string, serve: (core: CoreRp
 const agentOf = (call: EdgeCall): AgentCaller => {
 	const access = accessOf(call);
 	const { refusedNewAsks: refused } = call;
+
 	return {
 		surface: "http",
 		access,
@@ -80,15 +82,18 @@ export const HANDLERS = {
 	// The core knows who the caller is; only the edge knows which credential they held.
 	Session_whoami: async (call, input) => {
 		const answered = await (await coreOf(call)).Session_whoami(call.caller, input);
+
 		return { ...answered, body: { ...answered.body, credential: accessOf(call).as } };
 	},
 	// The browser's ticket names its workspace, which the socket is routed by.
 	EventTickets_issue: async (call, input) => {
 		const access = accessOf(call);
 		const issued = await (await call.core(access.workspace)).EventTickets_issue(call.caller, input);
+
 		if (issued.status !== 201) {
 			return issued;
 		}
+
 		return {
 			...issued,
 			body: { ...issued.body, ticket: wrapTicket(access.workspace, issued.body.ticket) },
@@ -150,6 +155,7 @@ export const HANDLERS = {
 			if (noCore(error) === undefined) {
 				throw error;
 			}
+
 			return { status: 404, body: problem("upload.not_found", "No such upload.") };
 		}
 	},

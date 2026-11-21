@@ -34,6 +34,7 @@ const SESSION_HEADER = "Mcp-Session-Id";
  */
 export const sessionOf = (request: Request): string | undefined => {
 	const named = request.headers.get(SESSION_HEADER);
+
 	return named !== null && /^[\x21-\x7e]{1,128}$/.test(named) ? named : undefined;
 };
 
@@ -58,27 +59,36 @@ const PEEK_BYTES = 64 * 1024;
  */
 const peek = async (request: Request): Promise<string | undefined> => {
 	const reader = request.clone().body?.getReader();
+
 	if (reader === undefined) {
 		return undefined;
 	}
+
 	const decoder = new TextDecoder();
 	let text = "";
 	let read = 0;
+
 	try {
 		for (;;) {
 			// A stream is read a chunk at a time, each read after the last.
 			const { done, value } = await reader.read();
+
 			if (done) {
 				return text + decoder.decode();
 			}
+
 			read += value.byteLength;
+
 			if (read > PEEK_BYTES) {
 				break;
 			}
+
 			text += decoder.decode(value, { stream: true });
 		}
+
 		// Longer than the edge reads: the copy is let go, and the SDK reads the request whole.
 		await reader.cancel();
+
 		return undefined;
 	} catch {
 		return undefined;
@@ -90,13 +100,17 @@ const messagesIn = async (request: Request): Promise<readonly Record<string, unk
 	if (request.method.toUpperCase() !== "POST" || request.body === null) {
 		return [];
 	}
+
 	const text = await peek(request);
+
 	if (text === undefined) {
 		return [];
 	}
+
 	try {
 		const body: unknown = JSON.parse(text);
 		const messages = Array.isArray(body) ? body : [body];
+
 		return messages.filter(
 			(message): message is Record<string, unknown> =>
 				typeof message === "object" && message !== null,
@@ -112,9 +126,12 @@ const cancelledIn = (messages: readonly Record<string, unknown>[]): readonly (st
 		if (message["method"] !== "notifications/cancelled" || "id" in message) {
 			return [];
 		}
+
 		const params = message["params"];
+
 		const id =
 			typeof params === "object" && params !== null ? Reflect.get(params, "requestId") : undefined;
+
 		return typeof id === "string" || typeof id === "number" ? [id] : [];
 	});
 
@@ -130,6 +147,7 @@ const connects = (messages: readonly Record<string, unknown>[]): boolean =>
 const withSession = (response: Response): Response => {
 	const answered = new Response(response.body, response);
 	answered.headers.set(SESSION_HEADER, crypto.randomUUID());
+
 	return answered;
 };
 
@@ -157,6 +175,7 @@ export const servingSessions = async (
 	serve: () => Promise<Response>,
 ): Promise<Response> => {
 	const messages = await messagesIn(request);
+
 	if (session !== undefined) {
 		await Promise.all(
 			cancelledIn(messages).map(async (id) => {
@@ -174,6 +193,8 @@ export const servingSessions = async (
 			}),
 		);
 	}
+
 	const response = await serve();
+
 	return connects(messages) && response.ok ? withSession(response) : response;
 };

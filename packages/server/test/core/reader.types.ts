@@ -12,31 +12,42 @@ import { AskStore, type RecordPage } from "../../src/core/space/store.ts";
 const unread: Effect.Effect<Option.Option<AskRecord>, never, AskStore | StoreOwner> = AskStore.use(
 	(s) => s.find("a"),
 );
+
 // @ts-expect-error And the store's owner.
 const unowned: Effect.Effect<Option.Option<AskRecord>, never, AskStore | Reader> = AskStore.use(
 	(s) => s.find("a"),
 );
+
 // @ts-expect-error So does a page of a list.
 const unpaged: Effect.Effect<Paged<AskRecord>, never, AskStore | StoreOwner> = AskStore.use((s) =>
 	s.page("open", null, 50),
 );
+
 // @ts-expect-error With the store's owner.
 const unownedPage: Effect.Effect<Paged<AskRecord>, never, AskStore | Reader> = AskStore.use((s) =>
 	s.page("open", null, 50),
 );
+
 // @ts-expect-error And a search.
 const unsearched: Effect.Effect<RecordPage, never, AskStore | StoreOwner> = AskStore.use((s) =>
 	s.search({ limit: 10 }),
 );
+
 // @ts-expect-error With the store's owner.
 const unownedSearch: Effect.Effect<RecordPage, never, AskStore | Reader> = AskStore.use((s) =>
 	s.search({ limit: 10 }),
 );
+
 // Read, so `noUnusedLocals` (TS6133) never lands on a directive's line and satisfies it, and oxlint's
 // no-unused-vars passes: each directive then holds only the requirement it names.
 void unread;
+
 void unowned;
+
 void unpaged;
+
 void unownedPage;
+
 void unsearched;
+
 void unownedSearch;

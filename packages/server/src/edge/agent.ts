@@ -102,6 +102,7 @@ const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 			if (outcome.status === 404 || outcome.status === 409) {
 				return unexpected(outcome);
 			}
+
 			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "done":
@@ -123,6 +124,7 @@ const sent = (agent: AgentCaller, outcome: AskOutcome) => {
 			if (outcome.status === 404 || outcome.status === 409) {
 				return unexpected(outcome);
 			}
+
 			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "replied":
@@ -159,6 +161,7 @@ const closing = (agent: AgentCaller, outcome: AskOutcome) => {
 			if (outcome.status === 422) {
 				return unexpected(outcome);
 			}
+
 			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "replied":
@@ -191,6 +194,7 @@ const decision = (agent: AgentCaller, outcome: AskOutcome) => {
 			if (outcome.status === 404 || outcome.status === 409) {
 				return unexpected(outcome);
 			}
+
 			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "done":
@@ -218,6 +222,7 @@ const deciding = (
  */
 const ticketOf = (origin: string, workspace: string, issued: IssuedUpload): UploadTicket => {
 	const uploadUrl = `${origin}${uploadPath({ workspace, spaceId: issued.spaceId, token: issued.token })}`;
+
 	return {
 		uploadId: issued.uploadId,
 		uploadUrl,
@@ -237,6 +242,7 @@ const ticketText = (ticket: UploadTicket): string =>
  */
 export const coreOnFirstUse = (reach: () => Promise<CoreRpc>): (() => Promise<CoreRpc>) => {
 	let core: Promise<CoreRpc> | undefined;
+
 	return () => (core ??= reach());
 };
 
@@ -266,13 +272,17 @@ const opening = async <A extends object>(
 	answered: (agent: AgentCaller, outcome: AskOutcome) => A,
 ): Promise<A> => {
 	const refuse = agent.refuseNewAsk;
+
 	if (refuse === undefined) {
 		return attempt(agent, async (core) => answered(agent, await open(core, undefined)));
 	}
+
 	const answer = await attempt(agent, async (core) => {
 		const outcome = await open(core, "continue");
+
 		return outcome.outcome === "not_opened" ? undefined : answered(agent, outcome);
 	});
+
 	return answer ?? refuse();
 };
 
@@ -319,9 +329,11 @@ export const AGENT_OPERATIONS = {
 	search_asks: (agent, input) =>
 		attempt(agent, async (core) => {
 			const found = await core.searchAsks(agent.caller, input);
+
 			if (found.outcome === "refused") {
 				return refusal(agent, found.status, found);
 			}
+
 			return agent.surface === "mcp"
 				? ({ status: 200, contentType: "text/plain", body: found.message } as const)
 				: ({
@@ -333,9 +345,11 @@ export const AGENT_OPERATIONS = {
 	read_ask: (agent, input) =>
 		attempt(agent, async (core) => {
 			const read = await core.readAsk(agent.caller, input);
+
 			if (read.outcome === "refused") {
 				return refusal(agent, read.status, read);
 			}
+
 			return agent.surface === "mcp"
 				? ({ status: 200, contentType: "text/plain", body: read.message } as const)
 				: ({
@@ -352,11 +366,13 @@ export const AGENT_OPERATIONS = {
 			workspace: agent.access.workspace,
 			space: agent.access.space,
 		};
+
 		const url = agent.inbox.url(
 			input.askId === undefined
 				? link
 				: { ...link, askId: input.askId, owner: agent.caller.actor.id },
 		);
+
 		return agent.surface === "mcp"
 			? ({ status: 200, contentType: "text/plain", body: url } as const)
 			: ({ status: 200, contentType: "application/json", body: { url } } as const);
@@ -376,15 +392,19 @@ export const AGENT_OPERATIONS = {
 	terminal_answered: (agent, input) =>
 		attempt(agent, async (core) => {
 			const outcome = await core.terminalAnswered(agent.caller, input);
+
 			return outcome.outcome === "refused" ? refusal(agent, outcome.status, outcome) : hookText("");
 		}),
 	create_upload: (agent, input) =>
 		attempt(agent, async (core) => {
 			const issued = await core.createUpload(agent.caller, input.contentType);
+
 			if (issued.outcome === "refused") {
 				return refusal(agent, issued.status, issued);
 			}
+
 			const ticket = ticketOf(agent.origin, agent.access.workspace, issued);
+
 			return agent.surface === "mcp"
 				? ({ status: 201, contentType: "text/plain", body: ticketText(ticket) } as const)
 				: ({ status: 201, contentType: "application/json", body: ticket } as const);

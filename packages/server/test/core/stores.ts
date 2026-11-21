@@ -106,9 +106,11 @@ export const renameAsk = async (
 			sql.exec("UPDATE asks SET id = ? WHERE id = ?", to, from);
 			sql.exec("UPDATE entries SET ask_id = ? WHERE ask_id = ?", to, from);
 			const { at } = options;
+
 			if (at === undefined) {
 				return;
 			}
+
 			const moment = new Date(at).toISOString();
 			sql.exec(
 				`UPDATE asks SET created_at = ?1, updated_at = ?1,
@@ -153,13 +155,17 @@ export const drain = async (
 	table: "relay" | "outbox",
 ): Promise<void> => {
 	const waiting = () => waitingIn(stub, table);
+
 	for (let run = 0; run < 10; run += 1) {
 		if ((await waiting()) === 0) {
 			return;
 		}
+
 		await runDurableObjectAlarm(stub);
 	}
+
 	const left = await waiting();
+
 	if (left > 0) {
 		throw new Error(`The store's ${table} still holds ${left} rows after ten alarms.`);
 	}
@@ -176,35 +182,43 @@ export const dieAtCommit = (stub: DurableObjectStub<Rpc.DurableObjectBranded | u
 		const storage = state.storage;
 		const real = storage.transaction.bind(storage);
 		let dead = false;
+
 		const gone = () => {
 			if (dead) {
 				throw new Error("The store died as its change committed.");
 			}
 		};
+
 		const alarm = {
 			getAlarm: storage.getAlarm.bind(storage),
 			setAlarm: storage.setAlarm.bind(storage),
 			deleteAlarm: storage.deleteAlarm.bind(storage),
 		};
+
 		Object.assign(storage, {
 			transaction: async (...args: Parameters<typeof real>) => {
 				const done = await real(...args);
 				dead = true;
+
 				return done;
 			},
 			getAlarm: (...args: Parameters<typeof alarm.getAlarm>) => {
 				gone();
+
 				return alarm.getAlarm(...args);
 			},
 			setAlarm: (...args: Parameters<typeof alarm.setAlarm>) => {
 				gone();
+
 				return alarm.setAlarm(...args);
 			},
 			deleteAlarm: (...args: Parameters<typeof alarm.deleteAlarm>) => {
 				gone();
+
 				return alarm.deleteAlarm(...args);
 			},
 		});
+
 		return () =>
 			runInDurableObject(stub, (_object, restored) => {
 				for (const method of ["transaction", "getAlarm", "setAlarm", "deleteAlarm"]) {
@@ -231,6 +245,7 @@ export const pointTo = async (
 	await runInDurableObject(stub, (_object, state) => {
 		state.storage.transactionSync(() => {
 			state.storage.sql.exec("INSERT OR IGNORE INTO people (person) VALUES (?)", owner);
+
 			for (const ask of asks) {
 				state.storage.sql.exec(
 					`INSERT OR IGNORE INTO shared (principal, state, at, ask_id, owner, can_decide)
@@ -270,6 +285,7 @@ export const inGroups = <A>(
 /** The `index`th of a run of group ids that sort as they are drawn: `ordered` and three letters. */
 const orderedGroupId = (index: number) => {
 	const letter = (place: number) => "abcdefghijklmnopqrstuvwxyz"[Math.floor(index / place) % 26];
+
 	return `ordered${letter(676)}${letter(26)}${letter(1)}`;
 };
 
@@ -281,6 +297,7 @@ const orderedGroupId = (index: number) => {
  */
 export const groupsHolding = (space: string, person: string, count: number) => {
 	let drawn = 0;
+
 	return inGroups(
 		space,
 		(groups) =>

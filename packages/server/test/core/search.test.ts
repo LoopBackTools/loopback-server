@@ -36,9 +36,11 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** A question opened in the caller's space, not waited on. */
 const ask = async (caller: Caller, input: QuestionInput) => {
 	const opened = await core().askQuestion(caller, input, undefined, undefined, undefined);
+
 	if (opened.outcome !== "started") {
 		throw new Error(opened.outcome);
 	}
+
 	return opened.askId;
 };
 
@@ -49,9 +51,11 @@ const asking = (question: string, project = "loopback"): QuestionInput => ({
 
 const replyTo = async (caller: Caller, id: string, reply: Reply) => {
 	const replied = await core().Asks_reply(caller, { id, owner: caller.actor.id, reply });
+
 	if (replied.status !== 200) {
 		throw new Error(JSON.stringify(replied));
 	}
+
 	return replied.body;
 };
 
@@ -70,9 +74,11 @@ const list = async (
 	input: Parameters<ReturnType<typeof core>["Asks_list"]>[1],
 ): Promise<AskPage> => {
 	const listed = await core().Asks_list(caller, input);
+
 	if (listed.status !== 200) {
 		throw new Error(JSON.stringify(listed));
 	}
+
 	return listed.body;
 };
 
@@ -103,6 +109,7 @@ describe("ftsQuery", () => {
 	it("looks for nothing without words, and for what matches nothing with only punctuation", () => {
 		expect(ftsQuery(" \n\t ")).toBe("");
 		expect(ftsQuery("")).toBe("");
+
 		for (const query of ['"', "*", "(", "-- :: ()"]) {
 			expect(ftsQuery(query), query).toBe('""');
 		}
@@ -113,10 +120,12 @@ describe("the index", () => {
 	it("is contentless and deletes, so no text is kept twice and a row is replaced in place", async () => {
 		const caller = fresh();
 		await core().Snapshots_read(caller, {});
+
 		const tables = await exec(
 			caller,
 			"SELECT name, sql FROM sqlite_master WHERE name LIKE 'ask_text%' ORDER BY name",
 		);
+
 		expect(tables.map((table) => table["name"])).toEqual([
 			"ask_text",
 			"ask_text_config",
@@ -131,10 +140,12 @@ describe("the index", () => {
 
 	it("finds an ask's thread once it closes, and not while it is open", async () => {
 		const caller = fresh();
+
 		const id = await ask(caller, {
 			questions: [{ question: "Which database?", options: [{ label: "D1" }, { label: "SQLite" }] }],
 			project: "loopback",
 		});
+
 		await replyTo(caller, id, { outcome: "follow_up", question: "Would Postgres do?" });
 		expect(await idsFound(caller, "postgres")).toEqual([]);
 		await core().updateAsk(caller, { askId: id, message: "Postgres would, managed." });
@@ -228,13 +239,17 @@ const meter = async (caller: Caller, work: () => Promise<unknown>) => {
 		const sql = state.storage.sql;
 		const exec = sql.exec.bind(sql);
 		metered = [];
+
 		const wrapped = (query: string, ...bindings: SqlStorageValue[]) => {
 			const cursor = exec(query, ...bindings);
 			metered.push({ sql: query, cursor });
+
 			return cursor;
 		};
+
 		(sql as unknown as { exec: typeof wrapped }).exec = wrapped;
 	});
+
 	try {
 		await work();
 	} finally {
@@ -242,12 +257,15 @@ const meter = async (caller: Caller, work: () => Promise<unknown>) => {
 			delete (state.storage.sql as { exec?: unknown }).exec;
 		});
 	}
+
 	const lines = metered.map(({ sql, cursor }) => ({
 		sql,
 		rowsWritten: cursor.rowsWritten,
 		rowsRead: cursor.rowsRead,
 	}));
+
 	metered = [];
+
 	return lines;
 };
 
@@ -262,18 +280,23 @@ describe("writing the index", () => {
 	it("happens when an ask opens, when what it shows changes, and when it closes, and at no other turn", async () => {
 		const caller = fresh();
 		let id = "";
+
 		const opened = await meter(caller, async () => {
 			id = await ask(caller, asking("Turn on billing?"));
 		});
+
 		const askedBack = await meter(caller, () =>
 			replyTo(caller, id, { outcome: "follow_up", question: "Which plan?" }),
 		);
+
 		const answeredBack = await meter(caller, () =>
 			core().updateAsk(caller, { askId: id, message: "The paid one." }),
 		);
+
 		const blocking = await meter(caller, () =>
 			core().updateAsk(caller, { askId: id, blocking: "The launch." }),
 		);
+
 		const changed = await meter(caller, () =>
 			core().updateAsk(caller, {
 				askId: id,
@@ -282,6 +305,7 @@ describe("writing the index", () => {
 				],
 			}),
 		);
+
 		const answered = await meter(caller, () =>
 			replyTo(caller, id, {
 				outcome: "answered",
@@ -289,6 +313,7 @@ describe("writing the index", () => {
 				answers: [{ question: "1", selected: ["Yes"] }],
 			}),
 		);
+
 		expect([opened, askedBack, answeredBack, blocking, changed, answered].map(indexWrites)).toEqual(
 			[1, 0, 0, 0, 1, 1],
 		);
@@ -304,21 +329,26 @@ describe("writing the index", () => {
 			undefined,
 			undefined,
 		);
+
 		if (review.outcome !== "started") {
 			throw new Error(review.outcome);
 		}
+
 		const sentBack = await meter(caller, () =>
 			replyTo(caller, review.askId, { outcome: "changes_requested", version: 1, comment: "$25." }),
 		);
+
 		const nextRound = await meter(caller, () =>
 			core().updateAsk(caller, {
 				askId: review.askId,
 				content: [{ type: "markdown", text: "Flat $25." }],
 			}),
 		);
+
 		const closed = await meter(caller, () =>
 			core().closeAsk(caller, { askId: review.askId, reason: "Settled in the call." }),
 		);
+
 		expect([sentBack, nextRound, closed].map(indexWrites)).toEqual([0, 1, 1]);
 	});
 
@@ -332,9 +362,11 @@ describe("writing the index", () => {
 		const caller = fresh();
 		await core().Snapshots_read(caller, {});
 		let id = "";
+
 		const opened = await meter(caller, async () => {
 			id = await ask(caller, asking("Which region should the database live in?"));
 		});
+
 		const answered = await meter(caller, () =>
 			replyTo(caller, id, {
 				outcome: "answered",
@@ -342,6 +374,7 @@ describe("writing the index", () => {
 				answers: [{ question: "1", selected: ["Yes"], text: "eu-west, with a US replica" }],
 			}),
 		);
+
 		const index = [...opened, ...answered].filter((line) => /\bask_text\b/.test(line.sql));
 		expect(index.map((line) => line.rowsWritten)).toEqual([1, 1]);
 		expect(written(opened)).toBeLessThanOrEqual(7);
@@ -352,6 +385,7 @@ describe("writing the index", () => {
 describe("searching", () => {
 	it("finds a closed ask by what was answered", async () => {
 		const caller = fresh();
+
 		const id = await ask(caller, {
 			questions: [
 				{
@@ -362,6 +396,7 @@ describe("searching", () => {
 			],
 			project: "loopback",
 		});
+
 		await replyTo(caller, id, {
 			outcome: "answered",
 			version: 1,
@@ -378,6 +413,7 @@ describe("searching", () => {
 
 		// A permission prompt, denied in words; a plan, approved with a comment.
 		const command = JSON.stringify({ command: "pnpm deploy" });
+
 		const prompt = await core().askPermission(
 			caller,
 			{ tool: "Bash", input: command, session: "s", cwd },
@@ -385,6 +421,7 @@ describe("searching", () => {
 			short,
 			undefined,
 		);
+
 		const plan = await core().reviewPlan(
 			caller,
 			{ plan: "# Plan: ship it\n\n1. Deploy.", planFile: "/tmp/plan.md", session: "s", cwd },
@@ -392,6 +429,7 @@ describe("searching", () => {
 			short,
 			undefined,
 		);
+
 		const action = await core().requestAction(
 			caller,
 			{ title: "Add STRIPE_KEY to the vault", project: "loopback" },
@@ -399,6 +437,7 @@ describe("searching", () => {
 			undefined,
 			undefined,
 		);
+
 		const update = await core().sendUpdate(
 			caller,
 			{ title: "Deployed", body: "The rollout reached the canary fleet.", project: "loopback" },
@@ -406,13 +445,17 @@ describe("searching", () => {
 			undefined,
 			undefined,
 		);
+
 		const ids = [prompt, plan, action, update].map((outcome) => {
 			if (!("askId" in outcome)) {
 				throw new Error(JSON.stringify(outcome));
 			}
+
 			return outcome.askId;
 		});
+
 		const [promptId = "", planId = "", actionId = "", updateId = ""] = ids;
+
 		// What only their replies hold isn't found while they're open.
 		for (const words of ["pipeline", "rehearsal", "sandbox"]) {
 			expect(await idsFound(caller, words), words).toEqual([]);
@@ -433,6 +476,7 @@ describe("searching", () => {
 
 		const closed = async (words: string) =>
 			(await search(caller, { query: words, open: false })).asks.map((found) => found.id);
+
 		expect(await closed("pipeline")).toEqual([promptId]);
 		expect(await closed("rehearsal")).toEqual([planId]);
 		expect(await closed("sandbox")).toEqual([actionId]);
@@ -484,12 +528,14 @@ describe("searching", () => {
 		"finds an ask holding the words of %j, split as the index splits them",
 		async (query) => {
 			const caller = fresh();
+
 			const id = await ask(
 				caller,
 				asking(
 					"Is the button too orange? Tighten it overall: the constant in plan.ts is on line 42.",
 				),
 			);
+
 			await ask(caller, asking("Which colour for the header?"));
 			expect(await idsFound(caller, query)).toEqual([id]);
 			expect((await list(caller, { query })).items.map((each) => each.id)).toEqual([id]);
@@ -505,6 +551,7 @@ describe("searching", () => {
 		const third = await ask(caller, asking("Third?"));
 		await pause(5);
 		await replyTo(caller, first, { outcome: "dismissed" });
+
 		for (const query of [undefined, "", "   "]) {
 			const input = query === undefined ? {} : { query };
 			expect((await search(caller, input)).asks.map((each) => each.id)).toEqual([
@@ -524,10 +571,12 @@ describe("searching", () => {
 		// The same words, asked in two projects, which the index doesn't hold: a tie.
 		const once = await ask(caller, asking("Is the cache warm, or should we wait?", "loopback"));
 		await pause(5);
+
 		const often = await ask(caller, {
 			questions: [{ question: "Cache, cache, cache: which cache?", header: "Cache" }],
 			project: "loopback",
 		});
+
 		await pause(5);
 		const same = await ask(caller, asking("Is the cache warm, or should we wait?", "orchard"));
 		expect(await idsFound(caller, "cache")).toEqual([often, same, once]);
@@ -539,8 +588,10 @@ describe("searching", () => {
 		const closed = await ask(caller, asking("Closed in loopback?"));
 		await replyTo(caller, closed, { outcome: "dismissed" });
 		const elsewhere = await ask(caller, asking("Open elsewhere?", "orchard"));
+
 		const ids = async (input: Parameters<typeof search>[1]) =>
 			(await search(caller, input)).asks.map((each) => each.id).toSorted();
+
 		expect(await ids({ project: "loopback" })).toEqual([open, closed].toSorted());
 		expect(await ids({ open: true })).toEqual([open, elsewhere].toSorted());
 		expect(await ids({ open: false })).toEqual([closed]);
@@ -551,9 +602,11 @@ describe("searching", () => {
 
 	it("fills its limit with the asks it narrows to, however many better matches it leaves out", async () => {
 		const caller = fresh();
+
 		for (const index of [1, 2, 3]) {
 			await ask(caller, asking(`Deploy, deploy, deploy: deploy ${index}?`));
 		}
+
 		const closed = await ask(caller, asking("Did the deploy go out?"));
 		await replyTo(caller, closed, { outcome: "dismissed" });
 		const found = await search(caller, { query: "deploy", open: false, limit: 1 });
@@ -565,21 +618,28 @@ describe("searching", () => {
 		const caller = fresh();
 		// The open asks are the oldest, under every closed one, as asks left unanswered end up.
 		const opened: string[] = [];
+
 		for (let index = 0; index < 200; index++) {
 			opened.push(await ask(caller, asking(`Ask ${index}?`)));
 		}
+
 		for (const id of opened.slice(10)) {
 			await replyTo(caller, id, { outcome: "dismissed" });
 		}
+
 		/** The rows the statement listing the asks read. */
 		const listing = async (input: Parameters<typeof search>[1]) => {
 			const lines = await meter(caller, () => search(caller, { ...input, limit: 10 }));
+
 			const read = lines.filter((line) =>
 				/^\s*SELECT\b[\s\S]*\bFROM asks\s+WHERE revision\b/.test(line.sql),
 			);
+
 			expect(read).toHaveLength(1);
+
 			return read[0]?.rowsRead ?? Infinity;
 		};
+
 		expect(await listing({})).toBeLessThanOrEqual(30);
 		expect(await listing({ open: false })).toBeLessThanOrEqual(30);
 		expect(await listing({ open: true })).toBeLessThanOrEqual(30);
@@ -589,9 +649,11 @@ describe("searching", () => {
 
 	it("holds to its limit, ten when not given", async () => {
 		const caller = fresh();
+
 		for (let index = 0; index < 12; index++) {
 			await ask(caller, asking(`Question ${index}?`));
 		}
+
 		expect((await search(caller)).asks).toHaveLength(10);
 		expect((await search(caller, { limit: 3 })).asks).toHaveLength(3);
 		expect((await search(caller, { query: "question", limit: 11 })).asks).toHaveLength(11);
@@ -600,17 +662,21 @@ describe("searching", () => {
 	it("pages back through the inbox's history by cursor, leaving out archived asks a search finds", async () => {
 		const caller = fresh();
 		const ids: string[] = [];
+
 		for (let index = 0; index < 5; index++) {
 			const id = await ask(caller, asking(`Closed ${index}?`));
 			await pause(5);
 			await replyTo(caller, id, { outcome: "dismissed" });
 			ids.unshift(id);
 		}
+
 		await ask(caller, asking("Still open?"));
+
 		const archived = await core().Asks_archive(caller, {
 			id: ids[1] ?? "",
 			owner: caller.actor.id,
 		});
+
 		expect(archived.status).toBe(200);
 		const page = await list(caller, { open: false, limit: 2 });
 		expect(page.items.map((each) => each.id)).toEqual([ids[0], ids[2]]);
@@ -627,6 +693,7 @@ describe("searching", () => {
 describe("search_asks", () => {
 	it("answers one line per ask, with what each came to or whose move it is", async () => {
 		const caller = fresh();
+
 		const action = await core().requestAction(
 			caller,
 			{ title: "Add STRIPE_KEY to the Loopback vault", project: "loopback" },
@@ -634,10 +701,13 @@ describe("search_asks", () => {
 			undefined,
 			undefined,
 		);
+
 		if (action.outcome !== "started") {
 			throw new Error(action.outcome);
 		}
+
 		await pause(5);
+
 		const question = await ask(caller, {
 			questions: [
 				{
@@ -653,6 +723,7 @@ describe("search_asks", () => {
 			],
 			project: "loopback",
 		});
+
 		await replyTo(caller, question, {
 			outcome: "answered",
 			version: 1,
@@ -662,6 +733,7 @@ describe("search_asks", () => {
 			],
 		});
 		await pause(5);
+
 		const review = await core().requestReview(
 			caller,
 			{
@@ -673,18 +745,23 @@ describe("search_asks", () => {
 			undefined,
 			undefined,
 		);
+
 		if (review.outcome !== "started") {
 			throw new Error(review.outcome);
 		}
+
 		const approved = await replyTo(caller, review.askId, { outcome: "approved", version: 1 });
+
 		const day = (at: string | undefined) =>
 			new Date(at ?? "").toLocaleDateString("en-GB", {
 				day: "numeric",
 				month: "short",
 				timeZone: "UTC",
 			});
+
 		const answeredAt = (await core().Asks_read(caller, { id: question, owner: caller.actor.id }))
 			.body;
+
 		expect((await search(caller)).message).toBe(
 			[
 				"3 asks:",
@@ -709,6 +786,7 @@ describe("search_asks", () => {
 describe("read_ask", () => {
 	it("reads a review in full: its header, what it shows, its thread, its open notes and whose move it is", async () => {
 		const caller = fresh();
+
 		const opened = await core().requestReview(
 			caller,
 			{
@@ -735,9 +813,11 @@ describe("read_ask", () => {
 			undefined,
 			undefined,
 		);
+
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
 		}
+
 		const id = opened.askId;
 		await replyTo(caller, id, {
 			outcome: "changes_requested",
@@ -749,9 +829,11 @@ describe("read_ask", () => {
 			],
 		});
 		const read = await core().readAsk(caller, { askId: id });
+
 		if (read.outcome !== "read") {
 			throw new Error(read.outcome);
 		}
+
 		expect(read.ask.id).toBe(id);
 		const lines = read.message.split("\n");
 		expect(lines[0]).toBe(`review "Billing copy" (${id}) · loopback · version 1`);
@@ -781,6 +863,7 @@ describe("read_ask", () => {
 
 	it("shows a closed review's notes with their text and no move, never as open: an approval's, and those a dismissal left", async () => {
 		const caller = fresh();
+
 		const review = async (title: string) => {
 			const opened = await core().requestReview(
 				caller,
@@ -793,22 +876,28 @@ describe("read_ask", () => {
 				undefined,
 				undefined,
 			);
+
 			if (opened.outcome !== "started") {
 				throw new Error(opened.outcome);
 			}
+
 			return opened.askId;
 		};
+
 		const note = { on: { block: 1, quote: "flat price" }, text: "Make it $25." };
 		const approved = await review("Approved with a note");
 		await replyTo(caller, approved, { outcome: "approved", version: 1, notes: [note] });
 		const dismissed = await review("Dismissed with a note open");
 		await replyTo(caller, dismissed, { outcome: "changes_requested", version: 1, notes: [note] });
 		await replyTo(caller, dismissed, { outcome: "dismissed" });
+
 		for (const id of [approved, dismissed]) {
 			const read = await core().readAsk(caller, { askId: id });
+
 			if (read.outcome !== "read") {
 				throw new Error(read.outcome);
 			}
+
 			expect(read.message, id).not.toContain("Open notes:");
 			expect(read.message, id).not.toContain("Settled:");
 			expect(read.message, id).not.toMatch(/Your move|Their move|Next:/);
@@ -821,6 +910,7 @@ describe("read_ask", () => {
 
 	it("gives back an approval's notes in full once the review is closed, for an agent picking the thread up", async () => {
 		const caller = fresh();
+
 		const opened = await core().requestReview(
 			caller,
 			{
@@ -835,9 +925,11 @@ describe("read_ask", () => {
 			undefined,
 			undefined,
 		);
+
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
 		}
+
 		await replyTo(caller, opened.askId, {
 			outcome: "approved",
 			version: 1,
@@ -848,9 +940,11 @@ describe("read_ask", () => {
 			],
 		});
 		const read = await core().readAsk(caller, { askId: opened.askId });
+
 		if (read.outcome !== "read") {
 			throw new Error(read.outcome);
 		}
+
 		expect(read.message).toMatch(/: approved\.\n/);
 		expect(read.message).toContain(
 			[
@@ -915,6 +1009,7 @@ describe("renderSearch", () => {
 		).toBe("changes requested");
 		expect(outcome(closed([human({ outcome: "dismissed" })]))).toBe("dismissed");
 		expect(outcome(closed([{ author: "agent", closed: "Overtaken.", at: AT }]))).toBe("closed");
+
 		const words: QuestionAsk = {
 			kind: "question",
 			id: "qa7mzdab",
@@ -936,6 +1031,7 @@ describe("renderSearch", () => {
 			],
 			...common,
 		};
+
 		// Their words, when they chose nothing: over 40 characters, the first 20 and the last 15.
 		expect(outcome(words)).toBe('"Postgres, managed, i…plica for reads"');
 		const long = closed([human({ outcome: "approved", version: 1 })], "x".repeat(100));
@@ -944,6 +1040,7 @@ describe("renderSearch", () => {
 
 	it("says whose move an open ask is, and leaves out a project it doesn't have", () => {
 		const { project: _, ...noProject } = common;
+
 		const open: QuestionAsk = {
 			kind: "question",
 			id: "qa7mzdab",
@@ -952,6 +1049,7 @@ describe("renderSearch", () => {
 			thread: [human({ outcome: "follow_up", question: "Which one is cheaper?" })],
 			...noProject,
 		};
+
 		expect(renderSearch([open], AT)).toBe(
 			'1 ask:\nqa7mzdab · question · open, your move · "Which database?"',
 		);
@@ -996,6 +1094,7 @@ describe("renderAsk", () => {
 			],
 			...common,
 		};
+
 		expect(renderAsk(question, "2026-11-18T00:00:00.000Z")).toBe(
 			[
 				'question "Database" (qa7mzdab) · loopback · version 1',

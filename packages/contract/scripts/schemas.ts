@@ -48,9 +48,11 @@ const closed = (value: unknown): unknown => {
 	if (Array.isArray(value)) {
 		return value.map(closed);
 	}
+
 	if (typeof value !== "object" || value === null) {
 		return value;
 	}
+
 	return Object.fromEntries(
 		Object.entries(value).map(([key, inner]) =>
 			key === "unevaluatedProperties" ? ["additionalProperties", inner] : [key, closed(inner)],
@@ -61,9 +63,11 @@ const closed = (value: unknown): unknown => {
 /** Replaces the one match of `pattern` in `code`, failing loudly if there isn't exactly one. */
 const replaceOnce = (code: string, pattern: RegExp, replacement: string, what: string) => {
 	const matches = code.match(new RegExp(pattern.source, `${pattern.flags}g`)) ?? [];
+
 	if (matches.length !== 1) {
 		throw new Error(`Expected one ${what} in the generated schemas, found ${matches.length}.`);
 	}
+
 	return code.replace(pattern, replacement);
 };
 
@@ -73,6 +77,7 @@ const replaceOnce = (code: string, pattern: RegExp, replacement: string, what: s
  */
 export const generateSchemas = (root: string, declared: readonly number[]) => {
 	const revisions = declared.toSorted((a, b) => a - b);
+
 	// An earlier compile's documents and schemas for revisions the spec no longer declares.
 	for (const [folder, pattern] of [
 		["openapi", /^openapi\.(\d+)\.json$/],
@@ -80,6 +85,7 @@ export const generateSchemas = (root: string, declared: readonly number[]) => {
 	] as const) {
 		for (const name of readdirSync(join(root, folder))) {
 			const revision = pattern.exec(name)?.[1];
+
 			if (revision !== undefined && !revisions.includes(Number(revision))) {
 				rmSync(join(root, folder, name));
 			}
@@ -88,9 +94,11 @@ export const generateSchemas = (root: string, declared: readonly number[]) => {
 
 	for (const revision of revisions) {
 		const source = `openapi/openapi.${revision}.json`;
+
 		const document = closed(JSON.parse(readFileSync(join(root, source), "utf8"))) as {
 			components: { schemas: JsonSchema.Definitions };
 		};
+
 		const { schemas } = document.components;
 		// The generator emits what its roots reach. One synthetic root that refers to every schema
 		// reaches them all, each emitted once; the root itself is cut off below.
@@ -101,16 +109,20 @@ export const generateSchemas = (root: string, declared: readonly number[]) => {
 				Object.keys(schemas).map((name) => [name, { $ref: `#/components/schemas/${name}` }]),
 			),
 		});
+
 		const [definitions = "", roots = ""] = generator
 			.generate("openapi-3.1", schemas, false)
 			.split(/^\/\/ schemas$/m);
+
 		if (roots.match(/^export const /gm)?.length !== 1 || !roots.includes(`export const ${ROOT} `)) {
 			throw new Error(
 				"Expected the generator to emit only the synthetic root after its definitions.",
 			);
 		}
+
 		let code = definitions;
 		const applied = Object.entries(GROWABLE).filter(([, { since = FIRST }]) => revision >= since);
+
 		for (const [name, { member, type }] of applied) {
 			code = replaceOnce(
 				code,
@@ -125,10 +137,12 @@ export const generateSchemas = (root: string, declared: readonly number[]) => {
 				`union ${name}`,
 			);
 		}
+
 		// Only what this revision's unions end in: an unused import would fail `noUnusedLocals`.
 		const imports = applied
 			.flatMap(([, { member, type }]) => [`type ${importedName(type)}`, importedName(member)])
 			.toSorted();
+
 		writeFileSync(
 			join(root, `src/generated/schemas.r${revision}.gen.ts`),
 			[

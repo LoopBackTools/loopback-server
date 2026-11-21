@@ -9,6 +9,7 @@ import { ApiError, make } from "../src/index.ts";
  */
 const refusing = () => {
 	const attempts: string[] = [];
+
 	class Refused extends EventTarget {
 		static readonly OPEN = 1;
 		readyState = 0;
@@ -24,6 +25,7 @@ const refusing = () => {
 		send() {}
 		close() {}
 	}
+
 	return { attempts, WebSocket: Refused as unknown as typeof globalThis.WebSocket };
 };
 
@@ -58,12 +60,14 @@ describe("the client, when things go wrong", () => {
 	it.effect("waits longer after each refused connection", () =>
 		Effect.gen(function* () {
 			const socket = refusing();
+
 			const client = make({
 				baseUrl: "https://loopback.test",
 				token: "t",
 				fetch: ticketing,
 				WebSocket: socket.WebSocket,
 			});
+
 			const following = yield* Effect.forkChild(Stream.runDrain(client.events));
 			// Retries start at half a second and double, with jitter of at most a fifth either way,
 			// so two seconds hold each feed's first attempt and two retries, never a third.
@@ -78,15 +82,18 @@ describe("the client, when things go wrong", () => {
 		Effect.gen(function* () {
 			const socket = refusing();
 			let asked = 0;
+
 			const client = make({
 				baseUrl: "https://loopback.test",
 				token: () => {
 					asked += 1;
+
 					return asked === 1 ? Promise.reject(new Error("signed out")) : "t";
 				},
 				fetch: ticketing,
 				WebSocket: socket.WebSocket,
 			});
+
 			const following = yield* Effect.forkChild(Stream.runDrain(client.events));
 			yield* advance(1_000);
 			expect(asked).toBeGreaterThan(1);
@@ -102,16 +109,19 @@ describe("the client, when things go wrong", () => {
 				token: () => Promise.reject(new Error("signed out")),
 				fetch: notFetching,
 			});
+
 			const garbled = make({
 				baseUrl: "https://loopback.test",
 				token: "t",
 				fetch: (async () => new Response("<html>", { status: 200 })) as typeof globalThis.fetch,
 			});
+
 			const attempts: readonly Effect.Effect<unknown, ApiError>[] = [
 				noToken.whoami,
 				garbled.whoami,
 				noToken.reply({ id: "a", owner: "ada" }, { outcome: "dismissed" }),
 			];
+
 			for (const attempt of attempts) {
 				const exit = yield* Effect.exit(attempt);
 				expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(false);

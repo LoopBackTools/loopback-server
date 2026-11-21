@@ -28,10 +28,12 @@ describe("the server line, as pnpm pack:release packs it", () => {
 	it("packs packages that are not private, so a release's tarballs can be published", () => {
 		// Only an unreleased pack marks them private, in the manifests it writes for packing.
 		const root = join(import.meta.dirname, "..");
+
 		for (const folder of Object.values(line.folders)) {
 			const manifest = JSON.parse(readFileSync(join(root, folder, "package.json"), "utf8")) as {
 				readonly private?: unknown;
 			};
+
 			expect(manifest, folder).not.toHaveProperty("private");
 		}
 	});
@@ -67,9 +69,11 @@ describe("the server line, as pnpm pack:release packs it", () => {
 
 	it("ships every file the server's published exports name, and no other entry point", () => {
 		const root = join(import.meta.dirname, "..");
+
 		const manifest = JSON.parse(
 			readFileSync(join(root, "packages/server/package.json"), "utf8"),
 		) as { readonly publishConfig: { readonly exports: Record<string, Record<string, string>> } };
+
 		const named = Object.values(manifest.publishConfig.exports).flatMap((conditions) =>
 			Object.values(conditions).map((target) => target.replace(/^\.\//, "")),
 		);

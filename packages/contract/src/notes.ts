@@ -93,6 +93,7 @@ const closes = (entry: Entry): boolean =>
 export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 	const notes: Building[] = [];
 	const byId = new Map<string, Building>();
+
 	/** A verdict's turn on the notes: the notes it makes, then its replies on notes made before. */
 	const verdict = (reply: Approved | ChangesRequested, by: { by?: Actor }, at: string) => {
 		for (const made of reply.notes ?? []) {
@@ -103,15 +104,20 @@ export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 				state: "with_agent",
 				turns: [{ author: "human", text: made.text, resolved: false, ...by, at }],
 			};
+
 			notes.push(note);
 			byId.set(note.id, note);
 		}
+
 		const replies = reply.outcome === "changes_requested" ? (reply.replies ?? []) : [];
+
 		for (const item of replies) {
 			const note = byId.get(item.note);
+
 			if (note === undefined) {
 				continue;
 			}
+
 			const resolved = item.resolved === true;
 			note.turns.push({
 				author: "human",
@@ -120,6 +126,7 @@ export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 				...by,
 				at,
 			});
+
 			// Words sent with a resolve are closing words: the note is done all the same.
 			if (resolved) {
 				note.state = "done";
@@ -128,18 +135,22 @@ export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 			}
 		}
 	};
+
 	for (const entry of thread) {
 		if (entry.author === "human") {
 			const { reply } = entry;
+
 			if (reply.outcome === "approved" || reply.outcome === "changes_requested") {
 				verdict(reply, entry.by === undefined ? {} : { by: entry.by }, entry.at);
 			}
 		} else {
 			for (const move of entry.notes ?? []) {
 				const note = byId.get(move.id);
+
 				if (note === undefined) {
 					continue;
 				}
+
 				if (move.done === true) {
 					note.turns.push({ author: "agent", done: true, at: entry.at });
 					note.state = "done";
@@ -149,12 +160,14 @@ export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 				}
 			}
 		}
+
 		if (closes(entry)) {
 			for (const note of notes) {
 				note.state = "done";
 			}
 		}
 	}
+
 	return {
 		notes,
 		owed: notes.filter((note) => note.state === "with_agent").map((note) => note.id),
@@ -184,6 +197,7 @@ export const verdictProblem = (
 ): string | null => {
 	const made = verdict.notes ?? [];
 	const replies = verdict.outcome === "changes_requested" ? (verdict.replies ?? []) : [];
+
 	if (
 		verdict.outcome === "changes_requested" &&
 		!hasWords(verdict.comment) &&
@@ -192,32 +206,43 @@ export const verdictProblem = (
 	) {
 		return "Say what to change: a comment, a note, or a reply on a note.";
 	}
+
 	for (const note of made) {
 		if (!hasWords(note.text)) {
 			return "Write something in each note.";
 		}
+
 		const block = content[note.on.block - 1];
+
 		if (block === undefined) {
 			return `This review has no block ${note.on.block}.`;
 		}
+
 		const problem = anchorProblem(block, note.on);
+
 		if (problem !== null) {
 			return problem;
 		}
 	}
+
 	const seen = new Set<string>();
+
 	for (const item of replies) {
 		if (findNote(tree, item.note) === undefined) {
 			return `No note "${item.note}".`;
 		}
+
 		if (seen.has(item.note)) {
 			return `Note ${item.note} appears twice.`;
 		}
+
 		seen.add(item.note);
+
 		if (!hasWords(item.text) && item.resolved !== true) {
 			return `Say something on ${item.note}, or resolve it.`;
 		}
 	}
+
 	return null;
 };
 
@@ -232,26 +257,35 @@ export const movesProblem = (
 	owed: boolean,
 ): string | null => {
 	const seen = new Set<string>();
+
 	for (const move of moves) {
 		const note = findNote(tree, move.id);
+
 		if (note === undefined) {
 			return `This review has no note "${move.id}".`;
 		}
+
 		if (seen.has(move.id)) {
 			return `Note ${move.id} appears twice.`;
 		}
+
 		seen.add(move.id);
+
 		if ((move.done === true) === hasWords(move.reply)) {
 			return `Move on ${move.id} with done or a reply: one of the two.`;
 		}
+
 		if (note.state === "done") {
 			return `Note ${move.id} is done already.`;
 		}
 	}
+
 	if (!owed) {
 		return null;
 	}
+
 	const missing = tree.owed.filter((id) => !seen.has(id));
+
 	return missing.length === 0
 		? null
 		: `Move on every note they wrote: ${listNotes(missing)} ${missing.length === 1 ? "is" : "are"} missing.`;

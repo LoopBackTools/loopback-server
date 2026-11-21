@@ -25,10 +25,12 @@ describe("the core's spaces", () => {
 		"reaches the store classes once they are bound, though they weren't when they were built",
 		() => {
 			let ready = false;
+
 			const lazy = {
 				space: () => (ready ? bound.space() : undefined),
 				person: () => (ready ? bound.person() : undefined),
 			};
+
 			return Effect.gen(function* () {
 				const spaces = yield* Spaces;
 				// Until then, no store of theirs can be reached, as for a call one never answered.
@@ -51,21 +53,27 @@ describe("the core's spaces", () => {
 	 */
 	const restarting = (...refusals: unknown[]) => {
 		let made = 0;
+
 		const stubOf = (real: DurableObjectStub<Space>) => {
 			made += 1;
 			const broken = refusals.shift();
+
 			if (broken === undefined) {
 				return real;
 			}
+
 			const refuse = () => Promise.reject(broken);
+
 			return { call: refuse, fetch: refuse, erase: refuse };
 		};
+
 		const namespace = {
 			get: (id: DurableObjectId) => stubOf(exports.Space.get(id)),
 			getByName: (name: string) => stubOf(exports.Space.getByName(name)),
 			idFromName: (name: string) => exports.Space.idFromName(name),
 			idFromString: (id: string) => exports.Space.idFromString(id),
 		} as unknown as DurableObjectNamespace<Space>;
+
 		return {
 			layer: Spaces.layer({ space: () => namespace, person: bound.person }, caller, undefined),
 			made: () => made,
@@ -74,16 +82,19 @@ describe("the core's spaces", () => {
 
 	it.live("hands an inbox's socket to the space again when its restart refused the first", () => {
 		const { layer, made } = restarting(new Error(RESTART_REASON));
+
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const space = crypto.randomUUID();
 			const { secret } = yield* spaceClientFor(space).issueTicket("anyone");
+
 			const response = yield* spaces.connect(
 				spaces.refOf(space),
 				new Request(`https://space/events?ticket=${encodeURIComponent(secret)}`, {
 					headers: { Upgrade: "websocket" },
 				}),
 			);
+
 			expect(response.status).toBe(101);
 			expect(made()).toBe(2);
 			response.webSocket?.accept();
@@ -97,6 +108,7 @@ describe("the core's spaces", () => {
 			undefined,
 			Object.assign(new Error("Durable Object reset."), { durableObjectReset: true }),
 		);
+
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const name = crypto.randomUUID();
@@ -111,6 +123,7 @@ describe("the core's spaces", () => {
 		const { layer, made } = restarting(
 			Object.assign(new Error(RESTART_REASON), { durableObjectReset: true, overloaded: true }),
 		);
+
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const exit = yield* Effect.exit(spaces.erase(crypto.randomUUID(), () => Effect.void));
@@ -125,24 +138,30 @@ describe("the core's spaces", () => {
 	 */
 	const recording = <T extends Rpc.DurableObjectBranded>(real: DurableObjectNamespace<T>) => {
 		const seen: (DurableObjectNamespaceGetDurableObjectOptions | undefined)[] = [];
+
 		const namespace = new Proxy(real, {
 			get: (target, key) => {
 				if (key === "getByName") {
 					return (name: string, options?: DurableObjectNamespaceGetDurableObjectOptions) => {
 						seen.push(options);
+
 						return target.getByName(name, options);
 					};
 				}
+
 				const value: unknown = Reflect.get(target, key);
+
 				return typeof value === "function" ? value.bind(target) : value;
 			},
 		});
+
 		return { namespace: () => namespace, seen };
 	};
 
 	it.effect("reaches every store with the deployment's location hint", () => {
 		const space = recording(bound.space());
 		const person = recording(bound.person());
+
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const name = crypto.randomUUID();
@@ -160,6 +179,7 @@ describe("the core's spaces", () => {
 	it.effect("names no hint when the deployment sets none", () => {
 		const space = recording(bound.space());
 		const person = recording(bound.person());
+
 		return Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const name = crypto.randomUUID();
@@ -167,6 +187,7 @@ describe("the core's spaces", () => {
 			yield* spaces.person(name, "ada", ADA).page("open", null, 1);
 			expect(space.seen).toHaveLength(1);
 			expect(person.seen).toHaveLength(1);
+
 			for (const options of [...space.seen, ...person.seen]) {
 				expect(options?.locationHint).toBeUndefined();
 			}
@@ -181,11 +202,13 @@ describe("the core's spaces", () => {
 		Effect.gen(function* () {
 			const spaces = yield* Spaces;
 			const name = crypto.randomUUID();
+
 			const asked = yield* personClientFor(name, "ada").open({
 				actor: { id: "ada" },
 				kind: "question",
 				input: { questions: [{ question: "By ref?" }], project: "spaces" },
 			});
+
 			const ref = spaces.refOf(name, "ada");
 			expect(ref).toMatch(/^p[0-9a-f]{64}$/);
 			const found = spaces.byRef(ref);

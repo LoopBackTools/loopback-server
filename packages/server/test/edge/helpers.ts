@@ -71,6 +71,7 @@ export const AUDIENCE = `${ORIGIN}/mcp`;
 export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 	const login = await generateKeyPair("EdDSA", { extractable: true });
 	const keys = { keys: [{ ...(await exportJWK(login.publicKey)), kid: "login-1", alg: "EdDSA" }] };
+
 	const edge = deploy({
 		...ports,
 		gate: () =>
@@ -83,6 +84,7 @@ export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 				as: (claims) => (claims["kind"] === "person" ? "person" : "agent"),
 			}),
 	});
+
 	const token = (claims: Record<string, unknown> = {}, subject = "person-1") =>
 		new SignJWT({ workspace: "acme", name: "Ada", kind: "person", ...claims })
 			.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
@@ -92,6 +94,7 @@ export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 			.setIssuedAt()
 			.setExpirationTime("5m")
 			.sign(login.privateKey);
+
 	return { edge, token };
 };
 
@@ -103,9 +106,11 @@ export const fetchEdge = async (url: string, init: RequestInit = {}, edge?: Edge
 	if (edge === undefined) {
 		return exports.default.fetch(url, init);
 	}
+
 	const ctx = createExecutionContext();
 	const response = await edge.fetch(new Request(url, init), env, ctx);
 	await waitOnExecutionContext(ctx);
+
 	return response;
 };
 
@@ -122,10 +127,13 @@ export const api = (
 		edge,
 		...rest
 	} = init;
+
 	const headers = new Headers(rest.headers);
+
 	if (token !== null) {
 		headers.set("Authorization", `Bearer ${token}`);
 	}
+
 	return fetchEdge(`${BASE}${path}`, { ...rest, headers }, edge);
 };
 
@@ -163,6 +171,7 @@ export const connect = async (
 		{ name: options.name ?? "loopback-test", version: "1.0.0" },
 		{ versionNegotiation: { mode: options.mode ?? "auto" } },
 	);
+
 	await client.connect(
 		new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
 			fetch: (url, init) => fetchEdge(String(url), init, options.edge),
@@ -174,6 +183,7 @@ export const connect = async (
 			},
 		}),
 	);
+
 	return client;
 };
 
@@ -208,6 +218,7 @@ export const rpc = async (
 	} = {},
 ): Promise<Answer> => {
 	const named = typeof params["taskId"] === "string" ? params["taskId"] : params["name"];
+
 	const response = await fetchEdge(
 		`${ORIGIN}/mcp`,
 		{
@@ -240,17 +251,22 @@ export const rpc = async (
 		},
 		options.edge,
 	);
+
 	const text = await response.text();
+
 	const messages = text.startsWith("{")
 		? [JSON.parse(text) as Result]
 		: text
 				.split("\n")
 				.filter((line) => line.startsWith("data:"))
 				.map((line) => JSON.parse(line.slice(5).trim()) as Result);
+
 	const answer = messages.find((message) => message["id"] === 1);
+
 	if (answer === undefined) {
 		throw new Error(`No answer to ${method}: HTTP ${response.status} ${text}`);
 	}
+
 	return { ...(answer as Omit<Answer, "streamed">), streamed: messages };
 };
 
@@ -264,6 +280,7 @@ export const callTool = (
 /** What a result says, without the `_meta` the SDK adds to every 2026-07-28 answer. */
 export const withoutMeta = (result: Result | undefined): Result => {
 	const { _meta: _ignored, ...rest } = result ?? {};
+
 	return rest;
 };
 
@@ -278,11 +295,14 @@ export const opened = async (test: (ask: Ask) => boolean, caller: Caller = OWNER
 	for (let attempt = 0; attempt < 100; attempt += 1) {
 		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		const found = snapshot.body.open.find(test);
+
 		if (found !== undefined) {
 			return found;
 		}
+
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
+
 	throw new Error("The ask never opened.");
 };
 
@@ -292,9 +312,11 @@ export const question = async (text: string) => {
 		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
 		project: "edge-test",
 	});
+
 	if (outcome.outcome !== "started") {
 		throw new Error(`The question was ${outcome.outcome}.`);
 	}
+
 	return outcome.askId;
 };
 
@@ -303,11 +325,14 @@ export const counted = <T extends object>(core: T, calls: string[]): T =>
 	new Proxy(core, {
 		get(target, name) {
 			const value: unknown = Reflect.get(target, name);
+
 			if (typeof value !== "function" || typeof name !== "string") {
 				return value;
 			}
+
 			return (...args: unknown[]) => {
 				calls.push(name);
+
 				return Reflect.apply(value, target, args);
 			};
 		},

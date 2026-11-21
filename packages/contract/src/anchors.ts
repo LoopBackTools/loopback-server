@@ -41,10 +41,12 @@ const decodeEntities = (text: string): string =>
 		if (name.startsWith("#")) {
 			const code =
 				name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+
 			return Number.isInteger(code) && code > 0 && code <= 0x10ffff
 				? String.fromCodePoint(code)
 				: whole;
 		}
+
 		return ENTITIES[name.toLowerCase()] ?? whole;
 	});
 
@@ -80,34 +82,45 @@ const unemphasiseParagraph = (text: string): string => {
 	const dropped = new Uint8Array(text.length);
 	const open = new Map<string, Run[]>();
 	let index = 0;
+
 	while (index < text.length) {
 		const mark = text[index];
+
 		if (mark !== "*" && mark !== "_" && mark !== "~") {
 			index++;
 			continue;
 		}
+
 		let end = index + 1;
+
 		while (text[end] === mark) {
 			end++;
 		}
+
 		const before = text[index - 1];
 		const after = text[end];
+
 		const left =
 			!isSpace(after) && (!isPunctuation(after) || isSpace(before) || isPunctuation(before));
+
 		const right =
 			!isSpace(before) && (!isPunctuation(before) || isSpace(after) || isPunctuation(after));
+
 		const opens = mark === "_" ? left && (!right || isPunctuation(before)) : left;
 		const closes = mark === "_" ? right && (!left || isPunctuation(after)) : right;
 		const length = end - index;
 		const run: Run = { start: index, end, remaining: length, paired: 0 };
 		index = end;
+
 		// Strikethrough is one or two tildes, paired with as many; a longer run shows as it is.
 		if (mark === "~" && length > 2) {
 			continue;
 		}
+
 		const key = mark === "~" ? `~${length}` : mark;
 		const stack = open.get(key) ?? [];
 		open.set(key, stack);
+
 		for (let opener = closes ? stack.at(-1) : undefined; opener !== undefined;) {
 			const take = mark === "~" ? length : run.remaining >= 2 && opener.remaining >= 2 ? 2 : 1;
 			dropped.fill(1, opener.start + opener.remaining - take, opener.start + opener.remaining);
@@ -115,23 +128,29 @@ const unemphasiseParagraph = (text: string): string => {
 			opener.remaining -= take;
 			run.remaining -= take;
 			run.paired += take;
+
 			if (opener.remaining === 0) {
 				stack.pop();
 			}
+
 			opener = run.remaining > 0 ? stack.at(-1) : undefined;
 		}
+
 		if (opens && run.remaining > 0 && run.paired === 0) {
 			stack.push(run);
 		}
 	}
+
 	let kept = "";
 	let from = 0;
+
 	for (let at = 0; at <= text.length; at++) {
 		if (at === text.length || dropped[at] === 1) {
 			kept += text.slice(from, at);
 			from = at + 1;
 		}
 	}
+
 	return kept;
 };
 
@@ -159,31 +178,42 @@ const codeSpans = (text: string): CodeSpan[] => {
 		start: match.index,
 		end: match.index + match[0].length,
 	}));
+
 	const partner = Array.from({ length: runs.length }, () => -1);
 	const nextOfLength = new Map<number, number>();
+
 	for (let index = runs.length - 1; index >= 0; index--) {
 		const run = runs[index];
+
 		if (run === undefined) {
 			continue;
 		}
+
 		const length = run.end - run.start;
 		partner[index] = nextOfLength.get(length) ?? -1;
 		nextOfLength.set(length, index);
 	}
+
 	const spans: CodeSpan[] = [];
+
 	for (let index = 0; index < runs.length;) {
 		const opening = runs[index];
 		const closing = runs[partner[index] ?? -1];
+
 		if (opening === undefined || closing === undefined) {
 			index++;
 			continue;
 		}
+
 		const code = text.slice(opening.end, closing.start);
+
 		const padded =
 			code.length > 1 && code.startsWith(" ") && code.endsWith(" ") && code.trim() !== "";
+
 		spans.push({ start: opening.start, end: closing.end, code: padded ? code.slice(1, -1) : code });
 		index = (partner[index] ?? index) + 1;
 	}
+
 	return spans;
 };
 
@@ -191,10 +221,12 @@ const codeSpans = (text: string): CodeSpan[] => {
 const holdCodeSpans = (text: string, hold: (code: string) => string): string => {
 	let shown = "";
 	let from = 0;
+
 	for (const span of codeSpans(text)) {
 		shown += text.slice(from, span.start) + hold(span.code);
 		from = span.end;
 	}
+
 	return shown + text.slice(from);
 };
 
@@ -202,18 +234,24 @@ const holdCodeSpans = (text: string, hold: (code: string) => string): string => 
 const dropComments = (text: string): string => {
 	let shown = "";
 	let from = 0;
+
 	for (;;) {
 		const opening = text.indexOf("<!--", from);
+
 		if (opening === -1) {
 			break;
 		}
+
 		const closing = text.indexOf("-->", opening + 4);
+
 		if (closing === -1) {
 			break;
 		}
+
 		shown += text.slice(from, opening);
 		from = closing + 3;
 	}
+
 	return shown + text.slice(from);
 };
 
@@ -222,17 +260,23 @@ const fenceOf = (
 	line: string,
 ): { readonly mark: string; readonly length: number; readonly rest: string } | undefined => {
 	let at = 0;
+
 	while (at < 3 && line[at] === " ") {
 		at++;
 	}
+
 	const mark = line[at];
+
 	if (mark !== "`" && mark !== "~") {
 		return undefined;
 	}
+
 	let end = at;
+
 	while (line[end] === mark) {
 		end++;
 	}
+
 	return end - at >= 3 ? { mark, length: end - at, rest: line.slice(end) } : undefined;
 };
 
@@ -243,16 +287,21 @@ const fenceOf = (
  */
 const holdFences = (lines: readonly string[], hold: (code: string) => string): string[] => {
 	const shown: string[] = [];
+
 	for (let index = 0; index < lines.length; index++) {
 		const line = lines[index] ?? "";
 		const opening = fenceOf(line);
+
 		if (opening === undefined || (opening.mark === "`" && opening.rest.includes("`"))) {
 			shown.push(line);
 			continue;
 		}
+
 		let end = index + 1;
+
 		for (; end < lines.length; end++) {
 			const closing = fenceOf(lines[end] ?? "");
+
 			if (
 				closing !== undefined &&
 				closing.mark === opening.mark &&
@@ -262,9 +311,11 @@ const holdFences = (lines: readonly string[], hold: (code: string) => string): s
 				break;
 			}
 		}
+
 		shown.push(hold(lines.slice(index + 1, end).join("\n")));
 		index = end;
 	}
+
 	return shown;
 };
 
@@ -275,15 +326,18 @@ const isBlank = (text: string): boolean => {
 			return false;
 		}
 	}
+
 	return true;
 };
 
 /** Up to three spaces, as a line may start with before its block's mark. */
 const indent = (line: string): number => {
 	let at = 0;
+
 	while (at < 3 && line[at] === " ") {
 		at++;
 	}
+
 	return at;
 };
 
@@ -291,10 +345,13 @@ const indent = (line: string): number => {
 const isBreak = (line: string): boolean => {
 	const at = indent(line);
 	const mark = line[at];
+
 	if (mark !== "-" && mark !== "*" && mark !== "_") {
 		return false;
 	}
+
 	let count = 0;
+
 	for (const char of line.slice(at)) {
 		if (char === mark) {
 			count++;
@@ -302,6 +359,7 @@ const isBreak = (line: string): boolean => {
 			return false;
 		}
 	}
+
 	return count >= 3;
 };
 
@@ -309,28 +367,37 @@ const isBreak = (line: string): boolean => {
 const isUnderline = (line: string): boolean => {
 	const at = indent(line);
 	const mark = line[at];
+
 	if (mark !== "=" && mark !== "-") {
 		return false;
 	}
+
 	let end = at;
+
 	while (line[end] === mark) {
 		end++;
 	}
+
 	return isBlank(line.slice(end));
 };
 
 /** A line's quote marks, `>`, however many and however spaced, dropped. */
 const unquoted = (line: string): string => {
 	let from = 0;
+
 	for (;;) {
 		let at = from;
+
 		while (line[at] === " " || line[at] === "\t") {
 			at++;
 		}
+
 		if (line[at] !== ">") {
 			return line.slice(from);
 		}
+
 		from = at + 1;
+
 		if (line[from] === " " || line[from] === "\t") {
 			from++;
 		}
@@ -347,13 +414,17 @@ const isDelimiterRow = (line: string): boolean => {
 	if (!line.includes("|")) {
 		return false;
 	}
+
 	let cells = line.trim();
+
 	if (cells.startsWith("|")) {
 		cells = cells.slice(1);
 	}
+
 	if (cells.endsWith("|")) {
 		cells = cells.slice(0, -1);
 	}
+
 	return cells.split("|").every((cell) => DELIMITER_CELL.test(cell.trim()));
 };
 
@@ -363,14 +434,19 @@ const isDelimiterRow = (line: string): boolean => {
  */
 const shownLine = (line: string): string => {
 	const body = unquoted(line);
+
 	if (REFERENCE.test(body) || isBreak(body) || isUnderline(body)) {
 		return "";
 	}
+
 	const unmarked = body.replace(HEADING, "").replace(LIST_MARK, "");
+
 	if (isDelimiterRow(unmarked)) {
 		return "";
 	}
+
 	const row = unmarked.trimStart();
+
 	// A table's cells show apart: its pipes, a closing one too, as spaces.
 	return row.startsWith("|") ? row.slice(1).replaceAll("|", " ") : unmarked;
 };
@@ -387,6 +463,7 @@ export const plainText = (markdown: string): string => {
 	const hold = (text: string) => `\uE000${held.push(text) - 1}\uE001`;
 	// Fenced code shows as it is written, and inline code too: nothing in either is markup.
 	const fenced = holdFences(markdown.replace(/\r\n?/g, "\n").split("\n"), hold).join("\n");
+
 	const inline = dropComments(
 		// A backslash before punctuation shows the punctuation alone, so an escaped `<` opens no comment.
 		holdCodeSpans(fenced, hold).replace(/\\([!-/:-@[-`{-~])/g, (_, escaped: string) =>
@@ -401,7 +478,9 @@ export const plainText = (markdown: string): string => {
 		.replace(/!\[([^[\]]*)\]\[[^[\]]*\]/g, "$1")
 		.replace(/\[([^[\]]+)\]\([^()]*\)/g, "$1")
 		.replace(/\[([^[\]]+)\]\[[^[\]]*\]/g, "$1");
+
 	const text = inline.split("\n").map(shownLine).join("\n");
+
 	// Held text can hold what looked like a held mark, so it is put back last, in one pass.
 	return collapse(
 		decodeEntities(unemphasise(text)).replace(
@@ -450,15 +529,19 @@ const shownForms = new WeakMap<
  */
 const quotes = (block: Block, quote: string): boolean => {
 	const exact = collapse(quote);
+
 	if (exact === "") {
 		return false;
 	}
+
 	const near = loose(quote);
 	let forms = shownForms.get(block);
+
 	if (forms === undefined) {
 		forms = shownText(block).map((text) => ({ exact: collapse(text), near: loose(text) }));
 		shownForms.set(block, forms);
 	}
+
 	return forms.some(
 		(form) => form.exact.includes(exact) || (near !== "" && form.near.includes(near)),
 	);
@@ -470,6 +553,7 @@ const codeLines = (code: string): string[] => code.replace(/\r?\n$/, "").split(/
 /** The lines a code block numbers: from its startLine, or from 1. */
 export const codeLineRange = (block: CodeBlock): readonly [first: number, last: number] => {
 	const first = block.startLine ?? 1;
+
 	return [first, first + codeLines(block.code).length - 1];
 };
 
@@ -485,9 +569,11 @@ export interface DiffFileLines {
 const headerPath = (raw: string): string | undefined => {
 	const tab = raw.indexOf("\t");
 	const path = (tab === -1 ? raw : raw.slice(0, tab)).trim();
+
 	if (path === "/dev/null") {
 		return undefined;
 	}
+
 	return path.startsWith("a/") || path.startsWith("b/") ? path.slice(2) : path;
 };
 
@@ -507,7 +593,9 @@ export const diffFiles = (diff: string, filename?: string): readonly DiffFileLin
 		readonly old: Map<number, string>;
 		readonly new: Map<number, string>;
 	}
+
 	const files: Building[] = [];
+
 	const start = (): Building => {
 		const made: Building = {
 			path: undefined,
@@ -516,15 +604,19 @@ export const diffFiles = (diff: string, filename?: string): readonly DiffFileLin
 			old: new Map(),
 			new: new Map(),
 		};
+
 		files.push(made);
+
 		return made;
 	};
+
 	let file: Building | undefined;
 	let oldAt = 0;
 	let newAt = 0;
 	let oldLeft = 0;
 	let newLeft = 0;
 	const rows = diff.split(/\r?\n/);
+
 	for (const [at, line] of rows.entries()) {
 		// A new file, whatever the hunk before says is still to come: no hunk's line starts with "d",
 		// and a hunk an agent trimmed may say it has more lines than it gives.
@@ -534,37 +626,47 @@ export const diffFiles = (diff: string, filename?: string): readonly DiffFileLin
 			newLeft = 0;
 			// "diff --git a/<from> b/<path>": the last " b/" parts them.
 			const split = line.lastIndexOf(" b/");
+
 			if (line.startsWith("diff --git a/") && split > "diff --git a/".length) {
 				file.from = line.slice("diff --git a/".length, split);
 				file.path = line.slice(split + " b/".length);
 			}
+
 			continue;
 		}
+
 		const inHunk = oldLeft > 0 || newLeft > 0;
+
 		if (!inHunk) {
 			if (line.startsWith("--- ") && rows[at + 1]?.startsWith("+++ ") === true) {
 				if (file === undefined || file.hunks > 0) {
 					file = start();
 				}
+
 				file.from = headerPath(line.slice(4)) ?? file.from;
 				continue;
 			}
+
 			if (line.startsWith("+++ ") && file !== undefined && file.hunks === 0) {
 				file.path = headerPath(line.slice(4)) ?? file.path;
 				continue;
 			}
+
 			if (file !== undefined && file.hunks === 0) {
 				if (line.startsWith("rename from ")) {
 					file.from = line.slice("rename from ".length);
 					continue;
 				}
+
 				if (line.startsWith("rename to ")) {
 					file.path = line.slice("rename to ".length);
 					continue;
 				}
 			}
 		}
+
 		const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+
 		if (hunk !== null) {
 			file ??= start();
 			file.hunks += 1;
@@ -574,11 +676,14 @@ export const diffFiles = (diff: string, filename?: string): readonly DiffFileLin
 			newLeft = hunk[4] === undefined ? 1 : Number(hunk[4]);
 			continue;
 		}
+
 		if (!inHunk || file === undefined) {
 			continue;
 		}
+
 		const mark = line[0];
 		const text = line.slice(1);
+
 		if (mark === "-" && oldLeft > 0) {
 			file.old.set(oldAt++, text);
 			oldLeft--;
@@ -592,6 +697,7 @@ export const diffFiles = (diff: string, filename?: string): readonly DiffFileLin
 			newLeft--;
 		}
 	}
+
 	return files.map((built) => ({
 		path: built.path ?? built.from ?? filename ?? "",
 		old: built.old,
@@ -609,14 +715,17 @@ export const diffLines = (
 ): { readonly old: ReadonlyMap<number, string>; readonly new: ReadonlyMap<number, string> } => {
 	const old = new Map<number, string>();
 	const fresh = new Map<number, string>();
+
 	for (const file of diffFiles(diff)) {
 		for (const [number, text] of file.old) {
 			old.set(number, text);
 		}
+
 		for (const [number, text] of file.new) {
 			fresh.set(number, text);
 		}
 	}
+
 	return { old, new: fresh };
 };
 
@@ -630,9 +739,11 @@ export const diffSide = (
 	lines: LineRange,
 ): ReadonlyMap<number, string> | undefined => {
 	const side = lines.side ?? "new";
+
 	if (lines.file === undefined) {
 		return diffLines(block.diff)[side];
 	}
+
 	return diffFiles(block.diff, block.filename).find((file) => file.path === lines.file)?.[side];
 };
 
@@ -650,15 +761,18 @@ export const regionAt = (block: ImageBlock, spot: Spot): Region | undefined => {
 	if (block.width === undefined || block.height === undefined) {
 		return undefined;
 	}
+
 	const x = spot.x * block.width;
 	const y = spot.y * block.height;
 	let found: Region | undefined;
+
 	for (const region of block.regions ?? []) {
 		const holds =
 			x >= region.x &&
 			x <= region.x + region.width &&
 			y >= region.y &&
 			y <= region.y + region.height;
+
 		if (
 			holds &&
 			(found === undefined || region.width * region.height < found.width * found.height)
@@ -666,6 +780,7 @@ export const regionAt = (block: ImageBlock, spot: Spot): Region | undefined => {
 			found = region;
 		}
 	}
+
 	return found;
 };
 
@@ -698,43 +813,55 @@ const fraction = (value: number): boolean => Number.isFinite(value) && value >= 
 export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 	const { block: number, quote, lines, region, point, time } = anchor;
 	const pointsElsewhere = lines !== undefined || region !== undefined || point !== undefined;
+
 	if (
 		(quote !== undefined && (pointsElsewhere || time !== undefined)) ||
 		(lines !== undefined && (region !== undefined || point !== undefined || time !== undefined))
 	) {
 		return "A note is on a quote, lines, a region or a spot: one of them.";
 	}
+
 	// A block from a newer revision is the server's to judge.
 	if (block.type === "unknown") {
 		return null;
 	}
+
 	const kind = kindOf(block.type);
+
 	if (lines !== undefined) {
 		if (block.type !== "code" && block.type !== "diff") {
 			return `Lines are for code and diffs, and block ${number} is ${kind}.`;
 		}
+
 		if (lines.start > lines.end) {
 			return `Lines run from the first to the last: ${lines.start} is after ${lines.end}.`;
 		}
+
 		if (block.type === "code") {
 			if (lines.side !== undefined) {
 				return `A side is for a diff's lines, and block ${number} is code.`;
 			}
+
 			if (lines.file !== undefined) {
 				return `A file is for a diff's lines, and block ${number} is code.`;
 			}
+
 			const [first, last] = codeLineRange(block);
+
 			if (lines.start < first || lines.end > last) {
 				return `Block ${number} has lines ${first} to ${last}.`;
 			}
 		} else {
 			const side = lines.side ?? "new";
 			const numbered = diffSide(block, lines);
+
 			if (numbered === undefined) {
 				return `Block ${number} has no file "${lines.file}".`;
 			}
+
 			const where =
 				lines.file === undefined ? `Block ${number}` : `${lines.file} in block ${number}`;
+
 			for (let line = lines.start; line <= lines.end; line++) {
 				if (!numbered.has(line)) {
 					return `${where} has no ${side} line ${line}.`;
@@ -742,6 +869,7 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 			}
 		}
 	}
+
 	if (region !== undefined) {
 		if (block.type === "image") {
 			if (!(block.regions ?? []).some((named) => named.id === region)) {
@@ -755,13 +883,16 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 			return `A region is for an image or a diagram, and block ${number} is ${kind}.`;
 		}
 	}
+
 	if (point !== undefined) {
 		if (block.type !== "image" && block.type !== "video") {
 			return `A spot is on an image or a video, and block ${number} is ${kind}.`;
 		}
+
 		if (!fraction(point.x) || !fraction(point.y)) {
 			return "A spot is a fraction of the width and of the height, each from 0 to 1.";
 		}
+
 		// A spot that names its region names the smallest that holds it, as the agent acts on that
 		// region's id. Only an image that gives the width and height its regions are measured in can
 		// place a spot in one.
@@ -772,24 +903,30 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 			block.height !== undefined
 		) {
 			const holding = regionAt(block, point);
+
 			if (holding === undefined) {
 				return `The spot isn't in region "${region}" of block ${number}.`;
 			}
+
 			if (holding.id !== region) {
 				return `The spot is in region "${holding.id}" of block ${number}, the smallest that holds it, not "${region}".`;
 			}
 		}
 	}
+
 	if (time !== undefined) {
 		if (block.type !== "video") {
 			return `A time is for a video, and block ${number} is ${kind}.`;
 		}
+
 		if (!Number.isFinite(time) || time < 0) {
 			return "A time is seconds into the video, from 0.";
 		}
 	}
+
 	if (quote !== undefined && !quotes(block, quote)) {
 		return `The quote isn't in block ${number}.`;
 	}
+
 	return null;
 };

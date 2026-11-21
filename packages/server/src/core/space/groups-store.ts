@@ -49,14 +49,18 @@ export class PeopleStore extends Context.Service<
 		PeopleStore,
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			const list = sql<{ readonly person: string }>`SELECT person FROM people ORDER BY person`.pipe(
 				Effect.map((rows) => rows.map((row) => row.person)),
 			);
+
 			const begun = sql`SELECT 1 FROM erasure LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
+
 			const removing = (person: string) =>
 				sql`SELECT 1 FROM removals WHERE person = ${person}`.pipe(
 					Effect.map((rows) => rows.length > 0),
 				);
+
 			return PeopleStore.of({
 				register: (person) =>
 					Effect.gen(function* () {
@@ -65,6 +69,7 @@ export class PeopleStore extends Context.Service<
 							SELECT ${person} WHERE NOT EXISTS (SELECT 1 FROM erasure)
 								AND NOT EXISTS (SELECT 1 FROM removals WHERE person = ${person})
 						`;
+
 						return { refused: (yield* begun) || (yield* removing(person)) };
 					}).pipe(Effect.orDie),
 				list: list.pipe(Effect.orDie),
@@ -84,6 +89,7 @@ export class PeopleStore extends Context.Service<
 									INSERT INTO erasure (began_at)
 									SELECT ${at} WHERE NOT EXISTS (SELECT 1 FROM erasure)
 								`;
+
 								return yield* list;
 							}),
 						)
@@ -98,6 +104,7 @@ export class PeopleStore extends Context.Service<
 									INSERT INTO removals (person, began_at) VALUES (${person}, ${at})
 									ON CONFLICT (person) DO NOTHING
 								`;
+
 								return registered.length > 0;
 							}),
 						)
@@ -167,30 +174,38 @@ export class GroupStore extends Context.Service<
 	static readonly make = (draw: () => string) =>
 		Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			const people = (rows: ReadonlyArray<{ readonly userId: string }>) =>
 				rows.map((row) => row.userId);
+
 			const membersOf = (id: string) =>
 				sql<{ readonly userId: string }>`
 					SELECT user_id AS userId FROM group_members WHERE group_id = ${id} ORDER BY user_id
 				`.pipe(Effect.map(people));
+
 			return GroupStore.of({
 				list: Effect.gen(function* () {
 					const groups = yield* sql<{ readonly id: string; readonly name: string }>`
 						SELECT id, name FROM groups ORDER BY name, id
 					`;
+
 					const members = yield* sql<{ readonly groupId: string; readonly userId: string }>`
 						SELECT group_id AS groupId, user_id AS userId FROM group_members
 						ORDER BY group_id, user_id
 					`;
+
 					const byGroup = new Map<string, string[]>();
+
 					for (const { groupId, userId } of members) {
 						const held = byGroup.get(groupId);
+
 						if (held === undefined) {
 							byGroup.set(groupId, [userId]);
 						} else {
 							held.push(userId);
 						}
 					}
+
 					return groups.map(({ id, name }) => ({ id, name, members: byGroup.get(id) ?? [] }));
 				}).pipe(Effect.orDie),
 				// An id another group has is drawn again: fifty bits make it rare, not impossible.
@@ -198,15 +213,18 @@ export class GroupStore extends Context.Service<
 					Effect.gen(function* () {
 						for (let drawn = 0; drawn < DRAWS; drawn++) {
 							const id = draw();
+
 							const kept = yield* sql`
 								INSERT INTO groups (id, name) VALUES (${id}, ${name})
 								ON CONFLICT (id) DO NOTHING
 								RETURNING id
 							`;
+
 							if (kept.length > 0) {
 								return { id, name, members: [] };
 							}
 						}
+
 						return yield* Effect.die(
 							new Error(`No id drawn for a new group was free, in ${DRAWS} draws.`),
 						);
@@ -215,9 +233,11 @@ export class GroupStore extends Context.Service<
 					Effect.gen(function* () {
 						const renamed =
 							yield* sql`UPDATE groups SET name = ${name} WHERE id = ${id} RETURNING id`;
+
 						if (renamed.length === 0) {
 							return Option.none<Group>();
 						}
+
 						return Option.some<Group>({ id, name, members: yield* membersOf(id) });
 					}).pipe(Effect.orDie),
 				remove: (id) =>
@@ -225,12 +245,15 @@ export class GroupStore extends Context.Service<
 						.withTransaction(
 							Effect.gen(function* () {
 								const removed = yield* sql`DELETE FROM groups WHERE id = ${id} RETURNING id`;
+
 								if (removed.length === 0) {
 									return Option.none();
 								}
+
 								const left = yield* sql<{ readonly userId: string }>`
 									DELETE FROM group_members WHERE group_id = ${id} RETURNING user_id AS userId
 								`;
+
 								return Option.some({ members: people(left).toSorted() });
 							}),
 						)
@@ -243,16 +266,20 @@ export class GroupStore extends Context.Service<
 								const [group] = yield* sql<{ readonly name: string }>`
 									SELECT name FROM groups WHERE id = ${id}
 								`;
+
 								if (group === undefined) {
 									return Option.none<MembersSet>();
 								}
+
 								const named = JSON.stringify(members);
+
 								const removed = yield* sql<{ readonly userId: string }>`
 									DELETE FROM group_members
 									WHERE group_id = ${id}
 										AND user_id NOT IN (SELECT value FROM json_each(${named}))
 									RETURNING user_id AS userId
 								`;
+
 								// An upsert from a SELECT needs its WHERE, even one that is always true.
 								const added = yield* sql<{ readonly userId: string }>`
 									INSERT INTO group_members (user_id, group_id)
@@ -260,6 +287,7 @@ export class GroupStore extends Context.Service<
 									ON CONFLICT (user_id, group_id) DO NOTHING
 									RETURNING user_id AS userId
 								`;
+
 								return Option.some<MembersSet>({
 									group: { id, name: group.name, members: yield* membersOf(id) },
 									added: people(added).toSorted(),

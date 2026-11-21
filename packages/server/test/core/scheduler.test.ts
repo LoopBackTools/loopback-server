@@ -18,6 +18,7 @@ const memory = (): AlarmStorage & { at: number | null; sets: number } => {
 			storage.at = null;
 		},
 	};
+
 	return storage;
 };
 
@@ -26,18 +27,21 @@ describe("the alarm scheduler", () => {
 		name,
 		run: Effect.sync(() => {
 			runs.push(name);
+
 			return next;
 		}),
 	});
 
 	it("sets the alarm for the earliest job, later as well as earlier, and deletes it at none", async () => {
 		const storage = memory();
+
 		const alarm = new Alarm(
 			storage,
 			() => [job("a", [], null), job("b", [], null)],
 			Effect.runPromiseExit,
 			() => 1_000,
 		);
+
 		await alarm.due("a", 5_000);
 		await alarm.due("b", 3_000);
 		expect(storage.at).toBe(3_000);
@@ -53,12 +57,14 @@ describe("the alarm scheduler", () => {
 		const runs: string[] = [];
 		const storage = memory();
 		let now = 1_000;
+
 		const alarm = new Alarm(
 			storage,
 			() => [job("a", runs, 5_000), job("b", runs, null), job("c", runs, 9_000)],
 			Effect.runPromiseExit,
 			() => now,
 		);
+
 		await alarm.fire();
 		expect(runs.toSorted()).toEqual(["a", "b", "c"]);
 		expect(storage.at).toBe(5_000);
@@ -72,6 +78,7 @@ describe("the alarm scheduler", () => {
 	it("logs a job that dies, once, as an error naming it, and runs it again in ten seconds", async () => {
 		const storage = memory();
 		const failing: AlarmJob<never> = { name: "relay", run: Effect.die(new Error("boom")) };
+
 		const alarm = new Alarm(
 			storage,
 			() => [failing],
@@ -79,8 +86,10 @@ describe("the alarm scheduler", () => {
 			(effect) => Effect.runPromiseExit(effect.pipe(Effect.provide(loggerLayer(CORE)))),
 			() => 2_000,
 		);
+
 		const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
 		const plain = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
 		try {
 			await alarm.fire();
 			expect(errors.mock.calls).toEqual([
@@ -101,6 +110,7 @@ describe("the alarm scheduler", () => {
 			errors.mockRestore();
 			plain.mockRestore();
 		}
+
 		expect(storage.at).toBe(12_000);
 	});
 
@@ -109,12 +119,14 @@ describe("the alarm scheduler", () => {
 		storage.at = 4_000;
 		const runs: string[] = [];
 		let now = 2_000;
+
 		const alarm = new Alarm(
 			storage,
 			() => [job("a", runs, 30_000)],
 			Effect.runPromiseExit,
 			() => now,
 		);
+
 		await alarm.retry();
 		expect(storage.at).toBe(12_000);
 		// It runs then every job that hasn't told it a time, and sets the alarm for the next.
@@ -127,12 +139,14 @@ describe("the alarm scheduler", () => {
 	it("keeps an alarm already set while a job has not yet reported a time", async () => {
 		const storage = memory();
 		storage.at = 4_000;
+
 		const alarm = new Alarm(
 			storage,
 			() => [job("a", [], null), job("b", [], null)],
 			Effect.runPromiseExit,
 			() => 1_000,
 		);
+
 		await alarm.due("a", null);
 		expect(storage.at).toBe(4_000);
 		await alarm.due("a", 8_000);
@@ -144,19 +158,23 @@ describe("the alarm scheduler", () => {
 		storage.at = 4_000;
 		const runs: string[] = [];
 		const asked: string[] = [];
+
 		const knowing: AlarmJob<never> = {
 			...job("hooks", runs, 7_000),
 			next: Effect.sync(() => {
 				asked.push("hooks");
+
 				return null;
 			}),
 		};
+
 		const alarm = new Alarm(
 			storage,
 			() => [job("follows", [], null), knowing],
 			Effect.runPromiseExit,
 			() => 1_000,
 		);
+
 		await alarm.due("follows", null);
 		expect(storage.at).toBeNull();
 		await alarm.due("follows", 6_000);

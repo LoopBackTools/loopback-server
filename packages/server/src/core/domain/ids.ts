@@ -15,15 +15,19 @@ export const newId = (): string => {
 	// Five bytes are forty bits: eight characters of five bits each, with none left over to pad.
 	let bits = 0;
 	let held = 0;
+
 	for (const byte of crypto.getRandomValues(new Uint8Array(5))) {
 		bits = (bits << 8) | byte;
 		held += 8;
+
 		while (held >= 5) {
 			held -= 5;
 			id += ALPHABET[(bits >>> held) & 31];
 		}
+
 		bits &= (1 << held) - 1;
 	}
+
 	return id;
 };
 

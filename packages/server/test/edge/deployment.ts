@@ -28,10 +28,13 @@ export const strangerCores = (env: Env): Cores => ({
 		if (access === null && workspace === "missing") {
 			throw new NoCore("No core for missing.");
 		}
+
 		const core = rpcOf(env.CORE);
+
 		if (access !== null || workspace !== "gone") {
 			return core;
 		}
+
 		return new Proxy(core, {
 			get: (target, name) =>
 				name === "revision"

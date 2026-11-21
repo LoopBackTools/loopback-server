@@ -110,9 +110,11 @@ const BUILT_IN: ReadonlySet<object | null> = new Set([
 /** What holds an error's `name`: the error itself, or the first prototype it inherits it from. */
 const holderOfName = (error: Error): object | null => {
 	let holder: object | null = error;
+
 	while (holder !== null && !Object.hasOwn(holder, "name")) {
 		holder = Object.getPrototypeOf(holder);
 	}
+
 	return holder;
 };
 
@@ -127,6 +129,7 @@ const holderOfName = (error: Error): object | null => {
 const typeOf = (error: Error): string => {
 	const { name, constructor } = error;
 	const own: unknown = typeof constructor === "function" ? constructor.name : undefined;
+
 	const type =
 		BUILT_IN.has(holderOfName(error)) &&
 		typeof own === "string" &&
@@ -134,6 +137,7 @@ const typeOf = (error: Error): string => {
 		own !== name
 			? own
 			: name;
+
 	return typeof type === "string" && IDENTIFIER.test(type) ? type : OTHER;
 };
 
@@ -142,7 +146,9 @@ const headingOf = (thrown: unknown): string => {
 	if (!(thrown instanceof Error)) {
 		return OTHER;
 	}
+
 	const message = safeMessage(thrown);
+
 	return message === undefined ? typeOf(thrown) : `${typeOf(thrown)}: ${message}`;
 };
 
@@ -157,14 +163,18 @@ const headingOf = (thrown: unknown): string => {
  */
 const framesOf = (error: Error): string[] => {
 	const { stack, name, message } = error;
+
 	if (typeof stack !== "string") {
 		return [];
 	}
+
 	const heading = `${String(name)}: ${String(message)}`;
 	const body = stack.startsWith(heading) ? stack.slice(heading.length) : stack;
+
 	return body.split("\n").flatMap((line) => {
 		const frame = FRAME.exec(line);
 		const location = frame?.[1] ?? frame?.[2];
+
 		return location === undefined ? [] : [`    at ${location}`];
 	});
 };
@@ -177,11 +187,13 @@ const framesOf = (error: Error): string[] => {
  */
 const stackOf = (pretty: Error, thrown: unknown, depth = 0): string => {
 	const lines = [headingOf(thrown), ...(thrown instanceof Error ? framesOf(pretty) : [])];
+
 	if (pretty.cause instanceof Error && depth < MAX_CAUSES) {
 		const cause = thrown instanceof Error ? thrown.cause : undefined;
 		const [heading, ...rest] = stackOf(pretty.cause, cause, depth + 1).split("\n");
 		lines.push(`  [cause]: ${heading}`, ...rest.map((line) => `  ${line}`));
 	}
+
 	return lines.join("\n");
 };
 
@@ -195,18 +207,24 @@ const ofCause = (cause: Cause.Cause<unknown>): Exception => {
 	// One Error per Fail or Die reason, in order, or one InterruptError for a Cause of interrupts only.
 	const pretty = Cause.prettyErrors(cause);
 	const [first] = pretty;
+
 	if (first === undefined) {
 		return {};
 	}
+
 	const thrown = cause.reasons.flatMap((reason) =>
 		Cause.isFailReason(reason) ? [reason.error] : Cause.isDieReason(reason) ? [reason.defect] : [],
 	);
+
 	const original = thrown.length === 0 ? first : thrown[0];
 	const counted = pretty.length > 1 ? { "loopback.failures": pretty.length } : {};
+
 	if (!(original instanceof Error)) {
 		return { "exception.type": OTHER, ...counted };
 	}
+
 	const message = safeMessage(original);
+
 	return {
 		"exception.type": typeOf(original),
 		...(message === undefined ? {} : { "exception.message": message }),
@@ -250,9 +268,11 @@ const isFieldValue = (value: unknown): value is FieldValue =>
  */
 const fieldsOf = (fields: Fields | undefined): Map<string, FieldValue> => {
 	const kept = new Map<string, FieldValue>();
+
 	if (fields === undefined) {
 		return kept;
 	}
+
 	try {
 		for (const [key, value] of Object.entries(fields)) {
 			if (key === "error.type") {
@@ -266,6 +286,7 @@ const fieldsOf = (fields: Fields | undefined): Map<string, FieldValue> => {
 	} catch {
 		// Fields that throw as they're read, from a proxy or a getter, are dropped with the rest.
 	}
+
 	return kept;
 };
 
@@ -287,29 +308,36 @@ const sizeOf = (key: string, value: FieldValue) =>
 const fitted = (line: Map<string, FieldValue>): Map<string, FieldValue> => {
 	// Two bytes for the braces, and one too many for the last comma: an upper bound.
 	let size = 2;
+
 	for (const [key, value] of line) {
 		size += sizeOf(key, value);
 	}
+
 	const STACK = "exception.stacktrace";
 	let stack = line.get(STACK);
+
 	while (size >= MAX_LINE && typeof stack === "string" && stack.length > STACK_FLOOR) {
 		const shorter = capped(stack, Math.max(STACK_FLOOR, Math.floor(stack.length / 2)));
 		size += sizeOf(STACK, shorter) - sizeOf(STACK, stack);
 		line.set(STACK, shorter);
 		stack = shorter;
 	}
+
 	for (const [key, value] of [...line].toReversed()) {
 		if (size < MAX_LINE) {
 			break;
 		}
+
 		if (key.startsWith("loopback.")) {
 			line.delete(key);
 			size -= sizeOf(key, value);
 		}
 	}
+
 	if (size >= MAX_LINE) {
 		line.delete(STACK);
 	}
+
 	return line;
 };
 
@@ -331,34 +359,43 @@ export const lineOf = (
 ): Line => {
 	const own = fieldsOf(fields);
 	const exception = failure === undefined ? {} : exceptionOf(failure);
+
 	const line = new Map<string, FieldValue>([
 		["message", message],
 		["event", event],
 	]);
+
 	const set = (key: string, value: FieldValue | undefined) => {
 		if (value !== undefined) {
 			line.set(key, value);
 		}
 	};
+
 	set("error.type", own.get("error.type"));
 	set("exception.type", exception["exception.type"]);
+
 	if (severity === "error") {
 		set("exception.message", exception["exception.message"]);
 		set("exception.stacktrace", exception["exception.stacktrace"]);
 	}
+
 	set("service.name", service.name);
 	set("service.version", service.version);
+
 	for (const [key, value] of own) {
 		if (key !== "error.type") {
 			set(key, value);
 		}
 	}
+
 	set("loopback.failures", exception["loopback.failures"]);
+
 	for (const [key, value] of line) {
 		if (typeof value === "string") {
 			line.set(key, capped(value, key === "exception.stacktrace" ? MAX_STACK : MAX_TEXT));
 		}
 	}
+
 	// It holds `message`, `event` and `service.name`, set first and never shed.
 	return Object.fromEntries(fitted(line)) as unknown as Line;
 };

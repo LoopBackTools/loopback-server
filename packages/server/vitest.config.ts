@@ -27,6 +27,7 @@ const aSlotForEveryFile = {
 	async configureVitest({ project }: { readonly project: TestProject }) {
 		const { testFiles } = await project.globTestFiles();
 		const { maxWorkers } = project.config;
+
 		if (testFiles.length >= maxWorkers) {
 			throw new Error(
 				`The ${project.name} project has ${testFiles.length} test files and maxWorkers ${maxWorkers}. ` +

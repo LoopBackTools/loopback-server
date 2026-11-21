@@ -50,11 +50,14 @@ export const personPrincipal = (personId: string) => `u:${personId}`;
  */
 export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 	const { owner, audience } = ask;
+
 	if (owner === me.id) {
 		return { see: true, askBack: true, decide: true, dismiss: true, share: true };
 	}
+
 	const { workspace, groups } = audience ?? UNSHARED;
 	const sees = workspace || groups.some((group) => me.groups.includes(group));
+
 	return {
 		see: sees,
 		askBack: sees,
@@ -70,9 +73,11 @@ export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
  */
 export const principalsOf = (ask: Shareable): readonly string[] => {
 	const { owner, audience } = ask;
+
 	if (audience === undefined || audience === null) {
 		return [personPrincipal(owner)];
 	}
+
 	return [
 		personPrincipal(owner),
 		...(audience.workspace ? [EVERYONE] : []),

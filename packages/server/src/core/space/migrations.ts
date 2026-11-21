@@ -224,15 +224,18 @@ const schema = SqliteMigrator.layer({
 		}),
 		"0016_hooks": Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			// Which of the Loopback plugin's hooks opened an ask, if one did: `plan` for plan mode's
 			// review, `permission` for a permission prompt. Every ask kept before has none. Safe to run
 			// again, as it is when the migrations from 0013 on are run anew: the column is added once.
 			const held = yield* sql<{ readonly name: string }>`
 				SELECT name FROM pragma_table_info('asks') WHERE name = 'hook'
 			`;
+
 			if (held.length === 0) {
 				yield* sql`ALTER TABLE asks ADD COLUMN hook TEXT`;
 			}
+
 			// The open asks a hook opened, by when an agent last waited on them, which the space's alarm
 			// reads to close each nothing has waited on for an hour. Holds those alone.
 			yield* sql`
@@ -351,6 +354,7 @@ const schema = SqliteMigrator.layer({
 		}),
 		"0022_voided_replies": Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			// When the end of its agent's turn voided a reply no call had taken, on a permission prompt
 			// it closed: the reply was never delivered, and now never will be, so no call rejoins the
 			// prompt for it. Every entry kept before has none. Nothing indexes it, so it costs a write
@@ -358,18 +362,21 @@ const schema = SqliteMigrator.layer({
 			const held = yield* sql<{ readonly name: string }>`
 				SELECT name FROM pragma_table_info('entries') WHERE name = 'voided_at'
 			`;
+
 			if (held.length === 0) {
 				yield* sql`ALTER TABLE entries ADD COLUMN voided_at TEXT`;
 			}
 		}),
 		"0023_hook_request": Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
+
 			// The tool call a permission prompt is about, as the hook passed it on, as JSON
 			// (`PermissionRequest`), which the inbox draws. Every other ask, and every permission prompt
 			// opened before, has none. Safe to run again: the column is added once.
 			const held = yield* sql<{ readonly name: string }>`
 				SELECT name FROM pragma_table_info('asks') WHERE name = 'hook_request'
 			`;
+
 			if (held.length === 0) {
 				yield* sql`ALTER TABLE asks ADD COLUMN hook_request TEXT`;
 			}
@@ -390,6 +397,7 @@ const backfills = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient;
 		const owed = yield* sql<{ readonly name: string }>`SELECT name FROM owed_backfills`;
+
 		if (owed.some((backfill) => backfill.name === "ask_text")) {
 			yield* (yield* AskStore).indexEvery;
 			yield* sql`DELETE FROM owed_backfills WHERE name = 'ask_text'`;

@@ -74,6 +74,7 @@ const unauthorized = (message: string, resourceMetadata?: string) =>
 /** Who a request is from, or the 401 its refusal is answered with. */
 const authenticate = (c: Context<AppEnv>) => {
 	const { gate } = c.get("deployment");
+
 	return run(
 		edgeRuntime,
 		c.req.raw.signal,
@@ -107,10 +108,13 @@ const admit = (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefi
  */
 const admitRoute = async (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefined> => {
 	const refused = await admit(c, admitted);
+
 	if (refused?.kind !== "new asks") {
 		return refused;
 	}
+
 	c.set("refusedNewAsks", refused);
+
 	return undefined;
 };
 
@@ -149,7 +153,9 @@ const callOf = (c: Context<AppEnv>, admitted: Admitted | null): EdgeCall => {
 		},
 		admitted,
 	);
+
 	const refusedNewAsks = c.get("refusedNewAsks");
+
 	return admitted === null || refusedNewAsks === undefined ? call : { ...call, refusedNewAsks };
 };
 
@@ -159,23 +165,31 @@ const deps: RouteDeps<AppEnv, EdgeCall> = {
 		if (!requirements.some((requirement) => "BearerAuth" in requirement)) {
 			return unauthorized("This operation accepts no credentials Loopback can check.");
 		}
+
 		const admitted = await authenticate(c);
+
 		if (Result.isFailure(admitted)) {
 			return admitted.failure;
 		}
+
 		const refused = await admitRoute(c, admitted.success);
+
 		if (refused !== undefined) {
 			return refusedWith(refused);
 		}
+
 		c.set("admitted", admitted.success);
 		await next();
+
 		return undefined;
 	},
 	context: (c, authentication) => {
 		if (authentication === "none") {
 			return callOf(c, null);
 		}
+
 		const admitted = c.get("admitted");
+
 		return admitted === undefined ? null : callOf(c, admitted);
 	},
 	noContext: () => unauthorized("A bearer token is required."),
@@ -203,6 +217,7 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		// to the end of the body. A body the core took is locked, and is left to it. The cancel is not
 		// waited for: a source's cancel may be slow, and the answer is ready.
 		const { body } = c.req.raw;
+
 		if (c.req.method === "PUT" && c.req.path.startsWith("/api/v1/uploads/") && body !== null) {
 			if (!body.locked) {
 				c.executionCtx.waitUntil(body.cancel().catch(() => undefined));
@@ -214,9 +229,11 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	// updated under it. A WebSocket's 101 is the space's own response, and is left as it is.
 	app.use(async (c, next) => {
 		await next();
+
 		if (c.res.status === 101) {
 			return;
 		}
+
 		// A response the core sent through the binding, as a refused socket is, can't have its headers
 		// changed, so each answer is one of the edge's own.
 		c.res = new Response(c.res.body, c.res);
@@ -228,6 +245,7 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		);
 		c.res.headers.set(REVISION_HEADER, String(REVISION));
 		const build = c.env.CF_VERSION_METADATA?.timestamp;
+
 		if (build !== undefined) {
 			c.res.headers.set(BUILD_HEADER, build);
 		}
@@ -243,6 +261,7 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	// One that names no revision is taken to write this one.
 	app.use(async (c, next) => {
 		const named = c.req.header(REVISION_HEADER);
+
 		if (named !== undefined && Number(named) !== REVISION) {
 			return c.json(
 				problem(
@@ -252,7 +271,9 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 				409,
 			);
 		}
+
 		await next();
+
 		return undefined;
 	});
 	// A refused ask is the deployment's answer, at a status no operation declares, and not a failure.
@@ -271,9 +292,11 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	// authorization server: clients find it at the well-known path or under it, by the resource's path.
 	const protectedResource = async (c: Context<AppEnv>) => {
 		const servers = await authorizationServers(c);
+
 		if (servers.length === 0) {
 			return c.json(problem("not_found", "No such route."), 404);
 		}
+
 		return c.json({
 			resource: `${new URL(c.req.url).origin}/mcp`,
 			authorization_servers: servers,
@@ -281,6 +304,7 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 			resource_name: "Loopback",
 		});
 	};
+
 	app.get(RESOURCE_METADATA_PATH, protectedResource);
 	app.get(`${RESOURCE_METADATA_PATH}/mcp`, protectedResource);
 
@@ -289,6 +313,7 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	app.get("/llms.txt", async (c) => {
 		const servers = await authorizationServers(c);
 		const { origin } = new URL(c.req.url);
+
 		return c.text(
 			llmsTxt(
 				origin,
@@ -302,49 +327,64 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
 			return c.json(problem("events.upgrade_required", "Connect with a WebSocket."), 426);
 		}
+
 		// A browser's one-time pass: its workspace picks the core, which spends the rest.
 		const offered = offeredTicket(c.req.raw);
+
 		if (offered !== undefined) {
 			const ticket = unwrapTicket(offered);
+
 			if (ticket === undefined) {
 				return ticketRefused("The event ticket is not valid.");
 			}
+
 			// A workspace with no core holds no ticket: refused as a ticket that isn't any core's is.
 			try {
 				const core = await callOf(c, null).core(ticket.workspace);
+
 				return await forwardUpgrade(core, c.req.raw, ticket.ticket);
 			} catch (error) {
 				if (noCore(error) === undefined) {
 					throw error;
 				}
+
 				return ticketRefused("The event ticket is not valid.");
 			}
 		}
+
 		// A client the gate lets in by its header is issued a ticket for the feed it names, `?feed=`,
 		// spent at once.
 		const admitted = await authenticate(c);
+
 		if (Result.isFailure(admitted)) {
 			return admitted.failure.status === 401
 				? ticketRefused("A bearer token or an event ticket is required.")
 				: admitted.failure;
 		}
+
 		const refused = await admitRoute(c, admitted.success);
+
 		if (refused !== undefined) {
 			return refusedWith(refused);
 		}
+
 		const feed = c.req.query("feed");
+
 		if (feed !== "own" && feed !== "workspace") {
 			return c.json(
 				problem("events.feed_required", "Name the feed to follow: feed=own or feed=workspace."),
 				400,
 			);
 		}
+
 		const call = callOf(c, admitted.success);
 		const core = await call.core(admitted.success.access.workspace);
 		const issued = await core.EventTickets_issue(call.caller, { feed });
+
 		if (issued.status !== 201) {
 			return ticketRefused(issued.body.message);
 		}
+
 		return forwardUpgrade(core, c.req.raw, issued.body.ticket);
 	});
 
@@ -353,10 +393,13 @@ export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	// tool error the agent reads, where refusing the request would only drop its connection.
 	app.all("/mcp", async (c) => {
 		const admitted = await authenticate(c);
+
 		if (Result.isFailure(admitted)) {
 			return admitted.failure;
 		}
+
 		const refused = await admit(c, admitted.success);
+
 		return c
 			.get("deployment")
 			.mcp(c.req.raw, { ...callOf(c, admitted.success), access: admitted.success.access }, refused);

@@ -101,6 +101,7 @@ const attachmentOf = (socket: WebSocket) => socket.deserializeAttachment() as un
 /** An inbox socket's attachment, if this code wrote it. */
 const inboxOf = (attached: unknown): Inbox | undefined => {
 	const inbox = attached as Partial<Inbox> | null;
+
 	return inbox?.kind === "inbox" &&
 		typeof inbox.actor === "string" &&
 		Array.isArray(inbox.principals)
@@ -111,6 +112,7 @@ const inboxOf = (attached: unknown): Inbox | undefined => {
 /** Who an inbox socket reads as: its actor, in the groups its principals name. */
 const readerOf = (inbox: Inbox): Me => {
 	const group = groupPrincipal("");
+
 	return {
 		id: inbox.actor,
 		groups: inbox.principals.flatMap((principal) =>
@@ -132,11 +134,14 @@ const coveredBy = (first: Snapshot) => {
 	const held = new Map(
 		[...first.open, ...first.recent].map((ask) => [askKey(ask), Date.parse(ask.updatedAt)]),
 	);
+
 	return (event: ServerEvent): boolean => {
 		if (event.type !== "ask.opened" && event.type !== "ask.updated") {
 			return false;
 		}
+
 		const at = held.get(askKey(event.ask));
+
 		return at !== undefined && at > Date.parse(event.ask.updatedAt);
 	};
 };
@@ -194,12 +199,14 @@ const sendQuietly = (socket: WebSocket, frame: string) => {
 		if (socket.readyState !== WebSocket.READY_STATE_OPEN) {
 			return;
 		}
+
 		write.error(
 			EVENTS.frameRefused,
 			"An inbox socket refused a frame, so it's closed",
 			{ "loopback.frame.chars": frame.length },
 			refused,
 		);
+
 		try {
 			socket.close(SEND_REFUSED, "A frame couldn't be sent.");
 		} catch {
@@ -419,6 +426,7 @@ export abstract class Store<R = never> extends DurableObject {
 
 	#newAlarm(): Alarm<Runs<R>> {
 		const clock = this.clock();
+
 		return new Alarm(
 			this.ctx.storage,
 			() => this.jobs(),
@@ -448,12 +456,14 @@ export abstract class Store<R = never> extends DurableObject {
 	 */
 	#asItsOwn<A, E>(effect: Effect.Effect<A, E, Runs<R>>): Effect.Effect<A, E, StoreServices | R> {
 		const person = this.#kind.owner();
+
 		return this.#readAs(effect, person === undefined ? NO_ONE : { id: person, groups: [] });
 	}
 
 	#build(): ManagedRuntime.ManagedRuntime<StoreServices | R, never> {
 		const sql = SqliteClient.layer({ storage: this.ctx.storage });
 		const leases = new Map<string, number>();
+
 		const host = Layer.succeed(
 			Host,
 			Host.of({
@@ -474,6 +484,7 @@ export abstract class Store<R = never> extends DurableObject {
 				searched: this.#kind.searched,
 			}),
 		);
+
 		const services = Layer.mergeAll(
 			AskStore.layer,
 			MarkStore.layer,
@@ -485,7 +496,9 @@ export abstract class Store<R = never> extends DurableObject {
 			this.#kind.layer,
 			migrations(this.#kind.searched),
 		).pipe(Layer.provide(sql), Layer.merge(host), Layer.merge(loggerLayer(CORE)), Layer.orDie);
+
 		const clock = this.clock();
+
 		return ManagedRuntime.make(
 			clock === undefined
 				? services
@@ -509,6 +522,7 @@ export abstract class Store<R = never> extends DurableObject {
 					// Already closing.
 				}
 			}
+
 			this.#inboxes = undefined;
 			const erased = this.#runtime;
 			await this.ctx.storage.deleteAll();
@@ -536,13 +550,16 @@ export abstract class Store<R = never> extends DurableObject {
 	): boolean {
 		const newer =
 			(caller?.revision ?? REVISION) > REVISION || isLater(caller?.build, this.#ownBuild);
+
 		if (!this.#restarting && !newer) {
 			return false;
 		}
+
 		if (!this.#restarting) {
 			this.#restarting = true;
 			setTimeout(() => this.ctx.abort(RESTART_REASON), RESTART_DELAY_MS);
 		}
+
 		return true;
 	}
 
@@ -558,10 +575,13 @@ export abstract class Store<R = never> extends DurableObject {
 		if (this.#outdatedFor(envelope)) {
 			return encodeExit(Exit.fail(new Outdated()));
 		}
+
 		const operations = this.#kind.operations;
+
 		if (!Object.hasOwn(operations, method)) {
 			return encodeExit(Exit.die(new Error(`No operation ${method}`)));
 		}
+
 		try {
 			await this.admit(envelope.store, envelope.learns !== false);
 		} catch (refused) {
@@ -569,9 +589,11 @@ export abstract class Store<R = never> extends DurableObject {
 			// removed, refuses as itself, so the caller can tell that refusal from a fault.
 			return encodeExit(refused instanceof SpaceErasing ? Exit.fail(refused) : Exit.die(refused));
 		}
+
 		const operation = operations[method] as (
 			...args: readonly unknown[]
 		) => Effect.Effect<unknown, SpaceFailure, Runs<R>>;
+
 		return encodeExit(
 			await this.#runtime.runPromiseExit(
 				Effect.flatMap(this.reading(envelope.reader), (reader) =>
@@ -605,9 +627,12 @@ export abstract class Store<R = never> extends DurableObject {
 					{},
 					failure,
 				);
+
 				return retrySoon("This store was reset. Try again.");
 			}
+
 			write.error(EVENTS.socketFailed, "A store couldn't open a socket", {}, failure);
+
 			return socketFailed();
 		}
 	}
@@ -617,15 +642,19 @@ export abstract class Store<R = never> extends DurableObject {
 		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
 			return new Response("Expected a WebSocket upgrade.", { status: 426 });
 		}
+
 		// The inbox or the Worker reconnects, by then to the space on the new code.
 		const revision = request.headers.get(REVISION_HEADER);
+
 		const handedBy = {
 			revision: revision === null ? undefined : Number(revision),
 			build: request.headers.get(BUILD_HEADER) ?? undefined,
 		};
+
 		if (this.#outdatedFor(handedBy)) {
 			return retrySoon("This space is restarting onto newer code.");
 		}
+
 		await this.ready();
 		const url = new URL(request.url);
 		const waiting = WAIT_PATH.exec(url.pathname);
@@ -633,6 +662,7 @@ export abstract class Store<R = never> extends DurableObject {
 		// learn whose it is: it waits on an ask the store holds, which only a store that knows does.
 		// One that doesn't, erased with its person or its workspace, refuses it, registering no one.
 		const store = request.headers.get(STORE_HEADER);
+
 		if (waiting !== null && store !== null) {
 			try {
 				await this.admit(JSON.parse(store) as CallEnvelope["store"], false);
@@ -640,9 +670,11 @@ export abstract class Store<R = never> extends DurableObject {
 				if (!(refused instanceof SpaceErasing)) {
 					throw refused;
 				}
+
 				return new Response("This store is being erased.", { status: ERASING_STATUS });
 			}
 		}
+
 		return waiting === null
 			? this.#acceptInbox(request)
 			: this.#acceptWait(
@@ -667,27 +699,34 @@ export abstract class Store<R = never> extends DurableObject {
 	 */
 	async #acceptInbox(request: Request): Promise<Response> {
 		const secret = new URL(request.url).searchParams.get("ticket");
+
 		if (secret === null) {
 			return ticketRefused();
 		}
+
 		const redeemed = await this.#runtime.runPromise(
 			redeemTicket(secret).pipe(
 				Effect.map(({ actorId }) => actorId),
 				Effect.catchTag("TicketInvalid", () => Effect.succeed(undefined)),
 			),
 		);
+
 		if (redeemed === undefined) {
 			return ticketRefused();
 		}
+
 		const regroups = this.#regroups.get(redeemed) ?? 0;
+
 		// Counted before it is asked: a removal that begins after this is a regroup, which closes it.
 		if (await this.#runtime.runPromise(this.refusesInbox(redeemed))) {
 			return ticketRefused();
 		}
+
 		const reader: Me = {
 			id: redeemed,
 			groups: await this.#runtime.runPromise(this.groupsOf(redeemed)),
 		};
+
 		const accepting: Accepting = {
 			reader,
 			principals: readerPrincipals(reader),
@@ -695,15 +734,19 @@ export abstract class Store<R = never> extends DurableObject {
 			chars: 0,
 			overflowed: false,
 		};
+
 		this.#accepting.add(accepting);
+
 		try {
 			// Read the store first: a socket is only accepted once there is something to send it.
 			const current = await this.#runtime.runPromise(
 				this.#readAs(snapshot(this.#kind.page), reader),
 			);
+
 			const inboxes = this.#byPrincipal();
 			const { 0: client, 1: server } = new WebSocketPair();
 			this.ctx.acceptWebSocket(server);
+
 			const accepted: Inbox = {
 				kind: "inbox",
 				revision: REVISION,
@@ -711,10 +754,12 @@ export abstract class Store<R = never> extends DurableObject {
 				actor: reader.id,
 				principals: accepting.principals,
 			};
+
 			server.serializeAttachment(accepted);
 			this.#hold(inboxes, server, accepted.principals);
 			const first: ServerEvent = { type: "snapshot", snapshot: current };
 			sendQuietly(server, JSON.stringify(first));
+
 			if ((this.#regroups.get(redeemed) ?? 0) !== regroups) {
 				// Their groups changed after this read them: it reconnects, as an open socket would have.
 				this.#closeAfresh(inboxes, server, accepted.principals, "Your groups changed.");
@@ -727,15 +772,18 @@ export abstract class Store<R = never> extends DurableObject {
 				);
 			} else {
 				const covered = coveredBy(current);
+
 				for (const { event, frame } of accepting.frames) {
 					if (!covered(event)) {
 						sendQuietly(server, frame);
 					}
 				}
 			}
+
 			const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "")
 				.split(",")
 				.map((protocol) => protocol.trim());
+
 			return new Response(null, {
 				status: 101,
 				webSocket: client,
@@ -764,13 +812,16 @@ export abstract class Store<R = never> extends DurableObject {
 			waitTag(askId),
 			...(call === undefined ? [] : [callTag(call)]),
 		]);
+
 		const accepted: Accepted = {
 			kind: "wait",
 			askId,
 			revision: REVISION,
 			build: this.#ownBuild ?? null,
 		};
+
 		server.serializeAttachment(accepted);
+
 		const started = await this.#runtime.runPromiseExit(
 			this.#asItsOwn(
 				startWaiting(askId, afterSeq).pipe(
@@ -778,19 +829,24 @@ export abstract class Store<R = never> extends DurableObject {
 				),
 			),
 		);
+
 		if (Exit.isFailure(started) || started.value === "missing") {
 			// Never handed over, so never counted as an agent waiting.
 			server.close(1000, "No wait was started.");
+
 			if (Exit.isFailure(started)) {
 				throw Cause.squash(started.cause);
 			}
+
 			return new Response("No such ask.", { status: 404 });
 		}
+
 		if (call !== undefined && (await this.#runtime.runPromise(callCancelled(call)))) {
 			server.send(LEFT_FRAME);
 		} else if (started.value) {
 			server.send(REPLY_FRAME);
 		}
+
 		return new Response(null, { status: 101, webSocket: client });
 	}
 
@@ -808,6 +864,7 @@ export abstract class Store<R = never> extends DurableObject {
 			await this.#alarm.fire();
 		} catch (failure) {
 			write.error(EVENTS.alarmFailed, "A store's alarm failed, and is tried again", {}, failure);
+
 			try {
 				await this.#alarm.retry();
 			} catch {
@@ -833,13 +890,17 @@ export abstract class Store<R = never> extends DurableObject {
 		} catch {
 			// Already closed.
 		}
+
 		const accepted = attachmentOf(socket) as Accepted | null;
+
 		if (accepted?.kind !== "wait") {
 			if (this.#inboxes !== undefined) {
 				this.#release(this.#inboxes, socket, inboxOf(accepted)?.principals);
 			}
+
 			return;
 		}
+
 		await this.ready();
 		await this.#runtime.runPromise(this.#asItsOwn(stopWaiting(accepted.askId)));
 	}
@@ -854,20 +915,27 @@ export abstract class Store<R = never> extends DurableObject {
 		if (this.#inboxes !== undefined) {
 			return this.#inboxes;
 		}
+
 		const inboxes = new Map<string, Set<WebSocket>>();
 		this.#inboxes = inboxes;
+
 		for (const socket of this.ctx.getWebSockets()) {
 			const attached = attachmentOf(socket) as Accepted | null;
+
 			if (attached?.kind === "wait" || socket.readyState !== WebSocket.READY_STATE_OPEN) {
 				continue;
 			}
+
 			const inbox = inboxOf(attached);
+
 			if (inbox === undefined || this.#acceptedByOther(attached)) {
 				this.#reconnect(socket);
 				continue;
 			}
+
 			this.#hold(inboxes, socket, inbox.principals);
 		}
+
 		return inboxes;
 	}
 
@@ -875,6 +943,7 @@ export abstract class Store<R = never> extends DurableObject {
 	#hold(inboxes: Map<string, Set<WebSocket>>, socket: WebSocket, principals: readonly string[]) {
 		for (const principal of principals) {
 			const held = inboxes.get(principal);
+
 			if (held === undefined) {
 				inboxes.set(principal, new Set([socket]));
 			} else {
@@ -895,6 +964,7 @@ export abstract class Store<R = never> extends DurableObject {
 		for (const principal of principals) {
 			const held = inboxes.get(principal);
 			held?.delete(socket);
+
 			if (held?.size === 0) {
 				inboxes.delete(principal);
 			}
@@ -960,6 +1030,7 @@ export abstract class Store<R = never> extends DurableObject {
 	#broadcast(eventFor: (reader: string | undefined) => AskEvent): Effect.Effect<void> {
 		return Effect.suspend(() => {
 			const { ask } = eventFor(undefined);
+
 			return this.#broadcastTo(
 				principalsOf(ask),
 				(reader) => permissionsOf(ask, reader).see,
@@ -984,45 +1055,59 @@ export abstract class Store<R = never> extends DurableObject {
 		return Effect.sync(() => {
 			const events = new Map<string, ServerEvent>();
 			const frames = new Map<ServerEvent, string>();
+
 			const written = (actor: string) => {
 				let event = events.get(actor);
+
 				if (event === undefined) {
 					event = eventFor(actor);
 					events.set(actor, event);
 				}
+
 				let frame = frames.get(event);
+
 				if (frame === undefined) {
 					frame = JSON.stringify(event);
 					frames.set(event, frame);
 				}
+
 				return { event, frame };
 			};
+
 			const inboxes = this.#byPrincipal();
 			const reached = new Set<WebSocket>();
+
 			for (const principal of principals) {
 				for (const socket of inboxes.get(principal) ?? []) {
 					if (reached.has(socket)) {
 						continue;
 					}
+
 					reached.add(socket);
 					const attached = attachmentOf(socket) as Accepted | null;
 					const inbox = inboxOf(attached);
+
 					if (inbox === undefined || this.#acceptedByOther(attached)) {
 						this.#release(inboxes, socket, inbox?.principals);
 						this.#reconnect(socket);
 						continue;
 					}
+
 					if (!admits(readerOf(inbox))) {
 						continue;
 					}
+
 					sendQuietly(socket, written(inbox.actor).frame);
 				}
 			}
+
 			const wanted = new Set(principals);
+
 			for (const accepting of this.#accepting) {
 				if (!accepting.principals.some((principal) => wanted.has(principal))) {
 					continue;
 				}
+
 				if (admits(accepting.reader)) {
 					this.#keep(accepting, written(accepting.reader.id));
 				}
@@ -1038,12 +1123,16 @@ export abstract class Store<R = never> extends DurableObject {
 		if (accepting.overflowed) {
 			return;
 		}
+
 		accepting.chars += kept.frame.length;
+
 		if (accepting.chars > ACCEPTING_CHARS) {
 			accepting.overflowed = true;
 			accepting.frames.length = 0;
+
 			return;
 		}
+
 		accepting.frames.push(kept);
 	}
 
@@ -1055,8 +1144,10 @@ export abstract class Store<R = never> extends DurableObject {
 	#regrouped(people: readonly string[]): Effect.Effect<void> {
 		return Effect.sync(() => {
 			const inboxes = this.#byPrincipal();
+
 			for (const person of new Set(people)) {
 				this.#regroups.set(person, (this.#regroups.get(person) ?? 0) + 1);
+
 				// A set lets go of what it has passed as it is iterated.
 				for (const socket of inboxes.get(personPrincipal(person)) ?? []) {
 					this.#closeAfresh(
@@ -1081,6 +1172,7 @@ export abstract class Store<R = never> extends DurableObject {
 		reason: string,
 	) {
 		this.#release(inboxes, socket, principals);
+
 		try {
 			socket.close(START_AFRESH, reason);
 		} catch {
@@ -1097,19 +1189,24 @@ export abstract class Store<R = never> extends DurableObject {
 		return Effect.sync(() => {
 			const frame = JSON.stringify(event);
 			const inboxes = this.#byPrincipal();
+
 			for (const socket of inboxes.get(personPrincipal(reader)) ?? []) {
 				const attached = attachmentOf(socket) as Accepted | null;
 				const inbox = inboxOf(attached);
+
 				if (inbox === undefined || this.#acceptedByOther(attached)) {
 					this.#release(inboxes, socket, inbox?.principals);
 					this.#reconnect(socket);
 					continue;
 				}
+
 				if (inbox.actor !== reader) {
 					continue;
 				}
+
 				sendQuietly(socket, frame);
 			}
+
 			for (const accepting of this.#accepting) {
 				if (accepting.reader.id === reader) {
 					this.#keep(accepting, { event, frame });
@@ -1141,9 +1238,11 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 		Owners.of({
 			of: (person, reader) => {
 				const space = known.space;
+
 				const namespace = (
 					ctx.exports as unknown as { readonly Person: DurableObjectNamespace<Store<unknown>> }
 				).Person;
+
 				const owner = personClient(
 					() => {
 						if (space === undefined) {
@@ -1151,6 +1250,7 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 								"The workspace's store reached a person's store before it knew its own name.",
 							);
 						}
+
 						return storeStub(namespace, personName(space, person), locationOf(env));
 					},
 					{
@@ -1162,6 +1262,7 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 						learns: false,
 					},
 				);
+
 				return {
 					findMany: (ids) =>
 						owner.findMany(ids).pipe(Effect.catchTag("SpaceErasing", () => Effect.succeed([]))),
@@ -1221,11 +1322,13 @@ export class Space extends Store<
 		if (this.#known.space !== undefined) {
 			return;
 		}
+
 		const recorded = await this.run(
 			Effect.gen(function* () {
 				return yield* (yield* IdentityStore).read;
 			}),
 		);
+
 		if (Option.isSome(recorded) && recorded.value.person === undefined) {
 			this.#known.space = recorded.value.space;
 		}
@@ -1238,9 +1341,11 @@ export class Space extends Store<
 	 */
 	protected override async admit(store: CallEnvelope["store"], _learns: boolean): Promise<void> {
 		await this.ready();
+
 		if (store === undefined) {
 			return;
 		}
+
 		if (this.#known.space === undefined && store.person === undefined) {
 			const { space } = store;
 			await this.run(
@@ -1250,6 +1355,7 @@ export class Space extends Store<
 			);
 			this.#known.space = space;
 		}
+
 		if (store.space !== this.#known.space || store.person !== undefined) {
 			const known = JSON.stringify({ space: this.#known.space });
 			throw new Error(`A call meant for ${JSON.stringify(store)} reached the store of ${known}.`);

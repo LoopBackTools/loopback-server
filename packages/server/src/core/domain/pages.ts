@@ -59,33 +59,43 @@ export const mergeNewest = <A>(
 ): { readonly items: A[]; readonly next: Position | null } => {
 	const seen = new Set<string>();
 	const all: A[] = [];
+
 	for (const source of sources) {
 		for (const item of source.items) {
 			if (seen.has(idOf(item))) {
 				continue;
 			}
+
 			seen.add(idOf(item));
 			all.push(item);
 		}
 	}
+
 	all.sort((a, b) => {
 		const [pa, pb] = [positionOf(a), positionOf(b)];
+
 		return isNewer(pa, pb) ? -1 : isNewer(pb, pa) ? 1 : 0;
 	});
 	let reliable = all;
 	let edge: Position | null = null;
+
 	for (const source of sources) {
 		const stop = stopOf(source, positionOf);
+
 		if (stop === undefined) {
 			continue;
 		}
+
 		reliable = reliable.filter((item) => reaches(stop, positionOf(item)));
+
 		if (edge === null || isNewer(stop, edge)) {
 			edge = stop;
 		}
 	}
+
 	const items = reliable.slice(0, limit);
 	const last = items.at(-1);
+
 	return { items, next: reliable.length > limit && last !== undefined ? positionOf(last) : edge };
 };
 
@@ -94,13 +104,16 @@ const stopOf = <A>(paged: Paged<A>, positionOf: (item: A) => Position): Position
 	if (!paged.more) {
 		return undefined;
 	}
+
 	const last = paged.items.at(-1);
+
 	return paged.stoppedAt ?? (last === undefined ? undefined : positionOf(last));
 };
 
 /** Where a list carries on after `paged`, as a cursor; absent at its end. */
 export const cursorAfter = (paged: Paged<Ask>, list: List): string | undefined => {
 	const stop = stopOf(paged, (ask) => askPosition(ask, list));
+
 	return stop === undefined ? undefined : cursorOf(stop);
 };
 
@@ -122,18 +135,24 @@ export const boundedSnapshot = (
 ): Snapshot => {
 	const lists = { open: opened, recent } as const;
 	const sizes = { open: opened.items.map(bytesOf), recent: recent.items.map(bytesOf) };
+
 	/** A list's cursor once `kept` of its page's asks are kept. */
 	const cursor = (list: List, kept: number): string | undefined => {
 		const { items } = lists[list];
+
 		if (kept === items.length) {
 			return cursorAfter(lists[list], list);
 		}
+
 		const last = items[kept - 1];
+
 		return cursorOf(last === undefined ? LIST_START : askPosition(last, list));
 	};
+
 	const framed = (open: number, closed: number, asks: boolean): Snapshot => {
 		const nextOpen = cursor("open", open);
 		const nextRecent = cursor("recent", closed);
+
 		return {
 			open: asks ? opened.items.slice(0, open) : [],
 			recent: asks ? recent.items.slice(0, closed) : [],
@@ -141,23 +160,30 @@ export const boundedSnapshot = (
 			...(nextRecent === undefined ? {} : { nextRecent }),
 		};
 	};
+
 	/** The frame's bytes with `open` and `closed` asks kept: its frame and cursors, then each ask. */
 	const bytes = (open: number, closed: number) => {
 		const asksOf = (list: readonly number[], kept: number) =>
 			list.slice(0, kept).reduce((sum, size) => sum + size, Math.max(kept - 1, 0));
+
 		return (
 			bytesOf({ type: "snapshot", snapshot: framed(open, closed, false) }) +
 			asksOf(sizes.open, open) +
 			asksOf(sizes.recent, closed)
 		);
 	};
+
 	let open = 0;
+
 	while (open < opened.items.length && bytes(open + 1, 0) <= bound) {
 		open += 1;
 	}
+
 	let closed = 0;
+
 	while (closed < recent.items.length && bytes(open, closed + 1) <= bound) {
 		closed += 1;
 	}
+
 	return framed(open, closed, true);
 };

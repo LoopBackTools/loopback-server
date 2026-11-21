@@ -26,10 +26,13 @@ const reference = readFileSync(join(root, "../../docs/agent-tools.md"), "utf8");
 const section = (markdown: string): readonly string[] => {
 	const lines = markdown.split("\n");
 	const start = lines.indexOf("### Descriptions");
+
 	if (start < 0) {
 		throw new Error('docs/agent-tools.md has no "### Descriptions" section.');
 	}
+
 	const end = lines.findIndex((line, index) => index > start && line.startsWith("#"));
+
 	return lines.slice(start + 1, end < 0 ? undefined : end);
 };
 
@@ -38,14 +41,17 @@ const BULLET = /^- \*\*`([a-z_]+)`\*\*: (.*)$/;
 /** One paragraph of a description, unwrapped: each list item on a line of its own. */
 const unwrapParagraph = (paragraph: string): string => {
 	const joined: string[] = [];
+
 	for (const line of paragraph.split("\n").map((each) => each.trim())) {
 		const last = joined.length - 1;
+
 		if (line.startsWith("- ") || last < 0) {
 			joined.push(line);
 		} else {
 			joined[last] = `${joined[last]} ${line}`;
 		}
 	}
+
 	return joined.join("\n");
 };
 
@@ -61,8 +67,10 @@ const unwrap = (lines: readonly string[]): string =>
 const described = (markdown: string): ReadonlyMap<string, string> => {
 	const bullets = new Map<string, string[]>();
 	let current: string[] | undefined;
+
 	for (const line of section(markdown)) {
 		const bullet = BULLET.exec(line);
+
 		if (bullet !== null) {
 			current = [bullet[2] ?? ""];
 			bullets.set(bullet[1] ?? "", current);
@@ -72,6 +80,7 @@ const described = (markdown: string): ReadonlyMap<string, string> => {
 			current = undefined;
 		}
 	}
+
 	return new Map([...bullets].map(([name, lines]) => [name, unwrap(lines).trim()]));
 };
 

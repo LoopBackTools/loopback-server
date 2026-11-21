@@ -18,6 +18,7 @@ import { storeClock } from "../core/clock.ts";
 import { PORTS } from "./deployment.ts";
 
 export default createEdge(PORTS);
+
 export { Core } from "../../src/core/index.ts";
 
 /** The workspace's store, as the core exports it, reading the clock its workspace is held at. */
@@ -73,6 +74,7 @@ export const GARBLED = "garbled ";
 /** The words of a reply among a call's arguments that begin with `GARBLED`, if any do. */
 const garbledIn = (args: readonly unknown[]): string | undefined => {
 	const found = new RegExp(String.raw`"(${GARBLED}[^"\\]*)"`).exec(JSON.stringify(args));
+
 	return found?.[1];
 };
 
@@ -88,24 +90,30 @@ export class Person extends withAskEvents(() => recorder) {
 
 	override async call(method: OperationName, args: readonly unknown[], envelope: CallEnvelope) {
 		const { unreachable } = recording;
+
 		if (unreachable !== undefined) {
 			throw new Error(`internal error; reference = ${unreachable}`);
 		}
+
 		this.#garbled = method === "reply" ? garbledIn(args) : undefined;
+
 		return super.call(method, args, envelope);
 	}
 
 	protected override async ready(): Promise<void> {
 		const { unready, unreadyMarks } = recording;
+
 		if (unready !== undefined) {
 			throw Object.assign(new Error(`The store isn't ready: ${unready}`), unreadyMarks);
 		}
+
 		await super.ready();
 	}
 
 	protected override reading(reader: Me) {
 		const garbled = this.#garbled;
 		this.#garbled = undefined;
+
 		return garbled === undefined
 			? super.reading(reader)
 			: Effect.sync(() => JSON.parse(garbled) as Me);

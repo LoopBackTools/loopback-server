@@ -72,6 +72,7 @@ const tablesOf = (stub: Stub) =>
 			)
 			.toArray()
 			.map((row) => row.name);
+
 		return Object.fromEntries(
 			names.map((name) => [
 				name,
@@ -86,15 +87,18 @@ const asked = async (caller: Caller, text: string) => {
 		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
 		project: "removal",
 	});
+
 	if (outcome.outcome !== "started") {
 		throw new Error(`The question was ${outcome.outcome}.`);
 	}
+
 	return outcome.askId;
 };
 
 /** The caller shares their own ask, which must take it. */
 const share = async (caller: Caller, id: string, audience: Audience) => {
 	const set = await core().Asks_setAudience(caller, { id, owner: caller.actor.id, ...audience });
+
 	if (set.status !== 200) {
 		throw new Error(`Not shared: ${JSON.stringify(set.body)}`);
 	}
@@ -113,6 +117,7 @@ const drain = async (stub: Stub) => {
 					)
 					.one().n,
 		);
+
 	for (let run = 0; run < 10 && (await waiting()) > 0; run += 1) {
 		await runDurableObjectAlarm(stub);
 	}
@@ -132,35 +137,47 @@ const handedOver = (space: string, person: string) =>
 /** An inbox socket on one of the caller's feeds, opened through the core, and what it hears. */
 const follow = async (caller: Caller, feed: "own" | "workspace") => {
 	const issued = await core().EventTickets_issue(caller, { feed });
+
 	if (issued.status !== 201) {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 	}
+
 	const [ref = "", secret = ""] = issued.body.ticket.split(".");
+
 	const response = await core().fetch(
 		new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
 			headers: { Upgrade: "websocket" },
 		}),
 	);
+
 	const socket = response.webSocket;
+
 	if (response.status !== 101 || socket === null) {
 		throw new Error(`HTTP ${response.status}`);
 	}
+
 	const frames: ServerEvent[] = [];
+
 	const closed = new Promise<number>((resolve) => {
 		socket.addEventListener("close", (event) => resolve(event.code));
 	});
+
 	socket.addEventListener("message", (event) => {
 		frames.push(JSON.parse(String(event.data)) as ServerEvent);
 	});
 	socket.accept();
+
 	/** The frames heard, once `matches` finds one among them, or within two seconds. */
 	const heard = async (matches: (frame: ServerEvent) => boolean) => {
 		for (let tries = 0; tries < 40 && !frames.some(matches); tries += 1) {
 			await new Promise((resolve) => setTimeout(resolve, 50));
 		}
+
 		return frames.slice();
 	};
+
 	await heard((frame) => frame.type === "snapshot");
+
 	return { frames, closed, heard };
 };
 
@@ -177,6 +194,7 @@ const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
 /** A file the caller's agent uploads, and the review that shows it. */
 const uploaded = async (caller: Caller) => {
 	const upload = issuedUpload(await core().createUpload(caller, "image/png"));
+
 	const stored = await core().Uploads_store(caller, {
 		spaceId: upload.spaceId,
 		token: upload.token,
@@ -184,17 +202,21 @@ const uploaded = async (caller: Caller) => {
 		length: 3,
 		body: bytes(1, 2, 3),
 	});
+
 	if (stored.status !== 201) {
 		throw new Error(`Not stored: ${stored.status}`);
 	}
+
 	const review = await core().requestReview(caller, {
 		title: "With a picture",
 		content: [{ type: "image", uploadId: upload.uploadId }],
 		project: "removal",
 	});
+
 	if (review.outcome !== "started") {
 		throw new Error(review.outcome);
 	}
+
 	return upload.uploadId;
 };
 
@@ -216,9 +238,11 @@ const built = async () => {
 	const ada = callerIn(space, "ada");
 	const bo = callerIn(space, "bo");
 	const group = await core().Groups_create(ada, { name: "Backend" });
+
 	if (group.status !== 201) {
 		throw new Error("No group.");
 	}
+
 	const g1 = group.body.id;
 	await core().Groups_setMembers(ada, { id: g1, members: ["ada", "bo"] });
 
@@ -307,9 +331,11 @@ describe("removing a person from a workspace", () => {
 
 		// Her reply on bo's ask stays, as part of his ask.
 		const his = await core().Asks_read(bo, { id: bos, owner: "bo" });
+
 		if (his.status !== 200) {
 			throw new Error(`Not read: ${JSON.stringify(his.body)}`);
 		}
+
 		expect(his.body.thread).toContainEqual(
 			expect.objectContaining({ author: "human", by: expect.objectContaining({ id: "ada" }) }),
 		);
@@ -319,14 +345,17 @@ describe("removing a person from a workspace", () => {
 		const { space, sharedAsk, file } = await built();
 		await core().removePerson(space, "ada");
 		const cy = callerIn(space, "cy");
+
 		// The people's stores, bound only so a test can count them (`vitest.config.ts`).
 		const namespace = (env as unknown as { readonly PERSON_STORES: DurableObjectNamespace })
 			.PERSON_STORES;
+
 		const stores = async () => (await listDurableObjectIds(namespace)).length;
 		const people = () => rowsOf(workspaceStub(space), "people");
 		const before = { stores: await stores(), people: await people() };
 		const owner = "ada";
 		const id = sharedAsk;
+
 		const statuses = [
 			(await core().Asks_read(cy, { id, owner })).status,
 			(await core().Asks_reply(cy, { id, owner, reply: followUp("Still there?") })).status,
@@ -336,6 +365,7 @@ describe("removing a person from a workspace", () => {
 			(await core().Asks_unarchive(cy, { id, owner })).status,
 			(await core().Files_read(cy, { uploadId: file, owner })).status,
 		];
+
 		expect(statuses).toEqual([404, 404, 404, 404, 404, 404, 404]);
 		expect({ stores: await stores(), people: await people() }).toEqual(before);
 		expect(before.people).not.toContainEqual({ person: "ada" });
@@ -345,6 +375,7 @@ describe("removing a person from a workspace", () => {
 	it("finishes a removal that stopped partway when it runs again, refusing her meanwhile", async () => {
 		const { space, ada, g1, bos, sharedAsk, boHears } = await built();
 		const cy = callerIn(space, "cy");
+
 		const spaces = Spaces.layer(
 			{
 				space: () => exports.Space as unknown as DurableObjectNamespace<Space>,
@@ -353,6 +384,7 @@ describe("removing a person from a workspace", () => {
 			{ revision: REVISION },
 			undefined,
 		);
+
 		// R2 fails as the first run reaches her files: her store is erased, and her files are left.
 		const first = await Effect.runPromiseExit(
 			Effect.gen(function* () {
@@ -362,6 +394,7 @@ describe("removing a person from a workspace", () => {
 				);
 			}).pipe(Effect.provide(spaces), Effect.provide(Files.layer(env.FILES))),
 		);
+
 		expect(Exit.hasDies(first)).toBe(true);
 		const adaFiles = () => env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
 		expect((await adaFiles()).objects).toHaveLength(1);
@@ -384,13 +417,17 @@ describe("removing a person from a workspace", () => {
 		// Meanwhile she is no one's to reach, and her own calls, her agent's and her inbox's, which
 		// would make her store anew, are refused 401 before it keeps anything.
 		expect((await core().Asks_read(cy, { id: sharedAsk, owner: "ada" })).status).toBe(404);
+
 		const refused = await core()
 			.askQuestion(ada, { questions: [{ question: "Mid-removal?" }], project: "removal" })
 			.catch((failure: unknown) => failure);
+
 		expect(refused).toMatchObject({ outcome: "refused", status: 401, code: "auth.unauthorized" });
+
 		const ownInbox = await core()
 			.Snapshots_read(ada, {})
 			.catch((failure: unknown) => failure);
+
 		expect(ownInbox).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
 		expect(await rowsOf(personStub(space, "ada"), "identity")).toEqual([]);
 
@@ -415,9 +452,11 @@ describe("removing a person from a workspace", () => {
 		// Bo has opened Loopback, so the registry holds him; dee, put in his group, never has.
 		const bos = await asked(bo, "Bo's: known to the registry?");
 		const group = await core().Groups_create(bo, { name: "Backend" });
+
 		if (group.status !== 201) {
 			throw new Error("No group.");
 		}
+
 		const g1 = group.body.id;
 		await core().Groups_setMembers(bo, { id: g1, members: ["bo", "dee"] });
 		// And she snoozes his ask, shared with the group, which reaches no store of hers.
@@ -432,8 +471,10 @@ describe("removing a person from a workspace", () => {
 			expect.objectContaining({ person: "dee" }),
 		]);
 		expect(await rowsOf(workspace, "people")).toEqual([{ person: "bo" }]);
+
 		const namespace = (env as unknown as { readonly PERSON_STORES: DurableObjectNamespace })
 			.PERSON_STORES;
+
 		const stores = async () => (await listDurableObjectIds(namespace)).length;
 		const before = await stores();
 
@@ -465,9 +506,11 @@ describe("removing a person from a workspace", () => {
 			);
 		});
 		const listed = await core().Asks_list(bo, { open: true });
+
 		if (listed.status !== 200) {
 			throw new Error(`Not listed: ${JSON.stringify(listed.body)}`);
 		}
+
 		expect(listed.body.items.filter((ask) => ask.owner === "ada")).toEqual([]);
 		const snapshot = ok(await core().Snapshots_read(bo, {}));
 		expect(snapshot.body.open.filter((ask) => ask.owner === "ada")).toEqual([]);
@@ -480,9 +523,11 @@ describe("removing a person from a workspace", () => {
 		const ada = callerIn(space, "ada");
 		await asked(ada, "Ada's: known to the registry?");
 		const issued = await core().EventTickets_issue(ada, { feed: "workspace" });
+
 		if (issued.status !== 201) {
 			throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 		}
+
 		const [ref = "", secret = ""] = issued.body.ticket.split(".");
 		// Only the removal's mark, as `beginRemoval`'s first transaction writes it: a ticket redeemed
 		// before its second, which voids her tickets, is refused by the mark alone.
@@ -493,11 +538,13 @@ describe("removing a person from a workspace", () => {
 			);
 		});
 		expect(await rowsOf(workspaceStub(space), "event_tickets")).toHaveLength(1);
+
 		const response = await core().fetch(
 			new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
 				headers: { Upgrade: "websocket" },
 			}),
 		);
+
 		response.webSocket?.accept();
 		response.webSocket?.close(1000, "Done.");
 		expect(response.status).toBe(401);
@@ -508,13 +555,16 @@ describe("removing a person from a workspace", () => {
 		const space = crypto.randomUUID();
 		const ada = callerIn(space, "ada");
 		await asked(ada, "Ada's: known to the registry?");
+
 		// Passes she was issued before she left, onto both feeds, which no gate checks again.
 		const tickets = await Promise.all(
 			(["workspace", "own"] as const).map(async (feed) => {
 				const issued = await core().EventTickets_issue(ada, { feed });
+
 				if (issued.status !== 201) {
 					throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 				}
+
 				return issued.body.ticket;
 			}),
 		);
@@ -524,16 +574,20 @@ describe("removing a person from a workspace", () => {
 		const redeemed = await Promise.all(
 			tickets.map(async (ticket) => {
 				const [ref = "", secret = ""] = ticket.split(".");
+
 				const response = await core().fetch(
 					new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
 						headers: { Upgrade: "websocket" },
 					}),
 				);
+
 				response.webSocket?.accept();
 				response.webSocket?.close(1000, "Done.");
+
 				return response.status;
 			}),
 		);
+
 		// The workspace's, voided as her removal began; her own feed's, erased with her store.
 		expect(redeemed).toEqual([401, 401]);
 	});
@@ -542,46 +596,58 @@ describe("removing a person from a workspace", () => {
 		// The test deployment lets ada's token into its workspace, "default".
 		const ada = callerIn("default", "ada");
 		await asked(ada, "Ada's: known to the registry?");
+
 		const workspace = spaceClient(() => workspaceStub("default") as unknown as StoreStub, {
 			revision: REVISION,
 			reader: { id: "anyone", groups: [] },
 			store: { space: "default" },
 		});
+
 		try {
 			await Effect.runPromise(workspace.beginRemoval("ada"));
 
 			const fromCore = await core().EventTickets_issue(ada, { feed: "workspace" });
 			expect(fromCore).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
+
 			// The browser's pass, fetched to be spent later, and the socket that is issued one and
 			// spends it at once.
 			const fetched = await api("/events/tickets?feed=workspace", {
 				method: "POST",
 				token: TOKENS.ada.inbox,
 			});
+
 			expect(fetched.status).toBe(401);
+
 			const socket = await api("/events?feed=workspace", {
 				headers: { Upgrade: "websocket" },
 				token: TOKENS.ada.inbox,
 			});
+
 			socket.webSocket?.accept();
 			socket.webSocket?.close(1000, "Done.");
 			expect(socket.status).toBe(401);
+
 			const hers = (await rowsOf(workspaceStub("default"), "event_tickets")).filter(
 				(row) => row.actor_id === "ada",
 			);
+
 			expect(hers).toEqual([]);
 
 			// Her store erased, as the removal's next step erases it, and stalled there: a pass onto her
 			// own feed would need the store to join the registry again, which refuses her.
 			await (personStub("default", "ada") as unknown as { erase(): Promise<void> }).erase();
+
 			const ownFromCore = await core()
 				.EventTickets_issue(ada, { feed: "own" })
 				.catch((failure: unknown) => failure);
+
 			expect(ownFromCore).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
+
 			const ownFetched = await api("/events/tickets?feed=own", {
 				method: "POST",
 				token: TOKENS.ada.inbox,
 			});
+
 			expect(ownFetched.status).toBe(401);
 			// Every call of her own that reaches her store is refused 401 too: her inbox's, and her
 			// agent's, over HTTP as JSON and over MCP as the message, a tool error.
@@ -610,12 +676,15 @@ describe("erasing a workspace", () => {
 		// sharees' marks, the relay's and the outbox's pending rows, and the asks an upload is shown by.
 		const workspace = workspaceStub(space);
 		const ada = personStub(space, "ada");
+
 		for (const table of ["groups", "group_members", "shared", "shared_marks", "people"]) {
 			expect(await rowsOf(workspace, table), table).not.toEqual([]);
 		}
+
 		for (const table of ["relay", "ask_uploads", "asks"]) {
 			expect(await rowsOf(ada, table), table).not.toEqual([]);
 		}
+
 		expect((await rowsOf(ada, "outbox")).slice(1)).toHaveLength(1);
 
 		await core().erase(space);
@@ -627,8 +696,10 @@ describe("erasing a workspace", () => {
 			expect(Object.keys(tables)).toEqual(
 				expect.arrayContaining(["shared", "shared_marks", "relay", "outbox", "ask_uploads"]),
 			);
+
 			const kept = (name: string) =>
 				name === "outbox" || (name === "owed_backfills" && stub === workspace) ? 1 : 0;
+
 			expect(tables).toEqual(
 				Object.fromEntries(Object.keys(tables).map((name) => [name, kept(name)])),
 			);
@@ -636,6 +707,7 @@ describe("erasing a workspace", () => {
 				null,
 			);
 		}
+
 		for (const ref of [
 			refOf(space, "ada"),
 			refOf(space, "bo"),
@@ -643,6 +715,7 @@ describe("erasing a workspace", () => {
 		]) {
 			expect((await env.FILES.list({ prefix: filesOf(ref) })).objects, ref).toEqual([]);
 		}
+
 		// The inboxes watching it are closed.
 		expect(await boHears.closed).toBe(1000);
 		expect(await adaWorkspace.closed).toBe(1000);

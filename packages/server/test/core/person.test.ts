@@ -27,6 +27,7 @@ import { issuedUpload, ok } from "./answered.ts";
 
 const people = () => {
 	const space = crypto.randomUUID();
+
 	return { space, ada: callerFor("ada", space), bo: callerFor("bo", space) };
 };
 
@@ -40,9 +41,11 @@ const question = (text: string): QuestionInput => ({
 /** An agent of `caller`'s asks, and is left to follow it as a task. */
 const ask = async (caller: Caller, text: string) => {
 	const outcome = await core().askQuestion(caller, question(text));
+
 	if (outcome.outcome !== "started") {
 		throw new Error(outcome.outcome);
 	}
+
 	return outcome;
 };
 
@@ -81,20 +84,25 @@ describe("a person's store", () => {
 	it("lists a person's own asks, and no one else's", async () => {
 		const { ada, bo } = people();
 		const own: string[] = [];
+
 		for (const text of ["One?", "Two?", "Three?"]) {
 			own.push((await ask(ada, text)).askId);
 			await pause(5);
 		}
+
 		const theirs = [(await ask(bo, "Bo's one?")).askId, (await ask(bo, "Bo's two?")).askId];
 		const snapshot = ok(await core().Snapshots_read(ada, {}));
 		const open = snapshot.body.open;
 		expect(open.map((item) => item.id).toSorted()).toEqual(own.toSorted());
+
 		for (const id of theirs) {
 			expect(open.map((item) => item.id)).not.toContain(id);
 		}
+
 		const newestFirst = open.toSorted((a, b) =>
 			a.createdAt === b.createdAt ? (a.id < b.id ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1,
 		);
+
 		expect(open.map((item) => item.id)).toEqual(newestFirst.map((item) => item.id));
 	});
 
@@ -102,9 +110,11 @@ describe("a person's store", () => {
 		const { space, ada, bo } = people();
 		const own: string[] = [];
 		const theirs: string[] = [];
+
 		for (const text of ["One?", "Two?", "Three?"]) {
 			own.push((await ask(ada, text)).askId);
 			await pause(5);
+
 			if (theirs.length < 2) {
 				const { askId } = await ask(bo, `Bo's ${text}`);
 				await share(bo, askId);
@@ -112,6 +122,7 @@ describe("a person's store", () => {
 				await pause(5);
 			}
 		}
+
 		await drain(personStub(space, "bo"), "relay");
 		const { open } = ok(await core().Snapshots_read(ada, {})).body;
 		// Bo's fall between hers, so the pages were merged, not laid end to end.
@@ -121,8 +132,10 @@ describe("a person's store", () => {
 	it("merges the two stores' pages without skipping or repeating a tie", async () => {
 		const { space, ada } = people();
 		const tied = "2026-03-04T05:06:07.008Z";
+
 		const opening = (person: string, index: number) =>
 			({ actor: { id: person }, kind: "question", input: question(`Tied ${index}?`) }) as const;
+
 		/**
 		 * Thirty asks of `person`'s, closed, each shared with everyone when `shared`: the first through
 		 * their store's client, as the core calls it, so the store learns whose it is, and the others
@@ -132,10 +145,13 @@ describe("a person's store", () => {
 			const client = personClientFor(space, person);
 			const actor = { id: person };
 			const first = await Effect.runPromise(client.open(opening(person, 0)));
+
 			if (shared) {
 				await Effect.runPromise(client.setAudience(first.id, WORKSPACE, actor));
 			}
+
 			await Effect.runPromise(client.reply(first.id, { outcome: "dismissed" }, actor));
+
 			const rest = await inStore(
 				personStub(space, person),
 				person,
@@ -149,10 +165,13 @@ describe("a person's store", () => {
 						),
 				),
 			);
+
 			return [first.id, ...rest];
 		};
+
 		const ids = [...(await closedOf("ada", false)), ...(await closedOf("bo", true))];
 		await drain(personStub(space, "bo"), "relay");
+
 		// All sixty closed at one moment: in each store, and in the workspace's pointers to Bo's.
 		for (const person of ["ada", "bo"]) {
 			await runInDurableObject(personStub(space, person), (_object, state) => {
@@ -163,15 +182,18 @@ describe("a person's store", () => {
 				);
 			});
 		}
+
 		await runInDurableObject(workspaceStub(space), (_object, state) => {
 			state.storage.sql.exec("UPDATE shared SET at = ? WHERE state = 1", Date.parse(tied));
 		});
 		const first = ok(await core().Asks_list(ada, { limit: 50 })).body;
 		expect(first.items).toHaveLength(50);
 		expect(first.nextBefore).toBeDefined();
+
 		const rest = ok(
 			await core().Asks_list(ada, { limit: 50, before: first.nextBefore ?? "" }),
 		).body;
+
 		expect(rest.nextBefore).toBeUndefined();
 		const seen = [...first.items, ...rest.items].map((item) => item.id);
 		expect(seen).toHaveLength(60);
@@ -185,11 +207,13 @@ describe("a person's store", () => {
 		expect((await core().Asks_read(ada, { id: askId, owner: "ada" })).status).toBe(200);
 		expect((await core().Asks_read(bo, { id: askId, owner: "ada" })).status).toBe(404);
 		expect((await core().Asks_read(ada, { id: askId, owner: "bo" })).status).toBe(404);
+
 		const answered: Reply = {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Yes"] }],
 		};
+
 		expect((await core().Asks_reply(bo, { id: askId, owner: "ada", reply: answered })).status).toBe(
 			404,
 		);
@@ -204,6 +228,7 @@ describe("a person's store", () => {
 		const { ada, bo } = people();
 		const issued = issuedUpload(await core().createUpload(ada, "image/png"));
 		expect(issued.spaceId).toMatch(/^p[0-9a-f]{64}$/);
+
 		const stored = await core().Uploads_store(callerFor("anonymous", ""), {
 			spaceId: issued.spaceId,
 			token: issued.token,
@@ -211,12 +236,15 @@ describe("a person's store", () => {
 			length: 3,
 			body: bytes(1, 2, 3),
 		});
+
 		expect(stored.status).toBe(201);
 		const file = await core().Files_read(ada, { uploadId: issued.uploadId, owner: "ada" });
 		expect(file.status).toBe(200);
+
 		if (file.status !== 200) {
 			return;
 		}
+
 		expect([...new Uint8Array(await new Response(file.body).arrayBuffer())]).toEqual([1, 2, 3]);
 		expect((await core().Files_read(ada, { uploadId: issued.uploadId, owner: "bo" })).status).toBe(
 			404,
@@ -230,11 +258,13 @@ describe("a person's store", () => {
 		const { ada, bo } = people();
 		const { askId, taskId } = await ask(ada, "Follow me?");
 		expect(await core().followTask(ada, taskId)).toMatchObject({ status: "working" });
+
 		const reply: Reply = {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Yes"] }],
 		};
+
 		expect((await core().Asks_reply(ada, { id: askId, owner: "ada", reply })).status).toBe(200);
 		expect(await core().followTask(ada, taskId)).toMatchObject({ status: "completed", reply });
 		expect(await core().followTask(bo, taskId)).toBeNull();
@@ -252,17 +282,21 @@ describe("a person's store", () => {
 	it("refuses a call to a person's store that names another person", async () => {
 		const { space } = people();
 		await Effect.runPromise(personClientFor(space, "ada").page("open", null, 1));
+
 		const astray = personClient(() => personStub(space, "ada"), {
 			revision: REVISION,
 			reader: { id: "bo", groups: [] },
 			store: { space, person: "bo" },
 		});
+
 		const exit = await Effect.runPromiseExit(astray.page("open", null, 1));
 		expect(Exit.hasDies(exit)).toBe(true);
+
 		// The workspace store was never told of bo.
 		const registered = await runInDurableObject(workspaceStub(space), (_object, state) =>
 			state.storage.sql.exec<{ person: string }>("SELECT person FROM people").toArray(),
 		);
+
 		expect(registered.map((row) => row.person)).toEqual(["ada"]);
 	});
 });

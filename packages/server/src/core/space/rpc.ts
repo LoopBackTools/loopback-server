@@ -94,15 +94,19 @@ const LOCATIONS = [
  */
 export const locationOf = (env: unknown): DurableObjectLocationHint | undefined => {
 	const value = (env as { readonly LOOPBACK_STORE_LOCATION?: unknown }).LOOPBACK_STORE_LOCATION;
+
 	if (value === undefined || value === "") {
 		return undefined;
 	}
+
 	const known = LOCATIONS.find((location) => location === value);
+
 	if (known === undefined) {
 		throw new Error(
 			`LOOPBACK_STORE_LOCATION must be one of ${LOCATIONS.join(", ")}, not ${JSON.stringify(value)}.`,
 		);
 	}
+
 	return known;
 };
 
@@ -155,6 +159,7 @@ export const waitPath = (askId: string, afterSeq: number, call?: string) =>
 export const buildOf = (env: unknown): string | undefined => {
 	const metadata = (env as { readonly CF_VERSION_METADATA?: { readonly timestamp?: unknown } })
 		.CF_VERSION_METADATA;
+
 	return typeof metadata?.timestamp === "string" ? metadata.timestamp : undefined;
 };
 
@@ -195,6 +200,7 @@ export const SpaceFailure = Schema.Union([
 	TooManyGroups,
 	HookUndecidable,
 ]);
+
 export type SpaceFailure = typeof SpaceFailure.Type;
 
 /**
@@ -206,11 +212,13 @@ export type ExitJson = Schema.Json;
 
 /** What a call can fail with across the boundary: an operation's errors, or the space's refusal. */
 const CallFailure = Schema.Union([...SpaceFailure.members, Outdated]);
+
 type CallFailure = typeof CallFailure.Type;
 
 // A defect keeps its stack across the hop, so it is logged where it happened: this codec only ever
 // runs between the Worker and its own Durable Object, never towards a client.
 let codec: Schema.Codec<Exit.Exit<Schema.Json, CallFailure>, Schema.Json> | undefined;
+
 const exitCodec = () =>
 	(codec ??= Schema.toCodecJson(
 		Schema.Exit(Schema.Json, CallFailure, Schema.Defect({ includeStack: true })),
@@ -246,8 +254,11 @@ export type StoreClient<Ops extends Table, Refusal = never> = {
 
 /** What either store's client does: read and reply to the asks it holds, and serve their images. */
 export type AskClient = StoreClient<typeof askOperations, SpaceErasing>;
+
 export type PersonClient = StoreClient<typeof personOperations, SpaceErasing>;
+
 export type PersonByRefClient = StoreClient<typeof personOperations, UploadNotFound>;
+
 export type SpaceClient = StoreClient<typeof spaceOperations>;
 
 /** What the platform marks a failure of a Durable Object's call or storage with. */
@@ -270,6 +281,7 @@ type PlatformMarks =
  */
 export const platformRetryable = (failure: unknown): boolean => {
 	const marks = failure as PlatformMarks;
+
 	return (
 		marks?.overloaded !== true && (marks?.retryable === true || marks?.durableObjectReset === true)
 	);
@@ -289,6 +301,7 @@ class Refused extends Data.TaggedError("Refused")<{ readonly cause: unknown }> {
 	 */
 	get retryable(): boolean {
 		const cause = this.cause as PlatformMarks;
+
 		return (
 			platformRetryable(cause) || (cause?.overloaded !== true && cause?.message === RESTART_REASON)
 		);
@@ -315,6 +328,7 @@ const RETRY = {
  */
 export const callSpace = <A>(send: () => Promise<A>, safeTwice: boolean): Effect.Effect<A> => {
 	const once = Effect.tryPromise({ try: send, catch: (cause) => new Refused({ cause }) });
+
 	return (safeTwice ? Effect.retry(once, RETRY) : once).pipe(
 		Effect.catchTag("Refused", ({ cause }) =>
 			Effect.die(new SpaceUnreachable({ cause, message: SpaceUnreachable[SafeMessage] })),
@@ -357,6 +371,7 @@ export const storeClient =
 					callSpace(() => stub().call(method, args, envelope), idempotent.has(method)).pipe(
 						Effect.flatMap((json) => decodeExit(json)),
 					);
+
 				return [
 					method,
 					(...args: unknown[]) =>

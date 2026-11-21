@@ -52,9 +52,11 @@ export const run = async <A>(
 		effect.pipe(Effect.annotateLogs({ "loopback.request.id": requestId })),
 		{ signal },
 	);
+
 	if (Exit.isSuccess(exit)) {
 		return exit.value;
 	}
+
 	throw new Unhandled(exit.cause);
 };
 
@@ -64,12 +66,14 @@ const defectOf = (error: unknown): unknown => (error instanceof Unhandled ? erro
 /** The setting that is missing or wrong, when a failure is one. */
 export const notConfigured = (error: unknown): NotConfigured | undefined => {
 	const defect = defectOf(error);
+
 	return defect instanceof NotConfigured ? defect : undefined;
 };
 
 /** The failure that says a workspace's core is being made or updated, when a failure is one. */
 export const retryLater = (error: unknown): RetryLater | undefined => {
 	const defect = defectOf(error);
+
 	return defect instanceof RetryLater ? defect : undefined;
 };
 
@@ -80,6 +84,7 @@ export const retryLater = (error: unknown): RetryLater | undefined => {
  */
 export const noCore = (error: unknown): NoCore | undefined => {
 	const defect = defectOf(error);
+
 	return defect instanceof NoCore ? defect : undefined;
 };
 
@@ -111,12 +116,15 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
 		"loopback.call": call,
 		...(vouched ? { "loopback.space.id": workspace } : {}),
 	});
+
 	return new Proxy(core, {
 		get(target, name) {
 			const value: unknown = Reflect.get(target, name);
+
 			if (typeof value !== "function" || typeof name !== "string") {
 				return value;
 			}
+
 			return async (...args: unknown[]) => {
 				try {
 					return await Reflect.apply(value, target, args);
@@ -124,6 +132,7 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
 					if (isRemote(failure)) {
 						failedCalls.set(failure, ids(name));
 					}
+
 					throw failure;
 				}
 			};
@@ -144,11 +153,14 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
  */
 export const logUnhandled = (error: unknown, requestId: string): void => {
 	const failure = error instanceof Unhandled ? error.died : error;
+
 	if (error instanceof Unhandled && Cause.hasInterruptsOnly(error.died)) {
 		return;
 	}
+
 	const ids = { "loopback.request.id": requestId };
 	const defect = defectOf(error);
+
 	if (retryLater(error) !== undefined) {
 		write.warn(
 			EVENTS.retryLater,
@@ -180,15 +192,19 @@ export const incident = (requestId: string): string =>
 export const answerUnhandled = (error: unknown, requestId: string): Response => {
 	logUnhandled(error, requestId);
 	const later = retryLater(error);
+
 	if (later !== undefined) {
 		return Response.json(problem("core.retry_later", later.message), {
 			status: 503,
 			headers: { "Retry-After": String(RETRY_AFTER_SECONDS) },
 		});
 	}
+
 	const missing = notConfigured(error);
+
 	if (missing !== undefined) {
 		return Response.json(problem("server.not_configured", missing.message), { status: 500 });
 	}
+
 	return Response.json(problem("server.defect", incident(requestId)), { status: 500 });
 };

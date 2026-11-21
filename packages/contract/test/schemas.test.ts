@@ -35,11 +35,14 @@ const unknownsIn = (value: unknown, path = "$"): string[] => {
 	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
+
 	if (typeof value !== "object" || value === null) {
 		return [];
 	}
+
 	const record = value as Record<string, unknown>;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
+
 	return [
 		...here,
 		...Object.entries(record).flatMap(([key, inner]) => unknownsIn(inner, `${path}.${key}`)),
@@ -66,9 +69,11 @@ describe("the generated schemas", () => {
 				string,
 				Schema.Top
 			>;
+
 			for (const [name, messages] of Object.entries(examples)) {
 				const schema = generated[name] as Schema.Codec<unknown>;
 				expect(schema, name).toBeDefined();
+
 				for (const message of messages) {
 					const decoded = Schema.decodeUnknownSync(schema)(message, { onExcessProperty: "error" });
 					expect(unknownsIn(decoded), `${name}: ${JSON.stringify(message).slice(0, 80)}`).toEqual(
@@ -122,6 +127,7 @@ describe("what an agent's move replaced", () => {
 		for (const stood of replaced(1)) {
 			expect(Schema.decodeUnknownSync(Revised)(stood), stood.kind).toEqual(stood);
 		}
+
 		for (const stood of replaced(0)) {
 			expect(() => Schema.decodeUnknownSync(Revised)(stood), stood.kind).toThrow();
 			const move = { author: "agent", replaced: stood, at: "2026-10-30T09:02:00.000Z" };
@@ -136,16 +142,20 @@ describe("revision 4's examples", () => {
 		if (Array.isArray(value)) {
 			return value.flatMap(idsIn);
 		}
+
 		if (typeof value !== "object" || value === null) {
 			return [];
 		}
+
 		const record = value as Record<string, unknown>;
+
 		const own = Object.entries(record).flatMap(([key, field]) =>
 			typeof field === "string" &&
 			(key === "askId" || key === "uploadId" || (key === "id" && "kind" in record))
 				? [field]
 				: [],
 		);
+
 		return [...own, ...Object.values(record).flatMap(idsIn)];
 	};
 
@@ -159,10 +169,12 @@ describe("revision 4's examples", () => {
 		const examples = JSON.parse(readFileSync(join(root, "revisions/4.examples.json"), "utf8")) as {
 			readonly AgentReply: readonly { readonly message: string }[];
 		};
+
 		const ids = [
 			...idsIn(examples),
 			...examples.AgentReply.flatMap((reply) => namedIn(reply.message)),
 		];
+
 		expect(ids.length).toBeGreaterThan(20);
 		expect(ids.filter((id) => !/^[a-z2-7]{8}$/.test(id))).toEqual([]);
 	});
@@ -185,6 +197,7 @@ describe("a change to an ask", () => {
 			"shared",
 			"unshared",
 		]);
+
 		for (const change of changes) {
 			expect(
 				Schema.decodeUnknownSync(AskChange)(change, { onExcessProperty: "error" }),
@@ -203,6 +216,7 @@ describe("a change to an ask", () => {
 			askId: "rvw4plnm",
 			actor: { id: "user_1", name: "Ada" },
 		};
+
 		expect(
 			Schema.decodeUnknownSync(AskChange)({ ...common, type: "renamed", title: "Copy, again" }),
 		).toEqual({ ...common, type: "unknown", was: "renamed" });
@@ -284,6 +298,7 @@ describe("a message from a newer revision", () => {
 				],
 			},
 		});
+
 		expect(decoded).toMatchObject({
 			kind: "review",
 			prompt: {
@@ -306,6 +321,7 @@ describe("a message from a newer revision", () => {
 				},
 			],
 		});
+
 		expect(decoded).toMatchObject({
 			kind: "review",
 			thread: [{ reply: { outcome: "unknown", was: "snoozed" } }],

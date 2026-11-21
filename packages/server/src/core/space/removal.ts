@@ -27,25 +27,32 @@ import { AskStore, TicketStore } from "./store.ts";
  */
 export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: string) {
 	const registered = yield* (yield* PeopleStore).beginRemoval(person, yield* now);
+
 	const dropped = yield* (yield* AskStore).transaction(
 		Effect.gen(function* () {
 			const pointers = yield* (yield* SharedStore).dropOwner(person);
 			yield* (yield* SharedMarkStore).forget(person);
 			yield* (yield* GroupStore).leaveAll(person);
 			yield* (yield* TicketStore).forget(person);
+
 			return pointers;
 		}),
 	);
+
 	const reached = new Map<string, string[]>();
+
 	for (const { principal, askId } of dropped) {
 		const principals = reached.get(askId);
+
 		if (principals === undefined) {
 			reached.set(askId, [principal]);
 		} else {
 			principals.push(principal);
 		}
 	}
+
 	const host = yield* Host;
+
 	for (const [askId, principals] of reached) {
 		const removed: ServerEvent = { type: "ask.removed", askId, owner: person };
 		yield* host.broadcastTo(
@@ -54,7 +61,9 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 			() => removed,
 		);
 	}
+
 	yield* host.regrouped([person]);
+
 	return registered;
 });
 
@@ -70,5 +79,6 @@ export const endRemoval = Effect.fn("Space.endRemoval")(function* (person: strin
 			yield* (yield* PeopleStore).endRemoval(person);
 		}),
 	);
+
 	return null;
 });

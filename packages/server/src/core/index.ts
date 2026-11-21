@@ -9,7 +9,11 @@
  * either.
  */
 export { Core, Core as default } from "./core.ts";
+
 export { AskEvents, AskEventsUnavailable, type ChangeDraft } from "./domain/events.ts";
+
 export type { CoreBindings } from "./env.ts";
+
 export { Space } from "./space/object.ts";
+
 export { Person, withAskEvents } from "./space/person.ts";

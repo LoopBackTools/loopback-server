@@ -44,9 +44,11 @@ export const WAITING_FOR_THE_PERSON = "Waiting for the person to reply in Loopba
  */
 export const shorten = (text: string, max: number, head: number, tail: number): string => {
 	const characters = Array.from(text);
+
 	if (characters.length <= max) {
 		return text;
 	}
+
 	return `${characters.slice(0, head).join("")}…${characters.slice(characters.length - tail).join("")}`;
 };
 
@@ -66,10 +68,13 @@ const titleOf = (ask: Ask): string => {
 	if (ask.kind !== "question") {
 		return ask.prompt.title;
 	}
+
 	const { questions } = ask.prompt;
+
 	const headers = questions.flatMap((question) =>
 		question.header === undefined ? [] : [question.header],
 	);
+
 	return headers.length > 0 ? listed(headers) : (questions[0]?.question ?? "");
 };
 
@@ -86,14 +91,18 @@ export const named = (ask: Ask): string => `${ask.kind} ${titled(ask)} (${ask.id
 const inOrder = (ask: QuestionAsk, reply: Answered) => {
 	const { questions } = ask.prompt;
 	const keys = questions.map(questionKey);
+
 	const order = (key: string) => {
 		const index = keys.indexOf(key);
+
 		return index === -1 ? keys.length : index;
 	};
+
 	return reply.answers
 		.toSorted((a, b) => order(a.question) - order(b.question))
 		.map((answer) => {
 			const index = keys.indexOf(answer.question);
+
 			return { answer, index, question: questions[index] };
 		});
 };
@@ -106,16 +115,19 @@ const inOrder = (ask: QuestionAsk, reply: Answered) => {
 const answersOf = (ask: QuestionAsk, reply: Answered): string[] => {
 	const lines = inOrder(ask, reply).map(({ answer, index, question }) => {
 		const name = question?.header ?? `Question ${index === -1 ? answer.question : index + 1}`;
+
 		const chose = answer.selected
 			.map((label) =>
 				label === question?.recommended ? `"${label}" (your recommendation)` : `"${label}"`,
 			)
 			.join(", ");
+
 		return [
 			chose === "" ? name : `${name}: ${chose}`,
 			...(hasWords(answer.text) ? [`They wrote: "${answer.text}"`] : []),
 		].join(". ");
 	});
+
 	return [...lines, ...(hasWords(reply.comment) ? [`Comment: ${reply.comment}`] : [])];
 };
 
@@ -129,12 +141,15 @@ const percent = (fraction: number): string => `${Math.round(fraction * 100)}%`;
 /** Seconds into a video as a clock reads them: "0:42", "1:05:09". */
 const clock = (seconds: number): string => {
 	const whole = Math.floor(seconds);
+
 	const [hours, minutes, rest] = [
 		Math.floor(whole / 3600),
 		Math.floor(whole / 60) % 60,
 		whole % 60,
 	];
+
 	const ss = String(rest).padStart(2, "0");
+
 	return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${ss}` : `${minutes}:${ss}`;
 };
 
@@ -151,21 +166,28 @@ const codeLine = (line: string): string => Array.from(line.trim()).slice(0, 60).
  */
 const placeOf = (content: readonly Block[], on: Anchor): string => {
 	const block = content[on.block - 1];
+
 	if (block === undefined) {
 		return `on block ${on.block}`;
 	}
+
 	const numbered = `${block.type} ${on.block}`;
+
 	const file =
 		block.type === "image" || block.type === "video" || block.type === "diagram"
 			? undefined
 			: block.filename;
+
 	const spot =
 		on.point === undefined ? "" : `${percent(on.point.x)} across, ${percent(on.point.y)} down`;
+
 	if (on.quote !== undefined) {
 		// A selection across lines is quoted on one, as the agent's line for the note is one.
 		const quote = on.quote.replace(/\s+/g, " ").trim();
+
 		return `on ${file === undefined ? "" : `${file} `}${quoted(quote)}`;
 	}
+
 	if (on.lines !== undefined && (block.type === "code" || block.type === "diff")) {
 		const { start, end } = on.lines;
 		const span = start === end ? `${start}` : `${start}-${end}`;
@@ -174,14 +196,18 @@ const placeOf = (content: readonly Block[], on: Anchor): string => {
 		const code = first === undefined ? "" : ` \`${codeLine(first)}\``;
 		// A diff of several files: the file the lines are in, which the note names.
 		const inFile = (block.type === "diff" ? on.lines.file : undefined) ?? file;
+
 		if (block.type === "diff" && on.lines.side === "old") {
 			return `on ${inFile ?? numbered}, removed ${lines} ${span}${code}`;
 		}
+
 		return `${inFile === undefined ? `on ${numbered}, ${lines} ${span}` : `on ${inFile}:${span}`}${code}`;
 	}
+
 	if (block.type === "diagram" && on.region !== undefined) {
 		return `on ${numbered}, node ${quoted(on.region)}`;
 	}
+
 	if (block.type === "image") {
 		const region =
 			on.region !== undefined
@@ -189,21 +215,26 @@ const placeOf = (content: readonly Block[], on: Anchor): string => {
 				: on.point === undefined
 					? undefined
 					: regionAt(block, on.point);
+
 		if (region !== undefined) {
 			return `on ${quoted(region.label)} (${region.id})`;
 		}
+
 		if (on.point !== undefined) {
 			return `on ${numbered} at ${spot}`;
 		}
 	}
+
 	if (block.type === "video") {
 		if (on.time !== undefined) {
 			return `at ${clock(on.time)} in ${numbered}${spot === "" ? "" : `, ${spot}`}`;
 		}
+
 		if (on.point !== undefined) {
 			return `on ${numbered} at ${spot}`;
 		}
 	}
+
 	return `on ${file ?? numbered}`;
 };
 
@@ -216,10 +247,12 @@ export const contentAt = (review: ReviewAsk, version: number): readonly Block[] 
 		if (entry.author !== "agent" || entry.replaced?.kind !== "review") {
 			continue;
 		}
+
 		if (entry.replaced.version === version) {
 			return entry.replaced.prompt.content;
 		}
 	}
+
 	return review.prompt.content;
 };
 
@@ -250,14 +283,18 @@ const verdictOn = (
 	const content = contentAt(review, verdict.version);
 	const made = verdict.notes ?? [];
 	const replies = verdict.outcome === "changes_requested" ? (verdict.replies ?? []) : [];
+
 	const lines: (readonly [order: number, line: string])[] = made.map((note, index) => {
 		const order = before.notes.length + index;
+
 		return [order, `${noteId(order)} ${placeOf(content, note.on)}: ${note.text}`] as const;
 	});
+
 	for (const item of replies) {
 		const note = findNote(before, item.note);
 		const order = note === undefined ? Infinity : before.notes.indexOf(note);
 		const last = note?.turns.at(-1);
+
 		const line = !hasWords(item.text)
 			? `${item.note}, resolved.`
 			: last?.author === "agent" && !last.done
@@ -265,34 +302,45 @@ const verdictOn = (
 				: note?.state === "done" && item.resolved !== true
 					? `${item.note}, reopened: ${item.text}`
 					: `${item.note}: ${item.text}`;
+
 		lines.push([order, line]);
 	}
+
 	const earlier = before.notes.length > 0;
+
 	const counts = [
 		...(made.length === 0
 			? []
 			: [counted(made.length, earlier ? "new note" : "note", earlier ? "new notes" : "notes")]),
 		...(replies.length === 0 ? [] : [counted(replies.length, "reply", "replies")]),
 	];
+
 	const said = verdict.outcome === "approved" ? "Approved" : "Changes requested";
 	const listing = counts.length === 0 ? "" : ` ${counts.join(", ")}:`;
+
 	const text = [
 		`${said}: ${named(review)}, round ${verdict.version}.${listing}`,
 		...lines.toSorted(([a], [b]) => a - b).map(([, line]) => line),
 		...(hasWords(verdict.comment) ? [`Comment: ${verdict.comment}`] : []),
 	];
+
 	if (verdict.outcome === "approved") {
 		return text.join("\n");
 	}
+
 	const { owed } = foldNotes(review.thread.slice(0, seq));
+
 	if (review.plan) {
 		return [...text, revisePlan(owed)].join("\n");
 	}
+
 	const round = hasWords(verdict.comment) || owed.length === 0;
 	const owes = owed.length === 0 ? "" : `done or a reply on ${listNotes(owed)}`;
+
 	const move = round
 		? ` with the next round${owes === "" ? "" : `, and ${owes}`}`
 		: `, with ${owes}`;
+
 	return [...text, `Next: update_ask (askId "${review.id}")${move}.`].join("\n");
 };
 
@@ -303,8 +351,10 @@ const verdictOn = (
 const outcomeOf = (action: ActionAsk, reply: Done | CantDo): string => {
 	if (reply.outcome === "done") {
 		const note = hasWords(reply.note) ? ` They wrote: "${reply.note}".` : "";
+
 		return `Done: ${named(action)}.${note}`;
 	}
+
 	return [
 		`Can't: ${named(action)}. They wrote: "${reply.reason}".`,
 		`Next: update_ask (askId "${action.id}") with another way, or close_ask.`,
@@ -323,21 +373,28 @@ const asItStood = (ask: Ask, seq: number): Ask => {
 		if (entry.author !== "agent" || entry.replaced === undefined) {
 			continue;
 		}
+
 		const { replaced } = entry;
+
 		if (ask.kind === "question" && replaced.kind === "question") {
 			return { ...ask, version: replaced.version, prompt: replaced.prompt };
 		}
+
 		if (ask.kind === "review" && replaced.kind === "review") {
 			return { ...ask, version: replaced.version, prompt: replaced.prompt };
 		}
+
 		if (ask.kind === "action" && replaced.kind === "action") {
 			return { ...ask, version: replaced.version, prompt: replaced.prompt };
 		}
+
 		if (ask.kind === "update" && replaced.kind === "update") {
 			return { ...ask, version: replaced.version, prompt: replaced.prompt };
 		}
+
 		throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a ${replaced.kind}'s version.`);
 	}
+
 	return ask;
 };
 
@@ -363,36 +420,44 @@ const changeable = (ask: Ask): string => {
  */
 export const describeReply = (asked: Ask, seq: number): string => {
 	const entry = asked.thread[seq - 1];
+
 	if (entry?.author === "agent" && entry.closed !== undefined) {
 		return YOU_CLOSED_IT;
 	}
+
 	if (entry?.author !== "human") {
 		throw new Error(`Entry ${seq} of ask ${asked.id} is not a reply from the person.`);
 	}
+
 	const ask = asItStood(asked, seq);
 	const { reply } = entry;
+
 	switch (reply.outcome) {
 		case "answered":
 			if (ask.kind !== "question") {
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds answers to questions.`);
 			}
+
 			return [`Answered: ${named(ask)}.`, ...answersOf(ask, reply)].join("\n");
 		case "approved":
 		case "changes_requested":
 			if (ask.kind !== "review") {
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a verdict on a review.`);
 			}
+
 			return verdictOn(ask, seq, reply);
 		case "done":
 		case "cant_do":
 			if (ask.kind !== "action") {
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a reply on an action.`);
 			}
+
 			return outcomeOf(ask, reply);
 		case "read":
 			if (ask.kind !== "update") {
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds the reading of an update.`);
 			}
+
 			return `Read: ${named(ask)}.`;
 		case "follow_up":
 			return [
@@ -446,10 +511,13 @@ const STILL_TO_READ =
  */
 export const describeChange = (ask: Ask, turn: number, hook: Hook | null): string => {
 	const entry = ask.thread[turn - 1];
+
 	if (entry?.author !== "agent") {
 		throw new Error(`Entry ${turn} of ask ${ask.id} is not the agent's move.`);
 	}
+
 	const moved = (entry.notes ?? []).map((move) => move.id);
+
 	const did =
 		entry.replaced !== undefined
 			? `Changed ${named(ask)}, now version ${entry.replaced.version + 1}.`
@@ -458,8 +526,10 @@ export const describeChange = (ask: Ask, turn: number, hook: Hook | null): strin
 				: moved.length > 0
 					? `Moved on ${moved.length === 1 ? "note" : "notes"} ${listNotes(moved)} of ${named(ask)}.`
 					: `Changed ${named(ask)}.`;
+
 	const then =
 		ask.kind === "update" ? STILL_TO_READ : hook === null ? STILL_COMING : STILL_THEIRS[hook];
+
 	return `${did} ${then}`;
 };
 
@@ -487,6 +557,7 @@ const dayOf = (at: string, now: string): string => {
 	const day = new Date(at);
 	const year = day.getUTCFullYear();
 	const sameYear = year === new Date(now).getUTCFullYear();
+
 	return `${day.getUTCDate()} ${MONTHS[day.getUTCMonth()] ?? ""}${sameYear ? "" : ` ${year}`}`;
 };
 
@@ -515,15 +586,20 @@ const choicesOf = (ask: QuestionAsk, reply: Answered): string =>
 const cameTo = (ask: Ask): string => {
 	const seq = ask.thread.length;
 	const last = ask.thread[seq - 1];
+
 	if (last?.author !== "human") {
 		return "closed";
 	}
+
 	const { reply } = last;
+
 	switch (reply.outcome) {
 		case "answered": {
 			const stood = asItStood(ask, seq);
+
 			return stood.kind === "question" ? choicesOf(stood, reply) : "answered";
 		}
+
 		case "approved":
 			return "approved";
 		case "changes_requested":
@@ -547,6 +623,7 @@ const cameTo = (ask: Ask): string => {
  */
 const searchLine = (ask: Ask, now: string): string => {
 	const closed = ask.status === "closed";
+
 	const line = [
 		ask.id,
 		ask.kind,
@@ -554,6 +631,7 @@ const searchLine = (ask: Ask, now: string): string => {
 		closed ? dayOf(ask.closedAt ?? ask.updatedAt, now) : `open, ${whoseMove(ask)}`,
 		titled(ask),
 	].join(" · ");
+
 	return closed ? `${line}: ${cameTo(ask)}` : line;
 };
 
@@ -576,13 +654,17 @@ export const renderSearch = (asks: readonly Ask[], now: string): string =>
 const fenced = (text: string, info: string): string => {
 	let longest = 0;
 	let run = 0;
+
 	for (const char of text) {
 		run = char === "`" ? run + 1 : 0;
+
 		if (run > longest) {
 			longest = run;
 		}
 	}
+
 	const fence = "`".repeat(Math.max(3, longest + 1));
+
 	return `${fence}${info}\n${text.replace(/\r?\n$/, "")}\n${fence}`;
 };
 
@@ -592,16 +674,20 @@ const fenced = (text: string, info: string): string => {
  */
 const blockText = (block: Block, index: number): string[] => {
 	const name = `${block.type} ${index + 1}`;
+
 	const caption = (text: string | undefined) =>
 		text === undefined ? "" : `: ${quoted(oneLine(text))}`;
+
 	switch (block.type) {
 		case "markdown":
 			return [`${name}${block.filename === undefined ? "" : `, ${block.filename}`}:`, block.text];
 		case "code": {
 			const file = block.filename === undefined ? "" : `, ${block.filename}`;
 			const from = block.startLine === undefined ? "" : ` from line ${block.startLine}`;
+
 			return [`${name}${file}${from}:`, fenced(block.code, block.language ?? "")];
 		}
+
 		case "diff":
 			return [
 				`${name}${block.filename === undefined ? "" : `, ${block.filename}`}:`,
@@ -611,10 +697,12 @@ const blockText = (block: Block, index: number): string[] => {
 			const regions = (block.regions ?? []).map(
 				(region) => `${quoted(oneLine(region.label))} (${region.id})`,
 			);
+
 			return [
 				`${name}${caption(block.caption)}.${regions.length === 0 ? "" : ` Regions: ${regions.join(", ")}.`}`,
 			];
 		}
+
 		case "video":
 			return [`${name}${caption(block.caption)}.`];
 		case "diagram":
@@ -638,6 +726,7 @@ const shownText = (ask: Ask): string[][] => {
 				...ask.prompt.questions.map((question, index) => {
 					const header = question.header === undefined ? "" : `, ${question.header}`;
 					const any = question.multiSelect === true ? " (pick any)" : "";
+
 					return [
 						`Question ${index + 1}${header}${any}: ${question.question}`,
 						...(question.options ?? []).map((option) => {
@@ -645,8 +734,10 @@ const shownText = (ask: Ask): string[][] => {
 								...(option.label === question.recommended ? ["your recommendation"] : []),
 								...(option.image === undefined ? [] : ["a picture"]),
 							];
+
 							const marked = marks.length === 0 ? "" : ` (${marks.join(", ")})`;
 							const about = option.description === undefined ? "" : `: ${option.description}`;
+
 							return `- ${option.label}${marked}${about}`;
 						}),
 					];
@@ -671,9 +762,11 @@ const sentence = (text: string): string => (/[.!?…"')\]`]$/.test(text) ? text 
 /** What one turn of a thread did, at thread entry `seq`, in one line. */
 const turnText = (ask: Ask, seq: number): string => {
 	const entry = ask.thread[seq - 1];
+
 	if (entry === undefined) {
 		return "";
 	}
+
 	if (entry.author === "agent") {
 		// Who closed it is its origin's to say, not its reason's, which an agent words as it likes. The
 		// server's own reasons, for an expiry or the terminal, say what closed it themselves.
@@ -682,50 +775,64 @@ const turnText = (ask: Ask, seq: number): string => {
 				? `You closed it: ${entry.closed}`
 				: sentence(entry.closed);
 		}
+
 		const moves = entry.notes ?? [];
 		const done = moves.filter((move) => move.done === true).map((move) => move.id);
 		const replied = moves.filter((move) => move.reply !== undefined).map((move) => move.id);
+
 		const did = [
 			...(entry.replaced === undefined ? [] : [`made version ${entry.replaced.version + 1}`]),
 			...(done.length === 0 ? [] : [`done on ${listNotes(done)}`]),
 			...(replied.length === 0 ? [] : [`replied on ${listNotes(replied)}`]),
 		];
+
 		if (did.length === 0) {
 			return entry.message === undefined
 				? "You changed what blocks you."
 				: `You wrote: ${entry.message}`;
 		}
+
 		return `You ${did.join(", ")}${entry.message === undefined ? "." : `: ${entry.message}`}`;
 	}
+
 	const { reply } = entry;
+
 	const comment = hasWords("comment" in reply ? reply.comment : undefined)
 		? ` Comment: ${"comment" in reply ? reply.comment : ""}`
 		: "";
+
 	switch (reply.outcome) {
 		case "answered": {
 			const stood = asItStood(ask, seq);
+
 			return stood.kind === "question"
 				? `They answered: ${answersOf(stood, reply).join("; ")}`
 				: "They answered.";
 		}
+
 		case "approved":
 		case "changes_requested": {
 			const before = foldNotes(ask.thread.slice(0, seq - 1)).notes.length;
 			const made = (reply.notes ?? []).map((_, index) => noteId(before + index));
+
 			const replies =
 				reply.outcome === "changes_requested" ? (reply.replies ?? []).map((item) => item.note) : [];
+
 			const about = [
 				...(made.length === 0 ? [] : [notesNamed(made)]),
 				...(replies.length === 0
 					? []
 					: [`${replies.length === 1 ? "a reply" : "replies"} on ${listNotes(replies)}`]),
 			];
+
 			const said =
 				reply.outcome === "approved"
 					? `They approved version ${reply.version}`
 					: `They asked for changes on version ${reply.version}`;
+
 			return `${said}${about.length === 0 ? "" : `, with ${about.join(", and ")}`}.${comment}`;
 		}
+
 		case "done":
 			return `They marked it done.${hasWords(reply.note) ? ` They wrote: "${reply.note}"` : ""}`;
 		case "cant_do":
@@ -745,6 +852,7 @@ const turnText = (ask: Ask, seq: number): string => {
  */
 const noteText = (review: ReviewAsk, note: NoteNode): string => {
 	const [first, ...since] = note.turns;
+
 	const said = [
 		first?.author === "human" ? (first.text ?? "") : "",
 		...since.flatMap((turn) =>
@@ -757,8 +865,10 @@ const noteText = (review: ReviewAsk, note: NoteNode): string => {
 					: [],
 		),
 	].map((words) => sentence(oneLine(words)));
+
 	const move =
 		review.status === "closed" ? [] : [note.state === "with_agent" ? "Your move." : "Their move."];
+
 	return `${note.id} ${placeOf(contentAt(review, note.version), note.on)}: ${[...said, ...move].join(" ")}`;
 };
 
@@ -771,12 +881,16 @@ const notesText = (ask: Ask): string[][] => {
 	if (ask.kind !== "review") {
 		return [];
 	}
+
 	const { notes } = foldNotes(ask.thread);
+
 	if (ask.status === "closed") {
 		return notes.length === 0 ? [] : [["Notes:", ...notes.map((note) => noteText(ask, note))]];
 	}
+
 	const open = notes.filter((note) => note.state !== "done");
 	const settled = notes.filter((note) => note.state === "done").map((note) => note.id);
+
 	return [
 		...(open.length === 0 ? [] : [["Open notes:", ...open.map((note) => noteText(ask, note))]]),
 		...(settled.length === 0 ? [] : [[`Settled: ${listNotes(settled)}.`]]),
@@ -788,9 +902,11 @@ const nextFor = (ask: Ask): string[][] => {
 	if (ask.status !== "awaiting_agent") {
 		return [];
 	}
+
 	const asked = ask.thread.findLast((entry) => entry.author === "human");
 	const move = `Next: update_ask (askId "${ask.id}")`;
 	const plan = ask.kind === "review" && ask.plan;
+
 	switch (asked?.author === "human" ? asked.reply.outcome : undefined) {
 		case "follow_up":
 			return [[plan ? answerOnPlan(ask) : `${move} with your answer in message.`]];
@@ -798,12 +914,16 @@ const nextFor = (ask: Ask): string[][] => {
 			return [[`${move} with another way, or close_ask.`]];
 		case "changes_requested": {
 			const { owed } = foldNotes(ask.thread);
+
 			if (plan) {
 				return [[revisePlan(owed)]];
 			}
+
 			const notes = owed.length === 0 ? "" : `, and done or a reply on ${listNotes(owed)}`;
+
 			return [[`${move} with the next round${notes}.`]];
 		}
+
 		default:
 			return [[`${move}.`]];
 	}
@@ -819,6 +939,7 @@ const nextFor = (ask: Ask): string[][] => {
  */
 export const renderAsk = (ask: Ask, now: string): string => {
 	const opened = `Opened ${dayOf(ask.createdAt, now)}`;
+
 	const header = [
 		[
 			`${ask.kind} ${titled(ask)} (${ask.id})`,
@@ -830,9 +951,11 @@ export const renderAsk = (ask: Ask, now: string): string => {
 			: `${opened}; open, ${whoseMove(ask)}.`,
 		...(ask.blocking === undefined ? [] : [`Blocking: ${ask.blocking}`]),
 	];
+
 	const thread = ask.thread.map(
 		(entry, index) => `${dayOf(entry.at, now)} · ${oneLine(turnText(ask, index + 1))}`,
 	);
+
 	return [
 		header,
 		...shownText(ask),

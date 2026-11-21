@@ -15,6 +15,7 @@ const MARKETPLACE = "LoopBackTools/loopback";
 export const llmsTxt = (origin: string, signIn: AgentSignIn, inbox: string): string => {
 	const mcp = `${origin}/mcp`;
 	const oauth = signIn === "oauth";
+
 	return `# Loopback
 
 > Loopback is the inbox where the person you work for answers you. You ask a question, or put work in front of them for review; they answer from their inbox at ${inbox}, across all their projects, and the reply comes back to you as the tool result. This deployment's MCP server is ${mcp}, over streamable HTTP, and ${oauth ? "agents sign in to it with OAuth, as the person, so there is no token to configure" : "agents send the person's agents token as a bearer header: the one the deployment gave their agents, which only they can hand you"}.

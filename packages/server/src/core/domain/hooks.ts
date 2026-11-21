@@ -74,6 +74,7 @@ export const projectOf = (cwd: string): string =>
 /** Text cut to at most `max` characters, the cut marked "…". Characters are code points. */
 const clipped = (text: string, max: number): string => {
 	const characters = Array.from(text);
+
 	return characters.length <= max ? text : `${characters.slice(0, max - 1).join("")}…`;
 };
 
@@ -89,23 +90,30 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})/;
  */
 export const planTitle = (plan: string): string => {
 	let fence: string | undefined;
+
 	for (const line of plan.split(/\r?\n/)) {
 		const opening = FENCE.exec(line)?.[1];
+
 		if (fence !== undefined) {
 			if (opening !== undefined && opening[0] === fence[0] && opening.length >= fence.length) {
 				fence = undefined;
 			}
+
 			continue;
 		}
+
 		if (opening !== undefined) {
 			fence = opening;
 			continue;
 		}
+
 		const heading = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line)?.[1];
+
 		if (heading !== undefined && heading.trim() !== "") {
 			return clipped(oneLine(heading), 200);
 		}
 	}
+
 	return "Plan";
 };
 
@@ -115,12 +123,14 @@ export const planTitle = (plan: string): string => {
  */
 export const planPrompt = (input: PlanReviewInput): ReviewPrompt => {
 	const block: MarkdownBlock = { type: "markdown", text: input.plan, filename: input.planFile };
+
 	return { title: planTitle(input.plan), content: [block] };
 };
 
 /** A path as the person reads it: from the session's working directory, when it is inside it. */
 const fromCwd = (path: string, cwd: string): string => {
 	const base = cwd.replace(/[\\/]+$/, "");
+
 	return base !== "" && path.startsWith(`${base}/`) ? path.slice(base.length + 1) : path;
 };
 
@@ -131,10 +141,13 @@ const fromCwd = (path: string, cwd: string): string => {
  */
 const lastOf = (text: string, max: number): string => {
 	const characters = Array.from(oneLine(text));
+
 	if (characters.length <= max) {
 		return characters.join("");
 	}
+
 	const cut = characters.length - max;
+
 	return `[${cut} ${cut === 1 ? "character" : "characters"} cut]…${characters.slice(cut).join("")}`;
 };
 
@@ -142,6 +155,7 @@ const lastOf = (text: string, max: number): string => {
 const fenced = (text: string, info = ""): string => {
 	const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
 	const fence = "`".repeat(Math.max(3, longest + 1));
+
 	return `${fence}${info}\n${text.replace(/\r?\n$/, "")}\n${fence}`;
 };
 
@@ -149,6 +163,7 @@ const fenced = (text: string, info = ""): string => {
 const fieldsOf = (input: string): Readonly<Record<string, unknown>> | undefined => {
 	try {
 		const parsed: unknown = JSON.parse(input);
+
 		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
 			? (parsed as Record<string, unknown>)
 			: undefined;
@@ -177,15 +192,20 @@ export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 	const { tool, cwd } = input;
 	const given = fieldsOf(input.input);
 	const shown = new Set<string>();
+
 	/** A string field of the input, marked shown when it is one. */
 	const take = (name: string): string | undefined => {
 		const value = given?.[name];
+
 		if (typeof value !== "string") {
 			return undefined;
 		}
+
 		shown.add(name);
+
 		return value;
 	};
+
 	const command = tool === "Bash" ? take("command") : undefined;
 	const about = command === undefined ? undefined : take("description");
 	const file = tool === "Edit" || tool === "Write" ? take("file_path") : undefined;
@@ -194,6 +214,7 @@ export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 	const after = tool === "Edit" && file !== undefined ? take("new_string") : undefined;
 	const url = tool === "WebFetch" ? take("url") : undefined;
 	const compact = given === undefined ? input.input : JSON.stringify(given);
+
 	const asked =
 		command !== undefined
 			? `Run "${lastOf(command, 80)}"?`
@@ -204,10 +225,12 @@ export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 					: compact === "{}" || compact.trim() === ""
 						? `Use ${tool}?`
 						: `Use ${tool} with ${lastOf(compact, 80)}?`;
+
 	const rest =
 		given === undefined
 			? undefined
 			: Object.fromEntries(Object.entries(given).filter(([name]) => !shown.has(name)));
+
 	const parts =
 		given === undefined
 			? [fenced(input.input)]
@@ -225,6 +248,7 @@ export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 							? []
 							: ["Other input:", fenced(JSON.stringify(rest), "json")]),
 					];
+
 	return {
 		questions: [{ question: asked, options: [{ label: ALLOW }, { label: DENY }] }],
 		context: parts.join("\n\n"),

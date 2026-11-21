@@ -57,13 +57,17 @@ const namespaces: StoreNamespaces = {
  * location. Its lines are the core's, through the line's helper, which Workers Logs stores.
  */
 const runtimes = new WeakMap<StoreNamespaces, WeakMap<object, CoreRuntime>>();
+
 const runtimeOf = (stores: StoreNamespaces, env: CoreBindings): CoreRuntime => {
 	let byEnv = runtimes.get(stores);
+
 	if (byEnv === undefined) {
 		byEnv = new WeakMap();
 		runtimes.set(stores, byEnv);
 	}
+
 	let runtime = byEnv.get(env);
+
 	if (runtime === undefined) {
 		runtime = ManagedRuntime.make(
 			Layer.mergeAll(
@@ -74,6 +78,7 @@ const runtimeOf = (stores: StoreNamespaces, env: CoreBindings): CoreRuntime => {
 		);
 		byEnv.set(env, runtime);
 	}
+
 	return runtime;
 };
 
@@ -137,7 +142,9 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 			"loopback.call": call,
 			...(space === undefined ? {} : { "loopback.space.id": space }),
 		};
+
 		let runtime: CoreRuntime;
+
 		try {
 			runtime = runtimeOf((this.constructor as typeof Core).stores, this.env);
 		} catch (failure) {
@@ -149,12 +156,14 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 			);
 			throw new CallDied();
 		}
+
 		const exit = await runtime.runPromiseExit(
 			effect.pipe(
 				Effect.tapCause((cause) => {
 					if (Cause.hasInterruptsOnly(cause)) {
 						return Effect.void;
 					}
+
 					return unreachable(cause)
 						? Effect.logWarning("A store didn't answer a call to the core", cause).pipe(
 								Effect.annotateLogs({ event: EVENTS.storeUnreachable, ...ids }),
@@ -165,9 +174,11 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 				}),
 			),
 		);
+
 		if (Exit.isSuccess(exit)) {
 			return exit.value;
 		}
+
 		throw unreachable(exit.cause) ? new StoreUnreachable() : new CallDied();
 	}
 
@@ -225,6 +236,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	Asks_setAudience(caller: Caller, input: Parameters<InboxOperations["Asks_setAudience"]>[1]) {
 		const { workspace, groups, canDecide } = input;
+
 		return this.#run(
 			"Asks_setAudience",
 			caller.space,

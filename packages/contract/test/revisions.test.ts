@@ -25,19 +25,23 @@ const shapeOf = (document: { paths?: unknown; components?: { schemas?: object } 
 		if (Array.isArray(value)) {
 			return value.map(strip);
 		}
+
 		if (typeof value !== "object" || value === null) {
 			return value;
 		}
+
 		return Object.fromEntries(
 			Object.entries(value)
 				.filter(([key]) => !PROSE.has(key))
 				.map(([key, inner]) => [key, strip(inner)]),
 		);
 	};
+
 	const { Revisions: _, ...schemas } = (document.components?.schemas ?? {}) as Record<
 		string,
 		unknown
 	>;
+
 	return strip({ paths: document.paths, schemas });
 };
 
@@ -78,6 +82,7 @@ describe("the contract's revisions", () => {
 			exports: Record<string, unknown>;
 			publishConfig: { exports: Record<string, unknown> };
 		};
+
 		const latest = `./openapi/openapi.${emitted.at(-1)}.json`;
 		expect(manifest.exports["./openapi.json"]).toBe(latest);
 		expect(manifest.publishConfig.exports["./openapi.json"]).toBe(latest);

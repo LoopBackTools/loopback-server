@@ -74,12 +74,16 @@ const listed = async (edge?: Edge): Promise<string> => {
 		},
 		edge,
 	);
+
 	expect(response.status).toBe(200);
 	const body = await response.text();
+
 	const answers = (body.startsWith("{") ? [body] : body.split("\n"))
 		.map((line) => line.replace(/^data:\s*/, ""))
 		.filter((line) => line.startsWith('{"') && line.includes('"id":1'));
+
 	expect(answers).toHaveLength(1);
+
 	return answers[0] ?? "";
 };
 
@@ -130,6 +134,7 @@ describe("the server's instructions", () => {
 describe("a tool's result for a reply", () => {
 	it("is one block of text, not JSON", async () => {
 		const question = `Short text for a reply ${crypto.randomUUID()}?`;
+
 		const call = callTool(
 			"ask_question",
 			{
@@ -138,9 +143,11 @@ describe("a tool's result for a reply", () => {
 			},
 			{ declare: false },
 		);
+
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 		);
+
 		await reply(ask.id, {
 			outcome: "answered",
 			version: 1,

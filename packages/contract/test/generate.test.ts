@@ -14,6 +14,7 @@ import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
 const root = join(import.meta.dirname, "..");
 
 const made: string[] = [];
+
 afterEach(() => {
 	for (const folder of made.splice(0)) {
 		rmSync(folder, { recursive: true, force: true });
@@ -35,15 +36,18 @@ const checkout = (stale: {
 	// A revision from before the changes to an ask were declared: its document has none.
 	const parsed = JSON.parse(document) as { components: { schemas: Record<string, unknown> } };
 	const { AskChange: _, ...older } = parsed.components.schemas;
+
 	for (const revision of stale.documents) {
 		writeFileSync(
 			join(folder, "openapi", `openapi.${revision}.json`),
 			JSON.stringify({ ...parsed, components: { ...parsed.components, schemas: older } }),
 		);
 	}
+
 	for (const revision of stale.modules) {
 		writeFileSync(join(folder, "src", "generated", `schemas.r${revision}.gen.ts`), "// stale\n");
 	}
+
 	return folder;
 };
 

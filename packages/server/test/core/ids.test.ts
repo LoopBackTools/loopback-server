@@ -20,9 +20,11 @@ import { issuedUpload } from "./answered.ts";
 describe("newId", () => {
 	it("draws ids of eight lowercase base32 characters, each one new", () => {
 		const ids = Array.from({ length: 1_000 }, newId);
+
 		for (const id of ids) {
 			expect(id).toMatch(/^[a-z2-7]{8}$/);
 		}
+
 		expect(new Set(ids).size).toBe(ids.length);
 	});
 
@@ -73,23 +75,29 @@ const inSpace = <A>(caller: Caller, program: Effect.Effect<A, never, AskStore | 
 describe("a store", () => {
 	it("draws another id for a new ask whose first draw is taken, and leaves the ask holding it", async () => {
 		const caller = callerFor("owner");
+
 		const held = await core().askQuestion(caller, {
 			questions: [{ question: "Mine?" }],
 			project: "loopback",
 		});
+
 		if (held.outcome !== "started") {
 			throw new Error(held.outcome);
 		}
+
 		expect(held.askId).toMatch(/^[a-z2-7]{8}$/);
 		const drawn: string[] = [];
+
 		const kept = await inSpace(
 			caller,
 			Effect.gen(function* () {
 				const store = yield* AskStore;
+
 				// The first draw comes out as the id an ask already holds, as a collision would.
 				return yield* store.insert((id) => question(drawn.push(id) === 1 ? held.askId : id));
 			}),
 		);
+
 		expect(drawn).toHaveLength(2);
 		expect(kept.id).toBe(drawn[1]);
 		const read = await core().Asks_read(caller, { id: held.askId, owner: "owner" });
@@ -106,10 +114,12 @@ describe("a store", () => {
 		const held = issuedUpload(await core().createUpload(caller, "image/png"));
 		expect(held.uploadId).toMatch(/^[a-z2-7]{8}$/);
 		const drawn: string[] = [];
+
 		const kept = await inSpace(
 			caller,
 			Effect.gen(function* () {
 				const uploads = yield* UploadStore;
+
 				return yield* uploads.insert((id) => ({
 					id: drawn.push(id) === 1 ? held.uploadId : id,
 					tokenHash: "a-hash",
@@ -122,6 +132,7 @@ describe("a store", () => {
 				}));
 			}),
 		);
+
 		expect(drawn).toHaveLength(2);
 		expect(kept.id).toBe(drawn[1]);
 	});

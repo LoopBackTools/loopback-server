@@ -28,6 +28,7 @@ const storeOf = (person: string) =>
  */
 const handedOver = async (person: string): Promise<AskChange[]> => {
 	const stub = storeOf(person);
+
 	// Every row but the first, the last change handed over, which the outbox keeps.
 	const waiting = () =>
 		runInDurableObject(
@@ -39,9 +40,11 @@ const handedOver = async (person: string): Promise<AskChange[]> => {
 					}>("SELECT COUNT(*) AS n FROM outbox WHERE seq > (SELECT MIN(seq) FROM outbox)")
 					.one().n,
 		);
+
 	for (let run = 0; run < 10 && (await waiting()) > 0; run += 1) {
 		await runDurableObjectAlarm(stub);
 	}
+
 	return runInDurableObject(
 		stub,
 		(object) => (object as Recorded).recording?.published.flat() ?? [],
@@ -54,11 +57,14 @@ const askedThroughMcp = async (question: string) => {
 		questions: [{ question, options: [{ label: "Yes" }, { label: "No" }] }],
 		project: "events",
 	});
+
 	expect(answered.result).toMatchObject({ resultType: "task", status: "working" });
 	const askId = String(answered.result?.["taskId"]).split(":")[1];
+
 	if (askId === undefined || askId === "") {
 		throw new Error(JSON.stringify(answered));
 	}
+
 	return askId;
 };
 
@@ -80,21 +86,27 @@ describe("the ask-events port, through the core's entry point", () => {
 
 	it("hands over a sharee's HTTP reply as theirs, in the owner's record", async () => {
 		const askId = await askedThroughMcp(`Shared through the port ${crypto.randomUUID()}?`);
+
 		const shared = await api(
 			`/asks/${askId}/audience?owner=${OWNER.actor.id}`,
 			json({ workspace: true, groups: [], canDecide: true }, "PUT"),
 		);
+
 		expect(shared.status).toBe(200);
+
 		// Ada, in the workspace, answers the owner's ask from her own inbox.
 		const replied = await api(`/asks/${askId}/reply?owner=${OWNER.actor.id}`, {
 			...json({ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Yes"] }] }),
 			token: TOKENS.ada.inbox,
 		});
+
 		expect(replied.status).toBe(200);
 		const changes = await handedOver(OWNER.actor.id);
+
 		const theirs = changes.filter(
 			(change) => change.askId === askId && (change.type === "replied" || change.type === "closed"),
 		);
+
 		expect(theirs).toEqual([
 			expect.objectContaining({
 				type: "replied",

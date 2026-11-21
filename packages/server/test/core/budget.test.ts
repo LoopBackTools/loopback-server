@@ -37,12 +37,15 @@ const colour: QuestionInput = {
 const metered = async () => {
 	const space = crypto.randomUUID();
 	const stub = exports.MeteredPerson.getByName(personName(space, OWNER.id));
+
 	const client = personClient(() => stub, {
 		revision: REVISION,
 		reader: { id: OWNER.id, groups: [] },
 		store: { space, person: OWNER.id },
 	});
+
 	await Effect.runPromise(client.page("open", null, 1));
+
 	return { stub, space: client };
 };
 
@@ -55,12 +58,14 @@ const written = async (
 	ran: readonly RegExp[],
 ) => {
 	const { rowsWritten, lines } = await rowsDuring(stub, () => Effect.runPromise(effect));
+
 	for (const statement of ran) {
 		expect(
 			lines.filter((line) => statement.test(line.sql)),
 			`ran ${statement}`,
 		).not.toHaveLength(0);
 	}
+
 	return rowsWritten;
 };
 
@@ -91,11 +96,14 @@ const waitAndLeave = async (stub: Fresh["stub"], askId: string) => {
 	const response = await stub.fetch(`http://space/wait/${askId}/0`, {
 		headers: { Upgrade: "websocket" },
 	});
+
 	expect(response.status).toBe(101);
 	const socket = response.webSocket;
+
 	if (socket === null) {
 		throw new Error("no socket");
 	}
+
 	socket.accept();
 	socket.close(1000, "done");
 	await new Promise((resolve) => setTimeout(resolve, 150));
@@ -104,6 +112,7 @@ const waitAndLeave = async (stub: Fresh["stub"], askId: string) => {
 describe("what an ask writes", () => {
 	it("keeps only the indexes on asks something reads, as each costs a row in every write it holds", async () => {
 		const { stub } = await metered();
+
 		const indexes = await runInDurableObject(stub, (object: MeteredPerson) =>
 			object.meter
 				.exec<{ name: string }>(
@@ -112,6 +121,7 @@ describe("what an ask writes", () => {
 				.toArray()
 				.map((row) => row.name),
 		);
+
 		// A search without words lists by last change; a retry finds its ask by key; the follow alarm
 		// finds the asks followed; the inbox's lists page by position; the hooks job finds hooks' asks.
 		expect(indexes).toEqual([
@@ -125,11 +135,13 @@ describe("what an ask writes", () => {
 
 	it("writes six rows to open an ask", async () => {
 		const fresh = await metered();
+
 		const rows = await written(
 			fresh,
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 			[/INSERT INTO asks/],
 		);
+
 		// The row, its id, its key, its place in the inbox, its place by when it last changed, and its
 		// row of the search index.
 		expect(rows).toBe(6);
@@ -137,9 +149,11 @@ describe("what an ask writes", () => {
 
 	it("writes six rows for a reply that closes it", async () => {
 		const fresh = await metered();
+
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		const rows = await written(
 			fresh,
 			fresh.space.reply(
@@ -149,6 +163,7 @@ describe("what an ask writes", () => {
 			),
 			[/INSERT INTO entries/, /UPDATE asks/],
 		);
+
 		// The entry and its key, the ask, its place in the inbox and by when it last changed, and its
 		// row of the search index, written anew as it closes.
 		expect(rows).toBe(6);
@@ -156,28 +171,34 @@ describe("what an ask writes", () => {
 
 	it("writes four rows for an ask back", async () => {
 		const fresh = await metered();
+
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		const rows = await written(fresh, askBack(fresh.space, ask.id), [
 			/INSERT INTO entries/,
 			/UPDATE asks/,
 		]);
+
 		// The entry and its key, the ask, and its place by when it last changed.
 		expect(rows).toBe(4);
 	});
 
 	it("writes four rows for an agent's answer, its waiting stamped in the same write", async () => {
 		const fresh = await metered();
+
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		await Effect.runPromise(askBack(fresh.space, ask.id));
 		// The agent was handed the question the usual way, so nothing is left to mark.
 		const handed = await Effect.runPromise(fresh.space.takeReply(ask.id, 0));
 		await Effect.runPromise(fresh.space.markDelivered(ask.id, handed?.seq ?? 0));
 		await setColumn(fresh.stub, ask.id, "last_waited_at", minutesAgo(30));
 		let answeredAt = "";
+
 		const rows = await written(
 			fresh,
 			Effect.map(fresh.space.update({ askId: ask.id, message: "Because." }), (answered) => {
@@ -186,6 +207,7 @@ describe("what an ask writes", () => {
 			}),
 			[/INSERT INTO entries/, /UPDATE asks/],
 		);
+
 		// The entry and its key, the ask, and its place by when it last changed.
 		expect(rows).toBe(4);
 		expect(answeredAt).not.toBe("");
@@ -194,9 +216,11 @@ describe("what an ask writes", () => {
 
 	it("stamps an agent's waiting at most every ten minutes", async () => {
 		const fresh = await metered();
+
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		const nineAgo = minutesAgo(9);
 		await setColumn(fresh.stub, ask.id, "last_waited_at", nineAgo);
 		await waitAndLeave(fresh.stub, ask.id);
@@ -231,25 +255,32 @@ const counted = async (
 	at: number | null = Date.now() + DAY,
 ) => {
 	const space = crypto.randomUUID();
+
 	if (at !== null) {
 		holdWorkspace(space, at);
 	}
+
 	const stub = exports[namespace].getByName(personName(space, OWNER.id));
+
 	const client = personClient(() => stub, {
 		revision: REVISION,
 		reader: { id: OWNER.id, groups: [] },
 		store: { space, person: OWNER.id },
 	});
+
 	const alarms = await runInDurableObject(stub, async (object, state) => {
 		const store = object as unknown as Counted;
 		// Metered from now on, as `MeteredPerson` is from its start: the SQL client reads `exec` off
 		// the store's `SqlStorage` at every statement.
 		store.meter ??= new Meter(state.storage.sql);
+
 		if (store.alarms === undefined) {
 			const kept = { set: 0, deleted: 0, at: await state.storage.getAlarm() };
+
 			if (kept.at !== null) {
 				await state.storage.deleteAlarm();
 			}
+
 			Object.assign(state.storage, {
 				getAlarm: async () => kept.at,
 				setAlarm: async (at: number | Date) => {
@@ -263,9 +294,12 @@ const counted = async (
 			});
 			store.alarms = kept;
 		}
+
 		return store.alarms;
 	});
+
 	await Effect.runPromise(client.page("open", null, 1));
+
 	return {
 		stub: stub as unknown as Fresh["stub"],
 		space: client,
@@ -281,12 +315,14 @@ const counted = async (
 		setAlarms: async (act: () => Promise<unknown>) => {
 			const before = alarms.set;
 			await act();
+
 			return alarms.set - before;
 		},
 		/** Every call on the store's alarm during `act`, `setAlarm` and `deleteAlarm` alike. */
 		alarmCalls: async (act: () => Promise<unknown>) => {
 			const before = alarms.set + alarms.deleted;
 			await act();
+
 			return alarms.set + alarms.deleted - before;
 		},
 	};
@@ -297,21 +333,26 @@ describe("what following writes", () => {
 		const start = Date.now();
 		// The store's clock, held at `start` and moved on two seconds a poll by the test alone.
 		const fresh = await counted("MeteredPerson", start);
+
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		let working = 0;
+
 		// Metered once over every poll, so each poll is the one call into the store it makes: three
 		// each, metering each apart, ran past five seconds on a loaded machine.
 		const { lines } = await rowsDuring(fresh.stub, async () => {
 			for (let poll = 0; poll < 35; poll += 1) {
 				fresh.hold(start + poll * 2_000);
 				const state = await Effect.runPromise(fresh.space.followTask(ask.id, 0, POLL_INTERVALS));
+
 				if (state.status === "working") {
 					working += 1;
 				}
 			}
 		});
+
 		const writes = lines.filter((line) => /UPDATE asks SET followed_until/.test(line.sql)).length;
 		// The polls ran, and were seen to follow the ask.
 		expect(working).toBe(35);
@@ -322,21 +363,25 @@ describe("what following writes", () => {
 	it("reads only the asks being followed when the follow alarm runs", async () => {
 		const fresh = await metered();
 		await populate(fresh.stub, { open: 1_000, closed: 0 });
+
 		const ids = await runInDurableObject(fresh.stub, (object: MeteredPerson) =>
 			object.meter
 				.exec<{ id: string }>("SELECT id FROM asks LIMIT 2")
 				.toArray()
 				.map((row) => row.id),
 		);
+
 		await setColumn(fresh.stub, ids[0] ?? "", "followed_until", minutesAgo(-5));
 		await setColumn(fresh.stub, ids[1] ?? "", "followed_until", minutesAgo(-30));
 		// A store that held these asks as followed has its alarm set for them.
 		await runInDurableObject(fresh.stub, (_object, state) =>
 			state.storage.setAlarm(Date.now() + 60_000),
 		);
+
 		const { rowsRead, lines } = await rowsDuring(fresh.stub, () =>
 			runDurableObjectAlarm(fresh.stub),
 		);
+
 		expect(lines.filter((line) => /followed_until/.test(line.sql))).not.toHaveLength(0);
 		expect(rowsRead).toBeLessThanOrEqual(6);
 	});
@@ -346,6 +391,7 @@ describe("an ask's life", () => {
 	it("writes at most fifteen rows for an ask's life as the measurements define it", async () => {
 		const fresh = await metered();
 		const mine = { actor: OWNER, kind: "question", input: colour, client: "test 1.0" } as const;
+
 		const { rowsWritten, lines } = await rowsDuring(fresh.stub, async () => {
 			const ask = await Effect.runPromise(fresh.space.open(mine));
 			// An agent that waited long ago waits again: the one stamp.
@@ -362,6 +408,7 @@ describe("an ask's life", () => {
 			const handed = await Effect.runPromise(fresh.space.takeReply(ask.id, 0));
 			await Effect.runPromise(fresh.space.markDelivered(ask.id, handed?.seq ?? 0, "a".repeat(64)));
 		});
+
 		for (const statement of [
 			/INSERT INTO asks/,
 			/UPDATE asks SET last_waited_at/,
@@ -370,6 +417,7 @@ describe("an ask's life", () => {
 		]) {
 			expect(lines.filter((line) => statement.test(line.sql))).not.toHaveLength(0);
 		}
+
 		// Eleven, the ask's row of the search index, written as it opens and as it closes, and its place
 		// by when it last changed, moved as it opens and as it closes.
 		expect(rowsWritten).toBeLessThanOrEqual(15);
@@ -379,15 +427,19 @@ describe("an ask's life", () => {
 describe("what the relay costs a change", () => {
 	it("reads nothing of the relay for a change to an ask shared with no one", async () => {
 		const fresh = await metered();
+
 		// Once a wake, the store's alarm reads each job's time as the first job tells it its own,
 		// the relay's `next` among them: an ask followed first warms it.
 		const warm = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: { ...colour, project: "warm" } }),
 		);
+
 		await Effect.runPromise(fresh.space.followTask(warm.id, 0, POLL_INTERVALS));
+
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		const { lines } = await rowsDuring(fresh.stub, async () => {
 			// An agent follows it, the person asks back, and the agent answers.
 			await Effect.runPromise(fresh.space.followTask(ask.id, 0, POLL_INTERVALS));
@@ -395,6 +447,7 @@ describe("what the relay costs a change", () => {
 			await Effect.runPromise(fresh.space.update({ askId: ask.id, message: "Red." }));
 			await Effect.runPromise(fresh.space.close(ask.id, "Not needed."));
 		});
+
 		// Each change ran: a follow, an ask back, a move and a close.
 		expect(lines.filter((line) => /UPDATE asks/.test(line.sql)).length).toBeGreaterThan(3);
 		expect(lines.filter((line) => /\brelay\b/.test(line.sql)).map((line) => line.sql)).toEqual([]);
@@ -411,6 +464,7 @@ describe("what the relay costs a change", () => {
  */
 describe("what sharing and the port cost a change", () => {
 	const everyone: Audience = { workspace: true, groups: [], canDecide: false };
+
 	const answered: Reply = {
 		outcome: "answered",
 		version: 1,
@@ -428,15 +482,18 @@ describe("what sharing and the port cost a change", () => {
 
 	it("writes two rows of the relay for each change to a shared ask: its row, and the job's delete", async () => {
 		const fresh = await counted("MeteredPerson");
+
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
 			["shared", () => Effect.runPromise(fresh.space.setAudience(ask.id, everyone, OWNER))],
 			["asked back", () => Effect.runPromise(askBack(fresh.space, ask.id))],
 			["answered", () => Effect.runPromise(fresh.space.update({ askId: ask.id, message: "Red." }))],
 			["closed", () => Effect.runPromise(fresh.space.reply(ask.id, answered, OWNER))],
 		];
+
 		for (const [change, act] of changes) {
 			const made = await rowsDuring(fresh.stub, act);
 			const sent = await rowsDuring(fresh.stub, () => drain(fresh.stub, "relay"));
@@ -447,14 +504,18 @@ describe("what sharing and the port cost a change", () => {
 
 	it("writes two rows of the outbox for each change: its row, and the job's delete", async () => {
 		const fresh = await recording();
+
 		// The brief's life with the port: the opening, then the reply that closes it, two changes.
 		const ask = await Effect.runPromise(
 			fresh.space.open({ actor: OWNER, kind: "question", input: colour, client: "test 1.0" }),
 		);
+
 		const opened = await rowsDuring(fresh.stub, () => drain(fresh.stub, "outbox"));
+
 		const closing = await rowsDuring(fresh.stub, () =>
 			Effect.runPromise(fresh.space.reply(ask.id, answered, OWNER)),
 		);
+
 		const closed = await rowsDuring(fresh.stub, () => drain(fresh.stub, "outbox"));
 		// Its changes: replied and closed, two rows written with the reply, and two deleted after.
 		expect(writtenTo("outbox", closing.lines)).toBe(2);
@@ -463,15 +524,20 @@ describe("what sharing and the port cost a change", () => {
 
 	it("sets the alarm once for each change with the port, shared or not", async () => {
 		const fresh = await recording();
+
 		const ask = await fresh.setAlarms(() =>
 			Effect.runPromise(fresh.space.open({ actor: OWNER, kind: "question", input: colour })),
 		);
+
 		expect(ask).toBe(1);
 		const opened = (await Effect.runPromise(fresh.space.page("open", null, 1))).items[0];
+
 		if (opened === undefined) {
 			throw new Error("No ask.");
 		}
+
 		await drain(fresh.stub, "outbox");
+
 		// Each change to a shared ask records a change and queues its relay: one alarm for both.
 		const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
 			["shared", () => Effect.runPromise(fresh.space.setAudience(opened.id, everyone, OWNER))],
@@ -482,6 +548,7 @@ describe("what sharing and the port cost a change", () => {
 			],
 			["closed", () => Effect.runPromise(fresh.space.reply(opened.id, answered, OWNER))],
 		];
+
 		for (const [change, act] of changes) {
 			expect(await fresh.setAlarms(act), change).toBe(1);
 			// The jobs it made due, run on the alarm, set none.
@@ -498,6 +565,7 @@ describe("what sharing and the port cost a change", () => {
 	it("sets the alarm once for a hook's ask, self-hosted or with the port", async () => {
 		for (const namespace of ["MeteredPerson", "RecordingPerson"] as const) {
 			const fresh = await counted(namespace);
+
 			const prompt = await fresh.setAlarms(() =>
 				Effect.runPromise(
 					fresh.space.permission({
@@ -511,6 +579,7 @@ describe("what sharing and the port cost a change", () => {
 					}),
 				),
 			);
+
 			expect(prompt, namespace).toBe(1);
 		}
 	});
@@ -526,6 +595,7 @@ describe("what sharing and the port cost a change", () => {
 		agent: "",
 		cwd: "/Users/owner/projects/budget",
 	};
+
 	const STOP: TerminalAnsweredInput = { event: "turn", session: PROMPT.session };
 
 	/**
@@ -541,6 +611,7 @@ describe("what sharing and the port cost a change", () => {
 		const fresh = await counted(namespace, opened);
 		let rows = 0;
 		let calls = 0;
+
 		/**
 		 * Runs a part of the life, counting it in, and answers the rows it wrote, but for the outbox
 		 * job's deletes of what it handed over.
@@ -551,24 +622,31 @@ describe("what sharing and the port cost a change", () => {
 				({ lines } = await rowsDuring(fresh.stub, act));
 			});
 			rows += lines.reduce((sum, line) => sum + line.rowsWritten, 0);
+
 			return lines
 				.filter((line) => !/DELETE FROM outbox/.test(line.sql))
 				.reduce((sum, line) => sum + line.rowsWritten, 0);
 		};
+
 		/** The store's alarm, run while one is set and due, as the runtime runs it. */
 		const alarms = async () => {
 			for (let run = 0; run < 10; run += 1) {
 				const due = fresh.alarm();
+
 				if (due === null || due > fresh.now()) {
 					return;
 				}
+
 				await runDurableObjectAlarm(fresh.stub);
 			}
+
 			throw new Error("The store's alarm kept coming due.");
 		};
+
 		await part(() => Effect.runPromise(fresh.space.permission({ actor: OWNER, input: PROMPT })));
 		await part(alarms);
 		let close = 0;
+
 		if (terminal) {
 			fresh.hold(opened + 10 * 60_000);
 			close = await part(() =>
@@ -576,19 +654,24 @@ describe("what sharing and the port cost a change", () => {
 			);
 			await part(alarms);
 		}
+
 		fresh.hold(opened + 61 * 60_000);
 		const hour = await part(alarms);
+
 		if (!terminal) {
 			close = hour;
 		}
+
 		const left = await runInDurableObject(fresh.stub, (_, state) => ({
 			status: state.storage.sql
 				.exec<{ status: string }>("SELECT status FROM asks WHERE hook IS NOT NULL")
 				.one().status,
 			alarm: state.storage.getAlarm(),
 		}));
+
 		expect(left.status).toBe("closed");
 		expect(await left.alarm).toBeNull();
+
 		return { rows, calls, close };
 	};
 
@@ -638,13 +721,16 @@ describe("what sharing and the port cost a change", () => {
 			// alone, an hour on. The alarm is the test's to run, so none runs while a call is measured.
 			await drain(fresh.stub, "outbox");
 			expect(fresh.alarm() ?? 0).toBeGreaterThan(fresh.now() + 59 * 60_000);
+
 			for (const input of NOTHING_TO_CLOSE) {
 				let measured: Awaited<ReturnType<typeof rowsDuring>> | undefined;
+
 				const calls = await fresh.alarmCalls(async () => {
 					measured = await rowsDuring(fresh.stub, () =>
 						Effect.runPromise(fresh.space.terminal({ actor: OWNER, input })),
 					);
 				});
+
 				const said = `${JSON.stringify(input)} ran ${JSON.stringify(measured?.lines.map((line) => [line.sql.trim().slice(0, 60), line.rowsWritten]))}`;
 				expect(measured?.rowsWritten, said).toBe(0);
 				expect(calls, said).toBe(0);
@@ -656,9 +742,11 @@ describe("what sharing and the port cost a change", () => {
 		"writes a row for each reply a turn's end voids, and calls no alarm (%s)",
 		async (namespace) => {
 			const fresh = await counted(namespace);
+
 			const prompt = await Effect.runPromise(
 				fresh.space.permission({ actor: OWNER, input: PROMPT }),
 			);
+
 			// Claude Code's own prompt answered it, then the person allows it in the inbox: it closes,
 			// with the Allow no call has taken.
 			await Effect.runPromise(
@@ -670,14 +758,17 @@ describe("what sharing and the port cost a change", () => {
 			);
 			await drain(fresh.stub, "outbox");
 			let measured: Awaited<ReturnType<typeof rowsDuring>> | undefined;
+
 			const calls = await fresh.alarmCalls(async () => {
 				measured = await rowsDuring(fresh.stub, () =>
 					Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: STOP })),
 				);
 			});
+
 			const said = JSON.stringify(
 				measured?.lines.map((line) => [line.sql.trim().slice(0, 60), line.rowsWritten]),
 			);
+
 			// The voided reply's entry alone: nothing indexes when it was voided, and no change is
 			// recorded, as nothing anyone sees changed.
 			expect(measured?.rowsWritten, said).toBe(1);
@@ -688,11 +779,13 @@ describe("what sharing and the port cost a change", () => {
 	it("reads the open hooks' asks, and the turn's own closed prompts by their keys, for a turn with nothing to close, however many asks the store keeps", async () => {
 		const fresh = await counted("MeteredPerson", null);
 		await populate(fresh.stub, { open: 100, closed: 100 });
+
 		// Five of this session's asks its turns closed before, and two open of another session.
 		for (let time = 0; time < 5; time += 1) {
 			await Effect.runPromise(fresh.space.permission({ actor: OWNER, input: PROMPT }));
 			await Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: STOP }));
 		}
+
 		for (const command of ["pnpm build", "pnpm lint"]) {
 			await Effect.runPromise(
 				fresh.space.permission({
@@ -701,12 +794,15 @@ describe("what sharing and the port cost a change", () => {
 				}),
 			);
 		}
+
 		const { rowsRead, rowsWritten, lines } = await rowsDuring(fresh.stub, () =>
 			Effect.runPromise(fresh.space.terminal({ actor: OWNER, input: STOP })),
 		);
+
 		const said = JSON.stringify(
 			lines.map((line) => [line.sql.trim().slice(0, 60), line.rowsRead, line.rowsWritten]),
 		);
+
 		// Two statements: the open hooks' asks, through their partial index, a row each (2); and the
 		// turn's own prompts, by their keys, each closed one a call waited on within the hour with its
 		// one turn, the close, looked through for a reply no call took, or one a call took within the
@@ -720,13 +816,16 @@ describe("what sharing and the port cost a change", () => {
 	it("writes one row in the workspace's store for each pointer set, moved or dropped, and none for one that stays", async () => {
 		const space = crypto.randomUUID();
 		const stub = exports.MeteredSpace.getByName(space);
+
 		const as = (reader: string) =>
 			spaceClient(() => stub, {
 				revision: REVISION,
 				reader: { id: reader, groups: [] },
 				store: { space },
 			});
+
 		const group = await Effect.runPromise(as(OWNER.id).createGroup("Backend"));
+
 		const ask = await Effect.runPromise(
 			personClient(() => exports.Person.getByName(personName(space, OWNER.id)), {
 				revision: REVISION,
@@ -734,6 +833,7 @@ describe("what sharing and the port cost a change", () => {
 				store: { space, person: OWNER.id },
 			}).open({ actor: OWNER, kind: "question", input: colour }),
 		);
+
 		const relay = (audience: Audience, closed: boolean, dropped: readonly string[] = []) =>
 			rowsDuring(stub as unknown as DurableObjectStub<MeteredSpace>, () =>
 				Effect.runPromise(
@@ -749,6 +849,7 @@ describe("what sharing and the port cost a change", () => {
 					]),
 				),
 			);
+
 		const both: Audience = { workspace: true, groups: [group.id], canDecide: false };
 		// Shared with two principals: two pointers set.
 		expect(writtenTo("shared", (await relay(both, false)).lines)).toBe(2);

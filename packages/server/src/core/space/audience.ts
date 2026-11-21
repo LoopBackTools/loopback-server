@@ -66,30 +66,37 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 	const store = yield* AskStore;
 	const person = yield* askOwner;
 	const at = yield* now;
+
 	const kept: Audience = {
 		workspace: audience.workspace,
 		groups: [...new Set(audience.groups)].toSorted(),
 		canDecide: audience.canDecide,
 	};
+
 	const { record } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
+
 			if (found.hook !== null && kept.canDecide) {
 				return yield* new HookUndecidable({ askId: found.id });
 			}
+
 			const reaches = principalsOf({ owner: person, audience: kept });
 			const reached = new Set(reaches);
 			const before = principalsOf({ owner: person, audience: found.audience });
 			const added = reaches.filter((principal) => !before.includes(principal));
 			const dropped = before.filter((principal) => !reached.has(principal));
+
 			// Who may decide changed, and no one came or went: the record still hears of it. An ask
 			// shared with no one lets no sharee decide.
 			const decidesOnly =
 				added.length === 0 &&
 				dropped.length === 0 &&
 				kept.canDecide !== (found.audience?.canDecide ?? false);
+
 			yield* store.setAudience(found.id, kept);
 			const change = { at, askId: found.id, actor: by, audience: kept } as const;
+
 			const changes = [
 				...(added.length === 0 && !decidesOnly
 					? []
@@ -98,19 +105,25 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 					? []
 					: [{ ...change, type: "unshared" as const, principals: dropped }]),
 			];
+
 			yield* recordChanges(changes);
 			const shared = { ...found, audience: kept };
+
 			if (yield* relayChange(shared, dropped)) {
 				yield* relayDue;
 			}
+
 			if (changes.length > 0) {
 				yield* outboxDue;
 			}
+
 			return { record: shared };
 		}),
 	);
+
 	const ask = yield* view(record);
 	yield* announce("ask.updated", ask);
+
 	return yield* markedFor(ask, by.id);
 });
 
@@ -134,6 +147,7 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 	asks: readonly RelayedAsk[],
 ) {
 	const reader = yield* Reader;
+
 	if (reader.id !== person) {
 		return yield* Effect.die(
 			new Error(
@@ -141,22 +155,28 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 			),
 		);
 	}
+
 	const registry = yield* PeopleStore;
 	const shared = yield* SharedStore;
+
 	const moved = yield* (yield* AskStore).transaction(
 		Effect.gen(function* () {
 			if ((yield* registry.erasing) || (yield* registry.removing(person))) {
 				return yield* new SpaceErasing();
 			}
+
 			// One read for every group the batch names: those removed since an ask was shared with them.
 			const gone = new Set(
 				(yield* (yield* GroupStore).unknown([
 					...new Set(asks.flatMap(({ head }) => head.audience.groups)),
 				])).map(groupPrincipal),
 			);
+
 			const told: { relayed: RelayedAsk; reached: string[]; lost: string[] }[] = [];
+
 			for (const relayed of asks) {
 				const { head, dropped } = relayed;
+
 				if (head.owner !== person) {
 					return yield* Effect.die(
 						new Error(
@@ -164,12 +184,15 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 						),
 					);
 				}
+
 				const createdAt = Date.parse(head.createdAt);
 				const closedAt = head.closedAt === null ? null : Date.parse(head.closedAt);
 				const own = personPrincipal(head.owner);
+
 				const reached = principalsOf({ owner: head.owner, audience: head.audience }).filter(
 					(principal) => principal !== own && !gone.has(principal),
 				);
+
 				for (const principal of reached) {
 					yield* shared.set({
 						principal,
@@ -180,20 +203,26 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 						canDecide: head.audience.canDecide,
 					});
 				}
+
 				const lost = [...new Set(dropped)].filter(
 					(principal) => principal !== own && !reached.includes(principal),
 				);
+
 				for (const principal of lost) {
 					yield* shared.drop(principal, head.id, head.owner, createdAt, closedAt);
 				}
+
 				told.push({ relayed, reached, lost });
 			}
+
 			return told;
 		}),
 	);
+
 	for (const { relayed, reached, lost } of moved) {
 		yield* tellSharees(relayed, reached, lost);
 	}
+
 	return null;
 });
 
@@ -213,6 +242,7 @@ const tellSharees = Effect.fnUntraced(function* (
 ) {
 	const host = yield* Host;
 	const standing = { owner: head.owner, audience: head.audience };
+
 	if (ask !== null && reached.length > 0) {
 		const marks = yield* (yield* SharedMarkStore).on({ id: head.id, owner: head.owner });
 		// Everyone with no marks on it is given the one event, which is written once for them all.
@@ -222,10 +252,12 @@ const tellSharees = Effect.fnUntraced(function* (
 			(reader) => reader.id !== head.owner && permissionsOf(standing, reader).see,
 			(actor) => {
 				const theirs = marks.get(actor);
+
 				return theirs === undefined ? plain : { type: "ask.updated", ask: marked(ask, theirs) };
 			},
 		);
 	}
+
 	if (lost.length > 0) {
 		const removed: ServerEvent = { type: "ask.removed", askId: head.id, owner: head.owner };
 		yield* host.broadcastTo(
@@ -251,6 +283,7 @@ const registered = (owner: string) =>
 const theirMarks = Effect.fnUntraced(function* (ask: Ask, reader: string) {
 	const ref = { id: ask.id, owner: ask.owner };
 	const marks = yield* (yield* SharedMarkStore).of(reader, [ref]);
+
 	return marked(ask, marks.get(askKey(ref)));
 });
 
@@ -265,8 +298,10 @@ export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string
 	if (!(yield* registered(owner))) {
 		return yield* new AskNotFound({ askId });
 	}
+
 	const reader = yield* Reader;
 	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
+
 	return yield* theirMarks(ask, reader.id);
 });
 
@@ -282,11 +317,14 @@ export const replyTheirs = Effect.fn("Space.replyTheirs")(function* (
 	by: Actor,
 ) {
 	yield* marksFor(by.id);
+
 	if (!(yield* registered(owner))) {
 		return yield* new AskNotFound({ askId });
 	}
+
 	const reader = yield* Reader;
 	const ask = yield* (yield* Owners).of(owner, reader).reply(askId, answer, by);
+
 	return yield* theirMarks(ask, reader.id);
 });
 
@@ -302,7 +340,9 @@ export const fileTheirs = Effect.fn("Space.fileTheirs")(function* (
 	if (!(yield* registered(owner))) {
 		return yield* new UploadNotFound();
 	}
+
 	const reader = yield* Reader;
+
 	return yield* (yield* Owners).of(owner, reader).findUpload(uploadId);
 });
 
@@ -325,25 +365,31 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 ) {
 	const registry = yield* PeopleStore;
 	const reader = yield* Reader;
+
 	// Whether the mark may be written: the workspace not being erased, the reader not being removed,
 	// and the owner someone whose store may be reached.
 	const allowed = Effect.gen(function* () {
 		if ((yield* registry.erasing) || (yield* registry.removing(reader.id))) {
 			return yield* new SpaceErasing();
 		}
+
 		if (!(yield* registered(owner))) {
 			return yield* new AskNotFound({ askId });
 		}
 	});
+
 	yield* allowed;
 	const marks = yield* SharedMarkStore;
 	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
 	const ref = { id: ask.id, owner: ask.owner };
 	const at = yield* now;
+
 	if (mark === "archive" && ask.status !== "closed") {
 		return yield* new AskOpen({ askId: ask.id });
 	}
+
 	let snoozed = "";
+
 	if (typeof mark === "object") {
 		if (ask.status === "closed") {
 			return yield* new AskClosed({
@@ -352,31 +398,42 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 				closedBy: closedBy(ask.thread),
 			});
 		}
+
 		const wakes = Date.parse(mark.snooze);
+
 		if (Number.isNaN(wakes) || wakes <= Date.parse(at)) {
 			return yield* new SnoozeInvalid({ reason: "Snooze it until a time in the future." });
 		}
+
 		snoozed = new Date(wakes).toISOString();
 	}
+
 	const changed = yield* (yield* AskStore).transaction(
 		Effect.gen(function* () {
 			yield* allowed;
+
 			if (mark === "wake") {
 				return yield* marks.wake(reader.id, ref);
 			}
+
 			if (mark === "unarchive") {
 				return yield* marks.unarchive(reader.id, ref);
 			}
+
 			if (mark === "archive") {
 				return yield* marks.archive(reader.id, ref, at);
 			}
+
 			return yield* marks.snooze(reader.id, ref, snoozed);
 		}),
 	);
+
 	const shown = yield* theirMarks(ask, reader.id);
+
 	if (changed) {
 		yield* (yield* Host).tell(reader.id, { type: "ask.updated", ask: shown });
 	}
+
 	return shown;
 });
 
@@ -411,9 +468,11 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 	const me = yield* Reader;
 	const person = yield* marksFor(reader);
 	const pointers = yield* SharedStore;
+
 	const scans = yield* Effect.forEach([EVERYONE, ...me.groups.map(groupPrincipal)], (principal) =>
 		pointers.scan(principal, list, before, limit, me.id),
 	);
+
 	const sources: Paged<Listed>[] = scans.map((scanned) => ({
 		...scanned,
 		items: scanned.items.map((pointer) => ({
@@ -422,31 +481,38 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 			pointer,
 		})),
 	}));
+
 	const merged = mergeNewest(
 		sources,
 		(item) => item.position,
 		(item) => item.key,
 		limit,
 	);
+
 	const byOwner = new Map<string, string[]>();
+
 	for (const item of merged.items) {
 		const ids = byOwner.get(item.pointer.owner);
+
 		if (ids === undefined) {
 			byOwner.set(item.pointer.owner, [item.pointer.askId]);
 		} else {
 			ids.push(item.pointer.askId);
 		}
 	}
+
 	const owners = yield* Owners;
 	const registry = yield* PeopleStore;
 	// A pointer to the ask of someone no longer here, left by a batch that landed as they were
 	// removed, is left out unread.
 	const reachable: [string, string[]][] = [];
+
 	for (const [owner, ids] of byOwner) {
 		if (yield* registry.has(owner)) {
 			reachable.push([owner, ids]);
 		}
 	}
+
 	// An owner's store that fails leaves their asks out of the page, as a stale pointer's are: the
 	// rest of it, the reader's inbox among them, is never held up by one store.
 	const fetched = yield* Effect.forEach(
@@ -474,7 +540,9 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 				),
 		{ concurrency: "unbounded" },
 	);
+
 	const found = new Map(fetched.flat().map((ask) => [askKey(ask), ask]));
+
 	const marks =
 		person === undefined
 			? new Map<string, Marks>()
@@ -482,17 +550,22 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 					person,
 					merged.items.map((item) => ({ id: item.pointer.askId, owner: item.pointer.owner })),
 				);
+
 	const items = merged.items.flatMap((item) => {
 		const ask = found.get(item.key);
+
 		if (ask === undefined || (ask.status === "closed") !== (list === "recent")) {
 			return [];
 		}
+
 		return [marked(ask, marks.get(item.key))];
 	});
+
 	const shown: Paged<Ask> = {
 		items,
 		more: merged.next !== null,
 		...(merged.next === null ? {} : { stoppedAt: merged.next }),
 	};
+
 	return shown;
 });

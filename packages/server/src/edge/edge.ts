@@ -11,15 +11,19 @@ export const createEdge = <E extends EdgeEnv>(
 	ports: EdgePorts<E>,
 ): { fetch(request: Request, env: E, ctx: ExecutionContext): Promise<Response> } => {
 	const deployments = new WeakMap<object, Deployment>();
+
 	const app = makeApp((env) => {
 		let deployment = deployments.get(env);
+
 		if (deployment === undefined) {
 			// The app's environment is the one `fetch` was handed, which is an `E`.
 			deployment = deploymentFrom(ports, env as E);
 			deployments.set(env, deployment);
 		}
+
 		return deployment;
 	});
+
 	return {
 		fetch: async (request, env, ctx) => app.fetch(request, env, ctx),
 	};

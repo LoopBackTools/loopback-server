@@ -72,9 +72,11 @@ export interface LoopbackPromiseClient {
 /** Runs a call, rejecting with the `ApiError` itself so callers can match on it. */
 const settle = async <A>(effect: Effect.Effect<A, ApiError>): Promise<A> => {
 	const exit = await Effect.runPromiseExit(effect);
+
 	if (Exit.isSuccess(exit)) {
 		return exit.value;
 	}
+
 	throw Cause.squash(exit.cause);
 };
 
@@ -83,6 +85,7 @@ const storeOf = <A>(stream: Stream.Stream<A>, initial: A): Store<A> => {
 	const listeners = new Set<() => void>();
 	let state = initial;
 	let following: Fiber.Fiber<void> | undefined;
+
 	return {
 		subscribe: (listener) => {
 			listeners.add(listener);
@@ -91,6 +94,7 @@ const storeOf = <A>(stream: Stream.Stream<A>, initial: A): Store<A> => {
 					Stream.runForEach((next) =>
 						Effect.sync(() => {
 							state = next;
+
 							for (const notify of listeners) {
 								notify();
 							}
@@ -98,8 +102,10 @@ const storeOf = <A>(stream: Stream.Stream<A>, initial: A): Store<A> => {
 					),
 				),
 			);
+
 			return () => {
 				listeners.delete(listener);
+
 				if (listeners.size === 0 && following !== undefined) {
 					Effect.runFork(Fiber.interrupt(following));
 					following = undefined;
