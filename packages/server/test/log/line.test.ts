@@ -2,6 +2,7 @@ import { Cause, Data } from "effect";
 import { describe, expect, it } from "vitest";
 import { exceptionOf, lineOf, MAX_STACK, SafeMessage } from "../../src/log/index.ts";
 import type { Exception, Line, Service } from "../../src/log/index.ts";
+import type { Json } from "../json.ts";
 
 const SERVICE: Service = { name: "loopback-core", version: "0.8.0" };
 
@@ -508,7 +509,7 @@ describe("a line", () => {
 	});
 
 	it("drops a non-primitive field without throwing", () => {
-		const circular: Record<string, unknown> = {};
+		const circular: Record<string, Json> = {};
 		circular["self"] = circular;
 
 		const line = lineOf(SERVICE, "error", "e", "m", {

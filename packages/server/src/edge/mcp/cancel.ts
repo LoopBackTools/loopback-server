@@ -1,3 +1,4 @@
+import type { Schema } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import { log } from "../../log/index.ts";
 import { EDGE } from "../../log/server.ts";
@@ -99,7 +100,7 @@ const peek = async (request: Request): Promise<string | undefined> => {
 };
 
 /** The JSON-RPC messages a POST carries, or none when the edge can't read them ahead of the SDK. */
-const messagesIn = async (request: Request): Promise<ReadonlyArray<Record<string, unknown>>> => {
+const messagesIn = async (request: Request): Promise<ReadonlyArray<Schema.JsonObject>> => {
 	if (request.method.toUpperCase() !== "POST" || request.body === null) {
 		return [];
 	}
@@ -115,8 +116,7 @@ const messagesIn = async (request: Request): Promise<ReadonlyArray<Record<string
 		const messages = Array.isArray(body) ? body : [body];
 
 		return messages.filter(
-			(message): message is Record<string, unknown> =>
-				typeof message === "object" && message !== null,
+			(message): message is Schema.JsonObject => typeof message === "object" && message !== null,
 		);
 	} catch {
 		return [];
@@ -124,9 +124,7 @@ const messagesIn = async (request: Request): Promise<ReadonlyArray<Record<string
 };
 
 /** The requests a 2025-era client's `notifications/cancelled` cancel, by their JSON-RPC ids. */
-const cancelledIn = (
-	messages: ReadonlyArray<Record<string, unknown>>,
-): ReadonlyArray<string | number> =>
+const cancelledIn = (messages: ReadonlyArray<Schema.JsonObject>): ReadonlyArray<string | number> =>
 	messages.flatMap((message) => {
 		if (message["method"] !== "notifications/cancelled" || "id" in message) {
 			return [];
@@ -143,7 +141,7 @@ const cancelledIn = (
 	});
 
 /** Whether the messages a request carries open a 2025-era connection: an `initialize`. */
-const connects = (messages: ReadonlyArray<Record<string, unknown>>): boolean =>
+const connects = (messages: ReadonlyArray<Schema.JsonObject>): boolean =>
 	messages.some((message) => message["method"] === "initialize" && "id" in message);
 
 /**

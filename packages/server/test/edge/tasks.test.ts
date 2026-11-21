@@ -20,6 +20,7 @@ import {
 	withoutMeta,
 } from "./helpers.ts";
 import type { Answer } from "./helpers.ts";
+import type { JsonObject } from "../json.ts";
 
 /**
  * An agent's asks as MCP tasks, through the test Worker's real `/mcp`. Each request is sent as a
@@ -466,7 +467,7 @@ describe("a client without tasks", () => {
 });
 
 /** A PermissionRequest hook's decision, as Claude Code reads it. */
-const decided = (decision: Record<string, unknown>) =>
+const decided = (decision: JsonObject) =>
 	JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
 
 /** How an ask stands: its status and the last turn of its thread, its time left out. */

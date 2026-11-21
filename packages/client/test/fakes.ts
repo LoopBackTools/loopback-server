@@ -1,4 +1,5 @@
 import type { ServerEvent } from "@loopbacktools/contract/schema";
+import type { Schema } from "effect";
 
 /** A WebSocket the test drives by hand. */
 export class FakeSocket extends EventTarget {
@@ -25,7 +26,7 @@ export class FakeSocket extends EventTarget {
 		this.closed = true;
 	}
 
-	receive(frame: ServerEvent | Record<string, unknown>) {
+	receive(frame: ServerEvent | Schema.JsonObject) {
 		this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(frame) }));
 	}
 

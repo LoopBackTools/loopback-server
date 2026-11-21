@@ -40,7 +40,7 @@ const unknownsIn = (value: unknown, path = "$"): Array<string> => {
 		return [];
 	}
 
-	const record = value as Record<string, unknown>;
+	const record = value as Schema.JsonObject;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
 
 	return [
@@ -153,7 +153,7 @@ describe("revision 4's examples", () => {
 			return [];
 		}
 
-		const record = value as Record<string, unknown>;
+		const record = value as Schema.JsonObject;
 
 		const own = Object.entries(record).flatMap(([key, field]) =>
 			typeof field === "string" &&

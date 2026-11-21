@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import type { Schema } from "effect";
 import { NotConfigured } from "../problems.ts";
 import { Unauthorized } from "../ports.ts";
 import type { Access, Gate, People } from "../ports.ts";
@@ -152,7 +153,7 @@ export const readTokens = (setting: string): Tokens => {
 };
 
 /** A JSON object, as opposed to a list, `null` or a value. */
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+const isObject = (value: unknown): value is Schema.JsonObject =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
 /**

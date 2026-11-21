@@ -28,6 +28,7 @@ import {
 } from "../edge/helpers.ts";
 import { GARBLED, MISPLACED } from "../edge/worker.ts";
 import type { Person } from "../edge/worker.ts";
+import type { JsonObject } from "../json.ts";
 
 const METHODS = ["error", "warn", "info", "debug", "log", "trace"] as const;
 
@@ -57,7 +58,7 @@ afterEach(() => {
 /** A line as the console was handed it: the method, and its one argument. */
 interface Written {
 	readonly method: Method;
-	readonly line: Record<string, unknown>;
+	readonly line: JsonObject;
 	readonly args: ReadonlyArray<unknown>;
 }
 
@@ -67,8 +68,7 @@ const written = (): Array<Written> =>
 		spies[method].mock.calls.map((args) => ({
 			method,
 			args,
-			line:
-				typeof args[0] === "object" && args[0] !== null ? (args[0] as Record<string, unknown>) : {},
+			line: typeof args[0] === "object" && args[0] !== null ? (args[0] as JsonObject) : {},
 		})),
 	);
 

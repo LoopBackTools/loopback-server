@@ -20,6 +20,7 @@ import {
 	resolvedVersion,
 } from "./check.ts";
 import type { Pin, Release, ReleasedPackage } from "./check.ts";
+import type { JsonObject } from "./json.ts";
 
 /** Why a release was not packed. */
 export class PackRefusal extends Error {}
@@ -263,7 +264,7 @@ export const stampedWhile = async <T>(
 
 	try {
 		for (const { file, bytes } of manifests) {
-			const manifest = JSON.parse(bytes.toString("utf8")) as Record<string, unknown>;
+			const manifest = JSON.parse(bytes.toString("utf8")) as JsonObject;
 			const stamped = { ...manifest, version, private: true };
 			writeFileSync(file, `${JSON.stringify(stamped, null, "\t")}\n`);
 		}

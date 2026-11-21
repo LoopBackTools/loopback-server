@@ -1,6 +1,7 @@
 import type { Role } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
+import type { JWTPayload } from "jose";
 import { z } from "zod";
 import { Unauthorized } from "../ports.ts";
 import type { Admitted, Gate } from "../ports.ts";
@@ -38,7 +39,7 @@ export interface JwtGateOptions {
 	 * archive one, so an agent can't answer its own: read a token as the person's only when the login
 	 * says so, and as an agent's otherwise.
 	 */
-	readonly as: (claims: Readonly<Record<string, unknown>>) => "person" | "agent";
+	readonly as: (claims: Readonly<JWTPayload>) => "person" | "agent";
 }
 
 const ROLES = ["owner", "admin", "member"] as const satisfies ReadonlyArray<Role>;

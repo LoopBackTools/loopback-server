@@ -29,6 +29,7 @@ import {
 } from "./helpers.ts";
 import type { Era } from "./helpers.ts";
 import { issuedUpload, ok } from "../core/answered.ts";
+import type { JsonObject } from "../json.ts";
 
 /**
  * A deployment's admission turning a caller away, through the edge's real routes. Each surface
@@ -292,7 +293,7 @@ const openingInputs = (project: string) =>
 		},
 		request_action: { title: "Grant me access", steps: "Settings, then Members.", project },
 		send_update: { title: "May I tell you?", body: "Something.", project },
-	}) satisfies { readonly [K in Opening]: Record<string, unknown> };
+	}) satisfies { readonly [K in Opening]: JsonObject };
 
 /** The method and path the API serves an operation at, as the contract's document says. */
 const routeOf = (operationId: string) => {
@@ -390,7 +391,7 @@ const askIdIn = async (project: string): Promise<string> => {
 	return ask.id;
 };
 
-const decided = (decision: Record<string, unknown>) =>
+const decided = (decision: JsonObject) =>
 	JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
 
 describe('a refusal of "new asks"', () => {

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { OPEN_REVISION } from "../scripts/open-revision.ts";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
+import type { Schema } from "effect";
 
 /**
  * The contract can't change shape without a new revision. Every revision the spec declares is frozen
@@ -37,10 +38,7 @@ const outlineOf = (document: { paths?: unknown; components?: { schemas?: object 
 		);
 	};
 
-	const { Revisions: _, ...schemas } = (document.components?.schemas ?? {}) as Record<
-		string,
-		unknown
-	>;
+	const { Revisions: _, ...schemas } = (document.components?.schemas ?? {}) as Schema.JsonObject;
 
 	return strip({ paths: document.paths, schemas });
 };
@@ -79,8 +77,8 @@ describe("the contract's revisions", () => {
 
 	it("publish the latest as the package's OpenAPI document", () => {
 		const manifest = read("package.json") as {
-			exports: Record<string, unknown>;
-			publishConfig: { exports: Record<string, unknown> };
+			exports: Schema.JsonObject;
+			publishConfig: { exports: Schema.JsonObject };
 		};
 
 		const latest = `./openapi/openapi.${emitted.at(-1)}.json`;

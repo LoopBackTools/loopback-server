@@ -6,6 +6,7 @@ import type {
 	ReviewPrompt,
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
+import type { Schema } from "effect";
 
 /**
  * What the Loopback plugin's hooks open: plan mode's plan as a review, and a permission prompt as a
@@ -160,12 +161,12 @@ const fenced = (text: string, info = ""): string => {
 };
 
 /** A tool's input, parsed from the JSON the hook passes it as, when it is a JSON object. */
-const fieldsOf = (input: string): Readonly<Record<string, unknown>> | undefined => {
+const fieldsOf = (input: string): Schema.JsonObject | undefined => {
 	try {
 		const parsed: unknown = JSON.parse(input);
 
 		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-			? (parsed as Record<string, unknown>)
+			? (parsed as Schema.JsonObject)
 			: undefined;
 	} catch {
 		return undefined;

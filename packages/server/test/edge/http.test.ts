@@ -50,6 +50,7 @@ import {
 	withoutMeta,
 } from "./helpers.ts";
 import { issuedUpload, ok } from "../core/answered.ts";
+import type { Json, JsonObject } from "../json.ts";
 
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
@@ -686,7 +687,7 @@ describe("an agent's credential", () => {
 				ask.kind === "question" && ask.prompt.questions[0]?.question === `Run "${hooked}"?`,
 		};
 
-		const calls: ReadonlyArray<readonly [string, () => Record<string, unknown>]> = [
+		const calls: ReadonlyArray<readonly [string, () => JsonObject]> = [
 			["ask_question", () => ({ questions: [{ question }], project: "edge-test" })],
 			[
 				"request_review",
@@ -722,7 +723,7 @@ describe("an agent's credential", () => {
 		];
 
 		expect(calls.map(([name]) => name).toSorted()).toEqual(tools.toSorted());
-		const hookAnswers: Record<string, unknown> = {};
+		const hookAnswers: Record<string, Json | undefined> = {};
 
 		for (const [name, args] of calls) {
 			const call = callTool(name, args(), asAgent);
@@ -1574,7 +1575,7 @@ const unknownsIn = (value: unknown, path = "$"): Array<string> => {
 		return [];
 	}
 
-	const record = value as Record<string, unknown>;
+	const record = value as JsonObject;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
 
 	return [

@@ -16,6 +16,7 @@ import { callerFor } from "./caller.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import { personStub } from "./stores.ts";
 import { ok } from "./answered.ts";
+import type { JsonObject } from "../json.ts";
 
 /**
  * What an agent asks of the core, through the binding as an edge reaches it. The person's side
@@ -191,7 +192,7 @@ const deliveries = (caller: Caller, askId: string) =>
 /** The lines among those a spy on a console method caught: the core runs in the Worker the tests run in. */
 const linesIn = (logged: MockInstance<typeof console.warn>) =>
 	logged.mock.calls.map(([line]) =>
-		typeof line === "object" && line !== null ? (line as Record<string, unknown>) : {},
+		typeof line === "object" && line !== null ? (line as JsonObject) : {},
 	);
 
 /** The core's warnings about ask `askId`, among the lines a spy on `console.warn` caught. */
@@ -209,7 +210,7 @@ const departuresIn = (logged: MockInstance<typeof console.info>, askId: string) 
 	);
 
 /** A departure's note, as the lap, whether a reply was being handed over, and what said so. */
-const departureOf = (line: Record<string, unknown>) => [
+const departureOf = (line: JsonObject) => [
 	line["loopback.lap"],
 	line["loopback.handing_over"],
 	line["loopback.departure"],

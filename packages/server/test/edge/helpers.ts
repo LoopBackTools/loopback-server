@@ -11,6 +11,8 @@ import { createEdge, jwtGate } from "../../src/edge/index.ts";
 import type { EdgePorts } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
 import { ok } from "../core/answered.ts";
+import type { JWTPayload } from "jose";
+import type { JsonObject } from "../json.ts";
 
 export const ORIGIN = "https://loopback.test";
 export const BASE = `${ORIGIN}/api/v1`;
@@ -92,7 +94,7 @@ export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 			}),
 	});
 
-	const token = (claims: Record<string, unknown> = {}, subject = "person-1") =>
+	const token = (claims: JWTPayload = {}, subject = "person-1") =>
 		new SignJWT({ workspace: "acme", name: "Ada", kind: "person", ...claims })
 			.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
 			.setIssuer(ISSUER)
@@ -203,7 +205,7 @@ const PROTOCOL = "2026-07-28";
 /** The MCP Tasks extension, as a client declares it. */
 export const TASKS = "io.modelcontextprotocol/tasks";
 
-type Result = Record<string, unknown>;
+type Result = JsonObject;
 
 /** A JSON-RPC answer, and every message the response streamed before it. */
 export interface Answer {
@@ -219,7 +221,7 @@ export interface Answer {
  */
 export const rpc = async (
 	method: string,
-	params: Record<string, unknown>,
+	params: JsonObject,
 	options: {
 		readonly declare?: boolean;
 		readonly token?: string;
@@ -284,11 +286,8 @@ export const rpc = async (
 };
 
 /** A tool call, sent as `rpc` sends it, declaring the Tasks extension unless told not to. */
-export const callTool = (
-	name: string,
-	args: Record<string, unknown>,
-	options: Parameters<typeof rpc>[2] = {},
-) => rpc("tools/call", { name, arguments: args }, options);
+export const callTool = (name: string, args: JsonObject, options: Parameters<typeof rpc>[2] = {}) =>
+	rpc("tools/call", { name, arguments: args }, options);
 
 /** What a result says, without the `_meta` the SDK adds to every 2026-07-28 answer. */
 export const withoutMeta = (result: Result | undefined): Result => {

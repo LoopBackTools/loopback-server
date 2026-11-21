@@ -1,4 +1,5 @@
 import { Cause, Effect, Exit } from "effect";
+import type { JWTPayload } from "jose";
 import { exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jwtGate, roleOf } from "../../src/edge/gates/jwt.ts";
@@ -23,7 +24,7 @@ const OPTIONS: JwtGateOptions = {
 
 /** A token from the login, for `sub` in `workspace`, with any claim or header overridden. */
 const token = (
-	claims: Record<string, unknown> = {},
+	claims: JWTPayload = {},
 	{
 		key = login.privateKey,
 		issuer = ISSUER,
@@ -101,7 +102,7 @@ describe("a JWT gate", () => {
 	});
 
 	it("reads the role claim, highest first", async () => {
-		const roleOfToken = async (claims: Record<string, unknown>, options = OPTIONS) => {
+		const roleOfToken = async (claims: JWTPayload, options = OPTIONS) => {
 			const exit = await admit(await token(claims), options);
 
 			return Exit.isSuccess(exit) ? exit.value.access.role : undefined;
@@ -119,7 +120,7 @@ describe("a JWT gate", () => {
 	});
 
 	it("says whether the token is the person's or an agent's, as the deployment reads its verified claims", async () => {
-		const read: Array<Readonly<Record<string, unknown>>> = [];
+		const read: Array<JWTPayload> = [];
 
 		const options: JwtGateOptions = {
 			...OPTIONS,

@@ -41,6 +41,7 @@ import {
 } from "./helpers.ts";
 import type { Era } from "./helpers.ts";
 import { ok } from "../core/answered.ts";
+import type { JsonObject } from "../json.ts";
 
 const pause = (ms: number) =>
 	new Promise((resolve) => {
@@ -1000,7 +1001,7 @@ describe("listen streams", () => {
 		const frames = body
 			.split("\n")
 			.filter((line) => line.startsWith("data:"))
-			.map((line) => JSON.parse(line.slice(5).trim()) as Record<string, unknown>);
+			.map((line) => JSON.parse(line.slice(5).trim()) as JsonObject);
 
 		expect(frames).toHaveLength(2);
 		expect(frames[0]).toMatchObject({

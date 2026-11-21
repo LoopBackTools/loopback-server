@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { generateSchemas } from "../scripts/schemas.ts";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
+import type { Schema } from "effect";
 
 /**
  * `pnpm generate` writes the schemas of the revisions the spec declares, whatever an earlier
@@ -34,7 +35,7 @@ const checkout = (stale: {
 	const document = readFileSync(join(root, "openapi", latest), "utf8");
 	writeFileSync(join(folder, "openapi", latest), document);
 	// A revision from before the changes to an ask were declared: its document has none.
-	const parsed = JSON.parse(document) as { components: { schemas: Record<string, unknown> } };
+	const parsed = JSON.parse(document) as { components: { schemas: Schema.JsonObject } };
 	const { AskChange: _, ...older } = parsed.components.schemas;
 
 	for (const revision of stale.documents) {

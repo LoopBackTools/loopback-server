@@ -30,6 +30,7 @@ import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { personStores, personStub } from "./stores.ts";
 import { ok } from "./answered.ts";
+import type { JsonObject } from "../json.ts";
 
 /**
  * The tools the Loopback plugin's hooks call, through the binding as an edge reaches the core: plan
@@ -313,7 +314,7 @@ const answerOf = (outcome: AskOutcome): string => {
 };
 
 /** A PermissionRequest hook's decision, as Claude Code reads it, key for key. */
-const decided = (decision: Record<string, unknown>) =>
+const decided = (decision: JsonObject) =>
 	JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionRequest", decision } });
 
 const PLAN = [
@@ -1014,7 +1015,7 @@ describe("two identical openings at once", () => {
 });
 
 /** The question and context a permission prompt opens with for `tool` and its `input`. */
-const promptedTool = async (tool: string, input: Record<string, unknown>) => {
+const promptedTool = async (tool: string, input: JsonObject) => {
 	const caller = callerIn(crypto.randomUUID());
 
 	const call = askPermission(
@@ -1693,7 +1694,7 @@ describe("a hook's ask", () => {
  */
 const filled = (
 	template: Readonly<Record<string, string>>,
-	payload: Readonly<Record<string, unknown>>,
+	payload: JsonObject,
 ): TerminalAnsweredInput =>
 	Object.fromEntries(
 		Object.entries(template).map(([field, value]) => [
@@ -1703,9 +1704,7 @@ const filled = (
 					.split(".")
 					.reduce<unknown>(
 						(at, part) =>
-							typeof at === "object" && at !== null
-								? (at as Record<string, unknown>)[part]
-								: undefined,
+							typeof at === "object" && at !== null ? (at as JsonObject)[part] : undefined,
 						payload,
 					);
 

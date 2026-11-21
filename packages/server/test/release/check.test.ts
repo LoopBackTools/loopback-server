@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { digestOf as digestOfFolder, releaseIn } from "../../src/release/check.ts";
 import { checkReleases, releaseOf } from "../../src/release/index.ts";
 import type { Line, Release } from "../../src/release/index.ts";
+import type { JsonObject } from "../json.ts";
 
 const VERSION = "0.8.0-dev.0";
 const CONTRACT = "@loopbacktools/contract";
@@ -31,7 +32,7 @@ const SEMVER_VERSION = (
 	JSON.parse(readFileSync(join(SEMVER_FOLDER, "package.json"), "utf8")) as { version: string }
 ).version;
 
-const manifest = (name: string, fields: Record<string, unknown> = {}) =>
+const manifest = (name: string, fields: JsonObject = {}) =>
 	`${JSON.stringify({ name, version: VERSION, type: "module", peerDependencies: { effect: "^4.1.4" }, ...fields }, null, 2)}\n`;
 
 /** A package's files, by their path inside it. */

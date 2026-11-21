@@ -47,7 +47,7 @@ export default defineConfig({
 		"anti-slop/no-unknown-parameters": "off", // migrating
 		"anti-slop/no-unknown-returns": "off", // migrating
 		"anti-slop/no-unknown-type-aliases": "error",
-		"anti-slop/no-unsafe-dictionary-type": "off", // migrating
+		"anti-slop/no-unsafe-dictionary-type": "error",
 		"anti-slop/no-widen-then-assert": "error",
 		"anti-slop/require-readable-spacing": "error",
 		"anti-slop/require-safety-comment-for-type-assertion": "off", // migrating
@@ -60,7 +60,6 @@ export default defineConfig({
 
 		"quality/no-chained-type-assertions": "off", // migrating
 		"quality/no-unknown-returns": "off", // migrating
-		"quality/no-unsafe-dictionary-type": "off", // migrating
 		"typescript/no-unsafe-type-assertion": "off", // migrating
 	},
 	overrides: [

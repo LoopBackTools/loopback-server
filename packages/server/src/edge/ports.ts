@@ -1,5 +1,6 @@
 import type { Actor, Role } from "@loopbacktools/contract";
 import { Data, Effect } from "effect";
+import type { JWTPayload } from "jose";
 import type { CoreRpc } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
 
@@ -34,7 +35,7 @@ export interface Admitted {
 	 * The verified credential's claims, for admission to read (an entitlement, a plan); `{}` from the
 	 * token gate.
 	 */
-	readonly claims: Readonly<Record<string, unknown>>;
+	readonly claims: Readonly<JWTPayload>;
 }
 
 /** A request the gate turned away, with the reason its caller is told. */

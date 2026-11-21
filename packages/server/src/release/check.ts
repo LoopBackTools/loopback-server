@@ -3,6 +3,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import type { JsonObject } from "./json.ts";
 
 export interface ReleasedPackage {
 	/** An `@loopbacktools/*` package. */
@@ -67,7 +68,7 @@ export interface Line {
 /** The manifest of a release, which its carrier holds at its root, beside its package.json. */
 export const RELEASE_FILE = "release.json";
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
+const isObject = (value: unknown): value is JsonObject =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isStrings = (value: unknown): value is Record<string, string> =>

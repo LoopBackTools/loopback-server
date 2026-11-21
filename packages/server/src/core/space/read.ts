@@ -29,7 +29,7 @@ const unreadable = (value: unknown): string | undefined => {
 		return undefined;
 	}
 
-	const record = value as Readonly<Record<string, unknown>>;
+	const record = value as Schema.JsonObject;
 
 	for (const tag of ["kind", "type", "outcome"]) {
 		if (record[tag] === "unknown" && typeof record["was"] === "string") {

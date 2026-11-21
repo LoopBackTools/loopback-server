@@ -19,6 +19,7 @@ import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { heldAt, holdWorkspace } from "./clock.ts";
 import { drain, inStore, personClientFor, personStub, waitingIn } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
+import type { JsonObject } from "../json.ts";
 
 /**
  * Every change to an ask goes out through the ask-events port its host gives a person's store: the
@@ -79,7 +80,7 @@ const unknownsIn = (value: unknown, path = "$"): Array<string> => {
 		return [];
 	}
 
-	const record = value as Record<string, unknown>;
+	const record = value as JsonObject;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
 
 	return [

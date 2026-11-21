@@ -1,6 +1,7 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type {
 	AuthInfo,
+	MetaObject,
 	RegisteredTool,
 	ServerContext,
 	StandardSchemaWithJSON,
@@ -29,6 +30,9 @@ import { TASK_POLICY, taskStoreFor } from "./tasks.ts";
 type Converter = StandardSchemaWithJSON["~standard"]["jsonSchema"];
 
 type ConversionOptions = Parameters<Converter["input"]>[0];
+
+/** A schema's JSON Schema, as a converter gives it. */
+type Converted = ReturnType<Converter["input"]>;
 
 /** A JSON Schema, and everything in it, frozen: what one reader is handed, the next is too. */
 const frozen = <T>(value: T): T => {
@@ -94,11 +98,11 @@ const standInFor = <S extends StandardSchemaWithJSON | undefined>(schema: S): S 
 		return known as S;
 	}
 
-	const converted = new Map<string, Record<string, unknown>>();
+	const converted = new Map<string, Converted>();
 
 	const convert =
 		(io: keyof Converter) =>
-		(options: ConversionOptions): Record<string, unknown> => {
+		(options: ConversionOptions): Converted => {
 			if (options.libraryOptions !== undefined) {
 				return schema["~standard"].jsonSchema[io](options);
 			}
@@ -190,8 +194,8 @@ const clientInfoSchema = z.object({ name: z.string(), version: z.string().option
 
 /** The MCP client that sent this request, when the request says. */
 const clientOf = (context: ServerContext): string | undefined => {
-	const envelope: Record<string, unknown> = context.mcpReq.envelope ?? {};
-	const meta: Record<string, unknown> = context.mcpReq._meta ?? {};
+	const envelope: MetaObject = context.mcpReq.envelope ?? {};
+	const meta: MetaObject = context.mcpReq._meta ?? {};
 
 	const parsed = clientInfoSchema.safeParse(
 		envelope["io.modelcontextprotocol/clientInfo"] ?? meta["io.modelcontextprotocol/clientInfo"],

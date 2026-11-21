@@ -22,6 +22,7 @@ import {
 } from "./helpers.ts";
 import type { Edge } from "./helpers.ts";
 import { ok } from "../core/answered.ts";
+import type { Json, JsonObject } from "../json.ts";
 
 /**
  * An edge learns that its client has left from its request's `signal`, and on MCP also from the
@@ -238,9 +239,7 @@ const overHttp: Surface = (edge, question, signal) =>
  */
 const departuresIn = (logged: MockInstance<typeof console.info>, askId: string): Array<string> =>
 	logged.mock.calls
-		.map(([line]) =>
-			typeof line === "object" && line !== null ? (line as Record<string, unknown>) : {},
-		)
+		.map(([line]) => (typeof line === "object" && line !== null ? (line as JsonObject) : {}))
 		.filter((line) => line["event"] === "core.caller_left" && line["loopback.ask.id"] === askId)
 		.map(
 			(line) =>
@@ -502,7 +501,7 @@ const retryOverMcpHears = async (question: string, askId: string, said: string) 
 
 /** What an edge was asked over MCP: each request's JSON-RPC body, and the session it named. */
 interface Heard {
-	readonly body: Record<string, unknown>;
+	readonly body: JsonObject;
 	readonly session: string | null;
 }
 
@@ -518,10 +517,7 @@ const listening = (edge: Edge) => {
 	const wrapped: Edge = {
 		...edge,
 		fetch: async (request, environment, ctx) => {
-			const body =
-				request.method === "POST"
-					? await request.clone().json<Record<string, unknown>>()
-					: undefined;
+			const body = request.method === "POST" ? await request.clone().json<JsonObject>() : undefined;
 
 			if (body !== undefined) {
 				heard.push({ body, session: request.headers.get("Mcp-Session-Id") });
@@ -551,7 +547,7 @@ const agentOn = async (edge: Edge) => {
 /** A 2025-era MCP request, sent straight to `edge`, as `token`, naming `session` when given. */
 const post2025 = (
 	edge: Edge,
-	body: Record<string, unknown>,
+	body: JsonObject,
 	options: { readonly session?: string; readonly token?: string } = {},
 ) => {
 	const ctx = createExecutionContext();
@@ -572,10 +568,16 @@ const post2025 = (
 	return edge.fetch(request, env, ctx);
 };
 
-/** A 2025-era client's cancellation of its request `requestId`, as it sends it. */
-const cancelling = (requestId: unknown) => ({
+/**
+ * A 2025-era client's cancellation of its request `requestId`, as it sends it: sent as JSON, so with
+ * no `requestId` when there is none.
+ */
+const cancelling = (requestId: Json | undefined) => ({
 	method: "notifications/cancelled",
-	params: { requestId, reason: "AbortError: This operation was aborted" },
+	params:
+		requestId === undefined
+			? { reason: "AbortError: This operation was aborted" }
+			: { requestId, reason: "AbortError: This operation was aborted" },
 });
 
 describe("an agent over MCP's 2025 era, which cancels a call on a request of its own and stays connected", () => {
