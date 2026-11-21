@@ -1,0 +1,11 @@
+{
+	"extends": "../../../../tsconfig.base.json",
+	"compilerOptions": {
+		"lib": ["ES2024"],
+		"types": ["node"]
+	},
+	// The release check runs on Node, never in a Worker, so the package's own tsconfig leaves it out.
+	// This one gives it its own types where a file finds its nearest tsconfig, as an editor and the
+	// linter's type-aware rules do; `pnpm typecheck` checks it with its tests, by test/release.
+	"include": ["."]
+}
