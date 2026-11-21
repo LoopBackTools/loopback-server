@@ -39,7 +39,8 @@ export interface JwtGateOptions {
 	 * archive one, so an agent can't answer its own: read a token as the person's only when the login
 	 * says so, and as an agent's otherwise.
 	 */
-	readonly as: (claims: Readonly<JWTPayload>) => "person" | "agent";
+	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
+	readonly as: (claims: Readonly<Record<string, unknown>>) => "person" | "agent";
 }
 
 const ROLES = ["owner", "admin", "member"] as const satisfies ReadonlyArray<Role>;

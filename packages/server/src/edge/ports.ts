@@ -1,6 +1,5 @@
 import type { Actor, Role } from "@loopbacktools/contract";
 import { Data, Effect } from "effect";
-import type { JWTPayload } from "jose";
 import type { CoreRpc } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
 
@@ -35,7 +34,8 @@ export interface Admitted {
 	 * The verified credential's claims, for admission to read (an entitlement, a plan); `{}` from the
 	 * token gate.
 	 */
-	readonly claims: Readonly<JWTPayload>;
+	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
+	readonly claims: Readonly<Record<string, unknown>>;
 }
 
 /** A request the gate turned away, with the reason its caller is told. */
