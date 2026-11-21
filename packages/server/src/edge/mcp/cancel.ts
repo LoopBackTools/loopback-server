@@ -58,7 +58,10 @@ const PEEK_BYTES = 64 * 1024;
  * answers it as it would have without the edge's look: the copy's stream is the request's own, teed.
  */
 const peek = async (request: Request): Promise<string | undefined> => {
-	const reader = request.clone().body?.getReader();
+	// SAFETY: a request's body is a byte stream, whose every chunk is a Uint8Array; the platform's
+	// types give it as `ReadableStream<any>`.
+	const body = request.clone().body as ReadableStream<Uint8Array> | null;
+	const reader = body?.getReader();
 
 	if (reader === undefined) {
 		return undefined;

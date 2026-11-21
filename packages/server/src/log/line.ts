@@ -112,7 +112,7 @@ const holderOfName = (error: Error): object | null => {
 	let holder: object | null = error;
 
 	while (holder !== null && !Object.hasOwn(holder, "name")) {
-		holder = Object.getPrototypeOf(holder);
+		holder = Reflect.getPrototypeOf(holder);
 	}
 
 	return holder;
