@@ -71,7 +71,6 @@ export default defineConfig({
 		"quality/no-reflect-get": "off", // migrating
 		"quality/no-unknown-returns": "off", // migrating
 		"quality/no-unsafe-dictionary-type": "off", // migrating
-		"react/rules-of-hooks": "off", // migrating
 		"typescript/no-unnecessary-type-assertion": "off", // migrating
 		"typescript/no-unsafe-argument": "off", // migrating
 		"typescript/no-unsafe-assignment": "off", // migrating
@@ -81,4 +80,13 @@ export default defineConfig({
 		"typescript/no-unsafe-type-assertion": "off", // migrating
 		"unicorn/consistent-function-scoping": "off", // migrating
 	},
+	overrides: [
+		...cloudflare.overrides,
+		{
+			// There's no React here: these type tests call an Effect service's `use` at the top level,
+			// which the rule takes for React's `use` hook.
+			files: ["packages/server/test/core/reader.types.ts"],
+			rules: { "react/rules-of-hooks": "off" },
+		},
+	],
 });
