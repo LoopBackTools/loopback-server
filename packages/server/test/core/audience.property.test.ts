@@ -126,11 +126,12 @@ const listed = (caller: Caller, list: "open" | "recent") =>
 		let before: string | undefined;
 
 		for (let pages = 0; pages < 50; pages += 1) {
-			const page = await core().Asks_list(caller, {
-				limit: 3,
-				...(list === "open" ? { open: true } : {}),
-				...(before === undefined ? {} : { before }),
-			});
+			const listing = list === "open" ? { limit: 3, open: true } : { limit: 3 };
+
+			const page = await core().Asks_list(
+				caller,
+				before === undefined ? listing : { ...listing, before },
+			);
 
 			if (page.status !== 200) {
 				throw new Error(JSON.stringify(page.body));

@@ -816,12 +816,11 @@ export const page = Effect.fn("Space.page")(function* (
 	const store = yield* AskStore;
 	const { items, more, stoppedAt } = yield* store.page(list, before, limit, reader);
 
-	const asks: Paged<Ask> = {
-		// `views` holds the reader to the call's, so a page naming anyone else dies, answering nothing.
-		items: yield* views(items, reader),
-		more,
-		...(stoppedAt === undefined ? {} : { stoppedAt }),
-	};
+	// `views` holds the reader to the call's, so a page naming anyone else dies, answering nothing.
+	const viewed = yield* views(items, reader);
+
+	const asks: Paged<Ask> =
+		stoppedAt === undefined ? { items: viewed, more } : { items: viewed, more, stoppedAt };
 
 	return asks;
 });
@@ -872,7 +871,7 @@ export const search = Effect.fn("Space.search")(function* (
 	const store = yield* AskStore;
 	const { records, nextBefore } = yield* store.search(request);
 	const items = yield* views(records, reader);
-	const found: AskPage = { items, ...(nextBefore === null ? {} : { nextBefore }) };
+	const found: AskPage = nextBefore === null ? { items } : { items, nextBefore };
 
 	return found;
 });

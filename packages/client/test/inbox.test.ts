@@ -413,12 +413,10 @@ describe("an inbox's pages, through the client", () => {
 			const open = pageOf(store.open, "open", 3);
 			const recent = pageOf(store.recent, "recent", 3);
 
-			return {
-				open: open.items,
-				recent: recent.items,
-				...(open.next === undefined ? {} : { nextOpen: open.next }),
-				...(recent.next === undefined ? {} : { nextRecent: recent.next }),
-			};
+			const lists = { open: open.items, recent: recent.items };
+			const opens = open.next === undefined ? lists : { ...lists, nextOpen: open.next };
+
+			return recent.next === undefined ? opens : { ...opens, nextRecent: recent.next };
 		};
 
 		const { client, stop } = await following(
@@ -434,7 +432,7 @@ describe("an inbox's pages, through the client", () => {
 
 				const { items, next } = pageOf(past, list, 5);
 
-				return Response.json({ items, ...(next === undefined ? {} : { nextBefore: next }) });
+				return Response.json(next === undefined ? { items } : { items, nextBefore: next });
 			},
 		);
 

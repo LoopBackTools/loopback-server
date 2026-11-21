@@ -47,6 +47,16 @@ type List = "open" | "recent";
 
 export const initialInbox: InboxState = { status: "connecting", open: [], recent: [] };
 
+/** Where each list carries on, naming only the lists that do. */
+const carriesOn = (
+	open: string | undefined,
+	recent: string | undefined,
+): NonNullable<InboxState["more"]> => {
+	const opens = open === undefined ? {} : { open };
+
+	return recent === undefined ? opens : { ...opens, recent };
+};
+
 const newestFirst = (a: Ask, b: Ask) =>
 	a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0;
 
@@ -67,10 +77,7 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 				status: "live",
 				open: event.snapshot.open,
 				recent: event.snapshot.recent,
-				more: {
-					...(event.snapshot.nextOpen === undefined ? {} : { open: event.snapshot.nextOpen }),
-					...(event.snapshot.nextRecent === undefined ? {} : { recent: event.snapshot.nextRecent }),
-				},
+				more: carriesOn(event.snapshot.nextOpen, event.snapshot.nextRecent),
 			};
 		case "disconnected":
 			return state.status === "connecting" ? state : { ...state, status: "reconnecting" };
@@ -198,10 +205,7 @@ export const mergeInboxes = (
 		status,
 		open: listed("open", open),
 		recent: listed("recent", recent),
-		more: {
-			...(open === undefined ? {} : { open }),
-			...(recent === undefined ? {} : { recent }),
-		},
+		more: carriesOn(open, recent),
 	};
 };
 

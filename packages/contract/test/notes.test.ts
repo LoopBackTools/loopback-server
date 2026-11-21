@@ -18,16 +18,16 @@ const changes = (
 	version: number,
 	notes: ReadonlyArray<NewNote>,
 	replies: ReadonlyArray<NoteReply> = [],
-): Entry => ({
-	author: "human",
-	reply: {
-		outcome: "changes_requested",
-		version,
-		...(notes.length === 0 ? {} : { notes: [...notes] }),
-		...(replies.length === 0 ? {} : { replies: [...replies] }),
-	},
-	at: AT,
-});
+): Entry => {
+	const asked = { outcome: "changes_requested" as const, version };
+	const noted = notes.length === 0 ? asked : { ...asked, notes: [...notes] };
+
+	return {
+		author: "human",
+		reply: replies.length === 0 ? noted : { ...noted, replies: [...replies] },
+		at: AT,
+	};
+};
 
 const moved = (...notes: Array<NoteMove>): Entry => ({ author: "agent", notes, at: AT });
 

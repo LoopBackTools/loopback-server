@@ -165,39 +165,44 @@ type Era = "legacy" | "modern";
 const mcpRequest = (era: Era, question: string, signal?: AbortSignal) => {
 	const modern = era === "modern";
 
-	const headers: Record<string, string> = {
+	const plain = {
 		Authorization: `Bearer ${TOKENS.owner.agents}`,
 		"Content-Type": "application/json",
 		Accept: "application/json, text/event-stream",
-		...(modern
-			? {
-					"MCP-Protocol-Version": "2026-07-28",
-					"Mcp-Method": "tools/call",
-					"Mcp-Name": "ask_question",
-				}
-			: {}),
 	};
 
-	const params = {
+	const headers: Record<string, string> = modern
+		? {
+				...plain,
+				"MCP-Protocol-Version": "2026-07-28",
+				"Mcp-Method": "tools/call",
+				"Mcp-Name": "ask_question",
+			}
+		: plain;
+
+	const call = {
 		name: "ask_question",
 		arguments: { questions: [{ question }], project: "edge-test" },
-		...(modern
-			? {
-					_meta: {
-						"io.modelcontextprotocol/protocolVersion": "2026-07-28",
-						"io.modelcontextprotocol/clientInfo": { name: "departure-test", version: "1.0.0" },
-						"io.modelcontextprotocol/clientCapabilities": {},
-					},
-				}
-			: {}),
 	};
 
-	return new Request(`${ORIGIN}/mcp`, {
+	const params = modern
+		? {
+				...call,
+				_meta: {
+					"io.modelcontextprotocol/protocolVersion": "2026-07-28",
+					"io.modelcontextprotocol/clientInfo": { name: "departure-test", version: "1.0.0" },
+					"io.modelcontextprotocol/clientCapabilities": {},
+				},
+			}
+		: call;
+
+	const init = {
 		method: "POST",
 		headers,
 		body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }),
-		...(signal === undefined ? {} : { signal }),
-	});
+	};
+
+	return new Request(`${ORIGIN}/mcp`, signal === undefined ? init : { ...init, signal });
 };
 
 /** `ask_question` as an MCP tool call, in either protocol era. */
@@ -206,20 +211,24 @@ const overMcp =
 	(edge, question, signal) =>
 		send(edge, mcpRequest(era, question, signal), mcpReply);
 
+/** What `PUT /api/v1/agent/questions` sends, cancelled when `signal` aborts. */
+const httpInit = (question: string, signal: AbortSignal | undefined) => {
+	const init = {
+		method: "PUT",
+		headers: {
+			Authorization: `Bearer ${TOKENS.owner.agents}`,
+			"Content-Type": "application/json",
+		},
+		body: JSON.stringify({ questions: [{ question }], project: "edge-test" }),
+	};
+
+	return signal === undefined ? init : { ...init, signal };
+};
+
 /** `PUT /api/v1/agent/questions`. */
 const overHttp: Surface = (edge, question, signal) =>
-	send(
-		edge,
-		new Request(`${BASE}/agent/questions`, {
-			method: "PUT",
-			headers: {
-				Authorization: `Bearer ${TOKENS.owner.agents}`,
-				"Content-Type": "application/json",
-			},
-			body: JSON.stringify({ questions: [{ question }], project: "edge-test" }),
-			...(signal === undefined ? {} : { signal }),
-		}),
-		(text) => wroteIn((JSON.parse(text) as { message: string }).message),
+	send(edge, new Request(`${BASE}/agent/questions`, httpInit(question, signal)), (text) =>
+		wroteIn((JSON.parse(text) as { message: string }).message),
 	);
 
 /**
@@ -450,12 +459,9 @@ const agentOf2025 = (edge: Edge) => connect({ mode: "legacy", edge, name: "depar
 const askFrom = (client: Client, question: string, signal?: AbortSignal) =>
 	client.callTool(
 		{ name: "ask_question", arguments: { questions: [{ question }], project: "edge-test" } },
-		{
-			onprogress: () => {},
-			resetTimeoutOnProgress: true,
-			timeout: 30_000,
-			...(signal === undefined ? {} : { signal }),
-		},
+		signal === undefined
+			? { onprogress: () => {}, resetTimeoutOnProgress: true, timeout: 30_000 }
+			: { onprogress: () => {}, resetTimeoutOnProgress: true, timeout: 30_000, signal },
 	);
 
 /** Whether the inbox shows an agent waiting on the ask. */
@@ -550,14 +556,16 @@ const post2025 = (
 ) => {
 	const ctx = createExecutionContext();
 
+	const plain = {
+		Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}`,
+		"Content-Type": "application/json",
+		Accept: "application/json, text/event-stream",
+	};
+
 	const request = new Request(`${ORIGIN}/mcp`, {
 		method: "POST",
-		headers: {
-			Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}`,
-			"Content-Type": "application/json",
-			Accept: "application/json, text/event-stream",
-			...(options.session === undefined ? {} : { "Mcp-Session-Id": options.session }),
-		},
+		headers:
+			options.session === undefined ? plain : { ...plain, "Mcp-Session-Id": options.session },
 		body: JSON.stringify({ jsonrpc: "2.0", ...body }),
 	});
 

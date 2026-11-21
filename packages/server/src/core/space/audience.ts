@@ -560,11 +560,10 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 		return [marked(ask, marks.get(item.key))];
 	});
 
-	const shown: Paged<Ask> = {
-		items,
-		more: merged.next !== null,
-		...(merged.next === null ? {} : { stoppedAt: merged.next }),
-	};
+	const more = merged.next !== null;
+
+	const shown: Paged<Ask> =
+		merged.next === null ? { items, more } : { items, more, stoppedAt: merged.next };
 
 	return shown;
 });

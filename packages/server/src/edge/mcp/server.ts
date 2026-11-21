@@ -160,12 +160,9 @@ export class LoopbackMcpServer extends McpServer {
 	): RegisteredTool {
 		return super.registerTool<OutputArgs, InputArgs>(
 			name,
-			{
-				...config,
-				...(config.inputSchema === undefined
-					? {}
-					: { inputSchema: standInFor(config.inputSchema) }),
-			},
+			config.inputSchema === undefined
+				? { ...config }
+				: { ...config, inputSchema: standInFor(config.inputSchema) },
 			cb,
 		);
 	}
@@ -264,14 +261,20 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 	const { call, core, session } = request;
 	const client = clientOf(context);
 
-	return {
+	const reached: Pick<
+		AgentCaller,
+		"surface" | "access" | "caller" | "core" | "origin" | "inbox" | "client"
+	> = {
 		surface: "mcp",
 		access: call.access,
 		caller: call.caller,
 		core,
 		origin: call.origin,
 		inbox: call.inbox,
-		...(client === undefined ? {} : { client }),
+	};
+
+	return {
+		...(client === undefined ? reached : { ...reached, client }),
 		wait: waitOn(
 			{ signal: call.signal, budgets, expiresAt: call.expiresAt },
 			progressTo(context),

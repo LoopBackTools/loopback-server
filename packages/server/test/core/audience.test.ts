@@ -283,10 +283,12 @@ const listOf = async (caller: Caller, list: "open" | "recent"): Promise<Array<As
 	let before: string | undefined;
 
 	for (let pages = 0; pages < 20; pages += 1) {
-		const page = await core().Asks_list(caller, {
-			...(list === "open" ? { open: true } : {}),
-			...(before === undefined ? {} : { before }),
-		});
+		const listing = list === "open" ? { open: true } : {};
+
+		const page = await core().Asks_list(
+			caller,
+			before === undefined ? listing : { ...listing, before },
+		);
 
 		if (page.status !== 200) {
 			throw new Error(`Not listed: ${JSON.stringify(page.body)}`);

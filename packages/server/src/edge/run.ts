@@ -117,10 +117,8 @@ const failedCalls = new WeakMap<object, Fields>();
  * anyone can type is a stranger's word, and no line holds it. `logUnhandled` names them.
  */
 export const calling = (core: CoreRpc, workspace: string, vouched: boolean): CoreRpc => {
-	const ids = (call: string): Fields => ({
-		"loopback.call": call,
-		...(vouched ? { "loopback.space.id": workspace } : {}),
-	});
+	const ids = (call: string): Fields =>
+		vouched ? { "loopback.call": call, "loopback.space.id": workspace } : { "loopback.call": call };
 
 	return new Proxy(core, {
 		get(target, name) {

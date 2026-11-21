@@ -527,11 +527,11 @@ describe("an agent's credential", () => {
 			const calls: Array<string> = [];
 			const answered = await fetchEdge(url, { ...init, headers }, counting(calls));
 			const refused = answered.status === 403;
-			heard.push({
-				operation,
-				refused,
-				...(refused ? { body: await answered.json(), reachedCore: calls.length > 0 } : {}),
-			});
+			heard.push(
+				refused
+					? { operation, refused, body: await answered.json(), reachedCore: calls.length > 0 }
+					: { operation, refused },
+			);
 		}
 
 		// Each person-only operation refused before the core hears of it; every other let through.
@@ -908,10 +908,10 @@ describe("the version", () => {
 		for (const revision of [undefined, String(REVISION)]) {
 			const refused = await api(`/asks/${askId}/reply?owner=owner`, {
 				...json({ outcome: "answered", selected: ["Yes"] }),
-				headers: {
-					"Content-Type": "application/json",
-					...(revision === undefined ? {} : { [REVISION_HEADER]: revision }),
-				},
+				headers:
+					revision === undefined
+						? { "Content-Type": "application/json" }
+						: { "Content-Type": "application/json", [REVISION_HEADER]: revision },
 			});
 
 			expect(refused.status, String(revision)).toBe(400);

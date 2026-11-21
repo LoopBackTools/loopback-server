@@ -84,11 +84,11 @@ const said = (input: UpdateAskInput): string | undefined =>
  * as a retry of one that was.
  */
 const notesMoved = (input: UpdateAskInput): Array<NoteMove> =>
-	(input.notes ?? []).map(({ id, done, reply }) => ({
-		id,
-		...(done === undefined ? {} : { done }),
-		...(reply === undefined ? {} : { reply }),
-	}));
+	(input.notes ?? []).map(({ id, done, reply }) => {
+		const marked = done === undefined ? { id } : { id, done };
+
+		return reply === undefined ? marked : { ...marked, reply };
+	});
 
 /**
  * Whether the agent's move at `index` of the thread handed the ask back: the entry before it is a
@@ -286,13 +286,14 @@ const moveOn = Effect.fnUntraced(function* <E>(
 
 			const replaced = changed ? replacedOf(found, found.version) : undefined;
 
-			const entry: AgentEntry = {
-				author: "agent",
-				...(message === undefined ? {} : { message }),
-				...(moved.length === 0 ? {} : { notes: moved }),
-				...(replaced === undefined ? {} : { replaced }),
-				at,
-			};
+			const told =
+				message === undefined
+					? { author: "agent" as const }
+					: { author: "agent" as const, message };
+
+			const noting = moved.length === 0 ? told : { ...told, notes: moved };
+			const replacing = replaced === undefined ? noting : { ...noting, replaced };
+			const entry: AgentEntry = { ...replacing, at };
 
 			// Answering what the person asked, or the changes they asked for, shows the agent had it.
 			if (theirsNext) {

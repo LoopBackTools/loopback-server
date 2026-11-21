@@ -236,10 +236,8 @@ const follow = (followed: Followed, next: FeedEvent | LoadedPage): Followed => {
 		const loaded = followed.paged[next.list];
 		const { nextBefore } = next.page;
 
-		const page: AskPage = {
-			items: [...(loaded?.items ?? []), ...next.page.items],
-			...(nextBefore === undefined ? {} : { nextBefore }),
-		};
+		const items = [...(loaded?.items ?? []), ...next.page.items];
+		const page: AskPage = nextBefore === undefined ? { items } : { items, nextBefore };
 
 		return { ...followed, paged: { ...followed.paged, [next.list]: page } };
 	}
@@ -553,7 +551,7 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		before: string,
 		gathered: number,
 	): Effect.Effect<void, ApiError> =>
-		list({ ...(which === "open" ? { open: true } : {}), before, limit: PAGE }).pipe(
+		list(which === "open" ? { open: true, before, limit: PAGE } : { before, limit: PAGE }).pipe(
 			Effect.tap((page) => PubSub.publish(loaded, { list: which, before, page })),
 			Effect.flatMap((page) => {
 				const count = gathered + page.items.length;

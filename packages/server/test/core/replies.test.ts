@@ -115,10 +115,11 @@ const titled = (...headers: Array<string | undefined>) => {
 	const ask: QuestionAsk = {
 		...question([human({ outcome: "dismissed" })]),
 		prompt: {
-			questions: headers.map((header, index) => ({
-				question: `Question ${index + 1}?`,
-				...(header === undefined ? {} : { header }),
-			})),
+			questions: headers.map((header, index) =>
+				header === undefined
+					? { question: `Question ${index + 1}?` }
+					: { question: `Question ${index + 1}?`, header },
+			),
 		},
 	};
 
@@ -319,7 +320,12 @@ describe("describeReply", () => {
 
 	it("says an action was done, and nothing more, when their note says nothing", () => {
 		for (const note of [undefined, "", " \n "]) {
-			const done = human({ outcome: "done", version: 1, ...(note === undefined ? {} : { note }) });
+			const done = human(
+				note === undefined
+					? { outcome: "done", version: 1 }
+					: { outcome: "done", version: 1, note },
+			);
+
 			expect(last(action([done])), JSON.stringify(note)).toBe(
 				'Done: action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx).',
 			);

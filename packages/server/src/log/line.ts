@@ -225,12 +225,10 @@ const ofCause = (cause: Cause.Cause<unknown>): Exception => {
 
 	const message = safeMessage(original);
 
-	return {
-		"exception.type": typeOf(original),
-		...(message === undefined ? {} : { "exception.message": message }),
-		"exception.stacktrace": stackOf(first, original),
-		...counted,
-	};
+	const typed = { "exception.type": typeOf(original) };
+	const told = message === undefined ? typed : { ...typed, "exception.message": message };
+
+	return { ...told, "exception.stacktrace": stackOf(first, original), ...counted };
 };
 
 /**

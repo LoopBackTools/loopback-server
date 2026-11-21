@@ -178,10 +178,13 @@ export const connect = async (
 		new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
 			fetch: (url, init) => fetchEdge(String(url), init, options.edge),
 			requestInit: {
-				headers: {
-					Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}`,
-					...(options.revision === undefined ? {} : { [REVISION_HEADER]: options.revision }),
-				},
+				headers:
+					options.revision === undefined
+						? { Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}` }
+						: {
+								Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}`,
+								[REVISION_HEADER]: options.revision,
+							},
 			},
 		}),
 	);
@@ -221,33 +224,36 @@ export const rpc = async (
 ): Promise<Answer> => {
 	const named = typeof params["taskId"] === "string" ? params["taskId"] : params["name"];
 
+	const headers = {
+		Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}`,
+		"Content-Type": "application/json",
+		Accept: "application/json, text/event-stream",
+		"MCP-Protocol-Version": PROTOCOL,
+		"Mcp-Method": method,
+	};
+
+	const meta = {
+		"io.modelcontextprotocol/protocolVersion": PROTOCOL,
+		"io.modelcontextprotocol/clientInfo": { name: "tasks-test", version: "1.0.0" },
+		"io.modelcontextprotocol/clientCapabilities":
+			options.declare === false ? {} : { extensions: { [TASKS]: {} } },
+	};
+
 	const response = await fetchEdge(
 		`${ORIGIN}/mcp`,
 		{
 			method: "POST",
-			headers: {
-				Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}`,
-				"Content-Type": "application/json",
-				Accept: "application/json, text/event-stream",
-				"MCP-Protocol-Version": PROTOCOL,
-				"Mcp-Method": method,
-				...(typeof named === "string" ? { "Mcp-Name": named } : {}),
-			},
+			headers: typeof named === "string" ? { ...headers, "Mcp-Name": named } : headers,
 			body: JSON.stringify({
 				jsonrpc: "2.0",
 				id: 1,
 				method,
 				params: {
 					...params,
-					_meta: {
-						"io.modelcontextprotocol/protocolVersion": PROTOCOL,
-						"io.modelcontextprotocol/clientInfo": { name: "tasks-test", version: "1.0.0" },
-						"io.modelcontextprotocol/clientCapabilities":
-							options.declare === false ? {} : { extensions: { [TASKS]: {} } },
-						...(options.progressToken === undefined
-							? {}
-							: { progressToken: options.progressToken }),
-					},
+					_meta:
+						options.progressToken === undefined
+							? meta
+							: { ...meta, progressToken: options.progressToken },
 				},
 			}),
 		},

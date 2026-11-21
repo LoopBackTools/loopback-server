@@ -781,13 +781,16 @@ export abstract class Store<R = never> extends DurableObject {
 				.split(",")
 				.map((protocol) => protocol.trim());
 
-			return new Response(null, {
-				status: 101,
-				webSocket: client,
-				...(offered.includes(EVENTS_PROTOCOL)
-					? { headers: { "Sec-WebSocket-Protocol": EVENTS_PROTOCOL } }
-					: {}),
-			});
+			return new Response(
+				null,
+				offered.includes(EVENTS_PROTOCOL)
+					? {
+							status: 101,
+							webSocket: client,
+							headers: { "Sec-WebSocket-Protocol": EVENTS_PROTOCOL },
+						}
+					: { status: 101, webSocket: client },
+			);
 		} finally {
 			this.#accepting.delete(accepting);
 		}

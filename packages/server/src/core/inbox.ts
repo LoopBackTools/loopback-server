@@ -206,12 +206,11 @@ export const snapshot = (caller: Caller) =>
 			{ concurrency: "unbounded" },
 		);
 
-		const current: Snapshot = {
-			open: opened.items,
-			recent: recent.items,
-			...(opened.next === undefined ? {} : { nextOpen: opened.next }),
-			...(recent.next === undefined ? {} : { nextRecent: recent.next }),
-		};
+		const lists = { open: opened.items, recent: recent.items };
+		const opens = opened.next === undefined ? lists : { ...lists, nextOpen: opened.next };
+
+		const current: Snapshot =
+			recent.next === undefined ? opens : { ...opens, nextRecent: recent.next };
 
 		return answer(200, current);
 	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
@@ -240,32 +239,33 @@ export const list = (
 		if (ftsQuery(query ?? "") !== "" || project !== undefined) {
 			const { own } = yield* storesOf(caller);
 
+			const search = { query, project, open, limit: limit ?? DEFAULT_PAGE };
+
 			const found = yield* own.search(
-				{
-					query,
-					project,
-					open,
-					limit: limit ?? DEFAULT_PAGE,
-					...(position === null ? {} : { before: new Date(position.at).toISOString() }),
-				},
+				position === null ? search : { ...search, before: new Date(position.at).toISOString() },
 				caller.actor.id,
 			);
 
-			return answer(200, {
-				items: found.items,
-				...(found.nextBefore === undefined
-					? {}
-					: { nextBefore: cursorOf({ at: Date.parse(found.nextBefore), id: "" }) }),
-			});
+			return answer(
+				200,
+				found.nextBefore === undefined
+					? { items: found.items }
+					: {
+							items: found.items,
+							nextBefore: cursorOf({ at: Date.parse(found.nextBefore), id: "" }),
+						},
+			);
 		}
 
 		const which = open === true ? "open" : "recent";
 		const paged = yield* pageOf(caller, which, position, limit ?? PAGE_SIZE);
 
-		return answer(200, {
-			items: paged.items,
-			...(paged.next === undefined ? {} : { nextBefore: paged.next }),
-		});
+		return answer(
+			200,
+			paged.next === undefined
+				? { items: paged.items }
+				: { items: paged.items, nextBefore: paged.next },
+		);
 	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
 
 export const read = (caller: Caller, id: string, owner: string) =>

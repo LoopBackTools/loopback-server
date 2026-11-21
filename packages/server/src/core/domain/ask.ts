@@ -4,6 +4,7 @@ import type {
 	ActionPrompt,
 	Actor,
 	Ask,
+	AskCommon,
 	AskKind,
 	AskStatus,
 	Audience,
@@ -199,10 +200,11 @@ export const questionPrompt = (
 	const problem = questionsProblem(input.questions);
 
 	return problem === undefined
-		? Effect.succeed({
-				questions: input.questions,
-				...(input.context === undefined ? {} : { context: input.context }),
-			})
+		? Effect.succeed(
+				input.context === undefined
+					? { questions: input.questions }
+					: { questions: input.questions, context: input.context },
+			)
 		: Effect.fail(new ContentInvalid({ reason: problem }));
 };
 
@@ -216,26 +218,24 @@ export const choiceImages = (questions: ReadonlyArray<Question>): Array<Shows> =
 
 export const reviewPrompt = (
 	input: Pick<ReviewInput, "title" | "content" | "summary">,
-): ReviewPrompt => ({
-	title: input.title,
-	content: input.content,
-	...(input.summary === undefined ? {} : { summary: input.summary }),
-});
+): ReviewPrompt =>
+	input.summary === undefined
+		? { title: input.title, content: input.content }
+		: { title: input.title, content: input.content, summary: input.summary };
 
 /** An action as it opens, or as a move changes it: what to do, and how, when it says. */
-export const actionPrompt = (input: Pick<ActionInput, "title" | "steps">): ActionPrompt => ({
-	title: input.title,
-	...(input.steps === undefined ? {} : { steps: input.steps }),
-});
+export const actionPrompt = (input: Pick<ActionInput, "title" | "steps">): ActionPrompt =>
+	input.steps === undefined ? { title: input.title } : { title: input.title, steps: input.steps };
 
 /** An update as it is sent, or as a move changes it: its line, and its body and content when given. */
 export const updatePrompt = (
 	input: Pick<UpdateInput, "title" | "body" | "content">,
-): UpdatePrompt => ({
-	title: input.title,
-	...(input.body === undefined ? {} : { body: input.body }),
-	...(input.content === undefined ? {} : { content: input.content }),
-});
+): UpdatePrompt => {
+	const told =
+		input.body === undefined ? { title: input.title } : { title: input.title, body: input.body };
+
+	return input.content === undefined ? told : { ...told, content: input.content };
+};
 
 /** What an ask shows, by its kind: what a move on it may change. */
 export type Shown =
@@ -330,52 +330,46 @@ export const shownAfter = (
 			}
 
 			const context = input.context ?? shown.prompt.context;
+			const questions = input.questions ?? shown.prompt.questions;
 
 			return Effect.map(
-				questionPrompt({
-					questions: input.questions ?? shown.prompt.questions,
-					...(context === undefined ? {} : { context }),
-				}),
+				questionPrompt(context === undefined ? { questions } : { questions, context }),
 				(prompt): Shown => ({ kind: "question", prompt }),
 			);
 		}
 
 		case "review": {
 			const summary = input.summary ?? shown.prompt.summary;
+			const title = input.title ?? shown.prompt.title;
+			const content = input.content ?? shown.prompt.content;
 
 			return Effect.succeed({
 				kind: "review",
-				prompt: reviewPrompt({
-					title: input.title ?? shown.prompt.title,
-					content: input.content ?? shown.prompt.content,
-					...(summary === undefined ? {} : { summary }),
-				}),
+				prompt: reviewPrompt(
+					summary === undefined ? { title, content } : { title, content, summary },
+				),
 			});
 		}
 
 		case "action": {
 			const steps = input.steps ?? shown.prompt.steps;
+			const title = input.title ?? shown.prompt.title;
 
 			return Effect.succeed({
 				kind: "action",
-				prompt: actionPrompt({
-					title: input.title ?? shown.prompt.title,
-					...(steps === undefined ? {} : { steps }),
-				}),
+				prompt: actionPrompt(steps === undefined ? { title } : { title, steps }),
 			});
 		}
 
 		case "update": {
 			const body = input.body ?? shown.prompt.body;
 			const content = input.content ?? shown.prompt.content;
+			const title = input.title ?? shown.prompt.title;
+			const told = body === undefined ? { title } : { title, body };
 
 			return Effect.succeed({
 				kind: "update",
-				prompt: updatePrompt({
-					title: input.title ?? shown.prompt.title,
-					...(body === undefined ? {} : { body }),
-					...(content === undefined ? {} : { content }),
-				}),
+				prompt: updatePrompt(content === undefined ? told : { ...told, content }),
 			});
 		}
 	}
@@ -507,31 +501,35 @@ export const toAsk = (
 	waiting: boolean,
 	owner: string,
 ): Ask => {
-	const common = {
-		id: record.id,
-		status: record.status,
-		version: record.version,
-		...(record.blocking === null ? {} : { blocking: record.blocking }),
+	// Each part in the order the wire shape has always held them, those it lacks left out.
+	const opened = { id: record.id, status: record.status, version: record.version };
+	const blocked = record.blocking === null ? opened : { ...opened, blocking: record.blocking };
+
+	const dated = {
+		...blocked,
 		waiting,
 		thread: thread.map((row) => row.entry),
 		createdAt: record.createdAt,
 		updatedAt: record.updatedAt,
-		...(record.project === null ? {} : { project: record.project }),
-		...(record.client === null ? {} : { client: record.client }),
-		...(record.raisedBy === null ? {} : { raisedBy: record.raisedBy }),
-		owner,
-		...(record.audience === null ? {} : { audience: record.audience }),
-		...(record.closedAt === null ? {} : { closedAt: record.closedAt }),
 	};
+
+	const inProject = record.project === null ? dated : { ...dated, project: record.project };
+	const fromClient = record.client === null ? inProject : { ...inProject, client: record.client };
+
+	const raised =
+		record.raisedBy === null ? fromClient : { ...fromClient, raisedBy: record.raisedBy };
+
+	const owned = { ...raised, owner };
+	const shared = record.audience === null ? owned : { ...owned, audience: record.audience };
+
+	const common: AskCommon =
+		record.closedAt === null ? shared : { ...shared, closedAt: record.closedAt };
 
 	switch (record.kind) {
 		case "question":
-			return {
-				kind: "question",
-				prompt: record.prompt,
-				...(record.hookRequest === null ? {} : { permission: record.hookRequest }),
-				...common,
-			};
+			return record.hookRequest === null
+				? { kind: "question", prompt: record.prompt, ...common }
+				: { kind: "question", prompt: record.prompt, permission: record.hookRequest, ...common };
 		case "review":
 			return { kind: "review", prompt: record.prompt, plan: record.hook === "plan", ...common };
 		case "action":
@@ -561,11 +559,10 @@ export const marked = (ask: Ask, marks: Marks | undefined): Ask => {
 
 	const { snoozedUntil, archivedAt } = marks;
 
-	return {
-		...ask,
-		...(snoozedUntil === null || ask.status === "closed" ? {} : { snoozedUntil }),
-		...(archivedAt === null ? {} : { archivedAt }),
-	};
+	const snoozed =
+		snoozedUntil === null || ask.status === "closed" ? { ...ask } : { ...ask, snoozedUntil };
+
+	return archivedAt === null ? snoozed : { ...snoozed, archivedAt };
 };
 
 /**

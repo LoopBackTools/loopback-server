@@ -52,7 +52,7 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 	const access = accessOf(call);
 	const { refusedNewAsks: refused } = call;
 
-	return {
+	const agent: AgentCaller = {
 		surface: "http",
 		access,
 		caller: call.caller,
@@ -64,14 +64,16 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 		failed: (error) => {
 			throw error;
 		},
-		...(refused === undefined
-			? {}
-			: {
-					refuseNewAsk: () => {
-						throw new Refused(refused);
-					},
-				}),
 	};
+
+	return refused === undefined
+		? agent
+		: {
+				...agent,
+				refuseNewAsk: () => {
+					throw new Refused(refused);
+				},
+			};
 };
 
 /**

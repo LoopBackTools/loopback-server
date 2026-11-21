@@ -171,10 +171,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		space: string | undefined,
 		effect: Effect.Effect<A, never, CoreServices>,
 	): Promise<A> {
-		const ids = {
-			"loopback.call": call,
-			...(space === undefined ? {} : { "loopback.space.id": space }),
-		};
+		const ids =
+			space === undefined
+				? { "loopback.call": call }
+				: { "loopback.call": call, "loopback.space.id": space };
 
 		let runtime: CoreRuntime;
 

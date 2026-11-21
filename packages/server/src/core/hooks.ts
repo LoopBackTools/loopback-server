@@ -86,7 +86,7 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved) => {
 			? text
 			: `${text.trimEnd()}\n\n## Notes from review\n\n${said.join("\n\n")}\n`;
 
-	return { plan, ...(file === undefined ? {} : { planFilePath: file }) };
+	return file === undefined ? { plan } : { plan, planFilePath: file };
 };
 
 /**
@@ -133,14 +133,17 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null): string => {
 			}
 
 			const mode = reply.mode;
+			const updatedInput = approvedPlan(ask, reply);
 
-			return decided({
-				behavior: "allow",
-				updatedInput: approvedPlan(ask, reply),
-				...(mode === undefined || !SET_MODES.has(mode)
-					? {}
-					: { updatedPermissions: [{ type: "setMode", mode, destination: "session" }] }),
-			});
+			return decided(
+				mode === undefined || !SET_MODES.has(mode)
+					? { behavior: "allow", updatedInput }
+					: {
+							behavior: "allow",
+							updatedInput,
+							updatedPermissions: [{ type: "setMode", mode, destination: "session" }],
+						},
+			);
 		}
 
 		case "changes_requested":

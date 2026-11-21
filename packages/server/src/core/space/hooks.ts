@@ -163,13 +163,12 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 		if (review.status !== "closed") {
 			const owed = review.status === "awaiting_agent" ? foldNotes(thread).owed : [];
 
+			const shows = { askId: review.id, title: shown.title, content: shown.content };
+
 			const sent = yield* hookRound(
-				{
-					askId: review.id,
-					title: shown.title,
-					content: shown.content,
-					...(owed.length === 0 ? {} : { notes: owed.map((id) => ({ id, done: true as const })) }),
-				},
+				owed.length === 0
+					? shows
+					: { ...shows, notes: owed.map((id) => ({ id, done: true as const })) },
 				{ status: review.status, version: review.version, turn: rows.at(-1)?.seq ?? 0 },
 			).pipe(
 				Effect.flatMap((round) => Effect.as(noteWaiting(review, at), Option.some(round.ask))),

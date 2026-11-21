@@ -167,11 +167,8 @@ export class Spaces extends Context.Service<
 		version: Version,
 		location: DurableObjectLocationHint | undefined,
 	) => {
-		const envelope = (reader: Me, store?: CallEnvelope["store"]): CallEnvelope => ({
-			...version,
-			reader,
-			...(store === undefined ? {} : { store }),
-		});
+		const envelope = (reader: Me, store?: CallEnvelope["store"]): CallEnvelope =>
+			store === undefined ? { ...version, reader } : { ...version, reader, store };
 
 		const spaceStores = () => bound(namespaces.space());
 		const personStores = () => bound(namespaces.person());
@@ -227,11 +224,14 @@ export class Spaces extends Context.Service<
 			Spaces.of({
 				workspace: (space, reader) =>
 					spaceClient(() => workspaceStub(space), envelope(reader, { space })),
-				person: (space, person, reader, learns) =>
-					personClient(() => personStub(space, person), {
-						...envelope(reader, { space, person }),
-						...(learns === false ? { learns } : {}),
-					}),
+				person: (space, person, reader, learns) => {
+					const called = envelope(reader, { space, person });
+
+					return personClient(
+						() => personStub(space, person),
+						learns === false ? { ...called, learns } : called,
+					);
+				},
 				refOf,
 				byRef: (ref) => {
 					let found: ReturnType<typeof stubByRef>;

@@ -165,14 +165,16 @@ export const taskStoreFor = (agent: Pick<AgentCaller, "caller" | "core" | "faile
 				throw new Error("A task was created without the ask the core opened for it.");
 			}
 
-			return {
-				taskId,
-				status: "working",
-				createdAt: at,
-				lastUpdatedAt: at,
-				ttlMs: null,
-				...(params.pollIntervalMs === undefined ? {} : { pollIntervalMs: params.pollIntervalMs }),
-			};
+			return params.pollIntervalMs === undefined
+				? { taskId, status: "working", createdAt: at, lastUpdatedAt: at, ttlMs: null }
+				: {
+						taskId,
+						status: "working",
+						createdAt: at,
+						lastUpdatedAt: at,
+						ttlMs: null,
+						pollIntervalMs: params.pollIntervalMs,
+					};
 		},
 		get: async (taskId) =>
 			(await onTask(taskId, async (core, { operationId, coreTaskId }) => {

@@ -1833,21 +1833,22 @@ describe("terminal_answered", () => {
 
 	/** PostToolUse on ExitPlanMode, in the main agent, or in the subagent `agent` names. */
 	const exitPlanMode = (plan: string, session = "session-1", agent?: string) =>
-		filled(SENDS.plan, {
-			session_id: session,
-			...(agent === undefined ? {} : { agent_id: agent }),
-			tool_response: { plan, filePath: PLAN_FILE },
-		});
+		filled(
+			SENDS.plan,
+			agent === undefined
+				? { session_id: session, tool_response: { plan, filePath: PLAN_FILE } }
+				: { session_id: session, agent_id: agent, tool_response: { plan, filePath: PLAN_FILE } },
+		);
 
 	/** Stop: the main agent's turn ended. */
 	const stop = (session = "session-1") => filled(SENDS.turn, { session_id: session });
 
 	/** SubagentStop (or TeammateIdle) for `agent`, or for an internal agent that carries no id. */
 	const subagentStop = (agent?: string, session = "session-1") =>
-		filled(SENDS.subagentTurn, {
-			session_id: session,
-			...(agent === undefined ? {} : { agent_id: agent }),
-		});
+		filled(
+			SENDS.subagentTurn,
+			agent === undefined ? { session_id: session } : { session_id: session, agent_id: agent },
+		);
 
 	const OPEN = { status: "awaiting_human", last: {} };
 

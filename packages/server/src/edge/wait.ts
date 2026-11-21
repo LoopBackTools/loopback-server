@@ -59,7 +59,7 @@ export const waitOn = (
 		}
 	};
 
-	return {
+	const wait: Wait = {
 		budgetMs: waitFor(call.budgets, call.expiresAt),
 		keepAliveMs: call.budgets.keepAliveMs,
 		progress: async (step) => {
@@ -69,6 +69,7 @@ export const waitOn = (
 		opened: async () => {
 			stillThere();
 		},
-		...(named === undefined ? {} : { call: named }),
 	};
+
+	return named === undefined ? wait : { ...wait, call: named };
 };

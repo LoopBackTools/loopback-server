@@ -138,11 +138,13 @@ describe("an action", () => {
 	it("done without a note, or with only spaces, says done and nothing else", async () => {
 		for (const note of [undefined, "  "]) {
 			const { caller, askId, taskId } = await requested();
-			await reply(caller, askId, {
-				outcome: "done",
-				version: 1,
-				...(note === undefined ? {} : { note }),
-			});
+			await reply(
+				caller,
+				askId,
+				note === undefined
+					? { outcome: "done", version: 1 }
+					: { outcome: "done", version: 1, note },
+			);
 			expect(await core().followTask(caller, taskId), String(note)).toMatchObject({
 				status: "completed",
 				message: `Done: action "Add STRIPE_KEY to the Loopback vault" (${askId}).`,

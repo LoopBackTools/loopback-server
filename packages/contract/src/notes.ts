@@ -119,13 +119,11 @@ export const foldNotes = (thread: ReadonlyArray<Entry>): NoteTree => {
 			}
 
 			const resolved = item.resolved === true;
-			note.turns.push({
-				author: "human",
-				...(item.text === undefined ? {} : { text: item.text }),
-				resolved,
-				...by,
-				at,
-			});
+			note.turns.push(
+				item.text === undefined
+					? { author: "human", resolved, ...by, at }
+					: { author: "human", text: item.text, resolved, ...by, at },
+			);
 
 			// Words sent with a resolve are closing words: the note is done all the same.
 			if (resolved) {

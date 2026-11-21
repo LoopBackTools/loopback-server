@@ -149,12 +149,14 @@ export const boundedSnapshot = (
 		const nextOpen = cursor("open", open);
 		const nextRecent = cursor("recent", closed);
 
-		return {
+		const lists = {
 			open: asks ? opened.items.slice(0, open) : [],
 			recent: asks ? recent.items.slice(0, closed) : [],
-			...(nextOpen === undefined ? {} : { nextOpen }),
-			...(nextRecent === undefined ? {} : { nextRecent }),
 		};
+
+		const opens = nextOpen === undefined ? lists : { ...lists, nextOpen };
+
+		return nextRecent === undefined ? opens : { ...opens, nextRecent };
 	};
 
 	/** The frame's bytes with `open` and `closed` asks kept: its frame and cursors, then each ask. */

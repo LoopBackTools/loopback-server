@@ -842,11 +842,9 @@ describe("what sharing and the port cost a change", () => {
 				Effect.runPromise(
 					as(OWNER.id).applyShares(OWNER.id, [
 						relayed(
-							{
-								...ask,
-								audience,
-								...(closed ? { status: "closed" as const, closedAt: ask.createdAt } : {}),
-							},
+							closed
+								? { ...ask, audience, status: "closed" as const, closedAt: ask.createdAt }
+								: { ...ask, audience },
 							dropped,
 						),
 					]),

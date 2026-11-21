@@ -448,11 +448,12 @@ const spaceOf = (caller: Caller) =>
 		return spaces.person(caller.space, caller.actor.id, { id: caller.actor.id, groups: [] });
 	});
 
-/** Who opened an ask, and with what client, as the space records it. */
-const raisedBy = (caller: Caller, client: string | undefined) => ({
-	actor: caller.actor,
-	...(client === undefined ? {} : { client }),
-});
+/** Who opened or moved an ask, with what client, and how, as the space records it. */
+const raisedBy = (caller: Caller, client: string | undefined, mode: OpenMode | undefined) => {
+	const by = client === undefined ? { actor: caller.actor } : { actor: caller.actor, client };
+
+	return mode === undefined ? by : { ...by, mode };
+};
 
 /**
  * Opens an ask, or rejoins the one a retried call opened, then settles it. A caller that waits is
@@ -533,9 +534,7 @@ export const reviewPlan = (
 			space
 				.plan({
 					input,
-					actor: caller.actor,
-					...(client === undefined ? {} : { client }),
-					...(mode === undefined ? {} : { mode }),
+					...raisedBy(caller, client, mode),
 				})
 				// The review it moves on was found a moment before: one erased since is a broken race. One
 				// the person decided since is a new review's plan, which the space opens.
@@ -560,9 +559,7 @@ export const askPermission = (
 		(space) =>
 			space.permission({
 				input,
-				actor: caller.actor,
-				...(client === undefined ? {} : { client }),
-				...(mode === undefined ? {} : { mode }),
+				...raisedBy(caller, client, mode),
 			}),
 		wait,
 	);
@@ -623,8 +620,7 @@ export const askQuestion = (
 			space.open({
 				kind: "question",
 				input,
-				...raisedBy(caller, client),
-				...(mode === undefined ? {} : { mode }),
+				...raisedBy(caller, client, mode),
 			}),
 		wait,
 	);
@@ -643,8 +639,7 @@ export const requestReview = (
 			space.open({
 				kind: "review",
 				input,
-				...raisedBy(caller, client),
-				...(mode === undefined ? {} : { mode }),
+				...raisedBy(caller, client, mode),
 			}),
 		wait,
 	);
@@ -663,8 +658,7 @@ export const requestAction = (
 			space.open({
 				kind: "action",
 				input,
-				...raisedBy(caller, client),
-				...(mode === undefined ? {} : { mode }),
+				...raisedBy(caller, client, mode),
 			}),
 		wait,
 	);
@@ -693,8 +687,7 @@ export const sendUpdate = (
 		const ask = yield* space.open({
 			kind: "update",
 			input,
-			...raisedBy(caller, client),
-			...(mode === undefined ? {} : { mode }),
+			...raisedBy(caller, client, mode),
 			// Only a task takes the reading, so only a task rejoins an update read since.
 			asTask: wait === undefined,
 		});
