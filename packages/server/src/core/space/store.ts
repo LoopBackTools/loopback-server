@@ -1,5 +1,4 @@
 import type {
-	ActionPrompt,
 	Actor,
 	AskStatus,
 	Audience,
@@ -107,7 +106,7 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 		const head = {
 			id: row.id,
 			key: row.key,
-			status: (yield* read(Contract.AskStatus, row.status)) as AskStatus,
+			status: yield* read(Contract.AskStatus, row.status),
 			version: row.version,
 			blocking: row.blocking,
 			project: row.project,
@@ -146,7 +145,7 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 			case "action": {
 				const prompt = yield* read(Contract.ActionPrompt, row.prompt);
 
-				return { ...head, kind: "action", prompt: prompt as ActionPrompt } as const;
+				return { ...head, kind: "action", prompt } as const;
 			}
 
 			case "update": {

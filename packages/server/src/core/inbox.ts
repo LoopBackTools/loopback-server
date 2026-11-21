@@ -106,14 +106,14 @@ const holderOf = (caller: Caller, owner: string) =>
 					to: "store",
 					store: spaces.person(caller.space, caller.actor.id, readerOf(caller)),
 					ref: spaces.refOf(caller.space, caller.actor.id),
-				} satisfies Holder as Holder;
+				} satisfies Holder;
 			case "theirs":
 				return {
 					to: "theirs",
 					workspace: spaces.workspace(caller.space, readerOf(caller)),
 					owner: route.owner,
 					ref: spaces.refOf(caller.space, route.owner),
-				} satisfies Holder as Holder;
+				} satisfies Holder;
 		}
 	});
 

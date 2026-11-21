@@ -305,10 +305,7 @@ describe("a space reading what it is called with", () => {
 				const ask = yield* space.open(question("Polled by older code?"));
 
 				// Older code polls with the ask and the turn only.
-				const poll = space.followTask as unknown as (
-					askId: string,
-					afterSeq: number,
-				) => typeof space.followTask extends (...args: Array<never>) => infer R ? R : never;
+				const poll = space.followTask;
 
 				expect(yield* poll(ask.id, 0)).toMatchObject({ status: "working" });
 				expect((yield* space.get(ask.id)).waiting).toBe(true);

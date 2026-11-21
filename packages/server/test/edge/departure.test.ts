@@ -505,7 +505,7 @@ const listening = (edge: Edge) => {
 		fetch: async (request, environment, ctx) => {
 			const body =
 				request.method === "POST"
-					? ((await request.clone().json()) as Record<string, unknown>)
+					? await request.clone().json<Record<string, unknown>>()
 					: undefined;
 
 			if (body !== undefined) {

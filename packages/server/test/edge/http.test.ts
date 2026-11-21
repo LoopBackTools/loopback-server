@@ -132,7 +132,7 @@ describe("the API", () => {
 		// Anyone in the workspace lists them, as either of their credentials.
 		const listed = await api("/groups", { token: TOKENS.ada.agents });
 		expect(listed.status).toBe(200);
-		expect(((await listed.json()) as { groups: Array<Group> }).groups).toContainEqual(platform);
+		expect((await listed.json<{ groups: Array<Group> }>()).groups).toContainEqual(platform);
 		const tooLong = "x".repeat(81);
 		const many = Array.from({ length: 1001 }, (_, index) => `person-${index}`);
 
@@ -329,10 +329,10 @@ describe("the API", () => {
 		/** Every ask the caller is listed: the snapshot's, and the open list's pages. */
 		const snapshot = await api("/snapshot");
 		expect(snapshot.status).toBe(200);
-		const { open, recent } = (await snapshot.json()) as Snapshot;
+		const { open, recent } = await snapshot.json<Snapshot>();
 		const page = await api("/asks?open=true&limit=100");
 		expect(page.status).toBe(200);
-		const { items } = (await page.json()) as { items: Array<Ask> };
+		const { items } = await page.json<{ items: Array<Ask> }>();
 
 		for (const [list, asks] of Object.entries({ snapshot: [...open, ...recent], paged: items })) {
 			expect(
@@ -634,13 +634,13 @@ describe("an agent's credential", () => {
 		const asAgent = { token: TOKENS.owner.agents };
 		const snapshot = await api("/snapshot", asAgent);
 		expect(snapshot.status).toBe(200);
-		expect(((await snapshot.json()) as Snapshot).open.map((open) => open.id)).toContain(askId);
+		expect((await snapshot.json<Snapshot>()).open.map((open) => open.id)).toContain(askId);
 		expect((await api("/asks?open=true", asAgent)).status).toBe(200);
 		expect(await (await api(`/asks/${askId}?owner=owner`, asAgent)).json()).toMatchObject({
 			id: askId,
 		});
 		expect(await (await api("/whoami", asAgent)).json()).toEqual({
-			...((await (await api("/whoami")).json()) as object),
+			...(await (await api("/whoami")).json<object>()),
 			credential: "agent",
 		});
 		expect((await api("/events/tickets?feed=own", { ...asAgent, method: "POST" })).status).toBe(
@@ -1827,7 +1827,7 @@ describe("a JWT-gated deployment", () => {
 		});
 
 		const recentOf = async (as: string) =>
-			((await (await api("/snapshot", { edge, token: as })).json()) as Snapshot).recent.map(
+			(await (await api("/snapshot", { edge, token: as })).json<Snapshot>()).recent.map(
 				(item) => item.id,
 			);
 

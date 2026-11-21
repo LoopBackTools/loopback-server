@@ -139,7 +139,7 @@ export class OldCore extends Core {
  */
 export class UnboundCore extends Core {
 	protected static override readonly stores: StoreNamespaces = {
-		space: () => exports.Space as unknown as DurableObjectNamespace<CoreSpace>,
+		space: () => exports.Space,
 		person: () => undefined,
 	};
 }

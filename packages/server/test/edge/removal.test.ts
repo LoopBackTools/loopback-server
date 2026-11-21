@@ -6,8 +6,6 @@ import { env, exports } from "cloudflare:workers";
 import { Effect, Exit } from "effect";
 import { describe, expect, it } from "vitest";
 import { Files, filesOf } from "../../src/core/files.ts";
-import type { Space } from "../../src/core/space/object.ts";
-import type { Person } from "../../src/core/space/person.ts";
 import { personName, personRef, spaceClient } from "../../src/core/space/rpc.ts";
 import type { StoreStub } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
@@ -380,8 +378,8 @@ describe("removing a person from a workspace", () => {
 
 		const spaces = Spaces.layer(
 			{
-				space: () => exports.Space as unknown as DurableObjectNamespace<Space>,
-				person: () => exports.Person as unknown as DurableObjectNamespace<Person>,
+				space: () => exports.Space,
+				person: () => exports.Person,
 			},
 			{ revision: REVISION },
 			undefined,

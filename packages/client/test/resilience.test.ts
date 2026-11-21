@@ -113,7 +113,7 @@ describe("the client, when things go wrong", () => {
 			const garbled = make({
 				baseUrl: "https://loopback.test",
 				token: "t",
-				fetch: (async () => new Response("<html>", { status: 200 })) as typeof globalThis.fetch,
+				fetch: async () => new Response("<html>", { status: 200 }),
 			});
 
 			const attempts: ReadonlyArray<Effect.Effect<unknown, ApiError>> = [

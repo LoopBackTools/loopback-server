@@ -6,9 +6,7 @@ import { ERASING_MESSAGE } from "../../src/core/domain/errors.ts";
 import { fileKey, Files, filesOf } from "../../src/core/files.ts";
 import * as agent from "../../src/core/agent.ts";
 import { storeUpload } from "../../src/core/inbox.ts";
-import type { Space } from "../../src/core/space/object.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
-import type { Person } from "../../src/core/space/person.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
@@ -341,8 +339,8 @@ describe("an upload in flight across its person's erasure", () => {
 
 /** The core's own namespaces, as a core Worker binds them, which this test Worker always has. */
 const bound = {
-	space: () => exports.Space as unknown as DurableObjectNamespace<Space>,
-	person: () => exports.Person as unknown as DurableObjectNamespace<Person>,
+	space: () => exports.Space,
+	person: () => exports.Person,
 } satisfies StoreNamespaces;
 
 /**

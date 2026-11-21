@@ -282,7 +282,7 @@ describe("a declaring client", () => {
 		});
 		const read = await api(`/asks/${askId}?owner=owner`);
 		expect(read.status).toBe(200);
-		expect(((await read.json()) as Ask).status).toBe("awaiting_human");
+		expect((await read.json<Ask>()).status).toBe("awaiting_human");
 
 		// The person still closes the ask, and the task stays cancelled.
 		expect((await reply(askId, { outcome: "dismissed" })).status).toBe(200);

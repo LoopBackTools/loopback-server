@@ -69,7 +69,6 @@ export default defineConfig({
 		"quality/no-reflect-get": "off", // migrating
 		"quality/no-unknown-returns": "off", // migrating
 		"quality/no-unsafe-dictionary-type": "off", // migrating
-		"typescript/no-unnecessary-type-assertion": "off", // migrating
 		"typescript/no-unsafe-argument": "off", // migrating
 		"typescript/no-unsafe-assignment": "off", // migrating
 		"typescript/no-unsafe-call": "off", // migrating

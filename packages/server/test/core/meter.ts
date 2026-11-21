@@ -31,7 +31,7 @@ export class Meter {
 	}> = [];
 
 	constructor(sql: SqlStorage) {
-		const exec = sql.exec.bind(sql) as SqlStorage["exec"];
+		const exec = sql.exec.bind<SqlStorage["exec"]>(sql);
 		this.exec = exec;
 		(sql as { exec: unknown }).exec = (query: string, ...bindings: Array<unknown>) => {
 			const cursor = exec(query, ...(bindings as Array<SqlStorageValue>));

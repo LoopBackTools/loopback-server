@@ -28,8 +28,14 @@ const token = (
 		key = login.privateKey,
 		issuer = ISSUER,
 		audience = AUDIENCE,
-		expires = "5m" as string | number | null,
-		subject = "person-1" as string | null,
+		expires = "5m",
+		subject = "person-1",
+	}: {
+		key?: CryptoKey;
+		issuer?: string;
+		audience?: string;
+		expires?: string | number | null;
+		subject?: string | null;
 	} = {},
 ) => {
 	let jwt = new SignJWT({ workspace: "acme", name: "Ada", kind: "person", ...claims })
@@ -282,7 +288,7 @@ describe("a JWT gate", () => {
 			},
 		};
 
-		const exit = await admit(await token(), { ...OPTIONS, fetcher: fetcher as never });
+		const exit = await admit(await token(), { ...OPTIONS, fetcher });
 		expect(Exit.isSuccess(exit)).toBe(true);
 		expect(through).toEqual([JWKS_URL]);
 		expect(globalThis.fetch).not.toHaveBeenCalled();

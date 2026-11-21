@@ -197,7 +197,7 @@ describe("the core, through its binding", () => {
 		}
 
 		expect(file.contentType).toBe("image/png");
-		expect(await read(file.body as ReadableStream<Uint8Array>)).toEqual([1, 2, 3]);
+		expect(await read(file.body)).toEqual([1, 2, 3]);
 	});
 
 	it("refuses a body that runs past or stops short of its length", async () => {
@@ -343,9 +343,7 @@ describe("the core, through its binding", () => {
 		}
 
 		expect(file.contentType).toBe("video/webm");
-		expect(
-			(await new Response(file.body as ReadableStream<Uint8Array>).arrayBuffer()).byteLength,
-		).toBe(size);
+		expect((await new Response(file.body).arrayBuffer()).byteLength).toBe(size);
 	});
 
 	it("accepts an inbox's socket by ticket, sending the space first", async () => {

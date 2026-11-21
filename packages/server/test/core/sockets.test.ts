@@ -781,7 +781,7 @@ describe("a workspace socket being opened", () => {
 		if (!vi.isMockFunction(personOperations.findMany)) {
 			const findMany = personOperations.findMany;
 			vi.spyOn(personOperations, "findMany").mockImplementation(
-				(ids) =>
+				(ids): ReturnType<typeof findMany> =>
 					Effect.flatMap(StoreOwner, ({ person: owner }) => {
 						const watch = owner === null ? undefined : watched.get(owner);
 
@@ -800,7 +800,7 @@ describe("a workspace socket being opened", () => {
 								}),
 							),
 						);
-					}) as ReturnType<typeof findMany>,
+					}),
 			);
 		}
 

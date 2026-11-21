@@ -2,7 +2,7 @@ import type { Ask, Reply, UpdateInput } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import { AGENT_OPERATIONS } from "../../src/edge/agent.ts";
 import type { AgentCaller } from "../../src/edge/agent.ts";
-import type { AskNamed, AskOutcome, Caller, CoreRpc, Wait } from "../../src/rpc.ts";
+import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { ok } from "./answered.ts";
@@ -669,7 +669,7 @@ const agentCaller = (caller: Caller, surface: "mcp" | "http" = "mcp"): AgentCall
 		as: "agent",
 	},
 	caller,
-	core: async () => core() as unknown as CoreRpc,
+	core: async () => core(),
 	origin: "https://loopback.test",
 	inbox: { home: (origin) => origin, url: ({ origin }) => origin },
 	wait: waiting(300),

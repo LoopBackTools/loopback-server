@@ -826,7 +826,7 @@ describe("the tools' schemas", () => {
 
 			for (const [name, config] of registered.mock.calls) {
 				if (config.inputSchema !== undefined) {
-					inputs.add(config.inputSchema as StandardSchemaWithJSON);
+					inputs.add(config.inputSchema);
 				}
 
 				expect(config.outputSchema, name).toBeUndefined();
@@ -867,7 +867,7 @@ describe("the tools' schemas, as the server is handed them", () => {
 
 			for (const [index, [name, config]] of given.mock.calls.entries()) {
 				for (const key of ["inputSchema", "outputSchema"] as const) {
-					const original = config[key] as StandardSchemaWithJSON | undefined;
+					const original = config[key];
 
 					const standIn = registered.mock.calls[index]?.[1][key] as
 						| StandardSchemaWithJSON

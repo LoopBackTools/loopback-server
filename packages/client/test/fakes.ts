@@ -60,7 +60,7 @@ export const recording = (
 		return respond === undefined ? new Response("{}", { status: 404 }) : respond(parsed);
 	};
 
-	return { calls, fetch: fetch as typeof globalThis.fetch };
+	return { calls, fetch };
 };
 
 /** A server's event ticket for the feed a ticket request names: `<feed>.pass<n>` for the nth. */

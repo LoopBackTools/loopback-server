@@ -17,7 +17,7 @@ import { Meter, populate, rowsDuring } from "./meter.ts";
 import type { MeterLine } from "./meter.ts";
 import { heldAt, holdWorkspace } from "./clock.ts";
 import { drain } from "./stores.ts";
-import type { MeteredPerson, MeteredSpace } from "./worker.ts";
+import type { MeteredPerson } from "./worker.ts";
 
 const OWNER = { id: "owner" };
 
@@ -836,7 +836,7 @@ describe("what sharing and the port cost a change", () => {
 		);
 
 		const relay = (audience: Audience, closed: boolean, dropped: ReadonlyArray<string> = []) =>
-			rowsDuring(stub as unknown as DurableObjectStub<MeteredSpace>, () =>
+			rowsDuring(stub, () =>
 				Effect.runPromise(
 					as(OWNER.id).applyShares(OWNER.id, [
 						relayed(
