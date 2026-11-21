@@ -1,13 +1,22 @@
-import { type QuestionInput, type Reply, UNSHARED } from "@loopbacktools/contract";
+import { type Audience, type QuestionInput, type Reply, UNSHARED } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { Effect, Exit } from "effect";
+import { setAudience } from "../../src/core/space/audience.ts";
+import { open, reply } from "../../src/core/space/operations.ts";
 import { personClient } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
-import { personClientFor, personStub, spaceClientFor, workspaceStub } from "./stores.ts";
+import {
+	drain,
+	inStore,
+	personClientFor,
+	personStub,
+	spaceClientFor,
+	workspaceStub,
+} from "./stores.ts";
 import { issuedUpload, ok } from "./answered.ts";
 
 /**
@@ -33,6 +42,13 @@ const ask = async (caller: Caller, text: string) => {
 	if (outcome.outcome !== "started") throw new Error(outcome.outcome);
 	return outcome;
 };
+
+/** Who an ask shared with the whole workspace is shared with. */
+const WORKSPACE: Audience = { workspace: true, groups: [], canDecide: false };
+
+/** The caller shares their own ask with the whole workspace, which must take it. */
+const share = async (caller: Caller, id: string) =>
+	ok(await core().Asks_setAudience(caller, { id, owner: caller.actor.id, ...WORKSPACE }));
 
 const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
 	new ReadableStream({
@@ -75,6 +91,85 @@ describe("a person's store", () => {
 			a.createdAt === b.createdAt ? (a.id < b.id ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1,
 		);
 		expect(open.map((item) => item.id)).toEqual(newestFirst.map((item) => item.id));
+	});
+
+	it("lists a person's own asks and those shared with them, the two stores' pages merged", async () => {
+		const { space, ada, bo } = people();
+		const own: string[] = [];
+		const theirs: string[] = [];
+		for (const text of ["One?", "Two?", "Three?"]) {
+			own.push((await ask(ada, text)).askId);
+			await pause(5);
+			if (theirs.length < 2) {
+				const { askId } = await ask(bo, `Bo's ${text}`);
+				await share(bo, askId);
+				theirs.push(askId);
+				await pause(5);
+			}
+		}
+		await drain(personStub(space, "bo"), "relay");
+		const { open } = ok(await core().Snapshots_read(ada, {})).body;
+		// Bo's fall between hers, so the pages were merged, not laid end to end.
+		expect(open.map((item) => item.id)).toEqual([own[2], theirs[1], own[1], theirs[0], own[0]]);
+	});
+
+	it("merges the two stores' pages without skipping or repeating a tie", async () => {
+		const { space, ada } = people();
+		const tied = "2026-03-04T05:06:07.008Z";
+		const opening = (person: string, index: number) =>
+			({ actor: { id: person }, kind: "question", input: question(`Tied ${index}?`) }) as const;
+		/**
+		 * Thirty asks of `person`'s, closed, each shared with everyone when `shared`: the first through
+		 * their store's client, as the core calls it, so the store learns whose it is, and the others by
+		 * the store's own operations inside it, in one call (`inStore`).
+		 */
+		const closedOf = async (person: string, shared: boolean) => {
+			const client = personClientFor(space, person);
+			const actor = { id: person };
+			const first = await Effect.runPromise(client.open(opening(person, 0)));
+			if (shared) await Effect.runPromise(client.setAudience(first.id, WORKSPACE, actor));
+			await Effect.runPromise(client.reply(first.id, { outcome: "dismissed" }, actor));
+			const rest = await inStore(
+				personStub(space, person),
+				person,
+				Effect.forEach(
+					Array.from({ length: 29 }, (_, index) => index + 1),
+					(index) =>
+						open(opening(person, index)).pipe(
+							Effect.tap((ask) => (shared ? setAudience(ask.id, WORKSPACE, actor) : Effect.void)),
+							Effect.tap((ask) => reply(ask.id, { outcome: "dismissed" }, actor)),
+							Effect.map((ask) => ask.id),
+						),
+				),
+			);
+			return [first.id, ...rest];
+		};
+		const ids = [...(await closedOf("ada", false)), ...(await closedOf("bo", true))];
+		await drain(personStub(space, "bo"), "relay");
+		// All sixty closed at one moment: in each store, and in the workspace's pointers to Bo's.
+		for (const person of ["ada", "bo"]) {
+			await runInDurableObject(personStub(space, person), (_object, state) => {
+				state.storage.sql.exec(
+					"UPDATE asks SET closed_at = ?, sort_at = ?",
+					tied,
+					Date.parse(tied),
+				);
+			});
+		}
+		await runInDurableObject(workspaceStub(space), (_object, state) => {
+			state.storage.sql.exec("UPDATE shared SET at = ? WHERE state = 1", Date.parse(tied));
+		});
+		const first = ok(await core().Asks_list(ada, { limit: 50 })).body;
+		expect(first.items).toHaveLength(50);
+		expect(first.nextBefore).toBeDefined();
+		const rest = ok(
+			await core().Asks_list(ada, { limit: 50, before: first.nextBefore ?? "" }),
+		).body;
+		expect(rest.nextBefore).toBeUndefined();
+		const seen = [...first.items, ...rest.items].map((item) => item.id);
+		expect(seen).toHaveLength(60);
+		expect(seen.toSorted()).toEqual(ids.toSorted());
+		expect([...first.items, ...rest.items].filter((item) => item.owner === "bo")).toHaveLength(30);
 	});
 
 	it("reads and replies by owner", async () => {
