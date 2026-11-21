@@ -17,7 +17,7 @@ describe("the plan a deployment runs on", () => {
 
 describe("how long a call may wait", () => {
 	it("is cut short so the call answers before its token expires", () => {
-		expect(waitFor(PLANS.paid, 10_000, 4_000)).toBe(6_000);
+		expect(waitFor(PLANS.paid, 10_000, 4000)).toBe(6000);
 	});
 
 	it("is the plan's wait for a token that does not expire", () => {

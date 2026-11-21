@@ -15,7 +15,7 @@ import type { Cores, EdgePorts } from "../../src/edge/index.ts";
  */
 
 /** What the tests' deployment spends on a waiting agent: little, so a test that waits ends soon. */
-export const TEST_BUDGETS = budgetsFor("free", { waitMs: 10_000, keepAliveMs: 1_000 });
+export const TEST_BUDGETS = budgetsFor("free", { waitMs: 10_000, keepAliveMs: 1000 });
 
 /**
  * Cores as a router that never creates one for an address holds them: `missing` has no core, and the

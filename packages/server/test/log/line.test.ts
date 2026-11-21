@@ -572,7 +572,7 @@ describe("a line", () => {
 	it("keeps a line under 32 KB when its stack's characters take several bytes, and keeps its ids", () => {
 		// 16,384 characters, nearly all of three bytes each, are over 40 KB: the stack is cut to fit,
 		// not the ids.
-		const wide = withStack(2_000, `    at /worker/${"処".repeat(60)}.ts:1:1`);
+		const wide = withStack(2000, `    at /worker/${"処".repeat(60)}.ts:1:1`);
 
 		const line = lineOf(SERVICE, "error", "e", "m", { "loopback.space.id": "space-1" }, wide);
 

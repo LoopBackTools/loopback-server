@@ -5,7 +5,7 @@
  */
 export type PollIntervals = readonly [number, number, number];
 
-export const POLL_INTERVALS: PollIntervals = [2_000, 10_000, 30_000];
+export const POLL_INTERVALS: PollIntervals = [2000, 10_000, 30_000];
 
 /** How long a poll should wait before the next: the most a reply waits before the agent sees it. */
 export const pollEvery = (

@@ -123,7 +123,7 @@ describe("an upload's body cancel", () => {
 			ctx,
 		);
 
-		const timeout = new Promise<"late">((resolve) => setTimeout(() => resolve("late"), 2_000));
+		const timeout = new Promise<"late">((resolve) => setTimeout(() => resolve("late"), 2000));
 		const response = await Promise.race([answered, timeout]);
 		expect(response).not.toBe("late");
 		expect((response as Response).status).toBe(404);

@@ -134,7 +134,7 @@ describe("the API", () => {
 		expect(listed.status).toBe(200);
 		expect(((await listed.json()) as { groups: Array<Group> }).groups).toContainEqual(platform);
 		const tooLong = "x".repeat(81);
-		const many = Array.from({ length: 1_001 }, (_, index) => `person-${index}`);
+		const many = Array.from({ length: 1001 }, (_, index) => `person-${index}`);
 
 		for (const [path, init] of [
 			["/groups", json({ name: "" })],
@@ -1109,7 +1109,7 @@ describe("an agent over HTTP", () => {
 		leaving.abort();
 		expect(await first).toBe("aborted");
 		// Well inside the wait's lap of TEST_BUDGETS.keepAliveMs, so no lap has found the client gone.
-		expect(TEST_BUDGETS.keepAliveMs).toBe(1_000);
+		expect(TEST_BUDGETS.keepAliveMs).toBe(1000);
 		await new Promise((resolve) => setTimeout(resolve, 100));
 		await reply(ask.id, {
 			outcome: "answered",
@@ -1122,7 +1122,7 @@ describe("an agent over HTTP", () => {
 		// second to reach, and a retry that opened a second ask would say so inside the test's timeout.
 		const again = await api("/agent/questions", {
 			...json(body, "PUT"),
-			edge: deploy({ budgets: () => budgetsFor("free", { waitMs: 5_000, keepAliveMs: 1_000 }) }),
+			edge: deploy({ budgets: () => budgetsFor("free", { waitMs: 5000, keepAliveMs: 1000 }) }),
 		});
 
 		expect(again.status).toBe(200);
@@ -1327,7 +1327,7 @@ describe("an agent over HTTP", () => {
 			edge: deploy({ gate: () => expiring }),
 		});
 
-		expect(Date.now() - started).toBeLessThan(1_000);
+		expect(Date.now() - started).toBeLessThan(1000);
 		expect(answered.status).toBe(200);
 		expect(await answered.json()).toMatchObject({
 			reply: null,

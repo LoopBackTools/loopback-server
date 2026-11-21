@@ -345,7 +345,7 @@ describe("what following writes", () => {
 		// each, metering each apart, ran past five seconds on a loaded machine.
 		const { lines } = await rowsDuring(fresh.stub, async () => {
 			for (let poll = 0; poll < 35; poll += 1) {
-				fresh.hold(start + poll * 2_000);
+				fresh.hold(start + poll * 2000);
 				const state = await Effect.runPromise(fresh.space.followTask(ask.id, 0, POLL_INTERVALS));
 
 				if (state.status === "working") {
@@ -363,7 +363,7 @@ describe("what following writes", () => {
 
 	it("reads only the asks being followed when the follow alarm runs", async () => {
 		const fresh = await metered();
-		await populate(fresh.stub, { open: 1_000, closed: 0 });
+		await populate(fresh.stub, { open: 1000, closed: 0 });
 
 		const ids = await runInDurableObject(fresh.stub, (object: MeteredPerson) =>
 			object.meter

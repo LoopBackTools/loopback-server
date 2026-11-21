@@ -620,7 +620,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 
 	it("leaves the ask open when the agent stops waiting, and stops showing it waiting within a lap", async () => {
 		// The test Worker's own keep-alive, 1 s, is the lap.
-		expect(TEST_BUDGETS.keepAliveMs).toBe(1_000);
+		expect(TEST_BUDGETS.keepAliveMs).toBe(1000);
 		const client = await connectHere();
 		const stop = new AbortController();
 		const question = `Abandon me (${mode})?`;
@@ -741,13 +741,13 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 describe("a blocking call", () => {
 	it("keeps alive past its client's timeout with progress, and returns the reply", async () => {
 		// The client gives up after 2 s without a word; the edge tells it every 1 s that it is alive.
-		expect(TEST_BUDGETS.keepAliveMs).toBe(1_000);
+		expect(TEST_BUDGETS.keepAliveMs).toBe(1000);
 		const client = await connect({ token: TOKENS.ada.agents });
 		const question = "Past the client's timeout?";
 
 		const call = client.callTool(
 			{ name: "ask_question", arguments: { questions: [{ question }], project: "edge-test" } },
-			{ timeout: 2_000, resetTimeoutOnProgress: true, onprogress: () => {} },
+			{ timeout: 2000, resetTimeoutOnProgress: true, onprogress: () => {} },
 		);
 
 		// Ada's agent asks, so the ask is in Ada's own inbox, and she replies.
@@ -756,7 +756,7 @@ describe("a blocking call", () => {
 			{ space: "default", actor: { id: "ada", name: "ada" }, role: "owner" },
 		);
 
-		await pause(3_500);
+		await pause(3500);
 		await reply(
 			ask.id,
 			{
@@ -804,7 +804,7 @@ describe("a blocking call", () => {
 			},
 		});
 
-		expect(Date.now() - started).toBeLessThan(1_000);
+		expect(Date.now() - started).toBeLessThan(1000);
 		expect(result.isError ?? false).toBe(false);
 		expect(toldIn(result)).toMatch(
 			/^No reply yet: question "Before the token runs out, over MCP\?" \([a-z2-7]{8}\)\.\n/,
@@ -983,7 +983,7 @@ describe("listen streams", () => {
 		});
 
 		// A stream left open never ends: read it for two seconds at most.
-		const body = await Promise.race([response.text(), pause(2_000).then(() => "still open")]);
+		const body = await Promise.race([response.text(), pause(2000).then(() => "still open")]);
 		expect(body).not.toBe("still open");
 
 		const frames = body
@@ -1003,7 +1003,7 @@ describe("listen streams", () => {
 describe("what the edge reads of an MCP request before the SDK does", () => {
 	it("serves a request_review of about 100 KiB, past what it reads ahead, and opens its ask", async () => {
 		const title = `A long review ${crypto.randomUUID()}`;
-		const text = "Each line of this review is a line the person reads.\n".repeat(2_000);
+		const text = "Each line of this review is a line the person reads.\n".repeat(2000);
 		const args = { title, content: [{ type: "markdown", text }], project: "edge-test" };
 		// Past the 64 KiB the edge reads ahead, and inside the 256 KiB an ask may hold.
 		expect(JSON.stringify(args).length).toBeGreaterThan(96 * 1024);
@@ -1042,7 +1042,7 @@ describe("what the edge reads of an MCP request before the SDK does", () => {
 			body: {
 				jsonrpc: "2.0",
 				id: null,
-				error: { code: -32700, message: expect.stringMatching(/^Parse error/) },
+				error: { code: -32_700, message: expect.stringMatching(/^Parse error/) },
 			},
 		});
 	});

@@ -418,12 +418,12 @@ describe("the agent's operations, through the binding", () => {
 			status: "working",
 			createdAt: opened.at,
 			lastUpdatedAt: opened.at,
-			pollIntervalMs: 2_000,
+			pollIntervalMs: 2000,
 			message: "Waiting for the person to reply in Loopback.",
 		});
-		expect(await core().followTask(caller, opened.taskId, [3_000, 12_000, 40_000])).toMatchObject({
+		expect(await core().followTask(caller, opened.taskId, [3000, 12_000, 40_000])).toMatchObject({
 			status: "working",
-			pollIntervalMs: 3_000,
+			pollIntervalMs: 3000,
 		});
 
 		await reply(caller, opened.askId, {
@@ -805,7 +805,7 @@ describe("a blocking call's caller, through the binding", () => {
 	it("counts the time its opened callback takes against the wait's budget", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		// A lap longer than the budget, so only the budget can cut the callback short.
-		const slow = recording(300, 1_000);
+		const slow = recording(300, 1000);
 
 		const outcome = await core().askQuestion(
 			caller,
@@ -976,7 +976,7 @@ describe("a blocking call's caller, through the binding", () => {
 
 		// The agent calls again with the same arguments: it rejoins the ask, and gets the reply.
 		expect(
-			await core().askQuestion(caller, colour, undefined, waiting(1_000), undefined),
+			await core().askQuestion(caller, colour, undefined, waiting(1000), undefined),
 		).toMatchObject({
 			outcome: "replied",
 			askId,
@@ -1078,7 +1078,7 @@ describe("a blocking call its caller cancels on another request", () => {
 		});
 		expect(await deliveries(caller, askId)).toEqual([null]);
 		expect(
-			await core().askQuestion(caller, colour, undefined, waiting(1_000), undefined),
+			await core().askQuestion(caller, colour, undefined, waiting(1000), undefined),
 		).toMatchObject({
 			outcome: "replied",
 			askId,
@@ -1126,7 +1126,7 @@ describe("a blocking call its caller cancels on another request", () => {
 		await core().cancelCall(caller, "session-1:9");
 		expect(await deliveries(caller, askId)).toEqual([null]);
 		expect(
-			await core().askQuestion(caller, colour, undefined, waiting(1_000), undefined),
+			await core().askQuestion(caller, colour, undefined, waiting(1000), undefined),
 		).toMatchObject({
 			outcome: "replied",
 			askId,
@@ -1258,7 +1258,7 @@ describe("a blocking call its caller cancels on another request", () => {
 			);
 			expect(await deliveries(caller, askId)).toEqual([null]);
 			expect(
-				await core().askQuestion(caller, colour, undefined, waiting(1_000), undefined),
+				await core().askQuestion(caller, colour, undefined, waiting(1000), undefined),
 			).toMatchObject({
 				outcome: "replied",
 				askId,
@@ -1275,7 +1275,7 @@ describe("a blocking call its caller cancels on another request", () => {
 				core().cancelCall(caller, "session-1:21"),
 			);
 			expect(await deliveries(caller, askId)).toEqual([deliveredAt]);
-			const again = await core().askQuestion(caller, colour, undefined, waiting(1_000), undefined);
+			const again = await core().askQuestion(caller, colour, undefined, waiting(1000), undefined);
 			expect(again).toMatchObject({ outcome: "waiting" });
 
 			if (again.outcome !== "waiting") {
@@ -1317,7 +1317,7 @@ describe("a blocking call its caller cancels on another request", () => {
 			answers: [{ question: "1", selected: ["Blue"] }],
 		});
 		expect(
-			await core().updateAsk(caller, { askId, message: "The landing page." }, waiting(1_000)),
+			await core().updateAsk(caller, { askId, message: "The landing page." }, waiting(1000)),
 		).toMatchObject({
 			outcome: "replied",
 			askId,
@@ -1345,7 +1345,7 @@ describe("a blocking call its caller cancels on another request", () => {
 		expect(await answering).toMatchObject({ outcome: "waiting", askId });
 		await reply(caller, askId, { outcome: "follow_up", question: "Because of what?" });
 		expect(
-			await core().updateAsk(caller, { askId, message: "Because." }, waiting(1_000)),
+			await core().updateAsk(caller, { askId, message: "Because." }, waiting(1000)),
 		).toMatchObject({
 			outcome: "replied",
 			askId,

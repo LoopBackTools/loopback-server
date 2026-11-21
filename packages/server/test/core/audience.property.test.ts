@@ -188,7 +188,7 @@ const built = (world: World) =>
 				continue;
 			}
 
-			const at = Math.max(...holding.map((other) => other.at)) + 1_000;
+			const at = Math.max(...holding.map((other) => other.at)) + 1000;
 			yield* Effect.promise(() => renameAsk(space, ask.asker, ask.id, twin.id, { at }));
 			ask.id = twin.id;
 			ask.at = at;

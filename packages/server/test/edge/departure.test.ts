@@ -234,7 +234,7 @@ const departuresIn = (logged: MockInstance<typeof console.info>, askId: string):
  * which a loaded machine has taken over a second to reach; a retry that opened a second ask instead
  * waits this out and says so, inside its test's timeout (`RETRY_TEST_MS`).
  */
-const RETRY_WAIT_MS = 5_000;
+const RETRY_WAIT_MS = 5000;
 
 /** A test whose agent retries: room for a retry that wrongly waits out `RETRY_WAIT_MS`. */
 const RETRY_TEST_MS = 20_000;
@@ -242,7 +242,7 @@ const RETRY_TEST_MS = 20_000;
 /** The retry of `question` hears `said`, and the space holds the one ask `askId` for it. */
 const retryHears = async (ask: Surface, question: string, askId: string, said: string) => {
 	const again = await ask(
-		deploy({ budgets: () => budgetsFor("free", { waitMs: RETRY_WAIT_MS, keepAliveMs: 1_000 }) }),
+		deploy({ budgets: () => budgetsFor("free", { waitMs: RETRY_WAIT_MS, keepAliveMs: 1000 }) }),
 		question,
 	);
 
@@ -476,7 +476,7 @@ const asksFor = async (question: string) => {
  */
 const retryOverMcpHears = async (question: string, askId: string, said: string) => {
 	const retrying = await agentOf2025(
-		deploy({ budgets: () => budgetsFor("free", { waitMs: RETRY_WAIT_MS, keepAliveMs: 1_000 }) }),
+		deploy({ budgets: () => budgetsFor("free", { waitMs: RETRY_WAIT_MS, keepAliveMs: 1000 }) }),
 	);
 
 	const again = await askFrom(retrying, question);
@@ -650,7 +650,7 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 
 	it("gets the reply on a retry from the same client, in the session it cancelled in, as an interrupted agent retries", async () => {
 		const question = `Cancelled, then asked again? ${crypto.randomUUID()}`;
-		const { agent, cancels, heard } = await agentOn(shortLaps(5_000));
+		const { agent, cancels, heard } = await agentOn(shortLaps(5000));
 		const leaving = new AbortController();
 		const logged = vi.spyOn(console, "info");
 		const first = askFrom(agent, question, leaving.signal).catch((error: unknown) => error);

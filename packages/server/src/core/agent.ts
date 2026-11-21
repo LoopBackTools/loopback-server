@@ -355,7 +355,7 @@ const replyTo = (
 				return yield* Effect.die(new Error(`The wait on ask ${askId} kept dropping.`));
 			}
 
-			yield* Effect.sleep(Math.min(100 * 2 ** (drops - 1), 5_000) * (0.5 + Math.random()));
+			yield* Effect.sleep(Math.min(100 * 2 ** (drops - 1), 5000) * (0.5 + Math.random()));
 		}
 	}).pipe(
 		Effect.catchTag("CallerLeft", (left) =>

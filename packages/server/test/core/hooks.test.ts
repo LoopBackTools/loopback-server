@@ -868,7 +868,7 @@ const twice = async <A, E>(caller: Caller, call: Effect.Effect<A, E, InSpace>) =
 
 	const meeting = Promise.race([
 		met,
-		pause(3_000).then(() => {
+		pause(3000).then(() => {
 			throw new Error("Only one of the two calls began a write.");
 		}),
 	]);

@@ -44,7 +44,7 @@ export type RevisionCheck = (
  */
 export const makeRevisionCheck = ({
 	retries = 3,
-	delayMs = 1_000,
+	delayMs = 1000,
 	limit = 10_000,
 }: RevisionCheckOptions = {}): RevisionCheck => {
 	const checked = new Set<string>();

@@ -147,7 +147,7 @@ const holdsOpen = (
 const closedWithin = <A>(closed: Promise<A>) =>
 	Promise.race([
 		closed,
-		new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1_000)),
+		new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1000)),
 	]);
 
 const GROUPS_CHANGED = { code: 4001, reason: "Your groups changed." };
@@ -433,7 +433,7 @@ describe("a workspace's groups", () => {
 		const held = (await attachments(space)).find((attached) => attached.actor === person);
 		expect(held?.principals.filter((principal) => principal.startsWith("g:"))).toHaveLength(100);
 		// A budget, an eighth of the 16,384 bytes the platform allows an attachment.
-		expect(new TextEncoder().encode(JSON.stringify(held)).byteLength).toBeLessThanOrEqual(2_048);
+		expect(new TextEncoder().encode(JSON.stringify(held)).byteLength).toBeLessThanOrEqual(2048);
 		theirs.socket.close();
 	});
 

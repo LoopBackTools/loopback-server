@@ -186,6 +186,6 @@ describe("verdictProblem", () => {
 		expect(
 			verdictProblem([block], foldNotes([]), { outcome: "changes_requested", version: 1, notes }),
 		).toBeNull();
-		expect(performance.now() - start).toBeLessThan(1_000);
+		expect(performance.now() - start).toBeLessThan(1000);
 	}, 60_000);
 });

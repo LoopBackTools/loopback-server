@@ -285,7 +285,7 @@ describe("the inbox's first page", () => {
 describe("what a page reads", () => {
 	it("reads one row past the page whatever the store holds", async () => {
 		const { stub, space } = await freshMetered();
-		await populate(stub, { open: 0, closed: 1_000 });
+		await populate(stub, { open: 0, closed: 1000 });
 
 		const { lines } = await rowsDuring(stub, () =>
 			Effect.runPromise(space.page("recent", null, 50)),
@@ -298,7 +298,7 @@ describe("what a page reads", () => {
 
 	it("reads the same of a store ten times the size", async () => {
 		const { stub, space } = await freshMetered();
-		await populate(stub, { open: 1_000, closed: 5_000 });
+		await populate(stub, { open: 1000, closed: 5000 });
 		const open = await rowsDuring(stub, () => Effect.runPromise(space.page("open", null, 50)));
 
 		const more = await rowsDuring(stub, () =>
@@ -314,7 +314,7 @@ describe("what a page reads", () => {
 
 	it("reads one row past the page for a reader, whatever the store holds", async () => {
 		const { stub, space } = await freshMetered();
-		await populate(stub, { open: 1_000, closed: 5_000 });
+		await populate(stub, { open: 1000, closed: 5000 });
 
 		for (const list of ["open", "recent"] as const) {
 			const { lines } = await rowsDuring(stub, () =>
@@ -331,7 +331,7 @@ describe("what a page reads", () => {
 
 	it("reads at most four pages' rows for a reader who archived a thousand asks newer than the page, and stops short there", async () => {
 		const { stub, space } = await freshMetered();
-		await populate(stub, { open: 0, closed: 1_100 });
+		await populate(stub, { open: 0, closed: 1100 });
 		await runInDurableObject(stub, (object: MeteredPerson) => {
 			object.meter.exec(
 				`INSERT INTO marks (person, ask_id, archived_at)
@@ -399,8 +399,8 @@ describe("what the workspace's page reads", () => {
 		const { stub, as } = freshShared();
 		const group = await Effect.runPromise(as(BO).createGroup("g1"));
 		await Effect.runPromise(as(BO).setMembers(group.id, ["bo"]));
-		await pointTo(stub, "ada", "w", openAsks(1_000));
-		await pointTo(stub, "ada", `g:${group.id}`, openAsks(1_000));
+		await pointTo(stub, "ada", "w", openAsks(1000));
+		await pointTo(stub, "ada", `g:${group.id}`, openAsks(1000));
 
 		const { lines } = await rowsDuring(stub, () =>
 			Effect.runPromise(as(BO).page("open", null, 50, BO.id)),
@@ -427,7 +427,7 @@ describe("what the workspace's page reads", () => {
 
 		const written = await populate(personStub(space, "ada"), {
 			open: 0,
-			closed: 1_100,
+			closed: 1100,
 			audience: { workspace: true, groups: [], canDecide: false },
 		});
 

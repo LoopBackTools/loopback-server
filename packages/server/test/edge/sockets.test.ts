@@ -291,7 +291,7 @@ describe("an inbox, through the client", () => {
 		);
 
 		const latest = () => states.at(-1);
-		await expect.poll(() => latest()?.status, { timeout: 3_000 }).toBe("live");
+		await expect.poll(() => latest()?.status, { timeout: 3000 }).toBe("live");
 		// Hers, from her store's feed, and Bo's, from the workspace's: newest first.
 		expect(latest()?.open.map((ask) => ask.id)).toEqual([hers.askId, shared]);
 
@@ -304,7 +304,7 @@ describe("an inbox, through the client", () => {
 		expect(replied.status).toBe(200);
 		await relayed();
 		await expect
-			.poll(() => latest()?.recent.map((ask) => ask.id), { timeout: 3_000 })
+			.poll(() => latest()?.recent.map((ask) => ask.id), { timeout: 3000 })
 			.toEqual([shared]);
 		expect(latest()?.open.map((ask) => ask.id)).not.toContain(shared);
 		await Effect.runPromise(Fiber.interrupt(following));

@@ -705,7 +705,7 @@ describe("an ask's audience", () => {
 
 		for (const [index, caller] of [cy, ada, cy, ada].entries()) {
 			const id = await asked(caller, `Which, ${index}?`);
-			await renameAsk(space, caller.actor.id, id, id, { at: start + index * 1_000 });
+			await renameAsk(space, caller.actor.id, id, id, { at: start + index * 1000 });
 			await share(caller, id, everyone());
 			placed.push({ caller, id });
 		}
@@ -725,7 +725,7 @@ describe("an ask's audience", () => {
 		}
 
 		expect(first.body.items.map(askKey)).toEqual([key(cy2 ?? "", "cy")]);
-		expect(first.body.nextBefore).toBe(`${start + 2_000}_${cy2}`);
+		expect(first.body.nextBefore).toBe(`${start + 2000}_${cy2}`);
 
 		const second = await core().Asks_list(bo, {
 			open: true,

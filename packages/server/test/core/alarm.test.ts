@@ -99,7 +99,7 @@ describe("a store's alarm", () => {
 		await runInDurableObject(stub, (_object, state) => {
 			state.storage.sql.exec(
 				"UPDATE asks SET followed_until = ? WHERE id = ?",
-				new Date(Date.now() - 1_000).toISOString(),
+				new Date(Date.now() - 1000).toISOString(),
 				ask.id,
 			);
 		});
@@ -145,7 +145,7 @@ describe("a store's alarm", () => {
 		expect(alarm).not.toBeNull();
 		expect((alarm ?? 0) - start).toBeLessThanOrEqual(lease + 60_000);
 		// Between the two, the store itself knows the agent has gone.
-		holdWorkspace(workspace, start + lease + 1_000);
+		holdWorkspace(workspace, start + lease + 1000);
 		expect((await Effect.runPromise(space.get(ask.id))).waiting).toBe(false);
 		holdWorkspace(workspace, alarm ?? 0);
 		expect(await runDurableObjectAlarm(stub)).toBe(true);

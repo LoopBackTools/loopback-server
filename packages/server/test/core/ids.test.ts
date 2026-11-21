@@ -19,7 +19,7 @@ import { issuedUpload } from "./answered.ts";
  */
 describe("newId", () => {
 	it("draws ids of eight lowercase base32 characters, each one new", () => {
-		const ids = Array.from({ length: 1_000 }, newId);
+		const ids = Array.from({ length: 1000 }, newId);
 
 		for (const id of ids) {
 			expect(id).toMatch(/^[a-z2-7]{8}$/);
@@ -29,7 +29,7 @@ describe("newId", () => {
 	});
 
 	it("uses every character of the alphabet, so each carries its five bits", () => {
-		const seen = new Set(Array.from({ length: 1_000 }, newId).join(""));
+		const seen = new Set(Array.from({ length: 1000 }, newId).join(""));
 		expect([...seen].toSorted().join("")).toBe("234567abcdefghijklmnopqrstuvwxyz");
 	});
 });

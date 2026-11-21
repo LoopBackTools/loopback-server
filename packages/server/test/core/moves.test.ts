@@ -342,7 +342,7 @@ describe("a retried update_ask", () => {
 		expect(await core().updateAsk(caller, move)).toMatchObject({ outcome: "started", turn: 2 });
 		// The person decides, which closes the ask, before the agent hears of it.
 		await reply(caller, askId, answered(1, { question: "Database", selected: ["SQLite"] }));
-		expect(await core().updateAsk(caller, move, waiting(1_000))).toEqual({
+		expect(await core().updateAsk(caller, move, waiting(1000))).toEqual({
 			outcome: "replied",
 			askId,
 			kind: "question",

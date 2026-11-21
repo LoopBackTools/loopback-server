@@ -70,7 +70,7 @@ const MAX_TEXT = 512;
 const MAX_LINE = 32 * 1024;
 
 /** How short a stack is cut before a line sheds its ids to fit. */
-const STACK_FLOOR = 4_096;
+const STACK_FLOOR = 4096;
 
 /** How many causes of a failure its stack follows. */
 const MAX_CAUSES = 8;

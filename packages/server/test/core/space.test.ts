@@ -115,7 +115,7 @@ const waitOn = async (stub: DurableObjectStub, askId: string, afterSeq = 0) => {
 };
 
 /** Polls until `check` holds, for up to `ms`. */
-const eventually = (check: () => Effect.Effect<boolean, unknown>, ms = 1_000) =>
+const eventually = (check: () => Effect.Effect<boolean, unknown>, ms = 1000) =>
 	Effect.gen(function* () {
 		const until = Date.now() + ms;
 
@@ -613,7 +613,7 @@ describe("presence", () => {
 			const inbox = yield* Effect.promise(() => connect(stub, space));
 			yield* space.followTask(ask.id, 0, POLL_INTERVALS);
 			expect((yield* space.get(ask.id)).waiting).toBe(true);
-			yield* followUntil(stub, ask.id, Date.now() - 1_000);
+			yield* followUntil(stub, ask.id, Date.now() - 1000);
 			// The store still holds the poll's lease, which a stored end in the past does not end: it
 			// ends once the store has restarted and goes by what it stored.
 			yield* Effect.promise(() => evictDurableObject(stub));
@@ -676,7 +676,7 @@ describe("presence", () => {
 			const until = Date.parse((yield* followedUntil(stub, ask.id)) ?? "");
 			// Followed past the next poll, 30 s on, with room for it to be late.
 			expect(until - polledAt).toBeGreaterThanOrEqual(39_000);
-			yield* followUntil(stub, ask.id, Date.now() + 9_000);
+			yield* followUntil(stub, ask.id, Date.now() + 9000);
 			expect((yield* space.get(ask.id)).waiting).toBe(true);
 		}),
 	);

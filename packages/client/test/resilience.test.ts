@@ -71,7 +71,7 @@ describe("the client, when things go wrong", () => {
 			const following = yield* Effect.forkChild(Stream.runDrain(client.events));
 			// Retries start at half a second and double, with jitter of at most a fifth either way,
 			// so two seconds hold each feed's first attempt and two retries, never a third.
-			yield* advance(2_000);
+			yield* advance(2000);
 			expect(perFeed(socket.attempts)).toEqual({ own: 3, workspace: 3 });
 			expect(socket.attempts).toHaveLength(6);
 			yield* Fiber.interrupt(following);
@@ -95,7 +95,7 @@ describe("the client, when things go wrong", () => {
 			});
 
 			const following = yield* Effect.forkChild(Stream.runDrain(client.events));
-			yield* advance(1_000);
+			yield* advance(1000);
 			expect(asked).toBeGreaterThan(1);
 			expect(socket.attempts.length).toBeGreaterThan(0);
 			yield* Fiber.interrupt(following);

@@ -420,7 +420,7 @@ describe("anchorProblem", () => {
  */
 describe("reading a block as large as an ask", () => {
 	const LARGEST = 256 * 1024;
-	const LINEAR_MS = 1_000;
+	const LINEAR_MS = 1000;
 	const filled = (pattern: string) => pattern.repeat(Math.floor(LARGEST / pattern.length));
 
 	const timed = (work: () => unknown) => {

@@ -160,8 +160,8 @@ describe("who may do what with an ask", () => {
 
 describe("a list's cursor", () => {
 	it("reads back every cursor it writes", () => {
-		expect(positionOf(cursorOf({ at: 1795478400000, id: "a_b" }))).toEqual({
-			at: 1795478400000,
+		expect(positionOf(cursorOf({ at: 1_795_478_400_000, id: "a_b" }))).toEqual({
+			at: 1_795_478_400_000,
 			id: "a_b",
 		});
 		expect(positionOf("12_")).toEqual({ at: 12, id: "" });

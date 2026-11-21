@@ -70,7 +70,7 @@ const listen = (socket: WebSocket) => {
 	 */
 	const caughtUp = () =>
 		new Promise<void>((resolve, reject) => {
-			const timer = setTimeout(() => reject(new Error("No pong came.")), 5_000);
+			const timer = setTimeout(() => reject(new Error("No pong came.")), 5000);
 			pongs.push(() => {
 				clearTimeout(timer);
 				resolve();
@@ -94,7 +94,7 @@ const listen = (socket: WebSocket) => {
 			setTimeout(() => {
 				listeners.delete(check);
 				resolve(frames.slice());
-			}, 1_000);
+			}, 1000);
 			check();
 		});
 
@@ -116,7 +116,7 @@ const listen = (socket: WebSocket) => {
 			const timer = setTimeout(() => {
 				listeners.delete(check);
 				reject(new Error(`No such frame came; heard ${JSON.stringify(frames.map(typeOf))}.`));
-			}, 2_000);
+			}, 2000);
 
 			listeners.add(check);
 			check();
@@ -126,7 +126,7 @@ const listen = (socket: WebSocket) => {
 	const closedSoon = () =>
 		Promise.race([
 			closed,
-			new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1_000)),
+			new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1000)),
 		]);
 
 	return { socket, frames, closed, until, heard, closedSoon, caughtUp };

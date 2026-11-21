@@ -310,7 +310,7 @@ describe("a declaring client", () => {
 			inputResponses: {},
 		});
 
-		expect(unknown.error).toMatchObject({ code: -32602, message: "Task not found" });
+		expect(unknown.error).toMatchObject({ code: -32_602, message: "Task not found" });
 	});
 
 	it("is told a task of another space is not found, as a task that never was", async () => {
@@ -330,7 +330,7 @@ describe("a declaring client", () => {
 			status: "working",
 		});
 		const never = await rpc("tasks/get", { taskId: "ask_question:never:0" }, { edge, token: acme });
-		expect(never.error).toEqual({ code: -32602, message: "Task not found" });
+		expect(never.error).toEqual({ code: -32_602, message: "Task not found" });
 
 		for (const [method, params] of [
 			["tasks/get", { taskId }],
@@ -451,7 +451,7 @@ describe("a client without tasks", () => {
 			{ declare: false },
 		);
 
-		expect(refused.error).toMatchObject({ code: -32021 });
+		expect(refused.error).toMatchObject({ code: -32_021 });
 	});
 });
 
