@@ -31,7 +31,10 @@ import { ok } from "../core/answered.ts";
  * callbacks into the edge keep answering: the departure the test makes alone decides.
  */
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const pause = (ms: number) =>
+	new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
 
 /**
  * Waits until `ready` holds, checking every 50 ms, for up to ten seconds: an event the test is owed,

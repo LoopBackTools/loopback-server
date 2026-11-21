@@ -14,7 +14,9 @@ const coreAnswering = (...answers: Array<number>) => {
 			const answer = answers[Math.min(calls.revision, answers.length - 1)];
 			calls.revision += 1;
 			// An RPC answers on a later turn, so calls made together are all in flight before it does.
-			await new Promise((resolve) => setTimeout(resolve, 1));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 1);
+			});
 
 			return answer;
 		},

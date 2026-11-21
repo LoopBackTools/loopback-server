@@ -302,7 +302,9 @@ export const opened = async (test: (ask: Ask) => boolean, caller: Caller = OWNER
 			return found;
 		}
 
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
 	}
 
 	throw new Error("The ask never opened.");

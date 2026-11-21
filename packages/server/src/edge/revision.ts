@@ -59,7 +59,9 @@ export const makeRevisionCheck = ({
 			throw new RetryLater(CORE_BEHIND);
 		}
 
-		await new Promise((resolve) => setTimeout(resolve, delayMs));
+		await new Promise((resolve) => {
+			setTimeout(resolve, delayMs);
+		});
 
 		return caughtUp(core, left - 1);
 	};

@@ -32,7 +32,10 @@ const people = () => {
 	return { space, ada: callerFor("ada", space), bo: callerFor("bo", space) };
 };
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const pause = (ms: number) =>
+	new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
 
 const question = (text: string): QuestionInput => ({
 	questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],

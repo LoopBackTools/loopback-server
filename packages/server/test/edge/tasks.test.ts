@@ -425,7 +425,9 @@ describe("a client without tasks", () => {
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
 		);
 
-		await new Promise((resolve) => setTimeout(resolve, 500));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 500);
+		});
 		await reply(ask.id, {
 			outcome: "answered",
 			version: 1,

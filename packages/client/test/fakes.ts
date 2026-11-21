@@ -86,7 +86,9 @@ export const until = async (condition: () => boolean) => {
 			return;
 		}
 
-		await new Promise((resolve) => setTimeout(resolve, 10));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 10);
+		});
 	}
 
 	throw new Error("condition never held");

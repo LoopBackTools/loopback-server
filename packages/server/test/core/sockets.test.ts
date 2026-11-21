@@ -126,7 +126,9 @@ const listen = (socket: WebSocket) => {
 	const closedSoon = () =>
 		Promise.race([
 			closed,
-			new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1000)),
+			new Promise<"still open">((resolve) => {
+				setTimeout(() => resolve("still open"), 1000);
+			}),
 		]);
 
 	return { socket, frames, closed, until, heard, closedSoon, caughtUp };
@@ -810,7 +812,9 @@ describe("a workspace socket being opened", () => {
 					throw new Error(`${counts[which]} of ${count} reads of ${person}'s asks ${which}.`);
 				}
 
-				await new Promise((resolve) => setTimeout(resolve, 5));
+				await new Promise((resolve) => {
+					setTimeout(resolve, 5);
+				});
 			}
 		};
 

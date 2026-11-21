@@ -170,7 +170,9 @@ const follow = async (caller: Caller, feed: "own" | "workspace") => {
 	/** The frames heard, once `matches` finds one among them, or within two seconds. */
 	const heard = async (matches: (frame: ServerEvent) => boolean) => {
 		for (let tries = 0; tries < 40 && !frames.some(matches); tries += 1) {
-			await new Promise((resolve) => setTimeout(resolve, 50));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 50);
+			});
 		}
 
 		return frames.slice();

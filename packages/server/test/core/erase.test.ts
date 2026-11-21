@@ -753,7 +753,9 @@ describe("an agent waiting across its person's removal", () => {
 					throw new Error("No wait opened.");
 				}
 
-				await new Promise((resolve) => setTimeout(resolve, 100));
+				await new Promise((resolve) => {
+					setTimeout(resolve, 100);
+				});
 			}
 
 			// The erasure closes the wait's socket; it reconnects only once the removal got this far.
@@ -800,7 +802,9 @@ describe("an agent's call taking its reply across its person's removal", () => {
 			askId = ok(await core().Snapshots_read(ada, {})).body.open[0]?.id;
 
 			if (askId === undefined) {
-				await new Promise((resolve) => setTimeout(resolve, 100));
+				await new Promise((resolve) => {
+					setTimeout(resolve, 100);
+				});
 			}
 		}
 
@@ -818,7 +822,9 @@ describe("an agent's call taking its reply across its person's removal", () => {
 				throw new Error("The reply was never taken.");
 			}
 
-			await new Promise((resolve) => setTimeout(resolve, 100));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 100);
+			});
 		}
 
 		// Her removal runs to its end before that call reaches her store.

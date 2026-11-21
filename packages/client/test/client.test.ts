@@ -470,7 +470,9 @@ describe("an update to Loopback under the client", () => {
 		const after = async (version: { build: string; revision?: number }) => {
 			Object.assign(server.version, version);
 			await client.whoami();
-			await new Promise((resolve) => setTimeout(resolve, 10));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 10);
+			});
 
 			return client.update.getSnapshot();
 		};

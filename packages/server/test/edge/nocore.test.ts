@@ -28,7 +28,7 @@ const streamed = (settle = true) => {
 			state.cancelled = true;
 
 			if (!settle) {
-				return new Promise<void>(() => undefined);
+				return new Promise<void>(() => {});
 			}
 		},
 	});
@@ -123,7 +123,10 @@ describe("an upload's body cancel", () => {
 			ctx,
 		);
 
-		const timeout = new Promise<"late">((resolve) => setTimeout(() => resolve("late"), 2000));
+		const timeout = new Promise<"late">((resolve) => {
+			setTimeout(() => resolve("late"), 2000);
+		});
+
 		const response = await Promise.race([answered, timeout]);
 		expect(response).not.toBe("late");
 		expect((response as Response).status).toBe(404);

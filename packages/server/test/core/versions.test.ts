@@ -70,7 +70,10 @@ const isOutdated = (json: unknown) => JSON.stringify(json).includes('"_tag":"Out
 const COLD_START = 15_000;
 
 /** Long enough for a space that refused newer code to have restarted. */
-const restarted = () => new Promise((resolve) => setTimeout(resolve, 400));
+const restarted = () =>
+	new Promise((resolve) => {
+		setTimeout(resolve, 400);
+	});
 
 describe("a space called by newer code", () => {
 	it("has a build to compare, from the deployment's version metadata", () => {
@@ -233,7 +236,12 @@ describe("a space's inboxes", () => {
 				yield* clientOf(stub).open(question("Who hears this?"));
 				expect(yield* Effect.promise(() => theirs.closed)).toBe(1012);
 				expect(theirs.frames.some((frame) => frame.includes("ask.opened"))).toBe(false);
-				yield* Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 50)));
+				yield* Effect.promise(
+					() =>
+						new Promise((resolve) => {
+							setTimeout(resolve, 50);
+						}),
+				);
 				expect(ours.frames.some((frame) => frame.includes("ask.opened"))).toBe(true);
 				ours.socket.close();
 			}),

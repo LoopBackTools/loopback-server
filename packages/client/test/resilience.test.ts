@@ -52,7 +52,12 @@ const advance = (millis: number) =>
 	Effect.gen(function* () {
 		for (let step = 0; step < millis / 50; step += 1) {
 			yield* TestClock.adjust("50 millis");
-			yield* Effect.promise(() => new Promise<void>((resolve) => queueMicrotask(resolve)));
+			yield* Effect.promise(
+				() =>
+					new Promise<void>((resolve) => {
+						queueMicrotask(resolve);
+					}),
+			);
 		}
 	});
 

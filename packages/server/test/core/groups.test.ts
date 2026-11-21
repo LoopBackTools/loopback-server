@@ -147,7 +147,9 @@ const holdsOpen = (
 const closedWithin = <A>(closed: Promise<A>) =>
 	Promise.race([
 		closed,
-		new Promise<"still open">((resolve) => setTimeout(() => resolve("still open"), 1000)),
+		new Promise<"still open">((resolve) => {
+			setTimeout(() => resolve("still open"), 1000);
+		}),
 	]);
 
 const GROUPS_CHANGED = { code: 4001, reason: "Your groups changed." };

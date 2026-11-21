@@ -31,7 +31,10 @@ const fresh = (): Caller => callerFor(OWNER.id);
 /** The caller's own store, which holds their agents' asks and searches them. */
 const stubOf = (caller: Caller) => personStub(caller.space, caller.actor.id);
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const pause = (ms: number) =>
+	new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
 
 /** A question opened in the caller's space, not waited on. */
 const ask = async (caller: Caller, input: QuestionInput) => {

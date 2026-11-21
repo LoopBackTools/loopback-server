@@ -259,7 +259,9 @@ describe("an inbox, through the client", () => {
 
 		expect(set.status).toBe(200);
 		await relayed();
-		await new Promise((resolve) => setTimeout(resolve, 5));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 5);
+		});
 
 		// Her agent's, in her store: the JWT gate names her by the token's subject.
 		const hers = await core().askQuestion(

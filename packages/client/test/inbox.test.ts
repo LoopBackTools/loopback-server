@@ -360,7 +360,9 @@ describe("an inbox's pages, through the client", () => {
 		await until(() => ids(client.inbox.getSnapshot().open).join() === "c");
 		release();
 		await loading;
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
 		expect(ids(client.inbox.getSnapshot().open)).toEqual(["c"]);
 		expect(client.inbox.getSnapshot().more?.open).toBe("14_c");
 		stop();

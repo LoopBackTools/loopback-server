@@ -42,7 +42,10 @@ import {
 import type { Era } from "./helpers.ts";
 import { ok } from "../core/answered.ts";
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const pause = (ms: number) =>
+	new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
 
 /** The tools a client sees listed by a server `serve` builds for each request, in an era. */
 const listingOf = async (serve: () => McpServer, mode: Era = "auto") => {

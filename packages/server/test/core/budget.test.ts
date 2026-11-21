@@ -107,7 +107,9 @@ const waitAndLeave = async (stub: Fresh["stub"], askId: string) => {
 
 	socket.accept();
 	socket.close(1000, "done");
-	await new Promise((resolve) => setTimeout(resolve, 150));
+	await new Promise((resolve) => {
+		setTimeout(resolve, 150);
+	});
 };
 
 describe("what an ask writes", () => {

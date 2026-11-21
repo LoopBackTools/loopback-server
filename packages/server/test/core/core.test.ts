@@ -123,7 +123,9 @@ describe("the core, through its binding", () => {
 		let askId: string | undefined;
 
 		for (let tries = 0; askId === undefined && tries < 50; tries++) {
-			await new Promise((resolve) => setTimeout(resolve, 100));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 100);
+			});
 			const snapshot = ok(await core().Snapshots_read(caller, {}));
 
 			if (snapshot.status === 200) {
@@ -135,7 +137,9 @@ describe("the core, through its binding", () => {
 			throw new Error("The question never opened.");
 		}
 
-		await new Promise((resolve) => setTimeout(resolve, 500));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 500);
+		});
 		await core().Asks_reply(caller, {
 			id: askId,
 			owner: "owner",

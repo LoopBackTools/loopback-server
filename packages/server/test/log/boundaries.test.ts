@@ -95,7 +95,10 @@ const garbled = (words: string): Reply => ({
 	answers: [{ question: "1", selected: [], text: `${GARBLED}${words}` }],
 });
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const pause = (ms: number) =>
+	new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
 
 /** Waits until `ready` holds, checking every 50 ms, for up to four seconds: inside a test's five. */
 const until = async (ready: () => boolean, what: string) => {

@@ -42,7 +42,10 @@ import { ok } from "./answered.ts";
 
 const callerIn = (space: string): Caller => callerFor("owner", space);
 
-const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const pause = (ms: number) =>
+	new Promise((resolve) => {
+		setTimeout(resolve, ms);
+	});
 
 /** A wait as a blocking edge passes it, alive every 200 ms. */
 const waiting = (budgetMs = 10_000): Wait => ({

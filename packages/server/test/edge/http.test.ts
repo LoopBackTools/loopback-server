@@ -1115,7 +1115,9 @@ describe("an agent over HTTP", () => {
 		expect(await first).toBe("aborted");
 		// Well inside the wait's lap of TEST_BUDGETS.keepAliveMs, so no lap has found the client gone.
 		expect(TEST_BUDGETS.keepAliveMs).toBe(1000);
-		await new Promise((resolve) => setTimeout(resolve, 100));
+		await new Promise((resolve) => {
+			setTimeout(resolve, 100);
+		});
 		await reply(ask.id, {
 			outcome: "answered",
 			version: 1,
@@ -1450,7 +1452,9 @@ describe("a deployment's ports", () => {
 		);
 
 		for (let tries = 0; counted.length === 0 && tries < 40; tries++) {
-			await new Promise((resolve) => setTimeout(resolve, 50));
+			await new Promise((resolve) => {
+				setTimeout(resolve, 50);
+			});
 		}
 
 		expect(counted).toEqual([{ askId: ask.id, kind: "question" }]);
@@ -1736,11 +1740,11 @@ describe("a JWT-gated deployment", () => {
 
 		expect(socket.status).toBe(101);
 
-		const first = new Promise<string>((resolve) =>
+		const first = new Promise<string>((resolve) => {
 			socket.webSocket?.addEventListener("message", (event) => resolve(String(event.data)), {
 				once: true,
-			}),
-		);
+			});
+		});
 
 		socket.webSocket?.accept();
 		const frame = JSON.parse(await first) as { type: string; snapshot: Snapshot };
