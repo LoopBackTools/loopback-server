@@ -81,7 +81,7 @@ const titleOf = (ask: Ask): string => {
 };
 
 /** Text on one line: every run of whitespace, line breaks among them, one space. */
-export const oneLine = (text: string): string => text.replace(/\s+/g, " ").trim();
+export const oneLine = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
 
 /** An ask's title, quoted on one line, shortened as a quote is. */
 const titled = (ask: Ask): string => quoted(oneLine(titleOf(ask)));
@@ -185,7 +185,7 @@ const placeOf = (content: ReadonlyArray<Block>, on: Anchor): string => {
 
 	if (on.quote !== undefined) {
 		// A selection across lines is quoted on one, as the agent's line for the note is one.
-		const quote = on.quote.replace(/\s+/g, " ").trim();
+		const quote = on.quote.replaceAll(/\s+/g, " ").trim();
 
 		return `on ${file === undefined ? "" : `${file} `}${quoted(quote)}`;
 	}

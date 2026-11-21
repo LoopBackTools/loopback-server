@@ -1728,7 +1728,7 @@ describe("terminal_answered", () => {
 		Object.fromEntries(
 			Object.entries(template).map(([field, value]) => [
 				field,
-				value.replace(/\$\{([^}]+)\}/g, (_, path: string) => {
+				value.replaceAll(/\$\{([^}]+)\}/g, (_, path: string) => {
 					const found = path
 						.split(".")
 						.reduce<unknown>(

@@ -440,7 +440,7 @@ describe("describeReply", () => {
 	it("names an ask by its title on one line, shortened as a quote is", () => {
 		const long = `Which of these ${"very ".repeat(20)}long options\nshould we take?`;
 		const header = last(question([human({ outcome: "dismissed" })], long)).split("\n")[0] ?? "";
-		const title = shorten(long.replace(/\s+/g, " "), 80, 40, 30);
+		const title = shorten(long.replaceAll(/\s+/g, " "), 80, 40, 30);
 		expect(header).toBe(
 			`Dismissed: question "${title}" (qa7mzdab). Carry on with your best judgement, or ask differently.`,
 		);

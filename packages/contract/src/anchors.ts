@@ -37,7 +37,7 @@ const ENTITIES: Readonly<Record<string, string>> = {
 
 /** HTML's character references, as a page shows them. */
 const decodeEntities = (text: string): string =>
-	text.replace(/&(#x[0-9a-f]{1,8}|#\d{1,8}|[a-z]{1,32});/gi, (whole, name: string) => {
+	text.replaceAll(/&(#x[0-9a-f]{1,8}|#\d{1,8}|[a-z]{1,32});/gi, (whole, name: string) => {
 		if (name.startsWith("#")) {
 			const code =
 				name[1] === "x" || name[1] === "X"
@@ -53,7 +53,7 @@ const decodeEntities = (text: string): string =>
 	});
 
 /** Runs of whitespace as one space, the ends trimmed, in one normal form. */
-const collapse = (text: string): string => text.normalize("NFC").replace(/\s+/g, " ").trim();
+const collapse = (text: string): string => text.normalize("NFC").replaceAll(/\s+/g, " ").trim();
 
 const SPACE = /\s/;
 const PUNCTUATION = /[\p{P}\p{S}]/u;
@@ -467,28 +467,28 @@ export const plainText = (markdown: string): string => {
 	const held: Array<string> = [];
 	const hold = (text: string) => `\uE000${held.push(text) - 1}\uE001`;
 	// Fenced code shows as it is written, and inline code too: nothing in either is markup.
-	const fenced = holdFences(markdown.replace(/\r\n?/g, "\n").split("\n"), hold).join("\n");
+	const fenced = holdFences(markdown.replaceAll(/\r\n?/g, "\n").split("\n"), hold).join("\n");
 
 	const inline = dropComments(
 		// A backslash before punctuation shows the punctuation alone, so an escaped `<` opens no comment.
-		holdCodeSpans(fenced, hold).replace(/\\([!-/:-@[-`{-~])/g, (_, escaped: string) =>
+		holdCodeSpans(fenced, hold).replaceAll(/\\([!-/:-@[-`{-~])/g, (_, escaped: string) =>
 			hold(escaped),
 		),
 	)
-		.replace(/<((?:https?|mailto):[^<>\s]+)>/gi, (_, url: string) => hold(url))
+		.replaceAll(/<((?:https?|mailto):[^<>\s]+)>/gi, (_, url: string) => hold(url))
 		// Tags that break a line show as a space between what they part; any other shows nothing.
-		.replace(/<\/?(?:br|p|div|li|ul|ol|tr|td|th|table|h[1-6]|hr|blockquote|pre)\b[^<>]*>/gi, " ")
-		.replace(/<\/?[a-z][a-z0-9-]*(?:[\s/][^<>]*)?>/gi, "")
-		.replace(/!\[([^[\]]*)\]\([^()]*\)/g, "$1")
-		.replace(/!\[([^[\]]*)\]\[[^[\]]*\]/g, "$1")
-		.replace(/\[([^[\]]+)\]\([^()]*\)/g, "$1")
-		.replace(/\[([^[\]]+)\]\[[^[\]]*\]/g, "$1");
+		.replaceAll(/<\/?(?:br|p|div|li|ul|ol|tr|td|th|table|h[1-6]|hr|blockquote|pre)\b[^<>]*>/gi, " ")
+		.replaceAll(/<\/?[a-z][a-z0-9-]*(?:[\s/][^<>]*)?>/gi, "")
+		.replaceAll(/!\[([^[\]]*)\]\([^()]*\)/g, "$1")
+		.replaceAll(/!\[([^[\]]*)\]\[[^[\]]*\]/g, "$1")
+		.replaceAll(/\[([^[\]]+)\]\([^()]*\)/g, "$1")
+		.replaceAll(/\[([^[\]]+)\]\[[^[\]]*\]/g, "$1");
 
 	const text = inline.split("\n").map(shownLine).join("\n");
 
 	// Held text can hold what looked like a held mark, so it is put back last, in one pass.
 	return collapse(
-		decodeEntities(unemphasise(text)).replace(
+		decodeEntities(unemphasise(text)).replaceAll(
 			HELD,
 			(_, index: string) => held[Number(index)] ?? "",
 		),
@@ -496,7 +496,7 @@ export const plainText = (markdown: string): string => {
 };
 
 /** Text without the marks that differ most between one renderer and another, for a looser match. */
-const loose = (text: string): string => collapse(text.replace(/[*_~`|\\]/g, ""));
+const loose = (text: string): string => collapse(text.replaceAll(/[*_~`|\\]/g, ""));
 
 /** The text a block shows, in each form a quote of it may be matched against. */
 const shownText = (block: Block): Array<string> => {
@@ -506,7 +506,7 @@ const shownText = (block: Block): Array<string> => {
 		case "code":
 			return [block.code];
 		case "diff":
-			return [block.diff, block.diff.replace(/^[ +-]/gm, "")];
+			return [block.diff, block.diff.replaceAll(/^[ +-]/gm, "")];
 		case "image":
 		case "video":
 			return block.caption === undefined ? [] : [plainText(block.caption)];
@@ -792,7 +792,7 @@ export const regionAt = (block: ImageBlock, spot: Spot): Region | undefined => {
 /** Whether a diagram's source names a node: the id as a whole word in it. */
 const namesNode = (source: string, id: string): boolean =>
 	new RegExp(
-		`(?<![\\p{L}\\p{N}_])${id.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}(?![\\p{L}\\p{N}_])`,
+		`(?<![\\p{L}\\p{N}_])${id.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)}(?![\\p{L}\\p{N}_])`,
 		"u",
 	).test(source);
 

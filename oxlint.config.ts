@@ -81,6 +81,5 @@ export default defineConfig({
 		"typescript/no-unsafe-type-assertion": "off", // migrating
 		"unicorn/catch-error-name": "off", // migrating
 		"unicorn/consistent-function-scoping": "off", // migrating
-		"unicorn/prefer-string-replace-all": "off", // migrating
 	},
 });

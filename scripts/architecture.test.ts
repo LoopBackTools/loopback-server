@@ -149,8 +149,8 @@ const loadsOf = async (
 	const source = await readFile(join(root, file), "utf8");
 
 	const typesAsValues = source
-		.replace(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
-		.replace(/\bexport\s+type\s+(?=[{*])/g, "export ");
+		.replaceAll(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
+		.replaceAll(/\bexport\s+type\s+(?=[{*])/g, "export ");
 
 	const imports = file.endsWith(".tsx")
 		? (

@@ -64,8 +64,8 @@ const importsOf = async (file: string) => {
 		);
 
 	const typesAsValues = source
-		.replace(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
-		.replace(/\bexport\s+type\s+(?=[{*])/g, "export ");
+		.replaceAll(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
+		.replaceAll(/\bexport\s+type\s+(?=[{*])/g, "export ");
 
 	return {
 		every: specifiers(stripTypeScriptTypes(typesAsValues, { mode: "strip" })),
