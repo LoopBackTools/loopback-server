@@ -25,7 +25,7 @@ describe("plainText", () => {
 	});
 
 	it("keeps what only looks like markup: a lone star, an escaped one, an entity", () => {
-		expect(plainText("2 * 3 = 6, a \\*literal\\* star & 4 &lt; 5")).toBe(
+		expect(plainText(String.raw`2 * 3 = 6, a \*literal\* star & 4 &lt; 5`)).toBe(
 			"2 * 3 = 6, a *literal* star & 4 < 5",
 		);
 	});
@@ -88,13 +88,13 @@ describe("plainText, pairing marks as CommonMark does", () => {
 
 describe("a backslash escape in markdown", () => {
 	it.each([
-		["Return Promise\\<void> from the handler", "Return Promise<void> from the handler"],
-		["See \\[the docs](https://x.y)", "See [the docs](https://x.y)"],
-		["!\\[img](x.png) shows it", "![img](x.png) shows it"],
-		["Escape \\&amp; entities, \\& keep \\&", "Escape &amp; entities, & keep &"],
-		["Match \\\\\\<T>, not \\<T>", "Match \\<T>, not <T>"],
-		["Not \\<!-- a comment --> here", "Not <!-- a comment --> here"],
-		["Not \\<https://x.y> a link", "Not <https://x.y> a link"],
+		[String.raw`Return Promise\<void> from the handler`, "Return Promise<void> from the handler"],
+		[String.raw`See \[the docs](https://x.y)`, "See [the docs](https://x.y)"],
+		[String.raw`!\[img](x.png) shows it`, "![img](x.png) shows it"],
+		[String.raw`Escape \&amp; entities, \& keep \&`, "Escape &amp; entities, & keep &"],
+		[String.raw`Match \\\<T>, not \<T>`, String.raw`Match \<T>, not <T>`],
+		[String.raw`Not \<!-- a comment --> here`, "Not <!-- a comment --> here"],
+		[String.raw`Not \<https://x.y> a link`, "Not <https://x.y> a link"],
 	])("in %j reads as the character it escapes", (written, shown) => {
 		expect(plainText(written)).toBe(shown);
 	});
