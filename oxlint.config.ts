@@ -59,7 +59,6 @@ export default defineConfig({
 		"anti-slop-effect/prefer-effect-match": "error",
 
 		"@nkzw/no-instanceof": "off", // migrating
-		"import-x/no-namespace": "off", // migrating
 		"no-console": "off", // migrating
 		"no-promise-executor-return": "off", // migrating
 		"quality/no-array-filter-map": "off", // migrating
@@ -87,6 +86,36 @@ export default defineConfig({
 			// which the rule takes for React's `use` hook.
 			files: ["packages/server/test/core/reader.types.ts"],
 			rules: { "react/rules-of-hooks": "off" },
+		},
+		{
+			// Each Worker's `cf` config takes the Worker's module namespace itself as its entrypoint.
+			files: [
+				"packages/server/test/core/cloudflare.config.ts",
+				"packages/server/test/edge/cloudflare.config.ts",
+			],
+			rules: { "import-x/no-namespace": "off" },
+		},
+		{
+			// The contract's schemas are named as the types they read: `Contract.Ask` is the schema and
+			// `Ask` the type, told apart by the module's name.
+			files: [
+				"packages/server/src/core/space/arguments.ts",
+				"packages/server/src/core/space/store.ts",
+				"packages/server/test/edge/http.test.ts",
+			],
+			rules: { "import-x/no-namespace": "off" },
+		},
+		{
+			// The agent's and the inbox's operations are called by their module, as `inbox.read` and
+			// `agent.readAsk`: bare, `read`, `list` and `erase` wouldn't say whose they are.
+			files: ["packages/server/src/core/core.ts", "packages/server/test/core/erase.test.ts"],
+			rules: { "import-x/no-namespace": "off" },
+		},
+		{
+			// Effect's modules name their members for the module, as `Generator.make` and
+			// `JsonSchema.Definitions`.
+			files: ["packages/contract/scripts/schemas.ts"],
+			rules: { "import-x/no-namespace": "off" },
 		},
 	],
 });
