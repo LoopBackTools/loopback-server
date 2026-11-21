@@ -40,7 +40,9 @@ const decodeEntities = (text: string): string =>
 	text.replace(/&(#x[0-9a-f]{1,8}|#\d{1,8}|[a-z]{1,32});/gi, (whole, name: string) => {
 		if (name.startsWith("#")) {
 			const code =
-				name[1] === "x" || name[1] === "X" ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+				name[1] === "x" || name[1] === "X"
+					? Number.parseInt(name.slice(2), 16)
+					: Number(name.slice(1));
 
 			return Number.isInteger(code) && code > 0 && code <= 0x10_ff_ff
 				? String.fromCodePoint(code)
