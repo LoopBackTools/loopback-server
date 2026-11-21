@@ -69,5 +69,106 @@ export default defineConfig({
 			files: ["packages/server/src/log/logger.ts"],
 			rules: { "no-console": "off" },
 		},
+		{
+			// The rules of the old config's correctness, suspicious and
+			// perf categories that the preset lacks and that apply to code other than a page's, kept on
+			// for the back end, which is every file here, as this repository has no page code. Where the
+			// old config set a rule's options, they are its.
+			files: ["**/*.ts"],
+			rules: {
+				"block-scoped-var": "error",
+				"no-await-in-loop": "off", // migrating
+				"no-caller": "error",
+				"no-extend-native": "error",
+				"no-iterator": "error",
+				"no-new": "error",
+				"no-shadow": "off", // migrating
+				"no-unassigned-vars": "error",
+				"no-unmodified-loop-condition": "error",
+				"no-unneeded-ternary": "error",
+				"no-useless-call": "error",
+				"no-useless-concat": "error",
+				"no-useless-constructor": "error",
+
+				"import/default": "error",
+				"import/namespace": "error",
+				"import/no-absolute-path": "error",
+				"import/no-empty-named-blocks": "error",
+				"import/no-named-as-default": "error",
+				"import/no-named-as-default-member": "error",
+
+				"oxc/bad-array-method-on-arguments": "error",
+				"oxc/bad-match-all-arg": "error",
+				"oxc/erasing-op": "error",
+				"oxc/no-async-endpoint-handlers": "error",
+				"oxc/no-this-in-exported-function": "error",
+				"oxc/only-used-in-recursion": "error",
+
+				"typescript/no-base-to-string": "off", // migrating
+				"typescript/no-extraneous-class": "error",
+				"typescript/no-generated-empty-object-type": "error",
+				"typescript/no-implied-eval": "error",
+				"typescript/no-meaningless-void-operator": "error",
+				"typescript/no-redundant-type-constituents": "error",
+				"typescript/no-this-alias": "error",
+				"typescript/no-unnecessary-template-expression": "error",
+				"typescript/no-unnecessary-type-parameters": "off", // migrating
+				"typescript/no-unsafe-enum-assignment": "error",
+				"typescript/no-unsafe-enum-comparison": "error",
+				"typescript/no-useless-default-assignment": "error",
+				"typescript/no-useless-empty-export": "error",
+				"typescript/restrict-template-expressions": "error",
+
+				"unicorn/no-accessor-recursion": "error",
+				"unicorn/no-array-reverse": "error",
+				"unicorn/no-array-sort": "error",
+				"unicorn/no-await-in-promise-methods": "error",
+				"unicorn/no-confusing-array-with": "error",
+				"unicorn/no-empty-file": "error",
+				"unicorn/no-instanceof-builtins": "error",
+				"unicorn/no-new-array": "error",
+				"unicorn/no-single-promise-in-promise-methods": "error",
+				"unicorn/no-thenable": "error",
+				"unicorn/no-unnecessary-await": "error",
+				"unicorn/no-useless-error-capture-stack-trace": "error",
+				"unicorn/no-useless-fallback-in-spread": "error",
+				"unicorn/no-useless-length-check": "error",
+				"unicorn/prefer-add-event-listener": "error",
+				"unicorn/prefer-array-find": "off", // migrating
+				"unicorn/prefer-string-starts-ends-with": "error",
+				"unicorn/require-module-specifiers": "error",
+				"unicorn/require-post-message-target-origin": "error",
+
+				"vitest/expect-expect": "error",
+				"vitest/hoisted-apis-on-top": "error",
+				"vitest/no-commented-out-tests": "error",
+				"vitest/no-conditional-expect": "error",
+				"vitest/no-conditional-tests": "error",
+				"vitest/no-disabled-tests": "error",
+				"vitest/no-focused-tests": "error",
+				"vitest/prefer-snapshot-hint": "error",
+				"vitest/require-local-test-context-for-concurrent-snapshots": "error",
+				"vitest/require-mock-type-parameters": "error",
+				"vitest/valid-describe-callback": "error",
+				"vitest/valid-expect-in-promise": "error",
+				"vitest/valid-title": "error",
+				"vitest/warn-todo": "error",
+
+				"vitest/no-standalone-expect": [
+					"error",
+					{
+						additionalTestBlockFunctions: [
+							"it.effect",
+							"it.live",
+							"it.scoped",
+							"it.scopedLive",
+							"it.prop",
+							"it.effect.prop",
+						],
+					},
+				],
+				"vitest/valid-expect": ["error", { maxArgs: 2 }],
+			},
+		},
 	],
 });
