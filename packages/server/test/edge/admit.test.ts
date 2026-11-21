@@ -282,16 +282,17 @@ const NEW_ASK_OPERATIONS = OPENING_OPERATIONS;
 type Opening = (typeof NEW_ASK_OPERATIONS)[number];
 
 /** A valid call of each operation that opens an ask, in `project`. Another such operation needs one. */
-const openingInputs = (project: string): { readonly [K in Opening]: Record<string, unknown> } => ({
-	ask_question: { questions: [{ question: "May I ask?" }], project },
-	request_review: {
-		title: "May I show you?",
-		content: [{ type: "markdown", text: "This." }],
-		project,
-	},
-	request_action: { title: "Grant me access", steps: "Settings, then Members.", project },
-	send_update: { title: "May I tell you?", body: "Something.", project },
-});
+const openingInputs = (project: string) =>
+	({
+		ask_question: { questions: [{ question: "May I ask?" }], project },
+		request_review: {
+			title: "May I show you?",
+			content: [{ type: "markdown", text: "This." }],
+			project,
+		},
+		request_action: { title: "Grant me access", steps: "Settings, then Members.", project },
+		send_update: { title: "May I tell you?", body: "Something.", project },
+	}) satisfies { readonly [K in Opening]: Record<string, unknown> };
 
 /** The method and path the API serves an operation at, as the contract's document says. */
 const routeOf = (operationId: string) => {

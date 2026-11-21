@@ -17,9 +17,14 @@ import { ok } from "./answered.ts";
 
 const OWNER = { id: "owner" };
 
-const question = (
-	text: string,
-): { actor: typeof OWNER; kind: "question"; input: QuestionInput } => ({
+/** A question the owner opens. */
+interface OwnersQuestion {
+	actor: typeof OWNER;
+	kind: "question";
+	input: QuestionInput;
+}
+
+const question = (text: string): OwnersQuestion => ({
 	actor: OWNER,
 	kind: "question",
 	input: {

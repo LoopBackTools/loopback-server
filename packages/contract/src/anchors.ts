@@ -26,7 +26,12 @@ import type {
  */
 const HELD = /\uE000(\d+)\uE001/g;
 
-const ENTITIES: Readonly<Record<string, string>> = {
+/** Character references by name, each with the text it stands for. */
+interface Entities {
+	readonly [name: string]: string;
+}
+
+const ENTITIES: Entities = {
 	amp: "&",
 	lt: "<",
 	gt: ">",
@@ -710,14 +715,18 @@ export const diffFiles = (diff: string, filename?: string): ReadonlyArray<DiffFi
 	}));
 };
 
+/** A diff's lines by number: the old file's, and the new file's. */
+interface DiffLines {
+	readonly old: ReadonlyMap<number, string>;
+	readonly new: ReadonlyMap<number, string>;
+}
+
 /**
  * A diff's lines, by the number the old file and the new file give each, as its hunks count them,
  * every file's together: in a diff of several, a later file's line takes the number of an earlier
  * one's.
  */
-export const diffLines = (
-	diff: string,
-): { readonly old: ReadonlyMap<number, string>; readonly new: ReadonlyMap<number, string> } => {
+export const diffLines = (diff: string): DiffLines => {
 	const old = new Map<number, string>();
 	const fresh = new Map<number, string>();
 

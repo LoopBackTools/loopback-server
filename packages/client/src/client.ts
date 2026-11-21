@@ -29,6 +29,7 @@ import {
 } from "effect";
 import { applyEvent, initialInbox, mergeInboxes } from "./inbox.ts";
 import type { FeedEvent, InboxState, PagedAsks } from "./inbox.ts";
+import type { Types } from "effect";
 
 /** A request Loopback refused, or one that never reached it (`status` 0). */
 export class ApiError extends Schema.TaggedError<ApiError>()("ApiError", {
@@ -276,7 +277,7 @@ const without = (
 		return paged;
 	}
 
-	const kept: { -readonly [List in keyof PagedAsks]: PagedAsks[List] } = { ...paged };
+	const kept: Types.Mutable<PagedAsks> = { ...paged };
 
 	for (const list of holding) {
 		const page = paged[list];

@@ -3,14 +3,17 @@ import type { Deployment } from "./deployment.ts";
 import { appOf } from "./http.ts";
 import type { EdgeEnv, EdgePorts } from "./ports.ts";
 
+/** The Worker an edge is: a `fetch` for each request, in the environment the runtime hands it. */
+interface EdgeWorker<E> {
+	fetch(request: Request, env: E, ctx: ExecutionContext): Promise<Response>;
+}
+
 /**
  * The edge a deployment exports as its Worker: the contract's routes in front of each workspace's
  * core, behind the deployment's gate. Its app is built here, once per isolate; each port is read
  * once for each environment the Worker is handed, and what it gives is kept for every request after.
  */
-export const createEdge = <E extends EdgeEnv>(
-	ports: EdgePorts<E>,
-): { fetch(request: Request, env: E, ctx: ExecutionContext): Promise<Response> } => {
+export const createEdge = <E extends EdgeEnv>(ports: EdgePorts<E>): EdgeWorker<E> => {
 	const deployments = new WeakMap<object, Deployment>();
 
 	const app = appOf((env) => {

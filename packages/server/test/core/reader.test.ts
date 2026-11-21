@@ -171,6 +171,11 @@ const fileFor = async (store: ReturnType<typeof fresh>, reader: Me, uploadId: st
 
 const inAnHour = () => new Date(Date.now() + 60 * 60_000).toISOString();
 
+/** Calls on a store, by name, each called to see how it ends. */
+interface Calls {
+	readonly [name: string]: Effect.Effect<unknown, unknown>;
+}
+
 describe("reading an ask", () => {
 	it("doesn't show an ask to someone it isn't shared with", async () => {
 		const store = fresh();
@@ -189,7 +194,7 @@ describe("reading an ask", () => {
 		await run(ada.snooze(askId, ADA.id, until));
 		expect(await run(ada.get(askId, ADA.id))).toMatchObject({ id: askId, snoozedUntil: until });
 
-		const reads: Readonly<Record<string, Effect.Effect<unknown, unknown>>> = {
+		const reads: Calls = {
 			get: ada.get(askId, BO.id),
 			page: ada.page("open", null, 10, BO.id),
 			search: ada.search({ limit: 10 }, BO.id),
@@ -220,7 +225,7 @@ describe("reading an ask", () => {
 		const before = await store.written();
 
 		// Called as ada, each naming bo, as each would write for bo.
-		const calls: Readonly<Record<string, Effect.Effect<unknown, unknown>>> = {
+		const calls: Calls = {
 			reply: ada.reply(open, answered, { id: BO.id }),
 			snooze: ada.snooze(open, BO.id, inAnHour()),
 			wake: ada.wake(snoozed, BO.id),
@@ -460,46 +465,44 @@ describe("an upload", () => {
 type Open = "get" | "reply" | "findUpload" | "findMany" | "claimUpload" | "completeUpload";
 
 /** Every other operation of a person's store, called on `askId` as the person `reader` would. */
-const guarded = (
-	askId: string,
-	reader: string,
-): {
-	readonly [K in Exclude<keyof typeof personOperations, Open>]: (
-		store: PersonClient,
-	) => Effect.Effect<unknown, unknown>;
-} => ({
-	page: (store) => store.page("open", null, 10, reader),
-	snooze: (store) => store.snooze(askId, reader, inAnHour()),
-	wake: (store) => store.wake(askId, reader),
-	archive: (store) => store.archive(askId, reader),
-	unarchive: (store) => store.unarchive(askId, reader),
-	issueTicket: (store) => store.issueTicket(reader),
-	open: (store) =>
-		store.open({ kind: "question", input: question("Whose store?"), actor: { id: reader } }),
-	plan: (store) =>
-		store.plan({
-			input: { plan: "# Plan", planFile: "/plans/plan.md", session: "s", cwd: "/p/reader" },
-			actor: { id: reader },
-		}),
-	permission: (store) =>
-		store.permission({
-			input: { tool: "Bash", input: "{}", session: "s", cwd: "/p/reader" },
-			actor: { id: reader },
-		}),
-	terminal: (store) =>
-		store.terminal({ input: { event: "turn", session: "s" }, actor: { id: reader } }),
-	update: (store) => store.update({ askId, message: "Still on it." }),
-	close: (store) => store.close(askId, "Not needed."),
-	takeReply: (store) => store.takeReply(askId, 0),
-	markDelivered: (store) => store.markDelivered(askId, 1),
-	cancelCall: (store) => store.cancelCall("c".repeat(64)),
-	followTask: (store) => store.followTask(askId, 0),
-	cancelTask: (store) => store.cancelTask(askId, 0),
-	createUpload: (store) => store.createUpload("image/png"),
-	search: (store) => store.search({ limit: 10 }, reader),
-	setAudience: (store) =>
-		store.setAudience(askId, { workspace: true, groups: [], canDecide: false }, { id: reader }),
-});
+const guarded = (askId: string, reader: string) =>
+	({
+		page: (store) => store.page("open", null, 10, reader),
+		snooze: (store) => store.snooze(askId, reader, inAnHour()),
+		wake: (store) => store.wake(askId, reader),
+		archive: (store) => store.archive(askId, reader),
+		unarchive: (store) => store.unarchive(askId, reader),
+		issueTicket: (store) => store.issueTicket(reader),
+		open: (store) =>
+			store.open({ kind: "question", input: question("Whose store?"), actor: { id: reader } }),
+		plan: (store) =>
+			store.plan({
+				input: { plan: "# Plan", planFile: "/plans/plan.md", session: "s", cwd: "/p/reader" },
+				actor: { id: reader },
+			}),
+		permission: (store) =>
+			store.permission({
+				input: { tool: "Bash", input: "{}", session: "s", cwd: "/p/reader" },
+				actor: { id: reader },
+			}),
+		terminal: (store) =>
+			store.terminal({ input: { event: "turn", session: "s" }, actor: { id: reader } }),
+		update: (store) => store.update({ askId, message: "Still on it." }),
+		close: (store) => store.close(askId, "Not needed."),
+		takeReply: (store) => store.takeReply(askId, 0),
+		markDelivered: (store) => store.markDelivered(askId, 1),
+		cancelCall: (store) => store.cancelCall("c".repeat(64)),
+		followTask: (store) => store.followTask(askId, 0),
+		cancelTask: (store) => store.cancelTask(askId, 0),
+		createUpload: (store) => store.createUpload("image/png"),
+		search: (store) => store.search({ limit: 10 }, reader),
+		setAudience: (store) =>
+			store.setAudience(askId, { workspace: true, groups: [], canDecide: false }, { id: reader }),
+	}) satisfies {
+		readonly [K in Exclude<keyof typeof personOperations, Open>]: (
+			store: PersonClient,
+		) => Effect.Effect<unknown, unknown>;
+	};
 
 describe("a person's store", () => {
 	it("serves every other operation of a person's store to its own person alone", async () => {

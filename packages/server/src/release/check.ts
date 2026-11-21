@@ -361,9 +361,8 @@ const WORKSPACE_STATE = "node_modules/.pnpm-workspace-state-v1.json";
  */
 const recordedProjects = (root: string) => {
 	try {
-		const { projects } = JSON.parse(readFileSync(join(root, WORKSPACE_STATE), "utf8")) as {
-			projects?: unknown;
-		};
+		const record: unknown = JSON.parse(readFileSync(join(root, WORKSPACE_STATE), "utf8"));
+		const projects = isObject(record) ? record["projects"] : undefined;
 
 		if (!isObject(projects)) {
 			return undefined;

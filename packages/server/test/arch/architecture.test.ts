@@ -266,16 +266,18 @@ const misuseOf = (name: Identifier, file: string): string | undefined => {
 	return file === SAFE_FILE ? undefined : "hands SafeMessage on";
 };
 
+/** How one file uses the mark: its misuses, and the classes it declares as it should. */
+interface MarkUses {
+	readonly misuses: Array<string>;
+	readonly declared: Array<string>;
+}
+
 /**
  * Every misuse of the mark in one file's source, as `"<file>:<line> <what>"`, and every class's text
  * it declares as it should, as `"<file>:<line> declares <Class>'s"`, read from the syntax tree
  * TypeScript's own parser builds (`api`).
  */
-const safeMessagesIn = (
-	api: API,
-	file: string,
-	source: string,
-): { readonly misuses: Array<string>; readonly declared: Array<string> } => {
+const safeMessagesIn = (api: API, file: string, source: string): MarkUses => {
 	const leased = api.createSourceFile(file, source);
 
 	try {

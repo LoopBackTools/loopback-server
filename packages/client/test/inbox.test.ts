@@ -251,6 +251,11 @@ const owners = (asks: ReadonlyArray<Ask>) => asks.map((item) => `${item.owner}/$
 /** Bo's ask, as one shared with the person reaches them on their workspace feed. */
 const his = (ask: QuestionAsk): Ask => ({ ...ask, owner: "bo" });
 
+/** The server's pages, by the cursor each is asked for before. */
+interface PagesBefore {
+	readonly [before: string]: { items: Array<Ask>; nextBefore?: string };
+}
+
 describe("an inbox's pages, through the client", () => {
 	it("folds a loaded page in and carries on from it", async () => {
 		const full = Array.from({ length: 50 }, (_, index) => asked(`p${index}`, 98 - index));
@@ -277,7 +282,7 @@ describe("an inbox's pages, through the client", () => {
 		// to 60, then the rest of a page's worth.
 		const rest = Array.from({ length: 49 }, (_, index) => asked(`r${index}`, 59 - index));
 
-		const pages: Record<string, { items: Array<Ask>; nextBefore?: string }> = {
+		const pages: PagesBefore = {
 			"99_a": { items: [], nextBefore: "80_" },
 			"80_": { items: [asked("b", 70)], nextBefore: "60_x" },
 			"60_x": { items: rest, nextBefore: "11_r48" },

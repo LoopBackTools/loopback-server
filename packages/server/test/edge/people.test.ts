@@ -11,8 +11,13 @@ import { api, deploy, TOKENS } from "./helpers.ts";
  * `LOOPBACK_TOKENS` lets in, whose inbox's and agents' tokens are one person.
  */
 
+/** Where each token opens, by the token. */
+interface Opens {
+	readonly [token: string]: Access;
+}
+
 /** Where each of two tokens opens: two workspaces, each with a space of its own. */
-const OPENS: Readonly<Record<string, Access>> = {
+const OPENS: Opens = {
 	"acme-token": {
 		workspace: "acme",
 		space: "acme-space",

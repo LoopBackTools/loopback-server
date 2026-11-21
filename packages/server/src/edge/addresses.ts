@@ -15,7 +15,11 @@ export interface WrappedTicket {
  * What `encodeURIComponent` leaves as it is that a ticket can't hold, escaped: the dots the parts are
  * split on, and the parentheses, which a `Sec-WebSocket-Protocol` value's token may not contain.
  */
-const ESCAPED_IN_TICKET: Readonly<Record<string, string>> = { ".": "%2E", "(": "%28", ")": "%29" };
+interface TicketEscapes {
+	readonly [character: string]: string;
+}
+
+const ESCAPED_IN_TICKET: TicketEscapes = { ".": "%2E", "(": "%28", ")": "%29" };
 
 /**
  * The ticket a browser is given: the workspace, then the core's `<spaceId>.<secret>`. The workspace is

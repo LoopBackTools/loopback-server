@@ -15,11 +15,16 @@ const served = Object.getOwnPropertyNames(Core.prototype)
 	.filter((name) => name !== "constructor")
 	.toSorted();
 
+/** A revision's recorded methods, by revision. */
+interface Recorded {
+	readonly [revision: number]: { readonly methods: ReadonlyArray<string> };
+}
+
 /**
  * Each revision's recorded methods, by revision. A new revision of the contract fails the first test
  * below until its record is written here.
  */
-const recorded: Readonly<Record<number, { readonly methods: ReadonlyArray<string> }>> = {
+const recorded: Recorded = {
 	4: r4,
 };
 

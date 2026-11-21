@@ -34,8 +34,18 @@ const SEMVER_VERSION = (
 const manifest = (name: string, fields: Record<string, unknown> = {}) =>
 	`${JSON.stringify({ name, version: VERSION, type: "module", peerDependencies: { effect: "^4.1.4" }, ...fields }, null, 2)}\n`;
 
+/** A package's files, by their path inside it. */
+interface Files {
+	readonly [path: string]: string;
+}
+
+/** Packages' files, by package. */
+interface Packages {
+	readonly [name: string]: Files;
+}
+
 /** What each released package holds: its files, by their path inside it. */
-const CONTENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+const CONTENTS: Packages = {
 	[CONTRACT]: {
 		"package.json": manifest(CONTRACT, {
 			peerDependencies: { "@typespec/compiler": "^1.17.0", effect: "^4.1.4" },
@@ -81,7 +91,7 @@ const CONTENTS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** A package as the registry has it in the fixture: its manifest, and a module. */
-const registryFiles = (name: string, version: string): Readonly<Record<string, string>> => ({
+const registryFiles = (name: string, version: string): Files => ({
 	"package.json": JSON.stringify({ name, version }),
 	"index.js": `export default ${JSON.stringify(`${name}@${version}`)};\n`,
 });

@@ -45,8 +45,13 @@ export const ownerRef = personRef(
 	exports.Person.idFromName(personName("default", "owner")).toString(),
 );
 
+/** People, by a token of theirs. */
+interface People {
+	readonly [token: string]: string;
+}
+
 /** Whose each test token is, the inbox's and the agents'. */
-const PERSON_OF: Readonly<Record<string, string>> = {
+const PERSON_OF: People = {
 	[TOKENS.owner.inbox]: "owner",
 	[TOKENS.owner.agents]: "owner",
 	[TOKENS.ada.inbox]: "ada",

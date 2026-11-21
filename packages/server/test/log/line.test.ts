@@ -520,7 +520,9 @@ describe("a line", () => {
 			"loopback.nan": Number.NaN,
 			"loopback.kept": "id-1",
 			// A field can't be named outside loopback.*, so it can't replace the line's own keys.
-			...({ message: SECRET, level: "ERROR" } as object),
+			// @ts-expect-error A field is never named outside loopback.*.
+			message: SECRET,
+			level: "ERROR",
 		});
 
 		expect(line).toStrictEqual({

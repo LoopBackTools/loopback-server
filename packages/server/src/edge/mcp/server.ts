@@ -51,7 +51,7 @@ const frozen = <T>(value: T): T => {
 const STAND_INS = new WeakMap<StandardSchemaWithJSON, StandardSchemaWithJSON>();
 
 /** Whether the server would convert `schema` through its own `~standard.jsonSchema`. */
-const convertible = (schema: unknown): schema is StandardSchemaWithJSON => {
+const convertible = <S>(schema: S): schema is S & StandardSchemaWithJSON => {
 	if (schema === null || (typeof schema !== "object" && typeof schema !== "function")) {
 		return false;
 	}

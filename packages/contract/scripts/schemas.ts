@@ -24,15 +24,22 @@ const ROOT = "LoopbackContractRoot";
 /** The contract's first revision. */
 const FIRST = 4;
 
+/** The unions a release can grow, by name. */
+interface Growable {
+	readonly [union: string]: {
+		readonly member: string;
+		readonly type: string;
+		readonly since?: number;
+	};
+}
+
 /**
  * Each union a release can grow: the member that reads what it can't, that member's type, and the
  * revision the union starts from (`since`, the first when left out). From that revision on, each
  * must match exactly once, so a union renamed in the spec fails loudly; before it, the union isn't
  * there.
  */
-const GROWABLE: Readonly<
-	Record<string, { readonly member: string; readonly type: string; readonly since?: number }>
-> = {
+const GROWABLE: Growable = {
 	Ask: { member: "unknownAsk(AskStatus)", type: "UnknownAsk<AskStatus>" },
 	Block: { member: "unknownBlock", type: "UnknownBlock" },
 	Reply: { member: "unknownReply", type: "UnknownReply" },

@@ -27,8 +27,13 @@ import { describe, expect, it } from "vitest";
 
 const root = resolve(import.meta.dirname, "..");
 
+/** Modules by the part of the workspace they're in or for: what each may or may not import. */
+interface Reach {
+	readonly [part: string]: ReadonlyArray<string>;
+}
+
 /** Each part of the workspace, by the folder or file its source is in, and the workspace modules it may import. */
-const ALLOWED: Readonly<Record<string, ReadonlyArray<string>>> = {
+const ALLOWED: Reach = {
 	"packages/contract/src": [],
 	"packages/server/src/core": ["@loopbacktools/contract"],
 	"packages/server/src/rpc.ts": ["@loopbacktools/contract"],
@@ -51,7 +56,7 @@ const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
  */
 const SERVER_SRC = "packages/server/src";
 
-const FORBIDDEN_REACH: Readonly<Record<string, ReadonlyArray<string>>> = {
+const FORBIDDEN_REACH: Reach = {
 	[`${SERVER_SRC}/core`]: [`${SERVER_SRC}/edge`, `${SERVER_SRC}/release`],
 };
 
@@ -61,7 +66,7 @@ const FORBIDDEN_REACH: Readonly<Record<string, ReadonlyArray<string>>> = {
  * edge reaches the core through `rpc.ts` alone, so no other part of the package, tests included, and
  * no part added later, is open to it. A part that needs one more adds that entry here.
  */
-const ALLOWED_REACH: Readonly<Record<string, ReadonlyArray<string>>> = {
+const ALLOWED_REACH: Reach = {
 	// Not the package's manifest: the version is generated into `log/`, so no package.json ships. The
 	// line's helper, which the edge writes through, and which names that version.
 	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`, `${SERVER_SRC}/log`],
@@ -77,7 +82,7 @@ const ALLOWED_REACH: Readonly<Record<string, ReadonlyArray<string>>> = {
  * it holds the semver it would load to the server line's tested version and contents, then loads it.
  * A module named only at run time is refused, since no rule can read which it is.
  */
-const NODE_AND: Readonly<Record<string, ReadonlyArray<string>>> = {
+const NODE_AND: Reach = {
 	[`${SERVER_SRC}/release`]: ["semver"],
 };
 

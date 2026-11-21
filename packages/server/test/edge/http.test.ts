@@ -406,6 +406,11 @@ describe("the API", () => {
 /** The test Worker's deployment, with every core call it makes counted in `calls`. */
 const counting = (calls: Array<string>) => deploy({ meter: () => (core) => counted(core, calls) });
 
+/** What each hook's ask is, by the tool that opens it. */
+interface HookAsks {
+	readonly [tool: string]: (ask: Ask) => boolean;
+}
+
 describe("an agent's credential", () => {
 	/** What an agent's credential is told when it tries to answer for the person. */
 	const NOT_A_PERSON = {
@@ -454,12 +459,7 @@ describe("an agent's credential", () => {
 	} as const satisfies Record<Operation, "person" | "either">;
 
 	/** A request for each operation, on an open ask and a closed one: its URL and how it's sent. */
-	const REQUESTS: {
-		readonly [Op in Operation]: (asks: {
-			readonly open: string;
-			readonly closed: string;
-		}) => readonly [url: string, init: RequestInit];
-	} = {
+	const REQUESTS = {
 		Session_whoami: () => [`${BASE}/whoami`, {}],
 		EventTickets_issue: () => [`${BASE}/events/tickets?feed=own`, { method: "POST" }],
 		Snapshots_read: () => [`${BASE}/snapshot`, {}],
@@ -499,6 +499,11 @@ describe("an agent's credential", () => {
 			`${ORIGIN}${uploadPath({ workspace: "default", spaceId, token: "not-a-ticket" })}`,
 			{ method: "PUT", body: png, headers: { "Content-Type": "image/png" } },
 		],
+	} satisfies {
+		readonly [Op in Operation]: (asks: {
+			readonly open: string;
+			readonly closed: string;
+		}) => readonly [url: string, init: RequestInit];
 	};
 
 	it("is refused, with 403 reply.not_a_person before the core hears of it, every operation only the person may call, and no other", async () => {
@@ -521,7 +526,7 @@ describe("an agent's credential", () => {
 		const heard = [];
 
 		for (const operation of OPERATIONS) {
-			const [url, init] = REQUESTS[operation]({ open, closed });
+			const [url, init]: readonly [string, RequestInit] = REQUESTS[operation]({ open, closed });
 			const headers = new Headers(init.headers);
 			headers.set("Authorization", `Bearer ${TOKENS.owner.agents}`);
 			const calls: Array<string> = [];
@@ -675,7 +680,7 @@ describe("an agent's credential", () => {
 		const hooked = `As an agent ${crypto.randomUUID()}`;
 		const session = crypto.randomUUID();
 
-		const HOOK_ASKS: Readonly<Record<string, (ask: Ask) => boolean>> = {
+		const HOOK_ASKS: HookAsks = {
 			review_plan: (ask) => ask.kind === "review" && ask.prompt.title === hooked,
 			ask_permission: (ask) =>
 				ask.kind === "question" && ask.prompt.questions[0]?.question === `Run "${hooked}"?`,

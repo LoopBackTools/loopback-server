@@ -37,7 +37,7 @@ export default defineConfig({
 		"anti-slop/no-reduce-accumulator-copy": "error",
 		"anti-slop/no-chained-type-assertions": "off", // migrating
 		"anti-slop/no-conditional-empty-object-spread": "error",
-		"anti-slop/no-known-value-widening": "off", // migrating
+		"anti-slop/no-known-value-widening": "error",
 		"anti-slop/no-module-mocking": "error",
 		"anti-slop/no-object-parameters": "error",
 		"anti-slop/no-reflect-apply": "error",
@@ -59,7 +59,6 @@ export default defineConfig({
 		"anti-slop-effect/prefer-effect-match": "error",
 
 		"quality/no-chained-type-assertions": "off", // migrating
-		"quality/no-known-value-widening": "off", // migrating
 		"quality/no-unknown-returns": "off", // migrating
 		"quality/no-unsafe-dictionary-type": "off", // migrating
 		"typescript/no-unsafe-type-assertion": "off", // migrating

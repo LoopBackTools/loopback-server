@@ -30,6 +30,15 @@ export class Space extends CoreSpace {
 	}
 }
 
+/** What the test Worker records, and how a test steers it. */
+interface Recording {
+	readonly published: Array<Array<AskChange>>;
+	accepting: boolean;
+	unready: string | undefined;
+	unreadyMarks: Readonly<Record<string, boolean>> | undefined;
+	unreachable: string | undefined;
+}
+
 /**
  * Every batch the deployment's ask-events port has taken, in order, from every store, and whether it
  * takes the next: read each time the port is called, so a test turns it off and on between calls.
@@ -38,13 +47,7 @@ export class Space extends CoreSpace {
  * again. While `unreachable` holds words, a person's store rejects every call, as the platform
  * rejects a call to an object it can't reach, with an error quoting them.
  */
-const recording: {
-	readonly published: Array<Array<AskChange>>;
-	accepting: boolean;
-	unready: string | undefined;
-	unreadyMarks: Readonly<Record<string, boolean>> | undefined;
-	unreachable: string | undefined;
-} = {
+const recording: Recording = {
 	published: [],
 	accepting: true,
 	unready: undefined,
