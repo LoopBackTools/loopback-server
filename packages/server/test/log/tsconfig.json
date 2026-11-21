@@ -1,0 +1,9 @@
+{
+	"extends": "../edge/tsconfig.json",
+	// The log's boundaries' tests run in the edge's test Worker, and `pnpm typecheck` checks them with
+	// its types, by test/edge, as it checks the log's other tests, which run on Node and use nothing
+	// of either Worker, with the package's. This gives the three the edge Worker's types where a file
+	// finds its nearest tsconfig, as an editor and the linter's type-aware rules do.
+	"include": [".", "../edge/.cloudflare/types", "../../src"],
+	"exclude": ["../../src/release"]
+}
