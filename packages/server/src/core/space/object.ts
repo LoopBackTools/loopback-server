@@ -477,7 +477,13 @@ export abstract class Store<R = never> extends DurableObject {
 		return new Alarm(
 			this.ctx.storage,
 			() => this.jobs(),
-			(effect) => this.#runtime.runPromiseExit(this.#asItsOwn(effect)),
+			// In the fiber running it, as a change's transaction, whose reads go through the
+			// transaction: as the store's own person, with the services the store's runtime built,
+			// which that fiber holds already.
+			(effect) =>
+				Effect.flatMap(this.#runtime.contextEffect, (services) =>
+					Effect.provideContext(this.#asItsOwn(effect), services),
+				),
 			clock === undefined ? undefined : () => clock.currentTimeMillisUnsafe(),
 		);
 	}
@@ -522,8 +528,8 @@ export abstract class Store<R = never> extends DurableObject {
 				wake: (askId) => this.#wake(askId),
 				leave: (call) => this.#leave(call),
 				waiters: (askId) => this.#waiters(askId).length,
-				due: (job, at) => Effect.promise(() => this.#alarm.due(job, at)),
-				arm: (job, at) => Effect.promise(() => this.#alarm.arm(job, at)),
+				due: (job, at) => this.#alarm.due(job, at),
+				arm: (job, at) => this.#alarm.arm(job, at),
 				rolledBack: Effect.sync(() => this.#alarm.rolledBack()),
 				leases,
 				ref: this.#kind.ref,
@@ -981,13 +987,13 @@ export abstract class Store<R = never> extends DurableObject {
 	 */
 	override async alarm(): Promise<void> {
 		try {
-			await this.run(this.ready());
-			await this.#alarm.fire();
+			await this.run(Effect.andThen(this.ready(), () => this.#alarm.fire()));
 		} catch (error) {
 			write.error(EVENTS.alarmFailed, "A store's alarm failed, and is tried again", {}, error);
 
 			try {
-				await this.#alarm.retry();
+				// Outside the store's runtime, which may be what failed: setting it needs nothing of it.
+				await Effect.runPromise(this.#alarm.retry());
 			} catch {
 				throw new AlarmFailed();
 			}

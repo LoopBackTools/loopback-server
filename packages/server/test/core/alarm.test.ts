@@ -10,7 +10,14 @@ import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { Host } from "../../src/core/space/services.ts";
 import { AskStore } from "../../src/core/space/store.ts";
 import { holdWorkspace } from "./clock.ts";
-import { dieAtCommit, drain, personClientFor, personStub, workspaceStub } from "./stores.ts";
+import {
+	dieAtCommit,
+	drain,
+	inStore,
+	personClientFor,
+	personStub,
+	workspaceStub,
+} from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
 
 const OWNER = { id: "owner" };
@@ -283,6 +290,32 @@ describe("a store's alarm", () => {
 		// The next change to the shared ask sets it, as a change does.
 		await Effect.runPromise(store.reply(ask.id, red, IN_PERSON));
 		expect(await alarmOf(stub)).toBe(held);
+	});
+
+	it("sets a job's time from inside a store transaction without waiting on the transaction", async () => {
+		const { stub } = fresh();
+		const at = Date.now() + DAY;
+
+		// A change's transaction that sets the follows job's time, run in the store as its operations
+		// run. Setting it asks the hooks job, whose time a store just started doesn't know, for its
+		// own: a read of the store the transaction holds.
+		const setting = inStore(
+			stub,
+			OWNER.id,
+			Effect.gen(function* () {
+				const host = yield* Host;
+
+				yield* (yield* AskStore).transaction(host.due("follows", at));
+			}),
+		).then(() => "set" as const);
+
+		const waited = new Promise<"still waiting">((resolve) => {
+			setTimeout(() => resolve("still waiting"), 1000);
+		});
+
+		expect(await Promise.race([setting, waited])).toBe("set");
+		// Committed, the alarm is set for it: no other job has a time.
+		expect(await alarmOf(stub)).toBe(at);
 	});
 
 	it("sets a permission prompt's expiry alarm with its ask, so a self-hosted store that dies as it commits still closes it", async () => {

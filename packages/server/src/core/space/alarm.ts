@@ -1,5 +1,6 @@
 import { Effect, Exit } from "effect";
 import { EVENTS } from "../../log/events.ts";
+import { storedCall } from "./storage.ts";
 
 /** One thing a store's alarm does when its time comes. */
 export interface AlarmJob<R> {
@@ -33,11 +34,18 @@ export const RETRY_AFTER_MS = 10_000;
  * a time. When it fires it runs every job whose time has come, and every job that has not told it a
  * time since the object started, which is how a restarted object finds what it was woken for. A job
  * that can say its time without running (`next`) is asked for it as soon as another tells its own.
+ * All of it runs in the fiber that asks it, so a job's time set inside a change's transaction asks
+ * the other jobs theirs through that transaction: a statement on another fiber would wait for the
+ * transaction to end, which waits on it.
  */
 export class Alarm<R> {
 	readonly #storage: AlarmStorage;
 	readonly #jobs: () => ReadonlyArray<AlarmJob<R>>;
-	readonly #run: <A>(effect: Effect.Effect<A, never, R>) => Promise<Exit.Exit<A, never>>;
+	/**
+	 * Runs a job's effect as the store's own person, with the store's services, in the fiber running
+	 * it.
+	 */
+	readonly #own: <A>(effect: Effect.Effect<A, never, R>) => Effect.Effect<A>;
 	readonly #now: () => number;
 	/** Each job's next time; a job that has not reported one since the object started is absent. */
 	readonly #times = new Map<string, number | null>();
@@ -47,21 +55,24 @@ export class Alarm<R> {
 	constructor(
 		storage: AlarmStorage,
 		jobs: () => ReadonlyArray<AlarmJob<R>>,
-		run: <A>(effect: Effect.Effect<A, never, R>) => Promise<Exit.Exit<A, never>>,
+		own: <A>(effect: Effect.Effect<A, never, R>) => Effect.Effect<A>,
 		now: () => number = () => Date.now(),
 	) {
 		this.#storage = storage;
 		this.#jobs = jobs;
-		this.#run = run;
+		this.#own = own;
 		this.#now = now;
 	}
 
 	/** The job `job` next must run at `at` (ms since the epoch), or null: not until asked. */
-	async due(job: string, at: number | null): Promise<void> {
-		this.#times.set(job, at);
-		await this.#learn();
-		await this.#schedule();
-	}
+	readonly due = Effect.fnUntraced(
+		{ self: this },
+		function* (job: string, at: number | null): Effect.fn.Return<void> {
+			this.#times.set(job, at);
+			yield* this.#learn();
+			yield* this.#schedule();
+		},
+	);
 
 	/**
 	 * Inside a change's storage transaction, as its last write: the job `job` must run by `at`. The
@@ -69,34 +80,37 @@ export class Alarm<R> {
 	 * transaction, so the alarm commits with the rows it is for or neither does: a store reset as the
 	 * change commits finds both, and no crash leaves the rows waiting for an alarm. It only ever moves
 	 * the alarm earlier, which keeps every other job's time, as a job the alarm doesn't know the time
-	 * of runs whenever it fires; and it asks no job its `next`, which would wait on the store the
-	 * transaction holds. Arming a job already due by then sets nothing.
+	 * of runs whenever it fires; so it asks no job its `next`, and the change's last write is the
+	 * alarm's alone. Arming a job already due by then sets nothing.
 	 */
-	async arm(job: string, at: number): Promise<void> {
-		this.#times.set(job, at);
+	readonly arm = Effect.fnUntraced(
+		{ self: this },
+		function* (job: string, at: number): Effect.fn.Return<void> {
+			this.#times.set(job, at);
 
-		if (this.#set === undefined) {
-			this.#set = await this.#storage.getAlarm();
-		}
+			if (this.#set === undefined) {
+				this.#set = yield* storedCall(() => this.#storage.getAlarm());
+			}
 
-		if (this.#set !== null && this.#set <= at) {
-			return;
-		}
+			if (this.#set !== null && this.#set <= at) {
+				return;
+			}
 
-		await this.#storage.setAlarm(at);
-		this.#set = at;
-	}
+			yield* storedCall(() => this.#storage.setAlarm(at));
+			this.#set = at;
+		},
+	);
 
 	/**
 	 * The alarm failed past its jobs, as its storage did, or the store as it got ready: it fires again
 	 * in `RETRY_AFTER_MS`, as a job that died runs again, and runs every job that is due then, or that
 	 * hasn't told it a time. The alarm that fired is gone, so it's set whatever it was set for.
 	 */
-	async retry(): Promise<void> {
+	readonly retry = Effect.fnUntraced({ self: this }, function* (): Effect.fn.Return<void> {
 		const at = this.#now() + RETRY_AFTER_MS;
-		await this.#storage.setAlarm(at);
+		yield* storedCall(() => this.#storage.setAlarm(at));
 		this.#set = at;
-	}
+	});
 
 	/**
 	 * A storage transaction failed: an alarm `arm` set in it rolled back with its rows, as workerd
@@ -109,25 +123,27 @@ export class Alarm<R> {
 
 	/**
 	 * Learns the time of every job that can say it (`next`) and has not said one since the object
-	 * started. A job that dies saying it stays unknown.
+	 * started, one at a time, in the order they are named. A job that dies saying it stays unknown.
 	 */
-	async #learn(): Promise<void> {
+	readonly #learn = Effect.fnUntraced({ self: this }, function* (): Effect.fn.Return<void> {
 		for (const job of this.#jobs()) {
 			if (this.#times.has(job.name) || job.next === undefined) {
 				continue;
 			}
 
-			// oxlint-disable-next-line no-await-in-loop -- one job at a time: they share the store, and run in the order they are named
-			const exit = await this.#run(job.next.pipe(Effect.exit));
+			const told = yield* Effect.exit(this.#own(job.next));
 
-			if (Exit.isSuccess(exit) && Exit.isSuccess(exit.value)) {
-				this.#times.set(job.name, exit.value.value);
+			if (Exit.isSuccess(told)) {
+				this.#times.set(job.name, told.value);
 			}
 		}
-	}
+	});
 
-	/** Runs every job that is due, records the times they answer, and sets the alarm for the next. */
-	async fire(): Promise<void> {
+	/**
+	 * Runs every job that is due, one at a time, in the order they are named, records the times they
+	 * answer, and sets the alarm for the next.
+	 */
+	readonly fire = Effect.fnUntraced({ self: this }, function* (): Effect.fn.Return<void> {
 		const now = this.#now();
 		// Fired, the storage alarm is gone.
 		this.#set = null;
@@ -139,40 +155,35 @@ export class Alarm<R> {
 				continue;
 			}
 
-			// oxlint-disable-next-line no-await-in-loop -- one job at a time: they share the store, and run in the order they are named
-			const exit = await this.#run(
-				job.run.pipe(
-					Effect.exit,
-					Effect.tap((done) =>
-						Exit.isFailure(done)
-							? Effect.logError("An alarm job died", done.cause).pipe(
-									Effect.annotateLogs({ event: EVENTS.alarmJobDied, "loopback.job": job.name }),
-								)
-							: Effect.void,
+			const ran = yield* Effect.exit(
+				this.#own(
+					job.run.pipe(
+						Effect.tapCause((cause) =>
+							Effect.logError("An alarm job died", cause).pipe(
+								Effect.annotateLogs({ event: EVENTS.alarmJobDied, "loopback.job": job.name }),
+							),
+						),
 					),
 				),
 			);
 
-			const next =
-				Exit.isSuccess(exit) && Exit.isSuccess(exit.value) ? exit.value.value : undefined;
-
-			this.#times.set(job.name, next === undefined ? now + RETRY_AFTER_MS : next);
+			this.#times.set(job.name, Exit.isSuccess(ran) ? ran.value : now + RETRY_AFTER_MS);
 		}
 
-		await this.#schedule();
-	}
+		yield* this.#schedule();
+	});
 
 	/**
 	 * Sets the storage alarm for the earliest time any job holds. While a job has not yet said when
 	 * it is next due, an alarm already set is never moved later or deleted: it may be that job's.
 	 */
-	async #schedule(): Promise<void> {
+	readonly #schedule = Effect.fnUntraced({ self: this }, function* (): Effect.fn.Return<void> {
 		const times = [...this.#times.values()].filter((time) => time !== null);
 		const earliest = times.length === 0 ? null : Math.min(...times);
 		const unknown = this.#jobs().some((job) => !this.#times.has(job.name));
 
 		if (this.#set === undefined) {
-			this.#set = await this.#storage.getAlarm();
+			this.#set = yield* storedCall(() => this.#storage.getAlarm());
 		}
 
 		let target = earliest;
@@ -186,11 +197,11 @@ export class Alarm<R> {
 		}
 
 		if (target === null) {
-			await this.#storage.deleteAlarm();
+			yield* storedCall(() => this.#storage.deleteAlarm());
 		} else {
-			await this.#storage.setAlarm(target);
+			yield* storedCall(() => this.#storage.setAlarm(target));
 		}
 
 		this.#set = target;
-	}
+	});
 }

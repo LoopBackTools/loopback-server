@@ -7,18 +7,19 @@ const marked = (cause: unknown, mark: string) =>
 	Predicate.hasProperty(cause, mark) && cause[mark] === true;
 
 /**
- * A store's SQL that failed, which the store treats as a defect: every statement it runs, and every
- * transaction, dies of it (`stored`), never of the `SqlError` itself. SQLite on a Durable Object
- * wraps what the platform threw in a `SqlError`, as its `reason`'s `cause`, so the marks the platform
- * put on it, that it may be tried again (`retryable`), that the object was reset
- * (`durableObjectReset`), or that it was overloaded (`overloaded`), are two levels down, where
- * nothing reads them. This carries them as its own, where `platformRetryable` reads them, as it
- * reads them on a call's rejection: a storage operation that ran past its timeout and reset the store
- * as a socket opened is answered as a reset, not as a fault. Its message is fixed text, and what
- * failed, its `cause`, is read by its type alone.
+ * A store's storage that failed, its SQL or a call to its alarm, which the store treats as a defect:
+ * every statement it runs, and every transaction, dies of it (`stored`), never of the `SqlError`
+ * itself, and so does every call to its alarm (`storedCall`). SQLite on a Durable Object wraps what
+ * the platform threw in a `SqlError`, as its `reason`'s `cause`, so the marks the platform put on it,
+ * that it may be tried again (`retryable`), that the object was reset (`durableObjectReset`), or that
+ * it was overloaded (`overloaded`), are two levels down, where nothing reads them. This carries them
+ * as its own, where `platformRetryable` reads them, as it reads them on a call's rejection: a storage
+ * operation that ran past its timeout and reset the store as a socket opened is answered as a reset,
+ * not as a fault. Its message is fixed text, and what failed, its `cause`, is read by its type alone.
  */
 export class StorageFailed extends Data.TaggedError("StorageFailed")<{
-	readonly cause: SqlError.SqlError;
+	/** The `SqlError` around what the platform threw, or what it threw from a call to the alarm. */
+	readonly cause: unknown;
 	readonly retryable: boolean;
 	readonly durableObjectReset: boolean;
 	readonly overloaded: boolean;
@@ -30,6 +31,13 @@ export class StorageFailed extends Data.TaggedError("StorageFailed")<{
 	}
 }
 
+/** The marks the platform put on what it threw, `cause`, as a `StorageFailed` carries them. */
+const marksOf = (cause: unknown) => ({
+	retryable: marked(cause, "retryable"),
+	durableObjectReset: marked(cause, "durableObjectReset"),
+	overloaded: marked(cause, "overloaded"),
+});
+
 /**
  * Runs SQL, a statement or a transaction, so that its `SqlError` is a defect, `StorageFailed`, with
  * the platform's marks lifted off what the platform threw. Any other failure it has is its own, and
@@ -40,16 +48,19 @@ export const stored = <A, E = never, R = never>(
 	sql: Effect.Effect<A, NoInfer<E> | SqlError.SqlError, R>,
 ): Effect.Effect<A, E, R> =>
 	sql.pipe(
-		Effect.catchIf(SqlError.isSqlError, (error) => {
-			const thrown = error.reason.cause;
-
-			return Effect.die(
-				new StorageFailed({
-					cause: error,
-					retryable: marked(thrown, "retryable"),
-					durableObjectReset: marked(thrown, "durableObjectReset"),
-					overloaded: marked(thrown, "overloaded"),
-				}),
-			);
-		}),
+		Effect.catchIf(SqlError.isSqlError, (error) =>
+			Effect.die(new StorageFailed({ cause: error, ...marksOf(error.reason.cause) })),
+		),
 	);
+
+/**
+ * Calls the store's storage outside its SQL, as its alarm does (`getAlarm`, `setAlarm`,
+ * `deleteAlarm`), so that what the call rejects with is a defect, `StorageFailed`, as SQL's is: the
+ * platform's marks are on what it threw already, but its message is the platform's, and what the
+ * store dies of says only fixed text.
+ */
+export const storedCall = <A>(call: () => Promise<A>): Effect.Effect<A> =>
+	Effect.tryPromise({
+		try: call,
+		catch: (cause) => new StorageFailed({ cause, ...marksOf(cause) }),
+	}).pipe(Effect.orDie);

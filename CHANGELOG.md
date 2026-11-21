@@ -41,6 +41,11 @@ The three packages share one version.
   first was read: a reset beside another failure is still a reset. A socket the store's erasure
   interrupted is answered with that 503, unlogged, where it was logged as an error; and a wait's
   close that fails is logged once, `core.socket_close_failed`, where it was thrown to the runtime.
+- A store's alarm sets a job's time in the fiber that sets it, a change's transaction among them, and
+  asks its other jobs theirs there, where it asked them in fibers of their own, whose reads would
+  have waited for the transaction holding the store's one connection, and so hung the store. A call
+  to its alarm that the platform rejects dies as `StorageFailed`, as its SQL does, where it died of
+  the platform's own error.
 - An incident is on a line: the edge writes a warning, `edge.core_failed`, for a call to the core that
   failed over RPC, naming the request, the call and its workspace and nothing of the failure, and the
   core's own line names the same call and space (`loopback.call`, `loopback.space.id`).
