@@ -5,7 +5,7 @@ import { callFor } from "../../src/edge/deployment.ts";
 import type { Deployment } from "../../src/edge/deployment.ts";
 import { APP_INBOX } from "../../src/edge/ports.ts";
 import type { Access, Admitted } from "../../src/edge/ports.ts";
-import { makeRevisionCheck } from "../../src/edge/revision.ts";
+import { revisionCheck } from "../../src/edge/revision.ts";
 import type { CoreRpc } from "../../src/rpc.ts";
 
 const ACCESS: Access = {
@@ -31,7 +31,7 @@ const recording = () => {
 				return core;
 			},
 		},
-		checkRevision: makeRevisionCheck({ delayMs: 0 }),
+		checkRevision: revisionCheck({ delayMs: 0 }),
 		meter: undefined,
 		inbox: APP_INBOX,
 		budgets: budgetsFor("free"),

@@ -1,6 +1,6 @@
 import { deploymentFrom } from "./deployment.ts";
 import type { Deployment } from "./deployment.ts";
-import { makeApp } from "./http.ts";
+import { appOf } from "./http.ts";
 import type { EdgeEnv, EdgePorts } from "./ports.ts";
 
 /**
@@ -13,7 +13,7 @@ export const createEdge = <E extends EdgeEnv>(
 ): { fetch(request: Request, env: E, ctx: ExecutionContext): Promise<Response> } => {
 	const deployments = new WeakMap<object, Deployment>();
 
-	const app = makeApp((env) => {
+	const app = appOf((env) => {
 		let deployment = deployments.get(env);
 
 		if (deployment === undefined) {

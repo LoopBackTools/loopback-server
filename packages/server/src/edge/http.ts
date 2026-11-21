@@ -208,7 +208,7 @@ const deps: RouteDeps<AppEnv, EdgeCall> = {
  * and the documents that describe them, each in front of the workspace's core. Built once; each
  * request is served from the deployment its environment reads as.
  */
-export const makeApp = (deploymentOf: (env: EdgeEnv) => Deployment) => {
+export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	const app = new Hono<AppEnv>({ router: new RegExpRouter() });
 
 	// Middleware before `registerRoutes`: Hono applies it only to routes registered after it.

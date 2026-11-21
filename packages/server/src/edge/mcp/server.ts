@@ -377,7 +377,7 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
  * so an agent connects and lists its tools while its core is being made or updated, and a call that
  * needs the core is told to try again.
  */
-export const makeMcp = (budgets: Budgets) => {
+export const mcpOf = (budgets: Budgets) => {
 	const requests = new WeakMap<AuthInfo, McpRequest>();
 
 	const handler = createMcpHandler(

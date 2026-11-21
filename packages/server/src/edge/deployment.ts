@@ -1,7 +1,7 @@
 import type { Caller } from "../rpc.ts";
 import type { Budgets } from "./budgets.ts";
 import type { EdgeCall } from "./call.ts";
-import { makeMcp } from "./mcp/server.ts";
+import { mcpOf } from "./mcp/server.ts";
 import type {
 	Admit,
 	Admitted,
@@ -14,7 +14,7 @@ import type {
 	People,
 	RequestScope,
 } from "./ports.ts";
-import { makeRevisionCheck } from "./revision.ts";
+import { revisionCheck } from "./revision.ts";
 import type { RevisionCheck } from "./revision.ts";
 import { calling } from "./run.ts";
 
@@ -33,7 +33,7 @@ export interface Deployment {
 	 */
 	readonly checkRevision: RevisionCheck;
 	/** The MCP endpoint, for this deployment's budgets: serves a request the gate let in. */
-	readonly mcp: ReturnType<typeof makeMcp>;
+	readonly mcp: ReturnType<typeof mcpOf>;
 }
 
 /** Reads each of a deployment's ports from an environment, once, and builds what they shape. */
@@ -50,8 +50,8 @@ export const deploymentFrom = <E extends EdgeEnv>(ports: EdgePorts<E>, env: E): 
 		people: ports.people(env),
 		admit: ports.admit?.(env),
 		meter: ports.meter?.(env),
-		checkRevision: makeRevisionCheck(),
-		mcp: makeMcp(budgets),
+		checkRevision: revisionCheck(),
+		mcp: mcpOf(budgets),
 	};
 };
 

@@ -42,7 +42,7 @@ export type RevisionCheck = (
  * asked on each call, and reads what a vouched-for call left, so a stranger naming workspace after
  * workspace neither fills the memory nor clears it.
  */
-export const makeRevisionCheck = ({
+export const revisionCheck = ({
 	retries = 3,
 	delayMs = 1000,
 	limit = 10_000,
