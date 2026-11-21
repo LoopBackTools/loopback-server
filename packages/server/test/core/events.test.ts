@@ -9,7 +9,7 @@ import { SqliteClient } from "@effect/sql-sqlite-do";
 import { AskChange, REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Predicate, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { EXPIRED } from "../../src/core/domain/hooks.ts";
 import { OUTBOX_BATCH, OUTBOX_BATCH_BYTES } from "../../src/core/space/events.ts";
@@ -76,7 +76,7 @@ const unknownsIn = <A>(value: A, path = "$"): Array<string> => {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
 
-	if (typeof value !== "object" || value === null) {
+	if (!Predicate.isObjectOrArray(value)) {
 		return [];
 	}
 

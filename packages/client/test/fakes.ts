@@ -1,4 +1,5 @@
 import type { ServerEvent } from "@loopbacktools/contract/schema";
+import { Predicate } from "effect";
 import type { Schema } from "effect";
 
 /** A WebSocket the test drives by hand. */
@@ -54,7 +55,7 @@ export const recording = (
 
 	const fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
 		// oxlint-disable-next-line @nkzw/no-instanceof -- fetch's input is a string, a URL or a Request, told apart by their classes
-		const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+		const url = Predicate.isString(input) ? input : input instanceof URL ? input.href : input.url;
 		calls.push({ url, init });
 		const parsed = new URL(url);
 		const respond = responses[`${init?.method ?? "GET"} ${parsed.pathname}`];

@@ -9,7 +9,7 @@ import type {
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import type { Move } from "../../src/core/space/moves.ts";
@@ -290,7 +290,7 @@ const counted = async (
 				getAlarm: async () => kept.at,
 				setAlarm: async (at: number | Date) => {
 					kept.set += 1;
-					kept.at = typeof at === "number" ? at : at.getTime();
+					kept.at = Predicate.isNumber(at) ? at : at.getTime();
 				},
 				deleteAlarm: async () => {
 					kept.deleted += 1;

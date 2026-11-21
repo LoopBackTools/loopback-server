@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Predicate } from "effect";
 import { ERASING_MESSAGE } from "../../src/core/domain/errors.ts";
 import { fileKey, Files, filesOf } from "../../src/core/files.ts";
 import { askQuestion } from "../../src/core/agent.ts";
@@ -187,7 +187,7 @@ const losingAnswer = (refusal: () => Error) => {
 				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 				const value: unknown = Reflect.get(target, key);
 
-				const forwarded: unknown = typeof value === "function" ? value.bind(target) : value;
+				const forwarded: unknown = Predicate.isFunction(value) ? value.bind(target) : value;
 
 				return forwarded;
 			}
@@ -369,7 +369,7 @@ const landing = <T extends Rpc.DurableObjectBranded>(
 				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 				const value: unknown = Reflect.get(target, key);
 
-				const forwarded: unknown = typeof value === "function" ? value.bind(target) : value;
+				const forwarded: unknown = Predicate.isFunction(value) ? value.bind(target) : value;
 
 				return forwarded;
 			}
@@ -620,7 +620,7 @@ const reconnectingOnRelease = () => {
 				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 				const value: unknown = Reflect.get(target, key);
 
-				const forwarded: unknown = typeof value === "function" ? value.bind(target) : value;
+				const forwarded: unknown = Predicate.isFunction(value) ? value.bind(target) : value;
 
 				return forwarded;
 			}
@@ -674,7 +674,7 @@ const holdingCallOnRelease = (method: string) => {
 				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 				const value: unknown = Reflect.get(target, key);
 
-				const forwarded: unknown = typeof value === "function" ? value.bind(target) : value;
+				const forwarded: unknown = Predicate.isFunction(value) ? value.bind(target) : value;
 
 				return forwarded;
 			}

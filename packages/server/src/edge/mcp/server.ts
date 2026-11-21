@@ -8,6 +8,7 @@ import type {
 	ToolCallback,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { Predicate } from "effect";
 import type { CoreRpc } from "../../rpc.ts";
 import { AGENT_OPERATIONS, coreOnFirstUse } from "../agent.ts";
 import type { AgentCaller } from "../agent.ts";
@@ -36,7 +37,7 @@ type Converted = ReturnType<Converter["input"]>;
 
 /** A JSON Schema, and everything in it, frozen: what one reader is handed, the next is too. */
 const frozen = <T>(value: T): T => {
-	if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
+	if (Predicate.isObjectOrArray(value) && !Object.isFrozen(value)) {
 		Object.freeze(value);
 
 		for (const inner of Object.values(value)) {
@@ -56,7 +57,7 @@ const STAND_INS = new WeakMap<StandardSchemaWithJSON, StandardSchemaWithJSON>();
 
 /** Whether the server would convert `schema` through its own `~standard.jsonSchema`. */
 const convertible = <S>(schema: S): schema is S & StandardSchemaWithJSON => {
-	if (schema === null || (typeof schema !== "object" && typeof schema !== "function")) {
+	if (!Predicate.isObjectKeyword(schema)) {
 		return false;
 	}
 
@@ -67,13 +68,11 @@ const convertible = <S>(schema: S): schema is S & StandardSchemaWithJSON => {
 	const standard = schema["~standard"];
 
 	return (
-		typeof standard === "object" &&
-		standard !== null &&
+		Predicate.isObjectOrArray(standard) &&
 		"validate" in standard &&
-		typeof standard.validate === "function" &&
+		Predicate.isFunction(standard.validate) &&
 		"jsonSchema" in standard &&
-		typeof standard.jsonSchema === "object" &&
-		standard.jsonSchema !== null
+		Predicate.isObjectOrArray(standard.jsonSchema)
 	);
 };
 

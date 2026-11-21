@@ -3,6 +3,7 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
+import { Predicate } from "effect";
 import { budgetsFor } from "../../src/edge/index.ts";
 import type { Meter } from "../../src/edge/index.ts";
 import { CallerGone } from "../../src/edge/wait.ts";
@@ -248,7 +249,7 @@ const overHttp: Surface = (edge, question, signal) =>
  */
 const departuresIn = (logged: MockInstance<typeof console.info>, askId: string): Array<string> =>
 	logged.mock.calls
-		.map(([line]) => (typeof line === "object" && line !== null ? (line as JsonObject) : {}))
+		.map(([line]) => (Predicate.isObjectOrArray(line) ? (line as JsonObject) : {}))
 		.filter((line) => line["event"] === "core.caller_left" && line["loopback.ask.id"] === askId)
 		.map(
 			(line) =>

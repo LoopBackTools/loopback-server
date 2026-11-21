@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Schema } from "effect";
+import { Predicate, Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
 import {
@@ -36,7 +36,7 @@ const unknownsIn = <A>(value: A, path = "$"): Array<string> => {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
 
-	if (typeof value !== "object" || value === null) {
+	if (!Predicate.isObjectOrArray(value)) {
 		return [];
 	}
 
@@ -149,14 +149,14 @@ describe("revision 4's examples", () => {
 			return value.flatMap(idsIn);
 		}
 
-		if (typeof value !== "object" || value === null) {
+		if (!Predicate.isObjectOrArray(value)) {
 			return [];
 		}
 
 		const record = value as Schema.JsonObject;
 
 		const own = Object.entries(record).flatMap(([key, field]) =>
-			typeof field === "string" &&
+			Predicate.isString(field) &&
 			(key === "askId" || key === "uploadId" || (key === "id" && "kind" in record))
 				? [field]
 				: [],

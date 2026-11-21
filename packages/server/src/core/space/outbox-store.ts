@@ -1,5 +1,5 @@
 import type { AskChange } from "@loopbacktools/contract/schema";
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option, Predicate } from "effect";
 import { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import type { StoreName } from "./names.ts";
@@ -49,7 +49,7 @@ const droppedOf = (stored: string): ReadonlyArray<string> | undefined => {
 	try {
 		const parsed: unknown = JSON.parse(stored);
 
-		return Array.isArray(parsed) && parsed.every((each) => typeof each === "string")
+		return Array.isArray(parsed) && parsed.every((each) => Predicate.isString(each))
 			? parsed
 			: undefined;
 	} catch {

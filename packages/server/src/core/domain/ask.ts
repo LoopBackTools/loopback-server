@@ -23,7 +23,7 @@ import type {
 	UpdateInput,
 	UpdatePrompt,
 } from "@loopbacktools/contract";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { bytesOf } from "./batches.ts";
 import {
 	AskChanged,
@@ -744,7 +744,7 @@ const canonical = (value: unknown): unknown => {
 		return value.map(canonical);
 	}
 
-	if (typeof value !== "object" || value === null) {
+	if (!Predicate.isObjectOrArray(value)) {
 		return value;
 	}
 

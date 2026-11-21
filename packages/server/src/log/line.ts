@@ -1,4 +1,4 @@
-import { Cause } from "effect";
+import { Cause, Predicate } from "effect";
 import { safeMessage } from "./safe.ts";
 
 /**
@@ -128,17 +128,17 @@ const holderOfName = (error: Error): object | null => {
  */
 const typeOf = (error: Error): string => {
 	const { name, constructor } = error;
-	const own: unknown = typeof constructor === "function" ? constructor.name : undefined;
+	const own: unknown = Predicate.isFunction(constructor) ? constructor.name : undefined;
 
 	const type =
 		BUILT_IN.has(holderOfName(error)) &&
-		typeof own === "string" &&
+		Predicate.isString(own) &&
 		IDENTIFIER.test(own) &&
 		own !== name
 			? own
 			: name;
 
-	return typeof type === "string" && IDENTIFIER.test(type) ? type : OTHER;
+	return Predicate.isString(type) && IDENTIFIER.test(type) ? type : OTHER;
 };
 
 /** A stack's first line: the type, and the message its class declares, if it declares one. */
@@ -164,7 +164,7 @@ const headingOf = (cause: unknown): string => {
 const framesOf = (error: Error): Array<string> => {
 	const { stack, name, message } = error;
 
-	if (typeof stack !== "string") {
+	if (!Predicate.isString(stack)) {
 		return [];
 	}
 
@@ -255,9 +255,9 @@ export const exceptionOf = (cause: unknown): Exception => {
 
 /** Whether a field's value is one a line holds: a string, a finite number or a boolean. */
 const isFieldValue = (value: unknown): value is FieldValue =>
-	typeof value === "string" ||
-	typeof value === "boolean" ||
-	(typeof value === "number" && Number.isFinite(value));
+	Predicate.isString(value) ||
+	Predicate.isBoolean(value) ||
+	(Predicate.isNumber(value) && Number.isFinite(value));
 
 /**
  * The fields a line keeps: `error.type` when it's a string, and each loopback.* field whose value is
@@ -274,7 +274,7 @@ const fieldsOf = (fields: Fields | undefined): Map<string, FieldValue> => {
 	try {
 		for (const [key, value] of Object.entries(fields)) {
 			if (key === "error.type") {
-				if (typeof value === "string") {
+				if (Predicate.isString(value)) {
 					kept.set(key, value);
 				}
 			} else if (key.startsWith("loopback.") && isFieldValue(value)) {
@@ -314,7 +314,7 @@ const fitted = (line: Map<string, FieldValue>): Map<string, FieldValue> => {
 	const STACK = "exception.stacktrace";
 	let stack = line.get(STACK);
 
-	while (size >= MAX_LINE && typeof stack === "string" && stack.length > STACK_FLOOR) {
+	while (size >= MAX_LINE && Predicate.isString(stack) && stack.length > STACK_FLOOR) {
 		const shorter = capped(stack, Math.max(STACK_FLOOR, Math.floor(stack.length / 2)));
 		size += sizeOf(STACK, shorter) - sizeOf(STACK, stack);
 		line.set(STACK, shorter);
@@ -389,7 +389,7 @@ export const lineOf = (
 	set("loopback.failures", exception["loopback.failures"]);
 
 	for (const [key, value] of line) {
-		if (typeof value === "string") {
+		if (Predicate.isString(value)) {
 			line.set(key, capped(value, key === "exception.stacktrace" ? MAX_STACK : MAX_TEXT));
 		}
 	}

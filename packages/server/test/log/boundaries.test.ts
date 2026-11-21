@@ -4,7 +4,7 @@
 import type { Reply } from "@loopbacktools/contract";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import type { Core } from "../../src/core/index.ts";
@@ -69,7 +69,7 @@ const written = (): Array<Written> =>
 		spies[method].mock.calls.map((args) => ({
 			method,
 			args,
-			line: typeof args[0] === "object" && args[0] !== null ? (args[0] as JsonObject) : {},
+			line: Predicate.isObjectOrArray(args[0]) ? (args[0] as JsonObject) : {},
 		})),
 	);
 
@@ -370,11 +370,11 @@ describe("a failure at a boundary", () => {
 				method,
 				line["exception.type"],
 				line["service.name"],
-				typeof line["loopback.request.id"],
+				Predicate.isString(line["loopback.request.id"]),
 			]),
 		).toEqual([
-			["warn", "RetryLater", "loopback-edge", "string"],
-			["warn", "RetryLater", "loopback-edge", "string"],
+			["warn", "RetryLater", "loopback-edge", true],
+			["warn", "RetryLater", "loopback-edge", true],
 		]);
 		expect(allText()).not.toContain("exception.stacktrace");
 	});
@@ -796,7 +796,7 @@ describe("a failure at a boundary", () => {
 		for (const { args, line } of written()) {
 			expect(args).toHaveLength(1);
 			expect(line).not.toHaveProperty(["level"]);
-			expect(typeof line["service.name"]).toBe("string");
+			expect(line["service.name"]).toBeTypeOf("string");
 		}
 	});
 });

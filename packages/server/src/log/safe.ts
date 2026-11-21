@@ -37,12 +37,14 @@ export const safeMessage = (cause: unknown): string | undefined => {
 
 	const { constructor } = cause;
 
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- safe.ts imports nothing at run time, as the architecture test holds since rpc.ts brings it to every edge, so Effect's Predicate can't stand in for typeof, the one check that tells a function apart
 	if (typeof constructor !== "function") {
 		return undefined;
 	}
 
 	const declared = Object.getOwnPropertyDescriptor(constructor, SafeMessage);
 
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- safe.ts imports nothing at run time, as the architecture test holds since rpc.ts brings it to every edge, so Effect's Predicate can't stand in for typeof, the one check that tells a string apart
 	return declared !== undefined && "value" in declared && typeof declared.value === "string"
 		? declared.value
 		: undefined;

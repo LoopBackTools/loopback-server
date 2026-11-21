@@ -12,6 +12,7 @@ import type { EdgePorts } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
 import { ok } from "../core/answered.ts";
 import type { JWTPayload } from "jose";
+import { Predicate } from "effect";
 import type { JsonObject } from "../json.ts";
 
 export const ORIGIN = "https://loopback.test";
@@ -229,7 +230,7 @@ export const rpc = async (
 		readonly progressToken?: number;
 	} = {},
 ): Promise<Answer> => {
-	const named = typeof params["taskId"] === "string" ? params["taskId"] : params["name"];
+	const named = Predicate.isString(params["taskId"]) ? params["taskId"] : params["name"];
 
 	const headers = {
 		Authorization: `Bearer ${options.token ?? TOKENS.owner.agents}`,
@@ -250,7 +251,7 @@ export const rpc = async (
 		`${ORIGIN}/mcp`,
 		{
 			method: "POST",
-			headers: typeof named === "string" ? { ...headers, "Mcp-Name": named } : headers,
+			headers: Predicate.isString(named) ? { ...headers, "Mcp-Name": named } : headers,
 			body: JSON.stringify({
 				jsonrpc: "2.0",
 				id: 1,
@@ -341,7 +342,7 @@ export const counted = <T extends object>(core: T, calls: Array<string>): T =>
 			// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 			const value: unknown = Reflect.get(target, name);
 
-			if (typeof value !== "function" || typeof name !== "string") {
+			if (!Predicate.isFunction(value) || !Predicate.isString(name)) {
 				return value;
 			}
 

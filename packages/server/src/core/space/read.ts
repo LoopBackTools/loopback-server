@@ -1,4 +1,4 @@
-import { Result, Schema } from "effect";
+import { Predicate, Result, Schema } from "effect";
 
 /**
  * Reading what a space is handed or holds: decoded with the schemas generated from the contract,
@@ -25,14 +25,14 @@ export const read = <A>(
 
 /** What a decoded message holds that this code can't read, if anything. */
 const unreadable = <A>(value: A): string | undefined => {
-	if (typeof value !== "object" || value === null) {
+	if (!Predicate.isObjectOrArray(value)) {
 		return undefined;
 	}
 
 	const record = value as Schema.JsonObject;
 
 	for (const tag of ["kind", "type", "outcome"]) {
-		if (record[tag] === "unknown" && typeof record["was"] === "string") {
+		if (record[tag] === "unknown" && Predicate.isString(record["was"])) {
 			return `the ${tag} "${record["was"]}"`;
 		}
 	}

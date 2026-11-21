@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { OPEN_REVISION } from "../scripts/open-revision.ts";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
+import { Predicate } from "effect";
 import type { Schema } from "effect";
 
 /**
@@ -13,6 +14,9 @@ import type { Schema } from "effect";
  */
 
 const root = join(import.meta.dirname, "..");
+
+/** Whether a JSON value is an object, not an array, a string, a number, a boolean or null. */
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => Predicate.isObject(value);
 
 /** Keys that describe a message without changing what a reader must accept. */
 const PROSE = new Set(["description", "title", "summary", "example", "examples", "externalDocs"]);
@@ -30,7 +34,7 @@ const outlineOf = (document: {
 			return value.map(strip);
 		}
 
-		if (typeof value !== "object" || value === null) {
+		if (!isJsonObject(value)) {
 			return value;
 		}
 

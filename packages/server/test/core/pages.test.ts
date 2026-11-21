@@ -4,7 +4,7 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { mergeNewest } from "../../src/core/domain/pages.ts";
 import { personClient, personName, spaceClient } from "../../src/core/space/rpc.ts";
 import { BACKFILL_INBOX_ORDER } from "../../src/core/space/migrations.ts";
@@ -417,7 +417,7 @@ describe("what the workspace's page reads", () => {
 		const principals = scans.flatMap((line) =>
 			line.bindings.filter(
 				(bound): bound is string =>
-					bound === "w" || (typeof bound === "string" && /^[gu]:/.test(bound)),
+					bound === "w" || (Predicate.isString(bound) && /^[gu]:/.test(bound)),
 			),
 		);
 

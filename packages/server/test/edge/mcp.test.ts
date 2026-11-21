@@ -3,7 +3,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import packageJson from "../../package.json" with { type: "json" };
@@ -81,8 +81,7 @@ const toldIn = (result: { readonly content?: unknown; readonly structuredContent
 
 /** Whether a value, and everything in it, is frozen. */
 const deeplyFrozen = <A>(value: A): boolean =>
-	typeof value !== "object" ||
-	value === null ||
+	!Predicate.isObjectOrArray(value) ||
 	(Object.isFrozen(value) && Object.values(value).every(deeplyFrozen));
 
 /** A deployment of the edge spending other budgets on a waiting agent than the test Worker's. */
@@ -105,7 +104,7 @@ const breaking = (error: Error) =>
 						// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 						const value: unknown = Reflect.get(target, name);
 
-						if (typeof value !== "function") {
+						if (!Predicate.isFunction(value)) {
 							return value;
 						}
 

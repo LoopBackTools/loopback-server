@@ -1,5 +1,5 @@
 // The clock the test Workers' stores read, which a test holds for its own workspace alone.
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Predicate } from "effect";
 
 /**
  * The moments tests hold workspaces' stores at (ms since the epoch), by workspace. A store of a test
@@ -45,7 +45,7 @@ const workspaceOf = (state: DurableObjectState): string | undefined => {
 
 	const parsed: unknown = JSON.parse(name);
 
-	return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : undefined;
+	return Array.isArray(parsed) && Predicate.isString(parsed[0]) ? parsed[0] : undefined;
 };
 
 /**

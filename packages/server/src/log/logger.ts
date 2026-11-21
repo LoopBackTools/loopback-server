@@ -1,4 +1,4 @@
-import { Cause, Logger, References } from "effect";
+import { Cause, Logger, Predicate, References } from "effect";
 import type { Layer, LogLevel } from "effect";
 import { exceptionOf, lineOf } from "./line.ts";
 import type { Fields, Line, Service, Severity } from "./line.ts";
@@ -48,7 +48,7 @@ const failureOf = (
 		return failure;
 	}
 
-	const other = messages.findIndex((each) => typeof each !== "string");
+	const other = messages.findIndex((each) => !Predicate.isString(each));
 
 	return severity === "error" && other !== -1 ? Cause.die(messages[other]) : undefined;
 };
@@ -58,7 +58,7 @@ const failureOf = (
  * value that isn't a string is never written as one.
  */
 const messageOf = (messages: ReadonlyArray<unknown>, failure: Cause.Cause<unknown> | undefined) =>
-	messages.find((each): each is string => typeof each === "string") ??
+	messages.find((each): each is string => Predicate.isString(each)) ??
 	(failure === undefined ? undefined : exceptionOf(failure)["exception.type"]) ??
 	UNNAMED_MESSAGE;
 
@@ -79,7 +79,7 @@ const lineOfLog = (
 	return lineOf(
 		service,
 		severity,
-		typeof event === "string" ? event : UNNAMED_EVENT,
+		Predicate.isString(event) ? event : UNNAMED_EVENT,
 		messageOf(messages, failure),
 		annotations as Fields,
 		failure,

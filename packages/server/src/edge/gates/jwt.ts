@@ -1,5 +1,5 @@
 import type { Role } from "@loopbacktools/contract";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
 import type { JWTPayload } from "jose";
 import { z } from "zod";
@@ -108,7 +108,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 
 	const nameClaim = options.nameClaim ?? "name";
 	const roleClaim = options.roleClaim ?? "role";
-	const audience = typeof options.audience === "string" ? options.audience : [...options.audience];
+	const audience = Predicate.isString(options.audience) ? options.audience : [...options.audience];
 
 	return {
 		authenticate: Effect.fnUntraced(function* (request: Request) {
@@ -165,7 +165,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 					role: roleOf(stringClaim(verified.payload, roleClaim)),
 					as: options.as(verified.payload),
 				},
-				expiresAt: typeof exp === "number" ? exp * 1000 : Number.POSITIVE_INFINITY,
+				expiresAt: Predicate.isNumber(exp) ? exp * 1000 : Number.POSITIVE_INFINITY,
 				claims: verified.payload,
 			};
 

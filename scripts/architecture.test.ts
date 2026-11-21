@@ -170,7 +170,7 @@ const loadsOf = async (
 			return [];
 		}
 
-		const specifier = typeof entry.specifier === "string" ? entry.specifier : undefined;
+		const { specifier } = entry;
 
 		return [{ specifier, dynamic: entry.type === "dynamic" }];
 	});

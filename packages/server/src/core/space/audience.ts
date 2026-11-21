@@ -7,7 +7,7 @@ import {
 	principalsOf,
 } from "@loopbacktools/contract";
 import type { Actor, Ask, Audience, Position, Reply, ServerEvent } from "@loopbacktools/contract";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import { closedBy, marked } from "../domain/ask.ts";
 import type { Marks } from "../domain/ask.ts";
@@ -389,7 +389,7 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 
 	let snoozed = "";
 
-	if (typeof mark === "object") {
+	if (Predicate.isObjectOrArray(mark)) {
 		if (ask.status === "closed") {
 			return yield* new AskClosed({
 				askId: ask.id,

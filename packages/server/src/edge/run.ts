@@ -1,4 +1,4 @@
-import { Cause, Effect, Exit, ManagedRuntime } from "effect";
+import { Cause, Effect, Exit, ManagedRuntime, Predicate } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { log, loggerLayer, SafeMessage } from "../log/index.ts";
 import type { Fields } from "../log/index.ts";
@@ -90,9 +90,7 @@ export const noCore = (cause: unknown): NoCore | undefined => defectOf(cause, No
  * failed again.
  */
 export const isRemote = (failure: unknown): failure is object =>
-	typeof failure === "object" &&
-	failure !== null &&
-	(failure as { readonly remote?: unknown }).remote === true;
+	Predicate.isObjectOrArray(failure) && (failure as { readonly remote?: unknown }).remote === true;
 
 /**
  * The call to the core each failure the core sent back came from, as `calling` saw it fail: its
@@ -116,7 +114,7 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
 			// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 			const value: unknown = Reflect.get(target, name);
 
-			if (typeof value !== "function" || typeof name !== "string") {
+			if (!Predicate.isFunction(value) || !Predicate.isString(name)) {
 				return value;
 			}
 

@@ -69,22 +69,26 @@ export interface Line {
 export const RELEASE_FILE = "release.json";
 
 const isObject = (value: unknown): value is JsonObject =>
+	// oxlint-disable-next-line anti-slop/no-runtime-typeof -- the release check imports only its own files and Node's, as the architecture test holds, so Effect's Predicate can't stand in for typeof, the one check that tells an object apart
 	typeof value === "object" && value !== null && !Array.isArray(value);
 
+// oxlint-disable-next-line anti-slop/no-runtime-typeof -- the release check imports only its own files and Node's, as the architecture test holds, so Effect's Predicate can't stand in for typeof, the one check that tells a string apart
+const isString = <A>(value: A): value is A & string => typeof value === "string";
+
 const isStrings = (value: unknown): value is Record<string, string> =>
-	isObject(value) && Object.values(value).every((entry) => typeof entry === "string");
+	isObject(value) && Object.values(value).every((entry) => isString(entry));
 
 const isRelease = (value: unknown): value is Release =>
 	isObject(value) &&
-	typeof value["version"] === "string" &&
-	typeof value["commit"] === "string" &&
-	typeof value["carrier"] === "string" &&
+	isString(value["version"]) &&
+	isString(value["commit"]) &&
+	isString(value["carrier"]) &&
 	Array.isArray(value["packages"]) &&
 	value["packages"].every(
-		(entry) => isObject(entry) && typeof entry["name"] === "string" && isStrings(entry["files"]),
+		(entry) => isObject(entry) && isString(entry["name"]) && isStrings(entry["files"]),
 	) &&
 	Array.isArray(value["superseded"]) &&
-	value["superseded"].every((name) => typeof name === "string") &&
+	value["superseded"].every((name) => isString(name)) &&
 	isStrings(value["peers"]) &&
 	isStrings(value["peerRanges"]) &&
 	isStrings(value["dependencies"]) &&
@@ -300,7 +304,7 @@ const versionIn = (folder: string) => {
 
 	const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version?: unknown };
 
-	return typeof version === "string" ? version : undefined;
+	return isString(version) ? version : undefined;
 };
 
 /** The version of `name` that code in `folder` imports, or `undefined` when it resolves to nothing. */
@@ -635,7 +639,7 @@ const resolution = async (
 
 		const satisfies = await install.semver();
 
-		if (typeof satisfies === "string") {
+		if (isString(satisfies)) {
 			return [
 				`${label}: ${name} resolves to ${String(version)}, not matched to the release's range ${range}: ${satisfies}`,
 			];
@@ -780,9 +784,9 @@ const oursIn = async (modules: string) => {
 const verifiedSemver = async (install: Install): Promise<Satisfies | string> => {
 	const manifest = join(SERVER_ROOT, "package.json");
 	const { name: own } = JSON.parse(readFileSync(manifest, "utf8")) as { name?: unknown };
-	const line = typeof own === "string" ? install.lines.get(own) : undefined;
+	const line = isString(own) ? install.lines.get(own) : undefined;
 
-	if (typeof own !== "string" || line === undefined) {
+	if (!isString(own) || line === undefined) {
 		return `semver is not verified, as the ${String(own)} line is not among the lines checked`;
 	}
 

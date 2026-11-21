@@ -6,12 +6,13 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Predicate } from "effect";
 
 const root = join(import.meta.dirname, "..");
 const manifest = join(root, "package.json");
 const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version?: unknown };
 
-if (typeof version !== "string") {
+if (!Predicate.isString(version)) {
 	throw new Error(`${manifest} names no version`);
 }
 

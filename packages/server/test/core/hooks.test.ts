@@ -13,7 +13,7 @@ import {
 	runDurableObjectAlarm,
 	runInDurableObject,
 } from "cloudflare:test";
-import { Effect, Layer, Option } from "effect";
+import { Effect, Layer, Option, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { planAnswer } from "../../src/core/hooks.ts";
@@ -1703,12 +1703,11 @@ const filled = (
 				const found = path
 					.split(".")
 					.reduce<unknown>(
-						(at, part) =>
-							typeof at === "object" && at !== null ? (at as JsonObject)[part] : undefined,
+						(at, part) => (Predicate.isObjectOrArray(at) ? (at as JsonObject)[part] : undefined),
 						payload,
 					);
 
-				return typeof found === "string" ? found : "";
+				return Predicate.isString(found) ? found : "";
 			}),
 		]),
 	) as unknown as TerminalAnsweredInput;

@@ -51,7 +51,7 @@ const filesIn = async (folder: string): Promise<Array<string>> =>
 
 const specifiers = (javascript: string) =>
 	parse(javascript)[0].flatMap((entry) =>
-		typeof entry.specifier === "string" ? [entry.specifier] : [],
+		entry.specifier === null || entry.specifier === undefined ? [] : [entry.specifier],
 	);
 
 /**

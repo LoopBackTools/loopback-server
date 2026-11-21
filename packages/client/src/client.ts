@@ -20,6 +20,7 @@ import {
 	Exit,
 	Layer,
 	Option,
+	Predicate,
 	PubSub,
 	Queue,
 	Schedule,
@@ -319,7 +320,7 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 	const { token: source } = config;
 
 	const token = Effect.tryPromise({
-		try: async () => (source === undefined || typeof source === "string" ? source : source()),
+		try: async () => (source === undefined || Predicate.isString(source) ? source : source()),
 		catch: (error) =>
 			new ApiError({
 				status: 0,
@@ -443,7 +444,7 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 
 				let live = false;
 				socket.addEventListener("message", (message) => {
-					if (typeof message.data !== "string" || message.data === "pong") {
+					if (!Predicate.isString(message.data) || message.data === "pong") {
 						return;
 					}
 

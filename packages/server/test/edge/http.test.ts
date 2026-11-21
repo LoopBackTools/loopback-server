@@ -14,7 +14,7 @@ import {
 	waitOnExecutionContext,
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { Effect, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 import { Context } from "hono";
 import { describe, expect, it } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
@@ -1571,7 +1571,7 @@ const unknownsIn = <A>(value: A, path = "$"): Array<string> => {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
 
-	if (typeof value !== "object" || value === null) {
+	if (!Predicate.isObjectOrArray(value)) {
 		return [];
 	}
 

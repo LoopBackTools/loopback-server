@@ -12,7 +12,7 @@ import {
 import type { Ask, AskEvent, Me, Position, ServerEvent, Snapshot } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
-import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
+import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option, Predicate } from "effect";
 import type { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import { log, loggerLayer, SafeMessage } from "../../log/index.ts";
@@ -94,7 +94,7 @@ const attachmentOf = (socket: WebSocket) => socket.deserializeAttachment() as Ac
 /** Whether a socket's attachment is an inbox socket's, as this code writes one. */
 const isInbox = (attached: Accepted | null): attached is Inbox =>
 	attached?.kind === "inbox" &&
-	typeof attached.actor === "string" &&
+	Predicate.isString(attached.actor) &&
 	Array.isArray(attached.principals);
 
 /** Who an inbox socket reads as: its actor, in the groups its principals name. */

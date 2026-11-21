@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import type { Schema } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import { log } from "../../log/index.ts";
@@ -116,8 +117,8 @@ const messagesIn = async (request: Request): Promise<ReadonlyArray<Schema.JsonOb
 		const body: unknown = JSON.parse(text);
 		const messages = Array.isArray(body) ? body : [body];
 
-		return messages.filter(
-			(message): message is Schema.JsonObject => typeof message === "object" && message !== null,
+		return messages.filter((message): message is Schema.JsonObject =>
+			Predicate.isObjectOrArray(message),
 		);
 	} catch {
 		return [];
@@ -134,11 +135,9 @@ const cancelledIn = (messages: ReadonlyArray<Schema.JsonObject>): ReadonlyArray<
 		const params = message["params"];
 
 		const id =
-			typeof params === "object" && params !== null && "requestId" in params
-				? params.requestId
-				: undefined;
+			Predicate.isObjectOrArray(params) && "requestId" in params ? params.requestId : undefined;
 
-		return typeof id === "string" || typeof id === "number" ? [id] : [];
+		return Predicate.isString(id) || Predicate.isNumber(id) ? [id] : [];
 	});
 
 /** Whether the messages a request carries open a 2025-era connection: an `initialize`. */

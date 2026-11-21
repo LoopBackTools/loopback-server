@@ -1,5 +1,6 @@
 import type { Ask } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
+import { Predicate } from "effect";
 import { budgetsFor, rpcOf } from "../../src/edge/index.ts";
 import { TASK_OPERATIONS } from "../../src/edge/mcp/tasks.ts";
 import { CORE_BEHIND } from "../../src/edge/revision.ts";
@@ -379,7 +380,7 @@ describe("a declaring client", () => {
 							// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 							const value: unknown = Reflect.get(target, name);
 
-							if (typeof value !== "function") {
+							if (!Predicate.isFunction(value)) {
 								return value;
 							}
 

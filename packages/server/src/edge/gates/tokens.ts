@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import type { Schema } from "effect";
 import { NotConfigured } from "../problems.ts";
 import { Unauthorized } from "../ports.ts";
@@ -79,7 +79,7 @@ export const readTokens = (setting: string): Tokens => {
 			return refused("LOOPBACK_TOKENS has a person with no name.");
 		}
 
-		if (typeof tokens === "string") {
+		if (Predicate.isString(tokens)) {
 			return refused(
 				`LOOPBACK_TOKENS gives "${id}" a single token, which their agents could answer their asks with.`,
 			);
@@ -106,11 +106,11 @@ export const readTokens = (setting: string): Tokens => {
 			);
 		}
 
-		if (typeof inbox !== "string") {
+		if (!Predicate.isString(inbox)) {
 			return refused(`The inbox token for "${id}" in LOOPBACK_TOKENS must be a string.`);
 		}
 
-		if (typeof agents !== "string") {
+		if (!Predicate.isString(agents)) {
 			return refused(`The agents token for "${id}" in LOOPBACK_TOKENS must be a string.`);
 		}
 
@@ -153,8 +153,7 @@ export const readTokens = (setting: string): Tokens => {
 };
 
 /** A JSON object, as opposed to a list, `null` or a value. */
-const isObject = (value: unknown): value is Schema.JsonObject =>
-	typeof value === "object" && value !== null && !Array.isArray(value);
+const isObject = (value: unknown): value is Schema.JsonObject => Predicate.isObject(value);
 
 /**
  * The bearer token a request presents. Only ever a header: Cloudflare redacts `Authorization` from

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { exports } from "cloudflare:workers";
-import { Effect, Exit, Option } from "effect";
+import { Effect, Exit, Option, Predicate } from "effect";
 import type { Space } from "../../src/core/space/object.ts";
 import type { Person } from "../../src/core/space/person.ts";
 import { personName, personRef, RESTART_REASON } from "../../src/core/space/rpc.ts";
@@ -72,7 +72,7 @@ const recording = <T extends Rpc.DurableObjectBranded>(real: DurableObjectNamesp
 			// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 			const value: unknown = Reflect.get(target, key);
 
-			const forwarded: unknown = typeof value === "function" ? value.bind(target) : value;
+			const forwarded: unknown = Predicate.isFunction(value) ? value.bind(target) : value;
 
 			return forwarded;
 		},

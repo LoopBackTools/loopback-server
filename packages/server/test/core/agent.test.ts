@@ -9,6 +9,7 @@ import type {
 import { abortAllDurableObjects, runInDurableObject } from "cloudflare:test";
 import { describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
+import { Predicate } from "effect";
 import { ERASING_MESSAGE } from "../../src/core/domain/errors.ts";
 import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
@@ -193,9 +194,7 @@ const deliveries = (caller: Caller, askId: string) =>
 
 /** The lines among those a spy on a console method caught: the core runs in the Worker the tests run in. */
 const linesIn = (logged: MockInstance<typeof console.warn>) =>
-	logged.mock.calls.map(([line]) =>
-		typeof line === "object" && line !== null ? (line as JsonObject) : {},
-	);
+	logged.mock.calls.map(([line]) => (Predicate.isObjectOrArray(line) ? (line as JsonObject) : {}));
 
 /** The core's warnings about ask `askId`, among the lines a spy on `console.warn` caught. */
 const warningsIn = (logged: MockInstance<typeof console.warn>, askId: string) =>

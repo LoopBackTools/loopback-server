@@ -6,6 +6,7 @@ import type {
 	ReviewPrompt,
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
+import { Predicate } from "effect";
 import type { Schema } from "effect";
 
 /**
@@ -165,9 +166,7 @@ const fieldsOf = (input: string): Schema.JsonObject | undefined => {
 	try {
 		const parsed: unknown = JSON.parse(input);
 
-		return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
-			? (parsed as Schema.JsonObject)
-			: undefined;
+		return Predicate.isObject(parsed) ? (parsed as Schema.JsonObject) : undefined;
 	} catch {
 		return undefined;
 	}
@@ -198,7 +197,7 @@ export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 	const take = (name: string): string | undefined => {
 		const value = given?.[name];
 
-		if (typeof value !== "string") {
+		if (!Predicate.isString(value)) {
 			return undefined;
 		}
 

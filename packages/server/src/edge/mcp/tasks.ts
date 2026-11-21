@@ -1,3 +1,4 @@
+import { Predicate } from "effect";
 import type { AskOutcome, CoreRpc, TaskView } from "../../rpc.ts";
 import type { AgentCaller } from "../agent.ts";
 import type { ToolCall } from "../generated/mcp.gen.ts";
@@ -161,7 +162,7 @@ export const taskStoreFor = (agent: Pick<AgentCaller, "caller" | "core" | "faile
 			const taskId = params.context?.["taskId"];
 			const at = params.context?.["at"];
 
-			if (typeof taskId !== "string" || typeof at !== "string") {
+			if (!Predicate.isString(taskId) || !Predicate.isString(at)) {
 				throw new Error("A task was created without the ask the core opened for it.");
 			}
 

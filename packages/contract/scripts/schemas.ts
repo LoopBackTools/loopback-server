@@ -15,6 +15,7 @@
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { make } from "@effect/openapi-generator/JsonSchemaGenerator";
+import { Predicate } from "effect";
 import type { Schema } from "effect";
 import type { Definitions } from "effect/JsonSchema";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
@@ -51,13 +52,16 @@ const GROWABLE: Growable = {
 /** What one import from `../unknown.ts` names: a member's function, or its type, without arguments. */
 const importedName = (code: string) => /^[\w$]+/.exec(code)?.[0] ?? code;
 
+/** Whether a JSON value is an object, not an array, a string, a number, a boolean or null. */
+const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => Predicate.isObject(value);
+
 /** The document with every sealed object marked closed in the form the generator reads. */
 const closed = (value: Schema.Json): Schema.Json => {
 	if (Array.isArray(value)) {
 		return value.map(closed);
 	}
 
-	if (typeof value !== "object" || value === null) {
+	if (!isJsonObject(value)) {
 		return value;
 	}
 

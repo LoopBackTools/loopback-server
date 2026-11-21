@@ -2,6 +2,7 @@ import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contr
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { Ask } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
+import { Predicate } from "effect";
 import { ApiError, createLoopbackClient } from "../src/index.ts";
 import type { InboxState, Update } from "../src/index.ts";
 import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
@@ -326,7 +327,7 @@ describe("a workspace's groups", () => {
 			return {
 				method: call?.init?.method ?? "GET",
 				url: call?.url,
-				body: typeof body === "string" ? (JSON.parse(body) as unknown) : body,
+				body: Predicate.isString(body) ? (JSON.parse(body) as unknown) : body,
 				json: new Headers(call?.init?.headers).get("Content-Type") === "application/json",
 			};
 		};

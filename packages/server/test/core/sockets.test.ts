@@ -3,7 +3,7 @@ import type { Ask, Audience, Feed, QuestionInput, ServerEvent } from "@loopbackt
 import { REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Caller } from "../../src/rpc.ts";
 import { StoreOwner } from "../../src/core/domain/reader.ts";
@@ -1050,7 +1050,7 @@ describe("a workspace socket being opened", () => {
 			this: WebSocket,
 			message,
 		) {
-			if (typeof message !== "string" || !/^\{"type":"(snapshot|ask\.)/.test(message)) {
+			if (!Predicate.isString(message) || !/^\{"type":"(snapshot|ask\.)/.test(message)) {
 				send.call(this, message);
 
 				return;

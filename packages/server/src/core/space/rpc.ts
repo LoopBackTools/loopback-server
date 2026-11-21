@@ -1,5 +1,5 @@
 import type { Me } from "@loopbacktools/contract";
-import { Data, Effect, Schedule, Schema } from "effect";
+import { Data, Effect, Predicate, Schedule, Schema } from "effect";
 import type { Exit } from "effect";
 import { SafeMessage } from "../../log/index.ts";
 import {
@@ -159,7 +159,7 @@ export const buildOf = (env: unknown): string | undefined => {
 	const metadata = (env as { readonly CF_VERSION_METADATA?: { readonly timestamp?: unknown } })
 		.CF_VERSION_METADATA;
 
-	return typeof metadata?.timestamp === "string" ? metadata.timestamp : undefined;
+	return Predicate.isString(metadata?.timestamp) ? metadata.timestamp : undefined;
 };
 
 /** Whether a build is from a later deploy than another; unknown when either is. */
