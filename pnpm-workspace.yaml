@@ -15,10 +15,10 @@ catalog:
   typescript: 7.1.0-beta
   oxlint: 1.94.0
   tsrs: 0.25.0-ts7.1.0-beta
-  # @cloudflare/oxlint-config 0.1.0 and the @nkzw/oxlint-config 3.0.0 it pins are under two weeks
-  # old: The two-week dependency-age rule was set aside for those two on 2026-11-21. Two more young
-  # packages come with them: eslint-plugin-perfectionist 5.14.0 is the lowest nkzw 3.0.0 accepts,
-  # and @oxlint/plugins, which the vendored anti-slop plugin imports, is held to oxlint's version.
+  # @cloudflare/oxlint-config 0.1.0, the @nkzw/oxlint-config 3.0.0 it pins, and what they and the
+  # vendored anti-slop plugin need are under two weeks old: the two-week dependency-age
+  # rule was set aside for them on 2026-11-21. That covers eslint-plugin-perfectionist 5.14.0, the lowest nkzw
+  # 3.0.0 accepts, and @oxlint/plugins 1.94.0, which anti-slop imports, held to oxlint's version.
   "@cloudflare/oxlint-config": 0.1.0
   "@oxlint/plugins": 1.94.0
   oxfmt: 0.75.0
