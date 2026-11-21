@@ -42,7 +42,9 @@ const failureOf = <A, E>(exit: Exit.Exit<A, E>): string =>
 		? "succeeded"
 		: exit.cause.reasons
 				.map((reason) => {
-					if (reason._tag !== "Fail") return Cause.pretty(Cause.fromReasons([reason]));
+					if (reason._tag !== "Fail") {
+						return Cause.pretty(Cause.fromReasons([reason]));
+					}
 					const error = reason.error as { readonly _tag: string; readonly reason?: string };
 					return `${error._tag}: ${error.reason ?? ""}`;
 				})
@@ -346,7 +348,9 @@ describe("through the core, as an agent and an inbox reach it", () => {
 			undefined,
 			undefined,
 		);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		const stale = await core().Asks_reply(caller, {
 			id: opened.askId,
 			owner: OWNER.id,
@@ -384,7 +388,9 @@ describe("through the core, as an agent and an inbox reach it", () => {
 			undefined,
 			undefined,
 		);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		// The reply as JSON, its answers' words and its comment together, at `bytes` in all.
 		const sized = (bytes: number) => {
 			const bare = {
@@ -444,7 +450,9 @@ describe("through the core, as an agent and an inbox reach it", () => {
 			undefined,
 			undefined,
 		);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		const replied = await core().Asks_reply(caller, {
 			id: opened.askId,
 			owner: OWNER.id,

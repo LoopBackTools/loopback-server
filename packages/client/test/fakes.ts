@@ -77,7 +77,9 @@ export const ticketing = () => {
 
 export const until = async (condition: () => boolean) => {
 	for (let attempt = 0; attempt < 200; attempt += 1) {
-		if (condition()) return;
+		if (condition()) {
+			return;
+		}
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
 	throw new Error("condition never held");

@@ -45,8 +45,12 @@ const importedName = (code: string) => /^[\w$]+/.exec(code)?.[0] ?? code;
 
 /** The document with every sealed object marked closed in the form the generator reads. */
 const closed = (value: unknown): unknown => {
-	if (Array.isArray(value)) return value.map(closed);
-	if (typeof value !== "object" || value === null) return value;
+	if (Array.isArray(value)) {
+		return value.map(closed);
+	}
+	if (typeof value !== "object" || value === null) {
+		return value;
+	}
 	return Object.fromEntries(
 		Object.entries(value).map(([key, inner]) =>
 			key === "unevaluatedProperties" ? ["additionalProperties", inner] : [key, closed(inner)],

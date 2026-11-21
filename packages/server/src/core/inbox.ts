@@ -129,9 +129,15 @@ const marking = (caller: Caller, holder: Holder, id: string, mark: Mark) => {
 	}
 	const { store } = holder;
 	const reader = caller.actor.id;
-	if (mark === "wake") return store.wake(id, reader);
-	if (mark === "archive") return store.archive(id, reader);
-	if (mark === "unarchive") return store.unarchive(id, reader);
+	if (mark === "wake") {
+		return store.wake(id, reader);
+	}
+	if (mark === "archive") {
+		return store.archive(id, reader);
+	}
+	if (mark === "unarchive") {
+		return store.unarchive(id, reader);
+	}
 	return store.snooze(id, reader, mark.snooze);
 };
 
@@ -388,7 +394,9 @@ export const readFile = (caller: Caller, uploadId: string, owner: string) =>
 				? yield* holder.workspace.fileTheirs(holder.owner, uploadId)
 				: yield* holder.store.findUpload(uploadId);
 		const body = yield* files.get(fileKey(holder.ref, uploadId));
-		if (Option.isNone(body)) return yield* notFound(`No file ${uploadId}.`);
+		if (Option.isNone(body)) {
+			return yield* notFound(`No file ${uploadId}.`);
+		}
 		const found: FileAnswer = { status: 200, contentType: upload.contentType, body: body.value };
 		return found;
 	}).pipe(
@@ -415,7 +423,9 @@ const MAX_AUDIENCE_GROUPS = 100;
  */
 export const setAudience = (caller: Caller, id: string, owner: string, audience: Audience) =>
 	Effect.gen(function* () {
-		if (owner !== caller.actor.id) return yield* notFound(`No ask ${id}.`);
+		if (owner !== caller.actor.id) {
+			return yield* notFound(`No ask ${id}.`);
+		}
 		if (audience.groups.length > MAX_AUDIENCE_GROUPS) {
 			return refusal(
 				422,
@@ -534,7 +544,9 @@ export const setMembers = (caller: Caller, id: string, members: readonly string[
  * returned, never a call it didn't answer (`SpaceUnreachable`), nor one given up on.
  */
 const refusedBy = (cause: Cause.Cause<unknown>) => {
-	if (Option.isSome(Cause.findErrorOption(cause))) return true;
+	if (Option.isSome(Cause.findErrorOption(cause))) {
+		return true;
+	}
 	const defect = Cause.findDefect(cause);
 	return Result.isSuccess(defect) && !(defect.success instanceof SpaceUnreachable);
 };
@@ -582,9 +594,13 @@ export const storeUpload = (input: {
 			}
 			// Refused before the ticket is claimed, by the type the sender declares, so it stays good
 			// for a file that fits.
-			if (length > uploadMaxBytes(input.contentType)) return tooLarge();
+			if (length > uploadMaxBytes(input.contentType)) {
+				return tooLarge();
+			}
 			const claimed = yield* space.claimUpload(input.token, input.contentType);
-			if (length > claimed.maxBytes) return tooLarge();
+			if (length > claimed.maxBytes) {
+				return tooLarge();
+			}
 			handed = true;
 			const key = fileKey(input.spaceId, claimed.uploadId);
 			yield* files.put(key, body, length, claimed.contentType);
@@ -631,7 +647,9 @@ export const connect = (request: Request) =>
 		}
 		const url = new URL(request.url);
 		const ref = EVENTS_PATH.exec(url.pathname)?.[1];
-		if (ref === undefined) return refused(404, "not_found", "No such route.");
+		if (ref === undefined) {
+			return refused(404, "not_found", "No such route.");
+		}
 		const spaces = yield* Spaces;
 		if (Option.isNone(spaces.byRef(ref)) || !url.searchParams.has("ticket")) {
 			return refused(401, "auth.unauthorized", "The event ticket is not valid.");

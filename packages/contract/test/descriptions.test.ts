@@ -26,7 +26,9 @@ const reference = readFileSync(join(root, "../../docs/agent-tools.md"), "utf8");
 const section = (markdown: string): readonly string[] => {
 	const lines = markdown.split("\n");
 	const start = lines.indexOf("### Descriptions");
-	if (start < 0) throw new Error('docs/agent-tools.md has no "### Descriptions" section.');
+	if (start < 0) {
+		throw new Error('docs/agent-tools.md has no "### Descriptions" section.');
+	}
 	const end = lines.findIndex((line, index) => index > start && line.startsWith("#"));
 	return lines.slice(start + 1, end < 0 ? undefined : end);
 };
@@ -38,8 +40,11 @@ const unwrapParagraph = (paragraph: string): string => {
 	const joined: string[] = [];
 	for (const line of paragraph.split("\n").map((each) => each.trim())) {
 		const last = joined.length - 1;
-		if (line.startsWith("- ") || last < 0) joined.push(line);
-		else joined[last] = `${joined[last]} ${line}`;
+		if (line.startsWith("- ") || last < 0) {
+			joined.push(line);
+		} else {
+			joined[last] = `${joined[last]} ${line}`;
+		}
 	}
 	return joined.join("\n");
 };

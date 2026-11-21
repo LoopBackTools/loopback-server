@@ -583,10 +583,14 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		let waiting = true;
 		for (let tries = 0; waiting && tries < 60; tries += 1) {
 			const read = await core().Asks_read(OWNER, { id: ask.id, owner: "owner" });
-			if (read.status !== 200) throw new Error(`The ask is ${read.status}.`);
+			if (read.status !== 200) {
+				throw new Error(`The ask is ${read.status}.`);
+			}
 			expect(read.body.status).toBe("awaiting_human");
 			waiting = read.body.waiting;
-			if (waiting) await pause(100);
+			if (waiting) {
+				await pause(100);
+			}
 		}
 		expect(waiting).toBe(false);
 	});
@@ -742,8 +746,9 @@ describe("the tools' schemas", () => {
 			// Every tool answers in text, so none hands it an output schema.
 			const inputs = new Set<StandardSchemaWithJSON>();
 			for (const [name, config] of registered.mock.calls) {
-				if (config.inputSchema !== undefined)
+				if (config.inputSchema !== undefined) {
 					inputs.add(config.inputSchema as StandardSchemaWithJSON);
+				}
 				expect(config.outputSchema, name).toBeUndefined();
 			}
 			expect(inputs.size).toBe(13);
@@ -781,7 +786,9 @@ describe("the tools' schemas, as the server is handed them", () => {
 						| undefined;
 					// A schema the tool leaves out is left out of its registration too.
 					expect(standIn === undefined, `${name}'s ${key}`).toBe(original === undefined);
-					if (original === undefined || standIn === undefined) continue;
+					if (original === undefined || standIn === undefined) {
+						continue;
+					}
 					expect(standIn, `${name}'s ${key}`).not.toBe(original);
 					expect(standIn["~standard"].vendor).toBe(original["~standard"].vendor);
 					expect(standIn["~standard"].version).toBe(original["~standard"].version);

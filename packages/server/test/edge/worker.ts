@@ -88,7 +88,9 @@ export class Person extends withAskEvents(() => recorder) {
 
 	override async call(method: OperationName, args: readonly unknown[], envelope: CallEnvelope) {
 		const { unreachable } = recording;
-		if (unreachable !== undefined) throw new Error(`internal error; reference = ${unreachable}`);
+		if (unreachable !== undefined) {
+			throw new Error(`internal error; reference = ${unreachable}`);
+		}
 		this.#garbled = method === "reply" ? garbledIn(args) : undefined;
 		return super.call(method, args, envelope);
 	}

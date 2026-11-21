@@ -20,7 +20,9 @@ import { issuedUpload } from "./answered.ts";
 describe("newId", () => {
 	it("draws ids of eight lowercase base32 characters, each one new", () => {
 		const ids = Array.from({ length: 1_000 }, newId);
-		for (const id of ids) expect(id).toMatch(/^[a-z2-7]{8}$/);
+		for (const id of ids) {
+			expect(id).toMatch(/^[a-z2-7]{8}$/);
+		}
 		expect(new Set(ids).size).toBe(ids.length);
 	});
 
@@ -75,7 +77,9 @@ describe("a store", () => {
 			questions: [{ question: "Mine?" }],
 			project: "loopback",
 		});
-		if (held.outcome !== "started") throw new Error(held.outcome);
+		if (held.outcome !== "started") {
+			throw new Error(held.outcome);
+		}
 		expect(held.askId).toMatch(/^[a-z2-7]{8}$/);
 		const drawn: string[] = [];
 		const kept = await inSpace(

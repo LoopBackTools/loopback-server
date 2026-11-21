@@ -36,7 +36,9 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** A question opened in the caller's space, not waited on. */
 const ask = async (caller: Caller, input: QuestionInput) => {
 	const opened = await core().askQuestion(caller, input, undefined, undefined, undefined);
-	if (opened.outcome !== "started") throw new Error(opened.outcome);
+	if (opened.outcome !== "started") {
+		throw new Error(opened.outcome);
+	}
 	return opened.askId;
 };
 
@@ -47,7 +49,9 @@ const asking = (question: string, project = "loopback"): QuestionInput => ({
 
 const replyTo = async (caller: Caller, id: string, reply: Reply) => {
 	const replied = await core().Asks_reply(caller, { id, owner: caller.actor.id, reply });
-	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
+	if (replied.status !== 200) {
+		throw new Error(JSON.stringify(replied));
+	}
 	return replied.body;
 };
 
@@ -66,7 +70,9 @@ const list = async (
 	input: Parameters<ReturnType<typeof core>["Asks_list"]>[1],
 ): Promise<AskPage> => {
 	const listed = await core().Asks_list(caller, input);
-	if (listed.status !== 200) throw new Error(JSON.stringify(listed));
+	if (listed.status !== 200) {
+		throw new Error(JSON.stringify(listed));
+	}
 	return listed.body;
 };
 
@@ -97,7 +103,9 @@ describe("ftsQuery", () => {
 	it("looks for nothing without words, and for what matches nothing with only punctuation", () => {
 		expect(ftsQuery(" \n\t ")).toBe("");
 		expect(ftsQuery("")).toBe("");
-		for (const query of ['"', "*", "(", "-- :: ()"]) expect(ftsQuery(query), query).toBe('""');
+		for (const query of ['"', "*", "(", "-- :: ()"]) {
+			expect(ftsQuery(query), query).toBe('""');
+		}
 	});
 });
 
@@ -296,7 +304,9 @@ describe("writing the index", () => {
 			undefined,
 			undefined,
 		);
-		if (review.outcome !== "started") throw new Error(review.outcome);
+		if (review.outcome !== "started") {
+			throw new Error(review.outcome);
+		}
 		const sentBack = await meter(caller, () =>
 			replyTo(caller, review.askId, { outcome: "changes_requested", version: 1, comment: "$25." }),
 		);
@@ -397,7 +407,9 @@ describe("searching", () => {
 			undefined,
 		);
 		const ids = [prompt, plan, action, update].map((outcome) => {
-			if (!("askId" in outcome)) throw new Error(JSON.stringify(outcome));
+			if (!("askId" in outcome)) {
+				throw new Error(JSON.stringify(outcome));
+			}
 			return outcome.askId;
 		});
 		const [promptId = "", planId = "", actionId = "", updateId = ""] = ids;
@@ -556,7 +568,9 @@ describe("searching", () => {
 		for (let index = 0; index < 200; index++) {
 			opened.push(await ask(caller, asking(`Ask ${index}?`)));
 		}
-		for (const id of opened.slice(10)) await replyTo(caller, id, { outcome: "dismissed" });
+		for (const id of opened.slice(10)) {
+			await replyTo(caller, id, { outcome: "dismissed" });
+		}
 		/** The rows the statement listing the asks read. */
 		const listing = async (input: Parameters<typeof search>[1]) => {
 			const lines = await meter(caller, () => search(caller, { ...input, limit: 10 }));
@@ -575,7 +589,9 @@ describe("searching", () => {
 
 	it("holds to its limit, ten when not given", async () => {
 		const caller = fresh();
-		for (let index = 0; index < 12; index++) await ask(caller, asking(`Question ${index}?`));
+		for (let index = 0; index < 12; index++) {
+			await ask(caller, asking(`Question ${index}?`));
+		}
 		expect((await search(caller)).asks).toHaveLength(10);
 		expect((await search(caller, { limit: 3 })).asks).toHaveLength(3);
 		expect((await search(caller, { query: "question", limit: 11 })).asks).toHaveLength(11);
@@ -618,7 +634,9 @@ describe("search_asks", () => {
 			undefined,
 			undefined,
 		);
-		if (action.outcome !== "started") throw new Error(action.outcome);
+		if (action.outcome !== "started") {
+			throw new Error(action.outcome);
+		}
 		await pause(5);
 		const question = await ask(caller, {
 			questions: [
@@ -655,7 +673,9 @@ describe("search_asks", () => {
 			undefined,
 			undefined,
 		);
-		if (review.outcome !== "started") throw new Error(review.outcome);
+		if (review.outcome !== "started") {
+			throw new Error(review.outcome);
+		}
 		const approved = await replyTo(caller, review.askId, { outcome: "approved", version: 1 });
 		const day = (at: string | undefined) =>
 			new Date(at ?? "").toLocaleDateString("en-GB", {
@@ -715,7 +735,9 @@ describe("read_ask", () => {
 			undefined,
 			undefined,
 		);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		const id = opened.askId;
 		await replyTo(caller, id, {
 			outcome: "changes_requested",
@@ -727,7 +749,9 @@ describe("read_ask", () => {
 			],
 		});
 		const read = await core().readAsk(caller, { askId: id });
-		if (read.outcome !== "read") throw new Error(read.outcome);
+		if (read.outcome !== "read") {
+			throw new Error(read.outcome);
+		}
 		expect(read.ask.id).toBe(id);
 		const lines = read.message.split("\n");
 		expect(lines[0]).toBe(`review "Billing copy" (${id}) · loopback · version 1`);
@@ -769,7 +793,9 @@ describe("read_ask", () => {
 				undefined,
 				undefined,
 			);
-			if (opened.outcome !== "started") throw new Error(opened.outcome);
+			if (opened.outcome !== "started") {
+				throw new Error(opened.outcome);
+			}
 			return opened.askId;
 		};
 		const note = { on: { block: 1, quote: "flat price" }, text: "Make it $25." };
@@ -780,7 +806,9 @@ describe("read_ask", () => {
 		await replyTo(caller, dismissed, { outcome: "dismissed" });
 		for (const id of [approved, dismissed]) {
 			const read = await core().readAsk(caller, { askId: id });
-			if (read.outcome !== "read") throw new Error(read.outcome);
+			if (read.outcome !== "read") {
+				throw new Error(read.outcome);
+			}
 			expect(read.message, id).not.toContain("Open notes:");
 			expect(read.message, id).not.toContain("Settled:");
 			expect(read.message, id).not.toMatch(/Your move|Their move|Next:/);
@@ -807,7 +835,9 @@ describe("read_ask", () => {
 			undefined,
 			undefined,
 		);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		await replyTo(caller, opened.askId, {
 			outcome: "approved",
 			version: 1,
@@ -818,7 +848,9 @@ describe("read_ask", () => {
 			],
 		});
 		const read = await core().readAsk(caller, { askId: opened.askId });
-		if (read.outcome !== "read") throw new Error(read.outcome);
+		if (read.outcome !== "read") {
+			throw new Error(read.outcome);
+		}
 		expect(read.message).toMatch(/: approved\.\n/);
 		expect(read.message).toContain(
 			[

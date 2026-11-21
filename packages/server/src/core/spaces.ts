@@ -63,7 +63,9 @@ export interface StoreNamespaces {
 const bound = <T extends Rpc.DurableObjectBranded | undefined>(
 	namespace: DurableObjectNamespace<T> | undefined,
 ): DurableObjectNamespace<T> => {
-	if (namespace !== undefined) return namespace;
+	if (namespace !== undefined) {
+		return namespace;
+	}
 	throw new SpaceUnreachable({
 		cause: "The store's class isn't bound yet.",
 		message: SpaceUnreachable[SafeMessage],
@@ -187,7 +189,9 @@ export class Spaces extends Context.Service<
 					const id = personStores().idFromString(person);
 					return { kind: "person", stub: () => personStores().get(id) };
 				}
-				if (!SPACE_REF.test(ref)) return undefined;
+				if (!SPACE_REF.test(ref)) {
+					return undefined;
+				}
 				const id = spaceStores().idFromString(ref);
 				return { kind: "space", stub: () => spaceStores().get(id) };
 			};
@@ -195,8 +199,11 @@ export class Spaces extends Context.Service<
 			const named = (request: Request) => {
 				const copy = new Request(request);
 				copy.headers.set(REVISION_HEADER, String(version.revision));
-				if (version.build === undefined) copy.headers.delete(BUILD_HEADER);
-				else copy.headers.set(BUILD_HEADER, version.build);
+				if (version.build === undefined) {
+					copy.headers.delete(BUILD_HEADER);
+				} else {
+					copy.headers.set(BUILD_HEADER, version.build);
+				}
 				return copy;
 			};
 			return Spaces.of({
@@ -216,7 +223,9 @@ export class Spaces extends Context.Service<
 						// A well-formed id this core did not mint.
 						return Option.none();
 					}
-					if (found === undefined) return Option.none();
+					if (found === undefined) {
+						return Option.none();
+					}
 					return Option.some(
 						found.kind === "person"
 							? { kind: "person", client: personClientByRef(found.stub, envelope(NO_READER)) }
@@ -229,7 +238,9 @@ export class Spaces extends Context.Service<
 				connect: (ref, request) =>
 					Effect.suspend(() => {
 						const found = stubByRef(ref);
-						if (found === undefined) return Effect.die(new Error(`No store has the ref ${ref}.`));
+						if (found === undefined) {
+							return Effect.die(new Error(`No store has the ref ${ref}.`));
+						}
 						return callSpace(() => found.stub().fetch(named(request)), true);
 					}),
 				wait: (space, person, askId, afterSeq, call) =>
@@ -245,8 +256,12 @@ export class Spaces extends Context.Service<
 								try: () => personStub(space, person).fetch(named(upgrade)),
 								catch: (cause) => new SpaceUnavailable({ cause }),
 							});
-							if (response.status === 404) return yield* new AskNotFound({ askId });
-							if (response.status === ERASING_STATUS) return yield* new SpaceErasing();
+							if (response.status === 404) {
+								return yield* new AskNotFound({ askId });
+							}
+							if (response.status === ERASING_STATUS) {
+								return yield* new SpaceErasing();
+							}
 							const socket = response.webSocket;
 							if (response.status !== 101 || socket === null) {
 								return yield* new SpaceUnavailable({ cause: `HTTP ${response.status}` });
@@ -254,8 +269,12 @@ export class Spaces extends Context.Service<
 							// Listening before accepting, so a reply frame sent at once is not missed.
 							const said = yield* Queue.unbounded<"reply" | "left" | "closed">();
 							socket.addEventListener("message", (event) => {
-								if (event.data === REPLY_FRAME) Queue.offerUnsafe(said, "reply");
-								if (event.data === LEFT_FRAME) Queue.offerUnsafe(said, "left");
+								if (event.data === REPLY_FRAME) {
+									Queue.offerUnsafe(said, "reply");
+								}
+								if (event.data === LEFT_FRAME) {
+									Queue.offerUnsafe(said, "left");
+								}
 							});
 							socket.addEventListener("close", () => Queue.offerUnsafe(said, "closed"));
 							socket.addEventListener("error", () => Queue.offerUnsafe(said, "closed"));

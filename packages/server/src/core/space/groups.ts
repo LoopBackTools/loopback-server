@@ -49,7 +49,9 @@ export const removeGroup = Effect.fn("Space.removeGroup")(function* (id: string)
 	const removed = yield* (yield* AskStore).transaction(
 		Effect.andThen(pointers.dropPrincipal(groupPrincipal(id)), groups.remove(id)),
 	);
-	if (Option.isNone(removed)) return false;
+	if (Option.isNone(removed)) {
+		return false;
+	}
 	yield* (yield* Host).regrouped(removed.value.members);
 	return true;
 });
@@ -69,14 +71,20 @@ export const setMembers = Effect.fn("Space.setMembers")(function* (
 	const set = yield* (yield* AskStore).transaction(
 		Effect.gen(function* () {
 			const changed = yield* groups.setMembers(id, members);
-			if (Option.isNone(changed)) return undefined;
+			if (Option.isNone(changed)) {
+				return undefined;
+			}
 			// Those it added, now in one more group than they were: over, if they were at the cap.
 			const over = yield* groups.atCap(changed.value.added, MAX_GROUPS_PER_PERSON + 1);
-			if (over.length > 0) return yield* new TooManyGroups({ people: over });
+			if (over.length > 0) {
+				return yield* new TooManyGroups({ people: over });
+			}
 			return changed.value;
 		}),
 	);
-	if (set === undefined) return null;
+	if (set === undefined) {
+		return null;
+	}
 	yield* (yield* Host).regrouped([...set.added, ...set.removed]);
 	return set.group;
 });

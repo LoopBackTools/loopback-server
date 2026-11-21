@@ -240,10 +240,14 @@ const fork = async (path: string, name: string, version: string) => {
 const installCopy = async (name: string, dir: string, effect: string, release = RELEASE) => {
 	await place(dir, name, CONTENTS[name] ?? {});
 	await link(dir, "effect", effect);
-	if (name === CONTRACT) return;
+	if (name === CONTRACT) {
+		return;
+	}
 	// The contract the server and the client depend on is the release's copy of it.
 	await relink(folderOf(dir, CONTRACT), folderOf(SIBLING_DIR, CONTRACT));
-	if (name !== SERVER) return;
+	if (name !== SERVER) {
+		return;
+	}
 	await link(dir, "hono", "4.13.14");
 	// pnpm names a package's folder for its peers' resolutions too: here, hono's.
 	await link(dir, "@hono/zod-validator", "0.9.1", "@hono+zod-validator@0.9.1_hono@4.13.14");

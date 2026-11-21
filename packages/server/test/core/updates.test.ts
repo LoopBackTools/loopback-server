@@ -51,20 +51,26 @@ const answer = (caller: Caller, askId: string, given: Reply) =>
 
 const reply = async (caller: Caller, askId: string, given: Reply) => {
 	const replied = await answer(caller, askId, given);
-	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
+	if (replied.status !== 200) {
+		throw new Error(JSON.stringify(replied));
+	}
 	return replied.body;
 };
 
 const read = async (caller: Caller, askId: string): Promise<Ask> => {
 	const found = await core().Asks_read(caller, { id: askId, owner: "owner" });
-	if (found.status !== 200) throw new Error(JSON.stringify(found));
+	if (found.status !== 200) {
+		throw new Error(JSON.stringify(found));
+	}
 	return found.body;
 };
 
 /** An outcome that must be done at once: an update sent, or a move that brings no reply. */
 const done = async (outcome: Promise<AskOutcome>) => {
 	const settled = await outcome;
-	if (settled.outcome !== "done") throw new Error(JSON.stringify(settled));
+	if (settled.outcome !== "done") {
+		throw new Error(JSON.stringify(settled));
+	}
 	return settled;
 };
 
@@ -77,7 +83,9 @@ const sent = async (input: UpdateInput = deployed, caller = callerIn(crypto.rand
 /** An outcome that must be a started task: the ask opened, or the move made, without a wait. */
 const started = async (outcome: Promise<AskOutcome>) => {
 	const settled = await outcome;
-	if (settled.outcome !== "started") throw new Error(JSON.stringify(settled));
+	if (settled.outcome !== "started") {
+		throw new Error(JSON.stringify(settled));
+	}
 	return settled;
 };
 
@@ -90,7 +98,9 @@ const tasked = async (input: UpdateInput = deployed, caller = callerIn(crypto.ra
 /** What a task tells its agent once it completes: the reply's text. */
 const completedWith = async (caller: Caller, taskId: string) => {
 	const view = await core().followTask(caller, taskId);
-	if (view?.status !== "completed") throw new Error(JSON.stringify(view));
+	if (view?.status !== "completed") {
+		throw new Error(JSON.stringify(view));
+	}
 	return view.message;
 };
 
@@ -117,7 +127,9 @@ describe("an update", () => {
 			waiting(),
 			undefined,
 		);
-		if (outcome.outcome !== "done") throw new Error(JSON.stringify(outcome));
+		if (outcome.outcome !== "done") {
+			throw new Error(JSON.stringify(outcome));
+		}
 		expect(outcome).toEqual({
 			outcome: "done",
 			askId: outcome.askId,
@@ -280,7 +292,9 @@ describe("an update", () => {
 			undefined,
 			undefined,
 		);
-		if (question.outcome !== "started") throw new Error(JSON.stringify(question));
+		if (question.outcome !== "started") {
+			throw new Error(JSON.stringify(question));
+		}
 		expect(
 			await core().updateAsk(caller, { askId: question.askId, body: "More." }, undefined),
 		).toEqual(invalid('"body" is for updates, and this ask is a question.'));
@@ -397,7 +411,9 @@ describe("the person's reply on an update", () => {
 			undefined,
 			undefined,
 		);
-		if (question.outcome !== "started") throw new Error(JSON.stringify(question));
+		if (question.outcome !== "started") {
+			throw new Error(JSON.stringify(question));
+		}
 		expect(await answer(caller, question.askId, { outcome: "read", version: 1 })).toEqual(
 			replyInvalid('"read" is a reply to an update, and this ask is a question.'),
 		);
@@ -504,7 +520,9 @@ describe("an update followed as a task", () => {
 			undefined,
 			undefined,
 		);
-		if (outcome.outcome !== "started") throw new Error(JSON.stringify(outcome));
+		if (outcome.outcome !== "started") {
+			throw new Error(JSON.stringify(outcome));
+		}
 		expect(outcome).toEqual({
 			outcome: "started",
 			taskId: `${outcome.askId}:0`,
@@ -550,8 +568,11 @@ describe("an update followed as a task", () => {
 		["closed by the agent", "closed", () => "You closed it."],
 	])("completes when it's %s, in what any ask's reply says", async (_, ending, said) => {
 		const { caller, askId, taskId } = await tasked(retries);
-		if (ending === "closed") await done(core().closeAsk(caller, { askId, reason: "Superseded." }));
-		else await reply(caller, askId, ending);
+		if (ending === "closed") {
+			await done(core().closeAsk(caller, { askId, reason: "Superseded." }));
+		} else {
+			await reply(caller, askId, ending);
+		}
 		expect(await completedWith(caller, taskId)).toBe(said(askId));
 	});
 

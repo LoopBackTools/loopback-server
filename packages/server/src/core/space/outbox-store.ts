@@ -215,12 +215,16 @@ export class OutboxStore extends Context.Service<
 						let through: number | undefined;
 						let read = 0;
 						for (const { seq, size } of sizes) {
-							if (through !== undefined && read >= bytes) break;
+							if (through !== undefined && read >= bytes) {
+								break;
+							}
 							through = seq;
 							read += size;
 						}
 						const from = sizes[0]?.seq;
-						if (through === undefined || from === undefined) return [];
+						if (through === undefined || from === undefined) {
+							return [];
+						}
 						const rows = yield* sql<{ readonly seq: number; readonly change: string }>`
 							SELECT seq, change FROM outbox WHERE seq >= ${from} AND seq <= ${through} ORDER BY seq
 						`;

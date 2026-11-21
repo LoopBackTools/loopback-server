@@ -154,7 +154,9 @@ describe("the log line's writers", () => {
 		const exit = Effect.runSyncExit(
 			Effect.fail(new Gone()).pipe(Effect.ensuring(Effect.die(new TypeError("my secret plan")))),
 		);
-		if (!Exit.isFailure(exit)) throw new Error("The effect was meant to fail.");
+		if (!Exit.isFailure(exit)) {
+			throw new Error("The effect was meant to fail.");
+		}
 
 		run(Effect.logError("A call died", exit.cause).pipe(Effect.annotateLogs({ event: "e" })));
 

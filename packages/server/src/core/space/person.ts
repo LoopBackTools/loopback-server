@@ -102,7 +102,9 @@ export class Person extends Store<Workspace> {
 
 	/** Reads whose store this is, once a wake, when it has been recorded. */
 	protected override async ready(): Promise<void> {
-		if (this.#known.name !== undefined) return;
+		if (this.#known.name !== undefined) {
+			return;
+		}
 		const recorded = await this.run(
 			Effect.gen(function* () {
 				return yield* (yield* IdentityStore).read;
@@ -124,7 +126,9 @@ export class Person extends Store<Workspace> {
 	protected override async admit(store: CallEnvelope["store"], learns: boolean): Promise<void> {
 		await this.ready();
 		if (this.#known.name === undefined) {
-			if (store === undefined || !learns) throw new SpaceErasing();
+			if (store === undefined || !learns) {
+				throw new SpaceErasing();
+			}
 			if (store.person === undefined) {
 				throw new Error("A person's store is first reached by its name, which says whose it is.");
 			}
@@ -146,7 +150,9 @@ export class Person extends Store<Workspace> {
 	async #learn(name: Required<StoreName>): Promise<void> {
 		// A throw out of `blockConcurrencyWhile` resets the object, so a refusal is handed out instead.
 		const refused = await this.ctx.blockConcurrencyWhile(async () => {
-			if (this.#known.name !== undefined) return undefined;
+			if (this.#known.name !== undefined) {
+				return undefined;
+			}
 			// The workspace's store is reached by this name.
 			this.#known.name = name;
 			try {
@@ -162,7 +168,9 @@ export class Person extends Store<Workspace> {
 				return { failed };
 			}
 		});
-		if (refused !== undefined) throw refused.failed;
+		if (refused !== undefined) {
+			throw refused.failed;
+		}
 	}
 
 	protected override forget(): void {

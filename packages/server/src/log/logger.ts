@@ -48,7 +48,9 @@ const failureOf = (
 	const failure = messages
 		.filter((each) => each instanceof Error)
 		.reduce<Cause.Cause<unknown>>((sum, error) => Cause.combine(sum, Cause.die(error)), cause);
-	if (failure.reasons.length > 0) return failure;
+	if (failure.reasons.length > 0) {
+		return failure;
+	}
 	const other = messages.findIndex((each) => typeof each !== "string");
 	return severity === "error" && other !== -1 ? Cause.die(messages[other]) : undefined;
 };

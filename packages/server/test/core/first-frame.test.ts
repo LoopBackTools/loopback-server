@@ -90,7 +90,9 @@ const seeded = async ({ open, recent, shows, answered = false }: Seeded): Promis
 /** The first frame of the caller's own inbox socket, as it was sent, and what it holds. */
 const firstFrame = async (caller: Caller) => {
 	const issued = await core().EventTickets_issue(caller, { feed: "own" });
-	if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+	if (issued.status !== 201) {
+		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+	}
 	const [ref = "", secret = ""] = issued.body.ticket.split(".");
 	const response = await core().fetch(
 		new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
@@ -99,7 +101,9 @@ const firstFrame = async (caller: Caller) => {
 	);
 	expect(response.status).toBe(101);
 	const socket = response.webSocket;
-	if (socket === null) throw new Error("No socket.");
+	if (socket === null) {
+		throw new Error("No socket.");
+	}
 	const sent = new Promise<string>((resolve) => {
 		socket.addEventListener("message", (event) => resolve(String(event.data)), { once: true });
 	});
@@ -107,7 +111,9 @@ const firstFrame = async (caller: Caller) => {
 	const text = await sent;
 	socket.close();
 	const frame = JSON.parse(text) as ServerEvent;
-	if (frame.type !== "snapshot") throw new Error(`The first frame was ${frame.type}.`);
+	if (frame.type !== "snapshot") {
+		throw new Error(`The first frame was ${frame.type}.`);
+	}
 	return { bytes: bytesOf(text), snapshot: frame.snapshot };
 };
 
@@ -136,7 +142,9 @@ describe("an inbox socket's first frame", () => {
 		expect(snapshot.open.length).toBeGreaterThan(0);
 		expect(snapshot.open.length).toBeLessThan(50);
 		const last = snapshot.open.at(-1);
-		if (last === undefined) throw new Error("No ask was kept.");
+		if (last === undefined) {
+			throw new Error("No ask was kept.");
+		}
 		expect(snapshot.nextOpen).toBe(cursorOf(askPosition(last, "open")));
 		expect(snapshot.recent).toEqual([]);
 		expect(snapshot).not.toHaveProperty("nextRecent");

@@ -15,7 +15,9 @@ const root = join(import.meta.dirname, "..");
 
 const made: string[] = [];
 afterEach(() => {
-	for (const folder of made.splice(0)) rmSync(folder, { recursive: true, force: true });
+	for (const folder of made.splice(0)) {
+		rmSync(folder, { recursive: true, force: true });
+	}
 });
 
 /** A package's generated folders, holding the latest revision and `stale`'s leftovers. */

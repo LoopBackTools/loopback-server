@@ -133,7 +133,9 @@ const coveredBy = (first: Snapshot) => {
 		[...first.open, ...first.recent].map((ask) => [askKey(ask), Date.parse(ask.updatedAt)]),
 	);
 	return (event: ServerEvent): boolean => {
-		if (event.type !== "ask.opened" && event.type !== "ask.updated") return false;
+		if (event.type !== "ask.opened" && event.type !== "ask.updated") {
+			return false;
+		}
 		const at = held.get(askKey(event.ask));
 		return at !== undefined && at > Date.parse(event.ask.updatedAt);
 	};
@@ -189,7 +191,9 @@ const sendQuietly = (socket: WebSocket, frame: string) => {
 	try {
 		socket.send(frame);
 	} catch (refused) {
-		if (socket.readyState !== WebSocket.READY_STATE_OPEN) return;
+		if (socket.readyState !== WebSocket.READY_STATE_OPEN) {
+			return;
+		}
 		write.error(
 			EVENTS.frameRefused,
 			"An inbox socket refused a frame, so it's closed",
@@ -532,7 +536,9 @@ export abstract class Store<R = never> extends DurableObject {
 	): boolean {
 		const newer =
 			(caller?.revision ?? REVISION) > REVISION || isLater(caller?.build, this.#ownBuild);
-		if (!this.#restarting && !newer) return false;
+		if (!this.#restarting && !newer) {
+			return false;
+		}
 		if (!this.#restarting) {
 			this.#restarting = true;
 			setTimeout(() => this.ctx.abort(RESTART_REASON), RESTART_DELAY_MS);
@@ -549,7 +555,9 @@ export abstract class Store<R = never> extends DurableObject {
 		args: readonly unknown[],
 		envelope: CallEnvelope,
 	): Promise<ExitJson> {
-		if (this.#outdatedFor(envelope)) return encodeExit(Exit.fail(new Outdated()));
+		if (this.#outdatedFor(envelope)) {
+			return encodeExit(Exit.fail(new Outdated()));
+		}
 		const operations = this.#kind.operations;
 		if (!Object.hasOwn(operations, method)) {
 			return encodeExit(Exit.die(new Error(`No operation ${method}`)));
@@ -615,7 +623,9 @@ export abstract class Store<R = never> extends DurableObject {
 			revision: revision === null ? undefined : Number(revision),
 			build: request.headers.get(BUILD_HEADER) ?? undefined,
 		};
-		if (this.#outdatedFor(handedBy)) return retrySoon("This space is restarting onto newer code.");
+		if (this.#outdatedFor(handedBy)) {
+			return retrySoon("This space is restarting onto newer code.");
+		}
 		await this.ready();
 		const url = new URL(request.url);
 		const waiting = WAIT_PATH.exec(url.pathname);
@@ -627,7 +637,9 @@ export abstract class Store<R = never> extends DurableObject {
 			try {
 				await this.admit(JSON.parse(store) as CallEnvelope["store"], false);
 			} catch (refused) {
-				if (!(refused instanceof SpaceErasing)) throw refused;
+				if (!(refused instanceof SpaceErasing)) {
+					throw refused;
+				}
 				return new Response("This store is being erased.", { status: ERASING_STATUS });
 			}
 		}
@@ -655,17 +667,23 @@ export abstract class Store<R = never> extends DurableObject {
 	 */
 	async #acceptInbox(request: Request): Promise<Response> {
 		const secret = new URL(request.url).searchParams.get("ticket");
-		if (secret === null) return ticketRefused();
+		if (secret === null) {
+			return ticketRefused();
+		}
 		const redeemed = await this.#runtime.runPromise(
 			redeemTicket(secret).pipe(
 				Effect.map(({ actorId }) => actorId),
 				Effect.catchTag("TicketInvalid", () => Effect.succeed(undefined)),
 			),
 		);
-		if (redeemed === undefined) return ticketRefused();
+		if (redeemed === undefined) {
+			return ticketRefused();
+		}
 		const regroups = this.#regroups.get(redeemed) ?? 0;
 		// Counted before it is asked: a removal that begins after this is a regroup, which closes it.
-		if (await this.#runtime.runPromise(this.refusesInbox(redeemed))) return ticketRefused();
+		if (await this.#runtime.runPromise(this.refusesInbox(redeemed))) {
+			return ticketRefused();
+		}
 		const reader: Me = {
 			id: redeemed,
 			groups: await this.#runtime.runPromise(this.groupsOf(redeemed)),
@@ -710,7 +728,9 @@ export abstract class Store<R = never> extends DurableObject {
 			} else {
 				const covered = coveredBy(current);
 				for (const { event, frame } of accepting.frames) {
-					if (!covered(event)) sendQuietly(server, frame);
+					if (!covered(event)) {
+						sendQuietly(server, frame);
+					}
 				}
 			}
 			const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "")
@@ -761,7 +781,9 @@ export abstract class Store<R = never> extends DurableObject {
 		if (Exit.isFailure(started) || started.value === "missing") {
 			// Never handed over, so never counted as an agent waiting.
 			server.close(1000, "No wait was started.");
-			if (Exit.isFailure(started)) throw Cause.squash(started.cause);
+			if (Exit.isFailure(started)) {
+				throw Cause.squash(started.cause);
+			}
 			return new Response("No such ask.", { status: 404 });
 		}
 		if (call !== undefined && (await this.#runtime.runPromise(callCancelled(call)))) {
@@ -829,12 +851,16 @@ export abstract class Store<R = never> extends DurableObject {
 	 * code: one accepted before sockets kept who they are for is never sent a change otherwise.
 	 */
 	#byPrincipal(): Map<string, Set<WebSocket>> {
-		if (this.#inboxes !== undefined) return this.#inboxes;
+		if (this.#inboxes !== undefined) {
+			return this.#inboxes;
+		}
 		const inboxes = new Map<string, Set<WebSocket>>();
 		this.#inboxes = inboxes;
 		for (const socket of this.ctx.getWebSockets()) {
 			const attached = attachmentOf(socket) as Accepted | null;
-			if (attached?.kind === "wait" || socket.readyState !== WebSocket.READY_STATE_OPEN) continue;
+			if (attached?.kind === "wait" || socket.readyState !== WebSocket.READY_STATE_OPEN) {
+				continue;
+			}
 			const inbox = inboxOf(attached);
 			if (inbox === undefined || this.#acceptedByOther(attached)) {
 				this.#reconnect(socket);
@@ -849,8 +875,11 @@ export abstract class Store<R = never> extends DurableObject {
 	#hold(inboxes: Map<string, Set<WebSocket>>, socket: WebSocket, principals: readonly string[]) {
 		for (const principal of principals) {
 			const held = inboxes.get(principal);
-			if (held === undefined) inboxes.set(principal, new Set([socket]));
-			else held.add(socket);
+			if (held === undefined) {
+				inboxes.set(principal, new Set([socket]));
+			} else {
+				held.add(socket);
+			}
 		}
 	}
 
@@ -866,7 +895,9 @@ export abstract class Store<R = never> extends DurableObject {
 		for (const principal of principals) {
 			const held = inboxes.get(principal);
 			held?.delete(socket);
-			if (held?.size === 0) inboxes.delete(principal);
+			if (held?.size === 0) {
+				inboxes.delete(principal);
+			}
 		}
 	}
 
@@ -970,7 +1001,9 @@ export abstract class Store<R = never> extends DurableObject {
 			const reached = new Set<WebSocket>();
 			for (const principal of principals) {
 				for (const socket of inboxes.get(principal) ?? []) {
-					if (reached.has(socket)) continue;
+					if (reached.has(socket)) {
+						continue;
+					}
 					reached.add(socket);
 					const attached = attachmentOf(socket) as Accepted | null;
 					const inbox = inboxOf(attached);
@@ -979,14 +1012,20 @@ export abstract class Store<R = never> extends DurableObject {
 						this.#reconnect(socket);
 						continue;
 					}
-					if (!admits(readerOf(inbox))) continue;
+					if (!admits(readerOf(inbox))) {
+						continue;
+					}
 					sendQuietly(socket, written(inbox.actor).frame);
 				}
 			}
 			const wanted = new Set(principals);
 			for (const accepting of this.#accepting) {
-				if (!accepting.principals.some((principal) => wanted.has(principal))) continue;
-				if (admits(accepting.reader)) this.#keep(accepting, written(accepting.reader.id));
+				if (!accepting.principals.some((principal) => wanted.has(principal))) {
+					continue;
+				}
+				if (admits(accepting.reader)) {
+					this.#keep(accepting, written(accepting.reader.id));
+				}
 			}
 		});
 	}
@@ -996,7 +1035,9 @@ export abstract class Store<R = never> extends DurableObject {
 	 * would pass `ACCEPTING_CHARS`, lets go of all of it, and marks it to start afresh.
 	 */
 	#keep(accepting: Accepting, kept: { readonly event: ServerEvent; readonly frame: string }) {
-		if (accepting.overflowed) return;
+		if (accepting.overflowed) {
+			return;
+		}
 		accepting.chars += kept.frame.length;
 		if (accepting.chars > ACCEPTING_CHARS) {
 			accepting.overflowed = true;
@@ -1064,11 +1105,15 @@ export abstract class Store<R = never> extends DurableObject {
 					this.#reconnect(socket);
 					continue;
 				}
-				if (inbox.actor !== reader) continue;
+				if (inbox.actor !== reader) {
+					continue;
+				}
 				sendQuietly(socket, frame);
 			}
 			for (const accepting of this.#accepting) {
-				if (accepting.reader.id === reader) this.#keep(accepting, { event, frame });
+				if (accepting.reader.id === reader) {
+					this.#keep(accepting, { event, frame });
+				}
 			}
 		});
 	}
@@ -1173,7 +1218,9 @@ export class Space extends Store<
 
 	/** Reads which workspace's store this is, once a wake, when it has been recorded. */
 	protected override async ready(): Promise<void> {
-		if (this.#known.space !== undefined) return;
+		if (this.#known.space !== undefined) {
+			return;
+		}
 		const recorded = await this.run(
 			Effect.gen(function* () {
 				return yield* (yield* IdentityStore).read;
@@ -1191,7 +1238,9 @@ export class Space extends Store<
 	 */
 	protected override async admit(store: CallEnvelope["store"], _learns: boolean): Promise<void> {
 		await this.ready();
-		if (store === undefined) return;
+		if (store === undefined) {
+			return;
+		}
 		if (this.#known.space === undefined && store.person === undefined) {
 			const { space } = store;
 			await this.run(

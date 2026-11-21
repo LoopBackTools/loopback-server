@@ -230,7 +230,9 @@ const schema = SqliteMigrator.layer({
 			const held = yield* sql<{ readonly name: string }>`
 				SELECT name FROM pragma_table_info('asks') WHERE name = 'hook'
 			`;
-			if (held.length === 0) yield* sql`ALTER TABLE asks ADD COLUMN hook TEXT`;
+			if (held.length === 0) {
+				yield* sql`ALTER TABLE asks ADD COLUMN hook TEXT`;
+			}
 			// The open asks a hook opened, by when an agent last waited on them, which the space's alarm
 			// reads to close each nothing has waited on for an hour. Holds those alone.
 			yield* sql`
@@ -356,7 +358,9 @@ const schema = SqliteMigrator.layer({
 			const held = yield* sql<{ readonly name: string }>`
 				SELECT name FROM pragma_table_info('entries') WHERE name = 'voided_at'
 			`;
-			if (held.length === 0) yield* sql`ALTER TABLE entries ADD COLUMN voided_at TEXT`;
+			if (held.length === 0) {
+				yield* sql`ALTER TABLE entries ADD COLUMN voided_at TEXT`;
+			}
 		}),
 		"0023_hook_request": Effect.gen(function* () {
 			const sql = yield* SqlClient.SqlClient;
@@ -366,7 +370,9 @@ const schema = SqliteMigrator.layer({
 			const held = yield* sql<{ readonly name: string }>`
 				SELECT name FROM pragma_table_info('asks') WHERE name = 'hook_request'
 			`;
-			if (held.length === 0) yield* sql`ALTER TABLE asks ADD COLUMN hook_request TEXT`;
+			if (held.length === 0) {
+				yield* sql`ALTER TABLE asks ADD COLUMN hook_request TEXT`;
+			}
 		}),
 	}),
 });

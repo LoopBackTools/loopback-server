@@ -23,7 +23,9 @@ export const releaseWorkspace = (space: string): void => {
 /** The moment `space`'s stores are held at (ms). Throws if they aren't held. */
 export const heldAt = (space: string): number => {
 	const at = held.get(space);
-	if (at === undefined) throw new Error(`The stores of ${space} aren't held.`);
+	if (at === undefined) {
+		throw new Error(`The stores of ${space} aren't held.`);
+	}
 	return at;
 };
 
@@ -34,7 +36,9 @@ export const heldAt = (space: string): number => {
  */
 const workspaceOf = (state: DurableObjectState): string | undefined => {
 	const name = state.id.name;
-	if (name === undefined || !name.startsWith("[")) return name;
+	if (name === undefined || !name.startsWith("[")) {
+		return name;
+	}
 	const parsed: unknown = JSON.parse(name);
 	return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : undefined;
 };

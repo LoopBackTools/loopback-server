@@ -109,7 +109,9 @@ export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 		const replies = reply.outcome === "changes_requested" ? (reply.replies ?? []) : [];
 		for (const item of replies) {
 			const note = byId.get(item.note);
-			if (note === undefined) continue;
+			if (note === undefined) {
+				continue;
+			}
 			const resolved = item.resolved === true;
 			note.turns.push({
 				author: "human",
@@ -119,8 +121,11 @@ export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 				at,
 			});
 			// Words sent with a resolve are closing words: the note is done all the same.
-			if (resolved) note.state = "done";
-			else if (hasWords(item.text)) note.state = "with_agent";
+			if (resolved) {
+				note.state = "done";
+			} else if (hasWords(item.text)) {
+				note.state = "with_agent";
+			}
 		}
 	};
 	for (const entry of thread) {
@@ -132,7 +137,9 @@ export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 		} else {
 			for (const move of entry.notes ?? []) {
 				const note = byId.get(move.id);
-				if (note === undefined) continue;
+				if (note === undefined) {
+					continue;
+				}
 				if (move.done === true) {
 					note.turns.push({ author: "agent", done: true, at: entry.at });
 					note.state = "done";
@@ -142,7 +149,11 @@ export const foldNotes = (thread: readonly Entry[]): NoteTree => {
 				}
 			}
 		}
-		if (closes(entry)) for (const note of notes) note.state = "done";
+		if (closes(entry)) {
+			for (const note of notes) {
+				note.state = "done";
+			}
+		}
 	}
 	return {
 		notes,
@@ -182,16 +193,26 @@ export const verdictProblem = (
 		return "Say what to change: a comment, a note, or a reply on a note.";
 	}
 	for (const note of made) {
-		if (!hasWords(note.text)) return "Write something in each note.";
+		if (!hasWords(note.text)) {
+			return "Write something in each note.";
+		}
 		const block = content[note.on.block - 1];
-		if (block === undefined) return `This review has no block ${note.on.block}.`;
+		if (block === undefined) {
+			return `This review has no block ${note.on.block}.`;
+		}
 		const problem = anchorProblem(block, note.on);
-		if (problem !== null) return problem;
+		if (problem !== null) {
+			return problem;
+		}
 	}
 	const seen = new Set<string>();
 	for (const item of replies) {
-		if (findNote(tree, item.note) === undefined) return `No note "${item.note}".`;
-		if (seen.has(item.note)) return `Note ${item.note} appears twice.`;
+		if (findNote(tree, item.note) === undefined) {
+			return `No note "${item.note}".`;
+		}
+		if (seen.has(item.note)) {
+			return `Note ${item.note} appears twice.`;
+		}
 		seen.add(item.note);
 		if (!hasWords(item.text) && item.resolved !== true) {
 			return `Say something on ${item.note}, or resolve it.`;
@@ -213,15 +234,23 @@ export const movesProblem = (
 	const seen = new Set<string>();
 	for (const move of moves) {
 		const note = findNote(tree, move.id);
-		if (note === undefined) return `This review has no note "${move.id}".`;
-		if (seen.has(move.id)) return `Note ${move.id} appears twice.`;
+		if (note === undefined) {
+			return `This review has no note "${move.id}".`;
+		}
+		if (seen.has(move.id)) {
+			return `Note ${move.id} appears twice.`;
+		}
 		seen.add(move.id);
 		if ((move.done === true) === hasWords(move.reply)) {
 			return `Move on ${move.id} with done or a reply: one of the two.`;
 		}
-		if (note.state === "done") return `Note ${move.id} is done already.`;
+		if (note.state === "done") {
+			return `Note ${move.id} is done already.`;
+		}
 	}
-	if (!owed) return null;
+	if (!owed) {
+		return null;
+	}
 	const missing = tree.owed.filter((id) => !seen.has(id));
 	return missing.length === 0
 		? null

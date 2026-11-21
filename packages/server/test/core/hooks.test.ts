@@ -53,7 +53,9 @@ const waiting = (budgetMs = 10_000): Wait => ({
 
 const reply = async (caller: Caller, askId: string, given: Reply) => {
 	const replied = await core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
-	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
+	if (replied.status !== 200) {
+		throw new Error(JSON.stringify(replied));
+	}
 	return replied.body;
 };
 
@@ -65,7 +67,9 @@ const replyFared = async (caller: Caller, askId: string, given: Reply): Promise<
 
 const read = async (caller: Caller, askId: string): Promise<Ask> => {
 	const found = await core().Asks_read(caller, { id: askId, owner: "owner" });
-	if (found.status !== 200) throw new Error(JSON.stringify(found));
+	if (found.status !== 200) {
+		throw new Error(JSON.stringify(found));
+	}
 	return found.body;
 };
 
@@ -74,7 +78,9 @@ const openedIn = async (caller: Caller): Promise<string> => {
 	for (let tries = 0; tries < 50; tries++) {
 		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		const id = snapshot.body.open[0]?.id;
-		if (id !== undefined) return id;
+		if (id !== undefined) {
+			return id;
+		}
 		await pause(100);
 	}
 	throw new Error("No ask opened.");
@@ -83,7 +89,9 @@ const openedIn = async (caller: Caller): Promise<string> => {
 /** Waits until the ask's thread holds `entries` turns, as a move still in flight makes one. */
 const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 	for (let tries = 0; tries < 50; tries++) {
-		if ((await read(caller, askId)).thread.length === entries) return;
+		if ((await read(caller, askId)).thread.length === entries) {
+			return;
+		}
 		await pause(100);
 	}
 	throw new Error(`Ask ${askId} never reached ${entries} entries.`);
@@ -193,7 +201,9 @@ const replyingFirst =
 		return {
 			...store,
 			transaction: (effect) => {
-				if (landed) return store.transaction(effect);
+				if (landed) {
+					return store.transaction(effect);
+				}
 				landed = true;
 				return Effect.andThen(
 					Effect.orDie(asIs(replyIn(askId, answer, by))),
@@ -214,7 +224,9 @@ const twinBetweenReads =
 		return {
 			...store,
 			thread: (id) => {
-				if (ran) return store.thread(id);
+				if (ran) {
+					return store.thread(id);
+				}
 				ran = true;
 				return Effect.andThen(Effect.orDie(asIs(twin)), store.thread(id));
 			},
@@ -667,7 +679,9 @@ describe("review_plan", () => {
 			content: [{ type: "markdown", text: PLAN }],
 			project: "loopback",
 		});
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		expect(await read(caller, opened.askId)).toMatchObject({ kind: "review", plan: false });
 		const refused = await core().Asks_reply(caller, {
 			id: opened.askId,
@@ -782,7 +796,9 @@ describe.each(MEANWHILE)(
 			await theirTurn(caller, askId, 1);
 			// Sent on version 1, the one they saw, and once more on the round if that was refused.
 			const sent = [await replyFared(caller, askId, answer(1))];
-			if (sent[0] !== "taken") sent.push(await replyFared(caller, askId, answer(2)));
+			if (sent[0] !== "taken") {
+				sent.push(await replyFared(caller, askId, answer(2)));
+			}
 			expect(sent).toEqual(fared);
 			expect(decisionOf(answerOf(await call))).toEqual({
 				behavior: "deny",
@@ -825,7 +841,9 @@ const twice = async <A, E>(caller: Caller, call: Effect.Effect<A, E, InSpace>) =
 				Effect.andThen(
 					Effect.promise(() => {
 						kept.writes += 1;
-						if (kept.writes === 2) meet();
+						if (kept.writes === 2) {
+							meet();
+						}
 						return meeting;
 					}),
 					store.transaction(effect),
@@ -998,7 +1016,9 @@ describe("ask_permission", () => {
 		);
 		const ask = await read(caller, await openedIn(caller));
 		await call;
-		if (ask.kind !== "question") throw new Error(ask.kind);
+		if (ask.kind !== "question") {
+			throw new Error(ask.kind);
+		}
 		return { question: ask.prompt.questions[0]?.question, context: ask.prompt.context };
 	};
 
@@ -1106,10 +1126,14 @@ describe("ask_permission", () => {
 		] as const;
 		// Each person's in their own store: three of the owner's, and Ada's one.
 		const all = async () => [...(await asksIn(caller)), ...(await asksIn(ada))];
-		for (const [who, call] of calls) await askPermission(who, call, waiting(300));
+		for (const [who, call] of calls) {
+			await askPermission(who, call, waiting(300));
+		}
 		expect(await all()).toHaveLength(4);
 		// And each again rejoins its own.
-		for (const [who, call] of calls) await askPermission(who, call, waiting(300));
+		for (const [who, call] of calls) {
+			await askPermission(who, call, waiting(300));
+		}
 		expect(await all()).toHaveLength(4);
 	});
 
@@ -1117,7 +1141,9 @@ describe("ask_permission", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const here = { ...bash("rm -rf build"), cwd: "/Users/ada/projects/loopback/packages/a" };
 		const first = await askPermission(caller, here, waiting(300));
-		if (first.outcome !== "waiting") throw new Error(first.outcome);
+		if (first.outcome !== "waiting") {
+			throw new Error(first.outcome);
+		}
 		// The person allows it late in the inbox, seeing it in packages/a.
 		await reply(caller, first.askId, {
 			outcome: "answered",
@@ -1356,7 +1382,9 @@ describe("a permission prompt's tool call", () => {
 		const input = JSON.stringify({ file_path: "/w/big.txt", content });
 		const ask = await prompted(caller, { tool: "Write", input, session: "s", cwd: "/w" });
 		expect(ask).not.toHaveProperty("permission");
-		if (ask.kind !== "question") throw new Error(ask.kind);
+		if (ask.kind !== "question") {
+			throw new Error(ask.kind);
+		}
 		expect(ask.prompt.questions[0]?.question).toBe("Write big.txt?");
 		expect(ask.prompt.context).toContain(`\`\`\`\n${content}\n\`\`\``);
 	});
@@ -1379,7 +1407,9 @@ describe("a permission prompt's tool call", () => {
 			undefined,
 			undefined,
 		);
-		if (asked.outcome !== "started") throw new Error(JSON.stringify(asked));
+		if (asked.outcome !== "started") {
+			throw new Error(JSON.stringify(asked));
+		}
 		expect(await read(caller, asked.askId)).not.toHaveProperty("permission");
 	});
 
@@ -1461,7 +1491,9 @@ describe("a hook's ask", () => {
 					.one().last,
 				waiters: state.getWebSockets().length,
 			}));
-		for (let tries = 0; tries < 50 && (await stateOf()).waiters === 0; tries++) await pause(100);
+		for (let tries = 0; tries < 50 && (await stateOf()).waiters === 0; tries++) {
+			await pause(100);
+		}
 		const waited = await stateOf();
 		expect(waited.waiters).toBeGreaterThan(0);
 		expect(waited.alarm).toBe(Date.parse(waited.last) + 60 * 60_000);
@@ -1492,7 +1524,9 @@ describe("a hook's ask", () => {
 			undefined,
 			undefined,
 		);
-		if (plain.outcome !== "started") throw new Error(plain.outcome);
+		if (plain.outcome !== "started") {
+			throw new Error(plain.outcome);
+		}
 		const { body } = ok(await core().Snapshots_read(caller, {}));
 		const idOf = (title: string) =>
 			body.open.find((ask) =>
@@ -1540,7 +1574,9 @@ describe("a hook's ask", () => {
 	it("voids, as it expires, a reply on it no call has taken, as a question asked back", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const first = await askPermission(caller, bash("rm -rf build"), waiting(300));
-		if (first.outcome !== "waiting") throw new Error(first.outcome);
+		if (first.outcome !== "waiting") {
+			throw new Error(first.outcome);
+		}
 		await reply(caller, first.askId, { outcome: "follow_up", question: "Which build?" });
 		await waitedLast(caller, first.askId, 61);
 		await evictDurableObject(stubOf(caller));
@@ -1680,7 +1716,9 @@ describe("terminal_answered", () => {
 	 */
 	const allowedLate = async (caller: Caller, input: PermissionInput) => {
 		const first = await askPermission(caller, input, waiting(300));
-		if (first.outcome !== "waiting") throw new Error(first.outcome);
+		if (first.outcome !== "waiting") {
+			throw new Error(first.outcome);
+		}
 		expect(await replyFared(caller, first.askId, ALLOW)).toBe("taken");
 		expect((await read(caller, first.askId)).status).toBe("closed");
 		return first.askId;
@@ -1697,7 +1735,9 @@ describe("terminal_answered", () => {
 			{ headers: { Upgrade: "websocket" } },
 		);
 		const socket = response.webSocket;
-		if (response.status !== 101 || socket === null) throw new Error(`HTTP ${response.status}`);
+		if (response.status !== 101 || socket === null) {
+			throw new Error(`HTTP ${response.status}`);
+		}
 		const heard = new Promise<string>((resolve) => {
 			socket.addEventListener("message", (event) => resolve(String(event.data)), { once: true });
 		});
@@ -1789,7 +1829,9 @@ describe("terminal_answered", () => {
 			undefined,
 			undefined,
 		);
-		if (plain.outcome !== "started") throw new Error(plain.outcome);
+		if (plain.outcome !== "started") {
+			throw new Error(plain.outcome);
+		}
 		expect(stop()).toEqual({ event: "turn", session: "session-1" });
 		expect(await answered(caller, stop())).toEqual(closed(2));
 		expect(await openIn(caller)).toEqual([a1, a2, other, plain.askId].toSorted());
@@ -1951,7 +1993,9 @@ describe("terminal_answered", () => {
 	it("leaves a plan's review approved late in the inbox to the next call with that plan, past its turn's end", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const first = await reviewPlan(caller, plannedBy(PLAN), waiting(300));
-		if (first.outcome !== "waiting") throw new Error(first.outcome);
+		if (first.outcome !== "waiting") {
+			throw new Error(first.outcome);
+		}
 		await reply(caller, first.askId, { outcome: "approved", version: 1 });
 		expect((await read(caller, first.askId)).status).toBe("closed");
 		expect(await answered(caller, stop())).toEqual(closed(0));

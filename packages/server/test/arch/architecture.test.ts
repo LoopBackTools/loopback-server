@@ -78,7 +78,9 @@ const offenders = async (
 	const found: string[] = [];
 	for (const file of await filesIn(folder)) {
 		for (const specifier of (await importsOf(file))[which]) {
-			if (!allowed(specifier, file)) found.push(`${relative(".", file)} imports ${specifier}`);
+			if (!allowed(specifier, file)) {
+				found.push(`${relative(".", file)} imports ${specifier}`);
+			}
 		}
 	}
 	return found;
@@ -230,14 +232,20 @@ const misuseOf = (name: Identifier, file: string): string | undefined => {
 	}
 	if (isComputedPropertyName(parent)) {
 		const member = parent.parent;
-		if (member.kind === SyntaxKind.PropertySignature) return undefined;
-		if (isPropertyDeclaration(member) && isFixedText(member)) return undefined;
+		if (member.kind === SyntaxKind.PropertySignature) {
+			return undefined;
+		}
+		if (isPropertyDeclaration(member) && isFixedText(member)) {
+			return undefined;
+		}
 		return "declares SafeMessage other than as a static readonly string literal";
 	}
 	if (isElementAccessExpression(parent) && parent.argumentExpression === name) {
 		return isWritten(parent) ? "writes SafeMessage" : undefined;
 	}
-	if (isTypeQueryNode(parent)) return undefined;
+	if (isTypeQueryNode(parent)) {
+		return undefined;
+	}
 	return file === SAFE_FILE ? undefined : "hands SafeMessage on";
 };
 
@@ -261,7 +269,9 @@ const safeMessagesIn = (
 		const visit = (node: Node) => {
 			if (isIdentifier(node) && node.text === "SafeMessage") {
 				const misuse = misuseOf(node, file);
-				if (misuse !== undefined) at(node, misuse);
+				if (misuse !== undefined) {
+					at(node, misuse);
+				}
 				const member = node.parent.parent;
 				if (
 					misuse === undefined &&

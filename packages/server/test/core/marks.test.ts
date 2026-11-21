@@ -45,14 +45,18 @@ const shared = async (space: string, closed = false) => {
 		groups: [],
 		canDecide: false,
 	});
-	if (set.status !== 200) throw new Error(JSON.stringify(set));
+	if (set.status !== 200) {
+		throw new Error(JSON.stringify(set));
+	}
 	if (closed) {
 		const dismissed = await core().Asks_reply(cy, {
 			id: askId,
 			owner: SHARER,
 			reply: { outcome: "dismissed" },
 		});
-		if (dismissed.status !== 200) throw new Error(JSON.stringify(dismissed));
+		if (dismissed.status !== 200) {
+			throw new Error(JSON.stringify(dismissed));
+		}
 	}
 	await drain(personStub(space, SHARER), "relay");
 	return askId;
@@ -71,7 +75,9 @@ const colour: QuestionInput = {
 /** A question opened in the caller's space, not waited on. */
 const ask = async (caller: Caller, input: QuestionInput = colour) => {
 	const opened = await core().askQuestion(caller, input);
-	if (opened.outcome !== "started") throw new Error(opened.outcome);
+	if (opened.outcome !== "started") {
+		throw new Error(opened.outcome);
+	}
 	return opened.askId;
 };
 
@@ -83,7 +89,9 @@ const closedAsk = async (caller: Caller, question = "Which colour should the but
 		owner: caller.actor.id,
 		reply: { outcome: "dismissed" },
 	});
-	if (dismissed.status !== 200) throw new Error(JSON.stringify(dismissed));
+	if (dismissed.status !== 200) {
+		throw new Error(JSON.stringify(dismissed));
+	}
 	return askId;
 };
 
@@ -115,26 +123,34 @@ const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
 
 const snapshotOf = async (caller: Caller): Promise<Snapshot> => {
 	const read = ok(await core().Snapshots_read(caller, {}));
-	if (read.status !== 200) throw new Error(JSON.stringify(read));
+	if (read.status !== 200) {
+		throw new Error(JSON.stringify(read));
+	}
 	return read.body;
 };
 
 /** An ask as the caller reads it, named by its owner: Cy's shared ask, unless `owner` says. */
 const readAs = async (caller: Caller, askId: string, owner = SHARER): Promise<Ask> => {
 	const read = await core().Asks_read(caller, { id: askId, owner });
-	if (read.status !== 200) throw new Error(JSON.stringify(read));
+	if (read.status !== 200) {
+		throw new Error(JSON.stringify(read));
+	}
 	return read.body;
 };
 
 const historyOf = async (caller: Caller): Promise<readonly Ask[]> => {
 	const page = await core().Asks_list(caller, { limit: 100 });
-	if (page.status !== 200) throw new Error(JSON.stringify(page));
+	if (page.status !== 200) {
+		throw new Error(JSON.stringify(page));
+	}
 	return page.body.items;
 };
 
 const find = (asks: readonly Ask[], askId: string): Ask => {
 	const found = asks.find((item) => item.id === askId);
-	if (found === undefined) throw new Error(`No ask ${askId} among ${asks.length}.`);
+	if (found === undefined) {
+		throw new Error(`No ask ${askId} among ${asks.length}.`);
+	}
 	return found;
 };
 
@@ -148,7 +164,9 @@ const inbox = async (
 	feed: Feed = "workspace",
 ) => {
 	const issued = await core().EventTickets_issue(caller, { feed });
-	if (issued.status !== 201) throw new Error(String(issued.status));
+	if (issued.status !== 201) {
+		throw new Error(String(issued.status));
+	}
 	const [spaceId, secret] = issued.body.ticket.split(".");
 	const upgrade = await core().fetch(
 		new Request(`http://core/spaces/id/${spaceId}/events?ticket=${secret}`, {
@@ -157,12 +175,16 @@ const inbox = async (
 	);
 	expect(upgrade.status).toBe(101);
 	const socket = upgrade.webSocket;
-	if (socket === null) throw new Error("No socket.");
+	if (socket === null) {
+		throw new Error("No socket.");
+	}
 	const frames: ServerEvent[] = [];
 	const listeners = new Set<() => void>();
 	socket.addEventListener("message", (event) => {
 		frames.push(JSON.parse(String(event.data)) as ServerEvent);
-		for (const listener of listeners) listener();
+		for (const listener of listeners) {
+			listener();
+		}
 	});
 	socket.accept();
 	/** Resolves once `count` frames have arrived. */
@@ -331,12 +353,16 @@ describe("a person's archive", () => {
 		);
 		// A page of two examines at most four pages of three rows: the twelve archived, and no more.
 		const first = await core().Asks_list(ada, { limit: 2 });
-		if (first.status !== 200) throw new Error(JSON.stringify(first));
+		if (first.status !== 200) {
+			throw new Error(JSON.stringify(first));
+		}
 		expect(first.body.items).toEqual([]);
 		const before = first.body.nextBefore ?? "";
 		expect(before).not.toBe("");
 		const rest = await core().Asks_list(ada, { limit: 2, before });
-		if (rest.status !== 200) throw new Error(JSON.stringify(rest));
+		if (rest.status !== 200) {
+			throw new Error(JSON.stringify(rest));
+		}
 		expect(rest.body.items.map((item) => item.id)).toEqual(listed.slice(12));
 		expect(rest.body).not.toHaveProperty("nextBefore");
 	});
@@ -364,7 +390,9 @@ describe("an inbox's socket", () => {
 		const [adas, bens] = [await inbox(ada), await inbox(ben)];
 		const [first] = await adas.until(1);
 		const [theirs] = await bens.until(1);
-		if (first?.type !== "snapshot" || theirs?.type !== "snapshot") throw new Error("No snapshot.");
+		if (first?.type !== "snapshot" || theirs?.type !== "snapshot") {
+			throw new Error("No snapshot.");
+		}
 		expect(find(first.snapshot.open, askId).snoozedUntil).toBe(until);
 		expect(find(theirs.snapshot.open, askId)).not.toHaveProperty("snoozedUntil");
 		adas.socket.close();
@@ -423,7 +451,9 @@ describe("an inbox's socket", () => {
 		await core().Asks_snooze(ada, { id: askId, owner: "ada", until });
 		const own = await inbox(ada, {}, "own");
 		const [first] = await own.until(1);
-		if (first?.type !== "snapshot") throw new Error("No snapshot.");
+		if (first?.type !== "snapshot") {
+			throw new Error("No snapshot.");
+		}
 		expect(find(first.snapshot.open, askId).snoozedUntil).toBe(until);
 		await core().updateAsk(ada, { askId, message: "Red matches the brand." });
 		const [, heard] = await own.until(2);
@@ -451,7 +481,9 @@ describe("an inbox's socket", () => {
 		] as const) {
 			const socket = await inbox(caller);
 			const [first] = await socket.until(1);
-			if (first?.type !== "snapshot") throw new Error("No snapshot.");
+			if (first?.type !== "snapshot") {
+				throw new Error("No snapshot.");
+			}
 			expect(find(first.snapshot.open, askId).snoozedUntil, caller.actor.id).toBe(until);
 			socket.socket.close();
 		}
@@ -463,7 +495,9 @@ describe("an inbox's socket", () => {
 		await core().Asks_snooze(ben, { id: askId, owner: SHARER, until: inAnHour() });
 		const posing = await inbox(ada, { "Loopback-Reader": "ben" });
 		const [first] = await posing.until(1);
-		if (first?.type !== "snapshot") throw new Error("No snapshot.");
+		if (first?.type !== "snapshot") {
+			throw new Error("No snapshot.");
+		}
 		expect(find(first.snapshot.open, askId)).not.toHaveProperty("snoozedUntil");
 		posing.socket.close();
 	});

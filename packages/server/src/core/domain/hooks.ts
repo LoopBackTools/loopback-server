@@ -102,7 +102,9 @@ export const planTitle = (plan: string): string => {
 			continue;
 		}
 		const heading = /^ {0,3}#{1,6}[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/.exec(line)?.[1];
-		if (heading !== undefined && heading.trim() !== "") return clipped(oneLine(heading), 200);
+		if (heading !== undefined && heading.trim() !== "") {
+			return clipped(oneLine(heading), 200);
+		}
 	}
 	return "Plan";
 };
@@ -129,7 +131,9 @@ const fromCwd = (path: string, cwd: string): string => {
  */
 const lastOf = (text: string, max: number): string => {
 	const characters = Array.from(oneLine(text));
-	if (characters.length <= max) return characters.join("");
+	if (characters.length <= max) {
+		return characters.join("");
+	}
 	const cut = characters.length - max;
 	return `[${cut} ${cut === 1 ? "character" : "characters"} cut]…${characters.slice(cut).join("")}`;
 };
@@ -176,7 +180,9 @@ export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 	/** A string field of the input, marked shown when it is one. */
 	const take = (name: string): string | undefined => {
 		const value = given?.[name];
-		if (typeof value !== "string") return undefined;
+		if (typeof value !== "string") {
+			return undefined;
+		}
 		shown.add(name);
 		return value;
 	};

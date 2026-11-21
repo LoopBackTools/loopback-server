@@ -110,7 +110,9 @@ const BUILT_IN: ReadonlySet<object | null> = new Set([
 /** What holds an error's `name`: the error itself, or the first prototype it inherits it from. */
 const holderOfName = (error: Error): object | null => {
 	let holder: object | null = error;
-	while (holder !== null && !Object.hasOwn(holder, "name")) holder = Object.getPrototypeOf(holder);
+	while (holder !== null && !Object.hasOwn(holder, "name")) {
+		holder = Object.getPrototypeOf(holder);
+	}
 	return holder;
 };
 
@@ -137,7 +139,9 @@ const typeOf = (error: Error): string => {
 
 /** A stack's first line: the type, and the message its class declares, if it declares one. */
 const headingOf = (thrown: unknown): string => {
-	if (!(thrown instanceof Error)) return OTHER;
+	if (!(thrown instanceof Error)) {
+		return OTHER;
+	}
 	const message = safeMessage(thrown);
 	return message === undefined ? typeOf(thrown) : `${typeOf(thrown)}: ${message}`;
 };
@@ -153,7 +157,9 @@ const headingOf = (thrown: unknown): string => {
  */
 const framesOf = (error: Error): string[] => {
 	const { stack, name, message } = error;
-	if (typeof stack !== "string") return [];
+	if (typeof stack !== "string") {
+		return [];
+	}
 	const heading = `${String(name)}: ${String(message)}`;
 	const body = stack.startsWith(heading) ? stack.slice(heading.length) : stack;
 	return body.split("\n").flatMap((line) => {
@@ -189,13 +195,17 @@ const ofCause = (cause: Cause.Cause<unknown>): Exception => {
 	// One Error per Fail or Die reason, in order, or one InterruptError for a Cause of interrupts only.
 	const pretty = Cause.prettyErrors(cause);
 	const [first] = pretty;
-	if (first === undefined) return {};
+	if (first === undefined) {
+		return {};
+	}
 	const thrown = cause.reasons.flatMap((reason) =>
 		Cause.isFailReason(reason) ? [reason.error] : Cause.isDieReason(reason) ? [reason.defect] : [],
 	);
 	const original = thrown.length === 0 ? first : thrown[0];
 	const counted = pretty.length > 1 ? { "loopback.failures": pretty.length } : {};
-	if (!(original instanceof Error)) return { "exception.type": OTHER, ...counted };
+	if (!(original instanceof Error)) {
+		return { "exception.type": OTHER, ...counted };
+	}
 	const message = safeMessage(original);
 	return {
 		"exception.type": typeOf(original),
@@ -240,11 +250,15 @@ const isFieldValue = (value: unknown): value is FieldValue =>
  */
 const fieldsOf = (fields: Fields | undefined): Map<string, FieldValue> => {
 	const kept = new Map<string, FieldValue>();
-	if (fields === undefined) return kept;
+	if (fields === undefined) {
+		return kept;
+	}
 	try {
 		for (const [key, value] of Object.entries(fields)) {
 			if (key === "error.type") {
-				if (typeof value === "string") kept.set(key, value);
+				if (typeof value === "string") {
+					kept.set(key, value);
+				}
 			} else if (key.startsWith("loopback.") && isFieldValue(value)) {
 				kept.set(key, value);
 			}
@@ -273,7 +287,9 @@ const sizeOf = (key: string, value: FieldValue) =>
 const fitted = (line: Map<string, FieldValue>): Map<string, FieldValue> => {
 	// Two bytes for the braces, and one too many for the last comma: an upper bound.
 	let size = 2;
-	for (const [key, value] of line) size += sizeOf(key, value);
+	for (const [key, value] of line) {
+		size += sizeOf(key, value);
+	}
 	const STACK = "exception.stacktrace";
 	let stack = line.get(STACK);
 	while (size >= MAX_LINE && typeof stack === "string" && stack.length > STACK_FLOOR) {
@@ -283,13 +299,17 @@ const fitted = (line: Map<string, FieldValue>): Map<string, FieldValue> => {
 		stack = shorter;
 	}
 	for (const [key, value] of [...line].toReversed()) {
-		if (size < MAX_LINE) break;
+		if (size < MAX_LINE) {
+			break;
+		}
 		if (key.startsWith("loopback.")) {
 			line.delete(key);
 			size -= sizeOf(key, value);
 		}
 	}
-	if (size >= MAX_LINE) line.delete(STACK);
+	if (size >= MAX_LINE) {
+		line.delete(STACK);
+	}
 	return line;
 };
 
@@ -316,7 +336,9 @@ export const lineOf = (
 		["event", event],
 	]);
 	const set = (key: string, value: FieldValue | undefined) => {
-		if (value !== undefined) line.set(key, value);
+		if (value !== undefined) {
+			line.set(key, value);
+		}
 	};
 	set("error.type", own.get("error.type"));
 	set("exception.type", exception["exception.type"]);
@@ -326,7 +348,11 @@ export const lineOf = (
 	}
 	set("service.name", service.name);
 	set("service.version", service.version);
-	for (const [key, value] of own) if (key !== "error.type") set(key, value);
+	for (const [key, value] of own) {
+		if (key !== "error.type") {
+			set(key, value);
+		}
+	}
 	set("loopback.failures", exception["loopback.failures"]);
 	for (const [key, value] of line) {
 		if (typeof value === "string") {

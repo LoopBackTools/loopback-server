@@ -188,7 +188,9 @@ describe("a caller admission turns away", () => {
 			questions: [{ question: "Opened while let in?" }],
 			project: "edge-test",
 		});
-		if (outcome.outcome !== "started") throw new Error(`The question was ${outcome.outcome}.`);
+		if (outcome.outcome !== "started") {
+			throw new Error(`The question was ${outcome.outcome}.`);
+		}
 		const taskId = `ask_question:${outcome.taskId}`;
 		const followed = await rpc("tasks/get", { taskId }, { edge: following.edge });
 		expect(followed.error).toBeUndefined();
@@ -289,7 +291,9 @@ const routeOf = (operationId: string) => {
 	>;
 	for (const [path, item] of Object.entries(paths)) {
 		for (const [method, operation] of Object.entries(item)) {
-			if (operation.operationId === operationId) return { method: method.toUpperCase(), path };
+			if (operation.operationId === operationId) {
+				return { method: method.toUpperCase(), path };
+			}
 		}
 	}
 	throw new Error(`The contract serves ${operationId} at no route.`);
@@ -362,7 +366,9 @@ const asksIn = async (project: string) => {
 /** The ask a question opened in `project`, by its id. */
 const askIdIn = async (project: string): Promise<string> => {
 	const [ask, ...more] = await asksIn(project);
-	if (ask === undefined || more.length > 0) throw new Error(`Not one ask in ${project}.`);
+	if (ask === undefined || more.length > 0) {
+		throw new Error(`Not one ask in ${project}.`);
+	}
 	return ask.id;
 };
 
@@ -472,7 +478,9 @@ describe('a refusal of "new asks"', () => {
 			content,
 			project,
 		});
-		if (reviewed.outcome !== "started") throw new Error(`The review was ${reviewed.outcome}.`);
+		if (reviewed.outcome !== "started") {
+			throw new Error(`The review was ${reviewed.outcome}.`);
+		}
 		await reply(reviewed.askId, {
 			outcome: "changes_requested",
 			version: 1,
@@ -633,7 +641,9 @@ describe('a refusal of "new asks"', () => {
 			content: [{ type: "markdown", text: "One wall." }],
 			project: "edge-test",
 		});
-		if (review.outcome !== "started") throw new Error(`The review was ${review.outcome}.`);
+		if (review.outcome !== "started") {
+			throw new Error(`The review was ${review.outcome}.`);
+		}
 		await reply(review.askId, { outcome: "changes_requested", version: 1, comment: "Two." });
 		const revising = callTool(
 			"update_ask",
@@ -680,7 +690,9 @@ describe('a refusal of "new asks"', () => {
 			questions: [{ question: "Opened before the wall?" }],
 			project: "edge-test",
 		});
-		if (outcome.outcome !== "started") throw new Error(`The question was ${outcome.outcome}.`);
+		if (outcome.outcome !== "started") {
+			throw new Error(`The question was ${outcome.outcome}.`);
+		}
 		const taskId = `ask_question:${outcome.taskId}`;
 
 		const working = await rpc("tasks/get", { taskId }, { edge });

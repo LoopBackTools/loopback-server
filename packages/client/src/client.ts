@@ -239,7 +239,9 @@ const unfollowed: Followed = { own: initialInbox, workspace: initialInbox, paged
 const follow = (followed: Followed, next: FeedEvent | LoadedPage): Followed => {
 	if ("page" in next) {
 		const merged = mergeInboxes(followed.own, followed.workspace, followed.paged);
-		if (merged.more?.[next.list] !== next.before) return followed;
+		if (merged.more?.[next.list] !== next.before) {
+			return followed;
+		}
 		const loaded = followed.paged[next.list];
 		const { nextBefore } = next.page;
 		const page: AskPage = {
@@ -277,7 +279,9 @@ const without = (
 ): PagedAsks => {
 	const key = askKey(ref);
 	const holding = lists.filter((list) => paged[list]?.items.some((ask) => askKey(ask) === key));
-	if (holding.length === 0) return paged;
+	if (holding.length === 0) {
+		return paged;
+	}
 	const kept: { -readonly [List in keyof PagedAsks]: PagedAsks[List] } = { ...paged };
 	for (const list of holding) {
 		const page = paged[list];
@@ -322,9 +326,13 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 	let firstBuild: string | undefined;
 	/** What a response says of the code that sent it, measured against this client's. */
 	const heard = (response: Response): Update => {
-		if (Number(response.headers.get(REVISION_HEADER)) > REVISION) return "required";
+		if (Number(response.headers.get(REVISION_HEADER)) > REVISION) {
+			return "required";
+		}
 		const build = response.headers.get(BUILD_HEADER);
-		if (build === null) return "none";
+		if (build === null) {
+			return "none";
+		}
 		firstBuild ??= build;
 		return Date.parse(build) > Date.parse(firstBuild) ? "available" : "none";
 	};
@@ -342,7 +350,9 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 			const headers = new Headers(init.headers);
 			headers.set(REVISION_HEADER, String(REVISION));
 			const credential = yield* token;
-			if (credential !== undefined) headers.set("Authorization", `Bearer ${credential}`);
+			if (credential !== undefined) {
+				headers.set("Authorization", `Bearer ${credential}`);
+			}
 			const response = yield* Effect.tryPromise({
 				try: (signal) => fetcher(`${base}/api/v1${path}`, { ...init, headers, signal }),
 				catch: (error) =>
@@ -353,11 +363,15 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 					}),
 			});
 			yield* raise(heard(response));
-			if (response.ok) return response;
+			if (response.ok) {
+				return response;
+			}
 			const problem = (yield* Effect.promise(() =>
 				response.json().catch(() => ({})),
 			)) as Partial<Problem>;
-			if (response.status === 409 && problem.code === RELOAD_CODE) yield* raise("required");
+			if (response.status === 409 && problem.code === RELOAD_CODE) {
+				yield* raise("required");
+			}
 			return yield* new ApiError({
 				status: response.status,
 				code: problem.code ?? "unknown",
@@ -410,7 +424,9 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 				);
 				let live = false;
 				socket.addEventListener("message", (message) => {
-					if (typeof message.data !== "string" || message.data === "pong") return;
+					if (typeof message.data !== "string" || message.data === "pong") {
+						return;
+					}
 					let frame: unknown;
 					try {
 						frame = JSON.parse(message.data);
@@ -419,7 +435,9 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 					}
 					// A frame of a type this client doesn't know, from a newer revision, is skipped.
 					const event = decodeFrame(frame);
-					if (Option.isNone(event) || event.value.type === "unknown") return;
+					if (Option.isNone(event) || event.value.type === "unknown") {
+						return;
+					}
 					live = true;
 					Queue.offerUnsafe(queue, { ...event.value, feed });
 				});
@@ -427,11 +445,15 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 				socket.addEventListener("close", close);
 				socket.addEventListener("error", close);
 				const ping = setInterval(() => {
-					if (socket.readyState === Socket.OPEN) socket.send("ping");
+					if (socket.readyState === Socket.OPEN) {
+						socket.send("ping");
+					}
 				}, PING_MS);
 				yield* Effect.addFinalizer(() => Effect.sync(() => clearInterval(ping)));
 				yield* Deferred.await(closed);
-				if (live) Queue.offerUnsafe(queue, { type: "disconnected", feed });
+				if (live) {
+					Queue.offerUnsafe(queue, { type: "disconnected", feed });
+				}
 				return yield* new SocketClosed();
 			}),
 		);
@@ -465,11 +487,21 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 
 	const list: LoopbackApi["list"] = (page = {}) => {
 		const query = new URLSearchParams();
-		if (page.query !== undefined) query.set("query", page.query);
-		if (page.project !== undefined) query.set("project", page.project);
-		if (page.open !== undefined) query.set("open", String(page.open));
-		if (page.before !== undefined) query.set("before", page.before);
-		if (page.limit !== undefined) query.set("limit", String(page.limit));
+		if (page.query !== undefined) {
+			query.set("query", page.query);
+		}
+		if (page.project !== undefined) {
+			query.set("project", page.project);
+		}
+		if (page.open !== undefined) {
+			query.set("open", String(page.open));
+		}
+		if (page.before !== undefined) {
+			query.set("before", page.before);
+		}
+		if (page.limit !== undefined) {
+			query.set("limit", String(page.limit));
+		}
 		const search = query.size === 0 ? "" : `?${query}`;
 		return read(AskPage)(`/asks${search}`);
 	};

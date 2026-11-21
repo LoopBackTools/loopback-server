@@ -74,8 +74,12 @@ export class Alarm<R> {
 	 */
 	async arm(job: string, at: number): Promise<void> {
 		this.#times.set(job, at);
-		if (this.#set === undefined) this.#set = await this.#storage.getAlarm();
-		if (this.#set !== null && this.#set <= at) return;
+		if (this.#set === undefined) {
+			this.#set = await this.#storage.getAlarm();
+		}
+		if (this.#set !== null && this.#set <= at) {
+			return;
+		}
 		await this.#storage.setAlarm(at);
 		this.#set = at;
 	}
@@ -106,7 +110,9 @@ export class Alarm<R> {
 	 */
 	async #learn(): Promise<void> {
 		for (const job of this.#jobs()) {
-			if (this.#times.has(job.name) || job.next === undefined) continue;
+			if (this.#times.has(job.name) || job.next === undefined) {
+				continue;
+			}
 			// One job at a time: they share the store, in the order they are named.
 			const exit = await this.#run(job.next.pipe(Effect.exit));
 			if (Exit.isSuccess(exit) && Exit.isSuccess(exit.value)) {
@@ -122,7 +128,9 @@ export class Alarm<R> {
 		this.#set = null;
 		for (const job of this.#jobs()) {
 			const time = this.#times.get(job.name);
-			if (time !== undefined && (time === null || time > now)) continue;
+			if (time !== undefined && (time === null || time > now)) {
+				continue;
+			}
 			// One job at a time: they share the store, in the order they are named.
 			const exit = await this.#run(
 				job.run.pipe(
@@ -151,14 +159,21 @@ export class Alarm<R> {
 		const times = [...this.#times.values()].filter((time) => time !== null);
 		const earliest = times.length === 0 ? null : Math.min(...times);
 		const unknown = this.#jobs().some((job) => !this.#times.has(job.name));
-		if (this.#set === undefined) this.#set = await this.#storage.getAlarm();
+		if (this.#set === undefined) {
+			this.#set = await this.#storage.getAlarm();
+		}
 		let target = earliest;
 		if (unknown && this.#set !== null) {
 			target = earliest === null ? this.#set : Math.min(earliest, this.#set);
 		}
-		if (target === this.#set) return;
-		if (target === null) await this.#storage.deleteAlarm();
-		else await this.#storage.setAlarm(target);
+		if (target === this.#set) {
+			return;
+		}
+		if (target === null) {
+			await this.#storage.deleteAlarm();
+		} else {
+			await this.#storage.setAlarm(target);
+		}
 		this.#set = target;
 	}
 }

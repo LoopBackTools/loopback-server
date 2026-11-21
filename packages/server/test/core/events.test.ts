@@ -72,7 +72,9 @@ const unknownsIn = (value: unknown, path = "$"): string[] => {
 	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
 	}
-	if (typeof value !== "object" || value === null) return [];
+	if (typeof value !== "object" || value === null) {
+		return [];
+	}
 	const record = value as Record<string, unknown>;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
 	return [

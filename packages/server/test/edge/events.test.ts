@@ -56,7 +56,9 @@ const askedThroughMcp = async (question: string) => {
 	});
 	expect(answered.result).toMatchObject({ resultType: "task", status: "working" });
 	const askId = String(answered.result?.["taskId"]).split(":")[1];
-	if (askId === undefined || askId === "") throw new Error(JSON.stringify(answered));
+	if (askId === undefined || askId === "") {
+		throw new Error(JSON.stringify(answered));
+	}
 	return askId;
 };
 

@@ -17,7 +17,9 @@ const CURSOR = /^(\d+)_(.*)$/s;
 /** The position a cursor names, or `undefined` for a string `cursorOf` could not have written. */
 export const positionOf = (cursor: string): Position | undefined => {
 	const match = CURSOR.exec(cursor);
-	if (match === null) return undefined;
+	if (match === null) {
+		return undefined;
+	}
 	const at = Number(match[1]);
 	return Number.isSafeInteger(at) ? { at, id: match[2] ?? "" } : undefined;
 };

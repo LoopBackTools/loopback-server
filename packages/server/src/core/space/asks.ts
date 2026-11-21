@@ -27,7 +27,9 @@ export const now = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toIS
 export const findAsk = Effect.fnUntraced(function* (askId: string) {
 	const store = yield* AskStore;
 	const found = yield* store.find(askId);
-	if (Option.isNone(found)) return yield* new AskNotFound({ askId });
+	if (Option.isNone(found)) {
+		return yield* new AskNotFound({ askId });
+	}
 	return found.value;
 });
 
@@ -65,7 +67,9 @@ export const shownNow = Effect.fnUntraced(function* (record: AskRecord) {
  */
 const ownerOf = (host: Host["Service"]): string => {
 	const owner = host.owner();
-	if (owner === undefined) throw new Error("The workspace's store holds no asks to show.");
+	if (owner === undefined) {
+		throw new Error("The workspace's store holds no asks to show.");
+	}
 	return owner;
 };
 
@@ -151,7 +155,9 @@ export const checkUploads = Effect.fnUntraced(function* (shown: readonly Shows[]
  */
 export const checkBlocks = Effect.fnUntraced(function* (blocks: readonly Block[]) {
 	const problem = blocksProblem(blocks);
-	if (problem !== undefined) return yield* new ContentInvalid({ reason: problem });
+	if (problem !== undefined) {
+		return yield* new ContentInvalid({ reason: problem });
+	}
 	yield* checkUploads(uploadsIn(blocks));
 });
 
@@ -178,7 +184,9 @@ export const nextHookDue = Effect.fnUntraced(function* () {
 	let soonest: number | null = null;
 	for (const { lastWaitedAt } of yield* store.openHooks) {
 		const due = (lastWaitedAt === null ? 0 : Date.parse(lastWaitedAt)) + HOOK_TTL_MS;
-		if (soonest === null || due < soonest) soonest = due;
+		if (soonest === null || due < soonest) {
+			soonest = due;
+		}
 	}
 	return soonest;
 });
@@ -197,8 +205,12 @@ export const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: s
 	const every = record.hook === null ? NOTE_WAITING_EVERY_MS : NOTE_HOOK_WAITING_EVERY_MS;
 	const since =
 		record.lastWaitedAt === null ? Infinity : Date.parse(at) - Date.parse(record.lastWaitedAt);
-	if (since >= every) yield* (yield* AskStore).touchWaited(record.id, at);
-	if (record.hook !== null) yield* dueHooks;
+	if (since >= every) {
+		yield* (yield* AskStore).touchWaited(record.id, at);
+	}
+	if (record.hook !== null) {
+		yield* dueHooks;
+	}
 });
 
 /**
@@ -237,10 +249,14 @@ export const keepNew = Effect.fnUntraced(function* (
 	const { record, opened } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* twin;
-			if (Option.isSome(found)) return { record: found.value, opened: false };
+			if (Option.isSome(found)) {
+				return { record: found.value, opened: false };
+			}
 			const kept = yield* store.insert(draft);
 			yield* uploads.show(uploadsShown(kept), kept.id);
-			if (host.searched) yield* store.index(kept.id);
+			if (host.searched) {
+				yield* store.index(kept.id);
+			}
 			yield* recordChanges([
 				{
 					type: "opened",
@@ -253,12 +269,18 @@ export const keepNew = Effect.fnUntraced(function* (
 			yield* outboxDue;
 			// When the hooks job finds it due: an hour after it was last waited on, which is its opening.
 			// After the outbox's, which is sooner, so with the port this finds the alarm set already.
-			if (kept.hook !== null) yield* host.arm("hooks", Date.parse(kept.createdAt) + HOOK_TTL_MS);
+			if (kept.hook !== null) {
+				yield* host.arm("hooks", Date.parse(kept.createdAt) + HOOK_TTL_MS);
+			}
 			return { record: kept, opened: true };
 		}),
 	);
-	if (!opened) return yield* rejoin(record, yield* now);
-	if (record.hook !== null) yield* dueHooks;
+	if (!opened) {
+		return yield* rejoin(record, yield* now);
+	}
+	if (record.hook !== null) {
+		yield* dueHooks;
+	}
 	const ask = yield* view(record);
 	yield* announce("ask.opened", ask);
 	return ask;

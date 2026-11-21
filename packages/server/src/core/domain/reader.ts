@@ -26,7 +26,9 @@ export const permissionsFor = (
 		const reader = yield* Reader;
 		const { person } = yield* StoreOwner;
 		// The workspace's store holds no asks: one there would be no one's, shown to no one.
-		if (person === null) return NOTHING;
+		if (person === null) {
+			return NOTHING;
+		}
 		return permissionsOf({ owner: person, audience: record.audience }, reader);
 	});
 
@@ -53,7 +55,9 @@ export const marksFor = (
 	reader: string | undefined,
 ): Effect.Effect<string | undefined, never, Reader> =>
 	Effect.gen(function* () {
-		if (reader === undefined) return undefined;
+		if (reader === undefined) {
+			return undefined;
+		}
 		const { id } = yield* Reader;
 		if (reader !== id) {
 			return yield* Effect.die(

@@ -61,7 +61,9 @@ export const mergeNewest = <A>(
 	const all: A[] = [];
 	for (const source of sources) {
 		for (const item of source.items) {
-			if (seen.has(idOf(item))) continue;
+			if (seen.has(idOf(item))) {
+				continue;
+			}
 			seen.add(idOf(item));
 			all.push(item);
 		}
@@ -74,9 +76,13 @@ export const mergeNewest = <A>(
 	let edge: Position | null = null;
 	for (const source of sources) {
 		const stop = stopOf(source, positionOf);
-		if (stop === undefined) continue;
+		if (stop === undefined) {
+			continue;
+		}
 		reliable = reliable.filter((item) => reaches(stop, positionOf(item)));
-		if (edge === null || isNewer(stop, edge)) edge = stop;
+		if (edge === null || isNewer(stop, edge)) {
+			edge = stop;
+		}
 	}
 	const items = reliable.slice(0, limit);
 	const last = items.at(-1);
@@ -85,7 +91,9 @@ export const mergeNewest = <A>(
 
 /** Where a page that carries on stopped: at `stoppedAt`, or its last item; none at a list's end. */
 const stopOf = <A>(paged: Paged<A>, positionOf: (item: A) => Position): Position | undefined => {
-	if (!paged.more) return undefined;
+	if (!paged.more) {
+		return undefined;
+	}
 	const last = paged.items.at(-1);
 	return paged.stoppedAt ?? (last === undefined ? undefined : positionOf(last));
 };
@@ -117,7 +125,9 @@ export const boundedSnapshot = (
 	/** A list's cursor once `kept` of its page's asks are kept. */
 	const cursor = (list: List, kept: number): string | undefined => {
 		const { items } = lists[list];
-		if (kept === items.length) return cursorAfter(lists[list], list);
+		if (kept === items.length) {
+			return cursorAfter(lists[list], list);
+		}
 		const last = items[kept - 1];
 		return cursorOf(last === undefined ? LIST_START : askPosition(last, list));
 	};
@@ -142,8 +152,12 @@ export const boundedSnapshot = (
 		);
 	};
 	let open = 0;
-	while (open < opened.items.length && bytes(open + 1, 0) <= bound) open += 1;
+	while (open < opened.items.length && bytes(open + 1, 0) <= bound) {
+		open += 1;
+	}
 	let closed = 0;
-	while (closed < recent.items.length && bytes(open, closed + 1) <= bound) closed += 1;
+	while (closed < recent.items.length && bytes(open, closed + 1) <= bound) {
+		closed += 1;
+	}
 	return framed(open, closed, true);
 };

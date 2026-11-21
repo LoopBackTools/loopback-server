@@ -195,7 +195,9 @@ const announceFollowing = (askId: string) =>
 		const record = yield* findAsk(askId);
 		yield* (yield* AskStore).transaction(
 			Effect.gen(function* () {
-				if (yield* relayChange(record)) yield* relayDue;
+				if (yield* relayChange(record)) {
+					yield* relayDue;
+				}
 			}),
 		);
 		yield* announce("ask.updated", yield* view(record));
@@ -226,7 +228,9 @@ const follow = Effect.fnUntraced(function* (record: AskRecord, followForMs: numb
 		yield* store.followUntil(record.id, new Date(lease + FOLLOW_STORED_AHEAD_MS).toISOString());
 		yield* dueFollows;
 	}
-	if (!already && host.waiters(record.id) === 0) yield* announceFollowing(record.id);
+	if (!already && host.waiters(record.id) === 0) {
+		yield* announceFollowing(record.id);
+	}
 });
 
 /** Sets the follows job's time to the store's next stored end, or none. */
@@ -249,7 +253,9 @@ const stopFollowing = Effect.fnUntraced(function* (record: AskRecord, at: string
 		yield* store.followUntil(record.id, null);
 		yield* dueFollows;
 	}
-	if (was && host.waiters(record.id) === 0) yield* announceFollowing(record.id);
+	if (was && host.waiters(record.id) === 0) {
+		yield* announceFollowing(record.id);
+	}
 });
 
 /**
@@ -266,7 +272,9 @@ export const followsJob: AlarmJob<AskStore | MarkStore | RelayStore | Host | Rea
 			const host = yield* Host;
 			for (const askId of yield* store.endFollows(yield* now)) {
 				host.leases.delete(askId);
-				if (host.waiters(askId) === 0) yield* announceFollowing(askId);
+				if (host.waiters(askId) === 0) {
+					yield* announceFollowing(askId);
+				}
 			}
 			const next = yield* store.nextFollowEnd;
 			return Option.isSome(next) ? Date.parse(next.value) : null;
@@ -299,15 +307,23 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 	const since = new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString();
 	const readings = request.kind === "update" && request.asTask === true;
 	const retried = yield* store.findRetry(key, since, readings);
-	if (Option.isSome(retried)) return yield* rejoin(retried.value, at);
-	if (request.mode === "continue") return yield* new NotOpened();
+	if (Option.isSome(retried)) {
+		return yield* rejoin(retried.value, at);
+	}
+	if (request.mode === "continue") {
+		return yield* new NotOpened();
+	}
 	// A call this large opened nothing a retry could rejoin, so it is checked once no retry matched.
 	yield* checkSize(
 		request.input,
 		`Show the part that matters, or split it into several ${request.kind}s.`,
 	);
-	if (request.kind === "review") yield* checkBlocks(request.input.content);
-	if (request.kind === "update") yield* checkBlocks(request.input.content ?? []);
+	if (request.kind === "review") {
+		yield* checkBlocks(request.input.content);
+	}
+	if (request.kind === "update") {
+		yield* checkBlocks(request.input.content ?? []);
+	}
 	// The store draws the ask's id as it keeps it.
 	const head = (id: string) =>
 		({
@@ -372,14 +388,22 @@ export const takeReply = Effect.fn("Space.takeReply")(function* (askId: string, 
 	let handed: Delivery | null = null;
 	let closed: Delivery | null = null;
 	for (const row of yield* store.thread(askId)) {
-		if (row.seq <= afterSeq) continue;
-		if (row.entry.author === "agent") {
-			if (row.entry.closed !== undefined) closed = { askId, reply: null, seq: row.seq };
+		if (row.seq <= afterSeq) {
 			continue;
 		}
-		if (row.voidedAt !== null) continue;
+		if (row.entry.author === "agent") {
+			if (row.entry.closed !== undefined) {
+				closed = { askId, reply: null, seq: row.seq };
+			}
+			continue;
+		}
+		if (row.voidedAt !== null) {
+			continue;
+		}
 		const delivery: Delivery = { askId, reply: row.entry.reply, seq: row.seq };
-		if (untaken(row)) return delivery;
+		if (untaken(row)) {
+			return delivery;
+		}
 		handed = delivery;
 	}
 	return handed ?? closed;
@@ -398,7 +422,9 @@ export const startWaiting = Effect.fn("Space.startWaiting")(function* (
 	const record = yield* findAsk(askId);
 	const at = yield* now;
 	yield* noteWaiting(record, at);
-	if (host.waiters(askId) === 1 && !followed(host, record, at)) yield* announceFollowing(askId);
+	if (host.waiters(askId) === 1 && !followed(host, record, at)) {
+		yield* announceFollowing(askId);
+	}
 	return (yield* takeReply(askId, afterSeq)) !== null;
 });
 
@@ -412,7 +438,9 @@ export const stopWaiting = Effect.fn("Space.stopWaiting")(
 		const record = yield* findAsk(askId);
 		const at = yield* now;
 		yield* noteWaiting(record, at);
-		if (host.waiters(askId) === 0 && !followed(host, record, at)) yield* announceFollowing(askId);
+		if (host.waiters(askId) === 0 && !followed(host, record, at)) {
+			yield* announceFollowing(askId);
+		}
 	},
 	Effect.catchTag("AskNotFound", () => Effect.void),
 );
@@ -431,7 +459,9 @@ export const markDelivered = Effect.fn("Space.markDelivered")(function* (
 	const store = yield* AskStore;
 	return yield* store.transaction(
 		Effect.gen(function* () {
-			if (call !== undefined && (yield* store.callCancelled(call))) return false;
+			if (call !== undefined && (yield* store.callCancelled(call))) {
+				return false;
+			}
 			yield* store.markDelivered(askId, seq, yield* now, call ?? null);
 			return true;
 		}),
@@ -505,15 +535,23 @@ const locateTask = Effect.fnUntraced(function* (askId: string, afterSeq: number)
 		  }
 		| undefined;
 	for (const row of thread) {
-		if (row.seq === afterSeq && row.entry.author === "agent") startedAt = row.entry.at;
-		if (answer !== undefined || row.seq <= afterSeq) continue;
+		if (row.seq === afterSeq && row.entry.author === "agent") {
+			startedAt = row.entry.at;
+		}
+		if (answer !== undefined || row.seq <= afterSeq) {
+			continue;
+		}
 		const { entry } = row;
 		// A reply a turn's end voided ends no task: it reaches nothing.
-		if (entry.author === "human" && row.voidedAt !== null) continue;
+		if (entry.author === "human" && row.voidedAt !== null) {
+			continue;
+		}
 		// The person's reply, or the agent's close when no reply came before it.
 		const reply =
 			entry.author === "human" ? entry.reply : entry.closed === undefined ? undefined : null;
-		if (reply === undefined) continue;
+		if (reply === undefined) {
+			continue;
+		}
 		answer = {
 			seq: row.seq,
 			at: entry.at,
@@ -522,7 +560,9 @@ const locateTask = Effect.fnUntraced(function* (askId: string, afterSeq: number)
 		};
 	}
 	// A turn this ask never had names no task.
-	if (startedAt === undefined) return yield* new AskNotFound({ askId });
+	if (startedAt === undefined) {
+		return yield* new AskNotFound({ askId });
+	}
 	return { record, startedAt, answer };
 });
 
@@ -557,10 +597,14 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 	const store = yield* AskStore;
 	const { record, startedAt, answer } = yield* locateTask(askId, afterSeq);
 	const cancelled = yield* cancelledTask(askId, afterSeq, startedAt);
-	if (Option.isSome(cancelled)) return cancelled.value;
+	if (Option.isSome(cancelled)) {
+		return cancelled.value;
+	}
 	if (answer !== undefined) {
 		const at = yield* now;
-		if (!answer.delivered) yield* store.markDelivered(askId, answer.seq, at, null);
+		if (!answer.delivered) {
+			yield* store.markDelivered(askId, answer.seq, at, null);
+		}
 		// The agent has its reply: it isn't following the ask any more.
 		yield* stopFollowing(record, at);
 		const state: TaskState = {
@@ -595,7 +639,9 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
 	const store = yield* AskStore;
 	const { record, startedAt, answer } = yield* locateTask(askId, afterSeq);
 	const cancelled = yield* cancelledTask(askId, afterSeq, startedAt);
-	if (Option.isSome(cancelled)) return cancelled.value;
+	if (Option.isSome(cancelled)) {
+		return cancelled.value;
+	}
 	if (answer !== undefined) {
 		const state: TaskState = {
 			status: "completed",
@@ -648,13 +694,17 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 			const next = statusAfter(answer);
 			const entry: HumanEntry = { author: "human", reply: answer, by, at };
 			yield* store.move(askId, [entry], next, at, false);
-			if (next === "closed" && host.searched) yield* store.index(askId);
+			if (next === "closed" && host.searched) {
+				yield* store.index(askId);
+			}
 			const change = { at, askId: found.id, actor: by } as const;
 			yield* recordChanges([
 				{ ...change, type: answer.outcome === "follow_up" ? "asked_back" : "replied", entry },
 				...(next === "closed" ? [{ ...change, type: "closed" as const }] : []),
 			]);
-			if (yield* relayChange(found)) yield* relayDue;
+			if (yield* relayChange(found)) {
+				yield* relayDue;
+			}
 			yield* outboxDue;
 			return { record: found, status: next };
 		}),
@@ -786,7 +836,9 @@ export const claimUpload = Effect.fn("Space.claimUpload")(function* (
 ) {
 	const uploads = yield* UploadStore;
 	const found = yield* uploads.findByToken(yield* sha256(token));
-	if (Option.isNone(found)) return yield* new UploadNotFound();
+	if (Option.isNone(found)) {
+		return yield* new UploadNotFound();
+	}
 	const upload = found.value;
 	if (
 		upload.status !== "pending" ||
@@ -820,11 +872,17 @@ export const completeUpload = Effect.fn("Space.completeUpload")(function* (
 ) {
 	const uploads = yield* UploadStore;
 	const found = yield* uploads.find(uploadId);
-	if (Option.isNone(found)) return yield* new UploadNotFound();
+	if (Option.isNone(found)) {
+		return yield* new UploadNotFound();
+	}
 	const upload = found.value;
 	const receipt: UploadReceipt = { uploadId, contentType: upload.contentType, size };
-	if (upload.status === "stored" && upload.size === size) return receipt;
-	if (upload.status !== "claimed") return yield* new UploadNotFound();
+	if (upload.status === "stored" && upload.size === size) {
+		return receipt;
+	}
+	if (upload.status !== "claimed") {
+		return yield* new UploadNotFound();
+	}
 	yield* uploads.setStatus(uploadId, "stored", size);
 	return receipt;
 });
@@ -836,10 +894,14 @@ export const completeUpload = Effect.fn("Space.completeUpload")(function* (
  */
 const mayRead = Effect.fnUntraced(function* (uploadId: string) {
 	const { person } = yield* StoreOwner;
-	if (person === null || (yield* Reader).id === person) return true;
+	if (person === null || (yield* Reader).id === person) {
+		return true;
+	}
 	const store = yield* AskStore;
 	for (const askId of yield* (yield* UploadStore).asksShowing(uploadId)) {
-		if (Option.isSome(yield* store.find(askId))) return true;
+		if (Option.isSome(yield* store.find(askId))) {
+			return true;
+		}
 	}
 	return false;
 });
@@ -908,7 +970,9 @@ export const issueWorkspaceTicket = Effect.fn("Space.issueWorkspaceTicket")(func
 	const drawn = yield* drawTicket;
 	return yield* (yield* AskStore).transaction(
 		Effect.gen(function* () {
-			if (yield* (yield* PeopleStore).removing(actorId)) return yield* new SpaceErasing();
+			if (yield* (yield* PeopleStore).removing(actorId)) {
+				return yield* new SpaceErasing();
+			}
 			return yield* keepTicket(drawn, actorId);
 		}),
 	);
@@ -922,7 +986,9 @@ export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSec
 	const tickets = yield* TicketStore;
 	const at = yield* now;
 	const taken = yield* tickets.take(yield* sha256(ticketSecret));
-	if (Option.isNone(taken) || taken.value.expiresAt <= at) return yield* new TicketInvalid();
+	if (Option.isNone(taken) || taken.value.expiresAt <= at) {
+		return yield* new TicketInvalid();
+	}
 	return { actorId: taken.value.actorId };
 });
 
@@ -934,7 +1000,9 @@ export const redeemTicket = Effect.fn("Space.redeemTicket")(function* (ticketSec
  */
 export const register = Effect.fn("Space.register")(function* (person: string) {
 	const { refused } = yield* (yield* PeopleStore).register(person);
-	if (refused) return yield* new SpaceErasing();
+	if (refused) {
+		return yield* new SpaceErasing();
+	}
 	return null;
 });
 

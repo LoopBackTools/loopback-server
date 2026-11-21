@@ -247,7 +247,9 @@ describe("the API", () => {
 				questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
 				project: "edge-test",
 			});
-			if (outcome.outcome !== "started") throw new Error(outcome.outcome);
+			if (outcome.outcome !== "started") {
+				throw new Error(outcome.outcome);
+			}
 			const set = await core().Asks_setAudience(ada, {
 				id: outcome.askId,
 				owner: "ada",
@@ -292,7 +294,9 @@ describe("the API", () => {
 			questions: [{ question: "Seen by everyone?" }],
 			project: "edge-test",
 		});
-		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		if (asked.outcome !== "started") {
+			throw new Error(asked.outcome);
+		}
 		const share = async (workspace: boolean) => {
 			const set = await core().Asks_setAudience(ada, {
 				id: asked.askId,
@@ -674,12 +678,16 @@ describe("an agent's credential", () => {
 			const asks = HOOK_ASKS[name];
 			if (asks !== undefined) {
 				const dismissed = await reply((await opened(asks)).id, { outcome: "dismissed" });
-				if (dismissed.status !== 200) throw new Error(`${name}: ${dismissed.status}`);
+				if (dismissed.status !== 200) {
+					throw new Error(`${name}: ${dismissed.status}`);
+				}
 			}
 			const answer = await call;
 			expect(answer.error, name).toBeUndefined();
 			expect(answer.result?.["isError"], `${name}: ${JSON.stringify(answer.result)}`).toBeFalsy();
-			if (asks !== undefined) hookAnswers[name] = answer.result?.["content"];
+			if (asks !== undefined) {
+				hookAnswers[name] = answer.result?.["content"];
+			}
 			if (name === "ask_question") {
 				asked = (
 					await opened(
@@ -1417,9 +1425,12 @@ describe("the event ticket", () => {
 
 /** Every place a decoded message was read as `unknown`, by path: none, for what this edge sends. */
 const unknownsIn = (value: unknown, path = "$"): string[] => {
-	if (Array.isArray(value))
+	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
-	if (typeof value !== "object" || value === null) return [];
+	}
+	if (typeof value !== "object" || value === null) {
+		return [];
+	}
 	const record = value as Record<string, unknown>;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
 	return [
@@ -1442,7 +1453,9 @@ describe("what the edge sends", () => {
 			],
 			project: "edge-test",
 		});
-		if (review.outcome !== "started") throw new Error(review.outcome);
+		if (review.outcome !== "started") {
+			throw new Error(review.outcome);
+		}
 		await reply(review.askId, {
 			outcome: "changes_requested",
 			version: 1,
@@ -1499,7 +1512,9 @@ describe("a JWT-gated deployment", () => {
 			{ space: workspace, actor: { id: "person-1" }, role: "admin" },
 			{ questions: [{ question: "Ship it on Friday?" }], project: "edge-test" },
 		);
-		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		if (asked.outcome !== "started") {
+			throw new Error(asked.outcome);
+		}
 		const path = `/asks/${asked.askId}/reply?owner=person-1`;
 		const ownersAgent = await token({ workspace, role: "owner", kind: "agent" });
 		const refused = await api(path, {
@@ -1536,7 +1551,9 @@ describe("a JWT-gated deployment", () => {
 			questions: [{ question: "Only for acme?" }],
 			project: "edge-test",
 		});
-		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		if (asked.outcome !== "started") {
+			throw new Error(asked.outcome);
+		}
 		const acme = await token({ workspace: "acme" });
 		const globex = await token({ workspace: "globex" });
 		const askedFor = `/asks/${asked.askId}?owner=person-1`;
@@ -1590,7 +1607,9 @@ describe("a JWT-gated deployment", () => {
 			questions: [{ question: "Snooze me?" }],
 			project: "edge-test",
 		});
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		const relayed = () => drain(personStub(workspace, "ada"), "relay");
 		const set = await core().Asks_setAudience(adaCaller, {
 			id: opened.askId,
@@ -1670,7 +1689,9 @@ describe("a JWT-gated deployment", () => {
 			{ space: workspace, actor: { id: "person-1" }, role: "member" },
 			{ questions: [{ question: "Approve it myself?" }], project: "edge-test" },
 		);
-		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		if (asked.outcome !== "started") {
+			throw new Error(asked.outcome);
+		}
 		const path = `/asks/${asked.askId}/reply?owner=person-1`;
 		for (const kind of ["agent", undefined]) {
 			const refused = await api(path, {

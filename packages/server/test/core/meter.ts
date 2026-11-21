@@ -118,8 +118,12 @@ export const populate = async (
 				);
 				written.push({ id, createdAt: created, closedAt });
 			};
-			for (let index = 0; index < closed; index += 1) insert(index, true);
-			for (let index = 0; index < open; index += 1) insert(closed + index, false);
+			for (let index = 0; index < closed; index += 1) {
+				insert(index, true);
+			}
+			for (let index = 0; index < open; index += 1) {
+				insert(closed + index, false);
+			}
 		});
 		return written;
 	});

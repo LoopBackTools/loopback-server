@@ -44,7 +44,9 @@ const ROLES = ["owner", "admin", "member"] as const satisfies readonly Role[];
 
 /** The highest role a claim names, or `member` when it names none. */
 export const roleOf = (claim: unknown): Role => {
-	if (typeof claim !== "string") return "member";
+	if (typeof claim !== "string") {
+		return "member";
+	}
 	const named = new Set(claim.split(",").map((part) => part.trim()));
 	return ROLES.find((role) => named.has(role)) ?? "member";
 };

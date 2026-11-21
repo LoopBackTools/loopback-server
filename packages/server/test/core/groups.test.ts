@@ -29,14 +29,18 @@ import {
 /** A group the caller makes, through the core. */
 const made = async (caller: Caller, name: string): Promise<Group> => {
 	const created = await core().Groups_create(caller, { name });
-	if (created.status !== 201) throw new Error(`Not made: ${JSON.stringify(created.body)}`);
+	if (created.status !== 201) {
+		throw new Error(`Not made: ${JSON.stringify(created.body)}`);
+	}
 	return created.body;
 };
 
 /** Sets who is in a group, through the core, which must take it. */
 const fill = async (caller: Caller, id: string, members: readonly string[]): Promise<Group> => {
 	const set = await core().Groups_setMembers(caller, { id, members: [...members] });
-	if (set.status !== 200) throw new Error(`Not set: ${JSON.stringify(set.body)}`);
+	if (set.status !== 200) {
+		throw new Error(`Not set: ${JSON.stringify(set.body)}`);
+	}
 	return set.body;
 };
 
@@ -59,7 +63,9 @@ const attachments = (space: string) =>
 /** A ticket onto the caller's workspace feed, as an edge asks the core for one: `<ref>.<secret>`. */
 const ticketFor = async (caller: Caller) => {
 	const issued = await core().EventTickets_issue(caller, { feed: "workspace" });
-	if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+	if (issued.status !== 201) {
+		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+	}
 	const [ref = "", secret = ""] = issued.body.ticket.split(".");
 	return { ref, secret };
 };
@@ -71,7 +77,9 @@ const ticketFor = async (caller: Caller) => {
 const listened = async (response: Response) => {
 	expect(response.status).toBe(101);
 	const socket = response.webSocket;
-	if (socket === null) throw new Error("No socket.");
+	if (socket === null) {
+		throw new Error("No socket.");
+	}
 	const frames: ServerEvent[] = [];
 	let first: () => void = () => undefined;
 	const opened = new Promise<void>((resolve) => {
@@ -290,7 +298,9 @@ describe("a workspace's groups", () => {
 		const [first, second, third] = await Promise.all(
 			["One", "Two", "Three"].map((name) => made(owner, name)),
 		);
-		if (first === undefined || second === undefined || third === undefined) throw new Error();
+		if (first === undefined || second === undefined || third === undefined) {
+			throw new Error();
+		}
 		await fill(owner, first.id, ["ada"]);
 		await fill(owner, third.id, ["bo"]);
 		// The caller names no groups: the store finds hers when the socket opens.
@@ -416,7 +426,9 @@ describe("a workspace's groups", () => {
 		expect(await membersOf(another.id)).toEqual(["ada", "cy"]);
 		expect(await groupsOf(space, "bo")).toHaveLength(100);
 		// A group he is in already adds no one, so it is set.
-		if (ofHis === undefined) throw new Error("No group of his.");
+		if (ofHis === undefined) {
+			throw new Error("No group of his.");
+		}
 		expect((await fill(owner, ofHis, ["ada", "bo"])).members).toEqual(["ada", "bo"]);
 	});
 
@@ -430,7 +442,9 @@ describe("a workspace's groups", () => {
 			questions: [{ question: "Seen by the backend?" }],
 			project: "groups",
 		});
-		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		if (asked.outcome !== "started") {
+			throw new Error(asked.outcome);
+		}
 		const audience = { workspace: false, groups: [group.id], canDecide: false };
 		expect(
 			(await core().Asks_setAudience(ada, { id: asked.askId, owner: "ada", ...audience })).status,
@@ -445,7 +459,9 @@ describe("a workspace's groups", () => {
 			);
 		const listedFor = async () => {
 			const page = await core().Asks_list(bo, { open: true });
-			if (page.status !== 200) throw new Error(JSON.stringify(page.body));
+			if (page.status !== 200) {
+				throw new Error(JSON.stringify(page.body));
+			}
 			return page.body.items.map((ask) => ask.id);
 		};
 		expect(await pointers()).toEqual([`g:${group.id}`]);

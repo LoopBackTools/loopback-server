@@ -22,8 +22,12 @@ const PROSE = new Set(["description", "title", "summary", "example", "examples",
  */
 const shapeOf = (document: { paths?: unknown; components?: { schemas?: object } }) => {
 	const strip = (value: unknown): unknown => {
-		if (Array.isArray(value)) return value.map(strip);
-		if (typeof value !== "object" || value === null) return value;
+		if (Array.isArray(value)) {
+			return value.map(strip);
+		}
+		if (typeof value !== "object" || value === null) {
+			return value;
+		}
 		return Object.fromEntries(
 			Object.entries(value)
 				.filter(([key]) => !PROSE.has(key))

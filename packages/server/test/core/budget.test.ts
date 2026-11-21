@@ -93,7 +93,9 @@ const waitAndLeave = async (stub: Fresh["stub"], askId: string) => {
 	});
 	expect(response.status).toBe(101);
 	const socket = response.webSocket;
-	if (socket === null) throw new Error("no socket");
+	if (socket === null) {
+		throw new Error("no socket");
+	}
 	socket.accept();
 	socket.close(1000, "done");
 	await new Promise((resolve) => setTimeout(resolve, 150));
@@ -229,7 +231,9 @@ const counted = async (
 	at: number | null = Date.now() + DAY,
 ) => {
 	const space = crypto.randomUUID();
-	if (at !== null) holdWorkspace(space, at);
+	if (at !== null) {
+		holdWorkspace(space, at);
+	}
 	const stub = exports[namespace].getByName(personName(space, OWNER.id));
 	const client = personClient(() => stub, {
 		revision: REVISION,
@@ -243,7 +247,9 @@ const counted = async (
 		store.meter ??= new Meter(state.storage.sql);
 		if (store.alarms === undefined) {
 			const kept = { set: 0, deleted: 0, at: await state.storage.getAlarm() };
-			if (kept.at !== null) await state.storage.deleteAlarm();
+			if (kept.at !== null) {
+				await state.storage.deleteAlarm();
+			}
 			Object.assign(state.storage, {
 				getAlarm: async () => kept.at,
 				setAlarm: async (at: number | Date) => {
@@ -301,7 +307,9 @@ describe("what following writes", () => {
 			for (let poll = 0; poll < 35; poll += 1) {
 				fresh.hold(start + poll * 2_000);
 				const state = await Effect.runPromise(fresh.space.followTask(ask.id, 0, POLL_INTERVALS));
-				if (state.status === "working") working += 1;
+				if (state.status === "working") {
+					working += 1;
+				}
 			}
 		});
 		const writes = lines.filter((line) => /UPDATE asks SET followed_until/.test(line.sql)).length;
@@ -460,7 +468,9 @@ describe("what sharing and the port cost a change", () => {
 		);
 		expect(ask).toBe(1);
 		const opened = (await Effect.runPromise(fresh.space.page("open", null, 1))).items[0];
-		if (opened === undefined) throw new Error("No ask.");
+		if (opened === undefined) {
+			throw new Error("No ask.");
+		}
 		await drain(fresh.stub, "outbox");
 		// Each change to a shared ask records a change and queues its relay: one alarm for both.
 		const changes: readonly (readonly [string, () => Promise<unknown>])[] = [
@@ -549,7 +559,9 @@ describe("what sharing and the port cost a change", () => {
 		const alarms = async () => {
 			for (let run = 0; run < 10; run += 1) {
 				const due = fresh.alarm();
-				if (due === null || due > fresh.now()) return;
+				if (due === null || due > fresh.now()) {
+					return;
+				}
 				await runDurableObjectAlarm(fresh.stub);
 			}
 			throw new Error("The store's alarm kept coming due.");
@@ -566,7 +578,9 @@ describe("what sharing and the port cost a change", () => {
 		}
 		fresh.hold(opened + 61 * 60_000);
 		const hour = await part(alarms);
-		if (!terminal) close = hour;
+		if (!terminal) {
+			close = hour;
+		}
 		const left = await runInDurableObject(fresh.stub, (_, state) => ({
 			status: state.storage.sql
 				.exec<{ status: string }>("SELECT status FROM asks WHERE hook IS NOT NULL")

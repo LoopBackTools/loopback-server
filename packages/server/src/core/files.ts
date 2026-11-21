@@ -51,9 +51,15 @@ export class Files extends Context.Service<
 								counted.pipeTo(sized.writable),
 							]),
 						);
-						if (seen > length || (ended && seen !== length)) return yield* new UploadIncomplete();
-						if (stored.status === "rejected") return yield* Effect.die(stored.reason);
-						if (piped.status === "rejected") return yield* Effect.die(piped.reason);
+						if (seen > length || (ended && seen !== length)) {
+							return yield* new UploadIncomplete();
+						}
+						if (stored.status === "rejected") {
+							return yield* Effect.die(stored.reason);
+						}
+						if (piped.status === "rejected") {
+							return yield* Effect.die(piped.reason);
+						}
 					}),
 				get: (key) =>
 					Effect.promise(() => bucket.get(key)).pipe(
@@ -68,8 +74,12 @@ export class Files extends Context.Service<
 /** Deletes every file under a prefix, a page of listings at a time. */
 const eraseUnder = async (bucket: R2Bucket, prefix: string): Promise<void> => {
 	const listed = await bucket.list({ prefix, limit: 1000 });
-	if (listed.objects.length > 0) await bucket.delete(listed.objects.map(({ key }) => key));
-	if (listed.truncated) await eraseUnder(bucket, prefix);
+	if (listed.objects.length > 0) {
+		await bucket.delete(listed.objects.map(({ key }) => key));
+	}
+	if (listed.truncated) {
+		await eraseUnder(bucket, prefix);
+	}
 };
 
 /** Where every file a space holds lives, under one prefix. */

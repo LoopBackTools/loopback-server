@@ -71,7 +71,9 @@ const openedIn = async (caller: Caller): Promise<string> => {
 	for (let tries = 0; tries < 50; tries++) {
 		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		const id = snapshot.body.open[0]?.id;
-		if (id !== undefined) return id;
+		if (id !== undefined) {
+			return id;
+		}
 		await pause(100);
 	}
 	throw new Error("No ask opened.");
@@ -81,7 +83,9 @@ const openedIn = async (caller: Caller): Promise<string> => {
 const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 	for (let tries = 0; tries < 50; tries++) {
 		const read = await core().Asks_read(caller, { id: askId, owner: caller.actor.id });
-		if (read.status === 200 && read.body.thread.length === entries) return;
+		if (read.status === 200 && read.body.thread.length === entries) {
+			return;
+		}
 		await pause(100);
 	}
 	throw new Error(`Ask ${askId} never reached ${entries} entries.`);
@@ -105,13 +109,17 @@ const reply = async (caller: Caller, askId: string, given: Reply) => {
 		owner: caller.actor.id,
 		reply: given,
 	});
-	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
+	if (replied.status !== 200) {
+		throw new Error(JSON.stringify(replied));
+	}
 };
 
 /** Waits until `ready` holds, as a call still in flight gets there, checking every 50 ms. */
 const until = async (ready: () => boolean, what: string, tries = 100) => {
 	for (let tried = 0; tried < tries; tried++) {
-		if (ready()) return;
+		if (ready()) {
+			return;
+		}
 		await pause(50);
 	}
 	throw new Error(`Never ${what}.`);
@@ -132,7 +140,9 @@ const recording = (budgetMs = 10_000, keepAliveMs = 200) => {
 		keepAliveMs,
 		progress: async (step) => {
 			heard.push(`lap ${step}`);
-			if (left) throw new Error("The agent's client went away.");
+			if (left) {
+				throw new Error("The agent's client went away.");
+			}
 		},
 		opened: (ask) => {
 			heard.push(`opened ${ask.askId}`);
@@ -253,7 +263,9 @@ describe("the agent's operations, through the binding", () => {
 	it("carries a follow-up through to the decision", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().requestReview(caller, tagline);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		const { askId } = opened;
 		await reply(caller, askId, { outcome: "follow_up", question: "Why?" });
 		expect(await core().followTask(caller, opened.taskId)).toMatchObject({
@@ -282,7 +294,9 @@ describe("the agent's operations, through the binding", () => {
 			kind: "question",
 			client: "claude-code 2.1.0",
 		});
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		await reply(caller, opened.askId, { outcome: "follow_up", question: "Why?" });
 		const answering = core().updateAsk(
 			caller,
@@ -308,7 +322,9 @@ describe("the agent's operations, through the binding", () => {
 	it("starts an answer to a follow-up as a task on the agent's turn", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().requestReview(caller, tagline);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		await reply(caller, opened.askId, { outcome: "follow_up", question: "Why?" });
 		const answered = await core().updateAsk(caller, {
 			askId: opened.askId,
@@ -332,7 +348,9 @@ describe("the agent's operations, through the binding", () => {
 		});
 
 		const question = await core().askQuestion(caller, colour);
-		if (question.outcome !== "started") throw new Error(question.outcome);
+		if (question.outcome !== "started") {
+			throw new Error(question.outcome);
+		}
 		await reply(caller, question.askId, {
 			outcome: "answered",
 			version: 1,
@@ -362,7 +380,9 @@ describe("the agent's operations, through the binding", () => {
 	it("follows a task to its reply, polled as often as the edge says", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		expect(await core().followTask(caller, opened.taskId)).toEqual({
 			taskId: opened.taskId,
 			status: "working",
@@ -393,7 +413,9 @@ describe("the agent's operations, through the binding", () => {
 	it("cancels a task, leaving its ask open for the person", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		await core().followTask(caller, opened.taskId);
 		expect(await core().cancelTask(caller, opened.taskId)).toMatchObject({
 			taskId: opened.taskId,
@@ -428,7 +450,9 @@ describe("the agent's operations, through the binding", () => {
 	it("keeps a completed task completed when it is cancelled", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		await reply(caller, opened.askId, {
 			outcome: "answered",
 			version: 1,
@@ -446,7 +470,9 @@ describe("the agent's operations, through the binding", () => {
 	it("knows no task its space does not hold", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		for (const taskId of [
 			"not-a-task",
 			`${crypto.randomUUID()}:0`,
@@ -469,13 +495,17 @@ describe("the agent's operations, through the binding", () => {
 			},
 		});
 		expect(Date.now() - began).toBeLessThan(10_000);
-		if (gone.outcome !== "waiting") throw new Error(gone.outcome);
+		if (gone.outcome !== "waiting") {
+			throw new Error(gone.outcome);
+		}
 		// The inbox stops showing an agent waiting.
 		let stillWaiting = true;
 		for (let tries = 0; stillWaiting && tries < 50; tries++) {
 			const ask = await core().Asks_read(caller, { id: gone.askId, owner: caller.actor.id });
 			stillWaiting = ask.status === 200 && ask.body.waiting;
-			if (stillWaiting) await pause(50);
+			if (stillWaiting) {
+				await pause(50);
+			}
 		}
 		expect(stillWaiting).toBe(false);
 
@@ -498,7 +528,9 @@ describe("the agent's operations, through the binding", () => {
 	it("asked only to continue, rejoins an ask its wait left, and opens nothing new", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const left = await core().askQuestion(caller, colour, undefined, waiting(300));
-		if (left.outcome !== "waiting") throw new Error(left.outcome);
+		if (left.outcome !== "waiting") {
+			throw new Error(left.outcome);
+		}
 
 		// The same call rejoins the ask, and waits for the person.
 		const rejoining = core().askQuestion(caller, colour, undefined, waiting(), "continue");
@@ -642,7 +674,9 @@ describe("a blocking call's caller, through the binding", () => {
 			const caller = callerIn(crypto.randomUUID());
 			const told = recording(700);
 			const outcome = await open(caller, told.wait);
-			if (outcome.outcome !== "waiting") throw new Error(outcome.outcome);
+			if (outcome.outcome !== "waiting") {
+				throw new Error(outcome.outcome);
+			}
 			expect(told.named).toEqual([{ askId: outcome.askId, kind, client: "claude-code 2.1.0" }]);
 			expect(told.heard.slice(0, 2)).toEqual([`opened ${outcome.askId}`, "lap 0"]);
 			// Every lap after the first, and none names the ask again.
@@ -654,7 +688,9 @@ describe("a blocking call's caller, through the binding", () => {
 	it("names an ask a retried call rejoined, once, before its first lap, and names nothing it didn't open", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const left = await core().askQuestion(caller, colour, undefined, waiting(300), undefined);
-		if (left.outcome !== "waiting") throw new Error(left.outcome);
+		if (left.outcome !== "waiting") {
+			throw new Error(left.outcome);
+		}
 
 		// Each caller below leaves at its first lap, so its call ends there, however long opening its
 		// wait takes: a budget of 300 ms, which opening the wait can use up on a loaded machine,
@@ -696,7 +732,9 @@ describe("a blocking call's caller, through the binding", () => {
 
 		// Nor does a move on an ask already open.
 		const reviewed = await core().requestReview(caller, tagline, undefined, undefined, undefined);
-		if (reviewed.outcome !== "started") throw new Error(reviewed.outcome);
+		if (reviewed.outcome !== "started") {
+			throw new Error(reviewed.outcome);
+		}
 		await reply(caller, reviewed.askId, { outcome: "follow_up", question: "Why?" });
 		const answering = recording();
 		answering.leave();
@@ -728,7 +766,9 @@ describe("a blocking call's caller, through the binding", () => {
 			},
 			undefined,
 		);
-		if (outcome.outcome !== "waiting") throw new Error(outcome.outcome);
+		if (outcome.outcome !== "waiting") {
+			throw new Error(outcome.outcome);
+		}
 		expect(slow.named).toEqual([{ askId: outcome.askId, kind: "question" }]);
 		// The budget ran while the core waited for the callback, so it was spent once the core gave
 		// the callback up: the wait ended before its first lap. A budget that started over after the
@@ -991,7 +1031,9 @@ describe("a blocking call its caller cancels on another request", () => {
 		// It ended after its first lap, before its next, 20 s off: only the cancel could have ended it.
 		expect(outcome).toMatchObject({ outcome: "waiting" });
 		expect(calling.laps()).toEqual(["lap 0"]);
-		if (outcome.outcome !== "waiting") throw new Error(outcome.outcome);
+		if (outcome.outcome !== "waiting") {
+			throw new Error(outcome.outcome);
+		}
 		await reply(caller, outcome.askId, {
 			outcome: "answered",
 			version: 1,
@@ -1038,7 +1080,9 @@ describe("a blocking call its caller cancels on another request", () => {
 			call: "session-1:12",
 			progress: async (step) => {
 				laps.push(`lap ${step}`);
-				if (step === 1) await core().cancelCall(caller, "session-1:12");
+				if (step === 1) {
+					await core().cancelCall(caller, "session-1:12");
+				}
 			},
 		};
 		const logged = vi.spyOn(console, "info");
@@ -1129,7 +1173,9 @@ describe("a blocking call its caller cancels on another request", () => {
 			});
 			expect(await asking).toMatchObject({ outcome: "replied", askId });
 			const [deliveredAt] = await deliveries(caller, askId);
-			if (deliveredAt === null || deliveredAt === undefined) throw new Error("Not handed over.");
+			if (deliveredAt === null || deliveredAt === undefined) {
+				throw new Error("Not handed over.");
+			}
 			return { caller, askId, deliveredAt };
 		};
 
@@ -1159,7 +1205,9 @@ describe("a blocking call its caller cancels on another request", () => {
 			expect(await deliveries(caller, askId)).toEqual([deliveredAt]);
 			const again = await core().askQuestion(caller, colour, undefined, waiting(1_000), undefined);
 			expect(again).toMatchObject({ outcome: "waiting" });
-			if (again.outcome !== "waiting") throw new Error(again.outcome);
+			if (again.outcome !== "waiting") {
+				throw new Error(again.outcome);
+			}
 			expect(again.askId).not.toBe(askId);
 			expect(await asksIn(caller)).toEqual([askId, again.askId].toSorted());
 		}, 20_000);
@@ -1168,7 +1216,9 @@ describe("a blocking call its caller cancels on another request", () => {
 	it("stops an answer to a follow-up waiting, and its retry rejoins the answer and gets the decision that closed the ask", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().askQuestion(caller, colour);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		const { askId } = opened;
 		await reply(caller, askId, { outcome: "follow_up", question: "Which page?" });
 		const calling = named("session-1:30");
@@ -1202,7 +1252,9 @@ describe("a blocking call its caller cancels on another request", () => {
 	it("stops an answer to a follow-up waiting, and its retry gets the person's next question rather than answering again over it", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().requestReview(caller, tagline);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		const { askId } = opened;
 		await reply(caller, askId, { outcome: "follow_up", question: "Why?" });
 		const calling = named("session-1:31");
@@ -1221,14 +1273,18 @@ describe("a blocking call its caller cancels on another request", () => {
 		});
 		// One answer, as the agent made one move: the retry recorded nothing.
 		const read = await core().Asks_read(caller, { id: askId, owner: caller.actor.id });
-		if (read.status !== 200) throw new Error(String(read.status));
+		if (read.status !== 200) {
+			throw new Error(String(read.status));
+		}
 		expect(read.body.thread.map((entry) => entry.author)).toEqual(["human", "agent", "human"]);
 	}, 20_000);
 
 	it("records an answer the same as the last as a new move once the person's reply to the last reached the agent", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const opened = await core().requestReview(caller, tagline);
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		const { askId } = opened;
 		await reply(caller, askId, { outcome: "follow_up", question: "Why?" });
 		const answering = core().updateAsk(caller, { askId, message: "Because." }, waiting());
@@ -1242,7 +1298,9 @@ describe("a blocking call its caller cancels on another request", () => {
 			turn: 4,
 		});
 		const read = await core().Asks_read(caller, { id: askId, owner: caller.actor.id });
-		if (read.status !== 200) throw new Error(String(read.status));
+		if (read.status !== 200) {
+			throw new Error(String(read.status));
+		}
 		expect(read.body.thread.map((entry) => entry.author)).toEqual([
 			"human",
 			"agent",

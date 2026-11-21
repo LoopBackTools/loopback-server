@@ -35,20 +35,26 @@ const answer = (caller: Caller, askId: string, given: Reply) =>
 
 const reply = async (caller: Caller, askId: string, given: Reply) => {
 	const replied = await answer(caller, askId, given);
-	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
+	if (replied.status !== 200) {
+		throw new Error(JSON.stringify(replied));
+	}
 	return replied.body;
 };
 
 const read = async (caller: Caller, askId: string): Promise<Ask> => {
 	const found = await core().Asks_read(caller, { id: askId, owner: "owner" });
-	if (found.status !== 200) throw new Error(JSON.stringify(found));
+	if (found.status !== 200) {
+		throw new Error(JSON.stringify(found));
+	}
 	return found.body;
 };
 
 /** An outcome that must be a started task: the ask opened, or the move made, without a wait. */
 const started = async (outcome: Promise<AskOutcome>) => {
 	const settled = await outcome;
-	if (settled.outcome !== "started") throw new Error(JSON.stringify(settled));
+	if (settled.outcome !== "started") {
+		throw new Error(JSON.stringify(settled));
+	}
 	return settled;
 };
 
@@ -66,7 +72,9 @@ const requested = async (
 /** Waits until the agent's move on an ask is recorded, so the person's reply comes after it. */
 const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 	for (let tries = 0; tries < 50; tries++) {
-		if ((await read(caller, askId)).thread.length === entries) return;
+		if ((await read(caller, askId)).thread.length === entries) {
+			return;
+		}
 		await pause(100);
 	}
 	throw new Error(`Ask ${askId} never reached ${entries} entries.`);
@@ -132,9 +140,13 @@ describe("an action", () => {
 		let askId: string | undefined;
 		for (let tries = 0; tries < 50 && askId === undefined; tries++) {
 			askId = (await asksIn(caller))[0];
-			if (askId === undefined) await pause(100);
+			if (askId === undefined) {
+				await pause(100);
+			}
 		}
-		if (askId === undefined) throw new Error("No action opened.");
+		if (askId === undefined) {
+			throw new Error("No action opened.");
+		}
 		await reply(caller, askId, { outcome: "done", version: 1, note: "item Stripe test" });
 		expect(await call).toEqual({
 			outcome: "replied",
@@ -411,7 +423,9 @@ describe("request_action for a caller refused new asks", () => {
 	it("still rejoins the action a call whose wait ran out opened", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const left = await core().requestAction(caller, stripeKey, undefined, waiting(300), undefined);
-		if (left.outcome !== "waiting") throw new Error(JSON.stringify(left));
+		if (left.outcome !== "waiting") {
+			throw new Error(JSON.stringify(left));
+		}
 		expect(left.message).toBe(
 			[
 				`No reply yet: action "Add STRIPE_KEY to the Loopback vault" (${left.askId}).`,

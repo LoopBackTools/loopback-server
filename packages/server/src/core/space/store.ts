@@ -187,8 +187,11 @@ const byAsk = (rows: readonly EntryRow[]): Map<string, EntryRow[]> => {
 	const grouped = new Map<string, EntryRow[]>();
 	for (const row of rows) {
 		const thread = grouped.get(row.askId);
-		if (thread === undefined) grouped.set(row.askId, [row]);
-		else thread.push(row);
+		if (thread === undefined) {
+			grouped.set(row.askId, [row]);
+		} else {
+			thread.push(row);
+		}
 	}
 	return grouped;
 };
@@ -209,7 +212,9 @@ const underNewId = <A extends { readonly id: string }>(
 	Effect.gen(function* () {
 		for (let draw = 0; draw < DRAWS; draw++) {
 			const drawn = row(newId());
-			if (yield* insert(drawn)) return drawn;
+			if (yield* insert(drawn)) {
+				return drawn;
+			}
 		}
 		return yield* Effect.die(
 			new Error(`No id drawn for a new ${what} was free, in ${DRAWS} draws.`),
@@ -467,11 +472,13 @@ export class AskStore extends Context.Service<
 				for (const row of rows) {
 					const record = askOf(row);
 					// Why it can't be read could quote what it holds, so its line names it alone.
-					if (Result.isSuccess(record)) records.push(record.success);
-					else
+					if (Result.isSuccess(record)) {
+						records.push(record.success);
+					} else {
 						yield* Effect.logError("An ask can't be read, so it's left out").pipe(
 							Effect.annotateLogs({ event: EVENTS.askUnreadable, "loopback.ask.id": row.id }),
 						);
+					}
 				}
 				return records;
 			});
@@ -496,7 +503,9 @@ export class AskStore extends Context.Service<
 					WHERE ask_id = ${id} ORDER BY seq
 				`.pipe(Effect.orDie);
 				const entries = threadOf(rows);
-				if (Result.isSuccess(entries)) return entries.success;
+				if (Result.isSuccess(entries)) {
+					return entries.success;
+				}
 				return yield* Effect.die(
 					new ThreadUnreadable({ askId: id, message: ThreadUnreadable[SafeMessage] }),
 				);
@@ -507,11 +516,13 @@ export class AskStore extends Context.Service<
 				const byId = new Map<string, EntryRecord[]>();
 				for (const id of ids) {
 					const each = threadOf(rows.get(id) ?? []);
-					if (Result.isSuccess(each)) byId.set(id, each.success);
-					else
+					if (Result.isSuccess(each)) {
+						byId.set(id, each.success);
+					} else {
 						yield* Effect.logError("An ask's thread can't be read, so the ask is left out").pipe(
 							Effect.annotateLogs({ event: EVENTS.threadUnreadable, "loopback.ask.id": id }),
 						);
+					}
 				}
 				return byId;
 			});
@@ -824,12 +835,18 @@ export class AskStore extends Context.Service<
 									const items = [...kept];
 									for (const row of rows) {
 										const record = records.get(row.id);
-										if (record === undefined) continue;
-										if (items.length === limit) return { items, more: true };
+										if (record === undefined) {
+											continue;
+										}
+										if (items.length === limit) {
+											return { items, more: true };
+										}
 										items.push(record);
 									}
 									const last = rows.at(-1);
-									if (rows.length < size || last === undefined) return { items, more: false };
+									if (rows.length < size || last === undefined) {
+										return { items, more: false };
+									}
 									const stop = { at: last.sortAt, id: last.id };
 									if (examined + rows.length >= SCAN_PAGES * size) {
 										return { items, more: true, stoppedAt: stop };
@@ -888,7 +905,9 @@ export class AskStore extends Context.Service<
 
 				index: Effect.fnUntraced(function* (id) {
 					const record = yield* first(askById(id));
-					if (Option.isNone(record)) return;
+					if (Option.isNone(record)) {
+						return;
+					}
 					yield* writeIndex(record.value, yield* thread(id));
 				}),
 
@@ -901,13 +920,17 @@ export class AskStore extends Context.Service<
 							ORDER BY rowid LIMIT ${INDEX_PAGE}
 						`.pipe(Effect.orDie);
 						const last = rows.at(-1);
-						if (last === undefined) return;
+						if (last === undefined) {
+							return;
+						}
 						after = last.position;
 						const records = yield* readable(rows);
 						const ofEach = yield* threads(records.map((record) => record.id));
 						for (const record of records) {
 							const entries = ofEach.get(record.id);
-							if (entries !== undefined) yield* writeIndex(record, entries);
+							if (entries !== undefined) {
+								yield* writeIndex(record, entries);
+							}
 						}
 					}
 				}),

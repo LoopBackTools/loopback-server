@@ -237,7 +237,9 @@ describe("the inbox's first page", () => {
 			before: snapshot.body.nextOpen ?? "",
 		});
 		expect(rest.status).toBe(200);
-		if (rest.status !== 200) return;
+		if (rest.status !== 200) {
+			return;
+		}
 		expect(rest.body.items).toHaveLength(10);
 		expect(rest.body.nextBefore).toBeUndefined();
 		const closed = await core().Asks_list(callerIn, {

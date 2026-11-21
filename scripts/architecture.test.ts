@@ -85,12 +85,16 @@ const strays = async (folder: string, allowed: readonly string[]) => {
 	const found: string[] = [];
 	for (const file of await filesIn(folder)) {
 		for (const specifier of await importsOf(file)) {
-			if (!specifier.startsWith(".")) continue;
+			if (!specifier.startsWith(".")) {
+				continue;
+			}
 			const target = relative(root, resolve(root, dirname(file), specifier));
 			const inside = [folder, ...allowed].some(
 				(to) => target === to || target.startsWith(`${to}/`),
 			);
-			if (!inside) found.push(`${file} imports ${specifier}`);
+			if (!inside) {
+				found.push(`${file} imports ${specifier}`);
+			}
 		}
 	}
 	return found;
@@ -146,7 +150,9 @@ const loadsOf = async (
 			).join("\n")
 		: typesAsValues;
 	return parse(stripTypeScriptTypes(imports, { mode: "strip" }))[0].flatMap((entry) => {
-		if (entry.type === "import-meta") return [];
+		if (entry.type === "import-meta") {
+			return [];
+		}
 		const specifier = typeof entry.specifier === "string" ? entry.specifier : undefined;
 		return [{ specifier, dynamic: entry.type === "dynamic" }];
 	});
@@ -192,11 +198,17 @@ const cyclesIn = async (folder: string): Promise<string[][]> => {
 			cycles.push([...path.slice(seen), file]);
 			return;
 		}
-		if (done.has(file)) return;
-		for (const next of edges.get(file) ?? []) visit(next, [...path, file]);
+		if (done.has(file)) {
+			return;
+		}
+		for (const next of edges.get(file) ?? []) {
+			visit(next, [...path, file]);
+		}
 		done.add(file);
 	};
-	for (const file of files) visit(file, []);
+	for (const file of files) {
+		visit(file, []);
+	}
 	return cycles;
 };
 
@@ -227,7 +239,9 @@ const reaches = async (folder: string, forbidden: readonly string[]) => {
 	const found: string[] = [];
 	for (const file of await filesIn(folder)) {
 		for (const specifier of await importsOf(file)) {
-			if (!specifier.startsWith(".")) continue;
+			if (!specifier.startsWith(".")) {
+				continue;
+			}
 			const target = relative(root, resolve(root, dirname(file), specifier));
 			if (forbidden.some((into) => target === into || target.startsWith(`${into}/`))) {
 				found.push(`${file} imports ${specifier}`);

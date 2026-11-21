@@ -185,8 +185,11 @@ export class GroupStore extends Context.Service<
 					const byGroup = new Map<string, string[]>();
 					for (const { groupId, userId } of members) {
 						const held = byGroup.get(groupId);
-						if (held === undefined) byGroup.set(groupId, [userId]);
-						else held.push(userId);
+						if (held === undefined) {
+							byGroup.set(groupId, [userId]);
+						} else {
+							held.push(userId);
+						}
 					}
 					return groups.map(({ id, name }) => ({ id, name, members: byGroup.get(id) ?? [] }));
 				}).pipe(Effect.orDie),
@@ -200,7 +203,9 @@ export class GroupStore extends Context.Service<
 								ON CONFLICT (id) DO NOTHING
 								RETURNING id
 							`;
-							if (kept.length > 0) return { id, name, members: [] };
+							if (kept.length > 0) {
+								return { id, name, members: [] };
+							}
 						}
 						return yield* Effect.die(
 							new Error(`No id drawn for a new group was free, in ${DRAWS} draws.`),
@@ -210,7 +215,9 @@ export class GroupStore extends Context.Service<
 					Effect.gen(function* () {
 						const renamed =
 							yield* sql`UPDATE groups SET name = ${name} WHERE id = ${id} RETURNING id`;
-						if (renamed.length === 0) return Option.none<Group>();
+						if (renamed.length === 0) {
+							return Option.none<Group>();
+						}
 						return Option.some<Group>({ id, name, members: yield* membersOf(id) });
 					}).pipe(Effect.orDie),
 				remove: (id) =>
@@ -218,7 +225,9 @@ export class GroupStore extends Context.Service<
 						.withTransaction(
 							Effect.gen(function* () {
 								const removed = yield* sql`DELETE FROM groups WHERE id = ${id} RETURNING id`;
-								if (removed.length === 0) return Option.none();
+								if (removed.length === 0) {
+									return Option.none();
+								}
 								const left = yield* sql<{ readonly userId: string }>`
 									DELETE FROM group_members WHERE group_id = ${id} RETURNING user_id AS userId
 								`;
@@ -234,7 +243,9 @@ export class GroupStore extends Context.Service<
 								const [group] = yield* sql<{ readonly name: string }>`
 									SELECT name FROM groups WHERE id = ${id}
 								`;
-								if (group === undefined) return Option.none<MembersSet>();
+								if (group === undefined) {
+									return Option.none<MembersSet>();
+								}
 								const named = JSON.stringify(members);
 								const removed = yield* sql<{ readonly userId: string }>`
 									DELETE FROM group_members

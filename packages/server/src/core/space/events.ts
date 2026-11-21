@@ -30,7 +30,9 @@ const failures = new WeakMap<Host["Service"], number>();
 
 /** Whether the store hands its changes to a port: a person's store, whose host gave it one. */
 const handsOver = Effect.gen(function* () {
-	if ((yield* Host).owner() === undefined) return false;
+	if ((yield* Host).owner() === undefined) {
+		return false;
+	}
 	return Option.isSome(yield* Effect.serviceOption(AskEvents));
 });
 
@@ -43,7 +45,9 @@ export const recordChanges = (
 	drafts: readonly ChangeDraft[],
 ): Effect.Effect<void, never, OutboxStore | IdentityStore | Host> =>
 	Effect.gen(function* () {
-		if (drafts.length === 0 || !(yield* handsOver)) return;
+		if (drafts.length === 0 || !(yield* handsOver)) {
+			return;
+		}
 		const name = yield* (yield* IdentityStore).read;
 		if (Option.isNone(name) || name.value.person === undefined) {
 			return yield* Effect.die(
@@ -65,7 +69,9 @@ export const recordChanges = (
  */
 export const outboxDue: Effect.Effect<void, never, Host> = Effect.gen(function* () {
 	const host = yield* Host;
-	if (!(yield* handsOver) || failures.has(host)) return;
+	if (!(yield* handsOver) || failures.has(host)) {
+		return;
+	}
 	yield* host.arm("outbox", yield* Clock.currentTimeMillis);
 });
 
@@ -81,7 +87,9 @@ export const outboxJob: AlarmJob<OutboxStore | Host> = {
 	name: "outbox",
 	run: Effect.gen(function* () {
 		const port = yield* Effect.serviceOption(AskEvents);
-		if (Option.isNone(port)) return null;
+		if (Option.isNone(port)) {
+			return null;
+		}
 		const outbox = yield* OutboxStore;
 		const host = yield* Host;
 		const now = yield* Clock.currentTimeMillis;
@@ -91,7 +99,9 @@ export const outboxJob: AlarmJob<OutboxStore | Host> = {
 			bytes: OUTBOX_BATCH_BYTES,
 		});
 		const last = batch.at(-1);
-		if (last === undefined) return null;
+		if (last === undefined) {
+			return null;
+		}
 		const sent = yield* Effect.exit(port.value.publish(batch.map((row) => row.change)));
 		if (Exit.isFailure(sent)) {
 			const failed = (failures.get(host) ?? 0) + 1;
@@ -113,7 +123,9 @@ export const outboxJob: AlarmJob<OutboxStore | Host> = {
 		return (yield* outbox.waiting) ? now : null;
 	}),
 	next: Effect.gen(function* () {
-		if (Option.isNone(yield* Effect.serviceOption(AskEvents))) return null;
+		if (Option.isNone(yield* Effect.serviceOption(AskEvents))) {
+			return null;
+		}
 		return (yield* (yield* OutboxStore).waiting) ? yield* Clock.currentTimeMillis : null;
 	}),
 };

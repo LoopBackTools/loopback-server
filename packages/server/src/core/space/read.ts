@@ -11,7 +11,9 @@ export const read = <A>(
 	value: unknown,
 ): Result.Result<A, string> => {
 	const decoded = Schema.decodeUnknownResult(schema)(value);
-	if (Result.isFailure(decoded)) return Result.fail(decoded.failure.message);
+	if (Result.isFailure(decoded)) {
+		return Result.fail(decoded.failure.message);
+	}
 	const found = unreadable(decoded.success);
 	return found === undefined
 		? Result.succeed(decoded.success)
@@ -20,7 +22,9 @@ export const read = <A>(
 
 /** What a decoded message holds that this code can't read, if anything. */
 const unreadable = (value: unknown): string | undefined => {
-	if (typeof value !== "object" || value === null) return undefined;
+	if (typeof value !== "object" || value === null) {
+		return undefined;
+	}
 	const record = value as Readonly<Record<string, unknown>>;
 	for (const tag of ["kind", "type", "outcome"]) {
 		if (record[tag] === "unknown" && typeof record["was"] === "string") {
@@ -29,7 +33,9 @@ const unreadable = (value: unknown): string | undefined => {
 	}
 	for (const inner of Object.values(record)) {
 		const found = unreadable(inner);
-		if (found !== undefined) return found;
+		if (found !== undefined) {
+			return found;
+		}
 	}
 	return undefined;
 };

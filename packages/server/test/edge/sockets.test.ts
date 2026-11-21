@@ -46,7 +46,9 @@ const firstFrames = (socket: WebSocket, count: number) => {
 	const arrived = new Promise<ServerEvent[]>((resolve) => {
 		socket.addEventListener("message", (event) => {
 			frames.push(JSON.parse(String(event.data)));
-			if (frames.length === count) resolve(frames);
+			if (frames.length === count) {
+				resolve(frames);
+			}
 		});
 	});
 	socket.accept();
@@ -60,7 +62,9 @@ describe("the event socket", () => {
 		expect(response.status).toBe(101);
 		expect(response.headers.get("Sec-WebSocket-Protocol")).toBe("loopback.v1");
 		const socket = response.webSocket;
-		if (socket === null) throw new Error("no socket");
+		if (socket === null) {
+			throw new Error("no socket");
+		}
 		const frames = firstFrames(socket, 2);
 		const askId = await question("Stream me?");
 		const [first, second] = await frames;
@@ -85,7 +89,9 @@ describe("the event socket", () => {
 		);
 		expect(response.status).toBe(101);
 		const socket = response.webSocket;
-		if (socket === null) throw new Error("no socket");
+		if (socket === null) {
+			throw new Error("no socket");
+		}
 		const [first] = await firstFrames(socket, 1);
 		expect(first?.type).toBe("snapshot");
 		socket.close();
@@ -218,7 +224,9 @@ describe("an inbox, through the client", () => {
 			questions: [{ question: "Keep the old cache?" }],
 			project: "feeds",
 		});
-		if (his.outcome !== "started") throw new Error(`The question was ${his.outcome}.`);
+		if (his.outcome !== "started") {
+			throw new Error(`The question was ${his.outcome}.`);
+		}
 		const shared = his.askId;
 		const relayed = () => drain(personStub(workspace, "bo"), "relay");
 		const set = await core().Asks_setAudience(bo, {
@@ -241,7 +249,9 @@ describe("an inbox, through the client", () => {
 				project: "feeds",
 			},
 		);
-		if (hers.outcome !== "started") throw new Error(`The question was ${hers.outcome}.`);
+		if (hers.outcome !== "started") {
+			throw new Error(`The question was ${hers.outcome}.`);
+		}
 
 		const client = make({
 			baseUrl: ORIGIN,

@@ -10,7 +10,9 @@ import { waitOn } from "./wait.ts";
 
 /** Where the gate opened a gated operation's call, which it always has. */
 const accessOf = (call: EdgeCall): Access => {
-	if (call.access === null) throw new Error("A gated operation was called without access.");
+	if (call.access === null) {
+		throw new Error("A gated operation was called without access.");
+	}
 	return call.access;
 };
 
@@ -84,7 +86,9 @@ export const HANDLERS = {
 	EventTickets_issue: async (call, input) => {
 		const access = accessOf(call);
 		const issued = await (await call.core(access.workspace)).EventTickets_issue(call.caller, input);
-		if (issued.status !== 201) return issued;
+		if (issued.status !== 201) {
+			return issued;
+		}
 		return {
 			...issued,
 			body: { ...issued.body, ticket: wrapTicket(access.workspace, issued.body.ticket) },
@@ -143,7 +147,9 @@ export const HANDLERS = {
 				body: input.body,
 			});
 		} catch (error) {
-			if (noCore(error) === undefined) throw error;
+			if (noCore(error) === undefined) {
+				throw error;
+			}
 			return { status: 404, body: problem("upload.not_found", "No such upload.") };
 		}
 	},

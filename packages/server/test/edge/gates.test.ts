@@ -29,7 +29,9 @@ const admit = (setting: string, token: string | null) =>
 
 /** What an exit failed with: the declared error, or the defect. */
 const failure = (exit: Exit.Exit<Admitted, unknown>) => {
-	if (Exit.isSuccess(exit)) throw new Error("expected a failure");
+	if (Exit.isSuccess(exit)) {
+		throw new Error("expected a failure");
+	}
 	return Cause.squash(exit.cause);
 };
 

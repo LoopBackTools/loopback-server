@@ -152,7 +152,9 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		const exit = await runtime.runPromiseExit(
 			effect.pipe(
 				Effect.tapCause((cause) => {
-					if (Cause.hasInterruptsOnly(cause)) return Effect.void;
+					if (Cause.hasInterruptsOnly(cause)) {
+						return Effect.void;
+					}
 					return unreachable(cause)
 						? Effect.logWarning("A store didn't answer a call to the core", cause).pipe(
 								Effect.annotateLogs({ event: EVENTS.storeUnreachable, ...ids }),
@@ -163,7 +165,9 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 				}),
 			),
 		);
-		if (Exit.isSuccess(exit)) return exit.value;
+		if (Exit.isSuccess(exit)) {
+			return exit.value;
+		}
 		throw unreachable(exit.cause) ? new StoreUnreachable() : new CallDied();
 	}
 

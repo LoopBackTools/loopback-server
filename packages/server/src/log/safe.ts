@@ -31,9 +31,13 @@ export interface SafeMessageClass {
  * never assigned after, is held of the server's source by its architecture rules.
  */
 export const safeMessage = (failure: unknown): string | undefined => {
-	if (!(failure instanceof Error)) return undefined;
+	if (!(failure instanceof Error)) {
+		return undefined;
+	}
 	const { constructor } = failure;
-	if (typeof constructor !== "function") return undefined;
+	if (typeof constructor !== "function") {
+		return undefined;
+	}
 	const declared = Object.getOwnPropertyDescriptor(constructor, SafeMessage);
 	return declared !== undefined && "value" in declared && typeof declared.value === "string"
 		? declared.value

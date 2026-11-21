@@ -94,7 +94,9 @@ const LOCATIONS = [
  */
 export const locationOf = (env: unknown): DurableObjectLocationHint | undefined => {
 	const value = (env as { readonly LOOPBACK_STORE_LOCATION?: unknown }).LOOPBACK_STORE_LOCATION;
-	if (value === undefined || value === "") return undefined;
+	if (value === undefined || value === "") {
+		return undefined;
+	}
 	const known = LOCATIONS.find((location) => location === value);
 	if (known === undefined) {
 		throw new Error(

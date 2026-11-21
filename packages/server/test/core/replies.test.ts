@@ -324,7 +324,9 @@ describe("describeReply", () => {
 	it("says of the frozen revision 4 action, can't and then done, what its examples say", () => {
 		const frozenAction = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "a7p2ldqx");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "a7p2ldqx");
-		if (frozenAction === undefined || told.length !== 2) throw new Error("No frozen example.");
+		if (frozenAction === undefined || told.length !== 2) {
+			throw new Error("No frozen example.");
+		}
 		// The can't names the action as it stood then, and done the version it was done on.
 		expect([1, 3].map((seq) => describeReply(frozenAction, seq))).toEqual(
 			told.map((reply) => reply.message),
@@ -340,7 +342,9 @@ describe("describeReply", () => {
 	it("says of the frozen revision 4 update, sent, changed and read, what its examples say", () => {
 		const frozenUpdate = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "u5d2kq7a");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "u5d2kq7a");
-		if (frozenUpdate === undefined || told.length !== 2) throw new Error("No frozen example.");
+		if (frozenUpdate === undefined || told.length !== 2) {
+			throw new Error("No frozen example.");
+		}
 		expect([describeSent(frozenUpdate), describeChange(frozenUpdate, 1, null)]).toEqual(
 			told.map((reply) => reply.message),
 		);
@@ -349,14 +353,18 @@ describe("describeReply", () => {
 	it("says of the frozen revision 4 answer what its example says", () => {
 		const [ask] = frozen.Ask as unknown as QuestionAsk[];
 		const [reply] = frozen.AgentReply;
-		if (ask === undefined || reply === undefined) throw new Error("No frozen example.");
+		if (ask === undefined || reply === undefined) {
+			throw new Error("No frozen example.");
+		}
 		expect(describeReply(ask, 1)).toBe(reply.message);
 	});
 
 	it("says of the frozen revision 4 review, changed and then closed, what its examples say", () => {
 		const [, review] = frozen.Ask as unknown as [QuestionAsk, ReviewAsk];
 		const [, askedBack, , closed] = frozen.AgentReply;
-		if (askedBack === undefined || closed === undefined) throw new Error("No frozen example.");
+		if (askedBack === undefined || closed === undefined) {
+			throw new Error("No frozen example.");
+		}
 		expect(describeReply(review, 1)).toBe(askedBack.message);
 		expect(describeReply(review, 3)).toBe(closed.message);
 	});
@@ -364,7 +372,9 @@ describe("describeReply", () => {
 	it("says of the frozen revision 4 review, round after round, what its examples say", () => {
 		const review = (frozen.Ask as unknown as Ask[]).find((ask) => ask.id === "k3fq2lab");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "k3fq2lab");
-		if (review === undefined || told.length !== 3) throw new Error("No frozen example.");
+		if (review === undefined || told.length !== 3) {
+			throw new Error("No frozen example.");
+		}
 		expect([1, 3, 5].map((seq) => describeReply(review, seq))).toEqual(
 			told.map((reply) => reply.message),
 		);

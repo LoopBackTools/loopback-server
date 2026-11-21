@@ -99,7 +99,9 @@ const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 		case "waiting":
 			return waited(agent, outcome);
 		case "refused":
-			if (outcome.status === 404 || outcome.status === 409) return unexpected(outcome);
+			if (outcome.status === 404 || outcome.status === 409) {
+				return unexpected(outcome);
+			}
 			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "done":
@@ -118,7 +120,9 @@ const sent = (agent: AgentCaller, outcome: AskOutcome) => {
 		case "done":
 			return waited(agent, outcome);
 		case "refused":
-			if (outcome.status === 404 || outcome.status === 409) return unexpected(outcome);
+			if (outcome.status === 404 || outcome.status === 409) {
+				return unexpected(outcome);
+			}
 			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "replied":
@@ -152,7 +156,9 @@ const closing = (agent: AgentCaller, outcome: AskOutcome) => {
 		case "done":
 			return waited(agent, outcome);
 		case "refused":
-			if (outcome.status === 422) return unexpected(outcome);
+			if (outcome.status === 422) {
+				return unexpected(outcome);
+			}
 			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "replied":
@@ -182,7 +188,9 @@ const decision = (agent: AgentCaller, outcome: AskOutcome) => {
 		case "not_opened":
 			return hookText(NO_DECISION);
 		case "refused":
-			if (outcome.status === 404 || outcome.status === 409) return unexpected(outcome);
+			if (outcome.status === 404 || outcome.status === 409) {
+				return unexpected(outcome);
+			}
 			return refusal(agent, outcome.status, outcome);
 		case "started":
 		case "done":
@@ -311,7 +319,9 @@ export const AGENT_OPERATIONS = {
 	search_asks: (agent, input) =>
 		attempt(agent, async (core) => {
 			const found = await core.searchAsks(agent.caller, input);
-			if (found.outcome === "refused") return refusal(agent, found.status, found);
+			if (found.outcome === "refused") {
+				return refusal(agent, found.status, found);
+			}
 			return agent.surface === "mcp"
 				? ({ status: 200, contentType: "text/plain", body: found.message } as const)
 				: ({
@@ -323,7 +333,9 @@ export const AGENT_OPERATIONS = {
 	read_ask: (agent, input) =>
 		attempt(agent, async (core) => {
 			const read = await core.readAsk(agent.caller, input);
-			if (read.outcome === "refused") return refusal(agent, read.status, read);
+			if (read.outcome === "refused") {
+				return refusal(agent, read.status, read);
+			}
 			return agent.surface === "mcp"
 				? ({ status: 200, contentType: "text/plain", body: read.message } as const)
 				: ({
@@ -369,7 +381,9 @@ export const AGENT_OPERATIONS = {
 	create_upload: (agent, input) =>
 		attempt(agent, async (core) => {
 			const issued = await core.createUpload(agent.caller, input.contentType);
-			if (issued.outcome === "refused") return refusal(agent, issued.status, issued);
+			if (issued.outcome === "refused") {
+				return refusal(agent, issued.status, issued);
+			}
 			const ticket = ticketOf(agent.origin, agent.access.workspace, issued);
 			return agent.surface === "mcp"
 				? ({ status: 201, contentType: "text/plain", body: ticketText(ticket) } as const)

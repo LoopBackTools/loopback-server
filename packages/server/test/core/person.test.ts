@@ -40,7 +40,9 @@ const question = (text: string): QuestionInput => ({
 /** An agent of `caller`'s asks, and is left to follow it as a task. */
 const ask = async (caller: Caller, text: string) => {
 	const outcome = await core().askQuestion(caller, question(text));
-	if (outcome.outcome !== "started") throw new Error(outcome.outcome);
+	if (outcome.outcome !== "started") {
+		throw new Error(outcome.outcome);
+	}
 	return outcome;
 };
 
@@ -87,7 +89,9 @@ describe("a person's store", () => {
 		const snapshot = ok(await core().Snapshots_read(ada, {}));
 		const open = snapshot.body.open;
 		expect(open.map((item) => item.id).toSorted()).toEqual(own.toSorted());
-		for (const id of theirs) expect(open.map((item) => item.id)).not.toContain(id);
+		for (const id of theirs) {
+			expect(open.map((item) => item.id)).not.toContain(id);
+		}
 		const newestFirst = open.toSorted((a, b) =>
 			a.createdAt === b.createdAt ? (a.id < b.id ? 1 : -1) : a.createdAt < b.createdAt ? 1 : -1,
 		);
@@ -128,7 +132,9 @@ describe("a person's store", () => {
 			const client = personClientFor(space, person);
 			const actor = { id: person };
 			const first = await Effect.runPromise(client.open(opening(person, 0)));
-			if (shared) await Effect.runPromise(client.setAudience(first.id, WORKSPACE, actor));
+			if (shared) {
+				await Effect.runPromise(client.setAudience(first.id, WORKSPACE, actor));
+			}
 			await Effect.runPromise(client.reply(first.id, { outcome: "dismissed" }, actor));
 			const rest = await inStore(
 				personStub(space, person),
@@ -208,7 +214,9 @@ describe("a person's store", () => {
 		expect(stored.status).toBe(201);
 		const file = await core().Files_read(ada, { uploadId: issued.uploadId, owner: "ada" });
 		expect(file.status).toBe(200);
-		if (file.status !== 200) return;
+		if (file.status !== 200) {
+			return;
+		}
 		expect([...new Uint8Array(await new Response(file.body).arrayBuffer())]).toEqual([1, 2, 3]);
 		expect((await core().Files_read(ada, { uploadId: issued.uploadId, owner: "bo" })).status).toBe(
 			404,

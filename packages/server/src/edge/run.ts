@@ -52,7 +52,9 @@ export const run = async <A>(
 		effect.pipe(Effect.annotateLogs({ "loopback.request.id": requestId })),
 		{ signal },
 	);
-	if (Exit.isSuccess(exit)) return exit.value;
+	if (Exit.isSuccess(exit)) {
+		return exit.value;
+	}
 	throw new Unhandled(exit.cause);
 };
 
@@ -112,12 +114,16 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
 	return new Proxy(core, {
 		get(target, name) {
 			const value: unknown = Reflect.get(target, name);
-			if (typeof value !== "function" || typeof name !== "string") return value;
+			if (typeof value !== "function" || typeof name !== "string") {
+				return value;
+			}
 			return async (...args: unknown[]) => {
 				try {
 					return await Reflect.apply(value, target, args);
 				} catch (failure) {
-					if (isRemote(failure)) failedCalls.set(failure, ids(name));
+					if (isRemote(failure)) {
+						failedCalls.set(failure, ids(name));
+					}
 					throw failure;
 				}
 			};
@@ -138,7 +144,9 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
  */
 export const logUnhandled = (error: unknown, requestId: string): void => {
 	const failure = error instanceof Unhandled ? error.died : error;
-	if (error instanceof Unhandled && Cause.hasInterruptsOnly(error.died)) return;
+	if (error instanceof Unhandled && Cause.hasInterruptsOnly(error.died)) {
+		return;
+	}
 	const ids = { "loopback.request.id": requestId };
 	const defect = defectOf(error);
 	if (retryLater(error) !== undefined) {

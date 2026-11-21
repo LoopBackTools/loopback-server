@@ -310,7 +310,9 @@ describe("an inbox's pages, through the client", () => {
 			},
 			async () => {
 				pages += 1;
-				if (pages === 2) await held;
+				if (pages === 2) {
+					await held;
+				}
 				return Response.json({ items: [asked(`p${pages}`, 8)] });
 			},
 		);

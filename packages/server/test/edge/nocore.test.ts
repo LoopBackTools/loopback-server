@@ -25,7 +25,9 @@ const streamed = (settle = true) => {
 		},
 		cancel: () => {
 			state.cancelled = true;
-			if (!settle) return new Promise<void>(() => undefined);
+			if (!settle) {
+				return new Promise<void>(() => undefined);
+			}
 		},
 	});
 	return { state, body };

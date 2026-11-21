@@ -70,7 +70,9 @@ export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
  */
 export const principalsOf = (ask: Shareable): readonly string[] => {
 	const { owner, audience } = ask;
-	if (audience === undefined || audience === null) return [personPrincipal(owner)];
+	if (audience === undefined || audience === null) {
+		return [personPrincipal(owner)];
+	}
 	return [
 		personPrincipal(owner),
 		...(audience.workspace ? [EVERYONE] : []),

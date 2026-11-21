@@ -44,7 +44,9 @@ export const WAITING_FOR_THE_PERSON = "Waiting for the person to reply in Loopba
  */
 export const shorten = (text: string, max: number, head: number, tail: number): string => {
 	const characters = Array.from(text);
-	if (characters.length <= max) return text;
+	if (characters.length <= max) {
+		return text;
+	}
 	return `${characters.slice(0, head).join("")}…${characters.slice(characters.length - tail).join("")}`;
 };
 
@@ -61,7 +63,9 @@ const listed = (items: readonly string[]): string =>
  * review's, an action's and an update's is its own `title`.
  */
 const titleOf = (ask: Ask): string => {
-	if (ask.kind !== "question") return ask.prompt.title;
+	if (ask.kind !== "question") {
+		return ask.prompt.title;
+	}
 	const { questions } = ask.prompt;
 	const headers = questions.flatMap((question) =>
 		question.header === undefined ? [] : [question.header],
@@ -147,7 +151,9 @@ const codeLine = (line: string): string => Array.from(line.trim()).slice(0, 60).
  */
 const placeOf = (content: readonly Block[], on: Anchor): string => {
 	const block = content[on.block - 1];
-	if (block === undefined) return `on block ${on.block}`;
+	if (block === undefined) {
+		return `on block ${on.block}`;
+	}
 	const numbered = `${block.type} ${on.block}`;
 	const file =
 		block.type === "image" || block.type === "video" || block.type === "diagram"
@@ -183,14 +189,20 @@ const placeOf = (content: readonly Block[], on: Anchor): string => {
 				: on.point === undefined
 					? undefined
 					: regionAt(block, on.point);
-		if (region !== undefined) return `on ${quoted(region.label)} (${region.id})`;
-		if (on.point !== undefined) return `on ${numbered} at ${spot}`;
+		if (region !== undefined) {
+			return `on ${quoted(region.label)} (${region.id})`;
+		}
+		if (on.point !== undefined) {
+			return `on ${numbered} at ${spot}`;
+		}
 	}
 	if (block.type === "video") {
 		if (on.time !== undefined) {
 			return `at ${clock(on.time)} in ${numbered}${spot === "" ? "" : `, ${spot}`}`;
 		}
-		if (on.point !== undefined) return `on ${numbered} at ${spot}`;
+		if (on.point !== undefined) {
+			return `on ${numbered} at ${spot}`;
+		}
 	}
 	return `on ${file ?? numbered}`;
 };
@@ -201,8 +213,12 @@ const placeOf = (content: readonly Block[], on: Anchor): string => {
  */
 export const contentAt = (review: ReviewAsk, version: number): readonly Block[] => {
 	for (const entry of review.thread) {
-		if (entry.author !== "agent" || entry.replaced?.kind !== "review") continue;
-		if (entry.replaced.version === version) return entry.replaced.prompt.content;
+		if (entry.author !== "agent" || entry.replaced?.kind !== "review") {
+			continue;
+		}
+		if (entry.replaced.version === version) {
+			return entry.replaced.prompt.content;
+		}
 	}
 	return review.prompt.content;
 };
@@ -265,9 +281,13 @@ const verdictOn = (
 		...lines.toSorted(([a], [b]) => a - b).map(([, line]) => line),
 		...(hasWords(verdict.comment) ? [`Comment: ${verdict.comment}`] : []),
 	];
-	if (verdict.outcome === "approved") return text.join("\n");
+	if (verdict.outcome === "approved") {
+		return text.join("\n");
+	}
 	const { owed } = foldNotes(review.thread.slice(0, seq));
-	if (review.plan) return [...text, revisePlan(owed)].join("\n");
+	if (review.plan) {
+		return [...text, revisePlan(owed)].join("\n");
+	}
 	const round = hasWords(verdict.comment) || owed.length === 0;
 	const owes = owed.length === 0 ? "" : `done or a reply on ${listNotes(owed)}`;
 	const move = round
@@ -300,7 +320,9 @@ export const YOU_CLOSED_IT = "You closed it.";
  */
 const asItStood = (ask: Ask, seq: number): Ask => {
 	for (const entry of ask.thread.slice(seq)) {
-		if (entry.author !== "agent" || entry.replaced === undefined) continue;
+		if (entry.author !== "agent" || entry.replaced === undefined) {
+			continue;
+		}
 		const { replaced } = entry;
 		if (ask.kind === "question" && replaced.kind === "question") {
 			return { ...ask, version: replaced.version, prompt: replaced.prompt };
@@ -341,7 +363,9 @@ const changeable = (ask: Ask): string => {
  */
 export const describeReply = (asked: Ask, seq: number): string => {
 	const entry = asked.thread[seq - 1];
-	if (entry?.author === "agent" && entry.closed !== undefined) return YOU_CLOSED_IT;
+	if (entry?.author === "agent" && entry.closed !== undefined) {
+		return YOU_CLOSED_IT;
+	}
 	if (entry?.author !== "human") {
 		throw new Error(`Entry ${seq} of ask ${asked.id} is not a reply from the person.`);
 	}
@@ -491,7 +515,9 @@ const choicesOf = (ask: QuestionAsk, reply: Answered): string =>
 const cameTo = (ask: Ask): string => {
 	const seq = ask.thread.length;
 	const last = ask.thread[seq - 1];
-	if (last?.author !== "human") return "closed";
+	if (last?.author !== "human") {
+		return "closed";
+	}
 	const { reply } = last;
 	switch (reply.outcome) {
 		case "answered": {
@@ -552,7 +578,9 @@ const fenced = (text: string, info: string): string => {
 	let run = 0;
 	for (const char of text) {
 		run = char === "`" ? run + 1 : 0;
-		if (run > longest) longest = run;
+		if (run > longest) {
+			longest = run;
+		}
 	}
 	const fence = "`".repeat(Math.max(3, longest + 1));
 	return `${fence}${info}\n${text.replace(/\r?\n$/, "")}\n${fence}`;
@@ -643,7 +671,9 @@ const sentence = (text: string): string => (/[.!?…"')\]`]$/.test(text) ? text 
 /** What one turn of a thread did, at thread entry `seq`, in one line. */
 const turnText = (ask: Ask, seq: number): string => {
 	const entry = ask.thread[seq - 1];
-	if (entry === undefined) return "";
+	if (entry === undefined) {
+		return "";
+	}
 	if (entry.author === "agent") {
 		// Who closed it is its origin's to say, not its reason's, which an agent words as it likes. The
 		// server's own reasons, for an expiry or the terminal, say what closed it themselves.
@@ -738,7 +768,9 @@ const noteText = (review: ReviewAsk, note: NoteNode): string => {
  * thread back up reads what the person wrote, an approval's notes among them, here.
  */
 const notesText = (ask: Ask): string[][] => {
-	if (ask.kind !== "review") return [];
+	if (ask.kind !== "review") {
+		return [];
+	}
 	const { notes } = foldNotes(ask.thread);
 	if (ask.status === "closed") {
 		return notes.length === 0 ? [] : [["Notes:", ...notes.map((note) => noteText(ask, note))]];
@@ -753,7 +785,9 @@ const notesText = (ask: Ask): string[][] => {
 
 /** The move the agent owes on an ask that is its move, as a `Next:` line. */
 const nextFor = (ask: Ask): string[][] => {
-	if (ask.status !== "awaiting_agent") return [];
+	if (ask.status !== "awaiting_agent") {
+		return [];
+	}
 	const asked = ask.thread.findLast((entry) => entry.author === "human");
 	const move = `Next: update_ask (askId "${ask.id}")`;
 	const plan = ask.kind === "review" && ask.plan;
@@ -764,7 +798,9 @@ const nextFor = (ask: Ask): string[][] => {
 			return [[`${move} with another way, or close_ask.`]];
 		case "changes_requested": {
 			const { owed } = foldNotes(ask.thread);
-			if (plan) return [[revisePlan(owed)]];
+			if (plan) {
+				return [[revisePlan(owed)]];
+			}
 			const notes = owed.length === 0 ? "" : `, and done or a reply on ${listNotes(owed)}`;
 			return [[`${move} with the next round${notes}.`]];
 		}

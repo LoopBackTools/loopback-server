@@ -37,7 +37,9 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
  */
 const until = async (ready: () => boolean | Promise<boolean>, what: string) => {
 	for (let tried = 0; tried < 200; tried++) {
-		if (await ready()) return;
+		if (await ready()) {
+			return;
+		}
 		await pause(50);
 	}
 	throw new Error(`Never ${what}.`);
@@ -68,7 +70,9 @@ const watching = (budgets = TEST_BUDGETS) => {
 			get: (target, name) =>
 				name === "askQuestion"
 					? (((caller, input, client, wait, mode) => {
-							if (wait === undefined) return target.askQuestion(caller, input, client, wait, mode);
+							if (wait === undefined) {
+								return target.askQuestion(caller, input, client, wait, mode);
+							}
 							waits.push(wait);
 							const told: Wait = {
 								...wait,
@@ -90,10 +94,14 @@ const watching = (budgets = TEST_BUDGETS) => {
  * HTTP the same text as the reply's `message`.
  */
 const wroteIn = (told: string): string | null => {
-	if (told.startsWith("No reply yet: question ")) return null;
+	if (told.startsWith("No reply yet: question ")) {
+		return null;
+	}
 	const wrote =
 		/^Answered: question "[^\n]*" \([a-z2-7]{8}\)\.\nQuestion 1\. They wrote: "(.*)"$/s.exec(told);
-	if (wrote === null) throw new Error(`The agent was told no answer in their words: ${told}`);
+	if (wrote === null) {
+		throw new Error(`The agent was told no answer in their words: ${told}`);
+	}
 	return wrote[1] ?? "";
 };
 
@@ -244,7 +252,9 @@ describe.each<[string, Surface]>([
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 			);
 			const [wait] = waits;
-			if (wait === undefined) throw new Error("The edge handed the core no wait.");
+			if (wait === undefined) {
+				throw new Error("The edge handed the core no wait.");
+			}
 			const named: AskNamed = { askId: open.id, kind: "question" };
 			await expect(wait.progress(100)).resolves.toBeUndefined();
 			await expect(Promise.resolve().then(() => wait.opened?.(named))).resolves.toBeUndefined();
@@ -319,7 +329,9 @@ describe.each<Era>(["legacy", "modern"])("an agent over MCP (%s era)", (era) => 
 			const request = mcpRequest(era, question);
 			const response = await edge.fetch(request, env, ctx);
 			const body = response.body;
-			if (body === null) throw new Error("The call answered with no stream.");
+			if (body === null) {
+				throw new Error("The call answered with no stream.");
+			}
 			const reader = body.getReader();
 			const reading = reader.read();
 			const open = await opened(
@@ -404,7 +416,9 @@ const askFrom = (client: Client, question: string, signal?: AbortSignal) =>
 /** Whether the inbox shows an agent waiting on the ask. */
 const someoneWaiting = async (askId: string) => {
 	const read = await core().Asks_read(OWNER, { id: askId, owner: "owner" });
-	if (read.status !== 200) throw new Error(`No ask ${askId}.`);
+	if (read.status !== 200) {
+		throw new Error(`No ask ${askId}.`);
+	}
 	return read.body.waiting;
 };
 
@@ -457,7 +471,9 @@ const listening = (edge: Edge) => {
 			}
 			const response = await edge.fetch(request, environment, ctx);
 			given.push(response.headers.get("Mcp-Session-Id"));
-			if (body?.["method"] === "notifications/cancelled") cancels += 1;
+			if (body?.["method"] === "notifications/cancelled") {
+				cancels += 1;
+			}
 			return response;
 		},
 	};
@@ -722,8 +738,9 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 			(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 		);
 		const asked = heard.heard.find((each) => each.body["method"] === "tools/call");
-		if (asked === undefined || asked.session === null)
+		if (asked === undefined || asked.session === null) {
 			throw new Error("No session named the call.");
+		}
 		// Its own cancel of another request, and another person's of this one in its session.
 		const other = await post2025(edge, cancelling(Number(asked.body["id"]) + 100), {
 			session: asked.session,

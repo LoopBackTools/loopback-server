@@ -46,7 +46,9 @@ const FRAME = /^ {4}at [^\s()]+:\d+:\d+$/;
 /** Holds `value` to none of what someone wrote, with spaces or without. */
 const expectNothingWritten = (value: unknown) => {
 	const json = JSON.stringify(value);
-	for (const written of [SECRET, ...SPACELESS]) expect(json).not.toContain(written);
+	for (const written of [SECRET, ...SPACELESS]) {
+		expect(json).not.toContain(written);
+	}
 };
 
 /** Holds `exception` to none of what someone wrote, and to a stack of `heading`, then frames alone. */
@@ -55,7 +57,9 @@ const expectFramesOnly = (exception: Exception, heading: string) => {
 	const [first, ...frames] = (exception["exception.stacktrace"] ?? "").split("\n");
 	expect(first).toBe(heading);
 	expect(frames.length).toBeGreaterThan(0);
-	for (const frame of frames) expect(frame).toMatch(FRAME);
+	for (const frame of frames) {
+		expect(frame).toMatch(FRAME);
+	}
 };
 
 /** The size of a line as Workers Logs receives it: its JSON, in UTF-8. */
@@ -121,7 +125,9 @@ describe("a failure's exception.* fields", () => {
 			"RangeError",
 			"Error",
 		]);
-		for (const exception of exceptions) expectNothingWritten(exception);
+		for (const exception of exceptions) {
+			expectNothingWritten(exception);
+		}
 		expect(exceptions[1]?.["exception.stacktrace"]).toMatch(/\n {2}\[cause\]: Error\n/);
 		expect(exceptions[4]?.["exception.stacktrace"]).toMatch(/^Error\n {4}at /);
 		expect(exceptions[4]?.["exception.stacktrace"]).toMatch(
@@ -182,14 +188,17 @@ describe("a failure's exception.* fields", () => {
 			exceptionOf(new Error("Outer", { cause: `Some text:${FRAMED}` })),
 		];
 
-		for (const exception of exceptions) expectNothingWritten(exception);
+		for (const exception of exceptions) {
+			expectNothingWritten(exception);
+		}
 		const [stack, text] = exceptions.map((exception) =>
 			(exception["exception.stacktrace"] ?? "").split("\n"),
 		);
 		const cause = stack?.indexOf("  [cause]: Error") ?? -1;
 		expect(cause).toBeGreaterThan(0);
-		for (const frame of stack?.slice(cause + 1) ?? [])
+		for (const frame of stack?.slice(cause + 1) ?? []) {
 			expect(frame).toMatch(/^ {6}at [^\s()]+:\d+:\d+$/);
+		}
 		expect(text?.at(-1)).toBe("  [cause]: _OTHER");
 	});
 
@@ -309,7 +318,9 @@ describe("a safe error's message", () => {
 		expect(
 			exceptions.map((exception) => exception["exception.stacktrace"]?.split("\n")[0]),
 		).toEqual(["CoreFailure: A core call failed.", "Refused: The port refused."]);
-		for (const exception of exceptions) expect(JSON.stringify(exception)).not.toContain(SECRET);
+		for (const exception of exceptions) {
+			expect(JSON.stringify(exception)).not.toContain(SECRET);
+		}
 	});
 
 	it("isn't a subclass's that passes content to its base, plain or tagged", () => {

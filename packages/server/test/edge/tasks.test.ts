@@ -479,7 +479,9 @@ describe("the hooks' tools", () => {
 	/** How an ask stands: its status and the last turn of its thread, its time left out. */
 	const standing = async (askId: string) => {
 		const read = await core().Asks_read(OWNER, { id: askId, owner: "owner" });
-		if (read.status !== 200) throw new Error(JSON.stringify(read));
+		if (read.status !== 200) {
+			throw new Error(JSON.stringify(read));
+		}
 		const { at: _at, ...last } = read.body.thread.at(-1) ?? { at: "" };
 		return { status: read.body.status, last };
 	};
@@ -603,7 +605,9 @@ describe("the task tools", () => {
 		expect(tools).toHaveLength(13);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
-		for (const tool of tools) expect(tool.outputSchema, tool.name).toBeUndefined();
+		for (const tool of tools) {
+			expect(tool.outputSchema, tool.name).toBeUndefined();
+		}
 	});
 
 	it("are advertised with the Tasks extension", async () => {

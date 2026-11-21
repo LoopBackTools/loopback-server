@@ -58,7 +58,9 @@ const PEEK_BYTES = 64 * 1024;
  */
 const peek = async (request: Request): Promise<string | undefined> => {
 	const reader = request.clone().body?.getReader();
-	if (reader === undefined) return undefined;
+	if (reader === undefined) {
+		return undefined;
+	}
 	const decoder = new TextDecoder();
 	let text = "";
 	let read = 0;
@@ -66,9 +68,13 @@ const peek = async (request: Request): Promise<string | undefined> => {
 		for (;;) {
 			// A stream is read a chunk at a time, each read after the last.
 			const { done, value } = await reader.read();
-			if (done) return text + decoder.decode();
+			if (done) {
+				return text + decoder.decode();
+			}
 			read += value.byteLength;
-			if (read > PEEK_BYTES) break;
+			if (read > PEEK_BYTES) {
+				break;
+			}
 			text += decoder.decode(value, { stream: true });
 		}
 		// Longer than the edge reads: the copy is let go, and the SDK reads the request whole.
@@ -81,9 +87,13 @@ const peek = async (request: Request): Promise<string | undefined> => {
 
 /** The JSON-RPC messages a POST carries, or none when the edge can't read them ahead of the SDK. */
 const messagesIn = async (request: Request): Promise<readonly Record<string, unknown>[]> => {
-	if (request.method.toUpperCase() !== "POST" || request.body === null) return [];
+	if (request.method.toUpperCase() !== "POST" || request.body === null) {
+		return [];
+	}
 	const text = await peek(request);
-	if (text === undefined) return [];
+	if (text === undefined) {
+		return [];
+	}
 	try {
 		const body: unknown = JSON.parse(text);
 		const messages = Array.isArray(body) ? body : [body];
@@ -99,7 +109,9 @@ const messagesIn = async (request: Request): Promise<readonly Record<string, unk
 /** The requests a 2025-era client's `notifications/cancelled` cancel, by their JSON-RPC ids. */
 const cancelledIn = (messages: readonly Record<string, unknown>[]): readonly (string | number)[] =>
 	messages.flatMap((message) => {
-		if (message["method"] !== "notifications/cancelled" || "id" in message) return [];
+		if (message["method"] !== "notifications/cancelled" || "id" in message) {
+			return [];
+		}
 		const params = message["params"];
 		const id =
 			typeof params === "object" && params !== null ? Reflect.get(params, "requestId") : undefined;

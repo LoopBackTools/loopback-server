@@ -95,7 +95,9 @@ export class SharedStore extends Context.Service<
 									AND ask_id = ${askId} AND owner = ${owner}
 								RETURNING 1
 							`;
-							if (moved.length > 0) return;
+							if (moved.length > 0) {
+								return;
+							}
 						}
 						const { state, at } = placeOf(createdAt, closedAt);
 						yield* sql`
@@ -113,7 +115,9 @@ export class SharedStore extends Context.Service<
 							WHERE principal = ${principal} AND state = 0 AND at = ${createdAt}
 								AND ask_id = ${askId} AND owner = ${owner}
 						`;
-						if (closedAt === null) return;
+						if (closedAt === null) {
+							return;
+						}
 						yield* sql`
 							DELETE FROM shared
 							WHERE principal = ${principal} AND state = 1 AND at = ${closedAt}
@@ -156,8 +160,12 @@ export class SharedStore extends Context.Service<
 							Effect.flatMap((rows) => {
 								const items = [...kept];
 								for (const row of rows) {
-									if (row.mine !== 0 || row.archived !== 0) continue;
-									if (items.length === limit) return Effect.succeed({ items, more: true });
+									if (row.mine !== 0 || row.archived !== 0) {
+										continue;
+									}
+									if (items.length === limit) {
+										return Effect.succeed({ items, more: true });
+									}
 									items.push({ askId: row.askId, owner: row.owner, at: row.at });
 								}
 								const last = rows.at(-1);

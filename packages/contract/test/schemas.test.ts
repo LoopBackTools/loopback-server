@@ -32,9 +32,12 @@ const exampleRevisions = readdirSync(join(root, "revisions"))
 
 /** Every place a decoded message says it was read as `unknown`, by path. */
 const unknownsIn = (value: unknown, path = "$"): string[] => {
-	if (Array.isArray(value))
+	if (Array.isArray(value)) {
 		return value.flatMap((item, index) => unknownsIn(item, `${path}[${index}]`));
-	if (typeof value !== "object" || value === null) return [];
+	}
+	if (typeof value !== "object" || value === null) {
+		return [];
+	}
 	const record = value as Record<string, unknown>;
 	const here = ["kind", "type", "outcome"].some((tag) => record[tag] === "unknown") ? [path] : [];
 	return [
@@ -130,8 +133,12 @@ describe("what an agent's move replaced", () => {
 describe("revision 4's examples", () => {
 	/** Every id an ask or an upload is named by, anywhere in `value`: an ask's, `askId`, `uploadId`. */
 	const idsIn = (value: unknown): string[] => {
-		if (Array.isArray(value)) return value.flatMap(idsIn);
-		if (typeof value !== "object" || value === null) return [];
+		if (Array.isArray(value)) {
+			return value.flatMap(idsIn);
+		}
+		if (typeof value !== "object" || value === null) {
+			return [];
+		}
 		const record = value as Record<string, unknown>;
 		const own = Object.entries(record).flatMap(([key, field]) =>
 			typeof field === "string" &&

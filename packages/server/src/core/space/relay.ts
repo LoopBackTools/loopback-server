@@ -56,7 +56,9 @@ const streaks = new WeakMap<
  * (`ThreadUnreadable`). Anything else, a storage error among them, may pass.
  */
 const unreadable = (cause: Cause.Cause<unknown>) => {
-	if (Option.isSome(Cause.findErrorOption(cause))) return true;
+	if (Option.isSome(Cause.findErrorOption(cause))) {
+		return true;
+	}
 	const defect = Cause.findDefect(cause);
 	return Result.isSuccess(defect) && defect.success instanceof ThreadUnreadable;
 };
@@ -86,8 +88,12 @@ export const relayChange = (
 	dropped: readonly string[] = [],
 ): Effect.Effect<boolean, never, RelayStore | Host> =>
 	Effect.gen(function* () {
-		if ((yield* Host).owner() === undefined) return false;
-		if (!reachesBeyond(record.audience) && dropped.length === 0) return false;
+		if ((yield* Host).owner() === undefined) {
+			return false;
+		}
+		if (!reachesBeyond(record.audience) && dropped.length === 0) {
+			return false;
+		}
 		yield* (yield* RelayStore).enqueue(record.id, dropped);
 		return true;
 	});
@@ -144,10 +150,14 @@ export const relayJob: AlarmJob<
 		const host = yield* Host;
 		const { person } = yield* StoreOwner;
 		const now = yield* Clock.currentTimeMillis;
-		if (person === null) return null;
+		if (person === null) {
+			return null;
+		}
 		const rows = yield* relay.next(RELAY_BATCH);
 		// Nothing queued, and nothing awaited that a change could land in: not until asked.
-		if (rows.length === 0) return null;
+		if (rows.length === 0) {
+			return null;
+		}
 		const { failed, refused } = streaks.get(host) ?? { failed: 0, refused: 0 };
 		const alone = refused >= RELAY_ALONE_AFTER;
 		// A batch not sent: the job is put off, and once more counted refused when the workspace's
@@ -175,7 +185,9 @@ export const relayJob: AlarmJob<
 			[];
 		let bytes = 0;
 		for (const row of alone ? rows.slice(0, 1) : rows) {
-			if (bytes > RELAY_BATCH_BYTES) break;
+			if (bytes > RELAY_BATCH_BYTES) {
+				break;
+			}
 			const standing = yield* Effect.exit(
 				Effect.flatMap(findAsk(row.askId), (found) => view(found)),
 			);
@@ -253,7 +265,9 @@ export const relayJob: AlarmJob<
 				);
 			}
 			streaks.delete(host);
-			for (const { row } of batch) yield* relay.done(row.askId, row.version);
+			for (const { row } of batch) {
+				yield* relay.done(row.askId, row.version);
+			}
 		}
 		return (yield* relay.waiting) ? now : null;
 	}),

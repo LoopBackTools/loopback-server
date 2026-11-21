@@ -100,7 +100,9 @@ export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
  * deployment's edge, given the test Worker's environment.
  */
 export const fetchEdge = async (url: string, init: RequestInit = {}, edge?: Edge) => {
-	if (edge === undefined) return exports.default.fetch(url, init);
+	if (edge === undefined) {
+		return exports.default.fetch(url, init);
+	}
 	const ctx = createExecutionContext();
 	const response = await edge.fetch(new Request(url, init), env, ctx);
 	await waitOnExecutionContext(ctx);
@@ -121,7 +123,9 @@ export const api = (
 		...rest
 	} = init;
 	const headers = new Headers(rest.headers);
-	if (token !== null) headers.set("Authorization", `Bearer ${token}`);
+	if (token !== null) {
+		headers.set("Authorization", `Bearer ${token}`);
+	}
 	return fetchEdge(`${BASE}${path}`, { ...rest, headers }, edge);
 };
 
@@ -244,8 +248,9 @@ export const rpc = async (
 				.filter((line) => line.startsWith("data:"))
 				.map((line) => JSON.parse(line.slice(5).trim()) as Result);
 	const answer = messages.find((message) => message["id"] === 1);
-	if (answer === undefined)
+	if (answer === undefined) {
 		throw new Error(`No answer to ${method}: HTTP ${response.status} ${text}`);
+	}
 	return { ...(answer as Omit<Answer, "streamed">), streamed: messages };
 };
 
@@ -273,7 +278,9 @@ export const opened = async (test: (ask: Ask) => boolean, caller: Caller = OWNER
 	for (let attempt = 0; attempt < 100; attempt += 1) {
 		const snapshot = ok(await core().Snapshots_read(caller, {}));
 		const found = snapshot.body.open.find(test);
-		if (found !== undefined) return found;
+		if (found !== undefined) {
+			return found;
+		}
 		await new Promise((resolve) => setTimeout(resolve, 50));
 	}
 	throw new Error("The ask never opened.");
@@ -285,7 +292,9 @@ export const question = async (text: string) => {
 		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
 		project: "edge-test",
 	});
-	if (outcome.outcome !== "started") throw new Error(`The question was ${outcome.outcome}.`);
+	if (outcome.outcome !== "started") {
+		throw new Error(`The question was ${outcome.outcome}.`);
+	}
 	return outcome.askId;
 };
 
@@ -294,7 +303,9 @@ export const counted = <T extends object>(core: T, calls: string[]): T =>
 	new Proxy(core, {
 		get(target, name) {
 			const value: unknown = Reflect.get(target, name);
-			if (typeof value !== "function" || typeof name !== "string") return value;
+			if (typeof value !== "function" || typeof name !== "string") {
+				return value;
+			}
 			return (...args: unknown[]) => {
 				calls.push(name);
 				return Reflect.apply(value, target, args);

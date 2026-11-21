@@ -84,7 +84,9 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 			}
 			// One the person archived leaves their recent asks, as it leaves the snapshot's, and one
 			// they unarchived comes back where it closed.
-			if (ask.archivedAt !== undefined) return { ...state, open, recent };
+			if (ask.archivedAt !== undefined) {
+				return { ...state, open, recent };
+			}
 			return { ...state, open, recent: [ask, ...recent].toSorted(lastClosedFirst) };
 		}
 		case "ask.removed": {
@@ -108,7 +110,9 @@ const inOrder = (asks: readonly Ask[], list: List) =>
 
 /** The newer of two cursors: the one a list carries on from to load what neither has loaded. */
 const newerCursor = (a: string | undefined, b: string | undefined) => {
-	if (a === undefined || b === undefined) return a ?? b;
+	if (a === undefined || b === undefined) {
+		return a ?? b;
+	}
 	const [pa, pb] = [positionOf(a), positionOf(b)];
 	return pa !== undefined && pb !== undefined && isNewer(pb, pa) ? b : a;
 };

@@ -59,7 +59,9 @@ const framesOf = <F>(socket: WebSocket, read: (data: string) => F) => {
 	const listeners = new Set<() => void>();
 	socket.addEventListener("message", (event) => {
 		frames.push(read(String(event.data)));
-		for (const listener of listeners) listener();
+		for (const listener of listeners) {
+			listener();
+		}
 	});
 	socket.accept();
 	/** Resolves once `count` frames have arrived. */
@@ -85,7 +87,9 @@ const connect = async (stub: DurableObjectStub, space: ReturnType<typeof fresh>[
 	});
 	expect(response.status).toBe(101);
 	expect(response.headers.get("Sec-WebSocket-Protocol")).toBe("loopback.v1");
-	if (response.webSocket === null) throw new Error("no socket");
+	if (response.webSocket === null) {
+		throw new Error("no socket");
+	}
 	return framesOf(response.webSocket, (data) => JSON.parse(data) as ServerEvent);
 };
 
@@ -97,7 +101,9 @@ const upgradeWait = (stub: DurableObjectStub, askId: string, afterSeq = 0) =>
 const waitOn = async (stub: DurableObjectStub, askId: string, afterSeq = 0) => {
 	const response = await upgradeWait(stub, askId, afterSeq);
 	expect(response.status).toBe(101);
-	if (response.webSocket === null) throw new Error("no socket");
+	if (response.webSocket === null) {
+		throw new Error("no socket");
+	}
 	return framesOf(response.webSocket, (data) => data);
 };
 
@@ -106,7 +112,9 @@ const eventually = (check: () => Effect.Effect<boolean, unknown>, ms = 1_000) =>
 	Effect.gen(function* () {
 		const until = Date.now() + ms;
 		while (!(yield* check())) {
-			if (Date.now() > until) return false;
+			if (Date.now() > until) {
+				return false;
+			}
 			yield* Effect.sleep("20 millis");
 		}
 		return true;
@@ -343,7 +351,9 @@ describe("asks", () => {
 				let cursor = first.more && end !== undefined ? askPosition(end, "open") : null;
 				while (cursor !== null) {
 					const next = yield* space.page("open", cursor, 50);
-					for (const ask of next.items) seen.add(ask.id);
+					for (const ask of next.items) {
+						seen.add(ask.id);
+					}
 					const last = next.items.at(-1);
 					cursor = next.more && last !== undefined ? askPosition(last, "open") : null;
 				}

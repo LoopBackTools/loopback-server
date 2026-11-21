@@ -96,7 +96,9 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Waits until `ready` holds, checking every 50 ms, for up to four seconds: inside a test's five. */
 const until = async (ready: () => boolean, what: string) => {
 	for (let tried = 0; tried < 80; tried++) {
-		if (ready()) return;
+		if (ready()) {
+			return;
+		}
 		await pause(50);
 	}
 	throw new Error(`Never ${what}.`);

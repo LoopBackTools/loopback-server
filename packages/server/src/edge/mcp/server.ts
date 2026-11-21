@@ -30,7 +30,9 @@ type ConversionOptions = Parameters<Converter["input"]>[0];
 const frozen = <T>(value: T): T => {
 	if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
 		Object.freeze(value);
-		for (const inner of Object.values(value)) frozen(inner);
+		for (const inner of Object.values(value)) {
+			frozen(inner);
+		}
 	}
 	return value;
 };
@@ -47,7 +49,9 @@ const convertible = (schema: unknown): schema is StandardSchemaWithJSON => {
 	if (schema === null || (typeof schema !== "object" && typeof schema !== "function")) {
 		return false;
 	}
-	if (!("~standard" in schema)) return false;
+	if (!("~standard" in schema)) {
+		return false;
+	}
 	const standard = schema["~standard"];
 	return (
 		typeof standard === "object" &&
@@ -70,15 +74,21 @@ const convertible = (schema: unknown): schema is StandardSchemaWithJSON => {
  * own JSON Schema, is left as it is, for the server to wrap, convert or refuse as it always has.
  */
 const standInFor = <S extends StandardSchemaWithJSON | undefined>(schema: S): S => {
-	if (!convertible(schema)) return schema;
+	if (!convertible(schema)) {
+		return schema;
+	}
 	const known = STAND_INS.get(schema);
 	// The stand-in for an `S` is made only here, from that `S`.
-	if (known !== undefined) return known as S;
+	if (known !== undefined) {
+		return known as S;
+	}
 	const converted = new Map<string, Record<string, unknown>>();
 	const convert =
 		(io: keyof Converter) =>
 		(options: ConversionOptions): Record<string, unknown> => {
-			if (options.libraryOptions !== undefined) return schema["~standard"].jsonSchema[io](options);
+			if (options.libraryOptions !== undefined) {
+				return schema["~standard"].jsonSchema[io](options);
+			}
 			const key = `${io} ${options.target}`;
 			let json = converted.get(key);
 			if (json === undefined) {
@@ -169,7 +179,9 @@ const clientOf = (context: ServerContext): string | undefined => {
 	const parsed = clientInfoSchema.safeParse(
 		envelope["io.modelcontextprotocol/clientInfo"] ?? meta["io.modelcontextprotocol/clientInfo"],
 	);
-	if (!parsed.success) return undefined;
+	if (!parsed.success) {
+		return undefined;
+	}
 	return parsed.data.version === undefined
 		? parsed.data.name
 		: `${parsed.data.name} ${parsed.data.version}`;
@@ -183,7 +195,9 @@ const progressTo =
 	(context: ServerContext) =>
 	async (step: number): Promise<void> => {
 		const progressToken = context.mcpReq._meta?.progressToken;
-		if (progressToken === undefined) return;
+		if (progressToken === undefined) {
+			return;
+		}
 		await context.mcpReq.notify({
 			method: "notifications/progress",
 			params: { progressToken, progress: step, message: "Waiting for the person to reply" },
@@ -304,7 +318,9 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	const deps: ToolDeps<AgentCaller & { readonly tasks: TasksExtension }, ToolCall> = {
 		permits: () => true,
 		context: (context) => {
-			if (refusedAll) return null;
+			if (refusedAll) {
+				return null;
+			}
 			const agent = { ...agentOf(request, context, budgets), tasks };
 			return newAsks === undefined ? agent : { ...agent, refuseNewAsk: refusingWith(newAsks) };
 		},

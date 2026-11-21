@@ -86,14 +86,18 @@ const asked = async (caller: Caller, text: string) => {
 		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
 		project: "removal",
 	});
-	if (outcome.outcome !== "started") throw new Error(`The question was ${outcome.outcome}.`);
+	if (outcome.outcome !== "started") {
+		throw new Error(`The question was ${outcome.outcome}.`);
+	}
 	return outcome.askId;
 };
 
 /** The caller shares their own ask, which must take it. */
 const share = async (caller: Caller, id: string, audience: Audience) => {
 	const set = await core().Asks_setAudience(caller, { id, owner: caller.actor.id, ...audience });
-	if (set.status !== 200) throw new Error(`Not shared: ${JSON.stringify(set.body)}`);
+	if (set.status !== 200) {
+		throw new Error(`Not shared: ${JSON.stringify(set.body)}`);
+	}
 };
 
 /** Runs a store's alarm until its relay and its outbox hold nothing waiting, at most ten times. */
@@ -128,7 +132,9 @@ const handedOver = (space: string, person: string) =>
 /** An inbox socket on one of the caller's feeds, opened through the core, and what it hears. */
 const follow = async (caller: Caller, feed: "own" | "workspace") => {
 	const issued = await core().EventTickets_issue(caller, { feed });
-	if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+	if (issued.status !== 201) {
+		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+	}
 	const [ref = "", secret = ""] = issued.body.ticket.split(".");
 	const response = await core().fetch(
 		new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
@@ -136,7 +142,9 @@ const follow = async (caller: Caller, feed: "own" | "workspace") => {
 		}),
 	);
 	const socket = response.webSocket;
-	if (response.status !== 101 || socket === null) throw new Error(`HTTP ${response.status}`);
+	if (response.status !== 101 || socket === null) {
+		throw new Error(`HTTP ${response.status}`);
+	}
 	const frames: ServerEvent[] = [];
 	const closed = new Promise<number>((resolve) => {
 		socket.addEventListener("close", (event) => resolve(event.code));
@@ -176,13 +184,17 @@ const uploaded = async (caller: Caller) => {
 		length: 3,
 		body: bytes(1, 2, 3),
 	});
-	if (stored.status !== 201) throw new Error(`Not stored: ${stored.status}`);
+	if (stored.status !== 201) {
+		throw new Error(`Not stored: ${stored.status}`);
+	}
 	const review = await core().requestReview(caller, {
 		title: "With a picture",
 		content: [{ type: "image", uploadId: upload.uploadId }],
 		project: "removal",
 	});
-	if (review.outcome !== "started") throw new Error(review.outcome);
+	if (review.outcome !== "started") {
+		throw new Error(review.outcome);
+	}
 	return upload.uploadId;
 };
 
@@ -204,7 +216,9 @@ const built = async () => {
 	const ada = callerIn(space, "ada");
 	const bo = callerIn(space, "bo");
 	const group = await core().Groups_create(ada, { name: "Backend" });
-	if (group.status !== 201) throw new Error("No group.");
+	if (group.status !== 201) {
+		throw new Error("No group.");
+	}
 	const g1 = group.body.id;
 	await core().Groups_setMembers(ada, { id: g1, members: ["ada", "bo"] });
 
@@ -293,7 +307,9 @@ describe("removing a person from a workspace", () => {
 
 		// Her reply on bo's ask stays, as part of his ask.
 		const his = await core().Asks_read(bo, { id: bos, owner: "bo" });
-		if (his.status !== 200) throw new Error(`Not read: ${JSON.stringify(his.body)}`);
+		if (his.status !== 200) {
+			throw new Error(`Not read: ${JSON.stringify(his.body)}`);
+		}
 		expect(his.body.thread).toContainEqual(
 			expect.objectContaining({ author: "human", by: expect.objectContaining({ id: "ada" }) }),
 		);
@@ -399,7 +415,9 @@ describe("removing a person from a workspace", () => {
 		// Bo has opened Loopback, so the registry holds him; dee, put in his group, never has.
 		const bos = await asked(bo, "Bo's: known to the registry?");
 		const group = await core().Groups_create(bo, { name: "Backend" });
-		if (group.status !== 201) throw new Error("No group.");
+		if (group.status !== 201) {
+			throw new Error("No group.");
+		}
 		const g1 = group.body.id;
 		await core().Groups_setMembers(bo, { id: g1, members: ["bo", "dee"] });
 		// And she snoozes his ask, shared with the group, which reaches no store of hers.
@@ -447,7 +465,9 @@ describe("removing a person from a workspace", () => {
 			);
 		});
 		const listed = await core().Asks_list(bo, { open: true });
-		if (listed.status !== 200) throw new Error(`Not listed: ${JSON.stringify(listed.body)}`);
+		if (listed.status !== 200) {
+			throw new Error(`Not listed: ${JSON.stringify(listed.body)}`);
+		}
 		expect(listed.body.items.filter((ask) => ask.owner === "ada")).toEqual([]);
 		const snapshot = ok(await core().Snapshots_read(bo, {}));
 		expect(snapshot.body.open.filter((ask) => ask.owner === "ada")).toEqual([]);
@@ -460,7 +480,9 @@ describe("removing a person from a workspace", () => {
 		const ada = callerIn(space, "ada");
 		await asked(ada, "Ada's: known to the registry?");
 		const issued = await core().EventTickets_issue(ada, { feed: "workspace" });
-		if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+		if (issued.status !== 201) {
+			throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+		}
 		const [ref = "", secret = ""] = issued.body.ticket.split(".");
 		// Only the removal's mark, as `beginRemoval`'s first transaction writes it: a ticket redeemed
 		// before its second, which voids her tickets, is refused by the mark alone.
@@ -490,7 +512,9 @@ describe("removing a person from a workspace", () => {
 		const tickets = await Promise.all(
 			(["workspace", "own"] as const).map(async (feed) => {
 				const issued = await core().EventTickets_issue(ada, { feed });
-				if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+				if (issued.status !== 201) {
+					throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+				}
 				return issued.body.ticket;
 			}),
 		);

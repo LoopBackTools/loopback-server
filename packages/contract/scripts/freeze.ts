@@ -17,7 +17,9 @@ const emitted = readdirSync(join(root, "openapi")).flatMap((name) => {
 
 for (const revision of emitted) {
 	const frozen = join(root, "revisions", `${revision}.json`);
-	if (existsSync(frozen) || revision === String(OPEN_REVISION)) continue;
+	if (existsSync(frozen) || revision === String(OPEN_REVISION)) {
+		continue;
+	}
 	copyFileSync(join(root, "openapi", `openapi.${revision}.json`), frozen);
 	console.log(`Froze revision ${revision}.`);
 }

@@ -186,7 +186,9 @@ describe("a space's inboxes", () => {
 			}),
 		);
 		const socket = response.webSocket;
-		if (socket === null) throw new Error("no socket");
+		if (socket === null) {
+			throw new Error("no socket");
+		}
 		const frames: string[] = [];
 		const closed = new Promise<number>((resolve) => {
 			socket.addEventListener("close", (event) => resolve(event.code));
@@ -492,7 +494,9 @@ describe("the client, meeting a space's restart", () => {
 	 * (`SpaceUnreachable`); undefined when it ended any other way.
 	 */
 	const unansweredWith = (exit: Exit.Exit<unknown, unknown>) => {
-		if (Exit.isSuccess(exit)) return undefined;
+		if (Exit.isSuccess(exit)) {
+			return undefined;
+		}
 		const defect = Cause.findDefect(exit.cause);
 		return Result.isSuccess(defect) && defect.success instanceof SpaceUnreachable
 			? defect.success.cause
@@ -569,7 +573,9 @@ describe("the client, meeting a space's restart", () => {
 				const space = personClient(
 					() => {
 						stubs += 1;
-						if (stubs > 1) return stub();
+						if (stubs > 1) {
+							return stub();
+						}
 						return {
 							call: (method, args, from) =>
 								held.call(method, args, from).catch((error: unknown) => {

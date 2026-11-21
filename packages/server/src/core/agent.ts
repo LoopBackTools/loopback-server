@@ -69,7 +69,9 @@ const taskOf = (
 ): Option.Option<{ readonly askId: string; readonly turn: number }> => {
 	const split = taskId.lastIndexOf(":");
 	const turn = Number(taskId.slice(split + 1));
-	if (split <= 0 || !Number.isSafeInteger(turn) || turn < 0) return Option.none();
+	if (split <= 0 || !Number.isSafeInteger(turn) || turn < 0) {
+		return Option.none();
+	}
 	return Option.some({ askId: taskId.slice(0, split), turn });
 };
 
@@ -176,7 +178,9 @@ const CANCELLED = "The caller cancelled the call on another request.";
  * written.
  */
 const departureOf = (cause: unknown): Departed | "cancelled" | "refused" => {
-	if (cause === CANCELLED) return "cancelled";
+	if (cause === CANCELLED) {
+		return "cancelled";
+	}
 	const said = cause instanceof Error ? cause.message : undefined;
 	const named = (Object.keys(DEPARTURES) as Departed[]).find((key) => DEPARTURES[key] === said);
 	return named ?? "refused";
@@ -273,7 +277,9 @@ const replyTo = (
 					const waiter = yield* spaces.wait(caller.space, caller.actor.id, askId, turn, call);
 					for (;;) {
 						const left = until - Date.now();
-						if (left <= 0) return notYet(tell, ask);
+						if (left <= 0) {
+							return notYet(tell, ask);
+						}
 						yield* stillThere(false);
 						const said = yield* Effect.timeoutOption(waiter.next, Math.min(wait.keepAliveMs, left));
 						if (Option.isNone(said)) {
@@ -282,7 +288,9 @@ const replyTo = (
 							yield* waiter.ping;
 							continue;
 						}
-						if (said.value === "closed") return null;
+						if (said.value === "closed") {
+							return null;
+						}
 						if (said.value === "left") {
 							return yield* new CallerLeft({ cause: CANCELLED, lap: step, handingOver: false });
 						}
@@ -308,7 +316,9 @@ const replyTo = (
 					}
 				}),
 			).pipe(Effect.catchTag("SpaceUnavailable", () => Effect.succeed(null)));
-			if (taken !== null) return taken;
+			if (taken !== null) {
+				return taken;
+			}
 			drops += 1;
 			if (drops > RECONNECTS) {
 				return yield* Effect.die(new Error(`The wait on ask ${askId} kept dropping.`));
@@ -355,7 +365,9 @@ const settle = (
  */
 const tellOpened = (wait: Wait, named: AskNamed, until: number): Effect.Effect<void> => {
 	const opened = wait.opened;
-	if (opened === undefined) return Effect.void;
+	if (opened === undefined) {
+		return Effect.void;
+	}
 	return Effect.suspend(() => {
 		// Called now, however short the bound: only the core's waiting on it is cut short.
 		const telling = (async () => opened(named))();
@@ -421,7 +433,9 @@ const opening = (
 		const space = yield* spaceOf(caller);
 		const ask = yield* open(space);
 		const [turn, at] = latestTurn(ask);
-		if (wait === undefined) return started(ask, turn, at);
+		if (wait === undefined) {
+			return started(ask, turn, at);
+		}
 		const until = deadlineOf(wait);
 		yield* tellOpened(wait, aboutOf(ask), until);
 		return yield* replyTo(caller, ask, turn, toolTells(tool), wait, until);
@@ -534,8 +548,12 @@ export const terminalAnswered = (caller: Caller, input: TerminalAnsweredInput) =
 			};
 			return unsaid;
 		}
-		if (input.event === "subagent_turn" && (input.agent ?? "") === "") return NONE_CLOSED;
-		if (input.plan !== undefined && bytesOf(input.plan) > MAX_ASK_BYTES) return NONE_CLOSED;
+		if (input.event === "subagent_turn" && (input.agent ?? "") === "") {
+			return NONE_CLOSED;
+		}
+		if (input.plan !== undefined && bytesOf(input.plan) > MAX_ASK_BYTES) {
+			return NONE_CLOSED;
+		}
 		const space = yield* spaceOf(caller);
 		const closed: TerminalOutcome = {
 			outcome: "closed",

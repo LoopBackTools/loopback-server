@@ -131,7 +131,9 @@ describe("the edge's check of its core's revision", () => {
 		const core = {
 			revision: async () => {
 				calls.revision += 1;
-				if (calls.revision === 1) throw new Error("core unreachable");
+				if (calls.revision === 1) {
+					throw new Error("core unreachable");
+				}
 				return REVISION;
 			},
 		} as unknown as CoreRpc;
@@ -148,7 +150,9 @@ describe("the edge's check of its core's revision", () => {
 		await ready("w", core, VOUCHED);
 		expect(calls.revision).toBe(1);
 		// Workspaces read from upload addresses or tickets anyone can type, past the limit.
-		for (const label of ["x1", "x2", "x3", "x1"]) await ready(label, core, null);
+		for (const label of ["x1", "x2", "x3", "x1"]) {
+			await ready(label, core, null);
+		}
 		expect(calls.revision).toBe(5);
 		// The vouched-for workspace is still remembered, and a stranger can read what it holds.
 		await ready("w", core, VOUCHED);

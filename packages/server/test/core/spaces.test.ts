@@ -54,7 +54,9 @@ describe("the core's spaces", () => {
 		const stubOf = (real: DurableObjectStub<Space>) => {
 			made += 1;
 			const broken = refusals.shift();
-			if (broken === undefined) return real;
+			if (broken === undefined) {
+				return real;
+			}
 			const refuse = () => Promise.reject(broken);
 			return { call: refuse, fetch: refuse, erase: refuse };
 		};

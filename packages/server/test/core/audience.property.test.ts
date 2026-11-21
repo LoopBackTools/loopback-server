@@ -53,8 +53,12 @@ type World = typeof worldArbitrary.Type;
  * or each of its groups once, in order, as a store keeps them.
  */
 const audienceOf = (spec: World["asks"][number], groupIds: readonly string[]): Audience => {
-	if (spec.audience < 2) return UNSHARED;
-	if (spec.audience < 4) return { workspace: true, groups: [], canDecide: spec.canDecide };
+	if (spec.audience < 2) {
+		return UNSHARED;
+	}
+	if (spec.audience < 4) {
+		return { workspace: true, groups: [], canDecide: spec.canDecide };
+	}
 	const groups = spec.groups.flatMap((index) => groupIds[index % groupIds.length] ?? []);
 	return { workspace: false, groups: [...new Set(groups)].toSorted(), canDecide: spec.canDecide };
 };
@@ -63,12 +67,16 @@ const audienceOf = (spec: World["asks"][number], groupIds: readonly string[]): A
 const made = (caller: Caller, index: number, members: readonly string[]) =>
 	Effect.promise(async () => {
 		const created = await core().Groups_create(caller, { name: `Group ${index}` });
-		if (created.status !== 201) throw new Error(JSON.stringify(created.body));
+		if (created.status !== 201) {
+			throw new Error(JSON.stringify(created.body));
+		}
 		const set = await core().Groups_setMembers(caller, {
 			id: created.body.id,
 			members: [...new Set(members)],
 		});
-		if (set.status !== 200) throw new Error(JSON.stringify(set.body));
+		if (set.status !== 200) {
+			throw new Error(JSON.stringify(set.body));
+		}
 		return created.body.id;
 	});
 
@@ -79,13 +87,19 @@ const opened = (caller: Caller, index: number, closed: boolean) =>
 			questions: [{ question: `Ask ${index}?` }],
 			project: "property",
 		});
-		if (outcome.outcome !== "started") throw new Error(outcome.outcome);
+		if (outcome.outcome !== "started") {
+			throw new Error(outcome.outcome);
+		}
 		if (closed) {
 			const done = await core().closeAsk(caller, { askId: outcome.askId, reason: "Closed." });
-			if (done.outcome !== "done") throw new Error(done.outcome);
+			if (done.outcome !== "done") {
+				throw new Error(done.outcome);
+			}
 		}
 		const read = await core().Asks_read(caller, { id: outcome.askId, owner: caller.actor.id });
-		if (read.status !== 200) throw new Error(JSON.stringify(read.body));
+		if (read.status !== 200) {
+			throw new Error(JSON.stringify(read.body));
+		}
 		return { id: outcome.askId, at: Date.parse(read.body.closedAt ?? read.body.createdAt) };
 	});
 
@@ -100,10 +114,14 @@ const listed = (caller: Caller, list: "open" | "recent") =>
 				...(list === "open" ? { open: true } : {}),
 				...(before === undefined ? {} : { before }),
 			});
-			if (page.status !== 200) throw new Error(JSON.stringify(page.body));
+			if (page.status !== 200) {
+				throw new Error(JSON.stringify(page.body));
+			}
 			keys.push(...page.body.items.map(askKey));
 			before = page.body.nextBefore;
-			if (before === undefined) return keys;
+			if (before === undefined) {
+				return keys;
+			}
 		}
 		throw new Error("The list never ended.");
 	});
@@ -128,17 +146,25 @@ const built = (world: World) =>
 		for (const [index, spec] of world.asks.entries()) {
 			const twin = spec.twinOf === null ? undefined : asks[spec.twinOf];
 			const ask = asks[index];
-			if (twin === undefined || ask === undefined || spec.twinOf === null) continue;
-			if (spec.twinOf >= index) continue;
+			if (twin === undefined || ask === undefined || spec.twinOf === null) {
+				continue;
+			}
+			if (spec.twinOf >= index) {
+				continue;
+			}
 			const holding = asks.filter((other) => other.id === twin.id);
-			if (holding.some((other) => other.asker === ask.asker)) continue;
+			if (holding.some((other) => other.asker === ask.asker)) {
+				continue;
+			}
 			const at = Math.max(...holding.map((other) => other.at)) + 1_000;
 			yield* Effect.promise(() => renameAsk(space, ask.asker, ask.id, twin.id, { at }));
 			ask.id = twin.id;
 			ask.at = at;
 		}
 		for (const ask of asks) {
-			if (ask.audience === UNSHARED) continue;
+			if (ask.audience === UNSHARED) {
+				continue;
+			}
 			const set = yield* Effect.promise(async () =>
 				core().Asks_setAudience(callers[ask.asker], {
 					id: ask.id,
@@ -146,7 +172,9 @@ const built = (world: World) =>
 					...ask.audience,
 				}),
 			);
-			if (set.status !== 200) throw new Error(JSON.stringify(set.body));
+			if (set.status !== 200) {
+				throw new Error(JSON.stringify(set.body));
+			}
 			// The store keeps the audience the world says, as the check reads it.
 			expect(set.body.audience).toEqual(ask.audience);
 		}

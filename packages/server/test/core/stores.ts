@@ -106,7 +106,9 @@ export const renameAsk = async (
 			sql.exec("UPDATE asks SET id = ? WHERE id = ?", to, from);
 			sql.exec("UPDATE entries SET ask_id = ? WHERE ask_id = ?", to, from);
 			const { at } = options;
-			if (at === undefined) return;
+			if (at === undefined) {
+				return;
+			}
 			const moment = new Date(at).toISOString();
 			sql.exec(
 				`UPDATE asks SET created_at = ?1, updated_at = ?1,
@@ -152,11 +154,15 @@ export const drain = async (
 ): Promise<void> => {
 	const waiting = () => waitingIn(stub, table);
 	for (let run = 0; run < 10; run += 1) {
-		if ((await waiting()) === 0) return;
+		if ((await waiting()) === 0) {
+			return;
+		}
 		await runDurableObjectAlarm(stub);
 	}
 	const left = await waiting();
-	if (left > 0) throw new Error(`The store's ${table} still holds ${left} rows after ten alarms.`);
+	if (left > 0) {
+		throw new Error(`The store's ${table} still holds ${left} rows after ten alarms.`);
+	}
 };
 
 /**
@@ -171,7 +177,9 @@ export const dieAtCommit = (stub: DurableObjectStub<Rpc.DurableObjectBranded | u
 		const real = storage.transaction.bind(storage);
 		let dead = false;
 		const gone = () => {
-			if (dead) throw new Error("The store died as its change committed.");
+			if (dead) {
+				throw new Error("The store died as its change committed.");
+			}
 		};
 		const alarm = {
 			getAlarm: storage.getAlarm.bind(storage),

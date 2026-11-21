@@ -39,7 +39,9 @@ const groupsIn = async (space: string) => {
 /** A group made in the workspace's store, by one of its owners. */
 const group = async (space: string, name: string) => {
 	const made = await core().Groups_create(callerFor("owner", space), { name });
-	if (made.status !== 201) throw new Error(JSON.stringify(made));
+	if (made.status !== 201) {
+		throw new Error(JSON.stringify(made));
+	}
 };
 
 const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
@@ -74,7 +76,9 @@ describe("erasing a space", () => {
 
 		expect(await closed).toBe("The space was erased.");
 		expect(await groupsIn("doomed")).toEqual([]);
-		for (const key of doomedFiles) expect(await env.FILES.head(key)).toBeNull();
+		for (const key of doomedFiles) {
+			expect(await env.FILES.head(key)).toBeNull();
+		}
 
 		expect(await groupsIn("kept")).toEqual(["Still here?"]);
 		expect(await env.FILES.head(keptFile)).not.toBeNull();
@@ -130,7 +134,9 @@ describe("erasing a space", () => {
 			questions: [{ question: "Bo's?" }],
 			project: "erase-test",
 		});
-		if (asked.outcome !== "started" || theirs.outcome !== "started") throw new Error("setup");
+		if (asked.outcome !== "started" || theirs.outcome !== "started") {
+			throw new Error("setup");
+		}
 		const files = (person: string) => env.FILES.list({ prefix: filesOf(refOf(space, person)) });
 		expect((await files("ada")).objects).toHaveLength(1);
 		expect(await Effect.runPromise(spaceClientFor(space).people())).toEqual(["ada", "bo"]);
@@ -203,7 +209,9 @@ describe("an upload in flight across its person's erasure", () => {
 					return {
 						call: async (...args: unknown[]) => {
 							const answered = await stub.call(...args);
-							if (args[0] !== "completeUpload" || lost > 0) return answered;
+							if (args[0] !== "completeUpload" || lost > 0) {
+								return answered;
+							}
 							lost += 1;
 							throw refusal();
 						},
@@ -365,7 +373,9 @@ describe("erasing a space partway", () => {
 			questions: [{ question: "Ada's, for everyone?" }],
 			project: "erase-test",
 		});
-		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		if (asked.outcome !== "started") {
+			throw new Error(asked.outcome);
+		}
 		const id = asked.askId;
 		ok(
 			await core().Asks_setAudience(ada, {
@@ -552,7 +562,9 @@ const reconnectingOnRelease = () => {
 					fetch: async (request: Request) => {
 						if (new URL(request.url).pathname.startsWith("/wait/")) {
 							waits += 1;
-							if (waits > 1) await released;
+							if (waits > 1) {
+								await released;
+							}
 						}
 						return stub.fetch(request);
 					},
@@ -656,7 +668,9 @@ describe("an agent waiting across its person's removal", () => {
 			);
 			// Her store has learned whose it is, and holds the ask her agent waits on.
 			for (let tries = 0; reconnecting.waits() === 0; tries += 1) {
-				if (tries === 50) throw new Error("No wait opened.");
+				if (tries === 50) {
+					throw new Error("No wait opened.");
+				}
 				await new Promise((resolve) => setTimeout(resolve, 100));
 			}
 			// The erasure closes the wait's socket; it reconnects only once the removal got this far.
@@ -695,9 +709,13 @@ describe("an agent's call taking its reply across its person's removal", () => {
 		);
 		let askId: string | undefined;
 		for (let tries = 0; askId === undefined; tries += 1) {
-			if (tries === 50) throw new Error("No ask opened.");
+			if (tries === 50) {
+				throw new Error("No ask opened.");
+			}
 			askId = ok(await core().Snapshots_read(ada, {})).body.open[0]?.id;
-			if (askId === undefined) await new Promise((resolve) => setTimeout(resolve, 100));
+			if (askId === undefined) {
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
 		}
 		// The person answers: the reply frame reaches the wait, whose call to take the reply is held.
 		ok(
@@ -708,7 +726,9 @@ describe("an agent's call taking its reply across its person's removal", () => {
 			}),
 		);
 		for (let tries = 0; holding.held() === 0; tries += 1) {
-			if (tries === 50) throw new Error("The reply was never taken.");
+			if (tries === 50) {
+				throw new Error("The reply was never taken.");
+			}
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
 		// Her removal runs to its end before that call reaches her store.
@@ -738,7 +758,9 @@ describe("a sharee's call reaching an owner's erased store", () => {
 			questions: [{ question: "Ada's, for everyone?" }],
 			project: "erase-test",
 		});
-		if (asked.outcome !== "started") throw new Error(asked.outcome);
+		if (asked.outcome !== "started") {
+			throw new Error(asked.outcome);
+		}
 		const id = asked.askId;
 		ok(
 			await core().Asks_setAudience(ada, {

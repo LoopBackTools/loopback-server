@@ -51,17 +51,27 @@ export const makeRevisionCheck = ({
 
 	/** Asks the core its revision until it is this edge's or later, as many times again as `left`. */
 	const caughtUp = async (core: CoreRpc, left: number): Promise<void> => {
-		if ((await core.revision()) >= REVISION) return;
-		if (left <= 0) throw new RetryLater(CORE_BEHIND);
+		if ((await core.revision()) >= REVISION) {
+			return;
+		}
+		if (left <= 0) {
+			throw new RetryLater(CORE_BEHIND);
+		}
 		await new Promise((resolve) => setTimeout(resolve, delayMs));
 		return caughtUp(core, left - 1);
 	};
 
 	return async (workspace, core, access) => {
-		if (checked.has(workspace)) return;
+		if (checked.has(workspace)) {
+			return;
+		}
 		await caughtUp(core, retries);
-		if (access === null) return;
-		if (checked.size >= limit) checked.clear();
+		if (access === null) {
+			return;
+		}
+		if (checked.size >= limit) {
+			checked.clear();
+		}
 		checked.add(workspace);
 	};
 };

@@ -13,7 +13,9 @@ export const firstBatch = <A>(
 	let taken = 0;
 	for (const item of items) {
 		const size = sizeOf(item);
-		if (taken > 0 && (taken >= limits.count || bytes + size > limits.bytes)) break;
+		if (taken > 0 && (taken >= limits.count || bytes + size > limits.bytes)) {
+			break;
+		}
 		bytes += size;
 		taken += 1;
 	}

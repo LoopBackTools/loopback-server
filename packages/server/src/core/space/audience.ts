@@ -100,8 +100,12 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 			];
 			yield* recordChanges(changes);
 			const shared = { ...found, audience: kept };
-			if (yield* relayChange(shared, dropped)) yield* relayDue;
-			if (changes.length > 0) yield* outboxDue;
+			if (yield* relayChange(shared, dropped)) {
+				yield* relayDue;
+			}
+			if (changes.length > 0) {
+				yield* outboxDue;
+			}
 			return { record: shared };
 		}),
 	);
@@ -187,7 +191,9 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 			return told;
 		}),
 	);
-	for (const { relayed, reached, lost } of moved) yield* tellSharees(relayed, reached, lost);
+	for (const { relayed, reached, lost } of moved) {
+		yield* tellSharees(relayed, reached, lost);
+	}
 	return null;
 });
 
@@ -256,7 +262,9 @@ const theirMarks = Effect.fnUntraced(function* (ask: Ask, reader: string) {
  * hold.
  */
 export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string, askId: string) {
-	if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
+	if (!(yield* registered(owner))) {
+		return yield* new AskNotFound({ askId });
+	}
 	const reader = yield* Reader;
 	const ask = yield* (yield* Owners).of(owner, reader).get(askId);
 	return yield* theirMarks(ask, reader.id);
@@ -274,7 +282,9 @@ export const replyTheirs = Effect.fn("Space.replyTheirs")(function* (
 	by: Actor,
 ) {
 	yield* marksFor(by.id);
-	if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
+	if (!(yield* registered(owner))) {
+		return yield* new AskNotFound({ askId });
+	}
 	const reader = yield* Reader;
 	const ask = yield* (yield* Owners).of(owner, reader).reply(askId, answer, by);
 	return yield* theirMarks(ask, reader.id);
@@ -289,7 +299,9 @@ export const fileTheirs = Effect.fn("Space.fileTheirs")(function* (
 	owner: string,
 	uploadId: string,
 ) {
-	if (!(yield* registered(owner))) return yield* new UploadNotFound();
+	if (!(yield* registered(owner))) {
+		return yield* new UploadNotFound();
+	}
 	const reader = yield* Reader;
 	return yield* (yield* Owners).of(owner, reader).findUpload(uploadId);
 });
@@ -319,7 +331,9 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 		if ((yield* registry.erasing) || (yield* registry.removing(reader.id))) {
 			return yield* new SpaceErasing();
 		}
-		if (!(yield* registered(owner))) return yield* new AskNotFound({ askId });
+		if (!(yield* registered(owner))) {
+			return yield* new AskNotFound({ askId });
+		}
 	});
 	yield* allowed;
 	const marks = yield* SharedMarkStore;
@@ -347,14 +361,22 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 	const changed = yield* (yield* AskStore).transaction(
 		Effect.gen(function* () {
 			yield* allowed;
-			if (mark === "wake") return yield* marks.wake(reader.id, ref);
-			if (mark === "unarchive") return yield* marks.unarchive(reader.id, ref);
-			if (mark === "archive") return yield* marks.archive(reader.id, ref, at);
+			if (mark === "wake") {
+				return yield* marks.wake(reader.id, ref);
+			}
+			if (mark === "unarchive") {
+				return yield* marks.unarchive(reader.id, ref);
+			}
+			if (mark === "archive") {
+				return yield* marks.archive(reader.id, ref, at);
+			}
 			return yield* marks.snooze(reader.id, ref, snoozed);
 		}),
 	);
 	const shown = yield* theirMarks(ask, reader.id);
-	if (changed) yield* (yield* Host).tell(reader.id, { type: "ask.updated", ask: shown });
+	if (changed) {
+		yield* (yield* Host).tell(reader.id, { type: "ask.updated", ask: shown });
+	}
 	return shown;
 });
 
@@ -409,8 +431,11 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 	const byOwner = new Map<string, string[]>();
 	for (const item of merged.items) {
 		const ids = byOwner.get(item.pointer.owner);
-		if (ids === undefined) byOwner.set(item.pointer.owner, [item.pointer.askId]);
-		else ids.push(item.pointer.askId);
+		if (ids === undefined) {
+			byOwner.set(item.pointer.owner, [item.pointer.askId]);
+		} else {
+			ids.push(item.pointer.askId);
+		}
 	}
 	const owners = yield* Owners;
 	const registry = yield* PeopleStore;
@@ -418,7 +443,9 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 	// removed, is left out unread.
 	const reachable: [string, string[]][] = [];
 	for (const [owner, ids] of byOwner) {
-		if (yield* registry.has(owner)) reachable.push([owner, ids]);
+		if (yield* registry.has(owner)) {
+			reachable.push([owner, ids]);
+		}
 	}
 	// An owner's store that fails leaves their asks out of the page, as a stale pointer's are: the
 	// rest of it, the reader's inbox among them, is never held up by one store.
@@ -457,7 +484,9 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 				);
 	const items = merged.items.flatMap((item) => {
 		const ask = found.get(item.key);
-		if (ask === undefined || (ask.status === "closed") !== (list === "recent")) return [];
+		if (ask === undefined || (ask.status === "closed") !== (list === "recent")) {
+			return [];
+		}
 		return [marked(ask, marks.get(item.key))];
 	});
 	const shown: Paged<Ask> = {

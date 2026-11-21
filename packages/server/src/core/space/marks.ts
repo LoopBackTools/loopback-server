@@ -21,7 +21,9 @@ import { AskStore, MarkStore } from "./store.ts";
 const marked = Effect.fnUntraced(function* (record: AskRecord, reader: string, changed: boolean) {
 	// `view` holds the reader to the call's.
 	const ask = yield* view(record, reader);
-	if (changed) yield* (yield* Host).tell(reader, { type: "ask.updated", ask });
+	if (changed) {
+		yield* (yield* Host).tell(reader, { type: "ask.updated", ask });
+	}
 	return ask;
 });
 
@@ -81,7 +83,9 @@ export const archive = Effect.fn("Space.archive")(function* (askId: string, read
 	const { record, changed } = yield* store.transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
-			if (found.status !== "closed") return yield* new AskOpen({ askId: found.id });
+			if (found.status !== "closed") {
+				return yield* new AskOpen({ askId: found.id });
+			}
 			return { record: found, changed: yield* marks.archive(reader, found.id, at) };
 		}),
 	);

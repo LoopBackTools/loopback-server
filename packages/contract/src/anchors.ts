@@ -87,7 +87,9 @@ const unemphasiseParagraph = (text: string): string => {
 			continue;
 		}
 		let end = index + 1;
-		while (text[end] === mark) end++;
+		while (text[end] === mark) {
+			end++;
+		}
 		const before = text[index - 1];
 		const after = text[end];
 		const left =
@@ -100,7 +102,9 @@ const unemphasiseParagraph = (text: string): string => {
 		const run: Run = { start: index, end, remaining: length, paired: 0 };
 		index = end;
 		// Strikethrough is one or two tildes, paired with as many; a longer run shows as it is.
-		if (mark === "~" && length > 2) continue;
+		if (mark === "~" && length > 2) {
+			continue;
+		}
 		const key = mark === "~" ? `~${length}` : mark;
 		const stack = open.get(key) ?? [];
 		open.set(key, stack);
@@ -111,10 +115,14 @@ const unemphasiseParagraph = (text: string): string => {
 			opener.remaining -= take;
 			run.remaining -= take;
 			run.paired += take;
-			if (opener.remaining === 0) stack.pop();
+			if (opener.remaining === 0) {
+				stack.pop();
+			}
 			opener = run.remaining > 0 ? stack.at(-1) : undefined;
 		}
-		if (opens && run.remaining > 0 && run.paired === 0) stack.push(run);
+		if (opens && run.remaining > 0 && run.paired === 0) {
+			stack.push(run);
+		}
 	}
 	let kept = "";
 	let from = 0;
@@ -155,7 +163,9 @@ const codeSpans = (text: string): CodeSpan[] => {
 	const nextOfLength = new Map<number, number>();
 	for (let index = runs.length - 1; index >= 0; index--) {
 		const run = runs[index];
-		if (run === undefined) continue;
+		if (run === undefined) {
+			continue;
+		}
 		const length = run.end - run.start;
 		partner[index] = nextOfLength.get(length) ?? -1;
 		nextOfLength.set(length, index);
@@ -194,9 +204,13 @@ const dropComments = (text: string): string => {
 	let from = 0;
 	for (;;) {
 		const opening = text.indexOf("<!--", from);
-		if (opening === -1) break;
+		if (opening === -1) {
+			break;
+		}
 		const closing = text.indexOf("-->", opening + 4);
-		if (closing === -1) break;
+		if (closing === -1) {
+			break;
+		}
 		shown += text.slice(from, opening);
 		from = closing + 3;
 	}
@@ -208,11 +222,17 @@ const fenceOf = (
 	line: string,
 ): { readonly mark: string; readonly length: number; readonly rest: string } | undefined => {
 	let at = 0;
-	while (at < 3 && line[at] === " ") at++;
+	while (at < 3 && line[at] === " ") {
+		at++;
+	}
 	const mark = line[at];
-	if (mark !== "`" && mark !== "~") return undefined;
+	if (mark !== "`" && mark !== "~") {
+		return undefined;
+	}
 	let end = at;
-	while (line[end] === mark) end++;
+	while (line[end] === mark) {
+		end++;
+	}
 	return end - at >= 3 ? { mark, length: end - at, rest: line.slice(end) } : undefined;
 };
 
@@ -250,14 +270,20 @@ const holdFences = (lines: readonly string[], hold: (code: string) => string): s
 
 /** Whether text is only spaces and tabs. */
 const isBlank = (text: string): boolean => {
-	for (const char of text) if (char !== " " && char !== "\t") return false;
+	for (const char of text) {
+		if (char !== " " && char !== "\t") {
+			return false;
+		}
+	}
 	return true;
 };
 
 /** Up to three spaces, as a line may start with before its block's mark. */
 const indent = (line: string): number => {
 	let at = 0;
-	while (at < 3 && line[at] === " ") at++;
+	while (at < 3 && line[at] === " ") {
+		at++;
+	}
 	return at;
 };
 
@@ -265,11 +291,16 @@ const indent = (line: string): number => {
 const isBreak = (line: string): boolean => {
 	const at = indent(line);
 	const mark = line[at];
-	if (mark !== "-" && mark !== "*" && mark !== "_") return false;
+	if (mark !== "-" && mark !== "*" && mark !== "_") {
+		return false;
+	}
 	let count = 0;
 	for (const char of line.slice(at)) {
-		if (char === mark) count++;
-		else if (char !== " " && char !== "\t") return false;
+		if (char === mark) {
+			count++;
+		} else if (char !== " " && char !== "\t") {
+			return false;
+		}
 	}
 	return count >= 3;
 };
@@ -278,9 +309,13 @@ const isBreak = (line: string): boolean => {
 const isUnderline = (line: string): boolean => {
 	const at = indent(line);
 	const mark = line[at];
-	if (mark !== "=" && mark !== "-") return false;
+	if (mark !== "=" && mark !== "-") {
+		return false;
+	}
 	let end = at;
-	while (line[end] === mark) end++;
+	while (line[end] === mark) {
+		end++;
+	}
 	return isBlank(line.slice(end));
 };
 
@@ -289,10 +324,16 @@ const unquoted = (line: string): string => {
 	let from = 0;
 	for (;;) {
 		let at = from;
-		while (line[at] === " " || line[at] === "\t") at++;
-		if (line[at] !== ">") return line.slice(from);
+		while (line[at] === " " || line[at] === "\t") {
+			at++;
+		}
+		if (line[at] !== ">") {
+			return line.slice(from);
+		}
 		from = at + 1;
-		if (line[from] === " " || line[from] === "\t") from++;
+		if (line[from] === " " || line[from] === "\t") {
+			from++;
+		}
 	}
 };
 
@@ -303,10 +344,16 @@ const DELIMITER_CELL = /^:?-+:?$/;
 
 /** A table's delimiter row: cells of dashes, each with a colon at either end if it likes. */
 const isDelimiterRow = (line: string): boolean => {
-	if (!line.includes("|")) return false;
+	if (!line.includes("|")) {
+		return false;
+	}
 	let cells = line.trim();
-	if (cells.startsWith("|")) cells = cells.slice(1);
-	if (cells.endsWith("|")) cells = cells.slice(0, -1);
+	if (cells.startsWith("|")) {
+		cells = cells.slice(1);
+	}
+	if (cells.endsWith("|")) {
+		cells = cells.slice(0, -1);
+	}
 	return cells.split("|").every((cell) => DELIMITER_CELL.test(cell.trim()));
 };
 
@@ -316,9 +363,13 @@ const isDelimiterRow = (line: string): boolean => {
  */
 const shownLine = (line: string): string => {
 	const body = unquoted(line);
-	if (REFERENCE.test(body) || isBreak(body) || isUnderline(body)) return "";
+	if (REFERENCE.test(body) || isBreak(body) || isUnderline(body)) {
+		return "";
+	}
 	const unmarked = body.replace(HEADING, "").replace(LIST_MARK, "");
-	if (isDelimiterRow(unmarked)) return "";
+	if (isDelimiterRow(unmarked)) {
+		return "";
+	}
 	const row = unmarked.trimStart();
 	// A table's cells show apart: its pipes, a closing one too, as spaces.
 	return row.startsWith("|") ? row.slice(1).replaceAll("|", " ") : unmarked;
@@ -399,7 +450,9 @@ const shownForms = new WeakMap<
  */
 const quotes = (block: Block, quote: string): boolean => {
 	const exact = collapse(quote);
-	if (exact === "") return false;
+	if (exact === "") {
+		return false;
+	}
 	const near = loose(quote);
 	let forms = shownForms.get(block);
 	if (forms === undefined) {
@@ -432,7 +485,9 @@ export interface DiffFileLines {
 const headerPath = (raw: string): string | undefined => {
 	const tab = raw.indexOf("\t");
 	const path = (tab === -1 ? raw : raw.slice(0, tab)).trim();
-	if (path === "/dev/null") return undefined;
+	if (path === "/dev/null") {
+		return undefined;
+	}
 	return path.startsWith("a/") || path.startsWith("b/") ? path.slice(2) : path;
 };
 
@@ -488,7 +543,9 @@ export const diffFiles = (diff: string, filename?: string): readonly DiffFileLin
 		const inHunk = oldLeft > 0 || newLeft > 0;
 		if (!inHunk) {
 			if (line.startsWith("--- ") && rows[at + 1]?.startsWith("+++ ") === true) {
-				if (file === undefined || file.hunks > 0) file = start();
+				if (file === undefined || file.hunks > 0) {
+					file = start();
+				}
 				file.from = headerPath(line.slice(4)) ?? file.from;
 				continue;
 			}
@@ -517,7 +574,9 @@ export const diffFiles = (diff: string, filename?: string): readonly DiffFileLin
 			newLeft = hunk[4] === undefined ? 1 : Number(hunk[4]);
 			continue;
 		}
-		if (!inHunk || file === undefined) continue;
+		if (!inHunk || file === undefined) {
+			continue;
+		}
 		const mark = line[0];
 		const text = line.slice(1);
 		if (mark === "-" && oldLeft > 0) {
@@ -551,8 +610,12 @@ export const diffLines = (
 	const old = new Map<number, string>();
 	const fresh = new Map<number, string>();
 	for (const file of diffFiles(diff)) {
-		for (const [number, text] of file.old) old.set(number, text);
-		for (const [number, text] of file.new) fresh.set(number, text);
+		for (const [number, text] of file.old) {
+			old.set(number, text);
+		}
+		for (const [number, text] of file.new) {
+			fresh.set(number, text);
+		}
 	}
 	return { old, new: fresh };
 };
@@ -567,7 +630,9 @@ export const diffSide = (
 	lines: LineRange,
 ): ReadonlyMap<number, string> | undefined => {
 	const side = lines.side ?? "new";
-	if (lines.file === undefined) return diffLines(block.diff)[side];
+	if (lines.file === undefined) {
+		return diffLines(block.diff)[side];
+	}
 	return diffFiles(block.diff, block.filename).find((file) => file.path === lines.file)?.[side];
 };
 
@@ -582,7 +647,9 @@ export const firstLine = (block: CodeBlock | DiffBlock, lines: LineRange): strin
  * width and height its regions are measured in.
  */
 export const regionAt = (block: ImageBlock, spot: Spot): Region | undefined => {
-	if (block.width === undefined || block.height === undefined) return undefined;
+	if (block.width === undefined || block.height === undefined) {
+		return undefined;
+	}
 	const x = spot.x * block.width;
 	const y = spot.y * block.height;
 	let found: Region | undefined;
@@ -638,7 +705,9 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 		return "A note is on a quote, lines, a region or a spot: one of them.";
 	}
 	// A block from a newer revision is the server's to judge.
-	if (block.type === "unknown") return null;
+	if (block.type === "unknown") {
+		return null;
+	}
 	const kind = kindOf(block.type);
 	if (lines !== undefined) {
 		if (block.type !== "code" && block.type !== "diff") {
@@ -648,8 +717,9 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 			return `Lines run from the first to the last: ${lines.start} is after ${lines.end}.`;
 		}
 		if (block.type === "code") {
-			if (lines.side !== undefined)
+			if (lines.side !== undefined) {
 				return `A side is for a diff's lines, and block ${number} is code.`;
+			}
 			if (lines.file !== undefined) {
 				return `A file is for a diff's lines, and block ${number} is code.`;
 			}
@@ -660,11 +730,15 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 		} else {
 			const side = lines.side ?? "new";
 			const numbered = diffSide(block, lines);
-			if (numbered === undefined) return `Block ${number} has no file "${lines.file}".`;
+			if (numbered === undefined) {
+				return `Block ${number} has no file "${lines.file}".`;
+			}
 			const where =
 				lines.file === undefined ? `Block ${number}` : `${lines.file} in block ${number}`;
 			for (let line = lines.start; line <= lines.end; line++) {
-				if (!numbered.has(line)) return `${where} has no ${side} line ${line}.`;
+				if (!numbered.has(line)) {
+					return `${where} has no ${side} line ${line}.`;
+				}
 			}
 		}
 	}
@@ -674,7 +748,9 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 				return `Block ${number} has no region "${region}".`;
 			}
 		} else if (block.type === "diagram") {
-			if (!namesNode(block.source, region)) return `Block ${number} has no node "${region}".`;
+			if (!namesNode(block.source, region)) {
+				return `Block ${number} has no node "${region}".`;
+			}
 		} else {
 			return `A region is for an image or a diagram, and block ${number} is ${kind}.`;
 		}
@@ -696,15 +772,21 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 			block.height !== undefined
 		) {
 			const holding = regionAt(block, point);
-			if (holding === undefined) return `The spot isn't in region "${region}" of block ${number}.`;
+			if (holding === undefined) {
+				return `The spot isn't in region "${region}" of block ${number}.`;
+			}
 			if (holding.id !== region) {
 				return `The spot is in region "${holding.id}" of block ${number}, the smallest that holds it, not "${region}".`;
 			}
 		}
 	}
 	if (time !== undefined) {
-		if (block.type !== "video") return `A time is for a video, and block ${number} is ${kind}.`;
-		if (!Number.isFinite(time) || time < 0) return "A time is seconds into the video, from 0.";
+		if (block.type !== "video") {
+			return `A time is for a video, and block ${number} is ${kind}.`;
+		}
+		if (!Number.isFinite(time) || time < 0) {
+			return "A time is seconds into the video, from 0.";
+		}
 	}
 	if (quote !== undefined && !quotes(block, quote)) {
 		return `The quote isn't in block ${number}.`;

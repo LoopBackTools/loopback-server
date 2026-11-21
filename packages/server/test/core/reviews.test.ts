@@ -43,7 +43,9 @@ const bytes = (...values: number[]): ReadableStream<Uint8Array> =>
 /** An upload of this type, stored in the caller's space. */
 const uploaded = async (caller: Caller, type: "image/png" | "video/mp4") => {
 	const issued = issuedUpload(await core().createUpload(caller, type));
-	if (issued.outcome !== "issued") throw new Error(issued.outcome);
+	if (issued.outcome !== "issued") {
+		throw new Error(issued.outcome);
+	}
 	const stored = await core().Uploads_store(caller, {
 		spaceId: issued.spaceId,
 		token: issued.token,
@@ -51,33 +53,43 @@ const uploaded = async (caller: Caller, type: "image/png" | "video/mp4") => {
 		length: 3,
 		body: bytes(1, 2, 3),
 	});
-	if (stored.status !== 201) throw new Error(JSON.stringify(stored));
+	if (stored.status !== 201) {
+		throw new Error(JSON.stringify(stored));
+	}
 	return issued.uploadId;
 };
 
 const reply = async (caller: Caller, askId: string, given: Reply) => {
 	const replied = await core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
-	if (replied.status !== 200) throw new Error(JSON.stringify(replied));
+	if (replied.status !== 200) {
+		throw new Error(JSON.stringify(replied));
+	}
 	return replied.body;
 };
 
 const read = async (caller: Caller, askId: string): Promise<Ask> => {
 	const found = await core().Asks_read(caller, { id: askId, owner: "owner" });
-	if (found.status !== 200) throw new Error(JSON.stringify(found));
+	if (found.status !== 200) {
+		throw new Error(JSON.stringify(found));
+	}
 	return found.body;
 };
 
 /** An outcome that must be a started task: the ask opened, or the move made, without a wait. */
 const started = async (outcome: Promise<AskOutcome>) => {
 	const settled = await outcome;
-	if (settled.outcome !== "started") throw new Error(JSON.stringify(settled));
+	if (settled.outcome !== "started") {
+		throw new Error(JSON.stringify(settled));
+	}
 	return settled;
 };
 
 /** Waits until the agent's move on an ask is recorded, so the person's reply comes after it. */
 const theirTurn = async (caller: Caller, askId: string, entries: number) => {
 	for (let tries = 0; tries < 50; tries++) {
-		if ((await read(caller, askId)).thread.length === entries) return;
+		if ((await read(caller, askId)).thread.length === entries) {
+			return;
+		}
 		await pause(100);
 	}
 	throw new Error(`Ask ${askId} never reached ${entries} entries.`);

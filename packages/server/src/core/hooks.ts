@@ -106,7 +106,9 @@ const closedInTerminal = (ask: Ask, delivery: Delivery): boolean => {
  * - **No reply within the wait:** deny, saying the plan is waiting and calling again keeps waiting.
  */
 export const planAnswer = (ask: Ask, delivery: Delivery | null): string => {
-	if (delivery === null) return decided({ behavior: "deny", message: PLAN_WAITING });
+	if (delivery === null) {
+		return decided({ behavior: "deny", message: PLAN_WAITING });
+	}
 	const { reply } = delivery;
 	if (reply === null) {
 		return closedInTerminal(ask, delivery)
@@ -115,7 +117,9 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null): string => {
 	}
 	switch (reply.outcome) {
 		case "approved": {
-			if (ask.kind !== "review") return NO_DECISION;
+			if (ask.kind !== "review") {
+				return NO_DECISION;
+			}
 			const mode = reply.mode;
 			return decided({
 				behavior: "allow",
@@ -145,9 +149,13 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null): string => {
  * - **No reply within the wait:** deny, saying it is waiting and the same call again keeps waiting.
  */
 export const permissionAnswer = (ask: Ask, delivery: Delivery | null): string => {
-	if (delivery === null) return decided({ behavior: "deny", message: PERMISSION_WAITING });
+	if (delivery === null) {
+		return decided({ behavior: "deny", message: PERMISSION_WAITING });
+	}
 	const { reply } = delivery;
-	if (reply === null) return NO_DECISION;
+	if (reply === null) {
+		return NO_DECISION;
+	}
 	switch (reply.outcome) {
 		case "answered": {
 			const [answer] = reply.answers;

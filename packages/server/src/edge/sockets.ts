@@ -13,7 +13,9 @@ interface Ticket {
 /** A ticket as the core issues it, `<spaceId>.<secret>`, split; none when it isn't one. */
 const split = (ticket: string): Ticket | undefined => {
 	const dot = ticket.indexOf(".");
-	if (dot <= 0 || dot === ticket.length - 1) return undefined;
+	if (dot <= 0 || dot === ticket.length - 1) {
+		return undefined;
+	}
 	return { spaceId: ticket.slice(0, dot), secret: ticket.slice(dot + 1) };
 };
 
@@ -43,12 +45,16 @@ const UPGRADE_HEADERS: ReadonlySet<string> = new Set(["upgrade", "connection"]);
  */
 export const forwardUpgrade = (core: CoreRpc, request: Request, ticket: string) => {
 	const parts = split(ticket);
-	if (parts === undefined) return Promise.resolve(ticketRefused("The event ticket is not valid."));
+	if (parts === undefined) {
+		return Promise.resolve(ticketRefused("The event ticket is not valid."));
+	}
 	const url = new URL(`https://core/spaces/id/${encodeURIComponent(parts.spaceId)}/events`);
 	url.searchParams.set("ticket", parts.secret);
 	const headers = new Headers();
 	for (const [name, value] of request.headers) {
-		if (UPGRADE_HEADERS.has(name) || name.startsWith("sec-websocket-")) headers.set(name, value);
+		if (UPGRADE_HEADERS.has(name) || name.startsWith("sec-websocket-")) {
+			headers.set(name, value);
+		}
 	}
 	return core.fetch(new Request(url, { method: request.method, headers }));
 };

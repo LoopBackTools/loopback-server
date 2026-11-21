@@ -175,10 +175,14 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 						),
 				}),
 			);
-			if (Option.isSome(sent)) return sent.value;
+			if (Option.isSome(sent)) {
+				return sent.value;
+			}
 		}
 	}
-	if (request.mode === "continue") return yield* new NotOpened();
+	if (request.mode === "continue") {
+		return yield* new NotOpened();
+	}
 	yield* checkSize(shown, "Claude Code's own prompt decides it.");
 	// A review the call found decided, and passed over, is no twin's: only one opened since is.
 	const passed = Option.map(found, (review) => review.id);
@@ -218,8 +222,12 @@ export const permission = Effect.fn("Space.permission")(function* (
 		cwd,
 	});
 	const found = yield* rejoinable(key, at);
-	if (Option.isSome(found)) return yield* rejoin(found.value, at);
-	if (request.mode === "continue") return yield* new NotOpened();
+	if (Option.isSome(found)) {
+		return yield* rejoin(found.value, at);
+	}
+	if (request.mode === "continue") {
+		return yield* new NotOpened();
+	}
 	const prompt = permissionPrompt(request.input);
 	yield* checkSize(prompt, "Claude Code's own prompt decides it.");
 	const call: PermissionRequest = { tool, input, cwd };
@@ -274,17 +282,23 @@ export interface TerminalRequest {
 export const terminal = Effect.fn("Space.terminal")(function* (request: TerminalRequest) {
 	const store = yield* AskStore;
 	const { event, session, agent, plan: ranPlan } = request.input;
-	if (event === "subagent_turn" && (agent === undefined || agent === "")) return 0;
+	if (event === "subagent_turn" && (agent === undefined || agent === "")) {
+		return 0;
+	}
 	const scope = yield* scopeOf(request.actor.id, session, event === "turn" ? undefined : agent);
 	const planKey = event === "plan" ? yield* keyIn(scope, { hook: "plan" }) : undefined;
 	let closed = 0;
 	for (const { id, key, hook } of yield* store.openHooks) {
-		if (planKey === undefined ? !key.startsWith(`${scope}.`) : key !== planKey) continue;
+		if (planKey === undefined ? !key.startsWith(`${scope}.`) : key !== planKey) {
+			continue;
+		}
 		const done = yield* Effect.gen(function* () {
 			if (planKey !== undefined) {
 				const review = yield* findAsk(id);
 				const [block] = review.kind === "review" ? review.prompt.content : [];
-				if (block?.type !== "markdown" || block.text !== ranPlan) return false;
+				if (block?.type !== "markdown" || block.text !== ranPlan) {
+					return false;
+				}
 				yield* closeVoiding(id, APPROVED_IN_TERMINAL, "terminal");
 				return true;
 			}
@@ -301,7 +315,9 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 				AskClosed: () => Effect.succeed(false),
 			}),
 		);
-		if (done) closed += 1;
+		if (done) {
+			closed += 1;
+		}
 	}
 	if (planKey === undefined) {
 		const at = yield* now;
@@ -309,7 +325,9 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 		const takenSince = new Date(Date.parse(at) - TAKE_BACK_WINDOW_MS).toISOString();
 		yield* store.voidReplies(scope, since, takenSince, at);
 	}
-	if (closed > 0) yield* dueHooks;
+	if (closed > 0) {
+		yield* dueHooks;
+	}
 	return closed;
 });
 

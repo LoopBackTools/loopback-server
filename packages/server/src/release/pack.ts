@@ -114,7 +114,9 @@ export const peerRangesOf = (
 	const ranges = new Map<string, { readonly range: string; readonly by: string }>();
 	for (const { name, peerDependencies } of manifests) {
 		for (const [peer, range] of Object.entries(peerDependencies ?? {})) {
-			if (own.has(peer)) continue;
+			if (own.has(peer)) {
+				continue;
+			}
 			const declared = ranges.get(peer);
 			if (declared !== undefined && declared.range !== range) {
 				throw new PackRefusal(
@@ -245,7 +247,9 @@ export const stampedWhile = async <T>(
 		}
 		return await work();
 	} finally {
-		for (const { file, bytes } of manifests) writeFileSync(file, bytes);
+		for (const { file, bytes } of manifests) {
+			writeFileSync(file, bytes);
+		}
 	}
 };
 
@@ -479,7 +483,9 @@ export const packRelease = async (options: PackOptions): Promise<{ pin: Pin }> =
 		packages: names,
 		superseded: options.superseded,
 	});
-	if (problem !== undefined) throw new PackRefusal(problem);
+	if (problem !== undefined) {
+		throw new PackRefusal(problem);
+	}
 	for (const [name, prefixes] of Object.entries(options.mustShip)) {
 		if (!names.includes(name)) {
 			throw new PackRefusal(
@@ -490,7 +496,9 @@ export const packRelease = async (options: PackOptions): Promise<{ pin: Pin }> =
 	const root = resolve(options.root);
 	const out = resolve(root, options.out);
 	const misplaced = outProblem(root, out, options.folders);
-	if (misplaced !== undefined) throw new PackRefusal(misplaced);
+	if (misplaced !== undefined) {
+		throw new PackRefusal(misplaced);
+	}
 	const scratch = mkdtempSync(join(tmpdir(), "pack-release-"));
 	try {
 		return await packIn({ options: { ...options, out }, root, names, scratch });

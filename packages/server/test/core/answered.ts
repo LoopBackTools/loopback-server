@@ -14,12 +14,16 @@ export const ok = <A extends { readonly status: number; readonly body?: unknown 
 
 /** An upload issued to an agent, from what `createUpload` answers. */
 export const issuedUpload = (upload: IssuedUpload | AgentUnauthorized): IssuedUpload => {
-	if (upload.outcome !== "issued") throw new Error(`Refused ${upload.status}: ${upload.message}`);
+	if (upload.outcome !== "issued") {
+		throw new Error(`Refused ${upload.status}: ${upload.message}`);
+	}
 	return upload;
 };
 
 /** What an agent's search found, from what `searchAsks` answers. */
 export const found = (search: Found | AgentUnauthorized): Found => {
-	if (search.outcome !== "found") throw new Error(`Refused ${search.status}: ${search.message}`);
+	if (search.outcome !== "found") {
+		throw new Error(`Refused ${search.status}: ${search.message}`);
+	}
 	return search;
 };

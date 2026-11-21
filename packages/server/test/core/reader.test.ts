@@ -91,9 +91,13 @@ const exitOf = Effect.runPromiseExit;
 
 /** The tag of the error a call failed with, and its action when it was refused one. */
 const failureOf = <A, E>(exit: Exit.Exit<A, E>): string => {
-	if (Exit.isSuccess(exit)) return "succeeded";
+	if (Exit.isSuccess(exit)) {
+		return "succeeded";
+	}
 	const [reason] = exit.cause.reasons;
-	if (reason?._tag !== "Fail") return "died";
+	if (reason?._tag !== "Fail") {
+		return "died";
+	}
 	const error = reason.error as { readonly _tag: string; readonly action?: string };
 	return error.action === undefined ? error._tag : `${error._tag} ${error.action}`;
 };
@@ -196,7 +200,9 @@ describe("reading an ask", () => {
 		const snoozed = await opens(ada, { kind: "question", input: question("Snoozed?") });
 		const archived = await opens(ada, { kind: "question", input: question("Archived?") });
 		const kept = await opens(ada, { kind: "question", input: question("Kept?") });
-		for (const id of [archived, kept]) await run(ada.reply(id, dismissed, { id: ADA.id }));
+		for (const id of [archived, kept]) {
+			await run(ada.reply(id, dismissed, { id: ADA.id }));
+		}
 		// bo's own marks, which a call naming bo would change: a snooze to wake, an archive to undo.
 		await store.mark(BO.id, snoozed, { snoozedUntil: inAnHour() });
 		await store.mark(BO.id, archived, { archivedAt: new Date().toISOString() });
@@ -257,14 +263,18 @@ describe("replying to an ask", () => {
 			[failing, { outcome: "cant_do", version: 1, reason: "No access." }],
 			[update, { outcome: "read", version: 1 }],
 		];
-		for (const [askId] of replies) await store.share(askId, workspace(false));
+		for (const [askId] of replies) {
+			await store.share(askId, workspace(false));
+		}
 		const bo = store.as(BO);
 		for (const [askId, given] of replies) {
 			expect(failureOf(await exitOf(bo.reply(askId, given, { id: BO.id }))), given.outcome).toBe(
 				"AskDenied decide",
 			);
 		}
-		for (const [askId] of replies) await store.share(askId, workspace(true));
+		for (const [askId] of replies) {
+			await store.share(askId, workspace(true));
+		}
 		for (const [askId, given] of replies) {
 			expect(failureOf(await exitOf(bo.reply(askId, given, { id: BO.id }))), given.outcome).toBe(
 				"succeeded",

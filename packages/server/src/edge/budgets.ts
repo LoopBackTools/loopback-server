@@ -28,7 +28,9 @@ export const planOf = (setting: string | undefined): Plan =>
 	setting?.trim().toLowerCase() === "paid" ? "paid" : "free";
 
 const positive = (name: string, value: number) => {
-	if (!(value > 0)) throw new Error(`Loopback's ${name} budget must be a positive number of ms.`);
+	if (!(value > 0)) {
+		throw new Error(`Loopback's ${name} budget must be a positive number of ms.`);
+	}
 };
 
 /** A plan's budgets, with any the deployment overrides. */

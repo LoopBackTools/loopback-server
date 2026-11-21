@@ -57,9 +57,13 @@ export const cors: MiddlewareHandler<AppEnv> = async (c, next) => {
 	}
 
 	await next();
-	if (allowed === undefined) return;
+	if (allowed === undefined) {
+		return;
+	}
 	// A response the core sent through the binding can't have its headers changed.
-	if (c.res.status === 101) return;
+	if (c.res.status === 101) {
+		return;
+	}
 	c.res = new Response(c.res.body, c.res);
 	if (!(c.res.headers.get("Vary") ?? "").split(",").some((v) => v.trim() === "Origin")) {
 		c.res.headers.append("Vary", "Origin");

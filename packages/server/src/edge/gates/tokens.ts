@@ -45,9 +45,13 @@ export const readTokens = (setting: string): Tokens => {
 	} catch {
 		return refused("LOOPBACK_TOKENS must be a JSON object.");
 	}
-	if (!isObject(parsed)) return refused("LOOPBACK_TOKENS must be a JSON object.");
+	if (!isObject(parsed)) {
+		return refused("LOOPBACK_TOKENS must be a JSON object.");
+	}
 	const entries = Object.entries(parsed);
-	if (entries.length === 0) return refused("LOOPBACK_TOKENS has no one in it.");
+	if (entries.length === 0) {
+		return refused("LOOPBACK_TOKENS has no one in it.");
+	}
 	// Whose each token is so far, so that no token is anyone's twice.
 	const holders = new Map<string, { readonly id: string; readonly slot: string }>();
 	const people: { readonly id: string; readonly inbox: string; readonly agents: string }[] = [];
@@ -59,7 +63,9 @@ export const readTokens = (setting: string): Tokens => {
 				`LOOPBACK_TOKENS names someone with ${id.length} characters, as long as a token: put each person's name first.`,
 			);
 		}
-		if (id.trim() === "") return refused("LOOPBACK_TOKENS has a person with no name.");
+		if (id.trim() === "") {
+			return refused("LOOPBACK_TOKENS has a person with no name.");
+		}
 		if (typeof tokens === "string") {
 			return refused(
 				`LOOPBACK_TOKENS gives "${id}" a single token, which their agents could answer their asks with.`,
@@ -69,8 +75,12 @@ export const readTokens = (setting: string): Tokens => {
 			return refused(`LOOPBACK_TOKENS gives "${id}" something other than their two tokens.`);
 		}
 		const { inbox, agents } = tokens;
-		if (inbox === undefined) return refused(`LOOPBACK_TOKENS has no inbox token for "${id}".`);
-		if (agents === undefined) return refused(`LOOPBACK_TOKENS has no agents token for "${id}".`);
+		if (inbox === undefined) {
+			return refused(`LOOPBACK_TOKENS has no inbox token for "${id}".`);
+		}
+		if (agents === undefined) {
+			return refused(`LOOPBACK_TOKENS has no agents token for "${id}".`);
+		}
 		// Anything else is refused without being named: a key in the wrong place may be a token.
 		if (Object.keys(tokens).length !== 2) {
 			return refused(
@@ -146,7 +156,9 @@ interface Credential {
  */
 const credentialsIn = (setting: string): Effect.Effect<ReadonlyArray<Credential>> => {
 	const tokens = readTokens(setting);
-	if ("problem" in tokens) return Effect.die(new NotConfigured(tokens.problem));
+	if ("problem" in tokens) {
+		return Effect.die(new NotConfigured(tokens.problem));
+	}
 	return Effect.promise(() =>
 		Promise.all(
 			tokens.people.flatMap(({ id, inbox, agents }) => [

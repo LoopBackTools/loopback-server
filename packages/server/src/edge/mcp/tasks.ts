@@ -73,7 +73,9 @@ export const taskOf = (
 	taskId: string,
 ): { operationId: TaskOperation; coreTaskId: string } | undefined => {
 	const split = taskId.indexOf(":");
-	if (split < 0) return undefined;
+	if (split < 0) {
+		return undefined;
+	}
 	const operationId = taskId.slice(0, split);
 	const coreTaskId = taskId.slice(split + 1);
 	return isTaskOperation(operationId) && coreTaskId !== ""

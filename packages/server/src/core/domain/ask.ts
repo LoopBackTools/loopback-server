@@ -277,11 +277,15 @@ const HOOK_FIELDS: ReadonlySet<string> = new Set(["askId", "message", "notes"]);
  * round comes through ExitPlanMode, and a permission prompt never changes.
  */
 export const hookFieldsProblem = (hook: Hook | null, input: UpdateAskInput): string | undefined => {
-	if (hook === null) return undefined;
+	if (hook === null) {
+		return undefined;
+	}
 	const given = Object.entries(input).find(
 		([name, value]) => value !== undefined && !HOOK_FIELDS.has(name),
 	)?.[0];
-	if (given === undefined) return undefined;
+	if (given === undefined) {
+		return undefined;
+	}
 	return hook === "plan"
 		? `"${given}" isn't for a plan's review: revise the plan and call ExitPlanMode again.`
 		: `"${given}" isn't for a permission prompt: its question is the tool call's own.`;
@@ -434,7 +438,9 @@ export const uploadsShown = (shown: Shown): readonly string[] => {
  */
 export const blocksProblem = (blocks: readonly Block[]): string | undefined => {
 	for (const [index, block] of blocks.entries()) {
-		if (block.type !== "image") continue;
+		if (block.type !== "image") {
+			continue;
+		}
 		const number = index + 1;
 		const { width, height } = block;
 		if ((width === undefined) !== (height === undefined)) {
@@ -516,7 +522,9 @@ export interface Marks {
  * reads it. A snooze holds back only an open ask, so a closed one shows none.
  */
 export const marked = (ask: Ask, marks: Marks | undefined): Ask => {
-	if (marks === undefined) return ask;
+	if (marks === undefined) {
+		return ask;
+	}
 	const { snoozedUntil, archivedAt } = marks;
 	return {
 		...ask,
@@ -562,8 +570,12 @@ const answersProblem = (
 	const given = new Map<number, QuestionAnswer>();
 	for (const answer of answers) {
 		const index = keys.indexOf(answer.question);
-		if (index === -1) return `This ask has no question "${answer.question}".`;
-		if (given.has(index)) return `Question ${index + 1} is answered more than once.`;
+		if (index === -1) {
+			return `This ask has no question "${answer.question}".`;
+		}
+		if (given.has(index)) {
+			return `Question ${index + 1} is answered more than once.`;
+		}
 		given.set(index, answer);
 	}
 	for (const [index, question] of questions.entries()) {
@@ -602,7 +614,9 @@ export const checkReply = (
 	thread: readonly Entry[],
 	reply: Reply,
 ): Effect.Effect<void, AskClosed | NotYourTurn | AskChanged | ReplyInvalid> => {
-	if (record.status === "closed") return Effect.fail(askClosed(record, thread));
+	if (record.status === "closed") {
+		return Effect.fail(askClosed(record, thread));
+	}
 	if (record.status === "awaiting_agent" && reply.outcome !== "dismissed") {
 		return Effect.fail(new NotYourTurn({ askId: record.id, turn: "agent" }));
 	}
@@ -666,8 +680,12 @@ export const checkReply = (
 
 /** Object keys sorted at every depth, so equal inputs serialise equally however they were built. */
 const canonical = (value: unknown): unknown => {
-	if (Array.isArray(value)) return value.map(canonical);
-	if (typeof value !== "object" || value === null) return value;
+	if (Array.isArray(value)) {
+		return value.map(canonical);
+	}
+	if (typeof value !== "object" || value === null) {
+		return value;
+	}
 	return Object.fromEntries(
 		Object.entries(value)
 			.filter(([, field]) => field !== undefined)

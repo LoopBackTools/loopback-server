@@ -25,9 +25,13 @@ export const TEST_BUDGETS = budgetsFor("free", { waitMs: 10_000, keepAliveMs: 1_
  */
 export const strangerCores = (env: Env): Cores => ({
 	of: (workspace, access) => {
-		if (access === null && workspace === "missing") throw new NoCore("No core for missing.");
+		if (access === null && workspace === "missing") {
+			throw new NoCore("No core for missing.");
+		}
 		const core = rpcOf(env.CORE);
-		if (access !== null || workspace !== "gone") return core;
+		if (access !== null || workspace !== "gone") {
+			return core;
+		}
 		return new Proxy(core, {
 			get: (target, name) =>
 				name === "revision"

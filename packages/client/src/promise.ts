@@ -72,7 +72,9 @@ export interface LoopbackPromiseClient {
 /** Runs a call, rejecting with the `ApiError` itself so callers can match on it. */
 const settle = async <A>(effect: Effect.Effect<A, ApiError>): Promise<A> => {
 	const exit = await Effect.runPromiseExit(effect);
-	if (Exit.isSuccess(exit)) return exit.value;
+	if (Exit.isSuccess(exit)) {
+		return exit.value;
+	}
 	throw Cause.squash(exit.cause);
 };
 
@@ -89,7 +91,9 @@ const storeOf = <A>(stream: Stream.Stream<A>, initial: A): Store<A> => {
 					Stream.runForEach((next) =>
 						Effect.sync(() => {
 							state = next;
-							for (const notify of listeners) notify();
+							for (const notify of listeners) {
+								notify();
+							}
 						}),
 					),
 				),

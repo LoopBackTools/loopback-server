@@ -105,27 +105,41 @@ export const problemWith = ({ carrier, packages, superseded }: LineShape): strin
 	const stranger = [...packages, ...superseded].find(
 		(name) => !/^@loopbacktools\/[^/]+$/.test(name),
 	);
-	if (stranger !== undefined) return `${stranger} is not a @loopbacktools package`;
+	if (stranger !== undefined) {
+		return `${stranger} is not a @loopbacktools package`;
+	}
 	const twice = packages.find((name, at) => packages.indexOf(name) !== at);
-	if (twice !== undefined) return `${twice} is released twice`;
-	if (!packages.includes(carrier)) return `the carrier, ${carrier}, is not one of its packages`;
+	if (twice !== undefined) {
+		return `${twice} is released twice`;
+	}
+	if (!packages.includes(carrier)) {
+		return `the carrier, ${carrier}, is not one of its packages`;
+	}
 	const both = superseded.find((name) => packages.includes(name));
-	if (both !== undefined) return `${both} is both released and superseded`;
+	if (both !== undefined) {
+		return `${both} is both released and superseded`;
+	}
 	return undefined;
 };
 
 /** The release whose manifest is in `folder`. */
 export const releaseIn = (folder: string): Release => {
 	const file = join(folder, RELEASE_FILE);
-	if (!existsSync(file)) throw new Error(`${file} is missing: this is not a packed release`);
+	if (!existsSync(file)) {
+		throw new Error(`${file} is missing: this is not a packed release`);
+	}
 	const release: unknown = JSON.parse(readFileSync(file, "utf8"));
-	if (!isRelease(release)) throw new Error(`${file} is not a release manifest`);
+	if (!isRelease(release)) {
+		throw new Error(`${file} is not a release manifest`);
+	}
 	const problem = problemWith({
 		carrier: release.carrier,
 		packages: release.packages.map((entry) => entry.name),
 		superseded: release.superseded,
 	});
-	if (problem !== undefined) throw new Error(`${file} is not a release manifest: ${problem}`);
+	if (problem !== undefined) {
+		throw new Error(`${file} is not a release manifest: ${problem}`);
+	}
 	return release;
 };
 
@@ -152,7 +166,9 @@ export const readRelease = (): Release => releaseIn(SERVER_ROOT);
  */
 export const releaseOf = (root: string, carrier: string): Release => {
 	const folder = resolvedFolder(root, carrier);
-	if (folder === undefined) throw new Error(`${carrier} does not resolve from ${root}`);
+	if (folder === undefined) {
+		throw new Error(`${carrier} does not resolve from ${root}`);
+	}
 	const release = releaseIn(folder);
 	if (release.carrier !== carrier) {
 		throw new Error(
@@ -173,7 +189,9 @@ const pooled = async <T, R>(
 	const worker = async (): Promise<void> => {
 		const at = next;
 		next += 1;
-		if (at >= items.length) return;
+		if (at >= items.length) {
+			return;
+		}
 		results[at] = await work(items[at] as T);
 		return worker();
 	};
@@ -228,15 +246,21 @@ export const digestOf = async (folder: string) => {
 export const resolvedFolder = (folder: string, name: string): string | undefined => {
 	for (let at = folder; ; at = dirname(at)) {
 		const found = join(at, "node_modules", name);
-		if (existsSync(found)) return found;
-		if (dirname(at) === at) return undefined;
+		if (existsSync(found)) {
+			return found;
+		}
+		if (dirname(at) === at) {
+			return undefined;
+		}
 	}
 };
 
 /** The version the package in `folder` declares, if it has a package.json that declares one. */
 const versionIn = (folder: string) => {
 	const manifest = join(folder, "package.json");
-	if (!existsSync(manifest)) return undefined;
+	if (!existsSync(manifest)) {
+		return undefined;
+	}
 	const { version } = JSON.parse(readFileSync(manifest, "utf8")) as { version?: unknown };
 	return typeof version === "string" ? version : undefined;
 };
@@ -265,7 +289,9 @@ const copiesOf = (store: string, dirs: readonly string[], name: string): Copy[] 
 
 /** The folders in pnpm's virtual store, or none when there is no store. */
 const storeFolders = async (store: string) => {
-	if (!existsSync(store)) return [];
+	if (!existsSync(store)) {
+		return [];
+	}
 	const entries = await readdir(store, { withFileTypes: true });
 	return entries
 		.filter((entry) => entry.isDirectory())
@@ -291,9 +317,13 @@ const recordedProjects = (root: string) => {
 		const { projects } = JSON.parse(readFileSync(join(root, WORKSPACE_STATE), "utf8")) as {
 			projects?: unknown;
 		};
-		if (!isObject(projects)) return undefined;
+		if (!isObject(projects)) {
+			return undefined;
+		}
 		const paths = Object.keys(projects);
-		if (!paths.every((path) => isAbsolute(path) && existsSync(path))) return undefined;
+		if (!paths.every((path) => isAbsolute(path) && existsSync(path))) {
+			return undefined;
+		}
 		const folders = paths.map((path) => realpathSync(path));
 		// pnpm never records a project inside a `node_modules`: a record that does is not pnpm's, and
 		// would exempt a store folder from the check.
@@ -349,7 +379,9 @@ type Satisfies = (
 const digestIn = (install: Install, folder: string) => {
 	const at = realpathSync(folder);
 	const known = install.digests.get(at);
-	if (known !== undefined) return known;
+	if (known !== undefined) {
+		return known;
+	}
 	const digest = digestOf(at);
 	install.digests.set(at, digest);
 	return digest;
@@ -413,11 +445,15 @@ const differences = async (
 ): Promise<string[]> => {
 	const { release } = line;
 	const manifestFile = join(copy.folder, "package.json");
-	if (!existsSync(manifestFile)) return [`${copy.name} (${copy.dir}): has no package.json`];
+	if (!existsSync(manifestFile)) {
+		return [`${copy.name} (${copy.dir}): has no package.json`];
+	}
 	const manifest = JSON.parse(await readFile(manifestFile, "utf8")) as Manifest;
 	const label = `${copy.name}@${String(manifest.version)} (${copy.dir})`;
 	// Another version is another package: its files and peers say nothing more about the release.
-	if (manifest.version !== release.version) return [`${label}: the release is ${release.version}`];
+	if (manifest.version !== release.version) {
+		return [`${label}: the release is ${release.version}`];
+	}
 
 	const found: string[] = [];
 	const installed = await filesOf(copy.folder);
@@ -428,7 +464,9 @@ const differences = async (
 	// pnpm writes a shim for each command of the package's dependencies into the copy it installs,
 	// under `node_modules/.bin`; no tarball holds them, and nothing a deployment runs reads them.
 	for (const path of Object.keys(installed)) {
-		if (path.startsWith(COMMAND_LINKS)) delete installed[path];
+		if (path.startsWith(COMMAND_LINKS)) {
+			delete installed[path];
+		}
 	}
 	const paths = [
 		...new Set([...Object.keys(installed), ...Object.keys(released.files)]),
@@ -436,9 +474,13 @@ const differences = async (
 	for (const path of paths) {
 		const digest = installed[path];
 		const expected = released.files[path];
-		if (digest === undefined) found.push(`${label}: ${path} is missing`);
-		else if (expected === undefined) found.push(`${label}: ${path} is not in the release`);
-		else if (digest !== expected) found.push(`${label}: ${path} differs from the release`);
+		if (digest === undefined) {
+			found.push(`${label}: ${path} is missing`);
+		} else if (expected === undefined) {
+			found.push(`${label}: ${path} is not in the release`);
+		} else if (digest !== expected) {
+			found.push(`${label}: ${path} differs from the release`);
+		}
 	}
 
 	// An optional peer the install leaves out is code that never runs.
@@ -501,10 +543,13 @@ const resolution = async (
 		if (resolved === undefined) {
 			return optional ? [] : [`${label}: ${name} does not resolve, ${declared}`];
 		}
-		if (!isCopy(install, name, resolved)) return notCopy(resolved);
+		if (!isCopy(install, name, resolved)) {
+			return notCopy(resolved);
+		}
 		const version = versionIn(resolved);
-		if (range === undefined)
+		if (range === undefined) {
 			return [`${label}: ${name} resolves to ${String(version)}, ${declared}`];
+		}
 		const satisfies = await install.semver();
 		if (typeof satisfies === "string") {
 			return [
@@ -520,7 +565,9 @@ const resolution = async (
 		// Another version in the range is held to the range alone, and its files to its own line. The
 		// version the release was tested with is held to the build it was tested with: dev builds share
 		// a version, which the range can't tell apart.
-		if (version !== release.peers[name]) return [];
+		if (version !== release.peers[name]) {
+			return [];
+		}
 		return (await digestIn(install, resolved)) === release.contents[`${name}@${version}`]
 			? []
 			: [
@@ -536,8 +583,12 @@ const resolution = async (
 	if (resolved === undefined || version === undefined) {
 		return optional ? [] : [`${label}: ${name} does not resolve, ${testedWith}`];
 	}
-	if (version !== expected) return [`${label}: ${name} resolves to ${version}, ${testedWith}`];
-	if (of !== undefined && !isCopy(install, name, resolved)) return notCopy(resolved);
+	if (version !== expected) {
+		return [`${label}: ${name} resolves to ${version}, ${testedWith}`];
+	}
+	if (of !== undefined && !isCopy(install, name, resolved)) {
+		return notCopy(resolved);
+	}
 	const tested = release.contents[`${name}@${version}`];
 	return (await digestIn(install, resolved)) === tested
 		? []
@@ -546,7 +597,9 @@ const resolution = async (
 
 /** The folders of the packages in a store folder's `node_modules`: its own, not the links beside it. */
 const packagesIn = async (modules: string): Promise<string[]> => {
-	if (!existsSync(modules)) return [];
+	if (!existsSync(modules)) {
+		return [];
+	}
 	const entries = await readdir(modules, { withFileTypes: true });
 	const folders = entries.filter((entry) => entry.isDirectory() && !entry.name.startsWith("."));
 	const scoped = await Promise.all(
@@ -581,10 +634,14 @@ const bundledIn = async (packages: readonly string[], names: readonly string[]) 
 	const found = await Promise.all(
 		packages.map(async (folder) => {
 			const modules = join(folder, "node_modules");
-			if (!existsSync(modules)) return [];
+			if (!existsSync(modules)) {
+				return [];
+			}
 			const entries = await readdir(modules, { recursive: true, withFileTypes: true });
 			return entries.flatMap((entry) => {
-				if (!entry.isDirectory() && !entry.isSymbolicLink()) return [];
+				if (!entry.isDirectory() && !entry.isSymbolicLink()) {
+					return [];
+				}
 				const at = join(entry.parentPath, entry.name);
 				const path = relative(modules, at).split(sep).join("/");
 				const name =
@@ -600,7 +657,9 @@ const bundledIn = async (packages: readonly string[], names: readonly string[]) 
 /** The packages of ours in a `node_modules` folder, linked or not, as `[name, path]`. */
 const oursIn = async (modules: string) => {
 	const scope = join(modules, SCOPE);
-	if (!existsSync(scope)) return [];
+	if (!existsSync(scope)) {
+		return [];
+	}
 	return (await readdir(scope))
 		.filter((entry) => !entry.startsWith("."))
 		.map((entry) => [`${SCOPE}/${entry}`, join(scope, entry)] as const);
@@ -656,7 +715,9 @@ const lineDifferences = async (
 	const released = await Promise.all(
 		release.packages.map(async (held) => {
 			const of = copies.get(held.name) ?? [];
-			if (of.length === 0) return [`${held.name} is not installed`];
+			if (of.length === 0) {
+				return [`${held.name} is not installed`];
+			}
 			const found = await Promise.all(of.map((copy) => differences(install, copy, held, line)));
 			return found.flat();
 		}),
@@ -681,18 +742,25 @@ export const checkReleases = async (
 	root: string,
 	lines: readonly Line[],
 ): Promise<readonly string[]> => {
-	if (lines.length === 0) return ["no release line was given to check"];
+	if (lines.length === 0) {
+		return ["no release line was given to check"];
+	}
 	// Each package of the lines, to the line that releases it. One that two of them release would be
 	// held to two releases, so nothing else is checked until it is in one.
 	const owners = new Map<string, Line>();
 	const shared = new Set<string>();
 	for (const line of lines) {
 		for (const { name } of line.release.packages) {
-			if (owners.has(name)) shared.add(`${name} is in more than one of the lines checked`);
-			else owners.set(name, line);
+			if (owners.has(name)) {
+				shared.add(`${name} is in more than one of the lines checked`);
+			} else {
+				owners.set(name, line);
+			}
 		}
 	}
-	if (shared.size > 0) return [...shared];
+	if (shared.size > 0) {
+		return [...shared];
+	}
 	const released = [...owners.keys()];
 	const store = join(root, "node_modules", ".pnpm");
 	const dirs = await storeFolders(store);
@@ -732,7 +800,9 @@ export const checkReleases = async (
 	const links = modules.flatMap((folder) =>
 		released.flatMap((name) => {
 			const at = join(folder, name);
-			if (!existsSync(at) || isCopy(install, name, at)) return [];
+			if (!existsSync(at) || isCopy(install, name, at)) {
+				return [];
+			}
 			const path = relative(install.root, at).split(sep).join("/");
 			return [`${path} resolves to ${shown(install, at)}, ${NOT_A_COPY}`];
 		}),
@@ -745,7 +815,9 @@ export const checkReleases = async (
 		...superseded,
 	]);
 	const bundled = bundles.flatMap(([name, at]) => {
-		if (!owners.has(name) || isCopy(install, name, at)) return [];
+		if (!owners.has(name) || isCopy(install, name, at)) {
+			return [];
+		}
 		const path = relative(install.root, at).split(sep).join("/");
 		return [
 			lstatSync(at).isSymbolicLink()

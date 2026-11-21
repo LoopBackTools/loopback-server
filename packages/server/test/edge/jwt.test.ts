@@ -36,7 +36,9 @@ const token = (
 		.setIssuer(issuer)
 		.setAudience(audience)
 		.setIssuedAt();
-	if (expires !== null) jwt = jwt.setExpirationTime(expires);
+	if (expires !== null) {
+		jwt = jwt.setExpirationTime(expires);
+	}
 	return (subject === null ? jwt : jwt.setSubject(subject)).sign(key);
 };
 
@@ -67,7 +69,9 @@ const admit = (bearer: string | null, options: JwtGateOptions = OPTIONS) =>
 	);
 
 const refusal = (exit: Exit.Exit<Admitted, unknown>) => {
-	if (Exit.isSuccess(exit)) throw new Error("expected a failure");
+	if (Exit.isSuccess(exit)) {
+		throw new Error("expected a failure");
+	}
 	return Cause.squash(exit.cause);
 };
 
@@ -144,7 +148,9 @@ describe("a JWT gate", () => {
 	it("hands admission every claim of the verified token, its own included", async () => {
 		const exp = Math.floor(Date.now() / 1000) + 600;
 		const exit = await admit(await token({ plan: "free" }, { expires: exp }));
-		if (Exit.isFailure(exit)) throw new Error("expected the token to be admitted");
+		if (Exit.isFailure(exit)) {
+			throw new Error("expected the token to be admitted");
+		}
 		expect(exit.value.claims).toEqual({
 			plan: "free",
 			workspace: "acme",

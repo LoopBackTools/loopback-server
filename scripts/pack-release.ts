@@ -15,7 +15,9 @@ import { serverLine } from "./server-line.ts";
 try {
 	await packRelease(serverLine(resolve(import.meta.dirname, "..")));
 } catch (error) {
-	if (!(error instanceof PackRefusal)) throw error;
+	if (!(error instanceof PackRefusal)) {
+		throw error;
+	}
 	console.error(`pack-release: ${error.message}`);
 	process.exitCode = 1;
 }

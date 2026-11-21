@@ -85,12 +85,16 @@ const world = async () => {
 /** A group the caller makes and fills, through the core. */
 const made = async (caller: Caller, name: string, members: readonly string[] = []) => {
 	const created = await core().Groups_create(caller, { name });
-	if (created.status !== 201) throw new Error(`Not made: ${JSON.stringify(created.body)}`);
+	if (created.status !== 201) {
+		throw new Error(`Not made: ${JSON.stringify(created.body)}`);
+	}
 	const set = await core().Groups_setMembers(caller, {
 		id: created.body.id,
 		members: [...members],
 	});
-	if (set.status !== 200) throw new Error(`Not filled: ${JSON.stringify(set.body)}`);
+	if (set.status !== 200) {
+		throw new Error(`Not filled: ${JSON.stringify(set.body)}`);
+	}
 	return created.body.id;
 };
 
@@ -110,28 +114,36 @@ const asked = async (caller: Caller, text: string) => {
 		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
 		project: "audience",
 	});
-	if (outcome.outcome !== "started") throw new Error(`The question was ${outcome.outcome}.`);
+	if (outcome.outcome !== "started") {
+		throw new Error(`The question was ${outcome.outcome}.`);
+	}
 	return outcome.askId;
 };
 
 /** A review the caller's agent asks for, as a background task. */
 const reviewed = async (caller: Caller, title: string, content: Block[]) => {
 	const outcome = await core().requestReview(caller, { title, content, project: "audience" });
-	if (outcome.outcome !== "started") throw new Error(`The review was ${outcome.outcome}.`);
+	if (outcome.outcome !== "started") {
+		throw new Error(`The review was ${outcome.outcome}.`);
+	}
 	return outcome.askId;
 };
 
 /** The caller sets the audience of their own ask, which must take it. */
 const share = async (caller: Caller, id: string, audience: Audience) => {
 	const set = await core().Asks_setAudience(caller, { id, owner: caller.actor.id, ...audience });
-	if (set.status !== 200) throw new Error(`Not shared: ${JSON.stringify(set.body)}`);
+	if (set.status !== 200) {
+		throw new Error(`Not shared: ${JSON.stringify(set.body)}`);
+	}
 	return set.body;
 };
 
 /** The ask as the caller reads it, named by its owner. */
 const read = async (caller: Caller, id: string, owner: string) => {
 	const found = await core().Asks_read(caller, { id, owner });
-	if (found.status !== 200) throw new Error(`Not read: ${JSON.stringify(found.body)}`);
+	if (found.status !== 200) {
+		throw new Error(`Not read: ${JSON.stringify(found.body)}`);
+	}
 	return found.body;
 };
 
@@ -262,10 +274,14 @@ const listOf = async (caller: Caller, list: "open" | "recent"): Promise<Ask[]> =
 			...(list === "open" ? { open: true } : {}),
 			...(before === undefined ? {} : { before }),
 		});
-		if (page.status !== 200) throw new Error(`Not listed: ${JSON.stringify(page.body)}`);
+		if (page.status !== 200) {
+			throw new Error(`Not listed: ${JSON.stringify(page.body)}`);
+		}
 		asks.push(...page.body.items);
 		before = page.body.nextBefore;
-		if (before === undefined) return asks;
+		if (before === undefined) {
+			return asks;
+		}
 	}
 	throw new Error("The list never ended.");
 };
@@ -279,7 +295,9 @@ const key = (id: string, owner: string) => askKey({ id, owner });
 /** A ticket onto one of the caller's feeds, as an edge asks the core for one. */
 const ticketFor = async (caller: Caller, feed: Feed) => {
 	const issued = await core().EventTickets_issue(caller, { feed });
-	if (issued.status !== 201) throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+	if (issued.status !== 201) {
+		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
+	}
 	const [ref = "", secret = ""] = issued.body.ticket.split(".");
 	return { ref, secret };
 };
@@ -294,7 +312,9 @@ const follow = async (caller: Caller, feed: Feed) => {
 	);
 	expect(response.status).toBe(101);
 	const socket = response.webSocket;
-	if (socket === null) throw new Error("No socket.");
+	if (socket === null) {
+		throw new Error("No socket.");
+	}
 	const frames: ServerEvent[] = [];
 	socket.addEventListener("message", (event) => {
 		frames.push(JSON.parse(String(event.data)) as ServerEvent);
@@ -307,7 +327,9 @@ const follow = async (caller: Caller, feed: Feed) => {
 /** Waits for `condition` to hold, for at most two seconds. */
 const until = async (condition: () => boolean) => {
 	for (let tries = 0; tries < 200; tries += 1) {
-		if (condition()) return;
+		if (condition()) {
+			return;
+		}
 		await new Promise((resolve) => setTimeout(resolve, 10));
 	}
 	throw new Error("It never happened.");
@@ -316,7 +338,9 @@ const until = async (condition: () => boolean) => {
 /** An upload of `type` the caller's agent stores, through the core. */
 const uploaded = async (caller: Caller, type: UploadType) => {
 	const issued = issuedUpload(await core().createUpload(caller, type));
-	if (issued.outcome !== "issued") throw new Error(issued.outcome);
+	if (issued.outcome !== "issued") {
+		throw new Error(issued.outcome);
+	}
 	const stored = await core().Uploads_store(caller, {
 		spaceId: issued.spaceId,
 		token: issued.token,
@@ -324,7 +348,9 @@ const uploaded = async (caller: Caller, type: UploadType) => {
 		length: 3,
 		body: new Blob([new Uint8Array([1, 2, 3])]).stream(),
 	});
-	if (stored.status !== 201) throw new Error(JSON.stringify(stored.body));
+	if (stored.status !== 201) {
+		throw new Error(JSON.stringify(stored.body));
+	}
 	return issued.uploadId;
 };
 
@@ -416,7 +442,9 @@ describe("an ask's audience", () => {
 			waiting(200),
 			undefined,
 		);
-		if (prompt.outcome !== "waiting" || plan.outcome !== "waiting") throw new Error("setup");
+		if (prompt.outcome !== "waiting" || plan.outcome !== "waiting") {
+			throw new Error("setup");
+		}
 		for (const id of [prompt.askId, plan.askId]) {
 			// Shared so others may decide: refused, and nothing changes.
 			for (const audience of [everyone(true), withGroups([g1], true)]) {
@@ -521,7 +549,9 @@ describe("an ask's audience", () => {
 			content: [{ type: "markdown", text: "Version one." }],
 			project: "audience",
 		});
-		if (opened.outcome !== "started") throw new Error(opened.outcome);
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
 		const review = opened.askId;
 		await share(ada, review, withGroups([g1]));
 		await relayedFrom(ada);
@@ -555,7 +585,9 @@ describe("an ask's audience", () => {
 			waiting(200),
 			undefined,
 		);
-		if (prompt.outcome !== "waiting") throw new Error(prompt.outcome);
+		if (prompt.outcome !== "waiting") {
+			throw new Error(prompt.outcome);
+		}
 		await share(ada, prompt.askId, withGroups([g1]));
 		await relayedFrom(ada);
 		expect(await keysIn(bo, "open")).toContain(key(prompt.askId, "ada"));
@@ -632,7 +664,9 @@ describe("an ask's audience", () => {
 		});
 		// Bo's first page of two, ada's newest and cy's, holds cy's alone, and carries on past ada's.
 		const first = await core().Asks_list(bo, { open: true, limit: 2 });
-		if (first.status !== 200) throw new Error(`Not listed: ${JSON.stringify(first.body)}`);
+		if (first.status !== 200) {
+			throw new Error(`Not listed: ${JSON.stringify(first.body)}`);
+		}
 		expect(first.body.items.map(askKey)).toEqual([key(cy2 ?? "", "cy")]);
 		expect(first.body.nextBefore).toBe(`${start + 2_000}_${cy2}`);
 		const second = await core().Asks_list(bo, {
@@ -640,7 +674,9 @@ describe("an ask's audience", () => {
 			limit: 2,
 			before: first.body.nextBefore ?? "",
 		});
-		if (second.status !== 200) throw new Error(`Not listed: ${JSON.stringify(second.body)}`);
+		if (second.status !== 200) {
+			throw new Error(`Not listed: ${JSON.stringify(second.body)}`);
+		}
 		expect(second.body.items.map(askKey)).toEqual([key(cy0 ?? "", "cy")]);
 		// His inbox opens on the workspace's feed all the same.
 		const bos = await follow(bo, "workspace");
@@ -667,7 +703,9 @@ describe("an ask's audience", () => {
 		// So does bo's workspace socket's first frame, and not cy's.
 		const first = (frames: readonly ServerEvent[]) => {
 			const [frame] = frames;
-			if (frame?.type !== "snapshot") throw new Error(`First heard ${frame?.type}.`);
+			if (frame?.type !== "snapshot") {
+				throw new Error(`First heard ${frame?.type}.`);
+			}
 			return frame.snapshot.open.map(askKey);
 		};
 		expect(first((await follow(bo, "workspace")).frames)).toContain(key(id, "ada"));
@@ -740,7 +778,9 @@ describe("an ask's audience", () => {
 			title: "Rotate the keys",
 			project: "audience",
 		});
-		if (action.outcome !== "started") throw new Error(action.outcome);
+		if (action.outcome !== "started") {
+			throw new Error(action.outcome);
+		}
 		await share(ada, action.askId, withGroups([g1]));
 		expect(
 			await core().Asks_reply(bo, {
@@ -964,7 +1004,9 @@ describe("an ask's audience", () => {
 		const changed = await asked(ada, "Changed again?");
 		const fine = await asked(ada, "Still relayed?");
 		holdTheRelay(space);
-		for (const id of [broken, changed, fine]) await share(ada, id, everyone());
+		for (const id of [broken, changed, fine]) {
+			await share(ada, id, everyone());
+		}
 		await runInDurableObject(personStub(space, "ada"), (_object, state) => {
 			state.storage.sql.exec(
 				"UPDATE relay SET dropped = 'not json' WHERE ask_id IN (?, ?)",
@@ -989,7 +1031,9 @@ describe("an ask's audience", () => {
 			await asked(ada, "And behind that?"),
 		];
 		holdTheRelay(space);
-		for (const id of ids) await share(ada, id, everyone());
+		for (const id of ids) {
+			await share(ada, id, everyone());
+		}
 		const [poison, ...rest] = ids.toSorted();
 		// A workspace's store that takes nothing holding the first ask, which it refuses, as it would
 		// one whose arguments it can't read, and takes everything else.
@@ -1035,7 +1079,9 @@ describe("an ask's audience", () => {
 			await asked(ada, "And behind that?"),
 		];
 		holdTheRelay(space);
-		for (const id of ids) await share(ada, id, everyone());
+		for (const id of ids) {
+			await share(ada, id, everyone());
+		}
 		// Far more runs than sending the first ask alone and dropping it takes, twice over.
 		expect(outage).toBeGreaterThan(2 * (RELAY_ALONE_AFTER + 1));
 		const seen = await runInDurableObject(personStub(space, "ada"), async (_object, state) => {
@@ -1045,7 +1091,9 @@ describe("an ask's audience", () => {
 			const client = spaceClient(
 				() => ({
 					call: (method, args, envelope) => {
-						if (run >= outage) return workspaceStub(space).call(method, args, envelope);
+						if (run >= outage) {
+							return workspaceStub(space).call(method, args, envelope);
+						}
 						tries[run] = (tries[run] ?? 0) + 1;
 						return tryAt(run);
 					},
@@ -1081,7 +1129,9 @@ describe("an ask's audience", () => {
 			const kept = queued();
 			// Answering again, it takes them, and the job runs until it has nothing left.
 			let runs = 0;
-			while ((await relayOnce()) !== null && runs < 5) runs += 1;
+			while ((await relayOnce()) !== null && runs < 5) {
+				runs += 1;
+			}
 			return { tries, batches, waits, kept, left: queued() };
 		});
 		return { space, ids, ...seen };
