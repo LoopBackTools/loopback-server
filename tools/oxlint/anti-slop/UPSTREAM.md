@@ -4,10 +4,10 @@ Vendored Oxlint plugins from [dmmulroy/anti-slop](https://github.com/dmmulroy/an
 by Dillon Mulroy.
 
 - Source path: `skills/install-anti-slop/assets/anti-slop`.
-- Commit: `d2a9aea3b896ffcb291a85f2c1301aa2543ad8c8` (2026-09-13). That path's tree there,
-  `54b50f11bed7f52ca1948f8802f4df591644762f`, the only entry of `skills/install-anti-slop/assets`
-  (tree `3aba313847b9dc66ed06c4fd1501f459c05e0bc7`), is unchanged through upstream `63dbb09`
-  (2026-11-20).
+- Identity: the source path's git tree, `54b50f11bed7f52ca1948f8802f4df591644762f`, the same at
+  commit `d2a9aea3b896ffcb291a85f2c1301aa2543ad8c8` (2026-09-13) and through upstream `63dbb09`
+  (2026-11-20). Its parent, `skills/install-anti-slop/assets`, is tree
+  `3aba313847b9dc66ed06c4fd1501f459c05e0bc7`, which holds it alone.
 - Installed paths:
   - `tools/oxlint/anti-slop/index.ts`, the generic plugin, registered as `anti-slop`;
   - `tools/oxlint/anti-slop/effect/index.ts`, the Effect plugin, registered as `anti-slop-effect`;
