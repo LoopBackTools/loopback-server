@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { Cause, Effect, Exit, Fiber, Stream } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { ApiError, make } from "../src/index.ts";
 import type { SocketClass } from "./fakes.ts";
@@ -51,6 +51,57 @@ const ticketing = (async (input: string) =>
 		},
 		{ status: 201 },
 	)) as typeof globalThis.fetch;
+
+/**
+ * A server that answers every request at once with `status` and the first part of a body, and holds
+ * the rest open, as a large one is while it downloads, until the request's signal aborts it, as
+ * `fetch` does. It keeps the signal each request was given, and `reading` is done once the client
+ * has taken that first part.
+ */
+const holding = (status: number) => {
+	const signals: Array<AbortSignal | undefined> = [];
+	const reading = Deferred.makeUnsafe<void>();
+
+	const fetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+		const signal = init?.signal ?? undefined;
+		signals.push(signal);
+
+		const body = new ReadableStream<Uint8Array>({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode("{"));
+				signal?.addEventListener("abort", () => controller.error(signal.reason));
+			},
+			// Called only once the first part is taken, since it fills the stream's queue.
+			pull() {
+				Deferred.doneUnsafe(reading, Exit.void);
+			},
+		});
+
+		return new Response(body, { status });
+	};
+
+	return { signals, reading, fetch };
+};
+
+const shownBy = { id: "a", owner: "ada" };
+
+/**
+ * Whether each request `read` made of a `holding` server answering `status` was aborted, once it
+ * was interrupted having taken the first part of the body.
+ */
+const abortedMidBody = (
+	status: number,
+	read: (client: ReturnType<typeof make>) => Effect.Effect<unknown, ApiError>,
+) =>
+	Effect.gen(function* () {
+		const server = holding(status);
+		const client = make({ baseUrl: "https://loopback.test", token: "t", fetch: server.fetch });
+		const reading = yield* Effect.forkChild(read(client));
+		yield* Deferred.await(server.reading);
+		yield* Fiber.interrupt(reading);
+
+		return server.signals.map((signal) => signal?.aborted);
+	});
 
 /** How many attempts were made on each feed. */
 const perFeed = (attempts: ReadonlyArray<string>) => ({
@@ -143,6 +194,29 @@ describe("the client, when things go wrong", () => {
 				expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(false);
 				expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(ApiError);
 			}
+		}),
+	);
+});
+
+describe("a read interrupted while its body is coming", () => {
+	it.effect("aborts a file's request when it's interrupted while its body is coming", () =>
+		Effect.gen(function* () {
+			const aborted = yield* abortedMidBody(200, (client) => client.file("u", shownBy));
+			expect(aborted).toEqual([true]);
+		}),
+	);
+
+	it.effect("aborts a JSON read's request when it's interrupted while its body is coming", () =>
+		Effect.gen(function* () {
+			const aborted = yield* abortedMidBody(200, (client) => client.ask(shownBy));
+			expect(aborted).toEqual([true]);
+		}),
+	);
+
+	it.effect("aborts a refused request when it's interrupted while its problem is coming", () =>
+		Effect.gen(function* () {
+			const aborted = yield* abortedMidBody(409, (client) => client.ask(shownBy));
+			expect(aborted).toEqual([true]);
 		}),
 	);
 });

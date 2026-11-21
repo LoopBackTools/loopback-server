@@ -328,6 +328,9 @@ The three packages share one version.
 - An inbox socket that refuses a frame while open, as the platform refuses a message larger than it
   takes, is logged and closed with 1009, so the inbox reconnects onto a fresh first frame; it used
   to stay open having missed the frame, and never reconnect. No size cap is set.
+- A read of the client's interrupted while its body is coming aborts its request, as one interrupted
+  before its headers came did, where a file left mid-download, as by leaving the ask that shows it,
+  downloaded to its end: each read's body is read under the signal its fetch was given.
 
 ### Removing a person
 

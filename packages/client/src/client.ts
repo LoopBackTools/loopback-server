@@ -354,6 +354,12 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		return Date.parse(build) > Date.parse(firstBuild) ? "available" : "none";
 	};
 
+	/**
+	 * A request, and the response Loopback answered it with. It lives in the scope it runs in, which
+	 * its caller closes once it has read the body: closed by an interruption before then, it aborts
+	 * the request, so a body still coming stops downloading. The signal `tryPromise` hands a promise
+	 * is aborted only while that promise is pending, which for a fetch is until its headers come.
+	 */
 	const request = (path: string, init: RequestInit = {}) =>
 		Effect.gen(function* () {
 			const headers = new Headers(init.headers);
@@ -364,8 +370,14 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 				headers.set("Authorization", `Bearer ${credential}`);
 			}
 
+			const { signal } = yield* Effect.acquireRelease(
+				Effect.sync(() => new AbortController()),
+				(controller, exit) =>
+					Exit.hasInterrupts(exit) ? Effect.sync(() => controller.abort()) : Effect.void,
+			);
+
 			const response = yield* Effect.tryPromise({
-				try: (signal) => fetcher(`${base}/api/v1${path}`, { ...init, headers, signal }),
+				try: () => fetcher(`${base}/api/v1${path}`, { ...init, headers, signal }),
 				catch: (error) =>
 					new ApiError({
 						status: 0,
@@ -406,15 +418,18 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 	const read =
 		<A, I>(schema: Schema.Codec<A, I>) =>
 		(path: string, init?: RequestInit) =>
-			Effect.flatMap(request(path, init), (response) =>
-				Effect.tryPromise({
-					try: (): Promise<Schema.Json> => response.json(),
-					catch: unreadable(response),
-				}).pipe(
-					Effect.flatMap((body) =>
-						Effect.mapError(Schema.decodeUnknownEffect(schema)(body), unreadable(response)),
+			request(path, init).pipe(
+				Effect.flatMap((response) =>
+					Effect.tryPromise({
+						try: (): Promise<Schema.Json> => response.json(),
+						catch: unreadable(response),
+					}).pipe(
+						Effect.flatMap((body) =>
+							Effect.mapError(Schema.decodeUnknownEffect(schema)(body), unreadable(response)),
+						),
 					),
 				),
+				Effect.scoped,
 			);
 
 	/**
@@ -578,10 +593,11 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		archive: (ref) => read(Ask)(askPath(ref, "/archive"), { method: "POST" }),
 		unarchive: (ref) => read(Ask)(askPath(ref, "/archive"), { method: "DELETE" }),
 		file: (uploadId, shownBy) =>
-			Effect.flatMap(
-				request(`/files/${encodeURIComponent(uploadId)}${ownerQuery(shownBy)}`),
-				(response) =>
+			request(`/files/${encodeURIComponent(uploadId)}${ownerQuery(shownBy)}`).pipe(
+				Effect.flatMap((response) =>
 					Effect.tryPromise({ try: () => response.blob(), catch: unreadable(response) }),
+				),
+				Effect.scoped,
 			),
 		agentSignIn: Effect.tryPromise({
 			try: (signal) => fetcher(`${base}/.well-known/oauth-protected-resource/mcp`, { signal }),
@@ -620,7 +636,10 @@ export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
 		renameGroup: (id, name) =>
 			read(Group)(`/groups/${encodeURIComponent(id)}`, sending("PUT", { name })),
 		removeGroup: (id) =>
-			Effect.asVoid(request(`/groups/${encodeURIComponent(id)}`, { method: "DELETE" })),
+			request(`/groups/${encodeURIComponent(id)}`, { method: "DELETE" }).pipe(
+				Effect.asVoid,
+				Effect.scoped,
+			),
 		setMembers: (id, members) =>
 			read(Group)(`/groups/${encodeURIComponent(id)}/members`, sending("PUT", { members })),
 		people: read(PeopleList)("/people"),
