@@ -86,12 +86,6 @@ export default defineConfig({
 			rules: { "no-console": "off" },
 		},
 		{
-			// There's no React here: these type tests call an Effect service's `use` at the top level,
-			// which the rule takes for React's `use` hook.
-			files: ["packages/server/test/core/reader.types.ts"],
-			rules: { "react/rules-of-hooks": "off" },
-		},
-		{
 			// Each Worker's `cf` config takes the Worker's module namespace itself as its entrypoint.
 			files: [
 				"packages/server/test/core/cloudflare.config.ts",
