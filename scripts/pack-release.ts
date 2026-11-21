@@ -19,6 +19,7 @@ try {
 		throw error;
 	}
 
-	process.stderr.write(`pack-release: ${error.message}\n`);
+	// oxlint-disable-next-line no-console -- the script's refusal is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+	console.error(`pack-release: ${error.message}`);
 	process.exitCode = 1;
 }

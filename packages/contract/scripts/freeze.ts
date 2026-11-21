@@ -25,5 +25,6 @@ for (const revision of emitted) {
 	}
 
 	copyFileSync(join(root, "openapi", `openapi.${revision}.json`), frozen);
-	process.stdout.write(`Froze revision ${revision}.\n`);
+	// oxlint-disable-next-line no-console -- the freeze's note is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+	console.log(`Froze revision ${revision}.`);
 }

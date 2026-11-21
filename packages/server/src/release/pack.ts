@@ -431,12 +431,14 @@ const packedAt = async (
 		throw new PackRefusal(`${carrier}'s tarball does not carry the ${RELEASE_FILE} written for it`);
 	}
 
-	process.stdout.write(
-		`\nPacked ${version}${unreleased === true ? ", unreleased" : ""}, from ${commit}, into ${out}:\n`,
+	// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+	console.log(
+		`\nPacked ${version}${unreleased === true ? ", unreleased" : ""}, from ${commit}, into ${out}:`,
 	);
 
 	for (const entry of packages) {
-		process.stdout.write(`  ${entry.name}: ${Object.keys(entry.files).length} files\n`);
+		// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+		console.log(`  ${entry.name}: ${Object.keys(entry.files).length} files`);
 	}
 
 	const listed = (tested: Readonly<Record<string, string>>, between = "@") =>
@@ -444,16 +446,18 @@ const packedAt = async (
 			.map(([name, at]) => `${name}${between}${at}`)
 			.join(", ");
 
-	process.stdout.write(`Carried by ${carrier}, in its ${RELEASE_FILE}.\n`);
-	process.stdout.write(
-		`Superseding: ${superseded.length === 0 ? "nothing" : superseded.join(", ")}.\n`,
-	);
-	process.stdout.write(`Peers tested with: ${listed(release.peers)}.\n`);
-	process.stdout.write(`Peer ranges declared: ${listed(release.peerRanges, " ")}.\n`);
-	process.stdout.write(`Dependencies tested with: ${listed(release.dependencies)}.\n`);
-	process.stdout.write(
-		`Their contents digested: ${Object.keys(release.contents).length} packages.\n`,
-	);
+	// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+	console.log(`Carried by ${carrier}, in its ${RELEASE_FILE}.`);
+	// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+	console.log(`Superseding: ${superseded.length === 0 ? "nothing" : superseded.join(", ")}.`);
+	// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+	console.log(`Peers tested with: ${listed(release.peers)}.`);
+	// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+	console.log(`Peer ranges declared: ${listed(release.peerRanges, " ")}.`);
+	// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+	console.log(`Dependencies tested with: ${listed(release.dependencies)}.`);
+	// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+	console.log(`Their contents digested: ${Object.keys(release.contents).length} packages.`);
 	// What a deployment holds its install to: the manifest's own bytes, as well as what it says.
 	const pin: Pin = { version, commit, manifest: sha256(manifest) };
 
@@ -462,10 +466,11 @@ const packedAt = async (
 			? `Revision ${openRevision} of the contract is open, so this line is for vendoring, never for publishing: its packages are private.\nA deployment that vendors it pins it, in its call to checkReleases, as:`
 			: "A deployment pins this release, in its call to checkReleases, as:";
 
-	process.stdout.write(
+	// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+	console.log(
 		`\n${pinned}\n  { ${Object.entries(pin)
 			.map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
-			.join(", ")} }\n`,
+			.join(", ")} }`,
 	);
 
 	return { pin };
