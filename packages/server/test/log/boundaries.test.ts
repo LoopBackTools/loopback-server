@@ -169,13 +169,18 @@ describe("a failure at a boundary", () => {
 			cores: () => ({
 				of: () =>
 					new Proxy(rpcOf(env.CORE), {
-						get: (target, name) =>
-							name === "fetch"
-								? async () => {
-										throw Object.assign(new Error("The core's own failure."), { remote: true });
-									}
-								: // oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
-									Reflect.get(target, name),
+						get: (target, name) => {
+							if (name === "fetch") {
+								return async () => {
+									throw Object.assign(new Error("The core's own failure."), { remote: true });
+								};
+							}
+
+							// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+							const value: unknown = Reflect.get(target, name);
+
+							return value;
+						},
 					}),
 			}),
 		});
@@ -211,7 +216,11 @@ describe("a failure at a boundary", () => {
 	it("never lets user text in a foreign error reach a stored line, an error that leaves the core, or the 500 body", async () => {
 		const words = secret();
 		// What the store's reading of the words throws quotes them.
-		expect(() => JSON.parse(`${GARBLED}${words}`)).toThrow(words);
+		expect(() => {
+			const parsed: unknown = JSON.parse(`${GARBLED}${words}`);
+
+			return parsed;
+		}).toThrow(words);
 		const askId = await question(`Garbled with words? ${crypto.randomUUID()}`);
 
 		// Through the edge, as the inbox replies.
@@ -476,7 +485,11 @@ describe("a failure at a boundary", () => {
 		const words = secret();
 		const store = exports.Person.get(exports.Person.idFromName(personName("default", "owner")));
 		// A wait whose store header the store reads with `JSON.parse`, which quotes it as it fails.
-		expect(() => JSON.parse(`${GARBLED}${words}`)).toThrow(words);
+		expect(() => {
+			const parsed: unknown = JSON.parse(`${GARBLED}${words}`);
+
+			return parsed;
+		}).toThrow(words);
 
 		const response = await store.fetch(
 			new Request("http://space/wait/ask/1", {

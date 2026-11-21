@@ -378,10 +378,16 @@ describe("a declaring client", () => {
 							// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 							const value: unknown = Reflect.get(target, name);
 
-							return typeof value === "function"
-								? // oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply -- calls the method on its own target; a typed value.call would be read off an RPC stub as a remote method
-									(...args: Array<unknown>) => Reflect.apply(value, target, args)
-								: value;
+							if (typeof value !== "function") {
+								return value;
+							}
+
+							return (...args: Array<unknown>) => {
+								// oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply -- calls the method on its own target; a typed value.call would be read off an RPC stub as a remote method
+								const result: unknown = Reflect.apply(value, target, args);
+
+								return result;
+							};
 						},
 					}),
 			}),

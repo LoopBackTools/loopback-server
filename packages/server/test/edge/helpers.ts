@@ -339,7 +339,9 @@ export const counted = <T extends object>(core: T, calls: Array<string>): T =>
 				calls.push(name);
 
 				// oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply -- calls the method on its own target; a typed value.call would be read off an RPC stub as a remote method
-				return Reflect.apply(value, target, args);
+				const result: unknown = Reflect.apply(value, target, args);
+
+				return result;
 			};
 		},
 	});

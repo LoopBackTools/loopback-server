@@ -75,27 +75,32 @@ const watching = (budgets = TEST_BUDGETS) => {
 
 	const meter: Meter = (wrapped) =>
 		new Proxy(wrapped, {
-			get: (target, name) =>
-				name === "askQuestion"
-					? (((caller, input, client, wait, mode) => {
-							if (wait === undefined) {
-								return target.askQuestion(caller, input, client, wait, mode);
-							}
+			get: (target, name) => {
+				if (name === "askQuestion") {
+					return ((caller, input, client, wait, mode) => {
+						if (wait === undefined) {
+							return target.askQuestion(caller, input, client, wait, mode);
+						}
 
-							waits.push(wait);
+						waits.push(wait);
 
-							const told: Wait = {
-								...wait,
-								progress: async (step) => {
-									laps.push(step);
-									await wait.progress(step);
-								},
-							};
+						const told: Wait = {
+							...wait,
+							progress: async (step) => {
+								laps.push(step);
+								await wait.progress(step);
+							},
+						};
 
-							return target.askQuestion(caller, input, client, told, mode);
-						}) satisfies CoreRpc["askQuestion"])
-					: // oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
-						Reflect.get(target, name),
+						return target.askQuestion(caller, input, client, told, mode);
+					}) satisfies CoreRpc["askQuestion"];
+				}
+
+				// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+				const value: unknown = Reflect.get(target, name);
+
+				return value;
+			},
 		});
 
 	return { edge: deploy({ meter: () => meter, budgets: () => budgets }), waits, laps };

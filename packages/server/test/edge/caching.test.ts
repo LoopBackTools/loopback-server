@@ -150,7 +150,11 @@ describe("a tool's result for a reply", () => {
 		expect(content).toHaveLength(1);
 		expect(content[0]?.type).toBe("text");
 		const text = content[0]?.text ?? "";
-		expect(() => JSON.parse(text)).toThrow();
+		expect(() => {
+			const parsed: unknown = JSON.parse(text);
+
+			return parsed;
+		}).toThrow();
 		expect(text).toBe(`Answered: question "${question}" (${ask.id}).\nQuestion 1: "Yes"`);
 		expect(answer.result).not.toHaveProperty("structuredContent");
 	});

@@ -130,7 +130,9 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
 			return async (...args: Array<unknown>) => {
 				try {
 					// oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply -- calls the method on its own target; a typed value.call would be read off an RPC stub as a remote method
-					return await Reflect.apply(value, target, args);
+					const result: unknown = await Reflect.apply(value, target, args);
+
+					return result;
 				} catch (error) {
 					if (isRemote(error)) {
 						failedCalls.set(error, ids(name));

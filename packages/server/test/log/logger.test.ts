@@ -299,7 +299,7 @@ describe("the log line's writers", () => {
 		);
 
 		const service = { "service.name": "loopback-core", "service.version": "0.8.0" };
-		expect(calls().map(({ method, args }) => [method, args[0]])).toStrictEqual([
+		expect(calls().map(({ method, args }): Array<unknown> => [method, args[0]])).toStrictEqual([
 			[
 				"error",
 				{ message: "_OTHER", event: "core.not_found", "exception.type": "_OTHER", ...service },
