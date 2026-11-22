@@ -1,4 +1,3 @@
-import { UNSHARED } from "@loopbacktools/contract";
 import type { Ask, Audience } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Exit, Option, Result } from "effect";
 import { EVENTS } from "../../log/events.ts";
@@ -82,8 +81,7 @@ const unanswered = (cause: Cause.Cause<unknown>) => {
 };
 
 /** Whether an audience reaches anyone beyond the ask's owner. */
-const reachesBeyond = (audience: Audience | null) =>
-	audience !== null && (audience.workspace || audience.groups.length > 0);
+const reachesBeyond = (audience: Audience) => audience.workspace || audience.groups.length > 0;
 
 /**
  * In a person's store, inside a change's transaction: queues the ask for the relay when its
@@ -125,7 +123,7 @@ export const relayed = (ask: Ask, dropped: ReadonlyArray<string>): RelayedAsk =>
 	head: {
 		id: ask.id,
 		owner: ask.owner,
-		audience: ask.audience ?? UNSHARED,
+		audience: ask.audience,
 		createdAt: ask.createdAt,
 		closedAt: ask.closedAt ?? null,
 	},
@@ -134,9 +132,9 @@ export const relayed = (ask: Ask, dropped: ReadonlyArray<string>): RelayedAsk =>
 });
 
 /**
- * The relay job: reads the queued asks in order of their ids, each as it stands now, as no one in
- * particular reads it, and sends the head of them that fits a batch (`firstBatch`) to the
- * workspace's store. It forgets each ask it sent only at the version it sent, so a change made
+ * The relay job: reads the queued asks in order of their ids, each as it stands now, as its owner
+ * reads it with no one's marks, and sends the head of them that fits a batch (`firstBatch`) to the
+ * workspace's store, which tells each sharee of it as they read it. It forgets each ask it sent only at the version it sent, so a change made
  * meanwhile is sent again. It is due again at once while any ask is left, and not until asked once
  * none is. A batch the workspace's store didn't take stays queued, and is sent again 10 s on, the
  * wait doubling with each failure in a row up to five minutes. It runs as the store's own person,

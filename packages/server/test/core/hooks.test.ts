@@ -157,7 +157,6 @@ const inSpace = <A, E>(
 			Host,
 			Host.of({
 				broadcast: () => Effect.void,
-				broadcastTo: () => Effect.void,
 				tell: () => Effect.void,
 				regrouped: () => Effect.void,
 				wake: () => Effect.void,

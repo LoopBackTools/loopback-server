@@ -1,11 +1,12 @@
-import type { Actor, Ask, Block } from "@loopbacktools/contract";
+import { principalsOf } from "@loopbacktools/contract";
+import type { Ask, Block } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
-import { blocksProblem, marked, toAsk, uploadsIn, uploadsShown } from "../domain/ask.ts";
+import { blocksProblem, heardBy, marked, toAsk, uploadsIn, uploadsShown } from "../domain/ask.ts";
 import type { AskRecord, Shows } from "../domain/ask.ts";
 import { AskNotFound, ContentInvalid } from "../domain/errors.ts";
 import { HOOK_TTL_MS } from "../domain/hooks.ts";
-import { marksFor } from "../domain/reader.ts";
-import type { Reader, StoreOwner } from "../domain/reader.ts";
+import { marksFor, Reader } from "../domain/reader.ts";
+import type { StoreOwner } from "../domain/reader.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { Host } from "./services.ts";
 import { AskStore, MarkStore, UploadStore } from "./store.ts";
@@ -52,11 +53,13 @@ const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
 });
 
 /**
- * The ask as it now shows, with its thread empty: what an `opened` or a `revised` change carries, as
- * every turn travels as a change of its own (RV-24).
+ * The ask as it now shows, as its owner reads it, with its thread empty: what an `opened` or a
+ * `revised` change carries, as every turn travels as a change of its own (RV-24).
  */
 export const shownNow = Effect.fnUntraced(function* (record: AskRecord) {
-	return toAsk(record, [], yield* isWaiting(record), yield* askOwner);
+	const owner = yield* askOwner;
+
+	return toAsk(record, [], yield* isWaiting(record), owner, { id: owner, groups: [] });
 });
 
 /**
@@ -79,13 +82,6 @@ export const askOwner = Effect.gen(function* () {
 });
 
 /**
- * Who an agent's or a hook's change to the ask is made by: whose agent raised it, which is the
- * store's person (C6), named by every ask a person's store opens.
- */
-export const raiserOf = (record: AskRecord, host: Host["Service"]): Actor =>
-	record.raisedBy ?? { id: ownerOf(host) };
-
-/**
  * The ask as the person `reader` names reads it, with their own marks on it. They must be the call's
  * reader (`marksFor`).
  */
@@ -97,9 +93,9 @@ export const markedFor = Effect.fnUntraced(function* (ask: Ask, reader: string) 
 });
 
 /**
- * The ask in its wire shape, with its thread, its owner and whether an agent is waiting on it: as the
- * person `reader` names reads it, with their own marks, or as no one in particular does, with none.
- * A person named must be the call's reader (`marksFor`).
+ * The ask in its wire shape, with its thread, its owner and whether an agent is waiting on it, as the
+ * call's reader reads it, stamped with what they may do with it: with their own marks when `reader`
+ * names them, as it must name the call's reader (`marksFor`), or with no one's when it names none.
  */
 export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: string) {
 	const person = yield* marksFor(reader);
@@ -110,25 +106,25 @@ export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: str
 		yield* store.thread(record.id),
 		yield* isWaiting(record),
 		yield* askOwner,
+		yield* Reader,
 	);
 
 	return person === undefined ? ask : yield* markedFor(ask, person);
 });
 
 /**
- * Every inbox hears the ask, as no one in particular reads it, with its own person's marks on it: a
- * person's snooze or archive never shows to anyone else. Everyone with no marks on it is given the
- * one event, which is written once for them all.
+ * Every inbox socket that may see the ask hears it, each as its own person reads it (`heardBy`):
+ * with what they may do with it, whoever's call changed it, and with their own marks on it, as a
+ * person's snooze or archive never shows to anyone else. Everyone it gives the same permissions and
+ * no marks is given the one event, which is written once for them all.
  */
 export const announce = Effect.fnUntraced(function* (type: "ask.opened" | "ask.updated", ask: Ask) {
 	const host = yield* Host;
 	const marks = yield* (yield* MarkStore).on(ask.id);
-	const plain = { type, ask };
-	yield* host.broadcast((reader) => {
-		const theirs = reader === undefined ? undefined : marks.get(reader);
-
-		return theirs === undefined ? plain : { type, ask: marked(ask, theirs) };
-	});
+	yield* host.broadcast(
+		principalsOf(ask),
+		heardBy(type, ask, (reader) => marks.get(reader)),
+	);
 });
 
 /**
@@ -284,7 +280,7 @@ export const keepNew = Effect.fnUntraced(function* (
 					type: "opened",
 					at: kept.createdAt,
 					askId: kept.id,
-					actor: raiserOf(kept, host),
+					actor: kept.raisedBy,
 					ask: yield* shownNow(kept),
 				},
 			]);

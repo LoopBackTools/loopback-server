@@ -55,10 +55,8 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 
 	for (const [askId, principals] of reached) {
 		const removed: ServerEvent = { type: "ask.removed", askId, owner: person };
-		yield* host.broadcastTo(
-			[...new Set(principals)],
-			(reader) => reader.id !== person,
-			() => removed,
+		yield* host.broadcast([...new Set(principals)], (reader) =>
+			reader.id === person ? undefined : removed,
 		);
 	}
 

@@ -14,8 +14,10 @@ import {
 	core,
 	deploy,
 	fetchEdge,
+	json,
 	jwtDeployment,
 	ORIGIN,
+	OWNER,
 	ownerRef,
 	question,
 	spaceId,
@@ -234,6 +236,80 @@ type SocketClass = new (url: string, protocols: Array<string>) => Partial<WebSoc
 
 /** The sockets through `edge`, as a stand-in. */
 const standInFor = (edge: Edge): SocketClass => socketsThrough(edge);
+
+describe("what a person may do with an ask shared with them", () => {
+	it("is what the asker let their group do, over the API and the workspace socket alike", async () => {
+		const created = await core().Groups_create(OWNER, { name: `Reviewers ${crypto.randomUUID()}` });
+
+		if (created.status !== 201) {
+			throw new Error(`Not made: ${JSON.stringify(created.body)}`);
+		}
+
+		const group = created.body.id;
+		const members = await core().Groups_setMembers(OWNER, { id: group, members: ["ada"] });
+		expect(members.status).toBe(200);
+		const askId = await question(`Shared with ${group}?`);
+
+		const shared = await api(
+			`/asks/${askId}/audience?owner=owner`,
+			json({ workspace: false, groups: [group], canDecide: false }, "PUT"),
+		);
+
+		expect(shared.status).toBe(200);
+		await drain(personStub("default", "owner"), "relay");
+		const sharee = { askBack: true, decide: false, dismiss: false, share: false, see: true };
+
+		// Ada, in the group, reads it over the API with her inbox's token.
+		const read = await api(`/asks/${askId}?owner=owner`, { token: TOKENS.ada.inbox });
+		expect(read.status).toBe(200);
+		const body: { readonly permissions?: unknown } = await read.json();
+		expect(body.permissions).toEqual(sharee);
+
+		// And follows her workspace feed: its first frame has it, and so does the frame of its change.
+		const issued = await api("/events/tickets?feed=workspace", {
+			method: "POST",
+			token: TOKENS.ada.inbox,
+		});
+
+		expect(issued.status).toBe(201);
+		const { ticket: pass }: { readonly ticket: string } = await issued.json();
+		const response = await upgrade(`loopback.v1, loopback.ticket.${pass}`);
+		expect(response.status).toBe(101);
+		const socket = response.webSocket;
+
+		if (socket === null) {
+			throw new Error("no socket");
+		}
+
+		const frames = firstFrames(socket, 2);
+
+		expect(
+			await core().updateAsk(OWNER, {
+				askId,
+				questions: [
+					{
+						question: `Shared with ${group}, today?`,
+						options: [{ label: "Yes" }, { label: "No" }],
+					},
+				],
+			}),
+		).toMatchObject({ outcome: "done" });
+		await drain(personStub("default", "owner"), "relay");
+		const [first, changed] = await frames;
+
+		const inFirst =
+			first?.type === "snapshot"
+				? first.snapshot.open.find((each) => each.id === askId)
+				: undefined;
+
+		expect(inFirst?.permissions).toEqual(sharee);
+		expect(changed).toMatchObject({
+			type: "ask.updated",
+			ask: { id: askId, owner: "owner", version: 2, permissions: sharee },
+		});
+		socket.close();
+	});
+});
 
 describe("an inbox, through the client", () => {
 	it("shows an ask shared with a person in their inbox, at once and live", async () => {

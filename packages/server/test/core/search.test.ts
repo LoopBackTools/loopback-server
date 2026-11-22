@@ -1,3 +1,4 @@
+import { UNSHARED } from "@loopbacktools/contract";
 import type {
 	Ask,
 	AskPage,
@@ -988,7 +989,10 @@ const AT = "2026-11-17T09:30:00.000Z";
 const common = {
 	version: 1,
 	waiting: false,
+	raisedBy: { id: "ada" },
 	owner: "ada",
+	audience: UNSHARED,
+	permissions: { see: true, askBack: true, decide: true, dismiss: true, share: true },
 	project: "loopback",
 	createdAt: "2026-11-16T08:00:00.000Z",
 	updatedAt: AT,

@@ -1,4 +1,4 @@
-import { askKey, askPosition } from "@loopbacktools/contract";
+import { askKey, askPosition, UNSHARED } from "@loopbacktools/contract";
 import type { Me, QuestionInput } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
@@ -233,15 +233,17 @@ describe("the inbox's first page", () => {
 					const closed = index < 60;
 					const openedAt = new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString();
 					state.storage.sql.exec(
-						`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, closed_at,
-							revision, state, sort_at)
-						 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, 4, ?, ?)`,
+						`INSERT INTO asks (id, kind, key, status, prompt, raised_by, audience, created_at,
+							updated_at, closed_at, revision, state, sort_at)
+						 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, ?, ?, 4, ?, ?)`,
 						`ask-${String(index).padStart(3, "0")}`,
 						`key-${index}`,
 						closed ? "closed" : "awaiting_human",
 						JSON.stringify({
 							questions: [{ question: "Which?", options: [{ label: "A" }, { label: "B" }] }],
 						}),
+						JSON.stringify(callerIn.actor),
+						JSON.stringify(UNSHARED),
 						openedAt,
 						openedAt,
 						closed ? openedAt : null,

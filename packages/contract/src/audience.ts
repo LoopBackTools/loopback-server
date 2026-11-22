@@ -1,8 +1,9 @@
-import type { Audience, Reply, Role } from "./generated/requests.gen.ts";
+import type { Audience, Permissions, Reply, Role } from "./generated/requests.gen.ts";
 
 /**
- * Who may do what with an ask, one rule for every part of a deployment: the core refuses by it and
- * a frontend draws its buttons by it, so the two cannot disagree.
+ * Who may do what with an ask, one rule for every part of a deployment: the core refuses every move
+ * by it, and stamps every ask it serves with what its reader may do (`Ask.permissions`), which a
+ * front end draws its buttons by, so the two cannot disagree.
  */
 
 /** Who is reading: their id and the ids of the groups they are in. */
@@ -15,23 +16,11 @@ export interface Me {
 export interface Shareable {
 	/** The person whose store holds it. */
 	readonly owner: string;
-	/** Who it is shared with beyond its owner; absent, no one. */
-	readonly audience?: Audience | null | undefined;
+	/** Who it is shared with beyond its owner. */
+	readonly audience: Audience;
 }
 
-/** What one person may do with one ask. */
-export interface Permissions {
-	readonly see: boolean;
-	/** Ask a question before deciding. */
-	readonly askBack: boolean;
-	/** Give a final answer. */
-	readonly decide: boolean;
-	readonly dismiss: boolean;
-	/** Change who the ask is shared with. */
-	readonly share: boolean;
-}
-
-/** An audience of no one: an ask only its owner sees. */
+/** An audience of no one: an ask only its owner sees, as every ask is when it opens. */
 export const UNSHARED: Audience = { workspace: false, groups: [], canDecide: false };
 
 /** The principal everyone in a workspace holds. */
@@ -46,7 +35,7 @@ export const personPrincipal = (personId: string) => `u:${personId}`;
 /**
  * What a person may do with an ask. The asker may do anything. Anyone it is shared with may see it
  * and ask back, and give a final answer only when its audience says `canDecide`; they may never
- * dismiss or share it. An ask with no audience is shared with no one.
+ * dismiss or share it.
  */
 export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 	const { owner, audience } = ask;
@@ -55,28 +44,20 @@ export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 		return { see: true, askBack: true, decide: true, dismiss: true, share: true };
 	}
 
-	const { workspace, groups } = audience ?? UNSHARED;
-	const sees = workspace || groups.some((group) => me.groups.includes(group));
+	const sees = audience.workspace || audience.groups.some((group) => me.groups.includes(group));
 
 	return {
 		see: sees,
 		askBack: sees,
-		decide: sees && (audience ?? UNSHARED).canDecide,
+		decide: sees && audience.canDecide,
 		dismiss: false,
 		share: false,
 	};
 };
 
-/**
- * The principals an ask is held under: those who see it are exactly those who hold one of them. An
- * ask with no audience is its owner's alone.
- */
+/** The principals an ask is held under: those who see it are exactly those who hold one of them. */
 export const principalsOf = (ask: Shareable): ReadonlyArray<string> => {
 	const { owner, audience } = ask;
-
-	if (audience === undefined || audience === null) {
-		return [personPrincipal(owner)];
-	}
 
 	return [
 		personPrincipal(owner),

@@ -26,16 +26,7 @@ import {
 import type { AskRecord, EntryRecord, Shown } from "../domain/ask.ts";
 import { AskMoved, ContentInvalid } from "../domain/errors.ts";
 import type { Hook } from "../domain/hooks.ts";
-import {
-	announce,
-	checkBlocks,
-	checkUploads,
-	findAsk,
-	now,
-	raiserOf,
-	shownNow,
-	view,
-} from "./asks.ts";
+import { announce, checkBlocks, checkUploads, findAsk, now, shownNow, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { relayChange, relayDue } from "./relay.ts";
 import { Host } from "./services.ts";
@@ -327,7 +318,7 @@ const moveOn = Effect.fnUntraced(function* <E>(
 				updatedAt: at,
 			};
 
-			const change = { at, askId: found.id, actor: raiserOf(found, host) } as const;
+			const change = { at, askId: found.id, actor: found.raisedBy } as const;
 			yield* recordChanges([
 				{ ...change, type: "answered", entry },
 				...(changed
@@ -538,7 +529,7 @@ const closing = Effect.fnUntraced(function* (
 
 			const closed: AskRecord = { ...found, status: "closed", updatedAt: at, closedAt: at };
 			yield* recordChanges([
-				{ type: "closed", at, askId: found.id, actor: raiserOf(found, host), reason, origin },
+				{ type: "closed", at, askId: found.id, actor: found.raisedBy, reason, origin },
 			]);
 
 			if (yield* relayChange(closed)) {

@@ -10,9 +10,8 @@ import type {
 } from "@loopbacktools/contract";
 import {
 	ActionPrompt as ActionPromptSchema,
-	Actor as ActorSchema,
+	AskCommon as AskCommonSchema,
 	AskStatus as AskStatusSchema,
-	Audience as AudienceSchema,
 	Entry as EntrySchema,
 	PermissionRequest as PermissionRequestSchema,
 	QuestionPrompt as QuestionPromptSchema,
@@ -112,11 +111,34 @@ const parsed = <A>(schema: Schema.Codec<A, unknown>, json: string): Result.Resul
 type Parsed = Omit<AskRow, "prompt"> & { readonly prompt: Schema.Json };
 
 /**
+ * Who raised a stored ask and who its asker shares it with, read by the contract's own schemas of
+ * those fields of an ask: every ask names both, so a row missing either can't be read.
+ */
+const Named = Schema.Struct({
+	raisedBy: AskCommonSchema.fields.raisedBy,
+	audience: AskCommonSchema.fields.audience,
+});
+
+/**
  * A stored ask as this code reads it, or why it can't: what a deploy once left half-written, say.
  * What `read` hands back holds nothing from a newer revision, so it is what this code writes.
  */
 const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 	Result.gen(function* () {
+		// A column holding nothing is a field the row lacks.
+		const fields: Array<readonly [string, Schema.Json]> = [];
+
+		for (const [name, json] of [
+			["raisedBy", row.raisedBy],
+			["audience", row.audience],
+		] as const) {
+			if (json !== null) {
+				fields.push([name, yield* parsedJson(json)]);
+			}
+		}
+
+		const named = yield* read(Named, Object.fromEntries(fields));
+
 		const head = {
 			id: row.id,
 			key: row.key,
@@ -125,12 +147,11 @@ const recordOf = (row: Parsed): Result.Result<AskRecord, string> =>
 			blocking: row.blocking,
 			project: row.project,
 			client: row.client,
-			raisedBy: row.raisedBy === null ? null : yield* parsed(ActorSchema, row.raisedBy),
-			audience:
-				// SAFETY: the column holds an audience this code wrote, decoded by the contract's own
-				// schema of it, which reads the groups as a fresh array.
-				// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record holds the contract's published types, whose arrays are mutable where the schema's are readonly; no check narrows readonly to mutable, and typing either side the other's way would change the contract's published types
-				row.audience === null ? null : ((yield* parsed(AudienceSchema, row.audience)) as Audience),
+			raisedBy: named.raisedBy,
+			// SAFETY: the column holds an audience this code wrote, decoded by the contract's own schema
+			// of it, which reads the groups as a fresh array.
+			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the record holds the contract's published types, whose arrays are mutable where the schema's are readonly; no check narrows readonly to mutable, and typing either side the other's way would change the contract's published types
+			audience: named.audience as Audience,
 			createdAt: row.createdAt,
 			updatedAt: row.updatedAt,
 			closedAt: row.closedAt,
@@ -673,8 +694,8 @@ export class AskStore extends Context.Service<
 									blocking: drawn.blocking,
 									project: drawn.project,
 									client: drawn.client,
-									raised_by: drawn.raisedBy === null ? null : JSON.stringify(drawn.raisedBy),
-									audience: drawn.audience === null ? null : JSON.stringify(drawn.audience),
+									raised_by: JSON.stringify(drawn.raisedBy),
+									audience: JSON.stringify(drawn.audience),
 									created_at: drawn.createdAt,
 									updated_at: drawn.updatedAt,
 									closed_at: drawn.closedAt,

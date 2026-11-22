@@ -77,6 +77,29 @@ The three packages share one version.
   It refuses when no revision is open.
 - An ask carries `owner`, the person whose store holds it, and `audience`, who its asker shares it
   with (`workspace`, `groups`, `canDecide`). `Whoami` carries `role`: `owner`, `admin` or `member`.
+- An ask's `raisedBy` and `audience` are required, as every ask the core opens has both, so no
+  reader is left to guess what an ask with neither means: `UNSHARED` is an audience of no one, as
+  an ask opens. The core's record holds both, never null, and a stored ask that names either as
+  null can't be read: it is left out and logged as `core.ask_unreadable`, as any row that doesn't
+  decode is. The contract's `Shareable` takes its audience whole, and `permissionsOf` and
+  `principalsOf` read no missing one.
+- Every ask the core serves carries `permissions` (`Permissions`: `see`, `askBack`, `decide`,
+  `dismiss`, `share`), what the person reading it may do with it, as `permissionsOf` decides and the
+  core holds every reply to: each reader's own, as their marks are. The person's own page, read,
+  search and first frame; a sharee's page, read, reply, mark and first frame; every agent's read;
+  and each socket frame, each reader's own whoever's call changed the ask, so a sharee's reply
+  reaches the owner's own socket with the owner's. An `opened` or `revised` change carries the ask
+  as its owner reads it. An ask of a kind a reader can't read keeps `permissions` when it has them.
+  `Permissions` is the spec's model, which `@loopbacktools/contract` and the client export.
+- `diffFiles` reads a diff for a front end to draw as well as for the core to check a note by: each
+  file's path, where it was for one renamed, whether it is binary and how many lines it adds and
+  removes; its hunks, each with its range, none for changes given without one, and how many
+  unchanged lines lie hidden before it; and each line's kind, `context`, `added` or `removed`, its
+  number on each side, and `noNewline`. A hunk numbers a line only while its range counts it, as
+  before, and lists a line past that unnumbered, as it does every line of changes given with no
+  range; a blank line inside the count is an unchanged empty line, and one past it the diff's end.
+  A file with nothing to show is left out, and a diff's text is read once however often it is
+  asked for. The client re-exports it, with `DiffFile`, `DiffHunk`, `DiffLine` and `HunkRange`.
 - `Whoami` carries `credential`, `person` or `agent`: the kind of credential that made the call, as
   the edge's gate admitted it, so an inbox's sign-in can refuse an agent's token.
 - `@loopbacktools/contract` and the client export `permissionsOf` and the rest of who may do what
@@ -293,7 +316,7 @@ The three packages share one version.
   sockets hear a change to them.
 - The people an ask is shared with hear its changes live, on their workspace feed: once the relay
   has moved its pointers, the workspace's store sends `ask.updated` to each of their sockets that
-  may see it (`Host.broadcastTo`), each frame carrying that reader's own snooze and archive, and
+  may see it (`Host.broadcast`), each frame carrying that reader's own snooze and archive, and
   never to its owner, whose own feed tells them. An ask relayed by its head alone sends none. One
   unshared from someone, whole or not, sends their sockets `ask.removed` (revision 4's
   `AskRemovedEvent`, `{ type, askId, owner }`) when they may no longer see it, and the client's
@@ -307,8 +330,8 @@ The three packages share one version.
   one sent more than 4 MiB of frames meanwhile is closed with 4001 ("Too much changed while it
   opened."), to reconnect onto a fresh first frame. A socket that closes as these are sent misses
   them, and is answered as accepted all the same, not with a 500.
-- A change is written once for everyone it reaches with no marks of their own on the ask, rather
-  than once per person, on every store's sockets.
+- A change is written once for everyone it reaches who may do the same with the ask and has the
+  same marks on it, or none, rather than once per person, on every store's sockets.
 - The workspace's store learns its name from its first call by name and records it in `identity`,
   with no person, so its sockets, opened by ref, reach its people's stores. It finds each call's
   reader's groups itself.

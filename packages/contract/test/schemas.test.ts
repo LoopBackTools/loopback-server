@@ -84,6 +84,9 @@ describe("the generated schemas", () => {
 	});
 });
 
+/** What the owner of an ask may do with it: anything. */
+const OWNS = { see: true, askBack: true, decide: true, dismiss: true, share: true };
+
 const question = {
 	kind: "question",
 	id: "ask_1",
@@ -91,7 +94,10 @@ const question = {
 	version: 1,
 	waiting: true,
 	project: "loopback",
+	raisedBy: { id: "ada" },
 	owner: "ada",
+	audience: { workspace: false, groups: [], canDecide: false },
+	permissions: OWNS,
 	prompt: { questions: [{ question: "Ship it?", options: [{ label: "Yes" }, { label: "No" }] }] },
 	thread: [],
 	createdAt: "2026-10-30T09:00:00.000Z",
@@ -235,7 +241,9 @@ describe("a message from a newer revision", () => {
 			status: "awaiting_human",
 			waiting: true,
 			project: "loopback",
+			raisedBy: { id: "ada" },
 			owner: "ada",
+			permissions: OWNS,
 			createdAt: "2026-10-30T09:00:00.000Z",
 			updatedAt: "2026-10-30T09:01:00.000Z",
 		});
@@ -278,6 +286,13 @@ describe("a message from a newer revision", () => {
 			snoozedUntil: "2026-10-31T09:00:00.000Z",
 			archivedAt: "2026-10-30T09:03:00.000Z",
 		});
+	});
+
+	it("of a kind it doesn't know keeps what the reader may do with it, so only someone who may dismisses it", () => {
+		const sharee = { see: true, askBack: true, decide: false, dismiss: false, share: false };
+		expect(
+			Schema.decodeUnknownSync(Ask)({ ...question, kind: "poll", permissions: sharee }),
+		).toMatchObject({ kind: "unknown", permissions: sharee });
 	});
 
 	it("with a status this reader doesn't know reads as an unknown ask, closed so it asks nothing", () => {
@@ -350,6 +365,20 @@ describe("a message from a newer revision", () => {
 		const decoded = Schema.decodeUnknownSync(Ask)({ ...question, priority: "high" });
 		expect(decoded).toMatchObject({ kind: "question", id: "ask_1" });
 		expect(decoded).not.toHaveProperty("priority");
+	});
+});
+
+describe("an ask of revision 4", () => {
+	it("names who raised it, who it is shared with and what its reader may do, or reads as none of its kinds", () => {
+		expect(Schema.decodeUnknownSync(Ask)(question)).toMatchObject({ kind: "question" });
+
+		for (const field of ["raisedBy", "audience", "permissions"] as const) {
+			const { [field]: _, ...without } = question;
+			expect(Schema.decodeUnknownSync(Ask)(without), field).toMatchObject({
+				kind: "unknown",
+				was: "question",
+			});
+		}
 	});
 });
 

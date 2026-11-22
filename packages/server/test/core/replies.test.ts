@@ -1,3 +1,4 @@
+import { UNSHARED } from "@loopbacktools/contract";
 import type {
 	ActionAsk,
 	Ask,
@@ -34,7 +35,10 @@ const common = {
 	status: "closed",
 	version: 1,
 	waiting: false,
+	raisedBy: { id: "ada" },
 	owner: "ada",
+	audience: UNSHARED,
+	permissions: { see: true, askBack: true, decide: true, dismiss: true, share: true },
 	project: "loopback",
 	createdAt: AT,
 	updatedAt: AT,

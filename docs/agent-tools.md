@@ -446,7 +446,10 @@ Text notes carry `quote`, line notes `lines`, and image notes `point`, plus `reg
 in one. Each anchor is checked against the version it names: the block exists, lines are in range,
 regions exist, and the quote appears in the block's text. A `file` is refused on any block but a diff,
 and one naming no file of its diff is refused; left out, a diff's lines are numbered across the whole
-diff, as before.
+diff, as before. A diff's hunk numbers its lines only as far as its `@@` range counts them: a line
+past that, as a hunk trimmed by hand or counted short gives, and every line of changes given with no
+range, has no number, and no note is on it. The inbox draws such a line without one
+(`diffFiles`).
 
 ### How notes are kept
 

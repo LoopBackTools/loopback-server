@@ -3,8 +3,8 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import type { Ask } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { Predicate } from "effect";
-import { ApiError, createLoopbackClient } from "../src/index.ts";
-import type { InboxState, Update } from "../src/index.ts";
+import { anchorProblem, ApiError, createLoopbackClient, diffFiles } from "../src/index.ts";
+import type { DiffFile, InboxState, Update } from "../src/index.ts";
 import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
 import { settled } from "./settled.ts";
 
@@ -17,7 +17,10 @@ const ask: Ask = {
 	status: "awaiting_human",
 	version: 1,
 	waiting: true,
+	raisedBy: { id: "ada" },
 	owner: "ada",
+	audience: { workspace: false, groups: [], canDecide: false },
+	permissions: { see: true, askBack: true, decide: true, dismiss: true, share: true },
 	thread: [],
 	createdAt: "2026-01-01T00:00:00.000Z",
 	updatedAt: "2026-01-01T00:00:00.000Z",
@@ -144,6 +147,24 @@ describe("the client", () => {
 	});
 });
 
+describe("a diff, as a front end draws it", () => {
+	it("numbers the lines the contract lets a note be on, and lists the rest unnumbered", () => {
+		// The range says two lines a side, and the hunk gives four lines of the new file.
+		const diff = "@@ -1,2 +1,2 @@\n a\n b\n+c\n+d\n";
+		const [file]: ReadonlyArray<DiffFile> = diffFiles(diff, "x.ts");
+		expect(file?.path).toBe("x.ts");
+		expect(file?.hunks[0]?.lines.map((line) => [line.kind, line.new])).toEqual([
+			["context", 1],
+			["context", 2],
+			["added", undefined],
+			["added", undefined],
+		]);
+		expect(anchorProblem({ type: "diff", diff }, { block: 1, lines: { start: 3, end: 3 } })).toBe(
+			"Block 1 has no new line 3.",
+		);
+	});
+});
+
 describe("an ask's owner", () => {
 	/** Ada's review, held in her store, showing the image uploaded as "u". */
 	const hers: Ask = {
@@ -157,8 +178,10 @@ describe("an ask's owner", () => {
 		thread: [],
 		createdAt: "2026-01-01T00:00:00.000Z",
 		updatedAt: "2026-01-01T00:00:00.000Z",
+		raisedBy: { id: "ada" },
 		owner: "ada",
 		audience: { workspace: false, groups: [], canDecide: false },
+		permissions: { see: true, askBack: true, decide: true, dismiss: true, share: true },
 	};
 
 	it("addresses an ask by the owner and id it is given", async () => {

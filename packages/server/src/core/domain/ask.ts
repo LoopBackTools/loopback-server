@@ -1,15 +1,23 @@
-import { foldNotes, hasWords, questionKey, verdictProblem } from "@loopbacktools/contract";
+import {
+	foldNotes,
+	hasWords,
+	permissionsOf,
+	questionKey,
+	verdictProblem,
+} from "@loopbacktools/contract";
 import type {
 	ActionInput,
 	ActionPrompt,
 	Actor,
 	Ask,
 	AskCommon,
+	AskEvent,
 	AskKind,
 	AskStatus,
 	Audience,
 	Block,
 	Entry,
+	Me,
 	PermissionRequest,
 	Question,
 	QuestionAnswer,
@@ -58,10 +66,10 @@ interface AskHead {
 	readonly blocking: string | null;
 	readonly project: string | null;
 	readonly client: string | null;
-	/** Whose agent asked, when the deployment's gate knows. */
-	readonly raisedBy: Actor | null;
-	/** Who its asker shares it with beyond themselves; none, it is shared with no one. */
-	readonly audience: Audience | null;
+	/** Whose agent asked: the store's person, as the deployment's gate named them. */
+	readonly raisedBy: Actor;
+	/** Who its asker shares it with beyond themselves: `UNSHARED` as it opens. */
+	readonly audience: Audience;
 	readonly createdAt: string;
 	readonly updatedAt: string;
 	readonly closedAt: string | null;
@@ -497,12 +505,16 @@ export const blocksProblem = (blocks: ReadonlyArray<Block>): string | undefined 
 	return undefined;
 };
 
-/** The ask in its wire shape. `owner` is the person whose store holds it, which it names. */
+/**
+ * The ask in its wire shape, as `reader` reads it, their marks aside: stamped with what they may do
+ * with it (`permissionsOf`). `owner` is the person whose store holds it, which it names.
+ */
 export const toAsk = (
 	record: AskRecord,
 	thread: ReadonlyArray<EntryRecord>,
 	waiting: boolean,
 	owner: string,
+	reader: Me,
 ): Ask => {
 	// Each part in the order the wire shape has always held them, those it lacks left out.
 	const opened = { id: record.id, status: record.status, version: record.version };
@@ -518,12 +530,15 @@ export const toAsk = (
 
 	const inProject = record.project === null ? dated : { ...dated, project: record.project };
 	const fromClient = record.client === null ? inProject : { ...inProject, client: record.client };
+	const { raisedBy, audience } = record;
 
-	const raised =
-		record.raisedBy === null ? fromClient : { ...fromClient, raisedBy: record.raisedBy };
-
-	const owned = { ...raised, owner };
-	const shared = record.audience === null ? owned : { ...owned, audience: record.audience };
+	const shared = {
+		...fromClient,
+		raisedBy,
+		owner,
+		audience,
+		permissions: permissionsOf({ owner, audience }, reader),
+	};
 
 	const common: AskCommon =
 		record.closedAt === null ? shared : { ...shared, closedAt: record.closedAt };
@@ -552,8 +567,8 @@ export interface Marks {
 }
 
 /**
- * The ask as the person whose marks these are reads it, from its wire shape as no one in particular
- * reads it. A snooze holds back only an open ask, so a closed one shows none.
+ * The ask with the marks of the person whose marks these are, from its wire shape with no one's. A
+ * snooze holds back only an open ask, so a closed one shows none.
  */
 export const marked = (ask: Ask, marks: Marks | undefined): Ask => {
 	if (marks === undefined) {
@@ -566,6 +581,42 @@ export const marked = (ask: Ask, marks: Marks | undefined): Ask => {
 		snoozedUntil === null || ask.status === "closed" ? { ...ask } : { ...ask, snoozedUntil };
 
 	return archivedAt === null ? snoozed : { ...snoozed, archivedAt };
+};
+
+/**
+ * What each reader hears of a change to an ask, from its wire shape as some other reader read it:
+ * the event, with the ask as they read it, stamped with what they may do with it (`permissionsOf`)
+ * and carrying their own marks, which `marksOf` gives by their id; or nothing, for a reader who may
+ * not see it. Readers it gives the same permissions and the same marks, or none, are given the one
+ * event, so a frame of it is written once for them all.
+ */
+export const heardBy = (
+	type: AskEvent["type"],
+	ask: Ask,
+	marksOf: (reader: string) => Marks | undefined,
+): ((reader: Me) => AskEvent | undefined) => {
+	const events = new Map<string, AskEvent>();
+
+	return (reader) => {
+		const permissions = permissionsOf(ask, reader);
+
+		if (!permissions.see) {
+			return undefined;
+		}
+
+		const marks = marksOf(reader.id);
+		const alike = JSON.stringify([permissions, marks ?? null]);
+		const made = events.get(alike);
+
+		if (made !== undefined) {
+			return made;
+		}
+
+		const event: AskEvent = { type, ask: marked({ ...ask, permissions }, marks) };
+		events.set(alike, event);
+
+		return event;
+	};
 };
 
 /**

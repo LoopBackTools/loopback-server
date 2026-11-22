@@ -310,9 +310,9 @@ describe("anchorProblem", () => {
 		// A removed line that starts "--", and an added one that starts "++", inside a hunk are lines,
 		// never a file's header.
 		const dashes = ["--- a/x.md", "+++ b/x.md", "@@ -1 +1 @@", "--- a rule", "+++ kept"].join("\n");
-		expect(diffFiles(dashes)).toEqual([
-			{ path: "x.md", old: new Map([[1, "-- a rule"]]), new: new Map([[1, "++ kept"]]) },
-		]);
+		expect(
+			diffFiles(dashes).map(({ path, old, new: fresh }) => ({ path, old, new: fresh })),
+		).toEqual([{ path: "x.md", old: new Map([[1, "-- a rule"]]), new: new Map([[1, "++ kept"]]) }]);
 		// A diff that names no file is the block's.
 		expect(diffFiles("@@ -1 +1 @@\n-a\n+b", "src/one.ts").map((file) => file.path)).toEqual([
 			"src/one.ts",
@@ -425,6 +425,258 @@ const timed = (work: () => void) => {
  * cores. A second (`LINEAR_MS`) leaves room for that machine and still fails a pass that is
  * quadratic, which took 3.3 s over 125 KiB of unclosed emphasis, so about 14 s over 256 KiB.
  */
+/** Each hunk's lines of each file of a diff, as their kinds and numbers. */
+const numbering = (diff: string, filename?: string) =>
+	diffFiles(diff, filename).map((file) =>
+		file.hunks.map((hunk) => hunk.lines.map(({ kind, old, new: fresh }) => [kind, old, fresh])),
+	);
+
+/**
+ * A diff as a front end draws it, read once by the contract (`diffFiles`): each file's hunks, each
+ * line's kind and its number on each side, so the lines it numbers are exactly those a note may be
+ * on. See docs/agent-tools.md, "Notes".
+ */
+describe("a diff's files and hunks", () => {
+	/** Two files, as `git diff` prints them: a change, and a new file. */
+	const twoFiles = [
+		"diff --git a/src/retry.ts b/src/retry.ts",
+		"index 3b18e51..a9f2c07 100644",
+		"--- a/src/retry.ts",
+		"+++ b/src/retry.ts",
+		"@@ -14,4 +14,5 @@ export default {",
+		" \t\tconst event = await verify(request);",
+		"-\t\tawait apply(event);",
+		"+\t\tconst failed = await apply(event).then(() => false, () => true);",
+		"+\t\tif (failed) await retry(event);",
+		" \t\treturn new Response(null);",
+		"diff --git a/src/consumer.ts b/src/consumer.ts",
+		"new file mode 100644",
+		"--- /dev/null",
+		"+++ b/src/consumer.ts",
+		"@@ -0,0 +1,2 @@",
+		'+import { apply } from "./apply.ts";',
+		"+export default {};",
+		"",
+	].join("\n");
+
+	it("reads each file of a git diff: its path, its hunks, and each line by its kind and its number on each side", () => {
+		const [retry, consumer, ...rest] = diffFiles(twoFiles);
+		expect(rest).toEqual([]);
+		expect(retry).toMatchObject({ path: "src/retry.ts", binary: false, added: 2, removed: 1 });
+		expect(retry).not.toHaveProperty("from");
+		expect(retry?.hunks[0]?.range).toEqual({
+			old: { start: 14, count: 4 },
+			new: { start: 14, count: 5 },
+		});
+		expect(numbering(twoFiles)).toEqual([
+			[
+				[
+					["context", 14, 14],
+					["removed", 15, undefined],
+					["added", undefined, 15],
+					["added", undefined, 16],
+					["context", 16, 17],
+				],
+			],
+			[
+				[
+					["added", undefined, 1],
+					["added", undefined, 2],
+				],
+			],
+		]);
+		expect(consumer).toMatchObject({ path: "src/consumer.ts", added: 2, removed: 0 });
+		expect([...(consumer?.new.keys() ?? [])]).toEqual([1, 2]);
+	});
+
+	it("numbers a hunk's lines only while its range has some left, and lists the rest unnumbered", () => {
+		// The range says two lines a side, and the hunk gives four lines of the new file.
+		const fourNew = ["@@ -1,2 +1,2 @@", " a", " b", "+c", "+d"].join("\n");
+		const [file, ...rest] = diffFiles(fourNew, "x.ts");
+		expect(rest).toEqual([]);
+		expect(file?.hunks).toHaveLength(1);
+		expect(file?.hunks[0]?.lines).toEqual([
+			{ kind: "context", old: 1, new: 1, text: "a" },
+			{ kind: "context", old: 2, new: 2, text: "b" },
+			{ kind: "added", text: "c" },
+			{ kind: "added", text: "d" },
+		]);
+		expect([...(file?.new.keys() ?? [])]).toEqual([1, 2]);
+		expect(file?.added).toBe(2);
+		// So a note may be on exactly the lines it numbers.
+		const block: DiffBlock = { type: "diff", diff: fourNew };
+		expect(anchorProblem(block, { block: 1, lines: { start: 1, end: 2 } })).toBeNull();
+		expect(anchorProblem(block, { block: 1, lines: { start: 3, end: 3 } })).toBe(
+			"Block 1 has no new line 3.",
+		);
+		// One side's count running out leaves the other's: a removed line past it is unnumbered, and
+		// so is a header's pair inside what the hunk gives.
+		expect(numbering("@@ -1,1 +1,2 @@\n a\n-b\n+c\n--- d\n+e\n")).toEqual([
+			[
+				[
+					["context", 1, 1],
+					["removed", undefined, undefined],
+					["added", undefined, 2],
+					["removed", undefined, undefined],
+					["added", undefined, undefined],
+				],
+			],
+		]);
+	});
+
+	it("numbers a blank context line inside its hunk's count, and reads a blank past it as the diff's end", () => {
+		const blankLast = "@@ -1,3 +1,3 @@\n a\n b\n\n";
+		const [file] = diffFiles(blankLast);
+		expect(file?.hunks[0]?.lines).toEqual([
+			{ kind: "context", old: 1, new: 1, text: "a" },
+			{ kind: "context", old: 2, new: 2, text: "b" },
+			{ kind: "context", old: 3, new: 3, text: "" },
+		]);
+		expect(
+			anchorProblem({ type: "diff", diff: blankLast }, { block: 1, lines: { start: 3, end: 3 } }),
+		).toBeNull();
+		// A blank past the count, with more of the hunk after it, is one of its lines.
+		expect(numbering("@@ -1 +1 @@\n a\n\n+b\n")).toEqual([
+			[
+				[
+					["context", 1, 1],
+					["context", undefined, undefined],
+					["added", undefined, undefined],
+				],
+			],
+		]);
+	});
+
+	it("ends a hunk where its range says: a removed line starting -- is a line, the next header a file", () => {
+		const sql = [
+			"--- a/schema.sql",
+			"+++ b/schema.sql",
+			"@@ -1,2 +1,2 @@",
+			"--- the old table",
+			"+++ the new table",
+			"-keep",
+			"+kept",
+			"--- a/seed.sql",
+			"+++ b/seed.sql",
+			"@@ -1 +1 @@",
+			"-insert 1;",
+			"+insert 2;",
+		].join("\n");
+
+		const [schema, seed, ...rest] = diffFiles(sql);
+		expect(rest).toEqual([]);
+		expect(schema?.hunks[0]?.lines.map(({ kind, text }) => [kind, text])).toEqual([
+			["removed", "-- the old table"],
+			["added", "++ the new table"],
+			["removed", "keep"],
+			["added", "kept"],
+		]);
+		expect(seed).toMatchObject({ path: "seed.sql", added: 1, removed: 1 });
+	});
+
+	it("reads a deletion, a rename and a binary file", () => {
+		const diff = [
+			"diff --git a/old.ts b/old.ts",
+			"deleted file mode 100644",
+			"--- a/old.ts",
+			"+++ /dev/null",
+			"@@ -1 +0,0 @@",
+			"-export {};",
+			"diff --git a/a.ts b/b.ts",
+			"similarity index 90%",
+			"rename from a.ts",
+			"rename to b.ts",
+			"--- a/a.ts",
+			"+++ b/b.ts",
+			"@@ -1 +1 @@",
+			"-export const a = 1;",
+			"+export const b = 1;",
+			"diff --git a/logo.png b/logo.png",
+			"index 1a2b3c4..5d6e7f8 100644",
+			"Binary files a/logo.png and b/logo.png differ",
+		].join("\n");
+
+		const [deleted, renamed, image, ...rest] = diffFiles(diff);
+		expect(rest).toEqual([]);
+		expect(deleted).toMatchObject({ path: "old.ts", removed: 1, hunks: [{ lines: [{ old: 1 }] }] });
+		expect(deleted).not.toHaveProperty("from");
+		expect(renamed).toMatchObject({ path: "b.ts", from: "a.ts", binary: false });
+		expect(image).toMatchObject({ path: "logo.png", binary: true, hunks: [] });
+	});
+
+	it("reads changes an agent wrote by hand, without a range, as an unnumbered hunk under the block's filename", () => {
+		const [file, ...rest] = diffFiles(" keep\n-drop\n+add\n", "notes.md");
+		expect(rest).toEqual([]);
+		expect(file?.path).toBe("notes.md");
+		expect(file?.hunks).toEqual([
+			{
+				hiddenBefore: 0,
+				lines: [
+					{ kind: "context", text: "keep" },
+					{ kind: "removed", text: "drop" },
+					{ kind: "added", text: "add" },
+				],
+			},
+		]);
+		expect(file?.new.size).toBe(0);
+		expect(
+			anchorProblem(
+				{ type: "diff", diff: " keep\n-drop\n+add\n", filename: "notes.md" },
+				{ block: 1, lines: { start: 1, end: 1, file: "notes.md" } },
+			),
+		).toBe("notes.md in block 1 has no new line 1.");
+	});
+
+	it("marks a line git says has no line break after it", () => {
+		const [file] = diffFiles("@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+b\n");
+		expect(file?.hunks[0]?.lines).toEqual([
+			{ kind: "context", old: 1, new: 1, text: "a" },
+			{ kind: "removed", old: 2, text: "b", noNewline: true },
+			{ kind: "added", new: 2, text: "b" },
+		]);
+	});
+
+	it("counts the unchanged lines between one hunk and the next that their ranges leave out", () => {
+		const diff = [
+			"@@ -1,2 +1,2 @@",
+			" a",
+			"-b",
+			"+B",
+			"@@ -10,2 +10,3 @@",
+			" j",
+			"+J",
+			" k",
+			// A range of no lines on the new side names the line before where it would be.
+			"@@ -20,1 +20,0 @@",
+			"-t",
+			"@@ -22,1 +22,1 @@",
+			"-v",
+			"+V",
+		].join("\n");
+
+		expect(diffFiles(diff)[0]?.hunks.map((hunk) => hunk.hiddenBefore)).toEqual([0, 7, 8, 1]);
+		// None between hunks where either has no range.
+		expect(diffFiles("@@ -1 +1 @@\n-a\n+b\n")[0]?.hunks[0]?.hiddenBefore).toBe(0);
+	});
+
+	it("reads nothing from text that holds no changes, so it can be shown as it came", () => {
+		expect(diffFiles("This is not a diff.")).toEqual([]);
+		expect(diffFiles("")).toEqual([]);
+		// A file named with no change to show is none.
+		expect(diffFiles("diff --git a/x.ts b/x.ts\nold mode 100644\nnew mode 100755\n")).toEqual([]);
+	});
+
+	it("reads a diff's text once, however often its files are asked for, and again for another filename", () => {
+		const first = diffFiles(twoFiles);
+		expect(diffFiles(twoFiles)).toBe(first);
+		// The same text, read from another string, as a refetched ask carries it.
+		expect(diffFiles(twoFiles.split("\n").join("\n"))).toBe(first);
+		const one = "@@ -1 +1 @@\n-a\n+b\n";
+		expect(diffFiles(one, "x.ts")[0]?.path).toBe("x.ts");
+		expect(diffFiles(one, "y.ts")[0]?.path).toBe("y.ts");
+	});
+});
+
 describe("reading a block as large as an ask", () => {
 	const LARGEST = 256 * 1024;
 	const LINEAR_MS = 1000;

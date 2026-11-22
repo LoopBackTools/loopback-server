@@ -567,10 +567,59 @@ export const codeLineRange = (block: CodeBlock): readonly [first: number, last: 
 	return [first, first + codeLines(block.code).length - 1];
 };
 
-/** One file of a diff: its path, as the diff names it, and its lines by the number each side gives. */
-export interface DiffFileLines {
+/** One line of a diff: unchanged, added or removed, with its number on each side it is numbered on. */
+export interface DiffLine {
+	readonly kind: "context" | "added" | "removed";
+	/**
+	 * Its number in the old file: none for an added line, and none for a line its hunk doesn't
+	 * number, past what its range counts or in a hunk with no range.
+	 */
+	readonly old?: number;
+	/** Its number in the new file: none for a removed line, and none for a line its hunk doesn't number. */
+	readonly new?: number;
+	readonly text: string;
+	/** That no line break ends it: git's "\ No newline at end of file" follows it. */
+	readonly noNewline?: true;
+}
+
+/** Where a hunk starts in one side's file, and how many of that file's lines its range counts. */
+export interface HunkRange {
+	readonly start: number;
+	readonly count: number;
+}
+
+/** A run of changed lines and the unchanged ones around them. */
+export interface DiffHunk {
+	/**
+	 * Its range on each side, as `@@ -14,9 +14,13 @@` gives it; none for changes a diff gives with no
+	 * range before them, as an agent's hand-written one can, whose lines are numbered on neither side.
+	 */
+	readonly range?: { readonly old: HunkRange; readonly new: HunkRange };
+	/**
+	 * How many unchanged lines of the new file lie between the hunk before it and this one, which the
+	 * diff leaves out, as their ranges say: none before a file's first hunk, and none where either
+	 * hunk has no range.
+	 */
+	readonly hiddenBefore: number;
+	readonly lines: ReadonlyArray<DiffLine>;
+}
+
+/**
+ * One file of a diff: its path as the diff names it, its hunks, and its numbered lines by the number
+ * each side gives them, which are the lines a note on that side may be on.
+ */
+export interface DiffFile {
 	/** Where the file is now, or where it was for one deleted, without git's `a/` or `b/`. */
 	readonly path: string;
+	/** Where it was, for one renamed. */
+	readonly from?: string;
+	/** Whether git gave it as a binary file, which has no lines to show. */
+	readonly binary: boolean;
+	readonly hunks: ReadonlyArray<DiffHunk>;
+	/** How many lines it adds, numbered or not. */
+	readonly added: number;
+	/** How many lines it removes, numbered or not. */
+	readonly removed: number;
 	readonly old: ReadonlyMap<number, string>;
 	readonly new: ReadonlyMap<number, string>;
 }
@@ -587,82 +636,114 @@ const headerPath = (raw: string): string | undefined => {
 	return path.startsWith("a/") || path.startsWith("b/") ? path.slice(2) : path;
 };
 
+/** A hunk's header: where it starts on each side, and how many lines each counts, one when unsaid. */
+const RANGE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
 /**
- * Each file of a unified diff, as `git diff` writes several or an agent writes one, and its lines by
- * the number the old file and the new file give each, as its hunks count them: each file numbers its
- * own. A file starts at `diff --git`, even inside a hunk that says it has more lines to come, as one
- * an agent trimmed does, or at a `---` and `+++` pair outside a hunk, once the file before has a
- * hunk; inside a hunk that hasn't run its course, that pair is a removed line and an added one. A file is named as the inbox names it: where it is now, or where it was for one
- * deleted, and `filename` for one the diff doesn't name. Read a line at a time, by hand.
+ * What a line of a hunk is, by its first character: an unchanged line starts with a space, or is
+ * blank, as some tools write an empty one; any other is no line of a hunk.
  */
-export const diffFiles = (diff: string, filename?: string): ReadonlyArray<DiffFileLines> => {
+const lineKind = (line: string): DiffLine["kind"] | undefined => {
+	switch (line.charAt(0)) {
+		case "-":
+			return "removed";
+		case "+":
+			return "added";
+		case " ":
+		case "":
+			return "context";
+		default:
+			return undefined;
+	}
+};
+
+/**
+ * How many of a file's lines lie between two hunks' ranges on one side: a range of no lines names the
+ * line before where its lines would be.
+ */
+const hiddenBetween = (before: HunkRange, after: HunkRange): number => {
+	const end = before.count === 0 ? before.start : before.start + before.count - 1;
+	const resumes = after.count === 0 ? after.start + 1 : after.start;
+
+	return Math.max(0, resumes - end - 1);
+};
+
+/**
+ * Reads a unified diff, as `git diff` writes several files or an agent writes one by hand (`diffFiles`).
+ * Read a line at a time, by hand.
+ */
+const readDiff = (diff: string, filename: string | undefined): ReadonlyArray<DiffFile> => {
+	interface Reading {
+		readonly range?: { readonly old: HunkRange; readonly new: HunkRange };
+		readonly lines: Array<DiffLine>;
+	}
+
 	interface Building {
 		path: string | undefined;
 		from: string | undefined;
-		hunks: number;
-		readonly old: Map<number, string>;
-		readonly new: Map<number, string>;
+		binary: boolean;
+		readonly hunks: Array<Reading>;
 	}
 
 	const files: Array<Building> = [];
+	let file: Building | undefined;
+	let hunk: Reading | undefined;
+	let oldAt = 0;
+	let newAt = 0;
+	// How many lines the hunk's range says are still to come on each side.
+	let oldLeft = 0;
+	let newLeft = 0;
+	// Blank lines no range counts, held back: lines of the hunk if more of it follows, and the end of
+	// the diff if nothing does.
+	let blanks = 0;
 
 	const start = (): Building => {
-		const made: Building = {
-			path: undefined,
-			from: undefined,
-			hunks: 0,
-			old: new Map(),
-			new: new Map(),
-		};
-
+		const made: Building = { path: undefined, from: undefined, binary: false, hunks: [] };
 		files.push(made);
+		file = made;
+		hunk = undefined;
+		oldLeft = 0;
+		newLeft = 0;
+		blanks = 0;
 
 		return made;
 	};
 
-	let file: Building | undefined;
-	let oldAt = 0;
-	let newAt = 0;
-	let oldLeft = 0;
-	let newLeft = 0;
 	const rows = diff.split(/\r?\n/);
 
 	for (const [at, line] of rows.entries()) {
 		// A new file, whatever the hunk before says is still to come: no hunk's line starts with "d",
 		// and a hunk an agent trimmed may say it has more lines than it gives.
 		if (line.startsWith("diff --git ")) {
-			file = start();
-			oldLeft = 0;
-			newLeft = 0;
+			const made = start();
 			// "diff --git a/<from> b/<path>": the last " b/" parts them.
 			const split = line.lastIndexOf(" b/");
 
 			if (line.startsWith("diff --git a/") && split > "diff --git a/".length) {
-				file.from = line.slice("diff --git a/".length, split);
-				file.path = line.slice(split + " b/".length);
+				made.from = line.slice("diff --git a/".length, split);
+				made.path = line.slice(split + " b/".length);
 			}
 
 			continue;
 		}
 
-		const inHunk = oldLeft > 0 || newLeft > 0;
+		const counting = oldLeft > 0 || newLeft > 0;
 
-		if (!inHunk) {
+		// A file's header is "---" over "+++". Inside a hunk that hasn't run its course, the same pair
+		// is a removed line starting "--" and an added one starting "++".
+		if (!counting) {
 			if (line.startsWith("--- ") && rows[at + 1]?.startsWith("+++ ") === true) {
-				if (file === undefined || file.hunks > 0) {
-					file = start();
+				const named = file === undefined || file.hunks.length > 0 ? start() : file;
+				named.from = headerPath(line.slice(4)) ?? named.from;
+				continue;
+			}
+
+			if (file !== undefined && file.hunks.length === 0) {
+				if (line.startsWith("+++ ")) {
+					file.path = headerPath(line.slice(4)) ?? file.path;
+					continue;
 				}
 
-				file.from = headerPath(line.slice(4)) ?? file.from;
-				continue;
-			}
-
-			if (line.startsWith("+++ ") && file !== undefined && file.hunks === 0) {
-				file.path = headerPath(line.slice(4)) ?? file.path;
-				continue;
-			}
-
-			if (file !== undefined && file.hunks === 0) {
 				if (line.startsWith("rename from ")) {
 					file.from = line.slice("rename from ".length);
 					continue;
@@ -672,47 +753,184 @@ export const diffFiles = (diff: string, filename?: string): ReadonlyArray<DiffFi
 					file.path = line.slice("rename to ".length);
 					continue;
 				}
+
+				if (line.startsWith("Binary files ") || line === "GIT binary patch") {
+					file.binary = true;
+					continue;
+				}
 			}
 		}
 
-		const hunk = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+		const range = RANGE.exec(line);
 
-		if (hunk !== null) {
-			file ??= start();
-			file.hunks += 1;
-			oldAt = Number(hunk[1]);
-			oldLeft = hunk[2] === undefined ? 1 : Number(hunk[2]);
-			newAt = Number(hunk[3]);
-			newLeft = hunk[4] === undefined ? 1 : Number(hunk[4]);
+		if (range !== null) {
+			const old = { start: Number(range[1]), count: range[2] === undefined ? 1 : Number(range[2]) };
+
+			const fresh = {
+				start: Number(range[3]),
+				count: range[4] === undefined ? 1 : Number(range[4]),
+			};
+
+			const opened: Reading = { range: { old, new: fresh }, lines: [] };
+			(file ?? start()).hunks.push(opened);
+			hunk = opened;
+			oldAt = old.start;
+			oldLeft = old.count;
+			newAt = fresh.start;
+			newLeft = fresh.count;
+			blanks = 0;
 			continue;
 		}
 
-		if (!inHunk || file === undefined) {
+		if (line.startsWith("\\")) {
+			// "\ No newline at end of file", after the line it is about.
+			const last = hunk?.lines.at(-1);
+
+			if (hunk !== undefined && last !== undefined) {
+				hunk.lines[hunk.lines.length - 1] = { ...last, noNewline: true };
+			}
+
 			continue;
 		}
 
-		const mark = line[0];
+		const kind = lineKind(line);
+
+		if (kind === undefined) {
+			continue;
+		}
+
+		// Whether its range still counts it: on its own side, or on both for an unchanged line.
+		const counted = {
+			removed: oldLeft > 0,
+			added: newLeft > 0,
+			context: oldLeft > 0 && newLeft > 0,
+		}[kind];
+
+		// A blank line is an unchanged empty one while its hunk's range counts it; past that, it is one
+		// only once more of the hunk follows it, and before any hunk it is nothing.
+		if (line === "" && !counted) {
+			blanks += hunk === undefined ? 0 : 1;
+			continue;
+		}
+
+		// Changes with no range before them, as an agent writes a diff by hand: numbered on neither side.
+		let into = hunk;
+
+		if (into === undefined) {
+			into = { lines: [] };
+			(file ?? start()).hunks.push(into);
+			hunk = into;
+		}
+
+		for (; blanks > 0; blanks--) {
+			into.lines.push({ kind: "context", text: "" });
+		}
+
 		const text = line.slice(1);
 
-		if (mark === "-" && oldLeft > 0) {
-			file.old.set(oldAt++, text);
+		if (!counted) {
+			into.lines.push({ kind, text });
+		} else if (kind === "removed") {
+			into.lines.push({ kind, old: oldAt++, text });
 			oldLeft--;
-		} else if (mark === "+" && newLeft > 0) {
-			file.new.set(newAt++, text);
+		} else if (kind === "added") {
+			into.lines.push({ kind, new: newAt++, text });
 			newLeft--;
-		} else if ((mark === " " || line === "") && oldLeft > 0 && newLeft > 0) {
-			file.old.set(oldAt++, text);
-			file.new.set(newAt++, text);
+		} else {
+			into.lines.push({ kind, old: oldAt++, new: newAt++, text });
 			oldLeft--;
 			newLeft--;
 		}
 	}
 
-	return files.map((built) => ({
-		path: built.path ?? built.from ?? filename ?? "",
-		old: built.old,
-		new: built.new,
-	}));
+	return files.flatMap((built): Array<DiffFile> => {
+		// A file the diff names with no line to show, as one whose mode alone changed, is none.
+		if (!built.binary && built.hunks.every((each) => each.lines.length === 0)) {
+			return [];
+		}
+
+		const old = new Map<number, string>();
+		const fresh = new Map<number, string>();
+		let added = 0;
+		let removed = 0;
+
+		for (const each of built.hunks) {
+			for (const line of each.lines) {
+				if (line.old !== undefined) {
+					old.set(line.old, line.text);
+				}
+
+				if (line.new !== undefined) {
+					fresh.set(line.new, line.text);
+				}
+
+				added += line.kind === "added" ? 1 : 0;
+				removed += line.kind === "removed" ? 1 : 0;
+			}
+		}
+
+		const hunks = built.hunks.map(({ range, lines }, index): DiffHunk => {
+			const before = built.hunks[index - 1]?.range;
+
+			const hiddenBefore =
+				before === undefined || range === undefined ? 0 : hiddenBetween(before.new, range.new);
+
+			return range === undefined ? { hiddenBefore, lines } : { range, hiddenBefore, lines };
+		});
+
+		const path = built.path ?? built.from ?? filename ?? "";
+		const read = { path, binary: built.binary, hunks, added, removed, old, new: fresh };
+
+		return [built.from === undefined || built.from === path ? read : { ...read, from: built.from }];
+	});
+};
+
+/** Diffs' files as read, by the diff's text and then the filename it was given. */
+const readDiffs = new Map<string, Map<string | undefined, ReadonlyArray<DiffFile>>>();
+
+/** How many diffs' files are kept: those of the asks a front end shows, and a few more. */
+const KEPT_DIFFS = 32;
+
+/**
+ * Each file of a unified diff, as `git diff` writes several or an agent writes one by hand, with its
+ * hunks and each line's kind, and its lines by the number the old file and the new file give each,
+ * as its hunks count them: each file numbers its own. A hunk numbers a line only while its range has
+ * some left on that line's side, both sides for an unchanged one: a line past that, as an agent's
+ * under-counted hunk gives, is listed unnumbered, as is every line of changes given with no range
+ * before them. A blank line inside the count is an unchanged empty line, and one past it is the end
+ * of the diff unless more of the hunk follows.
+ *
+ * A file starts at `diff --git`, even inside a hunk that says it has more lines to come, as one an
+ * agent trimmed does, or at a `---` and `+++` pair outside a hunk's count, once the file before has a
+ * hunk; inside one, that pair is a removed line and an added one. A file is named where it is now,
+ * or where it was for one deleted, and `filename` for one the diff doesn't name. One with nothing to
+ * show is left out, so text that holds no changes reads as none, to be shown as it came.
+ *
+ * A diff's text is read once however often its files are asked for: by a front end's view of it, by
+ * each note on its lines, and on each key a person types beside it.
+ */
+export const diffFiles = (diff: string, filename?: string): ReadonlyArray<DiffFile> => {
+	let named = readDiffs.get(diff);
+
+	if (named === undefined) {
+		named = new Map();
+		readDiffs.set(diff, named);
+
+		if (readDiffs.size > KEPT_DIFFS) {
+			readDiffs.delete(readDiffs.keys().next().value ?? diff);
+		}
+	}
+
+	const kept = named.get(filename);
+
+	if (kept !== undefined) {
+		return kept;
+	}
+
+	const files = readDiff(diff, filename);
+	named.set(filename, files);
+
+	return files;
 };
 
 /** A diff's lines by number: the old file's, and the new file's. */

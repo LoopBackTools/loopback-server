@@ -1,5 +1,6 @@
 // The harness's row meter, lifted into the test suite (test-only): it wraps `sql.exec` on a
 // store's own `SqlStorage` and keeps every cursor, so a test can read the rows a call was billed.
+import { UNSHARED } from "@loopbacktools/contract";
 import type { Audience } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runInDurableObject } from "cloudflare:test";
@@ -78,6 +79,9 @@ const PROMPT = JSON.stringify({
 	questions: [{ question: "Which?", options: [{ label: "A" }, { label: "B" }] }],
 });
 
+/** Whose agent raised what `populate` writes: someone, as every ask names, whom no test reads it as. */
+const RAISED_BY = JSON.stringify({ id: "populated" });
+
 /** An ask `populate` wrote: its id, and when it opened and, if closed, closed. */
 export interface Populated {
 	readonly id: string;
@@ -88,7 +92,7 @@ export interface Populated {
 /**
  * Fills a store, of either kind, metered or not, with `open` open and `closed` closed questions,
  * unmetered: each is a row of its own a minute after the last, the closed ones older than the open,
- * shared with `audience` when given. The store's schema is applied before any callback runs, as its
+ * shared with `audience` when given, and with no one otherwise. The store's schema is applied before any callback runs, as its
  * constructor holds requests until then. Answers what it wrote, oldest first.
  */
 export const populate = async (
@@ -111,14 +115,15 @@ export const populate = async (
 			const created = new Date(base + index * 60_000).toISOString();
 			const closedAt = isClosed ? new Date(base + index * 60_000 + 30_000).toISOString() : null;
 			exec(
-				`INSERT INTO asks (id, kind, key, status, prompt, audience, created_at, updated_at,
-					closed_at, revision, state, sort_at)
-				 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+				`INSERT INTO asks (id, kind, key, status, prompt, raised_by, audience, created_at,
+					updated_at, closed_at, revision, state, sort_at)
+				 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				id,
 				crypto.randomUUID(),
 				isClosed ? "closed" : "awaiting_human",
 				PROMPT,
-				audience === undefined ? null : JSON.stringify(audience),
+				RAISED_BY,
+				JSON.stringify(audience ?? UNSHARED),
 				created,
 				closedAt ?? created,
 				closedAt,

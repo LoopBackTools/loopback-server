@@ -158,16 +158,20 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   their count moved while it was accepted.
 - **A change goes only to the sockets that may see it.** A store keeps its inbox sockets in a map
   from each principal to the sockets that hold it. A change to an ask goes to the sockets under the
-  ask's principals (`principalsOf`), each once, whose reader `permissionsOf` lets see it: a person's
-  ask reaches its owner's sockets, and those of everyone it is shared with. Hibernation keeps the
+  ask's principals (`principalsOf`), each once (`Host.broadcast`), each hearing the ask as its own
+  reader reads it (`heardBy`): stamped with what they may do with it (`permissionsOf`), whoever's
+  call changed it, so a sharee's reply reaches its owner's own socket as the owner's, and heard
+  only where that stamp lets them see it. A person's ask reaches its owner's sockets, and those of
+  everyone it is shared with. Hibernation keeps the
   sockets and not the map, so the map is built from the sockets' attachments on its first use after
   a wake; a closing socket leaves it. An inbox socket another build accepted is closed with 1012 as
   it is found, so it reconnects onto this code.
 - **A shared ask reaches its people through the workspace's store.** Its owner's store tells only
   its owner's sockets; the relay carries it to the workspace's store, where `applyShares`, once it
   has moved the pointers, sends it to the workspace sockets under the principals it reaches whose
-  reader may see it and isn't its owner (`Host.broadcastTo`), each frame carrying that reader's own
-  snooze and archive (`shared_marks`). An ask relayed by its head alone, past 1 MiB, sends no such
+  reader may see it and isn't its owner (`Host.broadcast`), each frame carrying what that reader
+  may do with it, though the relay read it as its owner, and their own snooze and archive
+  (`shared_marks`). An ask relayed by its head alone, past 1 MiB, sends no such
   frame. Each socket under a principal it was dropped from whose reader may no longer see it hears
   `{ type: "ask.removed", askId, owner }`, whole or not. Its owner never hears it on their
   workspace feed, whose page leaves out their own asks too. A change in someone's groups sends no
@@ -179,8 +183,9 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   frame has a later copy of (by `updatedAt`), which would set it back. A socket whose groups
   changed meanwhile is closed with 4001 and sent none of it, as it may hold asks they lost, and one
   sent more than 4 MiB of frames meanwhile is closed with 4001 too ("Too much changed while it
-  opened."): each reconnects onto a fresh first frame. Everyone a change reaches with no marks of
-  their own on the ask is sent the one frame, written once.
+  opened."): each reconnects onto a fresh first frame. Everyone a change reaches who may do the
+  same with the ask and has the same marks on it, or none, is sent the one frame, written once: one
+  frame for each distinct pair of permissions and marks, not one for each person.
 - **Each feed starts from its store's page.** A socket's first frame is its store's snapshot, the
   newest fifty open and fifty closed asks, as its reader may see them, with each list's cursor.
   The closed list leaves out the asks its reader archived. A page reads on past what it leaves out,
@@ -216,7 +221,10 @@ other owner is no ask, and reaches no store. The core checks the groups with the
 (`unknownGroups`, 422 `audience.unknown_group`), then sets it in the asker's store (`setAudience`,
 `space/audience.ts`), which keeps each group once, in order, and tells the asker's own inboxes. Who
 may do what with it is `permissionsOf`, in the contract, and the asker's store is the truth: every
-read of it there, by anyone, is held to it. An ask a hook opened, a permission prompt or a plan's
+read of it there, by anyone, is held to it, and every ask it serves is stamped with what its reader
+may do with it (`Ask.permissions`, `toAsk`), which a front end offers its moves by. Every ask names
+who raised it and its audience, `UNSHARED` as it opens; a row that names neither can't be read, and
+is left out and logged as any row that doesn't decode is. An ask a hook opened, a permission prompt or a plan's
 review, may be shared for others to see and ask back, but never for them to decide: `canDecide` on
 one is refused with 422 `audience.hook_undecidable`, as only the person allows what their own Claude
 Code runs, or approves how it works next.
@@ -757,8 +765,8 @@ workspace is a routing hint and never a credential: the edge hands it to `cores.
 
 - An event ticket is `<workspace>.<store ref>.<secret>`, the workspace escaped. It is issued to the
   person who asked for it, and the store opens the socket for them, never for whoever the upgrade's
-  headers name: the socket hears every ask as they read it, with their own `snoozedUntil` and
-  `archivedAt`, and alone hears their marks change.
+  headers name: the socket hears every ask as they read it, with their own `snoozedUntil`,
+  `archivedAt` and `permissions`, and alone hears their marks change.
 - An upload address is `/api/v1/uploads/<workspace>/<store ref>/<token>`.
 
 An upload address names a person's store, which issues it (see "The stores"). An event ticket

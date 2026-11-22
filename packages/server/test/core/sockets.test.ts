@@ -493,6 +493,47 @@ describe("a shared ask's inboxes", () => {
 		}
 	});
 
+	it("gives each socket's frame what its own reader may do, whoever's call changed the ask", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const askId = await ask(ada);
+		await share(ada, askId, everyone);
+		await relayedFrom(ada);
+		const own = await follow(ada, "own");
+		const bos = await follow(bo, "workspace");
+		const [[adasFirst], [hisFirst]] = await Promise.all([own.until(1), bos.until(1)]);
+		const sharee = { askBack: true, decide: false, dismiss: false, share: false, see: true };
+		const owner = { askBack: true, decide: true, dismiss: true, share: true, see: true };
+
+		const permissionsIn = (frame: ServerEvent | undefined) =>
+			frame?.type === "snapshot"
+				? frame.snapshot.open.flatMap((each) => (each.id === askId ? [each.permissions] : []))
+				: [];
+
+		expect(permissionsIn(adasFirst)).toEqual([owner]);
+		expect(permissionsIn(hisFirst)).toEqual([sharee]);
+		// Bo asks back, a call his read of her store makes as him; her own socket hears it as hers.
+		expect(
+			(
+				await core().Asks_reply(bo, {
+					id: askId,
+					owner: "ada",
+					reply: { outcome: "follow_up", question: "Which red?" },
+				})
+			).status,
+		).toBe(200);
+		await relayedFrom(ada);
+		const askedBack = updated(askId, "ada", (each) => each.status === "awaiting_agent");
+		const [hers, his] = await Promise.all([own.heard(askedBack), bos.heard(askedBack)]);
+		expect(hers).toMatchObject({ ask: { permissions: owner } });
+		expect(his).toMatchObject({ ask: { permissions: sharee } });
+
+		for (const each of [own, bos]) {
+			each.socket.close();
+		}
+	});
+
 	it("gives each sharee's frame their own snooze, and no one else's", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);

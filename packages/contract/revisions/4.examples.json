@@ -19,7 +19,23 @@
 			"blocking": "Provisioning the session store",
 			"waiting": false,
 			"project": "loopback",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"client": "claude-code",
 			"prompt": {
 				"questions": [
@@ -100,7 +116,23 @@
 			"version": 2,
 			"waiting": false,
 			"project": "loopback",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"prompt": {
 				"title": "Landing page",
 				"content": [
@@ -156,7 +188,23 @@
 			"blocking": "Shipping the pricing page",
 			"waiting": false,
 			"project": "loopback",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"client": "claude-code",
 			"prompt": {
 				"title": "Billing copy",
@@ -368,7 +416,23 @@
 			"blocking": "Taking a test payment",
 			"waiting": false,
 			"project": "loopback",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"client": "claude-code",
 			"prompt": {
 				"title": "Add STRIPE_KEY to your Personal vault",
@@ -418,7 +482,23 @@
 			"version": 2,
 			"waiting": false,
 			"project": "loopback",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"client": "claude-code",
 			"prompt": {
 				"title": "Migrating the sessions table",
@@ -463,7 +543,23 @@
 			"version": 1,
 			"waiting": false,
 			"project": "loopback",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"prompt": {
 				"questions": [
 					{
@@ -501,7 +597,23 @@
 			"blocking": "Deploying to production",
 			"waiting": true,
 			"project": "loopback",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"prompt": {
 				"title": "Add the Stripe key to the vault"
 			},
@@ -518,7 +630,23 @@
 			"plan": true,
 			"waiting": false,
 			"project": "loopback",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"client": "claude-code 2.1.327",
 			"prompt": {
 				"title": "Plan: add farewell, tested",
@@ -594,7 +722,23 @@
 			"version": 1,
 			"waiting": false,
 			"project": "loopback",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"client": "claude-code 2.1.327",
 			"prompt": {
 				"questions": [
@@ -691,6 +835,13 @@
 					"group_1"
 				],
 				"canDecide": true
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
 			}
 		},
 		{
@@ -728,6 +879,13 @@
 				"workspace": false,
 				"groups": [],
 				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
 			}
 		},
 		{
@@ -736,7 +894,23 @@
 			"status": "closed",
 			"waiting": false,
 			"project": "loopback",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"prompt": {
 				"questions": [
 					{
@@ -765,7 +939,23 @@
 			"version": 1,
 			"waiting": true,
 			"project": "billing-api",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"client": "claude-code 2.1.327",
 			"prompt": {
 				"questions": [
@@ -800,7 +990,23 @@
 			"version": 1,
 			"waiting": false,
 			"project": "billing-api",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
 			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": true,
+				"dismiss": true,
+				"share": true
+			},
 			"prompt": {
 				"title": "Retry settings",
 				"content": [
@@ -836,6 +1042,72 @@
 			"createdAt": "2026-11-18T15:00:00.000Z",
 			"updatedAt": "2026-11-18T15:01:00.000Z",
 			"closedAt": "2026-11-18T15:01:00.000Z"
+		},
+		{
+			"kind": "question",
+			"id": "qcachetw",
+			"status": "awaiting_human",
+			"waiting": true,
+			"project": "loopback",
+			"client": "claude-code",
+			"raisedBy": {
+				"id": "user_1",
+				"name": "Ada"
+			},
+			"prompt": {
+				"questions": [
+					{
+						"question": "Which database should the cache use?",
+						"options": [
+							{
+								"label": "KV",
+								"description": "Eventually consistent, cheap reads."
+							},
+							{
+								"label": "D1"
+							}
+						]
+					}
+				],
+				"context": "Reads outnumber writes a hundred to one."
+			},
+			"thread": [
+				{
+					"author": "human",
+					"reply": {
+						"outcome": "follow_up",
+						"question": "How big is it?"
+					},
+					"by": {
+						"id": "user_2",
+						"name": "Bea"
+					},
+					"at": "2026-10-30T09:01:00.000Z"
+				},
+				{
+					"author": "agent",
+					"at": "2026-10-30T09:02:00.000Z",
+					"message": "About 2 GB."
+				}
+			],
+			"createdAt": "2026-10-30T09:00:00.000Z",
+			"updatedAt": "2026-10-30T09:02:00.000Z",
+			"version": 1,
+			"owner": "user_1",
+			"audience": {
+				"workspace": false,
+				"groups": [
+					"group_1"
+				],
+				"canDecide": false
+			},
+			"permissions": {
+				"see": true,
+				"askBack": true,
+				"decide": false,
+				"dismiss": false,
+				"share": false
+			}
 		}
 	],
 	"Snapshot": [
@@ -898,6 +1170,13 @@
 							"group_1"
 						],
 						"canDecide": true
+					},
+					"permissions": {
+						"see": true,
+						"askBack": true,
+						"decide": true,
+						"dismiss": true,
+						"share": true
 					}
 				}
 			],
@@ -966,6 +1245,13 @@
 							"group_1"
 						],
 						"canDecide": true
+					},
+					"permissions": {
+						"see": true,
+						"askBack": true,
+						"decide": true,
+						"dismiss": true,
+						"share": true
 					}
 				}
 			],
@@ -1228,6 +1514,75 @@
 	],
 	"ServerEvent": [
 		{
+			"type": "ask.updated",
+			"ask": {
+				"kind": "question",
+				"id": "qcachetw",
+				"status": "awaiting_human",
+				"waiting": true,
+				"project": "loopback",
+				"client": "claude-code",
+				"raisedBy": {
+					"id": "user_1",
+					"name": "Ada"
+				},
+				"prompt": {
+					"questions": [
+						{
+							"question": "Which database should the cache use?",
+							"options": [
+								{
+									"label": "KV",
+									"description": "Eventually consistent, cheap reads."
+								},
+								{
+									"label": "D1"
+								}
+							]
+						}
+					],
+					"context": "Reads outnumber writes a hundred to one."
+				},
+				"thread": [
+					{
+						"author": "human",
+						"reply": {
+							"outcome": "follow_up",
+							"question": "How big is it?"
+						},
+						"by": {
+							"id": "user_2",
+							"name": "Bea"
+						},
+						"at": "2026-10-30T09:01:00.000Z"
+					},
+					{
+						"author": "agent",
+						"at": "2026-10-30T09:02:00.000Z",
+						"message": "About 2 GB."
+					}
+				],
+				"createdAt": "2026-10-30T09:00:00.000Z",
+				"updatedAt": "2026-10-30T09:02:00.000Z",
+				"version": 1,
+				"owner": "user_1",
+				"audience": {
+					"workspace": false,
+					"groups": [
+						"group_1"
+					],
+					"canDecide": false
+				},
+				"permissions": {
+					"see": true,
+					"askBack": true,
+					"decide": false,
+					"dismiss": false,
+					"share": false
+				}
+			}
+		},
+		{
 			"type": "ask.removed",
 			"askId": "qcachetw",
 			"owner": "user_1"
@@ -1253,6 +1608,13 @@
 					"workspace": false,
 					"groups": [],
 					"canDecide": false
+				},
+				"permissions": {
+					"see": true,
+					"askBack": true,
+					"decide": true,
+					"dismiss": true,
+					"share": true
 				},
 				"thread": [],
 				"version": 1,
@@ -1369,6 +1731,13 @@
 					"workspace": false,
 					"groups": [],
 					"canDecide": false
+				},
+				"permissions": {
+					"see": true,
+					"askBack": true,
+					"decide": true,
+					"dismiss": true,
+					"share": true
 				},
 				"thread": [],
 				"version": 2,

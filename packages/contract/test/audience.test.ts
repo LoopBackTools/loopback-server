@@ -24,11 +24,11 @@ const audienceArbitrary = Schema.Struct({
 	canDecide: Schema.Boolean,
 });
 
-/** Asks as they are stored: shared, or with no audience, which is shared with no one. */
-const shareableArbitrary = Schema.Union([
-	Schema.Struct({ owner: Schema.Literals(people), audience: audienceArbitrary }),
-	Schema.Struct({ owner: Schema.Literals(people) }),
-]);
+/** Asks as they are stored: each with its owner and its audience, which may be no one. */
+const shareableArbitrary = Schema.Struct({
+	owner: Schema.Literals(people),
+	audience: audienceArbitrary,
+});
 
 const meArbitrary = Schema.Struct({
 	id: Schema.Literals(people),
@@ -69,14 +69,10 @@ describe("who may do what with an ask", () => {
 		).toBe(true);
 	});
 
-	it("keeps an ask with an owner and no audience to its owner", () => {
+	it("keeps an ask shared with no one to its owner", () => {
 		const nothing = { see: false, askBack: false, decide: false, dismiss: false, share: false };
-		expect(permissionsOf({ owner: "ada" }, bo)).toEqual(nothing);
-		expect(permissionsOf({ owner: "ada", audience: null }, ada)).toEqual(
-			permissionsOf({ owner: "ada", audience: UNSHARED }, ada),
-		);
-		expect(permissionsOf({ owner: "ada" }, ada).dismiss).toBe(true);
-		expect(principalsOf({ owner: "ada" })).toEqual(["u:ada"]);
+		expect(permissionsOf({ owner: "ada", audience: UNSHARED }, bo)).toEqual(nothing);
+		expect(principalsOf({ owner: "ada", audience: UNSHARED })).toEqual(["u:ada"]);
 	});
 
 	it("names the permission each reply needs", () =>
@@ -137,18 +133,17 @@ describe("who may do what with an ask", () => {
 		({ ask, me }) => {
 			const got = permissionsOf(ask, me);
 			const isOwner = ask.owner === me.id;
-			const audience = "audience" in ask ? ask.audience : undefined;
+			const { audience } = ask;
 
 			const sharee =
 				!isOwner &&
-				audience !== undefined &&
 				(audience.workspace || audience.groups.some((group) => me.groups.includes(group)));
 
 			return (
 				got.see === principalsOf(ask).some((p) => readerPrincipals(me).includes(p)) &&
 				got.see === (isOwner || sharee) &&
 				got.askBack === got.see &&
-				got.decide === (isOwner || (sharee && audience?.canDecide === true)) &&
+				got.decide === (isOwner || (sharee && audience.canDecide)) &&
 				got.dismiss === isOwner &&
 				got.share === isOwner
 			);

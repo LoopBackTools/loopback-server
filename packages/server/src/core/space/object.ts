@@ -3,13 +3,11 @@ import {
 	askKey,
 	BUILD_HEADER,
 	groupPrincipal,
-	permissionsOf,
 	personPrincipal,
-	principalsOf,
 	readerPrincipals,
 	REVISION_HEADER,
 } from "@loopbacktools/contract";
-import type { Ask, AskEvent, Me, Position, ServerEvent, Snapshot } from "@loopbacktools/contract";
+import type { Ask, Me, Position, ServerEvent, Snapshot } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option, Predicate } from "effect";
@@ -520,9 +518,7 @@ export abstract class Store<R = never> extends DurableObject {
 		const host = Layer.succeed(
 			Host,
 			Host.of({
-				broadcast: (eventFor) => this.#broadcast(eventFor),
-				broadcastTo: (principals, admits, eventFor) =>
-					this.#broadcastTo(principals, admits, eventFor),
+				broadcast: (principals, heard) => this.#broadcast(principals, heard),
 				tell: (reader, event) => this.#tell(reader, event),
 				regrouped: (people) => this.#regrouped(people),
 				wake: (askId) => this.#wake(askId),
@@ -1170,47 +1166,24 @@ export abstract class Store<R = never> extends DurableObject {
 	}
 
 	/**
-	 * Sends an ask's change to the inbox sockets that may see the ask: those held under one of its
-	 * principals (`principalsOf`) whose reader `permissionsOf` lets see it, as its own person is to
-	 * hear it (`#broadcastTo`). Wait sockets hear only the reply frame.
-	 */
-	#broadcast(eventFor: (reader: string | undefined) => AskEvent): Effect.Effect<void> {
-		return Effect.suspend(() => {
-			const { ask } = eventFor(undefined);
-
-			return this.#broadcastTo(
-				principalsOf(ask),
-				(reader) => permissionsOf(ask, reader).see,
-				eventFor,
-			);
-		});
-	}
-
-	/**
-	 * Sends `eventFor(actor)` to the inbox sockets held under one of `principals` whose reader
-	 * `admits`, each once, and keeps it for each such socket being accepted (`#keep`). `eventFor` is
-	 * asked once for each person, and each event it answers is written once, so the people it gives
-	 * one event, those with no marks of their own, share one frame. One whose socket other code
+	 * Sends each inbox socket held under one of `principals`, once, what `heard` says its reader
+	 * hears, and keeps it for each such socket being accepted (`#keep`): nothing, for a reader `heard`
+	 * gives nothing, as one who may not see the ask a change is to. A change to an ask goes to the
+	 * sockets under its principals (`principalsOf`), each hearing it as its reader reads it, with what
+	 * they may do with it (`heardBy`), so who hears it is what their own copy says they may see.
+	 * Each event `heard` answers is written once, so the readers it gives the one event, those with
+	 * the same permissions and no marks of their own, share one frame. One whose socket other code
 	 * accepted is closed instead: it reconnects onto this code, and hears from the server that it is
-	 * newer.
+	 * newer. Wait sockets hear only the reply frame.
 	 */
-	#broadcastTo(
+	#broadcast(
 		principals: ReadonlyArray<string>,
-		admits: (reader: Me) => boolean,
-		eventFor: (actor: string) => ServerEvent,
+		heard: (reader: Me) => ServerEvent | undefined,
 	): Effect.Effect<void> {
 		return Effect.sync(() => {
-			const events = new Map<string, ServerEvent>();
 			const frames = new Map<ServerEvent, string>();
 
-			const written = (actor: string) => {
-				let event = events.get(actor);
-
-				if (event === undefined) {
-					event = eventFor(actor);
-					events.set(actor, event);
-				}
-
+			const written = (event: ServerEvent) => {
 				let frame = frames.get(event);
 
 				if (frame === undefined) {
@@ -1240,11 +1213,11 @@ export abstract class Store<R = never> extends DurableObject {
 						continue;
 					}
 
-					if (!admits(readerOf(inbox))) {
-						continue;
-					}
+					const event = heard(readerOf(inbox));
 
-					sendQuietly(socket, written(inbox.actor).frame);
+					if (event !== undefined) {
+						sendQuietly(socket, written(event).frame);
+					}
 				}
 			}
 
@@ -1255,8 +1228,10 @@ export abstract class Store<R = never> extends DurableObject {
 					continue;
 				}
 
-				if (admits(accepting.reader)) {
-					this.#keep(accepting, written(accepting.reader.id));
+				const event = heard(accepting.reader);
+
+				if (event !== undefined) {
+					this.#keep(accepting, written(event));
 				}
 			}
 		});
@@ -1332,7 +1307,7 @@ export abstract class Store<R = never> extends DurableObject {
 	/**
 	 * Sends the event to the inbox sockets opened for the person `reader` names, and to no other, and
 	 * keeps it for each of theirs being accepted (`#keep`). One whose socket other code accepted is
-	 * closed instead, as `#broadcastTo` does.
+	 * closed instead, as `#broadcast` does.
 	 */
 	#tell(reader: string, event: ServerEvent): Effect.Effect<void> {
 		return Effect.sync(() => {

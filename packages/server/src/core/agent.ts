@@ -799,8 +799,8 @@ const SEARCH_LIMIT = 10;
 const today = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString());
 
 /**
- * Finds asks in the caller's space, as no one in particular reads them, and says what each is in one
- * line: what the person already decided, and what is still open.
+ * Finds asks in the caller's space, as its person reads them, with no one's marks, and says what
+ * each is in one line: what the person already decided, and what is still open.
  */
 export const searchAsks = (caller: Caller, input: AskSearch & { readonly limit?: number }) =>
 	Effect.gen(function* () {

@@ -76,7 +76,13 @@ the block, counting from 1, and a `quote` of its text as shown, `lines` of code 
 `file`, in a diff of several files, the path of the one they are in, as the diff names it), a
 `region` of an image or a diagram's node, a `point` on an image or a video, or a `time` in a video.
 `anchorProblem(block, on)` says why one wouldn't fit, and `plainText(markdown)` is the text a quote
-is matched against. `replies` are `{ note, text?, resolved? }` on notes already made. Where every
+is matched against. `diffFiles(diff, filename)` reads a diff block as the server does: each file
+(`DiffFile`: its path, where it was for one renamed, whether it is binary, how many lines it adds
+and removes), its hunks (`DiffHunk`: the range each side counts, none for changes given without
+one, and how many unchanged lines lie hidden before it) and each line (`DiffLine`: its kind,
+`context`, `added` or `removed`, its number on each side it is numbered on, its text, and
+`noNewline`). A line has a number only while its hunk's range counts it, and those are exactly the
+lines a note may be on, so draw and number lines from it. `replies` are `{ note, text?, resolved? }` on notes already made. Where every
 note stands is folded from the thread by `foldNotes(ask.thread)`: with the agent, with the person,
 or done, and `verdictProblem` says why a verdict would be refused before it is sent. A request for
 changes hands the move to the agent; an approval closes the review.
@@ -129,8 +135,11 @@ each group once. The people it reaches find it in their inbox; those it no longe
 Another person's ask is refused with 404, a group the workspace doesn't have with 422
 `audience.unknown_group`, and `canDecide` on an ask a hook opened, a permission prompt or a plan's
 review, with 422 `audience.hook_undecidable`: those may be shared to be seen and asked back, never
-decided by anyone but the person. `permissionsOf(ask, me)` says what the person may do with any ask,
-as the server decides it.
+decided by anyone but the person. Every ask the client reads carries `ask.permissions`, what the
+person reading it may do with it, as the server decides it: `see`, `askBack`, `decide` (a final
+answer), `dismiss` and `share`. Offer each move by it; an ask whose kind this page can't read
+carries it when the server said, and offers nothing it doesn't. `permissionsOf(ask, me)` is the rule
+the server stamps it by.
 
 `agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`,
 as the server tells it, for a page that explains connecting one.

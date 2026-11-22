@@ -793,6 +793,26 @@ model Audience {
 	canDecide: boolean;
 }
 
+/**
+ * What the person reading an ask may do with it, as the server holds every move to it: its owner
+ * anything; someone it is shared with see it and ask back, and give a final answer only when its
+ * audience says `canDecide`, never dismiss or share it. A front end offers each move by it.
+ */
+model Permissions {
+	see: boolean;
+
+	/** Ask a question before deciding. */
+	askBack: boolean;
+
+	/** Give a final answer. */
+	decide: boolean;
+
+	dismiss: boolean;
+
+	/** Change who the ask is shared with. */
+	share: boolean;
+}
+
 /** What a person is in a workspace. */
 enum Role {
 	owner,
@@ -822,14 +842,23 @@ model AskCommon {
 	/** The MCP client that asked, such as `claude-code 2.1.0`. */
 	client?: string;
 
-	/** Whose agent asked: the person its credential belongs to, when the deployment knows. */
-	raisedBy?: Actor;
+	/** Whose agent asked: the person its credential belongs to. */
+	raisedBy: Actor;
 
 	/** The person whose store holds the ask: the person whose agent raised it. */
 	owner: string;
 
-	/** Who the asker shares it with beyond themselves; absent, it is shared with no one. */
-	audience?: Audience;
+	/**
+	 * Who the asker shares it with beyond themselves: no one, as an ask opens, is no workspace and no
+	 * groups.
+	 */
+	audience: Audience;
+
+	/**
+	 * What the person reading the ask may do with it, by whose it is and its audience: each reader's
+	 * own, as their marks are, so the owner and someone it is shared with read it differently.
+	 */
+	permissions: Permissions;
 
 	/** Every turn after the ask was opened, oldest first. */
 	thread: Entry[];
@@ -1057,8 +1086,8 @@ model Snooze {
 
 /**
  * The newest open asks and the most recently closed the caller hasn't archived, fifty of each, and
- * where each list carries on. Each ask carries the caller's own `snoozedUntil` and `archivedAt`. A
- * cursor reads `<at>_<id>`: `at` is when the ask was created (open) or closed (closed), in ms since
+ * where each list carries on. Each ask carries the caller's own `snoozedUntil`, `archivedAt` and
+ * `permissions`. A cursor reads `<at>_<id>`: `at` is when the ask was created (open) or closed (closed), in ms since
  * the epoch, then its id; `<at>_` alone means "before this moment".
  */
 model Snapshot {
@@ -1206,7 +1235,8 @@ model ChangeCommon {
 /**
  * An ask opened: a question, a review, an action or an update an agent raised, or a hook's plan or
  * permission prompt. A call that rejoins an ask it, or a retry of it, opened is no change. `ask` is
- * the ask as it opened, with its thread empty: every turn after travels as a change of its own.
+ * the ask as it opened, as its owner reads it, with no one's marks and its thread empty: every turn
+ * after travels as a change of its own.
  */
 model OpenedChange {
 	type: "opened";
@@ -1220,8 +1250,8 @@ model OpenedChange {
 
 /**
  * The agent's move made the ask's next version: the `answered` change before it holds the move, and
- * the version it replaced. `ask` is the ask as it now shows, at its new version, with its thread
- * empty: every turn travels as a change of its own.
+ * the version it replaced. `ask` is the ask as it now shows, at its new version, as its owner reads
+ * it, with no one's marks and its thread empty: every turn travels as a change of its own.
  */
 model RevisedChange {
 	type: "revised";
@@ -1423,8 +1453,8 @@ interface Asks {
 	 * newest first, by when each last changed. The same search an agent makes with `search_asks`.
 	 * Otherwise closed asks, the caller's and the workspace's, most recently closed first, for paging
 	 * back through history; with `open=true`, open asks, newest created first. Each ask carries the
-	 * caller's own `snoozedUntil` and `archivedAt`: the closed asks leave out those they archived, and
-	 * a search of their own asks finds them. A page reads on past the asks it leaves out, but only so
+	 * caller's own `snoozedUntil`, `archivedAt` and `permissions`: the closed asks leave out those they
+	 * archived, and a search of their own asks finds them. A page reads on past the asks it leaves out, but only so
 	 * far: it may come back short, even empty, with `nextBefore`, and the list carries on from there.
 	 * Refused with 422 and the code `asks.cursor_invalid` when `before` is not a cursor this API wrote.
 	 */

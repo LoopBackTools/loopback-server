@@ -48,8 +48,10 @@ const review = (bytes: number): Ask => ({
 	createdAt: "2026-11-18T10:00:00.000Z",
 	updatedAt: "2026-11-18T11:00:00.000Z",
 	closedAt: "2026-11-18T11:00:00.000Z",
+	raisedBy: { id: "ada" },
 	owner: "ada",
 	audience: { workspace: true, groups: [], canDecide: false },
+	permissions: { see: true, askBack: true, decide: true, dismiss: true, share: true },
 });
 
 describe("a relayed ask", () => {

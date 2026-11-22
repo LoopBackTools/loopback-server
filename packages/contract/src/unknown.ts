@@ -14,6 +14,15 @@ interface UnknownActor {
 	readonly name?: string;
 }
 
+/** What the person reading an unknown ask may do with it, as `Permissions` says. */
+interface UnknownPermissions {
+	readonly see: boolean;
+	readonly askBack: boolean;
+	readonly decide: boolean;
+	readonly dismiss: boolean;
+	readonly share: boolean;
+}
+
 /** An ask of a kind this reader doesn't know, or that it can't otherwise read. */
 export interface UnknownAsk<Status extends string = string> {
 	readonly kind: "unknown";
@@ -35,15 +44,28 @@ export interface UnknownAsk<Status extends string = string> {
 	readonly snoozedUntil?: string;
 	/** When the person reading it archived it, so an inbox leaves it out as it does any other. */
 	readonly archivedAt?: string;
+	/**
+	 * What the person reading it may do with it, when it says, so an ask that can't be shown is
+	 * dismissed only by someone who may.
+	 */
+	readonly permissions?: UnknownPermissions;
 }
 
 const Actor = Schema.Struct({ id: Schema.String, name: Schema.optionalKey(Schema.String) });
 
+const Permissions = Schema.Struct({
+	see: Schema.Boolean,
+	askBack: Schema.Boolean,
+	decide: Schema.Boolean,
+	dismiss: Schema.Boolean,
+	share: Schema.Boolean,
+});
+
 /**
  * What an unknown ask is read for: what every ask has had in every revision, which a list of asks
- * shows and sorts by, and the reader's own marks on it, which say whether a list shows it at all.
- * Only the identity, the owner, status and times are required, so an ask from a newer revision that
- * has dropped anything else still reads as one.
+ * shows and sorts by, the reader's own marks on it, which say whether a list shows it at all, and
+ * what they may do with it. Only the identity, the owner, status and times are required, so an ask
+ * from a newer revision that has dropped anything else still reads as one.
  */
 const AskFields = Schema.Struct({
 	kind: Schema.String,
@@ -59,6 +81,7 @@ const AskFields = Schema.Struct({
 	closedAt: Schema.optionalKey(Schema.String),
 	snoozedUntil: Schema.optionalKey(Schema.String),
 	archivedAt: Schema.optionalKey(Schema.String),
+	permissions: Schema.optionalKey(Permissions),
 });
 
 /**
@@ -88,6 +111,7 @@ export const unknownAsk = <Status extends string>(
 				closedAt: Schema.optionalKey(Schema.String),
 				snoozedUntil: Schema.optionalKey(Schema.String),
 				archivedAt: Schema.optionalKey(Schema.String),
+				permissions: Schema.optionalKey(Permissions),
 			}),
 			{
 				decode: SchemaGetter.transform(({ kind, status, waiting, ...rest }) => ({

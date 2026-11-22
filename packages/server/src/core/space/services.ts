@@ -1,7 +1,6 @@
 import type {
 	Actor,
 	Ask,
-	AskEvent,
 	Audience,
 	Me,
 	Reply,
@@ -28,23 +27,15 @@ export class Host extends Context.Service<
 	Host,
 	{
 		/**
-		 * Sends an ask's change to every inbox socket that may see the ask: those held under one of
-		 * its principals whose reader `permissionsOf` lets see it, each as its own person is to hear
-		 * it. `eventFor` is given the person each socket was opened for, by their actor's id, and
-		 * `undefined` for the change as no one in particular reads it, which says who may see it.
+		 * Sends each inbox socket held under one of `principals` what `heard` says its reader hears,
+		 * once each, and keeps it for each such socket being accepted: nothing, for a reader `heard`
+		 * gives nothing. A change to an ask goes to its principals (`principalsOf`), each reader hearing
+		 * it as they read it (`heardBy`), or to those of the people it was dropped from. Each event
+		 * `heard` answers is written once, so the readers it gives the one event share one frame.
 		 */
-		readonly broadcast: (eventFor: (reader: string | undefined) => AskEvent) => Effect.Effect<void>;
-		/**
-		 * Sends `eventFor(actor)` to each inbox socket held under one of `principals` whose reader
-		 * `admits`, once each, and keeps it for each such socket being accepted, as `broadcast` does:
-		 * what the workspace's store tells the people an ask in another person's store is shared with,
-		 * or no longer is. `eventFor` is asked once per person, and each event it answers is written
-		 * once, so it gives everyone who reads it alike the one event.
-		 */
-		readonly broadcastTo: (
+		readonly broadcast: (
 			principals: ReadonlyArray<string>,
-			admits: (reader: Me) => boolean,
-			eventFor: (actor: string) => ServerEvent,
+			heard: (reader: Me) => ServerEvent | undefined,
 		) => Effect.Effect<void>;
 		/**
 		 * Sends the event to the inboxes opened for the person `reader` names, and to no other, and
@@ -184,9 +175,9 @@ export class Workspace extends Context.Service<
  * audience lets that reader. `personClient`'s are these, structurally, so this names no client.
  */
 export interface OwnerStore {
-	/** The asks named that the reader may see, as no one in particular reads them. */
+	/** The asks named that the reader may see, as they read them, with no one's marks. */
 	readonly findMany: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<Ask>>;
-	/** One ask, as no one in particular reads it, if the reader may see it. */
+	/** One ask, as the reader reads it, with no one's marks, if they may see it. */
 	readonly get: (askId: string) => Effect.Effect<Ask, AskNotFound>;
 	readonly reply: (
 		askId: string,

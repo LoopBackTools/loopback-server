@@ -619,14 +619,14 @@ export interface AgentOperations {
 	/** Closes an ask the agent opened, `done` at once; a task or call following it hears it closed. */
 	closeAsk(caller: Caller, input: CloseAskInput): Promise<AskOutcome>;
 	/**
-	 * Finds asks in the caller's space, `limit` at most (10 when not given), as no one in particular
-	 * reads them: an agent's search, the same as the inbox's `Asks_list`.
+	 * Finds asks in the caller's space, `limit` at most (10 when not given), as its person reads them,
+	 * with no one's marks: an agent's search, the same as the inbox's `Asks_list`.
 	 */
 	searchAsks(
 		caller: Caller,
 		input: AskSearch & { readonly limit?: number },
 	): Promise<Found | AgentUnauthorized>;
-	/** One ask in the caller's space, in full, as no one in particular reads it. */
+	/** One ask in the caller's space, in full, as its person reads it, with no one's marks. */
 	readAsk(caller: Caller, input: { readonly askId: string }): Promise<AskRead>;
 	/**
 	 * One poll of a task, `null` for a task the caller's space does not hold, or that their store,

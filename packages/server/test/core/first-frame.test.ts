@@ -1,4 +1,4 @@
-import { askPosition, cursorOf } from "@loopbacktools/contract";
+import { askPosition, cursorOf, UNSHARED } from "@loopbacktools/contract";
 import type { Ask, ServerEvent, Snapshot } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runInDurableObject } from "cloudflare:test";
@@ -47,9 +47,9 @@ const seeded = async ({ open, recent, shows, answered = false }: Seeded): Promis
 				const at = new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString();
 				const id = `ask${String(index).padStart(5, "0")}`;
 				state.storage.sql.exec(
-					`INSERT INTO asks (id, kind, key, status, prompt, created_at, updated_at, closed_at,
-						revision, state, sort_at)
-					 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					`INSERT INTO asks (id, kind, key, status, prompt, raised_by, audience, created_at,
+						updated_at, closed_at, revision, state, sort_at)
+					 VALUES (?, 'question', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 					id,
 					`key-${index}`,
 					closed ? "closed" : answered ? "awaiting_agent" : "awaiting_human",
@@ -57,6 +57,8 @@ const seeded = async ({ open, recent, shows, answered = false }: Seeded): Promis
 						questions: [{ question: `Which ${index}?` }],
 						context: "x".repeat(shows),
 					}),
+					JSON.stringify(caller.actor),
+					JSON.stringify(UNSHARED),
 					at,
 					at,
 					closed ? at : null,

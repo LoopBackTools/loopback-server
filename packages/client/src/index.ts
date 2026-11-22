@@ -6,12 +6,15 @@ export type { Reply as ReplyBody } from "@loopbacktools/contract";
 
 export type {
 	AskRef,
+	DiffFile,
+	DiffHunk,
+	DiffLine,
+	HunkRange,
 	Me,
 	NoteNode,
 	NoteState,
 	NoteTree,
 	NoteTurn,
-	Permissions,
 	Position,
 	Shareable,
 } from "@loopbacktools/contract";
@@ -21,6 +24,7 @@ export {
 	anchorProblem,
 	askKey,
 	cursorOf,
+	diffFiles,
 	EVERYONE,
 	groupPrincipal,
 	isNewer,

@@ -154,12 +154,13 @@ const secret = () =>
 const FOLLOW_STORED_AHEAD_MS = 60_000;
 
 /**
- * The asks in their wire shape, leaving out any whose thread can't be read: as the person `reader`
- * names reads them, with their own marks, or as no one in particular does, with none. A person
- * named must be the call's reader (`marksFor`).
+ * The asks in their wire shape, leaving out any whose thread can't be read, as the call's reader
+ * reads them, each stamped with what they may do with it: with their own marks when `reader` names
+ * them, as it must name the call's reader (`marksFor`), or with no one's when it names none.
  */
 const views = Effect.fnUntraced(function* (records: ReadonlyArray<AskRecord>, reader?: string) {
 	const person = yield* marksFor(reader);
+	const me = yield* Reader;
 	const store = yield* AskStore;
 	const host = yield* Host;
 	const owner = yield* askOwner;
@@ -176,7 +177,7 @@ const views = Effect.fnUntraced(function* (records: ReadonlyArray<AskRecord>, re
 
 		return thread === undefined
 			? []
-			: [marked(toAsk(record, thread, waiting, owner), marks.get(record.id))];
+			: [marked(toAsk(record, thread, waiting, owner, me), marks.get(record.id))];
 	});
 });
 
@@ -794,8 +795,8 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 });
 
 /**
- * One ask, as the person `reader` names reads it, with their own marks, or as no one in particular
- * does, as an agent reads it, with none.
+ * One ask, as the call's reader reads it, stamped with what they may do with it: with their own
+ * marks when `reader` names them, or with no one's, as an agent reads it.
  */
 export const get = Effect.fn("Space.get")(function* (askId: string, reader?: string) {
 	return yield* view(yield* findAsk(askId), reader);
@@ -803,9 +804,10 @@ export const get = Effect.fn("Space.get")(function* (askId: string, reader?: str
 
 /**
  * A page of a list, newest first: the asks that come before `before`, or the newest when null, of
- * those the call's reader may see. Read as the person `reader` names reads them, each carries their
- * own marks, and the closed list leaves out the asks they archived; read for no one in particular,
- * none carries marks. A person named must be the call's reader (`marksFor`).
+ * those the call's reader may see, each stamped with what they may do with it. Read as the person
+ * `reader` names reads them, each carries their own marks, and the closed list leaves out the asks
+ * they archived; read naming no one, none carries marks. A person named must be the call's reader
+ * (`marksFor`).
  */
 export const page = Effect.fn("Space.page")(function* (
 	list: List,
@@ -826,10 +828,10 @@ export const page = Effect.fn("Space.page")(function* (
 });
 
 /**
- * The asks named that the call's reader may see, as no one in particular reads them, with no one's
- * marks: what the workspace's store reads of a person's store for a page of the asks shared with
- * the reader, whose own marks on them it keeps itself. One the reader may not see, as one a stale
- * pointer names, is left out.
+ * The asks named that the call's reader may see, each stamped with what they may do with it, with
+ * no one's marks: what the workspace's store reads of a person's store for a page of the asks shared
+ * with the reader, whose own marks on them it keeps itself. One the reader may not see, as one a
+ * stale pointer names, is left out.
  */
 export const findMany = Effect.fn("Space.findMany")(function* (ids: ReadonlyArray<string>) {
 	return yield* views(yield* (yield* AskStore).findMany(ids));
@@ -860,9 +862,10 @@ export const snapshot = <R>(
 
 /**
  * Asks found by a search (`SearchRequest`): by words, the best matches first, in one page; without
- * words, the newest first, by when each last changed, with where the next page starts. As the person
- * `reader` names reads them, with their own marks, and the asks they archived among them; or as no one
- * in particular does, as an agent searches. What the inbox's search and an agent's both run.
+ * words, the newest first, by when each last changed, with where the next page starts. Each is
+ * stamped with what the call's reader may do with it: with their own marks when `reader` names them,
+ * and the asks they archived among them; or with no one's, as an agent searches. What the inbox's
+ * search and an agent's both run.
  */
 export const search = Effect.fn("Space.search")(function* (
 	request: SearchRequest,

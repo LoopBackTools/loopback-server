@@ -47,7 +47,7 @@ const question = (id: string): AskRecord => ({
 	prompt: { questions: [{ question: "Drawn again?" }] },
 	project: "loopback",
 	client: null,
-	raisedBy: null,
+	raisedBy: { id: "ada" },
 	audience: UNSHARED,
 	createdAt: AT,
 	updatedAt: AT,

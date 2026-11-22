@@ -17,7 +17,7 @@ import {
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Cause, Clock, Effect, Exit, Layer } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { retryAfter } from "../../src/core/domain/batches.ts";
 import { SpaceErasing } from "../../src/core/domain/errors.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
@@ -172,7 +172,6 @@ const relayServices = (
 ) => {
 	const host = Host.of({
 		broadcast: () => Effect.void,
-		broadcastTo: () => Effect.void,
 		tell: () => Effect.void,
 		regrouped: () => Effect.void,
 		wake: () => Effect.void,
@@ -994,6 +993,72 @@ describe("an ask's audience", () => {
 		expect((await read(ada, action.askId, "ada")).status).toBe("awaiting_human");
 	});
 
+	it("stamps every ask it serves with what its reader may do, the sharee's and the owner's own", async () => {
+		const { ada, bo, g1 } = await world();
+		const id = await asked(ada, "Ship it on Friday?");
+		await share(ada, id, withGroups([g1]));
+		await relayedFrom(ada);
+		const sharee = { askBack: true, decide: false, dismiss: false, share: false, see: true };
+		const owner = { askBack: true, decide: true, dismiss: true, share: true, see: true };
+
+		const permissionsIn = (asks: ReadonlyArray<Ask>) =>
+			asks.flatMap((each) => (each.id === id && each.owner === "ada" ? [each.permissions] : []));
+
+		// Read, paged and started from, by the person it is shared with and by its owner.
+		expect((await read(bo, id, "ada")).permissions).toEqual(sharee);
+		expect(permissionsIn(await listOf(bo, "open"))).toEqual([sharee]);
+		expect(permissionsIn(ok(await core().Snapshots_read(bo, {})).body.open)).toEqual([sharee]);
+		expect((await read(ada, id, "ada")).permissions).toEqual(owner);
+		expect(permissionsIn(await listOf(ada, "open"))).toEqual([owner]);
+		expect(permissionsIn(ok(await core().Snapshots_read(ada, {})).body.open)).toEqual([owner]);
+
+		// So is what his question back and his snooze answer, and her share.
+		const askedBack = ok(
+			await core().Asks_reply(bo, { id, owner: "ada", reply: followUp("Which Friday?") }),
+		);
+
+		expect(askedBack.body.permissions).toEqual(sharee);
+		const snoozed = ok(await core().Asks_snooze(bo, { id, owner: "ada", until: inAnHour() }));
+		expect(snoozed.body.permissions).toEqual(sharee);
+		expect((await share(ada, id, withGroups([g1], true))).permissions).toEqual(owner);
+		// Once she lets the group decide, he may.
+		await relayedFrom(ada);
+		expect((await read(bo, id, "ada")).permissions).toEqual({ ...sharee, decide: true });
+	});
+
+	it("reads no ask whose record names no audience, or no one who raised it", async () => {
+		const { space, ada } = await world();
+		const unshared = await asked(ada, "Shared with whom?");
+		const unraised = await asked(ada, "Raised by whom?");
+		const logged = vi.spyOn(console, "error");
+
+		try {
+			await runInDurableObject(personStub(space, "ada"), (_object, state) => {
+				state.storage.sql.exec("UPDATE asks SET audience = NULL WHERE id = ?", unshared);
+				state.storage.sql.exec("UPDATE asks SET raised_by = NULL WHERE id = ?", unraised);
+			});
+
+			for (const id of [unshared, unraised]) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+				expect((await core().Asks_read(ada, { id, owner: "ada" })).status, id).toBe(404);
+			}
+
+			expect(await keysIn(ada, "open")).toEqual([]);
+
+			const unreadable = logged.mock.calls.flatMap(([line]) => {
+				const written:
+					| { readonly event?: unknown; readonly "loopback.ask.id"?: unknown }
+					| undefined = line;
+
+				return written?.event === "core.ask_unreadable" ? [written["loopback.ask.id"]] : [];
+			});
+
+			expect(new Set(unreadable)).toEqual(new Set([unshared, unraised]));
+		} finally {
+			logged.mockRestore();
+		}
+	});
+
 	it("serves a shared ask's image and video to the people it's shared with", async () => {
 		const { ada, bo, cy, g1 } = await world();
 		const image = await uploaded(ada, "image/png");
@@ -1360,7 +1425,6 @@ describe("an ask's audience", () => {
 
 			const host = Host.of({
 				broadcast: () => Effect.void,
-				broadcastTo: () => Effect.void,
 				tell: (reader) => Effect.sync(() => told.push(reader)),
 				regrouped: () => Effect.void,
 				wake: () => Effect.void,

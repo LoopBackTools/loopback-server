@@ -452,10 +452,6 @@ describe("the ask-events port", () => {
 		const recorded = await recording();
 		const { store, stub } = recorded;
 		const asked = await run(store.open(question("Ship it?")));
-		// As an ask never shared may hold none at all.
-		await runInDurableObject(stub, (_object, state) => {
-			state.storage.sql.exec("UPDATE asks SET audience = NULL WHERE id = ?", asked.id);
-		});
 		await drain(stub, "outbox");
 		const before = (await changes(recorded)).length;
 		await run(
