@@ -387,13 +387,25 @@ The three packages share one version.
   waiting for the person. A question back from someone it was shared with used to end the call as a
   deny carrying their words as the person's. The contract's `Shareable` carries `hook`, whether a
   hook opened the ask, which the store that holds it knows, as a prompt too large to carry its tool
-  call opens without `permission`; a relayed ask's head carries it to the workspace's store, so a
-  sharee's frames are stamped as their reads are.
+  call opens without `permission`. It is required: every caller of `permissionsOf` passes it, and
+  one that builds a `Shareable` without it, a front end's test fixture among them, no longer
+  compiles. A front end offers its moves by `Ask.permissions`, and calls `permissionsOf` only where
+  it knows whether a hook opened the ask. `principalsOf` takes `owner` and `audience` alone
+  (`Pick<Shareable, "owner" | "audience">`).
+- A relayed ask's head carries `hook` to the workspace's store, so a sharee's frames are stamped as
+  their reads are. The workspace's store decodes the head strictly: a person's store on older code
+  relaying to it during a deploy is refused, and after `RELAY_ALONE_AFTER` refused batches in a row
+  its first queued ask goes alone and, refused again, is dropped from the queue until it next
+  changes. That fails closed: a sharee misses the change until it is relayed, and is never stamped
+  with more than they may do. No relay of revision 4 is live to break.
 - A reply from someone an ask was shared with reaches its agent as theirs, named as their gate names
-  them, or by their id, with the person who shared it: "Bo, whom Ada shared this with, asked back
-  on …", and a final answer's header line ends ", by Bo, whom Ada shared this with." So does
-  `read_ask`'s thread line for each of their turns, and a note's turn they wrote ("Bo: …"). The
-  person's own replies read as before.
+  them, or by their id, with the person who shared it: `"Bo", whom Ada shared this with, asked back
+  on …`, and a final answer's header line ends `, by "Bo", whom Ada shared this with.` So does
+  `read_ask`'s thread line for each of their turns, each turn they wrote on a note, its first
+  included (`"Bo", whom Ada shared this with: …`), and what a closed ask came to, in a search's
+  line and in `read_ask`'s header, when they gave the final answer. Their name is quoted and kept on
+  one line, so no name they choose, "They", the person's own, or one worded as a line of the
+  person's, reads as the person's or adds a line. The person's own replies read as before.
 - The people it reaches find it. The workspace's store keeps a pointer for each principal a shared
   ask reaches (migration `0019_shared`: `shared`, keyed by principal, place, id and owner), and
   each person's store relays its shared asks there: a `relay` row in the transaction of each change

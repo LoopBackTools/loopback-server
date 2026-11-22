@@ -1443,7 +1443,7 @@ describe("ask_permission", () => {
 			),
 		).toEqual({
 			behavior: "deny",
-			message: `Bo, whom Ada shared this with, asked back on question "Run "pnpm test"?" (${askId}): Why?\n${next}`,
+			message: `"Bo", whom Ada shared this with, asked back on question "Run "pnpm test"?" (${askId}): Why?\n${next}`,
 		});
 		// The person's own, as it always has.
 		expect(

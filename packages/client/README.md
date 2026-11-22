@@ -149,8 +149,10 @@ on or decided by anyone but the person. Every ask the client reads carries `ask.
 the person reading it may do with it, as the server decides it: `see`, `askBack`, `decide` (a final
 answer), `dismiss` and `share`. Offer each move by it; an ask whose kind this page can't read
 carries it when the server said, and offers nothing it doesn't. `permissionsOf(ask, me)` is the rule
-the server stamps it by, `ask.hook` saying whether a hook opened it, which the server knows and an
-ask's wire shape may not show.
+the server stamps it by. Its `ask` is a `Shareable`, not a wire `Ask`: beside the owner and the
+audience it takes `hook`, whether a hook opened the ask, which only the server knows, as a wire
+`Ask` has no `hook` and a permission prompt too large to carry its tool call has no `permission`.
+So offer moves by `ask.permissions`, and don't call `permissionsOf` on an ask the server sent.
 
 `agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`
 (`AgentSignIn`), as the server tells it, for a page that explains connecting one.

@@ -894,7 +894,7 @@ describe("an ask's audience", () => {
 			outcome: "replied",
 			askId: id,
 			message: [
-				`Bo, whom Ada shared this with, asked back on question "Ship it on Friday?" (${id}): Which Friday?`,
+				`"Bo", whom Ada shared this with, asked back on question "Ship it on Friday?" (${id}): Which Friday?`,
 				`Next: update_ask (askId "${id}") with your answer in message. You can change the options in the same call.`,
 			].join("\n"),
 		});
@@ -932,7 +932,7 @@ describe("an ask's audience", () => {
 			outcome: "replied",
 			askId: id,
 			message: [
-				`Answered: question "Ship it on Friday?" (${id}), by Bo, whom Ada shared this with.`,
+				`Answered: question "Ship it on Friday?" (${id}), by "Bo", whom Ada shared this with.`,
 				'Question 1: "No". They wrote: "Monday instead."',
 			].join("\n"),
 		});

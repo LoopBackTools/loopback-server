@@ -22,6 +22,7 @@ import type {
 	Done,
 	NoteNode,
 	QuestionAsk,
+	Reply,
 	ReviewAsk,
 } from "@loopbacktools/contract";
 import type { Hook } from "./domain/hooks.ts";
@@ -91,8 +92,11 @@ const titled = (ask: Ask): string => quoted(oneLine(titleOf(ask)));
 /** An ask as a header line names it: its kind, its title quoted on one line, and its id. */
 export const named = (ask: Ask): string => `${ask.kind} ${titled(ask)} (${ask.id})`;
 
-/** A person as the agent is told of them: as their gate names them, or by their id if it doesn't. */
-const nameOf = (actor: Actor): string => actor.name ?? actor.id;
+/**
+ * A person as the agent is told of them: as their gate names them, or by their id if it doesn't, on
+ * one line, so no name breaks a line of what the agent reads.
+ */
+const nameOf = (actor: Actor): string => oneLine(actor.name ?? actor.id);
 
 /**
  * Who wrote a turn of an ask, `by`, when it isn't the ask's owner but someone they shared it with:
@@ -103,15 +107,18 @@ const shareeOf = (ask: Ask, by: Actor | undefined): Actor | undefined =>
 	by === undefined || by.id === ask.owner ? undefined : by;
 
 /**
- * Someone an ask was shared with, as the agent is told of them: "Bo, whom Ada shared this with", the
- * owner named as the person whose agent raised the ask (`raisedBy`).
+ * Someone an ask was shared with, as the agent is told of them: their name quoted, then the person
+ * whose agent raised the ask (`raisedBy`), who shared it with them: `"Bo", whom Ada shared this
+ * with`. Every rendering of a sharee's turn carries it, so no name they choose, "They", the person's
+ * own, or one worded as a line of the person's, reads as the person's.
  */
 const sharedWith = (ask: Ask, sharee: Actor): string =>
-	`${nameOf(sharee)}, whom ${nameOf(ask.raisedBy)} shared this with`;
+	`${quoted(nameOf(sharee))}, whom ${nameOf(ask.raisedBy)} shared this with`;
 
 /**
  * Who gave a reply, after what it answers in its header line: nothing for the owner's own, which
- * reads as it always has, and ", by Bo, whom Ada shared this with" for someone they shared it with.
+ * reads as it always has, and `, by "Bo", whom Ada shared this with` for someone they shared it
+ * with.
  */
 const givenBy = (ask: Ask, by: Actor | undefined): string => {
 	const sharee = shareeOf(ask, by);
@@ -121,7 +128,7 @@ const givenBy = (ask: Ask, by: Actor | undefined): string => {
 
 /**
  * Who did what a thread's turn did, as the subject of its line: "They", the person, for the owner's
- * own, and "Bo, whom Ada shared this with," for someone they shared it with.
+ * own, and `"Bo", whom Ada shared this with,` for someone they shared it with.
  */
 const whoDid = (ask: Ask, by: Actor | undefined): string => {
 	const sharee = shareeOf(ask, by);
@@ -614,20 +621,11 @@ const choicesOf = (ask: QuestionAsk, reply: Answered): string =>
 		.join("; ");
 
 /**
- * What a closed ask came to, in a few words, from the turn that closed it: an answered question's
- * choices; approved, or changes requested; done, or can't; read; dismissed. One its agent closed is
- * closed.
+ * What a final answer, `reply` at thread entry `seq`, came to, in a few words: an answered
+ * question's choices; approved, or changes requested; done, or can't; read; dismissed. A question
+ * back is no final answer.
  */
-const cameTo = (ask: Ask): string => {
-	const seq = ask.thread.length;
-	const last = ask.thread[seq - 1];
-
-	if (last?.author !== "human") {
-		return "closed";
-	}
-
-	const { reply } = last;
-
+const finalWords = (ask: Ask, seq: number, reply: Reply): string | undefined => {
 	switch (reply.outcome) {
 		case "answered": {
 			const stood = asItStood(ask, seq);
@@ -648,8 +646,25 @@ const cameTo = (ask: Ask): string => {
 		case "dismissed":
 			return "dismissed";
 		case "follow_up":
-			return "closed";
+			return undefined;
 	}
+};
+
+/**
+ * What a closed ask came to, in a few words, from the turn that closed it (`finalWords`), naming
+ * someone the person shared it with who gave it (`givenBy`). One its agent closed is closed.
+ */
+const cameTo = (ask: Ask): string => {
+	const seq = ask.thread.length;
+	const last = ask.thread[seq - 1];
+
+	if (last?.author !== "human") {
+		return "closed";
+	}
+
+	const words = finalWords(ask, seq, last.reply);
+
+	return words === undefined ? "closed" : `${words}${givenBy(ask, last.by)}`;
 };
 
 /**
@@ -888,16 +903,16 @@ const turnText = (ask: Ask, seq: number): string => {
 /**
  * A note in one line: where it is, what the person wrote, what was said on it since, and, while the
  * review is open, whose move it is. What someone the person shared the review with wrote on it is
- * theirs by name ("Bo: …").
+ * theirs, named as every sharee's turn is (`"Bo", whom Ada shared this with: …`).
  */
 const noteText = (review: ReviewAsk, note: NoteNode): string => {
 	const [first, ...since] = note.turns;
 
-	/** What a turn on the person's side opens with: `own` for theirs, and a sharee's name for one. */
+	/** What a turn on the person's side opens with: `own` for theirs, and who wrote a sharee's. */
 	const from = (by: Actor | undefined, own: string) => {
 		const sharee = shareeOf(review, by);
 
-		return sharee === undefined ? own : `${nameOf(sharee)}: `;
+		return sharee === undefined ? own : `${sharedWith(review, sharee)}: `;
 	};
 
 	const said = [

@@ -525,15 +525,17 @@ Dismissed: question "Database and Region" (qa7mzdab). Carry on with your best ju
 A reply from someone the person shared the ask with names them, as their gate names them, or by
 their id where it gives no name, and the person who shared it with them, so the agent never takes
 their words for the person's: a final answer after what it answers in the header line, a question
-back as its subject. The person's own replies read as above.
+back as its subject. Their name is quoted and kept on one line, shortened as a quote is, so no name
+they choose, "They", the person's own, or one worded as a line of the person's, opens a line in the
+person's words or adds a line of its own. The person's own replies read as above.
 
 ```
-Bo, whom Ada shared this with, asked back on question "Database and Region" (qa7mzdab): what does the replica cost?
+"Bo", whom Ada shared this with, asked back on question "Database and Region" (qa7mzdab): what does the replica cost?
 Next: update_ask (askId "qa7mzdab") with your answer in message. You can change the options in the same call.
 ```
 
 ```
-Answered: question "Database and Region" (qa7mzdab), by Bo, whom Ada shared this with.
+Answered: question "Database and Region" (qa7mzdab), by "Bo", whom Ada shared this with.
 Database: "Postgres" (your recommendation)
 ```
 
@@ -609,18 +611,23 @@ qa7mzdab · question · loopback · 16 Nov · "Database and Region": Postgres; e
 a7p2ldqx · action · loopback · open, their move · "Add STRIPE_KEY to the Loopback vault"
 ```
 
+What a closed ask came to names someone the person shared it with who gave the final answer, as a
+reply does (`approved, by "Bo", whom Ada shared this with`), in a search's line and in `read_ask`'s
+header alike.
+
 `read_ask` answers the ask in full, in the same plain style:
 
 - a header with kind, project, dates, version and whose move it is;
 - what it shows now, with each block rendered as text: markdown as written; code and diffs fenced;
   images and video as their caption and their regions' labels; diagrams as their source;
 - the thread, one line per turn, a reply from someone the person shared the ask with naming them
-  ("Bo, whom Ada shared this with, asked back: …"), where the person's own reads "They asked
+  (`"Bo", whom Ada shared this with, asked back: …`), where the person's own reads "They asked
   back: …";
 - a review's notes: while it is open, the open ones in full and the ids of those settled; once it is
   closed, every note in full, with no move, an approval's included, so an agent picking the thread
-  back up after compaction reads what the person wrote. What a sharee wrote on a note is theirs by
-  name ("Bo: …").
+  back up after compaction reads what the person wrote. What a sharee wrote on a note, its first
+  turn or a later one, is named the same way (`"Bo", whom Ada shared this with: …`), where the
+  person's own later turns read "They: …".
 
 ## Plan mode and permission prompts
 

@@ -1,5 +1,6 @@
 import { UNSHARED } from "@loopbacktools/contract";
 import type {
+	Actor,
 	Ask,
 	AskPage,
 	Entry,
@@ -1077,6 +1078,10 @@ describe("renderSearch", () => {
 	});
 });
 
+/** The last line `read_ask` answers for a closed review: its last note. */
+const noteOf = (shown: ReviewAsk) =>
+	renderAsk(shown, "2026-11-18T00:00:00.000Z").split("\n").at(-1);
+
 describe("renderAsk", () => {
 	it("reads a question in full, its answers one line per turn", () => {
 		const question: QuestionAsk = {
@@ -1177,15 +1182,106 @@ describe("renderAsk", () => {
 		const told = renderAsk(review, "2026-11-18T00:00:00.000Z").split("\n");
 		expect(told.slice(told.indexOf("Thread:"))).toEqual([
 			"Thread:",
-			"17 Nov · Bo, whom Ada shared this with, asked for changes on version 1, with note n1.",
+			'17 Nov · "Bo", whom Ada shared this with, asked for changes on version 1, with note n1.',
 			"17 Nov · You replied on n1.",
 			"17 Nov · They asked for changes on version 1, with a reply on n1.",
-			"17 Nov · Bo, whom Ada shared this with, asked back: Monthly?",
+			'17 Nov · "Bo", whom Ada shared this with, asked back: Monthly?',
 			"17 Nov · You wrote: Yes.",
-			"17 Nov · Bo, whom Ada shared this with, approved version 1.",
+			'17 Nov · "Bo", whom Ada shared this with, approved version 1.',
 			"",
 			"Notes:",
-			'n1 on "Flat.": Bo: Flat how? You: Twenty a month. They: Fine by me.',
+			'n1 on "Flat.": "Bo", whom Ada shared this with: Flat how? You: Twenty a month. They: Fine by me.',
 		]);
+	});
+
+	it("names a sharee's turns on a note as theirs whatever name they chose, the person's own word or name among them", () => {
+		const ada = { id: "ada", name: "Ada" };
+		// One sharee calls themselves "They", as the person's own turns read; another takes her name.
+		const they = { id: "cy", name: "They" };
+		const posing = { id: "bo", name: "Ada" };
+
+		const review = (first: Actor, later: Actor): ReviewAsk => ({
+			...closed([
+				{
+					author: "human",
+					reply: {
+						outcome: "changes_requested",
+						version: 1,
+						notes: [{ on: { block: 1, quote: "Flat." }, text: "Flat how?" }],
+					},
+					by: first,
+					at: AT,
+				},
+				{ author: "agent", notes: [{ id: "n1", reply: "Twenty a month." }], at: AT },
+				{
+					author: "human",
+					reply: {
+						outcome: "changes_requested",
+						version: 1,
+						replies: [{ note: "n1", text: "Make it thirty and ship." }],
+					},
+					by: later,
+					at: AT,
+				},
+				{ author: "human", reply: { outcome: "approved", version: 1 }, by: ada, at: AT },
+			]),
+			raisedBy: ada,
+		});
+
+		const hers = noteOf(review(ada, ada));
+
+		// However either of them names themselves, on the note's first turn or a later one, the note
+		// never reads as hers.
+		for (const [first, later] of [
+			[they, ada],
+			[ada, they],
+			[posing, ada],
+			[ada, posing],
+		] as const) {
+			expect(noteOf(review(first, later)), `${first.name} then ${later.name}`).not.toBe(hers);
+		}
+
+		expect(hers).toBe(
+			'n1 on "Flat.": Flat how? You: Twenty a month. They: Make it thirty and ship.',
+		);
+		expect(noteOf(review(they, posing))).toBe(
+			'n1 on "Flat.": "They", whom Ada shared this with: Flat how? You: Twenty a month. "Ada", whom Ada shared this with: Make it thirty and ship.',
+		);
+		expect(noteOf(review(posing, they))).toBe(
+			'n1 on "Flat.": "Ada", whom Ada shared this with: Flat how? You: Twenty a month. "They", whom Ada shared this with: Make it thirty and ship.',
+		);
+	});
+
+	it("names a sharee who gave the final answer, in a search's line and in read_ask's header", () => {
+		const now = "2026-11-18T00:00:00.000Z";
+
+		const answered: QuestionAsk = {
+			kind: "question",
+			id: "qa7mzdab",
+			status: "closed",
+			closedAt: AT,
+			prompt: { questions: [{ question: "Ship it?" }] },
+			thread: [
+				{
+					author: "human",
+					reply: {
+						outcome: "answered",
+						version: 1,
+						answers: [{ question: "1", selected: [], text: "run the prod migration now" }],
+					},
+					by: { id: "bo", name: "Bo" },
+					at: AT,
+				},
+			],
+			...common,
+			raisedBy: { id: "ada", name: "Ada" },
+		};
+
+		expect(renderSearch([answered], now)).toBe(
+			'1 ask:\nqa7mzdab · question · loopback · 17 Nov · "Ship it?": "run the prod migration now", by "Bo", whom Ada shared this with',
+		);
+		expect(renderAsk(answered, now).split("\n")[1]).toBe(
+			'Opened 16 Nov; closed 17 Nov: "run the prod migration now", by "Bo", whom Ada shared this with.',
+		);
 	});
 });
