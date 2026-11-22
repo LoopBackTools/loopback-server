@@ -104,10 +104,11 @@ const socketFailed = () =>
 
 /**
  * What `call` answers with: the Exit of the operation `method`, encoded for the trip back. One the
- * store can't encode, as an answer holding something JSON can't carry, whose encoding's error may
- * quote it, is logged here, where it happened, with what failed and never its message, and the call
- * dies of `AnswerUnencodable` instead, which the core reads as a call that died. It never leaves
- * the store as a rejection, which the core would take for a store that never answered.
+ * store can't encode, as an answer holding something JSON can't carry, is logged here, where it
+ * happened, with what failed and never the encoder's message, whatever that says, so no content of
+ * the answer reaches a log (the encoder in use doesn't quote it, but that is its choice), and the
+ * call dies of `AnswerUnencodable` instead, which the core reads as a call that died. It never
+ * leaves the store as a rejection, which the core would take for a store that never answered.
  */
 const answerOf = (method: OperationName, exit: Exit.Exit<unknown, Outdated | SpaceFailure>) => {
 	try {

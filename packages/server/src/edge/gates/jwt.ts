@@ -3,7 +3,7 @@ import { Clock, Effect, Predicate } from "effect";
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
 import type { JWTPayload } from "jose";
 import { z } from "zod";
-import { holdsUnshown, NAME_MAX } from "../../names.ts";
+import { nameProblem } from "../../names.ts";
 import { Unauthorized } from "../ports.ts";
 import { NotConfigured } from "../problems.ts";
 import type { Admitted, Gate } from "../ports.ts";
@@ -82,19 +82,13 @@ const caller = z.object({
 });
 
 /**
- * The caller's display name, when the token carries a usable one: not blank, at most `NAME_MAX`
- * code points, and holding no character a name may not (`holdsUnshown`), the rule a login can hold
- * its own names to (`@loopbacktools/server/names`). Every sharee of the caller's asks reads it, so
- * one that isn't is dropped, and the caller named by their id, as a token with no name is. It never
- * decides access.
+ * The caller's display name, when the token carries a usable one: `nameProblem` finds nothing
+ * against it, the one rule a login can hold its own names to (`@loopbacktools/server/names`). Every
+ * sharee of the caller's asks reads it, so one that isn't usable is dropped, and the caller named by
+ * their id, as a token with no name is. It never decides access.
  */
 const nameOf = (claim: string | undefined): string | undefined =>
-	claim !== undefined &&
-	claim.trim() !== "" &&
-	Array.from(claim).length <= NAME_MAX &&
-	!holdsUnshown(claim)
-		? claim
-		: undefined;
+	claim !== undefined && nameProblem(claim) === undefined ? claim : undefined;
 
 /** The signature algorithms a token may use. `none` and the HMAC family are never among them. */
 const ALGORITHMS = ["EdDSA", "ES256", "RS256"];

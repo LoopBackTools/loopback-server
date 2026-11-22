@@ -2,14 +2,14 @@
 
 The [Loopback](https://github.com/LoopBackTools/loopback) server, in six entry points:
 
-| Entry point                     | What it is                                                                                                                              |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `@loopbacktools/server/core`    | The core: each person's asks in a `Person` Durable Object, their images in R2, and `STORE_LOCATIONS`, where its stores may be made.     |
-| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS` and `StoreUnreachable`.                     |
-| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in.                                                        |
-| `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes, its boundary `answeredAt`, `isRemote` and `local`, and the server's `EVENTS`. |
-| `@loopbacktools/server/names`   | `holdsUnshown`, `NAME_MAX`: the rule the JWT gate holds a display name to, for a login to refuse at save. It imports nothing.           |
-| `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.       |
+| Entry point                     | What it is                                                                                                                                    |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/server/core`    | The core: each person's asks in a `Person` Durable Object, their images in R2, and `STORE_LOCATIONS`, where its stores may be made.           |
+| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS` and `StoreUnreachable`.                           |
+| `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in.                                                              |
+| `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes, its boundary `answeredAt`, `isRemote` and `local`, and the server's `EVENTS`.       |
+| `@loopbacktools/server/names`   | `nameProblem`, `NAME_MAX`: the rule the JWT gate holds a display name to, with the reason, for a login to refuse at save. It imports nothing. |
+| `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.             |
 
 ```sh
 pnpm add @loopbacktools/server effect
@@ -79,17 +79,19 @@ or shares one, or changes the workspace's groups: an agent's is refused with 403
 what. It may do everything else. A gate behind a login, `jwtGate`, says which a token is with its
 required `as(claims)`. It refuses a token without an `exp` that is a finite time, and, given
 `maxLifetimeSeconds`, one without an `iat`, issued to live longer than that, or stamped as issued
-further ahead of the edge's clock than that. It keeps a display name only when it is not blank, at
-most `NAME_MAX` code points, and holds nothing `holdsUnshown` finds: no control, and no character
-that shows nothing but the joiners and selectors that shape an emoji or a Persian or Indic name.
-Otherwise it names the caller by their id. A login imports both from `@loopbacktools/server/names`,
-which imports nothing, to refuse such a name as it is saved:
+further ahead of the edge's clock than that. Without `maxLifetimeSeconds`, any `exp` is taken, and a
+removal rests on the login's own lifetimes: the host waits out the longest token its login issues
+before `removePerson`, or a departed person's token lets them back in. It keeps a display name only
+when `nameProblem` finds nothing against it: not blank (a name of whitespace or of the joiners and
+selectors that shape an emoji or a Persian or Indic name alone is), at most `NAME_MAX` code points,
+and no control or character that shows nothing. Otherwise it names the caller by their id. A login
+imports both from `@loopbacktools/server/names`, which imports nothing, to refuse such a name as it
+is saved, and to say why (`"blank"`, `"tooLong"` or `"unshown"`):
 
 ```ts
-import { holdsUnshown, NAME_MAX } from "@loopbacktools/server/names";
+import { nameProblem } from "@loopbacktools/server/names";
 
-const usable = (name: string) =>
-	name.trim() !== "" && Array.from(name).length <= NAME_MAX && !holdsUnshown(name);
+const usable = (name: string) => nameProblem(name) === undefined;
 ```
 
 `admit` and `meter` are optional ports. Each port is read once for each `env` object: pass the

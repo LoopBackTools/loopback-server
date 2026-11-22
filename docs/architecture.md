@@ -19,14 +19,14 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 
 ## The six entry points of `server`
 
-| Entry point                     | Runs in        | What it is                                                                                                                             |
-| ------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `@loopbacktools/server/core`    | a core Worker  | The `Core` entrypoint, the `Space` and `Person` Durable Objects, and `STORE_LOCATIONS`. No default export, and no route.               |
-| `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS`, `StoreUnreachable` and `eventsUpgrade`. |
-| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, the gates, budgets and addresses it uses, its paths, and which tools answer with a task.             |
-| `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundary (`answeredAt`, `isRemote`, `local`), and the server's `EVENTS`.   |
-| `@loopbacktools/server/names`   | any Worker     | `holdsUnshown` and `NAME_MAX`: the rule `jwtGate` holds a display name to, for a login to refuse at save. It imports nothing.          |
-| `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.      |
+| Entry point                     | Runs in        | What it is                                                                                                                                    |
+| ------------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/server/core`    | a core Worker  | The `Core` entrypoint, the `Space` and `Person` Durable Objects, and `STORE_LOCATIONS`. No default export, and no route.                      |
+| `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS`, `StoreUnreachable` and `eventsUpgrade`.        |
+| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, the gates, budgets and addresses it uses, its paths, and which tools answer with a task.                    |
+| `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundary (`answeredAt`, `isRemote`, `local`), and the server's `EVENTS`.          |
+| `@loopbacktools/server/names`   | any Worker     | `nameProblem` and `NAME_MAX`: the rule `jwtGate` holds a display name to, with the reason, for a login to refuse at save. It imports nothing. |
+| `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.             |
 
 The core holds each person's asks in a `Person` Durable Object of their own, and each workspace's
 registry, groups and pointers to shared asks in its `Space`, each with its own SQLite database, and
@@ -804,8 +804,9 @@ as written. So:
   the store's erasure interrupts it, is set again the same way and not logged; only one that can't
   be set again throws `AlarmFailed`, fixed text, for the runtime to try again;
 - a store's answer to a call that it can't encode, as an operation answering with something JSON
-  can't carry, whose encoding's error can quote it, is logged where it happened,
-  `core.answer_unencodable`, with what failed and never its message, and the call dies of
+  can't carry, is logged where it happened, `core.answer_unencodable`, with what failed and never
+  the encoder's message, whatever that says, so no content of the answer reaches a log or a
+  rejection (the encoder in use doesn't quote it, but that is its choice), and the call dies of
   `AnswerUnencodable`, fixed text, which the core logs as a call that died, `core.call_died`; it
   never leaves the store as a rejection, which the core would read as a store that never answered;
 - the errors of ours that cross a store's RPC, `SpaceUnreachable` and `ThreadUnreadable`, declare

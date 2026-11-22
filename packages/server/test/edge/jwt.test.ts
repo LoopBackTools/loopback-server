@@ -368,7 +368,15 @@ describe("a JWT gate", () => {
 	});
 
 	it("opens the space for a person whose token carries no usable name, naming them by id", async () => {
-		for (const name of ["", "   ", 42]) {
+		for (const name of [
+			"",
+			"   ",
+			42,
+			// Joiners and selectors alone show nothing: the name is blank.
+			"\u200D",
+			"\u200C",
+			" \uFE0F ",
+		]) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const exit = await admit(await token({ name }));
 			expect(Exit.isSuccess(exit) && exit.value.access.actor).toEqual({ id: "person-1" });

@@ -19,5 +19,28 @@ export const NAME_MAX = 100;
  */
 const UNSHOWN = /(?!\u200C|\u200D|\uFE0E|\uFE0F)[\p{Cc}\p{Default_Ignorable_Code_Point}]/u;
 
-/** Whether a display name holds a character no name may (`UNSHOWN`). */
-export const holdsUnshown = (name: string): boolean => UNSHOWN.test(name);
+/** What is left of a name once whitespace and the four invisibles it keeps are taken out. */
+const NOTHING_SHOWN = /^(?:\s|\u200C|\u200D|\uFE0E|\uFE0F)*$/u;
+
+/** Why a display name can't be shown. */
+export type NameProblem = "blank" | "tooLong" | "unshown";
+
+/**
+ * Why the gate won't show a display name, or `undefined` when it will: `"unshown"` when it holds a
+ * character no name may (`UNSHOWN`), `"tooLong"` when it holds more than `NAME_MAX` code points, or
+ * `"blank"` when nothing visible is left of it once whitespace and the four invisibles it keeps are
+ * taken out, so a name of joiners alone is blank. When several hold, the first of those is named.
+ * The gate keeps a name exactly when this is `undefined`, and a login can refuse one it names as it
+ * is saved.
+ */
+export const nameProblem = (name: string): NameProblem | undefined => {
+	if (UNSHOWN.test(name)) {
+		return "unshown";
+	}
+
+	if (Array.from(name).length > NAME_MAX) {
+		return "tooLong";
+	}
+
+	return NOTHING_SHOWN.test(name) ? "blank" : undefined;
+};

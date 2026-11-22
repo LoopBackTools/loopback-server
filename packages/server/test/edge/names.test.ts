@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { holdsUnshown, NAME_MAX } from "../../src/names.ts";
+import { NAME_MAX, nameProblem } from "../../src/names.ts";
 
 /**
  * The display-name rule the gate drops a name by (`jwtGate`), which a login imports from
@@ -17,7 +17,7 @@ describe("the display-name rule", () => {
 				"\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645",
 				// A heart chosen as emoji (VS16) and a star as text (VS15).
 				"Ada \u2764\uFE0F \u2606\uFE0E",
-			].filter((name) => holdsUnshown(name)),
+			].filter((name) => nameProblem(name) !== undefined),
 		).toEqual([]);
 	});
 
@@ -39,11 +39,38 @@ describe("the display-name rule", () => {
 				"Ada\u1160",
 				"Ada\u{E0041}",
 				"Ada\uFE00",
-			].filter((name) => !holdsUnshown(name)),
+			].filter((name) => nameProblem(name) !== "unshown"),
 		).toEqual([]);
 	});
 
 	it("holds a name to a hundred code points", () => {
 		expect(NAME_MAX).toBe(100);
+		expect(nameProblem("a".repeat(100))).toBeUndefined();
+		expect(nameProblem("\u{1F600}".repeat(100))).toBeUndefined();
+		expect(nameProblem("a".repeat(101))).toBe("tooLong");
+		expect(nameProblem("\u{1F600}".repeat(101))).toBe("tooLong");
+	});
+
+	it("calls a name blank when nothing visible is left once whitespace and the four kept invisibles go", () => {
+		expect(
+			[
+				"",
+				"   ",
+				"\u200D",
+				"\u200C",
+				" \uFE0F ",
+				"\u200D\u200C\uFE0E\uFE0F",
+				"\u00A0 \u2003",
+			].filter((name) => nameProblem(name) !== "blank"),
+		).toEqual([]);
+	});
+
+	it("names the reason first that holds: unshown, then too long, then blank", () => {
+		// Unshown and too long.
+		expect(nameProblem("a".repeat(101) + "\u200B")).toBe("unshown");
+		// Unshown and blank.
+		expect(nameProblem(" \u200B ")).toBe("unshown");
+		// Too long and blank: a hundred and one joiners.
+		expect(nameProblem("\u200D".repeat(101))).toBe("tooLong");
 	});
 });

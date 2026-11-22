@@ -13,9 +13,10 @@ The three packages share one version.
 - `@loopbacktools/server` gains `/edge`, the shared edge, `/release`, the release check, and `/log`,
   the one log line the core, the edge and a deployment write, with Effect's logger and a plain writer.
 - `@loopbacktools/server` gains `/names`, the rule the JWT gate holds a display name to:
-  `holdsUnshown(name)`, whether it holds a character no name may, and `NAME_MAX`, the most code
-  points it may hold. It imports nothing, so a login can refuse at save, for next to nothing, a name
-  the gate would drop.
+  `nameProblem(name)`, which says why the gate won't show a name (`"unshown"`, `"tooLong"` or
+  `"blank"`, in that order) or is `undefined` when it will, and `NAME_MAX`, the most code points it
+  may hold. A name of whitespace or of joiners and selectors alone is blank. It imports nothing, so
+  a login can refuse at save, for next to nothing, a name the gate would drop.
 - The core and the edge log through `/log`: one line per failure, where it's handled, at its own
   severity, with an `event` from `EVENTS` and no content. A core defect is logged once, in the core,
   and the edge no longer logs it again; `RetryLater` is a warning, not an error. Nothing that leaves

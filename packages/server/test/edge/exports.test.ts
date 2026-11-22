@@ -134,7 +134,7 @@ describe("the display-name rule", () => {
 		});
 		expect(Object.keys(await import("../../src/names.ts")).toSorted()).toEqual([
 			"NAME_MAX",
-			"holdsUnshown",
+			"nameProblem",
 		]);
 	});
 });
