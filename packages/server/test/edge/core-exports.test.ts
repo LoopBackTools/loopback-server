@@ -88,11 +88,6 @@ const SANCTIONED: ReadonlyArray<{
 	readonly why: string;
 }> = [
 	{
-		file: "packages/server/src/core/agent.ts",
-		fragment: "its wait's budget runs from before it is told",
-		why: "when a wait's budget starts counting: before the caller is told its ask",
-	},
-	{
 		file: "packages/server/src/core/space/migrations.ts",
 		fragment: "Rows from before it was",
 		why: "an applied migration, which is never rewritten, on rows written before its column",

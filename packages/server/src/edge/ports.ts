@@ -157,21 +157,17 @@ export interface MeterScope extends RequestScope {
  * drops an argument doesn't compile. An outcome of `not_opened` means nothing was opened, so there is
  * nothing to record.
  *
- * A meter counts an opened ask through the wait it passes on, not the call's return. A blocking call
- * returns only when the person replies or its wait runs out, and a client that leaves before then
- * can end the request, and the meter's await with it. So the meter passes on the edge's `wait` with
- * an `opened` of its own, which records the `AskNamed` and then calls any `opened` the wait had: the
- * core calls it once the ask is open, or rejoined by a retried call, before it waits. The core waits
- * for it for at most a lap (`keepAliveMs`), within the call's budget, and then carries on without
- * it, so slow work goes to `waitUntil`. `sendUpdate` names its update the same way, before it
- * answers at once, so an update is counted as any opened ask is. A call with no wait, a task,
- * returns at once and names its ask in its outcome.
+ * A meter records what a call returns, and counts nothing. A blocking call returns only when the
+ * person replies or its wait runs out, and a client that leaves before then can end the request,
+ * and the meter's await with it, so a meter may never hear of an ask that opened. Counting is the
+ * ask-events port's: every ask an agent or a hook opens is an `opened` change, which the person's
+ * store hands the port whatever came of the call that opened it (`withAskEvents`, in
+ * `@loopbacktools/server/core`; docs/architecture.md, "The ask-events port").
  *
- * The edge's own `progress` and `opened` throw once it has heard its caller go, from its request's
- * `signal` or, on MCP, the SDK's end of the call, which is how the core learns the caller has gone
- * and leaves its reply for the retry. So a meter records the ask before it calls the edge's
- * `opened`, whose throw it lets reach the core: a caller that left as its ask opened still opened
- * it. The runtime aborts the request's signal on a client's disconnect only with the
+ * The edge's own `progress` throws once it has heard its caller go, from its request's `signal`
+ * or, on MCP, the SDK's end of the call, which is how the core learns the caller has gone and
+ * leaves its reply for the retry. A meter that wraps the wait lets that throw reach the core.
+ * The runtime aborts the request's signal on a client's disconnect only with the
  * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so a
  * deployment needs one of them.
  *

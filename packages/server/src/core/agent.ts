@@ -237,9 +237,10 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  * space moving onto new code, is opened again, after a backoff that grows while it keeps dropping.
  * When a reply lands, the caller is asked once more whether it is still there before the reply is
  * marked delivered, and a caller that has gone, at that or at any lap, stops the wait and leaves the
- * reply for the retry, noted in one INFO line. A call still waiting at `until` answers that there is
- * no reply yet, and the agent's next call rejoins the ask. The ask was just opened or answered, so
- * one that has vanished is a broken invariant, not an error to report.
+ * reply for the retry, noted in one INFO line. A call still waiting once its budget, from when the
+ * wait began, has run out answers that there is no reply yet, and the agent's next call rejoins the
+ * ask. The ask was just opened or answered, so one that has vanished is a broken invariant, not an
+ * error to report.
  *
  * A wait whose edge named its call (`Wait.call`) also stops as soon as its caller cancels the call
  * on another request (`cancelCall`), and the space hands the reply over only to a call that hasn't
@@ -260,9 +261,9 @@ const replyTo = (
 	turn: number,
 	tell: Telling,
 	wait: Wait,
-	until: number,
 ): Effect.Effect<AskOutcome, never, Spaces> =>
 	Effect.gen(function* () {
+		const until = deadlineOf(wait);
 		const askId = ask.id;
 		const spaces = yield* Spaces;
 
@@ -389,56 +390,7 @@ const settle = (
 ): Effect.Effect<AskOutcome, never, Spaces> =>
 	wait === undefined
 		? Effect.succeed(started(ask, turn, at))
-		: replyTo(caller, ask, turn, toolTells(tool), wait, deadlineOf(wait));
-
-/**
- * Names the ask a call opened or rejoined to its caller, through the wait's `opened`, when it gave
- * one. The ask is open whatever the caller makes of it, so a callback that throws or rejects is
- * logged, and the call carries on. So is one still running after a lap, or once the budget that
- * runs out at `until` has: the caller hears the first lap in time, and a callback that hangs can't
- * hold the call, or every retry of it, from the reply. Its own work runs on where it runs.
- */
-const tellOpened = (wait: Wait, named: AskNamed, until: number): Effect.Effect<void> => {
-	const opened = wait.opened;
-
-	if (opened === undefined) {
-		return Effect.void;
-	}
-
-	return Effect.suspend(() => {
-		// Called now, however short the bound: only the core's waiting on it is cut short.
-		const telling = (async () => opened(named))();
-		// What it comes to after the core stopped waiting is no one's to hear.
-		telling.catch(() => {});
-		const bound = Math.max(0, Math.min(wait.keepAliveMs, until - Date.now()));
-		const ids = { "loopback.ask.id": named.askId };
-
-		return Effect.timeoutOption(
-			Effect.tryPromise(() => telling),
-			bound,
-		).pipe(
-			Effect.flatMap((told) =>
-				Option.isSome(told)
-					? Effect.void
-					: Effect.logWarning(
-							"The caller's opened callback took too long, so the call waits without it",
-						).pipe(
-							Effect.annotateLogs({
-								event: EVENTS.openedCallbackSlow,
-								...ids,
-								"loopback.waited_ms": bound,
-							}),
-						),
-			),
-			// A warning holds the failure's type alone: never what the caller's callback said.
-			Effect.ignore({
-				log: "Warn",
-				message: "The caller's opened callback failed, so the call carries on",
-			}),
-			Effect.annotateLogs({ event: EVENTS.openedCallbackFailed, ...ids }),
-		);
-	});
-};
+		: replyTo(caller, ask, turn, toolTells(tool), wait);
 
 /**
  * The store an agent's call reaches: its person's own, as its credential names them. An agent's
@@ -459,9 +411,9 @@ const raisedBy = (caller: Caller, client: string | undefined, mode: OpenMode | u
 };
 
 /**
- * Opens an ask, or rejoins the one a retried call opened, then settles it. A caller that waits is
- * told which ask it is before the wait begins, and its wait's budget runs from before it is told. A
- * call that may only continue, and would have opened a new ask, answers that it opened nothing.
+ * Opens an ask, or rejoins the one a retried call opened, then settles it: waited on, when its
+ * caller gave a wait, and otherwise started as a task. A call that may only continue, and would
+ * have opened a new ask, answers that it opened nothing.
  */
 const opening = (
 	tool: Tool,
@@ -474,14 +426,7 @@ const opening = (
 		const ask = yield* open(space);
 		const [turn, at] = latestTurn(ask);
 
-		if (wait === undefined) {
-			return started(ask, turn, at);
-		}
-
-		const until = deadlineOf(wait);
-		yield* tellOpened(wait, aboutOf(ask), until);
-
-		return yield* replyTo(caller, ask, turn, toolTells(tool), wait, until);
+		return yield* settle(tool, caller, ask, turn, at, wait);
 	}).pipe(
 		Effect.catchTags({
 			ContentInvalid: invalid,
@@ -492,10 +437,10 @@ const opening = (
 
 /**
  * A hook's call: opens its ask, rejoins it, or sends its next round, as the space decides, and waits
- * for the person, always, as a blocking call: it never starts a task. Its caller is told which ask it
- * is before the wait begins, as an opening's is, and is answered the hook's decision
- * (`hookAnswer`), as `message`, however the wait ends. A call that may only continue, and would have
- * opened a new ask, answers that it opened nothing, which its edge answers as no decision.
+ * for the person, always, as a blocking call: it never starts a task. It is answered the hook's
+ * decision (`hookAnswer`), as `message`, however the wait ends. A call that may only continue, and
+ * would have opened a new ask, answers that it opened nothing, which its edge answers as no
+ * decision.
  */
 const hooked = (
 	hook: Hook,
@@ -507,10 +452,8 @@ const hooked = (
 		const space = yield* spaceOf(caller);
 		const ask = yield* open(space);
 		const [turn] = latestTurn(ask);
-		const until = deadlineOf(wait);
-		yield* tellOpened(wait, aboutOf(ask), until);
 
-		return yield* replyTo(caller, ask, turn, hookTells(hook), wait, until);
+		return yield* replyTo(caller, ask, turn, hookTells(hook), wait);
 	}).pipe(
 		Effect.catchTags({
 			ContentInvalid: invalid,
@@ -669,13 +612,13 @@ export const requestAction = (
 /**
  * Tells the person something that needs no answer: opens an update, or rejoins the one a retried call
  * sent while it's unread. Nothing comes back unless they ask something about it, so a caller that
- * gave a wait, a client without Tasks, is answered at once, saying it was sent, once it is told which
- * update it is, through the wait's `opened`, as an opening's caller is: it waits for nothing. A
- * caller that gave none, a client with Tasks, is answered with a task that follows the update from
- * the agent's latest move on it, as an opening's is, and completes with the person's first reply:
- * read, a question back, a dismissal, or the agent's own close. Such a caller also rejoins an update
- * read since while its reading has reached no call, as when the first answer was lost. A call that
- * may only continue, and would have sent a new update, answers that it opened nothing.
+ * gave a wait, a client without Tasks, is answered at once, saying it was sent: it waits for
+ * nothing. A caller that gave none, a client with Tasks, is answered with a task that follows the
+ * update from the agent's latest move on it, as an opening's is, and completes with the person's
+ * first reply: read, a question back, a dismissal, or the agent's own close. Such a caller also
+ * rejoins an update read since while its reading has reached no call, as when the first answer was
+ * lost. A call that may only continue, and would have sent a new update, answers that it opened
+ * nothing.
  */
 export const sendUpdate = (
 	caller: Caller,
@@ -701,7 +644,6 @@ export const sendUpdate = (
 			return started(ask, turn, at);
 		}
 
-		yield* tellOpened(wait, aboutOf(ask), deadlineOf(wait));
 		const sent: AskOutcome = { outcome: "done", ...aboutOf(ask), message: describeSent(ask) };
 
 		return sent;

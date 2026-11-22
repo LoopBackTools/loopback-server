@@ -7,7 +7,7 @@ import { Predicate } from "effect";
 import { budgetsFor } from "../../src/edge/index.ts";
 import type { Meter } from "../../src/edge/index.ts";
 import { CallerGone } from "../../src/edge/wait.ts";
-import type { AskNamed, CoreRpc, Wait } from "../../src/rpc.ts";
+import type { CoreRpc, Wait } from "../../src/rpc.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	BASE,
@@ -267,6 +267,16 @@ const departuresIn = (logged: MockInstance<typeof console.info>, askId: string):
 		);
 
 /**
+ * The warnings about the ask `askId`, among the lines a spy on `console.warn` caught, each by its
+ * `event`: the core runs in this Worker, and names the ask on every line about it.
+ */
+const warningsAbout = (logged: MockInstance<typeof console.warn>, askId: string): Array<string> =>
+	logged.mock.calls
+		.flatMap(([line]) => (Predicate.isObject(line) ? [line] : []))
+		.filter((line) => line["loopback.ask.id"] === askId)
+		.map((line) => String(line["event"]));
+
+/**
  * How long a retry's deployment waits at most. A retry takes the reply on its wait's first look,
  * which a loaded machine has taken over a second to reach; a retry that opened a second ask instead
  * waits this out and says so, inside its test's timeout (`RETRY_TEST_MS`).
@@ -317,15 +327,9 @@ describe.each<[string, Surface]>([
 				throw new Error("The edge handed the core no wait.");
 			}
 
-			const named: AskNamed = { askId: open.id, kind: "question" };
 			await expect(wait.progress(100)).resolves.toBeUndefined();
-			await expect(Promise.resolve().then(() => wait.opened?.(named))).resolves.toBeUndefined();
-
 			leaving.abort();
 			await expect(wait.progress(101)).rejects.toBeInstanceOf(CallerGone);
-			await expect(Promise.resolve().then(() => wait.opened?.(named))).rejects.toBeInstanceOf(
-				CallerGone,
-			);
 			// The core's next lap finds the caller gone too, and the wait ends. Over MCP the SDK has already
 			// closed the call's stream, so the call answering says nothing of the wait: the core's note does.
 			expect((await first) ?? null).toBeNull();
@@ -426,12 +430,21 @@ describe.each<Era>(["legacy", "modern"])("an agent over MCP (%s era)", (era) => 
 	);
 });
 
-describe("an agent over MCP's 2025 era", () => {
+/**
+ * A 2026-07-28 client gone this early opens no ask: the SDK's transport for its request refuses a
+ * request already aborted before it runs the tool.
+ */
+describe.each<[string, Surface]>([
+	["over HTTP", overHttp],
+	["over MCP, 2025 era", overMcp("legacy")],
+])("an agent gone before its ask is named, %s", (_surface, ask) => {
 	it(
-		"is seen gone when it left before the SDK was handed its request, whose own signal never hears",
+		"still gets the reply left for its retry: its wait's first lap finds it gone, a fact noted once, and nothing warns",
 		async () => {
+			// It leaves as the edge lets it in, before the core has opened its ask, let alone named it.
 			// The SDK's 2025-era server listens for its request's abort only once it has built the server
-			// and connected it, so a client gone by then never aborts the signal the SDK gives the call.
+			// and connected it, so there the signal the SDK gives the call never aborts: the request's
+			// signal is what tells.
 			const leaving = new AbortController();
 
 			const edge = deploy({
@@ -442,26 +455,31 @@ describe("an agent over MCP's 2025 era", () => {
 				},
 			});
 
-			const question = `Gone before the SDK knew? ${crypto.randomUUID()}`;
-			const logged = vi.spyOn(console, "info");
-			const first = overMcp("legacy")(edge, question, leaving.signal);
+			const question = `Gone before it was named? ${crypto.randomUUID()}`;
+			const noted = vi.spyOn(console, "info");
+			const warned = vi.spyOn(console, "warn");
+			const first = ask(edge, question, leaving.signal);
 
 			const open = await opened(
 				(each) => each.kind === "question" && each.prompt.questions[0]?.question === question,
 			);
 
-			await pause(100);
+			expect((await first) ?? null).toBeNull();
+			await until(() => departuresIn(noted, open.id).length === 1, "noted the caller left");
 			await reply(open.id, {
 				outcome: "answered",
 				version: 1,
 				answers: [{ question: "1", selected: [], text: "After you left." }],
 			});
-			expect((await first) ?? null).toBeNull();
-			await retryHears(overMcp("legacy"), question, open.id, "After you left.");
-			// The first lap found it gone, from the request's signal: the SDK's never aborted.
-			const left = departuresIn(logged, open.id);
-			logged.mockRestore();
+			await retryHears(ask, question, open.id, "After you left.");
+			const left = departuresIn(noted, open.id);
+			const warnings = warningsAbout(warned, open.id);
+			noted.mockRestore();
+			warned.mockRestore();
+			// The first lap found it gone, from the request's signal, and the core noted it once, as a
+			// departure: a caller that left is a fact, never a failure to warn of.
 			expect(left).toEqual(["lap 0, waiting, signal"]);
+			expect(warnings).toEqual([]);
 		},
 		RETRY_TEST_MS,
 	);
@@ -891,4 +909,66 @@ describe("an agent over MCP's 2025 era, which cancels a call on a request of its
 		expect(asks).toContain(open.id);
 		await agent.close();
 	}, 20_000);
+});
+
+/**
+ * The package's source, each file's text by its path from the test, read as the core's exports test
+ * reads it: the Workers runtime has no file system.
+ */
+const SOURCES = import.meta.glob("../../src/**/*.ts", {
+	query: "?raw",
+	import: "default",
+	eager: true,
+});
+
+/**
+ * A wait's `opened`, declared, read or called, or an event logged for one: a wait names no ask to
+ * its caller, as the ask-events port counts every ask opened. Two kinds of line hold `.opened` and
+ * are no such thing, and the pattern passes over them: the space's event type, quoted
+ * (`"ask.opened"`), and the spread of a value named `opened` (`...opened`).
+ */
+const WAIT_OPENED = /(?<!["'`]ask|\.\.)\.opened|\bopened\?:/;
+
+describe("the shared package's source", () => {
+	const matches = Object.entries(SOURCES).flatMap(([path, text]) =>
+		text
+			.split("\n")
+			.flatMap((line, index) =>
+				WAIT_OPENED.test(line)
+					? [`packages/server/src/${path.slice("../../src/".length)}:${index + 1}: ${line.trim()}`]
+					: [],
+			),
+	);
+
+	it("is read, every file of it", () => {
+		expect(Object.keys(SOURCES)).toEqual(
+			expect.arrayContaining([
+				"../../src/rpc.ts",
+				"../../src/core/agent.ts",
+				"../../src/edge/wait.ts",
+			]),
+		);
+	});
+
+	it("is searched for a wait's opened however it is reached, and for nothing else", () => {
+		const reached = [
+			"readonly opened?: (named: AskNamed) => void | Promise<void>;",
+			"const opened = wait.opened;",
+			"await wait.opened?.(named);",
+			"event: EVENTS.openedCallbackSlow,",
+		];
+
+		const other = [
+			'yield* announce("ask.opened", ask);',
+			"const blocked = { ...opened, blocking: record.blocking };",
+			"return { record: kept, opened: true };",
+		];
+
+		expect(reached.filter((line) => !WAIT_OPENED.test(line))).toEqual([]);
+		expect(other.filter((line) => WAIT_OPENED.test(line))).toEqual([]);
+	});
+
+	it("declares, reads and calls no wait's opened, and logs nothing for one", () => {
+		expect(matches).toEqual([]);
+	});
 });

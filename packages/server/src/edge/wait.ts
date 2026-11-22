@@ -25,15 +25,16 @@ export class CallerGone extends Error {
 
 /**
  * The wait the edge hands the core for one blocking call, on every surface: as long as the plan
- * allows and the caller's credential lasts, with callbacks that say whether the caller is still there.
+ * allows and the caller's credential lasts, with a `progress` that says whether the caller is still
+ * there.
  *
  * The edge hears that its client has gone from its request's `signal`, and from any other departure
  * the surface gives, as MCP gives the SDK's end of the call. A callback the core makes into a request
- * whose client has left may still answer, so its answering proves nothing: `progress` and `opened`
- * each throw `CallerGone` once any of the signals has aborted, the request's checked first. The core
- * then stops waiting, and a reply that lands is left undelivered, for the caller's retry, which
- * rejoins the ask. Until then `progress` tells the client the call is alive with `tell`, which a
- * surface that says nothing until the reply, as HTTP, leaves out.
+ * whose client has left may still answer, so its answering proves nothing: `progress` throws
+ * `CallerGone` once any of the signals has aborted, the request's checked first. The core then
+ * stops waiting, and a reply that lands is left undelivered, for the caller's retry, which rejoins
+ * the ask. Until then `progress` tells the client the call is alive with `tell`, which a surface
+ * that says nothing until the reply, as HTTP, leaves out.
  *
  * The runtime aborts the request's signal on a client's disconnect only with the
  * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so a
@@ -65,9 +66,6 @@ export const waitOn = (
 		progress: async (step) => {
 			stillThere();
 			await tell(step);
-		},
-		opened: async () => {
-			stillThere();
 		},
 	};
 

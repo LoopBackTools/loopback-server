@@ -338,15 +338,14 @@ every time.
   The core it returns passes every argument of every call on: for `askQuestion` and `requestReview`,
   all five, `mode` included, or a refusal of new asks stops nothing that goes through it. `CoreRpc`
   requires each of them in position (`client`, `wait` and `mode`, each possibly `undefined`), so a
-  wrapper that drops one doesn't compile. It passes `cancelCall` on too,
-  or a cancel that a 2025-era MCP client sends without leaving never reaches the call (see below). An outcome of `not_opened`
-  means nothing was opened, so the meter records nothing for it. A meter counts an opened ask
-  through the `wait` it passes on, adding an `opened` callback that records the ask and then calls
-  the one it was given: the core calls it with the ask's `AskNamed` once the ask is open or
-  rejoined, before it waits, so the count doesn't hang on a blocking call's return, which a client
-  that leaves can stop. The edge's own `opened` throws once its caller has gone (see below), so a
-  meter records first and lets that throw reach the core. A call with no wait returns at once,
-  naming its ask.
+  wrapper that drops one doesn't compile. It passes `cancelCall` on too, or a cancel that a
+  2025-era MCP client sends without leaving never reaches the call (see below). An outcome of
+  `not_opened` means nothing was opened, so the meter records nothing for it. A meter records what
+  a call returns, and counts nothing: a blocking call returns only once the person replies or its
+  wait runs out, and a client that leaves before then can end the request, and the meter's await
+  with it. Counting is the ask-events port's ("The ask-events port"): every ask opened is an
+  `opened` change, whatever came of its call. A meter that wraps the `wait` lets its `progress`
+  throw reach the core, which is how the core hears its caller has gone (see below).
 - `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
 - `people`: who a workspace's groups can hold, which the group picker lists (`GET /api/v1/people`).
   `list(access)` answers each person in the workspace the caller's verified `access` opens, once,
@@ -403,8 +402,8 @@ over. A caller that has gone leaves the reply undelivered, and its retry with th
 rejoins the ask and gets it.
 
 A callback the core makes into a request whose client has left may still answer, so its answering
-proves nothing. `progress` and `opened` each throw `CallerGone` once the edge has heard its client
-go, by either of two signals:
+proves nothing. `progress` throws `CallerGone` once the edge has heard its client go, by either of
+two signals:
 
 - the `signal` of the request the runtime handed the edge, on every surface. It catches a client
   gone before the MCP SDK listens for it, as the SDK's 2025-era server does only once it is built;

@@ -74,26 +74,6 @@ export interface Wait {
 	 */
 	readonly progress: (step: number) => Promise<void>;
 	/**
-	 * Names the ask, once, as soon as `askQuestion`, `requestReview`, `requestAction`, `sendUpdate`,
-	 * `reviewPlan` or `askPermission` has opened it, rejoined it for a retried call or, for a plan,
-	 * sent its next round, and before the wait begins: the
-	 * same `AskNamed` the call answers with. A blocking call answers only once the person replies or
-	 * its wait runs out, and a client that leaves first may end the request before then, so this is
-	 * how an edge, or a meter wrapping its core, learns at once which ask was opened. `sendUpdate`
-	 * waits for nothing else, and answers once it has named its update. A call given no wait answers
-	 * at once, naming the ask, and never calls it, and neither does a move on an ask already open,
-	 * nor a call that opens nothing.
-	 *
-	 * A callback over RPC, as `progress` is. The core waits for it before it waits for the reply, for
-	 * at most `keepAliveMs` and never past `budgetMs`, so the caller hears the first lap in time. One
-	 * still running then is logged, and runs on while the call waits without it. Throwing or rejecting
-	 * is logged and ignored: it never fails the call, and the ask is open whatever it says.
-	 *
-	 * The edge's own throws once it has heard its client go, as its `progress` does: its caller left
-	 * before the ask was named. Its first lap then finds the caller gone.
-	 */
-	readonly opened?: (named: AskNamed) => void | Promise<void>;
-	/**
 	 * The name the edge gave this blocking call, for a caller that can cancel it on another request
 	 * (`cancelCall`) while staying connected, as an MCP client of the 2025 era does: it sends
 	 * `notifications/cancelled` on a request of its own, and goes on reading the call's response
@@ -551,11 +531,10 @@ export interface AgentOperations {
 	/**
 	 * Tells the person something that needs no answer: sends an update, or rejoins the one a retried
 	 * call sent while it's unread. Nothing comes back unless they ask something about it, so with a
-	 * wait it is `done` at once, saying it was sent, its wait only naming the update, through
-	 * `opened`, as an opening's does. Without one, as for a client with Tasks, it is `started`: a task
-	 * that completes with the person's first reply, read, a question back or dismissed, or the
-	 * agent's close. The agent changes it with `updateAsk` until the person has read it, and answers
-	 * a question back with it.
+	 * wait it is `done` at once, saying it was sent, and waits for nothing. Without one, as for a
+	 * client with Tasks, it is `started`: a task that completes with the person's first reply, read,
+	 * a question back or dismissed, or the agent's close. The agent changes it with `updateAsk` until
+	 * the person has read it, and answers a question back with it.
 	 */
 	sendUpdate(
 		caller: Caller,

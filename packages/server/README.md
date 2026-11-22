@@ -92,7 +92,6 @@ const wait = {
 	budgetMs: 600_000,
 	keepAliveMs: 25_000,
 	progress: async (step) => notifyTheClient(step),
-	opened: (named) => recordTheAsk(named.askId),
 };
 const outcome = await env.CORE.askQuestion(caller, input, client, wait, undefined);
 ```
@@ -107,7 +106,6 @@ of 2026-11-17 or later: without either, the signal never fires on a disconnect. 
 request whose client has gone may still answer. A client that cancels a call without leaving, as a
 2025-era MCP client does on a request of its own, is heard only by name: give the wait a `call`
 that the cancel can name too, and pass the cancel on with `cancelCall(caller, call)`.
-`opened`, which is optional, is told the ask as soon as it is open, before the call waits.
 `erase(space)` removes a tenant's asks, tickets and images.
 
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older,

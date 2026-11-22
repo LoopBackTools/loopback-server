@@ -20,9 +20,9 @@ import { describe, expect, it, vi } from "vitest";
 import packageJson from "../../package.json" with { type: "json" };
 import { handlersFor } from "../../src/edge/handlers.ts";
 import { APP_INBOX, budgetsFor, rpcOf, unwrapTicket, uploadPath } from "../../src/edge/index.ts";
-import type { Admitted, Gate, Meter } from "../../src/edge/index.ts";
+import type { Admitted, Gate } from "../../src/edge/index.ts";
 import { OPERATIONS } from "../../src/rpc.ts";
-import type { AskNamed, Caller, CoreRpc, Operation } from "../../src/rpc.ts";
+import type { Caller, Operation } from "../../src/rpc.ts";
 import { drain, personStores, personStub, workspaceStub } from "../core/stores.ts";
 import { PORTS, TEST_BUDGETS } from "./deployment.ts";
 import {
@@ -1480,79 +1480,6 @@ describe("a deployment's ports", () => {
 		const edge = deploy({ meter: () => (wrapped) => counted(wrapped, calls) });
 		expect((await api("/snapshot", { edge })).status).toBe(200);
 		expect(calls).toEqual(["Snapshots_read"]);
-	});
-
-	it("meter hears an ask open through the wait it passes on, while the call still waits", async () => {
-		const counts: Array<AskNamed> = [];
-
-		// A meter that counts an ask as it opens: it passes on a wait whose `opened` counts it.
-		const countingAsks =
-			(metered: CoreRpc): CoreRpc["askQuestion"] =>
-			(caller, input, client, wait, mode) =>
-				metered.askQuestion(
-					caller,
-					input,
-					client,
-					wait === undefined
-						? undefined
-						: {
-								...wait,
-								opened: (named) => {
-									counts.push(named);
-								},
-							},
-					mode,
-				);
-
-		const meter: Meter = (metered) =>
-			new Proxy(metered, {
-				get: (target, name) => {
-					if (name === "askQuestion") {
-						return countingAsks(target);
-					}
-
-					// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
-					const value: unknown = Reflect.get(target, name);
-
-					return value;
-				},
-			});
-
-		const text = `Counted at once? ${crypto.randomUUID()}`;
-		let answered = false;
-
-		const asked = api("/agent/questions", {
-			...json({ questions: [{ question: text }], project: "edge-test" }, "PUT"),
-			edge: deploy({ meter: () => meter }),
-		}).finally(() => {
-			answered = true;
-		});
-
-		const ask = await opened(
-			(open) => open.kind === "question" && open.prompt.questions[0]?.question === text,
-		);
-
-		for (let tries = 0; counts.length === 0 && tries < 40; tries++) {
-			// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
-			await new Promise((resolve) => {
-				setTimeout(resolve, 50);
-			});
-		}
-
-		expect(counts).toEqual([{ askId: ask.id, kind: "question" }]);
-		expect(answered).toBe(false);
-		await reply(ask.id, {
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: [], text: "Yes" }],
-		});
-		const response = await asked;
-		expect(response.status).toBe(200);
-		expect(await response.json()).toMatchObject({
-			askId: ask.id,
-			reply: { answers: [{ text: "Yes" }] },
-		});
-		expect(counts).toHaveLength(1);
 	});
 
 	it("handlers are built once, not for each request", () => {

@@ -148,14 +148,12 @@ const until = async (ready: () => boolean, what: string, tries = 100) => {
 };
 
 /**
- * A wait as a blocking edge passes it, which writes down what the core tells its caller, in order:
- * `opened <askId>` when the core names the ask, and `lap <step>` each time it asks whether the
- * caller is still there. Once `leave` is called, the caller has gone, as an edge's client goes: the
- * next `progress` rejects.
+ * A wait as a blocking edge passes it, which writes down each lap the core tells its caller, as
+ * `lap <step>`, each time it asks whether the caller is still there. Once `leave` is called, the
+ * caller has gone, as an edge's client goes: the next `progress` rejects.
  */
 const recording = (budgetMs = 10_000, keepAliveMs = 200) => {
 	const heard: Array<string> = [];
-	const named: Array<AskNamed> = [];
 	let left = false;
 
 	const wait: Wait = {
@@ -168,17 +166,11 @@ const recording = (budgetMs = 10_000, keepAliveMs = 200) => {
 				throw new Error("The agent's client went away.");
 			}
 		},
-		opened: (ask) => {
-			heard.push(`opened ${ask.askId}`);
-			named.push(ask);
-		},
 	};
 
 	return {
 		wait,
-		heard,
-		named,
-		laps: () => heard.filter((said) => said.startsWith("lap ")),
+		laps: () => [...heard],
 		leave: () => {
 			left = true;
 		},
@@ -234,40 +226,47 @@ const asksIn = async (caller: Caller) => {
 };
 
 /**
- * The calls that open an ask and wait for the person, each with the client `claude-code 2.1.0`, and
- * the kind it opens: the three openings, and the two the plugin's hooks make.
+ * The calls that open an ask and wait for the person, each with the client `claude-code 2.1.0`, the
+ * kind it opens, and a reply the person may give it: the three openings, and the two the plugin's
+ * hooks make.
  */
 const OPENINGS: ReadonlyArray<
 	readonly [
 		tool: string,
 		open: (caller: Caller, wait: Wait) => Promise<AskOutcome>,
 		kind: AskNamed["kind"],
+		answer: Reply,
 	]
 > = [
 	[
 		"ask_question",
 		(caller, wait) => core().askQuestion(caller, colour, "claude-code 2.1.0", wait, undefined),
 		"question",
+		{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
 	],
 	[
 		"request_review",
 		(caller, wait) => core().requestReview(caller, tagline, "claude-code 2.1.0", wait, undefined),
 		"review",
+		{ outcome: "approved", version: 1 },
 	],
 	[
 		"request_action",
 		(caller, wait) => core().requestAction(caller, access, "claude-code 2.1.0", wait, undefined),
 		"action",
+		{ outcome: "done", version: 1 },
 	],
 	[
 		"review_plan",
 		(caller, wait) => core().reviewPlan(caller, farewell, "claude-code 2.1.0", wait, undefined),
 		"review",
+		{ outcome: "approved", version: 1 },
 	],
 	[
 		"ask_permission",
 		(caller, wait) => core().askPermission(caller, runTests, "claude-code 2.1.0", wait, undefined),
 		"question",
+		{ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Allow"] }] },
 	],
 ];
 
@@ -760,48 +759,46 @@ describe("the agent's operations, through the binding", () => {
 
 describe("a blocking call's caller, through the binding", () => {
 	it.each(OPENINGS)(
-		"%s names the ask it opened once, before the wait's first lap",
-		async (_tool, open, kind) => {
+		"%s, its caller gone before the ask is named, leaves the reply for its retry",
+		async (_tool, open, kind, answer) => {
 			const caller = callerIn(crypto.randomUUID());
-			const told = recording(700);
-			const outcome = await open(caller, told.wait);
+			// Gone before the call reaches the core: the ask opens, and the wait's first lap finds no
+			// one there.
+			const gone = recording();
+			gone.leave();
+			const noted = vi.spyOn(console, "info");
+			const warned = vi.spyOn(console, "warn");
+			const outcome = await open(caller, gone.wait);
 
 			if (outcome.outcome !== "waiting") {
 				throw new Error(outcome.outcome);
 			}
 
-			expect(told.named).toEqual([{ askId: outcome.askId, kind, client: "claude-code 2.1.0" }]);
-			expect(told.heard.slice(0, 2)).toEqual([`opened ${outcome.askId}`, "lap 0"]);
-			// Every lap after the first, and none names the ask again.
-			expect(told.laps().length).toBeGreaterThan(1);
-			expect(told.heard.length).toBe(told.laps().length + 1);
+			expect(gone.laps()).toEqual(["lap 0"]);
+			await reply(caller, outcome.askId, answer);
+			expect(await deliveries(caller, outcome.askId)).toEqual([null]);
+			const left = departuresIn(noted, outcome.askId);
+			const warnings = warningsIn(warned, outcome.askId);
+			noted.mockRestore();
+			warned.mockRestore();
+			// Noted once, as a fact, at the first lap: nothing warns of a caller that left.
+			expect(left.map(departureOf)).toEqual([[0, false, "refused"]]);
+			expect(warnings).toEqual([]);
+
+			// The agent calls again with the same arguments: it rejoins the ask, and gets the reply.
+			expect(await open(caller, waiting(1000))).toMatchObject({
+				outcome: "replied",
+				askId: outcome.askId,
+				kind,
+				client: "claude-code 2.1.0",
+				reply: answer,
+			});
+			expect(await asksIn(caller)).toEqual([outcome.askId]);
 		},
 	);
 
-	it("names an ask a retried call rejoined, once, before its first lap, and names nothing it didn't open", async () => {
+	it("asks nothing of the caller of a call that opens nothing: one asked only to continue, or refused for its content", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const left = await core().askQuestion(caller, colour, undefined, waiting(300), undefined);
-
-		if (left.outcome !== "waiting") {
-			throw new Error(left.outcome);
-		}
-
-		// Each caller below leaves at its first lap, so its call ends there, however long opening its
-		// wait takes: a budget of 300 ms, which opening the wait can use up on a loaded machine,
-		// left some without a first lap.
-		for (const mode of [undefined, "continue"] as const) {
-			const rejoining = recording();
-			rejoining.leave();
-			expect(
-				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
-				await core().askQuestion(caller, colour, undefined, rejoining.wait, mode),
-				String(mode),
-			).toMatchObject({ outcome: "waiting", askId: left.askId });
-			expect(rejoining.named, String(mode)).toEqual([{ askId: left.askId, kind: "question" }]);
-			expect(rejoining.heard.slice(0, 2), String(mode)).toEqual([`opened ${left.askId}`, "lap 0"]);
-		}
-
-		// A call that opens nothing, asked only to continue or refused for its content, names nothing.
 		const notOpened = recording();
 		expect(
 			await core().askQuestion(
@@ -822,172 +819,9 @@ describe("a blocking call's caller, through the binding", () => {
 				undefined,
 			),
 		).toMatchObject({ outcome: "refused", code: "content.invalid" });
-		expect([...notOpened.heard, ...refused.heard]).toEqual([]);
-		expect(await asksIn(caller)).toEqual([left.askId]);
-
-		// Nor does a move on an ask already open.
-		const reviewed = await core().requestReview(caller, tagline, undefined, undefined, undefined);
-
-		if (reviewed.outcome !== "started") {
-			throw new Error(reviewed.outcome);
-		}
-
-		await reply(caller, reviewed.askId, { outcome: "follow_up", question: "Why?" });
-		const answering = recording();
-		answering.leave();
-		expect(
-			await core().updateAsk(
-				caller,
-				{ askId: reviewed.askId, message: "Because." },
-				answering.wait,
-			),
-		).toMatchObject({ outcome: "waiting", askId: reviewed.askId });
-		expect(answering.named).toEqual([]);
-		expect(answering.laps()[0]).toBe("lap 0");
+		expect([...notOpened.laps(), ...refused.laps()]).toEqual([]);
+		expect(await asksIn(caller)).toEqual([]);
 	});
-
-	it("counts the time its opened callback takes against the wait's budget", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		// A lap longer than the budget, so only the budget can cut the callback short.
-		const slow = recording(300, 1000);
-
-		const outcome = await core().askQuestion(
-			caller,
-			colour,
-			undefined,
-			{
-				...slow.wait,
-				opened: (named) => {
-					slow.named.push(named);
-
-					return new Promise<void>(() => {});
-				},
-			},
-			undefined,
-		);
-
-		if (outcome.outcome !== "waiting") {
-			throw new Error(outcome.outcome);
-		}
-
-		expect(slow.named).toEqual([{ askId: outcome.askId, kind: "question" }]);
-		// The budget ran while the core waited for the callback, so it was spent once the core gave
-		// the callback up: the wait ended before its first lap. A budget that started over after the
-		// callback would have told the caller a lap, however long the call took to get there.
-		expect(slow.laps()).toEqual([]);
-	});
-
-	it("waits a lap at most for an opened callback that never settles, then waits for the reply", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const stuck = recording(10_000, 200);
-		const logged = vi.spyOn(console, "warn");
-
-		const call = core().askQuestion(
-			caller,
-			colour,
-			undefined,
-			{
-				...stuck.wait,
-				opened: (named) => {
-					stuck.heard.push(`opened ${named.askId}`);
-
-					return new Promise<void>(() => {});
-				},
-			},
-			undefined,
-		);
-
-		const askId = await openedIn(caller);
-		await until(() => stuck.laps().length > 0, "reached the first lap", 40);
-		expect(stuck.heard.slice(0, 2)).toEqual([`opened ${askId}`, "lap 0"]);
-		await reply(caller, askId, {
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: ["Red"] }],
-		});
-		expect(await call).toEqual({
-			outcome: "replied",
-			askId,
-			kind: "question",
-			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
-			message: `Answered: question "Which colour should the button be?" (${askId}).\nQuestion 1: "Red"`,
-		});
-		const warned = warningsIn(logged, askId);
-		logged.mockRestore();
-		expect(warned).toEqual([
-			expect.objectContaining({
-				event: "core.opened_callback_slow",
-				message: "The caller's opened callback took too long, so the call waits without it",
-				"service.name": "loopback-core",
-				"loopback.waited_ms": expect.any(Number),
-			}),
-		]);
-	});
-
-	it.each([
-		[
-			"throws",
-			() => {
-				throw new Error("The meter is down.");
-			},
-		],
-		[
-			"rejects",
-			async () => {
-				throw new Error("The meter is down.");
-			},
-		],
-	] as const)(
-		"opens the ask and answers as usual when its opened callback %s",
-		async (_how, failing) => {
-			const caller = callerIn(crypto.randomUUID());
-			const tried: Array<string> = [];
-			// The core's logs, which reach the console of the Worker the tests run in.
-			const logged = vi.spyOn(console, "warn");
-
-			const call = core().askQuestion(
-				caller,
-				colour,
-				undefined,
-				{
-					...waiting(),
-					opened: (named) => {
-						tried.push(named.askId);
-
-						return failing();
-					},
-				},
-				undefined,
-			);
-
-			const askId = await openedIn(caller);
-			await reply(caller, askId, {
-				outcome: "answered",
-				version: 1,
-				answers: [{ question: "1", selected: ["Red"] }],
-			});
-			expect(await call).toEqual({
-				outcome: "replied",
-				askId,
-				kind: "question",
-				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
-				message: `Answered: question "Which colour should the button be?" (${askId}).\nQuestion 1: "Red"`,
-			});
-			expect(tried).toEqual([askId]);
-			const warned = warningsIn(logged, askId);
-			logged.mockRestore();
-			expect(warned).toEqual([
-				expect.objectContaining({
-					event: "core.opened_callback_failed",
-					message: "The caller's opened callback failed, so the call carries on",
-					"exception.type": expect.any(String),
-				}),
-			]);
-			// What the callback said is the caller's, and no line holds it: a warning, its type alone.
-			expect(JSON.stringify(warned)).not.toContain("The meter is down.");
-			expect(warned[0]).not.toHaveProperty(["exception.stacktrace"]);
-		},
-	);
 
 	it("leaves a reply that lands after its caller went for the retry, which rejoins the ask and takes it", async () => {
 		const caller = callerIn(crypto.randomUUID());

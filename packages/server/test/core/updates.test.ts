@@ -2,7 +2,7 @@ import type { Ask, Reply, UpdateInput } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import { AGENT_OPERATIONS } from "../../src/edge/agent.ts";
 import type { AgentCaller } from "../../src/edge/agent.ts";
-import type { AskNamed, AskOutcome, Caller, Wait } from "../../src/rpc.ts";
+import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { ok } from "./answered.ts";
@@ -14,9 +14,8 @@ import { ok } from "./answered.ts";
  * first reply. Nothing comes back unless they ask something about it: asking back hands the update
  * to the agent, which answers in `update_ask`'s message and hands it back. The agent changes it in
  * place with `update_ask` while it's unread; once the person has read it, or dismissed it, it's
- * closed, and news goes in a new update. A retried call rejoins an update only while it's unread,
- * and an update is named to the caller's wait as any opened ask is, so a meter counts it. See
- * docs/agent-tools.md, "The tools" and "Threads, turns and rounds".
+ * closed, and news goes in a new update. A retried call rejoins an update only while it's unread.
+ * See docs/agent-tools.md, "The tools" and "Threads, turns and rounds".
  */
 
 const callerIn = (space: string): Caller => callerFor("owner", space);
@@ -27,14 +26,6 @@ const waiting = (budgetMs = 10_000): Wait => ({
 	keepAliveMs: 200,
 	progress: async () => {},
 });
-
-/** A wait that writes down each ask the core names to it, as a meter's does. */
-const naming = () => {
-	const named: Array<AskNamed> = [];
-	const wait: Wait = { ...waiting(), opened: (ask) => void named.push(ask) };
-
-	return { wait, named };
-};
 
 /** The generic refusal of a move on a closed ask. */
 const CLOSED = "That ask is closed. Open a new ask for anything still to settle.";
@@ -781,73 +772,5 @@ describe("send_update for a caller refused new asks", () => {
 			contentType: "text/plain",
 			body: `Changed update "Deployed to staging" (${askId}), now version 2. Still theirs to read: what they reply reaches the task or call waiting on this update, if there is one.`,
 		});
-	});
-});
-
-describe("an update named to the caller's wait", () => {
-	it("is named once as it opens, and once to a retry that rejoins it, as an opening's ask is", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const first = naming();
-
-		const sentOne = await done(
-			core().sendUpdate(caller, deployed, "claude-code 2.1.0", first.wait, undefined),
-		);
-
-		expect(first.named).toEqual([
-			{ askId: sentOne.askId, kind: "update", client: "claude-code 2.1.0" },
-		]);
-
-		for (const mode of [undefined, "continue"] as const) {
-			const retry = naming();
-
-			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
-			const rejoined = await done(
-				core().sendUpdate(caller, deployed, "claude-code 2.1.0", retry.wait, mode),
-			);
-
-			expect(rejoined.askId, String(mode)).toBe(sentOne.askId);
-			expect(retry.named, String(mode)).toEqual([
-				{ askId: sentOne.askId, kind: "update", client: "claude-code 2.1.0" },
-			]);
-		}
-
-		expect(await asksIn(caller)).toEqual([sentOne.askId]);
-	});
-
-	it("names nothing it didn't open: a call asked only to continue, or refused for its content", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const notOpened = naming();
-		expect(
-			await core().sendUpdate(caller, deployed, undefined, notOpened.wait, "continue"),
-		).toEqual({ outcome: "not_opened" });
-		const refused = naming();
-		expect(
-			await core().sendUpdate(
-				caller,
-				{ ...deployed, content: [{ type: "image", uploadId: "missing1" }] },
-				undefined,
-				refused.wait,
-				undefined,
-			),
-		).toMatchObject({ outcome: "refused", code: "content.invalid" });
-		expect([...notOpened.named, ...refused.named]).toEqual([]);
-		expect(await asksIn(caller)).toEqual([]);
-	});
-
-	it("is named through the edge's own wait, as a meter wrapping the core hears it", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const heard = naming();
-
-		const updateSent = await AGENT_OPERATIONS.send_update(
-			{ ...agentCaller(caller), wait: heard.wait },
-			deployed,
-		);
-
-		const [askId] = await asksIn(caller);
-		expect(updateSent).toMatchObject({
-			status: 200,
-			body: `Sent: update "Deployed to staging" (${askId}).`,
-		});
-		expect(heard.named).toEqual([{ askId, kind: "update" }]);
 	});
 });

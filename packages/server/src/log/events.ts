@@ -20,10 +20,6 @@ export const EVENTS = {
 	storeUnreachable: "core.store_unreachable",
 	/** The caller of a wait on an ask left it, so a reply that lands waits for its retry: a fact. */
 	callerLeft: "core.caller_left",
-	/** A caller's callback naming the ask it opened took too long, so the call goes on without it. */
-	openedCallbackSlow: "core.opened_callback_slow",
-	/** A caller's callback naming the ask it opened failed, and the call carries on. */
-	openedCallbackFailed: "core.opened_callback_failed",
 	/** An inbox socket refused a frame, as one too large, so it's closed for its inbox to reconnect. */
 	frameRefused: "core.frame_refused",
 	/** A store couldn't open a socket it was asked for, and answered with a 500. */

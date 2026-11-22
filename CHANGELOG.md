@@ -60,6 +60,12 @@ The three packages share one version.
   `MIN_TOKEN_LENGTH`, `llmsTxt` or `planOf`, which reads a deployment's own setting, and its
   `Plan` is `WorkersPlan`, the Workers plan whose budgets `budgetsFor` gives.
   `@loopbacktools/server/log` no longer exports `safeMessage`.
+- A `Wait` has no `opened`: the core names no ask to a wait's caller before it waits, and `EVENTS`
+  no longer has `openedCallbackSlow` or `openedCallbackFailed`. A meter records what a call
+  returns, and counts nothing: counting asks is the ask-events port's, whose `opened` change counts
+  every ask an agent or a hook opens, whatever came of the call. A caller already gone as its ask
+  opens is found gone by the wait's first lap and noted once, as a departure, where its edge's
+  `opened` also failed, logged as a warning.
 
 ### Contract revision 4 (being built)
 
@@ -581,9 +587,8 @@ The three packages share one version.
   itself is refused as any closed ask is. `update_ask` takes `body` for an update, and `title` and
   `content` for one as for a review; `blocking` isn't for updates. `Revised` gains `RevisedUpdate`.
 - `CoreRpc` gains `sendUpdate(caller, input, client, wait, mode)`, its arguments required in
-  position as the openings' are. Nothing comes back, so its wait only names the update, through
-  `opened`, once it is sent or rejoined, as an opening's does, and a meter counts it as any opened
-  ask. It then answers `done`, naming the update. Given no wait, it answers `started`.
+  position as the openings' are. Nothing comes back, so given a wait it answers `done` at once,
+  naming the update it sent or rejoined. Given no wait, it answers `started`.
 - The tool list weighs 21,444 bytes with `send_update`, and its budget is 24,000.
 - The person may ask back on an update (`follow_up`), which hands it to the agent: its `update_ask`
   answers in `message`, with a new `body` as the next version if it likes, and hands the update back
@@ -889,14 +894,13 @@ The three packages share one version.
 - The server's `VERSION` is generated from its package.json, and no `dist/package.json` ships.
 - An event ticket escapes `(` and `)` in its workspace, so it is always a valid subprotocol token.
 - Every blocking call's `Wait`, on every route and tool, is built one way (`waitOn`): its `progress`
-  and its `opened` throw `CallerGone` once the edge has heard its client go, so the core leaves the
-  reply for the retry. It hears that from the incoming request's `signal`, and on MCP also from the
-  SDK's signal for the call, which aborts when the response stream is cancelled. The request's
+  throws `CallerGone` once the edge has heard its client go, so the core leaves the reply for the
+  retry. It hears that from the incoming request's `signal`, and on MCP also from the SDK's signal
+  for the call, which aborts when the response stream is cancelled. The request's
   catches a client gone before the 2025-era SDK listens for it, and the SDK's a stream cancelled
   while the request's signal stays quiet. A callback into a request whose client has gone may still
-  answer, so its answering proves nothing. The `CallerGone` message names the signal that fired. The
-  edge now always passes an `opened`, so a `meter` records the ask before calling it, and lets its
-  throw reach the core.
+  answer, so its answering proves nothing. The `CallerGone` message names the signal that fired. A
+  `meter` that wraps the wait lets its throw reach the core.
 - **A deployment needs its edge's Worker to run with the `enable_request_signal` compatibility flag,
   or a compatibility date of 2026-11-17 or later.** Without either, the runtime never aborts a
   request's signal when its client disconnects. A deployed edge with the flag once seemed not to
@@ -941,14 +945,6 @@ The three packages share one version.
   the space's restart reason. A call that may have run, as a reply, still fails, and an overloaded
   space is still never retried. Handing an inbox's socket to its space, and erasing a space, are
   retried the same way.
-- `Wait` gains an optional `opened(named: AskNamed)`. `askQuestion` and `requestReview` call it
-  once, with the `AskNamed` the call will answer with, as soon as the ask is open or a retried call
-  has rejoined it, and before the wait begins, so a deployment's `meter` can count the ask even when
-  its client leaves before the call returns. It crosses the binding as
-  `progress` does, as a function in the argument. A call without a wait never calls it. The core
-  waits for it for at most `keepAliveMs`, and never past the wait's budget, which counts the time.
-  One that throws or rejects, or is still running then, is logged as a warning and the call carries
-  on.
 - A reply that lands while a call waits is handed over only once the call's `progress` says its
   caller is still there. A caller that has gone leaves the reply undelivered, so its retry with the
   same arguments rejoins the ask and gets it, rather than opening a second ask. Before, a reply
