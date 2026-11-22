@@ -177,6 +177,54 @@ export const foldNotes = (thread: ReadonlyArray<Entry>): NoteTree => {
 export const findNote = (tree: NoteTree, id: string): NoteNode | undefined =>
 	tree.notes.find((note) => note.id === id);
 
+/**
+ * A review's versions as `contentAt` reads them: the version it is at, what that shows, and its
+ * thread, whose agent's moves keep each version they replaced. Its blocks are read as the caller
+ * reads them, the core's as it holds them and an inbox's as it decodes them.
+ */
+export interface Versions<B> {
+	readonly version: number;
+	readonly prompt: { readonly content: ReadonlyArray<B> };
+	readonly thread: ReadonlyArray<
+		| { readonly author: "human" }
+		| {
+				readonly author: "agent";
+				readonly replaced?:
+					| {
+							readonly kind: "review";
+							readonly version: number;
+							readonly prompt: { readonly content: ReadonlyArray<B> };
+					  }
+					| { readonly kind: "question" | "action" | "update" };
+		  }
+	>;
+}
+
+/**
+ * What a review showed at `version`: what it shows now, at the version it is at, or what the move
+ * that replaced that version kept. `undefined` for a version it never had.
+ */
+export const contentAt = <B>(
+	review: Versions<B>,
+	version: number,
+): ReadonlyArray<B> | undefined => {
+	if (version === review.version) {
+		return review.prompt.content;
+	}
+
+	for (const entry of review.thread) {
+		if (
+			entry.author === "agent" &&
+			entry.replaced?.kind === "review" &&
+			entry.replaced.version === version
+		) {
+			return entry.replaced.prompt.content;
+		}
+	}
+
+	return undefined;
+};
+
 /** "n2", "n2 and n3", "n1, n2 and n3". */
 export const listNotes = (ids: ReadonlyArray<string>): string =>
 	ids.length <= 1 ? (ids[0] ?? "") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`;

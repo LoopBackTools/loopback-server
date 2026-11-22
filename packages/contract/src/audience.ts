@@ -1,3 +1,4 @@
+import { Option, Schema } from "effect";
 import type { Audience, Permissions, Reply, Role } from "./generated/requests.gen.ts";
 
 /**
@@ -106,6 +107,15 @@ export interface AskRef {
  * its id, as a JSON array, so no owner and id run together into another's.
  */
 export const askKey = (ref: AskRef): string => JSON.stringify([ref.owner, ref.id]);
+
+/** A key as `askKey` writes it: the JSON of an ask's owner and id, in that order. */
+const decodeKey = Schema.decodeUnknownOption(
+	Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
+);
+
+/** The ask a key names (`askKey`), or `undefined` for a string `askKey` could not have written. */
+export const refOfKey = (key: string): AskRef | undefined =>
+	Option.getOrUndefined(Option.map(decodeKey(key), ([owner, id]) => ({ id, owner })));
 
 /** Whether a role may create, change and remove a workspace's groups. */
 export const mayManageGroups = (role: Role): boolean => role !== "member";

@@ -1,4 +1,5 @@
 import {
+	answersProblem,
 	foldNotes,
 	hasWords,
 	permissionsOf,
@@ -20,7 +21,6 @@ import type {
 	Me,
 	PermissionRequest,
 	Question,
-	QuestionAnswer,
 	QuestionInput,
 	QuestionPrompt,
 	Reply,
@@ -644,60 +644,6 @@ export const statusAfter = (reply: Reply): AskStatus =>
 		? "awaiting_agent"
 		: "closed";
 
-/**
- * Why answers don't fit the questions they answer, if they don't: every question is answered once,
- * by its key, with a choice or some text, its choices among those it offers, and only one unless it
- * takes several. Questions are named to the person by their number, as the inbox shows them.
- */
-const answersProblem = (
-	questions: ReadonlyArray<Question>,
-	answers: ReadonlyArray<QuestionAnswer>,
-): string | undefined => {
-	const keys = questions.map(questionKey);
-	const given = new Map<number, QuestionAnswer>();
-
-	for (const answer of answers) {
-		const index = keys.indexOf(answer.question);
-
-		if (index === -1) {
-			return `This ask has no question "${answer.question}".`;
-		}
-
-		if (given.has(index)) {
-			return `Question ${index + 1} is answered more than once.`;
-		}
-
-		given.set(index, answer);
-	}
-
-	for (const [index, question] of questions.entries()) {
-		const number = index + 1;
-		const answer = given.get(index);
-		const selected = answer?.selected ?? [];
-
-		if (selected.length === 0 && !hasWords(answer?.text)) {
-			return `Question ${number} needs a choice or some text.`;
-		}
-
-		const offered = new Set((question.options ?? []).map((option) => option.label));
-		const unknown = selected.filter((label) => !offered.has(label));
-
-		if (unknown.length > 0) {
-			return `Not among question ${number}'s choices: ${unknown.map((l) => `"${l}"`).join(", ")}.`;
-		}
-
-		if (new Set(selected).size !== selected.length) {
-			return `Question ${number} has a choice selected more than once.`;
-		}
-
-		if (question.multiSelect !== true && selected.length > 1) {
-			return `Question ${number} takes one choice.`;
-		}
-	}
-
-	return undefined;
-};
-
 const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
 
 /**
@@ -769,7 +715,7 @@ export const checkReply = (
 
 			const problem = answersProblem(record.prompt.questions, reply.answers);
 
-			return problem === undefined ? Effect.void : invalid(problem);
+			return problem === null ? Effect.void : invalid(problem);
 		}
 
 		case "done":

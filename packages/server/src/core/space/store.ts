@@ -617,10 +617,10 @@ export class AskStore extends Context.Service<
 			const writeIndex = (record: AskRecord, entries: ReadonlyArray<EntryRecord>) =>
 				sql`
 					INSERT OR REPLACE INTO ask_text (rowid, text)
-					SELECT rowid, ${indexedText(
-						record,
-						entries.map((row) => row.entry),
-					)} FROM asks WHERE id = ${record.id}
+					SELECT rowid, ${indexedText({
+						...record,
+						thread: entries.map((row) => row.entry),
+					})} FROM asks WHERE id = ${record.id}
 				`.pipe(Effect.asVoid, stored);
 
 			/** Where a search narrows its asks to a project, when it names one. */

@@ -7,7 +7,14 @@ import {
 	REVISION_HEADER,
 	TICKET_PROTOCOL_PREFIX,
 } from "@loopbacktools/contract";
-import type { AskRef, Audience, List, Problem, Reply as ReplyBody } from "@loopbacktools/contract";
+import type {
+	AgentSignIn,
+	AskRef,
+	Audience,
+	List,
+	Problem,
+	Reply as ReplyBody,
+} from "@loopbacktools/contract";
 import {
 	Ask,
 	AskPage,
@@ -83,6 +90,12 @@ export type Update = "none" | "available" | "required";
 const urgency: Readonly<Record<Update, number>> = { none: 0, available: 1, required: 2 };
 
 export interface LoopbackApi {
+	/**
+	 * Where Loopback is served, as the config names it, without a trailing slash: where its API is,
+	 * under `/api/v1`, and its MCP server and `llms.txt`, which a page on connecting an agent names
+	 * from here (`connectCommands`), wherever the page itself is served.
+	 */
+	readonly baseUrl: string;
 	readonly whoami: Effect.Effect<Whoami, ApiError>;
 	/** The newest open asks and the most recently closed, and where each list carries on. */
 	readonly snapshot: Effect.Effect<Snapshot, ApiError>;
@@ -136,7 +149,7 @@ export interface LoopbackApi {
 	 * or with the deployment's token. The server says which by serving the endpoint's protected
 	 * resource metadata only when it is OAuth.
 	 */
-	readonly agentSignIn: Effect.Effect<"oauth" | "token", ApiError>;
+	readonly agentSignIn: Effect.Effect<AgentSignIn, ApiError>;
 	/**
 	 * The frames of both of the inbox's feeds, each from a socket of its own and named with its
 	 * feed, each socket reconnecting for as long as the stream runs.
@@ -568,6 +581,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		);
 
 	return {
+		baseUrl: base,
 		whoami: read(Whoami)("/whoami"),
 		snapshot: read(Snapshot)("/snapshot"),
 		ask: (ref) => read(Ask)(askPath(ref)),

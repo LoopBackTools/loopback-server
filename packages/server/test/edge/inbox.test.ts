@@ -1,3 +1,4 @@
+import { inboxPath } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import { APP_INBOX, inboxAt, inboxOrigin } from "../../src/edge/index.ts";
 
@@ -77,5 +78,21 @@ describe("inboxAt", () => {
 		};
 
 		expect(inbox.url(link)).toBe(APP_INBOX.url(link));
+	});
+});
+
+describe("APP_INBOX", () => {
+	it("links a space and an ask at the paths the contract says an inbox serves, each part encoded as it encodes them", () => {
+		const space = { origin: "https://edge.example", workspace: "w" } as const;
+
+		expect(APP_INBOX.url({ ...space, space: "s", askId: "a b", owner: "o" })).toBe(
+			`https://edge.example${inboxPath("s", { owner: "o", id: "a b" })}`,
+		);
+		expect(APP_INBOX.url({ ...space, space: "a/b?", askId: "q/1#x", owner: "ada & bo" })).toBe(
+			`https://edge.example${inboxPath("a/b?", { owner: "ada & bo", id: "q/1#x" })}`,
+		);
+		expect(APP_INBOX.url({ ...space, space: "a/b" })).toBe(
+			`https://edge.example${inboxPath("a/b")}`,
+		);
 	});
 });

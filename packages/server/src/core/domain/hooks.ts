@@ -1,3 +1,4 @@
+import { ALLOW, DENY, toolCallParts } from "@loopbacktools/contract";
 import type {
 	MarkdownBlock,
 	PermissionInput,
@@ -6,8 +7,6 @@ import type {
 	ReviewPrompt,
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
-import { Predicate } from "effect";
-import type { Schema } from "effect";
 
 /**
  * What the Loopback plugin's hooks open: plan mode's plan as a review, and a permission prompt as a
@@ -61,10 +60,6 @@ export const terminalProblem = (answered: TerminalAnsweredInput): string | undef
 			return answered.plan === undefined ? undefined : 'A "subagent_turn" names no plan.';
 	}
 };
-
-/** The two choices a permission prompt offers. */
-export const ALLOW = "Allow";
-export const DENY = "Deny";
 
 /**
  * The project a hook's ask is in: the last part of the session's working directory. In a worktree
@@ -161,24 +156,10 @@ const fenced = (text: string, info = ""): string => {
 	return `${fence}${info}\n${text.replace(/\r?\n$/, "")}\n${fence}`;
 };
 
-/** Whether a JSON value is an object, not an array, a string, a number, a boolean or null. */
-const isJsonObject = (value: Schema.Json): value is Schema.JsonObject => Predicate.isObject(value);
-
-/** A tool's input, parsed from the JSON the hook passes it as, when it is a JSON object. */
-const fieldsOf = (input: string): Schema.JsonObject | undefined => {
-	try {
-		// oxlint-disable-next-line typescript/no-unsafe-assignment -- conflict: JSON.parse returns any, and what it parses is JSON
-		const parsed: Schema.Json = JSON.parse(input);
-
-		return isJsonObject(parsed) ? parsed : undefined;
-	} catch {
-		return undefined;
-	}
-};
-
 /**
  * What a tool call would do, as a permission prompt asks it, and all of it, as its context. The
- * person's Allow covers the whole input, so the context shows every field of it, whole.
+ * person's Allow covers the whole input, so the context shows every field of it, whole. Its parts
+ * are the contract's (`toolCallParts`), which an inbox draws the call by.
  *
  * Its question names the tool and what it acts on: a Bash command (`Run "pnpm test"?`), an Edit's or
  * a Write's file, from the working directory when it is inside it (`Edit src/x.ts?`), a WebFetch's
@@ -194,30 +175,16 @@ const fieldsOf = (input: string): Schema.JsonObject | undefined => {
  */
 export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 	const { tool, cwd } = input;
-	const given = fieldsOf(input.input);
-	const shown = new Set<string>();
 
-	/** A string field of the input, marked shown when it is one. */
-	const take = (name: string): string | undefined => {
-		const value = given?.[name];
+	const { command, description, file, content, before, after, url, rest, whole } =
+		toolCallParts(input);
 
-		if (!Predicate.isString(value)) {
-			return undefined;
-		}
+	const drawn = [command, description, file, content, before, after, url].some(
+		(part) => part !== undefined,
+	);
 
-		shown.add(name);
-
-		return value;
-	};
-
-	const command = tool === "Bash" ? take("command") : undefined;
-	const about = command === undefined ? undefined : take("description");
-	const file = tool === "Edit" || tool === "Write" ? take("file_path") : undefined;
-	const content = tool === "Write" && file !== undefined ? take("content") : undefined;
-	const before = tool === "Edit" && file !== undefined ? take("old_string") : undefined;
-	const after = tool === "Edit" && file !== undefined ? take("new_string") : undefined;
-	const url = tool === "WebFetch" ? take("url") : undefined;
-	const compact = given === undefined ? input.input : JSON.stringify(given);
+	// With no part drawn on its own, the rest is every field of the input.
+	const compact = whole ?? JSON.stringify(rest);
 
 	const asked =
 		command !== undefined
@@ -230,25 +197,20 @@ export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 						? `Use ${tool}?`
 						: `Use ${tool} with ${lastOf(compact, 80)}?`;
 
-	const rest =
-		given === undefined
-			? undefined
-			: Object.fromEntries(Object.entries(given).filter(([name]) => !shown.has(name)));
-
 	const parts =
-		given === undefined
-			? [fenced(input.input)]
-			: shown.size === 0
-				? [fenced(JSON.stringify(given, null, 2), "json")]
+		whole !== undefined
+			? [fenced(whole)]
+			: !drawn
+				? [fenced(JSON.stringify(rest, null, 2), "json")]
 				: [
 						...(command === undefined ? [] : [fenced(command, "sh")]),
-						...(about === undefined ? [] : ["Description:", fenced(about)]),
+						...(description === undefined ? [] : ["Description:", fenced(description)]),
 						...(file === undefined ? [] : ["File:", fenced(file)]),
 						...(content === undefined ? [] : ["Content:", fenced(content)]),
 						...(before === undefined ? [] : ["Replace:", fenced(before)]),
 						...(after === undefined ? [] : ["With:", fenced(after)]),
 						...(url === undefined ? [] : ["URL:", fenced(url)]),
-						...(rest === undefined || Object.keys(rest).length === 0
+						...(Object.keys(rest).length === 0
 							? []
 							: ["Other input:", fenced(JSON.stringify(rest), "json")]),
 					];

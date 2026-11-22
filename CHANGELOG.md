@@ -87,6 +87,35 @@ The three packages share one version.
   words, where the edge and the store said two things.
 - The client keeps each list in the server's order, by `askPosition`, newest first and the greater
   id first for the same moment, where `applyEvent` sorted by a second rule of its own.
+- The contract and the client own the rules every front end needs, and the core and the edge read
+  them there. `@loopbacktools/contract` exports, and the client re-exports:
+  - `searchWords(ask)`, the words search finds an ask by (`SearchWords`: its `title`, the rest of
+    what it shows, `shown`, and each turn of its thread, `turns`), each a line as it reads, which the
+    store indexes exactly (`searchLines`), so an inbox bolds what the index matched; `splitWords`,
+    where a query's words part; and `plainLines(markdown)`, markdown a block a line as it is drawn,
+    a heading, a list's item, a table's row and each line of fenced code apart, whose words are
+    `plainText`'s. The index holds markdown a block a line, the same words as before.
+  - `toolCallParts(request)`, a permission prompt's call as the server words it (`ToolCallParts`:
+    `command`, `description`, `file`, `before`, `after`, `content`, `url`, every other field as
+    `rest`, and `whole` for input that isn't a JSON object); `ALLOW` and `DENY`; and
+    `allowsCall(answer)`, Allow picked alone, which the core's permission hook reads by.
+  - `answersProblem(questions, answers)`, why answers don't fit a question ask, or `null`, which the
+    core refuses a reply by; it refuses a choice picked twice.
+  - `contentAt(review, version)`, what a review showed at a version, `undefined` for one it never
+    had, where the core's showed what it shows now.
+  - `refOfKey(key)`, the ask an `askKey` names, or `undefined` for a key it could not have written.
+  - `inboxPath(space, ref?)`, `connectPath(space)` and `INBOX_ROUTES` (`/w/:space`,
+    `/w/:space/asks/:askId`, `/w/:space/connect`), which `/edge`'s `APP_INBOX` links by.
+  - `connectCommands(edge, signIn)` (`ConnectCommands`: `mcp`, `addServer`, `installPlugin`,
+    `llmsTxt`), `AgentSignIn` and `PLUGIN_MARKETPLACE`, which `/llms.txt` is written with.
+    `/edge` no longer exports `AgentSignIn`.
+
+  The client re-exports `listNotes` too. Its `InboxState` gains `heard`, the asks a feed heard of
+  past where each list stops, by `askKey`, each as it was heard last, so an ask open beside the lists
+  stays current with no fetch of its own. It exports `needsYou(ask, now)`, whether an ask is the
+  person's to answer now, neither an update nor snoozed, and `isSnoozed(ask, now)`; `awaitingHuman`
+  is gone. `LoopbackApi` and the promise client carry `baseUrl`, where the client says Loopback is,
+  without a trailing slash, and `agentSignIn` is typed `AgentSignIn`.
 
 ### Contract revision 4 (being built)
 

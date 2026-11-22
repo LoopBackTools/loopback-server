@@ -23,6 +23,13 @@ export interface InboxState {
 	 * `more` loads.
 	 */
 	readonly more?: { readonly open?: string; readonly recent?: string };
+	/**
+	 * The asks a feed heard of past where each list stops, by `askKey`: those the lists leave out
+	 * until a page holds them, each as it was heard last, so an ask open beside the lists stays
+	 * current as the feed hears it. An inbox made from both feeds (`mergeInboxes`) holds them; a
+	 * feed's own (`applyEvent`) lists all it heard, and holds none.
+	 */
+	readonly heard: ReadonlyMap<string, Ask>;
 }
 
 /**
@@ -40,7 +47,15 @@ export interface PagedAsks {
 	readonly recent?: AskPage;
 }
 
-export const initialInbox: InboxState = { status: "connecting", open: [], recent: [] };
+/** What a feed's own inbox heard past a stop: nothing, as it lists all it heard. */
+const NOTHING_HEARD: ReadonlyMap<string, Ask> = new Map();
+
+export const initialInbox: InboxState = {
+	status: "connecting",
+	open: [],
+	recent: [],
+	heard: NOTHING_HEARD,
+};
 
 /** Where each list carries on, naming only the lists that do. */
 const carriesOn = (
@@ -75,6 +90,7 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 				open: event.snapshot.open,
 				recent: event.snapshot.recent,
 				more: carriesOn(event.snapshot.nextOpen, event.snapshot.nextRecent),
+				heard: NOTHING_HEARD,
 			};
 		case "disconnected":
 			return state.status === "connecting" ? state : { ...state, status: "reconnecting" };
@@ -130,7 +146,7 @@ const newerCursor = (a: string | undefined, b: string | undefined) => {
  * once one is; until then from the newer of the feeds' cursors, which is where neither has loaded
  * past. A list stops there (`reaches`), as the server's merge of the two stores does: an ask a feed
  * holds or heard of past that point waits for the page that holds it, so the list never skips what
- * lies between.
+ * lies between, and is kept meanwhile in `heard`.
  */
 export const mergeInboxes = (
 	own: InboxState,
@@ -149,8 +165,10 @@ export const mergeInboxes = (
 	for (const asks of [
 		own.open,
 		own.recent,
+		own.heard.values(),
 		workspace.open,
 		workspace.recent,
+		workspace.heard.values(),
 		paged.open?.items ?? [],
 		paged.recent?.items ?? [],
 	]) {
@@ -174,30 +192,48 @@ export const mergeInboxes = (
 			: page.nextBefore;
 	};
 
-	/** A list's asks in order, down to where it carries on. */
-	const listed = (list: List, more: string | undefined) => {
+	const [open, recent] = [moreOf("open"), moreOf("recent")];
+	const stops = { open, recent };
+
+	/** Whether an ask is in its list, open or `recent` by whether it is closed, down to its stop. */
+	const inList = (ask: Ask) => {
+		const list = ask.status === "closed" ? "recent" : "open";
+		const more = stops[list];
 		const stop = more === undefined ? undefined : positionOf(more);
 
-		return inOrder(
-			asks.filter(
-				(ask) =>
-					(ask.status === "closed") === (list === "recent") &&
-					(stop === undefined || reaches(stop, askPosition(ask, list))),
-			),
-			list,
-		);
+		return stop === undefined || reaches(stop, askPosition(ask, list));
 	};
 
-	const [open, recent] = [moreOf("open"), moreOf("recent")];
+	const shown = asks.filter(inList);
 
 	return {
 		status,
-		open: listed("open", open),
-		recent: listed("recent", recent),
+		open: inOrder(
+			shown.filter((ask) => ask.status !== "closed"),
+			"open",
+		),
+		recent: inOrder(
+			shown.filter((ask) => ask.status === "closed"),
+			"recent",
+		),
 		more: carriesOn(open, recent),
+		heard: new Map(asks.flatMap((ask) => (inList(ask) ? [] : [[askKey(ask), ask] as const]))),
 	};
 };
 
-/** Open asks waiting on the person rather than on an agent. */
-export const awaitingHuman = (state: InboxState): ReadonlyArray<Ask> =>
-	state.open.filter((ask) => ask.status === "awaiting_human");
+/**
+ * Whether the person has put an ask out of sight until a later time, `snoozedUntil`, which has not
+ * yet come at `now`, in ms. A closed ask is never snoozed.
+ */
+export const isSnoozed = (ask: Pick<Ask, "status" | "snoozedUntil">, now: number): boolean =>
+	ask.status !== "closed" && ask.snoozedUntil !== undefined && Date.parse(ask.snoozedUntil) > now;
+
+/**
+ * Whether an ask is the person's to answer at `now`, in ms: their move, and neither an update, which
+ * only wants reading, nor one they snoozed, until it wakes. What an inbox lists as theirs, opens by
+ * itself, and counts and notifies of.
+ */
+export const needsYou = (
+	ask: Pick<Ask, "kind" | "status" | "snoozedUntil">,
+	now: number,
+): boolean => ask.status === "awaiting_human" && ask.kind !== "update" && !isSnoozed(ask, now);

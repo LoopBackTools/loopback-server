@@ -1,4 +1,10 @@
-import type { AskRef, Audience, List, Reply as ReplyBody } from "@loopbacktools/contract";
+import type {
+	AgentSignIn,
+	AskRef,
+	Audience,
+	List,
+	Reply as ReplyBody,
+} from "@loopbacktools/contract";
 import type {
 	Ask,
 	AskPage,
@@ -27,6 +33,8 @@ export type InboxStore = Store<InboxState>;
 
 /** The Loopback client for code that does not use Effect: every call is a promise. */
 export interface LoopbackPromiseClient {
+	/** Where Loopback is served, without a trailing slash: see `LoopbackApi.baseUrl`. */
+	readonly baseUrl: string;
 	readonly whoami: () => Promise<Whoami>;
 	readonly snapshot: () => Promise<Snapshot>;
 	/** One ask, named by its owner and id as `LoopbackApi.ask` names it: the ask, or a link's. */
@@ -49,7 +57,7 @@ export interface LoopbackPromiseClient {
 	/** An upload, from the store of `shownBy`, an ask that shows it: see `LoopbackApi`. */
 	readonly file: (uploadId: string, shownBy: AskRef) => Promise<Blob>;
 	/** How an agent signs in to this deployment's MCP endpoint: see `LoopbackApi`. */
-	readonly agentSignIn: () => Promise<"oauth" | "token">;
+	readonly agentSignIn: () => Promise<AgentSignIn>;
 	readonly inbox: InboxStore;
 	/**
 	 * Loads the next page of one of the inbox's lists and folds it into `inbox`: see
@@ -125,6 +133,7 @@ export const createLoopbackClient = (config: LoopbackConfig): LoopbackPromiseCli
 	const update = storeOf(api.update, "none");
 
 	return {
+		baseUrl: api.baseUrl,
 		whoami: () => settle(api.whoami),
 		snapshot: () => settle(api.snapshot),
 		ask: (ref) => settle(api.ask(ref)),

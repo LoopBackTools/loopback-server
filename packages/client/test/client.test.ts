@@ -3,7 +3,13 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import type { Ask } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { Predicate } from "effect";
-import { anchorProblem, ApiError, createLoopbackClient, diffFiles } from "../src/index.ts";
+import {
+	anchorProblem,
+	ApiError,
+	connectCommands,
+	createLoopbackClient,
+	diffFiles,
+} from "../src/index.ts";
 import type { DiffFile, InboxState, LoopbackApi, make, Update } from "../src/index.ts";
 import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
 import { settled } from "./settled.ts";
@@ -586,6 +592,13 @@ describe("how agents sign in", () => {
 		const { fetch } = recording({});
 		const client = createLoopbackClient({ baseUrl: "https://lb.test", fetch });
 		expect(await client.agentSignIn()).toBe("token");
+	});
+
+	it("is to the MCP server where the client says Loopback is, wherever the page is served", () => {
+		const { fetch } = recording({});
+		const client = createLoopbackClient({ baseUrl: "https://edge.example/loopback//", fetch });
+		expect(client.baseUrl).toBe("https://edge.example/loopback");
+		expect(connectCommands(client.baseUrl, "oauth").mcp).toBe("https://edge.example/loopback/mcp");
 	});
 });
 

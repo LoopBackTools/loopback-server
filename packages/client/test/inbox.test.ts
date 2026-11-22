@@ -3,10 +3,12 @@ import type { Ask, QuestionAsk, Snapshot } from "@loopbacktools/contract/schema"
 import { describe, expect, it } from "vitest";
 import {
 	applyEvent,
-	awaitingHuman,
+	askKey,
 	createLoopbackClient,
 	initialInbox,
+	isSnoozed,
 	mergeInboxes,
+	needsYou,
 	PAGE_SIZE,
 } from "../src/index.ts";
 import type { InboxState } from "../src/index.ts";
@@ -164,16 +166,22 @@ describe("the inbox", () => {
 		expect(applyEvent(initialInbox, { type: "disconnected" }).status).toBe("connecting");
 	});
 
-	it("tells asks awaiting the person from those awaiting an agent", () => {
-		const state = applyEvent(initialInbox, {
-			type: "snapshot",
-			snapshot: {
-				open: [ask("mine", "2026-01-02"), ask("theirs", "2026-01-01", "awaiting_agent")],
-				recent: [],
-			},
-		});
+	it("needs the person for an ask that is their move, but not for an update, a snoozed ask or one with the agent", () => {
+		const now = Date.parse("2026-01-03T00:00:00.000Z");
+		const update: Ask = { ...ask("u", "2026-01-02"), kind: "update", prompt: { title: "Read me" } };
+		const snoozed = { ...ask("s", "2026-01-02"), snoozedUntil: "2026-01-03T09:00:00.000Z" };
 
-		expect(awaitingHuman(state).map((item) => item.id)).toEqual(["mine"]);
+		expect(needsYou(ask("mine", "2026-01-02"), now)).toBe(true);
+		expect(needsYou(ask("theirs", "2026-01-01", "awaiting_agent"), now)).toBe(false);
+		expect(needsYou(ask("done", "2026-01-01", "closed"), now)).toBe(false);
+		expect(needsYou(update, now)).toBe(false);
+		expect(isSnoozed(snoozed, now)).toBe(true);
+		expect(needsYou(snoozed, now)).toBe(false);
+		// Once it wakes, it is theirs again.
+		expect(isSnoozed(snoozed, Date.parse("2026-01-03T09:00:00.001Z"))).toBe(false);
+		expect(needsYou(snoozed, Date.parse("2026-01-03T09:00:00.001Z"))).toBe(true);
+		// A closed ask is never snoozed, whatever it still says.
+		expect(isSnoozed({ ...snoozed, status: "closed" }, now)).toBe(false);
 	});
 });
 
@@ -290,6 +298,30 @@ interface PagesBefore {
 	readonly [before: string]: { items: Array<Ask>; nextBefore?: string };
 }
 
+describe("what an inbox heard past where its lists stop", () => {
+	it("keeps what a feed heard past each list's stop, by key, and nothing a list shows", () => {
+		const own = feedOf({
+			open: [asked("a", 10), asked("z", 5)],
+			recent: [shut("b", 20), shut("y", 3)],
+			nextOpen: "10_a",
+			nextRecent: "20_b",
+		});
+
+		const workspace = feedOf({ open: [his(asked("x", 4))], recent: [], nextOpen: "9_c" });
+		const merged = mergeInboxes(own, workspace, {});
+		expect(ids(merged.open)).toEqual(["a"]);
+		expect(ids(merged.recent)).toEqual(["b"]);
+
+		expect([...merged.heard.keys()].toSorted()).toEqual(
+			[askKey(asked("z", 5)), askKey(shut("y", 3)), askKey(his(asked("x", 4)))].toSorted(),
+		);
+		expect(merged.heard.get(askKey(his(asked("x", 4))))).toEqual(his(asked("x", 4)));
+		// A feed lists all it heard: nothing is past a stop of its own.
+		expect(own.heard.size).toBe(0);
+		expect(initialInbox.heard.size).toBe(0);
+	});
+});
+
 describe("an inbox's pages, through the client", () => {
 	it("folds a loaded page in and carries on from it", async () => {
 		const full = Array.from({ length: 50 }, (_, index) => asked(`p${index}`, 98 - index));
@@ -365,6 +397,30 @@ describe("an inbox's pages, through the client", () => {
 		// The copy heard live is newer than the page's, and is the one shown.
 		expect(open[2]?.updatedAt).toBe(at(12));
 		expect(more).toEqual({});
+		stop();
+	});
+
+	it("keeps an ask a feed heard past the open list's stop in what it heard, until a page holds it", async () => {
+		const { client, stop } = await following(
+			{
+				own: { open: [asked("a", 10)], recent: [], nextOpen: "10_a" },
+				workspace: { open: [], recent: [] },
+			},
+			() => Response.json({ items: [asked("z", 5, 5)] }),
+		);
+
+		// An agent answers on z, past the open list's stop: the list leaves it out, and the inbox
+		// keeps it by its key, as the feed heard it.
+		const z = asked("z", 5, 12);
+		feedSocket("own")?.receive({ type: "ask.updated", ask: z });
+		await until(() => client.inbox.getSnapshot().heard.has(askKey(z)));
+		expect(ids(client.inbox.getSnapshot().open)).toEqual(["a"]);
+		expect(client.inbox.getSnapshot().heard.get(askKey(z))).toEqual(z);
+		// Once a page holds it, the list shows it, the copy heard live, and it is heard past no stop.
+		await client.more("open");
+		await until(() => client.inbox.getSnapshot().open.length === 2);
+		expect(client.inbox.getSnapshot().open[1]).toEqual(z);
+		expect(client.inbox.getSnapshot().heard.size).toBe(0);
 		stop();
 	});
 

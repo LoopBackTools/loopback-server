@@ -58,8 +58,6 @@ export { AGENT_OPERATIONS, type AgentCaller } from "./agent.ts";
 
 export { INSTRUCTIONS } from "./instructions.ts";
 
-export type { AgentSignIn } from "./llms.ts";
-
 // The server's version, for a deployment that names the server it runs, as its lines and its checks
 // of the release do.
 export { VERSION } from "../log/generated/version.gen.ts";

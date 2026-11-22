@@ -1,8 +1,7 @@
-import { hasWords } from "@loopbacktools/contract";
+import { allowsCall, contentAt, hasWords } from "@loopbacktools/contract";
 import type { Approved, Ask, ReviewAsk } from "@loopbacktools/contract";
-import { ALLOW } from "./domain/hooks.ts";
 import type { Hook } from "./domain/hooks.ts";
-import { contentAt, describeReply, named, oneLine, quoted } from "./replies.ts";
+import { describeReply, named, oneLine, quoted } from "./replies.ts";
 import type { Delivery } from "./space/operations.ts";
 
 /**
@@ -65,7 +64,7 @@ const SET_MODES: ReadonlySet<string> = new Set(["default", "acceptEdits", "auto"
  * reads it as its approved plan; Claude Code writes it back to the plan's file.
  */
 const approvedPlan = (review: ReviewAsk, verdict: Approved) => {
-	const [block] = contentAt(review, verdict.version);
+	const [block] = contentAt(review, verdict.version) ?? [];
 	const text = block?.type === "markdown" ? block.text : "";
 	const file = block?.type === "markdown" ? block.filename : undefined;
 
@@ -178,11 +177,11 @@ export const permissionAnswer = (ask: Ask, delivery: Delivery | null): string =>
 
 	switch (reply.outcome) {
 		case "answered": {
-			const [answer] = reply.answers;
-
-			if (answer?.selected.length === 1 && answer.selected[0] === ALLOW) {
+			if (allowsCall(reply)) {
 				return decided({ behavior: "allow" });
 			}
+
+			const [answer] = reply.answers;
 
 			const words = [answer?.text, reply.comment]
 				.flatMap((said) => (said === undefined || !hasWords(said) ? [] : [said.trim()]))

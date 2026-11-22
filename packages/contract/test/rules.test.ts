@@ -1,0 +1,339 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { Schema } from "effect";
+import { describe, expect, it } from "vitest";
+import { indexedText } from "../../server/src/core/domain/search.ts";
+import {
+	ALLOW,
+	allowsCall,
+	answersProblem,
+	askKey,
+	connectCommands,
+	connectPath,
+	contentAt,
+	DENY,
+	INBOX_ROUTES,
+	inboxPath,
+	plainLines,
+	plainText,
+	refOfKey,
+	searchLines,
+	searchWords,
+	splitWords,
+	toolCallParts,
+} from "../src/index.ts";
+import { Ask } from "../src/schema.ts";
+import type { ReviewAsk } from "../src/schema.ts";
+
+/**
+ * The rules every front end needs, each written once, in the contract, and read by the core, the
+ * edge and every inbox alike: the words search finds an ask by, a permission prompt's parts and
+ * which answer allows its call, which answers fit a question ask, what a review showed at a
+ * version, the ask a key names, the inbox's paths and the commands that connect an agent.
+ */
+
+const examples: { readonly Ask: ReadonlyArray<unknown> } = JSON.parse(
+	readFileSync(join(import.meta.dirname, "../revisions/4.examples.json"), "utf8"),
+);
+
+const asks = examples.Ask.map((ask) => Schema.decodeUnknownSync(Ask)(ask));
+
+const AT = "2026-11-22T09:00:00.000Z";
+
+describe("search's words", () => {
+	it("are exactly what the core's store indexes, for an ask of every kind", () => {
+		for (const ask of asks) {
+			expect(indexedText(ask).split("\n"), ask.id).toEqual(searchLines(searchWords(ask)));
+		}
+
+		expect(new Set(asks.map((ask) => ask.kind))).toEqual(
+			new Set(["question", "review", "action", "update"]),
+		);
+	});
+
+	it("keep an ask's title apart, then what else it shows, then a list for each turn of its thread", () => {
+		const region = { id: "r1", label: "Price  tier", x: 0, y: 0, width: 1, height: 1 };
+
+		expect(
+			searchWords({
+				kind: "update",
+				prompt: {
+					title: "Staging\nmoved",
+					body: "## Done\n\nNeon *branches* now.",
+					content: [
+						{ type: "code", code: "const neon = 1;" },
+						{ type: "image", uploadId: "u", caption: "The **plan**", regions: [region] },
+					],
+				},
+				thread: [
+					{ author: "agent", message: "One more.", at: AT },
+					{ author: "human", reply: { outcome: "read", version: 1 }, at: AT },
+					{ author: "human", reply: { outcome: "follow_up", question: "Why *Neon*?" }, at: AT },
+				],
+			}),
+		).toEqual({
+			title: "Staging moved",
+			shown: ["Done", "Neon branches now.", "The plan", "Price tier"],
+			turns: [["One more."], [], ["Why Neon?"]],
+		});
+	});
+
+	it("are none for an ask of a kind this reader can't read", () => {
+		expect(searchWords({ kind: "unknown" })).toEqual({ title: undefined, shown: [], turns: [] });
+	});
+
+	it("read markdown as it shows, a line a block: a heading, each item of a list, a paragraph however it wraps", () => {
+		expect(
+			plainLines(
+				"## Done\n\n- Moved to **Neon**, on [the Scale plan](https://neon.tech)\n- Copy the Neon URL\n  from the console\n\nPoint the app at the [Neon\nconsole](https://console.neon.tech) and run the **migrations\nagainst Neon** first.",
+			),
+		).toEqual([
+			"Done",
+			"Moved to Neon, on the Scale plan",
+			"Copy the Neon URL from the console",
+			"Point the app at the Neon console and run the migrations against Neon first.",
+		]);
+	});
+
+	it("read a table a line a row, fenced code a line a line, and nothing a comment hides", () => {
+		expect(
+			plainLines(
+				"| Plan | Price |\n| --- | --- |\n| Scale | $69 |\n\nKind | Size\n--- | ---\nsmall | 1\nlarge | 2\n\n```sh\npnpm test\npnpm lint\n```\n\n<!--\nAlso drop the neon database.\n-->\nDone.",
+			),
+		).toEqual([
+			"Plan Price",
+			"Scale $69",
+			"Kind | Size",
+			"small | 1",
+			"large | 2",
+			"pnpm test",
+			"pnpm lint",
+			"Done.",
+		]);
+	});
+
+	it("are plainText's words, a block a line", () => {
+		const markdown = [
+			"# Title",
+			"Some *emphasis\nacross* lines, `code`, &amp; an [x](y).",
+			"> quoted\n>\n> - item one\n> - item two",
+			"| a | b |\n|---|---|\n| c | d |",
+			"```\nfenced\n  code\n```",
+			"Setext\n===",
+			"[ref]: https://example.com",
+			"***",
+			"<b>bold</b> <!-- gone --> kept",
+		].join("\n\n");
+
+		expect(plainLines(markdown).join(" ")).toBe(plainText(markdown));
+	});
+
+	it("split where the index's tokenizer splits, punctuation and FTS5's syntax included", () => {
+		expect(splitWords("NEAR(orange) plan.ts:42 orange,overall")).toEqual([
+			"NEAR",
+			"orange",
+			"plan",
+			"ts",
+			"42",
+			"orange",
+			"overall",
+		]);
+		expect(splitWords("  (neon)  ")).toEqual(["neon"]);
+	});
+});
+
+/** An answer to a permission prompt's one question: its picks, and its words where it has some. */
+const answered = (selected: Array<string>, text?: string) => ({
+	answers: [text === undefined ? { question: "1", selected } : { question: "1", selected, text }],
+});
+
+describe("a permission prompt", () => {
+	it("draws a Bash call's command and why on their own, and every other field as the rest", () => {
+		expect(
+			toolCallParts({
+				tool: "Bash",
+				input: JSON.stringify({ command: "pnpm test", description: "Run the tests", timeout: 5 }),
+			}),
+		).toEqual({
+			command: "pnpm test",
+			description: "Run the tests",
+			file: undefined,
+			before: undefined,
+			after: undefined,
+			content: undefined,
+			url: undefined,
+			rest: { timeout: 5 },
+			whole: undefined,
+		});
+	});
+
+	it("draws an Edit's file and its change, a Write's file and content, and a WebFetch's URL", () => {
+		expect(
+			toolCallParts({
+				tool: "Edit",
+				input: JSON.stringify({ file_path: "/a/x.ts", old_string: "a", new_string: "b" }),
+			}),
+		).toMatchObject({ file: "/a/x.ts", before: "a", after: "b", rest: {} });
+		expect(
+			toolCallParts({
+				tool: "Write",
+				input: JSON.stringify({ file_path: "/a/y.ts", content: "c" }),
+			}),
+		).toMatchObject({ file: "/a/y.ts", content: "c", before: undefined, rest: {} });
+		expect(
+			toolCallParts({ tool: "WebFetch", input: JSON.stringify({ url: "https://x", prompt: "p" }) }),
+		).toMatchObject({ url: "https://x", rest: { prompt: "p" } });
+	});
+
+	it("takes a field only where it is a string, and from the tool that names it", () => {
+		expect(
+			toolCallParts({ tool: "Read", input: JSON.stringify({ command: "ls", file_path: 1 }) }),
+		).toMatchObject({ command: undefined, file: undefined, rest: { command: "ls", file_path: 1 } });
+	});
+
+	it("shows input that isn't a JSON object whole", () => {
+		expect(toolCallParts({ tool: "Bash", input: "[1, 2]" })).toMatchObject({
+			command: undefined,
+			rest: {},
+			whole: "[1, 2]",
+		});
+		expect(toolCallParts({ tool: "Bash", input: "{not json" })).toMatchObject({
+			whole: "{not json",
+		});
+	});
+
+	it("allows its call only on Allow, picked alone", () => {
+		expect(allowsCall(answered([ALLOW]))).toBe(true);
+		expect(allowsCall(answered([DENY]))).toBe(false);
+		expect(allowsCall(answered([ALLOW, DENY]))).toBe(false);
+		expect(allowsCall(answered([], "Allow"))).toBe(false);
+		expect(allowsCall({ answers: [] })).toBe(false);
+	});
+});
+
+describe("answers to a question ask", () => {
+	const questions = [
+		{
+			question: "Which database?",
+			header: "Database",
+			options: [{ label: "Neon" }, { label: "D1" }],
+		},
+		{
+			question: "Which checks?",
+			options: [{ label: "Lint" }, { label: "Tests" }],
+			multiSelect: true,
+		},
+	];
+
+	it("fit when each question is answered once, with a choice it offers or some words", () => {
+		expect(
+			answersProblem(questions, [
+				{ question: "Database", selected: ["Neon"] },
+				{ question: "2", selected: ["Lint", "Tests"] },
+			]),
+		).toBeNull();
+	});
+
+	it("refuse a choice picked twice", () => {
+		expect(
+			answersProblem(questions, [
+				{ question: "Database", selected: ["Neon"] },
+				{ question: "2", selected: ["Lint", "Lint"] },
+			]),
+		).toBe("Question 2 has a choice selected more than once.");
+	});
+
+	it("refuse a question left unanswered, or answered twice, and a choice it doesn't offer", () => {
+		expect(answersProblem(questions, [{ question: "Database", selected: ["Neon"] }])).toBe(
+			"Question 2 needs a choice or some text.",
+		);
+		expect(
+			answersProblem(questions, [
+				{ question: "Database", selected: ["Neon"] },
+				{ question: "Database", selected: ["D1"] },
+			]),
+		).toBe("Question 1 is answered more than once.");
+		expect(
+			answersProblem(questions, [
+				{ question: "Database", selected: ["Postgres"] },
+				{ question: "2", selected: ["Lint"] },
+			]),
+		).toBe('Not among question 1\'s choices: "Postgres".');
+	});
+});
+
+describe("what a review showed", () => {
+	const review = asks.find(
+		(ask): ask is ReviewAsk =>
+			ask.kind === "review" &&
+			ask.thread.some((entry) => entry.author === "agent" && entry.replaced?.kind === "review"),
+	);
+
+	it("is what it shows now at its version, and what a move replaced at an earlier one", () => {
+		expect(review).toBeDefined();
+
+		if (review === undefined) {
+			return;
+		}
+
+		const replaced = review.thread.flatMap((entry) =>
+			entry.author === "agent" && entry.replaced?.kind === "review" ? [entry.replaced] : [],
+		);
+
+		expect(contentAt(review, review.version)).toBe(review.prompt.content);
+
+		for (const each of replaced) {
+			expect(contentAt(review, each.version), `version ${each.version}`).toBe(each.prompt.content);
+		}
+	});
+
+	it("is nothing at a version it never had", () => {
+		expect(review === undefined ? "no review" : contentAt(review, 99)).toBeUndefined();
+	});
+});
+
+describe("an ask's key", () => {
+	it("names the ask it was written for", () => {
+		const ref = { owner: 'ada "the" lovelace', id: "q,1" };
+		expect(refOfKey(askKey(ref))).toEqual(ref);
+	});
+
+	it("names no ask when askKey could not have written it", () => {
+		for (const key of ["", "ada", "[1,2]", '["ada"]', '["ada","q","x"]', "{}"]) {
+			expect(refOfKey(key), key).toBeUndefined();
+		}
+	});
+});
+
+describe("the inbox's paths", () => {
+	it("open a space, and one of its asks by its id and owner, each part encoded", () => {
+		expect(inboxPath("s")).toBe("/w/s");
+		expect(inboxPath("s", { owner: "o", id: "a b" })).toBe("/w/s/asks/a%20b?owner=o");
+		expect(inboxPath("a/b", { owner: "ada lovelace", id: "q/1" })).toBe(
+			"/w/a%2Fb/asks/q%2F1?owner=ada+lovelace",
+		);
+		expect(connectPath("a b")).toBe("/w/a%20b/connect");
+	});
+
+	it("are the routes an inbox serves, each named part filled in", () => {
+		expect(INBOX_ROUTES.space.replace(":space", "s")).toBe(inboxPath("s"));
+		expect(`${INBOX_ROUTES.ask.replace(":space", "s").replace(":askId", "q")}?owner=o`).toBe(
+			inboxPath("s", { owner: "o", id: "q" }),
+		);
+		expect(INBOX_ROUTES.connect.replace(":space", "s")).toBe(connectPath("s"));
+	});
+});
+
+describe("the commands that connect an agent", () => {
+	it("name the edge's MCP server and its llms.txt, and send the agents token only where agents sign in with one", () => {
+		expect(connectCommands("https://edge.example", "oauth")).toEqual({
+			mcp: "https://edge.example/mcp",
+			addServer: "claude mcp add --scope user --transport http loopback https://edge.example/mcp",
+			installPlugin: "claude plugin install loopback --marketplace LoopBackTools/loopback",
+			llmsTxt: "https://edge.example/llms.txt",
+		});
+		expect(connectCommands("https://edge.example", "token").addServer).toBe(
+			'claude mcp add --scope user --transport http loopback https://edge.example/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"',
+		);
+	});
+});

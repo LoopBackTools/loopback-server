@@ -1,4 +1,5 @@
 import {
+	contentAt,
 	findNote,
 	firstLine,
 	foldNotes,
@@ -241,24 +242,6 @@ const placeOf = (content: ReadonlyArray<Block>, on: Anchor): string => {
 };
 
 /**
- * What a review showed at its version `version`: what it shows now, at its latest, or what a move
- * since replaced.
- */
-export const contentAt = (review: ReviewAsk, version: number): ReadonlyArray<Block> => {
-	for (const entry of review.thread) {
-		if (entry.author !== "agent" || entry.replaced?.kind !== "review") {
-			continue;
-		}
-
-		if (entry.replaced.version === version) {
-			return entry.replaced.prompt.content;
-		}
-	}
-
-	return review.prompt.content;
-};
-
-/**
  * The move owed on a plan's review the person asked changes on: its next round is the revised plan,
  * which plan mode sends through ExitPlanMode, and which settles every note with the agent.
  */
@@ -282,7 +265,7 @@ const verdictOn = (
 	verdict: Approved | ChangesRequested,
 ): string => {
 	const before = foldNotes(review.thread.slice(0, seq - 1));
-	const content = contentAt(review, verdict.version);
+	const content = contentAt(review, verdict.version) ?? [];
 	const made = verdict.notes ?? [];
 	const replies = verdict.outcome === "changes_requested" ? (verdict.replies ?? []) : [];
 
@@ -871,7 +854,7 @@ const noteText = (review: ReviewAsk, note: NoteNode): string => {
 	const move =
 		review.status === "closed" ? [] : [note.state === "with_agent" ? "Your move." : "Their move."];
 
-	return `${note.id} ${placeOf(contentAt(review, note.version), note.on)}: ${[...said, ...move].join(" ")}`;
+	return `${note.id} ${placeOf(contentAt(review, note.version) ?? [], note.on)}: ${[...said, ...move].join(" ")}`;
 };
 
 /**

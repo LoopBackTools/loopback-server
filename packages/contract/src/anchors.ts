@@ -439,40 +439,104 @@ const isDelimiterRow = (line: string): boolean => {
 };
 
 /**
+ * How a line of markdown stands among the blocks it reads as: it parts the blocks either side of it
+ * and shows nothing (`apart`: a blank line, a thematic break, a setext underline, a reference's
+ * definition), or is a table's delimiter row, which parts them too and makes a table of the lines
+ * around it (`delimiter`); it is a block of its own (`alone`: a heading, a table's row); it starts a
+ * block the lines after it carry on (`opens`: a list's item); it carries on the block before it, or
+ * starts one after a part (`carries`: a paragraph's line); or it is fenced code, each line of which
+ * is a line (`code`).
+ */
+type Standing = "apart" | "delimiter" | "alone" | "opens" | "carries" | "code";
+
+/** One line of markdown as it shows, and how it stands among the blocks around it. */
+interface ShownLine {
+	readonly text: string;
+	readonly standing: Standing;
+}
+
+/**
  * One line as it shows: without its quote, heading or list marks, a table's cells apart, and nothing
  * of a thematic break, a setext underline, a reference's definition or a table's delimiter row.
  */
-const shownLine = (line: string): string => {
+const shownLine = (line: string): ShownLine => {
 	const body = unquoted(line);
 
 	if (REFERENCE.test(body) || isBreak(body) || isUnderline(body)) {
-		return "";
+		return { text: "", standing: "apart" };
 	}
 
 	const unmarked = body.replace(HEADING, "").replace(LIST_MARK, "");
 
 	if (isDelimiterRow(unmarked)) {
-		return "";
+		return { text: "", standing: "delimiter" };
 	}
 
 	const row = unmarked.trimStart();
 
 	// A table's cells show apart: its pipes, a closing one too, as spaces.
-	return row.startsWith("|") ? row.slice(1).replaceAll("|", " ") : unmarked;
+	if (row.startsWith("|")) {
+		return { text: row.slice(1).replaceAll("|", " "), standing: "alone" };
+	}
+
+	const standing: Standing = HEADING.test(body)
+		? "alone"
+		: LIST_MARK.test(body)
+			? "opens"
+			: isBlank(unmarked)
+				? "apart"
+				: "carries";
+
+	return { text: unmarked, standing };
 };
 
 /**
- * Markdown as a reader sees it once it is rendered, for matching what they select against it: links
- * and images as their text, code without its backticks, no emphasis, heading, quote or list marks,
- * escapes and entities as what they show, and whitespace collapsed. A link's text and destination
- * hold no brackets or parentheses of their own here, so each is bounded by the next one. Fences and
- * a line's marks are read a line at a time, by hand.
+ * Lines as they stand once a table's rows are read as rows, as GFM reads a table whose rows have no
+ * pipe at their start: the header over a delimiter row, and each line under it until a part.
  */
-export const plainText = (markdown: string): string => {
+const tabled = (lines: ReadonlyArray<ShownLine>): Array<ShownLine> => {
+	const rows = lines.map((line, index) => {
+		const next = lines[index + 1];
+
+		return line.standing === "carries" && next?.standing === "delimiter"
+			? { ...line, standing: "alone" as const }
+			: line;
+	});
+
+	let inTable = false;
+
+	return rows.map((line) => {
+		if (line.standing === "delimiter") {
+			inTable = true;
+
+			return line;
+		}
+
+		inTable &&= line.standing === "carries" || line.standing === "alone";
+
+		return inTable ? { ...line, standing: "alone" } : line;
+	});
+};
+
+/**
+ * Markdown as a reader sees it once it is rendered, a line of it at a time, each with how it stands
+ * among the blocks it reads as: links and images as their text, code without its backticks, no
+ * emphasis, heading, quote or list marks, escapes and entities as what they show. A link's text and
+ * destination hold no brackets or parentheses of their own here, so each is bounded by the next one.
+ * Fences and a line's marks are read a line at a time, by hand.
+ */
+const readMarkdown = (markdown: string): Array<ShownLine> => {
 	const held: Array<string> = [];
 	const hold = (text: string) => `\uE000${held.push(text) - 1}\uE001`;
+	const fences = new Set<string>();
+
 	// Fenced code shows as it is written, and inline code too: nothing in either is markup.
-	const fenced = holdFences(markdown.replaceAll(/\r\n?/g, "\n").split("\n"), hold).join("\n");
+	const fenced = holdFences(markdown.replaceAll(/\r\n?/g, "\n").split("\n"), (code) => {
+		const mark = hold(code);
+		fences.add(mark);
+
+		return mark;
+	}).join("\n");
 
 	const inline = dropComments(
 		// A backslash before punctuation shows the punctuation alone, so an escaped `<` opens no comment.
@@ -489,15 +553,83 @@ export const plainText = (markdown: string): string => {
 		.replaceAll(/\[([^[\]]+)\]\([^()]*\)/g, "$1")
 		.replaceAll(/\[([^[\]]+)\]\[[^[\]]*\]/g, "$1");
 
-	const text = inline.split("\n").map(shownLine).join("\n");
+	const lines = tabled(
+		inline.split("\n").map((line) => {
+			const shown = shownLine(line);
+
+			return fences.has(shown.text.trim()) ? { ...shown, standing: "code" as const } : shown;
+		}),
+	);
+
+	// Emphasis pairs across a paragraph's lines, and dropping it leaves every line where it was.
+	const unemphasised = unemphasise(lines.map((line) => line.text).join("\n")).split("\n");
 
 	// Held text can hold what looked like a held mark, so it is put back last, in one pass.
-	return collapse(
-		decodeEntities(unemphasise(text)).replaceAll(
+	return lines.map((line, index) => ({
+		text: decodeEntities(unemphasised[index] ?? "").replaceAll(
 			HELD,
-			(_, index: string) => held[Number(index)] ?? "",
+			(_, at: string) => held[Number(at)] ?? "",
 		),
+		standing: line.standing,
+	}));
+};
+
+/**
+ * Markdown as a reader sees it once it is rendered, for matching what they select against it: what
+ * `readMarkdown` reads, with whitespace collapsed.
+ */
+export const plainText = (markdown: string): string =>
+	collapse(
+		readMarkdown(markdown)
+			.map((line) => line.text)
+			.join("\n"),
 	);
+
+/**
+ * Markdown as a reader sees it once it is rendered, a block a line, as it is drawn: each paragraph
+ * and heading one line, however its source is wrapped, so each item of a list is one; a table a line
+ * a row; fenced code a line a line. Whitespace is collapsed in each, and a block that shows nothing
+ * gives none. Joined by spaces, they are `plainText`.
+ */
+export const plainLines = (markdown: string): Array<string> => {
+	const blocks: Array<Array<string>> = [];
+	let carried: Array<string> | undefined;
+
+	for (const { text, standing } of readMarkdown(markdown)) {
+		switch (standing) {
+			case "apart":
+			case "delimiter":
+				carried = undefined;
+				break;
+			case "alone":
+				blocks.push([text]);
+				carried = undefined;
+				break;
+			case "code":
+				blocks.push(...text.split("\n").map((line) => [line]));
+				carried = undefined;
+				break;
+			case "opens":
+				carried = [text];
+				blocks.push(carried);
+				break;
+			case "carries":
+				if (carried === undefined) {
+					carried = [text];
+					blocks.push(carried);
+				} else {
+					carried.push(text);
+				}
+
+				break;
+		}
+	}
+
+	return blocks.flatMap((block) => {
+		const line = collapse(block.join("\n"));
+
+		return line === "" ? [] : [line];
+	});
 };
 
 /** Text without the marks that differ most between one renderer and another, for a looser match. */

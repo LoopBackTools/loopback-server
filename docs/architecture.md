@@ -212,9 +212,11 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   with more to come stopped short on the server, so `more(list)` asks on until a page's worth has
   come. Each list stops there (`reaches`, in the contract), as `mergeNewest` does on the server: an
   ask a feed holds or hears of past that point waits for the page that holds it, so a list never
-  skips what lies between. A feed's snapshot lets go of the loaded pages, and a page that no longer
-  carries on from where its list does is let go when it lands. An `ask.removed` frame drops the ask
-  it names, by its owner and id, from the feed's lists and from every loaded page.
+  skips what lies between, and is kept meanwhile in `heard`, by `askKey`, as it was heard last, for
+  a front end showing it beside the lists to read. A feed's snapshot lets go of the loaded pages,
+  and a page that no longer carries on from where its list does is let go when it lands. An
+  `ask.removed` frame drops the ask it names, by its owner and id, from the feed's lists and from
+  every loaded page.
 
 ## An ask's audience
 

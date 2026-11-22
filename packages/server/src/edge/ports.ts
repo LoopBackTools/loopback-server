@@ -1,3 +1,4 @@
+import { inboxPath } from "@loopbacktools/contract";
 import type { Actor, Role } from "@loopbacktools/contract";
 import { Data, Effect } from "effect";
 import type { CoreRpc } from "../rpc.ts";
@@ -202,22 +203,17 @@ export interface Inbox {
 }
 
 /**
- * The inbox `@loopbacktools/app` serves, on the edge's own origin: `/w/<space>`, and
- * `/w/<space>/asks/<askId>?owner=<owner>` for an ask.
+ * The inbox `@loopbacktools/app` serves, on the edge's own origin, at the paths the contract says an
+ * inbox serves (`inboxPath`): `/w/<space>`, and `/w/<space>/asks/<askId>?owner=<owner>` for an ask.
  */
 export const APP_INBOX: Inbox = {
 	home: (origin) => origin,
-	url: (link) => {
-		const inbox = `${link.origin}/w/${encodeURIComponent(link.space)}`;
-
-		if (link.askId === undefined) {
-			return inbox;
-		}
-
-		const owner = new URLSearchParams({ owner: link.owner }).toString();
-
-		return `${inbox}/asks/${encodeURIComponent(link.askId)}?${owner}`;
-	},
+	url: (link) =>
+		`${link.origin}${
+			link.askId === undefined
+				? inboxPath(link.space)
+				: inboxPath(link.space, { id: link.askId, owner: link.owner })
+		}`,
 };
 
 /**

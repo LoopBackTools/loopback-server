@@ -1,19 +1,17 @@
+import { connectCommands, PLUGIN_MARKETPLACE } from "@loopbacktools/contract";
+import type { AgentSignIn } from "@loopbacktools/contract";
 import { INSTRUCTIONS } from "./instructions.ts";
-
-/** How agents sign in to a deployment: with OAuth through its login, or with its token. */
-export type AgentSignIn = "oauth" | "token";
-
-/** The marketplace the Claude Code plugin is installed from. */
-const MARKETPLACE = "LoopBackTools/loopback";
 
 /**
  * The deployment's `/llms.txt`: how an agent connects itself to this Loopback, then how to use it.
  * Each deployment writes its own, for the way its agents sign in, so an agent reading it is never
  * left to work out which of two cases it is in. `origin` is the edge's, which the MCP server and
  * the API are on; `inbox` is where the person's inbox opens, which the deployment's inbox port says.
+ * Its commands are the contract's (`connectCommands`), which an inbox's page on connecting an agent
+ * shows the person.
  */
 export const llmsTxt = (origin: string, signIn: AgentSignIn, inbox: string): string => {
-	const mcp = `${origin}/mcp`;
+	const { mcp, addServer, installPlugin } = connectCommands(origin, signIn);
 	const oauth = signIn === "oauth";
 
 	return `# Loopback
@@ -27,11 +25,7 @@ There are two steps: add Loopback's MCP server, then install the plugin. Both ta
 1. Add the MCP server, named loopback, for the person (user scope):
 
 \`\`\`sh
-${
-	oauth
-		? `claude mcp add --scope user --transport http loopback ${mcp}`
-		: `claude mcp add --scope user --transport http loopback ${mcp} --header "Authorization: Bearer $LOOPBACK_TOKEN"`
-}
+${addServer}
 \`\`\`
 
 ${
@@ -43,7 +37,7 @@ ${
 2. Install the plugin:
 
 \`\`\`sh
-claude plugin install loopback --marketplace ${MARKETPLACE}
+${installPlugin}
 \`\`\`
 
 The plugin needs no URL or token: it holds only hooks, which route every question to Loopback without the person having to ask for it. As a session starts it tells you to ask through Loopback and names the project; Claude Code's built-in question prompt is turned away to Loopback; and a turn that ends with a question in the conversation is sent back once, to ask it through Loopback. The hooks need jq and git.
@@ -62,7 +56,7 @@ ${INSTRUCTIONS}
 
 ## More
 
-- [The source, and how Loopback works](https://github.com/${MARKETPLACE})
+- [The source, and how Loopback works](https://github.com/${PLUGIN_MARKETPLACE})
 - [The API, as OpenAPI](${origin}/api/v1/openapi.json)
 `;
 };

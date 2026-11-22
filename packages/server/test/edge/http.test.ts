@@ -1,4 +1,14 @@
-import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
+import {
+	ALLOW,
+	allowsCall,
+	BUILD_HEADER,
+	RELOAD_CODE,
+	REVISION_HEADER,
+	searchLines,
+	searchWords,
+	splitWords,
+	toolCallParts,
+} from "@loopbacktools/contract";
 import type { Ask, Group, Reply, Snapshot, UploadTicket } from "@loopbacktools/contract";
 import { openApiDocument } from "@loopbacktools/contract/document";
 import {
@@ -46,6 +56,7 @@ import {
 	ownerRef,
 	rpc,
 	spaceId,
+	textOf,
 	TOKENS,
 	withoutMeta,
 } from "./helpers.ts";
@@ -404,6 +415,67 @@ describe("the API", () => {
 		const garbled = await api("/asks?open=maybe");
 		expect(garbled.status).toBe(400);
 		expect(await garbled.json()).toMatchObject({ code: "request.invalid" });
+	});
+
+	it("finds a permission prompt by a word the contract's searchWords gives for it, and reads its Allow as allowed by the same call again", async () => {
+		const marker = `marker${crypto.randomUUID().replaceAll("-", "")}`;
+		const why = `why${crypto.randomUUID().replaceAll("-", "")}`;
+
+		const input = {
+			tool: "Bash",
+			input: JSON.stringify({ command: `echo ${marker}`, description: `Prints the ${why}` }),
+			session: crypto.randomUUID(),
+			cwd: "/Users/ada/edge-test",
+		};
+
+		const impatient = deploy({
+			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
+		});
+
+		const first = await callTool("ask_permission", input, { edge: impatient, declare: false });
+
+		expect(textOf(first.result ?? {})).toBe(
+			JSON.stringify({
+				hookSpecificOutput: {
+					hookEventName: "PermissionRequest",
+					decision: {
+						behavior: "deny",
+						message:
+							"Waiting for permission in Loopback. Make the same call again to keep waiting.",
+					},
+				},
+			}),
+		);
+
+		const prompt = await opened(
+			(open) => open.kind === "question" && open.permission?.input === input.input,
+		);
+
+		// The description is drawn on its own, and shown only in the prompt's context: searched for,
+		// it is a word the index holds because searchWords gives it.
+		expect(toolCallParts(input)).toMatchObject({
+			command: `echo ${marker}`,
+			description: `Prints the ${why}`,
+		});
+		const words = splitWords(searchLines(searchWords(prompt)).join("\n"));
+		expect(words).toContain(why);
+		expect(await ids(`query=${why}`)).toEqual([prompt.id]);
+
+		const allowed: Reply = {
+			outcome: "answered",
+			version: prompt.version,
+			answers: [{ question: "1", selected: [ALLOW] }],
+		};
+
+		expect(allowsCall(allowed)).toBe(true);
+		expect((await reply(prompt.id, allowed)).status).toBe(200);
+		const again = await callTool("ask_permission", input, { edge: impatient, declare: false });
+
+		expect(textOf(again.result ?? {})).toBe(
+			JSON.stringify({
+				hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } },
+			}),
+		);
 	});
 
 	it("serves the document as built: the contract's, naming the server's release", async () => {

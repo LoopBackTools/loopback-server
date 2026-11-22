@@ -47,7 +47,10 @@ snapshot and the asks, and follow the inbox live.
 Every call on one ask names it by an `AskRef`, its `owner` and `id`: pass the ask itself, which is
 one, or the owner and id a link to it names (`/w/<space>/asks/<id>?owner=<owner>`). Ids are unique
 only within their owner's store, so two people's asks can share one; `askKey(ref)` is one string
-per ask, for keying a map of them.
+per ask, for keying a map of them, and `refOfKey(key)` the ask a key names, or `undefined` for a
+string `askKey` could not have written. `inboxPath(space, ref?)` is where an inbox shows a space or
+one of its asks, as every link an agent hands out opens it, `connectPath(space)` its page on
+connecting an agent, and `INBOX_ROUTES` the three as a router declares them (`:space`, `:askId`).
 
 Replies are one of:
 
@@ -64,11 +67,16 @@ Replies are one of:
 
 A question ask holds one to six questions (`ask.prompt.questions`), answered together: one answer
 for each, naming it by `questionKey(question, index)`, its header or its number from 1, with a
-choice or some text. `version` is the ask's own; an answer to another version is refused with 409
-`ask.changed`, and the ask should be read again. A question the Loopback plugin's permission hook
-opened carries the tool call it asks about, `ask.permission`: the tool, its input as Claude Code
-passed it (compact JSON, whole, though it may not be a JSON object at all) and the working
-directory, to draw beside the question the server words from them.
+choice or some text. `answersProblem(questions, answers)` says why answers would be refused before
+they are sent, or `null`. `version` is the ask's own; an answer to another version is refused with
+409 `ask.changed`, and the ask should be read again. A question the Loopback plugin's permission
+hook opened carries the tool call it asks about, `ask.permission`: the tool, its input as Claude
+Code passed it (compact JSON, whole, though it may not be a JSON object at all) and the working
+directory, to draw beside the question the server words from them. `toolCallParts(permission)` is
+the call as the server words it: a Bash call's `command` and `description`, an Edit's or a Write's
+`file` and its change or `content`, a WebFetch's `url`, every other field as `rest`, and input that
+isn't a JSON object `whole`. Its choices are `ALLOW` and `DENY`, and `allowsCall(answer)` says
+whether an answer allows the call, as the server reads it: Allow, picked alone.
 
 A review goes round after round: each version is a round, and a verdict names the one it is on.
 `notes` are new notes, `{ on, text }`, each on one part of a block that version shows: `on` names
@@ -84,8 +92,10 @@ one, and how many unchanged lines lie hidden before it) and each line (`DiffLine
 `noNewline`). A line has a number only while its hunk's range counts it, and those are exactly the
 lines a note may be on, so draw and number lines from it. `replies` are `{ note, text?, resolved? }` on notes already made. Where every
 note stands is folded from the thread by `foldNotes(ask.thread)`: with the agent, with the person,
-or done, and `verdictProblem` says why a verdict would be refused before it is sent. A request for
-changes hands the move to the agent; an approval closes the review.
+or done, and `verdictProblem` says why a verdict would be refused before it is sent.
+`contentAt(review, version)` is what a review showed at a version, an earlier round's among them,
+or `undefined` for one it never had, and `listNotes(ids)` names notes as the server does ("n1, n2
+and n3"). A request for changes hands the move to the agent; an approval closes the review.
 
 An action is something only the person can do, outside the inbox: `ask.prompt.title` says what, as
 an instruction, and `ask.prompt.steps`, when given, how. `done` closes it, with a `note` if they
@@ -141,8 +151,18 @@ answer), `dismiss` and `share`. Offer each move by it; an ask whose kind this pa
 carries it when the server said, and offers nothing it doesn't. `permissionsOf(ask, me)` is the rule
 the server stamps it by.
 
-`agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`,
-as the server tells it, for a page that explains connecting one.
+`agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`
+(`AgentSignIn`), as the server tells it, for a page that explains connecting one.
+`connectCommands(loopback.baseUrl, signIn)` is what that page shows, as the deployment's `llms.txt`
+tells an agent: the MCP server (`mcp`), the command that adds it to Claude Code (`addServer`), the
+one that installs the plugin (`installPlugin`) and the `llms.txt` itself. `baseUrl` is where the
+client says Loopback is, without a trailing slash, so a page served from another origin names the
+deployment's, never its own.
+
+`searchWords(ask)` is what search finds an ask by, exactly as the server indexes it: its `title`,
+the rest of what it shows now (`shown`), and what each turn of its thread says (`turns`), each a
+line as it reads, markdown a block a line (`plainLines(markdown)`). Show a search's hits in these,
+and split a query as the index does with `splitWords(text)`.
 
 `loopback.file(uploadId, ask)` fetches an image or a video an ask shows, as a `Blob`, from the store
 of the ask that shows it.
@@ -185,14 +205,19 @@ function Inbox() {
 
 `InboxState` holds `status` (`connecting`, `live` once both feeds are, or `reconnecting` while
 either is), `open` (newest first), `recent` (most recently closed first, but for those the person
-archived) and `more`, where each list carries on. A snoozed ask stays in `open` with its
-`snoozedUntil`, for the page to hide until then. An ask someone stops sharing with the person
-leaves it, from the pages `more` loaded too, as the server says (`ask.removed`).
+archived), `more`, where each list carries on, and `heard`, the asks past where each stops. A
+snoozed ask stays in `open` with its `snoozedUntil`, for the page to hide until then. An ask
+someone stops sharing with the person leaves it, from the pages `more` loaded too, as the server
+says (`ask.removed`).
 `loopback.more("open")` or `loopback.more("recent")` loads the list's next page into the inbox, and
 does nothing for a list with no more. A page the server stopped short, past many asks the person
 archived, can hold few asks or none and still carry on, so `more` asks on until fifty have come or
 the list ends, and a list short of a screen with `more` set is one to load.
-`awaitingHuman(state)` picks the asks waiting on the person.
+`heard` holds, by `askKey`, the asks a feed heard of past where each list stops, each as it was
+heard last: the lists leave them out until a page holds them, so open one from here to keep it
+current. `needsYou(ask, now)` says whether an ask is the person's to answer now: their move, and
+neither an update, which only wants reading, nor one they snoozed (`isSnoozed(ask, now)`) until it
+wakes.
 
 ### Updates
 

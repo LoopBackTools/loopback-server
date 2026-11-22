@@ -603,6 +603,11 @@ word is quoted, so FTS5 syntax in it is never interpreted, and an ask matching a
 Results are ranked by bm25, ties broken newest first. Without a query, the newest are listed; a query of
 punctuation alone finds nothing. The inbox's search uses the same operation.
 
+What an ask is found by is the contract's `searchWords`, which the row is written from and an inbox
+marks a search's hits with: its title, the rest of what it shows and each turn of its thread, each
+part a line as it reads, markdown a block a line (`plainLines`), and a query split by `splitWords`,
+as the tokenizer splits. So a word the row holds is one the inbox can find in the line it shows.
+
 `search_asks` answers one line per ask:
 
 ```
@@ -694,9 +699,11 @@ server.
   Edit's `replace_all`), or the input as JSON for any other tool.
   The question carries the tool call itself, `permission` (`PermissionRequest { tool, input, cwd }`,
   the input as the hook passed it, whole), so the inbox can draw the command, the edit or the input it
-  would allow, beside the question the server words. An agent's own question carries none. Only the
-  question is measured against an ask's limit (256 KiB): one too large is refused, which leaves the
-  decision to Claude Code's own prompt. The tool call rides with it only while the two together fit
+  would allow, beside the question the server words. The server words it from the contract's
+  `toolCallParts`, which an inbox draws the call by, and reads an answer by `allowsCall` (`ALLOW`,
+  picked alone), so the two never take a call apart differently. An agent's own question carries
+  none. Only the question is measured against an ask's limit (256 KiB): one too large is refused,
+  which leaves the decision to Claude Code's own prompt. The tool call rides with it only while the two together fit
   that limit; past it, the question opens without `permission`, its context still showing the input
   whole, as a prompt opened before the tool call was kept does.
 - **What it answers:**

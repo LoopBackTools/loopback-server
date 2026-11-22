@@ -19,3 +19,11 @@ export * from "./pages.ts";
 export * from "./problems.ts";
 
 export * from "./words.ts";
+
+export * from "./search.ts";
+
+export * from "./permission.ts";
+
+export * from "./paths.ts";
+
+export * from "./connect.ts";
