@@ -48,7 +48,7 @@ describe("an event ticket the edge hands out", () => {
 
 describe("an upload address", () => {
 	it("names the workspace, the space and the token, each escaped", () => {
-		expect(uploadPath({ workspace: "w", spaceId: "s", token: "t/1" })).toBe(
+		expect(uploadPath({ workspace: "w", storeRef: "s", token: "t/1" })).toBe(
 			"/api/v1/uploads/w/s/t%2F1",
 		);
 	});

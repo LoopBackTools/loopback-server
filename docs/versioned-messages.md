@@ -37,13 +37,13 @@ So old code met a new message and guessed.
 
 ## Where old and new code meet
 
-| Crossing                                              | How old and new meet                                                                                                                                               | Today                                                                                 |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| **1. Worker → space** (`call(method, args)`)          | A new Worker calls a space still on old code. Cloudflare defers an active Durable Object's code update for up to 5 minutes by default.                             | Arguments are not checked. The reply is decoded.                                      |
-| **2. Space and server → inbox** (socket frames, REST) | A tab opened before a deploy keeps its old bundle. A hibernated inbox socket also survives the space moving to new code, so an old tab can be talking to new code. | Frames are checked for `type` only. Responses are cast.                               |
-| **3. Inbox → server** (replies, uploads)              | An old tab sends what the old contract knew. After a rollback, a newer tab sends to older code.                                                                    | Strict validation refuses unknown fields: right for old to new, wrong for new to old. |
-| **4. Stored asks**                                    | New code reads rows old code wrote, always. Old code reads rows new code wrote: after a rollback, and inside the window above (the incident).                      | Read without checking. Migrations only run forward.                                   |
-| **5. Agents over MCP**                                | An agent holds the tool list it fetched when its session started.                                                                                                  | MCP versions its own protocol per request. Tool inputs are validated strictly.        |
+| Crossing                                              | How old and new meet                                                                                                                                               | Now                                                                                                                                                            |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Worker → space** (`call(method, args)`)          | A new Worker calls a space still on old code. Cloudflare defers an active Durable Object's code update for up to 5 minutes by default.                             | Every call names its revision and build. A space on older code refuses it as `Outdated` and restarts onto the new. Arguments are decoded before anything runs. |
+| **2. Space and server → inbox** (socket frames, REST) | A tab opened before a deploy keeps its old bundle. A hibernated inbox socket also survives the space moving to new code, so an old tab can be talking to new code. | Every response names the server's revision and build, the ticket each socket opens with among them. The client decodes every frame and response.               |
+| **3. Inbox → server** (replies, uploads)              | An old tab sends what the old contract knew. After a rollback, a newer tab sends to older code.                                                                    | A request naming any other revision is refused with `409` `reload` before anything runs. Strict validation stays.                                              |
+| **4. Stored asks**                                    | New code reads rows old code wrote, always. Old code reads rows new code wrote: after a rollback, and inside the window above (the incident).                      | Every row names its revision. One newer than the code, or one that doesn't decode, is passed over, and the second is logged. Migrations only run forward.      |
+| **5. Agents over MCP**                                | An agent holds the tool list it fetched when its session started.                                                                                                  | MCP versions its own protocol per request. Tool inputs are validated strictly.                                                                                 |
 
 Frontends built on the SDK, including a host's own, meet crossings 2 and 3 through the SDK.
 
@@ -74,8 +74,10 @@ at a prerelease naming the revision and the commit, as `0.8.0-dev.0.r4.g34fd463`
 ## Two markers
 
 - **Revision**: the shape of the contract. A whole number, declared in TypeSpec with
-  `@typespec/versioning`, which the contract package already depends on but doesn't use. It goes up
-  whenever the emitted contract changes. A test fails if the contract changes without a new revision.
+  `@typespec/versioning`, as `@versioned(Revisions)` in `spec/main.tsp`. A released revision never
+  changes shape: a change is a new revision. Each released one is frozen in `revisions/`, and a test
+  fails when the contract no longer emits it unchanged. The open revision is being built, and
+  changes until it is released.
 - **Build**: which deploy is running. Ordered: the version's creation time, from Cloudflare's
   version metadata binding. Every deploy changes it.
 
@@ -95,9 +97,10 @@ logic changes as well as shapes. A tab only has to read the messages.
   A call that reaches the space as it aborts is still rejected, with the space's `RESTART_REASON`
   as its message and, in local workerd, `durableObjectReset`, but not `retryable`. The Worker tries
   such a call again only where running it twice is safe, since it may have run.
-- **The Worker retries any operation refused as `Outdated`,** on a fresh stub, with the backoff it
-  already uses. Today it retries only the operations that are safe to run twice, so a reply would
-  not be retried; an `Outdated` refusal means nothing ran, so every operation is safe to try again.
+- **The Worker retries any operation refused as `Outdated`,** a reply among them, as an `Outdated`
+  refusal means nothing ran. It has a backoff of its own (`OUTDATED_RETRY`, `space/rpc.ts`): six
+  tries more, from 50 ms, doubling, with jitter, which outlast a space's restart. A call still
+  refused once they are spent is `SpaceUnreachable`, as one the space never answered is.
 - A space whose build is newer than its caller's carries on: a Worker isolate still finishing on the
   old code. Once a later revision exists, it accepts every older one and upgrades the arguments.
 - **A call writing a later revision than the space reads is refused as `Outdated` too,** and the
@@ -148,7 +151,9 @@ logic changes as well as shapes. A tab only has to read the messages.
   no lookup, so no operation can rewrite it. It comes back when the code that wrote it does.
 - **A row that doesn't decode is passed over the same way, and logged,** never handed on. An ask
   whose thread holds an entry that doesn't decode is left out of lists, and an operation on it
-  fails. History pages count the rows they passed over, so one bad row doesn't end the history.
+  fails. A page reads on past a row it passes over, as past one its reader may not see, examining
+  at most four pages' rows (`SCAN_PAGES`), and carries on from the last row it examined, so one bad
+  row never ends a list.
 - Migrations stay forward-only and are applied when a space starts. A change to the tables adds
   columns and never drops or repurposes one in the same release, so older code still runs against a
   migrated table after a rollback.
@@ -232,9 +237,19 @@ Checked on 2026-10-31, against the contract as it stands:
 - **`ctx.abort()`** resets the object at once, and application code can't catch it. Cloudflare
   doesn't say what an interrupted caller sees, which is why the space answers `Outdated` first.
 
-Still to settle while building: how the self-restart meets a waiting lap or a background task, and
-the timing. The `unknown` members change the SDK's types, so shipping them before the first release
-means no SDK user ever meets that as a breaking change.
+How the self-restart meets what is under way, as built:
+
+- **The timing.** A space restarts 100 ms after its first refusal (`RESTART_DELAY_MS`), once the
+  refusal is on its way, and refuses everything until then. The caller's retries outlast it.
+- **A waiting lap.** An agent's wait is a socket to the space, which the restart closes. The wait
+  opens it again, onto the new code, after a backoff that grows while it keeps dropping, and a reply
+  that landed meanwhile wakes it as it opens. An inbox's socket reconnects onto the new code too.
+- **A background task.** A space's alarm is a row of its own storage, so it outlives the restart,
+  and a restarted space runs every job that hasn't told it a time since it started
+  (`space/alarm.ts`).
+
+The `unknown` members changed the client's types before the first release, revision 4, so no client
+user meets them as a breaking change.
 
 ## Order of work
 

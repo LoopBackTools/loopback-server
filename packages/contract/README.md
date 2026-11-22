@@ -9,6 +9,10 @@ for each edge to compile its routes and tools from, and what is generated from i
   and `ServerEvent`.
 - `@loopbacktools/contract/openapi.json`: the OpenAPI 3.1 document, for clients in any language.
 - `@loopbacktools/contract/document`: the same document as a module, which an edge serves.
+- `@loopbacktools/contract/schema`: Effect schemas for every message, generated from the
+  definition, and `REVISION`, the revision they read. Decode what you receive with these, never cast
+  it. Each union a release can grow ends in an `unknown` member, so a message from a newer revision
+  keeps what it can show ([versioned messages](../../docs/versioned-messages.md)).
 
 `@loopbacktools/server/edge` builds its routes and tools from this definition, so a deployment
 compiles none of it. To compile the definition yourself, put `import "@loopbacktools/contract";` in

@@ -52,7 +52,7 @@ const uploaded = async (caller: Caller, type: "image/png" | "video/mp4") => {
 	}
 
 	const stored = await core().Uploads_store(caller, {
-		spaceId: issued.spaceId,
+		storeRef: issued.storeRef,
 		token: issued.token,
 		"Content-Type": type,
 		length: 3,

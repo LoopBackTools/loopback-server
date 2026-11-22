@@ -293,7 +293,7 @@ export interface InboxOperations {
 	Uploads_store(
 		caller: Caller,
 		input: {
-			readonly spaceId: string;
+			readonly storeRef: string;
 			readonly token: string;
 			readonly "Content-Type": string;
 			readonly length: number;
@@ -494,7 +494,7 @@ export type TaskView = {
 export interface IssuedUpload {
 	readonly outcome: "issued";
 	readonly uploadId: string;
-	readonly spaceId: string;
+	readonly storeRef: string;
 	readonly token: string;
 	readonly contentType: UploadType;
 	readonly expiresAt: string;

@@ -383,7 +383,7 @@ const uploaded = async (caller: Caller, type: UploadType) => {
 	}
 
 	const stored = await core().Uploads_store(caller, {
-		spaceId: issued.spaceId,
+		storeRef: issued.storeRef,
 		token: issued.token,
 		"Content-Type": type,
 		length: 3,

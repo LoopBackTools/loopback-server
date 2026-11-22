@@ -151,7 +151,7 @@ export const HANDLERS = {
 			return await (
 				await call.core(input.workspace)
 			).Uploads_store(call.caller, {
-				spaceId: input.spaceId,
+				storeRef: input.storeRef,
 				token: input.token,
 				"Content-Type": input["Content-Type"],
 				length: input["content-length"] ?? Number.NaN,

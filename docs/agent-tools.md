@@ -1,29 +1,9 @@
 # Agent tools, revision 4
 
-**Status:** built on `revision-4`, not deployed. This revision breaks the agent tools on purpose:
-nothing has launched, so the tools are reshaped rather than grown.
-
-## Why
-
-Loopback's tools work, but agents misuse them and people find the replies hard to work with:
-
-- **Briefings don't work.** `send_briefing` proved unusable in practice. Resolved points stay on screen,
-  every point's replies pile up, and there is no comment on the whole. The thread grows instead of
-  shrinking. Agents reach for it to report rather than to ask. Part of that is ours: the plugin's
-  session-start hook tells agents to use it whenever they are asked to explain something.
-- **Asks can't change.** An agent can't fix an ask's options once it has sent it, and can't close an ask
-  that's settled or stale.
-- **One question per ask.** Three decisions are three asks and three separate Sends.
-- **No way to point at anything.** A review can only be approved or sent back with one block of feedback.
-  The person can't say "this line" or "this button".
-- **Nothing that isn't a question.** An agent with progress to report misuses an ask to report it.
-- **No memory.** An agent can't look up what was already decided, or pick a thread back up after its
-  context is compacted.
-- **Plan mode and permission prompts stay in the terminal**, where the person isn't.
-- **Some moves block.** `answer_follow_up` and `answer_briefing` hold the agent until the person replies;
-  only the three opening tools run as background tasks.
-- **Replies cost twice.** Every result carries the reply as JSON, then the same reply again in words
-  (`message`).
+**Status:** built, in revision 4 of the contract, its first. This is the reference for the agent's
+tools and the plugin's hooks: what each is for, what it takes and what it answers, and why they are
+shaped so. The tool list as reviewed is `packages/contract/test/tools.r4.json`, which the edge serves
+exactly.
 
 ## Goals
 
@@ -39,10 +19,8 @@ Loopback's tools work, but agents misuse them and people find the replies hard t
 
 ## Non-goals
 
-- **The inbox's UI.** It is designed and built separately. This builds the server, the contract, the
-  client SDK and the plugin's hooks.
-- **Deploying.** The inbox shows new kinds as "can't be shown" until the UI catches up, so this lands in
-  the repositories, tested, and isn't vendored or deployed until then.
+- **The inbox's UI.** It is designed and built separately (`loopback-ui`). This covers the server, the
+  contract, the client and the plugin's hooks.
 - **HTML prototypes in asks.** Later.
 - **Presence** (two people's cursors on one ask). It belongs with the UI and the live socket.
 - **Messages the person starts.** A person can't write to an agent that isn't waiting on an ask. That
@@ -128,10 +106,6 @@ Ten tools for agents:
 Three more tools are for the plugin's hooks only: `review_plan`, `ask_permission` and
 `terminal_answered` (see "Plan mode and permission prompts").
 
-These go: `send_briefing`, `answer_briefing`, `answer_follow_up` (folded into `update_ask`) and
-`create_image_upload` (renamed `create_upload`). `request_review` loses `revises`: a revision is now the
-next round of the same review.
-
 `ask_question`, `request_review`, `request_action` and `send_update` run as background tasks for
 clients that declare the Tasks extension. So does `update_ask` when its move hands the turn back to
 the person. An update needs no answer, so `send_update`'s task completes with the person's first
@@ -199,11 +173,11 @@ to the rules in "What the agent sees".
 ## Inputs
 
 What each tool takes. Lengths and counts are the validators' limits. Every ask, whatever opens it, may be
-at most 256 KiB, as now.
+at most 256 KiB.
 
-**`project`** is on every tool that opens an ask. Its field description shrinks to one line: "The name of
-the folder your repository is checked out in (the main checkout's, from a worktree)." The full rule is
-said once, in the server's instructions. Today four tools each carry the four-line version.
+**`project`** is on every tool that opens an ask. Its field description is one line: "The name of the
+folder your repository is checked out in (the main checkout's, from a worktree)." The full rule is said
+once, in the server's instructions.
 
 ### `ask_question`
 
@@ -314,7 +288,7 @@ askId
 contentType   image/png | image/jpeg | image/webp | image/gif | video/mp4 | video/webm
 ```
 
-Images may be up to 10 MB, as now. Video may be up to 50 MB (Paper exports a 10-second clip in a few MB).
+Images may be up to 10 MB, and video up to 50 MB (Paper exports a 10-second clip in a few MB).
 
 ## Content blocks
 
@@ -329,8 +303,6 @@ image      uploadId; caption?; width?, height? (the units regions use, such as t
 video      uploadId; caption?
 diagram    syntax: mermaid | dot; source; caption?
 ```
-
-New: `filename` on markdown, `startLine` on code, `regions` on image, and the video and diagram blocks.
 
 **Regions** name parts of an image, so a note on a spot comes back naming the part:
 
@@ -363,8 +335,8 @@ source (Mermaid's node id, or dot's node name).
 ## Threads, turns and rounds
 
 Every ask is a thread. While it's open it is the person's move (`awaiting_human`) or the agent's
-(`awaiting_agent`), as now. What's new is that the agent can change an ask at any time, and that reviews
-and actions go round more than once.
+(`awaiting_agent`). The agent can change an ask at any time, and reviews and actions go round more
+than once.
 
 | Kind     | Person's move                                               | Then                                        |
 | -------- | ----------------------------------------------------------- | ------------------------------------------- |
@@ -409,12 +381,13 @@ it, so the inbox can show what changed. A person's
 reply names the version they answered, and one on an older version is refused with 409 `ask.changed`, so
 an answer can never land on options that were changed under it.
 
-**Retries.** A retried `update_ask` rejoins the move it repeats, as `answer_follow_up` does today.
-Opening calls keep the one-hour rejoin by fingerprint. Two identical calls made at once, a retry and
-the call it repeats or twins, open one ask between them: the lookup by fingerprint is made again in
-the write that keeps a new ask, so the second rejoins the ask the first opened, and both take the
-same reply. A plan's two identical calls send one round, the second rejoining it (`hookRound`'s
-compare and set, under "Plan mode and permission prompts").
+**Retries.** A retried `update_ask` rejoins the move it repeats while no reply to it has reached the
+agent, and takes the person's reply to it, even one that closed the ask. Opening calls keep the
+one-hour rejoin by fingerprint. Two identical calls made at once, a retry and the call it repeats or
+twins, open one ask between them: the lookup by fingerprint is made again in the write that keeps a
+new ask, so the second rejoins the ask the first opened, and both take the same reply. A plan's two
+identical calls send one round, the second rejoining it (`hookRound`'s compare and set, under "Plan
+mode and permission prompts").
 
 ## Notes
 
@@ -588,20 +561,21 @@ when they have none.
 
 **Search** is SQLite FTS5, which Durable Objects support, in the store that holds the asks. One row per
 ask indexes its title, questions, options, context, markdown content, steps and body, and every reply,
-note and agent message in its thread. A row costs several rows written in FTS5's own tables, and the
-audience design is cutting an ask from about 22 rows written to about 11. So the row is written only:
+note and agent message in its thread. A row costs several rows written in FTS5's own tables, against
+about eleven rows written over an ask's life without search. So the row is written only:
 
 - when the ask opens;
 - when what it shows changes;
 - when it closes.
 
-The FTS5 table is contentless, so no text is kept twice. Words in the turns of a still-open ask are found
-from its close onwards. The build measures rows written per ask with search added. A query is split into
-words where the index's `unicode61` tokenizer splits them, at anything that isn't a letter, a number or a
-combining mark, so `orange,overall`, `NEAR(orange)` and `plan.ts:42` look for each word they hold. Each
-word is quoted, so FTS5 syntax in it is never interpreted, and an ask matching any of them is found.
-Results are ranked by bm25, ties broken newest first. Without a query, the newest are listed; a query of
-punctuation alone finds nothing. The inbox's search uses the same operation.
+The FTS5 table is contentless, so no text is kept twice, and its tokenizer is `porter unicode61`.
+Words in the turns of a still-open ask are found from its close onwards. With search, an ask's life
+writes about fifteen rows. A query is split into words where the index's `unicode61` tokenizer
+splits them, at anything that isn't a letter, a number or a combining mark, so `orange,overall`,
+`NEAR(orange)` and `plan.ts:42` look for each word they hold. Each word is quoted, so FTS5 syntax in
+it is never interpreted, and an ask matching any of them is found. Results are ranked by bm25, ties
+broken newest first. Without a query, the newest are listed; a query of punctuation alone finds
+nothing. The inbox's search uses the same operation.
 
 What an ask is found by is the contract's `searchWords`, which the row is written from and an inbox
 marks a search's hits with: its title, the rest of what it shows and each turn of its thread, each
@@ -889,25 +863,24 @@ and the terminal's own dialog is for the plugin's real session to confirm.
 
 ## The plugin's other hooks
 
-- **SessionStart** shrinks to what only it can say: the person answers from their Loopback inbox, not
-  this terminal; Loopback's tools are how to reach them, with `project: "<name>"`; and how to tell when
-  Loopback isn't connected. When to use each tool lives in its description, once. The line sending
-  explanations to `send_briefing` goes: explanations belong in the reply.
+- **SessionStart** says only what it alone can: the person answers from their Loopback inbox, not
+  this terminal; Loopback's tools are how to reach them, with `project: "<name>"`; and how to tell
+  when Loopback isn't connected. When to use each tool lives in its description, once, and
+  explanations belong in the reply.
 - **PreToolUse on AskUserQuestion** turns the prompt away with: "Ask through Loopback's `ask_question`,
   with the same `questions` (it takes the same shape) and `project`."
-- **Stop** recognises the new waiting tools (`ask_question`, `request_review`, `request_action`,
+- **Stop** recognises the waiting tools (`ask_question`, `request_review`, `request_action`,
   `update_ask`) among background tasks: the ones `@loopbacktools/server/edge` publishes as
   `ASKING_OPERATIONS`, every tool that answers with a task (`TASK_OPERATIONS`) but `send_update`,
   whose update asks the person nothing. Its message names `ask_question`, `request_review` and
   `request_action`.
-- **New:** the two `mcp_tool` hooks above, with server `loopback`. That is the name the README tells
-  people to add Loopback under. A missing server is a silent error, so a different name means the hooks
+- The two `mcp_tool` hooks above, with server `loopback`. That is the name the README tells people
+  to add Loopback under. A missing server is a silent error, so a different name means the hooks
   quietly do nothing.
-- **New:** `terminal_answered` on PostToolUse for ExitPlanMode alone, passing the plan that went ahead;
-  on Stop, beside the Stop hook above; and on SubagentStop, StopFailure and TeammateIdle, naming the
+- `terminal_answered` on PostToolUse for ExitPlanMode alone, passing the plan that went ahead; on
+  Stop, beside the Stop hook above; and on SubagentStop, StopFailure and TeammateIdle, naming the
   agent.
-- The plugin goes to 0.6.0. The README and CHANGELOG say what changed and that it needs the server's new
-  tools.
+- The plugin is 0.6.0, the first with these hooks and revision 4's tools.
 
 ## The server's instructions
 
@@ -926,16 +899,15 @@ When to use each tool lives in that tool's description, once.
 These operations are for people, not agents. The UI session builds on them.
 
 - **Replies:**
-  - `Answered` becomes `{ outcome, version, answers: QuestionAnswer[], comment? }`, where
+  - `Answered` is `{ outcome, version, answers: QuestionAnswer[], comment? }`, where
     `QuestionAnswer` is `{ question, selected, text? }` and `question` is the question's header or
     number. Every question needs a choice or text.
   - `Approved` and `ChangesRequested` are as in "Notes".
-  - New: `Done { outcome: "done", version, note? }`, `CantDo { outcome: "cant_do", version, reason }` and
+  - `Done { outcome: "done", version, note? }`, `CantDo { outcome: "cant_do", version, reason }` and
     `Read { outcome: "read", version }`. A read naming an older version is refused with 409
     `ask.changed`, as every final answer that names a version is.
-  - `FollowUp` and `Dismissed` stay. A `FollowUp` fits every kind of ask, an update included: it needs
-    no answer, but the person may still ask the agent about it.
-  - `Responded` goes with briefings.
+  - `FollowUp` and `Dismissed`. A `FollowUp` fits every kind of ask, an update included: it needs no
+    answer, but the person may still ask the agent about it.
 - **Snooze:** `POST /asks/{id}/snooze { until }`, and `DELETE` to wake it. The inbox hides the ask until
   then, and the agent still waits.
 - **Archive:** `POST /asks/{id}/archive`, and `DELETE` to unarchive. Only a closed ask can be archived.
@@ -955,7 +927,7 @@ These operations are for people, not agents. The UI session builds on them.
   either it pages through the inbox's lists.
 - **Priority** isn't stored. The inbox sorts by `blocking` and age. Every ask carries `blocking` when
   the agent gave it.
-- The client SDK (`packages/client`) gains all of these, and decodes the new kinds, replies and blocks.
+- The client (`packages/client`) has all of these, and decodes every kind, reply and block.
 
 ## Revision 4 and what's stored
 
@@ -987,19 +959,6 @@ first, on the store before audience's, and now sits on audience's stores:
   of two stores' pages, a sharee's marks and the client's calls all use the pair (RV-1). An agent
   reaches only its person's store, so it keeps bare ids.
 - **Both share revision 4,** and one revision ships them.
-
-## Docs
-
-- `docs/architecture.md`: the MCP Tasks section names the new task tools, and notes that the hook tools
-  never answer with a task.
-- This document becomes the reference for the tools once built, and its status changes.
-- The plugin's README.
-
-## Left to the builder
-
-- The FTS5 tokenizer: `porter unicode61` unless tests show otherwise.
-- The order of work. The hook spike comes before the hook tools are built. The contract comes first; then
-  the core, edge, client and plugin follow it.
 
 ## Left to the inbox's UI
 

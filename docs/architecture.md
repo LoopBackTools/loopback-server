@@ -315,26 +315,29 @@ copy made per request rebuilds its ports, its MCP endpoint and its memory of eac
 every time.
 
 - `gate`: who is calling. `authenticate(request)` answers `Admitted`, or fails `Unauthorized`.
-  `Admitted` holds the `access` (`workspace`, `space`, `actor`, and `as`), when the credential runs
-  out, and the verified token's `claims`. `as` is `"person"` for the person's own credential, as
-  their inbox holds, and `"agent"` for one their agents hold (see "Only the person answers", below).
+  `Admitted` holds the `access` (`workspace`, `space`, `actor`, `role` and `as`), when the credential
+  runs out, and the verified token's `claims`. `role` is what the caller is in the workspace,
+  `owner`, `admin` or `member`, which `whoami` answers and the core reads for who may manage groups.
+  `as` is `"person"` for the person's own credential, as their inbox holds, and `"agent"` for one
+  their agents hold (see "Only the person answers", below).
   `authorizationServers` lists the logins that issue its credentials, for MCP clients to find.
   `tokensGate` and `jwtGate` are the two the package ships:
   - `tokensGate(setting)` reads `LOOPBACK_TOKENS`, which gives each person two tokens, `{"<name>":
     {"inbox": "<token>", "agents": "<token>"}}`. The inbox's lets them in as the person, and the
-    agents' as one of their agents. Each must be at least 32 characters, not one character repeated,
-    and no one else's, the person's other token included. A setting it can't trust, one giving a
-    person anything but their two tokens among them, answers every request with `NotConfigured`,
-    naming the person and the shape but never a token. `readTokens` reads it the same way, for a
-    deploy to check first.
+    agents' as one of their agents, and every person it names is an `owner`. Each token must be at
+    least 32 characters, not one character repeated, and no one else's, the person's other token
+    included. A setting it can't trust, one giving a person anything but their two tokens among
+    them, answers every request with `NotConfigured`, naming the person and the shape but never a
+    token. `readTokens` reads it the same way, for a deploy to check first.
   - `jwtGate(options)` takes `as(claims)`, which says from a verified token's claims whether it is
     the person's or an agent's. It is required: read a token as the person's only when the login
-    says so.
+    says so. The caller's role is the one value the login signed in the `role` claim (`roleClaim`
+    names another), and `member` for anything else, a list of roles among it.
 - `cores`: `of(workspace, access)` gives the `CoreRpc` that holds a workspace. `access` is what the
   gate verified, for a call it let into that workspace, or `null` for a workspace read from an
-  upload address or an event ticket, which anyone can type. With `null`, an adapter never creates
-  or repairs a core, `revision()` included, and answers a workspace it doesn't hold as the call's
-  own "not found".
+  upload address or an event ticket, which anyone can type. An adapter makes no core, through `of`
+  or any call on what it returns, `revision()` included (see "How a deployment composes them"), and
+  with `null` answers a workspace it doesn't hold as the call's own "not found".
 - `admit` (optional): the deployment's last word on a caller the gate let in. It sees the `Admitted`,
   the live request, whose body it must not read, and the request's scope, its id and `waitUntil`, as
   a meter's does, for what it does after the answer, such as recording a refusal. It answers a
@@ -343,17 +346,19 @@ every time.
 - `meter` (optional): wraps a core in whatever the deployment records of the calls made through it.
   Its scope names the `workspace` whose core it wraps and who the gate let in, `admitted`, which is
   `null` for an upload or a socket opened with a ticket, beside the request's id and `waitUntil`.
-  The core it returns passes every argument of every call on: for `askQuestion` and `requestReview`,
-  all five, `mode` included, or a refusal of new asks stops nothing that goes through it. `CoreRpc`
-  requires each of them in position (`client`, `wait` and `mode`, each possibly `undefined`), so a
-  wrapper that drops one doesn't compile. It passes `cancelCall` on too, or a cancel that a
-  2025-era MCP client sends without leaving never reaches the call (see below). An outcome of
-  `not_opened` means nothing was opened, so the meter records nothing for it. A meter records what
-  a call returns, and counts nothing: a blocking call returns only once the person replies or its
-  wait runs out, and a client that leaves before then can end the request, and the meter's await
-  with it. Counting is the ask-events port's ("The ask-events port"): every ask opened is an
-  `opened` change, whatever came of its call. A meter that wraps the `wait` lets its `progress`
-  throw reach the core, which is how the core hears its caller has gone (see below).
+  The core it returns passes every argument of every call on: for the six that open an ask,
+  `askQuestion`, `requestReview`, `requestAction`, `sendUpdate` and the hooks' `reviewPlan` and
+  `askPermission`, all five, `mode` included, or a refusal of new asks stops nothing that goes
+  through it. `CoreRpc` requires each of them in position (`client`, `wait` and `mode`, each
+  possibly `undefined`, but for the hooks' `wait`, which they always take), so a wrapper that drops
+  one doesn't compile. It passes `cancelCall` on too, or a cancel that a 2025-era MCP client sends
+  without leaving never reaches the call (see below). An outcome of `not_opened` means nothing was
+  opened, so the meter records nothing for it. A meter records what a call returns, and counts
+  nothing: a blocking call returns only once the person replies or its wait runs out, and a client
+  that leaves before then can end the request, and the meter's await with it. Counting is the
+  ask-events port's ("The ask-events port"): every ask opened is an `opened` change, whatever came
+  of its call. A meter that wraps the `wait` lets its `progress` throw reach the core, which is how
+  the core hears its caller has gone (see below).
 - `budgets`: what a waiting agent costs. `budgetsFor("free" | "paid", overrides)` builds them.
 - `people`: who a workspace's groups can hold, which the group picker lists (`GET /api/v1/people`).
   `list(access)` answers each person in the workspace the caller's verified `access` opens, once,
@@ -610,8 +615,10 @@ export const PORTS: EdgePorts<Env> = {
 ```
 
 One core serves every workspace, so `cores.of` ignores its arguments. A deployment that dispatches
-to a core per workspace returns a different binding for each, and makes or repairs a missing core
-only for a workspace whose `access` a gate verified. The edge in front of it is the same.
+to a core per workspace returns a different binding for each. It makes each workspace's core once,
+as the workspace is made, and no call makes one: a call a gate vouched for that finds its
+workspace's core not made yet is answered `RetryLater`, and one read from an address, `NoCore`
+(below). The edge in front of it is the same.
 
 The edge serves the paths the contract's `EDGE_ROUTES` names: the API, `/api/v1`, with the event
 socket and the OpenAPI document under it, the MCP server, `/mcp`, `/llms.txt`, and the MCP server's
@@ -645,7 +652,9 @@ takes the changes to its asks exports `withAskEvents(provide)` as `Person` inste
 port"). It has no default export, so a route or a `workers.dev` address reaches nothing in it: an
 edge calls it through a service binding that names its `Core` entrypoint. A deployment that reaches
 its core through a binding that can't name one exports `Core` as its own Worker's default, and gives
-that Worker no route. `test/edge/cloudflare.config.ts` shows both Workers' bindings.
+that Worker no route. `test/edge/cloudflare.config.ts` shows the bindings of both, in one Worker:
+the edge and the core together, the edge reaching the core through a service binding to the
+Worker's own `Core` entrypoint, as it reaches another Worker's.
 
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older.
 The edge asks each workspace's core for its `revision()` once, and a core still behind is asked
@@ -661,11 +670,10 @@ A deployment's `Cores` adapter must throw `RetryLater` for its own "being made o
 The edge recognises the class, and a plain `Error` from a core or an adapter answers 500.
 
 An adapter throws `NoCore`, from `of` or from the core's `revision()`, when an address no gate
-vouched for (`access === null`) names a workspace with no core, or one that can't be named. It
-never creates or repairs a core for `null`. An upload answers 404 `upload.not_found`, and an event
-socket is refused as a bad ticket is. On a call a gate vouched for, `NoCore` is a defect: 500 with
-an incident id. An upload answered without the core reading its body has the body cancelled, so a
-refusal doesn't hold the connection open.
+vouched for (`access === null`) names a workspace with no core, or one that can't be named. An
+upload answers 404 `upload.not_found`, and an event socket is refused as a bad ticket is. On a call
+a gate vouched for, `NoCore` is a defect: 500 with an incident id. An upload answered without the
+core reading its body has the body cancelled, so a refusal doesn't hold the connection open.
 
 ## Logging
 
@@ -678,7 +686,10 @@ method as the line's level. A line holds:
   `src/log/events.ts`, which queries and Monitors filter on;
 - `service.name`, `loopback-core` or `loopback-edge`, and `service.version`, the server's release,
   generated into `src/log/generated/`;
-- ids under `loopback.*`, as `loopback.ask.id` and `loopback.request.id`, and nothing else;
+- Loopback's own fields under `loopback.*`, each an id, as `loopback.ask.id` and
+  `loopback.request.id`, a count, as `loopback.lap` and `loopback.failures`, a flag, as
+  `loopback.handing_over`, or a fixed name, as `loopback.call` and `loopback.departure`, and never
+  anything someone wrote;
 - what failed, as `exception.type`, and on an error line `exception.stacktrace`, its frames alone,
   and `exception.message` only for an error class that declares its text (`SafeMessage`).
 
@@ -785,10 +796,11 @@ workspace is a routing hint and never a credential: the edge hands it to `cores.
   asked for it, and the store opens the socket for them, never for whoever the upgrade's headers
   name: the socket hears every ask as they read it, with their own `snoozedUntil`, `archivedAt` and
   `permissions`, and alone hears their marks change.
-- An upload address is `/api/v1/uploads/<workspace>/<store ref>/<token>`.
+- An upload address is `/api/v1/uploads/<workspace>/<storeRef>/<token>`.
 
-An upload address names a person's store, which issues it (see "The stores"). An event ticket
-names the store of the feed it opens, which issues it and spends it (see "Live updates").
+An upload address names a person's store by its ref, `storeRef`, which issues it (see "The stores").
+An event ticket names the store of the feed it opens, which issues it and spends it (see "Live
+updates").
 
 A ticket or an address that names no workspace is refused: the ticket with 401, as the core
 refuses one it can't read, and the address as no route.

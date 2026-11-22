@@ -11,8 +11,9 @@ const pathsOf = (path: string) => {
 };
 
 describe("the upload route", () => {
-	it("puts the workspace in front of the space", () => {
-		expect(pathsOf("openapi/openapi.4.json")).toContain("/uploads/{workspace}/{spaceId}/{token}");
-		expect(pathsOf("openapi/openapi.4.json")).not.toContain("/uploads/{spaceId}/{token}");
+	it("puts the workspace in front of the store that issued the upload", () => {
+		expect(
+			pathsOf("openapi/openapi.4.json").filter((path) => path.startsWith("/uploads/")),
+		).toEqual(["/uploads/{workspace}/{storeRef}/{token}"]);
 	});
 });

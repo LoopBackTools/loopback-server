@@ -50,8 +50,11 @@ export const OWNER = {
 	role: "owner",
 } as const;
 
-/** The space the owner's token opens, by the object id the core names its own store with. */
-export const spaceId = exports.Space.idFromName("default").toString();
+/**
+ * The store of the workspace the owner's token opens, by the ref the core names it with: its object
+ * id.
+ */
+export const workspaceRef = exports.Space.idFromName("default").toString();
 
 /** The owner's store in that space, by the ref the core names it with: where their asks live. */
 export const ownerRef = personRef(

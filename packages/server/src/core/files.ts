@@ -54,10 +54,10 @@ export class Files extends Context.Service<
 		/** Deletes one file, if it is there. R2 failing it is tried again, and then a defect. */
 		readonly delete: (key: string) => Effect.Effect<void>;
 		/**
-		 * Deletes every file a space holds. Running it again finishes what a failed run left, so R2
-		 * failing it is tried again, from the start, and then a defect.
+		 * Deletes every file a store holds, named by its ref. Running it again finishes what a failed
+		 * run left, so R2 failing it is tried again, from the start, and then a defect.
 		 */
-		readonly erase: (spaceId: string) => Effect.Effect<void>;
+		readonly erase: (storeRef: string) => Effect.Effect<void>;
 	}
 >()("loopback/Files") {
 	static readonly layer = (bucket: R2Bucket) =>
@@ -113,8 +113,8 @@ export class Files extends Context.Service<
 					return Option.map(Option.fromNullishOr(object), (found) => found.body);
 				}),
 				delete: Effect.fn("Files.delete")((key: string) => tried(() => bucket.delete(key))),
-				erase: Effect.fn("Files.erase")((spaceId: string) =>
-					tried(() => eraseUnder(bucket, filesOf(spaceId))),
+				erase: Effect.fn("Files.erase")((storeRef: string) =>
+					tried(() => eraseUnder(bucket, filesOf(storeRef))),
 				),
 			}),
 		);
@@ -133,9 +133,9 @@ const eraseUnder = async (bucket: R2Bucket, prefix: string): Promise<void> => {
 	}
 };
 
-/** Where every file a space holds lives, under one prefix. */
-export const filesOf = (spaceId: string) => `spaces/${spaceId}/`;
+/** Where every file a store holds lives, under one prefix: its ref's. */
+export const filesOf = (storeRef: string) => `spaces/${storeRef}/`;
 
 /** Where an upload's bytes live. */
-export const fileKey = (spaceId: string, uploadId: string) =>
-	`${filesOf(spaceId)}uploads/${uploadId}`;
+export const fileKey = (storeRef: string, uploadId: string) =>
+	`${filesOf(storeRef)}uploads/${uploadId}`;

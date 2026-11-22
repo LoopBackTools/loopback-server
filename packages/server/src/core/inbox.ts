@@ -224,7 +224,7 @@ export const issueTicket = Effect.fn("Inbox.issueTicket")(
 		const issued = yield* stores[feed].issueTicket(caller.actor.id);
 
 		return answer(201, {
-			ticket: ticketOf(issued.spaceId, issued.secret),
+			ticket: ticketOf(issued.storeRef, issued.secret),
 			expiresAt: issued.expiresAt,
 		});
 	},
@@ -644,7 +644,7 @@ const tooLarge = () =>
  */
 export const storeUpload = Effect.fn("Inbox.storeUpload")(
 	function* (input: {
-		readonly spaceId: string;
+		readonly storeRef: string;
 		readonly token: string;
 		readonly contentType: string;
 		readonly length: number;
@@ -659,7 +659,7 @@ export const storeUpload = Effect.fn("Inbox.storeUpload")(
 
 		const spaces = yield* Spaces;
 		const files = yield* Files;
-		const found = spaces.byRef(input.spaceId);
+		const found = spaces.byRef(input.storeRef);
 
 		if (Option.isNone(found) || found.value.kind !== "person") {
 			return yield* noUpload();
@@ -684,7 +684,7 @@ export const storeUpload = Effect.fn("Inbox.storeUpload")(
 		}
 
 		handed = true;
-		const key = fileKey(input.spaceId, claimed.uploadId);
+		const key = fileKey(input.storeRef, claimed.uploadId);
 		yield* files.put(key, body, length, claimed.contentType);
 
 		const completed = yield* space

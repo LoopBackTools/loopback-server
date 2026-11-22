@@ -812,7 +812,7 @@ describe('a refusal of "new asks"', () => {
 		const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
 
 		const stored = await fetchEdge(
-			`${ORIGIN}${uploadPath({ workspace: "default", spaceId: issued.spaceId, token: issued.token })}`,
+			`${ORIGIN}${uploadPath({ workspace: "default", storeRef: issued.storeRef, token: issued.token })}`,
 			{
 				method: "PUT",
 				body: PNG,

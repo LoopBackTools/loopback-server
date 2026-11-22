@@ -205,7 +205,7 @@ const uploaded = async (caller: Caller) => {
 	const upload = issuedUpload(await core().createUpload(caller, "image/png"));
 
 	const stored = await core().Uploads_store(caller, {
-		spaceId: upload.spaceId,
+		storeRef: upload.storeRef,
 		token: upload.token,
 		"Content-Type": "image/png",
 		length: 3,

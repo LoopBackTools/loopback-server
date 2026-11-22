@@ -148,7 +148,7 @@ describe("erasing a space", () => {
 		const upload = issuedUpload(await core().createUpload(ada, "image/png"));
 
 		const stored = await core().Uploads_store(ada, {
-			spaceId: upload.spaceId,
+			storeRef: upload.storeRef,
 			token: upload.token,
 			"Content-Type": "image/png",
 			length: 3,
@@ -253,7 +253,7 @@ const uploadThrough = async (space: string, spaces: ReturnType<typeof losingAnsw
 
 	const exit = await Effect.runPromiseExit(
 		storeUpload({
-			spaceId: upload.spaceId,
+			storeRef: upload.storeRef,
 			token: upload.token,
 			contentType: "image/png",
 			length: 3,
@@ -288,7 +288,7 @@ describe("an upload in flight across its person's erasure", () => {
 
 		const stored = await core()
 			.Uploads_store(ada, {
-				spaceId: upload.spaceId,
+				storeRef: upload.storeRef,
 				token: upload.token,
 				"Content-Type": "image/png",
 				length: 3,
@@ -314,7 +314,7 @@ describe("an upload in flight across its person's erasure", () => {
 		await core().removePerson(space, "ada");
 
 		const stored = await core().Uploads_store(ada, {
-			spaceId: upload.spaceId,
+			storeRef: upload.storeRef,
 			token: upload.token,
 			"Content-Type": "image/png",
 			length: 3,
@@ -623,7 +623,7 @@ describe("erasing a space partway", () => {
 				async () =>
 					(
 						await core().Uploads_store(ada, {
-							spaceId: upload.spaceId,
+							storeRef: upload.storeRef,
 							token: upload.token,
 							"Content-Type": "image/png",
 							length: 3,

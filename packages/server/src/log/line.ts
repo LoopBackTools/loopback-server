@@ -21,7 +21,11 @@ export type Severity = "debug" | "info" | "warn" | "error";
 /** A field's value: an id, a count or a flag, never an object. */
 export type FieldValue = string | number | boolean;
 
-/** Ids only, under loopback.*; error.type for a low-cardinality kind. */
+/**
+ * Loopback's own fields, under loopback.*: ids, as `loopback.ask.id`; counts, as `loopback.lap` and
+ * `loopback.failures`; flags, as `loopback.handing_over`; and fixed names, as `loopback.call` and
+ * `loopback.departure`. `error.type` for a low-cardinality kind.
+ */
 export type Fields = {
 	readonly [key: `loopback.${string}`]: FieldValue | undefined;
 	readonly "error.type"?: string;

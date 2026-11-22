@@ -239,7 +239,7 @@ describe("an inbox's socket", () => {
 		const bos = await follow(bo, "own");
 		// Bo on Ada's store, with a ticket her store issued him, as no entry point issues one.
 		const issued = await Effect.runPromise(personClientFor(space, "ada").issueTicket("bo"));
-		const onHers = await open({ ref: issued.spaceId, secret: issued.secret });
+		const onHers = await open({ ref: issued.storeRef, secret: issued.secret });
 		const [adasFirst] = await adas.until(1);
 		const [onHersFirst] = await onHers.until(1);
 		expect(idsIn(adasFirst)).toEqual([before]);

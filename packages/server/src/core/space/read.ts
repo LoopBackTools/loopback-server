@@ -4,7 +4,7 @@ import { Predicate, Result, Schema } from "effect";
  * Reading what a space is handed or holds: decoded with the schemas generated from the contract,
  * never cast. A message holding something from a newer revision of the contract, a member of a union
  * those schemas decode as `unknown`, can't be read either: this code would only guess at it. See
- * docs/design/versioned-messages.md.
+ * docs/versioned-messages.md.
  */
 export const read = <A>(
 	schema: Schema.Codec<A, unknown>,

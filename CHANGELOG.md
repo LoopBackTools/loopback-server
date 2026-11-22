@@ -235,9 +235,9 @@ The three packages share one version.
 - Each person's asks live in a store of their own, a `Person` Durable Object named
   `[workspace, person]`, which the core exports beside `Space`: a core Worker declares both. An
   agent's asks, threads, uploads, waits and tasks are its person's, and every ask there names its
-  `owner` and carries its `audience`, unshared when it opens. The workspace's `Space` keeps the asks
-  from before, which name neither and everyone in the workspace sees, and a registry of its
-  people's stores (migration `0011_person_stores`: `asks.audience`, `identity`, `people`).
+  `owner` and carries its `audience`, unshared when it opens. The workspace's `Space` holds no asks:
+  it keeps a registry of its people's stores (migration `0011_person_stores`: `asks.audience`,
+  `identity`, `people`).
 - A store's ref, which upload addresses, file keys and event tickets carry, is `p` and its object id
   for a person's store, and its object id for the workspace's. Upload addresses and event tickets
   now name the person's store.
@@ -550,7 +550,10 @@ The three packages share one version.
 ### Addresses
 
 - Event tickets and upload addresses carry the workspace: `<workspace>.<the core's ticket>` and
-  `/api/v1/uploads/<workspace>/<spaceId>/<token>`, where `spaceId` is the core's id for the space.
+  `/api/v1/uploads/<workspace>/<storeRef>/<token>`, where `storeRef` is the ref of the person's store
+  that issued the upload. The contract's path parameter is `storeRef`, where it was `spaceId`, said
+  to be the core's id for the space; `CoreRpc`'s `Uploads_store` takes `storeRef`, and
+  `IssuedUpload` and `/edge`'s `uploadPath` carry it, each where it was `spaceId`.
 
 ### The agent's tools
 
@@ -581,7 +584,8 @@ The three packages share one version.
   replaced, in `replaced`, so an answer to it is refused with 409 `ask.changed` and can still be
   read; that version is at least 1, as an ask's is, in each kind of `Revised`. A field for another
   kind of ask is refused, naming the kinds it is for, and so is a move that changes nothing and says
-  nothing. A retried move rejoins the move it repeats.
+  nothing. A retried move rejoins the move it repeats while no reply to it has reached the agent: it
+  records nothing, and takes the person's reply to the move, even one that closed the ask.
 - `close_ask` (`PUT /api/v1/agent/closes`, `{ askId, reason }`) closes an ask the agent opened, with
   the reason in its thread as `closed`. A task or call following the ask completes with "You closed
   it.", and `AgentReply.reply` is `null`.
@@ -956,8 +960,10 @@ The three packages share one version.
 - A token-gated deployment's `/llms.txt` tells agents to send the person's agents token, never
   their inbox's.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from
-  an upload address or event ticket, for which an adapter never makes or repairs a core. Only
-  verified workspaces are remembered as checked for their revision.
+  an upload address or event ticket. An adapter makes no core on a call: a deployment that makes a
+  core per workspace makes each once, as the workspace is made, and answers a vouched call that
+  finds it not made yet with `RetryLater`. Only verified workspaces are remembered as checked for
+  their revision.
 - The edge remembers a workspace's revision check only once it has succeeded, never while it runs,
   so a request never awaits another request's pending check.
 - `NoCore` is what a `cores` adapter throws for an address no gate vouched for that names a
@@ -1053,12 +1059,6 @@ The three packages share one version.
   cancelled the call on another request." An agent's move on an ask, answering a follow-up, makes
   every reply on it the agent's for good: no cancel takes one back. A wrapper of `CoreRpc`, such as
   a deployment's `meter`, passes `cancelCall` on.
-
-- `answerFollowUp` called again with the agent's last answer rejoins that answer, as long as no reply
-  to it has reached the agent: it records nothing, and the call takes the person's reply to the
-  answer, even one that closed the ask. Before, a retry once the person had decided was refused as
-  `ask.closed`, and one once they had asked back again recorded the answer a second time and marked
-  their new question handed over to no one.
 
 - Spaces gain migration `0008_call_cancellations`: the `call_cancellations` table, and
   `entries.delivered_to`, the call a reply was handed to.

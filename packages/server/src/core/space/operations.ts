@@ -111,12 +111,12 @@ export type OpenRequest = (
 };
 
 /**
- * An upload ticket as a person's store issues it. The worker turns `token` into a URL. `spaceId` is
- * the store's ref, which the URL names it by.
+ * An upload ticket as a person's store issues it. The worker turns `token` into a URL. `storeRef`
+ * is the store's ref, which the URL names it by.
  */
 export interface IssuedUpload {
 	readonly uploadId: string;
-	readonly spaceId: string;
+	readonly storeRef: string;
 	readonly token: string;
 	readonly contentType: UploadType;
 	readonly expiresAt: string;
@@ -902,7 +902,7 @@ export const createUpload = Effect.fn("Space.createUpload")(function* (contentTy
 
 	const issued: IssuedUpload = {
 		uploadId: kept.id,
-		spaceId: host.ref,
+		storeRef: host.ref,
 		token,
 		contentType,
 		expiresAt: kept.expiresAt,
@@ -1028,9 +1028,9 @@ export const findUpload = Effect.fn("Space.findUpload")(function* (uploadId: str
 	return receipt;
 });
 
-/** A one-time pass onto a store's event socket, for the actor named; `spaceId` is its ref. */
+/** A one-time pass onto a store's event socket, for the actor named; `storeRef` is its ref. */
 export interface IssuedTicket {
-	readonly spaceId: string;
+	readonly storeRef: string;
 	readonly secret: string;
 	readonly expiresAt: string;
 }
@@ -1041,7 +1041,7 @@ const drawTicket = Effect.gen(function* () {
 	const at = yield* now;
 
 	const issued: IssuedTicket = {
-		spaceId: host.ref,
+		storeRef: host.ref,
 		secret: secret(),
 		expiresAt: new Date(Date.parse(at) + TICKET_TTL_MS).toISOString(),
 	};

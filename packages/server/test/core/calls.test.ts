@@ -188,7 +188,7 @@ const uploaded = async (caller: Caller) => {
 
 	ok(
 		await core().Uploads_store(caller, {
-			spaceId: issued.spaceId,
+			storeRef: issued.storeRef,
 			token: issued.token,
 			"Content-Type": "image/png",
 			length: 3,

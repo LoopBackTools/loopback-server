@@ -126,8 +126,7 @@ in one page. With no words the newest come first, by when each last changed, and
 where the next page starts. Without either it pages through the inbox's lists, the person's and the
 workspace's merged: `list()` the closed asks, as the snapshot's `recent` carries on, and
 `list({ open: true })` the open ones. Every ask carries the person's own marks; the closed list
-leaves out archived asks, and a search finds them among the person's own asks. An ask from before
-people had asks of their own is found by no search, archived or not.
+leaves out archived asks, and a search finds them among the person's own asks.
 
 `groups()` lists the workspace's groups, by name, each with the people in it, and `people()`
 everyone a group can hold, as the deployment knows them. The workspace's owners and admins, with

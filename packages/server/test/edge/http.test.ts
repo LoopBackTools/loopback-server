@@ -55,7 +55,7 @@ import {
 	reply,
 	ownerRef,
 	rpc,
-	spaceId,
+	workspaceRef,
 	textOf,
 	TOKENS,
 	withoutMeta,
@@ -591,7 +591,7 @@ describe("an agent's credential", () => {
 			json({ members: ["ada"] }, "PUT"),
 		],
 		Uploads_store: () => [
-			`${ORIGIN}${uploadPath({ workspace: "default", spaceId, token: "not-a-ticket" })}`,
+			`${ORIGIN}${uploadPath({ workspace: "default", storeRef: workspaceRef, token: "not-a-ticket" })}`,
 			{ method: "PUT", body: png, headers: { "Content-Type": "image/png" } },
 		],
 	} satisfies {
@@ -760,7 +760,7 @@ describe("an agent's credential", () => {
 		const upload = issuedUpload(await core().createUpload(OWNER, "image/png"));
 
 		const stored = await fetchEdge(
-			`${ORIGIN}${uploadPath({ workspace: "default", spaceId: upload.spaceId, token: upload.token })}`,
+			`${ORIGIN}${uploadPath({ workspace: "default", storeRef: upload.storeRef, token: upload.token })}`,
 			{ method: "PUT", body: png, headers: { "Content-Type": "image/png" } },
 		);
 
@@ -1062,7 +1062,7 @@ const put = (path: string, body: BodyInit, type = "image/png") =>
 	fetchEdge(`${ORIGIN}${path}`, { method: "PUT", body, headers: { "Content-Type": type } });
 
 const at = (token: string, workspace = "default", space = ownerRef) =>
-	uploadPath({ workspace, spaceId: space, token });
+	uploadPath({ workspace, storeRef: space, token });
 
 const ticket = async () => issuedUpload(await core().createUpload(OWNER, "image/png"));
 
@@ -1085,7 +1085,7 @@ describe("uploads", () => {
 
 	it("has no address that names no workspace", async () => {
 		const issued = await ticket();
-		expect((await put(`/api/v1/uploads/${issued.spaceId}/${issued.token}`, png)).status).toBe(404);
+		expect((await put(`/api/v1/uploads/${issued.storeRef}/${issued.token}`, png)).status).toBe(404);
 		expect((await put(at(issued.token), png)).status).toBe(201);
 	});
 
@@ -1637,7 +1637,7 @@ describe("the event ticket", () => {
 		const workspace = await api("/events/tickets?feed=workspace", { method: "POST" });
 		expect(workspace.status).toBe(201);
 		const issued: { ticket: string } = await workspace.json();
-		expect(unwrapTicket(issued.ticket)?.ticket).toMatch(new RegExp(`^${spaceId}\\.[^.]+$`));
+		expect(unwrapTicket(issued.ticket)?.ticket).toMatch(new RegExp(`^${workspaceRef}\\.[^.]+$`));
 		const unnamed = await api("/events/tickets", { method: "POST" });
 		expect(unnamed.status).toBe(400);
 		expect(await unnamed.json()).toMatchObject({ code: "request.invalid" });
@@ -1823,7 +1823,7 @@ describe("a JWT-gated deployment", () => {
 		const upload = issuedUpload(await core().createUpload(acmeCaller, "image/png"));
 
 		const stored = await fetchEdge(
-			`${ORIGIN}${uploadPath({ workspace: "acme", spaceId: upload.spaceId, token: upload.token })}`,
+			`${ORIGIN}${uploadPath({ workspace: "acme", storeRef: upload.storeRef, token: upload.token })}`,
 			{
 				method: "PUT",
 				body: png,

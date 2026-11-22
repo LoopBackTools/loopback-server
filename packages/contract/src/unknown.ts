@@ -5,7 +5,7 @@ import { Schema, SchemaGetter } from "effect";
  * it meets one from a newer revision of the contract. It keeps what it can still show and what the
  * message said it was, so that one message is drawn as "can't be shown" instead of failing
  * everything around it. The generated schemas end each union a release can grow with one of these
- * (`scripts/schemas.ts`). See docs/design/versioned-messages.md.
+ * (`scripts/schemas.ts`). See docs/versioned-messages.md.
  */
 
 /** Who an unknown ask was raised by, read as leniently as the rest of it. */

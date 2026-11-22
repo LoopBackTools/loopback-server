@@ -239,10 +239,10 @@ describe("a person's store", () => {
 	it("uploads into the person's store and serves the file by owner", async () => {
 		const { ada, bo } = people();
 		const issued = issuedUpload(await core().createUpload(ada, "image/png"));
-		expect(issued.spaceId).toMatch(/^p[0-9a-f]{64}$/);
+		expect(issued.storeRef).toMatch(/^p[0-9a-f]{64}$/);
 
 		const stored = await core().Uploads_store(callerFor("anonymous", ""), {
-			spaceId: issued.spaceId,
+			storeRef: issued.storeRef,
 			token: issued.token,
 			"Content-Type": "image/png",
 			length: 3,

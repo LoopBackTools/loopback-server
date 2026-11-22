@@ -339,7 +339,7 @@ const firstSeen = (records: Effect.Effect<Array<AskRecord>>) =>
  * whether it can. One from a later revision than this code's, as after a rollback, is never read:
  * left out of every list and found by no lookup, so nothing here rewrites it. Everything read is
  * decoded, and a row that doesn't decode is passed over the same way, and logged, rather than
- * handed on. See docs/design/versioned-messages.md.
+ * handed on. See docs/versioned-messages.md.
  *
  * Every read that answers with an ask reads it as someone: the call's `Reader`, in the store whose
  * person `StoreOwner` names. It keeps only the asks they may see (`visible`), so an operation that

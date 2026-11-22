@@ -104,7 +104,7 @@ const wait = {
 const outcome = await env.CORE.askQuestion(caller, input, client, wait, undefined);
 ```
 
-Every call takes the caller first, `{ space, actor: { id, name? } }`, which the edge's gate
+Every call takes the caller first, `{ space, actor: { id, name? }, role }`, which the edge's gate
 established: the core has no gate of its own. A blocking call waits as long as its `Wait` allows,
 calling `progress` every `keepAliveMs`, and once more before it hands a reply over; a `progress`
 that rejects means the caller has gone, and the reply stays for its retry, which rejoins the ask.

@@ -325,7 +325,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 			"Uploads_store",
 			undefined,
 			storeUpload({
-				spaceId: input.spaceId,
+				storeRef: input.storeRef,
 				token: input.token,
 				contentType: input["Content-Type"],
 				length: input.length,

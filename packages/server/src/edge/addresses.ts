@@ -54,13 +54,16 @@ export const unwrapTicket = (offered: string): WrappedTicket | undefined => {
 	}
 };
 
-/** Where the contract's uploads are, under its API: each at its workspace, space and token. */
+/** Where the contract's uploads are, under its API: each at its workspace, store and token. */
 export const UPLOADS_PATH = `${EDGE_ROUTES.api}/uploads`;
 
-/** Where an agent uploads an image: the workspace, then the core's space and one-time token. */
+/**
+ * Where an agent uploads an image: the workspace, then the ref of the person's store that issued the
+ * upload, and its one-time token.
+ */
 export const uploadPath = (a: {
 	readonly workspace: string;
-	readonly spaceId: string;
+	readonly storeRef: string;
 	readonly token: string;
 }): string =>
-	`${UPLOADS_PATH}/${[a.workspace, a.spaceId, a.token].map(encodeURIComponent).join("/")}`;
+	`${UPLOADS_PATH}/${[a.workspace, a.storeRef, a.token].map(encodeURIComponent).join("/")}`;

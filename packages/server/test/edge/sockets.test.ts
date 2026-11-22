@@ -20,7 +20,7 @@ import {
 	OWNER,
 	ownerRef,
 	question,
-	spaceId,
+	workspaceRef,
 	TOKENS,
 } from "./helpers.ts";
 import type { Edge } from "./helpers.ts";
@@ -164,9 +164,9 @@ describe("the event socket", () => {
 		// Refused alike, whether the edge can't route it or the core can't read it or didn't issue it.
 		for (const offered of [
 			"nonsense",
-			`${spaceId}.forged`,
-			`default.${spaceId}.forged`,
-			`default.${spaceId}`,
+			`${workspaceRef}.forged`,
+			`default.${workspaceRef}.forged`,
+			`default.${workspaceRef}`,
 			`default.${ownerRef}.forged.more`,
 			"default..forged",
 		]) {

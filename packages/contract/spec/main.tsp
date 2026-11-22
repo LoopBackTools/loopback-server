@@ -1497,8 +1497,8 @@ interface EventTickets {
 @useAuth(BearerAuth)
 interface Snapshots {
 	/**
-	 * Every open ask and the fifty most recently closed the caller hasn't archived: what an inbox
-	 * starts from.
+	 * The fifty newest open asks and the fifty most recently closed the caller hasn't archived, and
+	 * where each list carries on: what an inbox starts from.
 	 */
 	@get read(): Snapshot | Unauthorized;
 }
@@ -1750,13 +1750,14 @@ interface People {
 @useAuth(NoAuth)
 interface Uploads {
 	/**
-	 * Store an image against an upload ticket, at `/uploads/<workspace>/<spaceId>/<secret>`, where
-	 * `spaceId` is the core's id for the space, not its name. The URL is the credential: it works
-	 * once, for fifteen minutes, for the declared content type, up to the ticket's `maxBytes`.
+	 * Store an image against an upload ticket, at `/uploads/<workspace>/<storeRef>/<token>`, where
+	 * `storeRef` is the ref of the person's store that issued the ticket, not a name. The URL is the
+	 * credential: it works once, for fifteen minutes, for the declared content type, up to the
+	 * ticket's `maxBytes`.
 	 */
 	@put store(
 		@path workspace: string,
-		@path spaceId: string,
+		@path storeRef: string,
 		@path token: string,
 		@header contentType: string,
 

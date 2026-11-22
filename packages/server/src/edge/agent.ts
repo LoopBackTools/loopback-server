@@ -222,7 +222,7 @@ const deciding = (
  * routes it to the workspace's core; the token in it is the credential.
  */
 const ticketOf = (origin: string, workspace: string, issued: IssuedUpload): UploadTicket => {
-	const uploadUrl = `${origin}${uploadPath({ workspace, spaceId: issued.spaceId, token: issued.token })}`;
+	const uploadUrl = `${origin}${uploadPath({ workspace, storeRef: issued.storeRef, token: issued.token })}`;
 
 	return {
 		uploadId: issued.uploadId,

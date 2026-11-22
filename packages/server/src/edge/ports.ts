@@ -60,12 +60,14 @@ export interface Cores {
 	 * from an address anyone can type, an upload URL or an event ticket: nothing has vouched for it,
 	 * and only the core's own check of the address's secret, after this, will.
 	 *
-	 * With `access === null` an adapter must never create or repair a core, through `of` or through
-	 * any call on what it returns, `revision()` included: the name is a stranger's word. A workspace it
-	 * doesn't hold is thrown as `NoCore`, from `of` or from the core's `revision()`, and answered as the
-	 * call's own "not found", as the core answers a secret it doesn't know: 404 for an upload, and a
-	 * refused upgrade for a socket. On a call a gate vouched for `NoCore` is a defect. A core being made
-	 * or repaired (`RetryLater`) is only for a workspace a gate vouched for.
+	 * An adapter makes no core, through `of` or through any call on what it returns, `revision()`
+	 * included: a deployment that makes a core per workspace makes each once, as the workspace is
+	 * made, and waits on its `ready` before the workspace's first call. With `access === null` the
+	 * name is a stranger's word: a workspace the adapter doesn't hold is thrown as `NoCore`, from `of`
+	 * or from the core's `revision()`, and answered as the call's own "not found", as the core answers
+	 * a secret it doesn't know: 404 for an upload, and a refused upgrade for a socket. On a call a gate
+	 * vouched for, a core still being made is `RetryLater`, for the caller to try again, and `NoCore`
+	 * is a defect.
 	 */
 	readonly of: (workspace: string, access: Access | null) => CoreRpc;
 }

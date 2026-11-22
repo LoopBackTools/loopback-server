@@ -158,7 +158,7 @@ describe("a call reaches its workspace's core", () => {
 
 	it("for an upload, the workspace its address names", async () => {
 		const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
-		expect((await put(`/api/v1/uploads/zeta/${issued.spaceId}/${issued.token}`)).status).toBe(201);
+		expect((await put(`/api/v1/uploads/zeta/${issued.storeRef}/${issued.token}`)).status).toBe(201);
 		// The address's workspace is the word of whoever holds it, until the core checks its token.
 		expect(routed).toEqual([["zeta", null]]);
 	});
@@ -246,7 +246,7 @@ describe("the meter", () => {
 		const issued = issuedUpload(await core().createUpload(OWNER, "image/png"));
 
 		const upload = await fetchEdge(
-			`${BASE}/uploads/zeta/${issued.spaceId}/${issued.token}`,
+			`${BASE}/uploads/zeta/${issued.storeRef}/${issued.token}`,
 			{
 				method: "PUT",
 				body: png,

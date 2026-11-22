@@ -49,7 +49,7 @@ const uploaded = async (caller: Caller) => {
 	const issued = issuedUpload(await core().createUpload(caller, "image/png"));
 
 	const stored = await core().Uploads_store(caller, {
-		spaceId: issued.spaceId,
+		storeRef: issued.storeRef,
 		token: issued.token,
 		"Content-Type": "image/png",
 		length: 3,
@@ -134,7 +134,7 @@ describe("files on R2 that fails now and then", () => {
 		});
 
 		const stored = await flakyCore().Uploads_store(ada, {
-			spaceId: issued.spaceId,
+			storeRef: issued.storeRef,
 			token: issued.token,
 			"Content-Type": "image/png",
 			length: 3,

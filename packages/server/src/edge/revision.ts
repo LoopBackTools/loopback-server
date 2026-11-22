@@ -33,8 +33,8 @@ export type RevisionCheck = (
  * lands), and then refused with `RetryLater`: the edge would otherwise send it messages it can't
  * read. A refusal is not remembered, so the next request asks again. Only a settled success is
  * remembered, never a check still running: a request that finds one running asks the core itself. A
- * Worker may cancel a request that awaits a promise another request made, and a deployment's `cores`
- * adapter may make or repair a core inside `revision()`, which can take seconds. Workspaces are
+ * Worker may cancel a request that awaits a promise another request made, and `revision()` goes
+ * through the deployment's `cores` adapter and a binding, which can take seconds. Workspaces are
  * remembered up to `limit`, so an isolate that serves many of them holds a bounded memory, cleared
  * when it is full.
  *

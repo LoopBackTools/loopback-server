@@ -22,7 +22,7 @@ import type { Operations } from "./tables.ts";
 /**
  * What each store operation takes, as the store decodes it before running anything: the contract's
  * messages with the schemas generated from it, and the ids and numbers beside them. Nothing a call
- * passes is run unread. See docs/design/versioned-messages.md.
+ * passes is run unread. See docs/versioned-messages.md.
  */
 
 const Id = Schema.String;

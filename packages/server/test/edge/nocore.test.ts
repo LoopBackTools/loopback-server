@@ -3,7 +3,7 @@ import { assert, describe, expect, it } from "vitest";
 import { NoCore, rpcOf, wrapTicket } from "../../src/edge/index.ts";
 import { strangerCores } from "./deployment.ts";
 import { createExecutionContext } from "cloudflare:test";
-import { api, BASE, core, deploy, fetchEdge, OWNER, ownerRef, spaceId } from "./helpers.ts";
+import { api, BASE, core, deploy, fetchEdge, OWNER, ownerRef, workspaceRef } from "./helpers.ts";
 import { issuedUpload } from "../core/answered.ts";
 
 /**
@@ -40,7 +40,7 @@ const putStreamed = async (
 	workspace: string,
 	body: ReadableStream<Uint8Array>,
 	to = edge,
-	path = `${BASE}/uploads/${workspace}/${spaceId}/any-token`,
+	path = `${BASE}/uploads/${workspace}/${workspaceRef}/any-token`,
 ) =>
 	fetchEdge(
 		path,
@@ -76,7 +76,7 @@ describe("an address that names no core", () => {
 		// The workspace's own store takes no uploads, and the owner's issued no such token: the core
 		// answers each as no upload, in the edge's words, so neither tells a stranger the core is there.
 		for (const path of [
-			`${BASE}/uploads/default/${spaceId}/any-token`,
+			`${BASE}/uploads/default/${workspaceRef}/any-token`,
 			`${BASE}/uploads/default/${ownerRef}/any-token`,
 		]) {
 			const { state, body } = streamed();
@@ -99,7 +99,7 @@ describe("an address that names no core", () => {
 			{
 				headers: {
 					Upgrade: "websocket",
-					"Sec-WebSocket-Protocol": `loopback.v1, loopback.ticket.${wrapTicket("missing", `${spaceId}.secret`)}`,
+					"Sec-WebSocket-Protocol": `loopback.v1, loopback.ticket.${wrapTicket("missing", `${workspaceRef}.secret`)}`,
 				},
 			},
 			edge,
@@ -137,7 +137,7 @@ describe("an upload's body cancel", () => {
 
 		const answered = edge.fetch(
 			new Request(
-				`${BASE}/uploads/missing/${spaceId}/any-token`,
+				`${BASE}/uploads/missing/${workspaceRef}/any-token`,
 				// SAFETY: a streamed body is sent with duplex "half", which the runtime takes and
 				// RequestInit's type leaves out; the rest is a RequestInit's.
 				{
@@ -175,7 +175,7 @@ describe("an upload's body cancel", () => {
 			"default",
 			body,
 			edge,
-			`${BASE}/uploads/default/${issued.spaceId}/${issued.token}`,
+			`${BASE}/uploads/default/${issued.storeRef}/${issued.token}`,
 		);
 
 		expect(response.status).toBe(201);

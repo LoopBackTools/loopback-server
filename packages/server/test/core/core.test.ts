@@ -204,7 +204,7 @@ describe("the core, through its binding", () => {
 		}
 
 		const stored = await core().Uploads_store(caller, {
-			spaceId: issued.spaceId,
+			storeRef: issued.storeRef,
 			token: issued.token,
 			"Content-Type": "image/png",
 			length: 3,
@@ -236,7 +236,7 @@ describe("the core, through its binding", () => {
 
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const stored = await core().Uploads_store(caller, {
-				spaceId: issued.spaceId,
+				storeRef: issued.storeRef,
 				token: issued.token,
 				"Content-Type": "image/png",
 				length: 3,
@@ -253,7 +253,7 @@ describe("the core, through its binding", () => {
 
 	it("answers 404 for an upload to a space it did not mint", async () => {
 		const stored = await core().Uploads_store(callerIn("anyone"), {
-			spaceId: "f".repeat(64),
+			storeRef: "f".repeat(64),
 			token: "nope",
 			"Content-Type": "image/png",
 			length: 3,
@@ -272,7 +272,7 @@ describe("the core, through its binding", () => {
 		}
 
 		const upload = {
-			spaceId: issued.spaceId,
+			storeRef: issued.storeRef,
 			token: issued.token,
 			"Content-Type": "image/png",
 		} as const;
@@ -309,7 +309,7 @@ describe("the core, through its binding", () => {
 			body: ReadableStream<Uint8Array>,
 		) =>
 			core().Uploads_store(caller, {
-				spaceId: ticket.spaceId,
+				storeRef: ticket.storeRef,
 				token: ticket.token,
 				"Content-Type": contentType,
 				length,
@@ -354,7 +354,7 @@ describe("the core, through its binding", () => {
 		const size = 10_485_761;
 
 		const stored = await core().Uploads_store(caller, {
-			spaceId: issued.spaceId,
+			storeRef: issued.storeRef,
 			token: issued.token,
 			"Content-Type": "video/webm",
 			length: size,
@@ -467,7 +467,7 @@ describe("the core, through its binding", () => {
 		}
 
 		await core().Uploads_store(caller, {
-			spaceId: issued.spaceId,
+			storeRef: issued.storeRef,
 			token: issued.token,
 			"Content-Type": "image/png",
 			length: 3,

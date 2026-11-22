@@ -19,7 +19,7 @@ import { personStub } from "./stores.ts";
 /**
  * For a while after a deploy, the Worker and a space can run different code. A space called by newer
  * code refuses, running nothing, and restarts onto it; the Worker tries the call again. Older code
- * calling a newer space carries on. See docs/design/versioned-messages.md.
+ * calling a newer space carries on. See docs/versioned-messages.md.
  */
 
 const OWNER = { id: "owner" };
