@@ -454,7 +454,7 @@ const question = (text: string): OpenRequest => ({
 });
 
 describe("erasing a space partway", () => {
-	it("answers a sharee naming an owner whose store, erased with the workspace, can't be reached, as no ask", async () => {
+	it("refuses a sharee once the workspace's erasure has begun, before an owner's store erased with it is reached", async () => {
 		const space = crypto.randomUUID();
 		const ada = callerFor("ada", space);
 		const bo = callerFor("bo", space);
@@ -488,14 +488,16 @@ describe("erasing a space partway", () => {
 		// Bo's store learns whose it is, and joins the registry, before the erasure begins.
 		ok(await core().Snapshots_read(bo, {}));
 		expect((await core().Asks_read(bo, { id, owner: "ada" })).status).toBe(200);
-		// The erasure stopped after ada's store: the registry still holds her, so a call naming her
-		// reaches her store, which can't learn whose it is again and refuses.
+		// The erasure stopped after ada's store: the registry still holds her, but the workspace's
+		// store refuses every sharee from the erasure's start, so no call naming her reaches her store,
+		// which couldn't learn whose it is again. A read is refused as Bo's own calls are, and a mark
+		// is no ask.
 		await Effect.runPromise(spaceClientFor(space).beginErase());
 		await personStub(space, "ada").erase();
 
 		const read = await settled(core().Asks_read(bo, { id, owner: "ada" }));
 
-		expect(read).toMatchObject({ status: 404, body: { code: "not_found" } });
+		expect(read).toMatchObject({ status: 401, body: { code: "auth.unauthorized" } });
 
 		const snoozed = await settled(
 			core().Asks_snooze(bo, {

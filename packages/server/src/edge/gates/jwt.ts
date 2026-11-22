@@ -1,5 +1,5 @@
 import type { Role } from "@loopbacktools/contract";
-import { Effect, Predicate } from "effect";
+import { Clock, Effect, Predicate } from "effect";
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
 import type { JWTPayload } from "jose";
 import { z } from "zod";
@@ -41,6 +41,13 @@ export interface JwtGateOptions {
 	 */
 	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
 	readonly as: (claims: Readonly<Record<string, unknown>>) => "person" | "agent";
+	/**
+	 * The most a token may have left to run as it is presented, in seconds: one whose `exp` is
+	 * further off than that is refused. A host that removes a person once their credentials no
+	 * longer let them in waits this long, so set it to the lifetime the login issues tokens with.
+	 * Unset, any `exp` is taken. Every token must carry one, set or not.
+	 */
+	readonly maxLifetimeSeconds?: number;
 }
 
 const ROLES = ["owner", "admin", "member"] as const satisfies ReadonlyArray<Role>;
@@ -91,12 +98,15 @@ const refusals = [
  * claim names, as the person its `sub` names, or as one of their agents when `as` reads it so. The
  * workspace is the space. It checks the token and nothing else: who may call is decided when the
  * login issues a token, and `expiresAt` is the token's `exp`, so a call that waits can answer before
- * it. Every claim of the verified token is handed on, for a deployment's admission to read what the
- * login put there. Keys are fetched from the key set and cached by the isolate. A key set out of
- * reach is not the caller's fault, so it fails the request as a defect rather than refusing it.
+ * it. A token without an `exp` is refused, as is one running out later than `maxLifetimeSeconds`
+ * from now when it is set: with no lookup per request, a token that never ran out would let its
+ * holder in long after they left. Every claim of the verified token is handed on, for a
+ * deployment's admission to read what the login put there. Keys are fetched from the key set and
+ * cached by the isolate. A key set out of reach is not the caller's fault, so it fails the request
+ * as a defect rather than refusing it.
  */
 export const jwtGate = (options: JwtGateOptions): Gate => {
-	const { fetcher } = options;
+	const { fetcher, maxLifetimeSeconds } = options;
 
 	const keys = createRemoteJWKSet(
 		new URL(options.jwksUrl),
@@ -115,12 +125,17 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				return yield* new Unauthorized({ reason: "A bearer token is required." });
 			}
 
+			// One moment, in seconds since the epoch as `exp` is, for jose's checks and the lifetime's.
+			const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+
 			const verified = yield* Effect.tryPromise({
 				try: () =>
 					jwtVerify(presented, keys, {
 						issuer: options.issuer,
 						audience,
 						algorithms: ALGORITHMS,
+						requiredClaims: ["exp"],
+						currentDate: new Date(now * 1000),
 					}),
 				catch: (error) => error,
 			}).pipe(
@@ -128,6 +143,13 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 					if (error instanceof errors.JWTExpired) {
 						return Effect.fail(new Unauthorized({ reason: "The token has expired." }));
+					}
+
+					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+					if (error instanceof errors.JWTClaimValidationFailed && error.claim === "exp") {
+						return Effect.fail(
+							new Unauthorized({ reason: "The token must carry an `exp`, a time it runs out." }),
+						);
 					}
 
 					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
@@ -150,9 +172,21 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				});
 			}
 
+			const { exp } = verified.payload;
+
+			// jose refused a token without a numeric `exp` (`requiredClaims`), so one here is a defect.
+			if (!Predicate.isNumber(exp)) {
+				return yield* Effect.die(new Error("jose verified a token that has no numeric `exp`."));
+			}
+
+			if (maxLifetimeSeconds !== undefined && exp - now > maxLifetimeSeconds) {
+				return yield* new Unauthorized({
+					reason: "The token runs out later than this deployment allows.",
+				});
+			}
+
 			const { sub, space } = parsed.data;
 			const name = nameOf(stringClaim(verified.payload, nameClaim));
-			const { exp } = verified.payload;
 
 			const admitted: Admitted = {
 				access: {
@@ -162,7 +196,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 					role: roleOf(stringClaim(verified.payload, roleClaim)),
 					as: options.as(verified.payload),
 				},
-				expiresAt: Predicate.isNumber(exp) ? exp * 1000 : Number.POSITIVE_INFINITY,
+				expiresAt: exp * 1000,
 				claims: verified.payload,
 			};
 

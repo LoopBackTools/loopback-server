@@ -4,6 +4,7 @@ import { exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jwtGate, roleOf } from "../../src/edge/gates/jwt.ts";
 import type { JwtGateOptions } from "../../src/edge/gates/jwt.ts";
+import { Unauthorized } from "../../src/edge/ports.ts";
 import type { Admitted } from "../../src/edge/ports.ts";
 
 const ISSUER = "https://login.test";
@@ -88,6 +89,10 @@ const refusal = (exit: Exit.Exit<Admitted, unknown>) => {
 	return Cause.squash(exit.cause);
 };
 
+/** What the gate did with a token: let it in until `expiresAt`, in ms, or refused it. */
+const outcomeOf = (exit: Exit.Exit<Admitted, unknown>) =>
+	Exit.isSuccess(exit) ? { admitted: exit.value.expiresAt } : { refused: refusal(exit) };
+
 describe("a JWT gate", () => {
 	it("opens the space the token's claim names, as the person its subject names", async () => {
 		const exit = await admit(await token());
@@ -162,12 +167,36 @@ describe("a JWT gate", () => {
 		expect(read).toHaveLength(2);
 	});
 
-	it("expires with the token, and never without an `exp`", async () => {
-		const exp = Math.floor(Date.now() / 1000) + 600;
-		const dated = await admit(await token({}, { expires: exp }));
-		expect(Exit.isSuccess(dated) && dated.value.expiresAt).toBe(exp * 1000);
-		const undated = await admit(await token({}, { expires: null }));
-		expect(Exit.isSuccess(undated) && undated.value.expiresAt).toBe(Infinity);
+	it("refuses a token without an exp", async () => {
+		// One that never ran out would let its holder in after they left, as long as it was kept.
+		expect(outcomeOf(await admit(await token({}, { expires: null })))).toEqual({
+			refused: new Unauthorized({ reason: "The token must carry an `exp`, a time it runs out." }),
+		});
+	});
+
+	it("refuses a token living longer than the gate's most", async () => {
+		const exp = Math.floor(Date.now() / 1000) + 3600;
+		const hourLong = await token({}, { expires: exp });
+
+		expect(outcomeOf(await admit(hourLong, { ...OPTIONS, maxLifetimeSeconds: 300 }))).toEqual({
+			refused: new Unauthorized({
+				reason: "The token runs out later than this deployment allows.",
+			}),
+		});
+
+		// A gate given no most takes it, expiring with it.
+		expect(outcomeOf(await admit(hourLong))).toEqual({ admitted: exp * 1000 });
+	});
+
+	it("admits a token within the most, expiring with it", async () => {
+		const exp = Math.floor(Date.now() / 1000) + 300;
+
+		const exit = await admit(await token({}, { expires: exp }), {
+			...OPTIONS,
+			maxLifetimeSeconds: 300,
+		});
+
+		expect(outcomeOf(exit)).toEqual({ admitted: exp * 1000 });
 	});
 
 	it("hands admission every claim of the verified token, its own included", async () => {

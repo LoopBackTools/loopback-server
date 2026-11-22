@@ -84,12 +84,16 @@ export const deploy = (ports: Partial<EdgePorts<Env>>): Edge => createEdge({ ...
 export const ISSUER = "https://login.test";
 export const AUDIENCE = `${ORIGIN}/mcp`;
 
+/** The most a JWT-gated test deployment lets a token live, as hosted's Auth issues them. */
+export const MAX_LIFETIME_SECONDS = 300;
+
 /**
  * A deployment gated by a login's JWTs over a key set of its own, served locally, with a token
  * signer for `sub` in `workspace`, as the person unless its claims say otherwise: a token is a
  * person's only when its `kind` claim says so, and an agent's otherwise. Its `role` claim is the
- * person's role in the workspace alone, `member` when absent. Any other port it is given replaces
- * the test Worker's.
+ * person's role in the workspace alone, `member` when absent. A token runs out in five minutes, the
+ * most the gate takes (`MAX_LIFETIME_SECONDS`), unless `expires` says otherwise, and `null` signs
+ * one with no `exp`. Any other port it is given replaces the test Worker's.
  */
 export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 	const login = await generateKeyPair("EdDSA", { extractable: true });
@@ -105,18 +109,24 @@ export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 				audience: ["https://app.login.test", AUDIENCE],
 				spaceClaim: "workspace",
 				as: (claims) => (claims["kind"] === "person" ? "person" : "agent"),
+				maxLifetimeSeconds: MAX_LIFETIME_SECONDS,
 			}),
 	});
 
-	const token = (claims: JWTPayload = {}, subject = "person-1") =>
-		new SignJWT({ workspace: "acme", name: "Ada", kind: "person", ...claims })
+	const token = (
+		claims: JWTPayload = {},
+		subject = "person-1",
+		expires: string | number | null = "5m",
+	) => {
+		const signed = new SignJWT({ workspace: "acme", name: "Ada", kind: "person", ...claims })
 			.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
 			.setIssuer(ISSUER)
 			.setAudience(AUDIENCE)
 			.setSubject(subject)
-			.setIssuedAt()
-			.setExpirationTime("5m")
-			.sign(login.privateKey);
+			.setIssuedAt();
+
+		return (expires === null ? signed : signed.setExpirationTime(expires)).sign(login.privateKey);
+	};
 
 	return { edge, token };
 };

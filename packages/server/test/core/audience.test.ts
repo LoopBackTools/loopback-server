@@ -1535,4 +1535,64 @@ describe("an ask's audience", () => {
 		expect(await relayRows(ada)).toEqual([{ askId: id, dropped: ["w"] }]);
 		expect(await pointers(space)).toEqual(before);
 	});
+
+	it("refuses a removed reader the asks shared with the whole workspace while their removal is under way", async () => {
+		const { space, ada, bo } = await world();
+		const image = await uploaded(ada, "image/png");
+		const id = await reviewed(ada, "Seen by a leaver?", [{ type: "image", uploadId: image }]);
+		await share(ada, id, everyone());
+		await relayedFrom(ada);
+		// Bo has used Loopback, so his store is in the registry, and he reads her ask as a sharee.
+		expect(await snapshotOf(bo)).toEqual({ open: [key(id, "ada")], recent: [] });
+		expect((await core().Files_read(bo, { uploadId: image, owner: "ada" })).status).toBe(200);
+
+		const reached = async () => ({
+			read: await core().Asks_read(bo, { id, owner: "ada" }),
+			reply: await core().Asks_reply(bo, { id, owner: "ada", reply: followUp("Still here?") }),
+			file: await core().Files_read(bo, { uploadId: image, owner: "ada" }),
+		});
+
+		const refused = { status: 401, body: { code: "auth.unauthorized" } };
+		const ws = spaceClientFor(space);
+		await Effect.runPromise(ws.beginRemoval("bo"));
+		// His own store still knows whose it is, so his lists answer, holding none of her asks.
+		expect(await reached()).toMatchObject({ read: refused, reply: refused, file: refused });
+		expect(await keysIn(bo, "open")).toEqual([]);
+		expect(await snapshotOf(bo)).toEqual({ open: [], recent: [] });
+		// His store erased, as the removal's next step erases it: it can't join the registry again,
+		// so his own calls are refused as well.
+		await personStub(space, "bo").erase();
+		expect(await reached()).toMatchObject({ read: refused, reply: refused, file: refused });
+		expect(await core().Asks_list(bo, { open: true })).toMatchObject(refused);
+		expect(await core().Snapshots_read(bo, {})).toMatchObject(refused);
+		// No reply of his reached her ask.
+		expect(await read(ada, id, "ada")).toMatchObject({ status: "awaiting_human", thread: [] });
+		// Once `endRemoval` lets him go, a call by the same id is someone joining, by design: their
+		// store starts empty and joins the registry with its first call. From then on only the gate
+		// keeps a departed person out, which a JWT gate does by requiring `exp` and bounding it with
+		// `maxLifetimeSeconds` (test/edge/jwt.test.ts).
+	});
+
+	it("still serves a sharee who was never removed, before her own store has taken a call", async () => {
+		const { space, ada, bo, cy } = await world();
+		const image = await uploaded(ada, "image/png");
+		const id = await reviewed(ada, "Seen by the rest?", [{ type: "image", uploadId: image }]);
+		await share(ada, id, everyone());
+		await relayedFrom(ada);
+		ok(await core().Snapshots_read(bo, {}));
+		const ws = spaceClientFor(space);
+		await Effect.runPromise(ws.beginRemoval("bo"));
+		// Cy has never called her own store, so the registry doesn't hold her: only her own removal,
+		// or the workspace's erasure, refuses her, and someone else's doesn't.
+		expect(await Effect.runPromise(ws.people())).toEqual(["ada", "bo"]);
+		expect(await core().Asks_read(cy, { id, owner: "ada" })).toMatchObject({
+			status: 200,
+			body: { id, owner: "ada" },
+		});
+		expect((await core().Files_read(cy, { uploadId: image, owner: "ada" })).status).toBe(200);
+		expect(
+			await core().Asks_reply(cy, { id, owner: "ada", reply: followUp("Which screen?") }),
+		).toMatchObject({ status: 200, body: { id, status: "awaiting_agent" } });
+		expect(await keysIn(cy, "open")).toEqual([key(id, "ada")]);
+	});
 });

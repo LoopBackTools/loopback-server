@@ -276,6 +276,24 @@ const registered = (owner: string) =>
 		return yield* (yield* PeopleStore).has(owner);
 	});
 
+/**
+ * Whether the call's reader may reach other people's asks as a sharee: refused as `SpaceErasing`
+ * once the workspace's erasure has begun, or the reader's removal. Every sharee path checks it
+ * before it reaches an owner's store: a read, a reply and a file, which the core answers 401; a
+ * mark, which it answers as no ask; and a page, which shares the reader nothing. The registry isn't
+ * asked whether it holds the reader: someone who has never called their own store isn't in it, and
+ * still reads what is shared with them. Once a removal is done, a call by the same id is someone
+ * joining, whom only the gate keeps out.
+ */
+const readerAllowed = Effect.gen(function* () {
+	const registry = yield* PeopleStore;
+	const reader = yield* Reader;
+
+	if ((yield* registry.erasing) || (yield* registry.removing(reader.id))) {
+		return yield* new SpaceErasing();
+	}
+});
+
 /** The ask as the person `reader` names reads it, with their marks on it from `shared_marks`. */
 const theirMarks = Effect.fnUntraced(function* (ask: Ask, reader: string) {
 	const ref = { id: ask.id, owner: ask.owner };
@@ -287,11 +305,14 @@ const theirMarks = Effect.fnUntraced(function* (ask: Ask, reader: string) {
 /**
  * Another person's ask, read from their store as the call's reader, whose groups it holds: one they
  * may not see is no ask, as is one of someone the workspace's registry doesn't hold
- * (`registered`), whose store is never reached. It carries the reader's own marks. Safe to run
- * twice. So do `replyTheirs`, `fileTheirs` and `markShared` refuse an owner the registry doesn't
- * hold.
+ * (`registered`), whose store is never reached. It carries the reader's own marks. Refused as
+ * `SpaceErasing` once the workspace's erasure has begun, or the reader's removal
+ * (`readerAllowed`). Safe to run twice. So do `replyTheirs`, `fileTheirs` and `markShared` refuse
+ * such a reader, and an owner the registry doesn't hold.
  */
 export const readTheirs = Effect.fn("Space.readTheirs")(function* (owner: string, askId: string) {
+	yield* readerAllowed;
+
 	if (!(yield* registered(owner))) {
 		return yield* new AskNotFound({ askId });
 	}
@@ -314,6 +335,7 @@ export const replyTheirs = Effect.fn("Space.replyTheirs")(function* (
 	by: Actor,
 ) {
 	yield* marksFor(by.id);
+	yield* readerAllowed;
 
 	if (!(yield* registered(owner))) {
 		return yield* new AskNotFound({ askId });
@@ -334,6 +356,8 @@ export const fileTheirs = Effect.fn("Space.fileTheirs")(function* (
 	owner: string,
 	uploadId: string,
 ) {
+	yield* readerAllowed;
+
 	if (!(yield* registered(owner))) {
 		return yield* new UploadNotFound();
 	}
@@ -360,15 +384,12 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 	askId: string,
 	mark: Mark,
 ) {
-	const registry = yield* PeopleStore;
 	const reader = yield* Reader;
 
 	// Whether the mark may be written: the workspace not being erased, the reader not being removed,
 	// and the owner someone whose store may be reached.
 	const allowed = Effect.gen(function* () {
-		if ((yield* registry.erasing) || (yield* registry.removing(reader.id))) {
-			return yield* new SpaceErasing();
-		}
+		yield* readerAllowed;
 
 		if (!(yield* registered(owner))) {
 			return yield* new AskNotFound({ askId });
@@ -475,7 +496,8 @@ interface Listed {
  * inbox sockets it opens. So does an owner the registry doesn't hold, or whose removal has begun
  * (`PeopleStore.has`): their store is never called, as calling it would make it learn its name and
  * join the registry again. Each shared ask carries the reader's own marks, when the call names
- * them.
+ * them. A reader whose removal has begun, or in a workspace whose erasure has, is shared nothing:
+ * their page is empty, and no owner's store is read for it (`readerAllowed`).
  */
 export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 	list: List,
@@ -485,6 +507,13 @@ export const sharedPage = Effect.fn("Space.sharedPage")(function* (
 ) {
 	const me = yield* Reader;
 	const person = yield* marksFor(reader);
+
+	if (yield* Effect.isFailure(readerAllowed)) {
+		const none: Paged<Ask> = { items: [], more: false };
+
+		return none;
+	}
+
 	const pointers = yield* SharedStore;
 
 	const scans = yield* Effect.forEach([EVERYONE, ...me.groups.map(groupPrincipal)], (principal) =>

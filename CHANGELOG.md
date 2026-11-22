@@ -498,6 +498,14 @@ The three packages share one version.
   finished by the next. Someone the registry doesn't hold, put in a group before they ever opened
   Loopback, leaves every group and mark all the same, and no store is reached or made for them. If
   the same id joins again, their store starts empty.
+- Someone whose removal has begun, or in a workspace whose erasure has, is refused every sharee
+  path: a read, a reply or a file of another person's ask answers 401 `auth.unauthorized` before
+  that person's store is reached, and the workspace's page shares them nothing, as their marks
+  were already refused. These checked only the owner, so a removed person kept reading, replying
+  on and listing the asks shared with the whole workspace, and their files, until their credentials
+  stopped letting them in. Being in the registry is not asked, so a person whose first call is a
+  shared read still reads it. Once the removal is done, a call by the same id is someone joining,
+  and only the gate keeps them out (below).
 - A call to a person's store by name may be refused `SpaceErasing` while that store can't join the
   registry, as their removal or the workspace's erasure is under way, and every operation of it
   declares so; each caller answers it, where such a call used to end in a 500 incident. A call of
@@ -978,6 +986,11 @@ The three packages share one version.
   `{ people: [{ id, inbox, agents }] }`.
 - `jwtGate` takes a required `as(claims)`, which says whether a verified token is the person's or an
   agent's.
+- `jwtGate` refuses a token without an `exp`, with 401, where it let one in as never running out
+  (`expiresAt` `Infinity`), and takes `maxLifetimeSeconds`, refusing a token that runs out later
+  than that from now. A login whose tokens carry no `exp` must add one. Set `maxLifetimeSeconds` to
+  the lifetime the login issues tokens with: a host waits that long before it removes someone, so
+  no token of theirs outlives the removal.
 - A token-gated deployment's `/llms.txt` tells agents to send the person's agents token, never
   their inbox's.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from

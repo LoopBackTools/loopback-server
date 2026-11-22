@@ -76,7 +76,8 @@ Generate each with `openssl rand -hex 32`. Only the inbox's token answers an ask
 or shares one, or changes the workspace's groups: an agent's is refused with 403
 `reply.not_a_person`, so an agent can't approve its own plan or permission, nor change who sees
 what. It may do everything else. A gate behind a login, `jwtGate`, says which a token
-is with its required `as(claims)`.
+is with its required `as(claims)`. It refuses a token without an `exp`, and, given
+`maxLifetimeSeconds`, one running out later than that.
 
 `admit` and `meter` are optional ports. Each port is read once for each `env` object: pass the
 Worker's own `env` to the edge, never a copy. `admit(admitted, request, scope)` is handed the

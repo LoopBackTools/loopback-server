@@ -1723,6 +1723,19 @@ describe("a JWT-gated deployment", () => {
 		});
 	});
 
+	it("refuses a token without an exp, and one living longer than its most, letting one within it in", async () => {
+		const { edge, token } = await jwtDeployment();
+		const hourOn = Math.floor(Date.now() / 1000) + 3600;
+
+		const statuses = {
+			undated: (await api("/whoami", { edge, token: await token({}, "person-1", null) })).status,
+			hourLong: (await api("/whoami", { edge, token: await token({}, "person-1", hourOn) })).status,
+			fiveMinutes: (await api("/whoami", { edge, token: await token() })).status,
+		};
+
+		expect(statuses).toEqual({ undated: 401, hourLong: 401, fiveMinutes: 200 });
+	});
+
 	it("says an agent's JWT is an agent's credential", async () => {
 		const { edge, token } = await jwtDeployment();
 		const response = await api("/whoami", { edge, token: await token({ kind: "agent" }) });

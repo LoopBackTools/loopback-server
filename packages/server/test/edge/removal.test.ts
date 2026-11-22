@@ -10,7 +10,7 @@ import { personName, personRef, spaceClient } from "../../src/core/space/rpc.ts"
 import { Spaces } from "../../src/core/spaces.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
-import { api, callTool, core, TOKENS } from "./helpers.ts";
+import { api, callTool, core, json, TOKENS } from "./helpers.ts";
 import { issuedUpload, ok } from "../core/answered.ts";
 import { heldAt, holdWorkspace } from "../core/clock.ts";
 import { settled } from "../settled.ts";
@@ -670,6 +670,44 @@ describe("removing a person from a workspace", () => {
 		} finally {
 			// Her removal finished whatever happened, so the workspace is as it was for the tests after.
 			await core().removePerson("default", "ada");
+		}
+	});
+
+	it("refuses a person the asks shared with the whole workspace while their removal runs, though their token still lets them in", async () => {
+		// The test deployment lets the owner's and ada's tokens into its workspace, "default".
+		const owner = callerIn("default", "owner");
+		const id = await asked(owner, "Seen by a leaver?");
+		await share(owner, id, { workspace: true, groups: [], canDecide: false });
+		await drain(personStub("default", "owner"));
+		await asked(callerIn("default", "ada"), "Ada's: known to the registry?");
+		const path = `/asks/${id}?owner=owner`;
+		expect((await api(path, { token: TOKENS.ada.inbox })).status).toBe(200);
+
+		const workspace = spaceClient(() => exports.Space.getByName("default"), {
+			revision: REVISION,
+			reader: { id: "anyone", groups: [] },
+			store: { space: "default" },
+		});
+
+		try {
+			await Effect.runPromise(workspace.beginRemoval("ada"));
+			// The gate still lets her token in, as a login's would until it runs out.
+			expect((await api("/whoami", { token: TOKENS.ada.inbox })).status).toBe(200);
+			const read = await api(path, { token: TOKENS.ada.inbox });
+
+			const replied = await api(`/asks/${id}/reply?owner=owner`, {
+				...json({ outcome: "follow_up", question: "Still here?" }),
+				token: TOKENS.ada.inbox,
+			});
+
+			expect({ read: read.status, replied: replied.status }).toEqual({ read: 401, replied: 401 });
+			expect(await read.json()).toMatchObject({ code: "auth.unauthorized" });
+		} finally {
+			// Her removal finished, and the owner's ask unshared, so the workspace is as it was for the
+			// tests after.
+			await core().removePerson("default", "ada");
+			await share(owner, id, { workspace: false, groups: [], canDecide: false });
+			await drain(personStub("default", "owner"));
 		}
 	});
 });

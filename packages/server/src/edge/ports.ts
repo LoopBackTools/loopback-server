@@ -29,7 +29,10 @@ export interface Access {
  */
 export interface Admitted {
 	readonly access: Access;
-	/** `Infinity` for a credential without `exp`. */
+	/**
+	 * `Infinity` for a credential that never runs out, as the token gate's tokens don't. A JWT gate's
+	 * is the token's `exp`, which it refuses a token without.
+	 */
 	readonly expiresAt: number;
 	/**
 	 * The verified credential's claims, for a deployment's admission to read what its login put

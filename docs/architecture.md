@@ -79,7 +79,8 @@ people's asks can share one: outside its store an ask is named by its owner and 
 - **The registry.** Erasing a workspace (`erase`) first marks its erasure as begun in the
   workspace's store (`beginErase`, a row in `erasure`), and from then on the store refuses to
   register anyone (`SpaceErasing`), so a person's store that would learn whose it is fails its call
-  and records nothing. It then lists the registry, erases each person's store and their files, then
+  and records nothing, and it refuses every sharee path, as it does a removed person's (below). It
+  then lists the registry, erases each person's store and their files, then
   the workspace's files, and the workspace's store last, which takes the mark and the registry with
   it. Every step is safe to run again, and the mark and the registry stay until the end, so a run
   that stops anywhere is finished by the next.
@@ -88,7 +89,12 @@ people's asks can share one: outside its store an ask is named by its owner and 
   agents raised in the workspace goes, shared asks among them. The workspace's store first marks
   their removal as begun (`beginRemoval`, a row in `removals`): from then on it registers them no
   more, no one reaches their store (an owner it names is no owner, 404, with no store made), their
-  relay's batches and their marks are refused (`SpaceErasing`). Every call to a person's store by
+  relay's batches and their marks are refused (`SpaceErasing`), and so is every sharee path of
+  theirs, which checks the reader before it reaches an owner's store (`readerAllowed`): their read,
+  reply or file of another person's ask is refused 401, and the workspace's page shares them
+  nothing, so no ask shared with the whole workspace outlives the start of their removal. Being in
+  the registry is not asked: someone who has never called their own store isn't in it, and still
+  reads what is shared with them. Every call to a person's store by
   name may be refused `SpaceErasing` while that store can't join the registry, mid-removal or
   mid-erasure, and each caller answers it: a call of the person's own, their inbox's or their
   agent's, 401 `auth.unauthorized`, an agent's wait on an ask among them, which names its store
@@ -105,7 +111,12 @@ people's asks can share one: outside its store an ask is named by its owner and 
   the registry doesn't hold, put in a group before they ever opened Loopback, the workspace's
   store's side runs all the same and no store or files are reached: none is made for them. Their
   replies on other people's asks stay, part of those asks. If the same id joins again, their store
-  starts empty. The workspace's store voids every event ticket it issued them as the removal begins,
+  starts empty: once the removal is done, a call by that id is someone joining, whose store joins
+  the registry with its first call, so from then on only the gate keeps a departed person out. A
+  JWT gate refuses a token without an `exp`, and one running out later than its
+  `maxLifetimeSeconds` ("The ports"), so a host that waits that long after a member leaves before
+  it calls `removePerson` knows no token of theirs still lets them in; the token gate's tokens are
+  taken out first. The workspace's store voids every event ticket it issued them as the removal begins,
   in the same transaction as the rest, and issues them none while it is under way (401); it refuses
   them an inbox socket too. Their own feed's tickets go with their store's erasure, and once it is
   erased a new one onto it is refused 401 as well: the store can't join the registry again, and
@@ -338,7 +349,11 @@ every time.
   - `jwtGate(options)` takes `as(claims)`, which says from a verified token's claims whether it is
     the person's or an agent's. It is required: read a token as the person's only when the login
     says so. The caller's role is the one value the login signed in the `role` claim (`roleClaim`
-    names another), and `member` for anything else, a list of roles among it.
+    names another), and `member` for anything else, a list of roles among it. Every token must
+    carry an `exp`, which is when its admission runs out, and one without is refused. With
+    `maxLifetimeSeconds`, a token running out later than that from now is refused too: set it to
+    the lifetime the login issues tokens with, which is how long a host waits before
+    `removePerson` ("Removing a person"). Without it, any `exp` is taken.
 - `cores`: `of(workspace, access)` gives the `CoreRpc` that holds a workspace. `access` is what the
   gate verified, for a call it let into that workspace, or `null` for a workspace read from an
   upload address or an event ticket, which anyone can type. An adapter makes no core, through `of`
