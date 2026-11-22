@@ -25,7 +25,7 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 | `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS`, `StoreUnreachable` and `eventsUpgrade`. |
 | `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, the gates, budgets and addresses it uses, its paths, and which tools answer with a task.             |
 | `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundary (`answeredAt`, `isRemote`, `local`), and the server's `EVENTS`.   |
-| `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them.                                                  |
+| `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.      |
 
 The core holds each person's asks in a `Person` Durable Object of their own, and each workspace's
 registry, groups and pointers to shared asks in its `Space`, each with its own SQLite database, and
@@ -905,6 +905,25 @@ workspace package's folder, as an `apps/app` that depends on `@loopbacktools/app
 `pin` is `{ version, commit, manifest }`: what the deployment expects. `manifest` is the sha256 of
 the line's `release.json`, and `packRelease` prints all three as its last line. Before publishing,
 the deployment takes them from its vendor note; after, the version is the one it depends on.
+
+The pin's text, the vendor note's and the unreleased stamp are the release module's, so the UI line
+and the deployments read them with its readers, never with a pattern of their own that a change to
+the packer would leave behind:
+
+- `formatPin(pin)` writes a pin as `packRelease` prints it,
+  `{ version: "…", commit: "…", manifest: "…" }`, and `readPin(printed)` reads it back, from the pin
+  alone or from everything a pack printed, whose last line it is;
+- `vendor/SOURCE`, the note a deployment, or a line built on another, keeps of each line it vendors,
+  holds a line per repository, `<repository> <commit packed> <pin>`. `sourceLine` writes one, from
+  `{ repo, packed, pin }`, and `readSource(text)` reads each back. A line that is neither blank nor
+  one, a line whose commit packed isn't its pin's, and a second line for a repository are refused,
+  with a `PinRefusal`, and `sourceLine` refuses to write a line `readSource` would refuse;
+- `isUnreleased(version)` tells an unreleased line's version by the stamp at the end of its
+  prerelease, with build metadata after it or not, and `unreleasedRevision(version)` reads the open
+  revision from it;
+- a release script runs its work through `runReleaseScript(script, work)`, which tells a
+  `PackRefusal` or a `PinRefusal` on stderr as `<script>: <why>`, without a stack, and exits 1. A
+  fault is thrown. The server's pack scripts run through it, and the UI line's can.
 
 A release that differs from its pin is a violation, and so is a copy of its carrier whose
 `release.json` has another sha256, or holds another release than the one checked. A fork packed

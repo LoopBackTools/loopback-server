@@ -8,7 +8,7 @@ The [Loopback](https://github.com/LoopBackTools/loopback) server, in five entry 
 | `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS` and `StoreUnreachable`.                     |
 | `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in.                                                        |
 | `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes, its boundary `answeredAt`, `isRemote` and `local`, and the server's `EVENTS`. |
-| `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, and the check that an install is them.                                                   |
+| `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.       |
 
 ```sh
 pnpm add @loopbacktools/server effect
@@ -137,6 +137,23 @@ lines given releases is named. `root` is the install's root; `releaseOf` takes t
 package that depends on the carrier, which is the root only when the root depends on it. Each line's
 `pnpm pack:release`, a call to `packRelease`, prints its pin: the version, the commit, and
 `manifest`, the sha256 of the line's `release.json`.
+
+The pin's text is this module's to write and read, so a deployment reads it with the module's
+readers, never with a pattern of its own: `readPin` reads a pin from what a pack printed, whose last
+line it is. A deployment that vendors a line records it in `vendor/SOURCE`, a `sourceLine` per
+repository, `<repository> <commit packed> <pin>`, and reads the pins back with `readSource`, which
+refuses a line that isn't one and a repository named twice. `isUnreleased` tells the version of a
+line packed with `pnpm pack:unreleased`, and `runReleaseScript` runs a pack script, telling its
+refusal without a stack.
+
+```ts
+import { readFileSync } from "node:fs";
+import { readSource } from "@loopbacktools/server/release";
+
+const pins = new Map(
+	readSource(readFileSync("vendor/SOURCE", "utf8")).map(({ repo, pin }) => [repo, pin]),
+);
+```
 
 ## Stability
 

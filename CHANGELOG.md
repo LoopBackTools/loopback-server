@@ -1093,3 +1093,16 @@ The three packages share one version.
   the lines given releases or supersedes is a violation, so a line left out fails the check.
 - `readRelease()` reads the server line's release, and `releaseOf(root, carrier)` another line's,
   from the copy of its carrier that `root`, the folder of a package that depends on it, imports.
+- The pin a pack prints, the vendor note a deployment keeps of each line it vendors, and the stamp
+  of an unreleased line's version are the release module's, so the UI line and the deployments read
+  them with its readers, not each with a pattern of its own. `formatPin` writes a pin as a pack
+  prints it, `{ version: "…", commit: "…", manifest: "…" }`, and `readPin` reads it back, from the
+  pin alone or from everything a pack printed. `sourceLine` writes `vendor/SOURCE`'s line for a line
+  vendored, `<repository> <commit packed> <pin>`, and `readSource` reads each line back as
+  `{ repo, packed, pin }`, refusing a line that is neither blank nor one, a line whose commit packed
+  isn't its pin's, and a repository with two lines, with a `PinRefusal`. `isUnreleased` and
+  `unreleasedRevision` read the stamp `pnpm pack:unreleased` puts at the end of a version's
+  prerelease, with build metadata after it or not.
+- `runReleaseScript(script, work)` runs a release script's work, telling a `PackRefusal` or a
+  `PinRefusal` on stderr as `<script>: <why>`, without a stack, and exiting 1. The server's pack
+  scripts run through it, and a line built on the server line can run its own.

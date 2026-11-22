@@ -21,9 +21,34 @@ import {
 } from "./check.ts";
 import type { Pin, Release, ReleasedPackage } from "./check.ts";
 import type { JsonObject } from "./json.ts";
+import { formatPin, PinRefusal, SEMVER } from "./pin.ts";
 
 /** Why a release was not packed. */
 export class PackRefusal extends Error {}
+
+/**
+ * Runs a release script's `work`, as `pnpm pack:release` and `pnpm pack:unreleased` run theirs, here
+ * and in each line built on this one: a refusal, a `PackRefusal` or a `PinRefusal`, is told on stderr
+ * as `<script>: <why>`, without a stack, and the script exits 1. Anything else is thrown, as a fault
+ * is.
+ */
+export const runReleaseScript = async <A>(
+	script: string,
+	work: () => Promise<A>,
+): Promise<void> => {
+	try {
+		await work();
+	} catch (error) {
+		// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for these classes' own instances; a tag or name test would also take another class's error, or a copy
+		if (!(error instanceof PackRefusal) && !(error instanceof PinRefusal)) {
+			throw error;
+		}
+
+		// oxlint-disable-next-line no-console -- the script's refusal is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
+		console.error(`${script}: ${error.message}`);
+		process.exitCode = 1;
+	}
+};
 
 /** A line to pack, and the workspace it is packed from. */
 export interface PackOptions {
@@ -77,16 +102,13 @@ const sha256 = (bytes: string) => createHash("sha256").update(bytes).digest("hex
 const byKey = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]) =>
 	a < b ? -1 : 1;
 
-/** A semver version: its release, its prerelease after `-`, if any, and its build metadata after `+`. */
-const SEMVER =
-	/^(?<release>(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))(?:-(?<prerelease>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+(?<build>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
-
 /**
  * The version an unreleased line is packed at: the line's own, with `r<revision>.g<short sha>`
  * appended to its prerelease, or as its prerelease when it has none, so that it names the open
  * revision and the commit and can never pass for a release. `0.8.0-dev.0` becomes
  * `0.8.0-dev.0.r4.g34fd463`, and `0.8.0` becomes `0.8.0-r4.g34fd463`. The `g` keeps the short sha
  * one alphanumeric identifier: one that is all digits with a leading zero is not valid semver.
+ * `isUnreleased` and `unreleasedRevision` read the stamp back.
  */
 export const unreleasedVersion = (version: string, revision: number, commit: string): string => {
 	const parts = SEMVER.exec(version)?.groups;
@@ -483,11 +505,7 @@ const packedAt = async (
 			: "A deployment pins this release, in its call to checkReleases, as:";
 
 	// oxlint-disable-next-line no-console -- the packer's summary is its output: the console stays quiet on a closed pipe, where a direct write to the stream would crash with EPIPE
-	console.log(
-		`\n${pinned}\n  { ${Object.entries(pin)
-			.map(([key, value]) => `${key}: ${JSON.stringify(value)}`)
-			.join(", ")} }`,
-	);
+	console.log(`\n${pinned}\n  ${formatPin(pin)}`);
 
 	return { pin };
 };
@@ -533,9 +551,10 @@ const outProblem = (root: string, out: string, folders: Readonly<Record<string, 
  * The tarballs are written to `out`. The manifest hashes every file of each tarball, the package.json
  * pnpm rewrites at pack time included, so it is packed from a clean checkout only, after a frozen
  * install of the lockfile it holds. The last line printed is the pin a deployment holds its install
- * to: the version, the commit, and the sha256 of the manifest's bytes. A line that cannot be released,
- * its contract's revision still open among them, a tarballs' folder that would empty the workspace
- * or a package, or a workspace it cannot be packed from, is refused with a `PackRefusal`.
+ * to: the version, the commit, and the sha256 of the manifest's bytes, as `formatPin` writes it and
+ * `readPin` reads it back. A line that cannot be released, its contract's revision still open among
+ * them, a tarballs' folder that would empty the workspace or a package, or a workspace it cannot be
+ * packed from, is refused with a `PackRefusal`.
  *
  * With `unreleased`, it packs a line whose contract's revision is open, for vendoring it: the same
  * tarballs, built and checked the same way, with every package at `unreleasedVersion` and private,

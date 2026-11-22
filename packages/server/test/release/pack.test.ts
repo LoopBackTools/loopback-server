@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { valid } from "semver";
-import { describe, expect, it } from "vitest";
-import { PackRefusal, packRelease } from "../../src/release/index.ts";
+import { describe, expect, it, vi } from "vitest";
+import { PackRefusal, packRelease, PinRefusal, runReleaseScript } from "../../src/release/index.ts";
 import { peerRangesOf, stampedWhile, unreleasedVersion } from "../../src/release/pack.ts";
 import type { Json } from "../json.ts";
 import { settled } from "../settled.ts";
@@ -257,5 +257,59 @@ describe("packing a release", () => {
 		} finally {
 			await rm(at, { recursive: true, force: true });
 		}
+	});
+});
+
+/** What `runReleaseScript` settled with running `work`, what it told stderr, and its exit code. */
+const ran = async (work: () => Promise<void>) => {
+	const told = vi.spyOn(console, "error").mockImplementation(() => undefined);
+	const before = process.exitCode;
+	process.exitCode = undefined;
+
+	try {
+		const thrown = await settled(runReleaseScript("pack-test", work));
+
+		return { thrown, told: told.mock.calls, exitCode: process.exitCode };
+	} finally {
+		told.mockRestore();
+		process.exitCode = before;
+	}
+};
+
+describe("a release script", () => {
+	it.each([
+		["a PackRefusal", new PackRefusal("revision 4 of the contract is open")],
+		["a PinRefusal", new PinRefusal("revision 4 of the contract is open")],
+	])(
+		"tells %s as its refusal, named for the script and without a stack, and exits 1",
+		async (_, refusal) => {
+			expect(
+				await ran(async () => {
+					throw refusal;
+				}),
+			).toStrictEqual({
+				thrown: undefined,
+				told: [["pack-test: revision 4 of the contract is open"]],
+				exitCode: 1,
+			});
+		},
+	);
+
+	it("throws any other failure, as a fault is, telling nothing", async () => {
+		const fault = new TypeError("not a refusal");
+
+		expect(
+			await ran(async () => {
+				throw fault;
+			}),
+		).toStrictEqual({ thrown: fault, told: [], exitCode: undefined });
+	});
+
+	it("tells nothing once its work is done", async () => {
+		expect(await ran(async () => undefined)).toStrictEqual({
+			thrown: undefined,
+			told: [],
+			exitCode: undefined,
+		});
 	});
 });
