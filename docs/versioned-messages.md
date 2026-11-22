@@ -61,8 +61,9 @@ Frontends built on the SDK, including a host's own, meet crossings 2 and 3 throu
 
 Revision 4 is the first. A caller naming any other revision in `Loopback-Revision`, or naming it
 other than as code writes it (`04`, `4.0`), is refused with `409` and the code `reload` before
-anything runs, and there is nothing to upgrade from: no frozen older revision, no upgrade function,
-no row written at another revision.
+anything runs. Every part writes a revision and reads one by the contract's one rule,
+`writeRevision` and `readRevision`: its exact decimal, and nothing else. There is nothing to upgrade
+from: no frozen older revision, no upgrade function, no row written at another revision.
 
 A revision being built is open: `OPEN_REVISION` (`packages/contract/scripts/open-revision.ts`) names
 it, `pnpm freeze` skips it, and its examples grow until it is released, when it is frozen and the

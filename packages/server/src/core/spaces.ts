@@ -1,4 +1,9 @@
-import { BUILD_HEADER, EVENTS_PROTOCOL, REVISION_HEADER } from "@loopbacktools/contract";
+import {
+	BUILD_HEADER,
+	EVENTS_PROTOCOL,
+	REVISION_HEADER,
+	writeRevision,
+} from "@loopbacktools/contract";
 import type { Me } from "@loopbacktools/contract";
 import { Context, Data, Effect, Layer, Option, Queue } from "effect";
 import type { Scope } from "effect";
@@ -246,7 +251,7 @@ export class Spaces extends Context.Service<
 		/** A request to a store, named by this code alone, whatever it brought with it. */
 		const named = (request: Request) => {
 			const copy = new Request(request);
-			copy.headers.set(REVISION_HEADER, String(version.revision));
+			copy.headers.set(REVISION_HEADER, writeRevision(version.revision));
 
 			if (version.build === undefined) {
 				copy.headers.delete(BUILD_HEADER);

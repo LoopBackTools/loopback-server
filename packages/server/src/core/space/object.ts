@@ -1,5 +1,5 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
-import { BUILD_HEADER, problem, REVISION_HEADER } from "@loopbacktools/contract";
+import { BUILD_HEADER, problem, readRevision, REVISION_HEADER } from "@loopbacktools/contract";
 import type { Ask, List, Me, Position } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
@@ -83,17 +83,6 @@ class AnswerUnencodable extends Error {
  */
 const retrySoon = (why: string) =>
 	new Response(why, { status: 503, headers: { "Retry-After": "1" } });
-
-/**
- * The revision a request's header names, as code writes one, `String(revision)`: none for a header
- * that is missing or written any other way, as `05`, `5.0` or `0x5`, which no code writes, so none
- * of them is taken for newer code.
- */
-const revisionIn = (header: string | null): number | undefined => {
-	const revision = Number(header);
-
-	return Number.isSafeInteger(revision) && String(revision) === header ? revision : undefined;
-};
 
 /**
  * What a store answers a socket it couldn't open with, once it has logged why: a 500 that says
@@ -597,8 +586,10 @@ export abstract class Store<R = never> extends DurableObject {
 			// opens nothing. The inbox reconnects with a fresh ticket either way.
 			const redeemed = waiting === null ? yield* spendTicket(request) : undefined;
 
+			// The revision as the contract reads one (`readRevision`): one written as no code writes it,
+			// as `05`, `5.0` or `0x5`, is none, so never taken for newer code.
 			const handedBy = {
-				revision: revisionIn(request.headers.get(REVISION_HEADER)),
+				revision: readRevision(request.headers.get(REVISION_HEADER)),
 				build: request.headers.get(BUILD_HEADER) ?? undefined,
 			};
 

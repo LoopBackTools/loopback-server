@@ -107,6 +107,12 @@ The three packages share one version.
   id first for the same moment, where `applyEvent` sorted by a second rule of its own.
 - The client reads `Loopback-Revision` as the server writes it: only `5` names revision 5, and a
   later revision written as `05`, `5.0` or `0x5` requires no update, where each was read as 5.
+- `Loopback-Revision` has one rule, the contract's. `@loopbacktools/contract` exports
+  `writeRevision(revision)`, a revision as every part writes it, its decimal, and
+  `readRevision(header)`, the revision a header names only when it is written exactly so, and
+  `undefined` for one missing or written any other way, as `04`, `4.0`, `0x4`, `4e0` or `+4`. The
+  edge reads a client's revision by it, a store the core's, and the client the server's, where each
+  held a copy of the rule of its own; what each takes and refuses is unchanged.
 - The contract and the client own the rules every front end needs, and the core and the edge read
   them there. `@loopbacktools/contract` exports, and the client re-exports:
   - `searchWords(ask)`, the words search finds an ask by (`SearchWords`: its `title`, the rest of

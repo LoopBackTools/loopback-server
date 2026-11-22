@@ -3,9 +3,11 @@ import {
 	EDGE_ROUTES,
 	NO_ROUTE,
 	problem,
+	readRevision,
 	RELOAD_CODE,
 	REVISION_HEADER,
 	UPGRADE_REQUIRED,
+	writeRevision,
 } from "@loopbacktools/contract";
 import type { Problem } from "@loopbacktools/contract";
 import { openApiDocument } from "@loopbacktools/contract/document";
@@ -303,7 +305,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 			"Cache-Control",
 			c.res.status === 200 && PUBLIC_DOCUMENTS.has(c.req.path) ? "public, max-age=300" : "no-store",
 		);
-		c.res.headers.set(REVISION_HEADER, String(REVISION));
+		c.res.headers.set(REVISION_HEADER, writeRevision(REVISION));
 		const build = c.env.CF_VERSION_METADATA?.timestamp;
 
 		if (build !== undefined) {
@@ -318,12 +320,12 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	app.use(`${EDGE_ROUTES.api}/*`, cors);
 	// A client naming any revision of the contract but this code's is from other code, as a page
 	// loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
-	// One that names no revision is taken to write this one. A revision is named as code writes it,
-	// so `04` or `4.0` is no name for revision 4.
+	// One that names no revision is taken to write this one. A revision is read as the contract reads
+	// one (`readRevision`), so `04` or `4.0` is no name for revision 4.
 	app.use(async (c, next) => {
 		const named = c.req.header(REVISION_HEADER);
 
-		if (named !== undefined && named !== String(REVISION)) {
+		if (named !== undefined && readRevision(named) !== REVISION) {
 			return c.json(
 				problem(
 					RELOAD_CODE,
