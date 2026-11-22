@@ -164,6 +164,9 @@ describe("a deployment's tokens", () => {
 			[`${name.repeat(5)}z`, "more than 100 characters"],
 			// Joiners alone show nothing.
 			["‍‌", "a person with no name"],
+			// A blank that is not default-ignorable shows nothing either.
+			["\u2800", "a person with no name"],
+			["\u2800\u2800", "a person with no name"],
 		] as const) {
 			const setting = JSON.stringify({ owner: TOKENS.owner, [broken]: TOKENS.ada });
 			const read = readTokens(setting);

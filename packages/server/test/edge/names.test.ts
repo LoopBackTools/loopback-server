@@ -61,7 +61,38 @@ describe("the display-name rule", () => {
 				" \uFE0F ",
 				"\u200D\u200C\uFE0E\uFE0F",
 				"\u00A0 \u2003",
+				// Characters that draw a blank without being default-ignorable.
+				"\u2800",
+				"\u2800\u2800 ",
+				"\u303F",
+				"\u{16FE4}",
+				"\u2D7F",
+				"\u{1D159}",
+				"\uFFF9\uFFFA\uFFFB",
+				"\u{13430}\u{1343F}",
+				"\u2800\u200D\u303F",
 			].filter((name) => nameProblem(name) !== "blank"),
+		).toEqual([]);
+	});
+
+	it("shows a name that holds a blank character beside visible ones", () => {
+		expect(
+			[
+				"A\u2800da",
+				"\u2800Ada",
+				"Ada\u2800",
+				"A\u303Fda",
+				"A\u{16FE4}da",
+				"\u2800\u{1F600}",
+			].filter((name) => nameProblem(name) !== undefined),
+		).toEqual([]);
+	});
+
+	it("calls the blank characters that are default-ignorable unshown, not blank", () => {
+		expect(
+			["\u3164", "\uFFA0", "\u115F", "\u1160", "\u2800\u3164"].filter(
+				(name) => nameProblem(name) !== "unshown",
+			),
 		).toEqual([]);
 	});
 

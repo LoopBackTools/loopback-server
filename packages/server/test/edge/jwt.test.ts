@@ -528,6 +528,9 @@ describe("a JWT gate", () => {
 			"\u200D",
 			"\u200C",
 			" \uFE0F ",
+			// Braille blank draws an empty cell: it is not default-ignorable, but shows nothing.
+			"\u2800",
+			"\u2800\u2800 ",
 		]) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const exit = await admit(await token({ name }));
@@ -580,6 +583,8 @@ describe("a JWT gate", () => {
 			"\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645",
 			// A heart chosen as emoji (VS16) and a star as text (VS15).
 			"Ada \u2764\uFE0F \u2606\uFE0E",
+			// A blank character inside a name with letters is kept.
+			"A\u2800da",
 		]) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const exit = await admit(await token({ name }));

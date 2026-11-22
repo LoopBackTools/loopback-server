@@ -15,9 +15,10 @@ The three packages share one version.
 - `@loopbacktools/server` gains `/names`, the rule the JWT gate holds a display name to, and
   `readTokens` the name of each person `LOOPBACK_TOKENS` names: `nameProblem(name)`, which says why
   the gate won't show a name (`"unshown"`, `"tooLong"` or `"blank"`, in that order) or is
-  `undefined` when it will, and `NAME_MAX`, the most code points it may hold. A name of whitespace
-  or of joiners and selectors alone is blank. It imports nothing, so a login can refuse at save,
-  for next to nothing, a name the gate would drop.
+  `undefined` when it will, and `NAME_MAX`, the most code points it may hold. A name of whitespace,
+  of joiners and selectors, or of characters that draw a blank without being default-ignorable (the
+  Braille blank U+2800 among them) alone is blank; those stay inside a name with letters. It imports
+  nothing, so a login can refuse at save, for next to nothing, a name the gate would drop.
 - The core and the edge log through `/log`: one line per failure, where it's handled, at its own
   severity, with an `event` from `EVENTS` and no content. A core defect is logged once, in the core,
   and the edge no longer logs it again; `RetryLater` is a warning, not an error. Nothing that leaves
