@@ -344,7 +344,7 @@ describe("a JWT gate", () => {
 			forever,
 		]) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
-			expect(freshnessOf(await admit(bearer, FRESH))).toEqual({ freshUntil: null });
+			expect(freshnessOf(await admit(bearer, FRESH))).toEqual({ freshUntil: "never" });
 		}
 	});
 
@@ -378,18 +378,32 @@ describe("a JWT gate", () => {
 		});
 	});
 
-	it("hands on no freshness, and refuses nothing for it, when no most age is set", async () => {
+	it("hands on unbounded freshness, and refuses nothing for it, when no most age is set", async () => {
 		const now = Math.floor(Date.now() / 1000);
 
 		for (const claims of [{}, { auth_time: now - 30 * DAY }, { auth_time: now + 3600 }]) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const exit = await admit(await token(claims), BOUNDED);
 
-			expect(Exit.isSuccess(exit) && "freshUntil" in exit.value, JSON.stringify(claims)).toBe(
-				false,
-			);
-			expect(Exit.isSuccess(exit), JSON.stringify(claims)).toBe(true);
+			expect(freshnessOf(exit), JSON.stringify(claims)).toEqual({ freshUntil: "unbounded" });
 		}
+	});
+
+	it("counts a sign-in stamped ahead of the edge's clock from the edge's now, so a clock ahead stretches nothing", async () => {
+		// A login whose clock runs an hour ahead stamps `iat` and `auth_time` an hour on. With no most
+		// lifetime, nothing bounds `iat`: counted from its `auth_time`, the sign-in would stay fresh an
+		// hour longer than the most age allows.
+		const hourOn = Math.floor(Date.now() / 1000) + 3600;
+		const ahead = await token({ auth_time: hourOn }, { issued: hourOn, expires: hourOn + 300 });
+		const before = Date.now();
+		const exit = await admit(ahead, { ...OPTIONS, maxAuthAgeSeconds: DAY });
+		const after = Date.now();
+
+		const read = freshnessOf(exit);
+		const freshUntil = "freshUntil" in read ? read.freshUntil : read.refused;
+
+		expect(freshUntil).toBeGreaterThanOrEqual(before + DAY * 1000);
+		expect(freshUntil).toBeLessThanOrEqual(after + DAY * 1000);
 	});
 
 	it("refuses, as it is made, a most age that is no positive number of seconds", () => {

@@ -37,7 +37,8 @@ const refused = (why: string): Tokens => ({ problem: `${why} ${TOKENS_HELP}` });
 
 /**
  * The people `LOOPBACK_TOKENS` names. A map that can't be trusted is refused outright: one that isn't
- * a JSON object or is empty; a person with no name, without both tokens, or with anything else; and
+ * a JSON object or is empty; a person with no name, or with space before or after it, without both
+ * tokens, or with anything else; and
  * a token that is short, one character repeated, the same as the person's other token, or someone
  * else's too.
  */
@@ -77,6 +78,14 @@ export const readTokens = (setting: string): Tokens => {
 
 		if (id.trim() === "") {
 			return refused("LOOPBACK_TOKENS has a person with no name.");
+		}
+
+		// A name kept with its space is one a tool that trims what it's given never finds, so its
+		// person could never be removed. Refused without being repeated, as the space may not show.
+		if (id.trim() !== id) {
+			return refused(
+				"LOOPBACK_TOKENS names someone with space before or after their name: take it out.",
+			);
 		}
 
 		// One token alone, a list or nothing: the inbox's token must be apart from the agents', or
@@ -208,7 +217,8 @@ const credentialsIn = (setting: string): Effect.Effect<ReadonlyArray<Credential>
  * digested and compared in constant time with every token, all of them every time, so neither whose
  * it is, which of theirs it is, nor how many there are leaks through timing. The setting is checked
  * once, on first use; one that can't be trusted answers every request with `NotConfigured`. A token
- * never expires, carries no claims, and the workspace is the space.
+ * never expires, carries no claims, says nothing of a sign-in, so its freshness is unbounded, and the
+ * workspace is the space.
  */
 export const tokensGate = (setting: string): Gate => {
 	const credentials = Effect.runSync(Effect.cached(credentialsIn(setting)));
@@ -245,6 +255,8 @@ export const tokensGate = (setting: string): Gate => {
 						as: credential.as,
 					},
 					expiresAt: Number.POSITIVE_INFINITY,
+					// A token says nothing of a sign-in, so there is none to bound.
+					freshUntil: "unbounded",
 					claims: {},
 				};
 			}),

@@ -770,7 +770,12 @@ describe("a blocking call", () => {
 		// Ada's agent asks, so the ask is in Ada's own inbox, and she replies.
 		const ask = await opened(
 			(open) => open.kind === "question" && open.prompt.questions[0]?.question === question,
-			{ space: "default", actor: { id: "ada", name: "ada" }, role: "owner" },
+			{
+				space: "default",
+				actor: { id: "ada", name: "ada" },
+				role: "owner",
+				freshUntil: "unbounded",
+			},
 		);
 
 		await pause(3500);
@@ -803,6 +808,7 @@ describe("a blocking call", () => {
 						as: "agent",
 					},
 					expiresAt: Date.now() + 50,
+					freshUntil: "unbounded",
 					claims: {},
 				}),
 			authorizationServers: Effect.succeed([]),

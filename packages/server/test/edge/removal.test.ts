@@ -41,6 +41,7 @@ const callerIn = (space: string, person: string): Caller => ({
 	space,
 	actor: { id: person },
 	role: "owner",
+	freshUntil: "unbounded",
 });
 
 const personStub = (space: string, person: string): Stub =>

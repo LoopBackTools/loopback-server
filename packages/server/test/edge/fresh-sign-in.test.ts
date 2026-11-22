@@ -72,7 +72,7 @@ const groupsIn = async ({ edge, now }: Workspace): Promise<ReadonlyArray<Group>>
 /** A question the owner's agent asks in the workspace, through the core: its id. */
 const askIn = async ({ workspace }: Workspace): Promise<string> => {
 	const asked = await core().askQuestion(
-		{ space: workspace, actor: { id: PERSON }, role: "owner" },
+		{ space: workspace, actor: { id: PERSON }, role: "owner", freshUntil: "unbounded" },
 		{ questions: [{ question: "Ship it on Friday?" }], project: "edge-test" },
 		undefined,
 		undefined,

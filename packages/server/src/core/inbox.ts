@@ -24,7 +24,7 @@ import type {
 	Reply,
 	Snapshot,
 } from "@loopbacktools/contract";
-import { Cause, Clock, Effect, Option, Result } from "effect";
+import { Cause, Clock, Effect, Option, Predicate, Result } from "effect";
 import { AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
 import type { AskClosed, AskDenied, AskOpen, SnoozeInvalid } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
@@ -78,17 +78,19 @@ const unauthorized = () => Effect.succeed(refusal(401, "auth.unauthorized", ERAS
 
 /**
  * Whether the caller's sign-in is recent enough for an operation that deletes, or changes who holds
- * authority, by the core's own clock as the operation runs (`Caller.freshUntil`): always where the
- * deployment asks for no recent sign-in, and never for a credential that says nothing of one.
+ * authority, by the core's own clock as the operation runs (`Caller.freshUntil`): always when it is
+ * unbounded, until the instant when it is a finite one, and never otherwise: `"never"`, and anything
+ * the core can't read, as a caller across RPC on other code might carry, missing included.
  */
 const signedInRecently = Effect.fnUntraced(function* (caller: Caller) {
-	const { freshUntil } = caller;
+	// Read as whatever arrived: the type says what an edge sends, not what reached the core.
+	const freshUntil: unknown = caller.freshUntil;
 
-	if (freshUntil === undefined) {
+	if (freshUntil === "unbounded") {
 		return true;
 	}
 
-	if (freshUntil === null) {
+	if (!Predicate.isNumber(freshUntil) || !Number.isFinite(freshUntil)) {
 		return false;
 	}
 

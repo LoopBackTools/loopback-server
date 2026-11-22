@@ -43,11 +43,15 @@ export const TOKENS = JSON.parse(env.LOOPBACK_TOKENS) as {
 // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher; typing it by the Worker's config would have the test project's config refer to itself
 export const core = () => env.CORE as Service<Core>;
 
-/** Who either of the owner's tokens calls as, as the core is told. */
+/**
+ * Who either of the owner's tokens calls as, as the core is told: a token says nothing of a sign-in,
+ * so the token gate's freshness is unbounded.
+ */
 export const OWNER = {
 	space: "default",
 	actor: { id: "owner", name: "owner" },
 	role: "owner",
+	freshUntil: "unbounded",
 } as const;
 
 /**

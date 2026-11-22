@@ -45,6 +45,7 @@ const acme: Gate = {
 			access: ACME,
 			// A wait answers before the token runs out, so an agent's call returns at once.
 			expiresAt: Date.now() + 50,
+			freshUntil: "unbounded",
 			claims: {},
 		}),
 	authorizationServers: Effect.succeed([]),
@@ -262,7 +263,12 @@ describe("the meter", () => {
 			{ workspace: "zeta", admitted: null },
 			{
 				workspace: "acme",
-				admitted: { access: ACME, expiresAt: expect.any(Number), claims: {} },
+				admitted: {
+					access: ACME,
+					expiresAt: expect.any(Number),
+					freshUntil: "unbounded",
+					claims: {},
+				},
 			},
 		]);
 	});

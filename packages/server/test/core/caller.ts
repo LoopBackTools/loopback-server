@@ -8,10 +8,11 @@ export const caller: Caller = { revision: REVISION };
 
 /**
  * Who an edge's gate lets in, as the core's entrypoint is called: `person` acting in `space`, with
- * `role`. The space is a fresh one unless named, so a test never meets another's asks.
+ * `role`, from a gate with no sign-in to bound, as the token gate is. The space is a fresh one unless
+ * named, so a test never meets another's asks.
  */
 export const callerFor = (
 	person: string,
 	space: string = crypto.randomUUID(),
 	role: Role = "owner",
-): EdgeCaller => ({ space, actor: { id: person }, role });
+): EdgeCaller => ({ space, actor: { id: person }, role, freshUntil: "unbounded" });

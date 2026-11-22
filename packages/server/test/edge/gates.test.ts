@@ -39,7 +39,7 @@ const failure = (exit: Exit.Exit<Admitted, unknown>) => {
 };
 
 describe("a deployment's tokens", () => {
-	it("lets each person in with their inbox's token, as the person, to the one space, never expiring, with no claims", async () => {
+	it("lets each person in with their inbox's token, as the person, to the one space, never expiring, with no claims and no sign-in to bound", async () => {
 		const owner = await admit(SETTING, TOKENS.owner.inbox);
 		expect(owner).toEqual(
 			Exit.succeed({
@@ -51,12 +51,18 @@ describe("a deployment's tokens", () => {
 					as: "person",
 				},
 				expiresAt: Infinity,
+				freshUntil: "unbounded",
 				claims: {},
 			}),
 		);
 		const ada = await admit(SETTING, TOKENS.ada.inbox);
 		expect(ada).toEqual(
-			Exit.succeed({ access: { ...ADA, as: "person" }, expiresAt: Infinity, claims: {} }),
+			Exit.succeed({
+				access: { ...ADA, as: "person" },
+				expiresAt: Infinity,
+				freshUntil: "unbounded",
+				claims: {},
+			}),
 		);
 		expect(Exit.isSuccess(ada) && ada.value.access.workspace === ada.value.access.space).toBe(true);
 	});
@@ -71,7 +77,12 @@ describe("a deployment's tokens", () => {
 
 	it("lets each person's agents in with their agents' token, as an agent of that person", async () => {
 		expect(await admit(SETTING, TOKENS.ada.agents)).toEqual(
-			Exit.succeed({ access: { ...ADA, as: "agent" }, expiresAt: Infinity, claims: {} }),
+			Exit.succeed({
+				access: { ...ADA, as: "agent" },
+				expiresAt: Infinity,
+				freshUntil: "unbounded",
+				claims: {},
+			}),
 		);
 		const owner = await admit(SETTING, TOKENS.owner.agents);
 		expect(Exit.isSuccess(owner) && owner.value.access).toEqual({
@@ -104,6 +115,35 @@ describe("a deployment's tokens", () => {
 		});
 		expect(failure(await admit(SETTING, "b".repeat(64)))).toMatchObject({
 			reason: "The token is not valid.",
+		});
+	});
+
+	it("answers every request with NotConfigured for a person named with space around their name, never repeating the name", async () => {
+		// A name kept with its space is one the deployment's other tools, which trim what they're
+		// given, never find: its person could never be removed.
+		const name = "zed-from-the-setting";
+
+		for (const spaced of [` ${name}`, `${name} `, `\t${name}`, `${name}\n`, `\u00A0${name}`]) {
+			const setting = JSON.stringify({ owner: TOKENS.owner, [spaced]: TOKENS.ada });
+			const read = readTokens(setting);
+
+			expect(read, JSON.stringify(spaced)).toEqual({
+				problem: expect.stringContaining(
+					"LOOPBACK_TOKENS names someone with space before or after their name",
+				),
+			});
+			expect(JSON.stringify(read), JSON.stringify(spaced)).not.toContain(name);
+
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const error = failure(await admit(setting, TOKENS.owner.inbox));
+			assert.instanceOf(error, NotConfigured);
+			expect(error.message).not.toContain(name);
+			expect(error.message).toContain(TOKENS_FORM);
+		}
+
+		// Space inside a name is part of it.
+		expect(readTokens(JSON.stringify({ "ada lovelace": TOKENS.ada }))).toEqual({
+			people: [{ id: "ada lovelace", ...TOKENS.ada }],
 		});
 	});
 

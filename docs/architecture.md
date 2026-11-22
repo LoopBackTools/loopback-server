@@ -358,7 +358,9 @@ every time.
     least 32 characters, not one character repeated, and no one else's, the person's other token
     included. A setting it can't trust, one giving a person anything but their two tokens among
     them, answers every request with `NotConfigured`, naming the person and the shape but never a
-    token. `readTokens` reads it the same way, for a deploy to check first.
+    token, and so does a person named with space before or after their name, without the name.
+    `readTokens` reads it the same way, for a deploy to check first. A token says nothing of a
+    sign-in, so every caller it lets in is fresh without bound (`"unbounded"`).
   - `jwtGate(options)` takes `as(claims)`, which says from a verified token's claims whether it is
     the person's or an agent's. It is required: read a token as the person's only when the login
     says so. The caller's role is the one value the login signed in the `role` claim (`roleClaim`
@@ -374,16 +376,18 @@ every time.
     issues. One that is no positive number of seconds, `NaN` among them, refuses the gate as it is
     made (`NotConfigured`). With `maxAuthAgeSeconds`, the gate reads the person's sign-in from the
     token's `auth_time` and hands the core, with the caller (`Caller.freshUntil`), until when it
-    is recent enough, `auth_time` plus that, or `null` for a token without an `auth_time` that is
-    a finite time; it refuses outright one whose `auth_time` is later than its `iat`, or than the
-    edge's clock when it has none. It looks nothing up: the core compares the instant with its own
+    is recent enough, that long after `auth_time`, or after the edge's now when `auth_time` is
+    later, so a login's clock running ahead stretches nothing, or `"never"` for a token without an
+    `auth_time` that is a finite time; it refuses outright one whose `auth_time` is later than its
+    `iat`, or than the edge's clock when it has none. Without it, every caller is `"unbounded"`.
+    Every gate says a caller's freshness, which is required, and a caller whose freshness the core
+    can't read is refused as never recent. It looks nothing up: the core compares the instant with its own
     clock as an operation that deletes, or changes who holds authority, runs, and refuses one past
     it with 403 `auth.reauthenticate`, changing nothing: removing a group, setting who is in one,
     and an ask's audience that changes who may decide it, which the owner's store judges from the
     audience the ask has. Nothing else is refused for it, an agent's tools among them, and nothing
     travels over the inbox's socket but what the stores send it. The core never learns the option
-    or the claim. Without it, nothing is read of `auth_time`. One that is no positive number of
-    seconds refuses the gate as it is made.
+    or the claim. One that is no positive number of seconds refuses the gate as it is made.
 - `cores`: `of(workspace, access)` gives the `CoreRpc` that holds a workspace. `access` is what the
   gate verified, for a call it let into that workspace, or `null` for a workspace read from an
   upload address or an event ticket, which anyone can type. An adapter makes no core, through `of`

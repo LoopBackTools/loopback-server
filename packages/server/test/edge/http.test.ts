@@ -1463,6 +1463,7 @@ describe("an agent over HTTP", () => {
 						as: "agent",
 					},
 					expiresAt: Date.now() + 50,
+					freshUntil: "unbounded",
 					claims: {},
 				}),
 			authorizationServers: Effect.succeed([]),
@@ -1756,7 +1757,7 @@ describe("a JWT-gated deployment", () => {
 		});
 
 		const asked = await core().askQuestion(
-			{ space: workspace, actor: { id: "person-1" }, role: "admin" },
+			{ space: workspace, actor: { id: "person-1" }, role: "admin", freshUntil: "unbounded" },
 			{ questions: [{ question: "Ship it on Friday?" }], project: "edge-test" },
 			undefined,
 			undefined,
@@ -1801,7 +1802,13 @@ describe("a JWT-gated deployment", () => {
 
 	it("keeps each space's asks, files and events to the tokens that name it", async () => {
 		const { edge, token } = await jwtDeployment();
-		const acmeCaller: Caller = { space: "acme", actor: { id: "person-1" }, role: "owner" };
+
+		const acmeCaller: Caller = {
+			space: "acme",
+			actor: { id: "person-1" },
+			role: "owner",
+			freshUntil: "unbounded",
+		};
 
 		const asked = await core().askQuestion(
 			acmeCaller,
@@ -1975,7 +1982,7 @@ describe("a JWT-gated deployment", () => {
 		const workspace = `roles-${crypto.randomUUID()}`;
 
 		const asked = await core().askQuestion(
-			{ space: workspace, actor: { id: "person-1" }, role: "member" },
+			{ space: workspace, actor: { id: "person-1" }, role: "member", freshUntil: "unbounded" },
 			{ questions: [{ question: "Approve it myself?" }], project: "edge-test" },
 			undefined,
 			undefined,

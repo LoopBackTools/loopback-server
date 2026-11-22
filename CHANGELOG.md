@@ -1048,7 +1048,9 @@ The three packages share one version.
   agents. Both are required and must differ, and each is held to every check a token was: at least
   32 characters, not one character repeated, and no one else's. A person given anything but their
   two tokens is refused, a single token among it, as their agents could answer their asks with it,
-  and so is anything else in a person's entry; every refusal names the shape. `readTokens` answers
+  and so is anything else in a person's entry; every refusal names the shape. A person named with
+  space before or after their name is refused too, without the name repeated, since a tool that
+  trims what it's given, as a remover does, would never find them. `readTokens` answers
   `{ people: [{ id, inbox, agents }] }`.
 - `jwtGate` takes a required `as(claims)`, which says whether a verified token is the person's or an
   agent's.
@@ -1068,8 +1070,9 @@ The three packages share one version.
   deletes, or changes who holds authority. Their sign-in is the token's `auth_time`, OpenID
   Connect's claim for when they last signed in, which the login stamps on every token it issues
   from that sign-in, an agent's included. Set, the core refuses, with 403 `auth.reauthenticate`
-  ("Sign in again to …: it needs a recent sign-in."), changing nothing, once `auth_time` plus this
-  has passed by its own clock, or to a token without an `auth_time` that is a finite time:
+  ("Sign in again to …: it needs a recent sign-in."), changing nothing, once this much has passed by
+  its own clock since `auth_time`, or since the edge's now when `auth_time` is later, so a login whose
+  clock runs ahead stretches nothing, or to a token without an `auth_time` that is a finite time:
   `Groups_remove`, `Groups_setMembers`, and `Asks_setAudience` when the audience would change who
   may give the ask a final answer, granting it or taking it away. A share that changes only who
   sees an ask, or leaves who decides it as it was, is served, and so is every other operation:
@@ -1079,10 +1082,14 @@ The three packages share one version.
   come after its own token. Unset, nothing is read of `auth_time` and nothing is refused for it, as
   before. One that is no positive number of seconds refuses the gate as it is made
   (`NotConfigured`). The gate hands the core no option and no claim: `Admitted.freshUntil`, and the
-  core's `Caller.freshUntil` after it, say until when, in ms, the sign-in is recent enough, `null`
-  for never, and are absent where the gate asks for none. The core compares it with its own clock
-  as each such operation runs. A login that holds its own routes to a recent sign-in can answer with
-  the same code, so one path in an inbox handles both.
+  core's `Caller.freshUntil` after it, are a required `Freshness`: until when, in ms, the sign-in is
+  recent enough, `"never"`, or `"unbounded"` where the gate asks for no recent sign-in. Every gate
+  says it: `tokensGate`, with no sign-in to bound, says `"unbounded"`, as does `jwtGate` without the
+  option, and an upload's anonymous caller is `"never"`. A caller built without it doesn't compile,
+  so whatever builds or rebuilds one, as a meter may, passes it on. The core compares an instant with
+  its own clock as each such operation runs, and refuses a caller whose freshness it can't read,
+  missing, `NaN`, `Infinity` or any other value, as never recent. A login that holds its own routes
+  to a recent sign-in can answer with the same code, so one path in an inbox handles both.
 - A token-gated deployment's `/llms.txt` tells agents to send the person's agents token, never
   their inbox's.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from

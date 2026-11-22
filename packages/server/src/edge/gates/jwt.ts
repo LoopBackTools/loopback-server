@@ -7,6 +7,7 @@ import { nameProblem } from "../../names.ts";
 import { Unauthorized } from "../ports.ts";
 import { NotConfigured } from "../problems.ts";
 import type { Admitted, Gate } from "../ports.ts";
+import type { Freshness } from "../../rpc.ts";
 import { credentialOf } from "./tokens.ts";
 
 /**
@@ -62,13 +63,14 @@ export interface JwtGateOptions {
 	 * ask. Their sign-in is the token's `auth_time` (OpenID Connect: when they last signed in, in
 	 * seconds since the epoch), which the login stamps on every token it issues from that sign-in, an
 	 * agent's among them. Set, the gate hands the core, with the caller, until when their sign-in is
-	 * recent enough (`auth_time` plus this), or that it never is, for a token without an `auth_time`
-	 * that is a finite time; the core refuses those operations, with 403 `auth.reauthenticate`, once
-	 * that has passed by its own clock, and serves everything else as before. A token whose
-	 * `auth_time` is later than its `iat`, or than the edge's clock when it has no `iat`, is refused
-	 * outright: a sign-in can't come after the token it issued. Unset, nothing is read of `auth_time`
-	 * and no operation asks for a recent sign-in. A positive number of seconds, or the gate refuses
-	 * to be made (`NotConfigured`).
+	 * recent enough: this long after `auth_time`, or after the edge's now when `auth_time` is later,
+	 * so a login whose clock runs ahead stretches nothing; or that it never is, for a token without
+	 * an `auth_time` that is a finite time. The core refuses those operations, with 403
+	 * `auth.reauthenticate`, once that has passed by its own clock, and serves everything else as
+	 * before. A token whose `auth_time` is later than its `iat`, or than the edge's clock when it has
+	 * no `iat`, is refused outright: a sign-in can't come after the token it issued. Unset, nothing
+	 * is read of `auth_time`, the caller's freshness is unbounded, and no operation asks for a recent
+	 * sign-in. A positive number of seconds, or the gate refuses to be made (`NotConfigured`).
 	 */
 	readonly maxAuthAgeSeconds?: number;
 }
@@ -156,7 +158,7 @@ const refusals = [
  * the most left. Unset, the login's own lifetimes are the only bound. With `maxAuthAgeSeconds` set,
  * the caller is handed on with until when their sign-in, `auth_time`, is recent enough for what
  * deletes or moves authority, which the core holds them to, and a token whose sign-in is later than
- * its issue is refused.
+ * its issue is refused; without it, their freshness is unbounded.
  * Every claim of the verified token is handed on, for a deployment's admission to read what the
  * login put there. Keys are fetched from the key set and cached by the isolate. A key set out of
  * reach is not the caller's fault, so it fails the request as a defect rather than refusing it. A
@@ -178,6 +180,24 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 			"The JWT gate's maxAuthAgeSeconds must be a positive number of seconds, or unset.",
 		);
 	}
+
+	/**
+	 * How recent a sign-in is, at `now` (ms), for a token whose `auth_time` is `signedIn`: unbounded
+	 * without a most age; never, for a sign-in the token says nothing of; and otherwise the most age
+	 * from the sign-in, or from the edge's now for one stamped later, so a login's clock running
+	 * ahead stretches nothing, whatever bounds its `iat`.
+	 */
+	const freshness = (signedIn: number | undefined, now: number): Freshness => {
+		if (maxAuthAgeSeconds === undefined) {
+			return "unbounded";
+		}
+
+		if (signedIn === undefined) {
+			return "never";
+		}
+
+		return Math.min(signedIn * 1000, now) + maxAuthAgeSeconds * 1000;
+	};
 
 	const keys = createRemoteJWKSet(
 		new URL(options.jwksUrl),
@@ -301,17 +321,11 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 					as: options.as(verified.payload),
 				},
 				expiresAt: exp * 1000,
+				freshUntil: freshness(signedIn, now),
 				claims: verified.payload,
 			};
 
-			if (maxAuthAgeSeconds === undefined) {
-				return admitted;
-			}
-
-			return {
-				...admitted,
-				freshUntil: signedIn === undefined ? null : (signedIn + maxAuthAgeSeconds) * 1000,
-			};
+			return admitted;
 		}),
 		authorizationServers: Effect.succeed([options.issuer]),
 	};

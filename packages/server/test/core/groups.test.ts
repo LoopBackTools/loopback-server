@@ -146,6 +146,46 @@ const closedWithin = <A>(closed: Promise<A>) =>
 const GROUPS_CHANGED = { code: 4001, reason: "Your groups changed." };
 
 describe("a workspace's groups", () => {
+	it("refuses removing a group to an owner whose sign-in's freshness it can't read, and serves one whose freshness is unbounded", async () => {
+		const space = crypto.randomUUID();
+		const owner = callerFor("owner", space, "owner");
+		const group = await made(owner, "Backend");
+
+		// What a caller across RPC could carry, which no `Caller` type lets the server build: no
+		// freshness at all, and values that are neither an instant nor one the core names.
+		const { freshUntil: _, ...unsaid } = owner;
+
+		const unreadable: ReadonlyArray<readonly [string, unknown]> = [
+			["no freshness", unsaid],
+			["null", { ...owner, freshUntil: null }],
+			["NaN", { ...owner, freshUntil: Number.NaN }],
+			["Infinity", { ...owner, freshUntil: Number.POSITIVE_INFINITY }],
+			["an instant as text", { ...owner, freshUntil: String(Date.now() + 60_000) }],
+			["a word the core doesn't name", { ...owner, freshUntil: "always" }],
+		];
+
+		for (const [name, caller] of unreadable) {
+			// SAFETY: the core is called as an edge on other code might call it, with a caller no type
+			// of this server's describes: what it does with one is what this test holds.
+			// oxlint-disable-next-line no-await-in-loop, typescript/no-unsafe-type-assertion -- one call after another, each once the one before has answered, so a group removed by mistake fails the case that removed it; and the caller is built to be one the Caller type refuses
+			const removing = await core().Groups_remove(caller as Caller, { id: group.id });
+
+			expect({ name, status: removing.status, body: removing.body }).toEqual({
+				name,
+				status: 403,
+				body: {
+					code: "auth.reauthenticate",
+					message: "Sign in again to remove a group: it needs a recent sign-in.",
+				},
+			});
+		}
+
+		expect((await core().Groups_list(owner, {})).body.groups).toEqual([group]);
+		expect(
+			(await core().Groups_remove({ ...owner, freshUntil: "unbounded" }, { id: group.id })).status,
+		).toBe(204);
+	});
+
 	it("makes, renames, fills and removes a group", async () => {
 		const space = crypto.randomUUID();
 		const owner = callerFor("owner", space);

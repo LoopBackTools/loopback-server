@@ -54,7 +54,7 @@ describe("an agent's link to its inbox", () => {
 			role: "owner",
 			as: "agent",
 		},
-		caller: { space: "default", actor: { id: "owner" }, role: "owner" },
+		caller: { space: "default", actor: { id: "owner" }, role: "owner", freshUntil: "unbounded" },
 		core: () => Promise.reject(new Error("Linking the inbox reaches no core.")),
 		origin: "https://loopback.test",
 		inbox: APP_INBOX,
@@ -97,7 +97,7 @@ const agentIn = (workspace: string, origin = "https://loopback.test"): AgentCall
 	return {
 		surface: "http",
 		access: { workspace, space: workspace, actor: { id: "owner" }, role: "owner", as: "agent" },
-		caller: { space: workspace, actor: { id: "owner" }, role: "owner" },
+		caller: { space: workspace, actor: { id: "owner" }, role: "owner", freshUntil: "unbounded" },
 		core: async () => core,
 		origin,
 		inbox: APP_INBOX,

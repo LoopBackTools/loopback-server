@@ -192,6 +192,7 @@ const failingAlarm = async (
 		space: "default",
 		actor: { id: person, name: person },
 		role: "member",
+		freshUntil: "unbounded",
 	};
 
 	const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
@@ -245,6 +246,7 @@ const member = (space: string, person: string): Caller => ({
 	space,
 	actor: { id: person, name: person },
 	role: "member",
+	freshUntil: "unbounded",
 });
 
 /**
@@ -653,6 +655,7 @@ describe("a failure at a boundary", () => {
 			space: "default",
 			actor: { id: person, name: person },
 			role: "member",
+			freshUntil: "unbounded",
 		};
 
 		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));
@@ -743,6 +746,7 @@ describe("a failure at a boundary", () => {
 			space: "default",
 			actor: { id: person, name: person },
 			role: "member",
+			freshUntil: "unbounded",
 		};
 
 		// As a new core's readiness is polled: its first call, before its stores' classes are bound.
@@ -1354,6 +1358,7 @@ describe("a failure at a boundary", () => {
 			space: "default",
 			actor: { id: person, name: person },
 			role: "member",
+			freshUntil: "unbounded",
 		};
 
 		const store = exports.Person.get(exports.Person.idFromName(personName("default", person)));

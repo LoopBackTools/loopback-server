@@ -16,7 +16,13 @@ const ACCESS: Access = {
 	as: "person",
 };
 
-const ADMITTED: Admitted = { access: ACCESS, expiresAt: Number.POSITIVE_INFINITY, claims: {} };
+/** Let in by a gate that holds sign-ins to a most age: fresh until an instant it read. */
+const ADMITTED: Admitted = {
+	access: ACCESS,
+	expiresAt: Number.POSITIVE_INFINITY,
+	freshUntil: 1_795_449_163_000,
+	claims: {},
+};
 
 /** A deployment whose cores record the workspace and access each lookup is made with. */
 const recording = () => {
@@ -63,5 +69,31 @@ describe("a call's way to a workspace's core", () => {
 			["elsewhere", null],
 			["acme", null],
 		]);
+	});
+});
+
+describe("who a call tells the core is calling", () => {
+	it("is who the gate let in, with how recent their sign-in is, whatever the gate said of it", () => {
+		const { deployment } = recording();
+
+		for (const freshUntil of [1_795_449_163_000, "never", "unbounded"] as const) {
+			expect(callFor(deployment, request, scope, { ...ADMITTED, freshUntil }).caller).toEqual({
+				space: "default",
+				actor: { id: "owner" },
+				role: "owner",
+				freshUntil,
+			});
+		}
+	});
+
+	it("is no one for an upload, whose sign-in is never recent", () => {
+		const { deployment } = recording();
+
+		expect(callFor(deployment, request, scope, null).caller).toEqual({
+			space: "",
+			actor: { id: "anonymous" },
+			role: "member",
+			freshUntil: "never",
+		});
 	});
 });

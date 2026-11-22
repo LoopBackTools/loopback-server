@@ -42,7 +42,12 @@ const twoWorkspaces: Gate = {
 
 		return access === undefined
 			? Effect.fail(new Unauthorized({ reason: "Not one of the two." }))
-			: Effect.succeed({ access, expiresAt: Number.POSITIVE_INFINITY, claims: {} });
+			: Effect.succeed({
+					access,
+					expiresAt: Number.POSITIVE_INFINITY,
+					freshUntil: "unbounded",
+					claims: {},
+				});
 	},
 	authorizationServers: Effect.succeed([]),
 };

@@ -489,9 +489,15 @@ describe("an inbox, through the client", () => {
 		const { edge, token } = await jwtDeployment();
 		const workspace = crypto.randomUUID();
 		const ada = await token({ workspace }, "ada");
+
 		// Bo's agent's, in his store, shared with everyone: Ada's inbox has it from the workspace's
 		// feed.
-		const bo = { space: workspace, actor: { id: "bo" }, role: "member" } as const;
+		const bo = {
+			space: workspace,
+			actor: { id: "bo" },
+			role: "member",
+			freshUntil: "unbounded",
+		} as const;
 
 		const his = await core().askQuestion(
 			bo,
@@ -527,7 +533,7 @@ describe("an inbox, through the client", () => {
 
 		// Her agent's, in her store: the JWT gate names her by the token's subject.
 		const hers = await core().askQuestion(
-			{ space: workspace, actor: { id: "ada" }, role: "member" },
+			{ space: workspace, actor: { id: "ada" }, role: "member", freshUntil: "unbounded" },
 			{
 				questions: [
 					{ question: "Ship the cache today?", options: [{ label: "Yes" }, { label: "No" }] },
