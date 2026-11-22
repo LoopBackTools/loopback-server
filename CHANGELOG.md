@@ -1103,7 +1103,9 @@ The three packages share one version.
 - `jwtGate` keeps a display name only when it is at most 100 code points (`NAME_MAX`) and holds no
   control (Cc) and no character that shows nothing (Default_Ignorable_Code_Point), the bidi controls
   among them, but the zero-width joiner and non-joiner and the text and emoji selectors, which shape
-  an emoji sequence or a Persian or Indic name (`holdsUnshown`, both from `/names`). It names the
+  an emoji sequence or a Persian or Indic name, and is not blank, a name of whitespace or of those
+  alone being blank (`nameProblem`, which returns why a name isn't kept or `undefined`, and
+  `NAME_MAX`, both from `/names`). It names the
   caller by their id otherwise, as it does for a token with no name, where it kept any name that
   wasn't blank, which reached every sharee.
 - The edge runs a method of a core's stub named by a symbol, as `Symbol.dispose`, on the stub

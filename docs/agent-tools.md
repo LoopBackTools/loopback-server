@@ -527,8 +527,8 @@ their id where it gives no name, and the person who shared it with them, so the 
 their words for the person's: a final answer after what it answers in the header line, a question
 back as its subject. Their name is quoted with `"` and `\` escaped inside the quotes, and kept on
 one line, shortened as a quote is, so no name they choose, "They", the person's own, or one worded
-as a line of the person's, opens a line in the person's words or adds a line of its own. The person's own replies read as
-above.
+as a line of the person's, opens a line in the person's words or adds a line of its own. The
+person's own replies read as above.
 
 ```
 "Bo", whom Ada shared this with, asked back on question "Database and Region" (qa7mzdab): what does the replica cost?
