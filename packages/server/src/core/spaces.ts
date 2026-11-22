@@ -239,12 +239,11 @@ export class Spaces extends Context.Service<
 					);
 				},
 				// The people's stores' class is read, never a store of it: none is made.
-				ready: (space) =>
-					Effect.suspend(() => {
-						personStores();
+				ready: Effect.fn("Spaces.ready")(function* (space: string) {
+					personStores();
 
-						return spaceClient(() => workspaceStub(space), envelope(NO_READER, { space })).ready();
-					}).pipe(Effect.asVoid),
+					yield* spaceClient(() => workspaceStub(space), envelope(NO_READER, { space })).ready();
+				}),
 				refOf,
 				byRef: (ref) => {
 					let found: ReturnType<typeof stubByRef>;
@@ -269,23 +268,32 @@ export class Spaces extends Context.Service<
 				// An inbox's upgrade is safe to hand over again: one the old instance refused ran nothing, one
 				// whose ticket it spent before it reset is refused as spent, and the inbox reconnects either
 				// way, with a fresh ticket.
-				connect: (ref, secret, request) =>
-					Effect.suspend(() => {
-						const found = stubByRef(ref);
+				connect: Effect.fn("Spaces.connect")(function* (
+					ref: string,
+					secret: string,
+					request: Request,
+				) {
+					const found = stubByRef(ref);
 
-						if (found === undefined) {
-							return Effect.die(new Error(`No store has the ref ${ref}.`));
-						}
+					if (found === undefined) {
+						return yield* Effect.die(new Error(`No store has the ref ${ref}.`));
+					}
 
-						// The store reads its secret from `?ticket=`, and the upgrade from the headers.
-						const url = new URL("/events", "http://space");
-						url.searchParams.set("ticket", secret);
-						const handed = new Request(url, { method: request.method, headers: request.headers });
+					// The store reads its secret from `?ticket=`, and the upgrade from the headers.
+					const url = new URL("/events", "http://space");
+					url.searchParams.set("ticket", secret);
+					const handed = new Request(url, { method: request.method, headers: request.headers });
 
-						return callSpace(() => found.stub().fetch(named(handed)), true);
-					}),
-				wait: (space, person, askId, afterSeq, call) =>
-					Effect.acquireRelease(
+					return yield* callSpace(() => found.stub().fetch(named(handed)), true);
+				}),
+				wait: Effect.fn("Spaces.wait")(function* (
+					space: string,
+					person: string,
+					askId: string,
+					afterSeq: number,
+					call?: string,
+				) {
+					const opened = yield* Effect.acquireRelease(
 						Effect.gen(function* () {
 							const upgrade = new Request(`http://space${waitPath(askId, afterSeq, call)}`, {
 								headers: {
@@ -338,52 +346,57 @@ export class Spaces extends Context.Service<
 									// Already closed.
 								}
 							}),
-					).pipe(
-						Effect.map(({ socket, said }): Waiter => ({
-							next: Queue.take(said),
-							ping: Effect.sync(() => {
-								try {
-									socket.send("ping");
-								} catch {
-									// Closing: `next` says so.
-								}
-							}),
-						})),
-					),
+					);
+
+					const waiter: Waiter = {
+						next: Queue.take(opened.said),
+						ping: Effect.sync(() => {
+							try {
+								opened.socket.send("ping");
+							} catch {
+								// Closing: `next` says so.
+							}
+						}),
+					};
+
+					return waiter;
+				}),
 				// Erasing again is safe: it deletes whatever a first run left, or nothing.
-				erase: (space, alongside) =>
-					Effect.gen(function* () {
-						const people = yield* spaceClient(
-							() => workspaceStub(space),
-							envelope(NO_READER, { space }),
-						).beginErase();
+				erase: Effect.fn("Spaces.erase")(function* (
+					space: string,
+					alongside: (ref: string) => Effect.Effect<void>,
+				) {
+					const people = yield* spaceClient(
+						() => workspaceStub(space),
+						envelope(NO_READER, { space }),
+					).beginErase();
 
-						yield* Effect.forEach(
-							people,
-							(person) =>
-								Effect.andThen(
-									callSpace(() => personStub(space, person).erase(), true),
-									alongside(refOf(space, person)),
-								),
-							{ concurrency: "unbounded", discard: true },
-						);
-						yield* alongside(refOf(space));
-						yield* callSpace(() => workspaceStub(space).erase(), true);
-					}),
-				removePerson: (space, person, alongside) =>
-					Effect.gen(function* () {
-						const workspace = spaceClient(
-							() => workspaceStub(space),
-							envelope(NO_READER, { space }),
-						);
+					yield* Effect.forEach(
+						people,
+						(person) =>
+							Effect.andThen(
+								callSpace(() => personStub(space, person).erase(), true),
+								alongside(refOf(space, person)),
+							),
+						{ concurrency: "unbounded", discard: true },
+					);
+					yield* alongside(refOf(space));
+					yield* callSpace(() => workspaceStub(space).erase(), true);
+				}),
+				removePerson: Effect.fn("Spaces.removePerson")(function* (
+					space: string,
+					person: string,
+					alongside: (ref: string) => Effect.Effect<void>,
+				) {
+					const workspace = spaceClient(() => workspaceStub(space), envelope(NO_READER, { space }));
 
-						if (yield* workspace.beginRemoval(person)) {
-							yield* callSpace(() => personStub(space, person).erase(), true);
-							yield* alongside(refOf(space, person));
-						}
+					if (yield* workspace.beginRemoval(person)) {
+						yield* callSpace(() => personStub(space, person).erase(), true);
+						yield* alongside(refOf(space, person));
+					}
 
-						yield* workspace.endRemoval(person);
-					}),
+					yield* workspace.endRemoval(person);
+				}),
 			}),
 		);
 	};

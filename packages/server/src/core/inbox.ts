@@ -79,15 +79,14 @@ const unauthorized = () => Effect.succeed(refusal(401, "auth.unauthorized", ERAS
 const readerOf = (caller: Caller): Me => ({ id: caller.actor.id, groups: [] });
 
 /** The caller's own store and the workspace's, each read by the caller. */
-const storesOf = (caller: Caller) =>
-	Effect.gen(function* () {
-		const spaces = yield* Spaces;
+const storesOf = Effect.fnUntraced(function* (caller: Caller) {
+	const spaces = yield* Spaces;
 
-		return {
-			own: spaces.person(caller.space, caller.actor.id, readerOf(caller)),
-			workspace: spaces.workspace(caller.space, readerOf(caller)),
-		};
-	});
+	return {
+		own: spaces.person(caller.space, caller.actor.id, readerOf(caller)),
+		workspace: spaces.workspace(caller.space, readerOf(caller)),
+	};
+});
 
 /**
  * Where the ask a single-ask call names is held, and the ref of the store its files are kept under:
@@ -108,27 +107,26 @@ type Holder =
  * themselves, and another person's, through the workspace's store, when they name someone else
  * (RV-23). The owner is a routing hint: the owner's store says whether the caller may see the ask.
  */
-const holderOf = (caller: Caller, owner: string) =>
-	Effect.gen(function* () {
-		const spaces = yield* Spaces;
-		const route = routeOf(caller.actor.id, owner);
+const holderOf = Effect.fnUntraced(function* (caller: Caller, owner: string) {
+	const spaces = yield* Spaces;
+	const route = routeOf(caller.actor.id, owner);
 
-		switch (route.to) {
-			case "own":
-				return {
-					to: "store",
-					store: spaces.person(caller.space, caller.actor.id, readerOf(caller)),
-					ref: spaces.refOf(caller.space, caller.actor.id),
-				} satisfies Holder;
-			case "theirs":
-				return {
-					to: "theirs",
-					workspace: spaces.workspace(caller.space, readerOf(caller)),
-					owner: route.owner,
-					ref: spaces.refOf(caller.space, route.owner),
-				} satisfies Holder;
-		}
-	});
+	switch (route.to) {
+		case "own":
+			return {
+				to: "store",
+				store: spaces.person(caller.space, caller.actor.id, readerOf(caller)),
+				ref: spaces.refOf(caller.space, caller.actor.id),
+			} satisfies Holder;
+		case "theirs":
+			return {
+				to: "theirs",
+				workspace: spaces.workspace(caller.space, readerOf(caller)),
+				owner: route.owner,
+				ref: spaces.refOf(caller.space, route.owner),
+			} satisfies Holder;
+	}
+});
 
 /**
  * The caller's own mark on the ask the holder holds, answered as they now read it: in its store,
@@ -169,26 +167,31 @@ const never = (error: AskClosed | AskOpen | SnoozeInvalid) => Effect.die(error);
  * holds those its people share with the caller. Each ask carries the caller's own marks, and the
  * closed list leaves out the asks they archived.
  */
-const pageOf = (caller: Caller, list: List, before: Position | null, limit: number) =>
-	Effect.gen(function* () {
-		const { own, workspace } = yield* storesOf(caller);
+const pageOf = Effect.fnUntraced(function* (
+	caller: Caller,
+	list: List,
+	before: Position | null,
+	limit: number,
+) {
+	const { own, workspace } = yield* storesOf(caller);
 
-		const pages = yield* Effect.all(
-			[
-				own.page(list, before, limit, caller.actor.id),
-				workspace.page(list, before, limit, caller.actor.id),
-			],
-			{ concurrency: "unbounded" },
-		);
+	const pages = yield* Effect.all(
+		[
+			own.page(list, before, limit, caller.actor.id),
+			workspace.page(list, before, limit, caller.actor.id),
+		],
+		{ concurrency: "unbounded" },
+	);
 
-		// Two people's asks can share an id: each is kept by its owner and id (RV-1).
-		const merged = mergeNewest(pages, (ask: Ask) => askPosition(ask, list), askKey, limit);
+	// Two people's asks can share an id: each is kept by its owner and id (RV-1).
+	const merged = mergeNewest(pages, (ask: Ask) => askPosition(ask, list), askKey, limit);
 
-		return { items: merged.items, next: merged.next === null ? undefined : cursorOf(merged.next) };
-	});
+	return { items: merged.items, next: merged.next === null ? undefined : cursorOf(merged.next) };
+});
 
-export const whoami = (caller: Caller) =>
-	Effect.succeed(answer(200, { space: caller.space, actor: caller.actor, role: caller.role }));
+export const whoami = Effect.fn("Inbox.whoami")((caller: Caller) =>
+	Effect.succeed(answer(200, { space: caller.space, actor: caller.actor, role: caller.role })),
+);
 
 /**
  * An inbox's event ticket, as the core issues it: the ref of the store that issued it, which spends
@@ -215,8 +218,8 @@ const ticketParts = (ticket: string) => {
  * begun is refused one onto its feed with 401; and onto their own, once their store is erased and
  * can't join the registry again (`SpaceErasing`), with 401 as well.
  */
-export const issueTicket = (caller: Caller, feed: Feed) =>
-	Effect.gen(function* () {
+export const issueTicket = Effect.fn("Inbox.issueTicket")(
+	function* (caller: Caller, feed: Feed) {
 		const stores = yield* storesOf(caller);
 		const issued = yield* stores[feed].issueTicket(caller.actor.id);
 
@@ -224,14 +227,16 @@ export const issueTicket = (caller: Caller, feed: Feed) =>
 			ticket: ticketOf(issued.spaceId, issued.secret),
 			expiresAt: issued.expiresAt,
 		});
-	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
+	},
+	Effect.catchTag("SpaceErasing", unauthorized),
+);
 
 /**
  * What an inbox starts from: the newest open asks and the most recently closed, of the caller's own
  * and the workspace's merged, and where each list carries on.
  */
-export const snapshot = (caller: Caller) =>
-	Effect.gen(function* () {
+export const snapshot = Effect.fn("Inbox.snapshot")(
+	function* (caller: Caller) {
 		const [opened, recent] = yield* Effect.all(
 			[pageOf(caller, "open", null, PAGE_SIZE), pageOf(caller, "recent", null, PAGE_SIZE)],
 			{ concurrency: "unbounded" },
@@ -244,7 +249,9 @@ export const snapshot = (caller: Caller) =>
 			recent.next === undefined ? opens : { ...opens, nextRecent: recent.next };
 
 		return answer(200, current);
-	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
+	},
+	Effect.catchTag("SpaceErasing", unauthorized),
+);
 
 /**
  * The inbox's lists, and its search. With words to look for, or a project, it is the search an
@@ -255,11 +262,11 @@ export const snapshot = (caller: Caller) =>
  * once, here, and one this API did not write is refused; a search reads it as the moment it names,
  * and carries on from the moment its page ends at.
  */
-export const list = (
-	caller: Caller,
-	input: AskSearch & { readonly before?: string; readonly limit?: number },
-) =>
-	Effect.gen(function* () {
+export const list = Effect.fn("Inbox.list")(
+	function* (
+		caller: Caller,
+		input: AskSearch & { readonly before?: string; readonly limit?: number },
+	) {
 		const { query, project, open, before, limit } = input;
 		const position = before === undefined ? null : positionOf(before);
 
@@ -297,10 +304,12 @@ export const list = (
 				? { items: paged.items }
 				: { items: paged.items, nextBefore: paged.next },
 		);
-	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
+	},
+	Effect.catchTag("SpaceErasing", unauthorized),
+);
 
-export const read = (caller: Caller, id: string, owner: string) =>
-	Effect.gen(function* () {
+export const read = Effect.fn("Inbox.read")(
+	function* (caller: Caller, id: string, owner: string) {
 		const holder = yield* holderOf(caller, owner);
 
 		return answer(
@@ -309,19 +318,20 @@ export const read = (caller: Caller, id: string, owner: string) =>
 				? yield* holder.workspace.readTheirs(holder.owner, id)
 				: yield* holder.store.get(id, caller.actor.id),
 		);
-	}).pipe(
-		Effect.catchTags({
+	},
+	(effect, _caller, id) =>
+		Effect.catchTags(effect, {
 			AskNotFound: () => notFound(`No ask ${id}.`),
 			SpaceErasing: unauthorized,
 		}),
-	);
+);
 
 /**
  * The caller replies to an ask, as its audience lets them: someone it is shared with who may not
  * give that reply is refused with 403 `ask.denied`.
  */
-export const reply = (caller: Caller, id: string, owner: string, given: Reply) =>
-	Effect.gen(function* () {
+export const reply = Effect.fn("Inbox.reply")(
+	function* (caller: Caller, id: string, owner: string, given: Reply) {
 		const holder = yield* holderOf(caller, owner);
 
 		return answer(
@@ -330,8 +340,9 @@ export const reply = (caller: Caller, id: string, owner: string, given: Reply) =
 				? yield* holder.workspace.replyTheirs(holder.owner, id, given, caller.actor)
 				: yield* holder.store.reply(id, given, caller.actor),
 		);
-	}).pipe(
-		Effect.catchTags({
+	},
+	(effect, _caller, id) =>
+		Effect.catchTags(effect, {
 			AskNotFound: () => notFound(`No ask ${id}.`),
 			AskClosed: () =>
 				Effect.succeed(refusal(409, "ask.closed", "This ask has already been answered.")),
@@ -361,20 +372,21 @@ export const reply = (caller: Caller, id: string, owner: string, given: Reply) =
 				),
 			SpaceErasing: unauthorized,
 		}),
-	);
+);
 
 /**
  * The caller snoozes an open ask until `until`, for themselves alone: their inbox hides it until
  * then, and the agent still waits. `owner` names the ask's store, as `read` does; a snooze of
  * another person's ask is kept in the workspace's store.
  */
-export const snooze = (caller: Caller, id: string, owner: string, until: string) =>
-	Effect.gen(function* () {
+export const snooze = Effect.fn("Inbox.snooze")(
+	function* (caller: Caller, id: string, owner: string, until: string) {
 		const holder = yield* holderOf(caller, owner);
 
 		return answer(200, yield* marking(caller, holder, id, { snooze: until }));
-	}).pipe(
-		Effect.catchTags({
+	},
+	(effect, _caller, id) =>
+		Effect.catchTags(effect, {
 			AskNotFound: () => notFound(`No ask ${id}.`),
 			AskClosed: () =>
 				Effect.succeed(refusal(409, "ask.closed", "Only an open ask can be snoozed.")),
@@ -382,66 +394,69 @@ export const snooze = (caller: Caller, id: string, owner: string, until: string)
 			AskOpen: never,
 			SpaceErasing: unauthorized,
 		}),
-	);
+);
 
 /** The caller wakes an ask they snoozed. */
-export const wake = (caller: Caller, id: string, owner: string) =>
-	Effect.gen(function* () {
+export const wake = Effect.fn("Inbox.wake")(
+	function* (caller: Caller, id: string, owner: string) {
 		const holder = yield* holderOf(caller, owner);
 
 		return answer(200, yield* marking(caller, holder, id, "wake"));
-	}).pipe(
-		Effect.catchTags({
+	},
+	(effect, _caller, id) =>
+		Effect.catchTags(effect, {
 			AskNotFound: () => notFound(`No ask ${id}.`),
 			AskClosed: never,
 			AskOpen: never,
 			SnoozeInvalid: never,
 			SpaceErasing: unauthorized,
 		}),
-	);
+);
 
 /**
  * The caller archives a closed ask, for themselves alone: it is left out of their inbox's closed
  * asks, and can still be read.
  */
-export const archive = (caller: Caller, id: string, owner: string) =>
-	Effect.gen(function* () {
+export const archive = Effect.fn("Inbox.archive")(
+	function* (caller: Caller, id: string, owner: string) {
 		const holder = yield* holderOf(caller, owner);
 
 		return answer(200, yield* marking(caller, holder, id, "archive"));
-	}).pipe(
-		Effect.catchTags({
+	},
+	(effect, _caller, id) =>
+		Effect.catchTags(effect, {
 			AskNotFound: () => notFound(`No ask ${id}.`),
 			AskOpen: () => Effect.succeed(refusal(409, "ask.open", "Only a closed ask can be archived.")),
 			AskClosed: never,
 			SnoozeInvalid: never,
 			SpaceErasing: unauthorized,
 		}),
-	);
+);
 
 /** The caller unarchives an ask they archived. */
-export const unarchive = (caller: Caller, id: string, owner: string) =>
-	Effect.gen(function* () {
+export const unarchive = Effect.fn("Inbox.unarchive")(
+	function* (caller: Caller, id: string, owner: string) {
 		const holder = yield* holderOf(caller, owner);
 
 		return answer(200, yield* marking(caller, holder, id, "unarchive"));
-	}).pipe(
-		Effect.catchTags({
+	},
+	(effect, _caller, id) =>
+		Effect.catchTags(effect, {
 			AskNotFound: () => notFound(`No ask ${id}.`),
 			AskClosed: never,
 			AskOpen: never,
 			SnoozeInvalid: never,
 			SpaceErasing: unauthorized,
 		}),
-	);
+);
 
 /**
  * An image or a video, from the store of the ask that shows it, named by its `owner` as `read`
  * names one: another person's is found through the workspace's store, for a caller who may see an
  * ask there that shows it, and read from under that person's store's ref.
  */
-export const readFile = (caller: Caller, uploadId: string, owner: string) =>
-	Effect.gen(function* () {
+export const readFile = Effect.fn("Inbox.readFile")(
+	function* (caller: Caller, uploadId: string, owner: string) {
 		const files = yield* Files;
 		const holder = yield* holderOf(caller, owner);
 
@@ -459,12 +474,13 @@ export const readFile = (caller: Caller, uploadId: string, owner: string) =>
 		const found: FileAnswer = { status: 200, contentType: upload.contentType, body: body.value };
 
 		return found;
-	}).pipe(
-		Effect.catchTags({
+	},
+	(effect, _caller, uploadId) =>
+		Effect.catchTags(effect, {
 			UploadNotFound: () => notFound(`No file ${uploadId}.`),
 			SpaceErasing: unauthorized,
 		}),
-	);
+);
 
 /**
  * The caller shares one of their own asks: sets who it is shared with beyond them, in their own
@@ -478,8 +494,8 @@ export const readFile = (caller: Caller, uploadId: string, owner: string) =>
  * `audience.hook_undecidable`. That the caller is the person, and not one of their agents, is the
  * edge's to check.
  */
-export const setAudience = (caller: Caller, id: string, owner: string, audience: Audience) =>
-	Effect.gen(function* () {
+export const setAudience = Effect.fn("Inbox.setAudience")(
+	function* (caller: Caller, id: string, owner: string, audience: Audience) {
 		if (owner !== caller.actor.id) {
 			return yield* notFound(`No ask ${id}.`);
 		}
@@ -504,8 +520,9 @@ export const setAudience = (caller: Caller, id: string, owner: string, audience:
 		}
 
 		return answer(200, yield* own.setAudience(id, audience, caller.actor));
-	}).pipe(
-		Effect.catchTags({
+	},
+	(effect, _caller, id) =>
+		Effect.catchTags(effect, {
 			AskNotFound: () => notFound(`No ask ${id}.`),
 			HookUndecidable: () =>
 				Effect.succeed(
@@ -517,24 +534,24 @@ export const setAudience = (caller: Caller, id: string, owner: string, audience:
 				),
 			SpaceErasing: unauthorized,
 		}),
-	);
+);
 
 /** The workspace's store, read by the caller. */
-const workspaceOf = (caller: Caller) =>
-	Effect.gen(function* () {
-		return (yield* Spaces).workspace(caller.space, readerOf(caller));
-	});
+const workspaceOf = Effect.fnUntraced(function* (caller: Caller) {
+	return (yield* Spaces).workspace(caller.space, readerOf(caller));
+});
 
 const noGroup = (id: string) => refusal(404, "not_found", `No group ${id}.`);
 
 /**
  * A change to the workspace's groups, for a caller whose role lets them manage them
  * (`mayManageGroups`); anyone else is refused with 403 `groups.not_allowed`, and the store never
- * hears of it.
+ * hears of it. It is a group operation's last extra argument to `Effect.fn`, which hands it the
+ * operation's effect and then the operation's own arguments: the change, and then its caller.
  */
 const managing = <A, E, R>(
-	caller: Caller,
 	change: Effect.Effect<A, E, R>,
+	caller: Caller,
 ): Effect.Effect<A | Refusal<403>, E, R> =>
 	mayManageGroups(caller.role)
 		? change
@@ -543,66 +560,55 @@ const managing = <A, E, R>(
 			);
 
 /** Every group in the caller's workspace, by name, with the people in it: anyone may list them. */
-export const listGroups = (caller: Caller) =>
-	Effect.gen(function* () {
-		const groups = yield* (yield* workspaceOf(caller)).listGroups();
+export const listGroups = Effect.fn("Inbox.listGroups")(function* (caller: Caller) {
+	const groups = yield* (yield* workspaceOf(caller)).listGroups();
 
-		return answer(200, { groups: [...groups] });
-	});
+	return answer(200, { groups: [...groups] });
+});
 
-export const createGroup = (caller: Caller, name: string) =>
-	managing(
-		caller,
-		Effect.gen(function* () {
-			return answer(201, yield* (yield* workspaceOf(caller)).createGroup(name));
-		}),
-	);
+export const createGroup = Effect.fn("Inbox.createGroup")(function* (caller: Caller, name: string) {
+	return answer(201, yield* (yield* workspaceOf(caller)).createGroup(name));
+}, managing);
 
-export const renameGroup = (caller: Caller, id: string, name: string) =>
-	managing(
-		caller,
-		Effect.gen(function* () {
-			const renamed = yield* (yield* workspaceOf(caller)).renameGroup(id, name);
+export const renameGroup = Effect.fn("Inbox.renameGroup")(function* (
+	caller: Caller,
+	id: string,
+	name: string,
+) {
+	const renamed = yield* (yield* workspaceOf(caller)).renameGroup(id, name);
 
-			return renamed === null ? noGroup(id) : answer(200, renamed);
-		}),
-	);
+	return renamed === null ? noGroup(id) : answer(200, renamed);
+}, managing);
 
 /** Removes a group: the workspace's store closes the sockets of everyone who was in it. */
-export const removeGroup = (caller: Caller, id: string) =>
-	managing(
-		caller,
-		Effect.gen(function* () {
-			const removed = yield* (yield* workspaceOf(caller)).removeGroup(id);
+export const removeGroup = Effect.fn("Inbox.removeGroup")(function* (caller: Caller, id: string) {
+	const removed = yield* (yield* workspaceOf(caller)).removeGroup(id);
 
-			return removed ? answer(204, undefined) : noGroup(id);
-		}),
-	);
+	return removed ? answer(204, undefined) : noGroup(id);
+}, managing);
 
 /**
  * Sets who is in a group: the workspace's store closes the sockets of the people it moved. One
  * that would put anyone in more than `MAX_GROUPS_PER_PERSON` groups is refused with 422
  * `groups.too_many`, naming them, and changes nothing.
  */
-export const setMembers = (caller: Caller, id: string, members: ReadonlyArray<string>) =>
-	managing(
-		caller,
-		Effect.gen(function* () {
-			const set = yield* (yield* workspaceOf(caller)).setMembers(id, members);
+export const setMembers = Effect.fn("Inbox.setMembers")(
+	function* (caller: Caller, id: string, members: ReadonlyArray<string>) {
+		const set = yield* (yield* workspaceOf(caller)).setMembers(id, members);
 
-			return set === null ? noGroup(id) : answer(200, set);
-		}).pipe(
-			Effect.catchTag("TooManyGroups", (error) =>
-				Effect.succeed(
-					refusal(
-						422,
-						"groups.too_many",
-						`These people are already in ${MAX_GROUPS_PER_PERSON} groups: ${error.people.join(", ")}.`,
-					),
-				),
+		return set === null ? noGroup(id) : answer(200, set);
+	},
+	Effect.catchTag("TooManyGroups", (error) =>
+		Effect.succeed(
+			refusal(
+				422,
+				"groups.too_many",
+				`These people are already in ${MAX_GROUPS_PER_PERSON} groups: ${error.people.join(", ")}.`,
 			),
 		),
-	);
+	),
+	managing,
+);
 
 /**
  * Whether a call to a store failed by the store's own answer: a failure it gave, or a defect it
@@ -636,76 +642,76 @@ const tooLarge = () =>
  * kept, as the store may have recorded it before it was reset: recording it is tried again then,
  * and answers the receipt if it was.
  */
-export const storeUpload = (input: {
-	readonly spaceId: string;
-	readonly token: string;
-	readonly contentType: string;
-	readonly length: number;
-	readonly body: ReadableStream<Uint8Array> | null;
-}) =>
-	Effect.suspend(() => {
+export const storeUpload = Effect.fn("Inbox.storeUpload")(
+	function* (input: {
+		readonly spaceId: string;
+		readonly token: string;
+		readonly contentType: string;
+		readonly length: number;
+		readonly body: ReadableStream<Uint8Array> | null;
+	}) {
 		const { length, body } = input;
 		let handed = false;
 
-		const release = Effect.suspend(() =>
+		yield* Effect.addFinalizer(() =>
 			handed || body === null ? Effect.void : Effect.promise(() => body.cancel().catch(() => {})),
 		);
 
-		return Effect.gen(function* () {
-			const spaces = yield* Spaces;
-			const files = yield* Files;
-			const found = spaces.byRef(input.spaceId);
+		const spaces = yield* Spaces;
+		const files = yield* Files;
+		const found = spaces.byRef(input.spaceId);
 
-			if (Option.isNone(found) || found.value.kind !== "person") {
-				return yield* noUpload();
-			}
+		if (Option.isNone(found) || found.value.kind !== "person") {
+			return yield* noUpload();
+		}
 
-			const space = found.value.client;
+		const space = found.value.client;
 
-			if (!Number.isSafeInteger(length) || length <= 0 || body === null) {
-				return refusal(422, "upload.length_required", "Send the file with a Content-Length.");
-			}
+		if (!Number.isSafeInteger(length) || length <= 0 || body === null) {
+			return refusal(422, "upload.length_required", "Send the file with a Content-Length.");
+		}
 
-			// Refused before the ticket is claimed, by the type the sender declares, so it stays good
-			// for a file that fits.
-			if (length > uploadMaxBytes(input.contentType)) {
-				return tooLarge();
-			}
+		// Refused before the ticket is claimed, by the type the sender declares, so it stays good
+		// for a file that fits.
+		if (length > uploadMaxBytes(input.contentType)) {
+			return tooLarge();
+		}
 
-			const claimed = yield* space.claimUpload(input.token, input.contentType);
+		const claimed = yield* space.claimUpload(input.token, input.contentType);
 
-			if (length > claimed.maxBytes) {
-				return tooLarge();
-			}
+		if (length > claimed.maxBytes) {
+			return tooLarge();
+		}
 
-			handed = true;
-			const key = fileKey(input.spaceId, claimed.uploadId);
-			yield* files.put(key, body, length, claimed.contentType);
+		handed = true;
+		const key = fileKey(input.spaceId, claimed.uploadId);
+		yield* files.put(key, body, length, claimed.contentType);
 
-			const completed = yield* space
-				.completeUpload(claimed.uploadId, length)
-				.pipe(Effect.onError((cause) => (refusedBy(cause) ? files.delete(key) : Effect.void)));
+		const completed = yield* space
+			.completeUpload(claimed.uploadId, length)
+			.pipe(Effect.onError((cause) => (refusedBy(cause) ? files.delete(key) : Effect.void)));
 
-			return answer(201, completed);
-		}).pipe(Effect.ensuring(release));
-	}).pipe(
-		Effect.catchTags({
-			UploadNotFound: noUpload,
-			UploadExpired: () =>
-				Effect.succeed(
-					refusal(410, "upload.expired", "This upload URL has expired or was already used."),
+		return answer(201, completed);
+	},
+	// The body is let go as the upload's scope closes, before its refusal is answered.
+	Effect.scoped,
+	Effect.catchTags({
+		UploadNotFound: noUpload,
+		UploadExpired: () =>
+			Effect.succeed(
+				refusal(410, "upload.expired", "This upload URL has expired or was already used."),
+			),
+		UploadRejected: (error) => Effect.succeed(refusal(422, "upload.rejected", error.reason)),
+		UploadIncomplete: () =>
+			Effect.succeed(
+				refusal(
+					422,
+					"upload.incomplete",
+					"The file ended before, or ran past, its Content-Length.",
 				),
-			UploadRejected: (error) => Effect.succeed(refusal(422, "upload.rejected", error.reason)),
-			UploadIncomplete: () =>
-				Effect.succeed(
-					refusal(
-						422,
-						"upload.incomplete",
-						"The file ended before, or ran past, its Content-Length.",
-					),
-				),
-		}),
-	);
+			),
+	}),
+);
 
 /** An upgrade the core refuses, at `status`, with the contract's words for why. */
 const refused = (status: number, why: Readonly<Problem>) => Response.json(why, { status });
@@ -717,48 +723,45 @@ const refused = (status: number, why: Readonly<Problem>) => Response.json(why, {
  * as the core refuses a ticket it can't read or that names no store of its own, each alike
  * (`TICKET_REFUSED`). Nothing else reaches a store from outside.
  */
-export const connect = (request: Request) =>
-	Effect.gen(function* () {
-		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-			return refused(426, UPGRADE_REQUIRED);
-		}
+export const connect = Effect.fn("Inbox.connect")(function* (request: Request) {
+	if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+		return refused(426, UPGRADE_REQUIRED);
+	}
 
-		const url = new URL(request.url);
+	const url = new URL(request.url);
 
-		if (url.pathname !== CORE_EVENTS_PATH) {
-			return refused(404, NO_ROUTE);
-		}
+	if (url.pathname !== CORE_EVENTS_PATH) {
+		return refused(404, NO_ROUTE);
+	}
 
-		const spaces = yield* Spaces;
-		const ticket = ticketParts(url.searchParams.get("ticket") ?? "");
+	const spaces = yield* Spaces;
+	const ticket = ticketParts(url.searchParams.get("ticket") ?? "");
 
-		if (ticket === undefined || Option.isNone(spaces.byRef(ticket.ref))) {
-			return refused(401, TICKET_REFUSED);
-		}
+	if (ticket === undefined || Option.isNone(spaces.byRef(ticket.ref))) {
+		return refused(401, TICKET_REFUSED);
+	}
 
-		return yield* spaces.connect(ticket.ref, ticket.secret, request);
-	});
+	return yield* spaces.connect(ticket.ref, ticket.secret, request);
+});
 
 /**
  * Answers once the workspace's store answers and the core can reach its people's stores, making no
  * person's store and registering no one: what a host waits on before a new core's first call.
  */
-export const ready = (space: string) =>
-	Effect.gen(function* () {
-		yield* (yield* Spaces).ready(space);
-	});
+export const ready = Effect.fn("Inbox.ready")(function* (space: string) {
+	yield* (yield* Spaces).ready(space);
+});
 
 /**
  * Deletes everything a workspace holds, every person's store and its own, each with its files,
  * before the workspace's store and its registry of people go. Running it again finishes what a
  * failed run left, wherever it stopped, as the registry stays until the last.
  */
-export const erase = (space: string) =>
-	Effect.gen(function* () {
-		const spaces = yield* Spaces;
-		const files = yield* Files;
-		yield* spaces.erase(space, (ref) => files.erase(ref));
-	});
+export const erase = Effect.fn("Inbox.erase")(function* (space: string) {
+	const spaces = yield* Spaces;
+	const files = yield* Files;
+	yield* spaces.erase(space, (ref) => files.erase(ref));
+});
 
 /**
  * Removes a person from a workspace, erasing everything their agents raised there, their store and
@@ -766,9 +769,11 @@ export const erase = (space: string) =>
  * asks stay. Running it again finishes what a failed run left; running it once it is done changes
  * nothing.
  */
-export const removePerson = (space: string, person: string) =>
-	Effect.gen(function* () {
-		const spaces = yield* Spaces;
-		const files = yield* Files;
-		yield* spaces.removePerson(space, person, (ref) => files.erase(ref));
-	});
+export const removePerson = Effect.fn("Inbox.removePerson")(function* (
+	space: string,
+	person: string,
+) {
+	const spaces = yield* Spaces;
+	const files = yield* Files;
+	yield* spaces.removePerson(space, person, (ref) => files.erase(ref));
+});

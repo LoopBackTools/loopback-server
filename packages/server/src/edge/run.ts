@@ -30,12 +30,10 @@ export class Unhandled extends Error {
 	/** What died: the Cause the effect ended with. */
 	readonly died: Cause.Cause<unknown>;
 	readonly defect: unknown;
-	readonly interrupted: boolean;
 	constructor(cause: Cause.Cause<unknown>) {
 		super(Unhandled[SafeMessage]);
 		this.died = cause;
 		this.defect = Cause.squash(cause);
-		this.interrupted = Cause.hasInterrupts(cause);
 	}
 }
 

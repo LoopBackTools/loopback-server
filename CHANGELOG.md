@@ -1063,6 +1063,11 @@ The three packages share one version.
 - Spaces gain migration `0008_call_cancellations`: the `call_cancellations` table, and
   `entries.delivered_to`, the call a reply was handed to.
 
+- The core's operations are each an `Effect.fn`, named as a store's are `Space.<op>`: the inbox's
+  `Inbox.<op>` and the agent's `Agent.<op>`, as `Inbox.read` or `Agent.askQuestion`, and the stores
+  and files they reach `Spaces.<op>` and `Files.<op>`. A defect's frames on a `core.call_died` line
+  name the operation it died in, where they held the generator's frames alone.
+
 ### MCP Tasks
 
 - `ask_question` and `request_review` answer with a task when the client declares the Tasks

@@ -255,14 +255,8 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  * no longer knows, erased with its person or its workspace meanwhile, refuses it, registering no one,
  * and the call is answered 401.
  */
-const replyTo = (
-	caller: Caller,
-	ask: Ask,
-	turn: number,
-	tell: Telling,
-	wait: Wait,
-): Effect.Effect<AskOutcome, never, Spaces> =>
-	Effect.gen(function* () {
+const replyTo = Effect.fnUntraced(
+	function* (caller: Caller, ask: Ask, turn: number, tell: Telling, wait: Wait) {
 		const until = deadlineOf(wait);
 		const askId = ask.id;
 		const spaces = yield* Spaces;
@@ -361,14 +355,15 @@ const replyTo = (
 
 			yield* Effect.sleep(Math.min(100 * 2 ** (drops - 1), 5000) * (0.5 + Math.random()));
 		}
-	}).pipe(
-		Effect.catchTag("CallerLeft", (left) =>
+	},
+	(effect, _caller, ask, _turn, tell) =>
+		Effect.catchTag(effect, "CallerLeft", (left) =>
 			noteLeft(ask.id, left).pipe(Effect.as(notYet(tell, ask))),
 		),
-		Effect.catchTag("AskNotFound", Effect.die),
-		// The store erased while the call waited, and unable to learn whose it is again.
-		Effect.catchTag("SpaceErasing", unauthorized),
-	);
+	Effect.catchTag("AskNotFound", Effect.die),
+	// The store erased while the call waited, and unable to learn whose it is again.
+	Effect.catchTag("SpaceErasing", unauthorized),
+);
 
 /** A move on an ask that its caller, having given no wait, follows as a task. */
 const started = (ask: Ask, turn: number, at: string): AskOutcome => ({
@@ -396,12 +391,11 @@ const settle = (
  * The store an agent's call reaches: its person's own, as its credential names them. An agent's
  * actor is its person, and everything it opens or moves on lives there.
  */
-const spaceOf = (caller: Caller) =>
-	Effect.gen(function* () {
-		const spaces = yield* Spaces;
+const spaceOf = Effect.fnUntraced(function* (caller: Caller) {
+	const spaces = yield* Spaces;
 
-		return spaces.person(caller.space, caller.actor.id, { id: caller.actor.id, groups: [] });
-	});
+	return spaces.person(caller.space, caller.actor.id, { id: caller.actor.id, groups: [] });
+});
 
 /** Who opened or moved an ask, with what client, and how, as the space records it. */
 const raisedBy = (caller: Caller, client: string | undefined, mode: OpenMode | undefined) => {
@@ -415,25 +409,25 @@ const raisedBy = (caller: Caller, client: string | undefined, mode: OpenMode | u
  * caller gave a wait, and otherwise started as a task. A call that may only continue, and would
  * have opened a new ask, answers that it opened nothing.
  */
-const opening = (
-	tool: Tool,
-	caller: Caller,
-	open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing>,
-	wait: Wait | undefined,
-) =>
-	Effect.gen(function* () {
+const opening = Effect.fnUntraced(
+	function* (
+		tool: Tool,
+		caller: Caller,
+		open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing>,
+		wait: Wait | undefined,
+	) {
 		const space = yield* spaceOf(caller);
 		const ask = yield* open(space);
 		const [turn, at] = latestTurn(ask);
 
 		return yield* settle(tool, caller, ask, turn, at, wait);
-	}).pipe(
-		Effect.catchTags({
-			ContentInvalid: invalid,
-			NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
-			SpaceErasing: unauthorized,
-		}),
-	);
+	},
+	Effect.catchTags({
+		ContentInvalid: invalid,
+		NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+		SpaceErasing: unauthorized,
+	}),
+);
 
 /**
  * A hook's call: opens its ask, rejoins it, or sends its next round, as the space decides, and waits
@@ -442,73 +436,77 @@ const opening = (
  * would have opened a new ask, answers that it opened nothing, which its edge answers as no
  * decision.
  */
-const hooked = (
-	hook: Hook,
-	caller: Caller,
-	open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing>,
-	wait: Wait,
-) =>
-	Effect.gen(function* () {
+const hooked = Effect.fnUntraced(
+	function* (
+		hook: Hook,
+		caller: Caller,
+		open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing>,
+		wait: Wait,
+	) {
 		const space = yield* spaceOf(caller);
 		const ask = yield* open(space);
 		const [turn] = latestTurn(ask);
 
 		return yield* replyTo(caller, ask, turn, hookTells(hook), wait);
-	}).pipe(
-		Effect.catchTags({
-			ContentInvalid: invalid,
-			NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
-			SpaceErasing: unauthorized,
-		}),
-	);
+	},
+	Effect.catchTags({
+		ContentInvalid: invalid,
+		NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+		SpaceErasing: unauthorized,
+	}),
+);
 
 /**
  * Plan mode's hook: the plan Claude Code would leave plan mode with, put to the person as a review,
  * round after round. It is answered the hook's decision (`planAnswer`).
  */
-export const reviewPlan = (
-	caller: Caller,
-	input: PlanReviewInput,
-	client: string | undefined,
-	wait: Wait,
-	mode?: OpenMode,
-) =>
-	hooked(
-		"plan",
-		caller,
-		(space) =>
-			space
-				.plan({
-					input,
-					...raisedBy(caller, client, mode),
-				})
-				// The review it moves on was found a moment before: one erased since is a broken race. One
-				// the person decided since is a new review's plan, which the space opens.
-				.pipe(Effect.catchTag("AskNotFound", Effect.die)),
-		wait,
-	);
+export const reviewPlan = Effect.fn("Agent.reviewPlan")(
+	(
+		caller: Caller,
+		input: PlanReviewInput,
+		client: string | undefined,
+		wait: Wait,
+		mode?: OpenMode,
+	) =>
+		hooked(
+			"plan",
+			caller,
+			(space) =>
+				space
+					.plan({
+						input,
+						...raisedBy(caller, client, mode),
+					})
+					// The review it moves on was found a moment before: one erased since is a broken race.
+					// One the person decided since is a new review's plan, which the space opens.
+					.pipe(Effect.catchTag("AskNotFound", Effect.die)),
+			wait,
+		),
+);
 
 /**
  * The permission hook: a tool call Claude Code asks permission for, put to the person as a question
  * offering Allow and Deny. It is answered the hook's decision (`permissionAnswer`).
  */
-export const askPermission = (
-	caller: Caller,
-	input: PermissionInput,
-	client: string | undefined,
-	wait: Wait,
-	mode?: OpenMode,
-) =>
-	hooked(
-		"permission",
-		caller,
-		(space) =>
-			space.permission({
-				input,
-				...raisedBy(caller, client, mode),
-			}),
-		wait,
-	);
+export const askPermission = Effect.fn("Agent.askPermission")(
+	(
+		caller: Caller,
+		input: PermissionInput,
+		client: string | undefined,
+		wait: Wait,
+		mode?: OpenMode,
+	) =>
+		hooked(
+			"permission",
+			caller,
+			(space) =>
+				space.permission({
+					input,
+					...raisedBy(caller, client, mode),
+				}),
+			wait,
+		),
+);
 
 /** Closing nothing: what `terminalAnswered` answers for what can't match any ask. */
 const NONE_CLOSED: TerminalOutcome = { outcome: "closed", closed: 0 };
@@ -519,8 +517,8 @@ const NONE_CLOSED: TerminalOutcome = { outcome: "closed", closed: 0 };
  * two that can match no ask close nothing, each reaching no store: a subagent's turn naming no agent,
  * and a plan larger than any review can show, which never opened one.
  */
-export const terminalAnswered = (caller: Caller, input: TerminalAnsweredInput) =>
-	Effect.gen(function* () {
+export const terminalAnswered = Effect.fn("Agent.terminalAnswered")(
+	function* (caller: Caller, input: TerminalAnsweredInput) {
 		const problem = terminalProblem(input);
 
 		if (problem !== undefined) {
@@ -550,64 +548,72 @@ export const terminalAnswered = (caller: Caller, input: TerminalAnsweredInput) =
 		};
 
 		return closed;
-	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
+	},
+	Effect.catchTag("SpaceErasing", unauthorized),
+);
 
-export const askQuestion = (
-	caller: Caller,
-	input: QuestionInput,
-	client: string | undefined,
-	wait: Wait | undefined,
-	mode?: OpenMode,
-) =>
-	opening(
-		"ask_question",
-		caller,
-		(space) =>
-			space.open({
-				kind: "question",
-				input,
-				...raisedBy(caller, client, mode),
-			}),
-		wait,
-	);
+export const askQuestion = Effect.fn("Agent.askQuestion")(
+	(
+		caller: Caller,
+		input: QuestionInput,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode?: OpenMode,
+	) =>
+		opening(
+			"ask_question",
+			caller,
+			(space) =>
+				space.open({
+					kind: "question",
+					input,
+					...raisedBy(caller, client, mode),
+				}),
+			wait,
+		),
+);
 
-export const requestReview = (
-	caller: Caller,
-	input: ReviewInput,
-	client: string | undefined,
-	wait: Wait | undefined,
-	mode?: OpenMode,
-) =>
-	opening(
-		"request_review",
-		caller,
-		(space) =>
-			space.open({
-				kind: "review",
-				input,
-				...raisedBy(caller, client, mode),
-			}),
-		wait,
-	);
+export const requestReview = Effect.fn("Agent.requestReview")(
+	(
+		caller: Caller,
+		input: ReviewInput,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode?: OpenMode,
+	) =>
+		opening(
+			"request_review",
+			caller,
+			(space) =>
+				space.open({
+					kind: "review",
+					input,
+					...raisedBy(caller, client, mode),
+				}),
+			wait,
+		),
+);
 
-export const requestAction = (
-	caller: Caller,
-	input: ActionInput,
-	client: string | undefined,
-	wait: Wait | undefined,
-	mode?: OpenMode,
-) =>
-	opening(
-		"request_action",
-		caller,
-		(space) =>
-			space.open({
-				kind: "action",
-				input,
-				...raisedBy(caller, client, mode),
-			}),
-		wait,
-	);
+export const requestAction = Effect.fn("Agent.requestAction")(
+	(
+		caller: Caller,
+		input: ActionInput,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode?: OpenMode,
+	) =>
+		opening(
+			"request_action",
+			caller,
+			(space) =>
+				space.open({
+					kind: "action",
+					input,
+					...raisedBy(caller, client, mode),
+				}),
+			wait,
+		),
+);
 
 /**
  * Tells the person something that needs no answer: opens an update, or rejoins the one a retried call
@@ -620,14 +626,14 @@ export const requestAction = (
  * lost. A call that may only continue, and would have sent a new update, answers that it opened
  * nothing.
  */
-export const sendUpdate = (
-	caller: Caller,
-	input: UpdateInput,
-	client: string | undefined,
-	wait: Wait | undefined,
-	mode?: OpenMode,
-) =>
-	Effect.gen(function* () {
+export const sendUpdate = Effect.fn("Agent.sendUpdate")(
+	function* (
+		caller: Caller,
+		input: UpdateInput,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode?: OpenMode,
+	) {
 		const space = yield* spaceOf(caller);
 
 		const ask = yield* space.open({
@@ -647,13 +653,13 @@ export const sendUpdate = (
 		const sent: AskOutcome = { outcome: "done", ...aboutOf(ask), message: describeSent(ask) };
 
 		return sent;
-	}).pipe(
-		Effect.catchTags({
-			ContentInvalid: invalid,
-			NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
-			SpaceErasing: unauthorized,
-		}),
-	);
+	},
+	Effect.catchTags({
+		ContentInvalid: invalid,
+		NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+		SpaceErasing: unauthorized,
+	}),
+);
 
 /** The refusal of a move on an ask that is closed: what's left to settle needs a new ask. */
 const closedAsk = () =>
@@ -684,8 +690,8 @@ const noAsk = (askId: string) => Effect.succeed(refused(404, "not_found", `No as
  * On a hook's ask, a move that hands it back is done at once too: the person's decision is the
  * hook's, and reaches Claude Code only through the hook's call, which the agent makes again.
  */
-export const updateAsk = (caller: Caller, input: UpdateAskInput, wait: Wait | undefined) =>
-	Effect.gen(function* () {
+export const updateAsk = Effect.fn("Agent.updateAsk")(
+	function* (caller: Caller, input: UpdateAskInput, wait: Wait | undefined) {
 		const space = yield* spaceOf(caller);
 		// A retried move rejoins the move it repeats, which a reply since may have followed.
 		const { ask, turn, handsBack, hook } = yield* space.update(input);
@@ -709,30 +715,32 @@ export const updateAsk = (caller: Caller, input: UpdateAskInput, wait: Wait | un
 		const move = ask.thread[turn - 1];
 
 		return yield* settle("update_ask", caller, ask, turn, move?.at ?? ask.updatedAt, wait);
-	}).pipe(
-		Effect.catchTags({
+	},
+	(effect, _caller, input) =>
+		Effect.catchTags(effect, {
 			AskNotFound: () => noAsk(input.askId),
 			AskClosed: closedForChange,
 			ContentInvalid: invalid,
 			SpaceErasing: unauthorized,
 		}),
-	);
+);
 
 /** Closes an ask the agent opened, at once: whatever follows it hears the agent closed it. */
-export const closeAsk = (caller: Caller, input: CloseAskInput) =>
-	Effect.gen(function* () {
+export const closeAsk = Effect.fn("Agent.closeAsk")(
+	function* (caller: Caller, input: CloseAskInput) {
 		const space = yield* spaceOf(caller);
 		const ask = yield* space.close(input.askId, input.reason);
 		const done: AskOutcome = { outcome: "done", ...aboutOf(ask), message: describeClose(ask) };
 
 		return done;
-	}).pipe(
-		Effect.catchTags({
+	},
+	(effect, _caller, input) =>
+		Effect.catchTags(effect, {
 			AskNotFound: () => noAsk(input.askId),
 			AskClosed: closedAsk,
 			SpaceErasing: unauthorized,
 		}),
-	);
+);
 
 /** How many asks an agent's search finds when it doesn't say. */
 const SEARCH_LIMIT = 10;
@@ -744,8 +752,8 @@ const today = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOStri
  * Finds asks in the caller's space, as its person reads them, with no one's marks, and says what
  * each is in one line: what the person already decided, and what is still open.
  */
-export const searchAsks = (caller: Caller, input: AskSearch & { readonly limit?: number }) =>
-	Effect.gen(function* () {
+export const searchAsks = Effect.fn("Agent.searchAsks")(
+	function* (caller: Caller, input: AskSearch & { readonly limit?: number }) {
 		const space = yield* spaceOf(caller);
 		const { query, project, open, limit } = input;
 
@@ -763,18 +771,21 @@ export const searchAsks = (caller: Caller, input: AskSearch & { readonly limit?:
 		};
 
 		return found;
-	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
+	},
+	Effect.catchTag("SpaceErasing", unauthorized),
+);
 
 /** One ask in the caller's space, in full: what it shows, its thread, its notes, whose move. */
-export const readAsk = (caller: Caller, input: { readonly askId: string }) =>
-	Effect.gen(function* () {
+export const readAsk = Effect.fn("Agent.readAsk")(
+	function* (caller: Caller, input: { readonly askId: string }) {
 		const space = yield* spaceOf(caller);
 		const ask = yield* space.get(input.askId);
 		const read: AskRead = { outcome: "read", ask, message: renderAsk(ask, yield* today) };
 
 		return read;
-	}).pipe(
-		Effect.catchTags({
+	},
+	(effect, _caller, input) =>
+		Effect.catchTags(effect, {
 			AskNotFound: () =>
 				Effect.succeed<AskRead>({
 					outcome: "refused",
@@ -784,7 +795,7 @@ export const readAsk = (caller: Caller, input: { readonly askId: string }) =>
 				}),
 			SpaceErasing: unauthorized,
 		}),
-	);
+);
 
 /** A task as its agent polls it, with the reply it completed with, as the agent receives it. */
 const taskView = (
@@ -813,66 +824,69 @@ const taskView = (
 };
 
 /** Runs a task request against the task's ask; an ask or turn the space does not hold is no task. */
-const task = (
-	caller: Caller,
-	taskId: string,
-	pollMs: PollIntervals,
-	program: (
-		space: PersonClient,
-		askId: string,
-		turn: number,
-	) => Effect.Effect<TaskState, AskNotFound | SpaceErasing>,
-): Effect.Effect<TaskView | null, never, Spaces> =>
-	Option.match(taskOf(taskId), {
-		onNone: () => Effect.succeed(null),
-		onSome: ({ askId, turn }) =>
-			Effect.gen(function* () {
-				const space = yield* spaceOf(caller);
-				const state = yield* program(space, askId, turn);
-				const reply = state.reply === null ? null : yield* replied(space, state.reply);
+const task = Effect.fnUntraced(
+	function* (
+		caller: Caller,
+		taskId: string,
+		pollMs: PollIntervals,
+		program: (
+			space: PersonClient,
+			askId: string,
+			turn: number,
+		) => Effect.Effect<TaskState, AskNotFound | SpaceErasing>,
+	) {
+		const found = taskOf(taskId);
 
-				return yield* taskView(taskId, state, pollMs, reply);
-			}).pipe(
-				Effect.catchTags({
-					AskNotFound: () => Effect.succeed(null),
-					// A task's methods answer no refusal but "no such task", which is what a task in a store
-					// that can no longer be reached, its person's removal or the workspace's erasure under
-					// way, now is to its caller.
-					SpaceErasing: () => Effect.succeed(null),
-				}),
-			),
-	});
+		if (Option.isNone(found)) {
+			return null;
+		}
 
-export const followTask = (
-	caller: Caller,
-	taskId: string,
-	pollMs: PollIntervals = POLL_INTERVALS,
-) => task(caller, taskId, pollMs, (space, askId, turn) => space.followTask(askId, turn, pollMs));
+		const { askId, turn } = found.value;
+		const space = yield* spaceOf(caller);
+		const state = yield* program(space, askId, turn);
+		const reply = state.reply === null ? null : yield* replied(space, state.reply);
 
-export const cancelTask = (
-	caller: Caller,
-	taskId: string,
-	pollMs: PollIntervals = POLL_INTERVALS,
-) => task(caller, taskId, pollMs, (space, askId, turn) => space.cancelTask(askId, turn));
+		return yield* taskView(taskId, state, pollMs, reply);
+	},
+	Effect.catchTags({
+		AskNotFound: () => Effect.succeed(null),
+		// A task's methods answer no refusal but "no such task", which is what a task in a store that
+		// can no longer be reached, its person's removal or the workspace's erasure under way, now is
+		// to its caller.
+		SpaceErasing: () => Effect.succeed(null),
+	}),
+);
+
+export const followTask = Effect.fn("Agent.followTask")(
+	(caller: Caller, taskId: string, pollMs: PollIntervals = POLL_INTERVALS) =>
+		task(caller, taskId, pollMs, (space, askId, turn) => space.followTask(askId, turn, pollMs)),
+);
+
+export const cancelTask = Effect.fn("Agent.cancelTask")(
+	(caller: Caller, taskId: string, pollMs: PollIntervals = POLL_INTERVALS) =>
+		task(caller, taskId, pollMs, (space, askId, turn) => space.cancelTask(askId, turn)),
+);
 
 /**
  * The caller cancelled its blocking call `call` on another request, naming it as its edge named the
  * call's wait. Its wait stops, and a reply already handed to it goes back for the retry.
  */
-export const cancelCall = (caller: Caller, call: string) =>
-	Effect.gen(function* () {
+export const cancelCall = Effect.fn("Agent.cancelCall")(
+	function* (caller: Caller, call: string) {
 		const space = yield* spaceOf(caller);
 		yield* space.cancelCall(yield* callKeyOf(caller, call));
-	}).pipe(
-		// A cancel is a notification, answered by no one: in a store that can no longer be reached,
-		// no call of theirs runs to stop, and there is nothing to do.
-		Effect.catchTag("SpaceErasing", () => Effect.void),
-	);
+	},
+	// A cancel is a notification, answered by no one: in a store that can no longer be reached, no
+	// call of theirs runs to stop, and there is nothing to do.
+	Effect.catchTag("SpaceErasing", () => Effect.void),
+);
 
-export const createUpload = (caller: Caller, contentType: UploadType) =>
-	Effect.gen(function* () {
+export const createUpload = Effect.fn("Agent.createUpload")(
+	function* (caller: Caller, contentType: UploadType) {
 		const space = yield* spaceOf(caller);
 		const issued: IssuedUpload = { outcome: "issued", ...(yield* space.createUpload(contentType)) };
 
 		return issued;
-	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
+	},
+	Effect.catchTag("SpaceErasing", unauthorized),
+);

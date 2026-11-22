@@ -64,51 +64,58 @@ export class Files extends Context.Service<
 		Layer.succeed(
 			Files,
 			Files.of({
-				put: (key, body, length, contentType) =>
-					Effect.gen(function* () {
-						const sized = new FixedLengthStream(length);
-						// A wrong length fails both the pipe and R2's put, as R2 failing does, so what the
-						// body itself did decides whose fault it was.
-						let seen = 0;
-						let ended = false;
+				put: Effect.fn("Files.put")(function* (
+					key: string,
+					body: ReadableStream<Uint8Array>,
+					length: number,
+					contentType: string,
+				) {
+					const sized = new FixedLengthStream(length);
+					// A wrong length fails both the pipe and R2's put, as R2 failing does, so what the
+					// body itself did decides whose fault it was.
+					let seen = 0;
+					let ended = false;
 
-						const counted = body.pipeThrough(
-							new TransformStream<Uint8Array, Uint8Array>({
-								transform: (chunk, controller) => {
-									seen += chunk.byteLength;
-									controller.enqueue(chunk);
-								},
-								flush: () => {
-									ended = true;
-								},
-							}),
-						);
+					const counted = body.pipeThrough(
+						new TransformStream<Uint8Array, Uint8Array>({
+							transform: (chunk, controller) => {
+								seen += chunk.byteLength;
+								controller.enqueue(chunk);
+							},
+							flush: () => {
+								ended = true;
+							},
+						}),
+					);
 
-						const [stored, piped] = yield* Effect.promise(() =>
-							Promise.allSettled([
-								bucket.put(key, sized.readable, { httpMetadata: { contentType } }),
-								counted.pipeTo(sized.writable),
-							]),
-						);
+					const [stored, piped] = yield* Effect.promise(() =>
+						Promise.allSettled([
+							bucket.put(key, sized.readable, { httpMetadata: { contentType } }),
+							counted.pipeTo(sized.writable),
+						]),
+					);
 
-						if (seen > length || (ended && seen !== length)) {
-							return yield* new UploadIncomplete();
-						}
+					if (seen > length || (ended && seen !== length)) {
+						return yield* new UploadIncomplete();
+					}
 
-						if (stored.status === "rejected") {
-							return yield* Effect.die(stored.reason);
-						}
+					if (stored.status === "rejected") {
+						return yield* Effect.die(stored.reason);
+					}
 
-						if (piped.status === "rejected") {
-							return yield* Effect.die(piped.reason);
-						}
-					}),
-				get: (key) =>
-					tried(() => bucket.get(key)).pipe(
-						Effect.map((object) => Option.map(Option.fromNullishOr(object), (found) => found.body)),
-					),
-				delete: (key) => tried(() => bucket.delete(key)),
-				erase: (spaceId) => tried(() => eraseUnder(bucket, filesOf(spaceId))),
+					if (piped.status === "rejected") {
+						return yield* Effect.die(piped.reason);
+					}
+				}),
+				get: Effect.fn("Files.get")(function* (key: string) {
+					const object = yield* tried(() => bucket.get(key));
+
+					return Option.map(Option.fromNullishOr(object), (found) => found.body);
+				}),
+				delete: Effect.fn("Files.delete")((key: string) => tried(() => bucket.delete(key))),
+				erase: Effect.fn("Files.erase")((spaceId: string) =>
+					tried(() => eraseUnder(bucket, filesOf(spaceId))),
+				),
 			}),
 		);
 }

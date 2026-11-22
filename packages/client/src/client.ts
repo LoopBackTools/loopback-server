@@ -31,6 +31,7 @@ import {
 import type { Feed } from "@loopbacktools/contract/schema";
 import {
 	Context,
+	Data,
 	Deferred,
 	Effect,
 	Exit,
@@ -204,7 +205,8 @@ export interface LoopbackApi {
 	readonly setAudience: (ref: AskRef, audience: Audience) => Effect.Effect<Ask, ApiError>;
 }
 
-class SocketClosed extends Schema.TaggedError<SocketClosed>()("SocketClosed", {}) {}
+/** A feed's socket that closed, or never opened: it never leaves the client, which reconnects. */
+class SocketClosed extends Data.TaggedError("SocketClosed") {}
 
 /** A page `more` loaded, and the cursor it was loaded from. */
 interface LoadedPage {
@@ -361,55 +363,54 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 	 * the request, so a body still coming stops downloading. The signal `tryPromise` hands a promise
 	 * is aborted only while that promise is pending, which for a fetch is until its headers come.
 	 */
-	const request = (path: string, init: RequestInit = {}) =>
-		Effect.gen(function* () {
-			const headers = new Headers(init.headers);
-			headers.set(REVISION_HEADER, String(REVISION));
-			const credential = yield* token;
+	const request = Effect.fnUntraced(function* (path: string, init: RequestInit = {}) {
+		const headers = new Headers(init.headers);
+		headers.set(REVISION_HEADER, String(REVISION));
+		const credential = yield* token;
 
-			if (credential !== undefined) {
-				headers.set("Authorization", `Bearer ${credential}`);
-			}
+		if (credential !== undefined) {
+			headers.set("Authorization", `Bearer ${credential}`);
+		}
 
-			const { signal } = yield* Effect.acquireRelease(
-				Effect.sync(() => new AbortController()),
-				(controller, exit) =>
-					Exit.hasInterrupts(exit) ? Effect.sync(() => controller.abort()) : Effect.void,
-			);
+		const { signal } = yield* Effect.acquireRelease(
+			Effect.sync(() => new AbortController()),
+			(controller, exit) =>
+				Exit.hasInterrupts(exit) ? Effect.sync(() => controller.abort()) : Effect.void,
+		);
 
-			const response = yield* Effect.tryPromise({
-				try: () => fetcher(`${base}${EDGE_ROUTES.api}${path}`, { ...init, headers, signal }),
-				catch: (error) =>
-					new ApiError({
-						status: 0,
-						code: "network",
-						message: error instanceof Error ? error.message : String(error),
-					}),
-			});
-
-			yield* raise(heard(response));
-
-			if (response.ok) {
-				return response;
-			}
-
-			// SAFETY: a refusal's body is the contract's Problem as the edge writes it, or `{}` when it
-			// isn't JSON, and each of its fields is read below with a fallback for when it's missing.
-			// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the refusal's body is read as it came: decoding it would refuse, in words of its own, a body whose code or message ApiError's own fields refuse today
-			const problem = (yield* Effect.promise(() =>
-				response.json().catch(() => ({})),
-			)) as Partial<Problem>;
-
-			if (response.status === 409 && problem.code === RELOAD_CODE) {
-				yield* raise("required");
-			}
-
-			return yield* new ApiError({
-				status: response.status,
-				code: problem.code ?? "unknown",
-				message: problem.message ?? response.statusText,
-			});
+		const response = yield* Effect.tryPromise({
+			try: () => fetcher(`${base}${EDGE_ROUTES.api}${path}`, { ...init, headers, signal }),
+			catch: (error) =>
+				new ApiError({
+					status: 0,
+					code: "network",
+					message: error instanceof Error ? error.message : String(error),
+				}),
 		});
+
+		yield* raise(heard(response));
+
+		if (response.ok) {
+			return response;
+		}
+
+		// SAFETY: a refusal's body is the contract's Problem as the edge writes it, or `{}` when it
+		// isn't JSON, and each of its fields is read below with a fallback for when it's missing.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the refusal's body is read as it came: decoding it would refuse, in words of its own, a body whose code or message ApiError's own fields refuse today
+		const problem = (yield* Effect.promise(() =>
+			response.json().catch(() => ({})),
+		)) as Partial<Problem>;
+
+		if (response.status === 409 && problem.code === RELOAD_CODE) {
+			yield* raise("required");
+		}
+
+		return yield* new ApiError({
+			status: response.status,
+			code: problem.code ?? "unknown",
+			message: problem.message ?? response.statusText,
+		});
+	});
 
 	/**
 	 * A response body, decoded as the contract says it is rather than cast to it. A message from a
@@ -439,8 +440,8 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 	 * never connected must emit nothing for the next attempt to wait longer.
 	 */
 	const connection = (feed: Feed) =>
-		Stream.callback<FeedEvent, SocketClosed>((queue) =>
-			Effect.gen(function* () {
+		Stream.callback<FeedEvent, SocketClosed>(
+			Effect.fnUntraced(function* (queue) {
 				const Socket = socketClass();
 
 				const { ticket } = yield* Effect.mapError(
@@ -567,19 +568,19 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 	 * looking on the server, past asks it left out, such as those the person archived, so it asks on
 	 * from where that page stopped.
 	 */
-	const loadFrom = (which: List, before: string, gathered: number): Effect.Effect<void, ApiError> =>
-		list(
-			which === "open" ? { open: true, before, limit: PAGE_SIZE } : { before, limit: PAGE_SIZE },
-		).pipe(
-			Effect.tap((page) => PubSub.publish(loaded, { list: which, before, page })),
-			Effect.flatMap((page) => {
-				const count = gathered + page.items.length;
+	const loadFrom: (which: List, before: string, gathered: number) => Effect.Effect<void, ApiError> =
+		Effect.fnUntraced(function* (which: List, before: string, gathered: number) {
+			const page = yield* list(
+				which === "open" ? { open: true, before, limit: PAGE_SIZE } : { before, limit: PAGE_SIZE },
+			);
 
-				return page.nextBefore === undefined || count >= PAGE_SIZE
-					? Effect.void
-					: loadFrom(which, page.nextBefore, count);
-			}),
-		);
+			yield* PubSub.publish(loaded, { list: which, before, page });
+			const count = gathered + page.items.length;
+
+			if (page.nextBefore !== undefined && count < PAGE_SIZE) {
+				yield* loadFrom(which, page.nextBefore, count);
+			}
+		});
 
 	return {
 		baseUrl: base,
