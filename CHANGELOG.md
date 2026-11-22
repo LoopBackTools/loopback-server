@@ -405,7 +405,9 @@ The three packages share one version.
   included (`"Bo", whom Ada shared this with: …`), and what a closed ask came to, in a search's
   line and in `read_ask`'s header, when they gave the final answer. Their name is quoted and kept on
   one line, so no name they choose, "They", the person's own, or one worded as a line of the
-  person's, reads as the person's or adds a line. The person's own replies read as before.
+  person's, reads as the person's or adds a line. Inside its quote it is escaped as JSON escapes a
+  string, `"` as `\"` and `\` as `\\`, so a name holding a quotation mark never closes its quote
+  early and has the rest read as the person's words. The person's own replies read as before.
 - The people it reaches find it. The workspace's store keeps a pointer for each principal a shared
   ask reaches (migration `0019_shared`: `shared`, keyed by principal, place, id and owner), and
   each person's store relays its shared asks there: a `relay` row in the transaction of each change
@@ -487,6 +489,15 @@ The three packages share one version.
   would list. One whose store never answered is kept: recording an upload's bytes
   (`completeUpload`) is safe to run twice, answering the same receipt for one already stored at that
   size, so it is tried again after a reset, and a file its store recorded before the reset stays.
+- A store spends an inbox's event ticket as the upgrade reaches it, before it asks whether it is on
+  the caller's code. One it refuses while it restarts onto newer code, with a 503 asking for a
+  reconnect with a new ticket, is spent all the same, so a copy of the ticket from that upgrade
+  opens nothing; it used to be spent only as the socket was accepted, and stayed good for the rest
+  of its minute. The inbox reconnects with a fresh ticket either way. The contract's `EventTicket`
+  says what holds: it works once, within a minute, and an upgrade the server refuses may have spent
+  it, where it said a copy in a log was of no use to anyone.
+- `Spaces.connect` hands the store only the upgrade's own headers, `Upgrade`, `Connection` and
+  `Sec-WebSocket-*`, where it handed on the request's whole.
 - An inbox socket that refuses a frame while open, as the platform refuses a message larger than it
   takes, is logged and closed with 1009, so the inbox reconnects onto a fresh first frame; it used
   to stay open having missed the frame, and never reconnect. No size cap is set.
@@ -1048,6 +1059,28 @@ The three packages share one version.
 - `rpcOf` types a core Worker's binding as `CoreRpc`, for a `cores` port.
 - The server's `VERSION` is generated from its package.json, and no `dist/package.json` ships.
 - An event ticket escapes `(` and `)` in its workspace, so it is always a valid subprotocol token.
+- The event socket hands the core `loopback.v1` alone of the subprotocols a client offers, and none
+  when it doesn't offer it, so the ticket a browser offers beside it goes no further than the edge.
+  It used to pass `Sec-WebSocket-Protocol` on whole, the ticket in it, to the core and on to the
+  store.
+- Every refusal of an event ticket is one answer, 401 `TICKET_REFUSED` with no `WWW-Authenticate`,
+  whether the edge, the core or the store refused it. The edge's own, for a ticket it can't route or
+  one naming a workspace with no core, carried `WWW-Authenticate: Bearer realm="loopback"`, so a
+  stranger could tell a workspace with no core from one whose core refused the ticket. A ticket is no
+  bearer credential. A socket opened with a token keeps the challenge on its 401.
+- `Loopback-Revision` is read as code writes it: only `4` names revision 4, and `04`, `4.0`, `0x4`,
+  `4e0` and `+4` are refused with 409 `reload`, where each was read as 4. A store reads the core's
+  header the same way, and takes one written otherwise for none, never for newer code.
+- An upload address escapes the `!`, `'`, `(`, `)` and `*` that `encodeURIComponent` leaves in each
+  of its parts, and the upload command an agent is handed shell-quotes each value in it, so a
+  workspace named with a `'` no longer ends the command's quotes early.
+- The edge names a request by its `CF-Ray` only when the header is shaped as Cloudflare writes one,
+  sixteen lowercase hex digits, a dash and three capitals, and by a fresh UUID otherwise. A client
+  can send the header itself, and what it wrote was on every edge line of the request and quoted in
+  its incident.
+- `jwtGate` keeps a display name only when it is at most 100 code points and holds no control (Cc),
+  format (Cf) or bidi control character. It names the caller by their id otherwise, as it does for a
+  token with no name, where it kept any name that wasn't blank, which reached every sharee.
 - Every blocking call's `Wait`, on every route and tool, is built one way (`waitOn`): its `progress`
   throws `CallerGone` once the edge has heard its client go, so the core leaves the reply for the
   retry. It hears that from the incoming request's `signal`, and on MCP also from the SDK's signal

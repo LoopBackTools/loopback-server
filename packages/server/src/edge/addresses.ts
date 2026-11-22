@@ -13,16 +13,17 @@ export interface WrappedTicket {
 	readonly ticket: string;
 }
 
+/** Characters, each with the percent-escape that stands for it. */
+interface Escapes {
+	readonly [character: string]: string;
+}
+
 /**
  * What `encodeURIComponent` leaves as it is that a ticket can't hold, escaped: the dots, the first of
  * which ends the workspace, and the parentheses, which a `Sec-WebSocket-Protocol` value's token may
  * not contain.
  */
-interface TicketEscapes {
-	readonly [character: string]: string;
-}
-
-const ESCAPED_IN_TICKET: TicketEscapes = { ".": "%2E", "(": "%28", ")": "%29" };
+const ESCAPED_IN_TICKET: Escapes = { ".": "%2E", "(": "%28", ")": "%29" };
 
 /**
  * The ticket a browser is given: the workspace, a dot, then the core's ticket, as it came. The
@@ -58,12 +59,33 @@ export const unwrapTicket = (offered: string): WrappedTicket | undefined => {
 export const UPLOADS_PATH = `${EDGE_ROUTES.api}/uploads`;
 
 /**
+ * What `encodeURIComponent` leaves as it is that an address part escapes: the `!`, `'`, `(`, `)` and
+ * `*` RFC 3986 reserves, of which `'` would end the quotes an agent's command puts round the address.
+ */
+const ESCAPED_IN_ADDRESS: Escapes = {
+	"!": "%21",
+	"'": "%27",
+	"(": "%28",
+	")": "%29",
+	"*": "%2A",
+};
+
+/**
+ * A part of an address, escaped: what `encodeURIComponent` escapes, and what it leaves that
+ * `ESCAPED_IN_ADDRESS` names. What is left is letters, digits, `-`, `.`, `_`, `~` and `%`.
+ */
+const addressPart = (part: string): string =>
+	encodeURIComponent(part).replaceAll(
+		/[!'()*]/g,
+		(reserved) => ESCAPED_IN_ADDRESS[reserved] ?? reserved,
+	);
+
+/**
  * Where an agent uploads an image: the workspace, then the ref of the person's store that issued the
- * upload, and its one-time token.
+ * upload, and its one-time token, each escaped (`addressPart`).
  */
 export const uploadPath = (a: {
 	readonly workspace: string;
 	readonly storeRef: string;
 	readonly token: string;
-}): string =>
-	`${UPLOADS_PATH}/${[a.workspace, a.storeRef, a.token].map(encodeURIComponent).join("/")}`;
+}): string => `${UPLOADS_PATH}/${[a.workspace, a.storeRef, a.token].map(addressPart).join("/")}`;

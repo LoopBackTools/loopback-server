@@ -162,6 +162,53 @@ describe("a space called by newer code", () => {
 	);
 
 	it(
+		"spends a ticket a restarting store refused, so a copy of it never opens one",
+		async () => {
+			const stub = freshSpace();
+			const { secret } = await Effect.runPromise(clientOf(stub).issueTicket(OWNER.id));
+
+			const upgrade = (headers: Record<string, string>) =>
+				stub().fetch(
+					new Request(`https://space/events?ticket=${encodeURIComponent(secret)}`, {
+						headers: { Upgrade: "websocket", ...headers },
+					}),
+				);
+
+			expect((await upgrade({ [REVISION_HEADER]: String(REVISION + 1) })).status).toBe(503);
+			await restarted();
+			// The inbox reconnects with a fresh ticket. This one, as a log of the refused upgrade holds
+			// it, opens nothing on the restarted space.
+			const again = await upgrade({});
+			again.webSocket?.accept();
+			again.webSocket?.close();
+			expect(again.status).toBe(401);
+		},
+		COLD_START,
+	);
+
+	it(
+		"takes a revision written as no code writes one for none, never for newer code",
+		async () => {
+			for (const written of [
+				`0${REVISION + 1}`,
+				`${REVISION + 1}.0`,
+				`0x${(REVISION + 1).toString(16)}`,
+			]) {
+				// oxlint-disable-next-line no-await-in-loop -- each space is asked once the one before it has answered, so a failure names the revision it was for
+				const response = await freshSpace()().fetch(
+					new Request("https://space/events", {
+						headers: { Upgrade: "websocket", [REVISION_HEADER]: written },
+					}),
+				);
+
+				// Refused for its missing ticket, as this code's own upgrade would be, and not restarting.
+				expect(response.status, written).toBe(401);
+			}
+		},
+		COLD_START,
+	);
+
+	it(
 		"refuses an inbox's socket, which reconnects",
 		async () => {
 			const response = await freshSpace()().fetch(

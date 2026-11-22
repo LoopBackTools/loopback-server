@@ -352,6 +352,36 @@ describe("a failure at a boundary", () => {
 		expect(named("edge.request_died")).toEqual([]);
 	});
 
+	it("never takes a client's CF-Ray as the incident id, only one shaped as Cloudflare's", async () => {
+		const marker = `planted marker ${secret()}`;
+
+		const failed = async (ray: string) => {
+			const askId = await question(`Garbled with a ray? ${crypto.randomUUID()}`);
+
+			const response = await api(`/asks/${askId}/reply?owner=owner`, {
+				...json(garbled(secret())),
+				headers: { "Content-Type": "application/json", "CF-Ray": ray },
+			});
+
+			expect(response.status).toBe(500);
+			const body: { readonly message: string } = await response.json();
+
+			return /Incident (.+)\.$/.exec(body.message)?.[1];
+		};
+
+		// A ray the client wrote, any words at all, is no id of the edge's: the incident is its own.
+		const planted = await failed(marker);
+		expect(planted).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+		expect(allText()).not.toContain(marker);
+		// One shaped as Cloudflare writes its own is the request's id, on the line and in the answer.
+		const ray = "8f1c2d3e4a5b6c7d-LHR";
+		expect(await failed(ray)).toBe(ray);
+		expect(named("edge.core_failed").map(({ line }) => line["loopback.request.id"])).toEqual([
+			planted,
+			ray,
+		]);
+	});
+
 	it("names no workspace on the edge's warning for a call to the core no gate vouched for", async () => {
 		// A workspace read from a ticket anyone can type is a stranger's word.
 		const stranger = secret();

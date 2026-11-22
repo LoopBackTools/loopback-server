@@ -52,4 +52,11 @@ describe("an upload address", () => {
 			"/api/v1/uploads/w/s/t%2F1",
 		);
 	});
+
+	it("escapes the !, ', (, ) and * that encodeURIComponent leaves, and reads back as it was", () => {
+		const workspace = "x'(calc)'!*";
+		const path = uploadPath({ workspace, storeRef: "s", token: "t" });
+		expect(path).toBe("/api/v1/uploads/x%27%28calc%29%27%21%2A/s/t");
+		expect(decodeURIComponent(path.split("/")[4] ?? "")).toBe(workspace);
+	});
 });

@@ -99,6 +99,13 @@ export const named = (ask: Ask): string => `${ask.kind} ${titled(ask)} (${ask.id
 const nameOf = (actor: Actor): string => oneLine(actor.name ?? actor.id);
 
 /**
+ * A name someone chose, quoted as a quote is, shortened past 80 characters, but escaped as JSON
+ * escapes a string, so no `"` or `\` in it closes its quote early and has the rest of the name read
+ * as words outside it.
+ */
+const quotedName = (actor: Actor): string => JSON.stringify(shorten(nameOf(actor), 80, 40, 30));
+
+/**
  * Who wrote a turn of an ask, `by`, when it isn't the ask's owner but someone they shared it with:
  * the agent hears their words as theirs, never as the person's. Nothing for the owner's own turns,
  * and for a turn that names no one, as only the owner's may.
@@ -107,13 +114,14 @@ const shareeOf = (ask: Ask, by: Actor | undefined): Actor | undefined =>
 	by === undefined || by.id === ask.owner ? undefined : by;
 
 /**
- * Someone an ask was shared with, as the agent is told of them: their name quoted, then the person
- * whose agent raised the ask (`raisedBy`), who shared it with them: `"Bo", whom Ada shared this
- * with`. Every rendering of a sharee's turn carries it, so no name they choose, "They", the person's
- * own, or one worded as a line of the person's, reads as the person's.
+ * Someone an ask was shared with, as the agent is told of them: their name quoted and escaped
+ * (`quotedName`), then the person whose agent raised the ask (`raisedBy`), who shared it with them:
+ * `"Bo", whom Ada shared this with`. Every rendering of a sharee's turn carries it, so no name they
+ * choose, "They", the person's own, one worded as a line of the person's, or one holding a quotation
+ * mark, reads as the person's.
  */
 const sharedWith = (ask: Ask, sharee: Actor): string =>
-	`${quoted(nameOf(sharee))}, whom ${nameOf(ask.raisedBy)} shared this with`;
+	`${quotedName(sharee)}, whom ${nameOf(ask.raisedBy)} shared this with`;
 
 /**
  * Who gave a reply, after what it answers in its header line: nothing for the owner's own, which

@@ -1,6 +1,9 @@
+import { RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { assert, describe, expect, it } from "vitest";
-import type { Access } from "../../src/edge/ports.ts";
+import type { Deployment } from "../../src/edge/deployment.ts";
+import { appOf } from "../../src/edge/http.ts";
+import type { Access, EdgeEnv } from "../../src/edge/ports.ts";
 import type { CoreRpc } from "../../src/rpc.ts";
 import { RetryLater } from "../../src/edge/problems.ts";
 import { CORE_BEHIND, revisionCheck } from "../../src/edge/revision.ts";
@@ -179,5 +182,45 @@ describe("the edge's check of its core's revision", () => {
 		await ready("w", core, VOUCHED);
 		await ready("w", core, null);
 		expect(calls.revision).toBe(5);
+	});
+});
+
+describe("the revision a client names", () => {
+	// SAFETY: a client's revision is checked before anything reads the deployment, and a request it
+	// lets through finds no route here, which reads none either.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with nothing in it: the check under test reads no part of a deployment, and a whole one would answer, with what the test made up, a read the check makes by mistake, which throws today
+	const app = appOf(() => ({}) as Deployment);
+
+	// An environment with no bindings: the check reads none.
+	const env: EdgeEnv = {};
+
+	const naming = (revision?: string) =>
+		app.fetch(
+			new Request(
+				"https://edge.test/nowhere",
+				revision === undefined ? {} : { headers: { [REVISION_HEADER]: revision } },
+			),
+			env,
+		);
+
+	it("refuses revision 04, 4.0 and 0x4 with reload, as any revision but this one", async () => {
+		for (const written of [
+			`0${REVISION}`,
+			`${REVISION}.0`,
+			`0x${REVISION.toString(16)}`,
+			`${REVISION}e0`,
+			`+${REVISION}`,
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- each revision is named once the one before it was refused, so a failure names the revision it was for
+			const refused = await naming(written);
+			expect(refused.status, written).toBe(409);
+			// oxlint-disable-next-line no-await-in-loop -- read as its request is refused, above
+			expect(await refused.json(), written).toMatchObject({ code: RELOAD_CODE });
+		}
+	});
+
+	it("lets through this revision, written as it is written, and a client that names none", async () => {
+		expect((await naming(String(REVISION))).status).toBe(404);
+		expect((await naming()).status).toBe(404);
 	});
 });

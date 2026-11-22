@@ -1,4 +1,9 @@
-import { REVISION_HEADER } from "@loopbacktools/contract";
+import {
+	BUILD_HEADER,
+	EVENTS_PROTOCOL,
+	REVISION_HEADER,
+	TICKET_PROTOCOL_PREFIX,
+} from "@loopbacktools/contract";
 import type { ServerEvent } from "@loopbacktools/contract";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
@@ -7,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import { make } from "../../../client/src/index.ts";
 import type { InboxState } from "../../../client/src/index.ts";
 import { rpcOf, unwrapTicket } from "../../src/edge/index.ts";
+import { eventsUpgrade } from "../../src/rpc.ts";
 import { drain, personStub } from "../core/stores.ts";
 import {
 	api,
@@ -24,6 +30,7 @@ import {
 	TOKENS,
 } from "./helpers.ts";
 import type { Edge } from "./helpers.ts";
+import type { Person } from "./worker.ts";
 
 const upgrade = (
 	protocols: string,
@@ -225,6 +232,97 @@ describe("what the socket forwards to the core", () => {
 			expect(forwarded).not.toHaveProperty("cookie");
 			expect(forwarded).not.toHaveProperty("authorization");
 		}
+	});
+
+	it("forwards only loopback.v1 to the core, never the ticket offered beside it", async () => {
+		const pass = await ticket();
+
+		for (const offered of [
+			`loopback.v1, loopback.ticket.${pass}`,
+			`loopback.ticket.${pass}, chat, loopback.v1`,
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- each upgrade is made once the one before it has answered, so a failure names what it offered
+			const response = await upgrade(offered, {}, echoing);
+			expect(response.status, offered).toBe(200);
+			// oxlint-disable-next-line no-await-in-loop -- read as its upgrade answers, above
+			const forwarded: Record<string, string> = await response.json();
+			expect(forwarded["sec-websocket-protocol"], offered).toBe("loopback.v1");
+		}
+
+		// A client that doesn't offer loopback.v1 is forwarded no protocol at all.
+		const bare = await upgrade(`loopback.ticket.${pass}`, {}, echoing);
+		expect(bare.status).toBe(200);
+		expect(await bare.json()).not.toHaveProperty("sec-websocket-protocol");
+	});
+});
+
+/** The owner's own store, which issues the tickets for their own feed and spends them. */
+const ownStore = () => exports.Person.get(exports.Person.idFromString(ownerRef.slice(1)));
+
+/** How many upgrades the owner's store has been handed so far. */
+const handedSoFar = () => runInDurableObject(ownStore(), (store: Person) => store.upgrades.length);
+
+/** The headers of each upgrade the owner's store was handed after the first `from`. */
+const handedSince = (from: number) =>
+	runInDurableObject(ownStore(), (store: Person) => store.upgrades.slice(from));
+
+describe("what reaches the store", () => {
+	it("opens a browser's upgrade, and offers the store loopback.v1 alone, never the ticket", async () => {
+		const pass = await ticket();
+		const before = await handedSoFar();
+		// As a browser opens it, `new WebSocket(url, ["loopback.v1", "loopback.ticket.<ticket>"])`,
+		// through the test Worker's own fetch, its edge, its core over the binding, and the store.
+		const response = await upgrade(`loopback.v1, loopback.ticket.${pass}`);
+		expect(response.status).toBe(101);
+		expect(response.headers.get("Sec-WebSocket-Protocol")).toBe("loopback.v1");
+		const socket = response.webSocket;
+
+		if (socket === null) {
+			throw new Error("no socket");
+		}
+
+		const [first] = await firstFrames(socket, 1);
+		expect(first?.type).toBe("snapshot");
+		socket.close();
+
+		const handed = await handedSince(before);
+		expect(handed).toHaveLength(1);
+		expect(handed[0]?.["sec-websocket-protocol"]).toBe("loopback.v1");
+		expect(JSON.stringify(handed)).not.toContain(TICKET_PROTOCOL_PREFIX);
+		expect(JSON.stringify(handed)).not.toContain(unwrapTicket(pass)?.ticket ?? pass);
+	});
+
+	it("is handed only the upgrade's own headers, whatever reached the core with it", async () => {
+		const pass = unwrapTicket(await ticket())?.ticket ?? "";
+		const before = await handedSoFar();
+
+		const response = await rpcOf(env.CORE).fetch(
+			eventsUpgrade(pass, {
+				Upgrade: "websocket",
+				"Sec-WebSocket-Protocol": EVENTS_PROTOCOL,
+				Cookie: "session=secret",
+				Authorization: `Bearer ${TOKENS.owner.inbox}`,
+				"X-Planted": "planted",
+			}),
+		);
+
+		expect(response.status).toBe(101);
+		response.webSocket?.accept();
+		response.webSocket?.close();
+		const [handed] = await handedSince(before);
+		expect(handed).toMatchObject({
+			upgrade: "websocket",
+			"sec-websocket-protocol": EVENTS_PROTOCOL,
+		});
+		expect(handed).not.toHaveProperty("cookie");
+		expect(handed).not.toHaveProperty("authorization");
+		expect(handed).not.toHaveProperty("x-planted");
+		// Nothing else but the code the core names itself by, which it sets on every request to a store.
+		expect(Object.keys(handed ?? {}).toSorted()).toEqual(
+			[BUILD_HEADER, REVISION_HEADER, "Sec-WebSocket-Protocol", "Upgrade"]
+				.map((name) => name.toLowerCase())
+				.toSorted(),
+		);
 	});
 });
 

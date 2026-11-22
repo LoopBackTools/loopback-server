@@ -650,7 +650,9 @@ export const CORE_EVENTS_PATH = "/events";
 /**
  * The request that opens an inbox's event socket through `CoreRpc.fetch`: an upgrade carrying the
  * ticket as `EventTickets_issue` issued it, which no one but the core reads, and `headers`, which
- * should be the upgrade's own, `Upgrade` and `Sec-WebSocket-*`, and never a cookie or a credential.
+ * should be the upgrade's own, `Upgrade`, `Connection` and `Sec-WebSocket-*`, offering `loopback.v1`
+ * alone, and never a cookie, a credential or the ticket a browser offered beside it. The core hands
+ * the store no other header of the request's.
  */
 export const eventsUpgrade = (ticket: string, headers: HeadersInit): Request => {
 	const url = new URL(CORE_EVENTS_PATH, "https://core");

@@ -218,8 +218,15 @@ const deciding = (
 	);
 
 /**
- * Where to upload an image, and the command that does it. The address names the workspace, which
- * routes it to the workspace's core; the token in it is the credential.
+ * A value as a POSIX shell reads it whole: in single quotes, each `'` in it closed, escaped and
+ * opened again, so nothing in it ends its quote or is read by the shell.
+ */
+const shellQuoted = (value: string): string => `'${value.replaceAll("'", String.raw`'\''`)}'`;
+
+/**
+ * Where to upload an image, and the command that does it, each value in it shell-quoted
+ * (`shellQuoted`). The address names the workspace, which routes it to the workspace's core; the
+ * token in it is the credential.
  */
 const ticketOf = (origin: string, workspace: string, issued: IssuedUpload): UploadTicket => {
 	const uploadUrl = `${origin}${uploadPath({ workspace, storeRef: issued.storeRef, token: issued.token })}`;
@@ -229,7 +236,7 @@ const ticketOf = (origin: string, workspace: string, issued: IssuedUpload): Uplo
 		uploadUrl,
 		expiresAt: issued.expiresAt,
 		maxBytes: issued.maxBytes,
-		command: `curl -sS --fail-with-body -X PUT -H 'Content-Type: ${issued.contentType}' --data-binary @FILE '${uploadUrl}'`,
+		command: `curl -sS --fail-with-body -X PUT -H ${shellQuoted(`Content-Type: ${issued.contentType}`)} --data-binary @FILE ${shellQuoted(uploadUrl)}`,
 	};
 };
 

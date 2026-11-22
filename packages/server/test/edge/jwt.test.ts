@@ -375,6 +375,44 @@ describe("a JWT gate", () => {
 		}
 	});
 
+	it("admits a name holding U+202E with no name, and one with any control or format character, or too long", async () => {
+		for (const name of [
+			// Right-to-left override, which shows what follows it reversed.
+			"\u202Eevil",
+			// Right-to-left isolate.
+			"Ada\u2067 admin",
+			// Right-to-left mark.
+			"Ada\u200F",
+			// Bell (Cc).
+			"Ada\u0007",
+			// Next line (Cc).
+			"Ada\u0085",
+			// Zero-width space (Cf).
+			"Ada\u200B",
+			// Soft hyphen (Cf).
+			"Ada\u00AD",
+			"a".repeat(101),
+			"\u{1F600}".repeat(101),
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const exit = await admit(await token({ name }));
+			expect(Exit.isSuccess(exit) && exit.value.access.actor, JSON.stringify(name)).toEqual({
+				id: "person-1",
+			});
+		}
+	});
+
+	it("keeps a name of a hundred code points, however many UTF-16 units it takes", async () => {
+		for (const name of ["a".repeat(100), "\u{1F600}".repeat(100), "Zoë Ångström-Łukasz 李"]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const exit = await admit(await token({ name }));
+			expect(Exit.isSuccess(exit) && exit.value.access.actor, name).toEqual({
+				id: "person-1",
+				name,
+			});
+		}
+	});
+
 	it("reads the name from the claim it is told to", async () => {
 		const exit = await admit(await token({ display: "Ada L." }), {
 			...OPTIONS,

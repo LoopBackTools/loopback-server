@@ -1,21 +1,35 @@
-import { TICKET_PROTOCOL_PREFIX, TICKET_REFUSED } from "@loopbacktools/contract";
+import { EVENTS_PROTOCOL, TICKET_PROTOCOL_PREFIX, TICKET_REFUSED } from "@loopbacktools/contract";
 import type { Problem } from "@loopbacktools/contract";
 import { eventsUpgrade } from "../rpc.ts";
 import type { CoreRpc } from "../rpc.ts";
 
-/** The event ticket a socket upgrade offers, if it offers one. */
-export const offeredTicket = (request: Request): string | undefined =>
+/** The subprotocols a socket upgrade offers, in its order. */
+const offeredProtocols = (request: Request): Array<string> =>
 	(request.headers.get("Sec-WebSocket-Protocol") ?? "")
 		.split(",")
-		.map((protocol) => protocol.trim())
+		.map((protocol) => protocol.trim());
+
+/** The event ticket a socket upgrade offers, if it offers one. */
+export const offeredTicket = (request: Request): string | undefined =>
+	offeredProtocols(request)
 		.find((protocol) => protocol.startsWith(TICKET_PROTOCOL_PREFIX))
 		?.slice(TICKET_PROTOCOL_PREFIX.length);
 
 /**
  * An upgrade refused for want of a ticket the core will take: a ticket the edge can't route, as the
- * core refuses one it can't read (`TICKET_REFUSED`), or `refusal`.
+ * core and the store refuse one they can't read or didn't issue (`TICKET_REFUSED`). One answer for
+ * them all, its status, headers and body alike, so it tells no one which refused it, nor whether the
+ * workspace it names has a core. A ticket is no bearer credential, so the answer carries no
+ * challenge.
  */
-export const ticketRefused = (refusal: Readonly<Problem> = TICKET_REFUSED) =>
+export const ticketRefused = () => Response.json(TICKET_REFUSED, { status: 401 });
+
+/**
+ * An upgrade refused on the header path, `refusal`: a client that offered no ticket, whose token the
+ * gate refused, or whom the core refused a ticket. It asks for a bearer token, so it carries the
+ * challenge the edge's other 401s do.
+ */
+export const bearerRefused = (refusal: Readonly<Problem>) =>
 	Response.json(refusal, {
 		status: 401,
 		headers: { "WWW-Authenticate": 'Bearer realm="loopback"' },
@@ -26,17 +40,26 @@ const UPGRADE_HEADERS: ReadonlySet<string> = new Set(["upgrade", "connection"]);
 
 /**
  * Hands an inbox's socket upgrade to the core, with the core's own ticket, as it came: only the core
- * reads it. The store it names spends it and answers with its own socket, onto the feed the ticket
- * was issued for, sending the store as the ticket's holder sees it first. It takes nothing else
- * from outside: of the client's headers, it is passed the upgrade's own, never a cookie or a token.
+ * reads it, from the request's `?ticket=`. The store it names spends it and answers with its own
+ * socket, onto the feed the ticket was issued for, sending the store as the ticket's holder sees it
+ * first. It takes nothing else from outside: of the client's headers, it is passed the upgrade's
+ * own, never a cookie or a token, and of the subprotocols it offers, `loopback.v1` alone, so the
+ * ticket a browser offers beside it goes no further than the edge.
  */
 export const forwardUpgrade = (core: CoreRpc, request: Request, ticket: string) => {
 	const headers = new Headers();
 
 	for (const [name, value] of request.headers) {
-		if (UPGRADE_HEADERS.has(name) || name.startsWith("sec-websocket-")) {
+		if (
+			UPGRADE_HEADERS.has(name) ||
+			(name.startsWith("sec-websocket-") && name !== "sec-websocket-protocol")
+		) {
 			headers.set(name, value);
 		}
+	}
+
+	if (offeredProtocols(request).includes(EVENTS_PROTOCOL)) {
+		headers.set("Sec-WebSocket-Protocol", EVENTS_PROTOCOL);
 	}
 
 	return core.fetch(eventsUpgrade(ticket, headers));

@@ -26,7 +26,7 @@ import { llmsTxt } from "./llms.ts";
 import type { Admitted, EdgeEnv, Refusal, RequestScope } from "./ports.ts";
 import { Refused } from "./problems.ts";
 import { answerUnhandled, edgeRuntime, noCore, run } from "./run.ts";
-import { forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
+import { bearerRefused, forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
 import { VERSION } from "../log/generated/version.gen.ts";
 
 declare module "./generated/runtime.gen.ts" {
@@ -249,6 +249,18 @@ const protectedResource = async (c: Context<AppEnv>) => {
 	});
 };
 
+/** A Ray ID as Cloudflare writes one: sixteen hex digits, then the data center's three letters. */
+const RAY = /^[0-9a-f]{16}-[A-Z]{3}$/;
+
+/**
+ * The request's Ray ID, which every edge line and incident names it by, when its `CF-Ray` is shaped
+ * as Cloudflare writes one; otherwise none. A client can send the header itself, and what it wrote
+ * would then be on every line of the request and quoted back in its incident, so anything else is
+ * never taken for the request's id.
+ */
+const rayOf = (header: string | undefined): string | undefined =>
+	header !== undefined && RAY.test(header) ? header : undefined;
+
 /**
  * The edge's surface: the contract's routes, the event socket, the MCP endpoint agents connect to,
  * and the documents that describe them, each in front of the workspace's core. Built once; each
@@ -259,7 +271,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 
 	// Middleware before `registerRoutes`: Hono applies it only to routes registered after it.
 	app.use(async (c, next) => {
-		c.set("requestId", c.req.header("cf-ray") ?? crypto.randomUUID());
+		c.set("requestId", rayOf(c.req.header("cf-ray")) ?? crypto.randomUUID());
 		await next();
 		// An upload answered without its body read, as a refusal is, would hold its connection open
 		// to the end of the body. A body the core took is locked, and is left to it. The cancel is not
@@ -306,11 +318,12 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	app.use(`${EDGE_ROUTES.api}/*`, cors);
 	// A client naming any revision of the contract but this code's is from other code, as a page
 	// loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
-	// One that names no revision is taken to write this one.
+	// One that names no revision is taken to write this one. A revision is named as code writes it,
+	// so `04` or `4.0` is no name for revision 4.
 	app.use(async (c, next) => {
 		const named = c.req.header(REVISION_HEADER);
 
-		if (named !== undefined && Number(named) !== REVISION) {
+		if (named !== undefined && named !== String(REVISION)) {
 			return c.json(
 				problem(
 					RELOAD_CODE,
@@ -390,7 +403,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 
 		if (Result.isFailure(admitted)) {
 			return admitted.failure.status === 401
-				? ticketRefused(
+				? bearerRefused(
 						problem("auth.unauthorized", "A bearer token or an event ticket is required."),
 					)
 				: admitted.failure;
@@ -416,7 +429,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		const issued = await core.EventTickets_issue(call.caller, { feed });
 
 		if (issued.status !== 201) {
-			return ticketRefused(issued.body);
+			return bearerRefused(issued.body);
 		}
 
 		return forwardUpgrade(core, c.req.raw, issued.body.ticket);

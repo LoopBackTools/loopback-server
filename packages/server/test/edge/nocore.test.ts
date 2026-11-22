@@ -106,11 +106,56 @@ describe("an address that names no core", () => {
 		);
 
 		expect(response.status).toBe(401);
-		expect(response.headers.get("WWW-Authenticate")).toBe('Bearer realm="loopback"');
+		// A ticket is no bearer credential: its refusal carries no challenge.
+		expect(response.headers.has("WWW-Authenticate")).toBe(false);
 		expect(await response.json()).toEqual({
 			code: "auth.unauthorized",
 			message: "The event ticket is not valid, or was already used.",
 		});
+	});
+
+	it("answers an unknown workspace's ticket as a wrong secret: status, headers and body alike", async () => {
+		const answered = async (offered: string) => {
+			const response = await fetchEdge(
+				`${BASE}/events`,
+				{
+					headers: {
+						Upgrade: "websocket",
+						"Sec-WebSocket-Protocol": `loopback.v1, loopback.ticket.${offered}`,
+					},
+				},
+				edge,
+			);
+
+			return {
+				status: response.status,
+				headers: Object.fromEntries(response.headers),
+				body: await response.text(),
+			};
+		};
+
+		// A workspace with no core, refused by the edge; a ticket that names no workspace, refused by
+		// the edge; one naming no store of the core's, refused by the core; and a wrong secret for the
+		// owner's own store, refused by that store.
+		const unknown = await answered(wrapTicket("missing", `${workspaceRef}.secret`));
+		const unrouted = await answered("nonsense");
+		const unstored = await answered(wrapTicket("default", `p${"0".repeat(64)}.secret`));
+		const wrong = await answered(wrapTicket("default", `${ownerRef}.wrong-secret`));
+		expect(wrong.status).toBe(401);
+		expect(unknown).toEqual(wrong);
+		expect(unrouted).toEqual(wrong);
+		expect(unstored).toEqual(wrong);
+		expect(wrong.headers).not.toHaveProperty("www-authenticate");
+
+		// The header path's 401 keeps its challenge: a bearer token is what it asks for.
+		const unsigned = await fetchEdge(
+			`${BASE}/events?feed=own`,
+			{ headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": "loopback.v1" } },
+			edge,
+		);
+
+		expect(unsigned.status).toBe(401);
+		expect(unsigned.headers.get("WWW-Authenticate")).toBe('Bearer realm="loopback"');
 	});
 
 	it("a vouched call whose adapter throws NoCore answers 500 with an incident", async () => {

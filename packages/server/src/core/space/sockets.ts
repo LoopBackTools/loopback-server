@@ -143,6 +143,25 @@ const sendQuietly = (socket: WebSocket, frame: string) => {
  */
 const ticketRefused = () => Response.json(TICKET_REFUSED, { status: 401 });
 
+/**
+ * Spends the event ticket an inbox's socket upgrade carries, `?ticket=`, in the store that issued
+ * it: who it was issued to, or none for no ticket, one this store did not issue, one already spent
+ * and one past its minute. A store spends it before anything else it does with the upgrade, so a
+ * ticket it then refuses, as a store restarting onto newer code refuses one, is spent all the same.
+ */
+export const spendTicket = (
+	request: Request,
+): Effect.Effect<string | undefined, never, TicketStore> => {
+	const secret = new URL(request.url).searchParams.get("ticket");
+
+	return secret === null
+		? Effect.succeed(undefined)
+		: redeemTicket(secret).pipe(
+				Effect.map(({ actorId }): string | undefined => actorId),
+				Effect.catchTag("TicketInvalid", () => Effect.succeed(undefined)),
+			);
+};
+
 /** The close code an inbox reconnects after when the space is now on other code: Service Restart. */
 const RECONNECT_ONTO_NEW_CODE = 1012;
 
@@ -225,11 +244,11 @@ export class Inboxes {
 	}
 
 	/**
-	 * Accepts an inbox's event socket for whoever its ticket, `?ticket=`, was issued to: this store
-	 * spends it here, and refuses a ticket it did not issue, one already spent and one past its
-	 * minute. The socket keeps who it is for and the principals they hold, the groups this store
-	 * finds them in among them, so every change after its first frame, the store's page as they see
-	 * it, read as them, reaches it only when they may see the ask.
+	 * Accepts an inbox's event socket for whoever its ticket was issued to, `redeemed`, as the store
+	 * spent it (`spendTicket`), or refuses it for none: no ticket, one this store did not issue, one
+	 * already spent and one past its minute. The socket keeps who it is for and the principals they
+	 * hold, the groups this store finds them in among them, so every change after its first frame,
+	 * the store's page as they see it, read as them, reaches it only when they may see the ask.
 	 *
 	 * Reading that page waits on the people's stores, in the workspace's store, and what is sent its
 	 * person meanwhile is kept for it (`#accepting`) and sent once it is held, after its first frame,
@@ -237,19 +256,12 @@ export class Inboxes {
 	 * person's groups changed meanwhile is closed instead, as an open socket would have been, and so
 	 * is one sent more than it keeps: each reconnects and starts afresh.
 	 */
-	accept<R>(request: Request, store: Accepts<R>): Effect.Effect<Response, never, R | TicketStore> {
+	accept<R>(
+		request: Request,
+		redeemed: string | undefined,
+		store: Accepts<R>,
+	): Effect.Effect<Response, never, R> {
 		return Effect.gen({ self: this }, function* () {
-			const secret = new URL(request.url).searchParams.get("ticket");
-
-			if (secret === null) {
-				return ticketRefused();
-			}
-
-			const redeemed = yield* redeemTicket(secret).pipe(
-				Effect.map(({ actorId }) => actorId),
-				Effect.catchTag("TicketInvalid", () => Effect.succeed(undefined)),
-			);
-
 			if (redeemed === undefined) {
 				return ticketRefused();
 			}

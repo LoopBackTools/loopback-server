@@ -126,10 +126,13 @@ const garbledIn = (args: ReadonlyArray<unknown>): string | undefined => {
  * next inbox socket it accepts erases it as it asks whether to refuse the socket's person
  * (`refusesInbox`), and waits on the erasure, which interrupts it. Once `holdAlarm` is called, the
  * next run of its alarm holds at its last job until `letAlarmGo`, as a job waiting on something
- * slow holds it, and `alarmHeld` resolves once it holds there.
+ * slow holds it, and `alarmHeld` resolves once it holds there. It keeps the headers of every socket
+ * upgrade it is handed (`upgrades`), so a test can read what reached the store.
  */
 export class Person extends withAskEvents(() => recorder) {
 	readonly recording = recording;
+	/** The headers of each socket upgrade this store was handed, as it was handed them, in order. */
+	readonly upgrades: Array<Readonly<Record<string, string>>> = [];
 	unreachable: string | undefined = undefined;
 	dying: string | undefined = undefined;
 	erasesOnAccept = false;
@@ -175,6 +178,12 @@ export class Person extends withAskEvents(() => recorder) {
 		};
 
 		return [...super.jobs(), held];
+	}
+
+	override async fetch(request: Request) {
+		this.upgrades.push(Object.fromEntries(request.headers));
+
+		return super.fetch(request);
 	}
 
 	override async call(method: OperationName, args: ReadonlyArray<unknown>, envelope: CallEnvelope) {

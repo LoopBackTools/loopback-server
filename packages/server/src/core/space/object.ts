@@ -37,7 +37,7 @@ import type { CallEnvelope, ExitJson, OperationName, SpaceFailure } from "./rpc.
 import { AskNotFound, SpaceErasing, UploadNotFound } from "../domain/errors.ts";
 import { Host, Owners } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
-import { attachmentOf, Inboxes } from "./sockets.ts";
+import { attachmentOf, Inboxes, spendTicket } from "./sockets.ts";
 import { Transactions } from "./storage.ts";
 import { TicketStore } from "./store.ts";
 import { spaceOperations } from "./tables.ts";
@@ -69,6 +69,17 @@ class AlarmFailed extends Error {
  */
 const retrySoon = (why: string) =>
 	new Response(why, { status: 503, headers: { "Retry-After": "1" } });
+
+/**
+ * The revision a request's header names, as code writes one, `String(revision)`: none for a header
+ * that is missing or written any other way, as `05`, `5.0` or `0x5`, which no code writes, so none
+ * of them is taken for newer code.
+ */
+const revisionIn = (header: string | null): number | undefined => {
+	const revision = Number(header);
+
+	return Number.isSafeInteger(revision) && String(revision) === header ? revision : undefined;
+};
 
 /**
  * What a store answers a socket it couldn't open with, once it has logged why: a 500 that says
@@ -540,21 +551,29 @@ export abstract class Store<R = never> extends DurableObject {
 				return new Response("Expected a WebSocket upgrade.", { status: 426 });
 			}
 
-			// The inbox or the Worker reconnects, by then to the space on the new code.
-			const revision = request.headers.get(REVISION_HEADER);
+			const url = new URL(request.url);
+			const waiting = WAIT_PATH.exec(url.pathname);
+			// An inbox's ticket is spent first, before the store asks whether it is on the caller's code
+			// or ready: one it then refuses, as it refuses every socket while it restarts onto newer
+			// code, is spent all the same, so a copy of it, as a log of the refused upgrade may hold,
+			// opens nothing. The inbox reconnects with a fresh ticket either way.
+			const redeemed = waiting === null ? yield* spendTicket(request) : undefined;
 
 			const handedBy = {
-				revision: revision === null ? undefined : Number(revision),
+				revision: revisionIn(request.headers.get(REVISION_HEADER)),
 				build: request.headers.get(BUILD_HEADER) ?? undefined,
 			};
 
+			// The inbox or the Worker reconnects, by then to the space on the new code.
 			if (this.#outdatedFor(handedBy)) {
-				return retrySoon("This space is restarting onto newer code.");
+				return retrySoon(
+					waiting === null
+						? "This space is restarting onto newer code. Reconnect with a new ticket."
+						: "This space is restarting onto newer code.",
+				);
 			}
 
 			yield* this.ready();
-			const url = new URL(request.url);
-			const waiting = WAIT_PATH.exec(url.pathname);
 			// A wait names its store as a call does, and is admitted as one is, but never makes the store
 			// learn whose it is: it waits on an ask the store holds, which only a store that knows does.
 			// One that doesn't, erased with its person or its workspace, refuses it, registering no one.
@@ -565,7 +584,7 @@ export abstract class Store<R = never> extends DurableObject {
 			}
 
 			if (waiting === null) {
-				return yield* this.#inboxes.accept(request, {
+				return yield* this.#inboxes.accept(request, redeemed, {
 					refuses: (person) => this.refusesInbox(person),
 					groupsOf: (person) => this.groupsOf(person),
 					// Read as the socket's reader, in the groups the store found them in.

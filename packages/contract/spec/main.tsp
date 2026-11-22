@@ -1120,8 +1120,8 @@ model AskPage {
 /**
  * A one-time pass onto the event socket, for a client that cannot send headers there, as a browser
  * cannot. Offer it as the subprotocol `loopback.ticket.<ticket>` alongside `loopback.v1`. It works
- * once, within a minute, so a copy that turns up in a log is of no use to anyone. The ticket is an
- * opaque string: hand it back as you got it. Only the server reads it.
+ * once, within a minute, and an upgrade the server refuses may have spent it: take a fresh one for
+ * each upgrade. The ticket is an opaque string: hand it back as you got it. Only the server reads it.
  */
 model EventTicket {
 	ticket: string;

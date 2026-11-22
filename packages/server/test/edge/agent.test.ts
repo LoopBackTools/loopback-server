@@ -1,8 +1,10 @@
+import { UploadTicket } from "@loopbacktools/contract/schema";
+import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
 import { AGENT_OPERATIONS, coreOnFirstUse } from "../../src/edge/agent.ts";
 import type { AgentCaller } from "../../src/edge/agent.ts";
 import { APP_INBOX } from "../../src/edge/ports.ts";
-import type { CoreRpc } from "../../src/rpc.ts";
+import type { CoreRpc, IssuedUpload } from "../../src/rpc.ts";
 
 describe("a core reached on first use", () => {
 	it("is reached once, however many times the call asks for it", async () => {
@@ -70,5 +72,67 @@ describe("an agent's link to its inbox", () => {
 		expect(AGENT_OPERATIONS.open_inbox(agent, {}).body).toEqual({
 			url: "https://loopback.test/w/default",
 		});
+	});
+});
+
+/**
+ * An agent's call into workspace `workspace`, at the edge's `origin`, whose core issues one upload.
+ */
+const agentIn = (workspace: string, origin = "https://loopback.test"): AgentCaller => {
+	const issued: IssuedUpload = {
+		outcome: "issued",
+		uploadId: "up1",
+		storeRef: `p${"a".repeat(64)}`,
+		token: "tok_1-a",
+		contentType: "image/png",
+		expiresAt: "2026-11-22T00:00:00.000Z",
+		maxBytes: 1,
+	};
+
+	const uploads: Pick<CoreRpc, "createUpload"> = { createUpload: async () => issued };
+	// SAFETY: create_upload calls the core's createUpload, and nothing else of it.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
+	const core = uploads as CoreRpc;
+
+	return {
+		surface: "http",
+		access: { workspace, space: workspace, actor: { id: "owner" }, role: "owner", as: "agent" },
+		caller: { space: workspace, actor: { id: "owner" }, role: "owner" },
+		core: async () => core,
+		origin,
+		inbox: APP_INBOX,
+		wait: { budgetMs: 0, keepAliveMs: 0, progress: async () => {} },
+		failed: (error) => {
+			throw error;
+		},
+	};
+};
+
+describe("an agent's upload command", () => {
+	it("hands an agent a command whose quotes hold, for workspace x'(calc)'", async () => {
+		const answered = await AGENT_OPERATIONS.create_upload(agentIn("x'(calc)'"), {
+			contentType: "image/png",
+		});
+
+		expect(answered.status).toBe(201);
+		const { command, uploadUrl } = Schema.decodeUnknownSync(UploadTicket)(answered.body);
+		// Its two quoted values, the header and the address, and no quote of the workspace's.
+		expect(command.split("'")).toHaveLength(5);
+		expect(command).toContain(`'${uploadUrl}'`);
+		expect(new URL(uploadUrl).pathname).toBe(
+			`/api/v1/uploads/x%27%28calc%29%27/p${"a".repeat(64)}/tok_1-a`,
+		);
+	});
+
+	it("quotes each value of the command as a POSIX shell reads it whole, a quote in it included", async () => {
+		// An origin that holds a quote, as a URL's host may, which no escaping of the address reaches.
+		const answered = await AGENT_OPERATIONS.create_upload(agentIn("w", "https://lo'op.test"), {
+			contentType: "image/png",
+		});
+
+		const { command } = Schema.decodeUnknownSync(UploadTicket)(answered.body);
+		expect(command).toBe(
+			String.raw`curl -sS --fail-with-body -X PUT -H 'Content-Type: image/png' --data-binary @FILE 'https://lo'\''op.test/api/v1/uploads/w/p${"a".repeat(64)}/tok_1-a'`,
+		);
 	});
 });

@@ -83,6 +83,22 @@ const SPACE_REF = /^[0-9a-f]{64}$/;
 const PERSON_REF = /^p([0-9a-f]{64})$/;
 
 /**
+ * The headers of an inbox's socket upgrade that its store is handed: the upgrade's own, `Upgrade`,
+ * `Connection` and `Sec-WebSocket-*`, as the edge forwarded them, and nothing else of the request's.
+ */
+const upgradeOf = (request: Request): Headers => {
+	const headers = new Headers();
+
+	for (const [name, value] of request.headers) {
+		if (name === "upgrade" || name === "connection" || name.startsWith("sec-websocket-")) {
+			headers.set(name, value);
+		}
+	}
+
+	return headers;
+};
+
+/**
  * Reaches the core's stores: a workspace's, by its name, and each of its people's, by the workspace
  * and the person, as callers name them; or either by its ref, as upload addresses and event tickets
  * name them.
@@ -279,10 +295,11 @@ export class Spaces extends Context.Service<
 						return yield* Effect.die(new Error(`No store has the ref ${ref}.`));
 					}
 
-					// The store reads its secret from `?ticket=`, and the upgrade from the headers.
+					// The store reads its secret from `?ticket=`, and the upgrade from its headers, the only
+					// ones it is handed of the request's.
 					const url = new URL("/events", "http://space");
 					url.searchParams.set("ticket", secret);
-					const handed = new Request(url, { method: request.method, headers: request.headers });
+					const handed = new Request(url, { method: request.method, headers: upgradeOf(request) });
 
 					return yield* callSpace(() => found.stub().fetch(named(handed)), true);
 				}),

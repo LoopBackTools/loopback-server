@@ -239,12 +239,17 @@ describe("admission", () => {
 
 		const response = await fetchEdge(
 			`${BASE}/whoami`,
-			{ headers: { Authorization: `Bearer ${TOKENS.owner.inbox}`, "cf-ray": "ray-admitted" } },
+			{
+				headers: {
+					Authorization: `Bearer ${TOKENS.owner.inbox}`,
+					"cf-ray": "0123456789abcdef-LHR",
+				},
+			},
 			edge,
 		);
 
 		expect(response.status).toBe(200);
-		expect(seen).toEqual(["ray-admitted"]);
+		expect(seen).toEqual(["0123456789abcdef-LHR"]);
 		expect(recorded).toBe(true);
 	});
 });
