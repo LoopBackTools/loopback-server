@@ -1,3 +1,5 @@
+import { EDGE_ROUTES } from "./paths.ts";
+
 /**
  * How an agent is connected to a deployment, one writer for every part of it: the commands the
  * deployment's `/llms.txt` gives an agent and the inbox's page on connecting one shows the person,
@@ -30,13 +32,13 @@ export interface ConnectCommands {
  * the edge's own origin, or a client's `baseUrl`, which a page served from anywhere else names it by.
  */
 export const connectCommands = (edge: string, signIn: AgentSignIn): ConnectCommands => {
-	const mcp = `${edge}/mcp`;
+	const mcp = `${edge}${EDGE_ROUTES.mcp}`;
 	const add = `claude mcp add --scope user --transport http loopback ${mcp}`;
 
 	return {
 		mcp,
 		addServer: signIn === "oauth" ? add : `${add} --header "Authorization: Bearer $LOOPBACK_TOKEN"`,
 		installPlugin: `claude plugin install loopback --marketplace ${PLUGIN_MARKETPLACE}`,
-		llmsTxt: `${edge}/llms.txt`,
+		llmsTxt: `${edge}${EDGE_ROUTES.llmsTxt}`,
 	};
 };

@@ -40,6 +40,7 @@ export {
 	cursorOf,
 	DENY,
 	diffFiles,
+	EDGE_ROUTES,
 	EVENTS_PROTOCOL,
 	EVERYONE,
 	groupPrincipal,

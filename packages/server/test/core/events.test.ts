@@ -176,7 +176,7 @@ const planned = (plan: string): PlanReviewInput => ({
 	plan,
 	planFile: "/Users/ada/.claude/plans/plan-farewell.md",
 	session: "session-1",
-	cwd: "/Users/ada/projects/events",
+	project: "events",
 });
 
 /** A Bash command Claude Code asks permission for, as the plugin's hook passes it on. */
@@ -185,6 +185,7 @@ const bash = (command: string): PermissionInput => ({
 	input: JSON.stringify({ command, description: "Run it" }),
 	session: "session-1",
 	cwd: "/Users/ada/projects/events",
+	project: "events",
 });
 
 describe("the ask-events port", () => {

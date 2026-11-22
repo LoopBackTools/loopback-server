@@ -1,5 +1,6 @@
 import {
 	BUILD_HEADER,
+	EDGE_ROUTES,
 	NO_ROUTE,
 	problem,
 	RELOAD_CODE,
@@ -13,7 +14,7 @@ import { Effect, Result } from "effect";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { RegExpRouter } from "hono/router/reg-exp-router";
-import { unwrapTicket } from "./addresses.ts";
+import { UPLOADS_PATH, unwrapTicket } from "./addresses.ts";
 import type { EdgeCall } from "./call.ts";
 import { cors } from "./cors.ts";
 import { callFor } from "./deployment.ts";
@@ -22,7 +23,7 @@ import { registerRoutes } from "./generated/app.gen.ts";
 import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { handlersFor } from "./handlers.ts";
 import { llmsTxt } from "./llms.ts";
-import type { Admitted, EdgeEnv, Refusal } from "./ports.ts";
+import type { Admitted, EdgeEnv, Refusal, RequestScope } from "./ports.ts";
 import { Refused } from "./problems.ts";
 import { answerUnhandled, edgeRuntime, noCore, run } from "./run.ts";
 import { forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
@@ -52,19 +53,41 @@ const DOCUMENT = JSON.stringify({
 	info: { ...openApiDocument.info, version: VERSION },
 });
 
-/** Where the MCP endpoint's protected resource metadata is (RFC 9728): the well-known path, then its path. */
-const RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource";
-
 /**
  * What anyone may cache for a while: the same for every caller, and changed only by a deploy. Every
  * other answer is someone's own, or a refusal, and is never stored.
  */
 const PUBLIC_DOCUMENTS: ReadonlySet<string> = new Set([
-	"/api/v1/openapi.json",
-	"/llms.txt",
-	RESOURCE_METADATA_PATH,
-	`${RESOURCE_METADATA_PATH}/mcp`,
+	EDGE_ROUTES.openApi,
+	EDGE_ROUTES.llmsTxt,
+	EDGE_ROUTES.resourceMetadata,
+	EDGE_ROUTES.mcpResourceMetadata,
 ]);
+
+/**
+ * The paths the edge serves, as `run_worker_first` patterns for a deployment's static assets: the
+ * contract's API, with the event socket and the OpenAPI document under it, the MCP server,
+ * `/llms.txt` and the MCP server's protected resource metadata, each where the contract says
+ * (`EDGE_ROUTES`). A deployment that serves its inbox as its assets hands these to its Worker before
+ * looking for a file, and leaves every other path to the inbox; one with routes of its own adds them.
+ */
+export const WORKER_FIRST: ReadonlyArray<string> = [
+	`${EDGE_ROUTES.api}/*`,
+	EDGE_ROUTES.mcp,
+	EDGE_ROUTES.llmsTxt,
+	EDGE_ROUTES.resourceMetadata,
+	EDGE_ROUTES.mcpResourceMetadata,
+];
+
+/**
+ * Whether the edge serves a path: whether one of `WORKER_FIRST` takes it, as the platform reads the
+ * two forms they take, `/x/*` everything under `/x/`, and any other that path alone. For a deployment
+ * that routes a request by its path to the edge, or to routes of its own.
+ */
+export const isEdgePath = (pathname: string): boolean =>
+	WORKER_FIRST.some((pattern) =>
+		pattern.endsWith("/*") ? pathname.startsWith(pattern.slice(0, -1)) : pathname === pattern,
+	);
 
 /**
  * A refused request's 401. When the gate takes credentials from an authorization server, the
@@ -97,7 +120,7 @@ const authenticate = (c: Context<AppEnv>) => {
 							refused.reason,
 							servers.length === 0
 								? undefined
-								: `${new URL(c.req.url).origin}${RESOURCE_METADATA_PATH}/mcp`,
+								: `${new URL(c.req.url).origin}${EDGE_ROUTES.mcpResourceMetadata}`,
 						),
 					),
 				),
@@ -107,9 +130,15 @@ const authenticate = (c: Context<AppEnv>) => {
 	);
 };
 
+/** What a request offers the deployment: a way to do work after the answer, and its id. */
+const scopeOf = (c: Context<AppEnv>): RequestScope => ({
+	requestId: c.get("requestId"),
+	waitUntil: (promise) => c.executionCtx.waitUntil(promise),
+});
+
 /** The deployment's last word on a caller the gate let in: why it turns them away, if it does. */
 const admit = (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefined> =>
-	c.get("deployment").admit?.(admitted, c.req.raw) ?? Promise.resolve(undefined);
+	c.get("deployment").admit?.(admitted, c.req.raw, scopeOf(c)) ?? Promise.resolve(undefined);
 
 /**
  * Admits a route's caller: the refusal a route answers before it runs, which is a refusal of all,
@@ -154,15 +183,7 @@ const authorizationServers = (c: Context<AppEnv>) =>
  * refused them new asks, if it did.
  */
 const callOf = (c: Context<AppEnv>, admitted: Admitted | null): EdgeCall => {
-	const call = callFor(
-		c.get("deployment"),
-		c.req.raw,
-		{
-			requestId: c.get("requestId"),
-			waitUntil: (promise) => c.executionCtx.waitUntil(promise),
-		},
-		admitted,
-	);
+	const call = callFor(c.get("deployment"), c.req.raw, scopeOf(c), admitted);
 
 	const refusedNewAsks = c.get("refusedNewAsks");
 
@@ -221,7 +242,7 @@ const protectedResource = async (c: Context<AppEnv>) => {
 	}
 
 	return c.json({
-		resource: `${new URL(c.req.url).origin}/mcp`,
+		resource: `${new URL(c.req.url).origin}${EDGE_ROUTES.mcp}`,
 		authorization_servers: servers,
 		bearer_methods_supported: ["header"],
 		resource_name: "Loopback",
@@ -245,7 +266,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		// waited for: a source's cancel may be slow, and the answer is ready.
 		const { body } = c.req.raw;
 
-		if (c.req.method === "PUT" && c.req.path.startsWith("/api/v1/uploads/") && body !== null) {
+		if (c.req.method === "PUT" && c.req.path.startsWith(`${UPLOADS_PATH}/`) && body !== null) {
 			if (!body.locked) {
 				c.executionCtx.waitUntil(body.cancel().catch(() => undefined));
 			}
@@ -282,7 +303,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		await next();
 	});
 	// A browser client on the inbox's origin, when that is not the edge's own.
-	app.use("/api/v1/*", cors);
+	app.use(`${EDGE_ROUTES.api}/*`, cors);
 	// A client naming any revision of the contract but this code's is from other code, as a page
 	// loaded before a rollback is: it is refused before anything runs, and reloads onto this code.
 	// One that names no revision is taken to write this one.
@@ -312,16 +333,16 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	);
 	app.notFound((c) => c.json(NO_ROUTE, 404));
 
-	app.get("/api/v1/openapi.json", (c) =>
+	app.get(EDGE_ROUTES.openApi, (c) =>
 		c.body(DOCUMENT, 200, { "Content-Type": "application/json" }),
 	);
 
-	app.get(RESOURCE_METADATA_PATH, protectedResource);
-	app.get(`${RESOURCE_METADATA_PATH}/mcp`, protectedResource);
+	app.get(EDGE_ROUTES.resourceMetadata, protectedResource);
+	app.get(EDGE_ROUTES.mcpResourceMetadata, protectedResource);
 
 	// How an agent connects itself and uses Loopback, for the way this deployment's agents sign in,
 	// and where its person's inbox is.
-	app.get("/llms.txt", async (c) => {
+	app.get(EDGE_ROUTES.llmsTxt, async (c) => {
 		const servers = await authorizationServers(c);
 		const { origin } = new URL(c.req.url);
 
@@ -334,7 +355,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		);
 	});
 
-	app.get("/api/v1/events", async (c) => {
+	app.get(EDGE_ROUTES.events, async (c) => {
 		if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
 			return c.json(UPGRADE_REQUIRED, 426);
 		}
@@ -404,7 +425,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 	// The agent's tools, over MCP, for a caller the gate let in. One the deployment turns away is
 	// still served, so its agent stays connected: each tool call the refusal covers is told why, as a
 	// tool error the agent reads, where refusing the request would only drop its connection.
-	app.all("/mcp", async (c) => {
+	app.all(EDGE_ROUTES.mcp, async (c) => {
 		const admitted = await authenticate(c);
 
 		if (Result.isFailure(admitted)) {

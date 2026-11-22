@@ -6,6 +6,8 @@
  */
 export { createEdge } from "./edge.ts";
 
+export { isEdgePath, WORKER_FIRST } from "./http.ts";
+
 export {
 	type Access,
 	type Admit,
@@ -18,7 +20,7 @@ export {
 	type Inbox,
 	inboxAt,
 	type InboxLink,
-	inboxOrigin,
+	inboxOriginOf,
 	type Meter,
 	type MeterScope,
 	NO_PEOPLE,
@@ -55,6 +57,8 @@ export { unwrapTicket, uploadPath, type WrappedTicket, wrapTicket } from "./addr
 export type { EdgeCall } from "./call.ts";
 
 export { AGENT_OPERATIONS, type AgentCaller } from "./agent.ts";
+
+export { ASKING_OPERATIONS, OPENING_OPERATIONS, TASK_OPERATIONS } from "./mcp/tasks.ts";
 
 export { INSTRUCTIONS } from "./instructions.ts";
 

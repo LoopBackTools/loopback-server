@@ -1,4 +1,4 @@
-import type { Question, QuestionAnswer } from "./generated/schemas.gen.ts";
+import type { Question, QuestionAnswer, TerminalAnsweredInput } from "./generated/schemas.gen.ts";
 import { hasWords } from "./words.ts";
 
 /**
@@ -63,4 +63,23 @@ export const answersProblem = (
 	}
 
 	return null;
+};
+
+/**
+ * Why what the plugin's hooks say the terminal answered doesn't fit its event, if it doesn't: a plan
+ * names its plan; the main agent's turn names no agent and no plan; a subagent's turn names no plan.
+ * A subagent's turn naming no agent fits, and closes nothing. The server refuses what doesn't fit
+ * with this, and a hook's own check can hold its calls to it.
+ */
+export const terminalProblem = (answered: TerminalAnsweredInput): string | undefined => {
+	switch (answered.event) {
+		case "plan":
+			return answered.plan === undefined ? 'A "plan" names the plan that went ahead.' : undefined;
+		case "turn":
+			return answered.agent !== undefined || answered.plan !== undefined
+				? `A "turn" is the main agent's: it names no agent and no plan. A subagent's is "subagent_turn".`
+				: undefined;
+		case "subagent_turn":
+			return answered.plan === undefined ? undefined : 'A "subagent_turn" names no plan.';
+	}
 };

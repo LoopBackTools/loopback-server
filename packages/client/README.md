@@ -157,7 +157,9 @@ the server stamps it by.
 tells an agent: the MCP server (`mcp`), the command that adds it to Claude Code (`addServer`), the
 one that installs the plugin (`installPlugin`) and the `llms.txt` itself. `baseUrl` is where the
 client says Loopback is, without a trailing slash, so a page served from another origin names the
-deployment's, never its own.
+deployment's, never its own. `EDGE_ROUTES` is where on it each part of the edge is: the API (`api`),
+the event socket (`events`), the OpenAPI document (`openApi`), the MCP server (`mcp`), `llmsTxt`, and
+the MCP server's protected resource metadata (`resourceMetadata`, `mcpResourceMetadata`).
 
 `searchWords(ask)` is what search finds an ask by, exactly as the server indexes it: its `title`,
 the rest of what it shows now (`shown`), and what each turn of its thread says (`turns`), each a

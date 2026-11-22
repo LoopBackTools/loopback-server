@@ -341,6 +341,7 @@ describe("a store's alarm", () => {
 						input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
 						session: "session-1",
 						cwd: "/Users/owner/projects/alarm",
+						project: "alarm",
 					},
 				}),
 			),

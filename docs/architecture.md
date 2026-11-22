@@ -23,7 +23,7 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 | ------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | `@loopbacktools/server/core`    | a core Worker  | The `Core` entrypoint, the `Space` and `Person` Durable Objects, and `STORE_LOCATIONS`. No default export, and no route.               |
 | `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS`, `StoreUnreachable` and `eventsUpgrade`. |
-| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.                                                        |
+| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, the gates, budgets and addresses it uses, its paths, and which tools answer with a task.             |
 | `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundary (`answeredAt`, `isRemote`, `local`), and the server's `EVENTS`.   |
 | `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them.                                                  |
 
@@ -335,10 +335,11 @@ every time.
   upload address or an event ticket, which anyone can type. With `null`, an adapter never creates
   or repairs a core, `revision()` included, and answers a workspace it doesn't hold as the call's
   own "not found".
-- `admit` (optional): the deployment's last word on a caller the gate let in. It sees the `Admitted`
-  and the live request, whose body it must not read, and answers a `Refusal` (`status`, `code`,
-  `message`, `retryAfterSeconds?`, `kind?`) or `undefined`. It runs for every `/mcp` request, an
-  agent's `tasks/get` polls included, so a rate limit allows for polling.
+- `admit` (optional): the deployment's last word on a caller the gate let in. It sees the `Admitted`,
+  the live request, whose body it must not read, and the request's scope, its id and `waitUntil`, as
+  a meter's does, for what it does after the answer, such as recording a refusal. It answers a
+  `Refusal` (`status`, `code`, `message`, `retryAfterSeconds?`, `kind?`) or `undefined`. It runs for
+  every `/mcp` request, an agent's `tasks/get` polls included, so a rate limit allows for polling.
 - `meter` (optional): wraps a core in whatever the deployment records of the calls made through it.
   Its scope names the `workspace` whose core it wraps and who the gate let in, `admitted`, which is
   `null` for an upload or a socket opened with a ticket, beside the request's id and `waitUntil`.
@@ -366,13 +367,14 @@ every time.
 - `inbox`: `url(link)` says where a person finds a space or one of its asks, and `home(origin)`
   where their inbox opens, which `/llms.txt` tells agents. `APP_INBOX` is the inbox
   `@loopbacktools/app` serves, on the edge's own origin. `inboxAt(origin)` is the same paths on
-  another origin, and `inboxOrigin(value)` reads a setting to that origin (an http(s) URL, else it
-  throws). An inbox on another origin (a deployment's own front end, or a headless one) calls the
-  API from a browser across origins: the edge allows exactly `new URL(inbox.home(origin)).origin` on
-  `/api/v1/*`, with `Vary: Origin`, a 204 preflight, and `Retry-After` and the contract and build
-  headers exposed. Any other origin gets no CORS headers, and there are no credentials: the API
-  takes bearer tokens. `/mcp` and the event socket are not covered, as agents are not browsers and
-  the socket's ticket is its credential.
+  another origin, and `inboxOriginOf(value)` reads a setting to that origin (an http(s) URL, else it
+  throws), or to `undefined` when the setting is unset, empty or blank, so a deploy, its config and
+  its Worker read one value the same way. An inbox on another origin (a deployment's own front end,
+  or a headless one) calls the API from a browser across origins: the edge allows exactly
+  `new URL(inbox.home(origin)).origin` on `/api/v1/*`, with `Vary: Origin`, a 204 preflight, and
+  `Retry-After` and the contract and build headers exposed. Any other origin gets no CORS headers,
+  and there are no credentials: the API takes bearer tokens. `/mcp` and the event socket are not
+  covered, as agents are not browsers and the socket's ticket is its credential.
 
 A workspace names the core that holds it. A space is where its asks live. Every gate in this
 repository sets the workspace to the space.
@@ -611,6 +613,16 @@ One core serves every workspace, so `cores.of` ignores its arguments. A deployme
 to a core per workspace returns a different binding for each, and makes or repairs a missing core
 only for a workspace whose `access` a gate verified. The edge in front of it is the same.
 
+The edge serves the paths the contract's `EDGE_ROUTES` names: the API, `/api/v1`, with the event
+socket and the OpenAPI document under it, the MCP server, `/mcp`, `/llms.txt`, and the MCP server's
+protected resource metadata, `/.well-known/oauth-protected-resource` and the same under it by
+`/mcp`. `WORKER_FIRST` (`@loopbacktools/server/edge`) is those paths as `run_worker_first` patterns,
+which a deployment that serves its inbox as its assets hands its Worker before looking for a file,
+adding any of its own routes; every other path is the inbox's. `isEdgePath(pathname)` is whether
+one of them takes a path, for a deployment that routes a request between the edge and its own
+routes by its path. Every route the edge serves is held to both (`test/edge/exports.test.ts`), and
+no other package writes one of the paths (`packages/contract/test/wire.test.ts`).
+
 A host that makes a core waits on the core's `ready(space)` before the workspace's first call, as a
 new core's stores can't be reached for its first seconds. It answers once the workspace's store
 answers and the core's class for its people's stores is bound, and fails with `StoreUnreachable`
@@ -794,6 +806,11 @@ waiting on the ask, or a blocking call whose wait ran out once it is made again.
 `send_update` answers with a task too, to a client that declares the extension: an update needs no
 answer, so its task completes with the person's first reply on it, whatever it is, read, a question
 back or dismissed. A client that does not declare it is answered at once, and waits for nothing.
+
+`@loopbacktools/server/edge` publishes the lists: `TASK_OPERATIONS`, every tool that answers with a
+task; `OPENING_OPERATIONS`, those that open an ask, every one of them but `update_ask`; and
+`ASKING_OPERATIONS`, the four that wait for the person, every one but `send_update`, by which the
+plugin's Stop hook tells a question asked in the background.
 
 `close_ask`, `search_asks`, `read_ask`, `create_upload` and `open_inbox` answer at once, never with
 a task, whatever the client declares. A task or call following an ask `close_ask` closes completes

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { describe, expect, it } from "vitest";
+import { openApiDocument } from "../src/generated/document.gen.ts";
 import { indexedText } from "../../server/src/core/domain/search.ts";
 import {
 	ALLOW,
@@ -12,6 +13,7 @@ import {
 	connectPath,
 	contentAt,
 	DENY,
+	EDGE_ROUTES,
 	INBOX_ROUTES,
 	inboxPath,
 	plainLines,
@@ -20,6 +22,7 @@ import {
 	searchLines,
 	searchWords,
 	splitWords,
+	terminalProblem,
 	toolCallParts,
 } from "../src/index.ts";
 import { Ask } from "../src/schema.ts";
@@ -29,7 +32,8 @@ import type { ReviewAsk } from "../src/schema.ts";
  * The rules every front end needs, each written once, in the contract, and read by the core, the
  * edge and every inbox alike: the words search finds an ask by, a permission prompt's parts and
  * which answer allows its call, which answers fit a question ask, what a review showed at a
- * version, the ask a key names, the inbox's paths and the commands that connect an agent.
+ * version, the ask a key names, the inbox's paths and the edge's, the commands that connect an
+ * agent, and what the plugin's hooks may say the terminal answered.
  */
 
 const examples: { readonly Ask: ReadonlyArray<unknown> } = JSON.parse(
@@ -334,6 +338,48 @@ describe("the commands that connect an agent", () => {
 		});
 		expect(connectCommands("https://edge.example", "token").addServer).toBe(
 			'claude mcp add --scope user --transport http loopback https://edge.example/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"',
+		);
+	});
+});
+
+describe("the edge's paths", () => {
+	it("put the API under the spec's server, which every operation's path is under", () => {
+		expect(openApiDocument.servers.map(({ url }) => url)).toEqual([EDGE_ROUTES.api]);
+	});
+
+	it("are the paths the commands that connect an agent name", () => {
+		const { mcp, llmsTxt } = connectCommands("https://edge.example", "oauth");
+		expect([mcp, llmsTxt]).toEqual([
+			`https://edge.example${EDGE_ROUTES.mcp}`,
+			`https://edge.example${EDGE_ROUTES.llmsTxt}`,
+		]);
+	});
+
+	it("put the MCP server's protected resource metadata under the well-known path, by its path", () => {
+		expect(EDGE_ROUTES.mcpResourceMetadata).toBe(
+			`${EDGE_ROUTES.resourceMetadata}${EDGE_ROUTES.mcp}`,
+		);
+	});
+});
+
+describe("what the plugin's hooks say the terminal answered", () => {
+	it("fits its event: a plan names its plan, a turn names no agent and no plan, a subagent's turn no plan", () => {
+		expect(terminalProblem({ event: "plan", session: "s", plan: "# Plan" })).toBeUndefined();
+		expect(terminalProblem({ event: "plan", session: "s" })).toBe(
+			'A "plan" names the plan that went ahead.',
+		);
+		expect(terminalProblem({ event: "turn", session: "s" })).toBeUndefined();
+
+		for (const named of [{ agent: "a1" }, { plan: "# Plan" }]) {
+			expect(terminalProblem({ event: "turn", session: "s", ...named })).toBe(
+				`A "turn" is the main agent's: it names no agent and no plan. A subagent's is "subagent_turn".`,
+			);
+		}
+
+		expect(terminalProblem({ event: "subagent_turn", session: "s", agent: "a1" })).toBeUndefined();
+		expect(terminalProblem({ event: "subagent_turn", session: "s" })).toBeUndefined();
+		expect(terminalProblem({ event: "subagent_turn", session: "s", plan: "# Plan" })).toBe(
+			'A "subagent_turn" names no plan.',
 		);
 	});
 });

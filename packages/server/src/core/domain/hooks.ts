@@ -5,7 +5,6 @@ import type {
 	PlanReviewInput,
 	QuestionPrompt,
 	ReviewPrompt,
-	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
 
 /**
@@ -42,31 +41,6 @@ export const APPROVED_IN_TERMINAL = "Approved in the terminal.";
  * Loopback's own answer to its call, which no one made again.
  */
 export const TURN_ENDED = "Closed when the agent's turn ended.";
-
-/**
- * Why what the plugin's hooks say the terminal answered doesn't fit its event, if it doesn't: a plan
- * names its plan; the main agent's turn names no agent and no plan; a subagent's turn names no plan.
- * A subagent's turn naming no agent fits, and closes nothing.
- */
-export const terminalProblem = (answered: TerminalAnsweredInput): string | undefined => {
-	switch (answered.event) {
-		case "plan":
-			return answered.plan === undefined ? 'A "plan" names the plan that went ahead.' : undefined;
-		case "turn":
-			return answered.agent !== undefined || answered.plan !== undefined
-				? `A "turn" is the main agent's: it names no agent and no plan. A subagent's is "subagent_turn".`
-				: undefined;
-		case "subagent_turn":
-			return answered.plan === undefined ? undefined : 'A "subagent_turn" names no plan.';
-	}
-};
-
-/**
- * The project a hook's ask is in: the last part of the session's working directory. In a worktree
- * that is the worktree's folder, not its repository's: a known gap.
- */
-export const projectOf = (cwd: string): string =>
-	cwd.split(/[\\/]+/).findLast((part) => part !== "") ?? cwd;
 
 /** Text cut to at most `max` characters, the cut marked "…". Characters are code points. */
 const clipped = (text: string, max: number): string => {

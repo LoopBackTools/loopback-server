@@ -1,5 +1,32 @@
 import type { AskRef } from "./audience.ts";
 
+/** The contract's API, under the spec's server (`@server`), which every operation's path is under. */
+const API = "/api/v1";
+
+/** The MCP server agents connect to. */
+const MCP = "/mcp";
+
+/** Where a protected resource's metadata is (RFC 9728): the well-known path, then its path. */
+const RESOURCE_METADATA = "/.well-known/oauth-protected-resource";
+
+/**
+ * Where a deployment's edge serves, one writer for every part of it: the contract's API, the event
+ * socket and the OpenAPI document under it; the MCP server; how an agent connects itself,
+ * `/llms.txt`; and the MCP server's protected resource metadata, at the well-known path and under it
+ * by the MCP server's path. The edge serves exactly these, as `@loopbacktools/server/edge`'s
+ * `WORKER_FIRST` and `isEdgePath` publish them, and every link to one is built on them, the commands
+ * that connect an agent (`connectCommands`) and a client's calls among them.
+ */
+export const EDGE_ROUTES = {
+	api: API,
+	events: `${API}/events`,
+	openApi: `${API}/openapi.json`,
+	mcp: MCP,
+	llmsTxt: "/llms.txt",
+	resourceMetadata: RESOURCE_METADATA,
+	mcpResourceMetadata: `${RESOURCE_METADATA}${MCP}`,
+} as const;
+
 /**
  * Where an inbox is, one writer for every part of a deployment: the paths a front end serves, as a
  * router declares them, and the paths every link to one is built on, the links an agent hands its

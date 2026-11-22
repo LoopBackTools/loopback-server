@@ -1,4 +1,4 @@
-import { connectCommands, PLUGIN_MARKETPLACE } from "@loopbacktools/contract";
+import { connectCommands, EDGE_ROUTES, PLUGIN_MARKETPLACE } from "@loopbacktools/contract";
 import type { AgentSignIn } from "@loopbacktools/contract";
 import { INSTRUCTIONS } from "./instructions.ts";
 
@@ -46,7 +46,7 @@ The plugin needs no URL or token: it holds only hooks, which route every questio
 
 Add ${mcp} as a remote MCP server over streamable HTTP. ${
 		oauth
-			? `It signs in with OAuth: the server's protected resource metadata is at ${origin}/.well-known/oauth-protected-resource/mcp, and names the login that authorises you.`
+			? `It signs in with OAuth: the server's protected resource metadata is at ${origin}${EDGE_ROUTES.mcpResourceMetadata}, and names the login that authorises you.`
 			: "Send the header Authorization: Bearer, then the person's agents token."
 	}
 
@@ -57,6 +57,6 @@ ${INSTRUCTIONS}
 ## More
 
 - [The source, and how Loopback works](https://github.com/${PLUGIN_MARKETPLACE})
-- [The API, as OpenAPI](${origin}/api/v1/openapi.json)
+- [The API, as OpenAPI](${origin}${EDGE_ROUTES.openApi})
 `;
 };

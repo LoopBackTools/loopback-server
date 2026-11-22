@@ -117,6 +117,25 @@ The three packages share one version.
   is gone. `LoopbackApi` and the promise client carry `baseUrl`, where the client says Loopback is,
   without a trailing slash, and `agentSignIn` is typed `AgentSignIn`.
 
+- The edge publishes what each deployment wrote by hand, and every path of its own is written once,
+  in the contract. `@loopbacktools/contract` exports `EDGE_ROUTES`, where the edge serves: `api`
+  (`/api/v1`, the spec's server), `events`, `openApi`, `mcp`, `llmsTxt`, `resourceMetadata` and
+  `mcpResourceMetadata`, which `connectCommands`, the edge's routes and `/llms.txt`, and the
+  client's calls are built on; the client re-exports it. `@loopbacktools/server/edge` exports:
+  - `WORKER_FIRST`, the edge's paths as `run_worker_first` patterns (`/api/v1/*`, `/mcp`,
+    `/llms.txt`, `/.well-known/oauth-protected-resource` and the same under it by `/mcp`), and
+    `isEdgePath(pathname)`, whether one of them takes a path, each held to every route the edge
+    serves;
+  - `TASK_OPERATIONS`, the tools that answer with a task, `OPENING_OPERATIONS`, those of them that
+    open an ask, and `ASKING_OPERATIONS`, those that put something to the person, every one but
+    `send_update`;
+  - `inboxOriginOf(value)`, which reads a blank setting as naming no inbox, in place of
+    `inboxOrigin`, which is gone.
+
+  `Admit` is handed the request's scope, `(admitted, request, scope)`, its id and `waitUntil`, as a
+  meter is. `@loopbacktools/contract` exports `terminalProblem(answered)`, why what the plugin's
+  hooks say the terminal answered doesn't fit its event, which the core refuses by.
+
 ### Contract revision 4 (being built)
 
 - Revision 4 is the contract's first and only revision. The three before it, from before launch, are
@@ -182,6 +201,11 @@ The three packages share one version.
   row past itself, and asks tied on a millisecond are never skipped.
 - The client's `InboxState` gains `more`, the cursors of the lists the snapshot left off, and
   `list` takes `open`; the inbox keeps every closed ask it hears of instead of trimming to fifty.
+- A hook's ask is in the project its call names: `PlanReviewInput` and `PermissionInput` take a
+  required `project`, named as the session's agent names it in its own asks, which the plugin's hook
+  works out, so a session in a worktree asks and hooks under one project. A call naming none is
+  refused with 400 `request.invalid`. The core no longer reads a project from `cwd`, and `PlanReviewInput` no
+  longer takes `cwd`, which nothing read but the project.
 
 ### Rows an ask writes
 
@@ -760,20 +784,20 @@ The three packages share one version.
   permission.
 - Plan mode and permission prompts in the inbox, through two tools the Loopback plugin's `mcp_tool`
   hooks call (the plugin sets their timeout to 3,600 seconds). `review_plan`
-  (`PUT /api/v1/agent/plans`, `PlanReviewInput { plan, planFile, session, cwd }`) puts the plan
+  (`PUT /api/v1/agent/plans`, `PlanReviewInput { plan, planFile, session, project }`) puts the plan
   ExitPlanMode would leave with to the person as a review marked `plan` (`ReviewAsk.plan`, `false` on
   every other review, older ones included), titled by its first heading, its one markdown block
-  named by the plan file, in the project the last part of `cwd` names. A session's plan reviews are
-  one thread: the same plan rejoins the review, and a changed one is its next round, which after a
-  request for changes marks every note with the agent done, once a call was handed the request.
-  While no call has been, a changed plan rejoins the review too, and its call is handed the request
-  first, so a round never settles notes, or passes a comment, the agent never saw. `ask_permission`
-  (`PUT /api/v1/agent/permissions`, `PermissionInput { tool, input, session, cwd }`, `input` the
-  tool's input as JSON) puts a tool call to them as a question offering Allow and Deny, worded by the
-  server from the input (`Run "pnpm test"?`, `Edit src/x.ts?`; a long subject keeps its end and says
-  how much was cut), with every field of the input in its context, uncut, and keyed so the same call
-  again rejoins it. An Allow is good for that call alone: once delivered, the same call opens a new
-  ask.
+  named by the plan file, in the project its call names. A session's plan reviews are one thread:
+  the same plan rejoins the review, and a changed one is its next round, which after a request for
+  changes marks every note with the agent done, once a call was handed the request. While no call
+  has been, a changed plan rejoins the review too, and its call is handed the request first, so a
+  round never settles notes, or passes a comment, the agent never saw. `ask_permission`
+  (`PUT /api/v1/agent/permissions`, `PermissionInput { tool, input, session, cwd, project }`,
+  `input` the tool's input as JSON) puts a tool call to them as a question offering Allow and Deny,
+  worded by the server from the input (`Run "pnpm test"?`, `Edit src/x.ts?`; a long subject keeps
+  its end and says how much was cut), with every field of the input in its context, uncut, and keyed
+  so the same call again rejoins it. An Allow is good for that call alone: once delivered, the same
+  call opens a new ask.
 - Each answers `text/plain` on both surfaces: Claude Code's PermissionRequest decision as JSON, or
   nothing for no decision. An approval is allow, with `updatedInput` the approved plan and its file,
   their comment and notes under "## Notes from review", and `updatedPermissions` setting the mode
@@ -943,7 +967,8 @@ The three packages share one version.
   wraps, and the `admitted` caller, `null` for an upload or a ticket's socket.
 - The `inbox` port gains `home(origin)`, where `/llms.txt` tells agents the person's inbox is.
 - `inboxAt(origin)` is an `Inbox` for an inbox on another origin, with the app's paths, and
-  `inboxOrigin(value)` reads a setting to its origin, refusing a value that isn't an http(s) URL.
+  `inboxOriginOf(value)` reads a setting to its origin, refusing a value that isn't an http(s) URL,
+  and to `undefined` when it is unset, empty or blank.
 - `rpcOf` types a core Worker's binding as `CoreRpc`, for a `cores` port.
 - The server's `VERSION` is generated from its package.json, and no `dist/package.json` ships.
 - An event ticket escapes `(` and `)` in its workspace, so it is always a valid subprotocol token.

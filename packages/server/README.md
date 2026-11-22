@@ -79,7 +79,15 @@ what. It may do everything else. A gate behind a login, `jwtGate`, says which a 
 is with its required `as(claims)`.
 
 `admit` and `meter` are optional ports. Each port is read once for each `env` object: pass the
-Worker's own `env` to the edge, never a copy.
+Worker's own `env` to the edge, never a copy. `admit(admitted, request, scope)` is handed the
+request's scope, its id and `waitUntil`, as a meter is.
+
+A Worker that serves its inbox as its static assets gives them `WORKER_FIRST` as their
+`run_worker_first`, the paths the edge serves, adding any routes of its own; one that routes a
+request between the edge and its own routes asks `isEdgePath(pathname)`. `inboxOriginOf(value)`
+reads an inbox setting to its origin, or to `undefined` when it is unset or blank.
+`TASK_OPERATIONS`, `OPENING_OPERATIONS` and `ASKING_OPERATIONS` say which tools answer with a task,
+which of those open an ask, and which put something to the person.
 
 ## Calling the core
 

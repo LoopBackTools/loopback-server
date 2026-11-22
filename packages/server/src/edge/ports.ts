@@ -129,10 +129,20 @@ export interface Refusal {
  * caller has gone. The runtime aborts it on a client's disconnect only with the
  * `enable_request_signal` compatibility flag, or a compatibility date of 2026-11-17 or later, so a
  * deployment needs one of them.
+ *
+ * It is handed the request's scope too, as a meter is: its id, and its `waitUntil`, for what the
+ * deployment does after the answer, as recording a refusal.
  */
-export type Admit = (admitted: Admitted, request: Request) => Promise<Refusal | undefined>;
+export type Admit = (
+	admitted: Admitted,
+	request: Request,
+	scope: RequestScope,
+) => Promise<Refusal | undefined>;
 
-/** What a request offers a deployment that meters it: a way to do work after the answer, and its id. */
+/**
+ * What a request offers a deployment's admission and its meter: a way to do work after the answer,
+ * and the request's id.
+ */
 export interface RequestScope {
 	readonly waitUntil: (promise: Promise<unknown>) => void;
 	readonly requestId: string;
@@ -227,13 +237,18 @@ export const inboxAt = (origin: string): Inbox => ({
 });
 
 /**
- * The origin an inbox setting names: its value trimmed, read as an http(s) URL, with any path,
- * query and trailing slash dropped. Throws an `Error` saying what the value must be when it has no
- * scheme or isn't http or https, so a deploy and the Worker that links to it read a value the same
- * way and refuse the same ones.
+ * The origin an inbox setting names, or `undefined` when it names none: unset, empty or blank, as a
+ * deploy's environment leaves a setting it was given no value for. Its value trimmed, read as an
+ * http(s) URL, with any path, query and trailing slash dropped. Throws an `Error` saying what the
+ * value must be when it has no scheme or isn't http or https, so a deploy, its config and the Worker
+ * that links to the inbox read a value the same way and refuse the same ones.
  */
-export const inboxOrigin = (value: string): string => {
-	const given = value.trim();
+export const inboxOriginOf = (value: string | undefined): string | undefined => {
+	const given = value?.trim() ?? "";
+
+	if (given === "") {
+		return undefined;
+	}
 
 	const refused = new Error(
 		`An inbox's address must be an http(s) URL with its scheme, such as https://inbox.example, not "${given}".`,

@@ -1,37 +1,39 @@
 import { inboxPath } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
-import { APP_INBOX, inboxAt, inboxOrigin } from "../../src/edge/index.ts";
+import { APP_INBOX, inboxAt, inboxOriginOf } from "../../src/edge/index.ts";
 
-describe("inboxOrigin", () => {
+describe("inboxOriginOf", () => {
 	it("reads the origin of a URL", () => {
-		expect(inboxOrigin("https://inbox.example.com")).toBe("https://inbox.example.com");
-		expect(inboxOrigin("http://localhost:5173")).toBe("http://localhost:5173");
+		expect(inboxOriginOf("https://inbox.example.com")).toBe("https://inbox.example.com");
+		expect(inboxOriginOf("http://localhost:5173")).toBe("http://localhost:5173");
 	});
 
 	it("drops a path, a trailing slash and a query", () => {
-		expect(inboxOrigin("https://inbox.example/")).toBe("https://inbox.example");
-		expect(inboxOrigin("https://inbox.example/w/")).toBe("https://inbox.example");
-		expect(inboxOrigin("https://inbox.example:8443/a/b?c=d")).toBe("https://inbox.example:8443");
+		expect(inboxOriginOf("https://inbox.example/")).toBe("https://inbox.example");
+		expect(inboxOriginOf("https://inbox.example/w/")).toBe("https://inbox.example");
+		expect(inboxOriginOf("https://inbox.example:8443/a/b?c=d")).toBe("https://inbox.example:8443");
 	});
 
 	it("trims whitespace", () => {
-		expect(inboxOrigin("  https://inbox.example \n")).toBe("https://inbox.example");
+		expect(inboxOriginOf("  https://inbox.example \n")).toBe("https://inbox.example");
+	});
+
+	it("reads a setting that is unset, empty or blank as naming no inbox", () => {
+		for (const value of [undefined, "", "  ", " \n\t"]) {
+			expect(inboxOriginOf(value), JSON.stringify(value)).toBeUndefined();
+		}
 	});
 
 	it("refuses a value with no scheme, saying what it must be", () => {
-		expect(() => inboxOrigin("inbox.example")).toThrow(
+		expect(() => inboxOriginOf("inbox.example")).toThrow(
 			`An inbox's address must be an http(s) URL with its scheme, such as https://inbox.example, not "inbox.example".`,
 		);
 	});
 
 	it("refuses a scheme that isn't http or https", () => {
 		for (const value of ["ftp://inbox.example", "javascript:alert(1)", "file:///etc/passwd"]) {
-			expect(() => inboxOrigin(value)).toThrow(/must be an http\(s\) URL/);
+			expect(() => inboxOriginOf(value)).toThrow(/must be an http\(s\) URL/);
 		}
-	});
-
-	it("refuses an empty value", () => {
-		expect(() => inboxOrigin("  ")).toThrow(/must be an http\(s\) URL/);
 	});
 });
 

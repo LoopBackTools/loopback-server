@@ -421,7 +421,7 @@ describe("searching", () => {
 
 		const prompt = await core().askPermission(
 			caller,
-			{ tool: "Bash", input: command, session: "s", cwd },
+			{ tool: "Bash", input: command, session: "s", cwd, project: "loopback" },
 			undefined,
 			short,
 			undefined,
@@ -429,7 +429,12 @@ describe("searching", () => {
 
 		const plan = await core().reviewPlan(
 			caller,
-			{ plan: "# Plan: ship it\n\n1. Deploy.", planFile: "/tmp/plan.md", session: "s", cwd },
+			{
+				plan: "# Plan: ship it\n\n1. Deploy.",
+				planFile: "/tmp/plan.md",
+				session: "s",
+				project: "loopback",
+			},
 			undefined,
 			short,
 			undefined,

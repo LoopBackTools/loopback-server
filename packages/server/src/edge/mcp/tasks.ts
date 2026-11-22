@@ -49,6 +49,17 @@ export const TASK_OPERATIONS = [...OPENING_OPERATIONS, "update_ask"] as const;
 
 type TaskOperation = (typeof TASK_OPERATIONS)[number];
 
+/**
+ * The tools whose task means the person has been asked something, and the agent waits on their
+ * answer: every one that answers with a task but `send_update`, whose update asks nothing of them,
+ * though a task follows it. A turn that ends on a question while one of these is followed in the
+ * background has asked it already, as the Loopback plugin's Stop hook reads a background task.
+ */
+export const ASKING_OPERATIONS: ReadonlyArray<Exclude<TaskOperation, "send_update">> =
+	TASK_OPERATIONS.filter(
+		(operation): operation is Exclude<TaskOperation, "send_update"> => operation !== "send_update",
+	);
+
 const isTaskOperation = (operationId: string): operationId is TaskOperation =>
 	TASK_OPERATIONS.some((listed) => listed === operationId);
 

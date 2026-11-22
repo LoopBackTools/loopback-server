@@ -1,6 +1,7 @@
 import {
 	askKey,
 	BUILD_HEADER,
+	EDGE_ROUTES,
 	EVENTS_PROTOCOL,
 	PAGE_SIZE,
 	RELOAD_CODE,
@@ -377,7 +378,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 			);
 
 			const response = yield* Effect.tryPromise({
-				try: () => fetcher(`${base}/api/v1${path}`, { ...init, headers, signal }),
+				try: () => fetcher(`${base}${EDGE_ROUTES.api}${path}`, { ...init, headers, signal }),
 				catch: (error) =>
 					new ApiError({
 						status: 0,
@@ -449,7 +450,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 					() => new SocketClosed(),
 				);
 
-				const url = `${base.replace(/^http/, "ws")}/api/v1/events`;
+				const url = `${base.replace(/^http/, "ws")}${EDGE_ROUTES.events}`;
 				const closed = yield* Deferred.make<void>();
 
 				const socket = yield* Effect.acquireRelease(
@@ -599,7 +600,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 				Effect.scoped,
 			),
 		agentSignIn: Effect.tryPromise({
-			try: (signal) => fetcher(`${base}/.well-known/oauth-protected-resource/mcp`, { signal }),
+			try: (signal) => fetcher(`${base}${EDGE_ROUTES.mcpResourceMetadata}`, { signal }),
 			catch: (error) =>
 				new ApiError({
 					status: 0,

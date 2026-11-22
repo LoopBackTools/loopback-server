@@ -1,3 +1,5 @@
+import { EDGE_ROUTES } from "@loopbacktools/contract";
+
 /**
  * What the edge hands out carries the workspace, so the edge can route it to the workspace's core
  * with no table of its own. The workspace is a routing hint, never a credential: the core checks the
@@ -52,10 +54,13 @@ export const unwrapTicket = (offered: string): WrappedTicket | undefined => {
 	}
 };
 
+/** Where the contract's uploads are, under its API: each at its workspace, space and token. */
+export const UPLOADS_PATH = `${EDGE_ROUTES.api}/uploads`;
+
 /** Where an agent uploads an image: the workspace, then the core's space and one-time token. */
 export const uploadPath = (a: {
 	readonly workspace: string;
 	readonly spaceId: string;
 	readonly token: string;
 }): string =>
-	`/api/v1/uploads/${[a.workspace, a.spaceId, a.token].map(encodeURIComponent).join("/")}`;
+	`${UPLOADS_PATH}/${[a.workspace, a.spaceId, a.token].map(encodeURIComponent).join("/")}`;

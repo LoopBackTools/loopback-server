@@ -486,12 +486,12 @@ const guarded = (askId: string, reader: string) =>
 			store.open({ kind: "question", input: question("Whose store?"), actor: { id: reader } }),
 		plan: (store) =>
 			store.plan({
-				input: { plan: "# Plan", planFile: "/plans/plan.md", session: "s", cwd: "/p/reader" },
+				input: { plan: "# Plan", planFile: "/plans/plan.md", session: "s", project: "reader" },
 				actor: { id: reader },
 			}),
 		permission: (store) =>
 			store.permission({
-				input: { tool: "Bash", input: "{}", session: "s", cwd: "/p/reader" },
+				input: { tool: "Bash", input: "{}", session: "s", cwd: "/p/reader", project: "reader" },
 				actor: { id: reader },
 			}),
 		terminal: (store) =>

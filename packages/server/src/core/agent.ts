@@ -1,3 +1,4 @@
+import { terminalProblem } from "@loopbacktools/contract";
 import type {
 	ActionInput,
 	Ask,
@@ -24,7 +25,6 @@ import type {
 	NotOpened,
 	SpaceErasing,
 } from "./domain/errors.ts";
-import { terminalProblem } from "./domain/hooks.ts";
 import type { Hook } from "./domain/hooks.ts";
 import { answerSent, hookAnswer } from "./hooks.ts";
 import { POLL_INTERVALS, pollEvery } from "./domain/polling.ts";

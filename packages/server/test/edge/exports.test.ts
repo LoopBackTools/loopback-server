@@ -1,0 +1,250 @@
+import { INBOX_ROUTES } from "@loopbacktools/contract";
+import type { Ask } from "@loopbacktools/contract";
+import { describe, expect, it } from "vitest";
+import { appOf } from "../../src/edge/http.ts";
+import {
+	ASKING_OPERATIONS,
+	budgetsFor,
+	isEdgePath,
+	OPENING_OPERATIONS,
+	TASK_OPERATIONS,
+	WORKER_FIRST,
+} from "../../src/edge/index.ts";
+import type { Admit } from "../../src/edge/index.ts";
+import { TEST_BUDGETS } from "./deployment.ts";
+import {
+	api,
+	BASE,
+	callTool,
+	core,
+	deploy,
+	fetchEdge,
+	json,
+	opened,
+	OWNER,
+	reply,
+	textOf,
+	TOKENS,
+} from "./helpers.ts";
+import { ok } from "../core/answered.ts";
+
+/**
+ * What the edge publishes for a deployment to build on, so none hand-codes it: the paths the edge
+ * serves, as the static assets' `run_worker_first` patterns and as a predicate a router reads; which
+ * tools answer with a task, and which of those put something to the person; what admission is handed;
+ * and a hook's project, which its call names, as the agent names its own asks'.
+ */
+
+/** Every route the edge's app serves, ids as `:name`, its middleware's patterns left out. */
+const SERVED = [
+	...new Set(
+		appOf(() => {
+			throw new Error("Listing the routes serves no request.");
+		})
+			.routes.map((route) => route.path)
+			.filter((path) => !path.includes("*")),
+	),
+];
+
+/** A route with each of its ids filled in, as a request to it names them. */
+const filled = (route: string) => route.replaceAll(/:[^/]+/g, "x");
+
+/**
+ * Whether a `run_worker_first` pattern takes a path, as the platform reads the two forms: `/x/*`,
+ * everything under `/x/`, and any other, that path alone.
+ */
+const takes = (pattern: string, path: string) =>
+	pattern.endsWith("/*") ? path.startsWith(pattern.slice(0, -1)) : path === pattern;
+
+describe("the edge's paths", () => {
+	it("take every route the edge serves, as the worker-first patterns and as isEdgePath read them", () => {
+		expect(SERVED.length).toBeGreaterThan(30);
+
+		for (const route of SERVED) {
+			const path = filled(route);
+			expect(isEdgePath(path), route).toBe(true);
+			expect(
+				WORKER_FIRST.some((pattern) => takes(pattern, path)),
+				route,
+			).toBe(true);
+		}
+	});
+
+	it("are each a route the edge serves, or the routes under one, in a form the platform reads", () => {
+		for (const pattern of WORKER_FIRST) {
+			expect(pattern.replace(/\/\*$/, ""), pattern).not.toContain("*");
+			expect(
+				SERVED.some((route) => takes(pattern, filled(route))),
+				pattern,
+			).toBe(true);
+		}
+	});
+
+	it("leave the inbox's pages, and every other path, to the assets", () => {
+		const others = [
+			...Object.values(INBOX_ROUTES).map(filled),
+			"/",
+			"/sign-in",
+			"/assets/index.js",
+			"/mcpx",
+			"/mcp/x",
+			"/llms.txt/x",
+			"/api/v10/asks",
+			"/.well-known/jwks.json",
+		];
+
+		for (const path of others) {
+			expect(isEdgePath(path), path).toBe(false);
+			expect(
+				WORKER_FIRST.some((pattern) => takes(pattern, path)),
+				path,
+			).toBe(false);
+		}
+	});
+});
+
+describe("which tools answer with a task", () => {
+	it("are the tools that open an ask, send_update among them, and update_ask", () => {
+		expect(TASK_OPERATIONS).toContain("send_update");
+		expect(OPENING_OPERATIONS).toContain("send_update");
+		expect([...TASK_OPERATIONS].toSorted()).toEqual(
+			[...OPENING_OPERATIONS, "update_ask"].toSorted(),
+		);
+
+		for (const hook of ["review_plan", "ask_permission", "terminal_answered"]) {
+			expect(TASK_OPERATIONS).not.toContain(hook);
+		}
+	});
+
+	it("put something to the person, but send_update, whose update asks nothing of them", () => {
+		expect([...ASKING_OPERATIONS].toSorted()).toEqual(
+			TASK_OPERATIONS.filter((operation) => operation !== "send_update").toSorted(),
+		);
+	});
+});
+
+/** A deployment whose calls wait 300 ms for the person, so a hook's call answers soon. */
+const impatient = () =>
+	deploy({ budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }) });
+
+/** Every open ask in the owner's space. */
+const openAsks = async (): Promise<ReadonlyArray<Ask>> =>
+	ok(await core().Snapshots_read(OWNER, {})).body.open;
+
+describe("a hook's project", () => {
+	it("is the one its call names, the main checkout's from a worktree's folder", async () => {
+		const edge = impatient();
+		const session = crypto.randomUUID();
+		const title = `Plan ${crypto.randomUUID()}`;
+		const command = `echo ${crypto.randomUUID()}`;
+
+		const planned = await callTool(
+			"review_plan",
+			{ plan: `# ${title}\n\nOne step.`, planFile: "/p.md", session, project: "loopback" },
+			{ edge, declare: false },
+		);
+
+		expect(planned.result?.["isError"] ?? false).toBe(false);
+
+		const permitted = await callTool(
+			"ask_permission",
+			{
+				tool: "Bash",
+				input: JSON.stringify({ command }),
+				session,
+				cwd: "/Users/ada/projects/loopback/.worktrees/loopback-r4/packages/x",
+				project: "loopback",
+			},
+			{ edge, declare: false },
+		);
+
+		expect(permitted.result?.["isError"] ?? false).toBe(false);
+
+		const plan = await opened((ask) => ask.kind === "review" && ask.prompt.title === title);
+
+		const prompt = await opened(
+			(ask) => ask.kind === "question" && ask.prompt.questions[0]?.question === `Run "${command}"?`,
+		);
+
+		expect([plan.project, prompt.project]).toEqual(["loopback", "loopback"]);
+
+		for (const ask of [plan, prompt]) {
+			// oxlint-disable-next-line no-await-in-loop -- the person dismisses each in turn, leaving the space as the test found it
+			expect((await reply(ask.id, { outcome: "dismissed" })).status).toBe(200);
+		}
+	});
+
+	it("is required: a call naming none, as the plugin sent before, is refused with 400 and opens nothing", async () => {
+		const edge = impatient();
+		const session = crypto.randomUUID();
+		const title = `Plan ${crypto.randomUUID()}`;
+		const command = `echo ${crypto.randomUUID()}`;
+		const cwd = "/Users/ada/projects/loopback";
+		const plan = { plan: `# ${title}\n\nOne step.`, planFile: "/p.md", session, agent: "", cwd };
+
+		const permission = {
+			tool: "Bash",
+			input: JSON.stringify({ command }),
+			session,
+			agent: "",
+			cwd,
+		};
+
+		for (const [path, input] of [
+			["/agent/plans", plan],
+			["/agent/permissions", permission],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- each hook's route is called in turn, so a refusal names the route it came from
+			const refused = await api(path, { ...json(input, "PUT"), edge });
+			expect(refused.status, path).toBe(400);
+			// oxlint-disable-next-line no-await-in-loop -- each refusal is read once its call has answered
+			expect(await refused.json(), path).toMatchObject({ code: "request.invalid" });
+		}
+
+		const tool = await callTool("ask_permission", permission, { edge, declare: false });
+
+		expect(tool.result?.["isError"]).toBe(true);
+		expect(textOf(tool.result ?? {})).toMatch(
+			/^Input validation error: Invalid arguments for tool ask_permission: project/,
+		);
+
+		const asks = await openAsks();
+		expect(asks.filter((ask) => ask.kind === "review" && ask.prompt.title === title)).toEqual([]);
+		expect(
+			asks.filter(
+				(ask) =>
+					ask.kind === "question" && ask.prompt.questions[0]?.question === `Run "${command}"?`,
+			),
+		).toEqual([]);
+	});
+});
+
+describe("admission", () => {
+	it("is handed the request's scope: its id, and a waitUntil the request waits on", async () => {
+		const seen: Array<string> = [];
+		let recorded = false;
+
+		const admit: Admit = async (_admitted, _request, scope) => {
+			seen.push(scope.requestId);
+			scope.waitUntil(
+				Promise.resolve().then(() => {
+					recorded = true;
+				}),
+			);
+
+			return undefined;
+		};
+
+		const edge = deploy({ admit: () => admit });
+
+		const response = await fetchEdge(
+			`${BASE}/whoami`,
+			{ headers: { Authorization: `Bearer ${TOKENS.owner.inbox}`, "cf-ray": "ray-admitted" } },
+			edge,
+		);
+
+		expect(response.status).toBe(200);
+		expect(seen).toEqual(["ray-admitted"]);
+		expect(recorded).toBe(true);
+	});
+});

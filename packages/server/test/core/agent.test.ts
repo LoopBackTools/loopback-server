@@ -61,7 +61,7 @@ const farewell: PlanReviewInput = {
 	plan: "# Plan: add farewell\n\n1. Write `farewell(name)` in greet.js.",
 	planFile: "/Users/ada/.claude/plans/plan-farewell.md",
 	session: "session-1",
-	cwd: "/Users/ada/projects/loopback",
+	project: "loopback",
 };
 
 /** A tool call Claude Code asks permission for, as its hook passes it on. */
@@ -70,6 +70,7 @@ const runTests: PermissionInput = {
 	input: JSON.stringify({ command: "pnpm test" }),
 	session: "session-1",
 	cwd: "/Users/ada/projects/loopback",
+	project: "loopback",
 };
 
 /** The space's one open ask, once a call still in flight has opened it. */

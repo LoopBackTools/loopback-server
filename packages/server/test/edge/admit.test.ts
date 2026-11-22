@@ -571,8 +571,8 @@ describe('a refusal of "new asks"', () => {
 			const cwd = `/Users/ada/${project}`;
 
 			const hooks = [
-				["review_plan", { plan: "# Plan\n\nPast the wall.", planFile: "/p.md", session, cwd }],
-				["ask_permission", { tool: "Bash", input: '{"command":"ls"}', session, cwd }],
+				["review_plan", { plan: "# Plan\n\nPast the wall.", planFile: "/p.md", session, project }],
+				["ask_permission", { tool: "Bash", input: '{"command":"ls"}', session, cwd, project }],
 			] as const;
 
 			for (const [tool, input] of hooks) {
@@ -602,6 +602,7 @@ describe('a refusal of "new asks"', () => {
 			input: JSON.stringify({ command: `echo ${project}` }),
 			session: crypto.randomUUID(),
 			cwd: `/Users/ada/${project}`,
+			project,
 		};
 
 		const first = await callTool("ask_permission", input, { edge: impatient(), declare: false });
@@ -632,7 +633,7 @@ describe('a refusal of "new asks"', () => {
 			plan: "# Plan: before the wall\n\nOne step.",
 			planFile: "/p.md",
 			session: crypto.randomUUID(),
-			cwd: `/Users/ada/${project}`,
+			project,
 		};
 
 		// Waiting as long as a deployment lets it, so the reply reaches it however slowly it is found.

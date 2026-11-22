@@ -18,13 +18,14 @@ import { API } from "typescript/sync";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
- * The contract owns the wire: the event socket's subprotocols, the refusal of a path nothing serves
- * and the page a list is served in are declared once, in the contract, and every other package
- * imports them. This reads every package's source, `packages/<name>/src`, with TypeScript's own
- * parser, and finds each place one of them is written: a string that is a subprotocol, or a list of
- * them, or that starts with the ticket's prefix, as a template building one does; a string that is
- * the refusal's text; and a declaration set to the page's size, `= 50`. Comments are not read, nor
- * a string that only mentions one, as a description of the socket does.
+ * The contract owns the wire: the event socket's subprotocols, the refusal of a path nothing serves,
+ * the page a list is served in and the edge's own paths are declared once, in the contract, and every
+ * other package imports them. This reads every package's source, `packages/<name>/src`, with
+ * TypeScript's own parser, and finds each place one of them is written: a string that is a
+ * subprotocol, or a list of them, or that starts with the ticket's prefix, as a template building one
+ * does; a string that is the refusal's text; a string that is one of the edge's paths, or a path under
+ * it, as a template building a URL on one does; and a declaration set to the page's size, `= 50`.
+ * Comments are not read, nor a string that only mentions one, as a description of the socket does.
  */
 
 const PACKAGES = join(import.meta.dirname, "../..");
@@ -44,6 +45,16 @@ const NO_ROUTE = "No such route.";
 const PAGE_SIZE = "50";
 
 /**
+ * The edge's own paths, in the order the contract declares them: the contract's API, the MCP server,
+ * where a protected resource's metadata is, and `/llms.txt`.
+ */
+const EDGE_PATHS = ["/api/v1", "/mcp", "/.well-known/oauth-protected-resource", "/llms.txt"];
+
+/** Whether a string's text is a path, or a path under it, or the path with its query. */
+const writesPath = (text: string, path: string) =>
+	text === path || text.startsWith(`${path}/`) || text.startsWith(`${path}?`);
+
+/**
  * Each place outside the contract that writes what the scan looks for and is no copy of it, as the
  * file and what is found there, with why it stays.
  */
@@ -54,6 +65,8 @@ interface Sanctioned {
 const SANCTIONED: Sanctioned = {
 	"server/src/core/space/relay.ts = 50":
 		"the most asks one relay batch to the workspace's store holds, which is no page of a list",
+	'server/src/edge/generated/app.gen.ts "/api/v1"':
+		"the generated server mounts the spec's operations under its server, `@server`, which the contract's own path for the API is held to (rules.test.ts)",
 };
 
 /** Every TypeScript file in a package's source, relative to the packages. */
@@ -76,7 +89,10 @@ const sources = async (): Promise<Array<string>> => {
 	return found;
 };
 
-/** What a string's text writes of the wire, if anything: a subprotocol, the ticket's prefix, the refusal. */
+/**
+ * What a string's text writes of the wire, if anything: a subprotocol, the ticket's prefix, the
+ * refusal, an edge's path.
+ */
 const writtenIn = (text: string): Array<string> => {
 	const protocols = text.split(/,\s*/);
 
@@ -86,6 +102,7 @@ const writtenIn = (text: string): Array<string> => {
 			? [`"${TICKET_PREFIX}"`]
 			: []),
 		...(text === NO_ROUTE ? [`"${NO_ROUTE}"`] : []),
+		...EDGE_PATHS.flatMap((path) => (writesPath(text, path) ? [`"${path}"`] : [])),
 	];
 };
 
@@ -155,6 +172,7 @@ describe("the wire", () => {
 	it("is declared once, in the contract", () => {
 		expect(hits.filter((hit) => hit.startsWith(CONTRACT))).toEqual([
 			`contract/src/pages.ts = ${PAGE_SIZE}`,
+			...EDGE_PATHS.map((path) => `contract/src/paths.ts "${path}"`),
 			`contract/src/problems.ts "${NO_ROUTE}"`,
 			`contract/src/versions.ts "${EVENTS_PROTOCOL}"`,
 			`contract/src/versions.ts "${TICKET_PREFIX}"`,
