@@ -83,6 +83,15 @@ export class TooManyGroups extends Schema.TaggedError<TooManyGroups>()("TooManyG
 }) {}
 
 /**
+ * Making a group in a workspace that holds as many as it may (`MAX_GROUPS_PER_WORKSPACE`), so it
+ * made none. Every group is listed whole, with the people in it, in one answer.
+ */
+export class WorkspaceGroupsFull extends Schema.TaggedError<WorkspaceGroupsFull>()(
+	"WorkspaceGroupsFull",
+	{},
+) {}
+
+/**
  * An audience that would let others decide an ask a hook opened, a permission prompt or a plan's
  * review: only the person decides what their own Claude Code runs and how it works next, so it is
  * set nowhere. Sharing one for others to see and ask back is allowed.

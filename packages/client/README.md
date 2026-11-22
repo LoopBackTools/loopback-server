@@ -133,9 +133,10 @@ everyone a group can hold, as the deployment knows them. The workspace's owners 
 the person's own token, make a group with `createGroup(name)`, rename it with `renameGroup(id,
 name)`, set who is in it with `setMembers(id, members)` and remove it with `removeGroup(id)`;
 anyone else is refused with 403, `groups.not_allowed` for a member and `reply.not_a_person` for an
-agent's token. A person is in at most a hundred groups: a `setMembers` that would put anyone in
-more is refused with 422 `groups.too_many`, naming them, and changes nothing. A change to someone's
-groups closes their workspace feed, which reconnects and starts afresh.
+agent's token. A workspace holds at most a thousand groups: one more `createGroup` is refused with
+422 `groups.workspace_full`. A person is in at most a hundred groups: a `setMembers` that would put
+anyone in more is refused with 422 `groups.too_many`, naming them, and changes nothing. A change to
+someone's groups closes their workspace feed, which reconnects and starts afresh.
 
 `setAudience(ask, { workspace, groups, canDecide })` shares one of the person's own asks, named as
 every call names one: with the whole workspace, some of its groups, or no one, and whether those it

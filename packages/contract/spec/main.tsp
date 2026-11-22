@@ -1385,6 +1385,7 @@ enum ProblemCode {
 	audienceHookUndecidable: "audience.hook_undecidable",
 	groupsNotAllowed: "groups.not_allowed",
 	groupsTooMany: "groups.too_many",
+	groupsWorkspaceFull: "groups.workspace_full",
 
 	// An upload's bytes, sent to the address it was given.
 	uploadNotFound: "upload.not_found",
@@ -1707,11 +1708,14 @@ interface Groups {
 	/** Every group in the workspace, by name, with the people in it. */
 	@get list(): GroupList | Unauthorized;
 
-	/** Make a group, with no one in it yet. */
+	/**
+	 * Make a group, with no one in it yet. A workspace holds at most a thousand groups: one more is
+	 * refused with 422 `groups.workspace_full`, and none is made.
+	 */
 	@post create(@body group: GroupInput): {
 		@statusCode statusCode: 201;
 		@body body: Group;
-	} | Forbidden | Unauthorized;
+	} | Forbidden | Unprocessable | Unauthorized;
 
 	/** Rename a group. */
 	@route("/{id}")

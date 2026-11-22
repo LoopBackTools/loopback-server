@@ -1884,6 +1884,10 @@
 		{
 			"code": "workspace.suspended",
 			"message": "This workspace is suspended."
+		},
+		{
+			"code": "groups.workspace_full",
+			"message": "This workspace has 1000 groups, the most it may hold."
 		}
 	]
 }

@@ -1,6 +1,7 @@
-import { Data, Effect, Predicate } from "effect";
-import { SqlError } from "effect/sql";
+import { Context, Data, Effect, Layer, Option, Predicate } from "effect";
+import { SqlClient, SqlError } from "effect/sql";
 import { SafeMessage } from "../../log/index.ts";
+import { Host } from "./services.ts";
 
 /** Whether what the platform threw, `cause`, is marked `mark`: by its own property, or its class's. */
 const marked = (cause: unknown, mark: string) =>
@@ -64,3 +65,41 @@ export const storedCall = <A>(call: () => Promise<A>): Effect.Effect<A> =>
 		try: call,
 		catch: (cause) => new StorageFailed({ cause, ...marksOf(cause) }),
 	}).pipe(Effect.orDie);
+
+/**
+ * A store's storage transactions, which both kinds of store run: a change's writes, and its alarm
+ * (`Host.arm`), commit together or not at all. Storage failing is a defect (`stored`).
+ */
+export class Transactions extends Context.Service<
+	Transactions,
+	{
+		/** Runs `effect` as one storage transaction. */
+		readonly run: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+	}
+>()("loopback/Transactions") {
+	static readonly layer = Layer.effect(
+		Transactions,
+		Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+
+			return Transactions.of({
+				// A transaction that fails takes back any alarm a change set in it (`Host.arm`), so the
+				// store's host forgets the time it last set.
+				run: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+					stored<A, E, R>(sql.withTransaction(effect)).pipe(
+						Effect.onError(() =>
+							Effect.flatMap(Effect.serviceOption(Host), (host) =>
+								Option.isSome(host) ? host.value.rolledBack : Effect.void,
+							),
+						),
+					),
+			});
+		}),
+	);
+}
+
+/** Runs `effect` as one of the store's storage transactions (`Transactions`). */
+export const transaction = <A, E, R>(
+	effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E, R | Transactions> =>
+	Effect.flatMap(Transactions, (transactions) => transactions.run(effect));

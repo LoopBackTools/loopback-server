@@ -34,7 +34,6 @@ import { visible } from "../domain/reader.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import { ftsQuery, indexedText } from "../domain/search.ts";
 import { read } from "./read.ts";
-import { Host } from "./services.ts";
 import { stored } from "./storage.ts";
 
 interface AskRow {
@@ -418,11 +417,18 @@ export class AskStore extends Context.Service<
 			takenSince: string,
 			at: string,
 		) => Effect.Effect<number>;
-		/** An ask's thread. One holding an entry this code can't read is a defect. */
-		readonly thread: (id: string) => Effect.Effect<Array<EntryRecord>>;
-		/** The threads of several asks, leaving out each ask whose thread this code can't read. */
+		/**
+		 * An ask's thread, for the ask a read found (`find`, `findMany`, `page`): so an operation reads
+		 * only the thread of an ask its reader may see, as it can't name one by its id. One holding an
+		 * entry this code can't read is a defect.
+		 */
+		readonly thread: (record: AskRecord) => Effect.Effect<Array<EntryRecord>>;
+		/**
+		 * The threads of several asks a read found, by their ids, leaving out each ask whose thread
+		 * this code can't read.
+		 */
 		readonly threads: (
-			ids: ReadonlyArray<string>,
+			records: ReadonlyArray<AskRecord>,
 		) => Effect.Effect<Map<string, Array<EntryRecord>>>;
 		/**
 		 * One turn's write to the ask: appends the entries of `turn` to its thread and sets its
@@ -516,8 +522,6 @@ export class AskStore extends Context.Service<
 			askId: string,
 			afterSeq: number,
 		) => Effect.Effect<Option.Option<string>>;
-		/** Runs `effect` as one storage transaction. */
-		readonly transaction: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
 	}
 >()("loopback/AskStore") {
 	static readonly layer = Layer.effect(
@@ -792,9 +796,9 @@ export class AskStore extends Context.Service<
 						stored,
 					),
 
-				thread,
+				thread: (record) => thread(record.id),
 
-				threads,
+				threads: (records) => threads(records.map((record) => record.id)),
 
 				move: (askId, turn, status, at, waited, revision) =>
 					Effect.gen(function* () {
@@ -1063,17 +1067,6 @@ export class AskStore extends Context.Service<
 							Option.map(Option.fromNullishOr(rows[0]), (row) => row.cancelledAt),
 						),
 						stored,
-					),
-
-				// A transaction that fails takes back any alarm a change set in it (`Host.arm`), so the
-				// store's host forgets the time it last set.
-				transaction: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-					stored<A, E, R>(sql.withTransaction(effect)).pipe(
-						Effect.onError(() =>
-							Effect.flatMap(Effect.serviceOption(Host), (host) =>
-								Option.isSome(host) ? host.value.rolledBack : Effect.void,
-							),
-						),
 					),
 			});
 		}),

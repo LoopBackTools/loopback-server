@@ -1,19 +1,9 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
-import {
-	askKey,
-	BUILD_HEADER,
-	EVENTS_PROTOCOL,
-	groupPrincipal,
-	personPrincipal,
-	problem,
-	readerPrincipals,
-	REVISION_HEADER,
-	TICKET_REFUSED,
-} from "@loopbacktools/contract";
-import type { Ask, List, Me, Position, ServerEvent, Snapshot } from "@loopbacktools/contract";
+import { BUILD_HEADER, problem, REVISION_HEADER } from "@loopbacktools/contract";
+import type { Ask, List, Me, Position } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
-import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option, Predicate } from "effect";
+import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
 import type { SqlClient } from "effect/sql";
 import { EVENTS } from "../../log/events.ts";
 import type { Event } from "../../log/events.ts";
@@ -27,28 +17,18 @@ import { migrations } from "./migrations.ts";
 import { Alarm } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
-import { hooksJob } from "./hooks.ts";
-import {
-	callCancelled,
-	followsJob,
-	redeemTicket,
-	snapshot,
-	startWaiting,
-	stopWaiting,
-} from "./operations.ts";
-import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
+import { snapshot } from "./operations.ts";
+import { IdentityStore } from "./outbox-store.ts";
 import {
 	buildOf,
 	encodeExit,
 	ERASING_STATUS,
 	isLater,
-	LEFT_FRAME,
 	locationOf,
 	Outdated,
 	personClient,
 	platformRetryable,
 	personName,
-	REPLY_FRAME,
 	RESTART_REASON,
 	STORE_HEADER,
 	storeStub,
@@ -57,93 +37,16 @@ import type { CallEnvelope, ExitJson, OperationName, SpaceFailure } from "./rpc.
 import { AskNotFound, SpaceErasing, UploadNotFound } from "../domain/errors.ts";
 import { Host, Owners } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
-import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
+import { attachmentOf, Inboxes } from "./sockets.ts";
+import { Transactions } from "./storage.ts";
+import { TicketStore } from "./store.ts";
 import { spaceOperations } from "./tables.ts";
+import { WAIT_PATH } from "./waits.ts";
 
 /** How long a space that has refused newer code waits before restarting: long enough to answer. */
 const RESTART_DELAY_MS = 100;
 
-/**
- * What a socket is, kept with it through hibernation: an inbox's event socket, with who it is for
- * (`actor`) and the principals they hold, which a change is sent by; or an agent's wait on one ask;
- * and the code that accepted it. An inbox's socket that older code accepted holds less, and is
- * closed as soon as this code finds it, so it reconnects onto this code.
- */
-type Accepted =
-	| {
-			readonly kind: "inbox";
-			readonly revision: number;
-			readonly build: string | null;
-			readonly actor: string;
-			readonly principals: ReadonlyArray<string>;
-	  }
-	| {
-			readonly kind: "wait";
-			readonly askId: string;
-			readonly revision: number;
-			readonly build: string | null;
-	  };
-
-/** An inbox socket's attachment, as this code writes it. */
-type Inbox = Extract<Accepted, { readonly kind: "inbox" }>;
-
-/** What a socket keeps through hibernation, whatever code wrote it; null for none. */
-const attachmentOf = (socket: WebSocket) =>
-	// SAFETY: a socket's attachment is what `#acceptInbox` or `#acceptWait` serialized, an
-	// `Accepted`, or null for none; one older code wrote is told apart where it is read (`isInbox`).
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what a socket kept through hibernation is read as it was written, by this code or older code: decoding it would refuse an attachment each reader checks for itself today
-	socket.deserializeAttachment() as Accepted | null;
-
-/** Whether a socket's attachment is an inbox socket's, as this code writes one. */
-const isInbox = (attached: Accepted | null): attached is Inbox =>
-	attached?.kind === "inbox" &&
-	Predicate.isString(attached.actor) &&
-	Array.isArray(attached.principals);
-
-/** Who an inbox socket reads as: its actor, in the groups its principals name. */
-const readerOf = (inbox: Inbox): Me => {
-	const group = groupPrincipal("");
-
-	return {
-		id: inbox.actor,
-		groups: inbox.principals.flatMap((principal) =>
-			principal.startsWith(group) ? [principal.slice(group.length)] : [],
-		),
-	};
-};
-
-/**
- * Whether the first frame a socket was sent, `first`, already has a later copy of the ask that an
- * event kept for the socket while it opened tells of: one changed after the event's copy
- * (`updatedAt`), which the event, sent after it, would set back until the ask's next change. An
- * event about an ask the first frame has at the same moment is sent all the same, as nothing tells
- * which is newer (who follows it, its audience and its marks change without `updatedAt`), and so is
- * one about an ask it lacks, and an `ask.removed`: each is safe to hear twice, and a change after
- * it brings a frame of its own.
- */
-const coveredBy = (first: Snapshot) => {
-	const held = new Map(
-		[...first.open, ...first.recent].map((ask) => [askKey(ask), Date.parse(ask.updatedAt)]),
-	);
-
-	return (event: ServerEvent): boolean => {
-		if (event.type !== "ask.opened" && event.type !== "ask.updated") {
-			return false;
-		}
-
-		const at = held.get(askKey(event.ask));
-
-		return at !== undefined && at > Date.parse(event.ask.updatedAt);
-	};
-};
-
-/**
- * The close code a socket that refused a frame while open is closed with: Message Too Big, as the
- * platform refuses a message larger than it takes.
- */
-const SEND_REFUSED = 1009;
-
-/** The store's writer, for what it logs outside Effect: at its entry points and its sockets. */
+/** The store's writer, for what it logs outside Effect, at its entry points. */
 const write = log(CORE);
 
 /**
@@ -216,107 +119,22 @@ const CLOSING: EntryLines = { retryable: CLOSE_FAILED, failed: CLOSE_FAILED };
 const retryable = (cause: Cause.Cause<unknown>) =>
 	cause.reasons.some((reason) => Cause.isDieReason(reason) && platformRetryable(reason.defect));
 
-/**
- * Sends an inbox socket a frame. One that is closing misses it, and gets a fresh first frame on
- * reconnect. One still open that refuses it, as the platform refuses a message too large to take,
- * would stay open having missed it, and never reconnect: the refusal is logged, and the socket
- * closed with `SEND_REFUSED`, so its inbox reconnects onto a fresh first frame.
- */
-const sendQuietly = (socket: WebSocket, frame: string) => {
-	try {
-		socket.send(frame);
-	} catch (error) {
-		if (socket.readyState !== WebSocket.READY_STATE_OPEN) {
-			return;
-		}
-
-		write.error(
-			EVENTS.frameRefused,
-			"An inbox socket refused a frame, so it's closed",
-			{ "loopback.frame.chars": frame.length },
-			error,
-		);
-
-		try {
-			socket.close(SEND_REFUSED, "A frame couldn't be sent.");
-		} catch {
-			// Closing already.
-		}
-	}
-};
-
-/**
- * An inbox socket upgrade refused for its ticket: none, unknown here, spent or expired, as the core
- * refuses one it can't read.
- */
-const ticketRefused = () => Response.json(TICKET_REFUSED, { status: 401 });
-
-/** The tag a wait socket is accepted under, so a reply wakes only the agents waiting on its ask. */
-const waitTag = (askId: string) => `wait:${askId}`;
-
-/**
- * The tag a wait socket of a named blocking call is also accepted under, so the call's cancel
- * reaches only its waits: `call` is a hash of who called and the call's name, 64 hex characters.
- */
-const callTag = (call: string) => `call:${call}`;
-
-/** Where a Worker opens a wait on an ask. */
-const WAIT_PATH = /^\/wait\/([^/]+)\/(\d+)$/;
-
-/** The close code an inbox reconnects after when the space is now on other code: Service Restart. */
-const RECONNECT_ONTO_NEW_CODE = 1012;
-
-/**
- * The close code an inbox socket is closed with when it must reconnect and start afresh from its
- * first frame: its person's groups changed, and it reconnects holding the groups they are in now;
- * or more was sent its person while it opened than it keeps (`ACCEPTING_CHARS`).
- */
-const START_AFRESH = 4001;
-
-/**
- * How much a socket being accepted keeps of what is sent its person meanwhile, in characters of
- * JSON: four of the largest frames a relay sends whole (`RELAY_ASK_BYTES`), and thousands of the
- * usual few kilobytes. Past it the socket is closed with `START_AFRESH` once it is held, and its
- * reconnect reads a first frame that has it all.
- */
-const ACCEPTING_CHARS = 4 * 1024 * 1024;
-
-/**
- * An inbox socket being accepted, between reading its reader's groups and holding it: who it is
- * for, the principals it will hold, and each frame sent its person meanwhile, kept in order, with
- * the event it was written from. Past `ACCEPTING_CHARS` it keeps none, and says it overflowed.
- */
-interface Accepting {
-	readonly reader: Me;
-	readonly principals: ReadonlyArray<string>;
-	readonly frames: Array<{ readonly event: ServerEvent; readonly frame: string }>;
-	chars: number;
-	overflowed: boolean;
-}
-
-/** No one in particular: the workspace's store's own reader, as its alarm reads it. */
+/** No one in particular: the workspace's store's own reader, as it reads itself. */
 const NO_ONE: Me = { id: "", groups: [] };
 
 /**
- * What every store's operations need: its tables, its identity, its relay to the workspace's store,
- * its outbox to its host's ask-events port, and the object hosting them. The workspace's store has a
- * relay and an outbox it never writes to, as `reply` and the follows job run in both kinds (RV-20).
+ * What both kinds of store run with: the passes onto their event sockets, whose store they are,
+ * their storage transactions, and the object hosting them. What only a person's store holds, its
+ * asks and all that goes with them, is its kind's own (`StoreKind.layer`), which the workspace's
+ * store never has.
  */
-export type StoreServices =
-	| AskStore
-	| MarkStore
-	| UploadStore
-	| TicketStore
-	| IdentityStore
-	| RelayStore
-	| OutboxStore
-	| Host;
+export type StoreServices = TicketStore | IdentityStore | Transactions | Host;
 
 /**
  * What everything a store runs needs: every store's services, its kind's own `R`, and who reads its
  * asks, in the store of which person, which each run provides.
  */
-type Runs<R> = StoreServices | R | Reader | StoreOwner;
+export type Runs<R> = StoreServices | R | Reader | StoreOwner;
 
 /**
  * The operations a store serves, by name, each needing every store's services, its own `R`, and
@@ -336,7 +154,7 @@ export interface StoreKind<R> {
 	readonly ref: string;
 	/** The person whose store it is, once it knows; never, for the workspace's store. */
 	readonly owner: () => string | undefined;
-	/** Whether it keeps a search index of its asks, and runs that index's backfill (`Host.searched`). */
+	/** Whether it keeps a search index of its asks, and runs that index's backfill (`migrations`). */
 	readonly searched: boolean;
 	/**
 	 * A page of one of its lists for the call's reader: what its `page` operation serves, and what an
@@ -349,14 +167,33 @@ export interface StoreKind<R> {
 		limit: number,
 		reader?: string,
 	) => Effect.Effect<Paged<Ask>, never, StoreServices | R | Reader | StoreOwner>;
+	/**
+	 * How it takes an agent's wait on one of its asks, and hears that wait close, each run as the
+	 * store's own person: a person's store does (`Waits`). The workspace's store, which holds no
+	 * asks, has none, and answers a wait as it answers one on an ask it doesn't hold.
+	 */
+	readonly waits?: WaitSockets<R>;
+}
+
+/** How a kind of store keeps the waits of the agents blocked on its asks (`StoreKind.waits`). */
+export interface WaitSockets<R> {
+	/** Accepts a wait on turn `afterSeq` of an ask, for the named blocking call `call`, if any. */
+	readonly accept: (
+		askId: string,
+		afterSeq: number,
+		call: string | undefined,
+	) => Effect.Effect<Response, never, Runs<R>>;
+	/** A wait on the ask closed. */
+	readonly closed: (askId: string) => Effect.Effect<void, never, Runs<R>>;
 }
 
 /**
- * A store: asks, their threads, upload tickets, and the inboxes and waiting agents watching it.
+ * A store: what its kind keeps, the passes onto its event socket, and the inboxes watching it.
  * Everything it does is an operation of its kind, served through `call`; `fetch` only accepts
- * WebSockets: an inbox's, or a Worker's wait for the reply to an agent's turn. It has one alarm,
- * which runs the jobs it names. Each kind, a person's store and the workspace's, runs the whole
- * schema and leaves empty the tables only the other uses.
+ * WebSockets: an inbox's (`Inboxes`), or a Worker's wait for the reply to an agent's turn, in a
+ * kind that takes waits (`StoreKind.waits`). It has one alarm, which runs the jobs its kind names.
+ * Each kind, a person's store and the workspace's, runs the whole schema and leaves empty the
+ * tables only the other uses.
  */
 export abstract class Store<R = never> extends DurableObject {
 	readonly #kind: StoreKind<R>;
@@ -366,23 +203,8 @@ export abstract class Store<R = never> extends DurableObject {
 	readonly #ownBuild: string | undefined;
 	/** Set once newer code has called: from then on everything is refused until the restart. */
 	#restarting = false;
-	/**
-	 * The inbox sockets open on this store, under each principal they hold. Hibernation keeps the
-	 * sockets and not this, so it is built from their attachments on its first use after a wake.
-	 */
-	#inboxes: Map<string, Set<WebSocket>> | undefined;
-	/**
-	 * How many times each person's groups have changed while this object has been up. A socket being
-	 * accepted notes its reader's count before it reads their groups, and is closed once it is held
-	 * if the count moved meanwhile: a change that landed then found no socket of theirs to close.
-	 */
-	readonly #regroups = new Map<string, number>();
-	/**
-	 * The inbox sockets being accepted. Their first frame is read from the store, and in the
-	 * workspace's store from its people's stores, which takes a while: what is sent their person
-	 * meanwhile is kept here (`#keep`), and sent them once they are held, after their first frame.
-	 */
-	readonly #accepting = new Set<Accepting>();
+	/** The inbox sockets open on this store, and those being accepted. */
+	readonly #inboxes: Inboxes;
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 	constructor(ctx: DurableObjectState, env: unknown, kind: StoreKind<R>) {
@@ -392,6 +214,7 @@ export abstract class Store<R = never> extends DurableObject {
 		super(ctx, env as never);
 		this.#kind = kind;
 		this.#ownBuild = buildOf(env);
+		this.#inboxes = new Inboxes(ctx, this.#ownBuild);
 		ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
 		this.#runtime = this.#build();
 		this.#alarm = this.#newAlarm();
@@ -399,9 +222,13 @@ export abstract class Store<R = never> extends DurableObject {
 		void ctx.blockConcurrencyWhile(() => this.#runtime.runPromise(Effect.void));
 	}
 
-	/** The jobs this store's alarm runs, as the store's own person (`#asItsOwn`). */
+	/**
+	 * The jobs this store's alarm runs, as the store's own person (`#asItsOwn`). A store has none of
+	 * its own: a person's store names its asks' jobs, and the workspace's, which holds no asks, needs
+	 * none.
+	 */
 	protected jobs(): ReadonlyArray<AlarmJob<Runs<R>>> {
-		return [followsJob, hooksJob];
+		return [];
 	}
 
 	/**
@@ -509,35 +336,25 @@ export abstract class Store<R = never> extends DurableObject {
 
 	#build(): ManagedRuntime.ManagedRuntime<StoreServices | R, never> {
 		const sql = SqliteClient.layer({ storage: this.ctx.storage });
-		const leases = new Map<string, number>();
 
 		const host = Layer.succeed(
 			Host,
 			Host.of({
-				broadcast: (principals, heard) => this.#broadcast(principals, heard),
-				tell: (reader, event) => this.#tell(reader, event),
-				regrouped: (people) => this.#regrouped(people),
-				wake: (askId) => this.#wake(askId),
-				leave: (call) => this.#leave(call),
-				waiters: (askId) => this.#waiters(askId).length,
+				broadcast: (principals, heard) => this.#inboxes.broadcast(principals, heard),
+				tell: (reader, event) => this.#inboxes.tell(reader, event),
+				regrouped: (people) => this.#inboxes.regrouped(people),
 				due: (job, at) => this.#alarm.due(job, at),
 				arm: (job, at) => this.#alarm.arm(job, at),
 				rolledBack: Effect.sync(() => this.#alarm.rolledBack()),
-				leases,
 				ref: this.#kind.ref,
 				owner: this.#kind.owner,
-				searched: this.#kind.searched,
 			}),
 		);
 
 		const services = Layer.mergeAll(
-			AskStore.layer,
-			MarkStore.layer,
-			UploadStore.layer,
 			TicketStore.layer,
 			IdentityStore.layer,
-			RelayStore.layer,
-			OutboxStore.layer,
+			Transactions.layer,
 			this.#kind.layer,
 			migrations(this.#kind.searched),
 		).pipe(Layer.provide(sql), Layer.merge(host), Layer.merge(loggerLayer(CORE)), Layer.orDie);
@@ -568,7 +385,7 @@ export abstract class Store<R = never> extends DurableObject {
 				}
 			}
 
-			this.#inboxes = undefined;
+			this.#inboxes.forget();
 			const erased = this.#runtime;
 			await this.ctx.storage.deleteAll();
 			this.forget();
@@ -690,16 +507,16 @@ export abstract class Store<R = never> extends DurableObject {
 
 	/**
 	 * Accepts a WebSocket: an inbox's event socket, opened with a ticket this store issued and sent
-	 * the store as its reader sees it, or an agent's wait on one turn of an ask
-	 * (`/wait/<askId>/<afterSeq>`), which is only ever sent the reply frame. Nothing it fails with
-	 * leaves it: it runs as one of the store's entry points (`#enter`), which logs what failed, once,
-	 * and answers with what says nothing of it, which the core hands on as it hands on any refusal of a
-	 * socket. A failure the platform says may be tried again (`platformRetryable`), as a reset of the
-	 * store by a storage operation that ran past its timeout, whether it surfaced as itself or through
-	 * the store's SQL (`StorageFailed`), is a warning, answered with a 503 asking for a retry; anything
-	 * else an error, answered with a 500.
-	 * One the store's erasure interrupted is answered with a 503 too, unlogged: tried again, it reaches
-	 * the store as the erasure left it.
+	 * the store as its reader sees it (`Inboxes`), or, in a person's store, an agent's wait on one
+	 * turn of an ask (`/wait/<askId>/<afterSeq>`), which is only ever sent the reply frame (`Waits`).
+	 * Nothing it fails with leaves it: it runs as one of the store's entry points (`#enter`), which
+	 * logs what failed, once, and answers with what says nothing of it, which the core hands on as it
+	 * hands on any refusal of a socket. A failure the platform says may be tried again
+	 * (`platformRetryable`), as a reset of the store by a storage operation that ran past its
+	 * timeout, whether it surfaced as itself or through the store's SQL (`StorageFailed`), is a
+	 * warning, answered with a 503 asking for a retry; anything else an error, answered with a 500.
+	 * One the store's erasure interrupted is answered with a 503 too, unlogged: tried again, it
+	 * reaches the store as the erasure left it.
 	 */
 	override async fetch(request: Request): Promise<Response> {
 		const opened = await this.#enter(this.#open(request), OPENING);
@@ -748,13 +565,27 @@ export abstract class Store<R = never> extends DurableObject {
 			}
 
 			if (waiting === null) {
-				return yield* this.#acceptInbox(request);
+				return yield* this.#inboxes.accept(request, {
+					refuses: (person) => this.refusesInbox(person),
+					groupsOf: (person) => this.groupsOf(person),
+					// Read as the socket's reader, in the groups the store found them in.
+					firstFrame: (reader) => this.#readAs(snapshot(this.#kind.page), reader),
+				});
 			}
 
-			return yield* this.#acceptWait(
-				decodeURIComponent(waiting[1] ?? ""),
-				Number(waiting[2]),
-				url.searchParams.get("call") ?? undefined,
+			const waits = this.#kind.waits;
+
+			// A store that takes no waits holds no asks to wait on.
+			if (waits === undefined) {
+				return new Response("No such ask.", { status: 404 });
+			}
+
+			return yield* this.#asItsOwn(
+				waits.accept(
+					decodeURIComponent(waiting[1] ?? ""),
+					Number(waiting[2]),
+					url.searchParams.get("call") ?? undefined,
+				),
 			);
 		});
 	}
@@ -778,195 +609,6 @@ export abstract class Store<R = never> extends DurableObject {
 				defect instanceof SpaceErasing ? Effect.succeed(true) : Effect.die(defect),
 			),
 		);
-	}
-
-	/**
-	 * Accepts an inbox's event socket for whoever its ticket, `?ticket=`, was issued to: this store
-	 * spends it here, and refuses a ticket it did not issue, one already spent and one past its
-	 * minute. The socket keeps who it is for and the principals they hold, the groups this store
-	 * finds them in among them, so every change after its first frame, the store's page as they see
-	 * it, read as them, reaches it only when they may see the ask.
-	 *
-	 * Reading that page waits on the people's stores, in the workspace's store, and what is sent its
-	 * person meanwhile is kept for it (`#accepting`) and sent once it is held, after its first frame,
-	 * but for a change to an ask the first frame has a later copy of (`coveredBy`). One whose
-	 * person's groups changed meanwhile is closed instead, as an open socket would have been, and so
-	 * is one sent more than it keeps: each reconnects and starts afresh.
-	 */
-	#acceptInbox(request: Request): Effect.Effect<Response, never, StoreServices | R> {
-		return Effect.gen({ self: this }, function* () {
-			const secret = new URL(request.url).searchParams.get("ticket");
-
-			if (secret === null) {
-				return ticketRefused();
-			}
-
-			const redeemed = yield* redeemTicket(secret).pipe(
-				Effect.map(({ actorId }) => actorId),
-				Effect.catchTag("TicketInvalid", () => Effect.succeed(undefined)),
-			);
-
-			if (redeemed === undefined) {
-				return ticketRefused();
-			}
-
-			const regroups = this.#regroups.get(redeemed) ?? 0;
-
-			// Counted before it is asked: a removal that begins after this is a regroup, which closes it.
-			if (yield* this.refusesInbox(redeemed)) {
-				return ticketRefused();
-			}
-
-			const reader: Me = { id: redeemed, groups: yield* this.groupsOf(redeemed) };
-
-			const accepting: Accepting = {
-				reader,
-				principals: readerPrincipals(reader),
-				frames: [],
-				chars: 0,
-				overflowed: false,
-			};
-
-			this.#accepting.add(accepting);
-
-			return yield* this.#hand(request, accepting, regroups).pipe(
-				Effect.ensuring(
-					Effect.sync(() => {
-						this.#accepting.delete(accepting);
-					}),
-				),
-			);
-		});
-	}
-
-	/**
-	 * Hands an inbox the socket being accepted for it, `accepting`, once it has read the store as its
-	 * reader sees it, with what was sent their person meanwhile after it (`#acceptInbox`). Their
-	 * person's groups counted `regroups` changes as the accept began.
-	 */
-	#hand(
-		request: Request,
-		accepting: Accepting,
-		regroups: number,
-	): Effect.Effect<Response, never, StoreServices | R> {
-		const { reader } = accepting;
-
-		// Read the store first: a socket is only accepted once there is something to send it.
-		return Effect.map(this.#readAs(snapshot(this.#kind.page), reader), (current) => {
-			const inboxes = this.#byPrincipal();
-			const { 0: client, 1: server } = new WebSocketPair();
-			this.ctx.acceptWebSocket(server);
-
-			const accepted: Inbox = {
-				kind: "inbox",
-				revision: REVISION,
-				build: this.#ownBuild ?? null,
-				actor: reader.id,
-				principals: accepting.principals,
-			};
-
-			server.serializeAttachment(accepted);
-			this.#hold(inboxes, server, accepted.principals);
-			const first: ServerEvent = { type: "snapshot", snapshot: current };
-			sendQuietly(server, JSON.stringify(first));
-
-			if ((this.#regroups.get(reader.id) ?? 0) !== regroups) {
-				// Their groups changed after this read them: it reconnects, as an open socket would have.
-				this.#closeAfresh(inboxes, server, accepted.principals, "Your groups changed.");
-			} else if (accepting.overflowed) {
-				this.#closeAfresh(
-					inboxes,
-					server,
-					accepted.principals,
-					"Too much changed while it opened.",
-				);
-			} else {
-				const covered = coveredBy(current);
-
-				for (const { event, frame } of accepting.frames) {
-					if (!covered(event)) {
-						sendQuietly(server, frame);
-					}
-				}
-			}
-
-			const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "")
-				.split(",")
-				.map((protocol) => protocol.trim());
-
-			return new Response(
-				null,
-				offered.includes(EVENTS_PROTOCOL)
-					? {
-							status: 101,
-							webSocket: client,
-							headers: { "Sec-WebSocket-Protocol": EVENTS_PROTOCOL },
-						}
-					: { status: 101, webSocket: client },
-			);
-		});
-	}
-
-	/**
-	 * Accepts an agent's wait on an ask, counted from then on as an agent waiting on it. A wait whose
-	 * reply is already there is woken at once. While the space holds nothing but wait sockets it can
-	 * hibernate: a reply wakes it, and it wakes the waiters.
-	 *
-	 * A wait for a named blocking call, `call` (a hash of who called and the name), is also tagged
-	 * with it, so the call's cancel reaches it. One whose call was cancelled already, before its wait
-	 * opened, is told so at once. It is tagged before it is checked, so a cancel that lands meanwhile
-	 * finds it either way. The core opens a wait for the person whose store it is, as whom it runs.
-	 */
-	#acceptWait(
-		askId: string,
-		afterSeq: number,
-		call?: string,
-	): Effect.Effect<Response, never, StoreServices | R> {
-		return Effect.gen({ self: this }, function* () {
-			const { 0: client, 1: server } = new WebSocketPair();
-			this.ctx.acceptWebSocket(server, [
-				waitTag(askId),
-				...(call === undefined ? [] : [callTag(call)]),
-			]);
-
-			const accepted: Accepted = {
-				kind: "wait",
-				askId,
-				revision: REVISION,
-				build: this.#ownBuild ?? null,
-			};
-
-			server.serializeAttachment(accepted);
-
-			// Never handed over, so never counted as an agent waiting.
-			const unstarted = Effect.sync(() => {
-				try {
-					server.close(1000, "No wait was started.");
-				} catch {
-					// Closing already, as the store's erasure closes every socket.
-				}
-			});
-
-			const started = yield* this.#asItsOwn(
-				startWaiting(askId, afterSeq).pipe(
-					Effect.catchTag("AskNotFound", () => Effect.succeed("missing" as const)),
-				),
-			).pipe(Effect.onError(() => unstarted));
-
-			if (started === "missing") {
-				yield* unstarted;
-
-				return new Response("No such ask.", { status: 404 });
-			}
-
-			if (call !== undefined && (yield* callCancelled(call))) {
-				server.send(LEFT_FRAME);
-			} else if (started) {
-				server.send(REPLY_FRAME);
-			}
-
-			return new Response(null, { status: 101, webSocket: client });
-		});
 	}
 
 	/**
@@ -1024,315 +666,23 @@ export abstract class Store<R = never> extends DurableObject {
 		const accepted = attachmentOf(socket);
 
 		if (accepted?.kind !== "wait") {
-			if (this.#inboxes !== undefined) {
-				this.#release(this.#inboxes, socket, isInbox(accepted) ? accepted.principals : undefined);
-			}
+			this.#inboxes.closed(socket, accepted);
 
 			return;
 		}
 
 		const { askId } = accepted;
+		const waits = this.#kind.waits;
+
+		if (waits === undefined) {
+			return;
+		}
 
 		await this.#enter(
 			// As the store's own person, whom `ready` finds: `#asItsOwn` reads them as it's called.
-			Effect.andThen(this.ready(), () => this.#asItsOwn(stopWaiting(askId))),
+			Effect.andThen(this.ready(), () => this.#asItsOwn(waits.closed(askId))),
 			CLOSING,
 		);
-	}
-
-	/**
-	 * The inbox sockets open on this store, under each principal they hold: kept as they are
-	 * accepted and closed, and built from the sockets' attachments on first use after a wake. An
-	 * inbox socket that other code accepted is closed as it is found, so it reconnects onto this
-	 * code: one accepted before sockets kept who they are for is never sent a change otherwise.
-	 */
-	#byPrincipal(): Map<string, Set<WebSocket>> {
-		if (this.#inboxes !== undefined) {
-			return this.#inboxes;
-		}
-
-		const inboxes = new Map<string, Set<WebSocket>>();
-		this.#inboxes = inboxes;
-
-		for (const socket of this.ctx.getWebSockets()) {
-			const attached = attachmentOf(socket);
-
-			if (attached?.kind === "wait" || socket.readyState !== WebSocket.READY_STATE_OPEN) {
-				continue;
-			}
-
-			const inbox = isInbox(attached) ? attached : undefined;
-
-			if (inbox === undefined || this.#acceptedByOther(attached)) {
-				this.#reconnect(socket);
-				continue;
-			}
-
-			this.#hold(inboxes, socket, inbox.principals);
-		}
-
-		return inboxes;
-	}
-
-	/** Keeps an inbox socket under each of its principals. */
-	#hold(
-		inboxes: Map<string, Set<WebSocket>>,
-		socket: WebSocket,
-		principals: ReadonlyArray<string>,
-	) {
-		for (const principal of principals) {
-			const held = inboxes.get(principal);
-
-			if (held === undefined) {
-				inboxes.set(principal, new Set([socket]));
-			} else {
-				held.add(socket);
-			}
-		}
-	}
-
-	/**
-	 * Lets go of an inbox socket under each of its principals, or under every principal when what
-	 * it keeps no longer says which.
-	 */
-	#release(
-		inboxes: Map<string, Set<WebSocket>>,
-		socket: WebSocket,
-		principals: ReadonlyArray<string> = [...inboxes.keys()],
-	) {
-		for (const principal of principals) {
-			const held = inboxes.get(principal);
-			held?.delete(socket);
-
-			if (held?.size === 0) {
-				inboxes.delete(principal);
-			}
-		}
-	}
-
-	/** Closes an inbox socket that other code accepted: it reconnects, onto this code. */
-	#reconnect(socket: WebSocket) {
-		try {
-			socket.close(RECONNECT_ONTO_NEW_CODE, "Loopback was updated.");
-		} catch {
-			// Already closing.
-		}
-	}
-
-	/** The wait sockets open on an ask. One closing is no longer counted. */
-	#waiters(askId: string): Array<WebSocket> {
-		return this.ctx
-			.getWebSockets(waitTag(askId))
-			.filter((socket) => socket.readyState === WebSocket.READY_STATE_OPEN);
-	}
-
-	/** Sends every agent waiting on the ask the reply frame. */
-	#wake(askId: string): Effect.Effect<void> {
-		return Effect.sync(() => {
-			for (const socket of this.#waiters(askId)) {
-				try {
-					socket.send(REPLY_FRAME);
-				} catch {
-					// A socket that is closing misses the frame; its agent's next wait finds the reply.
-				}
-			}
-		});
-	}
-
-	/** Tells every wait of the named blocking call `call` that its caller cancelled it. */
-	#leave(call: string): Effect.Effect<void> {
-		return Effect.sync(() => {
-			for (const socket of this.ctx.getWebSockets(callTag(call))) {
-				try {
-					socket.send(LEFT_FRAME);
-				} catch {
-					// A socket that is closing has stopped waiting already.
-				}
-			}
-		});
-	}
-
-	/**
-	 * Whether a socket was accepted by other code than this, by what it keeps. A hibernated socket
-	 * stays open while its space moves onto new code, so an inbox could go on hearing frames its page
-	 * can't read, and never learn that Loopback was updated.
-	 */
-	#acceptedByOther(attached: Accepted | null): boolean {
-		return attached?.revision !== REVISION || attached.build !== (this.#ownBuild ?? null);
-	}
-
-	/**
-	 * Sends each inbox socket held under one of `principals`, once, what `heard` says its reader
-	 * hears, and keeps it for each such socket being accepted (`#keep`): nothing, for a reader `heard`
-	 * gives nothing, as one who may not see the ask a change is to. A change to an ask goes to the
-	 * sockets under its principals (`principalsOf`), each hearing it as its reader reads it, with what
-	 * they may do with it (`heardBy`), so who hears it is what their own copy says they may see.
-	 * Each event `heard` answers is written once, so the readers it gives the one event, those with
-	 * the same permissions and no marks of their own, share one frame. One whose socket other code
-	 * accepted is closed instead: it reconnects onto this code, and hears from the server that it is
-	 * newer. Wait sockets hear only the reply frame.
-	 */
-	#broadcast(
-		principals: ReadonlyArray<string>,
-		heard: (reader: Me) => ServerEvent | undefined,
-	): Effect.Effect<void> {
-		return Effect.sync(() => {
-			const frames = new Map<ServerEvent, string>();
-
-			const written = (event: ServerEvent) => {
-				let frame = frames.get(event);
-
-				if (frame === undefined) {
-					frame = JSON.stringify(event);
-					frames.set(event, frame);
-				}
-
-				return { event, frame };
-			};
-
-			const inboxes = this.#byPrincipal();
-			const reached = new Set<WebSocket>();
-
-			for (const principal of principals) {
-				for (const socket of inboxes.get(principal) ?? []) {
-					if (reached.has(socket)) {
-						continue;
-					}
-
-					reached.add(socket);
-					const attached = attachmentOf(socket);
-					const inbox = isInbox(attached) ? attached : undefined;
-
-					if (inbox === undefined || this.#acceptedByOther(attached)) {
-						this.#release(inboxes, socket, inbox?.principals);
-						this.#reconnect(socket);
-						continue;
-					}
-
-					const event = heard(readerOf(inbox));
-
-					if (event !== undefined) {
-						sendQuietly(socket, written(event).frame);
-					}
-				}
-			}
-
-			const wanted = new Set(principals);
-
-			for (const accepting of this.#accepting) {
-				if (!accepting.principals.some((principal) => wanted.has(principal))) {
-					continue;
-				}
-
-				const event = heard(accepting.reader);
-
-				if (event !== undefined) {
-					this.#keep(accepting, written(event));
-				}
-			}
-		});
-	}
-
-	/**
-	 * Keeps a frame for a socket being accepted, to send once it is held; or, once what it keeps
-	 * would pass `ACCEPTING_CHARS`, lets go of all of it, and marks it to start afresh.
-	 */
-	#keep(accepting: Accepting, kept: { readonly event: ServerEvent; readonly frame: string }) {
-		if (accepting.overflowed) {
-			return;
-		}
-
-		accepting.chars += kept.frame.length;
-
-		if (accepting.chars > ACCEPTING_CHARS) {
-			accepting.overflowed = true;
-			accepting.frames.length = 0;
-
-			return;
-		}
-
-		accepting.frames.push(kept);
-	}
-
-	/**
-	 * Closes the inbox sockets opened for each of `people`, whose groups changed, with
-	 * `START_AFRESH`, and lets go of them: each reconnects holding the groups its person is in now.
-	 * One being accepted is closed by its accept, which counts the change (`#regroups`).
-	 */
-	#regrouped(people: ReadonlyArray<string>): Effect.Effect<void> {
-		return Effect.sync(() => {
-			const inboxes = this.#byPrincipal();
-
-			for (const person of new Set(people)) {
-				this.#regroups.set(person, (this.#regroups.get(person) ?? 0) + 1);
-
-				// A set lets go of what it has passed as it is iterated.
-				for (const socket of inboxes.get(personPrincipal(person)) ?? []) {
-					const attached = attachmentOf(socket);
-
-					this.#closeAfresh(
-						inboxes,
-						socket,
-						isInbox(attached) ? attached.principals : undefined,
-						"Your groups changed.",
-					);
-				}
-			}
-		});
-	}
-
-	/**
-	 * Lets go of an inbox socket that must start afresh, and closes it with `START_AFRESH`, saying
-	 * why: it reconnects, and its first frame has everything as it now stands.
-	 */
-	#closeAfresh(
-		inboxes: Map<string, Set<WebSocket>>,
-		socket: WebSocket,
-		principals: ReadonlyArray<string> | undefined,
-		reason: string,
-	) {
-		this.#release(inboxes, socket, principals);
-
-		try {
-			socket.close(START_AFRESH, reason);
-		} catch {
-			// Already closing.
-		}
-	}
-
-	/**
-	 * Sends the event to the inbox sockets opened for the person `reader` names, and to no other, and
-	 * keeps it for each of theirs being accepted (`#keep`). One whose socket other code accepted is
-	 * closed instead, as `#broadcast` does.
-	 */
-	#tell(reader: string, event: ServerEvent): Effect.Effect<void> {
-		return Effect.sync(() => {
-			const frame = JSON.stringify(event);
-			const inboxes = this.#byPrincipal();
-
-			for (const socket of inboxes.get(personPrincipal(reader)) ?? []) {
-				const attached = attachmentOf(socket);
-				const inbox = isInbox(attached) ? attached : undefined;
-
-				if (inbox === undefined || this.#acceptedByOther(attached)) {
-					this.#release(inboxes, socket, inbox?.principals);
-					this.#reconnect(socket);
-					continue;
-				}
-
-				if (inbox.actor !== reader) {
-					continue;
-				}
-
-				sendQuietly(socket, frame);
-			}
-
-			for (const accepting of this.#accepting) {
-				if (accepting.reader.id === reader) {
-					this.#keep(accepting, { event, frame });
-				}
-			}
-		});
 	}
 }
 
@@ -1409,7 +759,9 @@ const ownersOf = (ctx: DurableObjectState, env: unknown, known: KnownSpace) =>
 /**
  * A workspace's own store, named by the workspace: the registry of its people's stores, its groups,
  * and the pointers to the asks its people share, by which it lists them for each reader and reaches
- * them in their stores. It holds no asks of its own. Its ref is its object id.
+ * them in their stores. It holds no asks of its own, so it runs with every store's services and its
+ * own alone, none of a person's store's (`PersonServices`): it takes no agent's wait, and its alarm
+ * runs no job. Its ref is its object id.
  *
  * It learns its name from its first call by name, as a person's store does, and records it, which
  * every later wake reads: its sockets, opened by ref, need it to reach its people's stores. It

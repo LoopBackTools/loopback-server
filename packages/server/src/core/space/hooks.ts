@@ -7,14 +7,7 @@ import type {
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
-import {
-	checkSize,
-	equivalent,
-	fingerprint,
-	MAX_ASK_BYTES,
-	REATTACH_WINDOW_MS,
-	untaken,
-} from "../domain/ask.ts";
+import { checkSize, equivalent, fingerprint, MAX_ASK_BYTES, untaken } from "../domain/ask.ts";
 import type { OpenMode } from "../../rpc.ts";
 import { bytesOf } from "../domain/batches.ts";
 import { NotOpened } from "../domain/errors.ts";
@@ -29,11 +22,22 @@ import {
 import type { Hook } from "../domain/hooks.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
-import { dueHooks, findAsk, keepNew, nextHookDue, noteWaiting, now, rejoin } from "./asks.ts";
+import {
+	dueHooks,
+	findAsk,
+	keepNew,
+	nextHookDue,
+	noteWaiting,
+	now,
+	rejoin,
+	rejoinableSince,
+} from "./asks.ts";
 import { closeUnlessOwed, closeVoiding, hookRound } from "./moves.ts";
 import { TAKE_BACK_WINDOW_MS } from "./operations.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
-import { Host } from "./services.ts";
+import type { Host } from "./services.ts";
+import { Waiting } from "./services.ts";
+import type { Transactions } from "./storage.ts";
 import { AskStore } from "./store.ts";
 import type { MarkStore } from "./store.ts";
 
@@ -109,7 +113,7 @@ const keyIn = (scope: string, asked: Asked) =>
 const rejoinable = Effect.fnUntraced(function* (key: string, at: string) {
 	const store = yield* AskStore;
 
-	return yield* store.findRetry(key, new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString());
+	return yield* store.findRetry(key, rejoinableSince(at));
 });
 
 /**
@@ -145,7 +149,7 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 
 	if (Option.isSome(found) && found.value.kind === "review") {
 		const review = found.value;
-		const rows = yield* store.thread(review.id);
+		const rows = yield* store.thread(review);
 		const thread = rows.map((row) => row.entry);
 		const asked = rows.findLast((row) => row.entry.author === "human");
 
@@ -353,7 +357,7 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 
 	if (planKey === undefined) {
 		const at = yield* now;
-		const since = new Date(Date.parse(at) - REATTACH_WINDOW_MS).toISOString();
+		const since = rejoinableSince(at);
 		const takenSince = new Date(Date.parse(at) - TAKE_BACK_WINDOW_MS).toISOString();
 		yield* store.voidReplies(scope, since, takenSince, at);
 	}
@@ -377,12 +381,21 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
  * person, who sees every ask the store holds.
  */
 export const hooksJob: AlarmJob<
-	AskStore | MarkStore | RelayStore | OutboxStore | IdentityStore | Host | Reader | StoreOwner
+	| AskStore
+	| MarkStore
+	| RelayStore
+	| OutboxStore
+	| IdentityStore
+	| Host
+	| Waiting
+	| Transactions
+	| Reader
+	| StoreOwner
 > = {
 	name: "hooks",
 	run: Effect.gen(function* () {
 		const store = yield* AskStore;
-		const host = yield* Host;
+		const waiting = yield* Waiting;
 		const stamp = yield* now;
 		const at = Date.parse(stamp);
 		let soonest: number | null = null;
@@ -390,7 +403,7 @@ export const hooksJob: AlarmJob<
 		for (const { id, lastWaitedAt } of yield* store.openHooks) {
 			let due = (lastWaitedAt === null ? 0 : Date.parse(lastWaitedAt)) + HOOK_TTL_MS;
 
-			if (due <= at && host.waiters(id) > 0) {
+			if (due <= at && waiting.waiters(id) > 0) {
 				yield* store.touchWaited(id, stamp);
 				due = at + HOOK_TTL_MS;
 			}

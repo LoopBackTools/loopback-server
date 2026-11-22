@@ -1,0 +1,623 @@
+import {
+	askKey,
+	EVENTS_PROTOCOL,
+	groupPrincipal,
+	personPrincipal,
+	readerPrincipals,
+	TICKET_REFUSED,
+} from "@loopbacktools/contract";
+import type { Me, ServerEvent, Snapshot } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
+import { Effect, Predicate } from "effect";
+import { EVENTS } from "../../log/events.ts";
+import { log } from "../../log/index.ts";
+import { CORE } from "../../log/server.ts";
+import { redeemTicket } from "./operations.ts";
+import type { TicketStore } from "./store.ts";
+
+/**
+ * A store's inbox sockets: each inbox's event socket, opened with a ticket the store issued, kept
+ * under each principal its reader holds, and sent every change its reader may see. Both kinds of
+ * store keep them, a person's for its person alone and the workspace's for everyone its asks are
+ * shared with. An agent's wait on one of a person's asks is a socket too, which `waits.ts` keeps.
+ */
+
+/** The tag an inbox's socket is accepted under, so a store finds its inboxes without its waits. */
+export const INBOX_TAG = "inbox";
+
+/**
+ * What a socket is, kept with it through hibernation: an inbox's event socket, with who it is for
+ * (`actor`) and the principals they hold, which a change is sent by; or an agent's wait on one ask;
+ * and the code that accepted it. An inbox's socket that older code accepted holds less, and is
+ * closed as soon as this code finds it, so it reconnects onto this code.
+ */
+export type Accepted =
+	| {
+			readonly kind: "inbox";
+			readonly revision: number;
+			readonly build: string | null;
+			readonly actor: string;
+			readonly principals: ReadonlyArray<string>;
+	  }
+	| {
+			readonly kind: "wait";
+			readonly askId: string;
+			readonly revision: number;
+			readonly build: string | null;
+	  };
+
+/** An inbox socket's attachment, as this code writes it. */
+type Inbox = Extract<Accepted, { readonly kind: "inbox" }>;
+
+/** What a socket keeps through hibernation, whatever code wrote it; null for none. */
+export const attachmentOf = (socket: WebSocket) =>
+	// SAFETY: a socket's attachment is what an inbox's accept or a wait's serialized, an `Accepted`,
+	// or null for none; one older code wrote is told apart where it is read (`isInbox`).
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- what a socket kept through hibernation is read as it was written, by this code or older code: decoding it would refuse an attachment each reader checks for itself today
+	socket.deserializeAttachment() as Accepted | null;
+
+/** Whether a socket's attachment is an inbox socket's, as this code writes one. */
+const isInbox = (attached: Accepted | null): attached is Inbox =>
+	attached?.kind === "inbox" &&
+	Predicate.isString(attached.actor) &&
+	Array.isArray(attached.principals);
+
+/** Who an inbox socket reads as: its actor, in the groups its principals name. */
+const readerOf = (inbox: Inbox): Me => {
+	const group = groupPrincipal("");
+
+	return {
+		id: inbox.actor,
+		groups: inbox.principals.flatMap((principal) =>
+			principal.startsWith(group) ? [principal.slice(group.length)] : [],
+		),
+	};
+};
+
+/**
+ * Whether the first frame a socket was sent, `first`, already has a later copy of the ask that an
+ * event kept for the socket while it opened tells of: one changed after the event's copy
+ * (`updatedAt`), which the event, sent after it, would set back until the ask's next change. An
+ * event about an ask the first frame has at the same moment is sent all the same, as nothing tells
+ * which is newer (who follows it, its audience and its marks change without `updatedAt`), and so is
+ * one about an ask it lacks, and an `ask.removed`: each is safe to hear twice, and a change after
+ * it brings a frame of its own.
+ */
+const coveredBy = (first: Snapshot) => {
+	const held = new Map(
+		[...first.open, ...first.recent].map((ask) => [askKey(ask), Date.parse(ask.updatedAt)]),
+	);
+
+	return (event: ServerEvent): boolean => {
+		if (event.type !== "ask.opened" && event.type !== "ask.updated") {
+			return false;
+		}
+
+		const at = held.get(askKey(event.ask));
+
+		return at !== undefined && at > Date.parse(event.ask.updatedAt);
+	};
+};
+
+/**
+ * The close code a socket that refused a frame while open is closed with: Message Too Big, as the
+ * platform refuses a message larger than it takes.
+ */
+const SEND_REFUSED = 1009;
+
+/** The store's writer, for what its sockets log outside Effect. */
+const write = log(CORE);
+
+/**
+ * Sends an inbox socket a frame. One that is closing misses it, and gets a fresh first frame on
+ * reconnect. One still open that refuses it, as the platform refuses a message too large to take,
+ * would stay open having missed it, and never reconnect: the refusal is logged, and the socket
+ * closed with `SEND_REFUSED`, so its inbox reconnects onto a fresh first frame.
+ */
+const sendQuietly = (socket: WebSocket, frame: string) => {
+	try {
+		socket.send(frame);
+	} catch (error) {
+		if (socket.readyState !== WebSocket.READY_STATE_OPEN) {
+			return;
+		}
+
+		write.error(
+			EVENTS.frameRefused,
+			"An inbox socket refused a frame, so it's closed",
+			{ "loopback.frame.chars": frame.length },
+			error,
+		);
+
+		try {
+			socket.close(SEND_REFUSED, "A frame couldn't be sent.");
+		} catch {
+			// Closing already.
+		}
+	}
+};
+
+/**
+ * An inbox socket upgrade refused for its ticket: none, unknown here, spent or expired, as the core
+ * refuses one it can't read.
+ */
+const ticketRefused = () => Response.json(TICKET_REFUSED, { status: 401 });
+
+/** The close code an inbox reconnects after when the space is now on other code: Service Restart. */
+const RECONNECT_ONTO_NEW_CODE = 1012;
+
+/**
+ * The close code an inbox socket is closed with when it must reconnect and start afresh from its
+ * first frame: its person's groups changed, and it reconnects holding the groups they are in now;
+ * or more was sent its person while it opened than it keeps (`ACCEPTING_CHARS`).
+ */
+const START_AFRESH = 4001;
+
+/**
+ * How much a socket being accepted keeps of what is sent its person meanwhile, in characters of
+ * JSON: four of the largest frames a relay sends whole (`RELAY_ASK_BYTES`), and thousands of the
+ * usual few kilobytes. Past it the socket is closed with `START_AFRESH` once it is held, and its
+ * reconnect reads a first frame that has it all.
+ */
+const ACCEPTING_CHARS = 4 * 1024 * 1024;
+
+/**
+ * An inbox socket being accepted, between reading its reader's groups and holding it: who it is
+ * for, the principals it will hold, and each frame sent its person meanwhile, kept in order, with
+ * the event it was written from. Past `ACCEPTING_CHARS` it keeps none, and says it overflowed.
+ */
+interface Accepting {
+	readonly reader: Me;
+	readonly principals: ReadonlyArray<string>;
+	readonly frames: Array<{ readonly event: ServerEvent; readonly frame: string }>;
+	chars: number;
+	overflowed: boolean;
+}
+
+/**
+ * What an inbox socket's accept asks of its store, each run as the store runs it: whether the
+ * store refuses the person their ticket was issued to, though it was good; the groups the store
+ * finds them in, which the socket holds as principals; and the store's page as they read it, which
+ * is the socket's first frame.
+ */
+export interface Accepts<R> {
+	readonly refuses: (person: string) => Effect.Effect<boolean, never, R>;
+	readonly groupsOf: (person: string) => Effect.Effect<ReadonlyArray<string>, never, R>;
+	readonly firstFrame: (reader: Me) => Effect.Effect<Snapshot, never, R>;
+}
+
+/**
+ * A store's inbox sockets, kept under each principal they hold, and what is sent each one being
+ * accepted. Hibernation keeps the sockets and not the map, so it is built on its first use after a
+ * wake, from the sockets under `INBOX_TAG` alone: an agent's waits, of which a person's store may
+ * hold thousands, are never read for it.
+ */
+export class Inboxes {
+	readonly #ctx: DurableObjectState;
+	/** The deploy this object's code is from, which every inbox socket it accepts keeps. */
+	readonly #build: string | null;
+	/**
+	 * The inbox sockets open on this store, under each principal they hold. Hibernation keeps the
+	 * sockets and not this, so it is built from their attachments on its first use after a wake.
+	 */
+	#inboxes: Map<string, Set<WebSocket>> | undefined;
+	/**
+	 * How many times each person's groups have changed while this object has been up. A socket being
+	 * accepted notes its reader's count before it reads their groups, and is closed once it is held
+	 * if the count moved meanwhile: a change that landed then found no socket of theirs to close.
+	 */
+	readonly #regroups = new Map<string, number>();
+	/**
+	 * The inbox sockets being accepted. Their first frame is read from the store, and in the
+	 * workspace's store from its people's stores, which takes a while: what is sent their person
+	 * meanwhile is kept here (`#keep`), and sent them once they are held, after their first frame.
+	 */
+	readonly #accepting = new Set<Accepting>();
+
+	constructor(ctx: DurableObjectState, build: string | undefined) {
+		this.#ctx = ctx;
+		this.#build = build ?? null;
+	}
+
+	/** Lets go of every inbox socket, as the store's erasure closes them all. */
+	forget(): void {
+		this.#inboxes = undefined;
+	}
+
+	/**
+	 * Accepts an inbox's event socket for whoever its ticket, `?ticket=`, was issued to: this store
+	 * spends it here, and refuses a ticket it did not issue, one already spent and one past its
+	 * minute. The socket keeps who it is for and the principals they hold, the groups this store
+	 * finds them in among them, so every change after its first frame, the store's page as they see
+	 * it, read as them, reaches it only when they may see the ask.
+	 *
+	 * Reading that page waits on the people's stores, in the workspace's store, and what is sent its
+	 * person meanwhile is kept for it (`#accepting`) and sent once it is held, after its first frame,
+	 * but for a change to an ask the first frame has a later copy of (`coveredBy`). One whose
+	 * person's groups changed meanwhile is closed instead, as an open socket would have been, and so
+	 * is one sent more than it keeps: each reconnects and starts afresh.
+	 */
+	accept<R>(request: Request, store: Accepts<R>): Effect.Effect<Response, never, R | TicketStore> {
+		return Effect.gen({ self: this }, function* () {
+			const secret = new URL(request.url).searchParams.get("ticket");
+
+			if (secret === null) {
+				return ticketRefused();
+			}
+
+			const redeemed = yield* redeemTicket(secret).pipe(
+				Effect.map(({ actorId }) => actorId),
+				Effect.catchTag("TicketInvalid", () => Effect.succeed(undefined)),
+			);
+
+			if (redeemed === undefined) {
+				return ticketRefused();
+			}
+
+			const regroups = this.#regroups.get(redeemed) ?? 0;
+
+			// Counted before it is asked: a removal that begins after this is a regroup, which closes it.
+			if (yield* store.refuses(redeemed)) {
+				return ticketRefused();
+			}
+
+			const reader: Me = { id: redeemed, groups: yield* store.groupsOf(redeemed) };
+
+			const accepting: Accepting = {
+				reader,
+				principals: readerPrincipals(reader),
+				frames: [],
+				chars: 0,
+				overflowed: false,
+			};
+
+			this.#accepting.add(accepting);
+
+			return yield* this.#hand(request, accepting, regroups, store.firstFrame(reader)).pipe(
+				Effect.ensuring(
+					Effect.sync(() => {
+						this.#accepting.delete(accepting);
+					}),
+				),
+			);
+		});
+	}
+
+	/**
+	 * Hands an inbox the socket being accepted for it, `accepting`, once it has read the store as its
+	 * reader sees it, `first`, with what was sent their person meanwhile after it (`accept`). Their
+	 * person's groups counted `regroups` changes as the accept began.
+	 */
+	#hand<R>(
+		request: Request,
+		accepting: Accepting,
+		regroups: number,
+		first: Effect.Effect<Snapshot, never, R>,
+	): Effect.Effect<Response, never, R> {
+		const { reader } = accepting;
+
+		// Read the store first: a socket is only accepted once there is something to send it.
+		return Effect.map(first, (current) => {
+			const inboxes = this.#byPrincipal();
+			const { 0: client, 1: server } = new WebSocketPair();
+			this.#ctx.acceptWebSocket(server, [INBOX_TAG]);
+
+			const accepted: Inbox = {
+				kind: "inbox",
+				revision: REVISION,
+				build: this.#build,
+				actor: reader.id,
+				principals: accepting.principals,
+			};
+
+			server.serializeAttachment(accepted);
+			this.#hold(inboxes, server, accepted.principals);
+			const snapshot: ServerEvent = { type: "snapshot", snapshot: current };
+			sendQuietly(server, JSON.stringify(snapshot));
+
+			if ((this.#regroups.get(reader.id) ?? 0) !== regroups) {
+				// Their groups changed after this read them: it reconnects, as an open socket would have.
+				this.#closeAfresh(inboxes, server, accepted.principals, "Your groups changed.");
+			} else if (accepting.overflowed) {
+				this.#closeAfresh(
+					inboxes,
+					server,
+					accepted.principals,
+					"Too much changed while it opened.",
+				);
+			} else {
+				const covered = coveredBy(current);
+
+				for (const { event, frame } of accepting.frames) {
+					if (!covered(event)) {
+						sendQuietly(server, frame);
+					}
+				}
+			}
+
+			const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "")
+				.split(",")
+				.map((protocol) => protocol.trim());
+
+			return new Response(
+				null,
+				offered.includes(EVENTS_PROTOCOL)
+					? {
+							status: 101,
+							webSocket: client,
+							headers: { "Sec-WebSocket-Protocol": EVENTS_PROTOCOL },
+						}
+					: { status: 101, webSocket: client },
+			);
+		});
+	}
+
+	/** An inbox socket closed, which `attached` says it kept: it is no longer sent changes. */
+	closed(socket: WebSocket, attached: Accepted | null): void {
+		if (this.#inboxes !== undefined) {
+			this.#release(this.#inboxes, socket, isInbox(attached) ? attached.principals : undefined);
+		}
+	}
+
+	/**
+	 * The inbox sockets open on this store, under each principal they hold: kept as they are
+	 * accepted and closed, and built from the attachments of the sockets under `INBOX_TAG` on first
+	 * use after a wake. An inbox socket that other code accepted is closed as it is found, so it
+	 * reconnects onto this code: one accepted before sockets kept who they are for is never sent a
+	 * change otherwise.
+	 */
+	#byPrincipal(): Map<string, Set<WebSocket>> {
+		if (this.#inboxes !== undefined) {
+			return this.#inboxes;
+		}
+
+		const inboxes = new Map<string, Set<WebSocket>>();
+		this.#inboxes = inboxes;
+
+		for (const socket of this.#ctx.getWebSockets(INBOX_TAG)) {
+			if (socket.readyState !== WebSocket.READY_STATE_OPEN) {
+				continue;
+			}
+
+			const attached = attachmentOf(socket);
+			const inbox = isInbox(attached) ? attached : undefined;
+
+			if (inbox === undefined || this.#acceptedByOther(attached)) {
+				this.#reconnect(socket);
+				continue;
+			}
+
+			this.#hold(inboxes, socket, inbox.principals);
+		}
+
+		return inboxes;
+	}
+
+	/** Keeps an inbox socket under each of its principals. */
+	#hold(
+		inboxes: Map<string, Set<WebSocket>>,
+		socket: WebSocket,
+		principals: ReadonlyArray<string>,
+	) {
+		for (const principal of principals) {
+			const held = inboxes.get(principal);
+
+			if (held === undefined) {
+				inboxes.set(principal, new Set([socket]));
+			} else {
+				held.add(socket);
+			}
+		}
+	}
+
+	/**
+	 * Lets go of an inbox socket under each of its principals, or under every principal when what
+	 * it keeps no longer says which.
+	 */
+	#release(
+		inboxes: Map<string, Set<WebSocket>>,
+		socket: WebSocket,
+		principals: ReadonlyArray<string> = [...inboxes.keys()],
+	) {
+		for (const principal of principals) {
+			const held = inboxes.get(principal);
+			held?.delete(socket);
+
+			if (held?.size === 0) {
+				inboxes.delete(principal);
+			}
+		}
+	}
+
+	/** Closes an inbox socket that other code accepted: it reconnects, onto this code. */
+	#reconnect(socket: WebSocket) {
+		try {
+			socket.close(RECONNECT_ONTO_NEW_CODE, "Loopback was updated.");
+		} catch {
+			// Already closing.
+		}
+	}
+
+	/**
+	 * Whether a socket was accepted by other code than this, by what it keeps. A hibernated socket
+	 * stays open while its space moves onto new code, so an inbox could go on hearing frames its page
+	 * can't read, and never learn that Loopback was updated.
+	 */
+	#acceptedByOther(attached: Accepted | null): boolean {
+		return attached?.revision !== REVISION || attached.build !== this.#build;
+	}
+
+	/**
+	 * Sends each inbox socket held under one of `principals`, once, what `heard` says its reader
+	 * hears, and keeps it for each such socket being accepted (`#keep`): nothing, for a reader `heard`
+	 * gives nothing, as one who may not see the ask a change is to. A change to an ask goes to the
+	 * sockets under its principals (`principalsOf`), each hearing it as its reader reads it, with what
+	 * they may do with it (`heardBy`), so who hears it is what their own copy says they may see.
+	 * Each event `heard` answers is written once, so the readers it gives the one event, those with
+	 * the same permissions and no marks of their own, share one frame. One whose socket other code
+	 * accepted is closed instead: it reconnects onto this code, and hears from the server that it is
+	 * newer.
+	 */
+	broadcast(
+		principals: ReadonlyArray<string>,
+		heard: (reader: Me) => ServerEvent | undefined,
+	): Effect.Effect<void> {
+		return Effect.sync(() => {
+			const frames = new Map<ServerEvent, string>();
+
+			const written = (event: ServerEvent) => {
+				let frame = frames.get(event);
+
+				if (frame === undefined) {
+					frame = JSON.stringify(event);
+					frames.set(event, frame);
+				}
+
+				return { event, frame };
+			};
+
+			const inboxes = this.#byPrincipal();
+			const reached = new Set<WebSocket>();
+
+			for (const principal of principals) {
+				for (const socket of inboxes.get(principal) ?? []) {
+					if (reached.has(socket)) {
+						continue;
+					}
+
+					reached.add(socket);
+					const attached = attachmentOf(socket);
+					const inbox = isInbox(attached) ? attached : undefined;
+
+					if (inbox === undefined || this.#acceptedByOther(attached)) {
+						this.#release(inboxes, socket, inbox?.principals);
+						this.#reconnect(socket);
+						continue;
+					}
+
+					const event = heard(readerOf(inbox));
+
+					if (event !== undefined) {
+						sendQuietly(socket, written(event).frame);
+					}
+				}
+			}
+
+			const wanted = new Set(principals);
+
+			for (const accepting of this.#accepting) {
+				if (!accepting.principals.some((principal) => wanted.has(principal))) {
+					continue;
+				}
+
+				const event = heard(accepting.reader);
+
+				if (event !== undefined) {
+					this.#keep(accepting, written(event));
+				}
+			}
+		});
+	}
+
+	/**
+	 * Keeps a frame for a socket being accepted, to send once it is held; or, once what it keeps
+	 * would pass `ACCEPTING_CHARS`, lets go of all of it, and marks it to start afresh.
+	 */
+	#keep(accepting: Accepting, kept: { readonly event: ServerEvent; readonly frame: string }) {
+		if (accepting.overflowed) {
+			return;
+		}
+
+		accepting.chars += kept.frame.length;
+
+		if (accepting.chars > ACCEPTING_CHARS) {
+			accepting.overflowed = true;
+			accepting.frames.length = 0;
+
+			return;
+		}
+
+		accepting.frames.push(kept);
+	}
+
+	/**
+	 * Closes the inbox sockets opened for each of `people`, whose groups changed, with
+	 * `START_AFRESH`, and lets go of them: each reconnects holding the groups its person is in now.
+	 * One being accepted is closed by its accept, which counts the change (`#regroups`).
+	 */
+	regrouped(people: ReadonlyArray<string>): Effect.Effect<void> {
+		return Effect.sync(() => {
+			const inboxes = this.#byPrincipal();
+
+			for (const person of new Set(people)) {
+				this.#regroups.set(person, (this.#regroups.get(person) ?? 0) + 1);
+
+				// A set lets go of what it has passed as it is iterated.
+				for (const socket of inboxes.get(personPrincipal(person)) ?? []) {
+					const attached = attachmentOf(socket);
+
+					this.#closeAfresh(
+						inboxes,
+						socket,
+						isInbox(attached) ? attached.principals : undefined,
+						"Your groups changed.",
+					);
+				}
+			}
+		});
+	}
+
+	/**
+	 * Lets go of an inbox socket that must start afresh, and closes it with `START_AFRESH`, saying
+	 * why: it reconnects, and its first frame has everything as it now stands.
+	 */
+	#closeAfresh(
+		inboxes: Map<string, Set<WebSocket>>,
+		socket: WebSocket,
+		principals: ReadonlyArray<string> | undefined,
+		reason: string,
+	) {
+		this.#release(inboxes, socket, principals);
+
+		try {
+			socket.close(START_AFRESH, reason);
+		} catch {
+			// Already closing.
+		}
+	}
+
+	/**
+	 * Sends the event to the inbox sockets opened for the person `reader` names, and to no other, and
+	 * keeps it for each of theirs being accepted (`#keep`). One whose socket other code accepted is
+	 * closed instead, as `broadcast` does.
+	 */
+	tell(reader: string, event: ServerEvent): Effect.Effect<void> {
+		return Effect.sync(() => {
+			const frame = JSON.stringify(event);
+			const inboxes = this.#byPrincipal();
+
+			for (const socket of inboxes.get(personPrincipal(reader)) ?? []) {
+				const attached = attachmentOf(socket);
+				const inbox = isInbox(attached) ? attached : undefined;
+
+				if (inbox === undefined || this.#acceptedByOther(attached)) {
+					this.#release(inboxes, socket, inbox?.principals);
+					this.#reconnect(socket);
+					continue;
+				}
+
+				if (inbox.actor !== reader) {
+					continue;
+				}
+
+				sendQuietly(socket, frame);
+			}
+
+			for (const accepting of this.#accepting) {
+				if (accepting.reader.id === reader) {
+					this.#keep(accepting, { event, frame });
+				}
+			}
+		});
+	}
+}

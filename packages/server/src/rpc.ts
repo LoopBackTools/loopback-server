@@ -262,12 +262,13 @@ export interface InboxOperations {
 	/**
 	 * Makes a group with no one in it. This and the three below are for the workspace's owners and
 	 * admins (`mayManageGroups`): anyone else is refused with 403 `groups.not_allowed`. That the
-	 * caller is the person, and not one of their agents, is the edge's to check.
+	 * caller is the person, and not one of their agents, is the edge's to check. Refused with 422
+	 * `groups.workspace_full`, making none, when the workspace holds a thousand groups already.
 	 */
 	Groups_create(
 		caller: Caller,
 		input: { readonly name: string },
-	): Promise<Answer<201, Group> | Refusal<403>>;
+	): Promise<Answer<201, Group> | Refusal<403 | 422>>;
 	Groups_rename(
 		caller: Caller,
 		input: { readonly id: string; readonly name: string },

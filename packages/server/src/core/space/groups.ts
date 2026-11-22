@@ -1,10 +1,10 @@
 import { groupPrincipal } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
-import { TooManyGroups } from "../domain/errors.ts";
+import { TooManyGroups, WorkspaceGroupsFull } from "../domain/errors.ts";
 import { GroupStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
 import { SharedStore } from "./shared-store.ts";
-import { AskStore } from "./store.ts";
+import { transaction } from "./storage.ts";
 
 /**
  * The workspace's groups, as its store serves them. Who may change them is the core's to check
@@ -22,14 +22,36 @@ import { AskStore } from "./store.ts";
  */
 export const MAX_GROUPS_PER_PERSON = 100;
 
+/**
+ * How many groups a workspace may hold. Its groups are listed whole, each with the people in it, in
+ * one answer: a thousand groups, each named in at most eighty characters, are about a hundred
+ * kilobytes before their members, whom `MAX_GROUPS_PER_PERSON` bounds, a hundred groups a person.
+ * It is ten times what any one person may be in.
+ */
+export const MAX_GROUPS_PER_WORKSPACE = 1000;
+
 /** Every group in the workspace, by name, with the people in it. */
 export const listGroups = Effect.fn("Space.listGroups")(function* () {
 	return yield* (yield* GroupStore).list;
 });
 
-/** Makes a group with no one in it. */
+/**
+ * Makes a group with no one in it. Refused as `WorkspaceGroupsFull`, making none, when the
+ * workspace holds `MAX_GROUPS_PER_WORKSPACE` already: they are counted and it is made in one
+ * transaction.
+ */
 export const createGroup = Effect.fn("Space.createGroup")(function* (name: string) {
-	return yield* (yield* GroupStore).create(name);
+	const groups = yield* GroupStore;
+
+	return yield* transaction(
+		Effect.gen(function* () {
+			if ((yield* groups.count) >= MAX_GROUPS_PER_WORKSPACE) {
+				return yield* new WorkspaceGroupsFull();
+			}
+
+			return yield* groups.create(name);
+		}),
+	);
 });
 
 /** Renames a group, answering it as it is now, or null for no such group. */
@@ -47,7 +69,7 @@ export const removeGroup = Effect.fn("Space.removeGroup")(function* (id: string)
 	const groups = yield* GroupStore;
 	const pointers = yield* SharedStore;
 
-	const removed = yield* (yield* AskStore).transaction(
+	const removed = yield* transaction(
 		Effect.andThen(pointers.dropPrincipal(groupPrincipal(id)), groups.remove(id)),
 	);
 
@@ -73,7 +95,7 @@ export const setMembers = Effect.fn("Space.setMembers")(function* (
 ) {
 	const groups = yield* GroupStore;
 
-	const set = yield* (yield* AskStore).transaction(
+	const set = yield* transaction(
 		Effect.gen(function* () {
 			const changed = yield* groups.setMembers(id, members);
 

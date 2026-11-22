@@ -6,10 +6,14 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "c
 import { Cause, Effect, Exit } from "effect";
 import { REATTACH_WINDOW_MS } from "../../src/core/domain/ask.ts";
 import { AskNotFound } from "../../src/core/domain/errors.ts";
+import { NOTE_WAITING_EVERY_MS } from "../../src/core/space/asks.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
+import { OutboxStore, RelayStore } from "../../src/core/space/outbox-store.ts";
 import { personClient } from "../../src/core/space/rpc.ts";
+import { AskStore, MarkStore, UploadStore } from "../../src/core/space/store.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
-import { personClientFor, personStub } from "./stores.ts";
+import { holdWorkspace } from "./clock.ts";
+import { inStore, personClientFor, personStub, workspaceStub } from "./stores.ts";
 
 /** Who asks and replies in these tests, as the token gate names its one person. */
 const OWNER = { id: "owner" };
@@ -767,16 +771,42 @@ describe("retries", () => {
 		}),
 	);
 
+	it.effect(
+		"rejoin for an hour after the last wait, however long before it its stamp was written",
+		() =>
+			Effect.gen(function* () {
+				const name = crypto.randomUUID();
+				const space = personClientFor(name, OWNER.id);
+				const asked = { actor: OWNER, kind: "question", input: colour } as const;
+				const start = Date.now();
+				holdWorkspace(name, start);
+				const first = yield* space.open(asked);
+				// A retry nine minutes on waits on it too, too soon after the stamp to write another.
+				holdWorkspace(name, start + 9 * 60_000);
+				expect((yield* space.open(asked)).id).toBe(first.id);
+				// Within the hour of that wait, though more than an hour after the stamp.
+				holdWorkspace(name, start + 9 * 60_000 + REATTACH_WINDOW_MS - 60_000);
+				expect((yield* space.open(asked)).id).toBe(first.id);
+			}),
+	);
+
 	it.effect("open a fresh ask once the window has passed", () =>
 		Effect.gen(function* () {
 			const { stub, space } = fresh();
 			const first = yield* space.open({ actor: OWNER, kind: "question", input: colour });
-			const stale = new Date(Date.now() - REATTACH_WINDOW_MS - 1000).toISOString();
+
+			// Its stamp lags the last wait by less than the time between stamps, so the window runs on
+			// from the stamp by that much.
+			const stale = new Date(
+				Date.now() - REATTACH_WINDOW_MS - NOTE_WAITING_EVERY_MS - 1000,
+			).toISOString();
+
 			yield* Effect.promise(() =>
 				runInDurableObject(stub, (_object, state) => {
 					state.storage.sql.exec("UPDATE asks SET last_waited_at = ?", stale);
 				}),
 			);
+
 			const later = yield* space.open({ actor: OWNER, kind: "question", input: colour });
 			expect(later.id).not.toBe(first.id);
 		}),
@@ -1017,4 +1047,40 @@ describe("an ask on the agent's move", () => {
 			expect(yield* space.takeReply(ask.id, 0)).toMatchObject({ reply: { outcome: "dismissed" } });
 		}),
 	);
+});
+
+/**
+ * What a person's store holds alone, its asks, their marks and uploads, its relay to the
+ * workspace's store and its outbox, each by its service: one store's runtime provides each, and the
+ * other's none.
+ */
+const personsOwn: ReadonlyArray<readonly [string, Effect.Effect<unknown, never, unknown>]> = [
+	["AskStore", AskStore],
+	["MarkStore", MarkStore],
+	["UploadStore", UploadStore],
+	["RelayStore", RelayStore],
+	["OutboxStore", OutboxStore],
+];
+
+describe("what each kind of store runs with", () => {
+	it("gives a person's store its asks, marks, uploads, relay and outbox", async () => {
+		const name = crypto.randomUUID();
+		// Its first call makes it learn whose it is, as every store does before it serves anything.
+		await Effect.runPromise(personClientFor(name, OWNER.id).page("open", null, 1));
+
+		for (const [, service] of personsOwn) {
+			// oxlint-disable-next-line no-await-in-loop -- each runs in the store once the one before it has, so a failure names the service it was for
+			await expect(inStore(personStub(name, OWNER.id), OWNER.id, service)).resolves.toBeDefined();
+		}
+	});
+
+	it("gives the workspace's store none of them, so nothing it runs reaches a person's asks", async () => {
+		const name = crypto.randomUUID();
+
+		for (const [label, service] of personsOwn) {
+			// oxlint-disable-next-line no-await-in-loop -- each runs in the store once the one before it has, so a failure names the service it was for
+			const exit = await inStore(workspaceStub(name), OWNER.id, Effect.exit(service));
+			expect(Exit.hasDies(exit), label).toBe(true);
+		}
+	});
 });

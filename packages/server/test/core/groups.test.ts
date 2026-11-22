@@ -5,6 +5,7 @@ import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { newGroupId } from "../../src/core/domain/ids.ts";
+import { MAX_GROUPS_PER_WORKSPACE } from "../../src/core/space/groups.ts";
 import { spaceClient } from "../../src/core/space/rpc.ts";
 import type { CallEnvelope } from "../../src/core/space/rpc.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
@@ -471,6 +472,31 @@ describe("a workspace's groups", () => {
 		}
 
 		expect((await fill(owner, ofHis, ["ada", "bo"])).members).toEqual(["ada", "bo"]);
+	});
+
+	it("refuses a group past the most a workspace may hold, until one goes", async () => {
+		const space = crypto.randomUUID();
+		const owner = callerFor("owner", space);
+		const [first] = await groupsHolding(space, "bo", MAX_GROUPS_PER_WORKSPACE);
+
+		expect(await core().Groups_create(owner, { name: "One too many" })).toEqual({
+			status: 422,
+			body: {
+				code: "groups.workspace_full",
+				message: `This workspace has ${MAX_GROUPS_PER_WORKSPACE} groups, the most it may hold.`,
+			},
+		});
+
+		expect((await core().Groups_list(owner, {})).body.groups).toHaveLength(
+			MAX_GROUPS_PER_WORKSPACE,
+		);
+
+		if (first === undefined) {
+			throw new Error("No group made.");
+		}
+
+		expect((await core().Groups_remove(owner, { id: first })).status).toBe(204);
+		expect((await made(owner, "In its place")).name).toBe("In its place");
 	});
 
 	it("drops a removed group's pointers", async () => {

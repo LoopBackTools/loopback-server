@@ -12,9 +12,14 @@ export interface Position {
 /** The cursor that names a position. */
 export const cursorOf = (position: Position): string => `${position.at}_${position.id}`;
 
-const CURSOR = /^(\d+)_(.*)$/s;
+/** A cursor as `cursorOf` writes one: a moment in ms, with no leading zero, and an id. */
+const CURSOR = /^(0|[1-9]\d*)_(.*)$/s;
 
-/** The position a cursor names, or `undefined` for a string `cursorOf` could not have written. */
+/**
+ * The position a cursor names, or `undefined` for a string `cursorOf` could not have written, as
+ * one whose moment has a leading zero: `050_x` would name the moment `50_x` does, which it never
+ * writes.
+ */
 export const positionOf = (cursor: string): Position | undefined => {
 	const match = CURSOR.exec(cursor);
 

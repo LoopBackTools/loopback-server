@@ -8,7 +8,8 @@ import { HOOK_TTL_MS } from "../../src/core/domain/hooks.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { Host } from "../../src/core/space/services.ts";
-import { AskStore } from "../../src/core/space/store.ts";
+import { transaction } from "../../src/core/space/storage.ts";
+import type { Transactions } from "../../src/core/space/storage.ts";
 import { holdWorkspace } from "./clock.ts";
 import {
 	dieAtCommit,
@@ -263,7 +264,7 @@ describe("a store's alarm", () => {
 			// operations run, with its own services.
 			// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the test runs an effect in the store through its protected run, which no public type names; making it public would change the published Person's API, and no check could tell the store's protected run apart
 			const runner = object as unknown as {
-				run<A>(effect: Effect.Effect<A, never, AskStore | Host>): Promise<A>;
+				run<A>(effect: Effect.Effect<A, never, Transactions | Host>): Promise<A>;
 			};
 
 			const exit = await runner.run(
@@ -271,7 +272,7 @@ describe("a store's alarm", () => {
 					Effect.gen(function* () {
 						const host = yield* Host;
 
-						return yield* (yield* AskStore).transaction(
+						return yield* transaction(
 							Effect.andThen(
 								host.arm("relay", held),
 								Effect.die(new Error("The change failed after setting its alarm.")),
@@ -305,7 +306,7 @@ describe("a store's alarm", () => {
 			Effect.gen(function* () {
 				const host = yield* Host;
 
-				yield* (yield* AskStore).transaction(host.due("follows", at));
+				yield* transaction(host.due("follows", at));
 			}),
 		).then(() => "set" as const);
 

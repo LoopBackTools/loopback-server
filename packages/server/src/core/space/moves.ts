@@ -29,7 +29,8 @@ import type { Hook } from "../domain/hooks.ts";
 import { announce, checkBlocks, checkUploads, findAsk, now, shownNow, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { relayChange, relayDue } from "./relay.ts";
-import { Host } from "./services.ts";
+import { Waiting } from "./services.ts";
+import { transaction } from "./storage.ts";
 import { AskStore, UploadStore } from "./store.ts";
 
 /**
@@ -189,10 +190,9 @@ const moveOn = Effect.fnUntraced(function* <E>(
 ) {
 	const store = yield* AskStore;
 	const uploads = yield* UploadStore;
-	const host = yield* Host;
 	const at = yield* now;
 
-	const { record, turn, handsBack, made } = yield* store.transaction(
+	const { record, turn, handsBack, made } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(input.askId);
 			const hooked = by === "agent" ? hookFieldsProblem(found.hook, input) : undefined;
@@ -201,7 +201,7 @@ const moveOn = Effect.fnUntraced(function* <E>(
 				return yield* new ContentInvalid({ reason: hooked });
 			}
 
-			const thread = yield* store.thread(found.id);
+			const thread = yield* store.thread(found);
 			// A hook's round is never a retry: its call rejoins an unchanged plan before it gets here,
 			// so a plan changed back to an earlier round's text is the next round, not that one again.
 			const repeated = by === "agent" ? yield* repeats(found, thread, input) : undefined;
@@ -301,12 +301,9 @@ const moveOn = Effect.fnUntraced(function* <E>(
 			});
 
 			// What the ask shows changed: the uploads its new version shows are recorded with it, and its
-			// row of the search index, if the store keeps one, is written anew.
+			// row of the search index is written anew.
 			if (changed) {
 				yield* uploads.show(uploadsShown(shown), found.id);
-			}
-
-			if (changed && host.searched) {
 				yield* store.index(found.id);
 			}
 
@@ -477,15 +474,14 @@ const closing = Effect.fnUntraced(function* (
 	replies: "delivered" | "voided" | "unlessOwed",
 ) {
 	const store = yield* AskStore;
-	const host = yield* Host;
 	const at = yield* now;
 
-	const { record, made, owed } = yield* store.transaction(
+	const { record, made, owed } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 
 			if (found.status === "closed") {
-				const thread = (yield* store.thread(found.id)).map((row) => row.entry);
+				const thread = (yield* store.thread(found)).map((row) => row.entry);
 				const last = thread.at(-1);
 
 				if (
@@ -500,7 +496,7 @@ const closing = Effect.fnUntraced(function* (
 			}
 
 			if (replies === "unlessOwed") {
-				const rows = yield* store.thread(found.id);
+				const rows = yield* store.thread(found);
 
 				if (rows.some((row) => row.entry.author === "human" && untaken(row))) {
 					return { record: found, made: false, owed: true };
@@ -522,10 +518,8 @@ const closing = Effect.fnUntraced(function* (
 				false,
 			);
 
-			// Closed, it is found by every turn of its thread, in a store that keeps the index.
-			if (host.searched) {
-				yield* store.index(found.id);
-			}
+			// Closed, it is found by every turn of its thread.
+			yield* store.index(found.id);
 
 			const closed: AskRecord = { ...found, status: "closed", updatedAt: at, closedAt: at };
 			yield* recordChanges([
@@ -547,7 +541,7 @@ const closing = Effect.fnUntraced(function* (
 	}
 
 	if (made) {
-		yield* host.wake(askId);
+		yield* (yield* Waiting).wake(askId);
 	}
 
 	const ask = yield* view(record);

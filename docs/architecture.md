@@ -39,8 +39,11 @@ writes none of them.
 
 Two Durable Object classes, a person's store, which holds asks, and the workspace's, which holds
 none, run on one base class (`Store`, `src/core/space/object.ts`), with one migration record, one
-alarm and the same wait and inbox sockets. Each runs the whole schema and leaves empty the tables
-only the other uses.
+alarm and the same inbox sockets (`space/sockets.ts`). Each runs the whole schema and leaves empty
+the tables only the other uses. What only asks need is the person's store's alone: its ask, mark,
+upload, relay and outbox stores, the agents' waits on its asks (`space/waits.ts`) and the follows
+and hooks jobs. The workspace's store runs with what both share, its event tickets, its identity,
+its storage transactions and its host, and with none of the person's store's own.
 
 | Store                        | Named                             | Ref                 | Holds                                                                                                   |
 | ---------------------------- | --------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -151,8 +154,10 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   workspace's store those include each group the store finds them in as the socket opens (its
   `groupsOf`); a person's store holds no groups. A person is in at most a hundred groups
   (`MAX_GROUPS_PER_PERSON`): the workspace's page runs a statement for each principal of its
-  reader, so each group is one more on every page. An attachment may hold 16,384 bytes; a hundred
-  groups' are under 2,048. A wait socket's is `{ kind: "wait", askId, revision, build }`.
+  reader, so each group is one more on every page. A workspace holds at most a thousand groups
+  (`MAX_GROUPS_PER_WORKSPACE`), as they are listed whole in one answer. An attachment may hold
+  16,384 bytes; a hundred groups' are under 2,048. A wait socket's is `{ kind: "wait", askId,
+  revision, build }`.
 - **A change in someone's groups closes their workspace sockets.** Setting a group's members closes
   the workspace sockets of the people it added or removed, and removing a group those of everyone
   who was in it, with 4001 "Your groups changed." (`Host.regrouped`). Each reconnects holding the
@@ -167,9 +172,10 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   call changed it, so a sharee's reply reaches its owner's own socket as the owner's, and heard
   only where that stamp lets them see it. A person's ask reaches its owner's sockets, and those of
   everyone it is shared with. Hibernation keeps the
-  sockets and not the map, so the map is built from the sockets' attachments on its first use after
-  a wake; a closing socket leaves it. An inbox socket another build accepted is closed with 1012 as
-  it is found, so it reconnects onto this code.
+  sockets and not the map, so the map is built on its first use after a wake from the attachments
+  of the sockets accepted under the tag `inbox`, never reading an agent's wait; a closing socket
+  leaves it. An inbox socket another build accepted is closed with 1012 as it is found, so it
+  reconnects onto this code.
 - **A shared ask reaches its people through the workspace's store.** Its owner's store tells only
   its owner's sockets; the relay carries it to the workspace's store, where `applyShares`, once it
   has moved the pointers, sends it to the workspace sockets under the principals it reaches whose

@@ -160,10 +160,13 @@ describe("a list's cursor", () => {
 			id: "a_b",
 		});
 		expect(positionOf("12_")).toEqual({ at: 12, id: "" });
+		expect(positionOf(cursorOf({ at: 0, id: "x" }))).toEqual({ at: 0, id: "x" });
 	});
 
 	it("reads no position from a cursor it didn't write", () =>
-		expect(["", "x_1", "12", "-1_a", "1.5_a"].map(positionOf)).toEqual([
+		expect(["", "x_1", "12", "-1_a", "1.5_a", "050_x", "00_x"].map(positionOf)).toEqual([
+			undefined,
+			undefined,
 			undefined,
 			undefined,
 			undefined,

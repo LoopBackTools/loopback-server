@@ -181,7 +181,8 @@ export interface LoopbackApi {
 	/**
 	 * Makes a group with no one in it. Only the workspace's owners and admins change its groups,
 	 * and only with the person's own credential: anyone else is refused with 403, here and in the
-	 * three below.
+	 * three below. A workspace holds at most a thousand groups: one more is refused with 422
+	 * `groups.workspace_full`.
 	 */
 	readonly createGroup: (name: string) => Effect.Effect<Group, ApiError>;
 	readonly renameGroup: (id: string, name: string) => Effect.Effect<Group, ApiError>;

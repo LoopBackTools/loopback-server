@@ -32,9 +32,10 @@ import {
 } from "../../src/core/space/relay.ts";
 import { encodeExit, Outdated, spaceClient } from "../../src/core/space/rpc.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
-import { Host, Owners, Workspace } from "../../src/core/space/services.ts";
+import { Host, noLeases, Owners, Waiting, Workspace } from "../../src/core/space/services.ts";
 import type { OwnerStore, RelayedAsk } from "../../src/core/space/services.ts";
 import { SharedMarkStore } from "../../src/core/space/shared-store.ts";
+import { Transactions } from "../../src/core/space/storage.ts";
 import { AskStore, MarkStore } from "../../src/core/space/store.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller, Wait } from "../../src/rpc.ts";
@@ -187,21 +188,24 @@ const relayServices = (
 		broadcast: () => Effect.void,
 		tell: () => Effect.void,
 		regrouped: () => Effect.void,
-		wake: () => Effect.void,
-		leave: () => Effect.void,
-		waiters: () => 0,
 		due: () => Effect.void,
 		arm: () => Effect.void,
 		rolledBack: Effect.void,
-		leases: new Map(),
 		ref: `p${state.id.toString()}`,
 		owner: () => person,
-		searched: true,
+	});
+
+	const waiting = Waiting.of({
+		wake: () => Effect.void,
+		leave: () => Effect.void,
+		waiters: () => 0,
+		leases: noLeases(),
 	});
 
 	return Layer.mergeAll(AskStore.layer, MarkStore.layer, RelayStore.layer).pipe(
 		Layer.provide(SqliteClient.layer({ storage: state.storage })),
 		Layer.merge(Layer.succeed(Host, host)),
+		Layer.merge(Layer.succeed(Waiting, waiting)),
 		Layer.merge(Layer.succeed(Workspace, workspace)),
 		Layer.merge(Layer.succeed(Reader, { id: person, groups: [] })),
 		Layer.merge(Layer.succeed(StoreOwner, { person })),
@@ -1463,16 +1467,11 @@ describe("an ask's audience", () => {
 				broadcast: () => Effect.void,
 				tell: (reader) => Effect.sync(() => told.push(reader)),
 				regrouped: () => Effect.void,
-				wake: () => Effect.void,
-				leave: () => Effect.void,
-				waiters: () => 0,
 				due: () => Effect.void,
 				arm: () => Effect.void,
 				rolledBack: Effect.void,
-				leases: new Map(),
 				ref: state.id.toString(),
 				owner: () => undefined,
-				searched: false,
 			});
 
 			// Ada's store, read as bo, during whose read her removal begins (its mark written with SQL,
@@ -1497,9 +1496,9 @@ describe("an ask's audience", () => {
 				},
 			});
 
+			// The workspace's store's own services, as it runs a sharee's mark: no person's store's.
 			const services = Layer.mergeAll(
-				AskStore.layer,
-				MarkStore.layer,
+				Transactions.layer,
 				PeopleStore.layer,
 				SharedMarkStore.layer,
 			).pipe(

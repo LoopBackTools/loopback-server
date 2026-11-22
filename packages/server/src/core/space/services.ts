@@ -22,7 +22,7 @@ import type {
 	UploadNotFound,
 } from "../domain/errors.ts";
 
-/** What a store's operations need from the object that hosts them. */
+/** What every store's operations need from the object that hosts them. */
 export class Host extends Context.Service<
 	Host,
 	{
@@ -47,15 +47,6 @@ export class Host extends Context.Service<
 		 * reconnects holding the groups its person is in now, and starts afresh from its first frame.
 		 */
 		readonly regrouped: (people: ReadonlyArray<string>) => Effect.Effect<void>;
-		/** Tells every agent waiting on the ask that a reply landed, for it to take. */
-		readonly wake: (askId: string) => Effect.Effect<void>;
-		/**
-		 * Tells every wait of the blocking call `call` names that its caller cancelled it, so it stops:
-		 * `call` is a hash of who called and the name its edge gave the call.
-		 */
-		readonly leave: (call: string) => Effect.Effect<void>;
-		/** How many agents hold a wait on the ask right now. */
-		readonly waiters: (askId: string) => number;
 		/**
 		 * Says when the job `job` next must run, in ms since the epoch, or null for not until asked.
 		 * The store's one alarm is set for the earliest of its jobs' times, later as well as earlier.
@@ -73,12 +64,6 @@ export class Host extends Context.Service<
 		 */
 		readonly rolledBack: Effect.Effect<void>;
 		/**
-		 * Until when, in ms since the epoch, each ask's task is followed by a poll the store has heard
-		 * since it started. A follow's end is kept here and written to storage only now and then, so it
-		 * survives the store hibernating without a write for every poll. Empty after a restart.
-		 */
-		readonly leases: Map<string, number>;
-		/**
 		 * The store's ref, which upload addresses and event tickets name it by: `p` and its object id
 		 * for a person's store, its object id for the workspace's.
 		 */
@@ -88,13 +73,60 @@ export class Host extends Context.Service<
 		 * workspace's store.
 		 */
 		readonly owner: () => string | undefined;
-		/**
-		 * Whether the store keeps a search index of its asks (`ask_text`): a person's store does, as
-		 * their agents and their inbox search it; the workspace's doesn't, as nothing searches it.
-		 */
-		readonly searched: boolean;
 	}
 >()("loopback/Host") {}
+
+/**
+ * Until when each ask's task is followed by a poll the store has heard since it started, in ms
+ * since the epoch. A follow's end is kept here and written to storage only now and then, so it
+ * survives the store hibernating without a write for every poll (`follow`, which writes a stored
+ * end past every lease it takes). Empty after a restart, and after an erasure, which builds the
+ * store's runtime afresh.
+ */
+export interface Leases {
+	/** Until when a poll this store heard follows the ask's task; none if no poll followed it. */
+	readonly until: (askId: string) => number | undefined;
+	/** A poll follows the ask's task until `until`. */
+	readonly take: (askId: string, until: number) => void;
+	/** No poll follows the ask's task any more: its follow ended, or its agent took its reply. */
+	readonly end: (askId: string) => void;
+}
+
+/** A store's leases, none taken yet. */
+export const noLeases = (): Leases => {
+	const leases = new Map<string, number>();
+
+	return {
+		until: (askId) => leases.get(askId),
+		take: (askId, until) => {
+			leases.set(askId, until);
+		},
+		end: (askId) => {
+			leases.delete(askId);
+		},
+	};
+};
+
+/**
+ * The agents waiting on a person's store's asks, which only a person's store has: those holding a
+ * wait socket on one of its asks, and those polling one as a task (`leases`).
+ */
+export class Waiting extends Context.Service<
+	Waiting,
+	{
+		/** Tells every agent waiting on the ask that a reply landed, for it to take. */
+		readonly wake: (askId: string) => Effect.Effect<void>;
+		/**
+		 * Tells every wait of the blocking call `call` names that its caller cancelled it, so it stops:
+		 * `call` is a hash of who called and the name its edge gave the call.
+		 */
+		readonly leave: (call: string) => Effect.Effect<void>;
+		/** How many agents hold a wait on the ask right now. */
+		readonly waiters: (askId: string) => number;
+		/** Until when each ask's task is followed by a poll the store heard since it started. */
+		readonly leases: Leases;
+	}
+>()("loopback/Waiting") {}
 
 /**
  * An ask as a person's store relays it to its workspace's store, as it stands when the relay reads

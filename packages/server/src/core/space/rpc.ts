@@ -16,6 +16,7 @@ import {
 	SpaceErasing,
 	TicketInvalid,
 	TooManyGroups,
+	WorkspaceGroupsFull,
 	HookUndecidable,
 	UploadExpired,
 	UploadNotFound,
@@ -213,6 +214,7 @@ export const SpaceFailure = Schema.Union([
 	UploadRejected,
 	SpaceErasing,
 	TooManyGroups,
+	WorkspaceGroupsFull,
 	HookUndecidable,
 ]);
 

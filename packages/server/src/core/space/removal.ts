@@ -4,7 +4,8 @@ import { now } from "./asks.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { Host } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
-import { AskStore, TicketStore } from "./store.ts";
+import { transaction } from "./storage.ts";
+import { TicketStore } from "./store.ts";
 
 /**
  * Removing a person from the workspace, in the workspace's store: the two ends of `removePerson`
@@ -28,7 +29,7 @@ import { AskStore, TicketStore } from "./store.ts";
 export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: string) {
 	const registered = yield* (yield* PeopleStore).beginRemoval(person, yield* now);
 
-	const dropped = yield* (yield* AskStore).transaction(
+	const dropped = yield* transaction(
 		Effect.gen(function* () {
 			const pointers = yield* (yield* SharedStore).dropOwner(person);
 			yield* (yield* SharedMarkStore).forget(person);
@@ -71,7 +72,7 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
  * again, their store starts empty. Safe to run again.
  */
 export const endRemoval = Effect.fn("Space.endRemoval")(function* (person: string) {
-	yield* (yield* AskStore).transaction(
+	yield* transaction(
 		Effect.gen(function* () {
 			yield* (yield* GroupStore).leaveAll(person);
 			yield* (yield* PeopleStore).endRemoval(person);

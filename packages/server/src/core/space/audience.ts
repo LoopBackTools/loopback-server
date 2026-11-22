@@ -39,6 +39,7 @@ import { Host, Owners, SpaceUnreachable } from "./services.ts";
 import type { Mark, RelayedAsk } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
 import type { Pointer } from "./shared-store.ts";
+import { transaction } from "./storage.ts";
 import { AskStore } from "./store.ts";
 
 /**
@@ -80,7 +81,7 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 		canDecide: audience.canDecide,
 	};
 
-	const { record } = yield* store.transaction(
+	const { record } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 
@@ -163,7 +164,7 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 	const registry = yield* PeopleStore;
 	const shared = yield* SharedStore;
 
-	const moved = yield* (yield* AskStore).transaction(
+	const moved = yield* transaction(
 		Effect.gen(function* () {
 			if ((yield* registry.erasing) || (yield* registry.removing(person))) {
 				return yield* new SpaceErasing();
@@ -404,7 +405,7 @@ export const markShared = Effect.fn("Space.markShared")(function* (
 		snoozed = new Date(wakes).toISOString();
 	}
 
-	const changed = yield* (yield* AskStore).transaction(
+	const changed = yield* transaction(
 		Effect.gen(function* () {
 			yield* allowed;
 

@@ -13,7 +13,7 @@ import {
 	runDurableObjectAlarm,
 	runInDurableObject,
 } from "cloudflare:test";
-import { Effect, Layer, Option, Predicate } from "effect";
+import { Context, Effect, Layer, Option, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { planAnswer } from "../../src/core/hooks.ts";
@@ -23,7 +23,8 @@ import { permission, plan, terminal } from "../../src/core/space/hooks.ts";
 import { closeUnlessOwed } from "../../src/core/space/moves.ts";
 import { get, open, reply as replyIn, takeReply } from "../../src/core/space/operations.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "../../src/core/space/outbox-store.ts";
-import { Host } from "../../src/core/space/services.ts";
+import { Host, noLeases, Waiting } from "../../src/core/space/services.ts";
+import { Transactions } from "../../src/core/space/storage.ts";
 import { AskStore, MarkStore, UploadStore } from "../../src/core/space/store.ts";
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
@@ -122,8 +123,11 @@ const asksIn = async (caller: Caller) => {
 	return [...body.open, ...body.recent].map((ask) => ask.id).toSorted();
 };
 
-/** An ask store, as a space's operations reach it. */
-type Store = Parameters<typeof AskStore.of>[0];
+/** An ask store, as a space's operations reach it, and the store's transactions they run. */
+interface Stores {
+	readonly store: AskStore["Service"];
+	readonly transactions: Transactions["Service"];
+}
 
 /** What a space's operations need, the reader and the store's person among it. */
 type InSpace =
@@ -133,7 +137,9 @@ type InSpace =
 	| RelayStore
 	| OutboxStore
 	| IdentityStore
+	| Transactions
 	| Host
+	| Waiting
 	| Reader
 	| StoreOwner;
 
@@ -142,13 +148,13 @@ type AsIs = <B, F>(effect: Effect.Effect<B, F, InSpace>) => Effect.Effect<B, F>;
 
 /**
  * Runs a space operation inside the caller's own store, read as the caller, its person, with its ask
- * store as `wrap` makes it from the space's own, which `asIs` runs an operation on unwrapped.
- * Everything else it reads and writes is the space's own.
+ * store and its transactions as `wrap` makes them from the space's own, which `asIs` runs an
+ * operation on unwrapped. Everything else it reads and writes is the space's own.
  */
 const inSpace = <A, E>(
 	caller: Caller,
 	program: Effect.Effect<A, E, InSpace>,
-	wrap: (store: Store, asIs: AsIs) => Store = (store) => store,
+	wrap: (stores: Stores, asIs: AsIs) => Stores = (stores) => stores,
 ) =>
 	runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) => {
 		const sql = SqliteClient.layer({ storage: state.storage });
@@ -159,16 +165,21 @@ const inSpace = <A, E>(
 				broadcast: () => Effect.void,
 				tell: () => Effect.void,
 				regrouped: () => Effect.void,
-				wake: () => Effect.void,
-				leave: () => Effect.void,
-				waiters: () => 0,
 				due: () => Effect.void,
 				arm: () => Effect.void,
 				rolledBack: Effect.void,
-				leases: new Map(),
 				ref: `p${state.id.toString()}`,
 				owner: () => caller.actor.id,
-				searched: true,
+			}),
+		);
+
+		const agents = Layer.succeed(
+			Waiting,
+			Waiting.of({
+				wake: () => Effect.void,
+				leave: () => Effect.void,
+				waiters: () => 0,
+				leases: noLeases(),
 			}),
 		);
 
@@ -179,19 +190,29 @@ const inSpace = <A, E>(
 			OutboxStore.layer,
 			IdentityStore.layer,
 			host,
+			agents,
 			Layer.succeed(Reader, { id: caller.actor.id, groups: [] }),
 			Layer.succeed(StoreOwner, { person: caller.actor.id }),
 		);
 
 		const asIs: AsIs = (effect) =>
-			effect.pipe(Effect.provide(Layer.mergeAll(AskStore.layer, others).pipe(Layer.provide(sql))));
+			effect.pipe(
+				Effect.provide(
+					Layer.mergeAll(AskStore.layer, Transactions.layer, others).pipe(Layer.provide(sql)),
+				),
+			);
 
-		const wrapped = Layer.effect(
-			AskStore,
+		const wrapped = Layer.effectContext(
 			Effect.gen(function* () {
-				return AskStore.of(wrap(yield* AskStore, asIs));
+				const made = wrap({ store: yield* AskStore, transactions: yield* Transactions }, asIs);
+
+				return Context.add(
+					AskStore.context(AskStore.of(made.store)),
+					Transactions,
+					Transactions.of(made.transactions),
+				);
 			}),
-		).pipe(Layer.provide(AskStore.layer));
+		).pipe(Layer.provide(Layer.mergeAll(AskStore.layer, Transactions.layer)));
 
 		return Effect.runPromise(
 			program.pipe(Effect.provide(Layer.mergeAll(wrapped, others).pipe(Layer.provide(sql)))),
@@ -204,13 +225,16 @@ const inSpace = <A, E>(
  * reads it.
  */
 const inSpaceRacing = <A, E>(caller: Caller, program: Effect.Effect<A, E, InSpace>) =>
-	inSpace(caller, program, (store) => ({
-		...store,
-		findRetry: (key, since) =>
-			Effect.map(
-				store.findRetry(key, since),
-				Option.map((found) => ({ ...found, status: "awaiting_human" as const })),
-			),
+	inSpace(caller, program, ({ store, transactions }) => ({
+		transactions,
+		store: {
+			...store,
+			findRetry: (key, since) =>
+				Effect.map(
+					store.findRetry(key, since),
+					Option.map((found) => ({ ...found, status: "awaiting_human" as const })),
+				),
+		},
 	}));
 
 /**
@@ -219,22 +243,24 @@ const inSpaceRacing = <A, E>(caller: Caller, program: Effect.Effect<A, E, InSpac
  */
 const replyingFirst =
 	(askId: string, answer: Reply, by: Actor) =>
-	(store: Store, asIs: AsIs): Store => {
+	({ store, transactions }: Stores, asIs: AsIs): Stores => {
 		let landed = false;
 
 		return {
-			...store,
-			transaction: (effect) => {
-				if (landed) {
-					return store.transaction(effect);
-				}
+			store,
+			transactions: {
+				run: (effect) => {
+					if (landed) {
+						return transactions.run(effect);
+					}
 
-				landed = true;
+					landed = true;
 
-				return Effect.andThen(
-					Effect.orDie(asIs(replyIn(askId, answer, by))),
-					store.transaction(effect),
-				);
+					return Effect.andThen(
+						Effect.orDie(asIs(replyIn(askId, answer, by))),
+						transactions.run(effect),
+					);
+				},
 			},
 		};
 	};
@@ -245,19 +271,22 @@ const replyingFirst =
  */
 const twinBetweenReads =
 	(twin: Effect.Effect<unknown, unknown, InSpace>) =>
-	(store: Store, asIs: AsIs): Store => {
+	({ store, transactions }: Stores, asIs: AsIs): Stores => {
 		let ran = false;
 
 		return {
-			...store,
-			thread: (id) => {
-				if (ran) {
-					return store.thread(id);
-				}
+			transactions,
+			store: {
+				...store,
+				thread: (record) => {
+					if (ran) {
+						return store.thread(record);
+					}
 
-				ran = true;
+					ran = true;
 
-				return Effect.andThen(Effect.orDie(asIs(twin)), store.thread(id));
+					return Effect.andThen(Effect.orDie(asIs(twin)), store.thread(record));
+				},
 			},
 		};
 	};
@@ -890,33 +919,37 @@ const twice = async <A, E>(caller: Caller, call: Effect.Effect<A, E, InSpace>) =
 	const results = await inSpace(
 		caller,
 		Effect.all([call, call], { concurrency: "unbounded" }),
-		(store) => ({
-			...store,
-			transaction: (effect) =>
-				Effect.andThen(
-					Effect.promise(() => {
-						kept.writes += 1;
+		({ store, transactions }) => ({
+			transactions: {
+				run: (effect) =>
+					Effect.andThen(
+						Effect.promise(() => {
+							kept.writes += 1;
 
-						if (kept.writes === 2) {
-							meet();
-						}
+							if (kept.writes === 2) {
+								meet();
+							}
 
-						return meeting;
+							return meeting;
+						}),
+						transactions.run(effect),
+					),
+			},
+			store: {
+				...store,
+				insert: (draft) =>
+					Effect.suspend(() => {
+						kept.asks += 1;
+
+						return store.insert(draft);
 					}),
-					store.transaction(effect),
-				),
-			insert: (draft) =>
-				Effect.suspend(() => {
-					kept.asks += 1;
+				move: (...made) =>
+					Effect.suspend(() => {
+						kept.moves += 1;
 
-					return store.insert(draft);
-				}),
-			move: (...made) =>
-				Effect.suspend(() => {
-					kept.moves += 1;
-
-					return store.move(...made);
-				}),
+						return store.move(...made);
+					}),
+			},
 		}),
 	);
 

@@ -10,7 +10,7 @@ import type { AlarmJob } from "./alarm.ts";
 import { findAsk, view } from "./asks.ts";
 import { RelayStore } from "./outbox-store.ts";
 import { Host, SpaceUnreachable, Workspace } from "./services.ts";
-import type { RelayedAsk } from "./services.ts";
+import type { RelayedAsk, Waiting } from "./services.ts";
 import { ThreadUnreadable } from "./store.ts";
 import type { AskStore, MarkStore } from "./store.ts";
 
@@ -153,7 +153,7 @@ export const relayed = (ask: Ask, dropped: ReadonlyArray<string>): RelayedAsk =>
  * wait for the store's own erasure.
  */
 export const relayJob: AlarmJob<
-	RelayStore | AskStore | MarkStore | Workspace | Host | Reader | StoreOwner
+	RelayStore | AskStore | MarkStore | Workspace | Host | Waiting | Reader | StoreOwner
 > = {
 	name: "relay",
 	run: Effect.gen(function* () {

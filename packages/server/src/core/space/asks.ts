@@ -1,14 +1,23 @@
 import { principalsOf } from "@loopbacktools/contract";
 import type { Ask, Block } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
-import { blocksProblem, heardBy, marked, toAsk, uploadsIn, uploadsShown } from "../domain/ask.ts";
+import {
+	blocksProblem,
+	heardBy,
+	marked,
+	REATTACH_WINDOW_MS,
+	toAsk,
+	uploadsIn,
+	uploadsShown,
+} from "../domain/ask.ts";
 import type { AskRecord, Shows } from "../domain/ask.ts";
 import { AskNotFound, ContentInvalid } from "../domain/errors.ts";
 import { HOOK_TTL_MS } from "../domain/hooks.ts";
 import { marksFor, Reader } from "../domain/reader.ts";
 import type { StoreOwner } from "../domain/reader.ts";
 import { outboxDue, recordChanges } from "./events.ts";
-import { Host } from "./services.ts";
+import { Host, Waiting } from "./services.ts";
+import { transaction } from "./storage.ts";
 import { AskStore, MarkStore, UploadStore } from "./store.ts";
 
 /**
@@ -34,8 +43,8 @@ export const findAsk = Effect.fnUntraced(function* (askId: string) {
  * Whether an agent polling the ask as a background task still shows as following it at `at`. The
  * lease the store holds in memory says, and the stored end when it holds none.
  */
-export const followed = (host: Host["Service"], record: AskRecord, at: string) => {
-	const lease = host.leases.get(record.id);
+export const followed = (waiting: Waiting["Service"], record: AskRecord, at: string) => {
+	const lease = waiting.leases.until(record.id);
 
 	return lease !== undefined
 		? lease > Date.parse(at)
@@ -47,9 +56,9 @@ export const followed = (host: Host["Service"], record: AskRecord, at: string) =
  * Both are read from what survives the space hibernating: its open sockets, and its storage.
  */
 const isWaiting = Effect.fnUntraced(function* (record: AskRecord) {
-	const host = yield* Host;
+	const waiting = yield* Waiting;
 
-	return host.waiters(record.id) > 0 || followed(host, record, yield* now);
+	return waiting.waiters(record.id) > 0 || followed(waiting, record, yield* now);
 });
 
 /**
@@ -103,7 +112,7 @@ export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: str
 
 	const ask = toAsk(
 		record,
-		yield* store.thread(record.id),
+		yield* store.thread(record),
 		yield* isWaiting(record),
 		yield* askOwner,
 		yield* Reader,
@@ -174,6 +183,16 @@ export const checkBlocks = Effect.fnUntraced(function* (blocks: ReadonlyArray<Bl
 export const NOTE_WAITING_EVERY_MS = 10 * 60_000;
 
 /**
+ * The earliest an agent's last wait on an ask may have been written down (`last_waited_at`) for a
+ * call at `at` to rejoin it: the reattach window before `at`, and as long again as what is written
+ * may lag the last wait, which a wait within `NOTE_WAITING_EVERY_MS` of the one written writes
+ * nothing of. So a retry within the window of its ask's last wait always rejoins it, and one up to
+ * that much past the window may too.
+ */
+export const rejoinableSince = (at: string): string =>
+	new Date(Date.parse(at) - REATTACH_WINDOW_MS - NOTE_WAITING_EVERY_MS).toISOString();
+
+/**
  * How often an agent's waiting on a hook's ask is written down: it is closed an hour after it was
  * last waited on, as written, so within a minute of that hour.
  */
@@ -237,14 +256,13 @@ export const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string
 
 /**
  * Keeps a new ask, which `draft` builds around the id the store draws, with the uploads it shows,
- * which a read of their files is tied to, its row of the search index, in a store that keeps one
- * (`Host.searched`), so it is found by what it shows from the moment it opens, and its `opened`
- * change for the host's ask-events port (`recordChanges`) with the alarm that hands it over
- * (`outboxDue`), together; then tells every inbox. A hook's ask is closed an hour after it opened
- * with nothing waiting on it: the alarm is set for then in the same transaction (`Host.arm`), so a
- * store reset as the ask commits, one with no outbox to wake it among them, still closes it; and
- * once committed the hooks job is set to run when the next one comes due, which finds the alarm set
- * for it and sets nothing more.
+ * which a read of their files is tied to, its row of the search index, so it is found by what it
+ * shows from the moment it opens, and its `opened` change for the host's ask-events port
+ * (`recordChanges`) with the alarm that hands it over (`outboxDue`), together; then tells every
+ * inbox. A hook's ask is closed an hour after it opened with nothing waiting on it: the alarm is
+ * set for then in the same transaction (`Host.arm`), so a store reset as the ask commits, one with
+ * no outbox to wake it among them, still closes it; and once committed the hooks job is set to run
+ * when the next one comes due, which finds the alarm set for it and sets nothing more.
  *
  * A call looks for the ask a retry of it would rejoin before it decides to open one, and opens one
  * in a write of its own, so an identical call made at the same moment, its twin, may have opened
@@ -260,7 +278,7 @@ export const keepNew = Effect.fnUntraced(function* (
 	const uploads = yield* UploadStore;
 	const host = yield* Host;
 
-	const { record, opened } = yield* store.transaction(
+	const { record, opened } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* twin;
 
@@ -271,9 +289,7 @@ export const keepNew = Effect.fnUntraced(function* (
 			const kept = yield* store.insert(draft);
 			yield* uploads.show(uploadsShown(kept), kept.id);
 
-			if (host.searched) {
-				yield* store.index(kept.id);
-			}
+			yield* store.index(kept.id);
 
 			yield* recordChanges([
 				{

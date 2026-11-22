@@ -147,6 +147,8 @@ export class GroupStore extends Context.Service<
 	{
 		/** Every group, by name, then by id, with the people in it. */
 		readonly list: Effect.Effect<ReadonlyArray<Group>>;
+		/** How many groups there are. */
+		readonly count: Effect.Effect<number>;
 		/** Makes a group with no one in it, under a new id: ten characters of lowercase base32. */
 		readonly create: (name: string) => Effect.Effect<Group>;
 		/** Renames a group, answering it as it is now; none when there is no such group. */
@@ -211,6 +213,10 @@ export class GroupStore extends Context.Service<
 
 					return groups.map(({ id, name }) => ({ id, name, members: byGroup.get(id) ?? [] }));
 				}).pipe(stored),
+				count: sql<{ readonly count: number }>`SELECT COUNT(*) AS count FROM groups`.pipe(
+					Effect.map((rows) => rows[0]?.count ?? 0),
+					stored,
+				),
 				// An id another group has is drawn again: fifty bits make it rare, not impossible.
 				create: (name) =>
 					Effect.gen(function* () {

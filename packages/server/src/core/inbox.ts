@@ -33,7 +33,7 @@ import type { Answer, AskSearch, Caller, FileAnswer, Refusal } from "../rpc.ts";
 import { mergeNewest } from "./domain/pages.ts";
 import { routeOf } from "./domain/route.ts";
 import { ftsQuery } from "./domain/search.ts";
-import { MAX_GROUPS_PER_PERSON } from "./space/groups.ts";
+import { MAX_GROUPS_PER_PERSON, MAX_GROUPS_PER_WORKSPACE } from "./space/groups.ts";
 import { IMAGE_MAX_BYTES, uploadMaxBytes, VIDEO_MAX_BYTES } from "./space/operations.ts";
 import type { AskClient, SpaceClient } from "./space/rpc.ts";
 import { SpaceUnreachable } from "./space/services.ts";
@@ -566,9 +566,25 @@ export const listGroups = Effect.fn("Inbox.listGroups")(function* (caller: Calle
 	return answer(200, { groups: [...groups] });
 });
 
-export const createGroup = Effect.fn("Inbox.createGroup")(function* (caller: Caller, name: string) {
-	return answer(201, yield* (yield* workspaceOf(caller)).createGroup(name));
-}, managing);
+/**
+ * Makes a group with no one in it. One past the most a workspace may hold
+ * (`MAX_GROUPS_PER_WORKSPACE`) is refused with 422 `groups.workspace_full`, and makes nothing.
+ */
+export const createGroup = Effect.fn("Inbox.createGroup")(
+	function* (caller: Caller, name: string) {
+		return answer(201, yield* (yield* workspaceOf(caller)).createGroup(name));
+	},
+	Effect.catchTag("WorkspaceGroupsFull", () =>
+		Effect.succeed(
+			refusal(
+				422,
+				"groups.workspace_full",
+				`This workspace has ${MAX_GROUPS_PER_WORKSPACE} groups, the most it may hold.`,
+			),
+		),
+	),
+	managing,
+);
 
 export const renameGroup = Effect.fn("Inbox.renameGroup")(function* (
 	caller: Caller,

@@ -5,6 +5,7 @@ import { AskOpen, SnoozeInvalid } from "../domain/errors.ts";
 import { marksFor } from "../domain/reader.ts";
 import { findAsk, now, view } from "./asks.ts";
 import { Host } from "./services.ts";
+import { transaction } from "./storage.ts";
 import { AskStore, MarkStore } from "./store.ts";
 
 /**
@@ -44,14 +45,14 @@ export const snooze = Effect.fn("Space.snooze")(function* (
 	const marks = yield* MarkStore;
 	const at = yield* now;
 
-	const { record, changed } = yield* store.transaction(
+	const { record, changed } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 
 			if (found.status === "closed") {
 				return yield* askClosed(
 					found,
-					(yield* store.thread(found.id)).map((row) => row.entry),
+					(yield* store.thread(found)).map((row) => row.entry),
 				);
 			}
 
@@ -87,11 +88,10 @@ export const wake = Effect.fn("Space.wake")(function* (askId: string, reader: st
  */
 export const archive = Effect.fn("Space.archive")(function* (askId: string, reader: string) {
 	yield* marksFor(reader);
-	const store = yield* AskStore;
 	const marks = yield* MarkStore;
 	const at = yield* now;
 
-	const { record, changed } = yield* store.transaction(
+	const { record, changed } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 

@@ -11,6 +11,7 @@ import { StoreOwner } from "../../src/core/domain/reader.ts";
 import { RELAY_ASK_BYTES, relayed } from "../../src/core/space/relay.ts";
 import { personOperations } from "../../src/core/space/tables.ts";
 import { buildOf } from "../../src/core/space/rpc.ts";
+import { INBOX_TAG } from "../../src/core/space/sockets.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace, releaseWorkspace } from "./clock.ts";
@@ -355,6 +356,53 @@ describe("an inbox's socket", () => {
 		await ask(ada);
 		expect(await inbox.closed).toBe(1012);
 		expect(inbox.frames).toHaveLength(1);
+	});
+
+	it("finds its inbox sockets by their tag after a wake, reading no agent's wait", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const askId = await ask(ada);
+		const stub = personStub(space, "ada");
+
+		const waiting = await stub.fetch(`http://space/wait/${askId}/0`, {
+			headers: { Upgrade: "websocket" },
+		});
+
+		expect(waiting.status).toBe(101);
+		waiting.webSocket?.accept();
+		const inbox = await follow(ada, "own");
+		await inbox.until(1);
+
+		expect(
+			await runInDurableObject(stub, (_object, state) =>
+				state.getWebSockets(INBOX_TAG).map((socket) => state.getTags(socket)),
+			),
+		).toEqual([[INBOX_TAG]]);
+
+		await evictDurableObject(stub);
+		// What the store reads of each socket as it finds its inboxes after the wake, watched through
+		// the platform's own method, which nothing else lets a test see.
+		const reads = vi.spyOn(WebSocket.prototype, "deserializeAttachment");
+		const kinds: Array<unknown> = [];
+
+		try {
+			const another = await ask(ada);
+			expect(await inbox.heard((frame) => idOf(frame) === another)).toMatchObject({
+				type: "ask.opened",
+			});
+		} finally {
+			// Read before the spy is put away, which forgets what it saw.
+			for (const { value } of reads.mock.results) {
+				kinds.push(Predicate.hasProperty(value, "kind") ? value.kind : value);
+			}
+
+			reads.mockRestore();
+		}
+
+		expect(kinds).toContain("inbox");
+		expect(kinds).not.toContain("wait");
+		inbox.socket.close();
+		waiting.webSocket?.close();
 	});
 });
 

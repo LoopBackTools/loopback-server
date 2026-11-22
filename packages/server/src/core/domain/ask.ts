@@ -109,7 +109,10 @@ export interface EntryRecord {
 export const untaken = (row: EntryRecord): boolean =>
 	row.deliveredAt === null && row.voidedAt === null;
 
-/** How long a retried call may still join the ask it opened, measured from its last wait. */
+/**
+ * How long a retried call may still join the ask it opened, measured from its last wait: at least
+ * this long, as what is written of the last wait may lag it (`rejoinableSince`).
+ */
 export const REATTACH_WINDOW_MS = 60 * 60 * 1000;
 
 /**

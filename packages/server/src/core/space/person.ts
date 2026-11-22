@@ -2,19 +2,22 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Layer, Option } from "effect";
 import type { AskEvents } from "../domain/events.ts";
 import { SpaceErasing } from "../domain/errors.ts";
-import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { outboxJob } from "./events.ts";
+import { hooksJob } from "./hooks.ts";
 import type { StoreName } from "./names.ts";
 import { Store } from "./object.ts";
-import type { Space, StoreServices } from "./object.ts";
-import { page } from "./operations.ts";
-import { IdentityStore } from "./outbox-store.ts";
+import type { Runs, Space } from "./object.ts";
+import { followsJob, page } from "./operations.ts";
+import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import { relayJob } from "./relay.ts";
 import { buildOf, locationOf, personRef, spaceClient, storeStub } from "./rpc.ts";
 import type { CallEnvelope } from "./rpc.ts";
 import { Workspace } from "./services.ts";
+import type { Waiting } from "./services.ts";
+import { AskStore, MarkStore, UploadStore } from "./store.ts";
 import { personOperations } from "./tables.ts";
+import { Waits } from "./waits.ts";
 
 /** Whose store this is, as far as the store knows on this wake: its workspace and person. */
 interface Known {
@@ -64,6 +67,21 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
 };
 
 /**
+ * What only a person's store holds, beyond what every store does: its asks and their threads, its
+ * person's marks on them, their uploads, its relay of the asks its person shares to the workspace's
+ * store, its outbox to its host's ask-events port, the agents waiting on its asks, and the
+ * workspace's store it reaches. The workspace's store has none of them.
+ */
+export type PersonServices =
+	| AskStore
+	| MarkStore
+	| UploadStore
+	| RelayStore
+	| OutboxStore
+	| Waiting
+	| Workspace;
+
+/**
  * One person's store in one workspace, named `[workspace, person]` (`personName`): the asks their
  * agents raise, with the threads, uploads, waits and inbox sockets on them. Every ask it holds
  * names the person as its owner. Its ref is `p` and its object id.
@@ -77,32 +95,43 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
  * none, nothing is written. The port travels through the constructor, as no subclass can call a
  * method before `super()`, which builds the store's services.
  */
-export class Person extends Store<Workspace> {
+export class Person extends Store<PersonServices> {
 	readonly #known: Known;
 
 	// oxlint-disable-next-line anti-slop/no-unknown-parameters -- published: a deployment's env is the deployment's to type, and its own subclass may pass it on as unknown, which a narrower type here would refuse
 	constructor(ctx: DurableObjectState, env: unknown, events?: Layer.Layer<AskEvents>) {
 		const known: Known = { name: undefined };
-		const workspace = workspaceOf(ctx, env, known);
+		const waits = new Waits(ctx, buildOf(env));
+
+		const own = Layer.mergeAll(
+			AskStore.layer,
+			MarkStore.layer,
+			UploadStore.layer,
+			RelayStore.layer,
+			OutboxStore.layer,
+			waits.layer,
+			workspaceOf(ctx, env, known),
+		);
+
 		super(ctx, env, {
 			operations: personOperations,
-			layer: events === undefined ? workspace : Layer.merge(workspace, events),
+			layer: events === undefined ? own : Layer.merge(own, events),
 			ref: personRef(ctx.id.toString()),
 			owner: () => known.name?.person,
 			searched: true,
 			page,
+			waits,
 		});
 		this.#known = known;
 	}
 
 	/**
-	 * Every store's jobs, the relay of the asks its person shares to the workspace's store, and the
-	 * outbox to its host's ask-events port.
+	 * What its asks need of the alarm: the end of each follow that ran out, the close of each hook's
+	 * ask nothing waited on for an hour, the relay of the asks its person shares to the workspace's
+	 * store, and the outbox to its host's ask-events port.
 	 */
-	protected override jobs(): ReadonlyArray<
-		AlarmJob<StoreServices | Workspace | Reader | StoreOwner>
-	> {
-		return [...super.jobs(), relayJob, outboxJob];
+	protected override jobs(): ReadonlyArray<AlarmJob<Runs<PersonServices>>> {
+		return [...super.jobs(), followsJob, hooksJob, relayJob, outboxJob];
 	}
 
 	/** Reads whose store this is, once a wake, when it has been recorded. */

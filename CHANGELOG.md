@@ -197,8 +197,9 @@ The three packages share one version.
 - Every inbox list pages by position, `(at, id)`, from one index (`asks_inbox`): a snapshot carries
   the newest fifty open and fifty closed asks and `nextOpen` and `nextRecent`, where each list
   carries on; `GET /asks` takes a cursor as `before` (`nextBefore` is one) and `open=true` for the
-  open list, and refuses a cursor it did not write with 422 `asks.cursor_invalid`. A page reads one
-  row past itself, and asks tied on a millisecond are never skipped.
+  open list, and refuses a cursor it did not write with 422 `asks.cursor_invalid`, one whose moment
+  has a leading zero, as `050_x`, among them (`positionOf`). A page reads one row past itself, and
+  asks tied on a millisecond are never skipped.
 - The client's `InboxState` gains `more`, the cursors of the lists the snapshot left off, and
   `list` takes `open`; the inbox keeps every closed ask it hears of instead of trimming to fifty.
 - A hook's ask is in the project its call names: `PlanReviewInput` and `PermissionInput` take a
@@ -217,7 +218,9 @@ The three packages share one version.
   the search index as an ask opens and closes, and its place in `asks_by_changed` at every turn, so
   the life is fifteen.
 - An agent's waiting is stamped at most every ten minutes, not every minute: the reattach window is
-  an hour.
+  an hour. A retry looks back an hour and ten minutes from the stamp (`rejoinableSince`), so one
+  within the hour of its ask's last wait always rejoins it, however long before that wait the stamp
+  was written; it used to miss for a wait up to ten minutes after the stamp.
 - A task's following is kept in the store's memory and written to storage at most once a minute,
   a minute past its lease, however often the agent polls. After a restart a store goes by the stored
   end, so it shows an agent following for up to a minute after it has gone.
@@ -254,6 +257,14 @@ The three packages share one version.
   own store and registry. It marks the erasure as begun first, and the workspace's store registers
   no one new until it is done (`SpaceErasing`), so a call landing meanwhile records nothing. A run
   that stops anywhere is finished by the next.
+- Only a person's store has what its asks need: its ask, mark, upload, relay and outbox stores, the
+  agents waiting on its asks (`Waiting`, with their sockets in `space/waits.ts`), and the follows
+  and hooks jobs. The workspace's store runs with what both kinds share alone: event tickets, its
+  identity, its storage transactions (`Transactions`, which every change runs in, where it was
+  `AskStore.transaction`) and its host, whose inbox sockets are in `space/sockets.ts`. A wait sent
+  to the workspace's store is answered 404, as one on an ask it doesn't hold always was.
+- An ask's thread is read only for an ask a read found: `AskStore.thread` and `threads` take the
+  record, not an id, so an operation that would read one its reader may not see doesn't compile.
 - An inbox link to an ask names its owner, `/w/<space>/asks/<askId>?owner=<owner>`: the edge's
   `InboxLink` port type requires `owner` whenever it names an `askId`, and allows neither alone.
 - The client names every ask it calls on by its owner and id ("An ask's audience").
@@ -329,6 +340,10 @@ The three packages share one version.
   on every page of the workspace's asks they read: setting a group's members that would put anyone
   in more is refused with 422 `groups.too_many`, naming them, and changes nothing. Someone already
   in the group isn't added, however many groups they are in.
+- A workspace holds at most a thousand groups (`MAX_GROUPS_PER_WORKSPACE`), as its groups are listed
+  whole, each with the people in it, in one answer: one more is refused with 422
+  `groups.workspace_full` (revision 4, `POST /groups` and `Groups_create`), and none is made. The
+  groups are counted and the new one made in one transaction.
 - A workspace socket holds its reader's own groups as principals, which the workspace's store finds
   as the socket opens. Setting a group's members closes the workspace sockets of the people it
   added or removed, and removing a group those of everyone who was in it, with 4001 "Your groups
@@ -449,6 +464,11 @@ The three packages share one version.
 - An inbox socket that refuses a frame while open, as the platform refuses a message larger than it
   takes, is logged and closed with 1009, so the inbox reconnects onto a fresh first frame; it used
   to stay open having missed the frame, and never reconnect. No size cap is set.
+- An inbox socket is accepted under the tag `inbox`, and a store builds its map of inbox sockets
+  after a wake from the sockets under that tag alone: it used to read every socket it held, an
+  agent's wait among them, of which a person's store may hold thousands. An inbox socket an earlier
+  release accepted holds no tag, so after the update it hears nothing until it reconnects, as on a
+  reload; on Workers for Platforms the update closes it, as its object moves onto the new code.
 - A read of the client's interrupted while its body is coming aborts its request, as one interrupted
   before its headers came did, where a file left mid-download, as by leaving the ask that shows it,
   downloaded to its end: each read's body is read under the signal its fetch was given.

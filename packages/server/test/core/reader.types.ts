@@ -1,7 +1,8 @@
 // What a store's reads of asks need, held by the compiler: `pnpm typecheck` checks this file, and a
 // directive below that nothing needs fails it as unused (TS2578). An operation that reads an ask
 // without a reader, and the store's owner, to read it as does not compile. Each read is held twice,
-// once without each, so dropping either one fails here.
+// once without each, so dropping either one fails here. A thread is read only for an ask a read
+// found, so it is never read without them either.
 import { Effect } from "effect";
 import type { Option } from "effect";
 import type { AskRecord } from "../../src/core/domain/ask.ts";
@@ -47,6 +48,12 @@ const unownedSearch: Effect.Effect<RecordPage, never, AskStore | Reader> = Effec
 	(s) => s.search({ limit: 10 }),
 );
 
+// @ts-expect-error A thread is read for an ask a read found, which its reader may see, not an id.
+const unfound = Effect.flatMap(AskStore, (s) => s.thread("a"));
+
+// @ts-expect-error And so are several asks' threads.
+const unfoundThreads = Effect.flatMap(AskStore, (s) => s.threads(["a"]));
+
 // Read, so `noUnusedLocals` (TS6133) never lands on a directive's line and satisfies it, and oxlint's
 // no-unused-vars passes: each directive then holds only the requirement it names.
 void unread;
@@ -60,3 +67,7 @@ void unownedPage;
 void unsearched;
 
 void unownedSearch;
+
+void unfound;
+
+void unfoundThreads;
