@@ -513,12 +513,12 @@ The three packages share one version.
   the same id joins again, their store starts empty.
 - Someone whose removal has begun, or in a workspace whose erasure has, is refused every sharee
   path: a read, a reply or a file of another person's ask answers 401 `auth.unauthorized` before
-  that person's store is reached, and the workspace's page shares them nothing, as their marks
-  were already refused. These checked only the owner, so a removed person kept reading, replying
-  on and listing the asks shared with the whole workspace, and their files, until their credentials
-  stopped letting them in. Being in the registry is not asked, so a person whose first call is a
-  shared read still reads it. Once the removal is done, a call by the same id is someone joining,
-  and only the gate keeps them out (below).
+  that person's store is reached, and the workspace's page shares them nothing, as their marks were
+  already refused. These checked only the owner, so a removed person kept reading, replying on and
+  listing the asks shared with the whole workspace, and their files, until their credentials stopped
+  letting them in. Being in the registry is not asked, so a person whose first call is a shared read
+  still reads it. Once the removal is done, a call by the same id is someone joining, and only the
+  gate keeps them out (below).
 - A call to a person's store by name may be refused `SpaceErasing` while that store can't join the
   registry, as their removal or the workspace's erasure is under way, and every operation of it
   declares so; each caller answers it, where such a call used to end in a 500 incident. A call of
@@ -530,12 +530,12 @@ The three packages share one version.
   flight takes a removed person back into the registry or starts one for an erased workspace. Over
   HTTP it is the `Problem`, and to an MCP client the message, a tool error, which revision 4
   declares on every agent operation that reaches the store (`AgentUnauthorized`, `RefusalText<401>`
-  beside `Unauthorized`). One naming them as an owner that reaches their store anyway, during a
-  workspace's erasure, is no ask, 404, and a page leaves their asks out. An agent's task in such a
-  store is no task, and a cancel of a call there does nothing. A store reached by its ref, as an
-  upload's address reaches it, never learns whose it is for the call: one that doesn't know, erased
-  with its person or its workspace, refuses it as `SpaceErasing` too, and the upload's PUT answers
-  404 "No such upload.", where it used to end in a 500.
+  beside `Unauthorized`). One naming them as an owner that reaches their store anyway, a call
+  already under way as their removal or the workspace's erasure began, is no ask, 404, and a page
+  leaves their asks out. An agent's task in such a store is no task, and a cancel of a call there
+  does nothing. A store reached by its ref, as an upload's address reaches it, never learns whose it
+  is for the call: one that doesn't know, erased with its person or its workspace, refuses it as
+  `SpaceErasing` too, and the upload's PUT answers 404 "No such upload.", where it used to end in a 500.
 
 ### The ask-events port
 
@@ -1003,11 +1003,16 @@ The three packages share one version.
   `{ people: [{ id, inbox, agents }] }`.
 - `jwtGate` takes a required `as(claims)`, which says whether a verified token is the person's or an
   agent's.
-- `jwtGate` refuses a token without an `exp`, with 401, where it let one in as never running out
-  (`expiresAt` `Infinity`), and takes `maxLifetimeSeconds`, refusing a token that runs out later
-  than that from now. A login whose tokens carry no `exp` must add one. Set `maxLifetimeSeconds` to
-  the lifetime the login issues tokens with: a host waits that long before it removes someone, so
-  no token of theirs outlives the removal.
+- `jwtGate` refuses a token without an `exp` that is a finite time, `1e400` among them, with 401,
+  where it let one in as never running out (`expiresAt` `Infinity`). A login whose tokens carry no
+  `exp` must add one. It takes `maxLifetimeSeconds`: set, every token must carry an `iat` as well,
+  and one issued to live longer than that, `exp` less `iat`, is refused however little of it is
+  left, so no token issued with a longer life is let in, whatever the skew between the login's clock
+  and the edge's. Set it to the lifetime the login issues tokens with, and wait that long after
+  someone leaves, plus the most the login's clock may run ahead of the edge's, before
+  `removePerson`. Unset, a removal rests on the login's own lifetimes, and the deployment must wait
+  out the longest token it issues before `removePerson`. One that is no positive number of seconds,
+  `NaN` among them, refuses the gate as it is made (`NotConfigured`).
 - A token-gated deployment's `/llms.txt` tells agents to send the person's agents token, never
   their inbox's.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from

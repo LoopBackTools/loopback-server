@@ -1,10 +1,11 @@
 import { Cause, Effect, Exit } from "effect";
 import type { JWTPayload } from "jose";
-import { exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
+import { CompactSign, exportJWK, generateKeyPair, SignJWT, UnsecuredJWT } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { jwtGate, roleOf } from "../../src/edge/gates/jwt.ts";
 import type { JwtGateOptions } from "../../src/edge/gates/jwt.ts";
 import { Unauthorized } from "../../src/edge/ports.ts";
+import { NotConfigured } from "../../src/edge/problems.ts";
 import type { Admitted } from "../../src/edge/ports.ts";
 
 const ISSUER = "https://login.test";
@@ -23,7 +24,16 @@ const OPTIONS: JwtGateOptions = {
 	as: (claims) => (claims["kind"] === "person" ? "person" : "agent"),
 };
 
-/** A token from the login, for `sub` in `workspace`, with any claim or header overridden. */
+/** The gate as hosted sets it: no token issued to live longer than its Auth's five minutes. */
+const BOUNDED: JwtGateOptions = { ...OPTIONS, maxLifetimeSeconds: 300 };
+
+/** Why the bounded gate refuses a token issued to live longer than its most. */
+const LIVES_LONGER = "The token was issued to live longer than this deployment allows.";
+
+/**
+ * A token from the login, for `sub` in `workspace`, with any claim or header overridden: issued now
+ * unless `issued` names another moment, in seconds, or `null` for no `iat`.
+ */
 const token = (
 	claims: JWTPayload = {},
 	{
@@ -32,19 +42,24 @@ const token = (
 		audience = AUDIENCE,
 		expires = "5m",
 		subject = "person-1",
+		issued,
 	}: {
 		key?: CryptoKey;
 		issuer?: string;
 		audience?: string;
 		expires?: string | number | null;
 		subject?: string | null;
+		issued?: number | null;
 	} = {},
 ) => {
 	let jwt = new SignJWT({ workspace: "acme", name: "Ada", kind: "person", ...claims })
 		.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
 		.setIssuer(issuer)
-		.setAudience(audience)
-		.setIssuedAt();
+		.setAudience(audience);
+
+	if (issued !== null) {
+		jwt = jwt.setIssuedAt(issued);
+	}
 
 	if (expires !== null) {
 		jwt = jwt.setExpirationTime(expires);
@@ -178,25 +193,85 @@ describe("a JWT gate", () => {
 		const exp = Math.floor(Date.now() / 1000) + 3600;
 		const hourLong = await token({}, { expires: exp });
 
-		expect(outcomeOf(await admit(hourLong, { ...OPTIONS, maxLifetimeSeconds: 300 }))).toEqual({
-			refused: new Unauthorized({
-				reason: "The token runs out later than this deployment allows.",
-			}),
+		expect(outcomeOf(await admit(hourLong, BOUNDED))).toEqual({
+			refused: new Unauthorized({ reason: LIVES_LONGER }),
 		});
 
 		// A gate given no most takes it, expiring with it.
 		expect(outcomeOf(await admit(hourLong))).toEqual({ admitted: exp * 1000 });
 	});
 
+	it("refuses an hour-long token 56 minutes old when the most is 300", async () => {
+		// Only four minutes are left of it, but it was issued to live an hour: one a departed person
+		// kept would let them in again once it was near its end.
+		const now = Math.floor(Date.now() / 1000);
+		const late = await token({}, { issued: now - 3360, expires: now + 240 });
+
+		expect(outcomeOf(await admit(late, BOUNDED))).toEqual({
+			refused: new Unauthorized({ reason: LIVES_LONGER }),
+		});
+	});
+
 	it("admits a token within the most, expiring with it", async () => {
 		const exp = Math.floor(Date.now() / 1000) + 300;
-
-		const exit = await admit(await token({}, { expires: exp }), {
-			...OPTIONS,
-			maxLifetimeSeconds: 300,
-		});
+		const exit = await admit(await token({}, { expires: exp }), BOUNDED);
 
 		expect(outcomeOf(exit)).toEqual({ admitted: exp * 1000 });
+	});
+
+	it("admits a five-minute token from a login whose clock runs two seconds ahead", async () => {
+		// Its life is read from the login's own clock alone, `exp` less `iat`.
+		const now = Math.floor(Date.now() / 1000);
+		const ahead = await token({}, { issued: now + 2, expires: now + 302 });
+
+		expect(outcomeOf(await admit(ahead, BOUNDED))).toEqual({ admitted: (now + 302) * 1000 });
+	});
+
+	it("refuses a token without an iat when the most is set, and asks for none without it", async () => {
+		const undated = await token({}, { issued: null });
+
+		expect(outcomeOf(await admit(undated, BOUNDED))).toEqual({
+			refused: new Unauthorized({ reason: "The token must carry an `iat`, when it was issued." }),
+		});
+
+		expect(outcomeOf(await admit(undated))).toEqual({ admitted: expect.any(Number) });
+	});
+
+	it("refuses an exp that is no finite time, as a login may sign `1e400`", async () => {
+		// JSON reads `1e400` as Infinity, which jose takes for a number: written by hand, as jose's
+		// own builder refuses it.
+		const claims = {
+			workspace: "acme",
+			kind: "person",
+			sub: "person-1",
+			iss: ISSUER,
+			aud: AUDIENCE,
+			iat: Math.floor(Date.now() / 1000),
+		};
+
+		const forever = await new CompactSign(
+			new TextEncoder().encode(`${JSON.stringify(claims).slice(0, -1)},"exp":1e400}`),
+		)
+			.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
+			.sign(login.privateKey);
+
+		for (const options of [OPTIONS, BOUNDED]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(outcomeOf(await admit(forever, options))).toEqual({
+				refused: new Unauthorized({ reason: "The token must carry an `exp`, a time it runs out." }),
+			});
+		}
+	});
+
+	it("refuses, as it is made, a most that is no positive number of seconds", () => {
+		for (const most of [Number.NaN, Number.POSITIVE_INFINITY, 0, -300]) {
+			const made = () => jwtGate({ ...OPTIONS, maxLifetimeSeconds: most });
+
+			expect(made, String(most)).toThrow(NotConfigured);
+			expect(made, String(most)).toThrow(
+				"The JWT gate's maxLifetimeSeconds must be a positive number of seconds, or unset.",
+			);
+		}
 	});
 
 	it("hands admission every claim of the verified token, its own included", async () => {

@@ -4,6 +4,7 @@ import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
 import type { JWTPayload } from "jose";
 import { z } from "zod";
 import { Unauthorized } from "../ports.ts";
+import { NotConfigured } from "../problems.ts";
 import type { Admitted, Gate } from "../ports.ts";
 import { credentialOf } from "./tokens.ts";
 
@@ -42,10 +43,13 @@ export interface JwtGateOptions {
 	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
 	readonly as: (claims: Readonly<Record<string, unknown>>) => "person" | "agent";
 	/**
-	 * The most a token may have left to run as it is presented, in seconds: one whose `exp` is
-	 * further off than that is refused. A host that removes a person once their credentials no
-	 * longer let them in waits this long, so set it to the lifetime the login issues tokens with.
-	 * Unset, any `exp` is taken. Every token must carry one, set or not.
+	 * The most a token may be issued to live, in seconds, as its login's own clock says it,
+	 * `exp` less `iat`: set, every token must carry an `iat`, and one issued to live longer is
+	 * refused, however little of it is left, so a host that waits this long after someone leaves,
+	 * plus the most its login's clock may run ahead of the edge's, before it calls `removePerson`
+	 * knows no token of theirs still lets them in. Unset, any `exp` is taken, and a removal rests on
+	 * the login's own lifetimes: the host must wait out the longest token the login issues. A
+	 * positive number of seconds, or the gate refuses to be made (`NotConfigured`).
 	 */
 	readonly maxLifetimeSeconds?: number;
 }
@@ -80,6 +84,19 @@ const nameOf = (claim: string | undefined): string | undefined =>
 /** The signature algorithms a token may use. `none` and the HMAC family are never among them. */
 const ALGORITHMS = ["EdDSA", "ES256", "RS256"];
 
+/** A time a token's claim gives, when it is one: a finite number of seconds since the epoch. */
+const timeIn = (payload: Readonly<JWTPayload>, claim: "exp" | "iat"): number | undefined => {
+	const value = payload[claim];
+
+	return Predicate.isNumber(value) && Number.isFinite(value) ? value : undefined;
+};
+
+/** Why a token is refused when a time it must carry is missing, or is no time. */
+const MISSING = {
+	exp: "The token must carry an `exp`, a time it runs out.",
+	iat: "The token must carry an `iat`, when it was issued.",
+} as const;
+
 /** Failures that say the token is wrong, as opposed to the login's keys being out of reach. */
 const refusals = [
 	errors.JWTClaimValidationFailed,
@@ -98,15 +115,29 @@ const refusals = [
  * claim names, as the person its `sub` names, or as one of their agents when `as` reads it so. The
  * workspace is the space. It checks the token and nothing else: who may call is decided when the
  * login issues a token, and `expiresAt` is the token's `exp`, so a call that waits can answer before
- * it. A token without an `exp` is refused, as is one running out later than `maxLifetimeSeconds`
- * from now when it is set: with no lookup per request, a token that never ran out would let its
- * holder in long after they left. Every claim of the verified token is handed on, for a
- * deployment's admission to read what the login put there. Keys are fetched from the key set and
- * cached by the isolate. A key set out of reach is not the caller's fault, so it fails the request
- * as a defect rather than refusing it.
+ * it. With no lookup per request, a token that never ran out would let its holder in long after they
+ * left, so a token without an `exp` that is a finite time is refused. With `maxLifetimeSeconds` set,
+ * so is one without an `iat`, and one issued to live longer than that: no token issued with a longer
+ * life is let in, however little of it is left. Unset, the login's own lifetimes are the only bound.
+ * Every claim of the verified token is handed on, for a deployment's admission to read what the
+ * login put there. Keys are fetched from the key set and cached by the isolate. A key set out of
+ * reach is not the caller's fault, so it fails the request as a defect rather than refusing it. A
+ * `maxLifetimeSeconds` that is no positive number of seconds, `NaN` among them, which would let any
+ * token in unbounded, refuses the gate as it is made (`NotConfigured`).
  */
 export const jwtGate = (options: JwtGateOptions): Gate => {
 	const { fetcher, maxLifetimeSeconds } = options;
+
+	if (
+		maxLifetimeSeconds !== undefined &&
+		!(Number.isFinite(maxLifetimeSeconds) && maxLifetimeSeconds > 0)
+	) {
+		throw new NotConfigured(
+			"The JWT gate's maxLifetimeSeconds must be a positive number of seconds, or unset.",
+		);
+	}
+
+	const required = maxLifetimeSeconds === undefined ? ["exp"] : ["exp", "iat"];
 
 	const keys = createRemoteJWKSet(
 		new URL(options.jwksUrl),
@@ -125,8 +156,8 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				return yield* new Unauthorized({ reason: "A bearer token is required." });
 			}
 
-			// One moment, in seconds since the epoch as `exp` is, for jose's checks and the lifetime's.
-			const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+			// The edge's clock, for jose's checks of `exp` and `nbf`.
+			const now = yield* Clock.currentTimeMillis;
 
 			const verified = yield* Effect.tryPromise({
 				try: () =>
@@ -134,8 +165,8 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 						issuer: options.issuer,
 						audience,
 						algorithms: ALGORITHMS,
-						requiredClaims: ["exp"],
-						currentDate: new Date(now * 1000),
+						requiredClaims: required,
+						currentDate: new Date(now),
 					}),
 				catch: (error) => error,
 			}).pipe(
@@ -145,11 +176,12 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 						return Effect.fail(new Unauthorized({ reason: "The token has expired." }));
 					}
 
-					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-					if (error instanceof errors.JWTClaimValidationFailed && error.claim === "exp") {
-						return Effect.fail(
-							new Unauthorized({ reason: "The token must carry an `exp`, a time it runs out." }),
-						);
+					if (
+						// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+						error instanceof errors.JWTClaimValidationFailed &&
+						(error.claim === "exp" || error.claim === "iat")
+					) {
+						return Effect.fail(new Unauthorized({ reason: MISSING[error.claim] }));
 					}
 
 					// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
@@ -172,17 +204,28 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				});
 			}
 
-			const { exp } = verified.payload;
+			// jose takes any number, and JSON reads `1e400` as Infinity, which is no time a token runs
+			// out, nor one it was issued at.
+			const exp = timeIn(verified.payload, "exp");
 
-			// jose refused a token without a numeric `exp` (`requiredClaims`), so one here is a defect.
-			if (!Predicate.isNumber(exp)) {
-				return yield* Effect.die(new Error("jose verified a token that has no numeric `exp`."));
+			if (exp === undefined) {
+				return yield* new Unauthorized({ reason: MISSING.exp });
 			}
 
-			if (maxLifetimeSeconds !== undefined && exp - now > maxLifetimeSeconds) {
-				return yield* new Unauthorized({
-					reason: "The token runs out later than this deployment allows.",
-				});
+			if (maxLifetimeSeconds !== undefined) {
+				const iat = timeIn(verified.payload, "iat");
+
+				if (iat === undefined) {
+					return yield* new Unauthorized({ reason: MISSING.iat });
+				}
+
+				// Its whole life, as the login's own clock gives both ends, so no skew between the
+				// login's clock and the edge's moves it.
+				if (exp - iat > maxLifetimeSeconds) {
+					return yield* new Unauthorized({
+						reason: "The token was issued to live longer than this deployment allows.",
+					});
+				}
 			}
 
 			const { sub, space } = parsed.data;

@@ -68,10 +68,11 @@ const notFound = (message: string) => Effect.succeed(refusal(404, "not_found", m
 const noUpload = () => Effect.succeed(answer(404, UPLOAD_NOT_FOUND));
 
 /**
- * A call of the caller's own refused by their store as `SpaceErasing`: it can no longer be reached,
- * as their removal from the workspace, or its erasure, is under way. Answered 401, as a credential
- * that no longer lets them in is. A call naming someone else as the owner never meets it: the
- * workspace's store answers that as no ask.
+ * A call refused as `SpaceErasing`, as the caller's removal from the workspace, or its erasure, is
+ * under way: one of their own, which their store can no longer take, and a read, reply or file of
+ * someone else's ask, which the workspace's store refuses them before it reaches that person's
+ * store. Answered 401, as a credential that no longer lets them in is. A mark of someone else's ask
+ * is answered as no ask instead (`marking`).
  */
 const unauthorized = () => Effect.succeed(refusal(401, "auth.unauthorized", ERASING_MESSAGE));
 

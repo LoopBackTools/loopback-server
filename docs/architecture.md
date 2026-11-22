@@ -80,10 +80,10 @@ people's asks can share one: outside its store an ask is named by its owner and 
   workspace's store (`beginErase`, a row in `erasure`), and from then on the store refuses to
   register anyone (`SpaceErasing`), so a person's store that would learn whose it is fails its call
   and records nothing, and it refuses every sharee path, as it does a removed person's (below). It
-  then lists the registry, erases each person's store and their files, then
-  the workspace's files, and the workspace's store last, which takes the mark and the registry with
-  it. Every step is safe to run again, and the mark and the registry stay until the end, so a run
-  that stops anywhere is finished by the next.
+  then lists the registry, erases each person's store and their files, then the workspace's files,
+  and the workspace's store last, which takes the mark and the registry with it. Every step is safe
+  to run again, and the mark and the registry stay until the end, so a run that stops anywhere is
+  finished by the next.
 - **Removing a person.** A host whose member leaves, or is removed, calls
   `removePerson(space, person)` once their credentials no longer let them in, and everything their
   agents raised in the workspace goes, shared asks among them. The workspace's store first marks
@@ -94,10 +94,10 @@ people's asks can share one: outside its store an ask is named by its owner and 
   reply or file of another person's ask is refused 401, and the workspace's page shares them
   nothing, so no ask shared with the whole workspace outlives the start of their removal. Being in
   the registry is not asked: someone who has never called their own store isn't in it, and still
-  reads what is shared with them. Every call to a person's store by
-  name may be refused `SpaceErasing` while that store can't join the registry, mid-removal or
-  mid-erasure, and each caller answers it: a call of the person's own, their inbox's or their
-  agent's, 401 `auth.unauthorized`, an agent's wait on an ask among them, which names its store
+  reads what is shared with them. Every call to a person's store by name may be refused
+  `SpaceErasing` while that store can't join the registry, mid-removal or mid-erasure, and each
+  caller answers it: a call of the person's own, their inbox's or their agent's, 401
+  `auth.unauthorized`, an agent's wait on an ask among them, which names its store
   (`Loopback-Store`) and is admitted as a call is, so an agent waiting as its store is erased is
   answered 401 when its wait reconnects; one naming them as an owner that reaches their store
   anyway, no ask, 404, and a page leaves their asks out; an agent's task, no task; a cancel,
@@ -112,20 +112,24 @@ people's asks can share one: outside its store an ask is named by its owner and 
   store's side runs all the same and no store or files are reached: none is made for them. Their
   replies on other people's asks stay, part of those asks. If the same id joins again, their store
   starts empty: once the removal is done, a call by that id is someone joining, whose store joins
-  the registry with its first call, so from then on only the gate keeps a departed person out. A
-  JWT gate refuses a token without an `exp`, and one running out later than its
-  `maxLifetimeSeconds` ("The ports"), so a host that waits that long after a member leaves before
-  it calls `removePerson` knows no token of theirs still lets them in; the token gate's tokens are
-  taken out first. The workspace's store voids every event ticket it issued them as the removal begins,
-  in the same transaction as the rest, and issues them none while it is under way (401); it refuses
-  them an inbox socket too. Their own feed's tickets go with their store's erasure, and once it is
-  erased a new one onto it is refused 401 as well: the store can't join the registry again, and
-  refuses as `SpaceErasing`. A ticket is the one credential no gate checks again, so none issued
-  before outlives the removal; after it, a new one needs the gate to let them in, which their
-  credentials no longer do. A deployment whose credentials change with a deploy, as the token gate's
-  do, calls `removePerson` for whoever it took out: removing a token alone disconnects every socket
-  and stops the token being let in, and leaves everything its agents raised, its shared asks still
-  listed for the people they reach.
+  the registry with its first call, so from then on only the gate keeps a departed person out. A JWT
+  gate refuses a token without an `exp` that is a finite time. With its `maxLifetimeSeconds` set
+  ("The ports"), it also refuses one without an `iat`, and one issued to live longer than that,
+  however little of it is left: a host that waits that long after a member leaves, plus the most its
+  login's clock may run ahead of the edge's, before it calls `removePerson` knows no token of theirs
+  still lets them in. With it unset, a removal rests on the login's own lifetimes: the host must
+  wait out the longest token its login issues for the gate's audiences, or a departed person's token
+  lets them back in, as someone joining. The token gate's tokens are taken out first. The
+  workspace's store voids every event ticket it issued them as the removal begins, in the same
+  transaction as the rest, and issues them none while it is under way (401); it refuses them an
+  inbox socket too. Their own feed's tickets go with their store's erasure, and once it is erased a
+  new one onto it is refused 401 as well: the store can't join the registry again, and refuses as
+  `SpaceErasing`. A ticket is the one credential no gate checks again, so none issued before
+  outlives the removal; after it, a new one needs the gate to let them in, which their credentials
+  no longer do. A deployment whose credentials change with a deploy, as the token gate's do, calls
+  `removePerson` for whoever it took out: removing a token alone disconnects every socket and stops
+  the token being let in, and leaves everything its agents raised, its shared asks still listed for
+  the people they reach.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:
@@ -353,11 +357,15 @@ every time.
   - `jwtGate(options)` takes `as(claims)`, which says from a verified token's claims whether it is
     the person's or an agent's. It is required: read a token as the person's only when the login
     says so. The caller's role is the one value the login signed in the `role` claim (`roleClaim`
-    names another), and `member` for anything else, a list of roles among it. Every token must
-    carry an `exp`, which is when its admission runs out, and one without is refused. With
-    `maxLifetimeSeconds`, a token running out later than that from now is refused too: set it to
-    the lifetime the login issues tokens with, which is how long a host waits before
-    `removePerson` ("Removing a person"). Without it, any `exp` is taken.
+    names another), and `member` for anything else, a list of roles among it. Every token must carry
+    an `exp` that is a finite time, which is when its admission runs out, and one without is
+    refused. With `maxLifetimeSeconds`, every token must carry an `iat` too, and one issued to live
+    longer than that, `exp` less `iat` by the login's own clock, is refused however little of it is
+    left, so no token issued with a longer life is let in: set it to the lifetime the login issues
+    tokens with, and a host waits that long, plus the most the login's clock may run ahead of the
+    edge's, before `removePerson` ("Removing a person"). Without it, any `exp` is taken, and the
+    host must wait out the longest token the login issues. One that is no positive number of
+    seconds, `NaN` among them, refuses the gate as it is made (`NotConfigured`).
 - `cores`: `of(workspace, access)` gives the `CoreRpc` that holds a workspace. `access` is what the
   gate verified, for a call it let into that workspace, or `null` for a workspace read from an
   upload address or an event ticket, which anyone can type. An adapter makes no core, through `of`
