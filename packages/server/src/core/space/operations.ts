@@ -202,7 +202,7 @@ const announceFollowing = (askId: string) =>
 				}
 			}),
 		);
-		yield* announce("ask.updated", yield* view(record));
+		yield* announce("ask.updated", yield* view(record), record);
 	}).pipe(
 		Effect.ignoreCause({
 			log: "Warn",
@@ -739,9 +739,10 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
  *
  * The person replying, `by`, is the call's reader (`marksFor`), and replies as the ask's audience
  * lets them (`allows`): someone it is shared with may ask back, and give a final answer only when
- * its asker let them decide, and never dismiss it. A reply they may not give fails `AskDenied`
- * before anything is written, whoever's turn it is. A reply larger than an ask may be fails
- * `ReplyTooLarge` before anything is read or written (`checkReplySize`).
+ * its asker let them decide, and never dismiss it; on an ask a hook opened they may only see it, as
+ * only the person's words reach what their Claude Code runs. A reply they may not give fails
+ * `AskDenied` before anything is written, whoever's turn it is. A reply larger than an ask may be
+ * fails `ReplyTooLarge` before anything is read or written (`checkReplySize`).
  */
 export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: Reply, by: Actor) {
 	yield* marksFor(by.id);
@@ -792,7 +793,7 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 		closedAt: status === "closed" ? at : null,
 	});
 
-	yield* announce("ask.updated", ask);
+	yield* announce("ask.updated", ask, record);
 
 	return yield* markedFor(ask, by.id);
 });

@@ -26,7 +26,7 @@ import type {
 } from "@loopbacktools/contract";
 import { Cause, Effect, Option, Result } from "effect";
 import { AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
-import type { AskClosed, AskOpen, SnoozeInvalid } from "./domain/errors.ts";
+import type { AskClosed, AskDenied, AskOpen, SnoozeInvalid } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
 import { CORE_EVENTS_PATH } from "../rpc.ts";
 import type { Answer, AskSearch, Caller, FileAnswer, Refusal } from "../rpc.ts";
@@ -74,6 +74,19 @@ const noUpload = () => Effect.succeed(answer(404, UPLOAD_NOT_FOUND));
  * workspace's store answers that as no ask.
  */
 const unauthorized = () => Effect.succeed(refusal(401, "auth.unauthorized", ERASING_MESSAGE));
+
+/**
+ * What someone an ask is shared with is told when its audience doesn't let them make a move, by the
+ * permission it needed: a question back on an ask a hook opened, which they may only see; a final
+ * answer they weren't let give; or a dismissal or a share, which are the asker's alone.
+ */
+const DENIED: Readonly<Record<AskDenied["action"], string>> = {
+	askBack:
+		"Only the asker can ask back on a permission prompt or a plan: it's shared with you to see.",
+	decide: "Only the asker, or someone they let decide, can answer this ask.",
+	dismiss: "Only the asker can dismiss this ask.",
+	share: "Only the asker can share this ask.",
+};
 
 /** Who is reading: the caller, in no group yet. */
 const readerOf = (caller: Caller): Me => ({ id: caller.actor.id, groups: [] });
@@ -328,7 +341,8 @@ export const read = Effect.fn("Inbox.read")(
 
 /**
  * The caller replies to an ask, as its audience lets them: someone it is shared with who may not
- * give that reply is refused with 403 `ask.denied`.
+ * give that reply is refused with 403 `ask.denied`, which says why: a question back on an ask a hook
+ * opened, shared with them only to see; a dismissal; or a final answer they weren't let give.
  */
 export const reply = Effect.fn("Inbox.reply")(
 	function* (caller: Caller, id: string, owner: string, given: Reply) {
@@ -360,16 +374,7 @@ export const reply = Effect.fn("Inbox.reply")(
 				),
 			ReplyInvalid: (error) => Effect.succeed(refusal(422, "reply.invalid", error.reason)),
 			ReplyTooLarge: (error) => Effect.succeed(refusal(422, "reply.too_large", error.reason)),
-			AskDenied: (error) =>
-				Effect.succeed(
-					refusal(
-						403,
-						"ask.denied",
-						error.action === "dismiss"
-							? "Only the asker can dismiss this ask."
-							: "Only the asker, or someone they let decide, can answer this ask.",
-					),
-				),
+			AskDenied: (error) => Effect.succeed(refusal(403, "ask.denied", DENIED[error.action])),
 			SpaceErasing: unauthorized,
 		}),
 );
@@ -490,7 +495,7 @@ export const readFile = Effect.fn("Inbox.readFile")(
  * shares theirs. The groups are checked next: more than the contract allows is refused with 422
  * `audience.too_many_groups`, and one the workspace doesn't have with 422
  * `audience.unknown_group`, naming it. An ask a hook opened, a permission prompt or a plan's
- * review, is never shared for others to decide: `canDecide` on one is refused with 422
+ * review, is shared only for others to see: `canDecide` on one is refused with 422
  * `audience.hook_undecidable`. That the caller is the person, and not one of their agents, is the
  * edge's to check.
  */
@@ -529,7 +534,7 @@ export const setAudience = Effect.fn("Inbox.setAudience")(
 					refusal(
 						422,
 						"audience.hook_undecidable",
-						"Only you can decide a permission prompt or a plan: share it for others to see and ask back, without canDecide.",
+						"Only you can decide a permission prompt or a plan: share it for others to see, without canDecide.",
 					),
 				),
 			SpaceErasing: unauthorized,

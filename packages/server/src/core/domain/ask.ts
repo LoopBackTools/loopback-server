@@ -531,7 +531,7 @@ export const toAsk = (
 		raisedBy,
 		owner,
 		audience,
-		permissions: permissionsOf({ owner, audience }, reader),
+		permissions: permissionsOf({ owner, audience, hook: record.hook !== null }, reader),
 	};
 
 	const common: AskCommon =
@@ -579,20 +579,23 @@ export const marked = (ask: Ask, marks: Marks | undefined): Ask => {
 
 /**
  * What each reader hears of a change to an ask, from its wire shape as some other reader read it:
- * the event, with the ask as they read it, stamped with what they may do with it (`permissionsOf`)
- * and carrying their own marks, which `marksOf` gives by their id; or nothing, for a reader who may
- * not see it. Readers it gives the same permissions and the same marks, or none, are given the one
- * event, so a frame of it is written once for them all.
+ * the event, with the ask as they read it, stamped with what they may do with it (`permissionsOf`),
+ * by whether a `hook` opened it, which its store says, as its wire shape may not; and carrying their
+ * own marks, which `marksOf` gives by their id; or nothing, for a reader who may not see it. Readers
+ * it gives the same permissions and the same marks, or none, are given the one event, so a frame of
+ * it is written once for them all.
  */
 export const heardBy = (
 	type: AskEvent["type"],
 	ask: Ask,
+	hook: boolean,
 	marksOf: (reader: string) => Marks | undefined,
 ): ((reader: Me) => AskEvent | undefined) => {
 	const events = new Map<string, AskEvent>();
+	const standing = { owner: ask.owner, audience: ask.audience, hook };
 
 	return (reader) => {
-		const permissions = permissionsOf(ask, reader);
+		const permissions = permissionsOf(standing, reader);
 
 		if (!permissions.see) {
 			return undefined;

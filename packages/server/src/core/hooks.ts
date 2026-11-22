@@ -1,7 +1,7 @@
 import { allowsCall, contentAt, hasWords } from "@loopbacktools/contract";
-import type { Approved, Ask, ReviewAsk } from "@loopbacktools/contract";
+import type { Approved, Ask, PlanReviewInput, ReviewAsk } from "@loopbacktools/contract";
 import type { Hook } from "./domain/hooks.ts";
-import { describeReply, named, oneLine, quoted } from "./replies.ts";
+import { askedBack, describeReply, named, oneLine, quoted } from "./replies.ts";
 import type { Delivery } from "./space/operations.ts";
 
 /**
@@ -58,15 +58,16 @@ export const DENIED = "Denied in Loopback.";
 const SET_MODES: ReadonlySet<string> = new Set(["default", "acceptEdits", "auto"]);
 
 /**
- * The plan the person approved, as plan mode takes it back: the version they approved, from its file,
- * with what they said of it after it under "Notes from review", their comment and then each note, on
- * what it quotes. An allow carries no message, so this is how their words reach the agent, which
- * reads it as its approved plan; Claude Code writes it back to the plan's file.
+ * The plan the person approved, as plan mode takes it back: the version they approved, with what they
+ * said of it after it under "Notes from review", their comment and then each note, on what it quotes.
+ * An allow carries no message, so this is how their words reach the agent, which reads it as its
+ * approved plan; Claude Code writes it back to the plan's file. That file is the one the waiting
+ * `call` names, the one its own plan mode wrote: never a round's, which any call of `review_plan` in
+ * the session may have sent, naming any file.
  */
-const approvedPlan = (review: ReviewAsk, verdict: Approved) => {
+const approvedPlan = (review: ReviewAsk, verdict: Approved, call: PlanReviewInput) => {
 	const [block] = contentAt(review, verdict.version) ?? [];
 	const text = block?.type === "markdown" ? block.text : "";
-	const file = block?.type === "markdown" ? block.filename : undefined;
 
 	const notes = (verdict.notes ?? []).map(
 		(note) =>
@@ -85,7 +86,7 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved) => {
 			? text
 			: `${text.trimEnd()}\n\n## Notes from review\n\n${said.join("\n\n")}\n`;
 
-	return file === undefined ? { plan } : { plan, planFilePath: file };
+	return { plan, planFilePath: call.planFile };
 };
 
 /**
@@ -100,11 +101,12 @@ const closedInTerminal = (ask: Ask, delivery: Delivery): boolean => {
 };
 
 /**
- * What plan mode's hook is answered for its review `ask`, from what ended the call's wait: the
- * person's reply, the agent's close (a reply of `null`), or no reply within the wait (`null`).
+ * What plan mode's hook is answered for its review `ask`, from what ended the wait of its `call`:
+ * the person's reply, the agent's close (a reply of `null`), or no reply within the wait (`null`).
  *
- * - **Approved:** allow, with the approved plan and its notes as `updatedInput`, and the mode they
- *   chose, if they chose one, set for the session. None chosen sets none.
+ * - **Approved:** allow, with the approved plan and its notes as `updatedInput`, its file the one
+ *   the call names, and the mode they chose, if they chose one, set for the session. None chosen
+ *   sets none.
  * - **Changes requested, or asked back:** deny, with what the agent is told of it as the message, so
  *   it revises the plan, or answers with `update_ask`, and calls ExitPlanMode again.
  * - **Dismissed:** no decision, so Claude Code's own prompt shows.
@@ -112,7 +114,7 @@ const closedInTerminal = (ask: Ask, delivery: Delivery): boolean => {
  * - **Closed as answered in the terminal:** no decision: Claude Code's own prompt decided already.
  * - **No reply within the wait:** deny, saying the plan is waiting and calling again keeps waiting.
  */
-export const planAnswer = (ask: Ask, delivery: Delivery | null): string => {
+export const planAnswer = (ask: Ask, delivery: Delivery | null, call: PlanReviewInput): string => {
 	if (delivery === null) {
 		return decided({ behavior: "deny", message: PLAN_WAITING });
 	}
@@ -132,7 +134,7 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null): string => {
 			}
 
 			const mode = reply.mode;
-			const updatedInput = approvedPlan(ask, reply);
+			const updatedInput = approvedPlan(ask, reply, call);
 
 			return decided(
 				mode === undefined || !SET_MODES.has(mode)
@@ -190,22 +192,22 @@ export const permissionAnswer = (ask: Ask, delivery: Delivery | null): string =>
 			return decided({ behavior: "deny", message: words === "" ? DENIED : words });
 		}
 
-		case "follow_up":
+		case "follow_up": {
+			const entry = ask.thread[delivery.seq - 1];
+
 			return decided({
 				behavior: "deny",
 				message: [
-					`They asked back on ${named(ask)}: ${reply.question}`,
+					askedBack(ask, entry?.author === "human" ? entry.by : undefined, reply.question),
 					`Next: update_ask (askId "${ask.id}") with your answer in message, then make the same call again for their decision.`,
 				].join("\n"),
 			});
+		}
+
 		default:
 			return NO_DECISION;
 	}
 };
-
-/** What a hook's ask is answered with, by which hook opened it. */
-export const hookAnswer = (hook: Hook): ((ask: Ask, delivery: Delivery | null) => string) =>
-	hook === "plan" ? planAnswer : permissionAnswer;
 
 /**
  * What the agent is told when its `update_ask` hands a hook's ask back to the person: the move is

@@ -1,6 +1,7 @@
 import { UNSHARED } from "@loopbacktools/contract";
 import type {
 	ActionAsk,
+	Actor,
 	Ask,
 	Block,
 	Entry,
@@ -469,6 +470,95 @@ describe("describeReply", () => {
 		const ask = question([{ author: "agent", message: "Because.", at: AT }]);
 		expect(() => describeReply(ask, 1)).toThrow();
 		expect(() => describeReply(ask, 2)).toThrow();
+	});
+});
+
+describe("describeReply, of a reply someone the ask was shared with gave", () => {
+	const BO = { id: "bo", name: "Bo" };
+
+	const by = (reply: Reply, actor: Actor = BO): Entry => ({
+		author: "human",
+		reply,
+		by: actor,
+		at: AT,
+	});
+
+	// The person whose agent asked, as their gate names them.
+	const ADA = { raisedBy: { id: "ada", name: "Ada" } } as const;
+
+	it("names who asked back, and the person who shared it with them", () => {
+		expect(last({ ...question([by({ outcome: "follow_up", question: "Why?" })]), ...ADA })).toBe(
+			[
+				'Bo, whom Ada shared this with, asked back on question "Q" (qa7mzdab): Why?',
+				'Next: update_ask (askId "qa7mzdab") with your answer in message. You can change the options in the same call.',
+			].join("\n"),
+		);
+	});
+
+	it("names who gave each final answer, after what it answers", () => {
+		const answered = question([
+			by({ outcome: "answered", version: 1, answers: [{ question: "1", selected: ["D1"] }] }),
+		]);
+
+		expect(last({ ...answered, ...ADA })).toBe(
+			'Answered: question "Q" (qa7mzdab), by Bo, whom Ada shared this with.\nQuestion 1: "D1"',
+		);
+		expect(last({ ...review([by({ outcome: "approved", version: 1 })]), ...ADA })).toBe(
+			'Approved: review "T" (k3f6q2ab), round 1, by Bo, whom Ada shared this with.',
+		);
+
+		const changes = review([
+			by({
+				outcome: "changes_requested",
+				version: 1,
+				notes: [{ on: { block: 1, quote: "0.1" }, text: "0.2?" }],
+			}),
+		]);
+
+		expect(last({ ...changes, ...ADA }).split("\n")[0]).toBe(
+			'Changes requested: review "T" (k3f6q2ab), round 1, by Bo, whom Ada shared this with. 1 note:',
+		);
+		expect(
+			last({ ...action([by({ outcome: "done", version: 1, note: "item Stripe test" })]), ...ADA }),
+		).toBe(
+			'Done: action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx), by Bo, whom Ada shared this with. They wrote: "item Stripe test".',
+		);
+		expect(
+			last({ ...action([by({ outcome: "cant_do", version: 1, reason: "no access" })]), ...ADA }),
+		).toBe(
+			[
+				`Can't: action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx), by Bo, whom Ada shared this with. They wrote: "no access".`,
+				'Next: update_ask (askId "a7p2ldqx") with another way, or close_ask.',
+			].join("\n"),
+		);
+		expect(last({ ...update([by({ outcome: "read", version: 1 })]), ...ADA })).toBe(
+			'Read: update "Migrating the sessions table" (u5d2kq7a), by Bo, whom Ada shared this with.',
+		);
+	});
+
+	it("names a person by their id when their gate gives no name", () => {
+		// The asker's gate gave her no name.
+		expect(last(question([by({ outcome: "follow_up", question: "Why?" })])).split("\n")[0]).toBe(
+			'Bo, whom ada shared this with, asked back on question "Q" (qa7mzdab): Why?',
+		);
+		expect(
+			last(question([by({ outcome: "follow_up", question: "Why?" }, { id: "bo" })])).split("\n")[0],
+		).toBe('bo, whom ada shared this with, asked back on question "Q" (qa7mzdab): Why?');
+	});
+
+	it("words the person's own reply as it always has, whether or not it names them", () => {
+		const own = by({ outcome: "follow_up", question: "Why?" }, { id: "ada", name: "Ada" });
+		const unnamed = human({ outcome: "follow_up", question: "Why?" });
+
+		for (const entry of [own, unnamed]) {
+			expect(last({ ...question([entry]), ...ADA }).split("\n")[0]).toBe(
+				'They asked back on question "Q" (qa7mzdab): Why?',
+			);
+		}
+
+		expect(
+			last({ ...review([by({ outcome: "approved", version: 1 }, { id: "ada" })]), ...ADA }),
+		).toBe('Approved: review "T" (k3f6q2ab), round 1.');
 	});
 });
 

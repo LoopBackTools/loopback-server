@@ -119,12 +119,20 @@ export const relayDue: Effect.Effect<void, never, Host> = Effect.gen(function* (
 	yield* (yield* Host).arm("relay", yield* Clock.currentTimeMillis);
 });
 
-/** The ask as the relay sends it: whole, or by its head alone past `RELAY_ASK_BYTES`. */
-export const relayed = (ask: Ask, dropped: ReadonlyArray<string>): RelayedAsk => ({
+/**
+ * The ask as the relay sends it: whole, or by its head alone past `RELAY_ASK_BYTES`, with whether a
+ * hook opened it, as its `record` says.
+ */
+export const relayed = (
+	ask: Ask,
+	record: Pick<AskRecord, "hook">,
+	dropped: ReadonlyArray<string>,
+): RelayedAsk => ({
 	head: {
 		id: ask.id,
 		owner: ask.owner,
 		audience: ask.audience,
+		hook: record.hook !== null,
 		createdAt: ask.createdAt,
 		closedAt: ask.closedAt ?? null,
 	},
@@ -213,7 +221,9 @@ export const relayJob: AlarmJob<
 			}
 
 			const standing = yield* Effect.exit(
-				Effect.flatMap(findAsk(row.askId), (found) => view(found)),
+				Effect.flatMap(findAsk(row.askId), (found) =>
+					Effect.map(view(found), (ask) => relayed(ask, found, row.dropped)),
+				),
 			);
 
 			if (Exit.isFailure(standing)) {
@@ -236,7 +246,7 @@ export const relayJob: AlarmJob<
 				continue;
 			}
 
-			const sent = relayed(standing.value, row.dropped);
+			const sent = standing.value;
 			const size = bytesOf(sent);
 			bytes += size;
 			read.push({ row, sent, size });

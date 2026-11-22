@@ -18,10 +18,10 @@ export class StoreOwner extends Context.Service<StoreOwner, { readonly person: s
 
 /**
  * What the reader may do with an ask the store holds: `permissionsOf` on the store's person, as the
- * ask's owner, and the ask's audience.
+ * ask's owner, the ask's audience, and whether a hook opened it.
  */
 export const permissionsFor = (
-	record: Pick<AskRecord, "audience">,
+	record: Pick<AskRecord, "audience" | "hook">,
 ): Effect.Effect<Permissions, never, Reader | StoreOwner> =>
 	Effect.gen(function* () {
 		const reader = yield* Reader;
@@ -32,7 +32,10 @@ export const permissionsFor = (
 			return NOTHING;
 		}
 
-		return permissionsOf({ owner: person, audience: record.audience }, reader);
+		return permissionsOf(
+			{ owner: person, audience: record.audience, hook: record.hook !== null },
+			reader,
+		);
 	});
 
 /** What no one may do. */
@@ -46,7 +49,7 @@ const NOTHING: Permissions = {
 
 /** Whether the reader may see an ask the store holds: the one check every read of an ask makes. */
 export const visible = (
-	record: Pick<AskRecord, "audience">,
+	record: Pick<AskRecord, "audience" | "hook">,
 ): Effect.Effect<boolean, never, Reader | StoreOwner> =>
 	Effect.map(permissionsFor(record), (permissions) => permissions.see);
 

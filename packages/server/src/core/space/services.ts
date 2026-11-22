@@ -133,11 +133,16 @@ export class Waiting extends Context.Service<
  * it, for the pointers the people it is shared with find it by.
  */
 export interface RelayedAsk {
-	/** What the pointers need: the ask's id, owner, audience, and when it opened and closed. */
+	/**
+	 * What the pointers need: the ask's id, owner, audience, and when it opened and closed; and
+	 * whether a hook opened it, which what its sharees may do with it reads (`permissionsOf`), and
+	 * which the ask's wire shape may not show.
+	 */
 	readonly head: {
 		readonly id: string;
 		readonly owner: string;
 		readonly audience: Audience;
+		readonly hook: boolean;
 		readonly createdAt: string;
 		readonly closedAt: string | null;
 	};

@@ -310,10 +310,11 @@ The three packages share one version.
   is shared with, and claiming and completing an upload, whose URL is the credential.
 - A reply is held to the ask's audience (`allows`): someone it is shared with may ask back, give a
   final answer, revision 4's done, can't do and read among them, only when `canDecide` lets them,
-  and never dismiss it, whoever's turn it is. A reply they may not give fails `AskDenied`, before
-  anything is written, and `POST /asks/{id}/reply` answers 403 `ask.denied` (revision 4): only the
-  asker can dismiss it, or only the asker or someone they let decide can answer it. `neededFor`, in
-  the contract beside `allows`, names the permission each reply needs.
+  and never dismiss it, whoever's turn it is; on an ask a hook opened, none of these (below). A
+  reply they may not give fails `AskDenied`, before anything is written, and
+  `POST /asks/{id}/reply` answers 403 `ask.denied` (revision 4): only the asker can dismiss it, or
+  only the asker or someone they let decide can answer it. `neededFor`, in the contract beside
+  `allows`, names the permission each reply needs.
 - The person whose marks a call reads (`get`, `page`, `search`, snooze, wake, archive and
   unarchive) and who a reply is by must be the call's reader, or the call dies before it writes. An
   agent's read still names no one.
@@ -377,10 +378,22 @@ The three packages share one version.
   `reply.not_a_person`, "Only the person can share an ask: this credential is an agent's.", before
   the core hears of it. The asker's own inboxes hear the ask with its new audience. Setting it
   changes no `updatedAt`.
-- An ask a hook opened, a permission prompt or a plan's review, is never shared for others to
-  decide: `canDecide` on one is refused with 422 `audience.hook_undecidable`, writing nothing, so no
-  colleague can allow a tool call on the person's machine or approve their plan. It may be shared
-  for others to see and ask back.
+- An ask a hook opened, a permission prompt or a plan's review, is shared only for others to see:
+  `canDecide` on one is refused with 422 `audience.hook_undecidable`, writing nothing, so no
+  colleague can allow a tool call on the person's machine or approve their plan, and
+  `permissionsOf` gives anyone but its owner `askBack` and `decide` false on it, so a question back
+  from them is refused with 403 `ask.denied` ("Only the asker can ask back on a permission prompt or
+  a plan: it's shared with you to see."), writing nothing, and the call waiting on it goes on
+  waiting for the person. A question back from someone it was shared with used to end the call as a
+  deny carrying their words as the person's. The contract's `Shareable` carries `hook`, whether a
+  hook opened the ask, which the store that holds it knows, as a prompt too large to carry its tool
+  call opens without `permission`; a relayed ask's head carries it to the workspace's store, so a
+  sharee's frames are stamped as their reads are.
+- A reply from someone an ask was shared with reaches its agent as theirs, named as their gate names
+  them, or by their id, with the person who shared it: "Bo, whom Ada shared this with, asked back
+  on …", and a final answer's header line ends ", by Bo, whom Ada shared this with." So does
+  `read_ask`'s thread line for each of their turns, and a note's turn they wrote ("Bo: …"). The
+  person's own replies read as before.
 - The people it reaches find it. The workspace's store keeps a pointer for each principal a shared
   ask reaches (migration `0019_shared`: `shared`, keyed by principal, place, id and owner), and
   each person's store relays its shared asks there: a `relay` row in the transaction of each change
@@ -832,14 +845,18 @@ The three packages share one version.
   so the same call again rejoins it. An Allow is good for that call alone: once delivered, the same
   call opens a new ask.
 - Each answers `text/plain` on both surfaces: Claude Code's PermissionRequest decision as JSON, or
-  nothing for no decision. An approval is allow, with `updatedInput` the approved plan and its file,
-  their comment and notes under "## Notes from review", and `updatedPermissions` setting the mode
-  they chose. A request for changes, and a question asked back, are deny, with what the agent is
-  told as the message; a plan's says to revise it, or to answer with `update_ask`, and call
-  ExitPlanMode again. Allow is allow; Deny, or words without Allow, is deny with their words. A wait
-  with no reply is deny, saying calling again keeps waiting. A dismissal is no decision, and so is
-  an agent's close of a permission prompt; its close of a plan's review is deny. Neither is ever a
-  task, and both always block, waited on as an opening is.
+  nothing for no decision. An approval is allow, with `updatedInput` the approved plan and, as
+  `planFilePath`, the file the waiting call names, their comment and notes under "## Notes from
+  review", and `updatedPermissions` setting the mode they chose. The file is the call's own, never
+  the one a round of the review names: a `review_plan` call of the agent's own, in the same
+  session, sends a round naming any file it likes, and an approval used to hand that file to the
+  hook waiting on the plan, for Claude Code to write the plan to. A request for changes, and a
+  question asked back, are deny, with what the agent is told as the message; a plan's says to
+  revise it, or to answer with `update_ask`, and call ExitPlanMode again. Allow is allow; Deny, or
+  words without Allow, is deny with their words. A wait with no reply is deny, saying calling again
+  keeps waiting. A dismissal is no decision, and so is an agent's close of a permission prompt; its
+  close of a plan's review is deny. Neither is ever a task, and both always block, waited on as an
+  opening is.
 - `Approved` takes `mode`: `PermissionMode`, `default`, `acceptEdits` or `auto`, for a plan only
   (422 on any other review). Each is set for the session, `default` included: left unset, the
   session goes back to the mode it had before plan mode, which may be `acceptEdits` or bypass. An

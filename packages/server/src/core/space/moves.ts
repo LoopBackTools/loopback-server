@@ -336,7 +336,7 @@ const moveOn = Effect.fnUntraced(function* <E>(
 	const ask = yield* view(record);
 
 	if (made) {
-		yield* announce("ask.updated", ask);
+		yield* announce("ask.updated", ask, record);
 	}
 
 	const move: Move = { ask, turn, handsBack, hook: record.hook };
@@ -547,7 +547,7 @@ const closing = Effect.fnUntraced(function* (
 	const ask = yield* view(record);
 
 	if (made) {
-		yield* announce("ask.updated", ask);
+		yield* announce("ask.updated", ask, record);
 	}
 
 	return ask;

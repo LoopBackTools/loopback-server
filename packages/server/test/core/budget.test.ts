@@ -867,6 +867,7 @@ describe("what sharing and the port cost a change", () => {
 							closed
 								? { ...ask, audience, status: "closed" as const, closedAt: ask.createdAt }
 								: { ...ask, audience },
+							{ hook: null },
 							dropped,
 						),
 					]),

@@ -355,7 +355,10 @@ than once.
 The replies that settle an ask are **final answers**: answering, approving, requesting changes, done,
 can't, read, and dismissing. Asking something back is not. Under the audience design (below), only
 someone the asker let decide may give a final answer on a shared ask, and anyone it's shared with may
-ask back.
+ask back. An ask a hook opened, a permission prompt or a plan's review, is shared only to be seen:
+no one but the person asks back on it or decides it, so only their words reach what their Claude
+Code runs. A question back on one from anyone else is refused with 403 `ask.denied`, and the call
+waiting on it goes on waiting for the person.
 
 The agent's moves:
 
@@ -519,6 +522,21 @@ Next: update_ask (askId "a7p2ldqx") with another way, or close_ask.
 Dismissed: question "Database and Region" (qa7mzdab). Carry on with your best judgement, or ask differently.
 ```
 
+A reply from someone the person shared the ask with names them, as their gate names them, or by
+their id where it gives no name, and the person who shared it with them, so the agent never takes
+their words for the person's: a final answer after what it answers in the header line, a question
+back as its subject. The person's own replies read as above.
+
+```
+Bo, whom Ada shared this with, asked back on question "Database and Region" (qa7mzdab): what does the replica cost?
+Next: update_ask (askId "qa7mzdab") with your answer in message. You can change the options in the same call.
+```
+
+```
+Answered: question "Database and Region" (qa7mzdab), by Bo, whom Ada shared this with.
+Database: "Postgres" (your recommendation)
+```
+
 Anchors render as the agent would cite them:
 
 - **quote**: `on "…"`, after the filename when the block has one (`on docs/plan.md "…"`);
@@ -596,10 +614,13 @@ a7p2ldqx · action · loopback · open, their move · "Add STRIPE_KEY to the Loo
 - a header with kind, project, dates, version and whose move it is;
 - what it shows now, with each block rendered as text: markdown as written; code and diffs fenced;
   images and video as their caption and their regions' labels; diagrams as their source;
-- the thread, one line per turn;
+- the thread, one line per turn, a reply from someone the person shared the ask with naming them
+  ("Bo, whom Ada shared this with, asked back: …"), where the person's own reads "They asked
+  back: …";
 - a review's notes: while it is open, the open ones in full and the ids of those settled; once it is
   closed, every note in full, with no move, an approval's included, so an agent picking the thread
-  back up after compaction reads what the person wrote.
+  back up after compaction reads what the person wrote. What a sharee wrote on a note is theirs by
+  name ("Bo: …").
 
 ## Plan mode and permission prompts
 
@@ -632,11 +653,14 @@ server.
   then the next call's round. Once a review is decided, a different plan opens a new one, even when
   the person decided it while the call was sending its next round.
 - **What it answers:**
-  - approved: allow, with `updatedInput` set to the plan they approved and its file. An allow can't
-    carry a message, so their comment and notes are appended to the plan in `updatedInput` under
-    "## Notes from review": the comment as a paragraph, then each note as `- On "…": text`, or its
-    text alone when it is on the whole plan. If they chose a mode for what follows, `updatedPermissions`
-    sets it for the session (`{type: "setMode", mode, destination: "session"}`);
+  - approved: allow, with `updatedInput` set to the plan they approved, and `planFilePath` the
+    file the waiting call names (`planFile`), the one its own plan mode wrote. Never a round's: any
+    call of `review_plan` in the session may send one, naming any file, and the file is where
+    Claude Code writes the plan back. An allow can't carry a message, so their comment and notes
+    are appended to the plan in `updatedInput` under "## Notes from review": the comment as a
+    paragraph, then each note as `- On "…": text`, or its text alone when it is on the whole plan.
+    If they chose a mode for what follows, `updatedPermissions` sets it for the session
+    (`{type: "setMode", mode, destination: "session"}`);
   - changes requested: deny, with the request rendered as above as the message, its `Next:` line
     `Next: revise the plan for n1 and n2, then call ExitPlanMode again.`;
   - asked back: deny, with the question and `Next: update_ask (askId "…") with your answer in message,

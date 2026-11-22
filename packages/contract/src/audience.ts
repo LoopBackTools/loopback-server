@@ -13,12 +13,21 @@ export interface Me {
 	readonly groups: ReadonlyArray<string>;
 }
 
-/** What a rule about who may do what reads of an ask: whose it is and who it is shared with. */
+/**
+ * What a rule about who may do what reads of an ask: whose it is, who it is shared with, and whether
+ * a hook opened it.
+ */
 export interface Shareable {
 	/** The person whose store holds it. */
 	readonly owner: string;
 	/** Who it is shared with beyond its owner. */
 	readonly audience: Audience;
+	/**
+	 * Whether one of the Loopback plugin's hooks opened it: a permission prompt, or a plan's review.
+	 * The store that holds it knows, as a front end may not: a prompt too large to carry its tool call
+	 * opens without `permission`. A front end reads what it may do from `Ask.permissions`.
+	 */
+	readonly hook: boolean;
 }
 
 /** An audience of no one: an ask only its owner sees, as every ask is when it opens. */
@@ -36,10 +45,11 @@ export const personPrincipal = (personId: string) => `u:${personId}`;
 /**
  * What a person may do with an ask. The asker may do anything. Anyone it is shared with may see it
  * and ask back, and give a final answer only when its audience says `canDecide`; they may never
- * dismiss or share it.
+ * dismiss or share it. An ask a hook opened is theirs only to see: only the person answers what their
+ * own Claude Code runs, and how it works next, and no one else's words reach it.
  */
 export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
-	const { owner, audience } = ask;
+	const { owner, audience, hook } = ask;
 
 	if (owner === me.id) {
 		return { see: true, askBack: true, decide: true, dismiss: true, share: true };
@@ -49,15 +59,15 @@ export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
 
 	return {
 		see: sees,
-		askBack: sees,
-		decide: sees && audience.canDecide,
+		askBack: sees && !hook,
+		decide: sees && audience.canDecide && !hook,
 		dismiss: false,
 		share: false,
 	};
 };
 
 /** The principals an ask is held under: those who see it are exactly those who hold one of them. */
-export const principalsOf = (ask: Shareable): ReadonlyArray<string> => {
+export const principalsOf = (ask: Pick<Shareable, "owner" | "audience">): ReadonlyArray<string> => {
 	const { owner, audience } = ask;
 
 	return [

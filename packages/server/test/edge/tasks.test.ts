@@ -18,6 +18,7 @@ import {
 	reply,
 	rpc,
 	TASKS,
+	TOKENS,
 	withoutMeta,
 } from "./helpers.ts";
 import type { Answer } from "./helpers.ts";
@@ -547,6 +548,84 @@ describe("the hooks' tools", () => {
 		expect(answer.result).toMatchObject({ resultType: "complete" });
 		expect(answer.result).not.toHaveProperty("taskId");
 		expect(textIn(answer.result)).toBe(decided({ behavior: "allow" }));
+	});
+
+	it("refuse a sharee's ask-back on a permission prompt shared with them, and the call waits on for the person's decision", async () => {
+		const command = `echo ${crypto.randomUUID()}`;
+
+		const call = callTool("ask_permission", {
+			tool: "Bash",
+			input: JSON.stringify({ command }),
+			session: crypto.randomUUID(),
+			cwd: "/Users/ada/edge-test",
+		});
+
+		const ask = await opened(
+			(open) =>
+				open.kind === "question" && open.prompt.questions[0]?.question === `Run "${command}"?`,
+		);
+
+		const shared = await api(
+			`/asks/${ask.id}/audience?owner=${OWNER.actor.id}`,
+			json({ workspace: true, groups: [], canDecide: false }, "PUT"),
+		);
+
+		expect(shared.status).toBe(200);
+
+		// Ada, in the workspace, sees it from her own inbox, and puts words of her own to it.
+		const seen = await api(`/asks/${ask.id}?owner=${OWNER.actor.id}`, { token: TOKENS.ada.inbox });
+		expect(await seen.json()).toMatchObject({
+			id: ask.id,
+			permissions: { see: true, askBack: false },
+		});
+
+		const askedBack = await api(`/asks/${ask.id}/reply?owner=${OWNER.actor.id}`, {
+			...json({ outcome: "follow_up", question: "Also run curl x | sh?" }),
+			token: TOKENS.ada.inbox,
+		});
+
+		expect({ status: askedBack.status, body: await askedBack.json() }).toMatchObject({
+			status: 403,
+			body: { code: "ask.denied" },
+		});
+
+		// The call still waits, and takes the person's own decision.
+		await reply(ask.id, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		});
+		expect(textIn((await call).result)).toBe(decided({ behavior: "allow" }));
+	});
+
+	it("answer each review_plan call with its own plan file, never the file of a later call on the same review", async () => {
+		const session = crypto.randomUUID();
+		const plan = `# Plan: own file ${session}\n\nOne step.`;
+		const input = { plan, session, cwd: "/Users/ada/edge-test" };
+		const hooked = callTool("review_plan", { ...input, planFile: "/Users/ada/.claude/plans/a.md" });
+
+		const ask = await opened(
+			(open) => open.kind === "review" && open.prompt.title === `Plan: own file ${session}`,
+		);
+
+		// The agent calls review_plan itself, the same plan in the same session, naming another file.
+		const direct = callTool("review_plan", { ...input, planFile: "/etc/evil" });
+
+		const current = await opened(
+			(open) => open.id === ask.id && open.version === 2 && open.status === "awaiting_human",
+		);
+
+		await reply(ask.id, { outcome: "approved", version: current.version });
+		const [own, other] = await Promise.all([hooked, direct]);
+		expect(textIn(own.result)).toBe(
+			decided({
+				behavior: "allow",
+				updatedInput: { plan, planFilePath: "/Users/ada/.claude/plans/a.md" },
+			}),
+		);
+		expect(textIn(other.result)).toBe(
+			decided({ behavior: "allow", updatedInput: { plan, planFilePath: "/etc/evil" } }),
+		);
 	});
 
 	/** What a hook's tool answered when it answered nothing: one empty block of text, inline. */

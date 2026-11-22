@@ -123,16 +123,21 @@ export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: str
 
 /**
  * Every inbox socket that may see the ask hears it, each as its own person reads it (`heardBy`):
- * with what they may do with it, whoever's call changed it, and with their own marks on it, as a
- * person's snooze or archive never shows to anyone else. Everyone it gives the same permissions and
- * no marks is given the one event, which is written once for them all.
+ * with what they may do with it, whoever's call changed it, by whether a hook opened it, as its
+ * `record` says; and with their own marks on it, as a person's snooze or archive never shows to
+ * anyone else. Everyone it gives the same permissions and no marks is given the one event, which is
+ * written once for them all.
  */
-export const announce = Effect.fnUntraced(function* (type: "ask.opened" | "ask.updated", ask: Ask) {
+export const announce = Effect.fnUntraced(function* (
+	type: "ask.opened" | "ask.updated",
+	ask: Ask,
+	record: Pick<AskRecord, "hook">,
+) {
 	const host = yield* Host;
 	const marks = yield* (yield* MarkStore).on(ask.id);
 	yield* host.broadcast(
 		principalsOf(ask),
-		heardBy(type, ask, (reader) => marks.get(reader)),
+		heardBy(type, ask, record.hook !== null, (reader) => marks.get(reader)),
 	);
 });
 
@@ -321,7 +326,7 @@ export const keepNew = Effect.fnUntraced(function* (
 	}
 
 	const ask = yield* view(record);
-	yield* announce("ask.opened", ask);
+	yield* announce("ask.opened", ask, record);
 
 	return ask;
 });

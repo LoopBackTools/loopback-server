@@ -24,8 +24,7 @@ import type {
 	NotOpened,
 	SpaceErasing,
 } from "./domain/errors.ts";
-import type { Hook } from "./domain/hooks.ts";
-import { answerSent, hookAnswer } from "./hooks.ts";
+import { answerSent, permissionAnswer, planAnswer } from "./hooks.ts";
 import { POLL_INTERVALS, pollEvery } from "./domain/polling.ts";
 import { DEPARTURES } from "../rpc.ts";
 import type {
@@ -125,12 +124,14 @@ const toolTells = (tool: Tool): Telling => ({
 	none: (ask) => noReplyYet(tool, ask),
 });
 
-/** What a hook's tool is told, either way: the hook's decision, as Claude Code reads it. */
-const hookTells = (hook: Hook): Telling => {
-	const answer = hookAnswer(hook);
-
-	return { reply: answer, none: (ask) => answer(ask, null) };
-};
+/**
+ * What a hook's tool is told, either way: the hook's decision, as Claude Code reads it, as `answer`
+ * words it for the call.
+ */
+const hookTells = (answer: (ask: Ask, delivery: Delivery | null) => string): Telling => ({
+	reply: answer,
+	none: (ask) => answer(ask, null),
+});
 
 const notYet = (tell: Telling, ask: Ask): AskOutcome => ({
 	outcome: "waiting",
@@ -432,13 +433,13 @@ const opening = Effect.fnUntraced(
 /**
  * A hook's call: opens its ask, rejoins it, or sends its next round, as the space decides, and waits
  * for the person, always, as a blocking call: it never starts a task. It is answered the hook's
- * decision (`hookAnswer`), as `message`, however the wait ends. A call that may only continue, and
- * would have opened a new ask, answers that it opened nothing, which its edge answers as no
- * decision.
+ * decision, as `answer` words it for this call (`planAnswer`, `permissionAnswer`), as `message`,
+ * however the wait ends. A call that may only continue, and would have opened a new ask, answers
+ * that it opened nothing, which its edge answers as no decision.
  */
 const hooked = Effect.fnUntraced(
 	function* (
-		hook: Hook,
+		answer: (ask: Ask, delivery: Delivery | null) => string,
 		caller: Caller,
 		open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing>,
 		wait: Wait,
@@ -447,7 +448,7 @@ const hooked = Effect.fnUntraced(
 		const ask = yield* open(space);
 		const [turn] = latestTurn(ask);
 
-		return yield* replyTo(caller, ask, turn, hookTells(hook), wait);
+		return yield* replyTo(caller, ask, turn, hookTells(answer), wait);
 	},
 	Effect.catchTags({
 		ContentInvalid: invalid,
@@ -458,7 +459,8 @@ const hooked = Effect.fnUntraced(
 
 /**
  * Plan mode's hook: the plan Claude Code would leave plan mode with, put to the person as a review,
- * round after round. It is answered the hook's decision (`planAnswer`).
+ * round after round. It is answered the hook's decision (`planAnswer`), an approval naming the plan
+ * file this call names.
  */
 export const reviewPlan = Effect.fn("Agent.reviewPlan")(
 	(
@@ -469,7 +471,7 @@ export const reviewPlan = Effect.fn("Agent.reviewPlan")(
 		mode?: OpenMode,
 	) =>
 		hooked(
-			"plan",
+			(ask, delivery) => planAnswer(ask, delivery, input),
 			caller,
 			(space) =>
 				space
@@ -497,7 +499,7 @@ export const askPermission = Effect.fn("Agent.askPermission")(
 		mode?: OpenMode,
 	) =>
 		hooked(
-			"permission",
+			permissionAnswer,
 			caller,
 			(space) =>
 				space.permission({

@@ -252,7 +252,10 @@ describe("an ask's audience, whatever is shared", () => {
 					];
 
 					const allowed = asks
-						.filter((ask) => permissionsOf({ owner: ask.asker, audience: ask.audience }, me).see)
+						.filter(
+							(ask) =>
+								permissionsOf({ owner: ask.asker, audience: ask.audience, hook: false }, me).see,
+						)
 						.map((ask) => askKey({ id: ask.id, owner: ask.asker }));
 
 					expect(keys.toSorted(), person).toEqual(allowed.toSorted());

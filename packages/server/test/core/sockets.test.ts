@@ -1044,8 +1044,8 @@ describe("a workspace socket being opened", () => {
 		// that frame's read of ada's store, with the other ask as it stands.
 		await Effect.runPromise(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [
-				relayed(older, []),
-				relayed(await readAsAda(current), []),
+				relayed(older, { hook: null }, []),
+				relayed(await readAsAda(current), { hook: null }, []),
 			]),
 		);
 		expect(bos.accepting()).toBe(true);
@@ -1215,7 +1215,7 @@ describe("a workspace socket being opened", () => {
 		await Effect.runPromise(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares(
 				"ada",
-				large.map((each) => relayed(each, [])),
+				large.map((each) => relayed(each, { hook: null }, [])),
 			),
 		);
 		expect(bos.accepting()).toBe(true);

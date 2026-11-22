@@ -796,7 +796,8 @@ model Audience {
 /**
  * What the person reading an ask may do with it, as the server holds every move to it: its owner
  * anything; someone it is shared with see it and ask back, and give a final answer only when its
- * audience says `canDecide`, never dismiss or share it. A front end offers each move by it.
+ * audience says `canDecide`, never dismiss or share it. An ask a hook opened, a permission prompt
+ * or a plan's review, they may only see. A front end offers each move by it.
  */
 model Permissions {
 	see: boolean;
@@ -1565,8 +1566,9 @@ interface Asks {
 	 * `reply.not_a_person` for an agent's credential: only the person answers, so an agent can't
 	 * answer its own ask. Refused with 403 `ask.denied` when the caller isn't the asker and the ask's
 	 * audience doesn't let them give that reply: someone it is shared with may ask back, give a final
-	 * answer only when `canDecide` lets them, and never dismiss it. Name the ask's `owner` as `read`
-	 * does.
+	 * answer only when `canDecide` lets them, and never dismiss it; on an ask a hook opened, a
+	 * permission prompt or a plan's review, they may do none of these. Name the ask's `owner` as
+	 * `read` does.
 	 */
 	@route("/{id}/reply")
 	@post
@@ -1632,9 +1634,9 @@ interface Asks {
 	 * directly refuses them with 422 `audience.too_many_groups`); with 422 `audience.unknown_group`
 	 * for a group the workspace doesn't have, which the message names; with 422
 	 * `audience.hook_undecidable` for `canDecide` on an ask a hook opened, a permission prompt or a
-	 * plan's review, which only the person decides, though it may be shared for others to see and
-	 * ask back; and with 403 `reply.not_a_person` for an agent's credential: only the person shares,
-	 * so an agent can't change who sees its ask.
+	 * plan's review, which only the person decides, though it may be shared for others to see; and
+	 * with 403 `reply.not_a_person` for an agent's credential: only the person shares, so an agent
+	 * can't change who sees its ask.
 	 */
 	@route("/{id}/audience")
 	@put

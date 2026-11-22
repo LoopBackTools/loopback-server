@@ -11,6 +11,7 @@ import {
 } from "@loopbacktools/contract";
 import type {
 	ActionAsk,
+	Actor,
 	Anchor,
 	Answered,
 	Approved,
@@ -89,6 +90,51 @@ const titled = (ask: Ask): string => quoted(oneLine(titleOf(ask)));
 
 /** An ask as a header line names it: its kind, its title quoted on one line, and its id. */
 export const named = (ask: Ask): string => `${ask.kind} ${titled(ask)} (${ask.id})`;
+
+/** A person as the agent is told of them: as their gate names them, or by their id if it doesn't. */
+const nameOf = (actor: Actor): string => actor.name ?? actor.id;
+
+/**
+ * Who wrote a turn of an ask, `by`, when it isn't the ask's owner but someone they shared it with:
+ * the agent hears their words as theirs, never as the person's. Nothing for the owner's own turns,
+ * and for a turn that names no one, as only the owner's may.
+ */
+const shareeOf = (ask: Ask, by: Actor | undefined): Actor | undefined =>
+	by === undefined || by.id === ask.owner ? undefined : by;
+
+/**
+ * Someone an ask was shared with, as the agent is told of them: "Bo, whom Ada shared this with", the
+ * owner named as the person whose agent raised the ask (`raisedBy`).
+ */
+const sharedWith = (ask: Ask, sharee: Actor): string =>
+	`${nameOf(sharee)}, whom ${nameOf(ask.raisedBy)} shared this with`;
+
+/**
+ * Who gave a reply, after what it answers in its header line: nothing for the owner's own, which
+ * reads as it always has, and ", by Bo, whom Ada shared this with" for someone they shared it with.
+ */
+const givenBy = (ask: Ask, by: Actor | undefined): string => {
+	const sharee = shareeOf(ask, by);
+
+	return sharee === undefined ? "" : `, by ${sharedWith(ask, sharee)}`;
+};
+
+/**
+ * Who did what a thread's turn did, as the subject of its line: "They", the person, for the owner's
+ * own, and "Bo, whom Ada shared this with," for someone they shared it with.
+ */
+const whoDid = (ask: Ask, by: Actor | undefined): string => {
+	const sharee = shareeOf(ask, by);
+
+	return sharee === undefined ? "They" : `${sharedWith(ask, sharee)},`;
+};
+
+/**
+ * That someone asked back on `ask`, with what they asked: the person, or, by name, someone they
+ * shared it with (`by`, the reply's writer). Every tool's reply says it so, a hook's among them.
+ */
+export const askedBack = (ask: Ask, by: Actor | undefined, question: string): string =>
+	`${whoDid(ask, by)} asked back on ${named(ask)}: ${question}`;
 
 /** The answers of a reply in the order the ask asks its questions, with the question each answers. */
 const inOrder = (ask: QuestionAsk, reply: Answered) => {
@@ -263,6 +309,7 @@ const verdictOn = (
 	review: ReviewAsk,
 	seq: number,
 	verdict: Approved | ChangesRequested,
+	by: string,
 ): string => {
 	const before = foldNotes(review.thread.slice(0, seq - 1));
 	const content = contentAt(review, verdict.version) ?? [];
@@ -304,7 +351,7 @@ const verdictOn = (
 	const listing = counts.length === 0 ? "" : ` ${counts.join(", ")}:`;
 
 	const text = [
-		`${said}: ${named(review)}, round ${verdict.version}.${listing}`,
+		`${said}: ${named(review)}, round ${verdict.version}${by}.${listing}`,
 		...lines.toSorted(([a], [b]) => a - b).map(([, line]) => line),
 		...(hasWords(verdict.comment) ? [`Comment: ${verdict.comment}`] : []),
 	];
@@ -330,18 +377,18 @@ const verdictOn = (
 };
 
 /**
- * The person on an action: done, with their note quoted when it says something; or can't, with why,
- * quoted, and the move owed: another way, or a close.
+ * The person on an action, or someone they shared it with (`by`): done, with their note quoted when
+ * it says something; or can't, with why, quoted, and the move owed: another way, or a close.
  */
-const outcomeOf = (action: ActionAsk, reply: Done | CantDo): string => {
+const outcomeOf = (action: ActionAsk, reply: Done | CantDo, by: string): string => {
 	if (reply.outcome === "done") {
 		const note = hasWords(reply.note) ? ` They wrote: "${reply.note}".` : "";
 
-		return `Done: ${named(action)}.${note}`;
+		return `Done: ${named(action)}${by}.${note}`;
 	}
 
 	return [
-		`Can't: ${named(action)}. They wrote: "${reply.reason}".`,
+		`Can't: ${named(action)}${by}. They wrote: "${reply.reason}".`,
 		`Next: update_ask (askId "${action.id}") with another way, or close_ask.`,
 	].join("\n");
 };
@@ -401,7 +448,9 @@ const changeable = (ask: Ask): string => {
  * What ended the agent's wait at thread entry `seq`, for the agent: the person's reply, or the
  * agent's own close of the ask. The ask is read as it stood when the reply landed, at the version it
  * was at then, so the same reply reads the same, byte for byte, however often it is asked for, and
- * however the ask was changed since. A review's versions are its rounds.
+ * however the ask was changed since. A review's versions are its rounds. A reply someone the person
+ * shared the ask with gave names them (`givenBy`, `askedBack`); the person's own reads as it always
+ * has.
  */
 export const describeReply = (asked: Ask, seq: number): string => {
 	const entry = asked.thread[seq - 1];
@@ -416,6 +465,7 @@ export const describeReply = (asked: Ask, seq: number): string => {
 
 	const ask = asItStood(asked, seq);
 	const { reply } = entry;
+	const by = givenBy(ask, entry.by);
 
 	switch (reply.outcome) {
 		case "answered":
@@ -423,36 +473,36 @@ export const describeReply = (asked: Ask, seq: number): string => {
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds answers to questions.`);
 			}
 
-			return [`Answered: ${named(ask)}.`, ...answersOf(ask, reply)].join("\n");
+			return [`Answered: ${named(ask)}${by}.`, ...answersOf(ask, reply)].join("\n");
 		case "approved":
 		case "changes_requested":
 			if (ask.kind !== "review") {
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a verdict on a review.`);
 			}
 
-			return verdictOn(ask, seq, reply);
+			return verdictOn(ask, seq, reply, by);
 		case "done":
 		case "cant_do":
 			if (ask.kind !== "action") {
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds a reply on an action.`);
 			}
 
-			return outcomeOf(ask, reply);
+			return outcomeOf(ask, reply, by);
 		case "read":
 			if (ask.kind !== "update") {
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds the reading of an update.`);
 			}
 
-			return `Read: ${named(ask)}.`;
+			return `Read: ${named(ask)}${by}.`;
 		case "follow_up":
 			return [
-				`They asked back on ${named(ask)}: ${reply.question}`,
+				askedBack(ask, entry.by, reply.question),
 				ask.kind === "review" && ask.plan
 					? answerOnPlan(ask)
 					: `Next: update_ask (askId "${ask.id}") with your answer in message. You can change ${changeable(ask)} in the same call.`,
 			].join("\n");
 		case "dismissed":
-			return `Dismissed: ${named(ask)}. Carry on with your best judgement, or ask differently.`;
+			return `Dismissed: ${named(ask)}${by}. Carry on with your best judgement, or ask differently.`;
 	}
 };
 
@@ -744,7 +794,10 @@ const notesNamed = (ids: ReadonlyArray<string>): string =>
 /** A sentence as written, with a full stop when it ends without one. */
 const sentence = (text: string): string => (/[.!?…"')\]`]$/.test(text) ? text : `${text}.`);
 
-/** What one turn of a thread did, at thread entry `seq`, in one line. */
+/**
+ * What one turn of a thread did, at thread entry `seq`, in one line: the agent's, or a reply, by the
+ * person or, named, by someone they shared the ask with (`whoDid`).
+ */
 const turnText = (ask: Ask, seq: number): string => {
 	const entry = ask.thread[seq - 1];
 
@@ -781,6 +834,7 @@ const turnText = (ask: Ask, seq: number): string => {
 	}
 
 	const { reply } = entry;
+	const they = whoDid(ask, entry.by);
 
 	const comment = hasWords("comment" in reply ? reply.comment : undefined)
 		? ` Comment: ${"comment" in reply ? reply.comment : ""}`
@@ -791,8 +845,8 @@ const turnText = (ask: Ask, seq: number): string => {
 			const stood = asItStood(ask, seq);
 
 			return stood.kind === "question"
-				? `They answered: ${answersOf(stood, reply).join("; ")}`
-				: "They answered.";
+				? `${they} answered: ${answersOf(stood, reply).join("; ")}`
+				: `${they} answered.`;
 		}
 
 		case "approved":
@@ -812,41 +866,49 @@ const turnText = (ask: Ask, seq: number): string => {
 
 			const said =
 				reply.outcome === "approved"
-					? `They approved version ${reply.version}`
-					: `They asked for changes on version ${reply.version}`;
+					? `${they} approved version ${reply.version}`
+					: `${they} asked for changes on version ${reply.version}`;
 
 			return `${said}${about.length === 0 ? "" : `, with ${about.join(", and ")}`}.${comment}`;
 		}
 
 		case "done":
-			return `They marked it done.${hasWords(reply.note) ? ` They wrote: "${reply.note}"` : ""}`;
+			return `${they} marked it done.${hasWords(reply.note) ? ` They wrote: "${reply.note}"` : ""}`;
 		case "cant_do":
-			return `They can't: "${reply.reason}"`;
+			return `${they} can't: "${reply.reason}"`;
 		case "read":
-			return "They read it.";
+			return `${they} read it.`;
 		case "follow_up":
-			return `They asked back: ${reply.question}`;
+			return `${they} asked back: ${reply.question}`;
 		case "dismissed":
-			return "They dismissed it.";
+			return `${they} dismissed it.`;
 	}
 };
 
 /**
  * A note in one line: where it is, what the person wrote, what was said on it since, and, while the
- * review is open, whose move it is.
+ * review is open, whose move it is. What someone the person shared the review with wrote on it is
+ * theirs by name ("Bo: …").
  */
 const noteText = (review: ReviewAsk, note: NoteNode): string => {
 	const [first, ...since] = note.turns;
 
+	/** What a turn on the person's side opens with: `own` for theirs, and a sharee's name for one. */
+	const from = (by: Actor | undefined, own: string) => {
+		const sharee = shareeOf(review, by);
+
+		return sharee === undefined ? own : `${nameOf(sharee)}: `;
+	};
+
 	const said = [
-		first?.author === "human" ? (first.text ?? "") : "",
+		first?.author === "human" ? `${from(first.by, "")}${first.text ?? ""}` : "",
 		...since.flatMap((turn) =>
 			turn.author === "agent"
 				? turn.reply === undefined
 					? []
 					: [`You: ${turn.reply}`]
 				: hasWords(turn.text)
-					? [`They: ${turn.text ?? ""}`]
+					? [`${from(turn.by, "They: ")}${turn.text ?? ""}`]
 					: [],
 		),
 	].map((words) => sentence(oneLine(words)));

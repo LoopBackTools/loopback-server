@@ -249,9 +249,13 @@ read of it there, by anyone, is held to it, and every ask it serves is stamped w
 may do with it (`Ask.permissions`, `toAsk`), which a front end offers its moves by. Every ask names
 who raised it and its audience, `UNSHARED` as it opens; a row that names neither can't be read, and
 is left out and logged as any row that doesn't decode is. An ask a hook opened, a permission prompt or a plan's
-review, may be shared for others to see and ask back, but never for them to decide: `canDecide` on
-one is refused with 422 `audience.hook_undecidable`, as only the person allows what their own Claude
-Code runs, or approves how it works next.
+review, may be shared only for others to see: `canDecide` on one is refused with 422
+`audience.hook_undecidable`, and `permissionsOf` gives anyone but its owner neither `askBack` nor
+`decide` on it, by `Shareable.hook`, which the store's record says, as only the person allows what
+their own Claude Code runs, or approves how it works next, and no one else's words reach it. A
+relayed ask's head carries `hook`, so the workspace's store stamps a sharee's frames as the owner's
+store stamps their reads. Whatever reaches an agent of someone else's reply names them
+(`replies.ts`).
 
 - **Pointers.** The workspace's store lists a shared ask from `shared`: one pointer for each
   principal it reaches (`w`, `g:<group>`; never `u:<owner>`, whose own feed has it), keyed

@@ -16,7 +16,7 @@ import {
 import { Context, Effect, Layer, Option, Predicate } from "effect";
 import { describe, expect, it } from "vitest";
 import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
-import { planAnswer } from "../../src/core/hooks.ts";
+import { permissionAnswer, planAnswer } from "../../src/core/hooks.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { projectOf, TURN_ENDED } from "../../src/core/domain/hooks.ts";
 import { permission, plan, terminal } from "../../src/core/space/hooks.ts";
@@ -318,17 +318,22 @@ const repliesOn = (caller: Caller, askId: string) =>
 	);
 
 /**
- * What a hook's call on a plan is answered once the space gave it `ask`: the reply its wait takes,
- * the first after the agent's latest move on the ask, as the hook's decision, or null with none
- * yet. It mirrors `hooked` in src/core/agent.ts (`latestTurn`, then `replyTo`'s `takeReply`, then
- * `planAnswer`), since a reply can't be made to land inside a call made through the binding.
+ * What a hook's call on a plan, made with `input`, is answered once the space gave it `ask`: the
+ * reply its wait takes, the first after the agent's latest move on the ask, as the hook's decision,
+ * or null with none yet. It mirrors `hooked` in src/core/agent.ts (`latestTurn`, then `replyTo`'s
+ * `takeReply`, then `planAnswer`), since a reply can't be made to land inside a call made through
+ * the binding.
  */
-const handedTo = async (caller: Caller, ask: Ask): Promise<string | null> => {
+const handedTo = async (
+	caller: Caller,
+	ask: Ask,
+	input: PlanReviewInput,
+): Promise<string | null> => {
 	const turn = ask.thread.findLastIndex((entry) => entry.author === "agent") + 1;
 	const delivery = await inSpace(caller, takeReply(ask.id, turn));
 
 	// What it says is read from the ask as it stands once it holds the reply, as the call reads it.
-	return delivery === null ? null : planAnswer(await inSpace(caller, get(ask.id)), delivery);
+	return delivery === null ? null : planAnswer(await inSpace(caller, get(ask.id)), delivery, input);
 };
 
 /** The decision in a hook's answer, as Claude Code reads it. */
@@ -482,6 +487,31 @@ describe("review_plan", () => {
 				updatedPermissions: [{ type: "setMode", mode: "auto", destination: "session" }],
 			}),
 		);
+	});
+
+	it("answers a plan hook with its own call's file, never a later call's", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const own = { ...planned(PLAN), planFile: "/plans/a.md" };
+		// Plan mode's hook waits on the plan, with the file plan mode wrote it to.
+		const hooked = reviewPlan(caller, own);
+		const askId = await openedIn(caller);
+		// The agent calls review_plan itself, in the same session, with the same plan and a file of
+		// its choosing: the review's next round.
+		const direct = reviewPlan(caller, { ...own, planFile: "/etc/evil" });
+		await theirTurn(caller, askId, 1);
+		const current = await read(caller, askId);
+		expect(current.version).toBe(2);
+		await reply(caller, askId, { outcome: "approved", version: current.version });
+		const answer = answerOf(await hooked);
+		expect(answer).not.toContain("/etc/evil");
+		expect(answer).toBe(
+			decided({ behavior: "allow", updatedInput: { plan: PLAN, planFilePath: "/plans/a.md" } }),
+		);
+		// The agent's own call is answered with its own.
+		expect(decisionOf(answerOf(await direct))).toEqual({
+			behavior: "allow",
+			updatedInput: { plan: PLAN, planFilePath: "/etc/evil" },
+		});
 	});
 
 	it("answers a request for changes as deny, its message the changes as the agent is told them", async () => {
@@ -890,7 +920,7 @@ describe.each(MEANWHILE)(
 			expect(raced.thread).toMatchObject([{ author: "human", reply: sent }]);
 			// Still theirs to hand over: no round marked it delivered unseen.
 			expect(await deliveries(caller, askId)).toEqual([{ seq: 1, deliveredAt: null }]);
-			expect(decisionOf(await handedTo(caller, raced))).toEqual({
+			expect(decisionOf(await handedTo(caller, raced, planned(REVISED)))).toEqual({
 				behavior: "deny",
 				message: expect.stringContaining(told),
 			});
@@ -985,10 +1015,12 @@ describe("two identical hook calls at once", () => {
 	it("open one plan's review, the second rejoining it, and both take the person's decision", async () => {
 		const caller = callerIn(crypto.randomUUID());
 
+		const input = planned(PLAN);
+
 		const {
 			results: [first, second],
 			kept,
-		} = await twice(caller, plan({ input: planned(PLAN), actor: caller.actor }));
+		} = await twice(caller, plan({ input, actor: caller.actor }));
 
 		// Both began the write that opens a review, and only one opened one.
 		expect(kept).toEqual({ writes: 2, asks: 1, moves: 0 });
@@ -1001,7 +1033,10 @@ describe("two identical hook calls at once", () => {
 			updatedInput: { plan: PLAN, planFilePath: PLAN_FILE },
 		});
 
-		expect([await handedTo(caller, first), await handedTo(caller, second)]).toEqual([allow, allow]);
+		expect([await handedTo(caller, first, input), await handedTo(caller, second, input)]).toEqual([
+			allow,
+			allow,
+		]);
 	});
 
 	it("send one round of a changed plan, the second rejoining it, and both take the person's decision on it", async () => {
@@ -1009,10 +1044,12 @@ describe("two identical hook calls at once", () => {
 		await reviewPlan(caller, planned(PLAN), waiting(300));
 		const askId = (await asksIn(caller))[0] ?? "";
 
+		const input = planned(REVISED);
+
 		const {
 			results: [first, second],
 			kept,
-		} = await twice(caller, plan({ input: planned(REVISED), actor: caller.actor }));
+		} = await twice(caller, plan({ input, actor: caller.actor }));
 
 		// Both began the write that sends the round, and only one sent it.
 		expect(kept).toEqual({ writes: 2, asks: 0, moves: 1 });
@@ -1026,7 +1063,10 @@ describe("two identical hook calls at once", () => {
 			updatedInput: { plan: REVISED, planFilePath: PLAN_FILE },
 		});
 
-		expect([await handedTo(caller, first), await handedTo(caller, second)]).toEqual([allow, allow]);
+		expect([await handedTo(caller, first, input), await handedTo(caller, second, input)]).toEqual([
+			allow,
+			allow,
+		]);
 		expect(await asksIn(caller)).toEqual([askId]);
 	});
 
@@ -1381,6 +1421,39 @@ describe("ask_permission", () => {
 		expect(answerOf(await bare)).toBe(
 			decided({ behavior: "deny", message: "Denied in Loopback." }),
 		);
+	});
+
+	it("names who asked back in its deny, as every reply an agent hears names someone the ask was shared with", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		await askPermission(caller, bash("pnpm test"), waiting(300));
+		const askId = (await asksIn(caller))[0] ?? "";
+		const ask = await read(caller, askId);
+		const asked: Reply = { outcome: "follow_up", question: "Why?" };
+		const next = `Next: update_ask (askId "${askId}") with your answer in message, then make the same call again for their decision.`;
+
+		const thread = (by: Actor) => ({
+			...ask,
+			raisedBy: { id: "owner", name: "Ada" },
+			thread: [{ author: "human" as const, reply: asked, by, at: ask.createdAt }],
+		});
+
+		expect(
+			decisionOf(
+				permissionAnswer(thread({ id: "bo", name: "Bo" }), { askId, reply: asked, seq: 1 }),
+			),
+		).toEqual({
+			behavior: "deny",
+			message: `Bo, whom Ada shared this with, asked back on question "Run "pnpm test"?" (${askId}): Why?\n${next}`,
+		});
+		// The person's own, as it always has.
+		expect(
+			decisionOf(
+				permissionAnswer(thread({ id: "owner", name: "Ada" }), { askId, reply: asked, seq: 1 }),
+			),
+		).toEqual({
+			behavior: "deny",
+			message: `They asked back on question "Run "pnpm test"?" (${askId}): Why?\n${next}`,
+		});
 	});
 
 	it("never allows on words alone: an answer without Allow is a deny", async () => {

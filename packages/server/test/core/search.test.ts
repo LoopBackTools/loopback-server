@@ -1139,4 +1139,53 @@ describe("renderAsk", () => {
 			].join("\n"),
 		);
 	});
+
+	it("names who wrote each turn someone the ask was shared with gave, on the thread and on its notes", () => {
+		const bo = { id: "bo", name: "Bo" };
+		const ada = { id: "ada", name: "Ada" };
+
+		const review: ReviewAsk = {
+			...closed([
+				{
+					author: "human",
+					reply: {
+						outcome: "changes_requested",
+						version: 1,
+						notes: [{ on: { block: 1, quote: "Flat." }, text: "Flat how?" }],
+					},
+					by: bo,
+					at: AT,
+				},
+				{ author: "agent", notes: [{ id: "n1", reply: "Twenty a month." }], at: AT },
+				{
+					author: "human",
+					reply: {
+						outcome: "changes_requested",
+						version: 1,
+						replies: [{ note: "n1", text: "Fine by me." }],
+					},
+					by: ada,
+					at: AT,
+				},
+				{ author: "human", reply: { outcome: "follow_up", question: "Monthly?" }, by: bo, at: AT },
+				{ author: "agent", message: "Yes.", at: AT },
+				{ author: "human", reply: { outcome: "approved", version: 1 }, by: bo, at: AT },
+			]),
+			raisedBy: ada,
+		};
+
+		const told = renderAsk(review, "2026-11-18T00:00:00.000Z").split("\n");
+		expect(told.slice(told.indexOf("Thread:"))).toEqual([
+			"Thread:",
+			"17 Nov · Bo, whom Ada shared this with, asked for changes on version 1, with note n1.",
+			"17 Nov · You replied on n1.",
+			"17 Nov · They asked for changes on version 1, with a reply on n1.",
+			"17 Nov · Bo, whom Ada shared this with, asked back: Monthly?",
+			"17 Nov · You wrote: Yes.",
+			"17 Nov · Bo, whom Ada shared this with, approved version 1.",
+			"",
+			"Notes:",
+			'n1 on "Flat.": Bo: Flat how? You: Twenty a month. They: Fine by me.',
+		]);
+	});
 });

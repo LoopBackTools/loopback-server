@@ -37,6 +37,7 @@ const RelayedAsk = Schema.Struct({
 		id: Id,
 		owner: Id,
 		audience: Audience,
+		hook: Schema.Boolean,
 		createdAt: Schema.String,
 		closedAt: Schema.NullOr(Schema.String),
 	}),

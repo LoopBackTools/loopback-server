@@ -62,8 +62,9 @@ import { AskStore } from "./store.ts";
  * and answers it as they read it. Only the store's person shares
  * (`ownerOnly`), so it is never anyone else's ask; `by` is them, and must be the call's reader. The
  * groups are the core's to check before it calls. An ask a hook opened, a permission prompt or a
- * plan's review, is never shared for others to decide: an audience with `canDecide` on one fails
- * `HookUndecidable`, writing nothing, as only the person decides what their Claude Code does.
+ * plan's review, is shared only for others to see (`permissionsOf`): an audience with `canDecide` on
+ * one fails `HookUndecidable`, writing nothing, as only the person decides what their Claude Code
+ * does.
  */
 export const setAudience = Effect.fn("Space.setAudience")(function* (
 	askId: string,
@@ -127,7 +128,7 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 	);
 
 	const ask = yield* view(record);
-	yield* announce("ask.updated", ask);
+	yield* announce("ask.updated", ask, record);
 
 	return yield* markedFor(ask, by.id);
 });
@@ -234,8 +235,9 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 /**
  * Tells the workspace sockets of the people a relayed ask reaches where it now stands. One sent
  * whole goes as `ask.updated` to each socket under the principals it reaches (`reached`) whose
- * reader may see it, each as that reader reads it (`heardBy`): with what they may do with it, as
- * the relay read it as its owner, and with their own marks on it (`shared_marks`). One sent by its
+ * reader may see it, each as that reader reads it (`heardBy`): with what they may do with it, by
+ * whether a hook opened it, as its head says, the ask as the relay read it as its owner, and with
+ * their own marks on it (`shared_marks`). One sent by its
  * head alone (RV-24) is too large for a frame: its readers see the change on their next page. Whole
  * or not, each socket under a principal it was dropped from (`lost`) whose reader may no longer see
  * it hears `ask.removed`, which names it by its owner and id and needs only its head. Its owner
@@ -250,14 +252,14 @@ const tellSharees = Effect.fnUntraced(function* (
 
 	if (ask !== null && reached.length > 0) {
 		const marks = yield* (yield* SharedMarkStore).on({ id: head.id, owner: head.owner });
-		const heard = heardBy("ask.updated", ask, (reader) => marks.get(reader));
+		const heard = heardBy("ask.updated", ask, head.hook, (reader) => marks.get(reader));
 		yield* host.broadcast(reached, (reader) =>
 			reader.id === head.owner ? undefined : heard(reader),
 		);
 	}
 
 	if (lost.length > 0) {
-		const standing = { owner: head.owner, audience: head.audience };
+		const standing = { owner: head.owner, audience: head.audience, hook: head.hook };
 		const removed: ServerEvent = { type: "ask.removed", askId: head.id, owner: head.owner };
 		yield* host.broadcast(lost, (reader) =>
 			permissionsOf(standing, reader).see ? undefined : removed,
