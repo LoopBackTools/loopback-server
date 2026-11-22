@@ -497,7 +497,7 @@ describe("the hooks' tools", () => {
 			plan,
 			planFile: "/Users/ada/.claude/plans/inline.md",
 			session: crypto.randomUUID(),
-			project: "edge-test",
+			cwd: "/Users/ada/edge-test",
 		});
 
 		const ask = await opened(
@@ -531,7 +531,6 @@ describe("the hooks' tools", () => {
 			input: JSON.stringify({ command }),
 			session: crypto.randomUUID(),
 			cwd: "/Users/ada/edge-test",
-			project: "edge-test",
 		});
 
 		const ask = await opened(
@@ -562,7 +561,7 @@ describe("the hooks' tools", () => {
 			planFile: "/Users/ada/.claude/plans/ahead.md",
 			session,
 			agent: "",
-			project: "edge-test",
+			cwd: "/Users/ada/edge-test",
 		});
 
 		const review = await opened(
@@ -595,7 +594,6 @@ describe("the hooks' tools", () => {
 			session,
 			agent: "",
 			cwd: "/w/edge-test",
-			project: "edge-test",
 		});
 
 		const ask = await opened(
@@ -612,7 +610,6 @@ describe("the hooks' tools", () => {
 				session,
 				agent: "a1",
 				cwd: "/w/edge-test",
-				project: "edge-test",
 			},
 			{ edge: deploy({ budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }) }) },
 		);

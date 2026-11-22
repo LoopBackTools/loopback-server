@@ -202,11 +202,12 @@ The three packages share one version.
   asks tied on a millisecond are never skipped.
 - The client's `InboxState` gains `more`, the cursors of the lists the snapshot left off, and
   `list` takes `open`; the inbox keeps every closed ask it hears of instead of trimming to fifty.
-- A hook's ask is in the project its call names: `PlanReviewInput` and `PermissionInput` take a
-  required `project`, named as the session's agent names it in its own asks, which the plugin's hook
-  works out, so a session in a worktree asks and hooks under one project. A call naming none is
-  refused with 400 `request.invalid`. The core no longer reads a project from `cwd`, and `PlanReviewInput` no
-  longer takes `cwd`, which nothing read but the project.
+- A hook's ask is in the project its `cwd` names, worked out by the server (`projectOf`, the last
+  part of `cwd`): `PlanReviewInput` and `PermissionInput` take a required `cwd` and no `project`, and
+  a call naming a `project` is refused as an unrecognised key, with 400 `request.invalid`, as is one
+  with no `cwd`. Claude Code fills an `mcp_tool` hook's input only from the hook's own input, which
+  carries `cwd` and no computed value, so the plugin can't pass a project. Until it can, a hook run
+  from a worktree or a subfolder may name a different project than its agent's own asks do.
 
 ### Rows an ask writes
 
@@ -811,12 +812,12 @@ The three packages share one version.
   (`PUT /api/v1/agent/plans`, `PlanReviewInput { plan, planFile, session, project }`) puts the plan
   ExitPlanMode would leave with to the person as a review marked `plan` (`ReviewAsk.plan`, `false` on
   every other review, older ones included), titled by its first heading, its one markdown block
-  named by the plan file, in the project its call names. A session's plan reviews are one thread:
+  named by the plan file, in the project the last part of the call's `cwd` names. A session's plan reviews are one thread:
   the same plan rejoins the review, and a changed one is its next round, which after a request for
   changes marks every note with the agent done, once a call was handed the request. While no call
   has been, a changed plan rejoins the review too, and its call is handed the request first, so a
   round never settles notes, or passes a comment, the agent never saw. `ask_permission`
-  (`PUT /api/v1/agent/permissions`, `PermissionInput { tool, input, session, cwd, project }`,
+  (`PUT /api/v1/agent/permissions`, `PermissionInput { tool, input, session, cwd }`,
   `input` the tool's input as JSON) puts a tool call to them as a question offering Allow and Deny,
   worded by the server from the input (`Run "pnpm test"?`, `Edit src/x.ts?`; a long subject keeps
   its end and says how much was cut), with every field of the input in its context, uncut, and keyed

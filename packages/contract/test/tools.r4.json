@@ -30,15 +30,10 @@
 					"cwd": {
 						"type": "string",
 						"minLength": 1,
-						"description": "`${cwd}`: the working directory, which a path in the call is shown from. The same call from another directory asks afresh."
-					},
-					"project": {
-						"type": "string",
-						"minLength": 1,
-						"description": "The project, named as the session's agent names it in its own asks. The plugin's hook works it out."
+						"description": "`${cwd}`: its last part names the project, and a path in the call is shown from it. The same call from another directory asks afresh."
 					}
 				},
-				"required": ["tool", "input", "session", "cwd", "project"],
+				"required": ["tool", "input", "session", "cwd"],
 				"$schema": "https://json-schema.org/draft/2020-12/schema",
 				"additionalProperties": false
 			},
@@ -515,13 +510,13 @@
 						"description": "`${agent_id}`: the subagent it is from; empty for the main agent.",
 						"type": "string"
 					},
-					"project": {
+					"cwd": {
 						"type": "string",
 						"minLength": 1,
-						"description": "The project, named as the session's agent names it in its own asks. The plugin's hook works it out."
+						"description": "`${cwd}`: its last part names the project."
 					}
 				},
-				"required": ["plan", "planFile", "session", "project"],
+				"required": ["plan", "planFile", "session", "cwd"],
 				"$schema": "https://json-schema.org/draft/2020-12/schema",
 				"additionalProperties": false
 			},

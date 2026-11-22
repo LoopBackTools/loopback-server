@@ -595,7 +595,6 @@ describe("what sharing and the port cost a change", () => {
 							input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
 							session: "session-1",
 							cwd: "/Users/owner/projects/budget",
-							project: "budget",
 						},
 					}),
 				),
@@ -615,7 +614,6 @@ describe("what sharing and the port cost a change", () => {
 		session: "session-1",
 		agent: "",
 		cwd: "/Users/owner/projects/budget",
-		project: "budget",
 	};
 
 	const STOP: TerminalAnsweredInput = { event: "turn", session: PROMPT.session };

@@ -618,13 +618,7 @@ describe("an ask's audience", () => {
 
 		const prompt = await core().askPermission(
 			ada,
-			{
-				tool: "Bash",
-				input: '{"command":"rm -rf build"}',
-				session: "s",
-				cwd: "/p/audience",
-				project: "audience",
-			},
+			{ tool: "Bash", input: '{"command":"rm -rf build"}', session: "s", cwd: "/p/audience" },
 			undefined,
 			waiting(200),
 			undefined,
@@ -632,12 +626,7 @@ describe("an ask's audience", () => {
 
 		const plan = await core().reviewPlan(
 			ada,
-			{
-				plan: "# Plan: tidy\n\n1. Remove build.",
-				planFile: "/p/plan.md",
-				session: "s",
-				project: "p",
-			},
+			{ plan: "# Plan: tidy\n\n1. Remove build.", planFile: "/p/plan.md", session: "s", cwd: "/p" },
 			undefined,
 			waiting(200),
 			undefined,
@@ -800,13 +789,7 @@ describe("an ask's audience", () => {
 		// A permission prompt's ask, shared, which the hooks job closes an hour on.
 		const prompt = await core().askPermission(
 			ada,
-			{
-				tool: "Bash",
-				input: '{"command":"pnpm test"}',
-				session: "s",
-				cwd: "/p/audience",
-				project: "audience",
-			},
+			{ tool: "Bash", input: '{"command":"pnpm test"}', session: "s", cwd: "/p/audience" },
 			undefined,
 			waiting(200),
 			undefined,

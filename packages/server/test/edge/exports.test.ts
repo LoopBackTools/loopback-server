@@ -132,15 +132,18 @@ const openAsks = async (): Promise<ReadonlyArray<Ask>> =>
 	ok(await core().Snapshots_read(OWNER, {})).body.open;
 
 describe("a hook's project", () => {
-	it("is the one its call names, the main checkout's from a worktree's folder", async () => {
+	it("is the last part of the cwd the hook's input carries, a worktree's folder for a worktree", async () => {
 		const edge = impatient();
 		const session = crypto.randomUUID();
 		const title = `Plan ${crypto.randomUUID()}`;
 		const command = `echo ${crypto.randomUUID()}`;
+		const cwd = "/Users/ada/projects/loopback/.worktrees/loopback-r4";
 
+		// The inputs as Claude Code fills them from the plugin's hooks.json: only what the hook's own
+		// input carries, `cwd` among it and no project.
 		const planned = await callTool(
 			"review_plan",
-			{ plan: `# ${title}\n\nOne step.`, planFile: "/p.md", session, project: "loopback" },
+			{ plan: `# ${title}\n\nOne step.`, planFile: "/p.md", session, agent: "", cwd },
 			{ edge, declare: false },
 		);
 
@@ -148,13 +151,7 @@ describe("a hook's project", () => {
 
 		const permitted = await callTool(
 			"ask_permission",
-			{
-				tool: "Bash",
-				input: JSON.stringify({ command }),
-				session,
-				cwd: "/Users/ada/projects/loopback/.worktrees/loopback-r4/packages/x",
-				project: "loopback",
-			},
+			{ tool: "Bash", input: JSON.stringify({ command }), session, agent: "", cwd },
 			{ edge, declare: false },
 		);
 
@@ -166,7 +163,7 @@ describe("a hook's project", () => {
 			(ask) => ask.kind === "question" && ask.prompt.questions[0]?.question === `Run "${command}"?`,
 		);
 
-		expect([plan.project, prompt.project]).toEqual(["loopback", "loopback"]);
+		expect([plan.project, prompt.project]).toEqual(["loopback-r4", "loopback-r4"]);
 
 		for (const ask of [plan, prompt]) {
 			// oxlint-disable-next-line no-await-in-loop -- the person dismisses each in turn, leaving the space as the test found it
@@ -174,25 +171,20 @@ describe("a hook's project", () => {
 		}
 	});
 
-	it("is required: a call naming none, as the plugin sent before, is refused with 400 and opens nothing", async () => {
+	it("is refused when the call names no cwd, or names a project, with 400, and opens nothing", async () => {
 		const edge = impatient();
 		const session = crypto.randomUUID();
 		const title = `Plan ${crypto.randomUUID()}`;
 		const command = `echo ${crypto.randomUUID()}`;
 		const cwd = "/Users/ada/projects/loopback";
-		const plan = { plan: `# ${title}\n\nOne step.`, planFile: "/p.md", session, agent: "", cwd };
-
-		const permission = {
-			tool: "Bash",
-			input: JSON.stringify({ command }),
-			session,
-			agent: "",
-			cwd,
-		};
+		const plan = { plan: `# ${title}\n\nOne step.`, planFile: "/p.md", session, agent: "" };
+		const permission = { tool: "Bash", input: JSON.stringify({ command }), session, agent: "" };
 
 		for (const [path, input] of [
 			["/agent/plans", plan],
 			["/agent/permissions", permission],
+			["/agent/plans", { ...plan, cwd, project: "loopback" }],
+			["/agent/permissions", { ...permission, cwd, project: "loopback" }],
 		] as const) {
 			// oxlint-disable-next-line no-await-in-loop -- each hook's route is called in turn, so a refusal names the route it came from
 			const refused = await api(path, { ...json(input, "PUT"), edge });
@@ -205,8 +197,16 @@ describe("a hook's project", () => {
 
 		expect(tool.result?.["isError"]).toBe(true);
 		expect(textOf(tool.result ?? {})).toMatch(
-			/^Input validation error: Invalid arguments for tool ask_permission: project/,
+			/^Input validation error: Invalid arguments for tool ask_permission: cwd/,
 		);
+
+		const named = await callTool(
+			"ask_permission",
+			{ ...permission, cwd, project: "loopback" },
+			{ edge, declare: false },
+		);
+
+		expect(named.result?.["isError"]).toBe(true);
 
 		const asks = await openAsks();
 		expect(asks.filter((ask) => ask.kind === "review" && ask.prompt.title === title)).toEqual([]);

@@ -376,8 +376,8 @@ model PlanReviewInput {
 	/** `${agent_id}`: the subagent it is from; empty for the main agent. */
 	agent?: string;
 
-	/** The project, named as the session's agent names it in its own asks. The plugin's hook works it out. */
-	@minLength(1) project: string;
+	/** `${cwd}`: its last part names the project. */
+	@minLength(1) cwd: string;
 }
 
 /** A tool call Claude Code asks permission for, as the Loopback plugin's hook passes it on. */
@@ -394,11 +394,8 @@ model PermissionInput {
 	/** `${agent_id}`: the subagent it is from; empty for the main agent. */
 	agent?: string;
 
-	/** `${cwd}`: the working directory, which a path in the call is shown from. The same call from another directory asks afresh. */
+	/** `${cwd}`: its last part names the project, and a path in the call is shown from it. The same call from another directory asks afresh. */
 	@minLength(1) cwd: string;
-
-	/** The project, named as the session's agent names it in its own asks. The plugin's hook works it out. */
-	@minLength(1) project: string;
 }
 
 /**

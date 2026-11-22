@@ -42,6 +42,13 @@ export const APPROVED_IN_TERMINAL = "Approved in the terminal.";
  */
 export const TURN_ENDED = "Closed when the agent's turn ended.";
 
+/**
+ * The project a hook's ask is in: the last part of the session's working directory, the one place it
+ * is worked out. In a worktree that is the worktree's folder, not its repository's: a known gap.
+ */
+export const projectOf = (cwd: string): string =>
+	cwd.split(/[\\/]+/).findLast((part) => part !== "") ?? cwd;
+
 /** Text cut to at most `max` characters, the cut marked "…". Characters are code points. */
 const clipped = (text: string, max: number): string => {
 	const characters = Array.from(text);

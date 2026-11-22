@@ -426,7 +426,6 @@ describe("the API", () => {
 			input: JSON.stringify({ command: `echo ${marker}`, description: `Prints the ${why}` }),
 			session: crypto.randomUUID(),
 			cwd: "/Users/ada/edge-test",
-			project: "edge-test",
 		};
 
 		const impatient = deploy({
@@ -815,18 +814,12 @@ describe("an agent's credential", () => {
 					plan: `# ${hooked}\n\nOne step.`,
 					planFile: "/p.md",
 					session,
-					project: "edge-test",
+					cwd: "/w/edge-test",
 				}),
 			],
 			[
 				"ask_permission",
-				() => ({
-					tool: "Bash",
-					input: JSON.stringify({ command: hooked }),
-					session,
-					cwd: "/w",
-					project: "edge-test",
-				}),
+				() => ({ tool: "Bash", input: JSON.stringify({ command: hooked }), session, cwd: "/w" }),
 			],
 			// What the hooks say the terminal answered: here, a turn of a session with nothing open.
 			["terminal_answered", () => ({ event: "turn", session: crypto.randomUUID() })],

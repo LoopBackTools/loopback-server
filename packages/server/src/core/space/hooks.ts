@@ -17,6 +17,7 @@ import {
 	HOOK_TTL_MS,
 	permissionPrompt,
 	planPrompt,
+	projectOf,
 	TURN_ENDED,
 } from "../domain/hooks.ts";
 import type { Hook } from "../domain/hooks.ts";
@@ -59,12 +60,12 @@ export interface HookRequest<Input> {
 
 /**
  * A hook's ask as it opens, around the id the store draws: the person's move, with nothing done, in
- * the project the hook names, as its agent names it in its own asks. A permission prompt carries the
+ * the project its working directory names (`projectOf`). A permission prompt carries the
  * tool call it is about (`asked`).
  */
 const headOf =
 	(
-		request: HookRequest<{ readonly project: string }>,
+		request: HookRequest<{ readonly cwd: string }>,
 		key: string,
 		at: string,
 		hook: Hook,
@@ -77,7 +78,7 @@ const headOf =
 			status: "awaiting_human",
 			version: 1,
 			blocking: null,
-			project: request.input.project,
+			project: projectOf(request.input.cwd),
 			client: request.client ?? null,
 			raisedBy: request.actor,
 			// Shared with no one, as every ask an agent opens.

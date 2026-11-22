@@ -611,10 +611,11 @@ server.
 **`review_plan`**, called on PermissionRequest for ExitPlanMode:
 
 - **Input:** `plan` (`${tool_input.plan}`), `planFile` (`${tool_input.planFilePath}`), `session`
-  (`${session_id}`), `agent` (`${agent_id}`, empty for the main agent) and `project`, required, the
-  project as the session's agent names it in its own asks, which the plugin's hook works out: so a
-  session's plan reviews land under the same project as its questions, from a worktree too. A call
-  that names none is refused with 400.
+  (`${session_id}`), `agent` (`${agent_id}`, empty for the main agent) and `cwd` (`${cwd}`), required. The
+  project is the last part of `cwd`, worked out by the server (`projectOf`), as Claude Code can't pass
+  a computed value into an `mcp_tool` hook's input. That misnames a worktree or a subfolder, whose
+  hooks may name a different project than their agent's own asks do: a known split. A call that
+  names no `cwd`, or names a `project`, is refused with 400.
 - **What it does:** it opens a review, titled from the plan's first heading ("Plan" when it has none),
   of one markdown block with `filename` set to the plan file. A session's plan reviews are one thread,
   keyed by the agent's actor, the session and the subagent it is from, if any. Calling again with the
@@ -659,7 +660,7 @@ server.
 **`ask_permission`**, called on PermissionRequest for other tools:
 
 - **Input:** `tool` (`${tool_name}`), `input` (`${tool_input}`: one string of the input's compact
-  JSON), `session`, `agent`, `cwd` and `project`, required, named as `review_plan`'s is.
+  JSON), `session`, `agent` and `cwd`, required; the project is the last part of `cwd`, as `review_plan`'s is.
 - **What it does:** it opens a question with two options, Allow and Deny, keyed by the agent's actor,
   the session, the subagent it is from, if any, the tool, its input and the working directory (`cwd`),
   so the same call again rejoins it. The Bash tool's working directory carries over from call to call,

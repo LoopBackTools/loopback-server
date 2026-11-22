@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { planAnswer } from "../../src/core/hooks.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
-import { TURN_ENDED } from "../../src/core/domain/hooks.ts";
+import { projectOf, TURN_ENDED } from "../../src/core/domain/hooks.ts";
 import { permission, plan, terminal } from "../../src/core/space/hooks.ts";
 import { closeUnlessOwed } from "../../src/core/space/moves.ts";
 import { get, open, reply as replyIn, takeReply } from "../../src/core/space/operations.ts";
@@ -371,7 +371,7 @@ const planned = (planText: string, session = "session-1"): PlanReviewInput => ({
 	plan: planText,
 	planFile: PLAN_FILE,
 	session,
-	project: "loopback",
+	cwd: "/Users/ada/projects/loopback",
 });
 
 const reviewPlan = (caller: Caller, input: PlanReviewInput, wait = waiting()) =>
@@ -385,11 +385,36 @@ const bash = (command: string, session = "session-1"): PermissionInput => ({
 	input: JSON.stringify({ command, description: "Run the tests" }),
 	session,
 	cwd: "/Users/ada/projects/loopback",
-	project: "loopback",
+});
+
+describe("a hook's project", () => {
+	it.each([
+		["/Users/ada/projects/loopback", "loopback"],
+		["/Users/ada/projects/loopback/", "loopback"],
+		[String.raw`C:\Users\ada\loopback`, "loopback"],
+		["/Users/ada/projects/loopback/.worktrees/loopback-r4/packages/a", "a"],
+		["/", "/"],
+	])("is projectOf(%s), %s", (cwd, project) => {
+		expect(projectOf(cwd)).toBe(project);
+	});
+
+	it("is the one a call with a cwd and no project names, for a plan and a permission prompt", async () => {
+		const worktree = "/Users/ada/projects/loopback/.worktrees/loopback-r4";
+		const caller = callerIn(crypto.randomUUID());
+		const review = reviewPlan(caller, { ...planned(PLAN), cwd: worktree }, waiting(300));
+		const planId = await openedIn(caller);
+		expect(await read(caller, planId)).toMatchObject({ project: projectOf(worktree) });
+		await review;
+
+		const prompt = askPermission(caller, { ...bash("pnpm test"), cwd: worktree }, waiting(300));
+		const askId = await openedIn(caller);
+		expect(await read(caller, askId)).toMatchObject({ project: projectOf(worktree) });
+		await prompt;
+	});
 });
 
 describe("review_plan", () => {
-	it("opens a review marked as a plan, titled by its first heading, in the project its hook names", async () => {
+	it("opens a review marked as a plan, titled by its first heading, in the folder's project", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const call = reviewPlan(caller, planned(PLAN), waiting(300));
 		const askId = await openedIn(caller);
@@ -1067,13 +1092,7 @@ const promptedTool = async (tool: string, input: JsonObject) => {
 
 	const call = askPermission(
 		caller,
-		{
-			tool,
-			input: JSON.stringify(input),
-			session: "s",
-			cwd: "/Users/ada/projects/loopback",
-			project: "loopback",
-		},
+		{ tool, input: JSON.stringify(input), session: "s", cwd: "/Users/ada/projects/loopback" },
 		waiting(300),
 	);
 
@@ -1105,18 +1124,6 @@ describe("ask_permission", () => {
 		await call;
 	});
 
-	it("opens in the project its hook names, the main checkout's from a worktree's folder", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const worktree = "/Users/ada/projects/loopback/.worktrees/loopback-r4/packages/a";
-		const call = askPermission(caller, { ...bash("pnpm test"), cwd: worktree }, waiting(300));
-		const askId = await openedIn(caller);
-		expect(await read(caller, askId)).toMatchObject({
-			project: "loopback",
-			permission: { cwd: worktree },
-		});
-		await call;
-	});
-
 	it.each([
 		[
 			"Edit",
@@ -1139,13 +1146,7 @@ describe("ask_permission", () => {
 
 		const call = askPermission(
 			caller,
-			{
-				tool,
-				input: JSON.stringify(input),
-				session: "s",
-				cwd: "/Users/ada/projects/loopback",
-				project: "loopback",
-			},
+			{ tool, input: JSON.stringify(input), session: "s", cwd: "/Users/ada/projects/loopback" },
 			waiting(300),
 		);
 
@@ -1245,13 +1246,7 @@ describe("ask_permission", () => {
 		expect(
 			await askPermission(
 				caller,
-				{
-					tool: "Write",
-					input: huge,
-					session: "s",
-					cwd: "/Users/ada/projects/loopback",
-					project: "loopback",
-				},
+				{ tool: "Write", input: huge, session: "s", cwd: "/Users/ada/projects/loopback" },
 				waiting(300),
 			),
 		).toMatchObject({ outcome: "refused", status: 422, code: "content.invalid" });
@@ -1263,13 +1258,12 @@ describe("ask_permission", () => {
 		const ada = { ...caller, actor: { id: "ada" } };
 		const input = JSON.stringify({ command: "pnpm test" });
 		const cwd = "/Users/ada/projects/loopback";
-		const project = "loopback";
 
 		const calls = [
-			[caller, { tool: "Bash", input, session: "s-1", cwd, project }],
-			[caller, { tool: "Bash", input, session: "s-2", cwd, project }],
-			[caller, { tool: "mcp__shell__run", input, session: "s-1", cwd, project }],
-			[ada, { tool: "Bash", input, session: "s-1", cwd, project }],
+			[caller, { tool: "Bash", input, session: "s-1", cwd }],
+			[caller, { tool: "Bash", input, session: "s-2", cwd }],
+			[caller, { tool: "mcp__shell__run", input, session: "s-1", cwd }],
+			[ada, { tool: "Bash", input, session: "s-1", cwd }],
 		] as const;
 
 		// Each person's in their own store: three of the owner's, and Ada's one.
@@ -1501,7 +1495,6 @@ describe("a permission prompt's tool call", () => {
 			input: DEPLOY,
 			session: "s",
 			cwd: "/w/billing-api",
-			project: "billing-api",
 		});
 
 		expect(ask.kind === "question" && ask.permission).toEqual({
@@ -1521,15 +1514,7 @@ describe("a permission prompt's tool call", () => {
 		["a tool it doesn't know, with nothing", "mcp__loopback__note", "{}"],
 	])("carries %s as the hook passed it", async (_, tool, input) => {
 		const caller = callerIn(crypto.randomUUID());
-
-		const ask = await promptedAsk(caller, {
-			tool,
-			input,
-			session: "s",
-			cwd: "/w/notes",
-			project: "notes",
-		});
-
+		const ask = await promptedAsk(caller, { tool, input, session: "s", cwd: "/w/notes" });
 		expect(ask.kind === "question" && ask.permission).toEqual({ tool, input, cwd: "/w/notes" });
 	});
 
@@ -1552,15 +1537,7 @@ describe("a permission prompt's tool call", () => {
 		// Well within an ask as a question alone, and past one with the tool call beside it.
 		const content = "x".repeat(150 * 1024);
 		const input = JSON.stringify({ file_path: "/w/big.txt", content });
-
-		const ask = await promptedAsk(caller, {
-			tool: "Write",
-			input,
-			session: "s",
-			cwd: "/w",
-			project: "w",
-		});
-
+		const ask = await promptedAsk(caller, { tool: "Write", input, session: "s", cwd: "/w" });
 		expect(ask).not.toHaveProperty("permission");
 
 		if (ask.kind !== "question") {
@@ -1575,11 +1552,7 @@ describe("a permission prompt's tool call", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const input = JSON.stringify({ file_path: "/w/big.txt", content: "x".repeat(MAX_ASK_BYTES) });
 		expect(
-			await askPermission(
-				caller,
-				{ tool: "Write", input, session: "s", cwd: "/w", project: "w" },
-				waiting(300),
-			),
+			await askPermission(caller, { tool: "Write", input, session: "s", cwd: "/w" }, waiting(300)),
 		).toMatchObject({ outcome: "refused", status: 422, code: "content.invalid" });
 		expect(await asksIn(caller)).toEqual([]);
 	});
