@@ -1,5 +1,7 @@
 import { Effect, Predicate } from "effect";
 import type { Schema } from "effect";
+import { NAME_MAX, nameProblem } from "../../names.ts";
+import type { NameProblem } from "../../names.ts";
 import { NotConfigured } from "../problems.ts";
 import { Unauthorized } from "../ports.ts";
 import type { Access, Gate, People } from "../ports.ts";
@@ -36,11 +38,22 @@ export type Tokens =
 const refused = (why: string): Tokens => ({ problem: `${why} ${TOKENS_HELP}` });
 
 /**
+ * Why a person's name breaks the rule every display name is held to (`nameProblem`), as the refusal
+ * says it: the reason, never the name, which may hold what doesn't show.
+ */
+const NAME_REFUSALS: Readonly<Record<NameProblem, string>> = {
+	blank: "LOOPBACK_TOKENS has a person with no name.",
+	tooLong: `LOOPBACK_TOKENS names someone with more than ${NAME_MAX} characters in their name: shorten it.`,
+	unshown:
+		"LOOPBACK_TOKENS names someone with a character in their name that shows nothing, or a control character: take it out.",
+};
+
+/**
  * The people `LOOPBACK_TOKENS` names. A map that can't be trusted is refused outright: one that isn't
- * a JSON object or is empty; a person with no name, or with space before or after it, without both
- * tokens, or with anything else; and
- * a token that is short, one character repeated, the same as the person's other token, or someone
- * else's too.
+ * a JSON object or is empty; a person with no name, with space before or after it, with a name the
+ * rule every display name is held to refuses (`nameProblem`), or with one as long as a token; a
+ * person without both tokens, or with anything else; and a token that is short, one character
+ * repeated, the same as the person's other token, or someone else's too.
  */
 export const readTokens = (setting: string): Tokens => {
 	let parsed: unknown;
@@ -68,16 +81,8 @@ export const readTokens = (setting: string): Tokens => {
 		[];
 
 	for (const [id, tokens] of entries) {
-		// A name as long as a token is most likely one, the map written the wrong way round: it is
-		// refused without being repeated, since every other refusal names the person.
-		if (id.length >= MIN_TOKEN_LENGTH) {
-			return refused(
-				`LOOPBACK_TOKENS names someone with ${id.length} characters, as long as a token: put each person's name first.`,
-			);
-		}
-
 		if (id.trim() === "") {
-			return refused("LOOPBACK_TOKENS has a person with no name.");
+			return refused(NAME_REFUSALS.blank);
 		}
 
 		// A name kept with its space is one a tool that trims what it's given never finds, so its
@@ -85,6 +90,23 @@ export const readTokens = (setting: string): Tokens => {
 		if (id.trim() !== id) {
 			return refused(
 				"LOOPBACK_TOKENS names someone with space before or after their name: take it out.",
+			);
+		}
+
+		// A person is named by their id, so it is held to the rule every display name is: one with a
+		// character that shows nothing reads as another, and a tool that compares what it's given never
+		// finds it. Refused for the reason, without being repeated, as what breaks it may not show.
+		const problem = nameProblem(id);
+
+		if (problem !== undefined) {
+			return refused(NAME_REFUSALS[problem]);
+		}
+
+		// A name as long as a token is most likely one, the map written the wrong way round: it is
+		// refused without being repeated, since every refusal after this one names the person.
+		if (id.length >= MIN_TOKEN_LENGTH) {
+			return refused(
+				`LOOPBACK_TOKENS names someone with ${id.length} characters, as long as a token: put each person's name first.`,
 			);
 		}
 

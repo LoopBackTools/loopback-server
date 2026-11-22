@@ -12,11 +12,12 @@ The three packages share one version.
 - `@loopbacktools/sdk` is now `@loopbacktools/client`.
 - `@loopbacktools/server` gains `/edge`, the shared edge, `/release`, the release check, and `/log`,
   the one log line the core, the edge and a deployment write, with Effect's logger and a plain writer.
-- `@loopbacktools/server` gains `/names`, the rule the JWT gate holds a display name to:
-  `nameProblem(name)`, which says why the gate won't show a name (`"unshown"`, `"tooLong"` or
-  `"blank"`, in that order) or is `undefined` when it will, and `NAME_MAX`, the most code points it
-  may hold. A name of whitespace or of joiners and selectors alone is blank. It imports nothing, so
-  a login can refuse at save, for next to nothing, a name the gate would drop.
+- `@loopbacktools/server` gains `/names`, the rule the JWT gate holds a display name to, and
+  `readTokens` the name of each person `LOOPBACK_TOKENS` names: `nameProblem(name)`, which says why
+  the gate won't show a name (`"unshown"`, `"tooLong"` or `"blank"`, in that order) or is
+  `undefined` when it will, and `NAME_MAX`, the most code points it may hold. A name of whitespace
+  or of joiners and selectors alone is blank. It imports nothing, so a login can refuse at save,
+  for next to nothing, a name the gate would drop.
 - The core and the edge log through `/log`: one line per failure, where it's handled, at its own
   severity, with an `event` from `EVENTS` and no content. A core defect is logged once, in the core,
   and the edge no longer logs it again; `RetryLater` is a warning, not an error. Nothing that leaves
@@ -1061,7 +1062,11 @@ The three packages share one version.
   two tokens is refused, a single token among it, as their agents could answer their asks with it,
   and so is anything else in a person's entry; every refusal names the shape. A person named with
   space before or after their name is refused too, without the name repeated, since a tool that
-  trims what it's given, as a remover does, would never find them. `readTokens` answers
+  trims what it's given, as a remover does, would never find them. So is one whose name breaks the
+  rule every display name is held to (`nameProblem`): a character that shows nothing or a control
+  character anywhere in it, a zero-width space at its end among them, which `trim()` leaves, more
+  than `NAME_MAX` code points, or nothing but joiners and selectors. The refusal says which, never
+  the name. A joiner inside a name, as in an emoji sequence, is kept. `readTokens` answers
   `{ people: [{ id, inbox, agents }] }`.
 - `jwtGate` takes a required `as(claims)`, which says whether a verified token is the person's or an
   agent's.

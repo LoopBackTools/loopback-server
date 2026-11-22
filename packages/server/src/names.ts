@@ -1,8 +1,8 @@
 /**
  * The rule a display name is held to: the JWT gate drops a name that breaks it, and names the
- * caller by their id (`jwtGate`), and a login that imports it can refuse such a name as it is
- * saved, so no one keeps a name the gate won't show. It imports nothing, so it costs a login
- * nothing more.
+ * caller by their id (`jwtGate`), the token gate refuses at deploy a person `LOOPBACK_TOKENS` names
+ * by one (`readTokens`), and a login that imports it can refuse such a name as it is saved, so no
+ * one keeps a name the gate won't show. It imports nothing, so it costs a login nothing more.
  */
 
 /** The most code points a display name may hold. */

@@ -358,7 +358,8 @@ every time.
     least 32 characters, not one character repeated, and no one else's, the person's other token
     included. A setting it can't trust, one giving a person anything but their two tokens among
     them, answers every request with `NotConfigured`, naming the person and the shape but never a
-    token, and so does a person named with space before or after their name, without the name.
+    token, and so does a person named with space before or after their name, or with a name the
+    rule every display name is held to refuses (`nameProblem`), saying why, without the name.
     `readTokens` reads it the same way, for a deploy to check first. A token says nothing of a
     sign-in, so every caller it lets in is fresh without bound (`"unbounded"`).
   - `jwtGate(options)` takes `as(claims)`, which says from a verified token's claims whether it is

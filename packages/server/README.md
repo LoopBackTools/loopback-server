@@ -75,29 +75,30 @@ workspaces answers with the people of the workspace that access opens, and no on
 
 Generate each with `openssl rand -hex 32`. Write each person's name without space before or after
 it: the gate refuses such a name, without repeating it, as a tool that trims what it's given would
-never find that person to remove them. Only the inbox's token answers an ask, snoozes, archives
-or shares one, or changes the workspace's groups: an agent's is refused with 403
-`reply.not_a_person`, so an agent can't approve its own plan or permission, nor change who sees
-what. It may do everything else. A gate behind a login, `jwtGate`, says which a token is with its
-required `as(claims)`. It refuses a token without an `exp` that is a finite time, and, given
-`maxLifetimeSeconds`, one without an `iat`, issued to live longer than that, or stamped as issued
-further ahead of the edge's clock than that. Without `maxLifetimeSeconds`, any `exp` is taken, and a
-removal rests on the login's own lifetimes: the host waits out the longest token its login issues
-before `removePerson`, or a departed person's token lets them back in. Given `maxAuthAgeSeconds`, it
-holds what deletes, or changes who holds authority, to a recent sign-in, the token's `auth_time`:
-removing a group, setting who is in one, and an ask's audience that changes who may decide it are
-refused with 403 `auth.reauthenticate` once that long has passed since `auth_time`, or since the
-edge's now when `auth_time` is later, or to a token without one, and a token whose `auth_time` is
-later than its `iat`, by the whole second, is refused outright. Everything else, every agent tool
-among it, is served as before. Without `maxAuthAgeSeconds`, a caller's freshness is `"unbounded"`,
-as every token-gated caller's is, nothing asks for a recent sign-in, and a stolen token deletes as
-its holder could. A `Caller` must say its `freshUntil`: whatever wraps the core and rebuilds one
-passes it on. It keeps a display name only when `nameProblem` finds nothing against it: not blank (a
-name of whitespace or of the joiners and selectors that shape an emoji or a Persian or Indic name
-alone is), at most `NAME_MAX` code points, and no control or character that shows nothing. Otherwise
-it names the caller by their id. A login imports both from `@loopbacktools/server/names`, which
-imports nothing, to refuse such a name as it is saved, and to say why (`"blank"`, `"tooLong"` or
-`"unshown"`):
+never find that person to remove them. It holds each name to the rule a display name is held to
+(`nameProblem`, below), and refuses one that breaks it, saying why but not the name. Only the
+inbox's token answers an ask, snoozes, archives or shares one, or changes the workspace's groups: an
+agent's is refused with 403 `reply.not_a_person`, so an agent can't approve its own plan or
+permission, nor change who sees what. It may do everything else. A gate behind a login, `jwtGate`,
+says which a token is with its required `as(claims)`. It refuses a token without an `exp` that is a
+finite time, and, given `maxLifetimeSeconds`, one without an `iat`, issued to live longer than that,
+or stamped as issued further ahead of the edge's clock than that. Without `maxLifetimeSeconds`, any
+`exp` is taken, and a removal rests on the login's own lifetimes: the host waits out the longest
+token its login issues before `removePerson`, or a departed person's token lets them back in. Given
+`maxAuthAgeSeconds`, it holds what deletes, or changes who holds authority, to a recent sign-in, the
+token's `auth_time`: removing a group, setting who is in one, and an ask's audience that changes who
+may decide it are refused with 403 `auth.reauthenticate` once that long has passed since
+`auth_time`, or since the edge's now when `auth_time` is later, or to a token without one, and a
+token whose `auth_time` is later than its `iat`, by the whole second, is refused outright.
+Everything else, every agent tool among it, is served as before. Without `maxAuthAgeSeconds`, a
+caller's freshness is `"unbounded"`, as every token-gated caller's is, nothing asks for a recent
+sign-in, and a stolen token deletes as its holder could. A `Caller` must say its `freshUntil`:
+whatever wraps the core and rebuilds one passes it on. It keeps a display name only when
+`nameProblem` finds nothing against it: not blank (a name of whitespace or of the joiners and
+selectors that shape an emoji or a Persian or Indic name alone is), at most `NAME_MAX` code points,
+and no control or character that shows nothing. Otherwise it names the caller by their id. A login
+imports both from `@loopbacktools/server/names`, which imports nothing, to refuse such a name as it
+is saved, and to say why (`"blank"`, `"tooLong"` or `"unshown"`):
 
 ```ts
 import { nameProblem } from "@loopbacktools/server/names";

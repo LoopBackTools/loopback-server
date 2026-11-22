@@ -147,6 +147,65 @@ describe("a deployment's tokens", () => {
 		});
 	});
 
+	it("answers every request with NotConfigured for a person whose name breaks the name rule, saying why and never repeating the name", async () => {
+		// A token's person is named by their id, held to the rule every display name is
+		// (`nameProblem`): a name ending in a character that shows nothing reads as another, and a
+		// tool that compares what it's given never finds it.
+		const name = "zed-from-the-setting";
+		const shows = "a character in their name that shows nothing, or a control character";
+
+		for (const [broken, why] of [
+			[`${name}​`, shows],
+			[`​${name}`, shows],
+			[`zed​from-the-setting`, shows],
+			[`${name}‮`, shows],
+			[`${name}\u0007`, shows],
+			// 101 code points.
+			[`${name.repeat(5)}z`, "more than 100 characters"],
+			// Joiners alone show nothing.
+			["‍‌", "a person with no name"],
+		] as const) {
+			const setting = JSON.stringify({ owner: TOKENS.owner, [broken]: TOKENS.ada });
+			const read = readTokens(setting);
+
+			expect(read, JSON.stringify(broken)).toEqual({ problem: expect.stringContaining(why) });
+			expect(JSON.stringify(read), JSON.stringify(broken)).not.toContain(name);
+
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const error = failure(await admit(setting, TOKENS.owner.inbox));
+			assert.instanceOf(error, NotConfigured);
+			expect(error.message, JSON.stringify(broken)).toContain(why);
+			expect(error.message, JSON.stringify(broken)).not.toContain(name);
+			expect(error.message).toContain(TOKENS_FORM);
+		}
+	});
+
+	it("keeps a person whose name holds a joiner, as a woman and a laptop make a technologist", async () => {
+		const technologist = "\u{1F469}‍\u{1F4BB}";
+		const setting = JSON.stringify({ owner: TOKENS.owner, [technologist]: TOKENS.ada });
+
+		expect(readTokens(setting)).toEqual({
+			people: [
+				{ id: "owner", ...TOKENS.owner },
+				{ id: technologist, ...TOKENS.ada },
+			],
+		});
+		expect(await admit(setting, TOKENS.ada.inbox)).toEqual(
+			Exit.succeed({
+				access: {
+					workspace: DEFAULT_SPACE,
+					space: DEFAULT_SPACE,
+					actor: { id: technologist, name: technologist },
+					role: "owner",
+					as: "person",
+				},
+				expiresAt: Infinity,
+				freshUntil: "unbounded",
+				claims: {},
+			}),
+		);
+	});
+
 	it("serves no authorization servers", async () => {
 		expect(await Effect.runPromise(tokensGate(SETTING).authorizationServers)).toEqual([]);
 	});
