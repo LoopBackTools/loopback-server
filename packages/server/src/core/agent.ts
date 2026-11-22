@@ -15,7 +15,6 @@ import type {
 import { Clock, Data, Effect, Option } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { MAX_ASK_BYTES, sha256 } from "./domain/ask.ts";
-import type { OpenMode } from "./domain/ask.ts";
 import { bytesOf } from "./domain/batches.ts";
 import { ERASING_MESSAGE } from "./domain/errors.ts";
 import type {
@@ -28,7 +27,6 @@ import type {
 import type { Hook } from "./domain/hooks.ts";
 import { answerSent, hookAnswer } from "./hooks.ts";
 import { POLL_INTERVALS, pollEvery } from "./domain/polling.ts";
-import type { PollIntervals } from "./domain/polling.ts";
 import { DEPARTURES } from "../rpc.ts";
 import type {
 	AgentUnauthorized,
@@ -40,6 +38,8 @@ import type {
 	Departed,
 	Found,
 	IssuedUpload,
+	OpenMode,
+	PollIntervals,
 	Replied,
 	TaskView,
 	TerminalOutcome,

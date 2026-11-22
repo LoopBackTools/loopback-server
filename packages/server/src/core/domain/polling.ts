@@ -1,10 +1,6 @@
-/**
- * How often a client should poll a background task, by the task's age: under 2 minutes, under 30
- * minutes, and after. Briskly while a quick answer is likely, then less often, since each poll is a
- * request to the space.
- */
-export type PollIntervals = readonly [number, number, number];
+import type { PollIntervals } from "../../rpc.ts";
 
+/** How often a client should poll a background task, by its age, unless the call says otherwise. */
 export const POLL_INTERVALS: PollIntervals = [2000, 10_000, 30_000];
 
 /** How long a poll should wait before the next: the most a reply waits before the agent sees it. */

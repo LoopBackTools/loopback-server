@@ -1,11 +1,10 @@
-import { readdir, readFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
-import { join, relative } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { projectFiles } from "archunit";
-import { init, parse } from "es-module-lexer";
 import { SyntaxKind } from "typescript/ast";
 import type { Identifier, Node, PropertyDeclaration } from "typescript/ast";
 import {
+	isAsExpression,
 	isBinaryExpression,
 	isCallExpression,
 	isComputedPropertyName,
@@ -14,26 +13,40 @@ import {
 	isExportSpecifier,
 	isIdentifier,
 	isImportSpecifier,
+	isNonNullExpression,
 	isNoSubstitutionTemplateLiteral,
 	isObjectLiteralExpression,
+	isParenthesizedExpression,
 	isPostfixUnaryExpression,
 	isPrefixUnaryExpression,
 	isPropertyAccessExpression,
 	isPropertyAssignment,
 	isPropertyDeclaration,
+	isSatisfiesExpression,
 	isShorthandPropertyAssignment,
 	isStringLiteral,
+	isTemplateExpression,
+	isTypeAssertion,
 	isTypeQueryNode,
 } from "typescript/ast/is";
 import { API } from "typescript/sync";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ImportReader, within } from "../../../../tools/architecture/imports.ts";
+import type { Import } from "../../../../tools/architecture/imports.ts";
+import { SafeMessage } from "../../src/log/safe.ts";
 
 /**
  * The core is the one build every deployment shares, so what it may import is held here. It knows
  * the contract and Effect, and nothing of any edge: no HTTP framework, MCP, gate, or code generated
- * from the contract. Inside it, the domain knows nothing else, and the space (the Durable Object and
- * its operations) knows only the domain, and the line it writes. `src/rpc.ts` is what edges import, so
- * it brings nothing with it. `src/log` is the line the core writes, so it knows only Effect.
+ * from the contract. Inside it, the domain knows nothing else but the RPC's types, and the space (the
+ * Durable Object and its operations) knows only the domain, the RPC's types and the line it writes.
+ * `src/rpc.ts` is what edges import, so it brings nothing with it. `src/log` is the line the core
+ * writes, so it knows only Effect. Where the core may reach in the workspace is held at the root, in
+ * scripts/architecture.test.ts.
+ *
+ * Imports are read through the reader every repository shares (tools/architecture), so a type that
+ * names a module, a dynamic import and every module extension are read, and each path is judged by
+ * where it leads, not how it is spelled: `./../inbox.ts` from the space is the core's inbox.
  */
 const FOLDERS = ["src/core", "src/core/domain", "src/core/space"] as const;
 
@@ -48,49 +61,38 @@ const RUNTIME = new Set([
 	"src/core/core.ts",
 ]);
 
-/** Every TypeScript file under a folder, as a path relative to the package. */
-const filesIn = async (folder: string): Promise<Array<string>> =>
-	(await readdir(folder, { recursive: true }))
-		.filter((name) => name.endsWith(".ts"))
-		.map((name) => join(folder, name));
+/** The RPC's module, which the core answers, and of which the domain and the space name types alone. */
+const RPC = "src/rpc.ts";
 
-const specifiers = (javascript: string) =>
-	parse(javascript)[0].flatMap((entry) =>
-		entry.specifier === null || entry.specifier === undefined ? [] : [entry.specifier],
-	);
+// The package's own files, from where its tests run, read with TypeScript's own parser, which runs
+// in a process of its own: the reader's for imports, and this one for the rest of the source.
+const reader = new ImportReader(join(import.meta.dirname, "../.."));
+let parser: API;
+
+beforeAll(() => {
+	parser = new API({ cwd: process.cwd() });
+});
+
+afterAll(() => {
+	reader.close();
+	parser.close();
+});
+
+/** How a file names a module, for a rule's finding: the module, or that only the running code names it. */
+const named = ({ specifier }: Import) => specifier ?? "a module named at run time";
 
 /**
- * The modules a file names, read by a JavaScript lexer from the file with TypeScript's own syntax
- * erased, which the lexer can read reliably: `every` with type-only imports kept as imports, and
- * `runtime` as the runtime loads it, with them gone.
+ * `"src/core/domain/ask.ts:3 imports hono"` for every module a file in `folder` names that `allowed`
+ * refuses.
  */
-const importsOf = async (file: string) => {
-	await init();
-	const source = await readFile(file, "utf8");
-
-	const typesAsValues = source
-		.replaceAll(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
-		.replaceAll(/\bexport\s+type\s+(?=[{*])/g, "export ");
-
-	return {
-		every: specifiers(stripTypeScriptTypes(typesAsValues, { mode: "strip" })),
-		runtime: specifiers(stripTypeScriptTypes(source, { mode: "strip" })),
-	};
-};
-
-/** `"src/core/domain/ask.ts imports hono"` for every module a file in `folder` names that `allowed` refuses. */
-const offenders = async (
-	folder: string,
-	allowed: (specifier: string, file: string) => boolean,
-	which: "every" | "runtime" = "every",
-) => {
+const offenders = async (folder: string, allowed: (each: Import, file: string) => boolean) => {
 	const found: Array<string> = [];
 
-	for (const file of await filesIn(folder)) {
+	for (const file of await reader.modulesIn(folder)) {
 		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
-		for (const specifier of (await importsOf(file))[which]) {
-			if (!allowed(specifier, file)) {
-				found.push(`${relative(".", file)} imports ${specifier}`);
+		for (const each of await reader.importsOf(file)) {
+			if (!allowed(each, file)) {
+				found.push(`${file}:${each.line} imports ${named(each)}`);
 			}
 		}
 	}
@@ -98,18 +100,38 @@ const offenders = async (
 	return found;
 };
 
-const isRelative = (specifier: string) => specifier.startsWith(".");
+/** Whether a module is named by its package, and that package is one `allowed` lets in. */
+const fromPackage = ({ specifier, target }: Import, allowed: (specifier: string) => boolean) =>
+	target === undefined && specifier !== undefined && allowed(specifier);
+
+/** Whether a module is a path that leads inside one of `parts`. */
+const reaches = ({ target }: Import, ...parts: ReadonlyArray<string>) =>
+	target !== undefined && parts.some((part) => within(target, part));
+
+/** What the runtime loads with a file: each module it names other than by a type. */
+const loaded = async (file: string) =>
+	(await reader.importsOf(file)).flatMap((each) =>
+		each.loading === "type" ? [] : [each.target ?? named(each)],
+	);
+
+/** Whether a module is the RPC, named for its types alone, which the runtime never loads. */
+const rpcTypes = ({ target, loading }: Import) => target === RPC && loading === "type";
 
 describe("the core's dependencies", () => {
 	// A rule over a folder that does not exist passes by matching nothing: a renamed folder would
 	// disarm every rule below without a word. So each must exist, and hold code.
 	it.each(FOLDERS)("include %s, with code in it", async (folder) => {
-		expect((await filesIn(folder)).length).toBeGreaterThan(0);
+		expect((await reader.modulesIn(folder)).length).toBeGreaterThan(0);
 	});
 
 	it("import only the contract, Effect, SQLite on Durable Objects and the Workers runtime", async () => {
+		// Where a path may lead is the root's rule, which lets the core reach only itself, the RPC and
+		// the line it writes.
 		expect(
-			await offenders("src/core", (specifier) => isRelative(specifier) || PACKAGES.test(specifier)),
+			await offenders(
+				"src/core",
+				(each) => each.target !== undefined || fromPackage(each, (name) => PACKAGES.test(name)),
+			),
 		).toEqual([]);
 	});
 
@@ -117,7 +139,7 @@ describe("the core's dependencies", () => {
 		expect(
 			await offenders(
 				"src/core",
-				(specifier, file) => !specifier.startsWith("cloudflare:") || RUNTIME.has(file),
+				(each, file) => !(each.specifier?.startsWith("cloudflare:") ?? false) || RUNTIME.has(file),
 			),
 		).toEqual([]);
 	});
@@ -126,15 +148,17 @@ describe("the core's dependencies", () => {
 		expect(
 			await offenders(
 				"src/core/domain",
-				(specifier) =>
-					isRelative(specifier) ||
-					specifier === "effect" ||
-					specifier.startsWith("@loopbacktools/contract"),
+				(each) =>
+					each.target !== undefined ||
+					fromPackage(
+						each,
+						(name) => name === "effect" || name.startsWith("@loopbacktools/contract"),
+					),
 			),
 		).toEqual([]);
 	});
 
-	it("keep the domain to itself", async () => {
+	it("keep the domain to itself, and the RPC's types", async () => {
 		const violations = await projectFiles()
 			.inFolder("src/core/domain/**")
 			.shouldNot()
@@ -146,29 +170,28 @@ describe("the core's dependencies", () => {
 		expect(
 			await offenders(
 				"src/core/domain",
-				(specifier) => !isRelative(specifier) || specifier.startsWith("./"),
+				(each) => each.target === undefined || reaches(each, "src/core/domain") || rpcTypes(each),
 			),
 		).toEqual([]);
 	});
 
-	it("keep the space to itself, the domain and the line it writes", async () => {
+	it("keep the space to itself, the domain, the RPC's types and the line it writes", async () => {
 		expect(
 			await offenders(
 				"src/core/space",
-				(specifier) =>
-					!isRelative(specifier) ||
-					specifier.startsWith("./") ||
-					specifier.startsWith("../domain/") ||
-					specifier.startsWith("../../log/"),
+				(each) =>
+					each.target === undefined ||
+					reaches(each, "src/core/space", "src/core/domain", "src/log") ||
+					rpcTypes(each),
 			),
 		).toEqual([]);
 	});
 
 	it("give edges an RPC module that brings nothing of the core with it", async () => {
-		// `rpc.ts` sits beside `core/`, not in it: what it imports of the core is types, erased at
-		// runtime. It imports only the mark its errors declare their text with, which imports nothing.
-		expect((await importsOf("src/rpc.ts")).runtime).toEqual(["./log/safe.ts"]);
-		expect((await importsOf("src/log/safe.ts")).runtime).toEqual([]);
+		// `rpc.ts` sits beside `core/`, not in it, and names nothing of it. All it loads is the mark
+		// its errors declare their text with, which loads nothing.
+		expect(await loaded(RPC)).toEqual(["src/log/safe.ts"]);
+		expect(await loaded("src/log/safe.ts")).toEqual([]);
 	});
 
 	it("have no import cycles", async () => {
@@ -181,15 +204,15 @@ describe("the core's dependencies", () => {
 describe("the log line's helper", () => {
 	// The core writes its lines through it, so what it imports is the core's too.
 	it("exists, with code in it", async () => {
-		expect((await filesIn("src/log")).length).toBeGreaterThan(0);
+		expect((await reader.modulesIn("src/log")).length).toBeGreaterThan(0);
 	});
 
 	it("imports only Effect", async () => {
 		expect(
 			await offenders(
 				"src/log",
-				(specifier) =>
-					(isRelative(specifier) && specifier.startsWith("./")) || /^effect(\/|$)/.test(specifier),
+				(each) =>
+					reaches(each, "src/log") || fromPackage(each, (name) => /^effect(\/|$)/.test(name)),
 			),
 		).toEqual([]);
 	});
@@ -198,8 +221,96 @@ describe("the log line's helper", () => {
 /** The file that makes the mark, and reads it, where it may be named as anywhere else it may not. */
 const SAFE_FILE = "src/log/safe.ts";
 
-/** The key the mark is registered under, which nothing else may name: it would make the mark again. */
-const SAFE_KEY = "@loopbacktools/server/log/SafeMessage";
+/**
+ * The key the mark is registered under, read from the mark itself, which nothing else may name: it
+ * would make the mark again.
+ */
+const SAFE_KEY = (() => {
+	const key = Symbol.keyFor(SafeMessage);
+
+	if (key === undefined) {
+		throw new Error(
+			"SafeMessage is no registered symbol, so no rule here can tell it is made again.",
+		);
+	}
+
+	return key;
+})();
+
+/**
+ * The text an expression always is, where it is built of string literals alone: quoted, a template,
+ * joined with `+`, parenthesised or asserted. `undefined` where the running code could make it
+ * anything.
+ */
+const textOf = (node: Node): string | undefined => {
+	if (isStringLiteral(node) || isNoSubstitutionTemplateLiteral(node)) {
+		return node.text;
+	}
+
+	if (
+		isParenthesizedExpression(node) ||
+		isAsExpression(node) ||
+		isSatisfiesExpression(node) ||
+		isNonNullExpression(node) ||
+		isTypeAssertion(node)
+	) {
+		return textOf(node.expression);
+	}
+
+	if (isTemplateExpression(node)) {
+		const spans = node.templateSpans.map((span) => {
+			const value = textOf(span.expression);
+
+			return value === undefined ? undefined : `${value}${span.literal.text}`;
+		});
+
+		return spans.includes(undefined) ? undefined : `${node.head.text}${spans.join("")}`;
+	}
+
+	if (isBinaryExpression(node) && node.operatorToken.kind === SyntaxKind.PlusToken) {
+		const left = textOf(node.left);
+		const right = textOf(node.right);
+
+		return left === undefined || right === undefined ? undefined : `${left}${right}`;
+	}
+
+	return undefined;
+};
+
+/** Whether an expression is the global `Symbol`, as `Symbol`, `globalThis.Symbol` or `self["Symbol"]`. */
+const isSymbol = (node: Node) =>
+	(isIdentifier(node) && node.text === "Symbol") ||
+	(isPropertyAccessExpression(node) && node.name.text === "Symbol") ||
+	(isElementAccessExpression(node) && textOf(node.argumentExpression) === "Symbol");
+
+/** Whether an expression is `Symbol.for`, which registers a symbol under a key, however it is spelled. */
+const isSymbolFor = (node: Node) =>
+	(isPropertyAccessExpression(node) && node.name.text === "for" && isSymbol(node.expression)) ||
+	(isElementAccessExpression(node) &&
+		textOf(node.argumentExpression) === "for" &&
+		isSymbol(node.expression));
+
+/**
+ * What's wrong where a file names `Symbol.for`, or `undefined` where nothing is. The mark is matched
+ * by the symbol itself: a key that is the mark's, however it is spelled or joined, makes the mark
+ * again, and so would a key no rule can read, or `Symbol.for` handed to code that calls it later.
+ */
+const registryMisuseOf = (access: Node): string | undefined => {
+	const { parent } = access;
+
+	if (!isCallExpression(parent) || parent.expression !== access) {
+		return "hands Symbol.for on";
+	}
+
+	const [key] = parent.arguments;
+	const text = key === undefined ? undefined : textOf(key);
+
+	if (text === undefined) {
+		return "registers a symbol under a key only the running code knows";
+	}
+
+	return Symbol.for(text) === SafeMessage ? "makes the mark again" : undefined;
+};
 
 /** Whether a property is declared `static readonly`, with a string literal and nothing else as its value. */
 const isFixedText = (declaration: PropertyDeclaration) => {
@@ -323,6 +434,14 @@ const safeMessagesIn = (api: API, file: string, source: string): MarkUses => {
 				at(node, "names the mark's key");
 			}
 
+			if (isSymbolFor(node) && file !== SAFE_FILE) {
+				const misuse = registryMisuseOf(node);
+
+				if (misuse !== undefined) {
+					at(node, misuse);
+				}
+			}
+
 			node.forEachChild(visit);
 		};
 
@@ -339,22 +458,13 @@ const safeMessageMisuses = (api: API, file: string, source: string): Array<strin
 	safeMessagesIn(api, file, source).misuses;
 
 describe("the safe messages", () => {
-	// TypeScript's parser, which runs in a process of its own.
-	let api: API;
-	beforeAll(() => {
-		api = new API({ cwd: process.cwd() });
-	});
-	afterAll(() => {
-		api.close();
-	});
-
 	it("are each declared as a static readonly string literal, and nothing else writes one", async () => {
 		const found: Array<string> = [];
 		const declared: Array<string> = [];
 
-		for (const file of await filesIn("src")) {
+		for (const file of await reader.modulesIn("src")) {
 			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
-			const read = safeMessagesIn(api, file, await readFile(file, "utf8"));
+			const read = safeMessagesIn(parser, file, await readFile(file, "utf8"));
 			found.push(...read.misuses);
 			declared.push(...read.declared);
 		}
@@ -373,7 +483,7 @@ describe("the safe messages", () => {
 		);
 	});
 
-	it("refuse a text that's computed, a getter, a write, an alias, and the mark handed on", () => {
+	it("refuse a text that's computed, a getter, a write, an alias, the mark handed on, and the mark made again", () => {
 		const source = [
 			'import { SafeMessage, SafeMessage as Mark } from "../log/index.ts";',
 			'class Fixed extends Error { static readonly [SafeMessage] = "The store is gone."; }',
@@ -387,9 +497,14 @@ describe("the safe messages", () => {
 			"Object.defineProperty(Fixed, SafeMessage, { value: why });",
 			'const again = Symbol.for("@loopbacktools/server/log/SafeMessage");',
 			"const read: string = Fixed[SafeMessage];",
+			'Object.defineProperty(Fixed, Symbol.for("@loopbacktools/server/" + "log/SafeMessage"), { value: why });',
+			'const spelled = Symbol["for"](`@loopbacktools/server/log/${"Safe" + "Message"}`);',
+			"const unread = globalThis.Symbol.for(key);",
+			"const register = Symbol.for;",
+			'const other = Symbol.for("@loopbacktools/server/log/Other");',
 		].join("\n");
 
-		expect(safeMessageMisuses(api, "src/edge/fixture.ts", source)).toEqual([
+		expect(safeMessageMisuses(parser, "src/edge/fixture.ts", source)).toEqual([
 			"src/edge/fixture.ts:1 renames SafeMessage",
 			"src/edge/fixture.ts:3 declares SafeMessage other than as a static readonly string literal",
 			"src/edge/fixture.ts:4 declares SafeMessage other than as a static readonly string literal",
@@ -399,7 +514,12 @@ describe("the safe messages", () => {
 			"src/edge/fixture.ts:8 writes SafeMessage",
 			"src/edge/fixture.ts:9 writes SafeMessage",
 			"src/edge/fixture.ts:10 hands SafeMessage on",
+			"src/edge/fixture.ts:11 makes the mark again",
 			"src/edge/fixture.ts:11 names the mark's key",
+			"src/edge/fixture.ts:13 makes the mark again",
+			"src/edge/fixture.ts:14 makes the mark again",
+			"src/edge/fixture.ts:15 registers a symbol under a key only the running code knows",
+			"src/edge/fixture.ts:16 hands Symbol.for on",
 		]);
 	});
 });
@@ -462,25 +582,16 @@ const storageMappingsIn = (api: API, file: string, source: string): Array<string
 };
 
 describe("the store's storage", () => {
-	// TypeScript's parser, which runs in a process of its own.
-	let api: API;
-	beforeAll(() => {
-		api = new API({ cwd: process.cwd() });
-	});
-	afterAll(() => {
-		api.close();
-	});
-
 	// A store's SQL dies of a `SqlError` only as `StorageFailed`, which keeps the platform's marks
 	// where `platformRetryable` reads them: one `orDie`, or one `SqlError` caught by its tag, would
 	// drop them again, and a reset that surfaced through SQL would page.
 	it("maps a SqlError only in storage.ts, and nothing in the space dies as it came", async () => {
-		const files = await filesIn("src/core/space");
+		const files = await reader.modulesIn("src/core/space");
 		const found: Array<string> = [];
 
 		for (const file of files.filter((each) => each !== STORAGE_FILE)) {
 			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
-			found.push(...storageMappingsIn(api, file, await readFile(file, "utf8")));
+			found.push(...storageMappingsIn(parser, file, await readFile(file, "utf8")));
 		}
 
 		expect(found).toEqual([]);
@@ -500,7 +611,7 @@ describe("the store's storage", () => {
 			"const f = layer.pipe(Layer.orDie);",
 		].join("\n");
 
-		expect(storageMappingsIn(api, "src/core/space/fixture.ts", source)).toEqual([
+		expect(storageMappingsIn(parser, "src/core/space/fixture.ts", source)).toEqual([
 			"src/core/space/fixture.ts:2 dies as it came",
 			"src/core/space/fixture.ts:3 catches a SqlError by its tag",
 			"src/core/space/fixture.ts:4 catches a SqlError by its tag",

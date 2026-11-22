@@ -15,7 +15,7 @@ import {
 	REATTACH_WINDOW_MS,
 	untaken,
 } from "../domain/ask.ts";
-import type { OpenMode } from "../domain/ask.ts";
+import type { OpenMode } from "../../rpc.ts";
 import { bytesOf } from "../domain/batches.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {

@@ -6,11 +6,11 @@
 	"type": "module",
 	"scripts": {
 		"generate": "pnpm -r generate",
-		"typecheck": "pnpm -r typecheck && tsc --noEmit -p scripts",
+		"typecheck": "pnpm -r typecheck && tsc --noEmit -p scripts && tsc --noEmit -p tools/architecture",
 		"lint": "oxlint --deny-warnings",
 		"format": "oxfmt",
 		"format:check": "oxfmt --check",
-		"test": "vitest run scripts && pnpm -r test",
+		"test": "vitest run scripts tools/architecture && pnpm -r test",
 		"build": "pnpm -r build",
 		"pack:release": "node scripts/pack-release.ts",
 		"pack:unreleased": "node scripts/pack-unreleased.ts"
@@ -20,7 +20,6 @@
 		"@modelcontextprotocol/client": "catalog:",
 		"@oxlint/plugins": "catalog:",
 		"@types/node": "catalog:",
-		"es-module-lexer": "catalog:",
 		"oxfmt": "catalog:",
 		"oxlint": "catalog:",
 		"tsrs": "catalog:",

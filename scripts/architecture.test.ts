@@ -1,14 +1,13 @@
-import { readdir, readFile } from "node:fs/promises";
-import { stripTypeScriptTypes } from "node:module";
-import { dirname, join, relative, resolve } from "node:path";
-import { init, parse } from "es-module-lexer";
-import { describe, expect, it } from "vitest";
+import { resolve } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { ImportReader, within } from "../tools/architecture/imports.ts";
+import type { Import } from "../tools/architecture/imports.ts";
 
 /**
  * Every dependency in the workspace points inward, towards the contract:
  *
- *     server/core     →  contract, server/log
- *     server/rpc.ts   →  contract
+ *     server/core     →  contract, server/rpc.ts, server/log
+ *     server/rpc.ts   →  contract, server/log
  *     server/edge     →  contract, server/rpc.ts, server/log
  *     server/log      →  nothing of the workspace
  *     server/release  →  Node's own modules, and semver once it has verified it
@@ -16,62 +15,77 @@ import { describe, expect, it } from "vitest";
  *
  * The core and the edge in front of it are the build every deployment shares, and a deployment
  * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
- * an edge Worker reaches a core Worker, and the core knows nothing of the edge or a release. Both
- * write their lines through `log/`.
+ * an edge Worker reaches a core Worker. The core answers that RPC, so it imports it, and knows
+ * nothing of the edge or a release. Both write their lines through `log/`, and `rpc.ts` brings only
+ * the mark its errors declare their text with.
  * `release/` checks a deployment's install, so it depends on as little of that install as it can:
  * Node, and semver to read the ranges one release line declares for another. `log/` is the line the
  * core, the edge and every deployment write, so it depends on none of them.
- * These rules read each part's source; tests may import what they test. The core's own rules, inside
- * it, are in packages/server/test/arch.
+ *
+ * Every module in the server's source is in one of its parts, and each part may reach only what is
+ * named for it, so a file or a folder added later is refused until a rule names it. Imports are read
+ * through the reader every repository shares (tools/architecture), and a path is judged by where it
+ * leads, not how it is spelled. These rules read each part's source; tests may import what they
+ * test. The core's own rules, inside it, are in packages/server/test/arch.
  */
 
 const root = resolve(import.meta.dirname, "..");
 
-/** Modules by the part of the workspace they're in or for: what each may or may not import. */
+const reader = new ImportReader(root);
+
+afterAll(() => {
+	reader.close();
+});
+
+/** Modules by the part of the workspace they're in or for: what each may import, or reach. */
 interface Reach {
 	readonly [part: string]: ReadonlyArray<string>;
 }
 
+const SERVER_SRC = "packages/server/src";
+const CORE = `${SERVER_SRC}/core`;
+const RPC = `${SERVER_SRC}/rpc.ts`;
+const EDGE = `${SERVER_SRC}/edge`;
+const LOG = `${SERVER_SRC}/log`;
+const RELEASE = `${SERVER_SRC}/release`;
+
+/** The server's parts, by the folder or file each one's source is in. Every module is in one. */
+const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE];
+
 /** Each part of the workspace, by the folder or file its source is in, and the workspace modules it may import. */
 const ALLOWED: Reach = {
 	"packages/contract/src": [],
-	"packages/server/src/core": ["@loopbacktools/contract"],
-	"packages/server/src/rpc.ts": ["@loopbacktools/contract"],
+	[CORE]: ["@loopbacktools/contract"],
+	[RPC]: ["@loopbacktools/contract"],
 	// The edge reaches the core only through `rpc.ts`, and carries no other workspace module.
-	"packages/server/src/edge": ["@loopbacktools/contract"],
-	"packages/server/src/log": [],
+	[EDGE]: ["@loopbacktools/contract"],
+	[LOG]: [],
 	"packages/client/src": ["@loopbacktools/contract"],
 };
 
 /**
- * Where each part's relative imports may lead: inside its own package. A part's package is the first
- * two segments of its path.
+ * Where each part's paths may lead: inside its own package. A part's package is the first two
+ * segments of its path.
  */
 const packageOf = (part: string) => part.split("/").slice(0, 2).join("/");
 
 /**
- * Relative imports that are refused inside `packages/server/src`, as the folder a file is in and the
- * folders it may not reach. Each part named here must exist and hold code, so none passes by matching
- * nothing.
- */
-const SERVER_SRC = "packages/server/src";
-
-const FORBIDDEN_REACH: Reach = {
-	[`${SERVER_SRC}/core`]: [`${SERVER_SRC}/edge`, `${SERVER_SRC}/release`],
-};
-
-/**
- * An allowlist for the parts that may reach only a few places: every relative import from the folder
- * must resolve inside it, or to one of the entries here (a file, or a folder and what is in it). The
- * edge reaches the core through `rpc.ts` alone, so no other part of the package, tests included, and
- * no part added later, is open to it. A part that needs one more adds that entry here.
+ * Where each of the server's parts may reach: every path a module of it names must lead inside the
+ * part, or to one of the entries here (a file, or a folder and what is in it). The edge reaches the
+ * core through `rpc.ts` alone, and the core reaches the edge and a release through nothing, so no
+ * other part of the package, tests included, and no part added later, is open to either. A part
+ * that needs one more adds that entry here.
  */
 const ALLOWED_REACH: Reach = {
+	// The RPC it answers, and the line's helper.
+	[CORE]: [RPC, LOG],
+	// The mark its errors declare their text with.
+	[RPC]: [LOG],
 	// Not the package's manifest: the version is generated into `log/`, so no package.json ships. The
 	// line's helper, which the edge writes through, and which names that version.
-	[`${SERVER_SRC}/edge`]: [`${SERVER_SRC}/rpc.ts`, `${SERVER_SRC}/log`],
-	[`${SERVER_SRC}/log`]: [],
-	[`${SERVER_SRC}/release`]: [],
+	[EDGE]: [RPC, LOG],
+	[LOG]: [],
+	[RELEASE]: [],
 };
 
 /**
@@ -83,28 +97,33 @@ const ALLOWED_REACH: Reach = {
  * A module named only at run time is refused, since no rule can read which it is.
  */
 const NODE_AND: Reach = {
-	[`${SERVER_SRC}/release`]: ["semver"],
+	[RELEASE]: ["semver"],
 };
 
-/** Every relative import in `folder` that resolves outside it and outside `allowed`, as `"<file> imports <specifier>"`. */
+/**
+ * The folders with no import cycle among their files, each with the parts in it whose files the rule
+ * must read: a rule that read none of a part would pass a cycle there unseen.
+ */
+const ACYCLIC: Reach = {
+	[SERVER_SRC]: SERVER_PARTS,
+	"packages/contract/src": ["packages/contract/src"],
+	"packages/client/src": ["packages/client/src"],
+};
+
+/** How a file names a module, for a rule's finding: the module, or that only the running code names it. */
+const named = ({ specifier }: Import) => specifier ?? "a module named at run time";
+
+/** Every path a module in `folder` names that leads outside it and outside `allowed`, as `"<file>:<line> imports <specifier>"`. */
 const strays = async (folder: string, allowed: ReadonlyArray<string>) => {
 	const found: Array<string> = [];
 
-	for (const file of await filesIn(folder)) {
+	for (const file of await reader.modulesIn(folder)) {
 		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
-		for (const specifier of await importsOf(file)) {
-			if (!specifier.startsWith(".")) {
-				continue;
-			}
+		for (const each of await reader.importsOf(file)) {
+			const { target } = each;
 
-			const target = relative(root, resolve(root, dirname(file), specifier));
-
-			const inside = [folder, ...allowed].some(
-				(to) => target === to || target.startsWith(`${to}/`),
-			);
-
-			if (!inside) {
-				found.push(`${file} imports ${specifier}`);
+			if (target !== undefined && ![folder, ...allowed].some((to) => within(target, to))) {
+				found.push(`${file}:${each.line} imports ${named(each)}`);
 			}
 		}
 	}
@@ -120,78 +139,24 @@ const strays = async (folder: string, allowed: ReadonlyArray<string>) => {
 const allows = (allowed: ReadonlyArray<string>, specifier: string) =>
 	allowed.some((module) => specifier === module || specifier.startsWith(`${module}/`));
 
-const SOURCE = /\.(ts|tsx)$/;
-
-/** Every source file under a folder, or the file itself, relative to the workspace. */
-const filesIn = async (part: string): Promise<Array<string>> => {
-	if (SOURCE.test(part)) {
-		// Reading it fails if it is gone, so a moved file cannot leave its rule matching nothing.
-		await readFile(join(root, part), "utf8");
-
-		return [part];
-	}
-
-	return (await readdir(join(root, part), { recursive: true }))
-		.filter((name) => SOURCE.test(name) && !name.endsWith(".d.ts"))
-		.map((name) => join(part, name));
-};
-
-/**
- * The modules a file names, read by a JavaScript lexer from the file with TypeScript's own syntax
- * erased, type-only imports kept as imports: a type is a dependency too. JSX is erased with it, so
- * the lexer reads only the imports at the top of a `.tsx` file.
- */
-const importsOf = async (file: string): Promise<Array<string>> =>
-	(await loadsOf(file)).flatMap(({ specifier }) => (specifier === undefined ? [] : [specifier]));
-
-/**
- * The modules a file names, as `importsOf` reads them, each with whether it is loaded with `import()`,
- * and `undefined` for one whose name only the running code knows.
- */
-const loadsOf = async (
-	file: string,
-): Promise<Array<{ readonly specifier: string | undefined; readonly dynamic: boolean }>> => {
-	await init();
-	const source = await readFile(join(root, file), "utf8");
-
-	const typesAsValues = source
-		.replaceAll(/\bimport\s+type\s+(?=[{*]|[\w$]+\s+from\b)/g, "import ")
-		.replaceAll(/\bexport\s+type\s+(?=[{*])/g, "export ");
-
-	const imports = file.endsWith(".tsx")
-		? (
-				typesAsValues.match(
-					/^(?:import|export)\b[^;]*?\bfrom\s+["'][^"']+["'];?|^import\s+["'][^"']+["'];?/gm,
-				) ?? []
-			).join("\n")
-		: typesAsValues;
-
-	return parse(stripTypeScriptTypes(imports, { mode: "strip" }))[0].flatMap((entry) => {
-		if (entry.type === "import-meta") {
-			return [];
-		}
-
-		const { specifier } = entry;
-
-		return [{ specifier, dynamic: entry.type === "dynamic" }];
-	});
-};
-
-/** Every import in a part that its rule refuses, as `"<file> imports <module>"`. */
+/** Every import in a part that its rule refuses, as `"<file>:<line> imports <module>"`. */
 const offenders = async (part: string, allowed: ReadonlyArray<string>) => {
 	const found: Array<string> = [];
 
-	for (const file of await filesIn(part)) {
+	for (const file of await reader.modulesIn(part)) {
 		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
-		for (const specifier of await importsOf(file)) {
-			if (specifier.startsWith(".")) {
-				const target = relative(root, resolve(root, dirname(file), specifier));
+		for (const each of await reader.importsOf(file)) {
+			const { specifier, target } = each;
 
-				if (!target.startsWith(`${packageOf(part)}/`)) {
-					found.push(`${file} imports ${specifier}, outside ${packageOf(part)}`);
+			if (target !== undefined) {
+				if (!within(target, packageOf(part))) {
+					found.push(`${file}:${each.line} imports ${named(each)}, outside ${packageOf(part)}`);
 				}
-			} else if (specifier.startsWith("@loopbacktools/") && !allows(allowed, specifier)) {
-				found.push(`${file} imports ${specifier}`);
+			} else if (
+				specifier === undefined ||
+				(specifier.startsWith("@loopbacktools/") && !allows(allowed, specifier))
+			) {
+				found.push(`${file}:${each.line} imports ${named(each)}`);
 			}
 		}
 	}
@@ -199,9 +164,15 @@ const offenders = async (part: string, allowed: ReadonlyArray<string>) => {
 	return found;
 };
 
-/** The import cycles among a folder's files, each as the files it passes through. */
-const cyclesIn = async (folder: string): Promise<Array<Array<string>>> => {
-	const files = await filesIn(folder);
+/** Every module in the server's source outside each of its parts, as `"<file> is in no part"`. */
+const partless = async () =>
+	(await reader.modulesIn(SERVER_SRC)).flatMap((file) =>
+		SERVER_PARTS.some((part) => within(file, part)) ? [] : [`${file} is in no part`],
+	);
+
+/** A folder's files, and the import cycles among them, each as the files it passes through. */
+const cyclesIn = async (folder: string) => {
+	const files = await reader.modulesIn(folder);
 	const known = new Set(files);
 	const edges = new Map<string, Array<string>>();
 
@@ -209,10 +180,9 @@ const cyclesIn = async (folder: string): Promise<Array<Array<string>>> => {
 		edges.set(
 			file,
 			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
-			(await importsOf(file))
-				.filter((specifier) => specifier.startsWith("."))
-				.map((specifier) => relative(root, resolve(root, dirname(file), specifier)))
-				.filter((target) => known.has(target)),
+			(await reader.importsOf(file)).flatMap(({ target }) =>
+				target !== undefined && known.has(target) ? [target] : [],
+			),
 		);
 	}
 
@@ -243,49 +213,29 @@ const cyclesIn = async (folder: string): Promise<Array<Array<string>>> => {
 		visit(file, []);
 	}
 
-	return cycles;
+	return { files, cycles };
 };
 
 /**
  * Every module a part imports that is neither one of Node's own, one of its files, nor one of
- * `verified` loaded with `import()`, as `"<file> imports <module>"`.
+ * `verified` loaded with `import()`, as `"<file>:<line> imports <module>"`.
  */
 const beyondNode = async (part: string, verified: ReadonlyArray<string>) => {
 	const found: Array<string> = [];
 
-	for (const file of await filesIn(part)) {
+	for (const file of await reader.modulesIn(part)) {
 		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
-		for (const { specifier, dynamic } of await loadsOf(file)) {
+		for (const each of await reader.importsOf(file)) {
+			const { specifier, target, loading, line } = each;
+
 			if (specifier === undefined) {
-				found.push(`${file} imports a module named at run time`);
-			} else if (specifier.startsWith(".") || specifier.startsWith("node:")) {
+				found.push(`${file}:${line} imports a module named at run time`);
+			} else if (target !== undefined || specifier.startsWith("node:")) {
 				continue;
 			} else if (!verified.includes(specifier)) {
-				found.push(`${file} imports ${specifier}`);
-			} else if (!dynamic) {
-				found.push(`${file} imports ${specifier} before it can verify it`);
-			}
-		}
-	}
-
-	return found;
-};
-
-/** Every relative import in `folder` that leads into one of `forbidden`, as `"<file> imports <specifier>"`. */
-const reaches = async (folder: string, forbidden: ReadonlyArray<string>) => {
-	const found: Array<string> = [];
-
-	for (const file of await filesIn(folder)) {
-		// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
-		for (const specifier of await importsOf(file)) {
-			if (!specifier.startsWith(".")) {
-				continue;
-			}
-
-			const target = relative(root, resolve(root, dirname(file), specifier));
-
-			if (forbidden.some((into) => target === into || target.startsWith(`${into}/`))) {
-				found.push(`${file} imports ${specifier}`);
+				found.push(`${file}:${line} imports ${specifier}`);
+			} else if (loading !== "dynamic") {
+				found.push(`${file}:${line} imports ${specifier} before it can verify it`);
 			}
 		}
 	}
@@ -299,25 +249,23 @@ describe("the workspace's dependencies", () => {
 	it.each([
 		...new Set([
 			...Object.keys(ALLOWED),
-			...Object.keys(FORBIDDEN_REACH),
 			...Object.keys(ALLOWED_REACH),
 			...Object.keys(NODE_AND),
+			...Object.keys(ACYCLIC),
+			...Object.values(ACYCLIC).flat(),
 		]),
 	])("include %s, with code in it", async (part) => {
-		expect((await filesIn(part)).length).toBeGreaterThan(0);
+		expect((await reader.modulesIn(part)).length).toBeGreaterThan(0);
+	});
+
+	it(`put every module in ${SERVER_SRC} in one of the server's parts`, async () => {
+		expect(await partless()).toEqual([]);
 	});
 
 	it.each(Object.entries(ALLOWED))(
 		"let %s import only the workspace modules inward of it",
 		async (part, allowed) => {
 			expect(await offenders(part, allowed)).toEqual([]);
-		},
-	);
-
-	it.each(Object.entries(FORBIDDEN_REACH))(
-		"keep %s from reaching into the folders it is blind to",
-		async (folder, forbidden) => {
-			expect(await reaches(folder, forbidden)).toEqual([]);
 		},
 	);
 
@@ -335,7 +283,13 @@ describe("the workspace's dependencies", () => {
 		},
 	);
 
-	it.each(["packages/client/src"])("have no import cycles in %s", async (folder) => {
-		expect(await cyclesIn(folder)).toEqual([]);
-	});
+	it.each(Object.entries(ACYCLIC))(
+		"have no import cycles in %s, reading the files of each part in it",
+		async (folder, parts) => {
+			const { files, cycles } = await cyclesIn(folder);
+
+			expect(parts.filter((part) => !files.some((file) => within(file, part)))).toEqual([]);
+			expect(cycles).toEqual([]);
+		},
+	);
 });

@@ -33,7 +33,7 @@ import {
 	untaken,
 	updatePrompt,
 } from "../domain/ask.ts";
-import type { AskRecord, Marks, OpenMode } from "../domain/ask.ts";
+import type { AskRecord, Marks } from "../domain/ask.ts";
 import {
 	AskDenied,
 	AskNotFound,
@@ -45,7 +45,7 @@ import {
 	UploadRejected,
 } from "../domain/errors.ts";
 import { FOLLOW_SLACK_MS, POLL_INTERVALS, pollEvery } from "../domain/polling.ts";
-import type { PollIntervals } from "../domain/polling.ts";
+import type { OpenMode, PollIntervals } from "../../rpc.ts";
 import { boundedSnapshot } from "../domain/pages.ts";
 import type { Paged } from "../domain/pages.ts";
 import { marksFor, permissionsFor, Reader, StoreOwner } from "../domain/reader.ts";

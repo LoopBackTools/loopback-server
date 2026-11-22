@@ -30,8 +30,9 @@ import { SafeMessage } from "./log/safe.ts";
 /**
  * The core's RPC: what every deployment's edge calls on the `Core` entrypoint over a service
  * binding. The core owns it and versions it with its own semver. It is typed with the contract's
- * messages only, and knows nothing of any edge: not its routes, its MCP server, its gate or the
- * code it generates from the contract.
+ * messages and its own types only, so the core takes those types from here, and it knows nothing of
+ * the core's insides or of any edge: not an edge's routes, its MCP server, its gate or the code it
+ * generates from the contract.
  */
 
 /**
@@ -127,10 +128,21 @@ export class StoreUnreachable extends Error {
 	}
 }
 
-import type { OpenMode } from "./core/domain/ask.ts";
-import type { PollIntervals } from "./core/domain/polling.ts";
+/**
+ * Whether a call that opens an ask may open a new one. `"open"`, as a call without a mode is: it
+ * opens one, or rejoins the ask a retried call opened. `"continue"`: it only carries on what is
+ * already started, and rejoins the ask a retried call opened, as any call does. Any other call opens
+ * nothing and writes nothing. A review's next round is no new ask: it is `update_ask` on the review,
+ * and so is another way to do an action the person can't.
+ */
+export type OpenMode = "open" | "continue";
 
-export type { OpenMode, PollIntervals };
+/**
+ * How often a client should poll a background task, by the task's age: under 2 minutes, under 30
+ * minutes, and after. Briskly while a quick answer is likely, then less often, since each poll is a
+ * request to the space.
+ */
+export type PollIntervals = readonly [number, number, number];
 
 /** An answer the contract declares: its status and the body it carries. */
 export interface Answer<Status extends number, Body> {

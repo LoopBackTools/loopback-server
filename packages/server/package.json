@@ -80,7 +80,6 @@
 		"archunit": "catalog:",
 		"cf": "catalog:",
 		"effect": "catalog:",
-		"es-module-lexer": "catalog:",
 		"typescript": "catalog:",
 		"typespec-hono": "catalog:",
 		"typespec-http-mcp": "catalog:",

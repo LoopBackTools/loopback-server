@@ -113,15 +113,6 @@ export const untaken = (row: EntryRecord): boolean =>
 export const REATTACH_WINDOW_MS = 60 * 60 * 1000;
 
 /**
- * Whether a call that opens an ask may open a new one. `"open"`, as a call without a mode is: it
- * opens one, or rejoins the ask a retried call opened. `"continue"`: it only carries on what is
- * already started, and rejoins the ask a retried call opened, as any call does. Any other call opens
- * nothing and writes nothing. A review's next round is no new ask: it is `update_ask` on the review,
- * and so is another way to do an action the person can't.
- */
-export type OpenMode = "open" | "continue";
-
-/**
  * The most an agent's opening or answer may hold, as JSON, and a person's reply. Each is one SQLite
  * row, which holds at most 2 MB, the snapshot an inbox starts from carries every open ask in one
  * WebSocket frame, and each is handed on whole as a change to the ask (`AskChange`).
