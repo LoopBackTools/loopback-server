@@ -227,6 +227,19 @@ describe("a JWT gate", () => {
 		expect(outcomeOf(await admit(ahead, BOUNDED))).toEqual({ admitted: (now + 302) * 1000 });
 	});
 
+	it("refuses a token issued further ahead of the edge's clock than the most, however short its life", async () => {
+		// Five minutes long by its own `exp` and `iat`, but those ten years on: let in, it would have
+		// ten years left.
+		const issued = Math.floor(Date.now() / 1000) + 10 * 365 * 24 * 60 * 60;
+		const postdated = await token({}, { issued, expires: issued + 300 });
+
+		expect(outcomeOf(await admit(postdated, BOUNDED))).toEqual({
+			refused: new Unauthorized({
+				reason: "The token says it was issued later than this deployment allows.",
+			}),
+		});
+	});
+
 	it("refuses a token without an iat when the most is set, and asks for none without it", async () => {
 		const undated = await token({}, { issued: null });
 

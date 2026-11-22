@@ -43,13 +43,16 @@ export interface JwtGateOptions {
 	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
 	readonly as: (claims: Readonly<Record<string, unknown>>) => "person" | "agent";
 	/**
-	 * The most a token may be issued to live, in seconds, as its login's own clock says it,
-	 * `exp` less `iat`: set, every token must carry an `iat`, and one issued to live longer is
-	 * refused, however little of it is left, so a host that waits this long after someone leaves,
-	 * plus the most its login's clock may run ahead of the edge's, before it calls `removePerson`
-	 * knows no token of theirs still lets them in. Unset, any `exp` is taken, and a removal rests on
-	 * the login's own lifetimes: the host must wait out the longest token the login issues. A
-	 * positive number of seconds, or the gate refuses to be made (`NotConfigured`).
+	 * The most a token may be issued to live, in seconds, as its login's own clock says it, `exp`
+	 * less `iat`, and the most its `iat` may be ahead of the edge's clock. Set, every token must
+	 * carry an `iat`, and one issued to live longer, however little of it is left, or stamped as
+	 * issued further ahead, is refused, so none let in has more than twice this left. A host that
+	 * waits this long after someone leaves, plus the most its login's clock may run ahead of the
+	 * edge's, before it calls `removePerson` knows no token of theirs still lets them in, as long as
+	 * the login stamps `iat` when it issues a token: one it dates later is let in once the edge's
+	 * clock comes within this of it. Unset, any `exp` is taken, and a removal rests on the login's
+	 * own lifetimes: the host must wait out the longest token the login issues. A positive number of
+	 * seconds, or the gate refuses to be made (`NotConfigured`).
 	 */
 	readonly maxLifetimeSeconds?: number;
 }
@@ -117,8 +120,9 @@ const refusals = [
  * login issues a token, and `expiresAt` is the token's `exp`, so a call that waits can answer before
  * it. With no lookup per request, a token that never ran out would let its holder in long after they
  * left, so a token without an `exp` that is a finite time is refused. With `maxLifetimeSeconds` set,
- * so is one without an `iat`, and one issued to live longer than that: no token issued with a longer
- * life is let in, however little of it is left. Unset, the login's own lifetimes are the only bound.
+ * so is one without an `iat`, one issued to live longer than that, however little of it is left, and
+ * one whose `iat` is further ahead of the edge's clock than that, so none let in has more than twice
+ * the most left. Unset, the login's own lifetimes are the only bound.
  * Every claim of the verified token is handed on, for a deployment's admission to read what the
  * login put there. Keys are fetched from the key set and cached by the isolate. A key set out of
  * reach is not the caller's fault, so it fails the request as a defect rather than refusing it. A
@@ -137,8 +141,6 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 		);
 	}
 
-	const required = maxLifetimeSeconds === undefined ? ["exp"] : ["exp", "iat"];
-
 	const keys = createRemoteJWKSet(
 		new URL(options.jwksUrl),
 		fetcher === undefined ? {} : { [customFetch]: (url, init) => fetcher.fetch(url, init) },
@@ -156,7 +158,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				return yield* new Unauthorized({ reason: "A bearer token is required." });
 			}
 
-			// The edge's clock, for jose's checks of `exp` and `nbf`.
+			// The edge's clock, for jose's checks of `exp` and `nbf`, and how far ahead `iat` is.
 			const now = yield* Clock.currentTimeMillis;
 
 			const verified = yield* Effect.tryPromise({
@@ -165,7 +167,6 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 						issuer: options.issuer,
 						audience,
 						algorithms: ALGORITHMS,
-						requiredClaims: required,
 						currentDate: new Date(now),
 					}),
 				catch: (error) => error,
@@ -176,6 +177,7 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 						return Effect.fail(new Unauthorized({ reason: "The token has expired." }));
 					}
 
+					// jose refuses a time claim that is there and no number, before `timeIn` reads it.
 					if (
 						// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
 						error instanceof errors.JWTClaimValidationFailed &&
@@ -204,8 +206,9 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				});
 			}
 
-			// jose takes any number, and JSON reads `1e400` as Infinity, which is no time a token runs
-			// out, nor one it was issued at.
+			// The one check that the token runs out: jose takes a token without an `exp`, and any number
+			// for one, and JSON reads `1e400` as Infinity, which is no time a token runs out, nor one it
+			// was issued at.
 			const exp = timeIn(verified.payload, "exp");
 
 			if (exp === undefined) {
@@ -224,6 +227,15 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				if (exp - iat > maxLifetimeSeconds) {
 					return yield* new Unauthorized({
 						reason: "The token was issued to live longer than this deployment allows.",
+					});
+				}
+
+				// One stamped as issued later than the most from the edge's moment would have up to its
+				// own life left on top of that: refused, so none let in has more than twice the most left,
+				// while a login whose clock runs a little ahead is still taken.
+				if (iat - Math.floor(now / 1000) > maxLifetimeSeconds) {
+					return yield* new Unauthorized({
+						reason: "The token says it was issued later than this deployment allows.",
 					});
 				}
 			}

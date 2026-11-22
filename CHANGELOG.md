@@ -1008,11 +1008,13 @@ The three packages share one version.
   `exp` must add one. It takes `maxLifetimeSeconds`: set, every token must carry an `iat` as well,
   and one issued to live longer than that, `exp` less `iat`, is refused however little of it is
   left, so no token issued with a longer life is let in, whatever the skew between the login's clock
-  and the edge's. Set it to the lifetime the login issues tokens with, and wait that long after
-  someone leaves, plus the most the login's clock may run ahead of the edge's, before
-  `removePerson`. Unset, a removal rests on the login's own lifetimes, and the deployment must wait
-  out the longest token it issues before `removePerson`. One that is no positive number of seconds,
-  `NaN` among them, refuses the gate as it is made (`NotConfigured`).
+  and the edge's. So is one whose `iat` is further ahead of the edge's clock than that, so none let
+  in has more than twice the most left. Set it to the lifetime the login issues tokens with, and
+  wait that long after someone leaves, plus the most the login's clock may run ahead of the edge's,
+  before `removePerson`, which holds while the login stamps `iat` when it issues a token. Unset, a
+  removal rests on the login's own lifetimes, and the deployment must wait out the longest token it
+  issues before `removePerson`. One that is no positive number of seconds, `NaN` among them, refuses
+  the gate as it is made (`NotConfigured`).
 - A token-gated deployment's `/llms.txt` tells agents to send the person's agents token, never
   their inbox's.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from

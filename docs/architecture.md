@@ -114,22 +114,24 @@ people's asks can share one: outside its store an ask is named by its owner and 
   starts empty: once the removal is done, a call by that id is someone joining, whose store joins
   the registry with its first call, so from then on only the gate keeps a departed person out. A JWT
   gate refuses a token without an `exp` that is a finite time. With its `maxLifetimeSeconds` set
-  ("The ports"), it also refuses one without an `iat`, and one issued to live longer than that,
-  however little of it is left: a host that waits that long after a member leaves, plus the most its
-  login's clock may run ahead of the edge's, before it calls `removePerson` knows no token of theirs
-  still lets them in. With it unset, a removal rests on the login's own lifetimes: the host must
-  wait out the longest token its login issues for the gate's audiences, or a departed person's token
-  lets them back in, as someone joining. The token gate's tokens are taken out first. The
-  workspace's store voids every event ticket it issued them as the removal begins, in the same
-  transaction as the rest, and issues them none while it is under way (401); it refuses them an
-  inbox socket too. Their own feed's tickets go with their store's erasure, and once it is erased a
-  new one onto it is refused 401 as well: the store can't join the registry again, and refuses as
-  `SpaceErasing`. A ticket is the one credential no gate checks again, so none issued before
-  outlives the removal; after it, a new one needs the gate to let them in, which their credentials
-  no longer do. A deployment whose credentials change with a deploy, as the token gate's do, calls
-  `removePerson` for whoever it took out: removing a token alone disconnects every socket and stops
-  the token being let in, and leaves everything its agents raised, its shared asks still listed for
-  the people they reach.
+  ("The ports"), it also refuses one without an `iat`, one issued to live longer than that, however
+  little of it is left, and one whose `iat` is further ahead of the edge's clock than that, so none
+  it lets in has more than twice the most left: a host that waits the most after a member leaves,
+  plus however far its login's clock may run ahead of the edge's, before it calls `removePerson`
+  knows no token of theirs still lets them in, as long as the login stamps `iat` when it issues a
+  token, since one it dates later is let in once the edge's clock comes within the most of it. With
+  it unset, a removal rests on the login's own lifetimes: the host must wait out the longest token
+  its login issues for the gate's audiences, or a departed person's token lets them back in, as
+  someone joining. The token gate's tokens are taken out first. The workspace's store voids every
+  event ticket it issued them as the removal begins, in the same transaction as the rest, and issues
+  them none while it is under way (401); it refuses them an inbox socket too. Their own feed's
+  tickets go with their store's erasure, and once it is erased a new one onto it is refused 401 as
+  well: the store can't join the registry again, and refuses as `SpaceErasing`. A ticket is the one
+  credential no gate checks again, so none issued before outlives the removal; after it, a new one
+  needs the gate to let them in, which their credentials no longer do. A deployment whose
+  credentials change with a deploy, as the token gate's do, calls `removePerson` for whoever it took
+  out: removing a token alone disconnects every socket and stops the token being let in, and leaves
+  everything its agents raised, its shared asks still listed for the people they reach.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:
@@ -361,11 +363,13 @@ every time.
     an `exp` that is a finite time, which is when its admission runs out, and one without is
     refused. With `maxLifetimeSeconds`, every token must carry an `iat` too, and one issued to live
     longer than that, `exp` less `iat` by the login's own clock, is refused however little of it is
-    left, so no token issued with a longer life is let in: set it to the lifetime the login issues
-    tokens with, and a host waits that long, plus the most the login's clock may run ahead of the
-    edge's, before `removePerson` ("Removing a person"). Without it, any `exp` is taken, and the
-    host must wait out the longest token the login issues. One that is no positive number of
-    seconds, `NaN` among them, refuses the gate as it is made (`NotConfigured`).
+    left, as is one whose `iat` is further ahead of the edge's clock than that, so none let in has
+    more than twice the most left: set it to the lifetime the login issues tokens with, and a host
+    waits that long, plus the most the login's clock may run ahead of the edge's, before
+    `removePerson` ("Removing a person"), which holds while the login stamps `iat` when it issues a
+    token. Without it, any `exp` is taken, and the host must wait out the longest token the login
+    issues. One that is no positive number of seconds, `NaN` among them, refuses the gate as it is
+    made (`NotConfigured`).
 - `cores`: `of(workspace, access)` gives the `CoreRpc` that holds a workspace. `access` is what the
   gate verified, for a call it let into that workspace, or `null` for a workspace read from an
   upload address or an event ticket, which anyone can type. An adapter makes no core, through `of`
