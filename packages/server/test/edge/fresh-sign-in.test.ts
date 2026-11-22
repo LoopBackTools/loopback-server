@@ -1,7 +1,8 @@
 import type { Audience, Group } from "@loopbacktools/contract";
+import { Predicate } from "effect";
 import type { JWTPayload } from "jose";
 import { describe, expect, it } from "vitest";
-import { api, core, json, jwtDeployment } from "./helpers.ts";
+import { api, callTool, core, json, jwtDeployment, rpc, textOf } from "./helpers.ts";
 
 /**
  * A deployment whose JWT gate holds sign-ins to a most age (`maxAuthAgeSeconds`) refuses every
@@ -297,6 +298,95 @@ describe("a deployment that asks for a sign-in within a day", () => {
 			answered: 200,
 		});
 		expect(await audienceOf(workspace, askId)).toEqual(WORKSPACE_SEES);
+	});
+});
+
+describe("an agent whose sign-in is 25 hours old, where a sign-in within a day is asked for", () => {
+	it("goes on working: every agent tool, over MCP and the agent's routes, reads no freshness", async () => {
+		const workspace = await setUp({ maxAuthAgeSeconds: DAY });
+		const { edge } = workspace;
+		// The token its agent was connected with keeps that sign-in's `auth_time`.
+		const agent = await workspace.as({ auth_time: nowSeconds() - 25 * HOUR, kind: "agent" });
+		const asKnown = { edge, token: agent };
+
+		const opened = await callTool(
+			"ask_question",
+			{ questions: [{ question: "Keep the old cache?" }], project: "edge-test" },
+			asKnown,
+		);
+
+		const opening = opened.result?.["taskId"];
+		const taskId = Predicate.isString(opening) ? opening : "";
+		const askId = taskId.split(":")[1] ?? "";
+
+		/** What a tool or route answered: whether it erred, and what it said. */
+		const outcomes = {
+			ask_question: { error: opened.error, isError: opened.result?.["isError"], taskId },
+			...Object.fromEntries(
+				await Promise.all(
+					(
+						[
+							["tasks/get", () => rpc("tasks/get", { taskId }, asKnown)],
+							["search_asks", () => callTool("search_asks", { query: "cache" }, asKnown)],
+							["read_ask", () => callTool("read_ask", { askId }, asKnown)],
+							[
+								"create_upload",
+								() => callTool("create_upload", { contentType: "image/png" }, asKnown),
+							],
+							["open_inbox", () => callTool("open_inbox", {}, asKnown)],
+						] as const
+					).map(async ([name, call]) => {
+						const answered = await call();
+
+						return [name, { error: answered.error, isError: answered.result?.["isError"] }];
+					}),
+				),
+			),
+		};
+
+		const moved = await callTool(
+			"update_ask",
+			{ askId, context: "It's cold for a week." },
+			asKnown,
+		);
+
+		const updated = await callTool(
+			"send_update",
+			{ title: "Cache kept", project: "edge-test" },
+			asKnown,
+		);
+
+		const closed = await callTool("close_ask", { askId, reason: "Kept it." }, asKnown);
+
+		const routes = {
+			search: (await api("/agent/asks?query=cache", { edge, token: agent })).status,
+			upload: (
+				await api("/agent/uploads", { edge, token: agent, ...json({ contentType: "image/png" }) })
+			).status,
+		};
+
+		const fine = { error: undefined, isError: undefined };
+
+		expect(outcomes).toEqual({
+			ask_question: { ...fine, taskId: expect.stringMatching(/^ask_question:[^:]+:0$/) },
+			"tasks/get": fine,
+			search_asks: fine,
+			read_ask: fine,
+			create_upload: fine,
+			open_inbox: fine,
+		});
+		expect(
+			[moved, updated, closed].map((answered) => ({
+				error: answered.error,
+				isError: answered.result?.["isError"],
+				said: textOf(answered.result ?? {}).includes("Sign in again"),
+			})),
+		).toEqual([
+			{ ...fine, said: false },
+			{ ...fine, said: false },
+			{ ...fine, said: false },
+		]);
+		expect(routes).toEqual({ search: 200, upload: 201 });
 	});
 });
 

@@ -68,7 +68,8 @@ export interface JwtGateOptions {
 	 * an `auth_time` that is a finite time. The core refuses those operations, with 403
 	 * `auth.reauthenticate`, once that has passed by its own clock, and serves everything else as
 	 * before. A token whose `auth_time` is later than its `iat`, or than the edge's clock when it has
-	 * no `iat`, is refused outright: a sign-in can't come after the token it issued. Unset, nothing
+	 * no `iat`, in whole seconds, is refused outright: a sign-in can't come after the token it issued.
+	 * Its freshness keeps the fraction of a second `auth_time` gives. Unset, nothing
 	 * is read of `auth_time`, the caller's freshness is unbounded, and no operation asks for a recent
 	 * sign-in. A positive number of seconds, or the gate refuses to be made (`NotConfigured`).
 	 */
@@ -305,7 +306,12 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 
 			// Against its own `iat`, which the login's clock stamped as it stamped this, so no skew
 			// between the two clocks moves it; against the edge's clock only for a token without one.
-			if (signedIn !== undefined && signedIn > (timeIn(verified.payload, "iat") ?? now / 1000)) {
+			// By the whole second: a login stamps `iat` in whole seconds and may stamp `auth_time` from a
+			// sign-in's milliseconds, so a token minted in the sign-in's own second is no later than it.
+			if (
+				signedIn !== undefined &&
+				Math.floor(signedIn) > (timeIn(verified.payload, "iat") ?? Math.floor(now / 1000))
+			) {
 				return yield* new Unauthorized({ reason: SIGNED_IN_AFTER });
 			}
 

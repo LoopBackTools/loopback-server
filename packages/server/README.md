@@ -88,15 +88,16 @@ holds what deletes, or changes who holds authority, to a recent sign-in, the tok
 removing a group, setting who is in one, and an ask's audience that changes who may decide it are
 refused with 403 `auth.reauthenticate` once that long has passed since `auth_time`, or since the
 edge's now when `auth_time` is later, or to a token without one, and a token whose `auth_time` is
-later than its `iat` is refused outright. Everything else, every agent tool among it, is served as
-before. Without `maxAuthAgeSeconds`, a caller's freshness is `"unbounded"`, as every token-gated
-caller's is, nothing asks for a recent sign-in, and a stolen token deletes as its holder could. A
-`Caller` must say its `freshUntil`: whatever wraps the core and rebuilds one passes it on. It keeps a display name only
-when `nameProblem` finds nothing against it: not blank (a name of whitespace or of the joiners and
-selectors that shape an emoji or a Persian or Indic name alone is), at most `NAME_MAX` code points,
-and no control or character that shows nothing. Otherwise it names the caller by their id. A login
-imports both from `@loopbacktools/server/names`, which imports nothing, to refuse such a name as it
-is saved, and to say why (`"blank"`, `"tooLong"` or `"unshown"`):
+later than its `iat`, by the whole second, is refused outright. Everything else, every agent tool
+among it, is served as before. Without `maxAuthAgeSeconds`, a caller's freshness is `"unbounded"`,
+as every token-gated caller's is, nothing asks for a recent sign-in, and a stolen token deletes as
+its holder could. A `Caller` must say its `freshUntil`: whatever wraps the core and rebuilds one
+passes it on. It keeps a display name only when `nameProblem` finds nothing against it: not blank (a
+name of whitespace or of the joiners and selectors that shape an emoji or a Persian or Indic name
+alone is), at most `NAME_MAX` code points, and no control or character that shows nothing. Otherwise
+it names the caller by their id. A login imports both from `@loopbacktools/server/names`, which
+imports nothing, to refuse such a name as it is saved, and to say why (`"blank"`, `"tooLong"` or
+`"unshown"`):
 
 ```ts
 import { nameProblem } from "@loopbacktools/server/names";

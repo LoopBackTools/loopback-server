@@ -146,10 +146,46 @@ const closedWithin = <A>(closed: Promise<A>) =>
 const GROUPS_CHANGED = { code: 4001, reason: "Your groups changed." };
 
 describe("a workspace's groups", () => {
-	it("refuses removing a group to an owner whose sign-in's freshness it can't read, and serves one whose freshness is unbounded", async () => {
+	it("refuses each operation that deletes or moves authority to an owner whose sign-in's freshness it can't read, and serves one whose freshness is unbounded", async () => {
 		const space = crypto.randomUUID();
 		const owner = callerFor("owner", space, "owner");
 		const group = await made(owner, "Backend");
+
+		const asked = await core().askQuestion(
+			owner,
+			{ questions: [{ question: "Ship it on Friday?" }], project: "core-test" },
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		if (asked.outcome !== "started") {
+			throw new Error(asked.outcome);
+		}
+
+		const ask = { id: asked.askId, owner: "owner" };
+		const decides = { workspace: true, groups: [], canDecide: true };
+
+		// Each operation, called as an edge on other code might call the core, with a caller no type
+		// of this server's describes, and what it is refused with.
+		const operations = [
+			{
+				name: "remove a group",
+				call: (caller: Caller) => core().Groups_remove(caller, { id: group.id }),
+				message: "Sign in again to remove a group: it needs a recent sign-in.",
+			},
+			{
+				name: "set who is in a group",
+				call: (caller: Caller) =>
+					core().Groups_setMembers(caller, { id: group.id, members: ["ada"] }),
+				message: "Sign in again to change who is in a group: it needs a recent sign-in.",
+			},
+			{
+				name: "let the workspace decide an ask",
+				call: (caller: Caller) => core().Asks_setAudience(caller, { ...ask, ...decides }),
+				message: "Sign in again to change who may decide this ask: it needs a recent sign-in.",
+			},
+		] as const;
 
 		// What a caller across RPC could carry, which no `Caller` type lets the server build: no
 		// freshness at all, and values that are neither an instant nor one the core names.
@@ -164,26 +200,45 @@ describe("a workspace's groups", () => {
 			["a word the core doesn't name", { ...owner, freshUntil: "always" }],
 		];
 
-		for (const [name, caller] of unreadable) {
-			// SAFETY: the core is called as an edge on other code might call it, with a caller no type
-			// of this server's describes: what it does with one is what this test holds.
-			// oxlint-disable-next-line no-await-in-loop, typescript/no-unsafe-type-assertion -- one call after another, each once the one before has answered, so a group removed by mistake fails the case that removed it; and the caller is built to be one the Caller type refuses
-			const removing = await core().Groups_remove(caller as Caller, { id: group.id });
+		for (const operation of operations) {
+			for (const [freshness, caller] of unreadable) {
+				// SAFETY: the caller is built to be one the Caller type refuses: what the core does with
+				// one is what this test holds.
+				// oxlint-disable-next-line no-await-in-loop, typescript/no-unsafe-type-assertion -- one call after another, each once the one before has answered, so a change made by mistake fails the case that made it; and the caller is built to be one the Caller type refuses
+				const answered = await operation.call(caller as Caller);
 
-			expect({ name, status: removing.status, body: removing.body }).toEqual({
-				name,
-				status: 403,
-				body: {
-					code: "auth.reauthenticate",
-					message: "Sign in again to remove a group: it needs a recent sign-in.",
-				},
-			});
+				expect({
+					operation: operation.name,
+					freshness,
+					status: answered.status,
+					body: answered.body,
+				}).toEqual({
+					operation: operation.name,
+					freshness,
+					status: 403,
+					body: { code: "auth.reauthenticate", message: operation.message },
+				});
+			}
 		}
 
+		// Nothing changed: the group is there with no one in it, and the ask is shared with no one.
 		expect((await core().Groups_list(owner, {})).body.groups).toEqual([group]);
-		expect(
-			(await core().Groups_remove({ ...owner, freshUntil: "unbounded" }, { id: group.id })).status,
-		).toBe(204);
+		const read = await core().Asks_read(owner, ask);
+		expect(read.status === 200 && read.body.audience).toEqual({
+			workspace: false,
+			groups: [],
+			canDecide: false,
+		});
+
+		const unbounded: Caller = { ...owner, freshUntil: "unbounded" };
+		const served = [];
+
+		for (const operation of operations.toReversed()) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another: the group is filled before it is removed
+			served.push((await operation.call(unbounded)).status);
+		}
+
+		expect(served).toEqual([200, 200, 204]);
 	});
 
 	it("makes, renames, fills and removes a group", async () => {

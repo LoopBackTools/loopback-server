@@ -378,6 +378,28 @@ describe("a JWT gate", () => {
 		});
 	});
 
+	it("compares a sign-in with its token by the whole second, keeping the fraction in its freshness", async () => {
+		// A login stamps `auth_time` from a sign-in's milliseconds, and `iat` in whole seconds: a token
+		// minted in the sign-in's own second says it was issued before it.
+		const issued = Math.floor(Date.now() / 1000) - 60;
+		const signedIn = (at: number) => token({ auth_time: at }, { issued, expires: issued + 300 });
+
+		expect(freshnessOf(await admit(await signedIn(issued + 0.5), FRESH))).toEqual({
+			freshUntil: (issued + 0.5) * 1000 + DAY * 1000,
+		});
+		expect(freshnessOf(await admit(await signedIn(issued + 1), FRESH))).toEqual({
+			refused: new Unauthorized({ reason: SIGNED_IN_AFTER }),
+		});
+
+		// With no `iat`, against the edge's clock, in whole seconds as well.
+		const now = Math.floor(Date.now() / 1000);
+		const undated = await token({ auth_time: now + 0.999 }, { issued: null });
+
+		expect(freshnessOf(await admit(undated, { ...OPTIONS, maxAuthAgeSeconds: DAY }))).toEqual({
+			freshUntil: expect.any(Number),
+		});
+	});
+
 	it("hands on unbounded freshness, and refuses nothing for it, when no most age is set", async () => {
 		const now = Math.floor(Date.now() / 1000);
 
