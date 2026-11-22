@@ -1,8 +1,6 @@
 import { askKey, askPosition, isNewer, positionOf, reaches } from "@loopbacktools/contract";
+import type { List } from "@loopbacktools/contract";
 import type { Ask, AskPage, Feed, ServerEvent, UnknownEvent } from "@loopbacktools/contract/schema";
-
-/** How many closed asks a snapshot carries: the size of a first page. */
-export const RECENT_LIMIT = 50;
 
 /** The inbox as a frontend renders it, kept current from the event socket. */
 export interface InboxState {
@@ -42,9 +40,6 @@ export interface PagedAsks {
 	readonly recent?: AskPage;
 }
 
-/** The two lists an inbox pages through. */
-type List = "open" | "recent";
-
 export const initialInbox: InboxState = { status: "connecting", open: [], recent: [] };
 
 /** Where each list carries on, naming only the lists that do. */
@@ -57,14 +52,16 @@ const carriesOn = (
 	return recent === undefined ? opens : { ...opens, recent };
 };
 
-const newestFirst = (a: Ask, b: Ask) =>
-	a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0;
+/**
+ * A list in order, as the server orders it: newest first by position (`askPosition`), created for
+ * the open list and closed for the rest, and for the same moment the greater id first.
+ */
+const inOrder = (asks: ReadonlyArray<Ask>, list: List) =>
+	asks.toSorted((a, b) => {
+		const [pa, pb] = [askPosition(a, list), askPosition(b, list)];
 
-const lastClosedFirst = (a: Ask, b: Ask) => {
-	const [x, y] = [a.closedAt ?? "", b.closedAt ?? ""];
-
-	return x < y ? 1 : x > y ? -1 : 0;
-};
+		return isNewer(pa, pb) ? -1 : isNewer(pb, pa) ? 1 : 0;
+	});
 
 /**
  * The inbox after one event. Pure, so any frontend can keep its own copy with it. An ask is matched
@@ -89,7 +86,7 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 			const recent = state.recent.filter((item) => askKey(item) !== key);
 
 			if (ask.status !== "closed") {
-				return { ...state, open: [...open, ask].toSorted(newestFirst), recent };
+				return { ...state, open: inOrder([...open, ask], "open"), recent };
 			}
 
 			// One the person archived leaves their recent asks, as it leaves the snapshot's, and one
@@ -98,7 +95,7 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 				return { ...state, open, recent };
 			}
 
-			return { ...state, open, recent: [ask, ...recent].toSorted(lastClosedFirst) };
+			return { ...state, open, recent: inOrder([ask, ...recent], "recent") };
 		}
 
 		case "ask.removed": {
@@ -113,14 +110,6 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 		}
 	}
 };
-
-/** A list in order, newest first by position: created for the open list, closed for the rest. */
-const inOrder = (asks: ReadonlyArray<Ask>, list: List) =>
-	asks.toSorted((a, b) => {
-		const [pa, pb] = [askPosition(a, list), askPosition(b, list)];
-
-		return isNewer(pa, pb) ? -1 : isNewer(pb, pa) ? 1 : 0;
-	});
 
 /** The newer of two cursors: the one a list carries on from to load what neither has loaded. */
 const newerCursor = (a: string | undefined, b: string | undefined) => {

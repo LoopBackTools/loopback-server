@@ -1,12 +1,6 @@
 import { askPosition, cursorOf, isNewer, reaches } from "@loopbacktools/contract";
-import type { Ask, Position, Snapshot } from "@loopbacktools/contract";
+import type { Ask, List, Position, Snapshot } from "@loopbacktools/contract";
 import { bytesOf } from "./batches.ts";
-
-/** The two lists an inbox pages through: asks still open, and asks closed. */
-export type List = "open" | "recent";
-
-/** How many asks a page holds when the caller does not say, and a snapshot's first page of each list. */
-export const PAGE_SIZE = 50;
 
 /**
  * The most bytes of JSON an inbox socket's first frame holds, under the limit measured on the

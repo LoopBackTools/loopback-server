@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { archive } from "../../src/core/space/marks.ts";
 import { open, reply } from "../../src/core/space/operations.ts";
+import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
@@ -189,12 +190,8 @@ const inbox = async (
 		throw new Error(String(issued.status));
 	}
 
-	const [spaceId, secret] = issued.body.ticket.split(".");
-
 	const upgrade = await core().fetch(
-		new Request(`http://core/spaces/id/${spaceId}/events?ticket=${secret}`, {
-			headers: { ...headers, Upgrade: "websocket" },
-		}),
+		eventsUpgrade(issued.body.ticket, { ...headers, Upgrade: "websocket" }),
 	);
 
 	expect(upgrade.status).toBe(101);

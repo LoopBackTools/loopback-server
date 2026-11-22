@@ -40,7 +40,7 @@
 		"access": "public"
 	},
 	"scripts": {
-		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml && node scripts/schemas.ts",
+		"generate": "tsp compile spec/main.tsp --config tspconfig.yaml && node scripts/schemas.ts && node scripts/limits.ts",
 		"freeze": "node scripts/freeze.ts",
 		"typecheck": "tsc --noEmit",
 		"test": "vitest run",

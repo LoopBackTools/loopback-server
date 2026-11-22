@@ -1,5 +1,13 @@
-import { askKey, BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
-import type { AskRef, Audience, Problem, Reply as ReplyBody } from "@loopbacktools/contract";
+import {
+	askKey,
+	BUILD_HEADER,
+	EVENTS_PROTOCOL,
+	PAGE_SIZE,
+	RELOAD_CODE,
+	REVISION_HEADER,
+	TICKET_PROTOCOL_PREFIX,
+} from "@loopbacktools/contract";
+import type { AskRef, Audience, List, Problem, Reply as ReplyBody } from "@loopbacktools/contract";
 import {
 	Ask,
 	AskPage,
@@ -53,15 +61,6 @@ export interface LoopbackConfig {
 	/** A `WebSocket` constructor to use instead of the global one. */
 	readonly WebSocket?: typeof globalThis.WebSocket;
 }
-
-/** The subprotocol the event socket speaks. */
-export const EVENTS_PROTOCOL = "loopback.v1";
-
-/**
- * The prefix under which the socket offers its one-time ticket, since a browser cannot set headers
- * there. The token itself only ever travels in `Authorization`, which Cloudflare keeps out of logs.
- */
-export const TICKET_PROTOCOL_PREFIX = "loopback.ticket.";
 
 /** How often the socket sends a keep-alive ping. */
 const PING_MS = 25_000;
@@ -161,7 +160,7 @@ export interface LoopbackApi {
 	 * let go. A snapshot on either feed starts the lists afresh, letting go of the pages loaded before
 	 * it, and a page that lands once its list carries on from elsewhere is let go too.
 	 */
-	readonly more: (list: "open" | "recent") => Effect.Effect<void, ApiError>;
+	readonly more: (list: List) => Effect.Effect<void, ApiError>;
 	/** The workspace's groups, by name, with the people in each. Anyone in it may list them. */
 	readonly groups: Effect.Effect<GroupList, ApiError>;
 	/**
@@ -193,12 +192,9 @@ export interface LoopbackApi {
 
 class SocketClosed extends Schema.TaggedError<SocketClosed>()("SocketClosed", {}) {}
 
-/** How many asks `more` loads at a time: a page, as the server serves one. */
-const PAGE = 50;
-
 /** A page `more` loaded, and the cursor it was loaded from. */
 interface LoadedPage {
-	readonly list: "open" | "recent";
+	readonly list: List;
 	readonly before: string;
 	readonly page: AskPage;
 }
@@ -261,11 +257,7 @@ const pagedAfter = (paged: PagedAsks, event: FeedEvent): PagedAsks => {
 };
 
 /** The loaded pages of `lists` without one ask, or as they were when none holds it. */
-const without = (
-	paged: PagedAsks,
-	ref: AskRef,
-	lists: ReadonlyArray<"open" | "recent">,
-): PagedAsks => {
+const without = (paged: PagedAsks, ref: AskRef, lists: ReadonlyArray<List>): PagedAsks => {
 	const key = askKey(ref);
 	const holding = lists.filter((list) => paged[list]?.items.some((ask) => askKey(ask) === key));
 
@@ -557,21 +549,19 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 
 	/**
 	 * Loads a list's pages from `before`, folding each into `inbox`, until a page's worth of asks has
-	 * come (`PAGE`) or the list ends. A page that comes back short with more to come stopped looking
-	 * on the server, past asks it left out, such as those the person archived, so it asks on from
-	 * where that page stopped.
+	 * come (`PAGE_SIZE`) or the list ends. A page that comes back short with more to come stopped
+	 * looking on the server, past asks it left out, such as those the person archived, so it asks on
+	 * from where that page stopped.
 	 */
-	const loadFrom = (
-		which: "open" | "recent",
-		before: string,
-		gathered: number,
-	): Effect.Effect<void, ApiError> =>
-		list(which === "open" ? { open: true, before, limit: PAGE } : { before, limit: PAGE }).pipe(
+	const loadFrom = (which: List, before: string, gathered: number): Effect.Effect<void, ApiError> =>
+		list(
+			which === "open" ? { open: true, before, limit: PAGE_SIZE } : { before, limit: PAGE_SIZE },
+		).pipe(
 			Effect.tap((page) => PubSub.publish(loaded, { list: which, before, page })),
 			Effect.flatMap((page) => {
 				const count = gathered + page.items.length;
 
-				return page.nextBefore === undefined || count >= PAGE
+				return page.nextBefore === undefined || count >= PAGE_SIZE
 					? Effect.void
 					: loadFrom(which, page.nextBefore, count);
 			}),

@@ -10,6 +10,7 @@ export type {
 	DiffHunk,
 	DiffLine,
 	HunkRange,
+	List,
 	Me,
 	NoteNode,
 	NoteState,
@@ -23,17 +24,23 @@ export {
 	allows,
 	anchorProblem,
 	askKey,
+	CODES,
 	cursorOf,
 	diffFiles,
+	EVENTS_PROTOCOL,
 	EVERYONE,
 	groupPrincipal,
 	isNewer,
+	LIMITS,
 	mayManageGroups,
+	PAGE_SIZE,
 	permissionsOf,
 	personPrincipal,
 	positionOf,
 	principalsOf,
+	problem,
 	readerPrincipals,
+	TICKET_PROTOCOL_PREFIX,
 	findNote,
 	foldNotes,
 	hasWords,
@@ -46,12 +53,10 @@ export {
 
 export {
 	ApiError,
-	EVENTS_PROTOCOL,
 	LoopbackClient,
 	type LoopbackApi,
 	type LoopbackConfig,
 	make,
-	TICKET_PROTOCOL_PREFIX,
 	type Update,
 } from "./client.ts";
 
@@ -64,7 +69,6 @@ export {
 	initialInbox,
 	mergeInboxes,
 	type PagedAsks,
-	RECENT_LIMIT,
 } from "./inbox.ts";
 
 export {

@@ -2,12 +2,15 @@ import { SqliteClient } from "@effect/sql-sqlite-do";
 import {
 	askKey,
 	BUILD_HEADER,
+	EVENTS_PROTOCOL,
 	groupPrincipal,
 	personPrincipal,
+	problem,
 	readerPrincipals,
 	REVISION_HEADER,
+	TICKET_REFUSED,
 } from "@loopbacktools/contract";
-import type { Ask, Me, Position, ServerEvent, Snapshot } from "@loopbacktools/contract";
+import type { Ask, List, Me, Position, ServerEvent, Snapshot } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option, Predicate } from "effect";
@@ -16,7 +19,7 @@ import { EVENTS } from "../../log/events.ts";
 import type { Event } from "../../log/events.ts";
 import { log, loggerLayer, SafeMessage } from "../../log/index.ts";
 import { CORE } from "../../log/server.ts";
-import type { List, Paged } from "../domain/pages.ts";
+import type { Paged } from "../domain/pages.ts";
 import { Reader, StoreOwner } from "../domain/reader.ts";
 import { readArguments } from "./arguments.ts";
 import { sharedPage } from "./audience.ts";
@@ -56,9 +59,6 @@ import { Host, Owners } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
 import { AskStore, MarkStore, TicketStore, UploadStore } from "./store.ts";
 import { spaceOperations } from "./tables.ts";
-
-/** The subprotocol an inbox speaks on the event socket. */
-export const EVENTS_PROTOCOL = "loopback.v1";
 
 /** How long a space that has refused newer code waits before restarting: long enough to answer. */
 const RESTART_DELAY_MS = 100;
@@ -172,10 +172,7 @@ const retrySoon = (why: string) =>
  * nothing of it, as the core's own answers say nothing of what died.
  */
 const socketFailed = () =>
-	Response.json(
-		{ code: "server.defect", message: "The store couldn't open the socket." },
-		{ status: 500 },
-	);
+	Response.json(problem("server.defect", "The store couldn't open the socket."), { status: 500 });
 
 /**
  * How one of a store's entry points other than `call` and `alarm` came out (`Store.#enter`): what it
@@ -248,12 +245,11 @@ const sendQuietly = (socket: WebSocket, frame: string) => {
 	}
 };
 
-/** An inbox socket upgrade refused for its ticket: none, unknown here, spent or expired. */
-const ticketRefused = () =>
-	Response.json(
-		{ code: "auth.unauthorized", message: "The event ticket is not valid, or was already used." },
-		{ status: 401 },
-	);
+/**
+ * An inbox socket upgrade refused for its ticket: none, unknown here, spent or expired, as the core
+ * refuses one it can't read.
+ */
+const ticketRefused = () => Response.json(TICKET_REFUSED, { status: 401 });
 
 /** The tag a wait socket is accepted under, so a reply wakes only the agents waiting on its ask. */
 const waitTag = (askId: string) => `wait:${askId}`;

@@ -1,4 +1,12 @@
-import { BUILD_HEADER, RELOAD_CODE, REVISION_HEADER } from "@loopbacktools/contract";
+import {
+	BUILD_HEADER,
+	NO_ROUTE,
+	problem,
+	RELOAD_CODE,
+	REVISION_HEADER,
+	UPGRADE_REQUIRED,
+} from "@loopbacktools/contract";
+import type { Problem } from "@loopbacktools/contract";
 import { openApiDocument } from "@loopbacktools/contract/document";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Result } from "effect";
@@ -15,7 +23,7 @@ import type { AppEnv, RouteDeps } from "./generated/runtime.gen.ts";
 import { handlersFor } from "./handlers.ts";
 import { llmsTxt } from "./llms.ts";
 import type { Admitted, EdgeEnv, Refusal } from "./ports.ts";
-import { problem, Refused } from "./problems.ts";
+import { Refused } from "./problems.ts";
 import { answerUnhandled, edgeRuntime, noCore, run } from "./run.ts";
 import { forwardUpgrade, offeredTicket, ticketRefused } from "./sockets.ts";
 import { VERSION } from "../log/generated/version.gen.ts";
@@ -121,11 +129,11 @@ const admitRoute = async (c: Context<AppEnv>, admitted: Admitted): Promise<Refus
 };
 
 /**
- * A refusal, as a route answers it: its problem, at its status, with when to try again when it says.
- * `Retry-After` takes whole seconds, so a fraction is rounded up.
+ * A refusal, as a route answers it: its problem, with the deployment's own code, at its status, with
+ * when to try again when it says. `Retry-After` takes whole seconds, so a fraction is rounded up.
  */
 const refusedWith = ({ status, code, message, retryAfterSeconds }: Refusal) =>
-	Response.json(problem(code, message), {
+	Response.json({ code, message } satisfies Problem, {
 		status,
 		headers:
 			retryAfterSeconds === undefined
@@ -209,7 +217,7 @@ const protectedResource = async (c: Context<AppEnv>) => {
 	const servers = await authorizationServers(c);
 
 	if (servers.length === 0) {
-		return c.json(problem("not_found", "No such route."), 404);
+		return c.json(NO_ROUTE, 404);
 	}
 
 	return c.json({
@@ -302,7 +310,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 			? refusedWith(error.refusal)
 			: answerUnhandled(error, c.get("requestId")),
 	);
-	app.notFound((c) => c.json(problem("not_found", "No such route."), 404));
+	app.notFound((c) => c.json(NO_ROUTE, 404));
 
 	app.get("/api/v1/openapi.json", (c) =>
 		c.body(DOCUMENT, 200, { "Content-Type": "application/json" }),
@@ -328,7 +336,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 
 	app.get("/api/v1/events", async (c) => {
 		if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {
-			return c.json(problem("events.upgrade_required", "Connect with a WebSocket."), 426);
+			return c.json(UPGRADE_REQUIRED, 426);
 		}
 
 		// A browser's one-time pass: its workspace picks the core, which spends the rest.
@@ -338,7 +346,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 			const ticket = unwrapTicket(offered);
 
 			if (ticket === undefined) {
-				return ticketRefused("The event ticket is not valid.");
+				return ticketRefused();
 			}
 
 			// A workspace with no core holds no ticket: refused as a ticket that isn't any core's is.
@@ -351,7 +359,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 					throw error;
 				}
 
-				return ticketRefused("The event ticket is not valid.");
+				return ticketRefused();
 			}
 		}
 
@@ -361,7 +369,9 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 
 		if (Result.isFailure(admitted)) {
 			return admitted.failure.status === 401
-				? ticketRefused("A bearer token or an event ticket is required.")
+				? ticketRefused(
+						problem("auth.unauthorized", "A bearer token or an event ticket is required."),
+					)
 				: admitted.failure;
 		}
 
@@ -385,7 +395,7 @@ export const appOf = (deploymentOf: (env: EdgeEnv) => Deployment) => {
 		const issued = await core.EventTickets_issue(call.caller, { feed });
 
 		if (issued.status !== 201) {
-			return ticketRefused(issued.body.message);
+			return ticketRefused(issued.body);
 		}
 
 		return forwardUpgrade(core, c.req.raw, issued.body.ticket);

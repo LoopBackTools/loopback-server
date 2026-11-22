@@ -2,6 +2,7 @@ import type {
 	AskStatus,
 	Audience,
 	Entry,
+	List,
 	Position,
 	UploadType,
 	QuestionPrompt,
@@ -28,7 +29,7 @@ import type { AskRecord, EntryRecord, Marks } from "../domain/ask.ts";
 import type { Hook } from "../domain/hooks.ts";
 import { newId } from "../domain/ids.ts";
 import { SCAN_PAGES } from "../domain/pages.ts";
-import type { List, Paged } from "../domain/pages.ts";
+import type { Paged } from "../domain/pages.ts";
 import { visible } from "../domain/reader.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import { ftsQuery, indexedText } from "../domain/search.ts";

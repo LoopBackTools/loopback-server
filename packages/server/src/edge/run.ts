@@ -1,10 +1,11 @@
+import { problem } from "@loopbacktools/contract";
 import { Cause, Effect, Exit, ManagedRuntime, Predicate } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { isRemote, log, loggerLayer, SafeMessage } from "../log/index.ts";
 import type { Fields } from "../log/index.ts";
 import { EDGE } from "../log/server.ts";
 import type { CoreRpc } from "../rpc.ts";
-import { NoCore, NotConfigured, problem, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
+import { NoCore, NotConfigured, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
 
 export type EdgeRuntime = ManagedRuntime.ManagedRuntime<never, never>;
 

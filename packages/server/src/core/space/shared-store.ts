@@ -1,11 +1,11 @@
 import { askKey } from "@loopbacktools/contract";
-import type { AskRef, Position } from "@loopbacktools/contract";
+import type { AskRef, List, Position } from "@loopbacktools/contract";
 import { Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql";
 import type { Marks } from "../domain/ask.ts";
 import { SCAN_PAGES } from "../domain/pages.ts";
-import type { List, Paged } from "../domain/pages.ts";
+import type { Paged } from "../domain/pages.ts";
 import { stored } from "./storage.ts";
 
 /**

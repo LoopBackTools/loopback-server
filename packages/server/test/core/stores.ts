@@ -2,13 +2,13 @@
 // raise, and the workspace's, holding the asks from before them. Each call carries the envelope the
 // core Worker would send.
 import { SqliteClient } from "@effect/sql-sqlite-do";
+import { PAGE_SIZE } from "@loopbacktools/contract";
 import type { Me } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Layer } from "effect";
 import { newGroupId } from "../../src/core/domain/ids.ts";
-import { PAGE_SIZE } from "../../src/core/domain/pages.ts";
 import { Reader, StoreOwner } from "../../src/core/domain/reader.ts";
 import { GroupStore } from "../../src/core/space/groups-store.ts";
 import type { StoreName } from "../../src/core/space/names.ts";

@@ -169,11 +169,9 @@ const unreadyWhile = async <A>(
 	}
 };
 
-/** An inbox socket's upgrade, as the core hands one to a person's store. */
+/** An inbox socket's upgrade, as the core hands one to a person's store: its ticket's secret. */
 const inboxUpgrade = () =>
-	new Request("http://space/spaces/id/store/events?ticket=secret", {
-		headers: { Upgrade: "websocket" },
-	});
+	new Request("http://space/events?ticket=secret", { headers: { Upgrade: "websocket" } });
 
 /**
  * A person's store whose alarm is set, for its outbox's change the refusing port left there, and
@@ -959,7 +957,8 @@ describe("a failure at a boundary", () => {
 			throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 		}
 
-		const [ref = "", spent = ""] = issued.body.ticket.split(".");
+		// The store reads only its ticket's secret, after the ref the core reads it by.
+		const spent = issued.body.ticket.slice(issued.body.ticket.indexOf(".") + 1);
 
 		// The store is erased as the socket's accept asks whether to refuse its person, the erasure
 		// interrupting the accept as it disposes of the runtime it ran in.
@@ -968,7 +967,7 @@ describe("a failure at a boundary", () => {
 		});
 
 		const response = await store.fetch(
-			new Request(`http://space/spaces/id/${ref}/events?ticket=${encodeURIComponent(spent)}`, {
+			new Request(`http://space/events?ticket=${encodeURIComponent(spent)}`, {
 				headers: { Upgrade: "websocket" },
 			}),
 		);

@@ -1120,8 +1120,7 @@ model AskPage {
  * A one-time pass onto the event socket, for a client that cannot send headers there, as a browser
  * cannot. Offer it as the subprotocol `loopback.ticket.<ticket>` alongside `loopback.v1`. It works
  * once, within a minute, so a copy that turns up in a log is of no use to anyone. The ticket is an
- * opaque string: hand it back as you got it. It reads `<workspace>.<spaceId>.<secret>`, where
- * `spaceId` is the core's id for the store of the feed it opens, not its name.
+ * opaque string: hand it back as you got it. Only the server reads it.
  */
 model EventTicket {
 	ticket: string;
@@ -1346,10 +1345,67 @@ union AskChange {
 
 // --- errors ---------------------------------------------------------------------------------------
 
+/**
+ * Every reason the server refuses a request with, as a `Problem` names it: `area.reason`, but for
+ * `not_found` and `reload`. A client matches the ones it knows, and takes any other as a refusal it
+ * can't name: a deployment's admission refuses with codes of its own, and a later release may add
+ * to these.
+ */
+enum ProblemCode {
+	// The request itself: one the contract doesn't take, a path or a thing that isn't there, or one
+	// from other code than the server's.
+	requestInvalid: "request.invalid",
+	requestNotAcceptable: "request.not_acceptable",
+	notFound: "not_found",
+	reload: "reload",
+
+	// Who is asking: a credential, or an event ticket, that doesn't let them in, and an agent's
+	// credential on what only the person may do.
+	authUnauthorized: "auth.unauthorized",
+	replyNotAPerson: "reply.not_a_person",
+
+	// An ask, and a move on it.
+	askClosed: "ask.closed",
+	askOpen: "ask.open",
+	askAgentTurn: "ask.agent_turn",
+	askChanged: "ask.changed",
+	askDenied: "ask.denied",
+	asksCursorInvalid: "asks.cursor_invalid",
+	replyInvalid: "reply.invalid",
+	replyTooLarge: "reply.too_large",
+	snoozeInvalid: "snooze.invalid",
+	contentInvalid: "content.invalid",
+
+	// Who an ask is shared with, and the workspace's groups.
+	audienceTooManyGroups: "audience.too_many_groups",
+	audienceUnknownGroup: "audience.unknown_group",
+	audienceHookUndecidable: "audience.hook_undecidable",
+	groupsNotAllowed: "groups.not_allowed",
+	groupsTooMany: "groups.too_many",
+
+	// An upload's bytes, sent to the address it was given.
+	uploadNotFound: "upload.not_found",
+	uploadLengthRequired: "upload.length_required",
+	uploadTooLarge: "upload.too_large",
+	uploadExpired: "upload.expired",
+	uploadRejected: "upload.rejected",
+	uploadIncomplete: "upload.incomplete",
+
+	// The event socket.
+	eventsUpgradeRequired: "events.upgrade_required",
+	eventsFeedRequired: "events.feed_required",
+
+	// The server: a core being made or updated, which is worth trying again soon, a setting it
+	// lacks, and a fault, named by an incident.
+	coreRetryLater: "core.retry_later",
+	serverNotConfigured: "server.not_configured",
+	serverDefect: "server.defect",
+}
+
 /** Why a request was refused. */
 model Problem {
-	/** A stable, machine-readable reason, such as `ask.closed`. */
-	code: string;
+	/** A stable, machine-readable reason: one of `ProblemCode`, or a deployment's own. */
+	code: ProblemCode | string;
 
 	message: string;
 }

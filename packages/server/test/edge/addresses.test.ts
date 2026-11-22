@@ -14,6 +14,12 @@ describe("an event ticket the edge hands out", () => {
 		});
 	});
 
+	it("passes the core's ticket on as it came, whatever it holds: only the core reads it", () => {
+		for (const ticket of ["abc", "s1.abc", "s1.a.b.c", ".abc", "a..b"]) {
+			expect(unwrapTicket(wrapTicket("w.1", ticket)), ticket).toEqual({ workspace: "w.1", ticket });
+		}
+	});
+
 	it("is a token a Sec-WebSocket-Protocol value can carry, whatever the workspace is called", () => {
 		// RFC 9110's token characters: what a subprotocol may be made of. `(` and `)` are not among them.
 		const token = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
@@ -31,10 +37,10 @@ describe("an event ticket the edge hands out", () => {
 		expect(wrapTicket("a(b)", "s1.abc")).toBe("a%28b%29.s1.abc");
 	});
 
-	it("refuses anything else, a ticket that names no workspace included", () => {
-		expect(unwrapTicket("s1.abc")).toBeUndefined();
-		expect(unwrapTicket("a..b")).toBeUndefined();
-		expect(unwrapTicket("a.b.c.d")).toBeUndefined();
+	it("refuses one that names no workspace, or no ticket after it", () => {
+		expect(unwrapTicket("s1abc")).toBeUndefined();
+		expect(unwrapTicket(".s1.abc")).toBeUndefined();
+		expect(unwrapTicket("w.")).toBeUndefined();
 		expect(unwrapTicket("")).toBeUndefined();
 		expect(unwrapTicket("%E0%A4%A.s1.abc")).toBeUndefined();
 	});

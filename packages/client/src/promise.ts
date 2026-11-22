@@ -1,4 +1,4 @@
-import type { AskRef, Audience, Reply as ReplyBody } from "@loopbacktools/contract";
+import type { AskRef, Audience, List, Reply as ReplyBody } from "@loopbacktools/contract";
 import type {
 	Ask,
 	AskPage,
@@ -55,7 +55,7 @@ export interface LoopbackPromiseClient {
 	 * Loads the next page of one of the inbox's lists and folds it into `inbox`: see
 	 * `LoopbackApi.more`.
 	 */
-	readonly more: (list: "open" | "recent") => Promise<void>;
+	readonly more: (list: List) => Promise<void>;
 	/** The workspace's groups: see `LoopbackApi.groups`. */
 	readonly groups: () => Promise<GroupList>;
 	/** Makes, renames, fills and removes a group: see `LoopbackApi.createGroup`. */

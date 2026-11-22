@@ -321,7 +321,10 @@ describe("an upload in flight across its person's erasure", () => {
 			body: bytes(1, 2, 3),
 		});
 
-		expect(stored).toMatchObject({ status: 404, body: { message: "No such upload." } });
+		expect(stored).toEqual({
+			status: 404,
+			body: { code: "upload.not_found", message: "No such upload." },
+		});
 		const left = await env.FILES.list({ prefix: filesOf(refOf(space, "ada")) });
 		expect(left.objects).toEqual([]);
 	});

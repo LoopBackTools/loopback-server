@@ -1,3 +1,4 @@
+import { problem, UPLOAD_NOT_FOUND } from "@loopbacktools/contract";
 import type { Context } from "hono";
 import type { CoreRpc } from "../rpc.ts";
 import { wrapTicket } from "./addresses.ts";
@@ -7,7 +8,7 @@ import type { EdgeCall } from "./call.ts";
 import type { Operations } from "./generated/app.gen.ts";
 import type { AppEnv } from "./generated/runtime.gen.ts";
 import type { Access } from "./ports.ts";
-import { problem, Refused } from "./problems.ts";
+import { Refused } from "./problems.ts";
 import { edgeRuntime, noCore, run } from "./run.ts";
 import { waitOn } from "./wait.ts";
 
@@ -161,7 +162,7 @@ export const HANDLERS = {
 				throw error;
 			}
 
-			return { status: 404, body: problem("upload.not_found", "No such upload.") };
+			return { status: 404, body: UPLOAD_NOT_FOUND };
 		}
 	},
 	ask_question: async (call, input) => AGENT_OPERATIONS.ask_question(agentOf(call), input),

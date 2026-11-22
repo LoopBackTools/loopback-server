@@ -47,11 +47,20 @@ export interface Placed {
 	readonly closedAt?: string | undefined;
 }
 
+/** The two lists an inbox pages through: asks still open, and asks closed (`recent`). */
+export type List = "open" | "recent";
+
+/**
+ * How many asks a page of a list holds when its caller doesn't say, and how many of each list a
+ * snapshot starts from: a client that loads a page's worth finds out whether the list carries on.
+ */
+export const PAGE_SIZE = 50;
+
 /**
  * Where an ask stands in a list: when it was created, in the open list, and when it closed, in the
  * list of closed asks (`recent`).
  */
-export const askPosition = (ask: Placed, list: "open" | "recent"): Position => ({
+export const askPosition = (ask: Placed, list: List): Position => ({
 	at: Date.parse(list === "open" ? ask.createdAt : (ask.closedAt ?? ask.updatedAt)),
 	id: ask.id,
 });

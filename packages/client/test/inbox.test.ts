@@ -7,7 +7,7 @@ import {
 	createLoopbackClient,
 	initialInbox,
 	mergeInboxes,
-	RECENT_LIMIT,
+	PAGE_SIZE,
 } from "../src/index.ts";
 import type { InboxState } from "../src/index.ts";
 import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
@@ -78,15 +78,46 @@ describe("the inbox", () => {
 	it("keeps every closed ask it hears of", () => {
 		let state = applyEvent(initialInbox, { type: "snapshot", snapshot: { open: [], recent: [] } });
 
-		for (let index = 0; index <= RECENT_LIMIT; index += 1) {
+		for (let index = 0; index <= PAGE_SIZE; index += 1) {
 			state = applyEvent(state, {
 				type: "ask.updated",
-				ask: ask(`c${index}`, "2026-01-01", "closed"),
+				ask: closed(`c${index}`, new Date(Date.UTC(2026, 0, 2, 0, index)).toISOString()),
 			});
 		}
 
-		expect(state.recent).toHaveLength(RECENT_LIMIT + 1);
-		expect(state.recent[0]?.id).toBe(`c${RECENT_LIMIT}`);
+		expect(state.recent).toHaveLength(PAGE_SIZE + 1);
+		expect(state.recent[0]?.id).toBe(`c${PAGE_SIZE}`);
+	});
+
+	it("keeps each list in the server's order: newest first by position, then the greater id", () => {
+		const at = "2026-01-02T00:00:00.000Z";
+		let state = applyEvent(initialInbox, { type: "snapshot", snapshot: { open: [], recent: [] } });
+
+		for (const id of ["a", "c", "b"]) {
+			state = applyEvent(state, { type: "ask.opened", ask: ask(id, at) });
+			state = applyEvent(state, { type: "ask.updated", ask: closed(`${id}-closed`, at) });
+		}
+
+		// One closed with no close time of its own stands where it last changed, as the server has it.
+		state = applyEvent(state, {
+			type: "ask.updated",
+			ask: { ...ask("d-closed", "2026-01-01T00:00:00.000Z", "closed"), updatedAt: at },
+		});
+
+		const inServerOrder = (list: "open" | "recent") =>
+			state[list].toSorted((a, b) =>
+				isNewer(askPosition(a, list), askPosition(b, list)) ? -1 : 1,
+			);
+
+		expect(state.open.map(({ id }) => id)).toEqual(["c", "b", "a"]);
+		expect(state.recent.map(({ id }) => id)).toEqual([
+			"d-closed",
+			"c-closed",
+			"b-closed",
+			"a-closed",
+		]);
+		expect(state.open).toEqual(inServerOrder("open"));
+		expect(state.recent).toEqual(inServerOrder("recent"));
 	});
 
 	it("keeps a snoozed ask among the open ones, with when it wakes, for the page to hide until then", () => {

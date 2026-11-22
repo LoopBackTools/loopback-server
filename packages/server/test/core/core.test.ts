@@ -1,7 +1,7 @@
 import type { QuestionInput, Reply } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
-import { operationsOf } from "../../src/rpc.ts";
+import { eventsUpgrade, operationsOf } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { issuedUpload, ok } from "./answered.ts";
@@ -9,6 +9,12 @@ import { issuedUpload, ok } from "./answered.ts";
 /** The core through its binding, as an edge reaches it: the inbox's operations, uploads and sockets. */
 
 const callerIn = (space: string) => callerFor("owner", space);
+
+/** What a ticket the core won't take is refused with, wherever it is refused. */
+const TICKET_REFUSED = {
+	code: "auth.unauthorized",
+	message: "The event ticket is not valid, or was already used.",
+};
 
 const colour: QuestionInput = {
 	questions: [
@@ -374,14 +380,8 @@ describe("the core, through its binding", () => {
 			throw new Error(String(issued.status));
 		}
 
-		const [spaceId, secret] = issued.body.ticket.split(".");
-
-		const upgrade = await core().fetch(
-			new Request(`http://core/spaces/id/${spaceId}/events?ticket=${secret}`, {
-				headers: { Upgrade: "websocket" },
-			}),
-		);
-
+		const { ticket } = issued.body;
+		const upgrade = await core().fetch(eventsUpgrade(ticket, { Upgrade: "websocket" }));
 		expect(upgrade.status).toBe(101);
 		const socket = upgrade.webSocket;
 
@@ -392,15 +392,69 @@ describe("the core, through its binding", () => {
 		expect(await firstFrame(socket)).toMatchObject({ type: "snapshot" });
 		socket.close();
 
-		const spent = await core().fetch(
-			new Request(`http://core/spaces/id/${spaceId}/events?ticket=${secret}`, {
+		const spent = await core().fetch(eventsUpgrade(ticket, { Upgrade: "websocket" }));
+		expect(spent.status).toBe(401);
+		expect(await spent.json()).toEqual(TICKET_REFUSED);
+		const plain = await core().fetch(eventsUpgrade(ticket, {}));
+		expect(plain.status).toBe(426);
+		expect(await plain.json()).toEqual({
+			code: "events.upgrade_required",
+			message: "Connect with a WebSocket.",
+		});
+	});
+
+	it("reads its own ticket, refusing one it can't read as one it didn't issue", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const issued = await core().EventTickets_issue(caller, { feed: "own" });
+
+		if (issued.status !== 201) {
+			throw new Error(String(issued.status));
+		}
+
+		const { ticket } = issued.body;
+		const ref = ticket.slice(0, ticket.indexOf("."));
+
+		for (const unread of [
+			"nonsense",
+			ref,
+			`${ref}.`,
+			ticket.slice(ref.length),
+			`p${"0".repeat(64)}.secret`,
+			`w.${ticket}`,
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- each ticket is offered once the one before it was refused, so a failure names the ticket it was for
+			const refused = await core().fetch(eventsUpgrade(unread, { Upgrade: "websocket" }));
+			expect(refused.status, unread).toBe(401);
+			// oxlint-disable-next-line no-await-in-loop -- read as its upgrade is refused, above
+			expect(await refused.json(), unread).toEqual(TICKET_REFUSED);
+		}
+
+		// The ticket it issued still opens the socket: none of those spent it.
+		const upgrade = await core().fetch(eventsUpgrade(ticket, { Upgrade: "websocket" }));
+		expect(upgrade.status).toBe(101);
+		upgrade.webSocket?.accept();
+		upgrade.webSocket?.close();
+	});
+
+	it("answers any address but its socket's as no route", async () => {
+		const issued = await core().EventTickets_issue(callerIn(crypto.randomUUID()), {
+			feed: "own",
+		});
+
+		if (issued.status !== 201) {
+			throw new Error(String(issued.status));
+		}
+
+		const [ref = "", secret = ""] = issued.body.ticket.split(".");
+
+		const elsewhere = await core().fetch(
+			new Request(`http://core/spaces/id/${ref}/events?ticket=${secret}`, {
 				headers: { Upgrade: "websocket" },
 			}),
 		);
 
-		expect(spent.status).toBe(401);
-		const plain = await core().fetch(new Request(`http://core/spaces/id/${spaceId}/events`));
-		expect(plain.status).toBe(426);
+		expect(elsewhere.status).toBe(404);
+		expect(await elsewhere.json()).toEqual({ code: "not_found", message: "No such route." });
 	});
 
 	it("erases a space and its files", async () => {

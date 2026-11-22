@@ -121,9 +121,8 @@ describe("the core's spaces", () => {
 
 			const response = yield* spaces.connect(
 				spaces.refOf(space),
-				new Request(`https://space/events?ticket=${encodeURIComponent(secret)}`, {
-					headers: { Upgrade: "websocket" },
-				}),
+				secret,
+				new Request("https://core/events", { headers: { Upgrade: "websocket" } }),
 			);
 
 			expect(response.status).toBe(101);

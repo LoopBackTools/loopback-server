@@ -1871,5 +1871,19 @@
 				"name": "Ada"
 			}
 		}
+	],
+	"Problem": [
+		{
+			"code": "upload.not_found",
+			"message": "No such upload."
+		},
+		{
+			"code": "auth.unauthorized",
+			"message": "The event ticket is not valid, or was already used."
+		},
+		{
+			"code": "workspace.suspended",
+			"message": "This workspace is suspended."
+		}
 	]
 }

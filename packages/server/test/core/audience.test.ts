@@ -36,6 +36,7 @@ import { Host, Owners, Workspace } from "../../src/core/space/services.ts";
 import type { OwnerStore, RelayedAsk } from "../../src/core/space/services.ts";
 import { SharedMarkStore } from "../../src/core/space/shared-store.ts";
 import { AskStore, MarkStore } from "../../src/core/space/store.ts";
+import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
@@ -331,19 +332,13 @@ const ticketFor = async (caller: Caller, feed: Feed) => {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 	}
 
-	const [ref = "", secret = ""] = issued.body.ticket.split(".");
-
-	return { ref, secret };
+	return issued.body.ticket;
 };
 
 /** An inbox socket on one of the caller's feeds, opened as an edge opens it, and its frames. */
 const follow = async (caller: Caller, feed: Feed) => {
-	const { ref, secret } = await ticketFor(caller, feed);
-
 	const response = await core().fetch(
-		new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
-			headers: { Upgrade: "websocket" },
-		}),
+		eventsUpgrade(await ticketFor(caller, feed), { Upgrade: "websocket" }),
 	);
 
 	expect(response.status).toBe(101);

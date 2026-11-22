@@ -110,8 +110,11 @@ export class Spaces extends Context.Service<
 		readonly refOf: (space: string, person?: string) => string;
 		/** A store by its ref. None when the ref is not one this core minted. */
 		readonly byRef: (ref: string) => Option.Option<StoreByRef>;
-		/** Hands an inbox's WebSocket upgrade, ticket and all, to the store with this ref. */
-		readonly connect: (ref: string, request: Request) => Effect.Effect<Response>;
+		/**
+		 * Hands an inbox's WebSocket upgrade to the store with this ref, offering it the secret of the
+		 * ticket the upgrade came with, which the store spends.
+		 */
+		readonly connect: (ref: string, secret: string, request: Request) => Effect.Effect<Response>;
 		/**
 		 * Opens an agent's wait on an ask in its person's store, closed when its scope closes. The
 		 * store can hibernate while the wait is open, and wakes it when a reply lands. A wait for a
@@ -266,7 +269,7 @@ export class Spaces extends Context.Service<
 				// An inbox's upgrade is safe to hand over again: one the old instance refused ran nothing, one
 				// whose ticket it spent before it reset is refused as spent, and the inbox reconnects either
 				// way, with a fresh ticket.
-				connect: (ref, request) =>
+				connect: (ref, secret, request) =>
 					Effect.suspend(() => {
 						const found = stubByRef(ref);
 
@@ -274,7 +277,12 @@ export class Spaces extends Context.Service<
 							return Effect.die(new Error(`No store has the ref ${ref}.`));
 						}
 
-						return callSpace(() => found.stub().fetch(named(request)), true);
+						// The store reads its secret from `?ticket=`, and the upgrade from the headers.
+						const url = new URL("/events", "http://space");
+						url.searchParams.set("ticket", secret);
+						const handed = new Request(url, { method: request.method, headers: request.headers });
+
+						return callSpace(() => found.stub().fetch(named(handed)), true);
 					}),
 				wait: (space, person, askId, afterSeq, call) =>
 					Effect.acquireRelease(

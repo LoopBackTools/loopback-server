@@ -5,6 +5,7 @@ import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Predicate } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { StoreOwner } from "../../src/core/domain/reader.ts";
 import { RELAY_ASK_BYTES, relayed } from "../../src/core/space/relay.ts";
@@ -141,15 +142,14 @@ const idOf = (frame: ServerEvent) =>
 /** A frame's type, and the ask it is about, for a failure to say what came. */
 const typeOf = (frame: ServerEvent) => [frame.type, idOf(frame)].filter(Boolean).join(" ");
 
-/** An inbox's socket upgrade through the core, at the store with `ref`, offering `secret`. */
+/**
+ * An inbox's socket upgrade through the core, at the store with `ref`, offering `secret`: a ticket
+ * as the core writes one, which a test of the core may make itself.
+ */
 const upgradeAt = (ref: string, secret: string) =>
-	core().fetch(
-		new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
-			headers: { Upgrade: "websocket" },
-		}),
-	);
+	core().fetch(eventsUpgrade(`${ref}.${secret}`, { Upgrade: "websocket" }));
 
-/** A ticket's two parts, `<ref>.<secret>`. */
+/** A ticket's two parts, `<ref>.<secret>`, as the core writes it. */
 const partsOf = (ticket: string) => {
 	const [ref = "", secret = ""] = ticket.split(".");
 

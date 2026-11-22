@@ -2,16 +2,25 @@ import {
 	askKey,
 	askPosition,
 	cursorOf,
+	LIMITS,
 	mayManageGroups,
+	NO_ROUTE,
+	PAGE_SIZE,
 	positionOf,
+	problem,
+	TICKET_REFUSED,
+	UPGRADE_REQUIRED,
+	UPLOAD_NOT_FOUND,
 } from "@loopbacktools/contract";
 import type {
 	Ask,
 	Audience,
 	Feed,
+	List,
 	Me,
 	Position,
 	Problem,
+	ProblemCode,
 	Reply,
 	Snapshot,
 } from "@loopbacktools/contract";
@@ -19,9 +28,9 @@ import { Cause, Effect, Option, Result } from "effect";
 import { AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
 import type { AskClosed, AskOpen, SnoozeInvalid } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
+import { CORE_EVENTS_PATH } from "../rpc.ts";
 import type { Answer, AskSearch, Caller, FileAnswer, Refusal } from "../rpc.ts";
-import { mergeNewest, PAGE_SIZE } from "./domain/pages.ts";
-import type { List } from "./domain/pages.ts";
+import { mergeNewest } from "./domain/pages.ts";
 import { routeOf } from "./domain/route.ts";
 import { ftsQuery } from "./domain/search.ts";
 import { MAX_GROUPS_PER_PERSON } from "./space/groups.ts";
@@ -36,8 +45,6 @@ import { Spaces } from "./spaces.ts";
  * operation fails with becomes its status and problem here, once, for every edge.
  */
 
-export const problem = (code: string, message: string): Problem => ({ code, message });
-
 /** How many asks a page of the inbox's search holds when the caller does not say. */
 const DEFAULT_PAGE = 20;
 
@@ -48,11 +55,17 @@ const answer = <Status extends number, Body>(status: Status, body: Body): Answer
 
 const refusal = <Status extends number>(
 	status: Status,
-	code: string,
+	code: ProblemCode,
 	message: string,
 ): Refusal<Status> => answer(status, problem(code, message));
 
 const notFound = (message: string) => Effect.succeed(refusal(404, "not_found", message));
+
+/**
+ * An upload that isn't there, answered as the edge answers one for a workspace with no core
+ * (`UPLOAD_NOT_FOUND`), so the answer says nothing of whether the workspace has one.
+ */
+const noUpload = () => Effect.succeed(answer(404, UPLOAD_NOT_FOUND));
 
 /**
  * A call of the caller's own refused by their store as `SpaceErasing`: it can no longer be reached,
@@ -178,6 +191,24 @@ export const whoami = (caller: Caller) =>
 	Effect.succeed(answer(200, { space: caller.space, actor: caller.actor, role: caller.role }));
 
 /**
+ * An inbox's event ticket, as the core issues it: the ref of the store that issued it, which spends
+ * it, then its secret. Only the core reads it (`ticketParts`): every other part carries it as it
+ * came, an edge's wrapping of it included.
+ */
+const ticketOf = (ref: string, secret: string) => `${ref}.${secret}`;
+
+/** A ticket's store ref and secret, or none for a string `ticketOf` could not have written. */
+const ticketParts = (ticket: string) => {
+	const dot = ticket.indexOf(".");
+
+	if (dot <= 0 || dot === ticket.length - 1) {
+		return undefined;
+	}
+
+	return { ref: ticket.slice(0, dot), secret: ticket.slice(dot + 1) };
+};
+
+/**
  * A ticket onto one of the caller's two feeds: `own`, their store's asks, or `workspace`, the asks
  * the workspace's people share with them. An inbox follows both. The store it names spends it as
  * the socket opens, and keeps who the socket is for. Someone whose removal from the workspace has
@@ -190,7 +221,7 @@ export const issueTicket = (caller: Caller, feed: Feed) =>
 		const issued = yield* stores[feed].issueTicket(caller.actor.id);
 
 		return answer(201, {
-			ticket: `${issued.spaceId}.${issued.secret}`,
+			ticket: ticketOf(issued.spaceId, issued.secret),
 			expiresAt: issued.expiresAt,
 		});
 	}).pipe(Effect.catchTag("SpaceErasing", unauthorized));
@@ -435,9 +466,6 @@ export const readFile = (caller: Caller, uploadId: string, owner: string) =>
 		}),
 	);
 
-/** The most groups an ask may be shared with, as the contract has it. */
-const MAX_AUDIENCE_GROUPS = 100;
-
 /**
  * The caller shares one of their own asks: sets who it is shared with beyond them, in their own
  * store, which relays it to the workspace's. The ask is named by its owner and id, as every ask is
@@ -456,11 +484,11 @@ export const setAudience = (caller: Caller, id: string, owner: string, audience:
 			return yield* notFound(`No ask ${id}.`);
 		}
 
-		if (audience.groups.length > MAX_AUDIENCE_GROUPS) {
+		if (audience.groups.length > LIMITS.audienceGroups) {
 			return refusal(
 				422,
 				"audience.too_many_groups",
-				`Share an ask with at most ${MAX_AUDIENCE_GROUPS} groups.`,
+				`Share an ask with at most ${LIMITS.audienceGroups} groups.`,
 			);
 		}
 
@@ -629,7 +657,7 @@ export const storeUpload = (input: {
 			const found = spaces.byRef(input.spaceId);
 
 			if (Option.isNone(found) || found.value.kind !== "person") {
-				return yield* notFound("No such upload.");
+				return yield* noUpload();
 			}
 
 			const space = found.value.client;
@@ -662,7 +690,7 @@ export const storeUpload = (input: {
 		}).pipe(Effect.ensuring(release));
 	}).pipe(
 		Effect.catchTags({
-			UploadNotFound: () => notFound("No such upload."),
+			UploadNotFound: noUpload,
 			UploadExpired: () =>
 				Effect.succeed(
 					refusal(410, "upload.expired", "This upload URL has expired or was already used."),
@@ -679,38 +707,36 @@ export const storeUpload = (input: {
 		}),
 	);
 
-/** Where an inbox's socket upgrade names its store, by ref, with its ticket in the query. */
-const EVENTS_PATH = /^\/spaces\/id\/([^/]+)\/events$/;
-
-const refused = (status: number, code: string, message: string) =>
-	Response.json(problem(code, message), { status });
+/** An upgrade the core refuses, at `status`, with the contract's words for why. */
+const refused = (status: number, why: Readonly<Problem>) => Response.json(why, { status });
 
 /**
- * Hands an inbox's WebSocket upgrade, with its ticket, to the store the ticket names by ref. The
- * store spends the ticket itself, keeps who it was issued to with the socket, and answers with
- * itself as they see it; it refuses a ticket it did not issue. Nothing else reaches a store from
- * outside.
+ * Hands an inbox's WebSocket upgrade, at `CORE_EVENTS_PATH` with its ticket, to the store the
+ * ticket names by ref, with the ticket's secret. The store spends it itself, keeps who it was issued
+ * to with the socket, and answers with itself as they see it; it refuses a secret it did not issue,
+ * as the core refuses a ticket it can't read or that names no store of its own, each alike
+ * (`TICKET_REFUSED`). Nothing else reaches a store from outside.
  */
 export const connect = (request: Request) =>
 	Effect.gen(function* () {
 		if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
-			return refused(426, "events.upgrade_required", "Connect with a WebSocket.");
+			return refused(426, UPGRADE_REQUIRED);
 		}
 
 		const url = new URL(request.url);
-		const ref = EVENTS_PATH.exec(url.pathname)?.[1];
 
-		if (ref === undefined) {
-			return refused(404, "not_found", "No such route.");
+		if (url.pathname !== CORE_EVENTS_PATH) {
+			return refused(404, NO_ROUTE);
 		}
 
 		const spaces = yield* Spaces;
+		const ticket = ticketParts(url.searchParams.get("ticket") ?? "");
 
-		if (Option.isNone(spaces.byRef(ref)) || !url.searchParams.has("ticket")) {
-			return refused(401, "auth.unauthorized", "The event ticket is not valid.");
+		if (ticket === undefined || Option.isNone(spaces.byRef(ticket.ref))) {
+			return refused(401, TICKET_REFUSED);
 		}
 
-		return yield* spaces.connect(ref, request);
+		return yield* spaces.connect(ticket.ref, ticket.secret, request);
 	});
 
 /**

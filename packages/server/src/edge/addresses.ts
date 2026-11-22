@@ -7,13 +7,14 @@
 /** An inbox's event ticket, as the browser holds it, split: its workspace, and the core's ticket. */
 export interface WrappedTicket {
 	readonly workspace: string;
-	/** The core's own ticket, `<spaceId>.<secret>`. */
+	/** The core's own ticket, as the core issued it, which only the core reads. */
 	readonly ticket: string;
 }
 
 /**
- * What `encodeURIComponent` leaves as it is that a ticket can't hold, escaped: the dots the parts are
- * split on, and the parentheses, which a `Sec-WebSocket-Protocol` value's token may not contain.
+ * What `encodeURIComponent` leaves as it is that a ticket can't hold, escaped: the dots, the first of
+ * which ends the workspace, and the parentheses, which a `Sec-WebSocket-Protocol` value's token may
+ * not contain.
  */
 interface TicketEscapes {
 	readonly [character: string]: string;
@@ -22,32 +23,30 @@ interface TicketEscapes {
 const ESCAPED_IN_TICKET: TicketEscapes = { ".": "%2E", "(": "%28", ")": "%29" };
 
 /**
- * The ticket a browser is given: the workspace, then the core's `<spaceId>.<secret>`. The workspace is
- * escaped, its dots included, so the three parts split on the dots between them, and the whole is a
- * token the browser can offer as a subprotocol.
+ * The ticket a browser is given: the workspace, a dot, then the core's ticket, as it came. The
+ * workspace is escaped, its dots included, so the first dot ends it, and the whole is a token the
+ * browser can offer as a subprotocol.
  */
 export const wrapTicket = (workspace: string, coreTicket: string): string =>
 	`${encodeURIComponent(workspace).replaceAll(/[.()]/g, (unsafe) => ESCAPED_IN_TICKET[unsafe] ?? unsafe)}.${coreTicket}`;
 
 /**
- * A browser's ticket split, if it is one: three non-empty parts, the workspace first. Published for
+ * A browser's ticket split at its first dot, if it is one: a workspace, and the core's ticket after
+ * it, neither empty. The core's ticket is passed on as it came, for the core to read. Published for
  * a deployment that routes an event socket by its workspace before the edge reads it.
  */
 export const unwrapTicket = (offered: string): WrappedTicket | undefined => {
-	const parts = offered.split(".");
+	const dot = offered.indexOf(".");
 
-	if (parts.some((part) => part === "")) {
+	if (dot <= 0 || dot === offered.length - 1) {
 		return undefined;
 	}
-
-	if (parts.length !== 3) {
-		return undefined;
-	}
-
-	const [workspace = "", spaceId = "", secret = ""] = parts;
 
 	try {
-		return { workspace: decodeURIComponent(workspace), ticket: `${spaceId}.${secret}` };
+		return {
+			workspace: decodeURIComponent(offered.slice(0, dot)),
+			ticket: offered.slice(dot + 1),
+		};
 	} catch {
 		return undefined;
 	}

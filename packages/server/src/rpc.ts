@@ -628,13 +628,32 @@ export interface AgentOperations {
 	createUpload(caller: Caller, contentType: UploadType): Promise<IssuedUpload | AgentUnauthorized>;
 }
 
+/**
+ * Where the core serves an inbox's event socket, `CoreRpc.fetch`: this path, with the ticket in
+ * `?ticket=`. A caller builds its request with `eventsUpgrade`.
+ */
+export const CORE_EVENTS_PATH = "/events";
+
+/**
+ * The request that opens an inbox's event socket through `CoreRpc.fetch`: an upgrade carrying the
+ * ticket as `EventTickets_issue` issued it, which no one but the core reads, and `headers`, which
+ * should be the upgrade's own, `Upgrade` and `Sec-WebSocket-*`, and never a cookie or a credential.
+ */
+export const eventsUpgrade = (ticket: string, headers: HeadersInit): Request => {
+	const url = new URL(CORE_EVENTS_PATH, "https://core");
+	url.searchParams.set("ticket", ticket);
+
+	return new Request(url, { headers });
+};
+
 /** Everything the core's `Core` entrypoint serves. */
 export interface CoreRpc extends InboxOperations, AgentOperations {
 	/**
-	 * WebSocket upgrades only: an inbox's events on one feed, at
-	 * `/spaces/id/<store ref>/events?ticket=<secret>`, which the store spends, keeping who the socket
-	 * is for, and sends the store as they see it first. Anything that isn't an upgrade is answered
-	 * 426.
+	 * WebSocket upgrades only, as `eventsUpgrade` makes one: an inbox's events on the feed its ticket
+	 * was issued for. The core reads the ticket and hands it to the store it names, which spends it,
+	 * keeps who the socket is for, and sends the store as they see it first. A ticket the core can't
+	 * read, or one its store didn't issue or has spent, is refused with 401, as `TICKET_REFUSED`; a
+	 * request that isn't an upgrade is answered 426; and any other path, 404.
 	 */
 	fetch(request: Request): Promise<Response>;
 	/** Deletes a space's asks, tickets and files, for a host removing a tenant. */

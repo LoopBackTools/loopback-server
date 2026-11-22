@@ -3,7 +3,7 @@ import { assert, describe, expect, it } from "vitest";
 import { NoCore, rpcOf, wrapTicket } from "../../src/edge/index.ts";
 import { strangerCores } from "./deployment.ts";
 import { createExecutionContext } from "cloudflare:test";
-import { api, BASE, core, deploy, fetchEdge, OWNER, spaceId } from "./helpers.ts";
+import { api, BASE, core, deploy, fetchEdge, OWNER, ownerRef, spaceId } from "./helpers.ts";
 import { issuedUpload } from "../core/answered.ts";
 
 /**
@@ -72,6 +72,27 @@ describe("an address that names no core", () => {
 		await expect.poll(() => state.cancelled).toBe(true);
 	});
 
+	it("an upload its workspace's core holds no ticket for answers the same 404, from the core", async () => {
+		// The workspace's own store takes no uploads, and the owner's issued no such token: the core
+		// answers each as no upload, in the edge's words, so neither tells a stranger the core is there.
+		for (const path of [
+			`${BASE}/uploads/default/${spaceId}/any-token`,
+			`${BASE}/uploads/default/${ownerRef}/any-token`,
+		]) {
+			const { state, body } = streamed();
+			// oxlint-disable-next-line no-await-in-loop -- each upload is sent once the one before it has answered, so a failure names the address it was for
+			const response = await putStreamed("default", body, edge, path);
+			expect(response.status, path).toBe(404);
+			// oxlint-disable-next-line no-await-in-loop -- read as its upload answers, above
+			expect(await response.json(), path).toEqual({
+				code: "upload.not_found",
+				message: "No such upload.",
+			});
+			// oxlint-disable-next-line no-await-in-loop -- the body's cancel is awaited before the next upload is sent
+			await expect.poll(() => state.cancelled).toBe(true);
+		}
+	});
+
 	it("a ticket naming a workspace with no core is refused as an invalid ticket", async () => {
 		const response = await fetchEdge(
 			`${BASE}/events`,
@@ -88,7 +109,7 @@ describe("an address that names no core", () => {
 		expect(response.headers.get("WWW-Authenticate")).toBe('Bearer realm="loopback"');
 		expect(await response.json()).toEqual({
 			code: "auth.unauthorized",
-			message: "The event ticket is not valid.",
+			message: "The event ticket is not valid, or was already used.",
 		});
 	});
 

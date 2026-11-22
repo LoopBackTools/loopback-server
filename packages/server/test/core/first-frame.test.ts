@@ -5,6 +5,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { FIRST_FRAME_BYTES } from "../../src/core/domain/pages.ts";
+import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { ok } from "./answered.ts";
 import { core } from "./binding.ts";
@@ -94,13 +95,7 @@ const firstFrame = async (caller: Caller) => {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 	}
 
-	const [ref = "", secret = ""] = issued.body.ticket.split(".");
-
-	const response = await core().fetch(
-		new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
-			headers: { Upgrade: "websocket" },
-		}),
-	);
+	const response = await core().fetch(eventsUpgrade(issued.body.ticket, { Upgrade: "websocket" }));
 
 	expect(response.status).toBe(101);
 	const socket = response.webSocket;

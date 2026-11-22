@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { newGroupId } from "../../src/core/domain/ids.ts";
 import { spaceClient } from "../../src/core/space/rpc.ts";
 import type { CallEnvelope } from "../../src/core/space/rpc.ts";
+import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
@@ -66,7 +67,7 @@ const attachments = (space: string) =>
 		}),
 	);
 
-/** A ticket onto the caller's workspace feed, as an edge asks the core for one: `<ref>.<secret>`. */
+/** A ticket onto the caller's workspace feed, as an edge asks the core for one. */
 const ticketFor = async (caller: Caller) => {
 	const issued = await core().EventTickets_issue(caller, { feed: "workspace" });
 
@@ -74,9 +75,7 @@ const ticketFor = async (caller: Caller) => {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 	}
 
-	const [ref = "", secret = ""] = issued.body.ticket.split(".");
-
-	return { ref, secret };
+	return issued.body.ticket;
 };
 
 /**
@@ -111,14 +110,8 @@ const listened = async (response: Response) => {
 };
 
 /** An inbox socket opened with a ticket, through the core, as an edge opens it. */
-const open = async ({ ref, secret }: { readonly ref: string; readonly secret: string }) =>
-	listened(
-		await core().fetch(
-			new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
-				headers: { Upgrade: "websocket" },
-			}),
-		),
-	);
+const open = async (ticket: string) =>
+	listened(await core().fetch(eventsUpgrade(ticket, { Upgrade: "websocket" })));
 
 /** An inbox socket on the caller's workspace feed, opened as an edge opens it. */
 const follow = async (caller: Caller) => open(await ticketFor(caller));

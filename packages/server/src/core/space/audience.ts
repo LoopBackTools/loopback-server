@@ -6,7 +6,15 @@ import {
 	personPrincipal,
 	principalsOf,
 } from "@loopbacktools/contract";
-import type { Actor, Ask, Audience, Position, Reply, ServerEvent } from "@loopbacktools/contract";
+import type {
+	Actor,
+	Ask,
+	Audience,
+	List,
+	Position,
+	Reply,
+	ServerEvent,
+} from "@loopbacktools/contract";
 import { Effect, Predicate } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import { closedBy, heardBy, marked } from "../domain/ask.ts";
@@ -21,7 +29,7 @@ import {
 	UploadNotFound,
 } from "../domain/errors.ts";
 import { mergeNewest } from "../domain/pages.ts";
-import type { List, Paged } from "../domain/pages.ts";
+import type { Paged } from "../domain/pages.ts";
 import { marksFor, Reader } from "../domain/reader.ts";
 import { announce, askOwner, findAsk, markedFor, now, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";

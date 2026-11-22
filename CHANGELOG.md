@@ -66,6 +66,27 @@ The three packages share one version.
   every ask an agent or a hook opens, whatever came of the call. A caller already gone as its ask
   opens is found gone by the wait's first lap and noted once, as a departure, where its edge's
   `opened` also failed, logged as a warning.
+- The contract owns the wire, and no other part restates it. `@loopbacktools/contract` exports the
+  event socket's `EVENTS_PROTOCOL` and `TICKET_PROTOCOL_PREFIX`, which the client no longer declares
+  of its own; `PAGE_SIZE`, the fifty a page and a snapshot's lists hold, and `List`, `open` or
+  `recent`; `LIMITS`, the spec's bounds on a search's words, a note's quote and an audience's
+  groups, generated from the OpenAPI document by `pnpm generate`; `CODES`, every `ProblemCode`;
+  `problem(code, message)`, which takes only a code the contract declares; and the refusals more
+  than one part answers, each written once: `NO_ROUTE`, `UPGRADE_REQUIRED`, `TICKET_REFUSED` and
+  `UPLOAD_NOT_FOUND`. The client re-exports `EVENTS_PROTOCOL`, `TICKET_PROTOCOL_PREFIX`,
+  `PAGE_SIZE`, `List`, `LIMITS`, `CODES` and `problem`, and its `RECENT_LIMIT` is gone for
+  `PAGE_SIZE`. A scan of every package's source (`packages/contract/test/wire.test.ts`) holds it.
+- Only the core reads its own event ticket. `@loopbacktools/server/rpc` exports `eventsUpgrade`,
+  the request the core's `fetch` opens an inbox's socket from, at `CORE_EVENTS_PATH`, `/events`,
+  with the ticket as `EventTickets_issue` issued it, where a caller built
+  `/spaces/id/<store ref>/events?ticket=<secret>` by splitting the ticket. The edge passes the
+  ticket on as it came, and `/edge`'s `unwrapTicket` splits a browser's ticket at its first dot
+  only: the workspace, and the core's ticket, whatever it holds. A ticket the core can't read is
+  refused as one its store didn't issue is, with 401 `TICKET_REFUSED`, and so is one the edge can't
+  route or that names a workspace with no core: every part answers a refused ticket in the same
+  words, where the edge and the store said two things.
+- The client keeps each list in the server's order, by `askPosition`, newest first and the greater
+  id first for the same moment, where `applyEvent` sorted by a second rule of its own.
 
 ### Contract revision 4 (being built)
 
@@ -78,6 +99,11 @@ The three packages share one version.
 - Every ask has an `owner`, the person whose agent raised it, and every single-ask call and file
   read names it; the workspace's store holds no asks of its own. `ask.removed` names its owner, and
   `Whoami` its `credential`, always.
+- `ProblemCode` declares every code the server refuses a request with, and `Problem.code` is one
+  of them or a deployment's own, as an admission's refusal names. The core answers an upload it
+  holds no ticket for with 404 `upload.not_found`, as the edge answers one for a workspace with no
+  core, where it said `not_found`, so the code tells a stranger nothing of whether the workspace
+  has a core. `EventTicket` is opaque: its description no longer says what it holds.
 - Revision 4 is open: `OPEN_REVISION` names it, `pnpm freeze` skips it, and its examples grow until
   it is released. `pnpm pack:release` refuses to pack while it is (`PackOptions.openRevision`,
   which the server line sets from it), as a published revision can't be taken back.
@@ -470,9 +496,8 @@ The three packages share one version.
 
 ### Addresses
 
-- Event tickets and upload addresses carry the workspace: three parts,
-  `<workspace>.<spaceId>.<secret>` and `/api/v1/uploads/<workspace>/<spaceId>/<token>`, where
-  `spaceId` is the core's id for the space.
+- Event tickets and upload addresses carry the workspace: `<workspace>.<the core's ticket>` and
+  `/api/v1/uploads/<workspace>/<spaceId>/<token>`, where `spaceId` is the core's id for the space.
 
 ### The agent's tools
 

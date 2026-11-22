@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { Files, filesOf } from "../../src/core/files.ts";
 import { personName, personRef, spaceClient } from "../../src/core/space/rpc.ts";
 import { Spaces } from "../../src/core/spaces.ts";
+import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { api, callTool, core, TOKENS } from "./helpers.ts";
 import { issuedUpload, ok } from "../core/answered.ts";
@@ -153,13 +154,7 @@ const follow = async (caller: Caller, feed: "own" | "workspace") => {
 		throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 	}
 
-	const [ref = "", secret = ""] = issued.body.ticket.split(".");
-
-	const response = await core().fetch(
-		new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
-			headers: { Upgrade: "websocket" },
-		}),
-	);
+	const response = await core().fetch(eventsUpgrade(issued.body.ticket, { Upgrade: "websocket" }));
 
 	const socket = response.webSocket;
 
@@ -550,7 +545,6 @@ describe("removing a person from a workspace", () => {
 			throw new Error(`No ticket: ${JSON.stringify(issued.body)}`);
 		}
 
-		const [ref = "", secret = ""] = issued.body.ticket.split(".");
 		// Only the removal's mark, as `beginRemoval`'s first transaction writes it: a ticket redeemed
 		// before its second, which voids her tickets, is refused by the mark alone.
 		await runInDurableObject(workspaceStub(space), (_object, state) => {
@@ -562,9 +556,7 @@ describe("removing a person from a workspace", () => {
 		expect(await rowsOf(workspaceStub(space), "event_tickets")).toHaveLength(1);
 
 		const response = await core().fetch(
-			new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
-				headers: { Upgrade: "websocket" },
-			}),
+			eventsUpgrade(issued.body.ticket, { Upgrade: "websocket" }),
 		);
 
 		response.webSocket?.accept();
@@ -595,13 +587,7 @@ describe("removing a person from a workspace", () => {
 
 		const redeemed = await Promise.all(
 			tickets.map(async (ticket) => {
-				const [ref = "", secret = ""] = ticket.split(".");
-
-				const response = await core().fetch(
-					new Request(`http://core/spaces/id/${ref}/events?ticket=${encodeURIComponent(secret)}`, {
-						headers: { Upgrade: "websocket" },
-					}),
-				);
+				const response = await core().fetch(eventsUpgrade(ticket, { Upgrade: "websocket" }));
 
 				response.webSocket?.accept();
 				response.webSocket?.close(1000, "Done.");

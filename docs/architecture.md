@@ -19,13 +19,13 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 
 ## The five entry points of `server`
 
-| Entry point                     | Runs in        | What it is                                                                                                                           |
-| ------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `@loopbacktools/server/core`    | a core Worker  | The `Core` entrypoint, the `Space` and `Person` Durable Objects, and `STORE_LOCATIONS`. No default export, and no route.             |
-| `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS` and `StoreUnreachable`.                |
-| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.                                                      |
-| `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundary (`answeredAt`, `isRemote`, `local`), and the server's `EVENTS`. |
-| `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them.                                                |
+| Entry point                     | Runs in        | What it is                                                                                                                             |
+| ------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `@loopbacktools/server/core`    | a core Worker  | The `Core` entrypoint, the `Space` and `Person` Durable Objects, and `STORE_LOCATIONS`. No default export, and no route.               |
+| `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS`, `StoreUnreachable` and `eventsUpgrade`. |
+| `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.                                                        |
+| `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundary (`answeredAt`, `isRemote`, `local`), and the server's `EVENTS`.   |
+| `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them.                                                  |
 
 The core holds each person's asks in a `Person` Durable Object of their own, and each workspace's
 registry, groups and pointers to shared asks in its `Space`, each with its own SQLite database, and
@@ -138,10 +138,14 @@ by that feed's store and named by its ref. A client that opens its socket with i
 feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contract (400
 `request.invalid`), and a socket without one with 400 `events.feed_required`.
 
-- **The ticket is spent by its store.** The core Worker hands the upgrade to the store the ticket
-  names (`inbox.connect`), and the store redeems `?ticket=` itself, in its `fetch`. A ticket another
-  store issued, or one spent or past its minute, is refused there with 401, unspent where it was
-  issued. Nothing outside a store redeems a ticket.
+- **The ticket is the core's, and spent by its store.** A ticket is `<store ref>.<secret>`, and only
+  the core reads it: the edge, and a deployment in front of it, pass it on as it came, with
+  `eventsUpgrade` from `@loopbacktools/server/rpc`, the request the core's `fetch` serves at
+  `CORE_EVENTS_PATH`. The core Worker splits it and hands the upgrade to the store its ref names
+  (`inbox.connect`), with the secret, and the store redeems that itself, in its `fetch`. A ticket
+  the core can't read is refused with 401, and so is one another store issued, or one spent or
+  past its minute, unspent where it was issued, each in the same words (`TICKET_REFUSED`). Nothing
+  outside a store redeems a ticket.
 - **The socket keeps who it is for.** Its attachment is `{ kind: "inbox", revision, build, actor,
   principals }`: the ticket's actor, and the principals they hold (`readerPrincipals`). On the
   workspace's store those include each group the store finds them in as the socket opens (its
@@ -187,7 +191,8 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   same with the ask and has the same marks on it, or none, is sent the one frame, written once: one
   frame for each distinct pair of permissions and marks, not one for each person.
 - **Each feed starts from its store's page.** A socket's first frame is its store's snapshot, the
-  newest fifty open and fifty closed asks, as its reader may see them, with each list's cursor.
+  newest fifty open and fifty closed asks (`PAGE_SIZE`, in the contract), as its reader may see
+  them, with each list's cursor.
   The closed list leaves out the asks its reader archived. A page reads on past what it leaves out,
   but examines at most four pages' rows (`AskStore.page`): past them it stops short, and its cursor
   is the last row it examined, so a page's cost never grows with how much its reader archived.
@@ -761,17 +766,18 @@ What the edge hands out carries the workspace, so it can route to the core with 
 workspace is a routing hint and never a credential: the edge hands it to `cores.of` with `null` for
 `access`, and the core checks the secret.
 
-- An event ticket is `<workspace>.<store ref>.<secret>`, the workspace escaped. It is issued to the
-  person who asked for it, and the store opens the socket for them, never for whoever the upgrade's
-  headers name: the socket hears every ask as they read it, with their own `snoozedUntil`,
-  `archivedAt` and `permissions`, and alone hears their marks change.
+- An event ticket is `<workspace>.<core's ticket>`, the workspace escaped, so its first dot ends it,
+  and the core's ticket passed on as it came (see "Live updates"). It is issued to the person who
+  asked for it, and the store opens the socket for them, never for whoever the upgrade's headers
+  name: the socket hears every ask as they read it, with their own `snoozedUntil`, `archivedAt` and
+  `permissions`, and alone hears their marks change.
 - An upload address is `/api/v1/uploads/<workspace>/<store ref>/<token>`.
 
 An upload address names a person's store, which issues it (see "The stores"). An event ticket
 names the store of the feed it opens, which issues it and spends it (see "Live updates").
 
-A ticket or an address that names no workspace is refused: the ticket with 401, the address as no
-route.
+A ticket or an address that names no workspace is refused: the ticket with 401, as the core
+refuses one it can't read, and the address as no route.
 
 ## MCP Tasks
 

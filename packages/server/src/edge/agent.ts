@@ -1,4 +1,5 @@
-import type { UploadTicket } from "@loopbacktools/contract";
+import { problem } from "@loopbacktools/contract";
+import type { ProblemCode, UploadTicket } from "@loopbacktools/contract";
 import type { AskOutcome, Caller, CoreRpc, IssuedUpload, OpenMode, Wait } from "../rpc.ts";
 import { uploadPath } from "./addresses.ts";
 import type { Tools } from "./generated/mcp.gen.ts";
@@ -79,14 +80,14 @@ const waited = (
 const refusal = <S extends 401 | 404 | 409 | 422>(
 	agent: AgentCaller,
 	status: S,
-	refused: { readonly code: string; readonly message: string },
+	refused: { readonly code: ProblemCode; readonly message: string },
 ) =>
 	agent.surface === "mcp"
 		? ({ status, contentType: "text/plain", body: refused.message } as const)
 		: ({
 				status,
 				contentType: "application/json",
-				body: { code: refused.code, message: refused.message },
+				body: problem(refused.code, refused.message),
 			} as const);
 
 /**

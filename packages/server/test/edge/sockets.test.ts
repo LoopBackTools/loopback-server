@@ -85,10 +85,41 @@ describe("the event socket", () => {
 		expect((await upgrade(`loopback.v1, loopback.ticket.${pass}`)).status).toBe(401);
 	});
 
-	it("refuses a ticket that names no workspace", async () => {
+	it("opens each feed with a ticket of its own, and each sends its first frame", async () => {
+		for (const feed of ["own", "workspace"] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- each feed is opened once the one before it has sent its first frame, so a failure names the feed it was for
+			const issued = await api(`/events/tickets?feed=${feed}`, { method: "POST" });
+			expect(issued.status, feed).toBe(201);
+			// oxlint-disable-next-line no-await-in-loop -- read as its ticket is issued, above
+			const { ticket: pass }: { ticket: string } = await issued.json();
+			// oxlint-disable-next-line no-await-in-loop -- opened with the ticket just issued
+			const response = await upgrade(`loopback.v1, loopback.ticket.${pass}`);
+			expect(response.status, feed).toBe(101);
+			expect(response.headers.get("Sec-WebSocket-Protocol"), feed).toBe("loopback.v1");
+			const socket = response.webSocket;
+
+			if (socket === null) {
+				throw new Error(`No socket for the ${feed} feed.`);
+			}
+
+			// oxlint-disable-next-line no-await-in-loop -- the feed's first frame, before the next is opened
+			const [first] = await firstFrames(socket, 1);
+			expect(first, feed).toMatchObject({
+				type: "snapshot",
+				snapshot: { open: expect.any(Array), recent: expect.any(Array) },
+			});
+			socket.close();
+		}
+	});
+
+	it("refuses the core's ticket offered without its workspace, as the core can't read what is left", async () => {
 		const bare = unwrapTicket(await ticket())?.ticket ?? "";
-		expect(bare.split(".")).toHaveLength(2);
-		expect((await upgrade(`loopback.v1, loopback.ticket.${bare}`)).status).toBe(401);
+		const refused = await upgrade(`loopback.v1, loopback.ticket.${bare}`);
+		expect(refused.status).toBe(401);
+		expect(await refused.json()).toEqual({
+			code: "auth.unauthorized",
+			message: "The event ticket is not valid, or was already used.",
+		});
 	});
 
 	it("opens for a client that sends a token as a header, onto the feed it names", async () => {
@@ -129,11 +160,25 @@ describe("the event socket", () => {
 	it("refuses a token as a subprotocol, a missing one, and any ticket the core did not issue", async () => {
 		expect((await upgrade("loopback.v1")).status).toBe(401);
 		expect((await upgrade(`loopback.v1, loopback.token.${TOKENS.owner.inbox}`)).status).toBe(401);
-		expect((await upgrade("loopback.v1, loopback.ticket.nonsense")).status).toBe(401);
-		expect((await upgrade(`loopback.v1, loopback.ticket.${spaceId}.forged`)).status).toBe(401);
-		expect((await upgrade(`loopback.v1, loopback.ticket.default.${spaceId}.forged`)).status).toBe(
-			401,
-		);
+
+		// Refused alike, whether the edge can't route it or the core can't read it or didn't issue it.
+		for (const offered of [
+			"nonsense",
+			`${spaceId}.forged`,
+			`default.${spaceId}.forged`,
+			`default.${spaceId}`,
+			`default.${ownerRef}.forged.more`,
+			"default..forged",
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- each ticket is offered once the one before it was refused, so a failure names the ticket it was for
+			const refused = await upgrade(`loopback.v1, loopback.ticket.${offered}`);
+			expect(refused.status, offered).toBe(401);
+			// oxlint-disable-next-line no-await-in-loop -- read as its upgrade is refused, above
+			expect(await refused.json(), offered).toEqual({
+				code: "auth.unauthorized",
+				message: "The event ticket is not valid, or was already used.",
+			});
+		}
 	});
 
 	it("refuses a ticket once its minute is up", async () => {
