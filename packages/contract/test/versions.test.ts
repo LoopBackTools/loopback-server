@@ -4,9 +4,10 @@ import { REVISION } from "../src/schema.ts";
 
 /**
  * The one rule every part of a deployment holds a revision of the contract to in
- * `Loopback-Revision`: the edge reading a client's, a store reading the core's, and a client reading
- * the server's. A revision is written as its decimal, and a header is read as one only when it is
- * exactly that, so no form of it that no code writes is taken for a revision, this one or a newer.
+ * `Loopback-Revision`: the edge reading a client's, a store reading the core's, and a client
+ * reading the server's. A revision is written as its decimal, and a header is read as one only when
+ * it is exactly that, so no form of it that no code writes is taken for a revision, this one or a
+ * newer.
  */
 
 describe("a revision in its header", () => {

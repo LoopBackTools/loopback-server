@@ -11,16 +11,16 @@ export const REVISION_HEADER = "Loopback-Revision";
 export const BUILD_HEADER = "Loopback-Build";
 
 /**
- * How a revision of the contract is written in `REVISION_HEADER`: as its decimal, as `4`. Every part
- * of a deployment writes it this way, and reads it back with `readRevision`.
+ * How a revision of the contract is written in `REVISION_HEADER`: as its decimal, as `4`. Every
+ * part of a deployment writes it this way, and reads it back with `readRevision`.
  */
 export const writeRevision: (revision: number) => string = String;
 
 /**
- * The revision a `REVISION_HEADER` names, read only as `writeRevision` writes one, its exact decimal:
- * none for a header that is missing or written any other way, as `04`, `4.0`, `0x4`, `4e0` or `+4`,
- * which no code writes, so none of them is taken for a revision, this one or a newer. The one rule
- * the edge reads a client's revision by, a store the core's, and a client the server's.
+ * The revision a `REVISION_HEADER` names, read only as `writeRevision` writes one, its exact
+ * decimal: none for a header that is missing or written any other way, as `04`, `4.0`, `0x4`, `4e0`
+ * or `+4`, which no code writes, so none of them is taken for a revision, this one or a newer. The
+ * one rule the edge reads a client's revision by, a store the core's, and a client the server's.
  */
 export const readRevision = (header: string | null | undefined): number | undefined => {
 	if (header === null || header === undefined) {
