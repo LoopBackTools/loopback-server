@@ -64,14 +64,15 @@ export interface JwtGateOptions {
 	 * seconds since the epoch), which the login stamps on every token it issues from that sign-in, an
 	 * agent's among them. Set, the gate hands the core, with the caller, until when their sign-in is
 	 * recent enough: this long after `auth_time`, or after the edge's now when `auth_time` is later,
-	 * so a login whose clock runs ahead stretches nothing; or that it never is, for a token without
-	 * an `auth_time` that is a finite time. The core refuses those operations, with 403
-	 * `auth.reauthenticate`, once that has passed by its own clock, and serves everything else as
-	 * before. A token whose `auth_time` is later than its `iat`, or than the edge's clock when it has
-	 * no `iat`, in whole seconds, is refused outright: a sign-in can't come after the token it issued.
-	 * Its freshness keeps the fraction of a second `auth_time` gives. Unset, nothing
-	 * is read of `auth_time`, the caller's freshness is unbounded, and no operation asks for a recent
-	 * sign-in. A positive number of seconds, or the gate refuses to be made (`NotConfigured`).
+	 * so a login whose clock runs ahead stretches nothing; or that it never is, for a token without an
+	 * `auth_time` that is a finite time. The core refuses those operations, with 403
+	 * `auth.reauthenticate`, once its own clock reaches that instant, so a sign-in exactly this old is
+	 * stale, and serves everything else as before. A token whose `auth_time` is later than its `iat`,
+	 * or than the edge's clock when it has no `iat`, in whole seconds, is refused outright: a sign-in
+	 * can't come after the token it issued. Its freshness keeps the fraction of a second `auth_time`
+	 * gives. Unset, nothing is read of `auth_time`, the caller's freshness is unbounded, and no
+	 * operation asks for a recent sign-in. A positive number of seconds, or the gate refuses to be
+	 * made (`NotConfigured`).
 	 */
 	readonly maxAuthAgeSeconds?: number;
 }

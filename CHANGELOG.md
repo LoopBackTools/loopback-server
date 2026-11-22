@@ -1098,15 +1098,19 @@ The three packages share one version.
   sign-in can't come after its own token. Unset, nothing is read of `auth_time` and nothing is
   refused for it, as before. One that is no positive number of seconds refuses the gate as it is
   made (`NotConfigured`). The gate hands the core no option and no claim: `Admitted.freshUntil`, and
-  the core's `Caller.freshUntil` after it, are a required `Freshness`: until when, in ms, the
-  sign-in is recent enough, `"never"`, or `"unbounded"` where the gate asks for no recent sign-in.
-  Every gate says it: `tokensGate`, with no sign-in to bound, says `"unbounded"`, as does `jwtGate`
-  without the option, and an upload's anonymous caller is `"never"`. A caller built without it
-  doesn't compile, so whatever builds or rebuilds one, as a meter may, passes it on. The core
-  compares an instant with its own clock as each such operation runs, and refuses a caller whose
-  freshness it can't read, missing, `NaN`, `Infinity` or any other value, as never recent. A login
-  that holds its own routes to a recent sign-in can answer with the same code, so one path in an
-  inbox handles both.
+  the core's `Caller.freshUntil` after it, are a required `Freshness`: the instant, in ms, from
+  which the sign-in is no longer recent, `"never"`, or `"unbounded"` where the gate asks for no
+  recent sign-in. Every gate says it: `tokensGate`, with no sign-in to bound, says `"unbounded"`, as
+  does `jwtGate` without the option, and an upload's anonymous caller is `"never"`. A caller built
+  without it doesn't compile, so whatever builds or rebuilds one, as a meter may, passes it on. The
+  core compares an instant with its own clock as each such operation runs, and refuses a caller
+  whose freshness it can't read, missing, `NaN`, `Infinity` or any other value, as never recent. A
+  sign-in is recent only while less than the most age has passed since it, as
+  `now - auth_time < max`: one exactly that old is stale, where the core kept it as recent. A login
+  that holds its own routes to a recent sign-in, counting one exactly its most age old as stale,
+  agrees with the core at the boundary, to the millisecond where it stamps `auth_time` with the
+  sign-in's fraction of a second, and can answer with the same code, so one path in an inbox
+  handles both.
 - A token-gated deployment's `/llms.txt` tells agents to send the person's agents token, never
   their inbox's.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from

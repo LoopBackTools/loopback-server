@@ -79,10 +79,12 @@ const unauthorized = () => Effect.succeed(refusal(401, "auth.unauthorized", ERAS
 /**
  * Whether the caller's sign-in is recent enough for an operation that deletes, or changes who holds
  * authority, by the core's own clock as the operation runs (`Caller.freshUntil`): always when it is
- * unbounded, until the instant when it is a finite one, and never otherwise: `"never"`, and anything
- * the core can't read, as a caller across RPC on other code might carry, missing included.
+ * unbounded, before the instant when it is a finite one, and never otherwise: `"never"`, and
+ * anything the core can't read, as a caller across RPC on other code might carry, missing included.
+ * At the instant itself it is no longer recent, so a sign-in exactly the most age old is stale, as
+ * a login that holds its own routes to a recent sign-in counts it.
  */
-const signedInRecently = Effect.fnUntraced(function* (caller: Caller) {
+export const signedInRecently = Effect.fnUntraced(function* (caller: Caller) {
 	// Read as whatever arrived: the type says what an edge sends, not what reached the core.
 	const freshUntil: unknown = caller.freshUntil;
 
@@ -94,7 +96,7 @@ const signedInRecently = Effect.fnUntraced(function* (caller: Caller) {
 		return false;
 	}
 
-	return (yield* Clock.currentTimeMillis) <= freshUntil;
+	return (yield* Clock.currentTimeMillis) < freshUntil;
 });
 
 /**

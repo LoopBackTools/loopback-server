@@ -376,20 +376,20 @@ every time.
     token. Without it, any `exp` is taken, and the host must wait out the longest token the login
     issues. One that is no positive number of seconds, `NaN` among them, refuses the gate as it is
     made (`NotConfigured`). With `maxAuthAgeSeconds`, the gate reads the person's sign-in from the
-    token's `auth_time` and hands the core, with the caller (`Caller.freshUntil`), until when it
-    is recent enough, that long after `auth_time`, or after the edge's now when `auth_time` is
+    token's `auth_time` and hands the core, with the caller (`Caller.freshUntil`), the instant it
+    is no longer recent, that long after `auth_time`, or after the edge's now when `auth_time` is
     later, so a login's clock running ahead stretches nothing, or `"never"` for a token without an
     `auth_time` that is a finite time; it refuses outright one whose `auth_time` is later than its
     `iat`, or than the edge's clock when it has none, by the whole second. Without it, every caller
     is `"unbounded"`. Every gate says a caller's freshness, which is required, and a caller whose
     freshness the core can't read is refused as never recent. It looks nothing up: the core compares
     the instant with its own clock as an operation that deletes, or changes who holds authority,
-    runs, and refuses one past it with 403 `auth.reauthenticate`, changing nothing: removing a
-    group, setting who is in one, and an ask's audience that changes who may decide it, which the
-    owner's store judges from the audience the ask has. Nothing else is refused for it, an agent's
-    tools among them, and nothing travels over the inbox's socket but what the stores send it. The
-    core never learns the option or the claim. One that is no positive number of seconds refuses the
-    gate as it is made.
+    runs, and refuses one at or past it, so a sign-in exactly that long ago is stale, with 403
+    `auth.reauthenticate`, changing nothing: removing a group, setting who is in one, and an ask's
+    audience that changes who may decide it, which the owner's store judges from the audience the
+    ask has. Nothing else is refused for it, an agent's tools among them, and nothing travels over
+    the inbox's socket but what the stores send it. The core never learns the option or the claim.
+    One that is no positive number of seconds refuses the gate as it is made.
 - `cores`: `of(workspace, access)` gives the `CoreRpc` that holds a workspace. `access` is what the
   gate verified, for a call it let into that workspace, or `null` for a workspace read from an
   upload address or an event ticket, which anyone can type. An adapter makes no core, through `of`

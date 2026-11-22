@@ -37,12 +37,12 @@ import { SafeMessage } from "./log/safe.ts";
 
 /**
  * How recent a caller's sign-in is, for an operation that deletes, or changes who holds authority:
- * until when, in ms since the epoch, it is recent enough; `"never"`, for a credential that says
- * nothing of when its person signed in where the deployment asks for a recent sign-in; or
- * `"unbounded"`, where the deployment asks for none, or its gate has no sign-in time to bound, as
- * the token gate hasn't. Unbounded is said, never left out, so a caller built without its freshness
- * doesn't compile, and one that arrives without it, or with anything else, is refused as never
- * recent.
+ * the instant, in ms since the epoch, from which it is no longer recent enough, so a sign-in
+ * exactly the most age old is stale; `"never"`, for a credential that says nothing of when its
+ * person signed in where the deployment asks for a recent sign-in; or `"unbounded"`, where the
+ * deployment asks for none, or its gate has no sign-in time to bound, as the token gate hasn't.
+ * Unbounded is said, never left out, so a caller built without its freshness doesn't compile, and
+ * one that arrives without it, or with anything else, is refused as never recent.
  */
 export type Freshness = number | "never" | "unbounded";
 
@@ -58,8 +58,8 @@ export interface Caller {
 	readonly role: Role;
 	/**
 	 * How recent the caller's sign-in is (`Freshness`). The core compares an instant with its own
-	 * clock as each operation that deletes, or changes who holds authority, runs, and refuses one
-	 * past it, a caller whose freshness is `"never"`, and one whose freshness it can't read, with
+	 * clock as each operation that deletes, or changes who holds authority, runs, and refuses one at
+	 * or past it, a caller whose freshness is `"never"`, and one whose freshness it can't read, with
 	 * 403 `auth.reauthenticate`, changing nothing: `Groups_remove`, `Groups_setMembers`, and
 	 * `Asks_setAudience` when the audience would change who may give the ask a final answer. Nothing
 	 * else is refused for it.
