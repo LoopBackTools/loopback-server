@@ -262,10 +262,16 @@ describe("the API", () => {
 		const ada = { ...OWNER, actor: { id: "ada", name: "ada" } };
 
 		const asked = async (text: string, canDecide: boolean) => {
-			const outcome = await core().askQuestion(ada, {
-				questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
-				project: "edge-test",
-			});
+			const outcome = await core().askQuestion(
+				ada,
+				{
+					questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
+					project: "edge-test",
+				},
+				undefined,
+				undefined,
+				undefined,
+			);
 
 			if (outcome.outcome !== "started") {
 				throw new Error(outcome.outcome);
@@ -321,10 +327,16 @@ describe("the API", () => {
 	it("lists a caller its own asks and those shared with it", async () => {
 		const ada = { ...OWNER, actor: { id: "ada", name: "ada" } };
 
-		const asked = await core().askQuestion(ada, {
-			questions: [{ question: "Seen by everyone?" }],
-			project: "edge-test",
-		});
+		const asked = await core().askQuestion(
+			ada,
+			{
+				questions: [{ question: "Seen by everyone?" }],
+				project: "edge-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);
@@ -1652,16 +1664,22 @@ describe("what the edge sends", () => {
 		const askId = await question("Read me?");
 		await reply(askId, { outcome: "follow_up", question: "Which?" });
 
-		const review = await core().requestReview(OWNER, {
-			title: "Every block",
-			summary: "Read in full.",
-			content: [
-				{ type: "markdown", text: "Prose." },
-				{ type: "code", code: "const x = 1;", language: "ts", filename: "x.ts" },
-				{ type: "diff", diff: "-a\n+b", filename: "a.txt" },
-			],
-			project: "edge-test",
-		});
+		const review = await core().requestReview(
+			OWNER,
+			{
+				title: "Every block",
+				summary: "Read in full.",
+				content: [
+					{ type: "markdown", text: "Prose." },
+					{ type: "code", code: "const x = 1;", language: "ts", filename: "x.ts" },
+					{ type: "diff", diff: "-a\n+b", filename: "a.txt" },
+				],
+				project: "edge-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (review.outcome !== "started") {
 			throw new Error(review.outcome);
@@ -1728,6 +1746,9 @@ describe("a JWT-gated deployment", () => {
 		const asked = await core().askQuestion(
 			{ space: workspace, actor: { id: "person-1" }, role: "admin" },
 			{ questions: [{ question: "Ship it on Friday?" }], project: "edge-test" },
+			undefined,
+			undefined,
+			undefined,
 		);
 
 		if (asked.outcome !== "started") {
@@ -1770,10 +1791,16 @@ describe("a JWT-gated deployment", () => {
 		const { edge, token } = await jwtDeployment();
 		const acmeCaller: Caller = { space: "acme", actor: { id: "person-1" }, role: "owner" };
 
-		const asked = await core().askQuestion(acmeCaller, {
-			questions: [{ question: "Only for acme?" }],
-			project: "edge-test",
-		});
+		const asked = await core().askQuestion(
+			acmeCaller,
+			{
+				questions: [{ question: "Only for acme?" }],
+				project: "edge-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);
@@ -1834,10 +1861,16 @@ describe("a JWT-gated deployment", () => {
 		// An ask both read: Ada's, shared with everyone, which Ben reads through the workspace's store.
 		const adaCaller = { ...OWNER, space: workspace, actor: { id: "ada", name: "ada" } };
 
-		const agentAsked = await core().askQuestion(adaCaller, {
-			questions: [{ question: "Snooze me?" }],
-			project: "edge-test",
-		});
+		const agentAsked = await core().askQuestion(
+			adaCaller,
+			{
+				questions: [{ question: "Snooze me?" }],
+				project: "edge-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (agentAsked.outcome !== "started") {
 			throw new Error(agentAsked.outcome);
@@ -1932,6 +1965,9 @@ describe("a JWT-gated deployment", () => {
 		const asked = await core().askQuestion(
 			{ space: workspace, actor: { id: "person-1" }, role: "member" },
 			{ questions: [{ question: "Approve it myself?" }], project: "edge-test" },
+			undefined,
+			undefined,
+			undefined,
 		);
 
 		if (asked.outcome !== "started") {

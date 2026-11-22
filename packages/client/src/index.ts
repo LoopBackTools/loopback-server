@@ -46,7 +46,6 @@ export {
 
 export {
 	ApiError,
-	type AudienceApi,
 	EVENTS_PROTOCOL,
 	LoopbackClient,
 	type LoopbackApi,

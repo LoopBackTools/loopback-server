@@ -5,7 +5,7 @@ The [Loopback](https://github.com/LoopBackTools/loopback) server, in five entry 
 | Entry point                     | What it is                                                                                                                              |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | `@loopbacktools/server/core`    | The core: each person's asks in a `Person` Durable Object, their images in R2, and `STORE_LOCATIONS`, where its stores may be made.     |
-| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, `CORE_CALLS`, `REPEATABLE_CALLS`, `operationsOf` and `StoreUnreachable`.                   |
+| `@loopbacktools/server/rpc`     | `CoreRpc`, what an edge calls the core with, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS` and `StoreUnreachable`.                     |
 | `@loopbacktools/server/edge`    | The shared edge: the routes and MCP tools, with a deployment's ports plugged in.                                                        |
 | `@loopbacktools/server/log`     | `loggerLayer`, `log`: the one log line every part writes, its boundary `answeredAt`, `isRemote` and `local`, and the server's `EVENTS`. |
 | `@loopbacktools/server/release` | `packRelease`, `checkReleases`: release lines, and the check that an install is them.                                                   |
@@ -24,13 +24,15 @@ for how the pieces fit.
 A whole core Worker is one line:
 
 ```ts
-export { default, Core, Person, Space } from "@loopbacktools/server/core";
+export { Core, Person, Space } from "@loopbacktools/server/core";
 ```
 
 Declare `Space` and `Person` as SQLite Durable Objects, bind `FILES` to an R2 bucket, and declare
 `CF_VERSION_METADATA`. Set `LOOPBACK_STORE_LOCATION` to a location hint, such as `weur`, to have
-every store made there. Give it no route and no `workers.dev` address: its default export is `Core`,
-so a public address would answer anyone.
+every store made there. It has no default export, so no route or `workers.dev` address reaches it:
+an edge calls it through a service binding that names its `Core` entrypoint. A deployment that
+reaches its core through a binding that can't name one exports `Core` as its own Worker's default,
+and gives that Worker no route.
 
 To be handed every change to an ask, export `withAskEvents(provide)` as `Person` instead, where
 `provide(env)` is a layer serving `AskEvents`: see the architecture's "The ask-events port". Without
@@ -83,7 +85,7 @@ Worker's own `env` to the edge, never a copy.
 
 `@loopbacktools/server/rpc` is what an edge imports: the core's RPC, `CoreRpc`, typed with
 [`@loopbacktools/contract`](https://www.npmjs.com/package/@loopbacktools/contract)'s messages only,
-and `operationsOf`, which picks the contract's operations off the binding.
+and `CORE_CALLS`, every call it serves, for a deployment that wraps its core call by call.
 
 ```ts
 const wait = {

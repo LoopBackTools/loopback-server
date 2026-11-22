@@ -13,7 +13,7 @@ import type { Access, Gate, People } from "../ports.ts";
  */
 
 /** The shortest token accepted: long enough that guessing it is hopeless. */
-export const MIN_TOKEN_LENGTH = 32;
+const MIN_TOKEN_LENGTH = 32;
 
 /** What every refusal ends with: the setting's shape, and how to make a token for it. */
 const TOKENS_HELP =
@@ -39,7 +39,7 @@ const refused = (why: string): Tokens => ({ problem: `${why} ${TOKENS_HELP}` });
  * The people `LOOPBACK_TOKENS` names. A map that can't be trusted is refused outright: one that isn't
  * a JSON object or is empty; a person with no name, without both tokens, or with anything else; and
  * a token that is short, one character repeated, the same as the person's other token, or someone
- * else's too. The map of one token for each person that came before is refused the same way.
+ * else's too.
  */
 export const readTokens = (setting: string): Tokens => {
 	let parsed: unknown;
@@ -79,14 +79,12 @@ export const readTokens = (setting: string): Tokens => {
 			return refused("LOOPBACK_TOKENS has a person with no name.");
 		}
 
-		if (Predicate.isString(tokens)) {
-			return refused(
-				`LOOPBACK_TOKENS gives "${id}" a single token, which their agents could answer their asks with.`,
-			);
-		}
-
+		// One token alone, a list or nothing: the inbox's token must be apart from the agents', or
+		// their agents could answer for them.
 		if (!isObject(tokens)) {
-			return refused(`LOOPBACK_TOKENS gives "${id}" something other than their two tokens.`);
+			return refused(
+				`LOOPBACK_TOKENS gives "${id}" something other than their two tokens, which keep their agents from answering their asks.`,
+			);
 		}
 
 		const { inbox, agents } = tokens;
@@ -163,7 +161,10 @@ const isObject = (value: unknown): value is Schema.JsonObject => Predicate.isObj
 export const credentialOf = (request: Request): string | undefined =>
 	/^Bearer\s+(\S+)$/i.exec(request.headers.get("Authorization") ?? "")?.[1];
 
-/** The space a token-gated deployment serves. */
+/**
+ * The space a token-gated deployment serves. Published for a deployment's own calls to its core,
+ * which name the space, as `removePerson` does.
+ */
 export const DEFAULT_SPACE = "default";
 
 const digest = (text: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));

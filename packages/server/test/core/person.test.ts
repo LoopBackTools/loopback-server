@@ -44,7 +44,7 @@ const question = (text: string): QuestionInput => ({
 
 /** An agent of `caller`'s asks, and is left to follow it as a task. */
 const ask = async (caller: Caller, text: string) => {
-	const outcome = await core().askQuestion(caller, question(text));
+	const outcome = await core().askQuestion(caller, question(text), undefined, undefined, undefined);
 
 	if (outcome.outcome !== "started") {
 		throw new Error(outcome.outcome);

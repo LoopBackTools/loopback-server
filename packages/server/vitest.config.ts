@@ -92,6 +92,7 @@ export default defineConfig({
 					include: [
 						"test/edge/admit.test.ts",
 						"test/edge/caching.test.ts",
+						"test/edge/core-exports.test.ts",
 						"test/edge/cors.test.ts",
 						"test/edge/departure.test.ts",
 						"test/edge/events.test.ts",
@@ -119,6 +120,7 @@ export default defineConfig({
 					exclude: [
 						"test/edge/admit.test.ts",
 						"test/edge/caching.test.ts",
+						"test/edge/core-exports.test.ts",
 						"test/edge/cors.test.ts",
 						"test/edge/departure.test.ts",
 						"test/edge/events.test.ts",

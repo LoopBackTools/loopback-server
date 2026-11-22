@@ -242,9 +242,9 @@ export const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string
  * change for the host's ask-events port (`recordChanges`) with the alarm that hands it over
  * (`outboxDue`), together; then tells every inbox. A hook's ask is closed an hour after it opened
  * with nothing waiting on it: the alarm is set for then in the same transaction (`Host.arm`), so a
- * store reset as the ask commits, self-hosted with no outbox to wake it, still closes it; and once
- * committed the hooks job is set to run when the next one comes due, which finds the alarm set for
- * it and sets nothing more.
+ * store reset as the ask commits, one with no outbox to wake it among them, still closes it; and
+ * once committed the hooks job is set to run when the next one comes due, which finds the alarm set
+ * for it and sets nothing more.
  *
  * A call looks for the ask a retry of it would rejoin before it decides to open one, and opens one
  * in a write of its own, so an identical call made at the same moment, its twin, may have opened

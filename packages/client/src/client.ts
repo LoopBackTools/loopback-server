@@ -153,18 +153,13 @@ export interface LoopbackApi {
 	 * connection of `events` begins with included: the current value, then each change.
 	 */
 	readonly update: Stream.Stream<Update>;
-}
-
-/** What revision 4 adds to the client, beside `LoopbackApi`, whose members stay as they were. */
-export interface AudienceApi {
 	/**
 	 * Loads the next page of one of the inbox's lists, from where its `more` says it carries on, and
 	 * folds it into `inbox`, which then carries on from the page's end. A page that comes back short
 	 * with more to come is followed by the next, until a page's worth has come or the list ends.
 	 * Nothing is loaded for a list with no more, and a page loaded while nothing follows `inbox` is
-	 * let go. A snapshot on either
-	 * feed starts the lists afresh, letting go of the pages loaded before it, and a page that lands
-	 * once its list carries on from elsewhere is let go too.
+	 * let go. A snapshot on either feed starts the lists afresh, letting go of the pages loaded before
+	 * it, and a page that lands once its list carries on from elsewhere is let go too.
 	 */
 	readonly more: (list: "open" | "recent") => Effect.Effect<void, ApiError>;
 	/** The workspace's groups, by name, with the people in each. Anyone in it may list them. */
@@ -309,7 +304,7 @@ const unreadable = (response: Response) => () =>
 		message: `Loopback answered ${response.status} with a body that could not be read.`,
 	});
 
-export const make = (config: LoopbackConfig): LoopbackApi & AudienceApi => {
+export const make = (config: LoopbackConfig): LoopbackApi => {
 	const base = config.baseUrl.replace(/\/+$/, "");
 
 	// The globals are looked up per call, so a polyfill or stub installed after this runs is used.
@@ -657,7 +652,7 @@ const sending = <A>(method: string, body: A): RequestInit => ({
 });
 
 /** The Loopback client as an Effect service. */
-export class LoopbackClient extends Context.Service<LoopbackClient, LoopbackApi & AudienceApi>()(
+export class LoopbackClient extends Context.Service<LoopbackClient, LoopbackApi>()(
 	"@loopbacktools/client/LoopbackClient",
 ) {
 	static readonly layer = (config: LoopbackConfig) => Layer.succeed(LoopbackClient, make(config));

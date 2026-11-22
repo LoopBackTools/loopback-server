@@ -5,7 +5,7 @@ import type { Effect } from "effect";
 /**
  * The core's one outward port: every change to an ask, handed to whatever its host does with them,
  * which the core knows nothing of (counting, a permanent record). A host gives it to a person's
- * store (`withAskEvents`); one that gives none, as self-host, has no change written down at all.
+ * store (`withAskEvents`); one that gives none has no change written down at all.
  * See docs/architecture.md, "The ask-events port".
  */
 

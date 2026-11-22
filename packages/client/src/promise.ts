@@ -53,19 +53,19 @@ export interface LoopbackPromiseClient {
 	readonly inbox: InboxStore;
 	/**
 	 * Loads the next page of one of the inbox's lists and folds it into `inbox`: see
-	 * `AudienceApi.more`.
+	 * `LoopbackApi.more`.
 	 */
 	readonly more: (list: "open" | "recent") => Promise<void>;
-	/** The workspace's groups: see `AudienceApi.groups`. */
+	/** The workspace's groups: see `LoopbackApi.groups`. */
 	readonly groups: () => Promise<GroupList>;
-	/** Makes, renames, fills and removes a group: see `AudienceApi.createGroup`. */
+	/** Makes, renames, fills and removes a group: see `LoopbackApi.createGroup`. */
 	readonly createGroup: (name: string) => Promise<Group>;
 	readonly renameGroup: (id: string, name: string) => Promise<Group>;
 	readonly removeGroup: (id: string) => Promise<void>;
 	readonly setMembers: (id: string, members: ReadonlyArray<string>) => Promise<Group>;
-	/** Everyone a group can hold: see `AudienceApi.people`. */
+	/** Everyone a group can hold: see `LoopbackApi.people`. */
 	readonly people: () => Promise<PeopleList>;
-	/** Shares one of this person's own asks: see `AudienceApi.setAudience`. */
+	/** Shares one of this person's own asks: see `LoopbackApi.setAudience`. */
 	readonly setAudience: (ref: AskRef, audience: Audience) => Promise<Ask>;
 	/** Whether Loopback has been updated under this client: see `Update`. */
 	readonly update: Store<Update>;

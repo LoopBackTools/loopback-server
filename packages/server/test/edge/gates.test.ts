@@ -118,15 +118,20 @@ describe("a deployment's tokens", () => {
 	const besides = "k".repeat(32);
 	/** The owner's agents token, beside an inbox token two people share. */
 	const owners = "k".repeat(31) + "l";
+
+	/** What anything in a person's place but their two tokens is refused with, and why it matters. */
+	const notTwo =
+		'"ada" something other than their two tokens, which keep their agents from answering their asks';
+
 	it.each([
 		["an empty map", "{}", "LOOPBACK_TOKENS has no one in it"],
 		["a list instead of a map", JSON.stringify([pair]), "LOOPBACK_TOKENS must be a JSON object"],
 		["something that isn't JSON", `owner=${good}`, "LOOPBACK_TOKENS must be a JSON object"],
 		["a person with no name", JSON.stringify({ "": pair }), "a person with no name"],
 		["a token where a name goes", JSON.stringify({ [good]: pair }), "as long as a token"],
-		["one token, as the map was before", JSON.stringify({ ada: good }), '"ada" a single token'],
-		["a list of tokens", JSON.stringify({ ada: [good, other] }), '"ada" something other'],
-		["no tokens", JSON.stringify({ ada: null }), '"ada" something other'],
+		["a single token", JSON.stringify({ ada: good }), notTwo],
+		["a list of tokens", JSON.stringify({ ada: [good, other] }), notTwo],
+		["no tokens", JSON.stringify({ ada: null }), notTwo],
 		["no inbox token", JSON.stringify({ ada: { agents: other } }), 'no inbox token for "ada"'],
 		["no agents token", JSON.stringify({ ada: { inbox: good } }), 'no agents token for "ada"'],
 		[

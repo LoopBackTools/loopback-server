@@ -68,8 +68,8 @@ These would make the work a failure even if every test passed:
   routes and tools are generated from it. This is revision 4, the first, following
   `docs/versioned-messages.md`: nothing reads the three numbered before it.
 - **The edge stores nothing.** The core keeps every ask, task and note.
-- **Hosted wraps the core** with a meter and a wall (`hosted`). Every new RPC method has to pass
-  through both, and a hosted deploy follows only once the UI is ready.
+- **A deployment may wrap the core**, as a meter or a router does. It builds its wrapper from
+  `CORE_CALLS`, so every new RPC method reaches it, and passes each call's every argument on.
 - **Claude Code facts this design relies on** (from code.claude.com/docs, checked 2026-11-18):
   - A running session keeps the tool list it fetched when it started. It re-fetches only on
     `notifications/tools/list_changed`, so after a deploy, a session started earlier calls the old
@@ -132,16 +132,17 @@ These go: `send_briefing`, `answer_briefing`, `answer_follow_up` (folded into `u
 `create_image_upload` (renamed `create_upload`). `request_review` loses `revises`: a revision is now the
 next round of the same review.
 
-`ask_question`, `request_review`, `request_action` and `send_update` run as background tasks for clients
-that declare the Tasks extension. So does `update_ask` when its move hands the turn back to the person.
-An update needs no answer, so `send_update`'s task completes with the person's first reply on it,
-whatever it is: read, a question back, or dismissed, or the agent's own close. A client without Tasks
-is answered `send_update` at once (`Sent: update "…" (…).`), and waits for nothing. Every other tool
-answers at once. A caller refused new asks (hosted's "new asks" wall) is answered inline by every
-tool, `update_ask` included, and never with a task, whatever its client declares: a task would open
-its ask before the call could learn it may only continue what is started. A call that would open a new
-ask is answered with the refusal (a hook's call, with no decision); one that rejoins its ask, and every
-other move, is served as for any caller, a blocking call bringing the reply as it would have.
+`ask_question`, `request_review`, `request_action` and `send_update` run as background tasks for
+clients that declare the Tasks extension. So does `update_ask` when its move hands the turn back to
+the person. An update needs no answer, so `send_update`'s task completes with the person's first
+reply on it, whatever it is: read, a question back, or dismissed, or the agent's own close. A client
+without Tasks is answered `send_update` at once (`Sent: update "…" (…).`), and waits for nothing.
+Every other tool answers at once. A caller its deployment refuses new asks (a `"new asks"` refusal)
+is answered inline by every tool, `update_ask` included, and never with a task, whatever its client
+declares: a task would open its ask before the call could learn it may only continue what is
+started. A call that would open a new ask is answered with the refusal (a hook's call, with no
+decision); one that rejoins its ask, and every other move, is served as for any caller, a blocking
+call bringing the reply as it would have.
 
 ### Descriptions
 
@@ -810,12 +811,12 @@ their move answers "Still their move: call ExitPlanMode again for their decision
 of these:
 
 - the caller's budget runs out (10 minutes on Free);
-- the caller's credential expires (a hosted agent token lives 5 minutes);
+- the caller's credential expires (a login may issue agent tokens that live minutes);
 - the hook's timeout, which the plugin sets to 3,600 seconds.
 
-So on hosted, each call waits up to 5 minutes, and then the agent calls again and rejoins. That costs a
-short turn every few minutes while the person is away. Letting a wait outlive its credential would break
-the rule that the gate trusts only the token.
+So behind a login whose agent tokens live 5 minutes, each call waits up to 5 minutes, and then the
+agent calls again and rejoins. That costs a short turn every few minutes while the person is away.
+Letting a wait outlive its credential would break the rule that the gate trusts only the token.
 
 A hook's call carries no `progressToken`, so the edge sends it no progress while it waits; the spike's
 20-minute wait held without any.
@@ -831,16 +832,15 @@ is voided with the close. A call waiting on it now keeps it open.
 Each tool answers with the hook's JSON as its text. Its description says it is for the Loopback plugin's
 hooks, and that agents use `request_review` and `ask_question`.
 
-**Only a person can answer.** An agent that could reply to its own plan review, or to its own permission
-ask, could open the gate itself: a self-hosted agent can reach the person's token through its shell. So
-every reply needs a person's credential:
+**Only a person can answer.** An agent that could reply to its own plan review, or to its own
+permission ask, could open the gate itself: an agent can reach a token its person keeps on the same
+machine through its shell. So every reply needs a person's credential:
 
 - The edge's access says whether the caller is a person or an agent (`as`).
 - The reply route refuses agents with 403 `reply.not_a_person`.
-- Self-hosted tokens are each named as a person's or an agent's. That's a change to self-host's
-  configuration, which the break allows.
-- Hosted's agent tokens are already apart from its inbox's, and get the claim. The audience design is
-  adding a role to the same tokens, so the two share it.
+- The token gate gives each person two tokens, their inbox's and their agents' (`LOOPBACK_TOKENS`).
+- A JWT gate reads which a token is from its claims (`as`), as its login says, and the person's role
+  from the same token.
 
 **What the spike found.** These were checked against Claude Code 2.1.327 before building, in print mode
 with a permission host: interactive sessions were rate-limited, so checks 5 and 6 hold for print mode,
@@ -964,8 +964,7 @@ first, on the store before audience's, and now sits on audience's stores:
 
 - **Search** stays in each person's store, beside the asks it finds. An agent searches its own
   person's asks, and the inbox's search the caller's own store. The workspace's store keeps no index
-  of the asks shared with you: searching across a workspace is later work, designed as a reader of
-  the asks queue (C12).
+  of the asks shared with you: searching across a workspace is later work.
 - **Snooze and archive** belong to the person (above). Of their own asks, they are kept in their
   store; of an ask someone else shares with them, in the workspace's store (`shared_marks`), beside
   the pointers their shared list is scanned from, so leaving out what they archived stays inside a
@@ -977,21 +976,6 @@ first, on the store before audience's, and now sits on audience's stores:
   of two stores' pages, a sharee's marks and the client's calls all use the pair (RV-1). An agent
   reaches only its person's store, so it keeps bare ids.
 - **Both share revision 4,** and one revision ships them.
-
-## Hosted and self-hosted
-
-Neither is deployed here. When they are:
-
-- **The meter** wraps the new RPC methods, as it wraps the opening ones.
-- **The weekly count** covers every ask opened, updates, actions and the hooks' asks included: they all
-  cost the same to keep and show.
-- **The "new asks" wall** refuses `request_action`, `send_update`, `review_plan`'s first round and
-  `ask_permission`. It lets through `update_ask`, `close_ask`, `terminal_answered`, the search and
-  read tools, and later rounds of a plan. A refused `ask_permission` gives no decision, so Claude
-  Code's own prompt shows.
-- **`terminal_answered`** opens nothing, so the weekly count never counts it; it is one call per
-  plan approved in the terminal and per agent's turn, which the meter sees as a request.
-- **The self-hosted repo** (`loopback`) vendors the new server and carries the plugin's hooks.
 
 ## Docs
 

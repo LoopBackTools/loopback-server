@@ -487,10 +487,16 @@ describe("a workspace's groups", () => {
 		const group = await made(ada, "Backend");
 		await fill(ada, group.id, ["bo"]);
 
-		const asked = await core().askQuestion(ada, {
-			questions: [{ question: "Seen by the backend?" }],
-			project: "groups",
-		});
+		const asked = await core().askQuestion(
+			ada,
+			{
+				questions: [{ question: "Seen by the backend?" }],
+				project: "groups",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);

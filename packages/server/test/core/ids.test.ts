@@ -76,10 +76,16 @@ describe("a store", () => {
 	it("draws another id for a new ask whose first draw is taken, and leaves the ask holding it", async () => {
 		const caller = callerFor("owner");
 
-		const held = await core().askQuestion(caller, {
-			questions: [{ question: "Mine?" }],
-			project: "loopback",
-		});
+		const held = await core().askQuestion(
+			caller,
+			{
+				questions: [{ question: "Mine?" }],
+				project: "loopback",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (held.outcome !== "started") {
 			throw new Error(held.outcome);

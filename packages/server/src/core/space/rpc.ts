@@ -71,7 +71,7 @@ export const personRef = (objectId: string) => `p${objectId}`;
 /**
  * Every place a store can be asked to be made near, as a deployment names one in its
  * `LOOPBACK_STORE_LOCATION`: the core refuses any other, which stops every store. Published, so a
- * deployment that chooses where each workspace's stores go, as hosted does, offers only these.
+ * deployment that chooses where each workspace's stores go offers only these.
  */
 export const STORE_LOCATIONS = [
 	"wnam",
@@ -96,7 +96,7 @@ export const isStoreLocation = (value: unknown): value is StoreLocation =>
 
 /**
  * Where a deployment has every store made: its `LOOPBACK_STORE_LOCATION` setting, a location hint,
- * which hosted sets per workspace. A store's place is chosen when it is made, and the core can't
+ * which it may set per workspace. A store's place is chosen when it is made, and the core can't
  * learn where that was, so the hint is the deployment's. Unset or empty, no hint is given. A value
  * that is no location throws, saying what it must be.
  */

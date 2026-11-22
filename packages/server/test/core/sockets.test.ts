@@ -187,7 +187,13 @@ const follow = async (caller: Caller, feed: Feed) => open(await ticketFor(caller
  * same question asked again rejoins the first.
  */
 const ask = async (caller: Caller) => {
-	const opened = await core().askQuestion(caller, colour(crypto.randomUUID()));
+	const opened = await core().askQuestion(
+		caller,
+		colour(crypto.randomUUID()),
+		undefined,
+		undefined,
+		undefined,
+	);
 
 	if (opened.outcome !== "started") {
 		throw new Error(`Not opened: ${opened.outcome}.`);
@@ -427,11 +433,17 @@ const page = (letter: string) => [{ type: "markdown" as const, text: letter.repe
  * until its thread, which keeps every version it replaced, is too large to relay whole.
  */
 const tooLargeToSend = async (caller: Caller) => {
-	const opened = await core().requestReview(caller, {
-		title: "Long",
-		content: page("a"),
-		project: "sockets",
-	});
+	const opened = await core().requestReview(
+		caller,
+		{
+			title: "Long",
+			content: page("a"),
+			project: "sockets",
+		},
+		undefined,
+		undefined,
+		undefined,
+	);
 
 	if (opened.outcome !== "started") {
 		throw new Error(`Not opened: ${opened.outcome}.`);

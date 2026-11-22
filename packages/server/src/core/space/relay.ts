@@ -20,7 +20,8 @@ import type { AskStore, MarkStore } from "./store.ts";
  * whose audience no longer reaches someone, queues the ask in the change's own transaction
  * (`relayChange`), whose last write makes the relay job due (`relayDue`), so the alarm commits with
  * the row; and the job sends each queued ask as it then stands, a batch at a time, until none is
- * left. It runs wherever the core does, self-hosted too: it is not the ask-events port.
+ * left. It runs wherever the core does, whether or not its host gives the ask-events port, which it
+ * is not.
  */
 
 /** How many asks one batch to the workspace's store holds at most. */

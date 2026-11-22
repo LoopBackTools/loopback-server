@@ -119,7 +119,7 @@ const question = (words: string): QuestionInput => ({
 
 /** A question the caller's agent opens, not waited on. */
 const asked = async (caller: Caller, words = "Ship the release?") => {
-	const opened = await core().askQuestion(caller, question(words));
+	const opened = await core().askQuestion(caller, question(words), undefined, undefined, undefined);
 
 	if (opened.outcome !== "started") {
 		throw new Error(opened.outcome);

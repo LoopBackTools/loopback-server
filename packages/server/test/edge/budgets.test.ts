@@ -1,13 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { budgetsFor, MAX_KEEP_ALIVE_MS, PLANS, planOf, waitFor } from "../../src/edge/budgets.ts";
+import { budgetsFor, MAX_KEEP_ALIVE_MS, PLANS, waitFor } from "../../src/edge/budgets.ts";
 
-describe("the plan a deployment runs on", () => {
-	it("is Paid only when it says so", () => {
-		expect(planOf(" Paid ")).toBe("paid");
-		expect(planOf("free")).toBe("free");
-		expect(planOf(undefined)).toBe("free");
-	});
-
+describe("the Workers plan a deployment runs on", () => {
 	it("has budgets a deployment may override, within what a client tolerates", () => {
 		expect(budgetsFor("free", { waitMs: 1000 })).toEqual({ ...PLANS.free, waitMs: 1000 });
 		expect(() => budgetsFor("paid", { waitMs: 0 })).toThrow("waitMs");

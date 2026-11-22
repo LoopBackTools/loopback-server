@@ -2,7 +2,7 @@ import type { QuestionInput, Reply } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { operationsOf } from "../../src/rpc.ts";
-import { core, coreByDefault } from "./binding.ts";
+import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { issuedUpload, ok } from "./answered.ts";
 
@@ -50,16 +50,15 @@ describe("the core, through its binding", () => {
 		});
 	});
 
-	it("answers RPC on its default export, as dispatch reaches it", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		expect(await coreByDefault().Session_whoami(caller, {})).toEqual({
-			status: 200,
-			body: { space: caller.space, actor: { id: "owner" }, role: "owner" },
-		});
-	});
-
 	it("opens a question and, asked not to wait, starts it as a task", async () => {
-		const opened = await core().askQuestion(callerIn(crypto.randomUUID()), colour);
+		const opened = await core().askQuestion(
+			callerIn(crypto.randomUUID()),
+			colour,
+			undefined,
+			undefined,
+			undefined,
+		);
+
 		expect(opened.outcome).toBe("started");
 
 		if (opened.outcome !== "started") {
@@ -71,7 +70,7 @@ describe("the core, through its binding", () => {
 
 	it("reads an open ask, and answers 404 for one it does not hold", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().askQuestion(caller, colour);
+		const opened = await core().askQuestion(caller, colour, undefined, undefined, undefined);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
@@ -87,7 +86,7 @@ describe("the core, through its binding", () => {
 
 	it("takes a reply, and refuses a second one", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().askQuestion(caller, colour);
+		const opened = await core().askQuestion(caller, colour, undefined, undefined, undefined);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
@@ -111,13 +110,19 @@ describe("the core, through its binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const steps: Array<number> = [];
 
-		const waiting = core().askQuestion(caller, colour, undefined, {
-			budgetMs: 10_000,
-			keepAliveMs: 200,
-			progress: async (step) => {
-				steps.push(step);
+		const waiting = core().askQuestion(
+			caller,
+			colour,
+			undefined,
+			{
+				budgetMs: 10_000,
+				keepAliveMs: 200,
+				progress: async (step) => {
+					steps.push(step);
+				},
 			},
-		});
+			undefined,
+		);
 
 		// The person replies once the agent is waiting.
 		let askId: string | undefined;
@@ -161,11 +166,17 @@ describe("the core, through its binding", () => {
 	});
 
 	it("says there is no reply yet when the wait's budget runs out", async () => {
-		const outcome = await core().askQuestion(callerIn(crypto.randomUUID()), colour, undefined, {
-			budgetMs: 600,
-			keepAliveMs: 200,
-			progress: async () => {},
-		});
+		const outcome = await core().askQuestion(
+			callerIn(crypto.randomUUID()),
+			colour,
+			undefined,
+			{
+				budgetMs: 600,
+				keepAliveMs: 200,
+				progress: async () => {},
+			},
+			undefined,
+		);
 
 		expect(outcome).toMatchObject({ outcome: "waiting" });
 
@@ -394,7 +405,7 @@ describe("the core, through its binding", () => {
 
 	it("erases a space and its files", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().askQuestion(caller, colour);
+		const opened = await core().askQuestion(caller, colour, undefined, undefined, undefined);
 		const issued = issuedUpload(await core().createUpload(caller, "image/png"));
 
 		if (opened.outcome !== "started" || issued.outcome !== "issued") {

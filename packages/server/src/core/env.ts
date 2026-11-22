@@ -9,8 +9,8 @@ export interface CoreBindings {
 	readonly CF_VERSION_METADATA?: WorkerVersionMetadata;
 	/**
 	 * Where every store, the workspace's and each person's, is made: a Durable Object location hint
-	 * such as `weur`. A store's place is chosen when it is made, and hosted sets this per workspace.
-	 * Unset, no hint is given.
+	 * such as `weur`. A store's place is chosen when it is made, and a deployment may set this per
+	 * workspace. Unset, no hint is given.
 	 */
 	readonly LOOPBACK_STORE_LOCATION?: string;
 }

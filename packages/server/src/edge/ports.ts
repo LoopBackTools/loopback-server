@@ -31,8 +31,8 @@ export interface Admitted {
 	/** `Infinity` for a credential without `exp`. */
 	readonly expiresAt: number;
 	/**
-	 * The verified credential's claims, for admission to read (an entitlement, a plan); `{}` from the
-	 * token gate.
+	 * The verified credential's claims, for a deployment's admission to read what its login put
+	 * there; `{}` from the token gate.
 	 */
 	// oxlint-disable-next-line anti-slop/no-unsafe-dictionary-type, quality/no-unsafe-dictionary-type -- published: a deployment's own gate types its claims, and a type fixed to jose's JWTPayload would refuse a claim typed otherwise
 	readonly claims: Readonly<Record<string, unknown>>;
@@ -80,7 +80,7 @@ export const rpcOf = (binding: Fetcher): CoreRpc => binding as unknown as CoreRp
 
 /** Why admission turned a caller away, which each surface answers in its own terms. */
 export interface Refusal {
-	/** The HTTP status a route answers with, such as 402, 403 or 429. */
+	/** The HTTP status a route answers with, such as 403 or 429. */
 	readonly status: number;
 	readonly code: string;
 	/** What the caller, and through an agent the person, is told. */

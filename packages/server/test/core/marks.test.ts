@@ -81,7 +81,7 @@ const colour: QuestionInput = {
 
 /** A question opened in the caller's space, not waited on. */
 const ask = async (caller: Caller, input: QuestionInput = colour) => {
-	const opened = await core().askQuestion(caller, input);
+	const opened = await core().askQuestion(caller, input, undefined, undefined, undefined);
 
 	if (opened.outcome !== "started") {
 		throw new Error(opened.outcome);

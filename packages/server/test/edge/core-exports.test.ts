@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import type { Core } from "../../src/core/index.ts";
+import type { CoreRpc } from "../../src/rpc.ts";
+
+/**
+ * The shared package knows no deployment: its core exports nothing one platform's dispatch needs,
+ * its entrypoint takes every argument as its RPC types it, and nothing in its source or its docs is
+ * written for one deployment, or kept for a release before this one.
+ */
+
+/** The calls that open an ask, each taking the caller, the input, the client, the wait and the mode. */
+type Opening =
+	| "askQuestion"
+	| "requestReview"
+	| "requestAction"
+	| "sendUpdate"
+	| "reviewPlan"
+	| "askPermission";
+
+/**
+ * For each opening call, whether it takes all five arguments, each required in position: a tuple
+ * with an optional element has a length of every count it allows, so only five in position is `5`.
+ */
+type FiveInPosition<Calls extends Pick<CoreRpc, Opening>> = {
+	readonly [Call in Opening]: Parameters<Calls[Call]>["length"] extends 5 ? true : false;
+};
+
+/** The entrypoint takes each opening call's arguments as the RPC requires them, and none optional. */
+const coreTakesFive: FiveInPosition<Core> = {
+	askQuestion: true,
+	requestReview: true,
+	requestAction: true,
+	sendUpdate: true,
+	reviewPlan: true,
+	askPermission: true,
+};
+
+void coreTakesFive;
+
+/** The RPC requires them so, which is what makes a wrapper that drops one fail to compile. */
+const rpcTakesFive: FiveInPosition<CoreRpc> = {
+	askQuestion: true,
+	requestReview: true,
+	requestAction: true,
+	sendUpdate: true,
+	reviewPlan: true,
+	askPermission: true,
+};
+
+void rpcTakesFive;
+
+describe("the core's exports", () => {
+	it("name the Core entrypoint, and give no default export", async () => {
+		const exported = Object.keys(await import("../../src/core/index.ts"));
+
+		expect(exported).toContain("Core");
+		expect(exported).not.toContain("default");
+	});
+});
+
+/**
+ * Words that write the shared package for one deployment, or excuse what it keeps for an earlier
+ * release.
+ */
+const ONE_DEPLOYMENT =
+	/\b(hosted|self-host|Workers for Platforms|from before (it|the mode)|older than the mode|came before)\b/i;
+
+/** The package's source and the repository's docs, each file's text by its path from the test. */
+const SOURCES = import.meta.glob("../../src/**/*.ts", {
+	query: "?raw",
+	import: "default",
+	eager: true,
+});
+
+const DOCS = import.meta.glob("../../../../docs/**/*.md", {
+	query: "?raw",
+	import: "default",
+	eager: true,
+});
+
+/**
+ * The lines the words match that are sanctioned, by file and a fragment of the line, each with why:
+ * none of them names a deployment or keeps anything for an earlier release.
+ */
+const SANCTIONED: ReadonlyArray<{
+	readonly file: string;
+	readonly fragment: string;
+	readonly why: string;
+}> = [
+	{
+		file: "packages/server/src/core/agent.ts",
+		fragment: "its wait's budget runs from before it is told",
+		why: "when a wait's budget starts counting: before the caller is told its ask",
+	},
+	{
+		file: "packages/server/src/core/space/migrations.ts",
+		fragment: "Rows from before it was",
+		why: "an applied migration, which is never rewritten, on rows written before its column",
+	},
+	{
+		file: "packages/server/src/core/space/operations.ts",
+		fragment: "no reply came before it",
+		why: "the order of a thread's entries: the agent's close with no reply ahead of it",
+	},
+	{
+		file: "docs/architecture.md",
+		fragment: "has read the groups from before it",
+		why: "a socket that read its person's groups before a change to them landed",
+	},
+];
+
+/** Whether the allow-list sanctions a line the words match. */
+const sanctioned = (match: { readonly file: string; readonly line: string }) =>
+	SANCTIONED.some(({ file, fragment }) => file === match.file && match.line.includes(fragment));
+
+/** Every line of a file the words match, as `file:line: text`, with the file's path from the root. */
+const matchesIn = (files: Readonly<Record<string, string>>, from: string, to: string) =>
+	Object.entries(files).flatMap(([path, text]) => {
+		const file = `${to}${path.slice(from.length)}`;
+
+		return text
+			.split("\n")
+			.flatMap((line, index) =>
+				ONE_DEPLOYMENT.test(line)
+					? [{ file, at: `${file}:${index + 1}: ${line.trim()}`, line }]
+					: [],
+			);
+	});
+
+describe("the shared package's source and docs", () => {
+	const matches = [
+		...matchesIn(SOURCES, "../../src/", "packages/server/src/"),
+		...matchesIn(DOCS, "../../../../docs/", "docs/"),
+	];
+
+	it("are read, every file of both", () => {
+		expect(Object.keys(SOURCES)).toContain("../../src/core/index.ts");
+		expect(Object.keys(DOCS)).toContain("../../../../docs/architecture.md");
+	});
+
+	it("name no deployment, and keep nothing for a release before this one", () => {
+		expect(matches.flatMap((match) => (sanctioned(match) ? [] : [match.at]))).toEqual([]);
+	});
+
+	it("still have each line the allow-list sanctions, and only once", () => {
+		const unmatched = SANCTIONED.filter(
+			({ file, fragment }) =>
+				matches.filter((match) => match.file === file && match.line.includes(fragment)).length !==
+				1,
+		);
+
+		expect(unmatched).toEqual([]);
+	});
+});

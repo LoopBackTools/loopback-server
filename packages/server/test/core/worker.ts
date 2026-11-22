@@ -18,7 +18,7 @@ import { storeClock } from "./clock.ts";
 import { Meter } from "./meter.ts";
 import { flaky } from "./r2.ts";
 
-export { default, Core } from "../../src/core/index.ts";
+export { Core } from "../../src/core/index.ts";
 
 /** The workspace's store, as the core exports it, reading the clock its workspace is held at. */
 export class Space extends CoreSpace {

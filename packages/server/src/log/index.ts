@@ -32,4 +32,4 @@ export { EVENTS, type Event } from "./events.ts";
 
 export { log, loggerLayer, type Write } from "./logger.ts";
 
-export { SafeMessage, type SafeMessageClass, safeMessage } from "./safe.ts";
+export { SafeMessage, type SafeMessageClass } from "./safe.ts";

@@ -83,10 +83,16 @@ const tablesOf = (stub: Stub) =>
 
 /** A question the caller's agent asks, as a task: its id. */
 const asked = async (caller: Caller, text: string) => {
-	const outcome = await core().askQuestion(caller, {
-		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
-		project: "removal",
-	});
+	const outcome = await core().askQuestion(
+		caller,
+		{
+			questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
+			project: "removal",
+		},
+		undefined,
+		undefined,
+		undefined,
+	);
 
 	if (outcome.outcome !== "started") {
 		throw new Error(`The question was ${outcome.outcome}.`);
@@ -215,11 +221,17 @@ const uploaded = async (caller: Caller) => {
 		throw new Error(`Not stored: ${stored.status}`);
 	}
 
-	const review = await core().requestReview(caller, {
-		title: "With a picture",
-		content: [{ type: "image", uploadId: upload.uploadId }],
-		project: "removal",
-	});
+	const review = await core().requestReview(
+		caller,
+		{
+			title: "With a picture",
+			content: [{ type: "image", uploadId: upload.uploadId }],
+			project: "removal",
+		},
+		undefined,
+		undefined,
+		undefined,
+	);
 
 	if (review.outcome !== "started") {
 		throw new Error(review.outcome);
@@ -426,7 +438,13 @@ describe("removing a person from a workspace", () => {
 		expect((await core().Asks_read(cy, { id: sharedAsk, owner: "ada" })).status).toBe(404);
 
 		const refused = await settled(
-			core().askQuestion(ada, { questions: [{ question: "Mid-removal?" }], project: "removal" }),
+			core().askQuestion(
+				ada,
+				{ questions: [{ question: "Mid-removal?" }], project: "removal" },
+				undefined,
+				undefined,
+				undefined,
+			),
 		);
 
 		expect(refused).toMatchObject({ outcome: "refused", status: 401, code: "auth.unauthorized" });

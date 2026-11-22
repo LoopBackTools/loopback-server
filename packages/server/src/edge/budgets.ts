@@ -1,5 +1,5 @@
 /** Which Workers plan a deployment runs on: Free holds each request to 10 ms of CPU. */
-export type Plan = "free" | "paid";
+export type WorkersPlan = "free" | "paid";
 
 /** What a deployment spends on an agent that waits. Free and Paid differ only in these. */
 export interface Budgets {
@@ -15,17 +15,18 @@ export interface Budgets {
 /**
  * The longest keep-alive. A client's request times out after 60 s with no progress notification
  * (SSE comments don't count), and the network closes a response silent for about 5 minutes.
+ * Published for a deployment that chooses its own keep-alive, which `budgetsFor` holds to it.
  */
 export const MAX_KEEP_ALIVE_MS = 50_000;
 
-export const PLANS: Readonly<Record<Plan, Budgets>> = {
+/**
+ * Each Workers plan's budgets, which `budgetsFor` starts from. Published for a deployment that
+ * reports the budgets its plan gives, or checks its own against them.
+ */
+export const PLANS: Readonly<Record<WorkersPlan, Budgets>> = {
 	paid: { waitMs: Infinity, keepAliveMs: 25_000 },
 	free: { waitMs: 600_000, keepAliveMs: 25_000 },
 };
-
-/** The plan a deployment's `LOOPBACK_PLAN` names: Paid when it says `paid`, Free otherwise. */
-export const planOf = (setting: string | undefined): Plan =>
-	setting?.trim().toLowerCase() === "paid" ? "paid" : "free";
 
 const positive = (name: string, value: number) => {
 	if (!(value > 0)) {
@@ -34,7 +35,7 @@ const positive = (name: string, value: number) => {
 };
 
 /** A plan's budgets, with any the deployment overrides. */
-export const budgetsFor = (plan: Plan, overrides: Partial<Budgets> = {}): Budgets => {
+export const budgetsFor = (plan: WorkersPlan, overrides: Partial<Budgets> = {}): Budgets => {
 	const budgets = { ...PLANS[plan], ...overrides };
 	positive("waitMs", budgets.waitMs);
 	positive("keepAliveMs", budgets.keepAliveMs);
@@ -51,7 +52,8 @@ export const budgetsFor = (plan: Plan, overrides: Partial<Budgets> = {}): Budget
 /**
  * How long one call may wait for a caller whose token runs out at `expiresAt`: the plan's wait, cut
  * short so the call answers "no reply yet: call again" before the token expires. The gate checks a
- * token once, so this is what keeps a wait from outliving it.
+ * token once, so this is what keeps a wait from outliving it. Published for a deployment's own route
+ * that waits on its core, which holds its wait to the caller's token as the edge's do.
  */
 export const waitFor = (budgets: Budgets, expiresAt: number, now: number = Date.now()): number =>
 	Math.max(0, Math.min(budgets.waitMs, expiresAt - now));

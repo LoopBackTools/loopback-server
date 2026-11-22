@@ -28,7 +28,7 @@ import type {
 import { SafeMessage } from "./log/safe.ts";
 
 /**
- * The core's RPC: what every edge, public or hosted, calls on the `Core` entrypoint over a service
+ * The core's RPC: what every deployment's edge calls on the `Core` entrypoint over a service
  * binding. The core owns it and versions it with its own semver. It is typed with the contract's
  * messages only, and knows nothing of any edge: not its routes, its MCP server, its gate or the
  * code it generates from the contract.
@@ -87,8 +87,7 @@ export interface Wait {
 	 * A callback over RPC, as `progress` is. The core waits for it before it waits for the reply, for
 	 * at most `keepAliveMs` and never past `budgetMs`, so the caller hears the first lap in time. One
 	 * still running then is logged, and runs on while the call waits without it. Throwing or rejecting
-	 * is logged and ignored: it never fails the call, and the ask is open whatever it says. A core from
-	 * before it never calls it.
+	 * is logged and ignored: it never fails the call, and the ask is open whatever it says.
 	 *
 	 * The edge's own throws once it has heard its client go, as its `progress` does: its caller left
 	 * before the ask was named. Its first lap then finds the caller gone.
@@ -116,7 +115,8 @@ export interface Wait {
  * What an edge heard that told it a wait's caller had gone, as its callbacks' rejection says it: the
  * rejection's message is one of these texts, fixed English. The core notes a departure by the key
  * whose text the message is, and never writes the message, which as anything else could hold
- * anything.
+ * anything. Published, though only Loopback's own edge rejects with them yet, for a deployment that
+ * builds a wait of its own, so the core can name why its caller left.
  */
 export const DEPARTURES = {
 	/** The request's signal aborted, as the runtime aborts it when the client disconnects. */
@@ -345,7 +345,8 @@ void everyOperationListed;
 /**
  * Just the inbox's operations, picked off a binding to the core, each going through it. A stub
  * answers to every name, so code that wants exactly the contract's operations, as a router
- * generated from it does, takes these.
+ * generated from it does, takes these. Published, though no deployment takes it yet, for such a
+ * router; a wrapper of every call builds from `CORE_CALLS` instead.
  */
 export const operationsOf = (core: InboxOperations): InboxOperations => ({
 	Session_whoami: (caller, input) => core.Session_whoami(caller, input),
@@ -518,8 +519,7 @@ export interface IssuedUpload {
  * With `"continue"`, for a caller its edge has refused new asks, a call only carries on what is
  * started: it rejoins its ask, and otherwise answers `not_opened`. A review's next round is no new
  * ask: it is `updateAsk`, and so are another way to do an action and a change to an update, and a
- * plan's next round is `reviewPlan`'s, which `"continue"` serves. A core older than the mode ignores
- * it, as it ignores any argument past its own, and opens the ask.
+ * plan's next round is `reviewPlan`'s, which `"continue"` serves.
  *
  * Their `client`, `wait` and `mode` are required in position, each `undefined` when there is none,
  * so a caller, or a wrapper such as a deployment's meter, passes every one on or doesn't compile. A

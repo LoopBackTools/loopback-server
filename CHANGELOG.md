@@ -54,6 +54,12 @@ The three packages share one version.
 - A core that can't run any call, as with a `LOOPBACK_STORE_LOCATION` that is no location, logs it as
   an error, `core.not_configured`, and fails the call with `CallDied`, where the call used to reject
   with the setting's own error and no line of the core's.
+- The shared package knows no deployment. `@loopbacktools/server/core` has no default export: a core
+  Worker exports `{ Core, Space, Person }`, and one reached through a binding that can't name an
+  entrypoint exports `Core` as its own default. `@loopbacktools/server/edge` no longer exports
+  `MIN_TOKEN_LENGTH`, `llmsTxt` or `planOf`, which reads a deployment's own setting, and its
+  `Plan` is `WorkersPlan`, the Workers plan whose budgets `budgetsFor` gives.
+  `@loopbacktools/server/log` no longer exports `safeMessage`.
 
 ### Contract revision 4 (being built)
 
@@ -69,10 +75,10 @@ The three packages share one version.
 - Revision 4 is open: `OPEN_REVISION` names it, `pnpm freeze` skips it, and its examples grow until
   it is released. `pnpm pack:release` refuses to pack while it is (`PackOptions.openRevision`,
   which the server line sets from it), as a published revision can't be taken back.
-- `pnpm pack:unreleased` packs the server line while a revision is open, for vendoring it into
-  loopback-ui and hosted, never for publishing (`PackOptions.unreleased`). It builds the tarballs,
-  manifest and pin as `pnpm pack:release` does, with every package at a prerelease naming the
-  revision and the commit, `0.8.0-dev.0.r4.g<short sha>`, and marked `private`, so `npm publish`
+- `pnpm pack:unreleased` packs the server line while a revision is open, for vendoring it into the
+  UI line and the deployments, never for publishing (`PackOptions.unreleased`). It builds the
+  tarballs, manifest and pin as `pnpm pack:release` does, with every package at a prerelease naming
+  the revision and the commit, `0.8.0-dev.0.r4.g<short sha>`, and marked `private`, so `npm publish`
   and `pnpm publish` refuse its tarball. Both are written only for packing and put back afterwards.
   It refuses when no revision is open.
 - An ask carries `owner`, the person whose store holds it, and `audience`, who its asker shares it
@@ -106,8 +112,8 @@ The three packages share one version.
   (`principalsOf`, `readerPrincipals`, `allows`, `mayManageGroups`), and the list cursor
   (`cursorOf`, `positionOf`, `isNewer`).
 - A caller and an edge's `Access` carry `role`. The token gate makes every named token an `owner`;
-  the JWT gate reads a `role` claim (`roleClaim`, a comma list, the highest counts) and otherwise
-  makes the caller a `member`.
+  the JWT gate reads a `role` claim (`roleClaim`), one role as the login signed it, and makes the
+  caller a `member` for anything else, a list of roles among it.
 - Every inbox list pages by position, `(at, id)`, from one index (`asks_inbox`): a snapshot carries
   the newest fifty open and fifty closed asks and `nextOpen` and `nextRecent`, where each list
   carries on; `GET /asks` takes a cursor as `before` (`nextBefore` is one) and `open=true` for the
@@ -186,9 +192,9 @@ The three packages share one version.
 - The client opens both feeds and merges them into one `InboxState` (`mergeInboxes`): each ask once,
   the later copy winning, `live` once both feeds are, and each list stopping where it carries on, as
   the server's merge of two stores does, so it skips nothing. `events` yields `FeedEvent`s, each
-  naming its `feed`. `AudienceApi.more(list)`, which `make` returns beside `LoopbackApi`, and the
-  promise client's `more`, load a list's next page into the inbox from where `more` says it carries
-  on, and a page and a live change to the same ask show it once.
+  naming its `feed`. `more(list)`, and the promise client's `more`, load a list's next page into the
+  inbox from where `more` says it carries on, and a page and a live change to the same ask show it
+  once.
 - `askPosition`, where an ask stands in a list, and `reaches`, whether a list that stops at a
   position holds another, are the contract's (`@loopbacktools/contract`).
 
@@ -255,7 +261,7 @@ The three packages share one version.
   `removeGroup`, `setMembers` and `unknownGroups`; a retry runs a list, a rename and a members set
   again, never a create or a remove.
 - The client gains `groups`, `createGroup`, `renameGroup`, `removeGroup`, `setMembers` and `people`,
-  in `AudienceApi` and the promise client.
+  in `LoopbackApi` and the promise client.
 
 ### An ask's audience
 
@@ -341,8 +347,8 @@ The three packages share one version.
   stay apart.
 - The client's calls on one ask take an `AskRef`, an ask or a link's owner and id: `ask(ref)`,
   `reply(ref, reply)`, `snooze(ref, until)`, `wake(ref)`, `archive(ref)`, `unarchive(ref)`, and
-  `file(uploadId, shownBy)`. Its maps from id to owner go. `AudienceApi` and the promise client gain
-  `setAudience(ref, audience)`.
+  `file(uploadId, shownBy)`. Its maps from id to owner go. `LoopbackApi` and the promise client gain
+  `setAudience(ref, audience)`. `LoopbackApi` is the client's one API, which `make` returns.
 - The core's RPC gains `Asks_setAudience`. A person's store serves `setAudience` to its own person
   and `findMany` to anyone, as far as each ask's audience lets them; the workspace's store serves
   `applyShares`, `readTheirs`, `replyTheirs`, `fileTheirs` and `markShared`. `SCAN_PAGES` is the
@@ -409,8 +415,8 @@ The three packages share one version.
 - Every change to an ask goes out through one port its host gives the people's stores: a deployment
   exports `withAskEvents(provide)` as `Person`, where `provide(env)` is a layer serving `AskEvents`
   (`publish(changes)`, failing `AskEventsUnavailable` for "not now"). `@loopbacktools/server/core`
-  exports `AskEvents`, `AskEventsUnavailable`, `ChangeDraft` and `withAskEvents`. Self-host gives
-  none, and nothing is written; the workspace's store takes none. The core holds no queue, stream or
+  exports `AskEvents`, `AskEventsUnavailable`, `ChangeDraft` and `withAskEvents`. A host that gives
+  none has nothing written; the workspace's store takes none. The core holds no queue, stream or
   pipeline binding.
 - Revision 4 adds `AskChange`, which a reader of a newer type decodes to `UnknownChange`, keeping
   what every change carries: `opened`, `revised`, `replied`, `asked_back`, `answered`, `shared`,
@@ -448,13 +454,13 @@ The three packages share one version.
   migration (`0020_outbox`, changed in place, never deployed) writes the row that holds that place
   before the port takes any. Erasing a store starts its numbers again.
 - A change sets the store's alarm for its outbox rows and its relay row in its own transaction, as
-  its last write (`Host.arm`), where it was set once the change had committed: the alarm is a row
-  of the store's SQLite database, so it commits with the rows it is for. A store reset by a deploy
-  as a change commits wakes and hands the change over, where the rows used to wait for whatever
-  next set its alarm. A change still sets the alarm at most once, and only ever sooner. A hook's ask
-  sets the alarm for its expiry, an hour on, in the transaction that opens it, so a self-hosted
-  store reset as it commits still closes it. A transaction that fails takes back the alarm it set,
-  and the store then reads its alarm afresh, rather than trust the time it last set.
+  its last write (`Host.arm`), where it was set once the change had committed: the alarm is a row of
+  the store's SQLite database, so it commits with the rows it is for. A store reset by a deploy as a
+  change commits wakes and hands the change over, where the rows used to wait for whatever next set
+  its alarm. A change still sets the alarm at most once, and only ever sooner. A hook's ask sets the
+  alarm for its expiry, an hour on, in the transaction that opens it, so a store with no outbox,
+  reset as it commits, still closes it. A transaction that fails takes back the alarm it set, and
+  the store then reads its alarm afresh, rather than trust the time it last set.
 
 ### Addresses
 
@@ -776,12 +782,13 @@ The three packages share one version.
   permission prompt's key holds the tool, its input and the working directory (`cwd`) besides, so
   the same command run from another directory, which may act on other files, asks afresh.
 - A close for the terminal is the expiry's move under another reason, and writes its rows, six
-  self-hosted and seven with the port; it sets the hooks job's time to the next hook's ask still open,
-  so a hook's ask's life makes no more alarm calls than when it expires, one fewer with the port, as
-  the alarm never wakes at the hour for it. A turn's end reads the open hooks' asks, through
-  `asks_open_hooks`, and its own scope's asks by their keys (`asks_by_key`), with the threads of its
-  closed prompts a call waited on within the hour; it writes a voided reply's entry alone, one row,
-  and with nothing to close or void writes nothing and calls no alarm. `budget.test.ts` pins each.
+  without the ask-events port and seven with it; it sets the hooks job's time to the next hook's ask
+  still open, so a hook's ask's life makes no more alarm calls than when it expires, one fewer with
+  the port, as the alarm never wakes at the hour for it. A turn's end reads the open hooks' asks,
+  through `asks_open_hooks`, and its own scope's asks by their keys (`asks_by_key`), with the
+  threads of its closed prompts a call waited on within the hour; it writes a voided reply's entry
+  alone, one row, and with nothing to close or void writes nothing and calls no alarm.
+  `budget.test.ts` pins each.
 - A refusal of new asks answers `review_plan`'s first round and `ask_permission` with no decision, so
   Claude Code's own prompt shows, and serves a later round of an open plan's review.
 - A plan's next round is sent only on the review as the hook's call read it (`hookRound` compares
@@ -857,9 +864,10 @@ The three packages share one version.
 - `LOOPBACK_TOKENS` gives each person two tokens, `{"<name>": {"inbox": "<token>", "agents":
   "<token>"}}`: `tokensGate` lets the inbox's token in as the person and the agents' as their
   agents. Both are required and must differ, and each is held to every check a token was: at least
-  32 characters, not one character repeated, and no one else's. A map of one token for each person,
-  the shape before, is refused, and so is anything else in a person's entry; every refusal names
-  the new shape. `readTokens` answers `{ people: [{ id, inbox, agents }] }`.
+  32 characters, not one character repeated, and no one else's. A person given anything but their
+  two tokens is refused, a single token among it, as their agents could answer their asks with it,
+  and so is anything else in a person's entry; every refusal names the shape. `readTokens` answers
+  `{ people: [{ id, inbox, agents }] }`.
 - `jwtGate` takes a required `as(claims)`, which says whether a verified token is the person's or an
   agent's.
 - A token-gated deployment's `/llms.txt` tells agents to send the person's agents token, never
@@ -921,12 +929,12 @@ The three packages share one version.
 - `askQuestion` and `requestReview` take a fifth argument, `mode` (`OpenMode`):
   `undefined` or `"open"` opens, and `"continue"` only rejoins the ask a retried call opened, or
   opens the revision of a review its caller raised and the person asked changes on, which has none
-  yet. Any other call answers the new outcome `{ outcome: "not_opened" }` and writes nothing. A core
-  from before the argument ignores it and opens the ask.
+  yet. Any other call answers the new outcome `{ outcome: "not_opened" }` and writes nothing.
 - On `CoreRpc` their `client`, `wait` and `mode` are required in position, each `string | undefined`,
   `Wait | undefined` and `OpenMode | undefined`, so a caller or a wrapper, such as a deployment's
   `meter`, that passes fewer doesn't compile. A meter passes all five on, and records nothing for
-  `not_opened`. The `Core` entrypoint still accepts fewer, from an edge older than them.
+  `not_opened`. The `Core` entrypoint takes them as `CoreRpc` does, every one required in position,
+  as do `requestAction`, `sendUpdate`, `reviewPlan` and `askPermission`.
 - A call that reaches a space as it restarts onto newer code is tried again on a fresh stub when
   the operation is safe to run twice, as a snapshot is, rather than ending in a 500 incident. A
   refusal counts as that restart when Cloudflare marks it `durableObjectReset` or its message is
@@ -940,7 +948,7 @@ The three packages share one version.
   `progress` does, as a function in the argument. A call without a wait never calls it. The core
   waits for it for at most `keepAliveMs`, and never past the wait's budget, which counts the time.
   One that throws or rejects, or is still running then, is logged as a warning and the call carries
-  on. A core from before it never calls it.
+  on.
 - A reply that lands while a call waits is handed over only once the call's `progress` says its
   caller is still there. A caller that has gone leaves the reply undelivered, so its retry with the
   same arguments rejoins the ask and gets it, rather than opening a second ask. Before, a reply
@@ -968,8 +976,8 @@ The three packages share one version.
   hash of the caller's actor and its name, so one person's cancel never reaches another's call, and
   a cancel is kept for the reattach window. Each one is noted in the INFO line above, as "The caller
   cancelled the call on another request." An agent's move on an ask, answering a follow-up, makes
-  every reply on it the agent's for good: no cancel takes one back. A core from before `call` ignores
-  it. A wrapper of `CoreRpc`, such as a deployment's `meter`, passes `cancelCall` on.
+  every reply on it the agent's for good: no cancel takes one back. A wrapper of `CoreRpc`, such as
+  a deployment's `meter`, passes `cancelCall` on.
 
 - `answerFollowUp` called again with the agent's last answer rejoins that answer, as long as no reply
   to it has reached the agent: it records nothing, and the call takes the person's reply to the

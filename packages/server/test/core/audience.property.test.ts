@@ -93,10 +93,16 @@ const made = (caller: Caller, index: number, members: ReadonlyArray<string>) =>
 /** A question the caller's agent opens, and closes when `closed`: its id and when it last moved. */
 const opened = (caller: Caller, index: number, closed: boolean) =>
 	Effect.promise(async () => {
-		const outcome = await core().askQuestion(caller, {
-			questions: [{ question: `Ask ${index}?` }],
-			project: "property",
-		});
+		const outcome = await core().askQuestion(
+			caller,
+			{
+				questions: [{ question: `Ask ${index}?` }],
+				project: "property",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (outcome.outcome !== "started") {
 			throw new Error(outcome.outcome);

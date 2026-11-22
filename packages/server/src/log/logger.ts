@@ -10,7 +10,7 @@ export type Write = (event: string, message: string, fields?: Fields, cause?: un
  * The line's writer for code that isn't Effect, for one service: a function for each severity.
  * Only `error` writes a failure's stack and message; the others write its type.
  *
- *     const write = log({ name: "hosted-mail" });
+ *     const write = log({ name: "acme-mail" });
  *     write.error("mail.send_failed", "A message couldn't be sent", { "loopback.space.id": id }, error);
  */
 export const log = (service: Service): Record<Severity, Write> => ({

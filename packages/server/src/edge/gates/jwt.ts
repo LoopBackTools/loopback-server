@@ -28,9 +28,9 @@ export interface JwtGateOptions {
 	/** The claim that holds the caller's display name. `name` unless said otherwise. */
 	readonly nameClaim?: string;
 	/**
-	 * The claim that holds the caller's role in the workspace: `owner`, `admin` or `member`, or a
-	 * comma list of them, of which the highest counts. `role` unless said otherwise. Absent or
-	 * unreadable, the caller is a member.
+	 * The claim that holds the caller's role in the workspace, one of `owner`, `admin` and `member`,
+	 * as the login decided it when it issued the token. `role` unless said otherwise. Absent, or
+	 * anything but exactly one of those three, as a list of them is, the caller is a member.
 	 */
 	readonly roleClaim?: string;
 	/**
@@ -52,16 +52,13 @@ const stringClaim = (payload: Readonly<JWTPayload>, name: string): string | unde
 	return read.success ? read.data : undefined;
 };
 
-/** The highest role a claim names, or `member` when it names none. */
-export const roleOf = (claim: string | undefined): Role => {
-	if (claim === undefined) {
-		return "member";
-	}
-
-	const named = new Set(claim.split(",").map((part) => part.trim()));
-
-	return ROLES.find((role) => named.has(role)) ?? "member";
-};
+/**
+ * The role a claim holds, or `member` when it holds anything else. The gate reads the one value the
+ * login signed and nothing more: a list is no role, and reading its highest would grant what the
+ * login never decided.
+ */
+export const roleOf = (claim: string | undefined): Role =>
+	ROLES.find((role) => role === claim) ?? "member";
 
 /** The caller a token's claims name, read from the configured claims. */
 const caller = z.object({
@@ -95,9 +92,8 @@ const refusals = [
  * workspace is the space. It checks the token and nothing else: who may call is decided when the
  * login issues a token, and `expiresAt` is the token's `exp`, so a call that waits can answer before
  * it. Every claim of the verified token is handed on, for a deployment's admission to read what the
- * login put there, such as a plan. Keys are fetched from the key set and cached by the isolate. A key
- * set out of reach is not the caller's fault, so it fails the request as a defect rather than
- * refusing it.
+ * login put there. Keys are fetched from the key set and cached by the isolate. A key set out of
+ * reach is not the caller's fault, so it fails the request as a defect rather than refusing it.
  */
 export const jwtGate = (options: JwtGateOptions): Gate => {
 	const { fetcher } = options;

@@ -715,11 +715,17 @@ describe("review_plan", () => {
 	it("is a review apart from one an agent opened with request_review, whose approval takes no mode", async () => {
 		const caller = callerIn(crypto.randomUUID());
 
-		const opened = await core().requestReview(caller, {
-			title: "Plan: add farewell",
-			content: [{ type: "markdown", text: PLAN }],
-			project: "loopback",
-		});
+		const opened = await core().requestReview(
+			caller,
+			{
+				title: "Plan: add farewell",
+				content: [{ type: "markdown", text: PLAN }],
+				project: "loopback",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);

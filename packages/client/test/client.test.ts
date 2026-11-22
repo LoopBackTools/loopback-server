@@ -4,9 +4,28 @@ import type { Ask } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "vitest";
 import { Predicate } from "effect";
 import { anchorProblem, ApiError, createLoopbackClient, diffFiles } from "../src/index.ts";
-import type { DiffFile, InboxState, Update } from "../src/index.ts";
+import type { DiffFile, InboxState, LoopbackApi, make, Update } from "../src/index.ts";
 import { FakeSocket, fakeSockets, feedSocket, recording, ticketing, until } from "./fakes.ts";
 import { settled } from "./settled.ts";
+
+/**
+ * The client has one API: `make` answers `LoopbackApi`, and nothing beside it, so every call a front
+ * end makes, sharing an ask and its groups among them, is one of its members.
+ */
+const oneApi: [ReturnType<typeof make>] extends [LoopbackApi]
+	? [LoopbackApi] extends [ReturnType<typeof make>]
+		? true
+		: false
+	: false = true;
+
+void oneApi;
+
+/** Sharing an ask, and the groups it is shared with, are the one API's. */
+const sharesThroughIt: ["setAudience" | "groups" | "people" | "more"] extends [keyof LoopbackApi]
+	? true
+	: false = true;
+
+void sharesThroughIt;
 
 const ask: Ask = {
 	kind: "question",

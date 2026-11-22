@@ -101,21 +101,26 @@ describe("a JWT gate", () => {
 		expect(fetched).toEqual([JWKS_URL]);
 	});
 
-	it("reads the role claim, highest first", async () => {
+	it("reads the role claim as one role, and anything else as a member", async () => {
 		const roleOfToken = async (claims: JWTPayload, options = OPTIONS) => {
 			const exit = await admit(await token(claims), options);
 
 			return Exit.isSuccess(exit) ? exit.value.access.role : undefined;
 		};
 
-		expect(await roleOfToken({ role: "member,owner" })).toBe("owner");
+		expect(await roleOfToken({ role: "owner" })).toBe("owner");
 		expect(await roleOfToken({ role: "admin" })).toBe("admin");
+		expect(await roleOfToken({ role: "member" })).toBe("member");
+		// A list is no role the login signs: it is read as a member, never as its highest.
+		expect(await roleOfToken({ role: "member,owner" })).toBe("member");
 		expect(await roleOfToken({})).toBe("member");
 		expect(await roleOfToken({ role: 42 })).toBe("member");
 		expect(await roleOfToken({ position: "admin" }, { ...OPTIONS, roleClaim: "position" })).toBe(
 			"admin",
 		);
-		expect(roleOf("admin, member")).toBe("admin");
+		expect(roleOf("admin, member")).toBe("member");
+		expect(roleOf(" owner")).toBe("member");
+		expect(roleOf("Owner")).toBe("member");
 		expect(roleOf("superuser")).toBe("member");
 	});
 

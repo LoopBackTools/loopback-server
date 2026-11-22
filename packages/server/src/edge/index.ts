@@ -31,7 +31,6 @@ export {
 
 export {
 	DEFAULT_SPACE,
-	MIN_TOKEN_LENGTH,
 	readTokens,
 	type Tokens,
 	tokensGate,
@@ -44,10 +43,9 @@ export {
 	type Budgets,
 	budgetsFor,
 	MAX_KEEP_ALIVE_MS,
-	type Plan,
 	PLANS,
-	planOf,
 	waitFor,
+	type WorkersPlan,
 } from "./budgets.ts";
 
 export { NoCore, NotConfigured, RETRY_AFTER_SECONDS, RetryLater } from "./problems.ts";
@@ -60,6 +58,8 @@ export { AGENT_OPERATIONS, type AgentCaller } from "./agent.ts";
 
 export { INSTRUCTIONS } from "./instructions.ts";
 
-export { type AgentSignIn, llmsTxt } from "./llms.ts";
+export type { AgentSignIn } from "./llms.ts";
 
+// The server's version, for a deployment that names the server it runs, as its lines and its checks
+// of the release do.
 export { VERSION } from "../log/generated/version.gen.ts";

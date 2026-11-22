@@ -13,8 +13,8 @@ import { Host } from "./services.ts";
  * without having happened; the same transaction, as its last write, makes the outbox job due
  * (`outboxDue`), so the alarm commits with the rows; and the job hands the outbox to the port a
  * batch at a time, in the order the changes were made, deleting each batch once the port takes it.
- * A store whose host gives no port, as self-host, and the workspace's store, whose asks are no
- * one's, write nothing. See docs/architecture.md, "The ask-events port".
+ * A store whose host gives no port, and the workspace's store, whose asks are no one's, write
+ * nothing. See docs/architecture.md, "The ask-events port".
  */
 
 /** How many changes one batch to the port holds at most: one outbox row each. */

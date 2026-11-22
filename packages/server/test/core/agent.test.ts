@@ -274,7 +274,7 @@ const OPENINGS: ReadonlyArray<
 describe("the agent's operations, through the binding", () => {
 	it("brings a review's verdict, and says to send the next round", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const review = core().requestReview(caller, tagline, undefined, waiting());
+		const review = core().requestReview(caller, tagline, undefined, waiting(), undefined);
 		const askId = await openedIn(caller);
 		await reply(caller, askId, {
 			outcome: "changes_requested",
@@ -292,7 +292,7 @@ describe("the agent's operations, through the binding", () => {
 
 	it("carries a follow-up through to the decision", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().requestReview(caller, tagline);
+		const opened = await core().requestReview(caller, tagline, undefined, undefined, undefined);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
@@ -320,7 +320,15 @@ describe("the agent's operations, through the binding", () => {
 
 	it("names the ask's kind, and the client that opened it, with every outcome", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().askQuestion(caller, colour, "claude-code 2.1.0");
+
+		const opened = await core().askQuestion(
+			caller,
+			colour,
+			"claude-code 2.1.0",
+			undefined,
+			undefined,
+		);
+
 		expect(opened).toMatchObject({
 			outcome: "started",
 			kind: "question",
@@ -350,14 +358,14 @@ describe("the agent's operations, through the binding", () => {
 			kind: "question",
 			client: "claude-code 2.1.0",
 		});
-		const review = await core().requestReview(caller, tagline, undefined, waiting(300));
+		const review = await core().requestReview(caller, tagline, undefined, waiting(300), undefined);
 		expect(review).toMatchObject({ outcome: "waiting", kind: "review" });
 		expect(review).not.toHaveProperty("client");
 	});
 
 	it("starts an answer to a follow-up as a task on the agent's turn", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().requestReview(caller, tagline);
+		const opened = await core().requestReview(caller, tagline, undefined, undefined, undefined);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
@@ -387,7 +395,7 @@ describe("the agent's operations, through the binding", () => {
 			message: 'No ask "missing".',
 		});
 
-		const question = await core().askQuestion(caller, colour);
+		const question = await core().askQuestion(caller, colour, undefined, undefined, undefined);
 
 		if (question.outcome !== "started") {
 			throw new Error(question.outcome);
@@ -406,11 +414,17 @@ describe("the agent's operations, through the binding", () => {
 		});
 
 		expect(
-			await core().requestReview(caller, {
-				title: "A picture",
-				content: [{ type: "image", uploadId: "nope" }],
-				project: "loopback",
-			}),
+			await core().requestReview(
+				caller,
+				{
+					title: "A picture",
+					content: [{ type: "image", uploadId: "nope" }],
+					project: "loopback",
+				},
+				undefined,
+				undefined,
+				undefined,
+			),
 		).toEqual({
 			outcome: "refused",
 			status: 422,
@@ -421,7 +435,7 @@ describe("the agent's operations, through the binding", () => {
 
 	it("follows a task to its reply, polled as often as the edge says", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().askQuestion(caller, colour);
+		const opened = await core().askQuestion(caller, colour, undefined, undefined, undefined);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
@@ -456,7 +470,7 @@ describe("the agent's operations, through the binding", () => {
 
 	it("cancels a task, leaving its ask open for the person", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().askQuestion(caller, colour);
+		const opened = await core().askQuestion(caller, colour, undefined, undefined, undefined);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
@@ -486,16 +500,18 @@ describe("the agent's operations, through the binding", () => {
 		expect(await core().cancelTask(caller, opened.taskId)).toMatchObject({
 			status: "cancelled",
 		});
-		expect(await core().askQuestion(caller, colour, undefined, waiting())).toMatchObject({
-			outcome: "replied",
-			askId: opened.askId,
-			reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
-		});
+		expect(await core().askQuestion(caller, colour, undefined, waiting(), undefined)).toMatchObject(
+			{
+				outcome: "replied",
+				askId: opened.askId,
+				reply: { outcome: "answered", version: 1, answers: [{ question: "1", selected: ["Red"] }] },
+			},
+		);
 	});
 
 	it("keeps a completed task completed when it is cancelled", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().askQuestion(caller, colour);
+		const opened = await core().askQuestion(caller, colour, undefined, undefined, undefined);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
@@ -517,7 +533,7 @@ describe("the agent's operations, through the binding", () => {
 
 	it("knows no task its space does not hold", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().askQuestion(caller, colour);
+		const opened = await core().askQuestion(caller, colour, undefined, undefined, undefined);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
@@ -540,13 +556,19 @@ describe("the agent's operations, through the binding", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const began = Date.now();
 
-		const gone = await core().askQuestion(caller, colour, undefined, {
-			budgetMs: 30_000,
-			keepAliveMs: 200,
-			progress: async () => {
-				throw new Error("The agent's client went away.");
+		const gone = await core().askQuestion(
+			caller,
+			colour,
+			undefined,
+			{
+				budgetMs: 30_000,
+				keepAliveMs: 200,
+				progress: async () => {
+					throw new Error("The agent's client went away.");
+				},
 			},
-		});
+			undefined,
+		);
 
 		expect(Date.now() - began).toBeLessThan(10_000);
 
@@ -575,20 +597,22 @@ describe("the agent's operations, through the binding", () => {
 			version: 1,
 			answers: [{ question: "1", selected: [], text: "Yes" }],
 		});
-		expect(await core().askQuestion(caller, colour, undefined, waiting())).toMatchObject({
-			outcome: "replied",
-			askId: gone.askId,
-			reply: {
-				outcome: "answered",
-				version: 1,
-				answers: [{ question: "1", selected: [], text: "Yes" }],
+		expect(await core().askQuestion(caller, colour, undefined, waiting(), undefined)).toMatchObject(
+			{
+				outcome: "replied",
+				askId: gone.askId,
+				reply: {
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "1", selected: [], text: "Yes" }],
+				},
 			},
-		});
+		);
 	});
 
 	it("asked only to continue, rejoins an ask its wait left, and opens nothing new", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const left = await core().askQuestion(caller, colour, undefined, waiting(300));
+		const left = await core().askQuestion(caller, colour, undefined, waiting(300), undefined);
 
 		if (left.outcome !== "waiting") {
 			throw new Error(left.outcome);
@@ -639,7 +663,7 @@ describe("the agent's operations, through the binding", () => {
 
 	it("carries a wait through a restart of its space", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const call = core().askQuestion(caller, colour, undefined, waiting());
+		const call = core().askQuestion(caller, colour, undefined, waiting(), undefined);
 		const askId = await openedIn(caller);
 		await pause(300);
 		// In-memory state gone and every socket dropped: the wait reconnects and carries on.
@@ -663,7 +687,7 @@ describe("the agent's operations, through the binding", () => {
 
 	it("carries a wait through its space moving onto new code", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const call = core().askQuestion(caller, colour, undefined, waiting());
+		const call = core().askQuestion(caller, colour, undefined, waiting(), undefined);
 		const askId = await openedIn(caller);
 		await pause(300);
 		await runInDurableObject(personStub(caller.space, caller.actor.id), (_object, state) => {
@@ -690,7 +714,7 @@ describe("the agent's operations, through the binding", () => {
 
 	it("answers a wait whose store is erased under it 401, as its person can no longer be reached", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const asking = core().askQuestion(caller, colour, undefined, waiting());
+		const asking = core().askQuestion(caller, colour, undefined, waiting(), undefined);
 		await openedIn(caller);
 		await pause(300);
 		await core().erase(caller.space);
@@ -1309,7 +1333,7 @@ describe("a blocking call its caller cancels on another request", () => {
 
 	it("stops an answer to a follow-up waiting, and its retry rejoins the answer and gets the decision that closed the ask", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().askQuestion(caller, colour);
+		const opened = await core().askQuestion(caller, colour, undefined, undefined, undefined);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
@@ -1349,7 +1373,7 @@ describe("a blocking call its caller cancels on another request", () => {
 
 	it("stops an answer to a follow-up waiting, and its retry gets the person's next question rather than answering again over it", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().requestReview(caller, tagline);
+		const opened = await core().requestReview(caller, tagline, undefined, undefined, undefined);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
@@ -1383,7 +1407,7 @@ describe("a blocking call its caller cancels on another request", () => {
 
 	it("records an answer the same as the last as a new move once the person's reply to the last reached the agent", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const opened = await core().requestReview(caller, tagline);
+		const opened = await core().requestReview(caller, tagline, undefined, undefined, undefined);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);

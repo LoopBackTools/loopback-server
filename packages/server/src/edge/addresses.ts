@@ -30,7 +30,8 @@ export const wrapTicket = (workspace: string, coreTicket: string): string =>
 	`${encodeURIComponent(workspace).replaceAll(/[.()]/g, (unsafe) => ESCAPED_IN_TICKET[unsafe] ?? unsafe)}.${coreTicket}`;
 
 /**
- * A browser's ticket split, if it is one: three non-empty parts, the workspace first.
+ * A browser's ticket split, if it is one: three non-empty parts, the workspace first. Published for
+ * a deployment that routes an event socket by its workspace before the edge reads it.
  */
 export const unwrapTicket = (offered: string): WrappedTicket | undefined => {
 	const parts = offered.split(".");

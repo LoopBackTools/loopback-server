@@ -74,8 +74,8 @@ const workspaceOf = (ctx: DurableObjectState, env: unknown, known: Known) => {
  *
  * Its host may give it the ask-events port (`events`, which `withAskEvents` passes): then every
  * change to an ask it holds is written to its outbox with the change and handed to the port. Given
- * none, as self-host gives none, nothing is written. The port travels through the constructor, as no
- * subclass can call a method before `super()`, which builds the store's services.
+ * none, nothing is written. The port travels through the constructor, as no subclass can call a
+ * method before `super()`, which builds the store's services.
  */
 export class Person extends Store<Workspace> {
 	readonly #known: Known;

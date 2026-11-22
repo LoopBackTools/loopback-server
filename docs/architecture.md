@@ -21,8 +21,8 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 
 | Entry point                     | Runs in        | What it is                                                                                                                           |
 | ------------------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `@loopbacktools/server/core`    | a core Worker  | `Core` (the default export), the `Space` and `Person` Durable Objects, and `STORE_LOCATIONS`. No route.                              |
-| `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `CORE_CALLS`, `REPEATABLE_CALLS`, `operationsOf` and `StoreUnreachable`.              |
+| `@loopbacktools/server/core`    | a core Worker  | The `Core` entrypoint, the `Space` and `Person` Durable Objects, and `STORE_LOCATIONS`. No default export, and no route.             |
+| `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS` and `StoreUnreachable`.                |
 | `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, and the gates, budgets and addresses it uses.                                                      |
 | `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundary (`answeredAt`, `isRemote`, `local`), and the server's `EVENTS`. |
 | `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, and the check that an install is them.                                                |
@@ -57,8 +57,8 @@ people's asks can share one: outside its store an ask is named by its owner and 
   workspace in an address, is a routing hint and never a credential.
 - **Location.** Every store is made with the core's `LOOPBACK_STORE_LOCATION` as its location hint
   (`locationOf`, `storeStub`): a store's place is chosen when it is made, and the core can't learn
-  where its workspace's store went, so the hint is the deployment's. Hosted sets it per workspace.
-  Unset, no hint is given.
+  where its workspace's store went, so the hint is the deployment's, which may set it per
+  workspace. Unset, no hint is given.
 - **The envelope.** Every call to a store carries a `CallEnvelope`: the code's version, the reader
   (`Me`), and the store it was meant for (`StoreName`). A person's store learns whose it is from its
   person's first call of their own: it registers the person with the workspace's store (`register`,
@@ -108,10 +108,10 @@ people's asks can share one: outside its store an ask is named by its owner and 
   erased a new one onto it is refused 401 as well: the store can't join the registry again, and
   refuses as `SpaceErasing`. A ticket is the one credential no gate checks again, so none issued
   before outlives the removal; after it, a new one needs the gate to let them in, which their
-  credentials no longer do. Self-host has no way today to erase a departed token's asks and the
-  pointers to what it shared: removing a token is a deploy, which disconnects every socket and stops
-  the token being let in, and everything its agents raised stays, its shared asks still listed for
-  the people they reach.
+  credentials no longer do. A deployment whose credentials change with a deploy, as the token gate's
+  do, calls `removePerson` for whoever it took out: removing a token alone disconnects every socket
+  and stops the token being let in, and leaves everything its agents raised, its shared asks still
+  listed for the people they reach.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
 `core/agent.ts`); the edge passes `owner` on:
@@ -268,7 +268,7 @@ Code runs, or approves how it works next.
   workspace's erasure has begun, or the person's removal, it refuses (`SpaceErasing`), and the relay
   keeps its rows, dropping none. That check and every pointer the batch moves are one transaction,
   so a removal never lands between them, and a batch that fails partway moves none. The relay is
-  not the ask-events port: it runs in self-host too.
+  not the ask-events port: it runs whether or not the host gives that port.
 - **The page.** The workspace's page for a reader (`sharedPage`, served as its `page` and its
   sockets' first frame) is one scan of `shared` per principal the reader holds beyond themselves:
   the workspace, and each group the store finds them in on every call. Each scan leaves out the
@@ -313,13 +313,13 @@ every time.
   their inbox holds, and `"agent"` for one their agents hold (see "Only the person answers", below).
   `authorizationServers` lists the logins that issue its credentials, for MCP clients to find.
   `tokensGate` and `jwtGate` are the two the package ships:
-  - `tokensGate(setting)` reads `LOOPBACK_TOKENS`, which gives each person two tokens,
-    `{"<name>": {"inbox": "<token>", "agents": "<token>"}}`. The inbox's lets them in as the person,
-    and the agents' as one of their agents. Each must be at least 32 characters, not one character
-    repeated, and no one else's, the person's other token included. A setting it can't trust, the
-    one-token map of earlier releases among them, answers every request with `NotConfigured`, naming
-    the person and the shape but never a token. `readTokens` reads it the same way, for a deploy to
-    check first.
+  - `tokensGate(setting)` reads `LOOPBACK_TOKENS`, which gives each person two tokens, `{"<name>":
+    {"inbox": "<token>", "agents": "<token>"}}`. The inbox's lets them in as the person, and the
+    agents' as one of their agents. Each must be at least 32 characters, not one character repeated,
+    and no one else's, the person's other token included. A setting it can't trust, one giving a
+    person anything but their two tokens among them, answers every request with `NotConfigured`,
+    naming the person and the shape but never a token. `readTokens` reads it the same way, for a
+    deploy to check first.
   - `jwtGate(options)` takes `as(claims)`, which says from a verified token's claims whether it is
     the person's or an agent's. It is required: read a token as the person's only when the login
     says so.
@@ -361,21 +361,21 @@ every time.
   where their inbox opens, which `/llms.txt` tells agents. `APP_INBOX` is the inbox
   `@loopbacktools/app` serves, on the edge's own origin. `inboxAt(origin)` is the same paths on
   another origin, and `inboxOrigin(value)` reads a setting to that origin (an http(s) URL, else it
-  throws). An inbox on another origin (a self-host's
-  `LOOPBACK_INBOX_URL`, a headless front end) calls the API from a browser across origins: the edge
-  allows exactly `new URL(inbox.home(origin)).origin` on `/api/v1/*`, with `Vary: Origin`, a 204
-  preflight, and `Retry-After` and the contract and build headers exposed. Any other origin gets no
-  CORS headers, and there are no credentials: the API takes bearer tokens. `/mcp` and the event
-  socket are not covered, as agents are not browsers and the socket's ticket is its credential.
+  throws). An inbox on another origin (a deployment's own front end, or a headless one) calls the
+  API from a browser across origins: the edge allows exactly `new URL(inbox.home(origin)).origin` on
+  `/api/v1/*`, with `Vary: Origin`, a 204 preflight, and `Retry-After` and the contract and build
+  headers exposed. Any other origin gets no CORS headers, and there are no credentials: the API
+  takes bearer tokens. `/mcp` and the event socket are not covered, as agents are not browsers and
+  the socket's ticket is its credential.
 
 A workspace names the core that holds it. A space is where its asks live. Every gate in this
 repository sets the workspace to the space.
 
 ### Only the person answers
 
-An agent that could answer its own ask could approve its own plan or permission, and a self-hosted
-agent can reach whatever credential its shell can. So the edge serves what only the person may do
-for the person's own credential alone, `as: "person"`:
+An agent that could answer its own ask could approve its own plan or permission, and an agent can
+reach whatever credential its shell can. So the edge serves what only the person may do for the
+person's own credential alone, `as: "person"`:
 
 - replying to an ask, `POST /api/v1/asks/{id}/reply`;
 - snoozing and waking it, `POST` and `DELETE /api/v1/asks/{id}/snooze`;
@@ -495,17 +495,14 @@ is answered with the refusal's message as a tool error.
   inline, never with a task. Everything else is served as it is to a caller let in:
   `update_ask`, `close_ask`, `create_upload`, `open_inbox`, `tasks/*`, the event socket, uploads
   and every other route. The tools are listed the same, with the same schemas.
-- A core from before the mode ignores it, as it ignores any argument past its own, and opens the
-  ask: the wall leaks rather than strands a conversation. Cores are deployed before their edge, so
-  an edge that asks for the mode meets a core that knows it.
 
 ## The ask-events port
 
 The core has one outward port of its own: every change to an ask, handed to whatever its host does
 with them. Its host gives it to the people's stores by exporting `withAskEvents(provide)` as
 `Person` in place of the core's: `provide(env)` is a layer serving `AskEvents`
-(`src/core/domain/events.ts`), built from the core Worker's `env`. Self-host gives none, and then
-nothing is written: the whole product, without the overview. The core holds no Queue, stream or
+(`src/core/domain/events.ts`), built from the core Worker's `env`. A host that gives none has
+nothing written: the whole product, without a record of its asks. The core holds no Queue, stream or
 Pipelines binding, and knows nothing of what the changes are for (counting, the permanent record).
 The workspace's store holds no asks, so it takes no port.
 
@@ -569,7 +566,7 @@ stops the person's outbox behind it; `AskEventsUnavailable` means only "not now"
 ## How a deployment composes them
 
 The test Worker, `packages/server/test/edge/worker.ts`, is a whole deployment, one that takes the
-changes to its asks as hosted does:
+changes to its asks:
 
 ```ts
 import { withAskEvents } from "@loopbacktools/server/core";
@@ -627,8 +624,10 @@ bucket, declares `CF_VERSION_METADATA`, and sets `LOOPBACK_STORE_LOCATION` where
 should be made, if anywhere: one of `STORE_LOCATIONS` (`@loopbacktools/server/core`), which
 `isStoreLocation` tells, as the core refuses any other, which stops every store. A deployment that
 takes the changes to its asks exports `withAskEvents(provide)` as `Person` instead ("The ask-events
-port"). Give it no route: its default export is `Core`, so a public address would answer anyone.
-`test/edge/cloudflare.config.ts` shows both Workers' bindings.
+port"). It has no default export, so a route or a `workers.dev` address reaches nothing in it: an
+edge calls it through a service binding that names its `Core` entrypoint. A deployment that reaches
+its core through a binding that can't name one exports `Core` as its own Worker's default, and gives
+that Worker no route. `test/edge/cloudflare.config.ts` shows both Workers' bindings.
 
 Deploy the core before its edge. A core serves edges at its own revision of the contract or older.
 The edge asks each workspace's core for its `revision()` once, and a core still behind is asked
@@ -641,7 +640,7 @@ strangers can't fill or flush the memory. The edge never reaches a core before a
 `initialize`, `tools/list` and `open_inbox` work while a core updates.
 
 A deployment's `Cores` adapter must throw `RetryLater` for its own "being made or updated" signal.
-The edge recognises the class, and a plain `Error` from a core or a control plane answers 500.
+The edge recognises the class, and a plain `Error` from a core or an adapter answers 500.
 
 An adapter throws `NoCore`, from `of` or from the core's `revision()`, when an address no gate
 vouched for (`access === null`) names a workspace with no core, or one that can't be named. It
@@ -858,28 +857,27 @@ line's call to it (`scripts/server-line.ts`): it writes the tarballs into `relea
   one peer with different ranges are refused;
 - a digest of the installed folder of each peer and dependency, `contents`.
 
-While a revision of the contract is open, `pnpm pack:unreleased` packs the server line for
-vendoring it into loopback-ui and hosted during development, never for publishing. It is the same
+While a revision of the contract is open, `pnpm pack:unreleased` packs the server line for vendoring
+it into the UI line and the deployments during development, never for publishing. It is the same
 call with `unreleased: true`, which refuses when no revision is open, and it packs the same way: a
-clean checkout, a frozen install, generate and build, the checks of what each tarball must hold,
-the manifest in the server's tarball, and the pin printed last. Every package is at a prerelease
-naming the open revision and the commit: the line's version with `r<revision>.g<short sha>`
-appended to its prerelease, `0.8.0-dev.0.r4.g34fd463`, or as its prerelease when it has none,
-`0.8.0-r4.g34fd463`. The `g` keeps a short sha that is all digits valid semver. The packages'
-dependencies on one another, the server's own version, the manifest and the pin carry it, and the
-manifest records the real commit. Every package is also marked `private`, so `npm publish` and
-`pnpm publish` refuse its tarball: a published version can't be taken back. Both are written into
-the packages' `package.json` files only once the checkout and its install are checked, and the files
-are put back however packing ends, so the checkout is left clean. `checkReleases` holds such a line
-to its pin as it holds a release: the prerelease is what marks it. A release's packages are never
-private.
+clean checkout, a frozen install, generate and build, the checks of what each tarball must hold, the
+manifest in the server's tarball, and the pin printed last. Every package is at a prerelease naming
+the open revision and the commit: the line's version with `r<revision>.g<short sha>` appended to its
+prerelease, `0.8.0-dev.0.r4.g34fd463`, or as its prerelease when it has none, `0.8.0-r4.g34fd463`.
+The `g` keeps a short sha that is all digits valid semver. The packages' dependencies on one
+another, the server's own version, the manifest and the pin carry it, and the manifest records the
+real commit. Every package is also marked `private`, so `npm publish` and `pnpm publish` refuse its
+tarball: a published version can't be taken back. Both are written into the packages' `package.json`
+files only once the checkout and its install are checked, and the files are put back however packing
+ends, so the checkout is left clean. `checkReleases` holds such a line to its pin as it holds a
+release: the prerelease is what marks it. A release's packages are never private.
 
 `checkReleases(root, lines)` returns the list of violations, empty when the install is every line
 it is given, where `root` is the install's root. Each line is `{ release, pin }`. `readRelease()`
 reads the server line's manifest from the server package, and `releaseOf(root, carrier)` reads
 another line's from the copy of its carrier that code in `root` imports. There, `root` is the folder
 of a package that depends on the carrier: the install's root when the root depends on it, or that
-workspace package's folder, as hosted's `apps/app` depends on `@loopbacktools/app`.
+workspace package's folder, as an `apps/app` that depends on `@loopbacktools/app` is.
 `pin` is `{ version, commit, manifest }`: what the deployment expects. `manifest` is the sha256 of
 the line's `release.json`, and `packRelease` prints all three as its last line. Before publishing,
 the deployment takes them from its vendor note; after, the version is the one it depends on.
@@ -949,7 +947,7 @@ import { expect, it } from "vitest";
 
 it("runs the releases it pins", async () => {
 	// The install's root, and the folder of a package that depends on the UI line's carrier: the root
-	// itself when the root depends on it, here a workspace package, as in hosted.
+	// itself when the root depends on it, here a workspace package.
 	const root = new URL("..", import.meta.url).pathname;
 	const app = new URL("../apps/app", import.meta.url).pathname;
 	// As each line's `pnpm pack:release` printed it.

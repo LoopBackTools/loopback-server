@@ -211,10 +211,16 @@ const failingAlarm = async (
 	try {
 		// An ask opened leaves its store's outbox a change, which the refusing port leaves there:
 		// its alarm runs once, and is set again for the change's next try.
-		await core().askQuestion(caller, {
-			questions: [{ question: "Ready?", options: [{ label: "Yes" }, { label: "No" }] }],
-			project: "log-test",
-		});
+		await core().askQuestion(
+			caller,
+			{
+				questions: [{ question: "Ready?", options: [{ label: "Yes" }, { label: "No" }] }],
+				project: "log-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 		await runDurableObjectAlarm(store);
 		await until(() => named("core.ask_events_refused").length > 0, "tried the port");
 		// The next time it runs, the store fails as it gets ready.
@@ -271,10 +277,16 @@ const unreachableWhile = async <A>(
 const sharedBy = async (space: string, owner: string) => {
 	const caller = member(space, owner);
 
-	const asked = await core().askQuestion(caller, {
-		questions: [{ question: "Shared?", options: [{ label: "Yes" }, { label: "No" }] }],
-		project: "log-test",
-	});
+	const asked = await core().askQuestion(
+		caller,
+		{
+			questions: [{ question: "Shared?", options: [{ label: "Yes" }, { label: "No" }] }],
+			project: "log-test",
+		},
+		undefined,
+		undefined,
+		undefined,
+	);
 
 	if (asked.outcome !== "started") {
 		throw new Error(`The question was ${asked.outcome}.`);
@@ -1119,10 +1131,16 @@ describe("a failure at a boundary", () => {
 		holdWorkspace(space, held);
 
 		try {
-			await core().askQuestion(member(space, "ada"), {
-				questions: [{ question: "Erased?", options: [{ label: "Yes" }, { label: "No" }] }],
-				project: "log-test",
-			});
+			await core().askQuestion(
+				member(space, "ada"),
+				{
+					questions: [{ question: "Erased?", options: [{ label: "Yes" }, { label: "No" }] }],
+					project: "log-test",
+				},
+				undefined,
+				undefined,
+				undefined,
+			);
 			await runInDurableObject(store, (instance: Person) => {
 				instance.holdAlarm();
 			});
@@ -1169,10 +1187,18 @@ describe("a failure at a boundary", () => {
 		try {
 			// An ask opened in the person's store leaves a change in its outbox, which only its alarm
 			// hands to the ask-events port, here refusing it.
-			const opening = await core().askQuestion(caller, {
-				questions: [{ question: "Which colour?", options: [{ label: "Red" }, { label: "Blue" }] }],
-				project: "log-test",
-			});
+			const opening = await core().askQuestion(
+				caller,
+				{
+					questions: [
+						{ question: "Which colour?", options: [{ label: "Red" }, { label: "Blue" }] },
+					],
+					project: "log-test",
+				},
+				undefined,
+				undefined,
+				undefined,
+			);
 
 			expect(opening.outcome).toBe("started");
 			await runDurableObjectAlarm(store);

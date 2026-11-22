@@ -110,10 +110,16 @@ const withGroups = (groups: ReadonlyArray<string>, canDecide = false): Audience 
 
 /** A question the caller's agent asks, as a background task. */
 const asked = async (caller: Caller, text: string) => {
-	const outcome = await core().askQuestion(caller, {
-		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
-		project: "audience",
-	});
+	const outcome = await core().askQuestion(
+		caller,
+		{
+			questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
+			project: "audience",
+		},
+		undefined,
+		undefined,
+		undefined,
+	);
 
 	if (outcome.outcome !== "started") {
 		throw new Error(`The question was ${outcome.outcome}.`);
@@ -124,7 +130,13 @@ const asked = async (caller: Caller, text: string) => {
 
 /** A review the caller's agent asks for, as a background task. */
 const reviewed = async (caller: Caller, title: string, content: Array<Block>) => {
-	const outcome = await core().requestReview(caller, { title, content, project: "audience" });
+	const outcome = await core().requestReview(
+		caller,
+		{ title, content, project: "audience" },
+		undefined,
+		undefined,
+		undefined,
+	);
 
 	if (outcome.outcome !== "started") {
 		throw new Error(`The review was ${outcome.outcome}.`);
@@ -734,11 +746,17 @@ describe("an ask's audience", () => {
 	it("relays the agent's moves on a shared ask to the people it's shared with", async () => {
 		const { space, ada, bo, g1 } = await world();
 
-		const opened = await core().requestReview(ada, {
-			title: "Copy",
-			content: [{ type: "markdown", text: "Version one." }],
-			project: "audience",
-		});
+		const opened = await core().requestReview(
+			ada,
+			{
+				title: "Copy",
+				content: [{ type: "markdown", text: "Version one." }],
+				project: "audience",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (opened.outcome !== "started") {
 			throw new Error(opened.outcome);
@@ -972,10 +990,16 @@ describe("an ask's audience", () => {
 			}),
 		).toMatchObject({ status: 403, body: { code: "ask.denied" } });
 
-		const action = await core().requestAction(ada, {
-			title: "Rotate the keys",
-			project: "audience",
-		});
+		const action = await core().requestAction(
+			ada,
+			{
+				title: "Rotate the keys",
+				project: "audience",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (action.outcome !== "started") {
 			throw new Error(action.outcome);

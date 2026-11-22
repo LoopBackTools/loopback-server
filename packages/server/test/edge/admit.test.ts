@@ -4,8 +4,7 @@ import { TOOL_NAMES } from "../../src/edge/generated/mcp.gen.ts";
 import { budgetsFor, rpcOf, uploadPath } from "../../src/edge/index.ts";
 import type { Admit, Meter, Refusal } from "../../src/edge/index.ts";
 import { OPENING_OPERATIONS } from "../../src/edge/mcp/tasks.ts";
-import type { QuestionInput } from "@loopbacktools/contract";
-import type { Caller, CoreRpc, Wait } from "../../src/rpc.ts";
+import type { CoreRpc } from "../../src/rpc.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	api,
@@ -187,10 +186,16 @@ describe("a caller admission turns away", () => {
 	it("still follows a task it opened before it was turned away", async () => {
 		const following = refusing(SUBSCRIBE);
 
-		const outcome = await core().askQuestion(OWNER, {
-			questions: [{ question: "Opened while let in?" }],
-			project: "edge-test",
-		});
+		const outcome = await core().askQuestion(
+			OWNER,
+			{
+				questions: [{ question: "Opened while let in?" }],
+				project: "edge-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (outcome.outcome !== "started") {
 			throw new Error(`The question was ${outcome.outcome}.`);
@@ -506,11 +511,17 @@ describe('a refusal of "new asks"', () => {
 		const project = crypto.randomUUID();
 		const content = [{ type: "markdown" as const, text: "Ask anything." }];
 
-		const reviewed = await core().requestReview(OWNER, {
-			title: "Before the wall",
-			content,
-			project,
-		});
+		const reviewed = await core().requestReview(
+			OWNER,
+			{
+				title: "Before the wall",
+				content,
+				project,
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (reviewed.outcome !== "started") {
 			throw new Error(`The review was ${reviewed.outcome}.`);
@@ -682,11 +693,17 @@ describe('a refusal of "new asks"', () => {
 		);
 
 		// A review the person asked changes on before the wall: its next round is a move, not an ask.
-		const review = await core().requestReview(OWNER, {
-			title: "Past the wall",
-			content: [{ type: "markdown", text: "One wall." }],
-			project: "edge-test",
-		});
+		const review = await core().requestReview(
+			OWNER,
+			{
+				title: "Past the wall",
+				content: [{ type: "markdown", text: "One wall." }],
+				project: "edge-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (review.outcome !== "started") {
 			throw new Error(`The review was ${review.outcome}.`);
@@ -737,10 +754,16 @@ describe('a refusal of "new asks"', () => {
 	it("lets tasks/get follow a task opened before the refusal to the person's reply", async () => {
 		const { edge, calls } = refusing(NEW_ASKS);
 
-		const outcome = await core().askQuestion(OWNER, {
-			questions: [{ question: "Opened before the wall?" }],
-			project: "edge-test",
-		});
+		const outcome = await core().askQuestion(
+			OWNER,
+			{
+				questions: [{ question: "Opened before the wall?" }],
+				project: "edge-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (outcome.outcome !== "started") {
 			throw new Error(`The question was ${outcome.outcome}.`);
@@ -846,37 +869,6 @@ const forwardingAsk =
 
 		return outcome;
 	};
-
-/**
- * The same wrapper as it was written before the mode, passing on four arguments. At the wall it
- * would open every ask a refusal of new asks stops, so it must not compile: the mode is required in
- * position, and dropping it is an error, not a convention.
- */
-const droppingAsk =
-	(metered: CoreRpc): CoreRpc["askQuestion"] =>
-	(caller, input, named, wait) =>
-		// @ts-expect-error -- Expected 5 arguments: a wrapper must pass the mode on.
-		metered.askQuestion(caller, input, named, wait);
-
-void droppingAsk;
-
-/** The same, forwarding the four parameters it declares by spreading them. */
-const spreadingAsk =
-	(metered: CoreRpc) =>
-	(...args: [caller: Caller, input: QuestionInput, named?: string, wait?: Wait]) =>
-		// @ts-expect-error -- Expected 5 arguments: spreading four parameters drops the mode.
-		metered.askQuestion(...args);
-
-void spreadingAsk;
-
-/** The same for `sendUpdate`, whose arguments are required in position as the others' are. */
-const droppingUpdate =
-	(metered: CoreRpc): CoreRpc["sendUpdate"] =>
-	(caller, input, named, wait) =>
-		// @ts-expect-error -- Expected 5 arguments: a wrapper must pass the mode on.
-		metered.sendUpdate(caller, input, named, wait);
-
-void droppingUpdate;
 
 describe("a meter", () => {
 	it("that passes every argument on keeps a refusal of new asks, and sees the ask not opened", async () => {

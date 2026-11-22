@@ -320,10 +320,16 @@ describe("an inbox, through the client", () => {
 		// feed.
 		const bo = { space: workspace, actor: { id: "bo" }, role: "member" } as const;
 
-		const his = await core().askQuestion(bo, {
-			questions: [{ question: "Keep the old cache?" }],
-			project: "feeds",
-		});
+		const his = await core().askQuestion(
+			bo,
+			{
+				questions: [{ question: "Keep the old cache?" }],
+				project: "feeds",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (his.outcome !== "started") {
 			throw new Error(`The question was ${his.outcome}.`);
@@ -355,6 +361,9 @@ describe("an inbox, through the client", () => {
 				],
 				project: "feeds",
 			},
+			undefined,
+			undefined,
+			undefined,
 		);
 
 		if (hers.outcome !== "started") {

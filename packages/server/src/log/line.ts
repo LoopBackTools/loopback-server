@@ -27,7 +27,7 @@ export type Fields = {
 	readonly "error.type"?: string;
 };
 
-/** What writes a line: its component, as `loopback-core` or `hosted-asks`, and its build. */
+/** What writes a line: its component, as `loopback-core` or a deployment's own, and its build. */
 export interface Service {
 	readonly name: string;
 	readonly version?: string;
@@ -56,7 +56,10 @@ export interface Exception {
 	readonly "loopback.failures"?: number;
 }
 
-/** The most characters `exception.stacktrace` holds. */
+/**
+ * The most characters `exception.stacktrace` holds. Published for a deployment that reads its lines
+ * back, as a test of them does, and holds a stack to the cap.
+ */
 export const MAX_STACK = 16_384;
 
 /** The most characters any other value holds. */
@@ -243,7 +246,8 @@ const ofCause = (cause: Cause.Cause<unknown>): Exception => {
  * - Anything else is `_OTHER`, with no message and no stack.
  *
  * Whatever isn't a Cause is read as the defect of one, so everything thrown takes the same path. It
- * never throws: an error whose properties throw as they're read is `_OTHER` too.
+ * never throws: an error whose properties throw as they're read is `_OTHER` too. Published for a
+ * deployment that writes a failure's fields somewhere other than its line, or tests what they hold.
  */
 export const exceptionOf = (cause: unknown): Exception => {
 	try {
@@ -345,7 +349,8 @@ const fitted = (line: Map<string, FieldValue>): Map<string, FieldValue> => {
  * did. Only an error line holds a failure's stack and message. Below error, a line holds its type
  * alone, since Workers Issues opens an issue for a line holding a stack trace, and a warning never
  * pages. Every string is capped, at `MAX_STACK` characters for the stack, and the line's JSON stays
- * under 32 KB.
+ * under 32 KB. Published for a deployment that writes its lines through a sink of its own, or tests
+ * what one holds.
  */
 export const lineOf = (
 	service: Service,

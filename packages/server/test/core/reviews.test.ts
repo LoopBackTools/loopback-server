@@ -677,11 +677,17 @@ describe("what a review shows", () => {
 		const shot = await uploaded(caller, "image/png");
 		const twice = { id: "3F:12", label: "CTA", x: 0, y: 0, width: 10, height: 10 };
 		expect(
-			await core().requestReview(caller, {
-				title: "Card",
-				content: [image(shot, [twice, { ...twice, label: "CTA again" }])],
-				project: "loopback",
-			}),
+			await core().requestReview(
+				caller,
+				{
+					title: "Card",
+					content: [image(shot, [twice, { ...twice, label: "CTA again" }])],
+					project: "loopback",
+				},
+				undefined,
+				undefined,
+				undefined,
+			),
 		).toEqual(invalid('Block 1 has two regions with the id "3F:12". Give each its own.'));
 	});
 
@@ -689,13 +695,19 @@ describe("what a review shows", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const shot = await uploaded(caller, "image/png");
 		expect(
-			await core().requestReview(caller, {
-				title: "Card",
-				content: [
-					image(shot, [{ id: "cta", label: "CTA", x: 1100, y: 0, width: 101, height: 10 }]),
-				],
-				project: "loopback",
-			}),
+			await core().requestReview(
+				caller,
+				{
+					title: "Card",
+					content: [
+						image(shot, [{ id: "cta", label: "CTA", x: 1100, y: 0, width: 101, height: 10 }]),
+					],
+					project: "loopback",
+				},
+				undefined,
+				undefined,
+				undefined,
+			),
 		).toEqual(invalid('Region "cta" of block 1 reaches past the image\'s width, 1200.'));
 	});
 
@@ -704,28 +716,46 @@ describe("what a review shows", () => {
 		const clip = await uploaded(caller, "video/mp4");
 		const shot = await uploaded(caller, "image/png");
 		expect(
-			await core().requestReview(caller, {
-				title: "Clip",
-				content: [{ type: "image", uploadId: clip }],
-				project: "loopback",
-			}),
+			await core().requestReview(
+				caller,
+				{
+					title: "Clip",
+					content: [{ type: "image", uploadId: clip }],
+					project: "loopback",
+				},
+				undefined,
+				undefined,
+				undefined,
+			),
 		).toEqual(invalid(`"${clip}" is a video: show it in a video block.`));
 		expect(
-			await core().requestReview(caller, {
-				title: "Shot",
-				content: [{ type: "video", uploadId: shot }],
-				project: "loopback",
-			}),
+			await core().requestReview(
+				caller,
+				{
+					title: "Shot",
+					content: [{ type: "video", uploadId: shot }],
+					project: "loopback",
+				},
+				undefined,
+				undefined,
+				undefined,
+			),
 		).toEqual(invalid(`"${shot}" is an image: show it in an image block.`));
 
-		const shown = await core().requestReview(caller, {
-			title: "Both",
-			content: [
-				{ type: "video", uploadId: clip, caption: "The checkout, start to end" },
-				{ type: "diagram", syntax: "mermaid", source: "flowchart LR\n  App --> Stripe" },
-			],
-			project: "loopback",
-		});
+		const shown = await core().requestReview(
+			caller,
+			{
+				title: "Both",
+				content: [
+					{ type: "video", uploadId: clip, caption: "The checkout, start to end" },
+					{ type: "diagram", syntax: "mermaid", source: "flowchart LR\n  App --> Stripe" },
+				],
+				project: "loopback",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		expect(shown).toMatchObject({ outcome: "started", kind: "review" });
 	});
@@ -734,11 +764,17 @@ describe("what a review shows", () => {
 		const caller = callerIn(crypto.randomUUID());
 		const shot = await uploaded(caller, "image/png");
 		expect(
-			await core().requestReview(caller, {
-				title: "Card",
-				content: [{ type: "image", uploadId: shot, width: 1200 }],
-				project: "loopback",
-			}),
+			await core().requestReview(
+				caller,
+				{
+					title: "Card",
+					content: [{ type: "image", uploadId: shot, width: 1200 }],
+					project: "loopback",
+				},
+				undefined,
+				undefined,
+				undefined,
+			),
 		).toEqual(invalid("Block 1 gives its width without its height: give both, or neither."));
 	});
 
@@ -756,18 +792,36 @@ describe("what a review shows", () => {
 		] satisfies Array<Block>;
 
 		expect(
-			await core().requestReview(caller, { title: "Card", content, project: "loopback" }),
+			await core().requestReview(
+				caller,
+				{ title: "Card", content, project: "loopback" },
+				undefined,
+				undefined,
+				undefined,
+			),
 		).toEqual(invalid(reason));
 		expect(
-			await core().sendUpdate(caller, { title: "Card", content, project: "loopback" }),
+			await core().sendUpdate(
+				caller,
+				{ title: "Card", content, project: "loopback" },
+				undefined,
+				undefined,
+				undefined,
+			),
 		).toEqual(invalid(reason));
 		// No regions need no width or height.
 		expect(
-			await core().requestReview(caller, {
-				title: "Card",
-				content: [{ type: "image", uploadId: shot, regions: [] }],
-				project: "loopback",
-			}),
+			await core().requestReview(
+				caller,
+				{
+					title: "Card",
+					content: [{ type: "image", uploadId: shot, regions: [] }],
+					project: "loopback",
+				},
+				undefined,
+				undefined,
+				undefined,
+			),
 		).toMatchObject({ outcome: "started", kind: "review" });
 	});
 });

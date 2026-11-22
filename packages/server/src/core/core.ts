@@ -334,13 +334,24 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		);
 	}
 
-	// Each argument past the input is optional here, where an edge from before it sends fewer.
-	// `CoreRpc` requires them in position, so every edge and wrapper passes each one on.
-	askQuestion(caller: Caller, input: QuestionInput, client?: string, wait?: Wait, mode?: OpenMode) {
+	// Every argument is required in position, as `CoreRpc` has it, each `undefined` when there is none.
+	askQuestion(
+		caller: Caller,
+		input: QuestionInput,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode: OpenMode | undefined,
+	) {
 		return this.#run("askQuestion", caller.space, askQuestion(caller, input, client, wait, mode));
 	}
 
-	requestReview(caller: Caller, input: ReviewInput, client?: string, wait?: Wait, mode?: OpenMode) {
+	requestReview(
+		caller: Caller,
+		input: ReviewInput,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode: OpenMode | undefined,
+	) {
 		return this.#run(
 			"requestReview",
 			caller.space,
@@ -348,7 +359,13 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		);
 	}
 
-	requestAction(caller: Caller, input: ActionInput, client?: string, wait?: Wait, mode?: OpenMode) {
+	requestAction(
+		caller: Caller,
+		input: ActionInput,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode: OpenMode | undefined,
+	) {
 		return this.#run(
 			"requestAction",
 			caller.space,
@@ -356,7 +373,13 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		);
 	}
 
-	sendUpdate(caller: Caller, input: UpdateInput, client?: string, wait?: Wait, mode?: OpenMode) {
+	sendUpdate(
+		caller: Caller,
+		input: UpdateInput,
+		client: string | undefined,
+		wait: Wait | undefined,
+		mode: OpenMode | undefined,
+	) {
 		return this.#run("sendUpdate", caller.space, sendUpdate(caller, input, client, wait, mode));
 	}
 
@@ -366,7 +389,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		input: PlanReviewInput,
 		client: string | undefined,
 		wait: Wait,
-		mode?: OpenMode,
+		mode: OpenMode | undefined,
 	) {
 		return this.#run("reviewPlan", caller.space, reviewPlan(caller, input, client, wait, mode));
 	}
@@ -376,7 +399,7 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		input: PermissionInput,
 		client: string | undefined,
 		wait: Wait,
-		mode?: OpenMode,
+		mode: OpenMode | undefined,
 	) {
 		return this.#run(
 			"askPermission",

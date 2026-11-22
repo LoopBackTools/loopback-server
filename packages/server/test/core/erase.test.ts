@@ -98,17 +98,29 @@ describe("erasing a space", () => {
 	it("carries on as an empty space that takes new asks", async () => {
 		const owner = callerFor("owner", "reused");
 
-		const before = await core().askQuestion(owner, {
-			questions: [{ question: "Before?" }],
-			project: "erase-test",
-		});
+		const before = await core().askQuestion(
+			owner,
+			{
+				questions: [{ question: "Before?" }],
+				project: "erase-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		await erase("reused");
 
-		const after = await core().askQuestion(owner, {
-			questions: [{ question: "After?" }],
-			project: "erase-test",
-		});
+		const after = await core().askQuestion(
+			owner,
+			{
+				questions: [{ question: "After?" }],
+				project: "erase-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		const snapshot = ok(await core().Snapshots_read(owner, {}));
 		expect(snapshot.body.open.map((item) => item.id)).toEqual([
@@ -145,16 +157,28 @@ describe("erasing a space", () => {
 
 		expect(stored.status).toBe(201);
 
-		const asked = await core().requestReview(ada, {
-			title: "With a picture",
-			content: [{ type: "image", uploadId: upload.uploadId }],
-			project: "erase-test",
-		});
+		const asked = await core().requestReview(
+			ada,
+			{
+				title: "With a picture",
+				content: [{ type: "image", uploadId: upload.uploadId }],
+				project: "erase-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
-		const theirs = await core().askQuestion(bo, {
-			questions: [{ question: "Bo's?" }],
-			project: "erase-test",
-		});
+		const theirs = await core().askQuestion(
+			bo,
+			{
+				questions: [{ question: "Bo's?" }],
+				project: "erase-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (asked.outcome !== "started" || theirs.outcome !== "started") {
 			throw new Error("setup");
@@ -432,10 +456,16 @@ describe("erasing a space partway", () => {
 		const ada = callerFor("ada", space);
 		const bo = callerFor("bo", space);
 
-		const asked = await core().askQuestion(ada, {
-			questions: [{ question: "Ada's, for everyone?" }],
-			project: "erase-test",
-		});
+		const asked = await core().askQuestion(
+			ada,
+			{
+				questions: [{ question: "Ada's, for everyone?" }],
+				project: "erase-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);
@@ -479,10 +509,16 @@ describe("erasing a space partway", () => {
 
 	it("refuses anyone new once the workspace's erasure has begun", async () => {
 		const space = crypto.randomUUID();
-		await core().askQuestion(callerFor("ada", space), {
-			questions: [{ question: "Ada's?" }],
-			project: "erase-test",
-		});
+		await core().askQuestion(
+			callerFor("ada", space),
+			{
+				questions: [{ question: "Ada's?" }],
+				project: "erase-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 		const workspace = spaceClientFor(space);
 		// Whoever registered before the mark is listed, and erased.
 		expect(await Effect.runPromise(workspace.beginErase())).toEqual(["ada"]);
@@ -543,10 +579,16 @@ describe("erasing a space partway", () => {
 
 		return Effect.gen(function* () {
 			yield* Effect.promise(async () => {
-				await core().askQuestion(callerFor("ada", space), {
-					questions: [{ question: "Before?" }],
-					project: "erase-test",
-				});
+				await core().askQuestion(
+					callerFor("ada", space),
+					{
+						questions: [{ question: "Before?" }],
+						project: "erase-test",
+					},
+					undefined,
+					undefined,
+					undefined,
+				);
 			});
 			const spaces = yield* Spaces;
 			yield* spaces.erase(space, (yield* Files).erase);
@@ -874,10 +916,16 @@ describe("a sharee's call reaching an owner's erased store", () => {
 		const ada = callerFor("ada", space);
 		const bo = callerFor("bo", space);
 
-		const asked = await core().askQuestion(ada, {
-			questions: [{ question: "Ada's, for everyone?" }],
-			project: "erase-test",
-		});
+		const asked = await core().askQuestion(
+			ada,
+			{
+				questions: [{ question: "Ada's, for everyone?" }],
+				project: "erase-test",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
 
 		if (asked.outcome !== "started") {
 			throw new Error(asked.outcome);
