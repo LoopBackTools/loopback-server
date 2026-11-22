@@ -2,6 +2,7 @@
 // edge's test Worker: a real store, the core it is in, and the edge reaching that core through a
 // service binding, as a deployment composes them.
 import type { Reply } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Predicate } from "effect";
@@ -12,8 +13,9 @@ import { RETRY_AFTER_MS } from "../../src/core/space/alarm.ts";
 import { personName, STORE_HEADER } from "../../src/core/space/rpc.ts";
 import { RetryLater, rpcOf } from "../../src/edge/index.ts";
 import { servingSessions } from "../../src/edge/mcp/cancel.ts";
+import { calling } from "../../src/edge/run.ts";
 import { StoreUnreachable } from "../../src/rpc.ts";
-import type { Caller } from "../../src/rpc.ts";
+import type { Caller, CoreRpc } from "../../src/rpc.ts";
 import { holdWorkspace, releaseWorkspace } from "../core/clock.ts";
 import { drain, personStub, workspaceStub } from "../core/stores.ts";
 import {
@@ -29,9 +31,9 @@ import {
 	reply,
 } from "../edge/helpers.ts";
 import { GARBLED, MISPLACED } from "../edge/worker.ts";
-import type { Person, Space, Unready } from "../edge/worker.ts";
+import type { Person, Space, UnencodablePerson, Unready } from "../edge/worker.ts";
 import type { JsonObject } from "../json.ts";
-import { rejected } from "../settled.ts";
+import { rejected, settled } from "../settled.ts";
 
 const METHODS = ["error", "warn", "info", "debug", "log", "trace"] as const;
 
@@ -434,6 +436,67 @@ describe("a failure at a boundary", () => {
 		expect(allText()).not.toContain(stranger);
 	});
 
+	it("names a deployment port's own remote failure neutrally, claiming nothing of the core", async () => {
+		const words = secret();
+
+		// A people service the deployment reaches over RPC, whose failure comes back marked remote: no
+		// call to the core, which has no line for it.
+		const failing = deploy({
+			people: () => ({
+				list: () =>
+					Effect.die(
+						Object.assign(new Error(`The people service failed: ${words}`), { remote: true }),
+					),
+			}),
+		});
+
+		const response = await api("/people", { edge: failing });
+
+		expect(response.status).toBe(500);
+		const body: { readonly message: string } = await response.json();
+		const incident = /Incident (\S+)\.$/.exec(body.message)?.[1];
+		expect(named("edge.core_failed")).toEqual([]);
+		expect(named("edge.remote_failed").map(({ method, line }) => [method, line])).toEqual([
+			[
+				"warn",
+				{
+					message: "A call over RPC failed, which the Worker it reached logged",
+					event: "edge.remote_failed",
+					"service.name": "loopback-edge",
+					"service.version": expect.any(String),
+					"loopback.request.id": incident,
+				},
+			],
+		]);
+		expect(written().filter(({ method }) => method === "error")).toEqual([]);
+		expect(allText()).not.toContain(words);
+	});
+
+	it("disposes of a core stub through `using`, on the stub itself", async () => {
+		// SAFETY: the test project binds CORE_ROUTER to the test Worker's CoreRouter, whose handle on
+		// the core serves `whoami` as the core does, the one call this test makes through it.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the router's handle serves one of the core's calls, all the test reaches it for; a handle serving every call would be the core again
+		const router = env.CORE_ROUTER as Fetcher & {
+			readonly core: () => Promise<CoreRpc & Disposable>;
+		};
+
+		// A core a router hands back over RPC: a stub its holder lets go of once done with it.
+		const stub = calling(await router.core(), "default", true);
+		expect((await stub.Session_whoami(OWNER, {})).status).toBe(200);
+
+		const disposing = () => {
+			using held = stub;
+
+			return held;
+		};
+
+		expect(disposing).not.toThrow();
+		// Let go of, it is let go of: the stub serves nothing more.
+		await expect(stub.Session_whoami(OWNER, {})).rejects.toThrow(
+			"RPC stub used after being disposed",
+		);
+	});
+
 	it("never lets user text in a foreign error reach a stored line, an error that leaves the core, or the 500 body", async () => {
 		const words = secret();
 		// What the store's reading of the words throws quotes them.
@@ -462,6 +525,95 @@ describe("a failure at a boundary", () => {
 		expect(JSON.stringify({ name, message, stack })).not.toContain(words);
 		expect(named("core.call_died")).toHaveLength(2);
 		expect(allText()).not.toContain(words);
+	});
+
+	it("answers a store result it can't encode as a died call, quoting nothing", async () => {
+		const marker = `marker ${secret()}`;
+
+		const store = exports.UnencodablePerson.get(
+			exports.UnencodablePerson.idFromName(personName("default", "owner")),
+		);
+
+		// Its one operation answers `{ text: marker, n: NaN }`, which JSON can't carry.
+		await runInDurableObject(store, (instance: UnencodablePerson) => {
+			instance.unencodable.words = marker;
+		});
+
+		// SAFETY: the test project binds UNENCODABLE_CORE to that core Worker's Core entrypoint.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a binding the config names by its Worker's name is typed as the plain Fetcher; typing it by the Worker's config would have the test project's config refer to itself
+		const unencodable = env.UNENCODABLE_CORE as Service<Core>;
+		const deployment = deploy({ cores: () => ({ of: () => rpcOf(env.UNENCODABLE_CORE) }) });
+
+		// Through the edge, as an inbox asks for a ticket onto its own feed.
+		const response = await api("/events/tickets?feed=own", { method: "POST", edge: deployment });
+		expect(response.status).toBe(500);
+		const body: { readonly message: string } = await response.json();
+		expect(body).toEqual({
+			code: "server.defect",
+			message: expect.stringMatching(/^Something went wrong in Loopback\. Incident \S+\.$/),
+		});
+
+		// Straight over the binding the edge reaches the core by: what the core throws.
+		const thrown: unknown = await rejected(unencodable.EventTickets_issue(OWNER, { feed: "own" }));
+		assert.instanceOf(thrown, Error);
+		expect(thrown).toMatchObject({
+			name: "CallDied",
+			message: "A call to the core died. The core logged why.",
+			remote: true,
+		});
+
+		// And the store's own answer to the core: a call that died, in fixed text.
+		const answered = await settled(
+			store.call("issueTicket", ["owner"], {
+				revision: REVISION,
+				reader: { id: "owner", groups: [] },
+				store: { space: "default", person: "owner" },
+			}),
+		);
+
+		expect(JSON.stringify(answered)).toContain('"name":"AnswerUnencodable"');
+
+		// The store logs what it couldn't encode, where it happened, and the core the call that died,
+		// for each of the two calls through the core; the store's own call, the third, the store alone.
+		const storeLine = {
+			method: "error",
+			args: [expect.anything()],
+			line: expect.objectContaining({
+				event: "core.answer_unencodable",
+				message: "A store couldn't encode its answer to a call, so the call died",
+				"service.name": "loopback-core",
+				"exception.type": "SchemaError",
+				"loopback.operation": "issueTicket",
+			}),
+		};
+
+		const coreLine = {
+			method: "error",
+			args: [expect.anything()],
+			line: expect.objectContaining({
+				event: "core.call_died",
+				"exception.type": "AnswerUnencodable",
+				"loopback.call": "EventTickets_issue",
+				"loopback.space.id": "default",
+			}),
+		};
+
+		expect(written().filter(({ method }) => method === "error")).toEqual([
+			storeLine,
+			coreLine,
+			storeLine,
+			coreLine,
+			storeLine,
+		]);
+		expect(named("edge.core_failed").map(({ method }) => method)).toEqual(["warn"]);
+		expect(named("core.store_unreachable")).toEqual([]);
+		// Nothing the store answered with reaches a line, the core's error, the store's answer or the
+		// 500's body.
+		const { name, message, stack } = thrown;
+		expect(JSON.stringify([thrown, name, message, stack])).not.toContain(marker);
+		expect(JSON.stringify(answered)).not.toContain(marker);
+		expect(JSON.stringify(body)).not.toContain(marker);
+		expect(allText()).not.toContain(marker);
 	});
 
 	it("logs RetryLater as a warning, not an error", async () => {

@@ -8,8 +8,9 @@ import type { Import } from "../tools/architecture/imports.ts";
  *
  *     server/core     →  contract, server/rpc.ts, server/log
  *     server/rpc.ts   →  contract, server/log
- *     server/edge     →  contract, server/rpc.ts, server/log
+ *     server/edge     →  contract, server/rpc.ts, server/log, server/names.ts
  *     server/log      →  nothing of the workspace
+ *     server/names.ts →  nothing at all
  *     server/release  →  Node's own modules, and semver once it has verified it
  *     client          →  contract
  *
@@ -17,7 +18,8 @@ import type { Import } from "../tools/architecture/imports.ts";
  * differs only in the ports it hands the edge. The edge reaches the core only through `rpc.ts`, as
  * an edge Worker reaches a core Worker. The core answers that RPC, so it imports it, and knows
  * nothing of the edge or a release. Both write their lines through `log/`, and `rpc.ts` brings only
- * the mark its errors declare their text with.
+ * the mark its errors declare their text with. `names.ts` is the rule a display name is held to,
+ * which the edge's gate and a login import, so it imports nothing.
  * `release/` checks a deployment's install, so it depends on as little of that install as it can:
  * Node, and semver to read the ranges one release line declares for another. `log/` is the line the
  * core, the edge and every deployment write, so it depends on none of them.
@@ -48,9 +50,10 @@ const RPC = `${SERVER_SRC}/rpc.ts`;
 const EDGE = `${SERVER_SRC}/edge`;
 const LOG = `${SERVER_SRC}/log`;
 const RELEASE = `${SERVER_SRC}/release`;
+const NAMES = `${SERVER_SRC}/names.ts`;
 
 /** The server's parts, by the folder or file each one's source is in. Every module is in one. */
-const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE];
+const SERVER_PARTS = [CORE, RPC, EDGE, LOG, RELEASE, NAMES];
 
 /** Each part of the workspace, by the folder or file its source is in, and the workspace modules it may import. */
 const ALLOWED: Reach = {
@@ -60,6 +63,7 @@ const ALLOWED: Reach = {
 	// The edge reaches the core only through `rpc.ts`, and carries no other workspace module.
 	[EDGE]: ["@loopbacktools/contract"],
 	[LOG]: [],
+	[NAMES]: [],
 	"packages/client/src": ["@loopbacktools/contract"],
 };
 
@@ -82,11 +86,19 @@ const ALLOWED_REACH: Reach = {
 	// The mark its errors declare their text with.
 	[RPC]: [LOG],
 	// Not the package's manifest: the version is generated into `log/`, so no package.json ships. The
-	// line's helper, which the edge writes through, and which names that version.
-	[EDGE]: [RPC, LOG],
+	// line's helper, which the edge writes through, and which names that version; and the rule its
+	// gate holds a display name to.
+	[EDGE]: [RPC, LOG, NAMES],
 	[LOG]: [],
 	[RELEASE]: [],
+	[NAMES]: [],
 };
+
+/**
+ * The parts that import nothing at all, not even a package or a type: what a login imports to hold
+ * its names to the gate's rule costs it no more than the rule.
+ */
+const NOTHING = [NAMES];
 
 /**
  * The parts that import nothing but Node's own modules (`node:*`) and their own files, and the
@@ -275,6 +287,15 @@ describe("the workspace's dependencies", () => {
 			expect(await strays(folder, allowed)).toEqual([]);
 		},
 	);
+
+	it.each(NOTHING)("let %s import nothing at all", async (part) => {
+		expect((await reader.modulesIn(part)).length).toBeGreaterThan(0);
+
+		for (const file of await reader.modulesIn(part)) {
+			// oxlint-disable-next-line no-await-in-loop -- the files are read and checked one after another, so what the check finds is in the files' order: read together, it would be in the order the reads finished
+			expect((await reader.importsOf(file)).map(named), file).toEqual([]);
+		}
+	});
 
 	it.each(Object.entries(NODE_AND))(
 		"let %s import nothing but Node's own modules, and load only %s, once verified",

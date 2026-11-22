@@ -4,11 +4,11 @@ The [Loopback](https://github.com/LoopBackTools/loopback) server: the API contra
 every space's asks, and the client SDK, in one workspace. Loopback is a human-in-the-loop inbox for
 coding agents, an MCP server on Cloudflare Workers.
 
-| Package                                        | What it is                                                                                                                                                             |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`@loopbacktools/contract`](packages/contract) | The API contract: the TypeSpec definition, its generated types and the OpenAPI document.                                                                               |
-| [`@loopbacktools/server`](packages/server)     | The core (`/core`), the RPC an edge calls it over (`/rpc`), the shared edge (`/edge`), the one log line every part writes (`/log`) and the release check (`/release`). |
-| [`@loopbacktools/client`](packages/client)     | A client for the inbox: read and answer what agents ask, and follow it live.                                                                                           |
+| Package                                        | What it is                                                                                                                                                                                               |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`@loopbacktools/contract`](packages/contract) | The API contract: the TypeSpec definition, its generated types and the OpenAPI document.                                                                                                                 |
+| [`@loopbacktools/server`](packages/server)     | The core (`/core`), the RPC an edge calls it over (`/rpc`), the shared edge (`/edge`), the one log line every part writes (`/log`), the display-name rule (`/names`) and the release check (`/release`). |
+| [`@loopbacktools/client`](packages/client)     | A client for the inbox: read and answer what agents ask, and follow it live.                                                                                                                             |
 
 The three packages share one version. Dependencies point inward, towards the contract, and
 `scripts/architecture.test.ts` holds that.

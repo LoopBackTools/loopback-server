@@ -1,4 +1,4 @@
-import { BUILD_HEADER, REVISION_HEADER } from "@loopbacktools/contract";
+import { BUILD_HEADER, EVENTS_PROTOCOL, REVISION_HEADER } from "@loopbacktools/contract";
 import type { Me } from "@loopbacktools/contract";
 import { Context, Data, Effect, Layer, Option, Queue } from "effect";
 import type { Scope } from "effect";
@@ -84,15 +84,30 @@ const PERSON_REF = /^p([0-9a-f]{64})$/;
 
 /**
  * The headers of an inbox's socket upgrade that its store is handed: the upgrade's own, `Upgrade`,
- * `Connection` and `Sec-WebSocket-*`, as the edge forwarded them, and nothing else of the request's.
+ * `Connection` and `Sec-WebSocket-*`, as they reached the core, and nothing else of the request's.
+ * Of the subprotocols it offers, the store is offered the event socket's own, `EVENTS_PROTOCOL`,
+ * alone, and none when it isn't among them, whoever handed the core the upgrade and whatever they
+ * offered beside it.
  */
 const upgradeOf = (request: Request): Headers => {
 	const headers = new Headers();
 
 	for (const [name, value] of request.headers) {
-		if (name === "upgrade" || name === "connection" || name.startsWith("sec-websocket-")) {
+		if (
+			name === "upgrade" ||
+			name === "connection" ||
+			(name.startsWith("sec-websocket-") && name !== "sec-websocket-protocol")
+		) {
 			headers.set(name, value);
 		}
+	}
+
+	const offered = (request.headers.get("Sec-WebSocket-Protocol") ?? "")
+		.split(",")
+		.map((protocol) => protocol.trim());
+
+	if (offered.includes(EVENTS_PROTOCOL)) {
+		headers.set("Sec-WebSocket-Protocol", EVENTS_PROTOCOL);
 	}
 
 	return headers;

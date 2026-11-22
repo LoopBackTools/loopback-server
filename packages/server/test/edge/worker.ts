@@ -3,7 +3,7 @@
 import type { Me } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import type { AskChange } from "@loopbacktools/contract/schema";
-import { exports } from "cloudflare:workers";
+import { exports, RpcTarget, WorkerEntrypoint } from "cloudflare:workers";
 import { Cause, Effect, Layer } from "effect";
 import type { Clock } from "effect";
 import {
@@ -13,10 +13,12 @@ import {
 	Space as CoreSpace,
 	withAskEvents,
 } from "../../src/core/index.ts";
+import { Store } from "../../src/core/space/object.ts";
 import type { CallEnvelope, OperationName } from "../../src/core/space/rpc.ts";
 import { SpaceUnreachable } from "../../src/core/space/services.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
-import { createEdge } from "../../src/edge/index.ts";
+import { createEdge, rpcOf } from "../../src/edge/index.ts";
+import type { Caller, CoreRpc } from "../../src/rpc.ts";
 import { storeClock } from "../core/clock.ts";
 import { flaky } from "../core/r2.ts";
 import { PORTS } from "./deployment.ts";
@@ -326,5 +328,74 @@ export class FlakyFilesCore extends Core {
 export class EchoCore extends Core {
 	override async fetch(request: Request) {
 		return Response.json(Object.fromEntries(request.headers));
+	}
+}
+
+/**
+ * What the unencodable store answers a ticket's issue with: the words a test sets, beside a number
+ * JSON has no form for. One for every such store in this runtime, read at each call, so a test sets
+ * it through the store.
+ */
+interface Unencodable {
+	words: string;
+}
+
+const unencodable: Unencodable = { words: "" };
+
+/**
+ * A person's store whose one operation, the issue of a ticket onto its feed, answers what no typed
+ * operation does: an object holding the test's words (`unencodable`) and `NaN`, which JSON can't
+ * carry. Nothing else of a person's store is there: it knows no one, and admits every call.
+ */
+export class UnencodablePerson extends Store {
+	readonly unencodable = unencodable;
+
+	constructor(ctx: DurableObjectState, env: Env) {
+		super(ctx, env, {
+			operations: {
+				issueTicket: () => Effect.sync(() => ({ text: unencodable.words, n: Number.NaN })),
+			},
+			layer: Layer.empty,
+			ref: `p${ctx.id.toString()}`,
+			owner: () => undefined,
+			searched: false,
+			page: () => Effect.die(new Error("The unencodable store lists nothing.")),
+		});
+	}
+}
+
+/** A core whose people's stores are the unencodable store (`UnencodablePerson`). */
+export class UnencodableCore extends Core {
+	protected static override readonly stores: StoreNamespaces = {
+		space: () => exports.Space,
+		person: () => exports.UnencodablePerson,
+	};
+}
+
+/**
+ * A handle on the core, as a router hands one back over RPC: what it serves, `whoami`, it serves
+ * through the core.
+ */
+class CoreHandle extends RpcTarget {
+	readonly #core: CoreRpc;
+
+	constructor(core: CoreRpc) {
+		super();
+		this.#core = core;
+	}
+
+	Session_whoami(caller: Caller, input: Record<string, never>) {
+		return this.#core.Session_whoami(caller, input);
+	}
+}
+
+/**
+ * A router a deployment could reach its workspaces' cores through over RPC, which hands back a
+ * handle on the core: an RPC stub, which its caller lets go of once done with it (`using`), as
+ * Workers asks of a stub it is handed.
+ */
+export class CoreRouter extends WorkerEntrypoint<Env> {
+	core() {
+		return new CoreHandle(rpcOf(this.env.CORE));
 	}
 }

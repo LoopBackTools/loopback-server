@@ -652,7 +652,7 @@ export const CORE_EVENTS_PATH = "/events";
  * ticket as `EventTickets_issue` issued it, which no one but the core reads, and `headers`, which
  * should be the upgrade's own, `Upgrade`, `Connection` and `Sec-WebSocket-*`, offering `loopback.v1`
  * alone, and never a cookie, a credential or the ticket a browser offered beside it. The core hands
- * the store no other header of the request's.
+ * the store no other header of the request's, and of the subprotocols offered, `loopback.v1` alone.
  */
 export const eventsUpgrade = (ticket: string, headers: HeadersInit): Request => {
 	const url = new URL(CORE_EVENTS_PATH, "https://core");

@@ -120,6 +120,51 @@ export class RecordingPerson extends withAskEvents(() => recorder) {
 }
 
 /**
+ * A recording person's store whose next readying a test can hold (`holdReady`), and which fails
+ * there once let go (`failReady`): the store's alarm, run next, failing as it gets ready while a
+ * change lands in its store. Every other readying, as a call's, is the store's own.
+ */
+export class FailingAlarmPerson extends RecordingPerson {
+	/** Whether the next readying holds. */
+	#holdsNext = false;
+	/** What a held readying waits on. */
+	#hold = Promise.withResolvers<void>();
+	#held = Promise.withResolvers<void>();
+
+	/** Holds the store's next readying, until `failReady`. */
+	holdReady(): void {
+		this.#holdsNext = true;
+		this.#hold = Promise.withResolvers();
+		this.#held = Promise.withResolvers();
+	}
+
+	/** Resolves once a readying holds. */
+	get readyHeld(): Promise<void> {
+		return this.#held.promise;
+	}
+
+	/** Lets the held readying go on, to fail. */
+	failReady(): void {
+		this.#hold.resolve();
+	}
+
+	protected override ready() {
+		if (!this.#holdsNext) {
+			return super.ready();
+		}
+
+		this.#holdsNext = false;
+		this.#held.resolve();
+		const hold = this.#hold;
+
+		return Effect.andThen(
+			Effect.promise(() => hold.promise),
+			Effect.die(new Error("The store failed as it got ready.")),
+		);
+	}
+}
+
+/**
  * A core made moments ago, as it is for its first seconds: its Worker's `Person` class isn't bound
  * yet, and its `Space` is.
  */

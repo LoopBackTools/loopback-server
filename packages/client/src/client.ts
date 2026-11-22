@@ -91,6 +91,17 @@ export type Update = "none" | "available" | "required";
 
 const urgency: Readonly<Record<Update, number>> = { none: 0, available: 1, required: 2 };
 
+/**
+ * The revision a response names, read only as the server writes one, `String(revision)`: none for a
+ * header that is missing or written any other way, as `05`, `5.0` or `0x5`, which no server writes,
+ * so none of them is taken for a later revision.
+ */
+const revisionIn = (header: string | null): number | undefined => {
+	const revision = Number(header);
+
+	return Number.isSafeInteger(revision) && String(revision) === header ? revision : undefined;
+};
+
 export interface LoopbackApi {
 	/**
 	 * Where Loopback is served, as the config names it, without a trailing slash: where its API is,
@@ -343,7 +354,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 
 	/** What a response says of the code that sent it, measured against this client's. */
 	const heard = (response: Response): Update => {
-		if (Number(response.headers.get(REVISION_HEADER)) > REVISION) {
+		if ((revisionIn(response.headers.get(REVISION_HEADER)) ?? REVISION) > REVISION) {
 			return "required";
 		}
 

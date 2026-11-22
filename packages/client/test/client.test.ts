@@ -543,6 +543,46 @@ describe("an update to Loopback under the client", () => {
 		stop();
 	});
 
+	it("reads a newer revision only as the server writes one, never as `05`, `5.0` or `0x5`", async () => {
+		let named = "";
+
+		const { fetch } = recording({
+			"GET /api/v1/whoami": () =>
+				Response.json(whoami, { headers: { [REVISION_HEADER]: named, [BUILD_HEADER]: BUILD } }),
+		});
+
+		const client = createLoopbackClient({ baseUrl: "https://lb.test", fetch });
+		const stop = client.update.subscribe(() => undefined);
+
+		const after = async (header: string) => {
+			named = header;
+			await client.whoami();
+			await new Promise((resolve) => {
+				setTimeout(resolve, 10);
+			});
+
+			return client.update.getSnapshot();
+		};
+
+		const newer = REVISION + 1;
+
+		// A newer revision written any way but the server's own is no revision at all.
+		for (const written of [
+			`0${newer}`,
+			`${newer}.0`,
+			`0x${newer.toString(16)}`,
+			`${newer}e0`,
+			`+${newer}`,
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- each answer is heard once the one before it has been, so a failure names the form it was in
+			expect(await after(written), JSON.stringify(written)).toBe("none");
+		}
+
+		// Written as the server writes it, it is.
+		expect(await after(String(newer))).toBe("required");
+		stop();
+	});
+
 	it("is required once the server refuses the client as from a newer revision", async () => {
 		const { fetch } = recording({
 			"GET /api/v1/whoami": () =>

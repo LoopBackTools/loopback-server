@@ -375,7 +375,7 @@ describe("a JWT gate", () => {
 		}
 	});
 
-	it("admits a name holding U+202E with no name, and one with any control or format character, or too long", async () => {
+	it("admits a name holding U+202E with no name, and one holding any control or character that shows nothing, or too long", async () => {
 		for (const name of [
 			// Right-to-left override, which shows what follows it reversed.
 			"\u202Eevil",
@@ -383,14 +383,24 @@ describe("a JWT gate", () => {
 			"Ada\u2067 admin",
 			// Right-to-left mark.
 			"Ada\u200F",
+			// Left-to-right mark.
+			"Ada\u200E",
 			// Bell (Cc).
 			"Ada\u0007",
 			// Next line (Cc).
 			"Ada\u0085",
-			// Zero-width space (Cf).
+			// Zero-width space.
 			"Ada\u200B",
-			// Soft hyphen (Cf).
+			// Soft hyphen.
 			"Ada\u00AD",
+			// Hangul fillers, which are letters that show nothing: a name of one looks blank.
+			"\u3164",
+			"Ada\u115F",
+			"Ada\u1160",
+			// A tag character, which shows nothing outside an emoji's tag sequence.
+			"Ada\u{E0041}",
+			// A variation selector other than the two that choose text or emoji.
+			"Ada\uFE00",
 			"a".repeat(101),
 			"\u{1F600}".repeat(101),
 		]) {
@@ -398,6 +408,24 @@ describe("a JWT gate", () => {
 			const exit = await admit(await token({ name }));
 			expect(Exit.isSuccess(exit) && exit.value.access.actor, JSON.stringify(name)).toEqual({
 				id: "person-1",
+			});
+		}
+	});
+
+	it("keeps a name whose joiners and selectors shape what it shows: an emoji's ZWJ, a Persian name's ZWNJ", async () => {
+		for (const name of [
+			// Woman technologist: woman, ZWJ, laptop.
+			"Ada \u{1F469}\u200D\u{1F4BB}",
+			// Persian, whose ZWNJ keeps two letters of one word from joining.
+			"\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645",
+			// A heart chosen as emoji (VS16) and a star as text (VS15).
+			"Ada \u2764\uFE0F \u2606\uFE0E",
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const exit = await admit(await token({ name }));
+			expect(Exit.isSuccess(exit) && exit.value.access.actor, JSON.stringify(name)).toEqual({
+				id: "person-1",
+				name,
 			});
 		}
 	});

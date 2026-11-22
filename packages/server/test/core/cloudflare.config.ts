@@ -35,6 +35,8 @@ export default defineConfig({
 			ParkedSpace: exports.durableObject({ storage: "sqlite" }),
 			// A person's store whose host gives it the ask-events port, which records what it takes.
 			RecordingPerson: exports.durableObject({ storage: "sqlite" }),
+			// That store, with its alarm able to fail as it gets ready while a change lands.
+			FailingAlarmPerson: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });

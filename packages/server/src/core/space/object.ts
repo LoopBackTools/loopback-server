@@ -63,6 +63,20 @@ class AlarmFailed extends Error {
 }
 
 /**
+ * What a call dies of when the store can't encode its answer, as an operation that answered with
+ * something JSON can't carry: fixed text, so nothing the answer held crosses the store's RPC, in
+ * the defect the core logs or the error its caller is told. The store logged why, where it
+ * happened.
+ */
+class AnswerUnencodable extends Error {
+	static readonly [SafeMessage] = "A store couldn't encode its answer. The store logged why.";
+	override readonly name = "AnswerUnencodable";
+	constructor() {
+		super(AnswerUnencodable[SafeMessage]);
+	}
+}
+
+/**
  * What a store answers a socket it can't open just now but can in a moment, as while it restarts
  * onto newer code or once it was reset: a 503 asking for a retry in a second, which its inbox or the
  * Worker reconnects on.
@@ -87,6 +101,28 @@ const revisionIn = (header: string | null): number | undefined => {
  */
 const socketFailed = () =>
 	Response.json(problem("server.defect", "The store couldn't open the socket."), { status: 500 });
+
+/**
+ * What `call` answers with: the Exit of the operation `method`, encoded for the trip back. One the
+ * store can't encode, as an answer holding something JSON can't carry, whose encoding's error may
+ * quote it, is logged here, where it happened, with what failed and never its message, and the call
+ * dies of `AnswerUnencodable` instead, which the core reads as a call that died. It never leaves
+ * the store as a rejection, which the core would take for a store that never answered.
+ */
+const answerOf = (method: OperationName, exit: Exit.Exit<unknown, Outdated | SpaceFailure>) => {
+	try {
+		return encodeExit(exit);
+	} catch (error) {
+		write.error(
+			EVENTS.answerUnencodable,
+			"A store couldn't encode its answer to a call, so the call died",
+			{ "loopback.operation": method },
+			error,
+		);
+
+		return encodeExit(Exit.die(new AnswerUnencodable()));
+	}
+};
 
 /**
  * How one of a store's entry points other than `call` and `alarm` came out (`Store.#enter`): what it
@@ -446,13 +482,13 @@ export abstract class Store<R = never> extends DurableObject {
 		envelope: CallEnvelope,
 	): Promise<ExitJson> {
 		if (this.#outdatedFor(envelope)) {
-			return encodeExit(Exit.fail(new Outdated()));
+			return answerOf(method, Exit.fail(new Outdated()));
 		}
 
 		const operations = this.#kind.operations;
 
 		if (!Object.hasOwn(operations, method)) {
-			return encodeExit(Exit.die(new Error(`No operation ${method}`)));
+			return answerOf(method, Exit.die(new Error(`No operation ${method}`)));
 		}
 
 		try {
@@ -461,7 +497,7 @@ export abstract class Store<R = never> extends DurableObject {
 			// A store that can't join the registry, while its workspace is erased or its person
 			// removed, refuses as itself, so the caller can tell that refusal from a fault.
 			// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
-			return encodeExit(error instanceof SpaceErasing ? Exit.fail(error) : Exit.die(error));
+			return answerOf(method, error instanceof SpaceErasing ? Exit.fail(error) : Exit.die(error));
 		}
 
 		// SAFETY: `method` is an operation the table holds (`Object.hasOwn` above), and the arguments
@@ -471,7 +507,8 @@ export abstract class Store<R = never> extends DurableObject {
 			...args: ReadonlyArray<unknown>
 		) => Effect.Effect<unknown, SpaceFailure, Runs<R>>;
 
-		return encodeExit(
+		return answerOf(
+			method,
 			await this.#runtime.runPromiseExit(
 				Effect.flatMap(this.reading(envelope.reader), (reader) =>
 					this.#readAs(
@@ -635,13 +672,16 @@ export abstract class Store<R = never> extends DurableObject {
 	 * runtime. A job that dies is logged and due again (`Alarm`). Anything else that fails, as its
 	 * storage, is logged here, once, with its whole Cause, so the line counts every failure it holds
 	 * (`loopback.failures`), and the alarm set again for a while later (`Alarm.retry`), as a job that
-	 * died is, rather than thrown: the runtime records a throw as an uncaught exception, and stops
-	 * trying after a few. One only interrupted, as the store's erasure interrupts everything its old
-	 * runtime runs, is set again the same way, and not logged. Only an alarm that can't be set again,
-	 * its storage failing that too, is thrown, as `AlarmFailed`, which says nothing of it, for the
-	 * runtime to try again.
+	 * died is, unless a change set it for sooner meanwhile, rather than thrown: the runtime records a
+	 * throw as an uncaught exception, and stops trying after a few. One only interrupted, as the
+	 * store's erasure interrupts everything its old runtime runs, is set again the same way, and not
+	 * logged. Only an alarm that can't be set again, its storage failing that too, is thrown, as
+	 * `AlarmFailed`, which says nothing of it, for the runtime to try again. The alarm is told it
+	 * fired before anything that may fail (`Alarm.fired`).
 	 */
 	override async alarm(): Promise<void> {
+		this.#alarm.fired();
+
 		const exit = await this.#runtime.runPromiseExit(
 			Effect.andThen(this.ready(), () => this.#alarm.fire()),
 		);

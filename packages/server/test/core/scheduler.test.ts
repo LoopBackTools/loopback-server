@@ -69,11 +69,13 @@ describe("the alarm scheduler", () => {
 			() => now,
 		);
 
+		alarm.fired();
 		await Effect.runPromise(alarm.fire());
 		expect(runs.toSorted()).toEqual(["a", "b", "c"]);
 		expect(storage.at).toBe(5000);
 		runs.length = 0;
 		now = 5000;
+		alarm.fired();
 		await Effect.runPromise(alarm.fire());
 		// "b" answered no time, and "c"'s has not come.
 		expect(runs).toEqual(["a"]);
@@ -95,6 +97,7 @@ describe("the alarm scheduler", () => {
 		const plain = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
 		try {
+			alarm.fired();
 			await Effect.runPromise(alarm.fire());
 			expect(errors.mock.calls).toEqual([
 				[
@@ -131,13 +134,57 @@ describe("the alarm scheduler", () => {
 			() => now,
 		);
 
+		alarm.fired();
 		await Effect.runPromise(alarm.retry());
 		expect(storage.at).toBe(12_000);
 		// It runs then every job that hasn't told it a time, and sets the alarm for the next.
 		now = 12_000;
+		alarm.fired();
 		await Effect.runPromise(alarm.fire());
 		expect(runs).toEqual(["a"]);
 		expect(storage.at).toBe(30_000);
+	});
+
+	it("sets an alarm that failed again though it was last set for the moment it fired", async () => {
+		const storage = memory();
+
+		const alarm = new Alarm(
+			storage,
+			() => [job("a", [], null)],
+			asTheyAre,
+			() => 4000,
+		);
+
+		await Effect.runPromise(alarm.arm("a", 4000));
+		expect(storage.at).toBe(4000);
+		// It fires, which takes it from storage, and fails before any job runs.
+		storage.at = null;
+		alarm.fired();
+		await Effect.runPromise(alarm.retry());
+		expect(storage.at).toBe(14_000);
+	});
+
+	it("keeps an alarm set since it fired, when it is due before the retry, and moves a later one to it", async () => {
+		const storage = memory();
+
+		const alarm = new Alarm(
+			storage,
+			() => [job("a", [], null)],
+			asTheyAre,
+			() => 2000,
+		);
+
+		// While the alarm that fired fails, a change makes its job due at 3000.
+		alarm.fired();
+		await Effect.runPromise(alarm.arm("a", 3000));
+		await Effect.runPromise(alarm.retry());
+		expect(storage.at).toBe(3000);
+		// And one due after the retry is moved to it.
+		alarm.fired();
+		await Effect.runPromise(alarm.due("a", 30_000));
+		expect(storage.at).toBe(30_000);
+		await Effect.runPromise(alarm.retry());
+		expect(storage.at).toBe(12_000);
 	});
 
 	it("keeps an alarm already set while a job has not yet reported a time", async () => {

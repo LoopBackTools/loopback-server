@@ -27,12 +27,14 @@ import {
 	TOKENS,
 } from "./helpers.ts";
 import { ok } from "../core/answered.ts";
+import manifest from "../../package.json" with { type: "json" };
 
 /**
  * What the edge publishes for a deployment to build on, so none hand-codes it: the paths the edge
  * serves, as the static assets' `run_worker_first` patterns and as a predicate a router reads; which
  * tools answer with a task, and which of those put something to the person; what admission is handed;
- * and a hook's project, which its call names, as the agent names its own asks'.
+ * a hook's project, which its call names, as the agent names its own asks'; and the rule its gate
+ * holds a display name to, which a login imports to refuse such a name as it is saved.
  */
 
 /** Every route the edge's app serves, ids as `:name`, its middleware's patterns left out. */
@@ -120,6 +122,20 @@ describe("which tools answer with a task", () => {
 		expect([...ASKING_OPERATIONS].toSorted()).toEqual(
 			TASK_OPERATIONS.filter((operation) => operation !== "send_update").toSorted(),
 		);
+	});
+});
+
+describe("the display-name rule", () => {
+	it("is published at `/names`, holding the rule alone, so a login that imports it takes nothing else", async () => {
+		expect(manifest.exports["./names"]).toBe("./src/names.ts");
+		expect(manifest.publishConfig.exports["./names"]).toEqual({
+			types: "./dist/src/names.d.ts",
+			default: "./dist/src/names.js",
+		});
+		expect(Object.keys(await import("../../src/names.ts")).toSorted()).toEqual([
+			"NAME_MAX",
+			"holdsUnshown",
+		]);
 	});
 });
 

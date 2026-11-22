@@ -4,6 +4,7 @@ import type {
 	Audience,
 	Block,
 	Feed,
+	Me,
 	Reply,
 	ServerEvent,
 	UploadType,
@@ -16,7 +17,7 @@ import {
 } from "cloudflare:test";
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { REVISION } from "@loopbacktools/contract/schema";
-import { Cause, Clock, Effect, Exit, Layer } from "effect";
+import { Cause, Clock, Effect, Exit, Layer, Option } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { retryAfter } from "../../src/core/domain/batches.ts";
 import { SpaceErasing } from "../../src/core/domain/errors.ts";
@@ -44,6 +45,7 @@ import { callerFor } from "./caller.ts";
 import { heldAt, holdWorkspace, releaseWorkspace, storeClock } from "./clock.ts";
 import {
 	drain,
+	inStore,
 	personStores,
 	personStub,
 	renameAsk,
@@ -1847,4 +1849,68 @@ describe("an ask's audience", () => {
 		).toMatchObject({ status: 200, body: { id, status: "awaiting_agent" } });
 		expect(await keysIn(cy, "open")).toEqual([key(id, "ada")]);
 	});
+});
+
+/** An ask's id, for each record a read of a store answers. */
+const idsOf = (records: ReadonlyArray<{ readonly id: string }>) => records.map(({ id }) => id);
+
+/**
+ * Each of a person's store's reads that answers with asks, as it reads the ask `id`, whose key is
+ * `keyed`: what each answers, by the asks' ids.
+ */
+const READS = {
+	find: (id) =>
+		Effect.flatMap(AskStore, (store) =>
+			Effect.map(store.find(id), (found) => idsOf(Option.toArray(found))),
+		),
+	findMany: (id) => Effect.flatMap(AskStore, (store) => Effect.map(store.findMany([id]), idsOf)),
+	findRetry: (_id, keyed) =>
+		Effect.flatMap(AskStore, (store) =>
+			Effect.map(store.findRetry(keyed, new Date(0).toISOString()), (found) =>
+				idsOf(Option.toArray(found)),
+			),
+		),
+	page: () =>
+		Effect.flatMap(AskStore, (store) =>
+			Effect.map(store.page("open", null, 50), ({ items }) => idsOf(items)),
+		),
+	search: () =>
+		Effect.flatMap(AskStore, (store) =>
+			Effect.map(store.search({ limit: 50 }), ({ records }) => idsOf(records)),
+		),
+} satisfies Readonly<
+	Record<
+		string,
+		(
+			id: string,
+			keyed: string,
+		) => Effect.Effect<Array<string>, never, AskStore | Reader | StoreOwner>
+	>
+>;
+
+describe("a person's store's reads", () => {
+	it.each(Object.entries(READS))(
+		"give someone an ask isn't shared with nothing through %s, where a sharee is given it",
+		async (_name, reading) => {
+			const { space, ada, g1 } = await world();
+			const id = await asked(ada, "Whose to read?");
+			await share(ada, id, withGroups([g1]));
+			const stub = personStub(space, "ada");
+
+			const record = await inStore(
+				stub,
+				"ada",
+				Effect.flatMap(AskStore, (store) => store.find(id)),
+			);
+
+			const keyed = Option.getOrThrow(record).key;
+
+			// Read in ada's store as each reader: bo, in her group g1, and cy, in no group.
+			const readBy = (reader: Me) =>
+				inStore(stub, "ada", reading(id, keyed).pipe(Effect.provideService(Reader, reader)));
+
+			expect(await readBy({ id: "bo", groups: [g1] })).toEqual([id]);
+			expect(await readBy({ id: "cy", groups: [] })).toEqual([]);
+		},
+	);
 });

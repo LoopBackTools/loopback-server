@@ -19,7 +19,7 @@ import {
 	personStub,
 	workspaceStub,
 } from "./stores.ts";
-import type { RecordingPerson } from "./worker.ts";
+import type { FailingAlarmPerson, RecordingPerson } from "./worker.ts";
 
 const OWNER = { id: "owner" };
 
@@ -358,5 +358,44 @@ describe("a store's alarm", () => {
 
 		expect(prompts).toEqual([{ hook: "permission", status: "awaiting_human" }]);
 		expect(await alarmOf(stub)).toBe(held + HOOK_TTL_MS);
+	});
+
+	it("never pushes an earlier alarm later as it sets a failed one again", async () => {
+		const space = crypto.randomUUID();
+		const held = holdTheClock(space);
+		const stub = exports.FailingAlarmPerson.getByName(personName(space, OWNER.id));
+		await runInDurableObject(stub, (object: FailingAlarmPerson) => {
+			object.recording.accepting = true;
+		});
+
+		const store = personClient(() => stub, {
+			revision: REVISION,
+			reader: { id: OWNER.id, groups: [] },
+			store: { space, person: OWNER.id },
+		});
+
+		// The ask's change sets the outbox's alarm for now, the held moment, a day out in real time.
+		const ask = await Effect.runPromise(
+			store.open({ actor: OWNER, kind: "question", input: colour }),
+		);
+
+		expect(await alarmOf(stub)).toBe(held);
+		await runInDurableObject(stub, (object: FailingAlarmPerson) => {
+			object.holdReady();
+		});
+
+		// The alarm fires, and is gone, and holds as the store gets ready.
+		const alarmed = runDurableObjectAlarm(stub);
+		await runInDurableObject(stub, (object: FailingAlarmPerson) => object.readyHeld);
+		// Meanwhile the person replies: a change, which sets the outbox's alarm for now again.
+		await Effect.runPromise(store.reply(ask.id, red, IN_PERSON));
+		await runInDurableObject(stub, (object: FailingAlarmPerson) => {
+			object.failReady();
+		});
+
+		expect(await alarmed).toBe(true);
+		// The alarm that failed is set again ten seconds on only if nothing is due before then: the
+		// reply's is.
+		expect(await alarmOf(stub)).toBe(held);
 	});
 });

@@ -17,7 +17,7 @@ Three packages, released together at one version. Dependencies point towards the
 `scripts/architecture.test.ts` and `packages/server/test/arch` hold the direction. The edge
 reaches the core only through `rpc.ts`, and the core knows nothing of the edge or the release check.
 
-## The five entry points of `server`
+## The six entry points of `server`
 
 | Entry point                     | Runs in        | What it is                                                                                                                             |
 | ------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
@@ -25,6 +25,7 @@ reaches the core only through `rpc.ts`, and the core knows nothing of the edge o
 | `@loopbacktools/server/rpc`     | an edge        | `CoreRpc`, typed with the contract's messages, `CORE_CALLS`, `REPEATABLE_CALLS`, `OPERATIONS`, `StoreUnreachable` and `eventsUpgrade`. |
 | `@loopbacktools/server/edge`    | an edge Worker | `createEdge`, the ports it takes, the gates, budgets and addresses it uses, its paths, and which tools answer with a task.             |
 | `@loopbacktools/server/log`     | any Worker     | The one log line (`log`, `loggerLayer`, `SafeMessage`), its boundary (`answeredAt`, `isRemote`, `local`), and the server's `EVENTS`.   |
+| `@loopbacktools/server/names`   | any Worker     | `holdsUnshown` and `NAME_MAX`: the rule `jwtGate` holds a display name to, for a login to refuse at save. It imports nothing.          |
 | `@loopbacktools/server/release` | Node           | `packRelease`, `checkReleases`: release lines, the check that an install is them, and the readers of the pin and the vendor note.      |
 
 The core holds each person's asks in a `Person` Durable Object of their own, and each workspace's
@@ -162,7 +163,9 @@ feed as `/api/v1/events?feed=`. A ticket without a feed is refused by the contra
   the core reads it: the edge, and a deployment in front of it, pass it on as it came, with
   `eventsUpgrade` from `@loopbacktools/server/rpc`, the request the core's `fetch` serves at
   `CORE_EVENTS_PATH`. The core Worker splits it and hands the upgrade to the store its ref names
-  (`inbox.connect`), with the secret, and the store redeems that itself, in its `fetch`. A ticket
+  (`inbox.connect`), with the secret, and the store redeems that itself, in its `fetch`. Of the
+  upgrade's headers the store is handed its own, `Upgrade`, `Connection` and `Sec-WebSocket-*`, and
+  of the subprotocols offered, `loopback.v1` alone, whoever handed the core the upgrade. A ticket
   the core can't read is refused with 401, and so is one another store issued, or one spent or
   past its minute, unspent where it was issued, each in the same words (`TICKET_REFUSED`). Nothing
   outside a store redeems a ticket.
@@ -765,6 +768,9 @@ it answers it (`logUnhandled`):
   `edge.retry_later`;
 - a deployment that isn't configured as an error, `edge.not_configured`;
 - a failure the core sent back as a warning, `edge.core_failed`, with no failure of its own;
+- any other failure that came back over RPC, as from a Worker a deployment's port reaches, as a
+  warning, `edge.remote_failed`, naming only the request: that Worker logged it, and the core has no
+  line for it;
 - anything else as an error, `edge.request_died`, under the request's id, which the caller is told as
   the incident;
 - a request its client abandoned, only interrupted, not at all.
@@ -794,9 +800,14 @@ as written. So:
 - a store's alarm that fails logs it once, `core.alarm_failed`, with the whole Cause, so the line
   counts every failure in it (`loopback.failures`), and sets itself again ten seconds on, as a job
   that died runs again, rather than throwing, which the runtime would record as an uncaught exception;
-  one only interrupted, as the store's erasure interrupts it, is set again the same way and not
-  logged; only one that can't be set again throws `AlarmFailed`, fixed text, for the runtime to try
-  again;
+  an alarm a change set while it failed, due sooner, is left where it is; one only interrupted, as
+  the store's erasure interrupts it, is set again the same way and not logged; only one that can't
+  be set again throws `AlarmFailed`, fixed text, for the runtime to try again;
+- a store's answer to a call that it can't encode, as an operation answering with something JSON
+  can't carry, whose encoding's error can quote it, is logged where it happened,
+  `core.answer_unencodable`, with what failed and never its message, and the call dies of
+  `AnswerUnencodable`, fixed text, which the core logs as a call that died, `core.call_died`; it
+  never leaves the store as a rejection, which the core would read as a store that never answered;
 - the errors of ours that cross a store's RPC, `SpaceUnreachable` and `ThreadUnreadable`, declare
   their text, and cross it as themselves, decoded back into their classes by the exit codec
   (`space/rpc.ts`), where any other defect crosses as an `Error` of its name;
@@ -806,7 +817,8 @@ An error class declares its text as `static readonly [SafeMessage] = "…"`, a s
 architecture rules hold every one in `src` to that, and nothing to assigning it after
 (`test/arch/architecture.test.ts`). `test/log/boundaries.test.ts` holds the rest, in the edge's test
 Worker: a store that fails on a reply's words, quoted by a `SyntaxError`, leaves them in no line, no
-error that leaves the core, and no answer.
+error that leaves the core, and no answer, and neither does a store whose answer holds words beside
+a value JSON can't carry.
 
 **A deployment's Worker keeps the same rules** with the log's own helpers, never copies of them:
 

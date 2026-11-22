@@ -1,3 +1,4 @@
+import { NO_ROUTE } from "@loopbacktools/contract";
 import { env } from "cloudflare:workers";
 import { assert, describe, expect, it } from "vitest";
 import { NoCore, rpcOf, wrapTicket } from "../../src/edge/index.ts";
@@ -172,6 +173,24 @@ describe("an address that names no core", () => {
 		const problem: { code: string; message: string } = await response.json();
 		expect(problem.code).toBe("server.defect");
 		expect(problem.message).toMatch(/Incident /);
+	});
+});
+
+describe("an upload to the removed two-part path", () => {
+	it("cancels a PUT to the removed two-part upload path, answering that no route serves it", async () => {
+		const { state, body } = streamed();
+
+		// `/uploads/<store>/<token>`, as uploads were addressed before they named their workspace.
+		const response = await putStreamed(
+			"default",
+			body,
+			edge,
+			`${BASE}/uploads/${workspaceRef}/any-token`,
+		);
+
+		expect(response.status).toBe(404);
+		expect(await response.json()).toEqual(NO_ROUTE);
+		await expect.poll(() => state.cancelled).toBe(true);
 	});
 });
 

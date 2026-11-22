@@ -292,6 +292,36 @@ describe("what reaches the store", () => {
 		expect(JSON.stringify(handed)).not.toContain(unwrapTicket(pass)?.ticket ?? pass);
 	});
 
+	it("is offered loopback.v1 alone by the core, whatever a caller of the core offered beside it", async () => {
+		// A caller that hands the core an upgrade itself, as no edge does, offering a ticket beside the
+		// protocol, in either order, and one offering no loopback.v1 at all.
+		const planted = `${TICKET_PROTOCOL_PREFIX}default.planted`;
+
+		for (const [offered, protocol] of [
+			[`${EVENTS_PROTOCOL}, ${planted}`, EVENTS_PROTOCOL],
+			[`${planted}, chat, ${EVENTS_PROTOCOL}`, EVENTS_PROTOCOL],
+			[planted, undefined],
+		] as const) {
+			// oxlint-disable-next-line no-await-in-loop -- each upgrade is made once the one before it has answered, so a failure names what it offered
+			const pass = unwrapTicket(await ticket())?.ticket ?? "";
+			// oxlint-disable-next-line no-await-in-loop -- read before this upgrade, as the store keeps every upgrade it is handed
+			const before = await handedSoFar();
+
+			// oxlint-disable-next-line no-await-in-loop -- as above: one upgrade at a time
+			const response = await rpcOf(env.CORE).fetch(
+				eventsUpgrade(pass, { Upgrade: "websocket", "Sec-WebSocket-Protocol": offered }),
+			);
+
+			expect(response.status, offered).toBe(101);
+			response.webSocket?.accept();
+			response.webSocket?.close();
+			// oxlint-disable-next-line no-await-in-loop -- read as its upgrade answers, above
+			const [handed] = await handedSince(before);
+			expect(handed?.["sec-websocket-protocol"], offered).toBe(protocol);
+			expect(JSON.stringify(handed), offered).not.toContain(TICKET_PROTOCOL_PREFIX);
+		}
+	});
+
 	it("is handed only the upgrade's own headers, whatever reached the core with it", async () => {
 		const pass = unwrapTicket(await ticket())?.ticket ?? "";
 		const before = await handedSoFar();

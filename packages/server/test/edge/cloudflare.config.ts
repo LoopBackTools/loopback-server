@@ -27,6 +27,10 @@ export default defineConfig({
 			UNBOUND_CORE: bindings.worker({ worker: name, exportName: "UnboundCore" }),
 			// A core whose deployment set its stores' location to no location.
 			MISPLACED_CORE: bindings.worker({ worker: name, exportName: "MisplacedCore" }),
+			// A router that hands back a handle on the core over RPC: a stub its caller disposes of.
+			CORE_ROUTER: bindings.worker({ worker: name, exportName: "CoreRouter" }),
+			// A core whose people's stores answer what JSON can't carry.
+			UNENCODABLE_CORE: bindings.worker({ worker: name, exportName: "UnencodableCore" }),
 			// A core over R2 that fails each call's first read and first delete.
 			FLAKY_FILES_CORE: bindings.worker({ worker: name, exportName: "FlakyFilesCore" }),
 			// Each person's two tokens: their inbox's, which answers, and their agents', which asks.
@@ -46,6 +50,8 @@ export default defineConfig({
 		exports: {
 			Space: exports.durableObject({ storage: "sqlite" }),
 			Person: exports.durableObject({ storage: "sqlite" }),
+			// A person's store whose one operation answers what JSON can't carry.
+			UnencodablePerson: exports.durableObject({ storage: "sqlite" }),
 		},
 	},
 });

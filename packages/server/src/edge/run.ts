@@ -94,9 +94,16 @@ const failedCalls = new WeakMap<object, Fields>();
  * A workspace's core whose calls are each remembered, when one fails over RPC, as the call that
  * failed: the method's name, `loopback.call`, as the core's own line for it names it, and the
  * workspace, `loopback.space.id`, when a gate vouched for it (`vouched`). One read from an address
- * anyone can type is a stranger's word, and no line holds it. `logUnhandled` names them.
+ * anyone can type is a stranger's word, and no line holds it. `logUnhandled` names them. A method
+ * named by a symbol, as `Symbol.dispose`, which `using` calls on a stub its holder lets go of, is
+ * no call to the core, and runs on the stub itself, as a stub's own methods must. It is the core as
+ * it was typed, so a stub's own methods are there to call.
  */
-export const calling = (core: CoreRpc, workspace: string, vouched: boolean): CoreRpc => {
+export const calling = <Stub extends CoreRpc>(
+	core: Stub,
+	workspace: string,
+	vouched: boolean,
+): Stub => {
 	const ids = (call: string): Fields =>
 		vouched ? { "loopback.call": call, "loopback.space.id": workspace } : { "loopback.call": call };
 
@@ -105,8 +112,14 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
 			// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
 			const value: unknown = Reflect.get(target, name);
 
-			if (!Predicate.isFunction(value) || !Predicate.isString(name)) {
+			if (!Predicate.isFunction(value)) {
 				return value;
+			}
+
+			if (!Predicate.isString(name)) {
+				const own: unknown = value.bind(target);
+
+				return own;
 			}
 
 			return async (...args: Array<unknown>) => {
@@ -136,6 +149,9 @@ export const calling = (core: CoreRpc, workspace: string, vouched: boolean): Cor
  * - a failure the core sent back over RPC as a warning, `edge.core_failed`, naming the call and its
  *   workspace (`calling`) and nothing of the failure: the core logged that where it happened, and
  *   this puts the incident on a line beside it;
+ * - any other failure that came back over RPC, as from a Worker a deployment's port reaches, as a
+ *   warning, `edge.remote_failed`, naming only the request: the Worker it reached logged it, and
+ *   the core has no line for it;
  * - anything else as an error, with what failed: its type and frames, never its message.
  */
 export const logUnhandled = (cause: unknown, requestId: string): void => {
@@ -161,10 +177,20 @@ export const logUnhandled = (cause: unknown, requestId: string): void => {
 	} else if (notConfigured(cause) !== undefined) {
 		write.error(EVENTS.notConfigured, "The deployment isn't configured", ids, failure);
 	} else if (isRemote(defect)) {
-		write.warn(EVENTS.coreFailed, "A call to the core failed, which the core logged", {
-			...ids,
-			...failedCalls.get(defect),
-		});
+		const call = failedCalls.get(defect);
+
+		if (call === undefined) {
+			write.warn(
+				EVENTS.remoteFailed,
+				"A call over RPC failed, which the Worker it reached logged",
+				ids,
+			);
+		} else {
+			write.warn(EVENTS.coreFailed, "A call to the core failed, which the core logged", {
+				...ids,
+				...call,
+			});
+		}
 	} else {
 		write.error(EVENTS.requestDied, "A request died", ids, failure);
 	}

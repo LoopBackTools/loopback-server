@@ -3,6 +3,7 @@ import { Clock, Effect, Predicate } from "effect";
 import { createRemoteJWKSet, customFetch, errors, jwtVerify } from "jose";
 import type { JWTPayload } from "jose";
 import { z } from "zod";
+import { holdsUnshown, NAME_MAX } from "../../names.ts";
 import { Unauthorized } from "../ports.ts";
 import { NotConfigured } from "../problems.ts";
 import type { Admitted, Gate } from "../ports.ts";
@@ -80,27 +81,18 @@ const caller = z.object({
 	space: z.string().min(1),
 });
 
-/** The most code points a display name the gate keeps may hold. */
-const NAME_MAX = 100;
-
-/**
- * What no display name the gate keeps may hold: a control character (Cc), a format character (Cf),
- * among them the zero-width ones, or a bidi control, which would show the rest of the name
- * reordered, so that "Ada" then "admin" reversed reads as someone else.
- */
-const UNSHOWN = /[\p{Cc}\p{Cf}\p{Bidi_Control}]/u;
-
 /**
  * The caller's display name, when the token carries a usable one: not blank, at most `NAME_MAX`
- * code points, and holding nothing `UNSHOWN`. Every sharee of the caller's asks reads it, so one
- * that isn't is dropped, and the caller named by their id, as a token with no name is. It never
+ * code points, and holding no character a name may not (`holdsUnshown`), the rule a login can hold
+ * its own names to (`@loopbacktools/server/names`). Every sharee of the caller's asks reads it, so
+ * one that isn't is dropped, and the caller named by their id, as a token with no name is. It never
  * decides access.
  */
 const nameOf = (claim: string | undefined): string | undefined =>
 	claim !== undefined &&
 	claim.trim() !== "" &&
 	Array.from(claim).length <= NAME_MAX &&
-	!UNSHOWN.test(claim)
+	!holdsUnshown(claim)
 		? claim
 		: undefined;
 

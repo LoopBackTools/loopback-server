@@ -35,6 +35,12 @@ export const EVENTS = {
 	 * store, which closes its sockets too.
 	 */
 	socketCloseFailed: "core.socket_close_failed",
+	/**
+	 * A store couldn't encode its answer to a call, as an operation answering with something JSON
+	 * can't carry: an error, and the call dies of `AnswerUnencodable`, which the core logs as a call
+	 * that died.
+	 */
+	answerUnencodable: "core.answer_unencodable",
 	/** A store's alarm failed, and is set again for a while later. */
 	alarmFailed: "core.alarm_failed",
 	/** One of a store's alarm jobs died, and is due again a while later. */
@@ -81,6 +87,12 @@ export const EVENTS = {
 	 * the request, the call and its workspace, so the incident the caller is told is on a line.
 	 */
 	coreFailed: "edge.core_failed",
+	/**
+	 * A call over RPC failed that was no call to the core, as a deployment's port reaching a Worker
+	 * of its own: a warning naming the request, and nothing of the failure, which the Worker it
+	 * reached logged.
+	 */
+	remoteFailed: "edge.remote_failed",
 
 	// Any Worker's boundary, as a deployment answers a call at it (`answeredAt`).
 	/**

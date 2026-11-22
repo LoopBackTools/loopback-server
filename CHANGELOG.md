@@ -12,6 +12,10 @@ The three packages share one version.
 - `@loopbacktools/sdk` is now `@loopbacktools/client`.
 - `@loopbacktools/server` gains `/edge`, the shared edge, `/release`, the release check, and `/log`,
   the one log line the core, the edge and a deployment write, with Effect's logger and a plain writer.
+- `@loopbacktools/server` gains `/names`, the rule the JWT gate holds a display name to:
+  `holdsUnshown(name)`, whether it holds a character no name may, and `NAME_MAX`, the most code
+  points it may hold. It imports nothing, so a login can refuse at save, for next to nothing, a name
+  the gate would drop.
 - The core and the edge log through `/log`: one line per failure, where it's handled, at its own
   severity, with an `event` from `EVENTS` and no content. A core defect is logged once, in the core,
   and the edge no longer logs it again; `RetryLater` is a warning, not an error. Nothing that leaves
@@ -47,10 +51,23 @@ The three packages share one version.
   to its alarm that the platform rejects dies as `StorageFailed`, as its SQL does, where it died of
   the platform's own error. Its `core.alarm_failed` line counts every failure in it, as
   `loopback.failures`, where only the first was read, and an alarm its store's erasure interrupted is
-  set again unlogged.
+  set again unlogged. An alarm that fails is set again ten seconds on only when nothing is due
+  sooner: one a change set while it failed, sooner than that, is left where it is, where it was put
+  off to the retry. The store tells its alarm it fired before anything that may fail, so the time it
+  fired at is never taken for an alarm still set, and a change that lands while it fails sets the
+  alarm it needs.
 - An incident is on a line: the edge writes a warning, `edge.core_failed`, for a call to the core that
   failed over RPC, naming the request, the call and its workspace and nothing of the failure, and the
-  core's own line names the same call and space (`loopback.call`, `loopback.space.id`).
+  core's own line names the same call and space (`loopback.call`, `loopback.space.id`). Any other
+  failure that came back over RPC, as from a Worker a deployment's port reaches, is a warning of its
+  own, `edge.remote_failed`, naming only the request, where it was written as a call to the core
+  that the core had logged, with no call named.
+- A store's answer that it can't encode, as an operation answering with something JSON can't carry,
+  is logged in the store as an error, `core.answer_unencodable`, naming the operation
+  (`loopback.operation`), and the call dies of `AnswerUnencodable`, fixed text, which the core logs
+  as `core.call_died` and fails with `CallDied`. It used to leave the store as a rejection holding
+  the encoding's error, which the core read as a store that never answered, a warning,
+  `core.store_unreachable`, failing the call with `StoreUnreachable`.
 - A core that can't run any call, as with a `LOOPBACK_STORE_LOCATION` that is no location, logs it as
   an error, `core.not_configured`, and fails the call with `CallDied`, where the call used to reject
   with the setting's own error and no line of the core's.
@@ -87,6 +104,8 @@ The three packages share one version.
   words, where the edge and the store said two things.
 - The client keeps each list in the server's order, by `askPosition`, newest first and the greater
   id first for the same moment, where `applyEvent` sorted by a second rule of its own.
+- The client reads `Loopback-Revision` as the server writes it: only `5` names revision 5, and a
+  later revision written as `05`, `5.0` or `0x5` requires no update, where each was read as 5.
 - The contract and the client own the rules every front end needs, and the core and the edge read
   them there. `@loopbacktools/contract` exports, and the client re-exports:
   - `searchWords(ask)`, the words search finds an ask by (`SearchWords`: its `title`, the rest of
@@ -497,7 +516,9 @@ The three packages share one version.
   says what holds: it works once, within a minute, and an upgrade the server refuses may have spent
   it, where it said a copy in a log was of no use to anyone.
 - `Spaces.connect` hands the store only the upgrade's own headers, `Upgrade`, `Connection` and
-  `Sec-WebSocket-*`, where it handed on the request's whole.
+  `Sec-WebSocket-*`, where it handed on the request's whole, and of the subprotocols offered,
+  `loopback.v1` alone, and none when it isn't offered, whoever handed the core the upgrade: a caller
+  of the core other than the edge that offers a ticket beside it no longer has the store handed it.
 - An inbox socket that refuses a frame while open, as the platform refuses a message larger than it
   takes, is logged and closed with 1009, so the inbox reconnects onto a fresh first frame; it used
   to stay open having missed the frame, and never reconnect. No size cap is set.
@@ -1078,9 +1099,15 @@ The three packages share one version.
   sixteen lowercase hex digits, a dash and three capitals, and by a fresh UUID otherwise. A client
   can send the header itself, and what it wrote was on every edge line of the request and quoted in
   its incident.
-- `jwtGate` keeps a display name only when it is at most 100 code points and holds no control (Cc),
-  format (Cf) or bidi control character. It names the caller by their id otherwise, as it does for a
-  token with no name, where it kept any name that wasn't blank, which reached every sharee.
+- `jwtGate` keeps a display name only when it is at most 100 code points (`NAME_MAX`) and holds no
+  control (Cc) and no character that shows nothing (Default_Ignorable_Code_Point), the bidi controls
+  among them, but the zero-width joiner and non-joiner and the text and emoji selectors, which shape
+  an emoji sequence or a Persian or Indic name (`holdsUnshown`, both from `/names`). It names the
+  caller by their id otherwise, as it does for a token with no name, where it kept any name that
+  wasn't blank, which reached every sharee.
+- The edge runs a method of a core's stub named by a symbol, as `Symbol.dispose`, on the stub
+  itself, so a core a `cores` port hands back as an RPC stub is let go of through `using`, where it
+  threw "Illegal invocation".
 - Every blocking call's `Wait`, on every route and tool, is built one way (`waitOn`): its `progress`
   throws `CallerGone` once the edge has heard its client go, so the core leaves the reply for the
   retry. It hears that from the incoming request's `signal`, and on MCP also from the SDK's signal

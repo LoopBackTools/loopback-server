@@ -24,6 +24,32 @@ const unowned: Effect.Effect<Option.Option<AskRecord>, never, AskStore | Reader>
 	(s) => s.find("a"),
 );
 
+// @ts-expect-error So do several asks, by their ids.
+const unreadMany: Effect.Effect<Array<AskRecord>, never, AskStore | StoreOwner> = Effect.flatMap(
+	AskStore,
+	(s) => s.findMany(["a"]),
+);
+
+// @ts-expect-error With the store's owner.
+const unownedMany: Effect.Effect<Array<AskRecord>, never, AskStore | Reader> = Effect.flatMap(
+	AskStore,
+	(s) => s.findMany(["a"]),
+);
+
+// @ts-expect-error And the ask a retry rejoins.
+const unreadRetry: Effect.Effect<
+	Option.Option<AskRecord>,
+	never,
+	AskStore | StoreOwner
+> = Effect.flatMap(AskStore, (s) => s.findRetry("key", "2026-01-01T00:00:00.000Z"));
+
+// @ts-expect-error With the store's owner.
+const unownedRetry: Effect.Effect<
+	Option.Option<AskRecord>,
+	never,
+	AskStore | Reader
+> = Effect.flatMap(AskStore, (s) => s.findRetry("key", "2026-01-01T00:00:00.000Z"));
+
 // @ts-expect-error So does a page of a list.
 const unpaged: Effect.Effect<Paged<AskRecord>, never, AskStore | StoreOwner> = Effect.flatMap(
 	AskStore,
@@ -59,6 +85,14 @@ const unfoundThreads = Effect.flatMap(AskStore, (s) => s.threads(["a"]));
 void unread;
 
 void unowned;
+
+void unreadMany;
+
+void unownedMany;
+
+void unreadRetry;
+
+void unownedRetry;
 
 void unpaged;
 

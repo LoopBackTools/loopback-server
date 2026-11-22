@@ -18,6 +18,7 @@
 		"./core": "./src/core/index.ts",
 		"./edge": "./src/edge/index.ts",
 		"./log": "./src/log/index.ts",
+		"./names": "./src/names.ts",
 		"./release": "./src/release/index.ts",
 		"./rpc": "./src/rpc.ts"
 	},
@@ -34,6 +35,10 @@
 			"./log": {
 				"types": "./dist/src/log/index.d.ts",
 				"default": "./dist/src/log/index.js"
+			},
+			"./names": {
+				"types": "./dist/src/names.d.ts",
+				"default": "./dist/src/names.js"
 			},
 			"./release": {
 				"types": "./dist/src/release/index.d.ts",

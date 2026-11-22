@@ -102,12 +102,29 @@ export class Alarm<R> {
 	);
 
 	/**
+	 * The storage alarm fired, and is gone: set no more, until a job's time sets it again. Told first
+	 * thing as the alarm runs, before anything that may fail, so neither `fire` nor `retry` takes the
+	 * alarm that fired for one still set.
+	 */
+	fired(): void {
+		this.#set = null;
+	}
+
+	/**
 	 * The alarm failed past its jobs, as its storage did, or the store as it got ready: it fires again
 	 * in `RETRY_AFTER_MS`, as a job that died runs again, and runs every job that is due then, or that
-	 * hasn't told it a time. The alarm that fired is gone, so it's set whatever it was set for.
+	 * hasn't told it a time. An alarm set since it fired (`fired`), as by a change that landed while
+	 * it failed, is left where it is when it is due before then, so the retry never puts it off. One
+	 * set later, or not known, as after a transaction that set it rolled back, is set for the retry:
+	 * what it is set for isn't read from storage, which may be what failed.
 	 */
 	readonly retry = Effect.fnUntraced({ self: this }, function* (): Effect.fn.Return<void> {
 		const at = this.#now() + RETRY_AFTER_MS;
+
+		if (this.#set !== undefined && this.#set !== null && this.#set <= at) {
+			return;
+		}
+
 		yield* storedCall(() => this.#storage.setAlarm(at));
 		this.#set = at;
 	});
@@ -140,13 +157,11 @@ export class Alarm<R> {
 	});
 
 	/**
-	 * Runs every job that is due, one at a time, in the order they are named, records the times they
-	 * answer, and sets the alarm for the next.
+	 * Once the storage alarm has fired (`fired`): runs every job that is due, one at a time, in the
+	 * order they are named, records the times they answer, and sets the alarm for the next.
 	 */
 	readonly fire = Effect.fnUntraced({ self: this }, function* (): Effect.fn.Return<void> {
 		const now = this.#now();
-		// Fired, the storage alarm is gone.
-		this.#set = null;
 
 		for (const job of this.#jobs()) {
 			const time = this.#times.get(job.name);
