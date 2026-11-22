@@ -158,7 +158,7 @@ describe("a person's store", () => {
 			const first = await Effect.runPromise(client.open(opening(person, 0)));
 
 			if (shared) {
-				await Effect.runPromise(client.setAudience(first.id, WORKSPACE, actor));
+				await Effect.runPromise(client.setAudience(first.id, WORKSPACE, actor, true));
 			}
 
 			await Effect.runPromise(client.reply(first.id, { outcome: "dismissed" }, actor));
@@ -170,7 +170,9 @@ describe("a person's store", () => {
 					Array.from({ length: 29 }, (_, index) => index + 1),
 					(index) =>
 						open(opening(person, index)).pipe(
-							Effect.tap((made) => (shared ? setAudience(made.id, WORKSPACE, actor) : Effect.void)),
+							Effect.tap((made) =>
+								shared ? setAudience(made.id, WORKSPACE, actor, true) : Effect.void,
+							),
 							Effect.tap((made) => reply(made.id, { outcome: "dismissed" }, actor)),
 							Effect.map((made) => made.id),
 						),

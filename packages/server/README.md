@@ -81,7 +81,13 @@ required `as(claims)`. It refuses a token without an `exp` that is a finite time
 `maxLifetimeSeconds`, one without an `iat`, issued to live longer than that, or stamped as issued
 further ahead of the edge's clock than that. Without `maxLifetimeSeconds`, any `exp` is taken, and a
 removal rests on the login's own lifetimes: the host waits out the longest token its login issues
-before `removePerson`, or a departed person's token lets them back in. It keeps a display name only
+before `removePerson`, or a departed person's token lets them back in. Given `maxAuthAgeSeconds`, it
+holds what deletes, or changes who holds authority, to a recent sign-in, the token's `auth_time`:
+removing a group, setting who is in one, and an ask's audience that changes who may decide it are
+refused with 403 `auth.reauthenticate` once `auth_time` is older than that, or to a token without
+one, and a token whose `auth_time` is later than its `iat` is refused outright. Everything else,
+every agent tool among it, is served as before. Without `maxAuthAgeSeconds`, nothing asks for a
+recent sign-in, and a stolen token deletes as its holder could. It keeps a display name only
 when `nameProblem` finds nothing against it: not blank (a name of whitespace or of the joiners and
 selectors that shape an emoji or a Persian or Indic name alone is), at most `NAME_MAX` code points,
 and no control or character that shows nothing. Otherwise it names the caller by their id. A login

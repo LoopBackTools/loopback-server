@@ -24,6 +24,7 @@ import {
 	AskNotFound,
 	AskOpen,
 	HookUndecidable,
+	SignInStale,
 	SnoozeInvalid,
 	SpaceErasing,
 	UploadNotFound,
@@ -52,6 +53,25 @@ import { AskStore } from "./store.ts";
  */
 
 /**
+ * The principals whose holders an audience lets give the ask a final answer, beside its owner, who
+ * always may: the workspace and its groups when it says `canDecide`, and no one when it doesn't.
+ */
+const decidersOf = (audience: Audience): ReadonlySet<string> =>
+	new Set(
+		audience.canDecide
+			? [...(audience.workspace ? [EVERYONE] : []), ...audience.groups.map(groupPrincipal)]
+			: [],
+	);
+
+/** Whether two audiences let the same people give an ask a final answer. */
+const sameDeciders = (before: Audience, after: Audience): boolean => {
+	const was = decidersOf(before);
+	const is = decidersOf(after);
+
+	return was.size === is.size && [...was].every((principal) => is.has(principal));
+};
+
+/**
  * Sets who one of the store's person's asks is shared with, keeping each group once, in order, and
  * queues its relay with the principals it no longer reaches, in one transaction, with its changes
  * for the host's ask-events port, made by `by`, each carrying the audience the ask now has: `shared`
@@ -64,12 +84,16 @@ import { AskStore } from "./store.ts";
  * groups are the core's to check before it calls. An ask a hook opened, a permission prompt or a
  * plan's review, is shared only for others to see (`permissionsOf`): an audience with `canDecide` on
  * one fails `HookUndecidable`, writing nothing, as only the person decides what their Claude Code
- * does.
+ * does. Who may give an ask a final answer is authority over it: an audience that would change it
+ * (`decidersOf`), set by someone whose sign-in the core found no longer recent enough
+ * (`signedInRecently` false), fails `SignInStale`, writing nothing. One that changes only who sees
+ * the ask, or leaves it as it was, is set whatever their sign-in.
  */
 export const setAudience = Effect.fn("Space.setAudience")(function* (
 	askId: string,
 	audience: Audience,
 	by: Actor,
+	signedInRecently: boolean,
 ) {
 	yield* marksFor(by.id);
 	const store = yield* AskStore;
@@ -88,6 +112,10 @@ export const setAudience = Effect.fn("Space.setAudience")(function* (
 
 			if (found.hook !== null && kept.canDecide) {
 				return yield* new HookUndecidable({ askId: found.id });
+			}
+
+			if (!signedInRecently && !sameDeciders(found.audience, kept)) {
+				return yield* new SignInStale({ askId: found.id });
 			}
 
 			const reaches = principalsOf({ owner: person, audience: kept });

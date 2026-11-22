@@ -56,6 +56,21 @@ export interface JwtGateOptions {
 	 * seconds, or the gate refuses to be made (`NotConfigured`).
 	 */
 	readonly maxLifetimeSeconds?: number;
+	/**
+	 * The most age, in seconds, a person's sign-in may have for an operation that deletes, or changes
+	 * who holds authority: removing a group, setting who is in one, and changing who may decide an
+	 * ask. Their sign-in is the token's `auth_time` (OpenID Connect: when they last signed in, in
+	 * seconds since the epoch), which the login stamps on every token it issues from that sign-in, an
+	 * agent's among them. Set, the gate hands the core, with the caller, until when their sign-in is
+	 * recent enough (`auth_time` plus this), or that it never is, for a token without an `auth_time`
+	 * that is a finite time; the core refuses those operations, with 403 `auth.reauthenticate`, once
+	 * that has passed by its own clock, and serves everything else as before. A token whose
+	 * `auth_time` is later than its `iat`, or than the edge's clock when it has no `iat`, is refused
+	 * outright: a sign-in can't come after the token it issued. Unset, nothing is read of `auth_time`
+	 * and no operation asks for a recent sign-in. A positive number of seconds, or the gate refuses
+	 * to be made (`NotConfigured`).
+	 */
+	readonly maxAuthAgeSeconds?: number;
 }
 
 const ROLES = ["owner", "admin", "member"] as const satisfies ReadonlyArray<Role>;
@@ -94,7 +109,10 @@ const nameOf = (claim: string | undefined): string | undefined =>
 const ALGORITHMS = ["EdDSA", "ES256", "RS256"];
 
 /** A time a token's claim gives, when it is one: a finite number of seconds since the epoch. */
-const timeIn = (payload: Readonly<JWTPayload>, claim: "exp" | "iat"): number | undefined => {
+const timeIn = (
+	payload: Readonly<JWTPayload>,
+	claim: "exp" | "iat" | "auth_time",
+): number | undefined => {
 	const value = payload[claim];
 
 	return Predicate.isNumber(value) && Number.isFinite(value) ? value : undefined;
@@ -105,6 +123,13 @@ const MISSING = {
 	exp: "The token must carry an `exp`, a time it runs out.",
 	iat: "The token must carry an `iat`, when it was issued.",
 } as const;
+
+/** Why a token is refused whose sign-in came after it was issued. */
+const SIGNED_IN_AFTER = "The token says its person signed in after it was issued.";
+
+/** Whether an option the gate takes as seconds is unset, or a positive finite number of them. */
+const secondsOrUnset = (seconds: number | undefined) =>
+	seconds === undefined || (Number.isFinite(seconds) && seconds > 0);
 
 /** Failures that say the token is wrong, as opposed to the login's keys being out of reach. */
 const refusals = [
@@ -128,22 +153,29 @@ const refusals = [
  * left, so a token without an `exp` that is a finite time is refused. With `maxLifetimeSeconds` set,
  * so is one without an `iat`, one issued to live longer than that, however little of it is left, and
  * one whose `iat` is further ahead of the edge's clock than that, so none let in has more than twice
- * the most left. Unset, the login's own lifetimes are the only bound.
+ * the most left. Unset, the login's own lifetimes are the only bound. With `maxAuthAgeSeconds` set,
+ * the caller is handed on with until when their sign-in, `auth_time`, is recent enough for what
+ * deletes or moves authority, which the core holds them to, and a token whose sign-in is later than
+ * its issue is refused.
  * Every claim of the verified token is handed on, for a deployment's admission to read what the
  * login put there. Keys are fetched from the key set and cached by the isolate. A key set out of
  * reach is not the caller's fault, so it fails the request as a defect rather than refusing it. A
- * `maxLifetimeSeconds` that is no positive number of seconds, `NaN` among them, which would let any
- * token in unbounded, refuses the gate as it is made (`NotConfigured`).
+ * `maxLifetimeSeconds` or a `maxAuthAgeSeconds` that is no positive number of seconds, `NaN` among
+ * them, which would let any token in unbounded, or hold no sign-in to anything, refuses the gate as
+ * it is made (`NotConfigured`).
  */
 export const jwtGate = (options: JwtGateOptions): Gate => {
-	const { fetcher, maxLifetimeSeconds } = options;
+	const { fetcher, maxLifetimeSeconds, maxAuthAgeSeconds } = options;
 
-	if (
-		maxLifetimeSeconds !== undefined &&
-		!(Number.isFinite(maxLifetimeSeconds) && maxLifetimeSeconds > 0)
-	) {
+	if (!secondsOrUnset(maxLifetimeSeconds)) {
 		throw new NotConfigured(
 			"The JWT gate's maxLifetimeSeconds must be a positive number of seconds, or unset.",
+		);
+	}
+
+	if (!secondsOrUnset(maxAuthAgeSeconds)) {
+		throw new NotConfigured(
+			"The JWT gate's maxAuthAgeSeconds must be a positive number of seconds, or unset.",
 		);
 	}
 
@@ -164,7 +196,8 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				return yield* new Unauthorized({ reason: "A bearer token is required." });
 			}
 
-			// The edge's clock, for jose's checks of `exp` and `nbf`, and how far ahead `iat` is.
+			// The edge's clock, for jose's checks of `exp` and `nbf`, how far ahead `iat` is, and a
+			// sign-in in a token without an `iat`.
 			const now = yield* Clock.currentTimeMillis;
 
 			const verified = yield* Effect.tryPromise({
@@ -246,6 +279,16 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				}
 			}
 
+			// A sign-in the token says nothing of, or gives no finite time for, is never recent.
+			const signedIn =
+				maxAuthAgeSeconds === undefined ? undefined : timeIn(verified.payload, "auth_time");
+
+			// Against its own `iat`, which the login's clock stamped as it stamped this, so no skew
+			// between the two clocks moves it; against the edge's clock only for a token without one.
+			if (signedIn !== undefined && signedIn > (timeIn(verified.payload, "iat") ?? now / 1000)) {
+				return yield* new Unauthorized({ reason: SIGNED_IN_AFTER });
+			}
+
 			const { sub, space } = parsed.data;
 			const name = nameOf(stringClaim(verified.payload, nameClaim));
 
@@ -261,7 +304,14 @@ export const jwtGate = (options: JwtGateOptions): Gate => {
 				claims: verified.payload,
 			};
 
-			return admitted;
+			if (maxAuthAgeSeconds === undefined) {
+				return admitted;
+			}
+
+			return {
+				...admitted,
+				freshUntil: signedIn === undefined ? null : (signedIn + maxAuthAgeSeconds) * 1000,
+			};
 		}),
 		authorizationServers: Effect.succeed([options.issuer]),
 	};

@@ -30,6 +30,15 @@ const BOUNDED: JwtGateOptions = { ...OPTIONS, maxLifetimeSeconds: 300 };
 /** Why the bounded gate refuses a token issued to live longer than its most. */
 const LIVES_LONGER = "The token was issued to live longer than this deployment allows.";
 
+/** A day, in seconds: the most age of a sign-in hosted's Auth takes for what deletes (`freshAge`). */
+const DAY = 24 * 60 * 60;
+
+/** The bounded gate, also asking for a sign-in within a day for what deletes or moves authority. */
+const FRESH: JwtGateOptions = { ...BOUNDED, maxAuthAgeSeconds: DAY };
+
+/** Why a gate asking for a recent sign-in refuses a token whose sign-in came after it. */
+const SIGNED_IN_AFTER = "The token says its person signed in after it was issued.";
+
 /**
  * A token from the login, for `sub` in `workspace`, with any claim or header overridden: issued now
  * unless `issued` names another moment, in seconds, or `null` for no `iat`.
@@ -107,6 +116,10 @@ const refusal = (exit: Exit.Exit<Admitted, unknown>) => {
 /** What the gate did with a token: let it in until `expiresAt`, in ms, or refused it. */
 const outcomeOf = (exit: Exit.Exit<Admitted, unknown>) =>
 	Exit.isSuccess(exit) ? { admitted: exit.value.expiresAt } : { refused: refusal(exit) };
+
+/** What the gate did with a token: let it in, handing on until when its sign-in is fresh, or refused it. */
+const freshnessOf = (exit: Exit.Exit<Admitted, unknown>) =>
+	Exit.isSuccess(exit) ? { freshUntil: exit.value.freshUntil } : { refused: refusal(exit) };
 
 describe("a JWT gate", () => {
 	it("opens the space the token's claim names, as the person its subject names", async () => {
@@ -283,6 +296,109 @@ describe("a JWT gate", () => {
 			expect(made, String(most)).toThrow(NotConfigured);
 			expect(made, String(most)).toThrow(
 				"The JWT gate's maxLifetimeSeconds must be a positive number of seconds, or unset.",
+			);
+		}
+	});
+
+	it("hands on until when its person's sign-in is recent enough, its auth_time and the most age later", async () => {
+		const now = Math.floor(Date.now() / 1000);
+		const signedIn = now - 3600;
+
+		expect(freshnessOf(await admit(await token({ auth_time: signedIn }), FRESH))).toEqual({
+			freshUntil: (signedIn + DAY) * 1000,
+		});
+
+		// One that came as the token was issued is as recent as a sign-in can be.
+		expect(
+			freshnessOf(
+				await admit(
+					await token({ auth_time: now - 60 }, { issued: now - 60, expires: now + 240 }),
+					FRESH,
+				),
+			),
+		).toEqual({ freshUntil: (now - 60 + DAY) * 1000 });
+	});
+
+	it("hands on no freshness at all for a token that says nothing of its sign-in, or no time for it", async () => {
+		const claims = {
+			workspace: "acme",
+			kind: "person",
+			sub: "person-1",
+			iss: ISSUER,
+			aud: AUDIENCE,
+			iat: Math.floor(Date.now() / 1000),
+			exp: Math.floor(Date.now() / 1000) + 300,
+		};
+
+		// JSON reads `1e400` as Infinity: written by hand, as jose's own builder refuses it.
+		const forever = await new CompactSign(
+			new TextEncoder().encode(`${JSON.stringify(claims).slice(0, -1)},"auth_time":1e400}`),
+		)
+			.setProtectedHeader({ alg: "EdDSA", kid: "login-1" })
+			.sign(login.privateKey);
+
+		for (const bearer of [
+			await token(),
+			await token({ auth_time: "yesterday" }),
+			await token({ auth_time: null }),
+			forever,
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(freshnessOf(await admit(bearer, FRESH))).toEqual({ freshUntil: null });
+		}
+	});
+
+	it("refuses a token that says its person signed in after it was issued, or with no iat after now", async () => {
+		const now = Math.floor(Date.now() / 1000);
+		const after = new Unauthorized({ reason: SIGNED_IN_AFTER });
+
+		// After its iat, though before the edge's now: a sign-in can't come after its own token.
+		expect(
+			freshnessOf(
+				await admit(
+					await token({ auth_time: now - 100 }, { issued: now - 200, expires: now + 100 }),
+					FRESH,
+				),
+			),
+		).toEqual({ refused: after });
+
+		expect(freshnessOf(await admit(await token({ auth_time: now + 60 }), FRESH))).toEqual({
+			refused: after,
+		});
+
+		// A gate that asks for no `iat` reads a token without one against its own clock.
+		const unbounded = { ...OPTIONS, maxAuthAgeSeconds: DAY };
+		const undated = (signedIn: number) => token({ auth_time: signedIn }, { issued: null });
+
+		expect(freshnessOf(await admit(await undated(now + 60), unbounded))).toEqual({
+			refused: after,
+		});
+		expect(freshnessOf(await admit(await undated(now - 60), unbounded))).toEqual({
+			freshUntil: (now - 60 + DAY) * 1000,
+		});
+	});
+
+	it("hands on no freshness, and refuses nothing for it, when no most age is set", async () => {
+		const now = Math.floor(Date.now() / 1000);
+
+		for (const claims of [{}, { auth_time: now - 30 * DAY }, { auth_time: now + 3600 }]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const exit = await admit(await token(claims), BOUNDED);
+
+			expect(Exit.isSuccess(exit) && "freshUntil" in exit.value, JSON.stringify(claims)).toBe(
+				false,
+			);
+			expect(Exit.isSuccess(exit), JSON.stringify(claims)).toBe(true);
+		}
+	});
+
+	it("refuses, as it is made, a most age that is no positive number of seconds", () => {
+		for (const most of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 0, -60]) {
+			const made = () => jwtGate({ ...OPTIONS, maxAuthAgeSeconds: most });
+
+			expect(made, String(most)).toThrow(NotConfigured);
+			expect(made, String(most)).toThrow(
+				"The JWT gate's maxAuthAgeSeconds must be a positive number of seconds, or unset.",
 			);
 		}
 	});

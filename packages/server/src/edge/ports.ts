@@ -35,6 +35,15 @@ export interface Admitted {
 	 */
 	readonly expiresAt: number;
 	/**
+	 * Until when, in ms since the epoch, the person's sign-in is recent enough for an operation that
+	 * deletes, or changes who holds authority, as the gate read it off the credential; `null` for one
+	 * that says nothing of when they signed in, which never is. Absent where the gate asks for no
+	 * recent sign-in, as the token gate never does, and a JWT gate without `maxAuthAgeSeconds`
+	 * doesn't. The edge hands it to the core with the caller (`Caller.freshUntil`), and the core
+	 * holds the operations to it.
+	 */
+	readonly freshUntil?: number | null;
+	/**
 	 * The verified credential's claims, for a deployment's admission to read what its login put
 	 * there; `{}` from the token gate.
 	 */

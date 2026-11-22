@@ -103,6 +103,15 @@ export class HookUndecidable extends Schema.TaggedError<HookUndecidable>()("Hook
 }) {}
 
 /**
+ * An audience that would change who may give an ask a final answer, set by a caller whose sign-in
+ * is no longer recent enough for a change of who holds authority (`Caller.freshUntil`): nothing was
+ * written, and they must sign in again.
+ */
+export class SignInStale extends Schema.TaggedError<SignInStale>()("SignInStale", {
+	askId: Schema.String,
+}) {}
+
+/**
  * A call that may only continue (`OpenMode` `"continue"`) would have opened a new ask, so it opened
  * nothing and wrote nothing.
  */

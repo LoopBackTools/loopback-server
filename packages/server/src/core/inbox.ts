@@ -24,7 +24,7 @@ import type {
 	Reply,
 	Snapshot,
 } from "@loopbacktools/contract";
-import { Cause, Effect, Option, Result } from "effect";
+import { Cause, Clock, Effect, Option, Result } from "effect";
 import { AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
 import type { AskClosed, AskDenied, AskOpen, SnoozeInvalid } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
@@ -75,6 +75,48 @@ const noUpload = () => Effect.succeed(answer(404, UPLOAD_NOT_FOUND));
  * is answered as no ask instead (`marking`).
  */
 const unauthorized = () => Effect.succeed(refusal(401, "auth.unauthorized", ERASING_MESSAGE));
+
+/**
+ * Whether the caller's sign-in is recent enough for an operation that deletes, or changes who holds
+ * authority, by the core's own clock as the operation runs (`Caller.freshUntil`): always where the
+ * deployment asks for no recent sign-in, and never for a credential that says nothing of one.
+ */
+const signedInRecently = Effect.fnUntraced(function* (caller: Caller) {
+	const { freshUntil } = caller;
+
+	if (freshUntil === undefined) {
+		return true;
+	}
+
+	if (freshUntil === null) {
+		return false;
+	}
+
+	return (yield* Clock.currentTimeMillis) <= freshUntil;
+});
+
+/**
+ * What a caller whose sign-in isn't recent enough is told, with 403 `auth.reauthenticate`: to sign
+ * in again to do what they tried.
+ */
+const reauthenticate = (doing: string) =>
+	refusal(403, "auth.reauthenticate", `Sign in again to ${doing}: it needs a recent sign-in.`);
+
+/**
+ * An operation that deletes, or changes who holds authority, run only for a caller whose sign-in is
+ * recent enough (`signedInRecently`): anyone else is refused with 403 `auth.reauthenticate`, saying
+ * what they tried to do, and the store never hears of it. Like `managing`, it is an extra argument
+ * to `Effect.fn`, handed the operation's effect and then its caller.
+ */
+const freshly =
+	(doing: string) =>
+	<A, E, R>(
+		change: Effect.Effect<A, E, R>,
+		caller: Caller,
+	): Effect.Effect<A | Refusal<403>, E, R> =>
+		Effect.flatMap(signedInRecently(caller), (recent): Effect.Effect<A | Refusal<403>, E, R> =>
+			recent ? change : Effect.succeed(reauthenticate(doing)),
+		);
 
 /**
  * What someone an ask is shared with is told when its audience doesn't let them make a move, by the
@@ -497,8 +539,10 @@ export const readFile = Effect.fn("Inbox.readFile")(
  * `audience.too_many_groups`, and one the workspace doesn't have with 422
  * `audience.unknown_group`, naming it. An ask a hook opened, a permission prompt or a plan's
  * review, is shared only for others to see: `canDecide` on one is refused with 422
- * `audience.hook_undecidable`. That the caller is the person, and not one of their agents, is the
- * edge's to check.
+ * `audience.hook_undecidable`. Who may give an ask a final answer is authority over it: an audience
+ * that would change it is refused with 403 `auth.reauthenticate` to a caller whose sign-in isn't
+ * recent enough (`signedInRecently`), which the owner's store judges, as only it knows the audience
+ * the ask has. That the caller is the person, and not one of their agents, is the edge's to check.
  */
 export const setAudience = Effect.fn("Inbox.setAudience")(
 	function* (caller: Caller, id: string, owner: string, audience: Audience) {
@@ -525,11 +569,14 @@ export const setAudience = Effect.fn("Inbox.setAudience")(
 			);
 		}
 
-		return answer(200, yield* own.setAudience(id, audience, caller.actor));
+		const recent = yield* signedInRecently(caller);
+
+		return answer(200, yield* own.setAudience(id, audience, caller.actor, recent));
 	},
 	(effect, _caller, id) =>
 		Effect.catchTags(effect, {
 			AskNotFound: () => notFound(`No ask ${id}.`),
+			SignInStale: () => Effect.succeed(reauthenticate("change who may decide this ask")),
 			HookUndecidable: () =>
 				Effect.succeed(
 					refusal(
@@ -602,17 +649,25 @@ export const renameGroup = Effect.fn("Inbox.renameGroup")(function* (
 	return renamed === null ? noGroup(id) : answer(200, renamed);
 }, managing);
 
-/** Removes a group: the workspace's store closes the sockets of everyone who was in it. */
-export const removeGroup = Effect.fn("Inbox.removeGroup")(function* (caller: Caller, id: string) {
-	const removed = yield* (yield* workspaceOf(caller)).removeGroup(id);
+/**
+ * Removes a group: the workspace's store closes the sockets of everyone who was in it. A delete, so
+ * only on a recent sign-in (`freshly`).
+ */
+export const removeGroup = Effect.fn("Inbox.removeGroup")(
+	function* (caller: Caller, id: string) {
+		const removed = yield* (yield* workspaceOf(caller)).removeGroup(id);
 
-	return removed ? answer(204, undefined) : noGroup(id);
-}, managing);
+		return removed ? answer(204, undefined) : noGroup(id);
+	},
+	freshly("remove a group"),
+	managing,
+);
 
 /**
  * Sets who is in a group: the workspace's store closes the sockets of the people it moved. One
  * that would put anyone in more than `MAX_GROUPS_PER_PERSON` groups is refused with 422
- * `groups.too_many`, naming them, and changes nothing.
+ * `groups.too_many`, naming them, and changes nothing. Who is in a group is who holds what the
+ * asks shared with it grant, so only on a recent sign-in (`freshly`).
  */
 export const setMembers = Effect.fn("Inbox.setMembers")(
 	function* (caller: Caller, id: string, members: ReadonlyArray<string>) {
@@ -629,6 +684,7 @@ export const setMembers = Effect.fn("Inbox.setMembers")(
 			),
 		),
 	),
+	freshly("change who is in a group"),
 	managing,
 );
 

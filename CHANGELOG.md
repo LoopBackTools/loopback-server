@@ -167,6 +167,10 @@ The three packages share one version.
 - Every ask has an `owner`, the person whose agent raised it, and every single-ask call and file
   read names it; the workspace's store holds no asks of its own. `ask.removed` names its owner, and
   `Whoami` its `credential`, always.
+- `ProblemCode` gains `auth.reauthenticate`: the person must sign in again, as what they tried
+  deletes or changes who holds authority and their sign-in is older than the deployment allows
+  (`jwtGate`'s `maxAuthAgeSeconds`). `Groups.remove`, `Groups.setMembers` and `Asks.setAudience`
+  say when they answer it, with 403.
 - `ProblemCode` declares every code the server refuses a request with, and `Problem.code` is one
   of them or a deployment's own, as an admission's refusal names. The core answers an upload it
   holds no ticket for with 404 `upload.not_found`, as the edge answers one for a workspace with no
@@ -1060,6 +1064,25 @@ The three packages share one version.
   removal rests on the login's own lifetimes, and the deployment must wait out the longest token it
   issues before `removePerson`. One that is no positive number of seconds, `NaN` among them, refuses
   the gate as it is made (`NotConfigured`).
+- `jwtGate` takes `maxAuthAgeSeconds`, the most age a person's sign-in may have for an operation that
+  deletes, or changes who holds authority. Their sign-in is the token's `auth_time`, OpenID
+  Connect's claim for when they last signed in, which the login stamps on every token it issues
+  from that sign-in, an agent's included. Set, the core refuses, with 403 `auth.reauthenticate`
+  ("Sign in again to …: it needs a recent sign-in."), changing nothing, once `auth_time` plus this
+  has passed by its own clock, or to a token without an `auth_time` that is a finite time:
+  `Groups_remove`, `Groups_setMembers`, and `Asks_setAudience` when the audience would change who
+  may give the ask a final answer, granting it or taking it away. A share that changes only who
+  sees an ask, or leaves who decides it as it was, is served, and so is every other operation:
+  reads, replies, snoozes and archives, making and renaming a group, issuing a ticket, and every
+  agent tool, none of which deletes or moves authority. A token whose `auth_time` is later than its
+  `iat`, or than the edge's clock when it has no `iat`, is refused 401 at the gate: a sign-in can't
+  come after its own token. Unset, nothing is read of `auth_time` and nothing is refused for it, as
+  before. One that is no positive number of seconds refuses the gate as it is made
+  (`NotConfigured`). The gate hands the core no option and no claim: `Admitted.freshUntil`, and the
+  core's `Caller.freshUntil` after it, say until when, in ms, the sign-in is recent enough, `null`
+  for never, and are absent where the gate asks for none. The core compares it with its own clock
+  as each such operation runs. A login that holds its own routes to a recent sign-in can answer with
+  the same code, so one path in an inbox handles both.
 - A token-gated deployment's `/llms.txt` tells agents to send the person's agents token, never
   their inbox's.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from

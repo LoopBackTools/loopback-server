@@ -8,7 +8,7 @@ import type { Core } from "../../src/core/index.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { createEdge, jwtGate } from "../../src/edge/index.ts";
-import type { EdgePorts } from "../../src/edge/index.ts";
+import type { EdgePorts, JwtGateOptions } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
 import { ok } from "../core/answered.ts";
 import type { JWTPayload } from "jose";
@@ -93,9 +93,13 @@ export const MAX_LIFETIME_SECONDS = 300;
  * person's only when its `kind` claim says so, and an agent's otherwise. Its `role` claim is the
  * person's role in the workspace alone, `member` when absent. A token runs out in five minutes, the
  * most the gate takes (`MAX_LIFETIME_SECONDS`), unless `expires` says otherwise, and `null` signs
- * one with no `exp`. Any other port it is given replaces the test Worker's.
+ * one with no `exp`. Any other port it is given replaces the test Worker's, and the gate takes the
+ * most age of a sign-in it is given (`maxAuthAgeSeconds`), and asks for none without it.
  */
-export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
+export const jwtDeployment = async (
+	ports: Partial<EdgePorts<Env>> = {},
+	gate: Pick<JwtGateOptions, "maxAuthAgeSeconds"> = {},
+) => {
 	const login = await generateKeyPair("EdDSA", { extractable: true });
 	const keys = { keys: [{ ...(await exportJWK(login.publicKey)), kid: "login-1", alg: "EdDSA" }] };
 
@@ -110,6 +114,7 @@ export const jwtDeployment = async (ports: Partial<EdgePorts<Env>> = {}) => {
 				spaceClaim: "workspace",
 				as: (claims) => (claims["kind"] === "person" ? "person" : "agent"),
 				maxLifetimeSeconds: MAX_LIFETIME_SECONDS,
+				...gate,
 			}),
 	});
 

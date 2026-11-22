@@ -372,7 +372,18 @@ every time.
     `removePerson` ("Removing a person"), which holds while the login stamps `iat` when it issues a
     token. Without it, any `exp` is taken, and the host must wait out the longest token the login
     issues. One that is no positive number of seconds, `NaN` among them, refuses the gate as it is
-    made (`NotConfigured`).
+    made (`NotConfigured`). With `maxAuthAgeSeconds`, the gate reads the person's sign-in from the
+    token's `auth_time` and hands the core, with the caller (`Caller.freshUntil`), until when it
+    is recent enough, `auth_time` plus that, or `null` for a token without an `auth_time` that is
+    a finite time; it refuses outright one whose `auth_time` is later than its `iat`, or than the
+    edge's clock when it has none. It looks nothing up: the core compares the instant with its own
+    clock as an operation that deletes, or changes who holds authority, runs, and refuses one past
+    it with 403 `auth.reauthenticate`, changing nothing: removing a group, setting who is in one,
+    and an ask's audience that changes who may decide it, which the owner's store judges from the
+    audience the ask has. Nothing else is refused for it, an agent's tools among them, and nothing
+    travels over the inbox's socket but what the stores send it. The core never learns the option
+    or the claim. Without it, nothing is read of `auth_time`. One that is no positive number of
+    seconds refuses the gate as it is made.
 - `cores`: `of(workspace, access)` gives the `CoreRpc` that holds a workspace. `access` is what the
   gate verified, for a call it let into that workspace, or `null` for a workspace read from an
   upload address or an event ticket, which anyone can type. An adapter makes no core, through `of`
@@ -446,7 +457,10 @@ agent's." for a group. Everything else serves either: the snapshot, the asks and
 `whoami`, event tickets, files, the groups and the people a group can hold, and every agent tool,
 over MCP and `/api/v1/agent/*`. The core never sees `as`: the edge decides it. Who may manage groups
 at all is the core's to say, by the caller's role: only the workspace's owners and admins
-(`mayManageGroups`); a member is refused with 403 `groups.not_allowed`.
+(`mayManageGroups`); a member is refused with 403 `groups.not_allowed`. Where the gate asks for a
+recent sign-in (`maxAuthAgeSeconds`, "The ports"), an owner or admin whose sign-in isn't recent is
+refused removing a group or setting who is in one with 403 `auth.reauthenticate`, after the role is
+checked, and the asker is refused an audience that changes who may decide their ask the same way.
 
 ### A caller that has gone
 

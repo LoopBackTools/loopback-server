@@ -506,7 +506,12 @@ const guarded = (askId: string, reader: string) =>
 		createUpload: (store) => store.createUpload("image/png"),
 		search: (store) => store.search({ limit: 10 }, reader),
 		setAudience: (store) =>
-			store.setAudience(askId, { workspace: true, groups: [], canDecide: false }, { id: reader }),
+			store.setAudience(
+				askId,
+				{ workspace: true, groups: [], canDecide: false },
+				{ id: reader },
+				true,
+			),
 	}) satisfies {
 		readonly [K in Exclude<keyof typeof personOperations, Open>]: (
 			store: PersonClient,

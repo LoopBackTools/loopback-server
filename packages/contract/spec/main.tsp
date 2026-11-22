@@ -1360,9 +1360,19 @@ enum ProblemCode {
 	notFound: "not_found",
 	reload: "reload",
 
-	// Who is asking: a credential, or an event ticket, that doesn't let them in, and an agent's
-	// credential on what only the person may do.
+	// Who is asking: a credential, or an event ticket, that doesn't let them in, a sign-in too old
+	// for what deletes or moves authority, and an agent's credential on what only the person may do.
 	authUnauthorized: "auth.unauthorized",
+
+	/**
+	 * The person must sign in again: the call deletes, or changes who holds authority, and the
+	 * deployment asks for a recent sign-in for that, which their credential doesn't show. Answered
+	 * with 403 by removing a group, setting who is in one, and setting an ask's audience in a way that
+	 * changes who may give it a final answer, and only where the deployment asks for a recent sign-in.
+	 * Their credential still lets them do everything else.
+	 */
+	authReauthenticate: "auth.reauthenticate",
+
 	replyNotAPerson: "reply.not_a_person",
 
 	// An ask, and a move on it.
@@ -1421,9 +1431,11 @@ model Unauthorized {
 // A caller that may not do this: an agent's credential, on what only the person may do, which is to
 // answer an ask, snooze it, archive it or share it, or to make, rename, fill or remove a group
 // (`reply.not_a_person`); a member of the workspace, on changing its groups, which only its owners
-// and admins do (`groups.not_allowed`); or someone an ask is shared with, on a reply its audience
-// doesn't let them give (`ask.denied`). Undocumented, as the other refusals are, so each
-// operation's own description says when it answers it.
+// and admins do (`groups.not_allowed`); someone an ask is shared with, on a reply its audience
+// doesn't let them give (`ask.denied`); or a person whose sign-in is older than the deployment
+// allows for what deletes or moves authority (`auth.reauthenticate`), who must sign in again.
+// Undocumented, as the other refusals are, so each operation's own description says when it
+// answers it.
 @error
 model Forbidden {
 	@statusCode statusCode: 403;
@@ -1634,9 +1646,13 @@ interface Asks {
 	 * directly refuses them with 422 `audience.too_many_groups`); with 422 `audience.unknown_group`
 	 * for a group the workspace doesn't have, which the message names; with 422
 	 * `audience.hook_undecidable` for `canDecide` on an ask a hook opened, a permission prompt or a
-	 * plan's review, which only the person decides, though it may be shared for others to see; and
-	 * with 403 `reply.not_a_person` for an agent's credential: only the person shares, so an agent
-	 * can't change who sees its ask.
+	 * plan's review, which only the person decides, though it may be shared for others to see; with
+	 * 403 `reply.not_a_person` for an agent's credential: only the person shares, so an agent can't
+	 * change who sees its ask; and, where the deployment asks for a recent sign-in for what moves
+	 * authority, with 403 `auth.reauthenticate` to a sign-in older than it allows, or unsaid, when the
+	 * audience would change who may give a final answer: the people it lets decide, or whether it
+	 * lets them. One that changes only who sees it is not refused for it, nor is one that leaves it
+	 * as it was. Nothing changes.
 	 */
 	@route("/{id}/audience")
 	@put
@@ -1721,7 +1737,11 @@ interface Groups {
 	@put
 	rename(@path id: string, @body group: GroupInput): Group | NotFound | Forbidden | Unauthorized;
 
-	/** Remove a group. Everyone in it leaves it, and an ask shared with it is no longer theirs to see. */
+	/**
+	 * Remove a group. Everyone in it leaves it, and an ask shared with it is no longer theirs to see.
+	 * Where the deployment asks for a recent sign-in for what deletes, refused with 403
+	 * `auth.reauthenticate` to a sign-in older than it allows, or unsaid, removing nothing.
+	 */
 	@route("/{id}")
 	@delete
 	remove(@path id: string): {
@@ -1731,7 +1751,9 @@ interface Groups {
 	/**
 	 * Set who is in a group: the people named, each once, and no one else. A person is in at most a
 	 * hundred groups: refused with 422 `groups.too_many`, changing nothing, when it would put anyone
-	 * in more, whom the message names.
+	 * in more, whom the message names. Where the deployment asks for a recent sign-in for what moves
+	 * authority, refused with 403 `auth.reauthenticate` to a sign-in older than it allows, or unsaid,
+	 * changing nothing.
 	 */
 	@route("/{id}/members")
 	@put

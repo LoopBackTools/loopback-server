@@ -58,6 +58,17 @@ export const deploymentFrom = <E extends EdgeEnv>(ports: EdgePorts<E>, env: E): 
 /** Who an upload is from: no one the edge knows. The URL is the credential, and the core checks it. */
 export const ANONYMOUS: Caller = { space: "", actor: { id: "anonymous" }, role: "member" };
 
+/**
+ * Who the core is told is calling, for a caller the gate let in: their space, who they are and their
+ * role, and, where the gate asks for a recent sign-in, until when theirs is recent enough.
+ */
+const callerOf = (admitted: Admitted): Caller => {
+	const { access, freshUntil } = admitted;
+	const caller: Caller = { space: access.space, actor: access.actor, role: access.role };
+
+	return freshUntil === undefined ? caller : { ...caller, freshUntil };
+};
+
 /** One request's call, in a deployment, for the caller the gate let in, or for no one. */
 export const callFor = (
 	deployment: Deployment,
@@ -66,14 +77,7 @@ export const callFor = (
 	admitted: Admitted | null,
 ): EdgeCall => ({
 	access: admitted?.access ?? null,
-	caller:
-		admitted === null
-			? ANONYMOUS
-			: {
-					space: admitted.access.space,
-					actor: admitted.access.actor,
-					role: admitted.access.role,
-				},
+	caller: admitted === null ? ANONYMOUS : callerOf(admitted),
 	core: async (workspace) => {
 		// What the gate verified vouches for its own workspace only; any other is read from an address.
 		const access =

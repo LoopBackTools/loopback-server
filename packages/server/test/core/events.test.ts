@@ -404,8 +404,8 @@ describe("the ask-events port", () => {
 		const asked = await run(store.open(question("Ship it?")));
 		const first: Audience = { workspace: true, groups: ["g1"], canDecide: false };
 		const second: Audience = { workspace: false, groups: ["g1"], canDecide: false };
-		await run(store.setAudience(asked.id, first, ADA_IN_PERSON));
-		await run(store.setAudience(asked.id, second, ADA_IN_PERSON));
+		await run(store.setAudience(asked.id, first, ADA_IN_PERSON, true));
+		await run(store.setAudience(asked.id, second, ADA_IN_PERSON, true));
 		await drain(recorded.stub, "outbox");
 		const made = await changes(recorded);
 		expect(made.slice(1)).toEqual([
@@ -432,10 +432,10 @@ describe("the ask-events port", () => {
 		const asked = await run(store.open(question("Ship it?")));
 		const asks: Audience = { workspace: false, groups: ["g1"], canDecide: false };
 		const decides: Audience = { workspace: false, groups: ["g1"], canDecide: true };
-		await run(store.setAudience(asked.id, asks, ADA_IN_PERSON));
+		await run(store.setAudience(asked.id, asks, ADA_IN_PERSON, true));
 		await drain(recorded.stub, "outbox");
 		const before = (await changes(recorded)).length;
-		await run(store.setAudience(asked.id, decides, ADA_IN_PERSON));
+		await run(store.setAudience(asked.id, decides, ADA_IN_PERSON, true));
 		await drain(recorded.stub, "outbox");
 		expect((await changes(recorded)).slice(before)).toEqual([
 			expect.objectContaining({
@@ -459,6 +459,7 @@ describe("the ask-events port", () => {
 				asked.id,
 				{ workspace: false, groups: [], canDecide: false },
 				ADA_IN_PERSON,
+				true,
 			),
 		);
 		await drain(stub, "outbox");
@@ -482,7 +483,7 @@ describe("the ask-events port", () => {
 
 		for (const audience of steps) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
-			const standing = await run(store.setAudience(asked.id, audience, ADA_IN_PERSON));
+			const standing = await run(store.setAudience(asked.id, audience, ADA_IN_PERSON, true));
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await drain(recorded.stub, "outbox");
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
@@ -507,6 +508,7 @@ describe("the ask-events port", () => {
 				asked.id,
 				{ workspace: false, groups: ["g1"], canDecide: true },
 				ADA_IN_PERSON,
+				true,
 			),
 		);
 		// Bo, in g1, replies in Ada's store, as the workspace's store reaches it for him.

@@ -36,13 +36,24 @@ import { SafeMessage } from "./log/safe.ts";
  */
 
 /**
- * Who is calling: the space the edge's gate opened, the person acting in it and their role there.
- * The core has no public address and trusts its callers to have established all three.
+ * Who is calling: the space the edge's gate opened, the person acting in it and their role there,
+ * and until when their sign-in is recent enough. The core has no public address and trusts its
+ * callers to have established them all.
  */
 export interface Caller {
 	readonly space: string;
 	readonly actor: Actor;
 	readonly role: Role;
+	/**
+	 * Until when, in ms since the epoch, the caller's sign-in is recent enough for an operation that
+	 * deletes, or changes who holds authority; `null` for a credential that says nothing of when they
+	 * signed in, which never is. The core compares it with its own clock as each such operation runs,
+	 * and refuses one past it with 403 `auth.reauthenticate`, changing nothing: `Groups_remove`,
+	 * `Groups_setMembers`, and `Asks_setAudience` when the audience would change who may give the
+	 * ask a final answer. Nothing else is refused for it. Absent, the deployment asks for no recent
+	 * sign-in, and none is.
+	 */
+	readonly freshUntil?: number | null;
 }
 
 /**
@@ -245,13 +256,15 @@ export interface InboxOperations {
 	 * for an ask that isn't the caller's own, an `owner` other than the caller among them, and with
 	 * 422 `audience.unknown_group` for a group the workspace doesn't have,
 	 * `audience.too_many_groups` past a hundred, or `audience.hook_undecidable` for `canDecide` on
-	 * an ask a hook opened. That the caller is the person, and not one of their agents, is the
-	 * edge's to check.
+	 * an ask a hook opened. One that would change who may give the ask a final answer, the people
+	 * it lets decide or whether it lets them, is refused with 403 `auth.reauthenticate` to a caller
+	 * whose sign-in is no longer recent enough (`Caller.freshUntil`), changing nothing. That the
+	 * caller is the person, and not one of their agents, is the edge's to check.
 	 */
 	Asks_setAudience(
 		caller: Caller,
 		input: { readonly id: string; readonly owner: string } & Audience,
-	): Promise<Answer<200, Ask> | Refusal<401 | 404 | 422>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 403 | 404 | 422>>;
 	/** `owner` names the store of an ask that shows the image, as for `Asks_read`. */
 	Files_read(
 		caller: Caller,
@@ -264,6 +277,9 @@ export interface InboxOperations {
 	 * admins (`mayManageGroups`): anyone else is refused with 403 `groups.not_allowed`. That the
 	 * caller is the person, and not one of their agents, is the edge's to check. Refused with 422
 	 * `groups.workspace_full`, making none, when the workspace holds a thousand groups already.
+	 * Removing a group and setting who is in one are refused as well, with 403
+	 * `auth.reauthenticate`, to an owner or admin whose sign-in is no longer recent enough
+	 * (`Caller.freshUntil`), changing nothing.
 	 */
 	Groups_create(
 		caller: Caller,

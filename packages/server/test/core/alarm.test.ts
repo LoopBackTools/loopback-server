@@ -214,7 +214,7 @@ describe("a store's alarm", () => {
 		);
 
 		await Effect.runPromise(
-			store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON),
+			store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON, true),
 		);
 		await drain(stub, "relay");
 		expect(await alarmOf(stub)).toBeNull();
@@ -252,7 +252,7 @@ describe("a store's alarm", () => {
 		);
 
 		await Effect.runPromise(
-			store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON),
+			store.setAudience(ask.id, { workspace: true, groups: [], canDecide: false }, IN_PERSON, true),
 		);
 		await drain(stub, "relay");
 		expect(await alarmOf(stub)).toBeNull();

@@ -502,7 +502,7 @@ describe("what sharing and the port cost a change", () => {
 		);
 
 		const changes: ReadonlyArray<readonly [string, () => Promise<Ask | Move>]> = [
-			["shared", () => Effect.runPromise(fresh.space.setAudience(ask.id, everyone, OWNER))],
+			["shared", () => Effect.runPromise(fresh.space.setAudience(ask.id, everyone, OWNER, true))],
 			["asked back", () => Effect.runPromise(askBack(fresh.space, ask.id))],
 			["answered", () => Effect.runPromise(fresh.space.update({ askId: ask.id, message: "Red." }))],
 			["closed", () => Effect.runPromise(fresh.space.reply(ask.id, answered, OWNER))],
@@ -556,7 +556,10 @@ describe("what sharing and the port cost a change", () => {
 
 		// Each change to a shared ask records a change and queues its relay: one alarm for both.
 		const changes: ReadonlyArray<readonly [string, () => Promise<Ask | Move>]> = [
-			["shared", () => Effect.runPromise(fresh.space.setAudience(opened.id, everyone, OWNER))],
+			[
+				"shared",
+				() => Effect.runPromise(fresh.space.setAudience(opened.id, everyone, OWNER, true)),
+			],
 			["asked back", () => Effect.runPromise(askBack(fresh.space, opened.id))],
 			[
 				"answered",
