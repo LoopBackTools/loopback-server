@@ -20,11 +20,13 @@ import type {
 	CantDo,
 	ChangesRequested,
 	Done,
+	Entry,
 	NoteNode,
 	QuestionAsk,
 	Reply,
 	ReviewAsk,
 } from "@loopbacktools/contract";
+import { AGENT_GONE } from "./domain/ask.ts";
 import type { Hook } from "./domain/hooks.ts";
 
 /**
@@ -459,10 +461,58 @@ const changeable = (ask: Ask): string => {
 	}
 };
 
+/** Why an ask the gone job closed closed, as the agent is told it. */
+const NO_AGENT = "no agent came back to it for an hour";
+
+/** What the agent is told to do about an ask the gone job closed. */
+const OPEN_A_NEW_ASK = "To carry on, open a new ask.";
+
+/**
+ * Whether a thread's turn is the gone job's close (`goneJob`): the reason the person sees, which only
+ * it gives, with the origin only the server records, `expiry`.
+ */
+const closedAsGone = (entry: Entry | undefined): boolean =>
+	entry?.author === "agent" && entry.closed === AGENT_GONE && entry.origin === "expiry";
+
+/** What the person had done that left an ask on its agent's move, and what of it its thread holds. */
+const leftWith = (reply: Reply) => {
+	switch (reply.outcome) {
+		case "follow_up":
+			return { did: "asked something back", holds: "what they asked is" };
+		case "changes_requested":
+			return { did: "asked for changes", holds: "the changes they asked for are" };
+		case "cant_do":
+			return { did: "said they can't do it", holds: "why they can't is" };
+		default:
+			return { did: "replied", holds: "their reply is" };
+	}
+};
+
+/**
+ * What an ask the gone job closed after `thread`'s turns holds of the person's reply that left it on
+ * its agent's move, said as `where` it is to be read: who gave it, the person or, by name, someone
+ * they shared it with, never by a pronoun drawn from a name; what they had done, fitted to the reply;
+ * and that it is there. Nothing, for a thread with no reply.
+ */
+const replyHeld = (ask: Ask, thread: ReadonlyArray<Entry>, where: string): string => {
+	const reply = thread.findLast((entry) => entry.author === "human");
+
+	if (reply?.author !== "human") {
+		return "";
+	}
+
+	const sharee = shareeOf(ask, reply.by);
+	const who = sharee === undefined ? "The person" : `${sharedWith(ask, sharee)},`;
+	const { did, holds } = leftWith(reply.reply);
+
+	return ` ${who} had ${did}: ${holds} ${where}.`;
+};
+
 /**
  * What ended the agent's wait at thread entry `seq`, for the agent: the person's reply, or a close
- * of the ask: the agent's own, or one the server made, as when the agent had gone for an hour, which
- * says what closed it in its own words, as a thread's turns do (`turnText`). The ask is read as it
+ * of the ask: the agent's own; the gone job's, said as why it closed, that the person's reply is in
+ * its thread, and to open a new ask to carry on; or another the server made, which says what closed
+ * it in its own words, as a thread's turns do (`turnText`). The ask is read as it
  * stood when the reply landed, at the version it was at then, so the same reply reads the same, byte
  * for byte, however often it is asked for, and however the ask was changed since. A review's
  * versions are its rounds. A reply someone the person shared the ask with gave names them
@@ -470,6 +520,16 @@ const changeable = (ask: Ask): string => {
  */
 export const describeReply = (asked: Ask, seq: number): string => {
 	const entry = asked.thread[seq - 1];
+
+	if (closedAsGone(entry)) {
+		const held = replyHeld(
+			asked,
+			asked.thread.slice(0, seq - 1),
+			`in its thread, which read_ask (askId "${asked.id}") shows`,
+		);
+
+		return `Closed: ${named(asked)}, as ${NO_AGENT}.${held} ${OPEN_A_NEW_ASK}`;
+	}
 
 	if (entry?.author === "agent" && entry.closed !== undefined) {
 		return (entry.origin ?? "agent") === "agent" ? YOU_CLOSED_IT : sentence(entry.closed);
@@ -666,6 +726,10 @@ const finalWords = (ask: Ask, seq: number, reply: Reply): string | undefined => 
 const cameTo = (ask: Ask): string => {
 	const seq = ask.thread.length;
 	const last = ask.thread[seq - 1];
+
+	if (closedAsGone(last)) {
+		return NO_AGENT;
+	}
 
 	if (last?.author !== "human") {
 		return "closed";
@@ -1001,6 +1065,15 @@ const nextFor = (ask: Ask): Array<Array<string>> => {
 };
 
 /**
+ * What `read_ask`'s header adds for an ask the gone job closed, after why it closed: that the
+ * person's reply is in the thread below, and to open a new ask to carry on. Nothing for any other.
+ */
+const goneAfter = (ask: Ask): string =>
+	closedAsGone(ask.thread.at(-1))
+		? `${replyHeld(ask, ask.thread, "in the thread below")} ${OPEN_A_NEW_ASK}`
+		: "";
+
+/**
  * What `read_ask` answers (docs/agent-tools.md, "Recall"): the ask in full, in plain text. A header
  * with its kind, title, id, project and version, when it opened, and when it closed and what it came
  * to or whose move it is, and what blocks the agent; what it shows now, block by block; its thread,
@@ -1018,7 +1091,7 @@ export const renderAsk = (ask: Ask, now: string): string => {
 			`version ${ask.version}`,
 		].join(" · "),
 		ask.status === "closed"
-			? `${opened}; closed ${dayOf(ask.closedAt ?? ask.updatedAt, now)}: ${cameTo(ask)}.`
+			? `${opened}; closed ${dayOf(ask.closedAt ?? ask.updatedAt, now)}: ${cameTo(ask)}.${goneAfter(ask)}`
 			: `${opened}; open, ${whoseMove(ask)}.`,
 		...(ask.blocking === undefined ? [] : [`Blocking: ${ask.blocking}`]),
 	];

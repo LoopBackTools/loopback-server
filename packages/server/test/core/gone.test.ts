@@ -563,7 +563,7 @@ describe("an ask whose agent has gone", () => {
 });
 
 describe("an agent that comes back to an ask closed as its agent gone", () => {
-	it("is refused a move on it, told to open a new ask, and told by its task what closed it", async () => {
+	it("is refused a move on it, and told by its task and by read_ask why it closed, that the reply is in the thread, and to open a new ask", async () => {
 		const caller = callerFor(OWNER.id);
 		const start = Date.now() + DAY;
 		holdWorkspace(caller.space, start);
@@ -593,14 +593,25 @@ describe("an agent that comes back to an ask closed as its agent gone", () => {
 			code: "ask.closed",
 			message: "That ask is closed. Open a new ask for anything still to settle.",
 		});
-		// Its task completes with the close, as the reply it never took reaches nothing: what closed it
-		// says itself, as the agent didn't.
+		// Its task completes with the close, as the reply it never took reaches nothing: why the ask
+		// closed, that what the person asked is in its thread, and to open a new ask to carry on.
 		expect(await core().followTask(caller, asked.taskId)).toMatchObject({
 			status: "completed",
 			reply: null,
-			message: `${GONE}.`,
+			message: `Closed: question "Which colour should the button be?" (${asked.askId}), as no agent came back to it for an hour. The person had asked something back: what they asked is in its thread, which read_ask (askId "${asked.askId}") shows. To carry on, open a new ask.`,
 		});
+
+		// So does `read_ask`'s header; the thread keeps the person's words and the close as it was.
 		const told = await core().readAsk(caller, { askId: asked.askId });
-		expect(told.outcome === "read" && told.message).toContain(`${GONE}.`);
+		const lines = told.outcome === "read" ? told.message.split("\n") : [];
+		expect(lines[1]).toMatch(
+			/^Opened \d+ \w+; closed \d+ \w+: no agent came back to it for an hour\. The person had asked something back: what they asked is in the thread below\. To carry on, open a new ask\.$/,
+		);
+		expect(lines).toEqual(
+			expect.arrayContaining([
+				expect.stringContaining("They asked back: Which red do you mean?"),
+				expect.stringContaining(`${GONE}.`),
+			]),
+		);
 	});
 });

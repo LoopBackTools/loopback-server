@@ -18,6 +18,7 @@ import {
 	describeReply,
 	describeSent,
 	noReplyYet,
+	renderAsk,
 	shorten,
 } from "../../src/core/replies.ts";
 
@@ -277,15 +278,12 @@ describe("describeReply", () => {
 	});
 
 	it("tells an agent whose wait ended in a close the server made what closed it, in its words", () => {
-		const gone = question([
-			{ author: "agent", closed: "The agent didn't come back", origin: "expiry", at: AT },
-		]);
-
+		// The gone job's close is told more (below, "what the agent is told of an ask closed as no
+		// agent came back to it").
 		const terminal = question([
 			{ author: "agent", closed: "Approved in the terminal.", origin: "terminal", at: AT },
 		]);
 
-		expect(describeReply(gone, 1)).toBe("The agent didn't come back.");
 		expect(describeReply(terminal, 1)).toBe("Approved in the terminal.");
 		// An agent's own close says so, whatever it gave as its reason.
 		const own = question([{ author: "agent", closed: "Overtaken.", origin: "agent", at: AT }]);
@@ -486,6 +484,75 @@ describe("describeReply", () => {
 		const ask = question([{ author: "agent", message: "Because.", at: AT }]);
 		expect(() => describeReply(ask, 1)).toThrow();
 		expect(() => describeReply(ask, 2)).toThrow();
+	});
+});
+
+describe("what the agent is told of an ask closed as no agent came back to it", () => {
+	/** The gone job's close, as the thread keeps it: the reason the person sees, word for word. */
+	const gone: Entry = {
+		author: "agent",
+		closed: "The agent didn't come back",
+		origin: "expiry",
+		at: AT,
+	};
+
+	/** The header line `read_ask` gives such an ask, read on the day it closed. */
+	const header = (ask: Ask) => renderAsk(ask, AT).split("\n")[1];
+
+	it.each([
+		[
+			"a question back",
+			question([human({ outcome: "follow_up", question: "Why?" }), gone]),
+			'Closed: question "Q" (qa7mzdab), as no agent came back to it for an hour. The person had asked something back: what they asked is in its thread, which read_ask (askId "qa7mzdab") shows. To carry on, open a new ask.',
+			"Opened 18 Nov; closed 18 Nov: no agent came back to it for an hour. The person had asked something back: what they asked is in the thread below. To carry on, open a new ask.",
+		],
+		[
+			"a request for changes",
+			review([human({ outcome: "changes_requested", version: 1, comment: "Warmer." }), gone]),
+			'Closed: review "T" (k3f6q2ab), as no agent came back to it for an hour. The person had asked for changes: the changes they asked for are in its thread, which read_ask (askId "k3f6q2ab") shows. To carry on, open a new ask.',
+			"Opened 18 Nov; closed 18 Nov: no agent came back to it for an hour. The person had asked for changes: the changes they asked for are in the thread below. To carry on, open a new ask.",
+		],
+		[
+			"a can't",
+			action([human({ outcome: "cant_do", version: 1, reason: "no access" }), gone]),
+			`Closed: action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx), as no agent came back to it for an hour. The person had said they can't do it: why they can't is in its thread, which read_ask (askId "a7p2ldqx") shows. To carry on, open a new ask.`,
+			"Opened 18 Nov; closed 18 Nov: no agent came back to it for an hour. The person had said they can't do it: why they can't is in the thread below. To carry on, open a new ask.",
+		],
+	])(
+		"says, after %s, why it closed, that the reply is in the thread, and to open a new ask",
+		(_reply, ask, told, read) => {
+			// What a task, or a wait, that completes with the close is told; and `read_ask`'s header.
+			expect(last(ask)).toBe(told);
+			expect(header(ask)).toBe(read);
+		},
+	);
+
+	it("names someone the ask was shared with as having replied, never by a pronoun from their name", () => {
+		const ask: Ask = {
+			...question([
+				{
+					author: "human",
+					reply: { outcome: "follow_up", question: "Why?" },
+					by: { id: "bo", name: "Bo" },
+					at: AT,
+				},
+				gone,
+			]),
+			raisedBy: { id: "ada", name: "Ada" },
+		};
+
+		expect(last(ask)).toBe(
+			'Closed: question "Q" (qa7mzdab), as no agent came back to it for an hour. "Bo", whom Ada shared this with, had asked something back: what they asked is in its thread, which read_ask (askId "qa7mzdab") shows. To carry on, open a new ask.',
+		);
+	});
+
+	it("tells any other close the server made in its own words, as before", () => {
+		const expired = question([
+			human({ outcome: "follow_up", question: "Why?" }),
+			{ ...gone, closed: "Expired: nothing waited on it for an hour." },
+		]);
+
+		expect(last(expired)).toBe("Expired: nothing waited on it for an hour.");
 	});
 });
 

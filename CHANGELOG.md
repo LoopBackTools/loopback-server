@@ -1269,8 +1269,12 @@ The three packages share one version.
   agent answered meanwhile stays open. It reads no ask a later revision wrote, and answers its next
   time from the asks it read and didn't try to close, so an ask it can't read never keeps the alarm
   set for a time already past, which would run again at once, for good. The person's reply stays in the thread; one no call took is
-  voided with the close, as the hooks job's expiry voids one. A task or wait that completes with a
-  close the server made is told the close in its own words, never "You closed it.".
+  voided with the close, as the hooks job's expiry voids one. A task or wait that completes with the
+  gone job's close is told that the ask closed as no agent came back to it for an hour, that the
+  person's reply is in its thread (`read_ask` shows it), and to open a new ask to carry on, fitted to
+  a question back, a request for changes or a can't, never "You closed it."; `read_ask`'s header says
+  the same. One that completes with any other close the server made is told the close in its own
+  words.
 - Spaces gain migration `0024_awaiting_agent`: `asks_awaiting_agent`, a partial index of the asks on
   their agent's move that no hook opened, which the job reads, so it costs what those asks cost. An
   ask back writes one more row, its place in it. Before it is made, once, each such ask already kept
