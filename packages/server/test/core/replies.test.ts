@@ -276,6 +276,22 @@ describe("describeReply", () => {
 		expect(describeReply(ask, 1)).toBe("You closed it.");
 	});
 
+	it("tells an agent whose wait ended in a close the server made what closed it, in its words", () => {
+		const gone = question([
+			{ author: "agent", closed: "The agent didn't come back", origin: "expiry", at: AT },
+		]);
+
+		const terminal = question([
+			{ author: "agent", closed: "Approved in the terminal.", origin: "terminal", at: AT },
+		]);
+
+		expect(describeReply(gone, 1)).toBe("The agent didn't come back.");
+		expect(describeReply(terminal, 1)).toBe("Approved in the terminal.");
+		// An agent's own close says so, whatever it gave as its reason.
+		const own = question([{ author: "agent", closed: "Overtaken.", origin: "agent", at: AT }]);
+		expect(describeReply(own, 1)).toBe("You closed it.");
+	});
+
 	it("names an ask of several questions by their headers, and each answer by its question's", () => {
 		const ask: QuestionAsk = {
 			...question([

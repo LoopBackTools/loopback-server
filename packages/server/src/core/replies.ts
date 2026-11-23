@@ -460,18 +460,19 @@ const changeable = (ask: Ask): string => {
 };
 
 /**
- * What ended the agent's wait at thread entry `seq`, for the agent: the person's reply, or the
- * agent's own close of the ask. The ask is read as it stood when the reply landed, at the version it
- * was at then, so the same reply reads the same, byte for byte, however often it is asked for, and
- * however the ask was changed since. A review's versions are its rounds. A reply someone the person
- * shared the ask with gave names them (`givenBy`, `askedBack`); the person's own reads as it always
- * has.
+ * What ended the agent's wait at thread entry `seq`, for the agent: the person's reply, or a close
+ * of the ask: the agent's own, or one the server made, as when the agent had gone for an hour, which
+ * says what closed it in its own words, as a thread's turns do (`turnText`). The ask is read as it
+ * stood when the reply landed, at the version it was at then, so the same reply reads the same, byte
+ * for byte, however often it is asked for, and however the ask was changed since. A review's
+ * versions are its rounds. A reply someone the person shared the ask with gave names them
+ * (`givenBy`, `askedBack`); the person's own reads as it always has.
  */
 export const describeReply = (asked: Ask, seq: number): string => {
 	const entry = asked.thread[seq - 1];
 
 	if (entry?.author === "agent" && entry.closed !== undefined) {
-		return YOU_CLOSED_IT;
+		return (entry.origin ?? "agent") === "agent" ? YOU_CLOSED_IT : sentence(entry.closed);
 	}
 
 	if (entry?.author !== "human") {

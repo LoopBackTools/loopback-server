@@ -8,6 +8,8 @@ import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import type { AlarmJob } from "../../src/core/space/alarm.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { AskStore } from "../../src/core/space/store.ts";
+import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
 import { holdWorkspace } from "./clock.ts";
 import { drain, inStore, personClientFor, personStub } from "./stores.ts";
 import type { RecordingPerson } from "./worker.ts";
@@ -474,5 +476,48 @@ describe("an ask whose agent has gone", () => {
 			status: "awaiting_human",
 			last: { author: "agent", message: "Crimson." },
 		});
+	});
+});
+
+describe("an agent that comes back to an ask closed as its agent gone", () => {
+	it("is refused a move on it, told to open a new ask, and told by its task what closed it", async () => {
+		const caller = callerFor(OWNER.id);
+		const start = Date.now() + DAY;
+		holdWorkspace(caller.space, start);
+		const asked = await core().askQuestion(caller, colour, undefined, undefined, undefined);
+
+		if (asked.outcome !== "started") {
+			throw new Error(asked.outcome);
+		}
+
+		const given = await core().Asks_reply(caller, {
+			id: asked.askId,
+			owner: OWNER.id,
+			reply: askedBack,
+		});
+
+		expect(given.status).toBe(200);
+		const stub = personStub(caller.space, OWNER.id);
+		holdWorkspace(caller.space, start + HOUR);
+		await evictDurableObject(stub);
+		await runDurableObjectAlarm(stub);
+
+		expect(
+			await core().updateAsk(caller, { askId: asked.askId, message: "Crimson." }, undefined),
+		).toEqual({
+			outcome: "refused",
+			status: 409,
+			code: "ask.closed",
+			message: "That ask is closed. Open a new ask for anything still to settle.",
+		});
+		// Its task completes with the close, as the reply it never took reaches nothing: what closed it
+		// says itself, as the agent didn't.
+		expect(await core().followTask(caller, asked.taskId)).toMatchObject({
+			status: "completed",
+			reply: null,
+			message: `${GONE}.`,
+		});
+		const told = await core().readAsk(caller, { askId: asked.askId });
+		expect(told.outcome === "read" && told.message).toContain(`${GONE}.`);
 	});
 });

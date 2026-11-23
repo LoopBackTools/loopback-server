@@ -897,7 +897,8 @@ plugin's Stop hook tells a question asked in the background.
 
 `close_ask`, `search_asks`, `read_ask`, `create_upload` and `open_inbox` answer at once, never with
 a task, whatever the client declares. A task or call following an ask `close_ask` closes completes
-with "You closed it."
+with "You closed it."; one following an ask the server closed, as the gone job does, with the close's
+own words, "The agent didn't come back.".
 
 The hook tools, `review_plan` and `ask_permission`, never answer with a task either, whatever the
 client declares: they are not in `TASK_OPERATIONS`. The Loopback plugin's `mcp_tool` hooks call

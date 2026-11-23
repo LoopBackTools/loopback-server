@@ -1267,7 +1267,8 @@ The three packages share one version.
   so the hour never runs from before the agent left; an agent that comes back starts it again, and one
   there when it is up puts it off an hour. The close is decided in its own transaction, so an ask its
   agent answered meanwhile stays open. The person's reply stays in the thread; one no call took is
-  voided with the close, as the hooks job's expiry voids one.
+  voided with the close, as the hooks job's expiry voids one. A task or wait that completes with a
+  close the server made is told the close in its own words, never "You closed it.".
 - Spaces gain migration `0024_awaiting_agent`: `asks_awaiting_agent`, a partial index of the asks on
   their agent's move that no hook opened, which the job reads, so it costs what those asks cost. An
   ask back writes one more row, its place in it. Before it is made, once, each such ask already kept

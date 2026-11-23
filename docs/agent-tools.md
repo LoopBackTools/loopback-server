@@ -388,8 +388,10 @@ wait on such an ask as it starts and as it ends, and a task's following as it en
 never runs from earlier than the agent was there. The person's words stay in the thread as they gave
 them; a reply no call took is voided with the close, as the hooks' expiry voids one, so it reaches
 nothing after. An agent that comes back to it after is told so: `update_ask` is refused (409) as on
-any closed ask, a retry of the call that opened it opens a new ask, and `read_ask` shows the thread
-with the close. A hook's ask keeps its own hour (below).
+any closed ask, a retry of the call that opened it opens a new ask, `read_ask` shows the thread with
+the close, and a task or wait still following its turn completes with the close in its own words,
+"The agent didn't come back.", never "You closed it.", which only the agent's own close says. A
+hook's ask keeps its own hour (below).
 
 **Versions.** Every change to what an ask shows (its questions, content, steps or body) makes a new
 version, counting from 1. A review's versions are its rounds. The ask carries `version` and shows its
