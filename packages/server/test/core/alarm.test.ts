@@ -360,6 +360,63 @@ describe("a store's alarm", () => {
 		expect(await alarmOf(stub)).toBe(held + HOOK_TTL_MS);
 	});
 
+	it("sets the alarm on a store's first call after it wakes, for what it holds that nothing made due since", async () => {
+		const space = crypto.randomUUID();
+		const held = holdTheClock(space);
+
+		const { stub, space: store } = {
+			stub: personStub(space, OWNER.id),
+			space: personClientFor(space, OWNER.id),
+		};
+
+		await Effect.runPromise(
+			store.permission({
+				actor: OWNER,
+				input: {
+					tool: "Bash",
+					input: JSON.stringify({ command: "pnpm test", description: "Run the tests" }),
+					session: "session-1",
+					cwd: "/Users/owner/projects/alarm",
+				},
+			}),
+		);
+
+		// As a store whose code set no alarm for what it holds: its prompt is open, and no alarm is set.
+		await runInDurableObject(stub, (_object, state) => state.storage.deleteAlarm());
+		await evictDurableObject(stub);
+		expect(await alarmOf(stub)).toBeNull();
+
+		// Woken by a call that makes nothing due, as an inbox's list is, it sets the alarm the prompt
+		// needs, an hour after it opened.
+		await Effect.runPromise(store.page("open", null, 1));
+		expect(await alarmOf(stub)).toBe(held + HOOK_TTL_MS);
+	});
+
+	it("keeps a job's sooner time when a change arms it again for later, so its alarm is never put off", async () => {
+		const space = crypto.randomUUID();
+		const held = holdTheClock(space);
+		const stub = personStub(space, OWNER.id);
+		// The store knows whose it is: its first call records that.
+		await Effect.runPromise(personClientFor(space, OWNER.id).page("open", null, 1));
+
+		await inStore(
+			stub,
+			OWNER.id,
+			Effect.gen(function* () {
+				const host = yield* Host;
+				// Every job's time known, as once the follows job has told its own.
+				yield* host.due("follows", null);
+				// Two changes in a row arm the relay, for now and for a moment later.
+				yield* transaction(host.arm("relay", held));
+				yield* transaction(host.arm("relay", held + 5));
+				// Another job tells its time: the alarm is set for the earliest any job holds.
+				yield* host.due("hooks", null);
+			}),
+		);
+
+		expect(await alarmOf(stub)).toBe(held);
+	});
+
 	it("never pushes an earlier alarm later as it sets a failed one again", async () => {
 		const space = crypto.randomUUID();
 		const held = holdTheClock(space);

@@ -33,10 +33,11 @@ export const RETRY_AFTER_MS = 10_000;
  * storage alarm for the earliest of them, later as well as earlier, and deletes it when no job has
  * a time. When it fires it runs every job whose time has come, and every job that has not told it a
  * time since the object started, which is how a restarted object finds what it was woken for. A job
- * that can say its time without running (`next`) is asked for it as soon as another tells its own.
- * All of it runs in the fiber that asks it, so a job's time set inside a change's transaction asks
- * the other jobs theirs through that transaction: a statement on another fiber would wait for the
- * transaction to end, which waits on it.
+ * that can say its time without running (`next`) is asked for it as soon as another tells its own,
+ * or the store is first entered on a wake (`wake`), whichever comes first. All of it runs in the
+ * fiber that asks it, so a job's time set inside a change's transaction asks the other jobs theirs
+ * through that transaction: a statement on another fiber would wait for the transaction to end,
+ * which waits on it.
  */
 export class Alarm<R> {
 	readonly #storage: AlarmStorage;
@@ -51,6 +52,8 @@ export class Alarm<R> {
 	readonly #times = new Map<string, number | null>();
 	/** The storage alarm as last set, read from storage once. */
 	#set: number | null | undefined;
+	/** Whether the store has been entered since the object started, and the alarm set for its jobs. */
+	#woken = false;
 
 	constructor(
 		storage: AlarmStorage,
@@ -81,12 +84,18 @@ export class Alarm<R> {
 	 * change commits finds both, and no crash leaves the rows waiting for an alarm. It only ever moves
 	 * the alarm earlier, which keeps every other job's time, as a job the alarm doesn't know the time
 	 * of runs whenever it fires; so it asks no job its `next`, and the change's last write is the
-	 * alarm's alone. Arming a job already due by then sets nothing.
+	 * alarm's alone. Arming a job already due by then sets nothing, and keeps the sooner time it holds
+	 * for the job: one armed twice in a row, as a relay for now and again a moment later, is never
+	 * put off by the second.
 	 */
 	readonly arm = Effect.fnUntraced(
 		{ self: this },
 		function* (job: string, at: number): Effect.fn.Return<void> {
-			this.#times.set(job, at);
+			const held = this.#times.get(job);
+
+			if (held === undefined || held === null || at < held) {
+				this.#times.set(job, at);
+			}
 
 			if (this.#set === undefined) {
 				this.#set = yield* storedCall(() => this.#storage.getAlarm());
@@ -100,6 +109,25 @@ export class Alarm<R> {
 			this.#set = at;
 		},
 	);
+
+	/**
+	 * The store was entered by a call, a socket's opening or its close: the first time since the
+	 * object started, it learns every job's time that can say it (`next`) and sets the storage alarm
+	 * for the earliest, as a job telling its own time would. So a store woken by anything sets the
+	 * alarm its jobs need, as for what it holds that no change made due since it started, nor any
+	 * code before it: asks kept before a job was, which nothing makes due until a change to them.
+	 * Every time after, it does nothing, and a store with no jobs, as the workspace's, never has
+	 * anything to set. One that fails, its storage failing, tries again on the next entry.
+	 */
+	readonly wake = Effect.fnUntraced({ self: this }, function* (): Effect.fn.Return<void> {
+		if (this.#woken || this.#jobs().length === 0) {
+			return;
+		}
+
+		yield* this.#learn();
+		yield* this.#schedule();
+		this.#woken = true;
+	});
 
 	/**
 	 * The storage alarm fired, and is gone: set no more, until a job's time sets it again. Told first

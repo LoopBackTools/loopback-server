@@ -500,10 +500,14 @@ export abstract class Store<R = never> extends DurableObject {
 		return answerOf(
 			method,
 			await this.#runtime.runPromiseExit(
-				Effect.flatMap(this.reading(envelope.reader), (reader) =>
-					this.#readAs(
-						Effect.flatMap(readArguments(method, args), (read) => operation(...read)),
-						reader,
+				// The store's first entry on a wake sets the alarm its jobs need (`Alarm.wake`).
+				Effect.andThen(
+					this.#alarm.wake(),
+					Effect.flatMap(this.reading(envelope.reader), (reader) =>
+						this.#readAs(
+							Effect.flatMap(readArguments(method, args), (read) => operation(...read)),
+							reader,
+						),
 					),
 				),
 			),
@@ -603,6 +607,7 @@ export abstract class Store<R = never> extends DurableObject {
 			}
 
 			yield* this.ready();
+			yield* this.#alarm.wake();
 			// A wait names its store as a call does, and is admitted as one is, but never makes the store
 			// learn whose it is: it waits on an ask the store holds, which only a store that knows does.
 			// One that doesn't, erased with its person or its workspace, refuses it, registering no one.
@@ -730,8 +735,11 @@ export abstract class Store<R = never> extends DurableObject {
 		}
 
 		await this.#enter(
-			// As the store's own person, whom `ready` finds: `#asItsOwn` reads them as it's called.
-			Effect.andThen(this.ready(), () => this.#asItsOwn(waits.closed(askId))),
+			// As the store's own person, whom `ready` finds: `#asItsOwn` reads them as it's called. Then,
+			// on a store this close woke, the alarm its jobs need is set (`Alarm.wake`).
+			Effect.andThen(this.ready(), () =>
+				Effect.andThen(this.#asItsOwn(waits.closed(askId)), this.#alarm.wake()),
+			),
 			CLOSING,
 		);
 	}

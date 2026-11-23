@@ -1256,6 +1256,12 @@ The three packages share one version.
   and files they reach `Spaces.<op>` and `Files.<op>`. A defect's frames on a `core.call_died` line
   name the operation it died in, where they held the generator's frames alone.
 
+- A store's alarm learns every job's time on its first call, socket or socket close after it wakes
+  (`Alarm.wake`), and sets itself for the earliest, so what a store holds that nothing made due since
+  it started is never left without the alarm it needs. A change that arms a job for later than the
+  time the alarm holds for it keeps the sooner time, so two relays armed a moment apart never put the
+  alarm off, where once every job's time was known the second moved it later.
+
 ### MCP Tasks
 
 - `ask_question` and `request_review` answer with a task when the client declares the Tasks
