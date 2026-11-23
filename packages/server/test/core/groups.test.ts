@@ -12,6 +12,7 @@ import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { holdWorkspace, releaseWorkspace } from "./clock.ts";
 import {
 	drain,
 	groupsHolding,
@@ -239,6 +240,77 @@ describe("a workspace's groups", () => {
 		}
 
 		expect(served).toEqual([200, 200, 204]);
+	});
+
+	it("asks each operation that deletes or moves authority the core's one freshness check, at its boundary: a sign-in whose freshness ends at this instant is stale, one that ends a moment on is recent", async () => {
+		const space = crypto.randomUUID();
+		const now = 1_795_449_163_000;
+		holdWorkspace(space, now);
+
+		try {
+			const owner = callerFor("owner", space, "owner");
+			const group = await made(owner, "Backend");
+
+			const asked = await core().askQuestion(
+				owner,
+				{ questions: [{ question: "Ship it on Friday?" }], project: "core-test" },
+				undefined,
+				undefined,
+				undefined,
+			);
+
+			if (asked.outcome !== "started") {
+				throw new Error(asked.outcome);
+			}
+
+			const ask = { id: asked.askId, owner: "owner" };
+			const decides = { workspace: true, groups: [], canDecide: true };
+
+			// The core's clock for this workspace is held at `now`, so a sign-in whose freshness ends
+			// exactly then is the boundary: stale, which an operation with a check of its own, at an `<=`,
+			// would let through.
+			const operations = [
+				{
+					name: "remove a group",
+					call: (caller: Caller) => core().Groups_remove(caller, { id: group.id }),
+				},
+				{
+					name: "set who is in a group",
+					call: (caller: Caller) =>
+						core().Groups_setMembers(caller, { id: group.id, members: ["ada"] }),
+				},
+				{
+					name: "let the workspace decide an ask",
+					call: (caller: Caller) => core().Asks_setAudience(caller, { ...ask, ...decides }),
+				},
+			] as const;
+
+			for (const operation of operations) {
+				// oxlint-disable-next-line no-await-in-loop -- one after another, so a change made by mistake fails the case that made it
+				const stale = await operation.call({ ...owner, freshUntil: now });
+
+				expect({ operation: operation.name, status: stale.status }).toEqual({
+					operation: operation.name,
+					status: 403,
+				});
+			}
+
+			// Nothing changed.
+			expect((await core().Groups_list(owner, {})).body.groups).toEqual([group]);
+			const read = await core().Asks_read(owner, ask);
+			expect(read.status === 200 && read.body.audience.workspace).toBe(false);
+
+			const served = [];
+
+			for (const operation of operations.toReversed()) {
+				// oxlint-disable-next-line no-await-in-loop -- one after another: the group is filled before it is removed
+				served.push((await operation.call({ ...owner, freshUntil: now + 1000 })).status);
+			}
+
+			expect(served).toEqual([200, 200, 204]);
+		} finally {
+			releaseWorkspace(space);
+		}
 	});
 
 	it("makes, renames, fills and removes a group", async () => {

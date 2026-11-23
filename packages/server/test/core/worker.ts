@@ -7,18 +7,26 @@ import type { Clock } from "effect";
 import {
 	AskEvents,
 	AskEventsUnavailable,
-	Core,
+	Core as CoreBase,
 	Person as CorePerson,
 	Space as CoreSpace,
 	withAskEvents,
 } from "../../src/core/index.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
 import type { StoreNamespaces } from "../../src/core/spaces.ts";
-import { storeClock } from "./clock.ts";
+import { heldClock, isHeld, storeClock } from "./clock.ts";
 import { Meter } from "./meter.ts";
 import { flaky } from "./r2.ts";
 
-export { Core } from "../../src/core/index.ts";
+/**
+ * The core as a deployment exports it, reading, for a call made for a workspace, the clock the test
+ * holds it at (`holdWorkspace`), and the system's while it isn't held.
+ */
+export class Core extends CoreBase {
+	protected static override clock(space: string | undefined): Clock.Clock | undefined {
+		return space === undefined || !isHeld(space) ? undefined : heldClock(space);
+	}
+}
 
 /** The workspace's store, as the core exports it, reading the clock its workspace is held at. */
 export class Space extends CoreSpace {

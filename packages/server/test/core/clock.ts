@@ -49,13 +49,12 @@ const workspaceOf = (state: DurableObjectState): string | undefined => {
 };
 
 /**
- * The clock a test Worker's store reads (`Store.clock`): its workspace's held moment, or the
- * system's. Only the time of day is held: sleeps and elapsed time are the system's, as they were with
- * the global clock faked.
+ * The clock of `space`: its held moment, or the system's while it isn't held, or `space` is none.
+ * Only the time of day is held: sleeps and elapsed time are the system's, as they were with the
+ * global clock faked.
  */
-export const storeClock = (state: DurableObjectState): Clock.Clock => {
+const clockOf = (space: string | undefined): Clock.Clock => {
 	const system = Clock.Clock.defaultValue();
-	const space = workspaceOf(state);
 	const at = () => (space === undefined ? undefined : held.get(space));
 	const millis = () => at() ?? system.currentTimeMillisUnsafe();
 
@@ -75,3 +74,12 @@ export const storeClock = (state: DurableObjectState): Clock.Clock => {
 		sleep: (duration) => system.sleep(duration),
 	};
 };
+
+/** The clock a test Worker's store reads (`Store.clock`): its workspace's held moment, or the system's. */
+export const storeClock = (state: DurableObjectState): Clock.Clock => clockOf(workspaceOf(state));
+
+/** Whether the stores of `space` are held at a moment of a test's. */
+export const isHeld = (space: string): boolean => held.has(space);
+
+/** The clock the core reads for a call made for `space` (`Core.clock`): its held moment. */
+export const heldClock = (space: string): Clock.Clock => clockOf(space);

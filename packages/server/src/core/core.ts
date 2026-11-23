@@ -13,7 +13,7 @@ import type {
 } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { exports, WorkerEntrypoint } from "cloudflare:workers";
-import { Cause, Effect, Exit, Layer, ManagedRuntime } from "effect";
+import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime } from "effect";
 import { EVENTS } from "../log/events.ts";
 import { log, loggerLayer, SafeMessage } from "../log/index.ts";
 import { CORE } from "../log/server.ts";
@@ -170,6 +170,16 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 	protected static readonly stores: StoreNamespaces = namespaces;
 
 	/**
+	 * The clock a call reads as the core runs it (`signedInRecently`), when it isn't the system's:
+	 * none, so a deployed core reads the system's clock as it always has. A test's core holds the
+	 * clock of the workspace it is called for, as its stores do (`Store.clock`). Static, as `stores`
+	 * is, so no caller reaches it over RPC.
+	 */
+	protected static clock(_space: string | undefined): Clock.Clock | undefined {
+		return undefined;
+	}
+
+	/**
 	 * Runs a call. Its error channel is `never`: every declared error is already an answer. What remains
 	 * died, and is logged here, where it happened, with its type and frames and never its message:
 	 * - a store that never answered (`SpaceUnreachable`), the core's call to it or another store's,
@@ -213,8 +223,13 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 			throw new CallDied();
 		}
 
+		// SAFETY: as for the stores, an entrypoint is made by its class, whose static clock this is.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- read off the class that made this entrypoint, as its stores are, so a test's core holds the clock it names
+		const clock = (this.constructor as typeof Core).clock(space);
+
 		const exit = await runtime.runPromiseExit(
 			effect.pipe(
+				(run) => (clock === undefined ? run : Effect.provideService(run, Clock.Clock, clock)),
 				Effect.tapCause((cause) => {
 					if (Cause.hasInterruptsOnly(cause)) {
 						return Effect.void;
