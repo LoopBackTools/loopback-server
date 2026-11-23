@@ -38,6 +38,30 @@ const failure = (exit: Exit.Exit<Admitted, unknown>) => {
 	return Cause.squash(exit.cause);
 };
 
+/**
+ * What of `name` a text repeats: each character that isn't plain printable ASCII, which is the
+ * invisible one or a control character, and each run of six characters of it. A message that says
+ * why a name is refused repeats none of them, since what breaks the rule may not show, and the
+ * rest of the name is a person's to keep out of a log.
+ */
+const echoesOf = (text: string, name: string): ReadonlyArray<string> => {
+	const characters = Array.from(name);
+
+	const hidden = characters.filter((character) => {
+		const point = character.codePointAt(0) ?? 0;
+
+		return point < 0x20 || point > 0x7e;
+	});
+
+	const runs = characters.flatMap((_, index) => {
+		const run = characters.slice(index, index + 6);
+
+		return run.length === 6 ? [run.join("")] : [];
+	});
+
+	return [...new Set([...hidden, ...runs])].filter((part) => text.includes(part));
+};
+
 describe("a deployment's tokens", () => {
 	it("lets each person in with their inbox's token, as the person, to the one space, never expiring, with no claims and no sign-in to bound", async () => {
 		const owner = await admit(SETTING, TOKENS.owner.inbox);
@@ -132,12 +156,12 @@ describe("a deployment's tokens", () => {
 					"LOOPBACK_TOKENS names someone with space before or after their name",
 				),
 			});
-			expect(JSON.stringify(read), JSON.stringify(spaced)).not.toContain(name);
+			expect(echoesOf(JSON.stringify(read), spaced), JSON.stringify(spaced)).toEqual([]);
 
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const error = failure(await admit(setting, TOKENS.owner.inbox));
 			assert.instanceOf(error, NotConfigured);
-			expect(error.message).not.toContain(name);
+			expect(echoesOf(error.message, spaced), JSON.stringify(spaced)).toEqual([]);
 			expect(error.message).toContain(TOKENS_FORM);
 		}
 
@@ -172,13 +196,13 @@ describe("a deployment's tokens", () => {
 			const read = readTokens(setting);
 
 			expect(read, JSON.stringify(broken)).toEqual({ problem: expect.stringContaining(why) });
-			expect(JSON.stringify(read), JSON.stringify(broken)).not.toContain(name);
+			expect(echoesOf(JSON.stringify(read), broken), JSON.stringify(broken)).toEqual([]);
 
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const error = failure(await admit(setting, TOKENS.owner.inbox));
 			assert.instanceOf(error, NotConfigured);
 			expect(error.message, JSON.stringify(broken)).toContain(why);
-			expect(error.message, JSON.stringify(broken)).not.toContain(name);
+			expect(echoesOf(error.message, broken), JSON.stringify(broken)).toEqual([]);
 			expect(error.message).toContain(TOKENS_FORM);
 		}
 	});
