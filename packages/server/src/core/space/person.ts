@@ -128,10 +128,10 @@ export class Person extends Store<PersonServices> {
 
 	/**
 	 * What its asks need of the alarm: the end of each follow that ran out, written down first as its
-	 * agent leaving; the close of each ask on its agent's move whose agent has gone for an hour; the
-	 * close of each hook's ask nothing waited on for an hour; the relay of the asks its person shares
-	 * to the workspace's store; and the outbox to its host's ask-events port, which hands on the
-	 * closes before it.
+	 * agent leaving; the close of each ask on its agent's move whose agent has gone for an hour, once
+	 * no call made again could rejoin it; the close of each hook's ask nothing waited on for an hour;
+	 * the relay of the asks its person shares to the workspace's store; and the outbox to its host's
+	 * ask-events port, which hands on the closes before it.
 	 */
 	protected override jobs(): ReadonlyArray<AlarmJob<Runs<PersonServices>>> {
 		return [...super.jobs(), followsJob, goneJob, hooksJob, relayJob, outboxJob];

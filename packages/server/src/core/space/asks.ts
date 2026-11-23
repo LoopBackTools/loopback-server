@@ -203,6 +203,14 @@ export const rejoinableSince = (at: string): string =>
 	new Date(Date.parse(at) - REATTACH_WINDOW_MS - NOTE_WAITING_EVERY_MS).toISOString();
 
 /**
+ * The last moment a retry may rejoin an ask whose last wait was written down at `lastWaitedAt`, in
+ * ms since the epoch: the other side of `rejoinableSince`, which takes a wait written at the
+ * window's very start.
+ */
+export const rejoinableUntil = (lastWaitedAt: string): number =>
+	Date.parse(lastWaitedAt) + REATTACH_WINDOW_MS + NOTE_WAITING_EVERY_MS;
+
+/**
  * How often an agent's waiting on a hook's ask is written down: it is closed an hour after it was
  * last waited on, as written, so within a minute of that hour.
  */
@@ -245,13 +253,18 @@ export const awaitsItsAgent = (record: Pick<AskRecord, "hook" | "status">): bool
 /**
  * When an ask on its agent's move comes due, in ms since the epoch: an hour after its agent was
  * last there, as written, or after the person's reply that left it so (when it last changed), if
- * that came later, as it does when no agent was there then.
+ * that came later, as it does when no agent was there then; and never while a call made again with
+ * its arguments could still rejoin it, as a blocking call whose wait ran out is told to, so that
+ * call finds it open and is handed the person's reply (`rejoinableUntil`, `findRetry`). It comes
+ * due the moment after: with a wait written as the agent leaves, an hour and ten minutes after it
+ * left.
  */
 export const goneDue = (record: Pick<AskRecord, "lastWaitedAt" | "updatedAt">): number =>
 	Math.max(
-		record.lastWaitedAt === null ? 0 : Date.parse(record.lastWaitedAt),
-		Date.parse(record.updatedAt),
-	) + AGENT_GONE_MS;
+		(record.lastWaitedAt === null ? 0 : Date.parse(record.lastWaitedAt)) + AGENT_GONE_MS,
+		Date.parse(record.updatedAt) + AGENT_GONE_MS,
+		record.lastWaitedAt === null ? 0 : rejoinableUntil(record.lastWaitedAt) + 1,
+	);
 
 /**
  * When the gone job must next run: when the soonest ask on its agent's move comes due (`goneDue`),
@@ -282,9 +295,9 @@ export const dueGone = Effect.gen(function* () {
  * minutes, or the last minute for a hook's ask. A hook's ask is closed an hour after this last
  * happened, so the hooks job is set to run when the next one comes due. On an ask on its agent's
  * move (`awaitsItsAgent`) it is written every time, as an agent's wait there starts and as it ends:
- * that ask closes an hour after its agent was last there, never sooner, and a wait on it is brief,
- * taking the person's reply at once, so writing each costs little. The gone job is set to run when
- * the next one comes due.
+ * that ask closes at least an hour after its agent was last there, never sooner, and a wait on it
+ * is brief, taking the person's reply at once, so writing each costs little. The gone job is set to
+ * run when the next one comes due.
  */
 export const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: string) {
 	const every =

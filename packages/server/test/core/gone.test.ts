@@ -5,6 +5,7 @@ import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
+import type { Wait } from "../../src/rpc.ts";
 import type { AlarmJob } from "../../src/core/space/alarm.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
 import { AskStore } from "../../src/core/space/store.ts";
@@ -30,6 +31,13 @@ const IN_PERSON = { id: OWNER.id, name: "Owner" };
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+
+/**
+ * How long after an agent's last written wait a call made again with its arguments rejoins its ask
+ * (`rejoinableSince`): an hour and ten minutes. An ask on its agent's move closes no sooner than
+ * the moment after.
+ */
+const REJOINABLE = 70 * MINUTE;
 
 /** What the person sees an ask whose agent has gone closed with. */
 const GONE = "The agent didn't come back";
@@ -180,7 +188,7 @@ const kept = (stub: Fresh["stub"], askId: string, waited: number, changed: numbe
 	});
 
 describe("an ask whose agent has gone", () => {
-	it("closes an hour after its agent left it, and not a moment sooner, as the agent's close with the origin expiry", async () => {
+	it("closes once its agent has been gone an hour and no call made again could rejoin it, not a moment sooner, as the agent's close with the origin expiry", async () => {
 		const store = fresh();
 		const { start } = store;
 		const ask = await opened(store);
@@ -192,13 +200,17 @@ describe("an ask whose agent has gone", () => {
 		const left = start + 7 * MINUTE;
 		await leaves(store, ask.id, socket, left);
 
-		await alarmAt(store, left + HOUR - 1000);
-		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
+		// The hour is up, but a call made again could still rejoin it, until an hour and ten minutes
+		// after the wait written as the agent left.
 		await alarmAt(store, left + HOUR);
+		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
+		await alarmAt(store, left + REJOINABLE);
+		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
+		await alarmAt(store, left + REJOINABLE + 1);
 		expect(await standing(store, ask.id)).toEqual(closedAsGone);
 	});
 
-	it("closes an hour after the person's reply when no agent was there then", async () => {
+	it("closes an hour after the person's reply, when no agent was there then and no call could rejoin it by then", async () => {
 		const store = fresh();
 		const { start } = store;
 		const ask = await opened(store);
@@ -223,15 +235,15 @@ describe("an ask whose agent has gone", () => {
 		const left = start + 52 * MINUTE;
 		await leaves(store, ask.id, socket, left);
 
-		await alarmAt(store, start + HOUR + 1000);
+		await alarmAt(store, start + REJOINABLE + 1000);
 		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
-		await alarmAt(store, left + HOUR - 1000);
+		await alarmAt(store, left + REJOINABLE);
 		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
-		await alarmAt(store, left + HOUR);
+		await alarmAt(store, left + REJOINABLE + 1);
 		expect(await standing(store, ask.id)).toEqual(closedAsGone);
 	});
 
-	it("is put off an hour when it comes due with an agent waiting on it, as a hook's ask is", async () => {
+	it("is put off when it comes due with an agent waiting on it, as a hook's ask is", async () => {
 		const store = fresh();
 		const { start } = store;
 		const ask = await opened(store);
@@ -239,13 +251,13 @@ describe("an ask whose agent has gone", () => {
 		store.at(start + 30 * MINUTE);
 		const socket = await waitOn(store.stub, ask.id);
 
-		// Its hour from the agent's wait is up, with the agent still waiting: the store restarts, as a
+		// It comes due from the agent's wait, with the agent still waiting: the store restarts, as a
 		// deploy restarts it, and its alarm runs.
-		const due = start + 91 * MINUTE;
+		const due = start + 30 * MINUTE + REJOINABLE + 1;
 		await alarmAt(store, due);
 		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
 		expect(await stamped(store.stub, ask.id)).toBe(iso(due));
-		expect(await alarmOf(store.stub)).toBe(due + HOUR);
+		expect(await alarmOf(store.stub)).toBe(due + REJOINABLE + 1);
 
 		await leaves(store, ask.id, socket, due + MINUTE);
 	});
@@ -264,9 +276,9 @@ describe("an ask whose agent has gone", () => {
 		store.at(start + POLL_INTERVALS[0] + 10_000 + 60_000);
 		await runDurableObjectAlarm(store.stub);
 
-		await alarmAt(store, lease + HOUR - 1000);
+		await alarmAt(store, lease + REJOINABLE);
 		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
-		await alarmAt(store, lease + HOUR);
+		await alarmAt(store, lease + REJOINABLE + 1);
 		expect(await standing(store, ask.id)).toEqual(closedAsGone);
 	});
 
@@ -367,7 +379,7 @@ describe("an ask whose agent has gone", () => {
 		await leaves(store, taken.id, socket, start + MINUTE);
 		const before = await Promise.all([read(store, untaken.id), read(store, taken.id)]);
 
-		await alarmAt(store, start + MINUTE + HOUR);
+		await alarmAt(store, start + MINUTE + REJOINABLE + 1);
 
 		for (const [index, ask] of before.entries()) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
@@ -410,7 +422,7 @@ describe("an ask whose agent has gone", () => {
 		const ask = await opened(store);
 		await reply(store, ask.id);
 		await drain(stub, "outbox");
-		await alarmAt(store, start + HOUR);
+		await alarmAt(store, start + REJOINABLE + 1);
 		await drain(stub, "outbox");
 
 		const closes = await runInDurableObject(stub, (object: RecordingPerson) =>
@@ -581,7 +593,7 @@ describe("an agent that comes back to an ask closed as its agent gone", () => {
 
 		expect(given.status).toBe(200);
 		const stub = personStub(caller.space, OWNER.id);
-		holdWorkspace(caller.space, start + HOUR);
+		holdWorkspace(caller.space, start + REJOINABLE + 1);
 		await evictDurableObject(stub);
 		await runDurableObjectAlarm(stub);
 
@@ -613,5 +625,68 @@ describe("an agent that comes back to an ask closed as its agent gone", () => {
 				expect.stringContaining(`${GONE}.`),
 			]),
 		);
+	});
+});
+
+describe("a blocking call made again with its arguments, after the person asked back", () => {
+	/** A blocking call's wait, as its edge passes it: short, so it runs out at once with no reply. */
+	const briefly: Wait = { budgetMs: 300, keepAliveMs: 100, progress: async () => {} };
+
+	/**
+	 * An agent's blocking question, whose wait runs out; the person asks back a minute on, with no
+	 * agent there; the store's alarm runs at `alarmRuns` minutes; and the agent makes the same call
+	 * again at `retryAt` minutes, as the first call's answer told it to. Answers the first call and
+	 * the second, and how many asks the person has.
+	 */
+	const retried = async (alarmRuns: number, retryAt: number) => {
+		const caller = callerFor(OWNER.id);
+		const start = Date.now() + DAY;
+		holdWorkspace(caller.space, start);
+		const first = await core().askQuestion(caller, colour, undefined, briefly, undefined);
+
+		if (first.outcome !== "waiting") {
+			throw new Error(first.outcome);
+		}
+
+		holdWorkspace(caller.space, start + MINUTE);
+
+		const given = await core().Asks_reply(caller, {
+			id: first.askId,
+			owner: OWNER.id,
+			reply: askedBack,
+		});
+
+		expect(given.status).toBe(200);
+		const stub = personStub(caller.space, OWNER.id);
+		holdWorkspace(caller.space, start + alarmRuns * MINUTE);
+		await evictDurableObject(stub);
+		await runDurableObjectAlarm(stub);
+		holdWorkspace(caller.space, start + retryAt * MINUTE);
+		const again = await core().askQuestion(caller, colour, undefined, briefly, undefined);
+
+		const listed = await Effect.runPromise(
+			personClientFor(caller.space, OWNER.id).page("open", null, 10),
+		);
+
+		return { first, again, open: listed.items.map((ask) => ask.id) };
+	};
+
+	it("rejoins the ask inside the reattach window, still open though the hour is up, and is handed what they asked", async () => {
+		// The alarm runs past the hour after the reply; the call comes again within the hour and ten
+		// minutes after the agent's wait was last written, which a retry rejoins in.
+		const { first, again, open } = await retried(61, 62);
+		expect(again).toMatchObject({
+			outcome: "replied",
+			askId: first.askId,
+			reply: askedBack,
+		});
+		expect(open).toEqual([first.askId]);
+	});
+
+	it("opens a new ask past the reattach window, the first closed as no agent came back to it", async () => {
+		const { first, again, open } = await retried(75, 75);
+		expect(again).toMatchObject({ outcome: "waiting" });
+		expect(again.outcome === "waiting" && again.askId).not.toBe(first.askId);
+		expect(open).toEqual([again.outcome === "waiting" ? again.askId : ""]);
 	});
 });

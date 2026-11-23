@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { AGENT_GONE, AGENT_GONE_MS } from "../domain/ask.ts";
+import { AGENT_GONE } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
@@ -15,22 +15,25 @@ import type { MarkStore } from "./store.ts";
 /**
  * The gone job: closes every ask on its agent's move (`awaitsItsAgent`), one the person asked back
  * on, asked changes on or said they can't do, whose agent has gone: no wait is open on it, and no
- * task follows it, the test of whether an agent waits on it. It comes due an hour after its agent
- * was last there, as written, or after the person's reply that left it so, if no agent was there
- * then (`goneDue`): an agent's wait there is written as it starts and as it ends (`noteWaiting`), and
- * a task's following as it ends (`noteLeaving`), so it never comes due sooner than an hour after the
- * agent was there, and an agent that comes back starts the hour again.
+ * task follows it, the test of whether an agent waits on it. It comes due at least an hour after
+ * its agent was last there, as written, or after the person's reply that left it so, if no agent
+ * was there then, and never while a call made again with its arguments could still rejoin it, as a
+ * blocking call whose wait ran out is told to (`goneDue`): an agent's wait there is written as it
+ * starts and as it ends (`noteWaiting`), and a task's following as it ends (`noteLeaving`), so it
+ * never comes due sooner than an hour after the agent was there, and an agent that comes back
+ * starts the hour again.
  *
  * It closes as the agent's close whose reason is `AGENT_GONE`, origin `expiry`, as the hooks job
  * closes a hook's ask (`closeVoiding`): the person's reply stays in the thread as they gave it, and
  * one no call took is voided with the close, as nothing delivered it. The close is decided in its
- * own transaction (`closeVoidingIf`), so an ask whose agent answered it or came back to it since the
- * job read it stays open. One that comes due while an agent waits on it is left, and noted as waited
- * on now, so it comes due an hour on, as the hooks job does. It answers when the next one is due,
- * from the asks it read and didn't try to close, as the hooks job does: one it tried and couldn't, as
- * one this code can't read, is never counted, so no such ask keeps the alarm set for a time already
- * past, which would run again at once, and again. One a later revision wrote it never reads. It runs
- * as the store's own person, who sees every ask the store holds; a hook's ask is the hooks job's.
+ * own transaction (`closeVoidingIf`), so an ask whose agent answered it or came back to it since
+ * the job read it stays open. One that comes due while an agent waits on it is left, and noted as
+ * waited on now, so it comes due again from then, as the hooks job does. It answers when the next
+ * one is due, from the asks it read and didn't try to close, as the hooks job does: one it tried
+ * and couldn't, as one this code can't read, is never counted, so no such ask keeps the alarm set
+ * for a time already past, which would run again at once, and again. One a later revision wrote it
+ * never reads. It runs as the store's own person, who sees every ask the store holds; a hook's ask
+ * is the hooks job's.
  */
 export const goneJob: AlarmJob<
 	| AskStore
@@ -74,7 +77,7 @@ export const goneJob: AlarmJob<
 
 			if (there(row)) {
 				yield* store.touchWaited(row.id, stamp);
-				counts(at + AGENT_GONE_MS);
+				counts(goneDue({ ...row, lastWaitedAt: stamp }));
 				continue;
 			}
 

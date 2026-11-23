@@ -117,9 +117,9 @@ export const REATTACH_WINDOW_MS = 60 * 60 * 1000;
 
 /**
  * How long an ask on its agent's move, one the person asked back on, asked changes on or said they
- * can't do, stays open once its agent has gone: an hour from when the agent was last there, or from
- * the person's reply when no agent was there then. A hook's ask closes by its own hour
- * (`HOOK_TTL_MS`).
+ * can't do, stays open once its agent has gone, at least: an hour from when the agent was last
+ * there, or from the person's reply when no agent was there then, and never while a call made again
+ * could still rejoin it (`goneDue`). A hook's ask closes by its own hour (`HOOK_TTL_MS`).
  */
 export const AGENT_GONE_MS = 60 * 60 * 1000;
 

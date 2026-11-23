@@ -970,11 +970,10 @@ The three packages share one version.
     writes nothing. It answers nothing, at once, and refuses with 422 an input that doesn't fit its
     event. The hour's expiry stays for what the hooks never close.
 - A close records who made it: `AgentEntry.origin` and `ClosedChange.origin`, a `CloseOrigin` of
-  `agent` (`close_ask`), `expiry` (the hooks job, or the gone job for an ask whose agent has gone) or
-  `terminal` (`terminal_answered`). The inbox, a
-  plan hook's answer and the agent's own reading of a thread tell them apart by it, never by the
-  reason's words: `close_ask` records `agent` whatever its reason says, and only the server records
-  the other two.
+  `agent` (`close_ask`), `expiry` (the hooks job, or the gone job for an ask whose agent has gone)
+  or `terminal` (`terminal_answered`). The inbox, a plan hook's answer and the agent's own reading
+  of a thread tell them apart by it, never by the reason's words: `close_ask` records `agent`
+  whatever its reason says, and only the server records the other two.
 - `review_plan` and `ask_permission` take `agent` (`${agent_id}`), and a hook's ask is keyed by the
   subagent it is from: its key begins with the agent's actor, the session and the subagent, which a
   turn's end closes by. An `agent` of `""`, as Claude Code passes the main agent's, is none. A
@@ -1259,35 +1258,40 @@ The three packages share one version.
 
 - An ask on its agent's move, after the person asked back, asked for changes or said they can't,
   closes on its own once its agent has gone: no wait open on it and no task following it, the test
-  the inbox's "waiting on the agent" reads. It closes an hour after the agent was last there, or after
-  the person's reply when no agent was there then, as the agent's close "The agent didn't come back",
-  origin `expiry`, through the ask-events port as any close is. It is the alarm's `gone` job
+  the inbox's "waiting on the agent" reads. It closes at least an hour after the agent was last
+  there, or after the person's reply when no agent was there then, and never while a dropped call
+  made again with its arguments could still rejoin it: not before the reattach window has run out,
+  an hour and ten minutes after the agent's wait was last written, so such a call finds it open and
+  is handed the person's reply. It closes as the agent's close "The agent didn't come back", origin
+  `expiry`, through the ask-events port as any close is. It is the alarm's `gone` job
   (`space/gone.ts`), beside `hooks`, which keeps a hook's ask. An agent's wait on such an ask is
-  written down as it starts and as it ends, and a task's following as it ends, not every ten minutes,
-  so the hour never runs from before the agent left; an agent that comes back starts it again, and one
-  there when it is up puts it off an hour. The close is decided in its own transaction, so an ask its
-  agent answered meanwhile stays open. It reads no ask a later revision wrote, and answers its next
-  time from the asks it read and didn't try to close, so an ask it can't read never keeps the alarm
-  set for a time already past, which would run again at once, for good. The person's reply stays in the thread; one no call took is
-  voided with the close, as the hooks job's expiry voids one. A task or wait that completes with the
-  gone job's close is told that the ask closed as no agent came back to it for an hour, that the
-  person's reply is in its thread (`read_ask` shows it), and to open a new ask to carry on, fitted to
-  a question back, a request for changes or a can't, never "You closed it."; `read_ask`'s header says
-  the same. One that completes with any other close the server made is told the close in its own
-  words.
+  written down as it starts and as it ends, and a task's following as it ends, not every ten
+  minutes, so the hour never runs from before the agent left; an agent that comes back starts it
+  again, and one there when it comes due puts it off. The close is decided in its own transaction,
+  so an ask its agent answered meanwhile stays open. It reads no ask a later revision wrote, and
+  answers its next time from the asks it read and didn't try to close, so an ask it can't read never
+  keeps the alarm set for a time already past, which would run again at once, for good. The person's
+  reply stays in the thread; one no call took is voided with the close, as the hooks job's expiry
+  voids one. A task or wait that completes with the gone job's close is told that the ask closed as
+  no agent came back to it for an hour, that the person's reply is in its thread (`read_ask` shows
+  it), and to open a new ask to carry on, fitted to a question back, a request for changes or a
+  can't, never "You closed it."; `read_ask`'s header says the same. One that completes with any
+  other close the server made is told the close in its own words.
 - Spaces gain migration `0024_awaiting_agent`: `asks_awaiting_agent`, a partial index of the asks on
   their agent's move that no hook opened, which the job reads, so it costs what those asks cost. An
   ask back writes one more row, its place in it. Before it is made, once, each such ask already kept
-  counts its agent as there as late as code before may have left unwritten (ten minutes, and a task's
-  following past its last poll) or as it took the person's reply, so no ask kept from before closes
-  sooner than an hour after its agent was there. Asks stuck from before close once their store wakes.
+  counts its agent as there as late as code before may have left unwritten (ten minutes, and a
+  task's following past its last poll) or as it took the person's reply, so no ask kept from before
+  closes sooner than an hour after its agent was there. Asks stuck from before close once their
+  store wakes.
 - A store's alarm learns every job's time on its first call, socket or socket close after it wakes
-  (`Alarm.wake`), and sets itself for the earliest, so what a store holds that nothing made due since
-  it started is never left without the alarm it needs. The follows job says its time without running
-  (`next`), as every job of a person's store now does, so an alarm none of them needs, as the gone
-  job's for an ask its agent then answered, is deleted rather than kept. A change that arms a job for
-  later than the time the alarm holds for it keeps the sooner time, so two relays armed a moment
-  apart never put the alarm off, where once every job's time was known the second moved it later.
+  (`Alarm.wake`), and sets itself for the earliest, so what a store holds that nothing made due
+  since it started is never left without the alarm it needs. The follows job says its time without
+  running (`next`), as every job of a person's store now does, so an alarm none of them needs, as
+  the gone job's for an ask its agent then answered, is deleted rather than kept. A change that arms
+  a job for later than the time the alarm holds for it keeps the sooner time, so two relays armed a
+  moment apart never put the alarm off, where once every job's time was known the second moved it
+  later.
 
 ### MCP Tasks
 

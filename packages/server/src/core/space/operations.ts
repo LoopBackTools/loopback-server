@@ -18,7 +18,6 @@ import { Clock, Effect, Option } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import {
 	actionPrompt,
-	AGENT_GONE_MS,
 	choiceImages,
 	checkReply,
 	checkReplySize,
@@ -60,6 +59,7 @@ import {
 	dueGone,
 	findAsk,
 	followed,
+	goneDue,
 	keepNew,
 	markedFor,
 	noteLeaving,
@@ -757,10 +757,10 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
  * transaction, which sets the alarm that sends it. So are its changes for the host's ask-events
  * port: `asked_back` for a question back, `replied` for any other reply, then `closed` when it
  * closes the ask, each made by `by`. A reply that leaves an ask with no hook on its agent's move
- * sets the alarm for an hour on in the same transaction (`Host.arm`), for the gone job, which closes
- * it then if its agent has gone, so a store reset as the reply commits still does; and once
- * committed, the gone job is set to run when the next such ask comes due, as it is when a reply
- * takes one off its agent's move.
+ * sets the alarm for when it comes due in the same transaction (`Host.arm`, `goneDue`), for the
+ * gone job, which closes it then if its agent has gone, so a store reset as the reply commits still
+ * does; and once committed, the gone job is set to run when the next such ask comes due, as it is
+ * when a reply takes one off its agent's move.
  *
  * The person replying, `by`, is the call's reader (`marksFor`), and replies as the ask's audience
  * lets them (`allows`): someone it is shared with may ask back, and give a final answer only when
@@ -805,9 +805,13 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 
 			yield* outboxDue;
 
-			// When the gone job finds it due if no agent is there by then: an hour after the reply.
+			// When the gone job finds it due if no agent is there by then (`goneDue`): an hour after the
+			// reply, once no retry could rejoin it.
 			if (awaitsItsAgent({ hook: found.hook, status: next })) {
-				yield* (yield* Host).arm("gone", Date.parse(at) + AGENT_GONE_MS);
+				yield* (yield* Host).arm(
+					"gone",
+					goneDue({ lastWaitedAt: found.lastWaitedAt, updatedAt: at }),
+				);
 			}
 
 			return { record: found, status: next };
