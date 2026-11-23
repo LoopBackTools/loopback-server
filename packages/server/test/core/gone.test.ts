@@ -3,7 +3,7 @@ import { REVISION } from "@loopbacktools/contract/schema";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import type { AlarmJob } from "../../src/core/space/alarm.ts";
 import { personClient, personName } from "../../src/core/space/rpc.ts";
@@ -476,6 +476,89 @@ describe("an ask whose agent has gone", () => {
 			status: "awaiting_human",
 			last: { author: "agent", message: "Crimson." },
 		});
+	});
+
+	it("leaves an ask a later revision wrote alone, and never sets the alarm before now for it", async () => {
+		const store = fresh();
+		const { start } = store;
+		// Both long past their hour: one as this code wrote it, one as a later revision's code did,
+		// as a store rolled back across a revision holds it.
+		const current = await opened(store);
+		await reply(store, current.id);
+		const later = await opened(store, { ...colour, project: "later" });
+		await reply(store, later.id);
+		await kept(store.stub, current.id, start - 3 * HOUR, start - 3 * HOUR);
+		await kept(store.stub, later.id, start - 3 * HOUR, start - 3 * HOUR);
+
+		await runInDurableObject(store.stub, (_object, state) => {
+			state.storage.sql.exec("UPDATE asks SET revision = ? WHERE id = ?", REVISION + 1, later.id);
+		});
+
+		const laterRow = () =>
+			runInDurableObject(store.stub, (_object, state) =>
+				state.storage.sql
+					.exec<{ status: string; revision: number }>(
+						"SELECT status, revision FROM asks WHERE id = ?",
+						later.id,
+					)
+					.one(),
+			);
+
+		await alarmAt(store, start);
+		expect(await standing(store, current.id)).toEqual(closedAsGone);
+		expect(await laterRow()).toEqual({ status: "awaiting_agent", revision: REVISION + 1 });
+		// Nothing is left for the job this code can touch: no alarm, where one set before now would run
+		// again at once, and again, for good.
+		expect(await alarmOf(store.stub)).toBeNull();
+
+		// Woken again, by a call, the store sets no alarm for it either.
+		await evictDurableObject(store.stub);
+		await Effect.runPromise(store.space.page("open", null, 1));
+		expect(await alarmOf(store.stub)).toBeNull();
+		expect(await laterRow()).toEqual({ status: "awaiting_agent", revision: REVISION + 1 });
+	});
+
+	it("tries an ask it can't read once, then neither sets the alarm before now for it nor logs it on every turn", async () => {
+		const store = fresh();
+		const { start } = store;
+		const ask = await opened(store);
+		await reply(store, ask.id);
+		await kept(store.stub, ask.id, start - 3 * HOUR, start - 3 * HOUR);
+
+		// A row this code can't read: no one named as having raised it.
+		await runInDurableObject(store.stub, (_object, state) => {
+			state.storage.sql.exec("UPDATE asks SET raised_by = NULL WHERE id = ?", ask.id);
+		});
+
+		const logged = vi.spyOn(console, "error");
+
+		/** The lines saying an ask can't be read, written since the spy was last cleared. */
+		const unreadable = () =>
+			logged.mock.calls.filter(([line]) => {
+				const written: { readonly event?: unknown } | undefined = line;
+
+				return written?.event === "core.ask_unreadable";
+			}).length;
+
+		try {
+			await alarmAt(store, start);
+			expect(await alarmOf(store.stub)).toBeNull();
+			expect(unreadable()).toBeLessThanOrEqual(1);
+			logged.mockClear();
+
+			// Two more turns of the store's alarm, as another job's would make them: the job doesn't
+			// run for the ask again, and nothing more is logged of it.
+			for (let turn = 0; turn < 2; turn++) {
+				// oxlint-disable-next-line no-await-in-loop -- each turn of the alarm runs once the one before it has finished, as a store's alarm does
+				await runInDurableObject(store.stub, (_object, state) => state.storage.setAlarm(start));
+				// oxlint-disable-next-line no-await-in-loop -- each turn of the alarm runs once the one before it has finished, as a store's alarm does
+				await runDurableObjectAlarm(store.stub);
+			}
+
+			expect(unreadable()).toBe(0);
+		} finally {
+			logged.mockRestore();
+		}
 	});
 });
 

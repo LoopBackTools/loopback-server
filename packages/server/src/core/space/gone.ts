@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { AGENT_GONE } from "../domain/ask.ts";
+import { AGENT_GONE, AGENT_GONE_MS } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
@@ -26,9 +26,11 @@ import type { MarkStore } from "./store.ts";
  * one no call took is voided with the close, as nothing delivered it. The close is decided in its
  * own transaction (`closeVoidingIf`), so an ask whose agent answered it or came back to it since the
  * job read it stays open. One that comes due while an agent waits on it is left, and noted as waited
- * on now, so it comes due an hour on, as the hooks job does. It answers when the next one is due. It
- * runs as the store's own person, who sees every ask the store holds; a hook's ask is the hooks
- * job's.
+ * on now, so it comes due an hour on, as the hooks job does. It answers when the next one is due,
+ * from the asks it read and didn't try to close, as the hooks job does: one it tried and couldn't, as
+ * one this code can't read, is never counted, so no such ask keeps the alarm set for a time already
+ * past, which would run again at once, and again. One a later revision wrote it never reads. It runs
+ * as the store's own person, who sees every ask the store holds; a hook's ask is the hooks job's.
  */
 export const goneJob: AlarmJob<
 	| AskStore
@@ -53,13 +55,26 @@ export const goneJob: AlarmJob<
 		const there = (record: Pick<AskRecord, "id" | "followedUntil">) =>
 			waiting.waiters(record.id) > 0 || followed(waiting, record, stamp);
 
+		let soonest: number | null = null;
+
+		/** Counts an ask's due time in, when it is the soonest yet. */
+		const counts = (due: number) => {
+			if (soonest === null || due < soonest) {
+				soonest = due;
+			}
+		};
+
 		for (const row of yield* store.awaitingAgent) {
-			if (goneDue(row) > at) {
+			const due = goneDue(row);
+
+			if (due > at) {
+				counts(due);
 				continue;
 			}
 
 			if (there(row)) {
 				yield* store.touchWaited(row.id, stamp);
+				counts(at + AGENT_GONE_MS);
 				continue;
 			}
 
@@ -71,7 +86,7 @@ export const goneJob: AlarmJob<
 			).pipe(Effect.catchTags({ AskNotFound: () => Effect.void, AskClosed: () => Effect.void }));
 		}
 
-		return yield* nextGoneDue();
+		return soonest;
 	}),
 	next: nextGoneDue(),
 };

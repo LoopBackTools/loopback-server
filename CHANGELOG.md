@@ -1266,7 +1266,9 @@ The three packages share one version.
   written down as it starts and as it ends, and a task's following as it ends, not every ten minutes,
   so the hour never runs from before the agent left; an agent that comes back starts it again, and one
   there when it is up puts it off an hour. The close is decided in its own transaction, so an ask its
-  agent answered meanwhile stays open. The person's reply stays in the thread; one no call took is
+  agent answered meanwhile stays open. It reads no ask a later revision wrote, and answers its next
+  time from the asks it read and didn't try to close, so an ask it can't read never keeps the alarm
+  set for a time already past, which would run again at once, for good. The person's reply stays in the thread; one no call took is
   voided with the close, as the hooks job's expiry voids one. A task or wait that completes with a
   close the server made is told the close in its own words, never "You closed it.".
 - Spaces gain migration `0024_awaiting_agent`: `asks_awaiting_agent`, a partial index of the asks on

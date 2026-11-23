@@ -411,7 +411,8 @@ export class AskStore extends Context.Service<
 		/**
 		 * Every ask on its agent's move that no hook opened, with when an agent was last written down
 		 * as waiting on it, when it last changed, which on the agent's move is the person's reply that
-		 * left it so, and until when a task's following of it is stored.
+		 * left it so, and until when a task's following of it is stored. One a later revision wrote
+		 * is left out, as every read leaves it: this code can't close it.
 		 */
 		readonly awaitingAgent: Effect.Effect<
 			ReadonlyArray<{
@@ -811,7 +812,7 @@ export class AskStore extends Context.Service<
 					SELECT id, last_waited_at AS lastWaitedAt, updated_at AS updatedAt,
 						followed_until AS followedUntil
 					FROM asks
-					WHERE hook IS NULL AND status = 'awaiting_agent'
+					WHERE hook IS NULL AND status = 'awaiting_agent' AND revision <= ${REVISION}
 					ORDER BY updated_at
 				`.pipe(stored),
 

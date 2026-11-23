@@ -402,10 +402,9 @@ describe("what following writes", () => {
 		);
 
 		expect(lines.filter((line) => /followed_until/.test(line.sql))).not.toHaveLength(0);
-		// The follows job's own, three rows and one for its next end; one for each other job's index,
-		// the gone job reading its own twice; and the store's identity, read once as it restarts.
-		// Never the thousand asks.
-		expect(rowsRead).toBeLessThanOrEqual(9);
+		// The follows job's own, three rows and one for its next end; one for each other job's index;
+		// and the store's identity, read once as it restarts. Never the thousand asks.
+		expect(rowsRead).toBeLessThanOrEqual(8);
 	});
 });
 
@@ -437,10 +436,10 @@ describe("what an ask on its agent's move costs the alarm", () => {
 
 		const { lines } = await rowsDuring(fresh.stub, () => runDurableObjectAlarm(fresh.stub));
 		const gone = lines.filter((line) => /status = 'awaiting_agent'/.test(line.sql));
-		// Read twice, as the job looks for what is due and then answers when the next is: each read
+		// Read once, as the job looks for what is due and answers when the next is from what it read:
 		// the two asks' rows, and nothing of the thousand others.
-		expect(gone).toHaveLength(2);
-		expect(gone.reduce((rows, line) => rows + line.rowsRead, 0)).toBeLessThanOrEqual(4);
+		expect(gone).toHaveLength(1);
+		expect(gone.reduce((rows, line) => rows + line.rowsRead, 0)).toBeLessThanOrEqual(2);
 	});
 });
 
