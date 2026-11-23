@@ -20,8 +20,8 @@ The three packages share one version.
   Braille blank U+2800 among them) alone is blank; those stay inside a name with letters. It imports
   nothing, so a login can refuse at save, for next to nothing, a name the gate would drop.
   The Egyptian hieroglyph mirror and damage marks (U+13440, U+13447 to U+13455) draw only on a sign
-  before them, so a name of those alone is blank too, and `LOOPBACK_TOKENS` naming a person by one
-  is refused.
+  before them, and the full and half blanks (U+13441, U+13442) draw whitespace, so a name of those
+  alone is blank too, and `LOOPBACK_TOKENS` naming a person by one is refused.
 - The core and the edge log through `/log`: one line per failure, where it's handled, at its own
   severity, with an `event` from `EVENTS` and no content. A core defect is logged once, in the core,
   and the edge no longer logs it again; `RetryLater` is a warning, not an error. Nothing that leaves

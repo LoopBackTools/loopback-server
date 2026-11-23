@@ -221,14 +221,57 @@ describe("the stamp of an unreleased line", () => {
 			"4e0",
 			"0x4",
 			"1e3",
+			"9007199254740992",
 			"9007199254740993",
+			"Infinity",
+			"NaN",
 			"r",
+			"-0",
 			"-4",
 		]) {
 			expect(unreleasedRevision(`0.8.0-dev.0.r${written}.g51774bc`), written).toBe(
 				readRevision(written),
 			);
 		}
+
+		// A revision is a whole number from 0 up: no sign names one.
+		expect(unreleasedRevision("0.8.0-dev.0.r-4.g51774bc")).toBeUndefined();
+		expect(unreleasedRevision("0.8.0-dev.0.r-0.g51774bc")).toBeUndefined();
+		expect(unreleasedRevision("0.8.0-dev.0.r4.g51774bc")).toBe(4);
+
+		// And across a generated set of candidates: signs, leading zeros, exponents, hex, huge values
+		// and words, each read the same by the copy as by the contract's rule.
+		const signs = ["", "-", "+", "0", "00", "-0"];
+
+		const bodies = [
+			"",
+			"0",
+			"4",
+			"12",
+			"1e3",
+			"4e0",
+			"0x4",
+			"0b1",
+			"4-",
+			"4_0",
+			"4.0",
+			"Infinity",
+			"NaN",
+			"abc",
+			"9007199254740991",
+			"9007199254740992",
+			"9007199254740993",
+			"1".repeat(400),
+		];
+
+		const candidates = signs.flatMap((sign) => bodies.map((body) => `${sign}${body}`));
+
+		const disagreeing = candidates.filter(
+			(written) => unreleasedRevision(`0.8.0-dev.0.r${written}.g51774bc`) !== readRevision(written),
+		);
+
+		expect(candidates.length).toBeGreaterThan(100);
+		expect(disagreeing).toEqual([]);
 
 		for (const revision of [0, 4, 12, 123]) {
 			expect(

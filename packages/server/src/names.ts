@@ -25,15 +25,16 @@ const UNSHOWN = /(?!\u200C|\u200D|\uFE0E|\uFE0F)[\p{Cc}\p{Default_Ignorable_Code
  * Braille blank (U+2800), an empty cell; the ideographic half fill space (U+303F); the Khitan small
  * script filler (U+16FE4) and the Tifinagh consonant joiner (U+2D7F), marks with no glyph; the
  * musical null notehead (U+1D159); the interlinear annotation anchor, separator and terminator
- * (U+FFF9 to U+FFFB); the Egyptian hieroglyph format controls (U+13430 to U+1343F); and the
- * Egyptian hieroglyph mirror mark (U+13440) and damage modifiers (U+13447 to U+13455), combining
- * marks that draw only on a sign before them. Found in Unicode's data as every character that is
+ * (U+FFF9 to U+FFFB); the Egyptian hieroglyph format controls (U+13430 to U+1343F); the Egyptian
+ * hieroglyph mirror mark (U+13440) and damage modifiers (U+13447 to U+13455), combining marks that
+ * draw only on a sign before them; and the Egyptian hieroglyph full and half blanks (U+13441,
+ * U+13442), which the Unicode Standard says are rendered as whitespace. Found in Unicode's data as every character that is
  * not White_Space, Default_Ignorable_Code_Point or a control, and has no glyph of its own. Inside a
  * name with something visible they stay, as the joiners do. The Hangul fillers (U+115F, U+1160,
  * U+3164, U+FFA0) are default-ignorable, so `UNSHOWN` already refuses them.
  */
 const NOTHING_SHOWN =
-	/^(?:\s|\u200C|\u200D|\uFE0E|\uFE0F|\u2800|\u303F|\u{16FE4}|\u2D7F|\u{1D159}|[\uFFF9-\uFFFB]|[\u{13430}-\u{13440}\u{13447}-\u{13455}])*$/u;
+	/^(?:\s|\u200C|\u200D|\uFE0E|\uFE0F|\u2800|\u303F|\u{16FE4}|\u2D7F|\u{1D159}|[\uFFF9-\uFFFB]|[\u{13430}-\u{1343F}\u{13441}\u{13442}]|\u{13440}|[\u{13447}-\u{13455}])*$/u;
 
 /** Why a display name can't be shown. */
 export type NameProblem = "blank" | "tooLong" | "unshown";

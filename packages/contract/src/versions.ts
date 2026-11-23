@@ -11,16 +11,20 @@ export const REVISION_HEADER = "Loopback-Revision";
 export const BUILD_HEADER = "Loopback-Build";
 
 /**
- * How a revision of the contract is written in `REVISION_HEADER`: as its decimal, as `4`. Every
- * part of a deployment writes it this way, and reads it back with `readRevision`.
+ * How a revision of the contract is written wherever one is named: in `REVISION_HEADER`, in a
+ * release's stamp and in the names of generated files, as its decimal, as `4`. Every part of a
+ * deployment writes it this way, and reads it back with `readRevision`.
  */
 export const writeRevision: (revision: number) => string = String;
 
 /**
- * The revision a `REVISION_HEADER` names, read only as `writeRevision` writes one, its exact
- * decimal: none for a header that is missing or written any other way, as `04`, `4.0`, `0x4`, `4e0`
- * or `+4`, which no code writes, so none of them is taken for a revision, this one or a newer. The
- * one rule the edge reads a client's revision by, a store the core's, and a client the server's.
+ * The revision a header, a release stamp or a generated file's name gives, read only as
+ * `writeRevision` writes one, its exact decimal, a whole number from 0 up: none for one that is
+ * missing or written any other way, as `04`, `4.0`, `0x4`, `4e0`, `+4` or `-4`, which no code
+ * writes, so none of them is taken for a revision, this one or a newer. The one rule the edge reads
+ * a client's revision by, a store the core's, a client the server's, and the generator its files'.
+ * The release check holds a copy of it (`revisionOf`, in the server's release module), which may
+ * import nothing, and a test holds the two equal.
  */
 export const readRevision = (header: string | null | undefined): number | undefined => {
 	if (header === null || header === undefined) {
@@ -29,7 +33,7 @@ export const readRevision = (header: string | null | undefined): number | undefi
 
 	const revision = Number(header);
 
-	return Number.isSafeInteger(revision) && writeRevision(revision) === header
+	return Number.isSafeInteger(revision) && revision >= 0 && writeRevision(revision) === header
 		? revision
 		: undefined;
 };

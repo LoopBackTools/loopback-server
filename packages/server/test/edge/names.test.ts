@@ -75,6 +75,20 @@ describe("the display-name rule", () => {
 		).toEqual([]);
 	});
 
+	it("calls a name of the Egyptian hieroglyph blanks, which draw whitespace, blank", () => {
+		// U+13441 full blank and U+13442 half blank: "rendered as whitespace" (Unicode 17.0, 11.4.4).
+		expect(
+			[
+				"\u{13441}",
+				"\u{13442}",
+				"\u{13441}\u{13442}\u{13441}",
+				" \u{13442} ",
+				"\u2800\u{13441}",
+				"\u{13441}\u{13440}\u{13447}",
+			].filter((name) => nameProblem(name) !== "blank"),
+		).toEqual([]);
+	});
+
 	it("calls a name of Egyptian hieroglyph marks that draw nothing on their own blank", () => {
 		// The mirror mark, U+13440, and the damage modifiers, U+13447 to U+13455: combining marks with
 		// no glyph of their own, which aren't default-ignorable.
@@ -97,14 +111,14 @@ describe("the display-name rule", () => {
 		).toEqual([]);
 	});
 
-	it("keeps the Egyptian hieroglyph signs beside those marks: they draw something", () => {
-		// The blank and lost signs, U+13441 to U+13446, are letters with glyphs of their own; U+13456 is
-		// no character yet.
-		const blank = "\u{13441}".codePointAt(0) ?? 0;
+	it("keeps the Egyptian hieroglyph lost signs beside those marks: they draw shaded boxes", () => {
+		// The lost signs, U+13443 to U+13446, are drawn as shaded squares or rectangles; U+13456 is no
+		// character yet.
+		const lost = "\u{13443}".codePointAt(0) ?? 0;
 
 		expect(
 			[
-				...Array.from({ length: 6 }, (_, index) => String.fromCodePoint(blank + index)),
+				...Array.from({ length: 4 }, (_, index) => String.fromCodePoint(lost + index)),
 				"\u{13456}",
 				"\u{13460}",
 			].filter((name) => nameProblem(name) !== undefined),
@@ -121,6 +135,8 @@ describe("the display-name rule", () => {
 				"A\u{16FE4}da",
 				"\u2800\u{1F600}",
 				"A\u{13440}da",
+				"A\u{13441}da",
+				"\u{13442}Ada",
 				"A\u{13447}\u{13455}da",
 				"\u{13440}Ada",
 			].filter((name) => nameProblem(name) !== undefined),

@@ -36,6 +36,10 @@ describe("a revision in its header", () => {
 			`${REVISION} `,
 			`${REVISION}\n`,
 			"-0",
+			// A revision is a whole number from 0 up: no sign names one.
+			"-4",
+			`-${REVISION}`,
+			`-${newer}`,
 			"",
 			"four",
 			"Infinity",
