@@ -75,6 +75,42 @@ describe("the display-name rule", () => {
 		).toEqual([]);
 	});
 
+	it("calls a name of Egyptian hieroglyph marks that draw nothing on their own blank", () => {
+		// The mirror mark, U+13440, and the damage modifiers, U+13447 to U+13455: combining marks with
+		// no glyph of their own, which aren't default-ignorable.
+		const first = "\u{13447}".codePointAt(0) ?? 0;
+		const last = "\u{13455}".codePointAt(0) ?? 0;
+
+		const damage = Array.from({ length: last - first + 1 }, (_, index) =>
+			String.fromCodePoint(first + index),
+		);
+
+		expect(
+			[
+				"\u{13440}",
+				"\u{13440}\u{13440}",
+				damage.join(""),
+				" \u{13440}\u{13447}\u{13455} ",
+				"\u2800\u{13440}\u{13430}",
+				...damage,
+			].filter((name) => nameProblem(name) !== "blank"),
+		).toEqual([]);
+	});
+
+	it("keeps the Egyptian hieroglyph signs beside those marks: they draw something", () => {
+		// The blank and lost signs, U+13441 to U+13446, are letters with glyphs of their own; U+13456 is
+		// no character yet.
+		const blank = "\u{13441}".codePointAt(0) ?? 0;
+
+		expect(
+			[
+				...Array.from({ length: 6 }, (_, index) => String.fromCodePoint(blank + index)),
+				"\u{13456}",
+				"\u{13460}",
+			].filter((name) => nameProblem(name) !== undefined),
+		).toEqual([]);
+	});
+
 	it("shows a name that holds a blank character beside visible ones", () => {
 		expect(
 			[
@@ -84,6 +120,9 @@ describe("the display-name rule", () => {
 				"A\u303Fda",
 				"A\u{16FE4}da",
 				"\u2800\u{1F600}",
+				"A\u{13440}da",
+				"A\u{13447}\u{13455}da",
+				"\u{13440}Ada",
 			].filter((name) => nameProblem(name) !== undefined),
 		).toEqual([]);
 	});

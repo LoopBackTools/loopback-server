@@ -22,16 +22,18 @@ const UNSHOWN = /(?!\u200C|\u200D|\uFE0E|\uFE0F)[\p{Cc}\p{Default_Ignorable_Code
 /**
  * What is left of a name once whitespace, the four invisibles it keeps and every character that
  * draws a blank without being default-ignorable (so `UNSHOWN` lets it in) are taken out: the
- * Braille blank (U+2800), an empty cell; the ideographic half fill space (U+303F); the Khitan small script filler (U+16FE4) and the Tifinagh consonant
- * joiner (U+2D7F), marks with no glyph; the musical null notehead (U+1D159); the interlinear
- * annotation anchor, separator and terminator (U+FFF9 to U+FFFB); and the Egyptian hieroglyph
- * format controls (U+13430 to U+1343F). Found in Unicode's data as every character that is not
- * White_Space, Default_Ignorable_Code_Point or a control, and has no glyph of its own. Inside a
+ * Braille blank (U+2800), an empty cell; the ideographic half fill space (U+303F); the Khitan small
+ * script filler (U+16FE4) and the Tifinagh consonant joiner (U+2D7F), marks with no glyph; the
+ * musical null notehead (U+1D159); the interlinear annotation anchor, separator and terminator
+ * (U+FFF9 to U+FFFB); the Egyptian hieroglyph format controls (U+13430 to U+1343F); and the
+ * Egyptian hieroglyph mirror mark (U+13440) and damage modifiers (U+13447 to U+13455), combining
+ * marks that draw only on a sign before them. Found in Unicode's data as every character that is
+ * not White_Space, Default_Ignorable_Code_Point or a control, and has no glyph of its own. Inside a
  * name with something visible they stay, as the joiners do. The Hangul fillers (U+115F, U+1160,
  * U+3164, U+FFA0) are default-ignorable, so `UNSHOWN` already refuses them.
  */
 const NOTHING_SHOWN =
-	/^(?:\s|\u200C|\u200D|\uFE0E|\uFE0F|\u2800|\u303F|\u{16FE4}|\u2D7F|\u{1D159}|[\uFFF9-\uFFFB]|[\u{13430}-\u{1343F}])*$/u;
+	/^(?:\s|\u200C|\u200D|\uFE0E|\uFE0F|\u2800|\u303F|\u{16FE4}|\u2D7F|\u{1D159}|[\uFFF9-\uFFFB]|[\u{13430}-\u{13440}\u{13447}-\u{13455}])*$/u;
 
 /** Why a display name can't be shown. */
 export type NameProblem = "blank" | "tooLong" | "unshown";
@@ -39,11 +41,10 @@ export type NameProblem = "blank" | "tooLong" | "unshown";
 /**
  * Why the gate won't show a display name, or `undefined` when it will: `"unshown"` when it holds a
  * character no name may (`UNSHOWN`), `"tooLong"` when it holds more than `NAME_MAX` code points, or
- * `"blank"` when nothing visible is left of it once whitespace, the four invisibles it keeps and the
- * characters that draw a blank (`NOTHING_SHOWN`) are taken out, so a name of joiners or of Braille
- * blanks alone is blank. When several hold, the first of those is named.
- * The gate keeps a name exactly when this is `undefined`, and a login can refuse one it names as it
- * is saved.
+ * `"blank"` when nothing visible is left of it once whitespace, the four invisibles it keeps and
+ * the characters that draw a blank (`NOTHING_SHOWN`) are taken out, so a name of joiners or of
+ * Braille blanks alone is blank. When several hold, the first of those is named. The gate keeps a
+ * name exactly when this is `undefined`, and a login can refuse one it names as it is saved.
  */
 export const nameProblem = (name: string): NameProblem | undefined => {
 	if (UNSHOWN.test(name)) {
