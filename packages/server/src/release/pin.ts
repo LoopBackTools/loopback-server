@@ -23,9 +23,27 @@ const LINE = /^(?<repo>\S+) (?<packed>[0-9a-f]{40}) (?<pin>.*)$/;
 
 /**
  * The stamp `unreleasedVersion` appends to a prerelease, or makes the prerelease: the open revision
- * and the commit's short sha, as its last two identifiers.
+ * and the commit's short sha, as its last two identifiers. Whatever identifier stands where the
+ * revision does matches, and `readRevision` says whether it is one.
  */
-const STAMP = /(?:^|\.)r(?<revision>0|[1-9]\d*)\.g[0-9a-f]{7}$/;
+const STAMP = /(?:^|\.)r(?<revision>[0-9A-Za-z-]+)\.g[0-9a-f]{7}$/;
+
+/**
+ * The revision `written` is, by the contract's one rule (`readRevision`, in
+ * `@loopbacktools/contract`): only its exact decimal, so `04`, `4e0` and `0x4` are none. Held here
+ * beside it, not imported, since the release check imports nothing it hasn't verified, and the
+ * contract's package is one it reads the install of. `test/release/source.test.ts` holds it to
+ * the contract's, case by case.
+ */
+const revisionOf = (written: string | undefined): number | undefined => {
+	if (written === undefined) {
+		return undefined;
+	}
+
+	const revision = Number(written);
+
+	return Number.isSafeInteger(revision) && String(revision) === written ? revision : undefined;
+};
 
 /** The pin `text` is, as `formatPin` writes it, or `undefined`. */
 const pinIn = (text: string): Pin | undefined => {
@@ -128,15 +146,16 @@ export const sourceLine = ({ repo, packed, pin }: VendoredLine): string => {
 /**
  * The open revision of the contract an unreleased line's version names, as `unreleasedVersion`
  * stamps it at the end of the prerelease, before any build metadata: 4, for
- * `0.8.0-dev.0.r4.g51774bc`, `0.8.0-r4.g51774bc` and `0.8.0-dev.0.r4.g51774bc+x`. `undefined` for a
- * release's version, a prerelease that carries no stamp, and a version that isn't semver.
+ * `0.8.0-dev.0.r4.g51774bc`, `0.8.0-r4.g51774bc` and `0.8.0-dev.0.r4.g51774bc+x`. The revision is
+ * read by the contract's one rule (`revisionOf`): `undefined` for one written any other way, as
+ * `r04`, and for a release's version, a prerelease that carries no stamp, and a version that isn't
+ * semver.
  */
 export const unreleasedRevision = (version: string): number | undefined => {
 	// A version with no prerelease carries no stamp.
 	const prerelease = SEMVER.exec(version)?.groups?.["prerelease"] ?? "";
-	const revision = STAMP.exec(prerelease)?.groups?.["revision"];
 
-	return revision === undefined ? undefined : Number(revision);
+	return revisionOf(STAMP.exec(prerelease)?.groups?.["revision"]);
 };
 
 /**

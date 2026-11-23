@@ -1,3 +1,4 @@
+import { readRevision, writeRevision } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import {
 	formatPin,
@@ -190,12 +191,59 @@ describe("the stamp of an unreleased line", () => {
 		},
 	);
 
+	it("reads a revision by the contract's one rule: its exact decimal, as `writeRevision` writes it", () => {
+		expect(unreleasedRevision(`0.8.0-dev.0.r${writeRevision(4)}.g51774bc`)).toBe(4);
+
+		for (const written of ["04", "00", "4e0", "0x4"]) {
+			const version = `0.8.0-dev.0.r${written}.g51774bc`;
+
+			expect({
+				version,
+				revision: unreleasedRevision(version),
+				unreleased: isUnreleased(version),
+			}).toEqual({
+				version,
+				revision: undefined,
+				unreleased: false,
+			});
+		}
+	});
+
+	it("reads a revision as the contract does, case by case, and writes it as the contract does", () => {
+		// The release check can't import the contract's rule, so it holds its own: this is what keeps
+		// the two one rule.
+		for (const written of [
+			"0",
+			"4",
+			"12",
+			"04",
+			"00",
+			"4e0",
+			"0x4",
+			"1e3",
+			"9007199254740993",
+			"r",
+			"-4",
+		]) {
+			expect(unreleasedRevision(`0.8.0-dev.0.r${written}.g51774bc`), written).toBe(
+				readRevision(written),
+			);
+		}
+
+		for (const revision of [0, 4, 12, 123]) {
+			expect(
+				unreleasedVersion("0.8.0-dev.0", revision, "51774bc0c4ed01d3d20b05feb3be040ad08fd5f6"),
+			).toBe(`0.8.0-dev.0.r${writeRevision(revision)}.g51774bc`);
+		}
+	});
+
 	it.each([
 		["a release", "0.8.0"],
 		["a prerelease", "0.8.0-dev.0"],
 		["a prerelease with build metadata", "0.8.0-dev.0+r4.g51774bc"],
 		["a short sha without its g", "0.8.0-dev.0.r4.51774bc"],
 		["a revision without its r", "0.8.0-dev.0.4.g51774bc"],
+		["a revision written r4.0", "0.8.0-dev.0.r4.0.g51774bc"],
 		["a stamp that isn't the prerelease's last", "0.8.0-dev.0.r4.g51774bc.1"],
 		["a version that isn't semver", "0.8-dev.0.r4.g51774bc"],
 	])("is not on %s", (_, version) => {

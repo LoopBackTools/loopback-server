@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Option, Schema } from "effect";
 import { REVISION } from "../src/generated/schemas.gen.ts";
+import { writeRevision } from "../src/versions.ts";
 
 /** A bound the document sets: a whole number above nothing. */
 const Bound = Schema.Int.check(Schema.isGreaterThan(0));
@@ -94,7 +95,7 @@ const LIMITS: Limits = {
  * failing loudly, by the limit's name, when the document no longer sets one where it is read from.
  */
 export const generateLimits = (root: string, revision: number) => {
-	const source = `openapi/openapi.${revision}.json`;
+	const source = `openapi/openapi.${writeRevision(revision)}.json`;
 	// oxlint-disable-next-line typescript/no-unsafe-assignment -- conflict: JSON.parse returns any, and what it parses is JSON
 	const document: Schema.Json = JSON.parse(readFileSync(join(root, source), "utf8"));
 

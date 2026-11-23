@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { generateSchemas } from "../scripts/schemas.ts";
+import { declaredRevisions, generateSchemas } from "../scripts/schemas.ts";
 import { OPENAPI_VERSIONS } from "../src/generated/document.gen.ts";
 import type { Schema } from "effect";
 
@@ -24,8 +24,8 @@ afterEach(() => {
 
 /** A package's generated folders, holding the latest revision and `stale`'s leftovers. */
 const checkout = (stale: {
-	readonly documents: ReadonlyArray<number>;
-	readonly modules: ReadonlyArray<number>;
+	readonly documents: ReadonlyArray<number | string>;
+	readonly modules: ReadonlyArray<number | string>;
 }) => {
 	const folder = mkdtempSync(join(tmpdir(), "contract-generate-"));
 	made.push(folder);
@@ -55,7 +55,7 @@ const checkout = (stale: {
 describe("generating the schemas", () => {
 	it("writes the revisions the spec declares, and takes away an earlier compile's others", () => {
 		const folder = checkout({ documents: [1, 3], modules: [1, 2, 3] });
-		generateSchemas(folder, OPENAPI_VERSIONS.map(Number));
+		generateSchemas(folder, declaredRevisions(OPENAPI_VERSIONS));
 		expect(readdirSync(join(folder, "openapi"))).toEqual([
 			`openapi.${OPENAPI_VERSIONS.at(-1)}.json`,
 		]);
@@ -68,5 +68,27 @@ describe("generating the schemas", () => {
 		expect(readFileSync(join(folder, "src", "generated", "schemas.gen.ts"), "utf8")).toContain(
 			`export const REVISIONS = [${OPENAPI_VERSIONS.join(", ")}] as const;`,
 		);
+	});
+
+	it("keeps no file whose digits aren't a revision as if they were one: the declared revision's name written another way is stale, and taken away", () => {
+		const latest = OPENAPI_VERSIONS.at(-1);
+
+		const folder = checkout({
+			documents: [`0${latest}`, `00${latest}`],
+			modules: [`0${latest}`, `00${latest}`],
+		});
+
+		generateSchemas(folder, declaredRevisions(OPENAPI_VERSIONS));
+
+		expect(readdirSync(join(folder, "openapi"))).toEqual([`openapi.${latest}.json`]);
+		expect(readdirSync(join(folder, "src", "generated")).toSorted()).toEqual(
+			["schemas.gen.ts", `schemas.r${latest}.gen.ts`].toSorted(),
+		);
+	});
+
+	it("takes a declared revision only as its exact decimal", () => {
+		expect(declaredRevisions(["4", "10"])).toEqual([4, 10]);
+		expect(() => declaredRevisions(["04"])).toThrow(/revision/);
+		expect(() => declaredRevisions(["4.0"])).toThrow(/revision/);
 	});
 });
