@@ -377,6 +377,12 @@ export class AskStore extends Context.Service<
 		readonly insert: (record: (id: string) => AskRecord) => Effect.Effect<AskRecord>;
 		readonly touchWaited: (id: string, at: string) => Effect.Effect<void>;
 		/**
+		 * Writes down that the agent was last there at `at`, as its following ended, on an ask on its
+		 * agent's move without a hook, when nothing later is written: answers whether it wrote it.
+		 * Any other ask is left as it is.
+		 */
+		readonly touchLeft: (id: string, at: string) => Effect.Effect<boolean>;
+		/**
 		 * Sets who the ask is shared with beyond its owner. It is no turn of the ask, so when it last
 		 * changed (`updated_at`) stays as it was, as a person's marks leave it.
 		 */
@@ -400,6 +406,19 @@ export class AskStore extends Context.Service<
 				readonly key: string;
 				readonly hook: string;
 				readonly lastWaitedAt: string | null;
+			}>
+		>;
+		/**
+		 * Every ask on its agent's move that no hook opened, with when an agent was last written down
+		 * as waiting on it, when it last changed, which on the agent's move is the person's reply that
+		 * left it so, and until when a task's following of it is stored.
+		 */
+		readonly awaitingAgent: Effect.Effect<
+			ReadonlyArray<{
+				readonly id: string;
+				readonly lastWaitedAt: string | null;
+				readonly updatedAt: string;
+				readonly followedUntil: string | null;
 			}>
 		>;
 		/**
@@ -729,6 +748,17 @@ export class AskStore extends Context.Service<
 				touchWaited: (id, at) =>
 					sql`UPDATE asks SET last_waited_at = ${at} WHERE id = ${id}`.pipe(Effect.asVoid, stored),
 
+				touchLeft: (id, at) =>
+					sql<{ readonly id: string }>`
+						UPDATE asks SET last_waited_at = ${at}
+						WHERE id = ${id} AND hook IS NULL AND status = 'awaiting_agent'
+							AND (last_waited_at IS NULL OR last_waited_at < ${at})
+						RETURNING id
+					`.pipe(
+						Effect.map((rows) => rows.length > 0),
+						stored,
+					),
+
 				setAudience: (id, audience) =>
 					sql`
 						UPDATE asks
@@ -769,6 +799,20 @@ export class AskStore extends Context.Service<
 					SELECT id, key, hook, last_waited_at AS lastWaitedAt FROM asks
 					WHERE hook IS NOT NULL AND status != 'closed'
 					ORDER BY last_waited_at
+				`.pipe(stored),
+
+				// Read from `asks_awaiting_agent`, which holds those asks alone, so it costs what they do.
+				awaitingAgent: sql<{
+					readonly id: string;
+					readonly lastWaitedAt: string | null;
+					readonly updatedAt: string;
+					readonly followedUntil: string | null;
+				}>`
+					SELECT id, last_waited_at AS lastWaitedAt, updated_at AS updatedAt,
+						followed_until AS followedUntil
+					FROM asks
+					WHERE hook IS NULL AND status = 'awaiting_agent'
+					ORDER BY updated_at
 				`.pipe(stored),
 
 				// The scope's asks are read by their keys (`asks_by_key`), every key in it beginning with the

@@ -1,0 +1,478 @@
+import type { Ask, PlanReviewInput, QuestionInput, Reply } from "@loopbacktools/contract";
+import { REVISION } from "@loopbacktools/contract/schema";
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
+import { Effect } from "effect";
+import { describe, expect, it } from "vitest";
+import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
+import type { AlarmJob } from "../../src/core/space/alarm.ts";
+import { personClient, personName } from "../../src/core/space/rpc.ts";
+import { AskStore } from "../../src/core/space/store.ts";
+import { holdWorkspace } from "./clock.ts";
+import { drain, inStore, personClientFor, personStub } from "./stores.ts";
+import type { RecordingPerson } from "./worker.ts";
+
+/**
+ * An ask on its agent's move (`awaiting_agent`) whose agent has gone: no wait open on it, and no
+ * task's following, the same test as whether an agent waits on it. It closes on its own an hour after
+ * the agent was last there, or after the person's reply that left it so when no agent was there then,
+ * as the agent's close, "The agent didn't come back", origin `expiry`. Every test holds its own
+ * workspace's clock a day ahead, so an alarm a change sets runs only when the test runs it.
+ */
+
+const OWNER = { id: "owner" };
+
+/** The owner, replying from their inbox. */
+const IN_PERSON = { id: OWNER.id, name: "Owner" };
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** What the person sees an ask whose agent has gone closed with. */
+const GONE = "The agent didn't come back";
+
+const colour: QuestionInput = {
+	questions: [
+		{
+			question: "Which colour should the button be?",
+			options: [{ label: "Red" }, { label: "Blue" }],
+		},
+	],
+	project: "gone",
+};
+
+const askedBack: Reply = { outcome: "follow_up", question: "Which red do you mean?" };
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/** The owner's store in a workspace of its own, its clock held a day ahead, at `start`. */
+const fresh = () => {
+	const workspace = crypto.randomUUID();
+	const start = Date.now() + DAY;
+	holdWorkspace(workspace, start);
+
+	return {
+		workspace,
+		start,
+		stub: personStub(workspace, OWNER.id),
+		space: personClientFor(workspace, OWNER.id),
+		/** Holds the store's clock at `moment` (ms) from now on. */
+		at: (moment: number) => {
+			holdWorkspace(workspace, moment);
+		},
+	};
+};
+
+type Fresh = ReturnType<typeof fresh>;
+
+const opened = ({ space }: Pick<Fresh, "space">, input: QuestionInput = colour) =>
+	Effect.runPromise(space.open({ actor: OWNER, kind: "question", input }));
+
+const reply = ({ space }: Pick<Fresh, "space">, askId: string, given: Reply = askedBack) =>
+	Effect.runPromise(space.reply(askId, given, IN_PERSON));
+
+const read = ({ space }: Pick<Fresh, "space">, askId: string): Promise<Ask> =>
+	Effect.runPromise(space.get(askId));
+
+/** The ask's status, and the last turn of its thread, its time left out. */
+const standing = async (store: Pick<Fresh, "space">, askId: string) => {
+	const ask = await read(store, askId);
+	const { at: _at, ...last } = ask.thread.at(-1) ?? { at: "" };
+
+	return { status: ask.status, last };
+};
+
+/** How an ask whose agent has gone stands once it has closed. */
+const closedAsGone = {
+	status: "closed",
+	last: { author: "agent", closed: GONE, origin: "expiry" },
+};
+
+/** When an agent was last written down as waiting on the ask, as stored. */
+const stamped = (stub: Fresh["stub"], askId: string) =>
+	runInDurableObject(
+		stub,
+		(_object, state) =>
+			state.storage.sql
+				.exec<{ last: string | null }>(
+					"SELECT last_waited_at AS last FROM asks WHERE id = ?",
+					askId,
+				)
+				.one().last,
+	);
+
+const alarmOf = (stub: Fresh["stub"]) =>
+	runInDurableObject(stub, (_object, state) => state.storage.getAlarm());
+
+/**
+ * Runs the store's alarm at `moment`, as a store started again runs it: every job runs, each by what
+ * it finds then.
+ */
+const alarmAt = async (store: Fresh, moment: number) => {
+	store.at(moment);
+	await evictDurableObject(store.stub);
+	await runDurableObjectAlarm(store.stub);
+};
+
+/** An agent's wait on the ask, as a Worker opens one: a socket the store holds until it closes. */
+const waitOn = async (stub: Fresh["stub"], askId: string, afterSeq = 0) => {
+	const response = await stub.fetch(`http://space/wait/${askId}/${afterSeq}`, {
+		headers: { Upgrade: "websocket" },
+	});
+
+	const socket = response.webSocket;
+
+	if (response.status !== 101 || socket === null) {
+		throw new Error(`HTTP ${response.status}`);
+	}
+
+	socket.accept();
+
+	return socket;
+};
+
+/**
+ * The agent's wait closes, at `moment`, the store's clock held there until the store has heard it:
+ * until it has written down that the agent was there then, or, past fifty tries, the test goes on to
+ * find what it did write.
+ */
+const leaves = async (store: Fresh, askId: string, socket: WebSocket, moment: number) => {
+	store.at(moment);
+	socket.close(1000, "Done.");
+
+	for (let tries = 0; tries < 50; tries++) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
+		if ((await stamped(store.stub, askId)) === iso(moment)) {
+			return;
+		}
+
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
+		await new Promise((resolve) => {
+			setTimeout(resolve, 50);
+		});
+	}
+};
+
+/** Each of the person's replies on the ask: whether a call was handed it, and whether it was voided. */
+const repliesOn = (stub: Fresh["stub"], askId: string) =>
+	runInDurableObject(stub, (_object, state) =>
+		state.storage.sql
+			.exec(
+				`SELECT delivered_at IS NOT NULL AS delivered, voided_at IS NOT NULL AS voided
+				FROM entries WHERE ask_id = ? AND author = 'human' ORDER BY seq`,
+				askId,
+			)
+			.toArray(),
+	);
+
+/** Sets when the ask was last waited on and last changed, with raw SQL, as a store kept them. */
+const kept = (stub: Fresh["stub"], askId: string, waited: number, changed: number) =>
+	runInDurableObject(stub, (_object, state) => {
+		state.storage.sql.exec(
+			"UPDATE asks SET last_waited_at = ?, updated_at = ? WHERE id = ?",
+			iso(waited),
+			iso(changed),
+			askId,
+		);
+	});
+
+describe("an ask whose agent has gone", () => {
+	it("closes an hour after its agent left it, and not a moment sooner, as the agent's close with the origin expiry", async () => {
+		const store = fresh();
+		const { start } = store;
+		const ask = await opened(store);
+		store.at(start + MINUTE);
+		const socket = await waitOn(store.stub, ask.id);
+		// The person asks back while the agent waits; the agent stays a while, then goes.
+		store.at(start + 2 * MINUTE);
+		await reply(store, ask.id);
+		const left = start + 7 * MINUTE;
+		await leaves(store, ask.id, socket, left);
+
+		await alarmAt(store, left + HOUR - 1000);
+		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
+		await alarmAt(store, left + HOUR);
+		expect(await standing(store, ask.id)).toEqual(closedAsGone);
+	});
+
+	it("closes an hour after the person's reply when no agent was there then", async () => {
+		const store = fresh();
+		const { start } = store;
+		const ask = await opened(store);
+		const replied = start + 30 * MINUTE;
+		store.at(replied);
+		await reply(store, ask.id);
+
+		await alarmAt(store, replied + HOUR - 1000);
+		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
+		await alarmAt(store, replied + HOUR);
+		expect(await standing(store, ask.id)).toEqual(closedAsGone);
+	});
+
+	it("counts the hour again from an agent that comes back, and goes", async () => {
+		const store = fresh();
+		const { start } = store;
+		const ask = await opened(store);
+		await reply(store, ask.id);
+		// At minute 50 an agent waits on it again, as a retry rejoins it, and goes two minutes on.
+		store.at(start + 50 * MINUTE);
+		const socket = await waitOn(store.stub, ask.id);
+		const left = start + 52 * MINUTE;
+		await leaves(store, ask.id, socket, left);
+
+		await alarmAt(store, start + HOUR + 1000);
+		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
+		await alarmAt(store, left + HOUR - 1000);
+		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
+		await alarmAt(store, left + HOUR);
+		expect(await standing(store, ask.id)).toEqual(closedAsGone);
+	});
+
+	it("is put off an hour when it comes due with an agent waiting on it, as a hook's ask is", async () => {
+		const store = fresh();
+		const { start } = store;
+		const ask = await opened(store);
+		await reply(store, ask.id);
+		store.at(start + 30 * MINUTE);
+		const socket = await waitOn(store.stub, ask.id);
+
+		// Its hour from the agent's wait is up, with the agent still waiting: the store restarts, as a
+		// deploy restarts it, and its alarm runs.
+		const due = start + 91 * MINUTE;
+		await alarmAt(store, due);
+		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
+		expect(await stamped(store.stub, ask.id)).toBe(iso(due));
+		expect(await alarmOf(store.stub)).toBe(due + HOUR);
+
+		await leaves(store, ask.id, socket, due + MINUTE);
+	});
+
+	it("counts the hour from when a task's following of it ran out", async () => {
+		const store = fresh();
+		const { start } = store;
+		const ask = await opened(store);
+		// A task follows it, its lease running to its next poll and the slack after.
+		await Effect.runPromise(store.space.followTask(ask.id, 0, POLL_INTERVALS));
+		const lease = start + POLL_INTERVALS[0] + 10_000;
+		// The person asks back while the task follows it, and the task never polls again.
+		store.at(start + 5000);
+		await reply(store, ask.id);
+		// Its stored end comes, a minute past the lease, and the follow alarm ends it.
+		store.at(start + POLL_INTERVALS[0] + 10_000 + 60_000);
+		await runDurableObjectAlarm(store.stub);
+
+		await alarmAt(store, lease + HOUR - 1000);
+		expect((await read(store, ask.id)).status).toBe("awaiting_agent");
+		await alarmAt(store, lease + HOUR);
+		expect(await standing(store, ask.id)).toEqual(closedAsGone);
+	});
+
+	it("closes the asks a store held on their agents' move before this code, once it wakes, its alarm set on its first call", async () => {
+		const store = fresh();
+		const { start } = store;
+		// Asked back three hours before, long past its hour, as the asks one inbox kept "Waiting on
+		// the agent". (Days before would set the store's alarm before the real time, which the runtime
+		// would run by itself, beside the test.)
+		const stuck = await opened(store);
+		await reply(store, stuck.id);
+		// Asked back seventy minutes before, an agent written down as waiting on it five minutes after:
+		// as code before wrote a wait, at most every ten minutes, it may have been there ten minutes on.
+		const recent = await opened(store, { ...colour, project: "recent" });
+		await reply(store, recent.id);
+		await kept(store.stub, stuck.id, start - 3 * HOUR, start - 3 * HOUR);
+		await kept(store.stub, recent.id, start - 65 * MINUTE, start - 70 * MINUTE);
+
+		// As the store stood before this code: no index of asks on their agent's move, the migration
+		// that makes it not yet run, and no alarm set for them.
+		await runInDurableObject(store.stub, async (_object, state) => {
+			state.storage.sql.exec("DROP INDEX IF EXISTS asks_awaiting_agent");
+			state.storage.sql.exec("DELETE FROM effect_sql_migrations WHERE name = 'awaiting_agent'");
+			await state.storage.deleteAlarm();
+		});
+		await evictDurableObject(store.stub);
+		expect(await alarmOf(store.stub)).toBeNull();
+
+		// Woken by a call, as the inbox's list makes, with nothing else happening: the alarm is set for
+		// what it holds, the stuck ask's time, long past.
+		await Effect.runPromise(store.space.page("open", null, 1));
+		const alarm = await alarmOf(store.stub);
+		expect(alarm).not.toBeNull();
+		expect(alarm ?? Infinity).toBeLessThanOrEqual(start);
+
+		await runDurableObjectAlarm(store.stub);
+		expect(await standing(store, stuck.id)).toEqual(closedAsGone);
+		// The recent one waits for its hour from the latest its agent may have been there.
+		expect((await read(store, recent.id)).status).toBe("awaiting_agent");
+		expect(await alarmOf(store.stub)).toBeGreaterThanOrEqual(start - 55 * MINUTE + HOUR);
+	});
+
+	it("leaves an ask on the person's move, a hook's ask on its agent's, and one the person dismissed as they are", async () => {
+		const store = fresh();
+		const { start } = store;
+		const long = start - 3 * HOUR;
+		const gone = await opened(store);
+		await reply(store, gone.id);
+		const theirs = await opened(store, { ...colour, project: "theirs" });
+
+		const plan: PlanReviewInput = {
+			plan: "# Plan: add farewell\n\n1. Write `farewell(name)` in greet.js.",
+			planFile: "/Users/owner/.claude/plans/plan-farewell.md",
+			session: "session-1",
+			cwd: "/Users/owner/projects/gone",
+		};
+
+		const review = await Effect.runPromise(store.space.plan({ actor: OWNER, input: plan }));
+		await reply(store, review.id, { outcome: "follow_up", question: "Why greet.js?" });
+		const dismissed = await opened(store, { ...colour, project: "dismissed" });
+		await reply(store, dismissed.id);
+		await reply(store, dismissed.id, { outcome: "dismissed" });
+
+		for (const askId of [gone.id, theirs.id, review.id, dismissed.id]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			await kept(store.stub, askId, long, long);
+		}
+
+		await alarmAt(store, start);
+		expect(await standing(store, gone.id)).toEqual(closedAsGone);
+		expect((await read(store, theirs.id)).status).toBe("awaiting_human");
+		// The hook's ask is the hooks job's, which closes it as expired.
+		expect(await standing(store, review.id)).toEqual({
+			status: "closed",
+			last: {
+				author: "agent",
+				closed: "Expired: nothing waited on it for an hour.",
+				origin: "expiry",
+			},
+		});
+		expect(await standing(store, dismissed.id)).toEqual({
+			status: "closed",
+			last: { author: "human", reply: { outcome: "dismissed" }, by: IN_PERSON },
+		});
+	});
+
+	it("keeps the person's reply in the thread as they gave it, voided only where no call took it", async () => {
+		const store = fresh();
+		const { start } = store;
+		const untaken = await opened(store);
+		await reply(store, untaken.id);
+		const taken = await opened(store, { ...colour, project: "taken" });
+		const socket = await waitOn(store.stub, taken.id);
+		await reply(store, taken.id, { outcome: "follow_up", question: "Crimson or scarlet?" });
+		// The agent is handed it, as its wait takes it, and goes.
+		const handed = await Effect.runPromise(store.space.takeReply(taken.id, 0));
+		await Effect.runPromise(store.space.markDelivered(taken.id, handed?.seq ?? 0));
+		await leaves(store, taken.id, socket, start + MINUTE);
+		const before = await Promise.all([read(store, untaken.id), read(store, taken.id)]);
+
+		await alarmAt(store, start + MINUTE + HOUR);
+
+		for (const [index, ask] of before.entries()) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const after = await read(store, ask.id);
+			expect(after.status, `ask ${index}`).toBe("closed");
+			expect(after.thread.slice(0, -1), `ask ${index}`).toEqual(ask.thread);
+		}
+
+		// Nothing delivered the reply no call took: it reaches nothing after, as the hooks job's expiry
+		// leaves one. The reply the agent took stays delivered.
+		expect(await repliesOn(store.stub, untaken.id)).toEqual([{ delivered: 0, voided: 1 }]);
+		expect(await repliesOn(store.stub, taken.id)).toEqual([{ delivered: 1, voided: 0 }]);
+	});
+
+	it("hands the close to the ask-events port, with its reason and the origin expiry", async () => {
+		const workspace = crypto.randomUUID();
+		const start = Date.now() + DAY;
+		holdWorkspace(workspace, start);
+		const stub = exports.RecordingPerson.getByName(personName(workspace, OWNER.id));
+		await runInDurableObject(stub, (object: RecordingPerson) => {
+			object.recording.accepting = true;
+		});
+
+		const space = personClient(() => stub, {
+			revision: REVISION,
+			reader: { id: OWNER.id, groups: [] },
+			store: { space: workspace, person: OWNER.id },
+		});
+
+		const store = {
+			workspace,
+			start,
+			stub,
+			space,
+			at: (moment: number) => {
+				holdWorkspace(workspace, moment);
+			},
+		};
+
+		const ask = await opened(store);
+		await reply(store, ask.id);
+		await drain(stub, "outbox");
+		await alarmAt(store, start + HOUR);
+		await drain(stub, "outbox");
+
+		const closes = await runInDurableObject(stub, (object: RecordingPerson) =>
+			object.recording.published
+				.flat()
+				.filter((change) => change.workspace === workspace && change.type === "closed"),
+		);
+
+		expect(closes).toEqual([
+			expect.objectContaining({ askId: ask.id, reason: GONE, origin: "expiry", actor: OWNER }),
+		]);
+	});
+
+	it("never closes an ask its agent answered after the job read it on its agent's move", async () => {
+		const store = fresh();
+		const { start } = store;
+		const ask = await opened(store);
+		await reply(store, ask.id);
+
+		const asRead = await runInDurableObject(store.stub, (_object, state) =>
+			state.storage.sql
+				.exec<{ id: string; updatedAt: string }>(
+					"SELECT id, updated_at AS updatedAt FROM asks WHERE id = ?",
+					ask.id,
+				)
+				.one(),
+		);
+
+		// The agent answers, so the ask is the person's move again.
+		await Effect.runPromise(store.space.update({ askId: ask.id, message: "Crimson." }));
+		store.at(start + 2 * HOUR);
+
+		// The store's gone job, run as its alarm runs it, reading the ask as it stood before the answer.
+		const job = await runInDurableObject(store.stub, (object) =>
+			// SAFETY: every store has a protected `jobs`, the jobs its alarm runs.
+			// oxlint-disable-next-line anti-slop/no-chained-type-assertions, quality/no-chained-type-assertions, typescript/no-unsafe-type-assertion -- the test reads the store's jobs through its protected method, which no public type names; making it public would change the published Person's API, and no check could tell the store's protected method apart
+			(object as unknown as { jobs(): ReadonlyArray<AlarmJob<unknown>> })
+				.jobs()
+				.find((each) => each.name === "gone"),
+		);
+
+		if (job === undefined) {
+			throw new Error("The store runs no job named gone.");
+		}
+
+		await inStore(
+			store.stub,
+			OWNER.id,
+			Effect.gen(function* () {
+				const asks = yield* AskStore;
+				const stale = [{ ...asRead, lastWaitedAt: asRead.updatedAt, followedUntil: null }];
+
+				return yield* job.run.pipe(
+					Effect.provideService(
+						AskStore,
+						AskStore.of({ ...asks, awaitingAgent: Effect.succeed(stale) }),
+					),
+				);
+			}),
+		);
+
+		expect(await standing(store, ask.id)).toEqual({
+			status: "awaiting_human",
+			last: { author: "agent", message: "Crimson." },
+		});
+	});
+});

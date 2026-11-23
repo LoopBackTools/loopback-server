@@ -221,6 +221,7 @@ describe("the index", () => {
 		// opened an ask, which the store reads every ask with.
 		await exec(caller, "DROP TABLE ask_text");
 		await exec(caller, "DROP INDEX asks_open_hooks");
+		await exec(caller, "DROP INDEX asks_awaiting_agent");
 		await exec(caller, "ALTER TABLE asks DROP COLUMN hook");
 		await exec(caller, FROM_ASK_TEXT_ON);
 		await evictDurableObject(stubOf(caller));

@@ -377,6 +377,20 @@ The agent's moves:
   one line: "You closed it."
 - **On a closed ask,** both are refused (409), told to open a new ask.
 
+**An agent that doesn't come back.** An ask on the agent's move, after the person asked something
+back, asked for changes or said they can't, closes on its own once its agent has gone: no wait is
+open on it and no task follows it, the test the inbox's "waiting on the agent" reads. It closes an
+hour after the agent was last there, or an hour after the person's reply if no agent was there then,
+as the agent's close, its reason "The agent didn't come back", with the origin `expiry`. An agent that
+comes back to it, waiting on it or following it, starts the hour again from when it leaves, and one
+there when the hour is up puts it off an hour, as a hook's ask is. The store writes down an agent's
+wait on such an ask as it starts and as it ends, and a task's following as it ends, so the hour
+never runs from earlier than the agent was there. The person's words stay in the thread as they gave
+them; a reply no call took is voided with the close, as the hooks' expiry voids one, so it reaches
+nothing after. An agent that comes back to it after is told so: `update_ask` is refused (409) as on
+any closed ask, a retry of the call that opened it opens a new ask, and `read_ask` shows the thread
+with the close. A hook's ask keeps its own hour (below).
+
 **Versions.** Every change to what an ask shows (its questions, content, steps or body) makes a new
 version, counting from 1. A review's versions are its rounds. The ask carries `version` and shows its
 latest version; each earlier one is kept as the `replaced` of the agent's entry whose move superseded

@@ -7,7 +7,7 @@ import type {
 	TerminalAnsweredInput,
 } from "@loopbacktools/contract";
 import { describe, expect, it } from "@effect/vitest";
-import { runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { Effect, Predicate } from "effect";
 import { REVISION } from "@loopbacktools/contract/schema";
@@ -130,8 +130,10 @@ describe("what an ask writes", () => {
 		);
 
 		// A search without words lists by last change; a retry finds its ask by key; the follow alarm
-		// finds the asks followed; the inbox's lists page by position; the hooks job finds hooks' asks.
+		// finds the asks followed; the inbox's lists page by position; the hooks job finds hooks' asks;
+		// the gone job finds the asks on their agent's move.
 		expect(indexes).toEqual([
+			"asks_awaiting_agent",
 			"asks_by_changed",
 			"asks_by_key",
 			"asks_following",
@@ -176,7 +178,7 @@ describe("what an ask writes", () => {
 		expect(rows).toBe(6);
 	});
 
-	it("writes four rows for an ask back", async () => {
+	it("writes five rows for an ask back", async () => {
 		const fresh = await metered();
 
 		const ask = await Effect.runPromise(
@@ -188,8 +190,9 @@ describe("what an ask writes", () => {
 			/UPDATE asks/,
 		]);
 
-		// The entry and its key, the ask, and its place by when it last changed.
-		expect(rows).toBe(4);
+		// The entry and its key, the ask, its place by when it last changed, and its place among the
+		// asks on their agent's move, which the gone job reads.
+		expect(rows).toBe(5);
 	});
 
 	it("writes four rows for an agent's answer, its waiting stamped in the same write", async () => {
@@ -387,17 +390,57 @@ describe("what following writes", () => {
 
 		await setColumn(fresh.stub, ids[0] ?? "", "followed_until", minutesAgo(-5));
 		await setColumn(fresh.stub, ids[1] ?? "", "followed_until", minutesAgo(-30));
-		// A store that held these asks as followed has its alarm set for them.
+		// A store that held these asks as followed has its alarm set for them, and runs it as it
+		// restarts, which runs every job.
 		await runInDurableObject(fresh.stub, (_object, state) =>
 			state.storage.setAlarm(Date.now() + 60_000),
 		);
+		await evictDurableObject(fresh.stub);
 
 		const { rowsRead, lines } = await rowsDuring(fresh.stub, () =>
 			runDurableObjectAlarm(fresh.stub),
 		);
 
 		expect(lines.filter((line) => /followed_until/.test(line.sql))).not.toHaveLength(0);
-		expect(rowsRead).toBeLessThanOrEqual(6);
+		// The follows job's own, three rows and one for its next end; one for each other job's index,
+		// the gone job reading its own twice; and the store's identity, read once as it restarts.
+		// Never the thousand asks.
+		expect(rowsRead).toBeLessThanOrEqual(9);
+	});
+});
+
+describe("what an ask on its agent's move costs the alarm", () => {
+	it("reads only the asks on their agent's move when the gone job runs", async () => {
+		const fresh = await metered();
+		await populate(fresh.stub, { open: 1000, closed: 0 });
+
+		const ids = await runInDurableObject(fresh.stub, (object: MeteredPerson) =>
+			object.meter
+				.exec<{ id: string }>("SELECT id FROM asks LIMIT 2")
+				.toArray()
+				.map((row) => row.id),
+		);
+
+		// Two of them on their agent's move, the person having replied a moment before: not due yet.
+		for (const id of ids) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			await setColumn(fresh.stub, id, "status", "awaiting_agent");
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			await setColumn(fresh.stub, id, "updated_at", minutesAgo(1));
+		}
+
+		// Its alarm runs as the store restarts, which runs every job.
+		await runInDurableObject(fresh.stub, (_object, state) =>
+			state.storage.setAlarm(Date.now() + 60_000),
+		);
+		await evictDurableObject(fresh.stub);
+
+		const { lines } = await rowsDuring(fresh.stub, () => runDurableObjectAlarm(fresh.stub));
+		const gone = lines.filter((line) => /status = 'awaiting_agent'/.test(line.sql));
+		// Read twice, as the job looks for what is due and then answers when the next is: each read
+		// the two asks' rows, and nothing of the thousand others.
+		expect(gone).toHaveLength(2);
+		expect(gone.reduce((rows, line) => rows + line.rowsRead, 0)).toBeLessThanOrEqual(4);
 	});
 });
 
@@ -554,24 +597,27 @@ describe("what sharing and the port cost a change", () => {
 
 		await drain(fresh.stub, "outbox");
 
-		// Each change to a shared ask records a change and queues its relay: one alarm for both.
-		const changes: ReadonlyArray<readonly [string, () => Promise<Ask | Move>]> = [
+		// Each change to a shared ask records a change and queues its relay: one alarm for both. The
+		// jobs it made due, run on the alarm, set none, but for an ask back's: it leaves the ask on its
+		// agent's move, so once they have run, the alarm is set for the gone job, an hour on.
+		const changes: ReadonlyArray<readonly [string, () => Promise<Ask | Move>, number]> = [
 			[
 				"shared",
 				() => Effect.runPromise(fresh.space.setAudience(opened.id, everyone, OWNER, true)),
+				0,
 			],
-			["asked back", () => Effect.runPromise(askBack(fresh.space, opened.id))],
+			["asked back", () => Effect.runPromise(askBack(fresh.space, opened.id)), 1],
 			[
 				"answered",
 				() => Effect.runPromise(fresh.space.update({ askId: opened.id, message: "Red." })),
+				0,
 			],
-			["closed", () => Effect.runPromise(fresh.space.reply(opened.id, answered, OWNER))],
+			["closed", () => Effect.runPromise(fresh.space.reply(opened.id, answered, OWNER)), 0],
 		];
 
-		for (const [change, act] of changes) {
+		for (const [change, act, after] of changes) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect(await fresh.setAlarms(act), change).toBe(1);
-			// The jobs it made due, run on the alarm, set none.
 			expect(
 				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 				await fresh.setAlarms(async () => {
@@ -579,7 +625,7 @@ describe("what sharing and the port cost a change", () => {
 					await drain(fresh.stub, "outbox");
 				}),
 				change,
-			).toBe(0);
+			).toBe(after);
 		}
 	});
 

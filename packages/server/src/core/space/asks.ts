@@ -2,6 +2,7 @@ import { principalsOf } from "@loopbacktools/contract";
 import type { Ask, Block } from "@loopbacktools/contract";
 import { Clock, Effect, Option } from "effect";
 import {
+	AGENT_GONE_MS,
 	blocksProblem,
 	heardBy,
 	marked,
@@ -43,7 +44,11 @@ export const findAsk = Effect.fnUntraced(function* (askId: string) {
  * Whether an agent polling the ask as a background task still shows as following it at `at`. The
  * lease the store holds in memory says, and the stored end when it holds none.
  */
-export const followed = (waiting: Waiting["Service"], record: AskRecord, at: string) => {
+export const followed = (
+	waiting: Waiting["Service"],
+	record: Pick<AskRecord, "id" | "followedUntil">,
+	at: string,
+) => {
 	const lease = waiting.leases.until(record.id);
 
 	return lease !== undefined
@@ -230,12 +235,64 @@ export const dueHooks = Effect.gen(function* () {
 });
 
 /**
+ * Whether the ask is one the gone job closes once its agent has gone (`goneJob`): on its agent's
+ * move, which a person's question back, request for changes or can't leaves it on, and opened by no
+ * hook, whose ask the hooks job closes.
+ */
+export const awaitsItsAgent = (record: Pick<AskRecord, "hook" | "status">): boolean =>
+	record.hook === null && record.status === "awaiting_agent";
+
+/**
+ * When an ask on its agent's move comes due, in ms since the epoch: an hour after its agent was
+ * last there, as written, or after the person's reply that left it so (when it last changed), if
+ * that came later, as it does when no agent was there then.
+ */
+export const goneDue = (record: Pick<AskRecord, "lastWaitedAt" | "updatedAt">): number =>
+	Math.max(
+		record.lastWaitedAt === null ? 0 : Date.parse(record.lastWaitedAt),
+		Date.parse(record.updatedAt),
+	) + AGENT_GONE_MS;
+
+/**
+ * When the gone job must next run: when the soonest ask on its agent's move comes due (`goneDue`),
+ * or null, when none is. One an agent waits on now counts too: the job finds it waited on and puts it
+ * off, as the hooks job does.
+ */
+export const nextGoneDue = Effect.fnUntraced(function* () {
+	let soonest: number | null = null;
+
+	for (const row of yield* (yield* AskStore).awaitingAgent) {
+		const due = goneDue(row);
+
+		if (soonest === null || due < soonest) {
+			soonest = due;
+		}
+	}
+
+	return soonest;
+});
+
+/** Sets the gone job's time to when the next ask on its agent's move comes due, or to none. */
+export const dueGone = Effect.gen(function* () {
+	yield* (yield* Host).due("gone", yield* nextGoneDue());
+});
+
+/**
  * Writes down that an agent is waiting on the ask, unless that was done within the last ten
  * minutes, or the last minute for a hook's ask. A hook's ask is closed an hour after this last
- * happened, so the hooks job is set to run when the next one comes due.
+ * happened, so the hooks job is set to run when the next one comes due. On an ask on its agent's
+ * move (`awaitsItsAgent`) it is written every time, as an agent's wait there starts and as it ends:
+ * that ask closes an hour after its agent was last there, never sooner, and a wait on it is brief,
+ * taking the person's reply at once, so writing each costs little. The gone job is set to run when
+ * the next one comes due.
  */
 export const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: string) {
-	const every = record.hook === null ? NOTE_WAITING_EVERY_MS : NOTE_HOOK_WAITING_EVERY_MS;
+	const every =
+		record.hook !== null
+			? NOTE_HOOK_WAITING_EVERY_MS
+			: awaitsItsAgent(record)
+				? 0
+				: NOTE_WAITING_EVERY_MS;
 
 	const since =
 		record.lastWaitedAt === null ? Infinity : Date.parse(at) - Date.parse(record.lastWaitedAt);
@@ -246,6 +303,19 @@ export const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: s
 
 	if (record.hook !== null) {
 		yield* dueHooks;
+	} else if (awaitsItsAgent(record)) {
+		yield* dueGone;
+	}
+});
+
+/**
+ * Writes down that a task's following of the ask ended at `at`, its agent leaving, on an ask on its
+ * agent's move with nothing later written of it (`touchLeft`), and sets the gone job's time anew. Any
+ * other ask is left as it is.
+ */
+export const noteLeaving = Effect.fnUntraced(function* (askId: string, at: string) {
+	if (yield* (yield* AskStore).touchLeft(askId, at)) {
+		yield* dueGone;
 	}
 });
 

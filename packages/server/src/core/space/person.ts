@@ -4,6 +4,7 @@ import type { AskEvents } from "../domain/events.ts";
 import { SpaceErasing } from "../domain/errors.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { outboxJob } from "./events.ts";
+import { goneJob } from "./gone.ts";
 import { hooksJob } from "./hooks.ts";
 import type { StoreName } from "./names.ts";
 import { Store } from "./object.ts";
@@ -126,12 +127,14 @@ export class Person extends Store<PersonServices> {
 	}
 
 	/**
-	 * What its asks need of the alarm: the end of each follow that ran out, the close of each hook's
-	 * ask nothing waited on for an hour, the relay of the asks its person shares to the workspace's
-	 * store, and the outbox to its host's ask-events port.
+	 * What its asks need of the alarm: the end of each follow that ran out, written down first as its
+	 * agent leaving; the close of each ask on its agent's move whose agent has gone for an hour; the
+	 * close of each hook's ask nothing waited on for an hour; the relay of the asks its person shares
+	 * to the workspace's store; and the outbox to its host's ask-events port, which hands on the
+	 * closes before it.
 	 */
 	protected override jobs(): ReadonlyArray<AlarmJob<Runs<PersonServices>>> {
-		return [...super.jobs(), followsJob, hooksJob, relayJob, outboxJob];
+		return [...super.jobs(), followsJob, goneJob, hooksJob, relayJob, outboxJob];
 	}
 
 	/** Reads whose store this is, once a wake, when it has been recorded. */

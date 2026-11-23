@@ -26,7 +26,17 @@ import {
 import type { AskRecord, EntryRecord, Shown } from "../domain/ask.ts";
 import { AskMoved, ContentInvalid } from "../domain/errors.ts";
 import type { Hook } from "../domain/hooks.ts";
-import { announce, checkBlocks, checkUploads, findAsk, now, shownNow, view } from "./asks.ts";
+import {
+	announce,
+	awaitsItsAgent,
+	checkBlocks,
+	checkUploads,
+	dueGone,
+	findAsk,
+	now,
+	shownNow,
+	view,
+} from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { relayChange, relayDue } from "./relay.ts";
 import { Waiting } from "./services.ts";
@@ -333,6 +343,11 @@ const moveOn = Effect.fnUntraced(function* <E>(
 		}),
 	);
 
+	// Off its agent's move, the ask no longer comes due for the gone job.
+	if (made && handsBack && record.hook === null) {
+		yield* dueGone;
+	}
+
 	const ask = yield* view(record);
 
 	if (made) {
@@ -462,21 +477,40 @@ export const closeVoiding = Effect.fn("Space.closeVoiding")(function* (
 });
 
 /**
+ * `closeVoiding`, made only while `still` holds of the open ask as the close's own transaction finds
+ * it: otherwise it closes nothing, and answers nothing. The gone job closes so (`goneJob`), so an ask
+ * whose agent answered it, or came back to it, after the job read it is never closed for its agent
+ * having gone. The person's words stay in the thread as they gave them: what is voided is only that a
+ * reply no call took will reach a call.
+ */
+export const closeVoidingIf = Effect.fn("Space.closeVoidingIf")(function* (
+	askId: string,
+	reason: string,
+	origin: CloseOrigin,
+	still: (found: AskRecord) => boolean,
+) {
+	return yield* closing(askId, reason, origin, "voided", still);
+});
+
+/**
  * Closes an ask as `closeAs` does, with what becomes of a reply on it no call has taken: marked
  * delivered, as the agent's own close shows it had every reply (`"delivered"`); voided, as at the
  * end of a permission prompt's turn (`"voided"`); or, while there is one, no close at all, answering
- * nothing (`"unlessOwed"`).
+ * nothing (`"unlessOwed"`). Given `still`, it closes only an ask it holds of, and otherwise nothing,
+ * answering nothing. A close of an ask on its agent's move sets the gone job's time anew, as that ask
+ * no longer comes due; but for the gone job's own (`still`), as that job answers its time as it ends.
  */
 const closing = Effect.fnUntraced(function* (
 	askId: string,
 	reason: string,
 	origin: CloseOrigin,
 	replies: "delivered" | "voided" | "unlessOwed",
+	still?: (found: AskRecord) => boolean,
 ) {
 	const store = yield* AskStore;
 	const at = yield* now;
 
-	const { record, made, owed } = yield* transaction(
+	const { record, made, left, awaited } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
 
@@ -489,17 +523,22 @@ const closing = Effect.fnUntraced(function* (
 					last.closed === reason &&
 					(last.origin ?? "agent") === origin
 				) {
-					return { record: found, made: false, owed: false };
+					return { record: found, made: false, left: false, awaited: false };
 				}
 
 				return yield* askClosed(found, thread);
+			}
+
+			// No longer as the close needs it: it closes nothing.
+			if (still !== undefined && !still(found)) {
+				return { record: found, made: false, left: true, awaited: false };
 			}
 
 			if (replies === "unlessOwed") {
 				const rows = yield* store.thread(found);
 
 				if (rows.some((row) => row.entry.author === "human" && untaken(row))) {
-					return { record: found, made: false, owed: true };
+					return { record: found, made: false, left: true, awaited: false };
 				}
 			}
 
@@ -532,16 +571,20 @@ const closing = Effect.fnUntraced(function* (
 
 			yield* outboxDue;
 
-			return { record: closed, made: true, owed: false };
+			return { record: closed, made: true, left: false, awaited: awaitsItsAgent(found) };
 		}),
 	);
 
-	if (owed) {
+	if (left) {
 		return undefined;
 	}
 
 	if (made) {
 		yield* (yield* Waiting).wake(askId);
+	}
+
+	if (awaited && still === undefined) {
+		yield* dueGone;
 	}
 
 	const ask = yield* view(record);

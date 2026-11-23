@@ -18,6 +18,7 @@ import { Clock, Effect, Option } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import {
 	actionPrompt,
+	AGENT_GONE_MS,
 	choiceImages,
 	checkReply,
 	checkReplySize,
@@ -53,12 +54,15 @@ import type { AlarmJob } from "./alarm.ts";
 import {
 	announce,
 	askOwner,
+	awaitsItsAgent,
 	checkBlocks,
 	checkUploads,
+	dueGone,
 	findAsk,
 	followed,
 	keepNew,
 	markedFor,
+	noteLeaving,
 	noteWaiting,
 	now,
 	rejoin,
@@ -155,7 +159,7 @@ const secret = () =>
  * writes nothing. A restarted store, which has no lease, goes by the stored end, so it shows an
  * agent following for up to this long after the agent has gone.
  */
-const FOLLOW_STORED_AHEAD_MS = 60_000;
+export const FOLLOW_STORED_AHEAD_MS = 60_000;
 
 /**
  * The asks in their wire shape, leaving out any whose thread can't be read, as the call's reader
@@ -237,16 +241,22 @@ const follow = Effect.fnUntraced(function* (record: AskRecord, followForMs: numb
 	}
 });
 
+/** When the follows job must next run: the store's next stored end, in ms since the epoch, or none. */
+const nextFollowDue = Effect.map(
+	Effect.flatMap(AskStore, (store) => store.nextFollowEnd),
+	(next) => (Option.isSome(next) ? Date.parse(next.value) : null),
+);
+
 /** Sets the follows job's time to the store's next stored end, or none. */
 const dueFollows = Effect.gen(function* () {
-	const next = yield* (yield* AskStore).nextFollowEnd;
-	yield* (yield* Host).due("follows", Option.isSome(next) ? Date.parse(next.value) : null);
+	yield* (yield* Host).due("follows", yield* nextFollowDue);
 });
 
 /**
  * An agent's following of the ask is over, whether it cancelled the task or took its reply: the
  * lease goes, and so does the stored end, and the store is set to wake for what is left. Inboxes
- * hear it when the ask was followed.
+ * hear it when the ask was followed. On an ask on its agent's move, as one the agent's task just
+ * took a question back on, the agent was there until now, and that is written down (`noteLeaving`).
  */
 const stopFollowing = Effect.fnUntraced(function* (record: AskRecord, at: string) {
 	const store = yield* AskStore;
@@ -259,6 +269,10 @@ const stopFollowing = Effect.fnUntraced(function* (record: AskRecord, at: string
 		yield* dueFollows;
 	}
 
+	if (awaitsItsAgent(record)) {
+		yield* noteLeaving(record.id, at);
+	}
+
 	if (was && waiting.waiters(record.id) === 0) {
 		yield* announceFollowing(record.id);
 	}
@@ -268,7 +282,12 @@ const stopFollowing = Effect.fnUntraced(function* (record: AskRecord, at: string
  * The follows job: ends every following that ran out, tells inboxes about each, and answers when
  * the next one runs out. It never ends a following the store holds a live lease for, since `follow`
  * writes a stored end past every lease it takes, so by the time a stored end has come, the lease
- * behind it has run out. It runs as the store's own person, who sees every ask the store holds.
+ * behind it has run out. On an ask on its agent's move, the agent was there until the lease ran
+ * out, or, for a store started since, which holds no lease, until the stored end came, and that is
+ * written down (`noteLeaving`). It says its time without running (`next`), as every job of a
+ * person's store does, so an alarm none of them needs, as the gone job's for an ask its agent then
+ * answered, is deleted rather than kept for a job whose time the alarm can't know. It runs as the
+ * store's own person, who sees every ask the store holds.
  */
 export const followsJob: AlarmJob<
 	AskStore | MarkStore | RelayStore | Host | Waiting | Transactions | Reader | StoreOwner
@@ -277,19 +296,21 @@ export const followsJob: AlarmJob<
 	run: Effect.gen(function* () {
 		const store = yield* AskStore;
 		const waiting = yield* Waiting;
+		const at = yield* now;
 
-		for (const askId of yield* store.endFollows(yield* now)) {
+		for (const askId of yield* store.endFollows(at)) {
+			const lease = waiting.leases.until(askId);
 			waiting.leases.end(askId);
+			yield* noteLeaving(askId, lease === undefined ? at : new Date(lease).toISOString());
 
 			if (waiting.waiters(askId) === 0) {
 				yield* announceFollowing(askId);
 			}
 		}
 
-		const next = yield* store.nextFollowEnd;
-
-		return Option.isSome(next) ? Date.parse(next.value) : null;
+		return yield* nextFollowDue;
 	}),
+	next: nextFollowDue,
 };
 
 /**
@@ -735,7 +756,11 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
  * turns are found from its close on. A reply to a shared ask queues its relay in the same
  * transaction, which sets the alarm that sends it. So are its changes for the host's ask-events
  * port: `asked_back` for a question back, `replied` for any other reply, then `closed` when it
- * closes the ask, each made by `by`.
+ * closes the ask, each made by `by`. A reply that leaves an ask with no hook on its agent's move
+ * sets the alarm for an hour on in the same transaction (`Host.arm`), for the gone job, which closes
+ * it then if its agent has gone, so a store reset as the reply commits still does; and once
+ * committed, the gone job is set to run when the next such ask comes due, as it is when a reply
+ * takes one off its agent's move.
  *
  * The person replying, `by`, is the call's reader (`marksFor`), and replies as the ask's audience
  * lets them (`allows`): someone it is shared with may ask back, and give a final answer only when
@@ -780,11 +805,20 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 
 			yield* outboxDue;
 
+			// When the gone job finds it due if no agent is there by then: an hour after the reply.
+			if (awaitsItsAgent({ hook: found.hook, status: next })) {
+				yield* (yield* Host).arm("gone", Date.parse(at) + AGENT_GONE_MS);
+			}
+
 			return { record: found, status: next };
 		}),
 	);
 
 	yield* (yield* Waiting).wake(askId);
+
+	if (awaitsItsAgent(record) || awaitsItsAgent({ hook: record.hook, status })) {
+		yield* dueGone;
+	}
 
 	const ask = yield* view({
 		...record,

@@ -1,7 +1,20 @@
 import { SqliteMigrator } from "@effect/sql-sqlite-do";
 import { Effect, Layer } from "effect";
 import { SqlClient, Migrator } from "effect/sql";
+import { FOLLOW_SLACK_MS, POLL_INTERVALS } from "../domain/polling.ts";
+import { NOTE_WAITING_EVERY_MS } from "./asks.ts";
+import { FOLLOW_STORED_AHEAD_MS } from "./operations.ts";
 import { AskStore } from "./store.ts";
+
+/**
+ * How long after what was written of it (`last_waited_at`) an agent may have been on an ask, by code
+ * before `0024_awaiting_agent`: a wait was written at most every ten minutes
+ * (`NOTE_WAITING_EVERY_MS`), and a task's following outlasted its last poll by up to its longest
+ * interval, its slack and the minute its stored end runs ahead. In seconds.
+ */
+const UNWRITTEN_SECONDS =
+	(NOTE_WAITING_EVERY_MS + Math.max(...POLL_INTERVALS) + FOLLOW_SLACK_MS + FOLLOW_STORED_AHEAD_MS) /
+	1000;
 
 /**
  * Gives every review kept without content a note saying so. A space still on older code, reached
@@ -380,6 +393,47 @@ const schema = SqliteMigrator.layer({
 			if (held.length === 0) {
 				yield* sql`ALTER TABLE asks ADD COLUMN hook_request TEXT`;
 			}
+		}),
+		"0024_awaiting_agent": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+
+			const held = yield* sql<{ readonly name: string }>`
+				SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'asks_awaiting_agent'
+			`;
+
+			// An ask on its agent's move closes an hour after its agent was last there, which this code
+			// writes down as the agent leaves. Code before wrote it as late as `UNWRITTEN_SECONDS`
+			// behind, or not at all as the agent took the person's reply (`delivered_at`): so before the
+			// index is made, once, each such ask already kept counts its agent as there that much later,
+			// and no close comes sooner than an hour after its agent was. Safe to run again: it runs
+			// only while the index isn't there.
+			if (held.length === 0) {
+				yield* sql`
+					UPDATE asks
+					SET last_waited_at = MAX(
+						strftime(
+							'%Y-%m-%dT%H:%M:%fZ',
+							COALESCE(last_waited_at, updated_at),
+							${`+${UNWRITTEN_SECONDS} seconds`}
+						),
+						COALESCE(
+							(
+								SELECT MAX(delivered_at) FROM entries
+								WHERE entries.ask_id = asks.id AND entries.author = 'human'
+							),
+							''
+						)
+					)
+					WHERE hook IS NULL AND status = 'awaiting_agent'
+				`;
+			}
+
+			// The asks on their agent's move that no hook opened, by when each last changed, which the
+			// space's alarm reads to close each whose agent has gone (`goneJob`). Holds those alone.
+			yield* sql`
+				CREATE INDEX IF NOT EXISTS asks_awaiting_agent ON asks (updated_at)
+				WHERE hook IS NULL AND status = 'awaiting_agent'
+			`;
 		}),
 	}),
 });

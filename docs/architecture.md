@@ -42,8 +42,8 @@ Two Durable Object classes, a person's store, which holds asks, and the workspac
 none, run on one base class (`Store`, `src/core/space/object.ts`), with one migration record, one
 alarm and the same inbox sockets (`space/sockets.ts`). Each runs the whole schema and leaves empty
 the tables only the other uses. What only asks need is the person's store's alone: its ask, mark,
-upload, relay and outbox stores, the agents' waits on its asks (`space/waits.ts`) and the follows
-and hooks jobs. The workspace's store runs with what both share, its event tickets, its identity,
+upload, relay and outbox stores, the agents' waits on its asks (`space/waits.ts`) and the follows,
+gone and hooks jobs. The workspace's store runs with what both share, its event tickets, its identity,
 its storage transactions and its host, and with none of the person's store's own.
 
 | Store                        | Named                             | Ref                 | Holds                                                                                                   |
@@ -276,8 +276,8 @@ store stamps their reads. Whatever reaches an agent of someone else's reply name
   `applyShares` sets no pointer for a group the workspace doesn't have.
 - **The relay.** A person's store writes a `relay` row in the transaction of each change to a shared
   ask, or one that stopped reaching someone: setting its audience, a reply, the agent's move
-  (`update`, a plan's next round) and a close (`close_ask`, the hooks job's expiry, and
-  `terminal_answered`'s); and after a
+  (`update`, a plan's next round) and a close (`close_ask`, the hooks job's expiry, the gone job's,
+  and `terminal_answered`'s); and after a
   change in whether an agent waits on it, which no transaction writes (RV-8). One row per ask: each
   change raises its version and merges the principals it dropped. A change to an ask shared with no
   one reads and writes nothing of it. The change's last write makes the relay job (`relayJob`,
@@ -601,6 +601,7 @@ change is about an ask's size at most. Each move records, in its own transaction
 | The agent's move that keeps what the ask shows (`update_ask`: an answer, a message, notes moved)             | `answered`                                                                        |
 | The agent's move that makes a new version (`update_ask`), a plan's next round (`review_plan`)                | `answered`, `revised`                                                             |
 | The agent closes it (`close_ask`); the hooks job closes a hook's ask nothing waited on for an hour           | `closed`, with its reason and origin: `agent`, or `expiry` with `EXPIRED`         |
+| The gone job closes an ask on its agent's move an hour after its agent was last there                        | `closed`, with its reason and origin: `expiry` with `AGENT_GONE`                  |
 | Claude Code's own prompt answered a hook's ask first (`terminal_answered`)                                   | `closed`, with its reason and origin `terminal`                                   |
 | The asker shares it, or unshares it (`setAudience`)                                                          | `shared` with the principals added, `unshared` with those dropped, either or both |
 | The asker changes only `canDecide` (`setAudience`)                                                           | `shared`, with no principals                                                      |

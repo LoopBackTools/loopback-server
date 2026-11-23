@@ -116,6 +116,17 @@ export const untaken = (row: EntryRecord): boolean =>
 export const REATTACH_WINDOW_MS = 60 * 60 * 1000;
 
 /**
+ * How long an ask on its agent's move, one the person asked back on, asked changes on or said they
+ * can't do, stays open once its agent has gone: an hour from when the agent was last there, or from
+ * the person's reply when no agent was there then. A hook's ask closes by its own hour
+ * (`HOOK_TTL_MS`).
+ */
+export const AGENT_GONE_MS = 60 * 60 * 1000;
+
+/** Why the space closed an ask on its agent's move whose agent had gone, as the person sees it. */
+export const AGENT_GONE = "The agent didn't come back";
+
+/**
  * The most an agent's opening or answer may hold, as JSON, and a person's reply. Each is one SQLite
  * row, which holds at most 2 MB, the snapshot an inbox starts from carries every open ask in one
  * WebSocket frame, and each is handed on whole as a change to the ask (`AskChange`).
