@@ -435,6 +435,26 @@ describe("describeReply", () => {
 		expect(describeReply(frozenReview, 3)).toBe(closed.message);
 	});
 
+	it("says of a question back with notes on the frozen revision 4 review what its example says", () => {
+		// SAFETY: the second of the frozen examples' asks is revision 4's review.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the frozen examples are imported as JSON, which TypeScript types with strings where the contract has literals; decoding them would add a refusal the test doesn't make today, where schemas.test.ts holds that each decodes
+		const frozenReview = frozen.Ask[1] as ReviewAsk;
+		const noted = frozen.AgentReply.at(-1);
+		const [first] = frozenReview.thread;
+
+		if (noted?.reply?.outcome !== "follow_up" || first?.author !== "human") {
+			throw new Error("No frozen example.");
+		}
+
+		// The review's first reply, asked back with notes on the round it showed in place of words alone.
+		// SAFETY: the example's reply is a question back, as checked above, which schemas.test.ts decodes.
+		// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the frozen examples are imported as JSON, which TypeScript types with strings where the contract has literals; decoding them would add a refusal the test doesn't make today
+		const reply = noted.reply as Reply;
+		const thread = [{ ...first, reply }, ...frozenReview.thread.slice(1)];
+
+		expect(describeReply({ ...frozenReview, thread }, 1)).toBe(noted.message);
+	});
+
 	it("says of the frozen revision 4 review, round after round, what its examples say", () => {
 		const roundsReview = FROZEN_ASKS.find((ask) => ask.id === "k3fq2lab");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "k3fq2lab");
