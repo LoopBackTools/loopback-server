@@ -349,6 +349,9 @@ const OTHER_TOOLS = [
 	["create_upload", { contentType: "image/png" }],
 ] as const;
 
+/** The inbox's address, which tells the plugin whether new asks are taken. */
+const INBOX_ROUTE = "/agent/inbox";
+
 /**
  * Every other route a gate guards, each with a request that changes nothing another request here
  * reads, so a caller let in and a refused one can each make it in turn.
@@ -365,7 +368,7 @@ const OTHER_ROUTES: ReadonlyArray<readonly [string, RequestInit]> = [
 	["/agent/closes", json({ askId: "missing", reason: "Stale." }, "PUT")],
 	["/agent/asks?query=anything", {}],
 	["/agent/asks/missing", {}],
-	["/agent/inbox", {}],
+	[INBOX_ROUTE, {}],
 	["/agent/uploads", json({ contentType: "image/png" })],
 ];
 
@@ -822,7 +825,7 @@ describe('a refusal of "new asks"', () => {
 		expect(calls.filter((call) => call === "followTask")).toHaveLength(2);
 	});
 
-	it("refuses no HTTP route but those that open an ask: a snapshot, a reply and an upload answer as unrefused", async () => {
+	it("refuses no HTTP route but those that open an ask and the inbox's: a snapshot, a reply and an upload answer as unrefused", async () => {
 		const { edge } = refusing(NEW_ASKS);
 
 		const snapshot = await api("/snapshot", { edge });
@@ -857,8 +860,12 @@ describe('a refusal of "new asks"', () => {
 		events.webSocket?.accept();
 		events.webSocket?.close();
 
+		const inbox = await api(INBOX_ROUTE, { edge });
+		expect(inbox.status).toBe(402);
+		expect(await inbox.json()).toEqual({ code: "plan.subscribe", message: "M" });
+
 		// Every other route answers as it answers a caller let in.
-		for (const [path, init] of OTHER_ROUTES) {
+		for (const [path, init] of OTHER_ROUTES.filter(([route]) => route !== INBOX_ROUTE)) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const refused = await api(path, { ...init, edge });
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it

@@ -565,14 +565,16 @@ is answered with the refusal as a tool error, whose text is JSON (`AgentRefusal`
   answered no opinion. The hooks that only tell, `permission_denied` and `terminal_answered` (and
   `/denials` and `/terminal`), are answered nothing, and no core hears of them, so an auto-mode
   block goes untold and a turn's end closes nothing. Every other call keeps the refusal's words.
-- `"new asks"` refuses only a call that would open a new ask, through `ask_question`,
+- `"new asks"` refuses a call that would open a new ask, through `ask_question`,
   `request_review`, `request_action` or `send_update`, as tools or as their routes
   (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`), and through the hooks'
   `review_plan`'s first round, `ask_permission` and `permission_denied` (`/plans`, `/permissions`
   and `/denials`). A hook's refused call is answered with no decision, an empty text, not the
   refusal, so Claude Code's own prompt shows, and an auto-mode block goes untold; a later round of an
   open plan's review, and a call that rejoins its ask, are served. The
-  hooks' `terminal_answered` opens nothing, and is served. Each such call is served,
+  hooks' `terminal_answered` opens nothing, and is served. `open_inbox` (`GET /api/v1/agent/inbox`) is
+  answered with the refusal, reaching no core: the plugin's mod calls it to learn whether asks are
+  taken. Each call that would open an ask is served,
   its arguments or body read and checked, and asks the core with the mode `"continue"`. A call that
   rejoins the ask a retried call opened is served as ever, so a blocking agent whose wait ran out
   calls again and still gets its reply. A review's next round, after the person asked changes on it,
@@ -580,8 +582,8 @@ is answered with the refusal as a tool error, whose text is JSON (`AgentRefusal`
   person can't and a change to an update they haven't read. Anything else opens nothing and writes
   nothing, and the core answers `not_opened`, which the edge answers with the refusal. A client that declares the Tasks extension is answered
   inline, never with a task. Everything else is served as it is to a caller let in:
-  `update_ask`, `close_ask`, `create_upload`, `open_inbox`, `tasks/*`, the event socket, uploads
-  and every other route. The tools are listed the same, with the same schemas.
+  `update_ask`, `close_ask`, `create_upload`, `tasks/*`, the event socket, uploads and every other
+  route. The tools are listed the same, with the same schemas.
 
 ## The ask-events port
 

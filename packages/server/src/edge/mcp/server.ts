@@ -409,8 +409,8 @@ const TOOLS = {
 const handlers = () => TOOLS;
 
 /**
- * How a call that would open a new ask is answered for a caller refused new asks, and every call but
- * the deciding hooks' for one refused all: with the refusal as an agent reads it (`agentRefusal`),
+ * How a call that would open a new ask, and `open_inbox`, are answered for a caller refused new asks,
+ * and every call but the deciding hooks' for one refused all: with the refusal as an agent reads it (`agentRefusal`),
  * thrown from its handler and answered as the tool error a thrown message is, exactly that text.
  */
 const refusingWith = (refused: Refusal) => (): never => {
@@ -471,7 +471,7 @@ const hooksAlone = (refused: Refusal): typeof TOOLS => {
  * `terminal_answered` answered nothing. Its client's cancels still reach the core,
  * passed on before this server is built (`servingSessions`). A refusal of new asks is answered so
  * only by a call that would open a new ask, which its handler learns from the core, asked only to
- * continue: a call that rejoins its ask, and every other tool, `update_ask` with a review's next
+ * continue, and by `open_inbox`, which reaches no core: a call that rejoins its ask, and every other tool, `update_ask` with a review's next
  * round included, are served as for any caller, so a conversation already started carries on. The
  * refusal is the deployment's own, its code and its words for the person, and not a failure.
  */

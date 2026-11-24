@@ -1108,6 +1108,8 @@ The three packages share one version.
 - The plugin's calls take their version, `v`, and `PLUGIN_VERSIONS` is every one served; one that isn't
   is refused `plugin.version_unsupported`, with `supported`. A call without it is served as before.
   `terminal_answered` with it answers whether the caller's new asks are refused, and why.
+- `open_inbox` is refused to a caller refused new asks, on both surfaces, as to one refused all: the
+  plugin's mod calls it to learn whether asks are taken.
 - `review_plan`, `ask_permission` and `permission_denied` are hidden from Claude (`HIDDEN_OPERATIONS`).
 - A fourth hook tool, `permission_denied` (`PUT /api/v1/agent/denials`, `PermissionDeniedInput`:
   `PermissionInput`'s fields, its own `cwd` doc, and `reason`), tells the person of a tool call

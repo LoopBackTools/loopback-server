@@ -166,8 +166,8 @@ const HOOKS_UNDER_ALL: ReadonlyMap<string, "new asks" | "nothing"> = new Map([
  * Admits a route's caller: the refusal a route answers before it runs, which is a refusal of all,
  * if the deployment turns them away from every call, but for the hooks' routes (`HOOKS_UNDER_ALL`).
  * A refusal of new asks, and a refusal of all on those routes, is kept on the request instead, and
- * the route is served: an operation that would open a new ask answers it, and a hook that only
- * tells answers nothing.
+ * the route is served: an operation that would open a new ask answers it, as `open_inbox` does, and
+ * a hook that only tells answers nothing.
  */
 const admitRoute = async (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefined> => {
 	const refused = await admit(c, admitted);

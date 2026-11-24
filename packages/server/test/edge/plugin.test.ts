@@ -213,19 +213,35 @@ describe("a route of the plugin's", () => {
 });
 
 describe("open_inbox, as the plugin's mod asks whether Loopback takes calls", () => {
-	it("is refused with the code to a caller refused all, and answers one refused new asks its address, reaching no core", async () => {
-		const all = refusing({ ...WALL, kind: "all" });
-		const refused = await callTool("open_inbox", {}, { edge: all.edge, declare: false });
-		expect(refusedIn(refused.result)).toEqual({ v: 1, ...WALLED });
-		expect(all.made).toEqual([]);
-		const some = refusing(WALL);
-		const walled = await callTool("open_inbox", {}, { edge: some.edge, declare: false });
-		expect(walled.result?.["isError"]).toBeUndefined();
-		expect(textOf(walled.result ?? {})).toBe(`${ORIGIN}/w/default`);
-		expect(some.made).toEqual([]);
+	it.each(["all", "new asks"] as const)(
+		"is refused with the code to a caller refused %s, reaching no core",
+		async (kind) => {
+			const { edge, made } = refusing({ ...WALL, kind });
+
+			for (const input of [{}, { askId: "ask-1" }]) {
+				// oxlint-disable-next-line no-await-in-loop -- one call after another
+				const answer = await callTool("open_inbox", input, { edge, declare: false });
+				expect(answer.result?.["isError"]).toBe(true);
+				expect(refusedIn(answer.result)).toEqual({ v: 1, ...WALLED });
+
+				// oxlint-disable-next-line no-await-in-loop -- one call after another
+				const routed = await api("/agent/inbox", { edge });
+				expect(routed.status).toBe(402);
+				// oxlint-disable-next-line no-await-in-loop -- one call after another
+				expect(await routed.json()).toMatchObject({ code: "plan.subscribe" });
+			}
+
+			expect(made).toEqual([]);
+		},
+	);
+
+	it("answers a caller let in its address", async () => {
+		const answer = await callTool("open_inbox", {}, { declare: false });
+		expect(answer.result?.["isError"]).toBeUndefined();
+		expect(textOf(answer.result ?? {})).toBe(`${ORIGIN}/w/default`);
 	});
 
-	it("then leaves a permission prompt of one refused new asks to Claude Code's own, as its hook decides nothing", async () => {
+	it("leaves a permission prompt of one refused new asks to Claude Code's own, as its hook decides nothing", async () => {
 		const { edge } = refusing(WALL);
 		const prompt = { tool: "Bash", input: '{"command":"git push"}', session: "s", cwd };
 		const answer = await callTool("ask_permission", { v: 1, ...prompt }, { edge, declare: false });

@@ -44,7 +44,7 @@ export interface AgentCaller {
 	 * Present when the deployment refused the caller new asks, or refused them all on a call of the
 	 * hooks' `review_plan` or `ask_permission`. An operation that opens an ask then asks the core only
 	 * to continue what is started, and answers a call that would have opened a new ask with this: the
-	 * refusal, as the surface answers it. It is thrown, never handed to `failed`, since it is the
+	 * refusal, as the surface answers it. `open_inbox` answers every call with it. It is thrown, never handed to `failed`, since it is the
 	 * deployment's answer and not a failure. A hook's call answers no decision instead, so Claude
 	 * Code's own prompt decides, but for one from the hook before Claude Code's own check, which
 	 * answers `ask` with the refusal's words (`refused`).
@@ -477,8 +477,10 @@ export const AGENT_OPERATIONS = {
 		}),
 	// The address alone, as one line, on MCP; `InboxLink` over HTTP. An agent's asks are its
 	// person's, so a link to one names them as its owner. It reaches no core, so the plugin's mod calls
-	// it to learn whether Loopback takes calls: a caller refused all is refused it too.
+	// it to learn whether Loopback takes calls: a caller refused new asks, or all, is refused it too.
 	open_inbox: (agent, input) => {
+		agent.refuseNewAsk?.();
+
 		const link = {
 			origin: agent.origin,
 			workspace: agent.access.workspace,

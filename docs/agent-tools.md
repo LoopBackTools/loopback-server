@@ -117,8 +117,9 @@ is answered inline by every tool, `update_ask` included, and never with a task, 
 declares: a task would open its ask before the call could learn it may only continue what is
 started. A call that would open a new ask is answered with the refusal (a hook's call, with no
 decision; `ask_permission` from PreToolUse, for an outward command, with `ask` and the refusal's
-words as its reason); one that rejoins its ask, and every other move, is served as for any caller, a
-blocking call bringing the reply as it would have. `ask_permission` from PreToolUse for any other
+words as its reason), and so is `open_inbox`, by which the plugin learns whether asks are taken; one
+that rejoins its ask, and every other move, is served as for any caller, a blocking call bringing the
+reply as it would have. `ask_permission` from PreToolUse for any other
 command reaches no core, refused or not, and is answered no opinion. A caller refused all (an
 `"all"` refusal) is answered every tool call with the refusal, inline, but for the hooks':
 `review_plan` and `ask_permission` are answered as for a caller refused new asks, and
@@ -162,8 +163,8 @@ Agents' own tools only gain fields; a change that breaks one goes to a new addre
 `terminal_answered`, called with its version, answers `{"v":1,"refused":null}`, or why the caller's new
 asks are refused, so the plugin can say so in the terminal. Before a command that reaches outside the
 machine, the plugin's mod calls `open_inbox`, which reaches no core, to learn whether Loopback takes
-calls: a caller refused all is refused it, with the code. One refused new asks alone is answered its
-address, so the mod asks for the prompt, its hook decides nothing, and Claude Code's own prompt stands.
+calls: a caller refused all, or new asks, is refused it, with the code, so the mod leaves the command
+to Claude Code's own check and says why.
 
 The plugin's hidden tools (`HIDDEN_OPERATIONS`) are listed with `_meta.ui.visibility` of `["app"]`, so
 Claude Code keeps them from the model. A settings hook still calls one; a mod's `$.mcp.call` can't, so

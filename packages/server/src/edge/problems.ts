@@ -27,7 +27,7 @@ export class NoCore extends Error {
 /**
  * A call the deployment's admission refused, thrown past a route's handler to be answered with the
  * refusal's problem, at its status, which no operation declares: an ask a caller refused new asks
- * would have opened.
+ * would have opened, or the inbox's address they asked for.
  */
 export class Refused extends Error {
 	override readonly name = "Refused";
