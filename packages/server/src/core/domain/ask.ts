@@ -27,6 +27,7 @@ import type {
 	Revised,
 	ReviewInput,
 	ReviewPrompt,
+	Shareable,
 	UpdateAskInput,
 	UpdateInput,
 	UpdatePrompt,
@@ -84,10 +85,32 @@ interface AskHead {
 	readonly hook: Hook | null;
 	/**
 	 * The tool call a permission prompt is about, as its hook passed it on, which the inbox draws:
-	 * none on every other ask, and on a permission prompt opened before it was kept.
+	 * none on a permission prompt opened before it was kept, or too large to carry it. And the call an
+	 * update telling of an auto-mode block tells of, which nothing shows, its input cut to fit an ask
+	 * when it doesn't (`blockedCall`): it marks the update as one no agent follows (`unheard`). None
+	 * on every other ask.
 	 */
 	readonly hookRequest: PermissionRequest | null;
 }
+
+/**
+ * Whether no agent hears what is asked back on the ask: an update telling of a call auto mode blocked,
+ * the one update that keeps a tool call, which no agent follows, as its hook's call answers at once.
+ * No one may ask back on it (`permissionsOf`, `checkHeard`), and nothing is noted as waiting on it.
+ */
+export const unheard = (record: Pick<AskRecord, "kind" | "hookRequest">): boolean =>
+	record.kind === "update" && record.hookRequest !== null;
+
+/**
+ * What who may do with an ask reads of its record, beside its owner and audience (`Shareable`):
+ * whether a hook opened it, and whether no agent hears a question back on it.
+ */
+export const standingOf = (
+	record: Pick<AskRecord, "kind" | "hook" | "hookRequest">,
+): Required<Pick<Shareable, "hook" | "unheard">> => ({
+	hook: record.hook !== null,
+	unheard: unheard(record),
+});
 
 /**
  * One turn of a thread as stored, with whether a human reply has been handed to an agent, or voided,
@@ -542,7 +565,7 @@ export const toAsk = (
 		raisedBy,
 		owner,
 		audience,
-		permissions: permissionsOf({ owner, audience, hook: record.hook !== null }, reader),
+		permissions: permissionsOf({ owner, audience, ...standingOf(record) }, reader),
 	};
 
 	const common: AskCommon =
@@ -591,7 +614,8 @@ export const marked = (ask: Ask, marks: Marks | undefined): Ask => {
 /**
  * What each reader hears of a change to an ask, from its wire shape as some other reader read it:
  * the event, with the ask as they read it, stamped with what they may do with it (`permissionsOf`),
- * by whether a `hook` opened it, which its store says, as its wire shape may not; and carrying their
+ * by whether a hook opened it and whether no agent hears a question back on it (`standing`), which
+ * its store says, as its wire shape may not; and carrying their
  * own marks, which `marksOf` gives by their id; or nothing, for a reader who may not see it. Readers
  * it gives the same permissions and the same marks, or none, are given the one event, so a frame of
  * it is written once for them all.
@@ -599,14 +623,14 @@ export const marked = (ask: Ask, marks: Marks | undefined): Ask => {
 export const heardBy = (
 	type: AskEvent["type"],
 	ask: Ask,
-	hook: boolean,
+	standing: Pick<Shareable, "hook" | "unheard">,
 	marksOf: (reader: string) => Marks | undefined,
 ): ((reader: Me) => AskEvent | undefined) => {
 	const events = new Map<string, AskEvent>();
-	const standing = { owner: ask.owner, audience: ask.audience, hook };
+	const shareable = { owner: ask.owner, audience: ask.audience, ...standing };
 
 	return (reader) => {
-		const permissions = permissionsOf(standing, reader);
+		const permissions = permissionsOf(shareable, reader);
 
 		if (!permissions.see) {
 			return undefined;
@@ -653,6 +677,19 @@ export const statusAfter = (reply: Reply): AskStatus =>
 		: "closed";
 
 const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
+
+/** Why a question back on an update no agent follows (`unheard`) is refused, as the person is told. */
+export const NO_AGENT_HEARS = "No agent hears replies on this update.";
+
+/**
+ * Refuses a question back no agent would hear: on an update no agent follows (`unheard`), whoever
+ * asks it. Its permissions offer it to no one (`permissionsOf`), and this says why.
+ */
+export const checkHeard = (
+	record: Pick<AskRecord, "kind" | "hookRequest">,
+	reply: Reply,
+): Effect.Effect<void, ReplyInvalid> =>
+	reply.outcome === "follow_up" && unheard(record) ? invalid(NO_AGENT_HEARS) : Effect.void;
 
 /**
  * Whether a person may make this reply now. The rules the contract cannot state as a schema:

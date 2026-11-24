@@ -913,6 +913,38 @@ describe("the auto-mode hook's tool", () => {
 		expect([first, subagent, elsewhere]).not.toContain(again);
 	});
 
+	it("offers no one a question back on a block's update, as no agent hears one, refuses one in those words, and folds the same block into it while it stays unread", async () => {
+		const project = crypto.randomUUID();
+		const denied = blocked(project, "Bash", { command: `git reset --hard ${project}` });
+		const id = sentId(await callTool("permission_denied", denied));
+		const [update] = await asksIn(project);
+
+		expect(update?.permissions).toEqual({
+			see: true,
+			askBack: false,
+			decide: true,
+			dismiss: true,
+			share: true,
+		});
+
+		const asked = await reply(id, { outcome: "follow_up", question: "Why was this blocked?" });
+		expect(asked.status).toBe(422);
+		expect(await asked.json()).toMatchObject({
+			code: "reply.invalid",
+			message: "No agent hears replies on this update.",
+		});
+
+		// Unread still, on the person's move: the same block rejoins it.
+		expect(sentId(await callTool("permission_denied", denied))).toBe(id);
+		expect((await asksIn(project)).map((ask) => [ask.id, ask.status])).toEqual([
+			[id, "awaiting_human"],
+		]);
+
+		// Dismissed, it is behind them: the same block is news.
+		expect((await reply(id, { outcome: "dismissed" })).status).toBe(200);
+		expect(sentId(await callTool("permission_denied", denied))).not.toBe(id);
+	});
+
 	it("tells each block of one agent's session that differs from another in its tool, its input, its reason or its cwd alone in an update of its own, and folds each one's repeat into its own", async () => {
 		const project = crypto.randomUUID();
 		const denied = blocked(project, "Bash", { command: `git push --force origin ${project}` });
@@ -998,6 +1030,8 @@ describe("the auto-mode hook's tool", () => {
 
 		const asks = await asksIn(project);
 		expect(asks).toHaveLength(5);
+		// Each keeps the call it tells of, the megabytes' cut to fit its row, so no one asks back on it.
+		expect(asks.map((ask) => ask.permissions.askBack)).toEqual([false, false, false, false, false]);
 
 		const promptOf = (name: string) => {
 			const ask = asks.find((each) => each.id === sent.get(name));

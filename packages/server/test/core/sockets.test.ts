@@ -1042,10 +1042,11 @@ describe("a workspace socket being opened", () => {
 		await Promise.all([cys.arrived(), adas.answered()]);
 		// A relay batch that read the ask before her reply lands while bo's first frame is read, after
 		// that frame's read of ada's store, with the other ask as it stands.
+		const standing = await readAsAda(current);
 		await Effect.runPromise(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [
-				relayed(older, { hook: null }, []),
-				relayed(await readAsAda(current), { hook: null }, []),
+				relayed(older, { ...older, hook: null, hookRequest: null }, []),
+				relayed(standing, { ...standing, hook: null, hookRequest: null }, []),
 			]),
 		);
 		expect(bos.accepting()).toBe(true);
@@ -1215,7 +1216,7 @@ describe("a workspace socket being opened", () => {
 		await Effect.runPromise(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares(
 				"ada",
-				large.map((each) => relayed(each, { hook: null }, [])),
+				large.map((each) => relayed(each, { ...each, hook: null, hookRequest: null }, [])),
 			),
 		);
 		expect(bos.accepting()).toBe(true);

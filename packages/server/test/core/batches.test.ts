@@ -1,5 +1,6 @@
 import type { Ask } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
+import type { AskRecord } from "../../src/core/domain/ask.ts";
 import { firstBatch, retryAfter } from "../../src/core/domain/batches.ts";
 import { RELAY_ASK_BYTES, relayed } from "../../src/core/space/relay.ts";
 
@@ -58,12 +59,13 @@ describe("a relayed ask", () => {
 	it("relays an ask past RELAY_ASK_BYTES by its head alone", () => {
 		const large = review(Math.ceil(1.1 * MiB));
 		expect(JSON.stringify(large).length).toBeGreaterThan(RELAY_ASK_BYTES);
-		expect(relayed(large, { hook: null }, ["g:g1"])).toEqual({
+		expect(relayed(large, { ...large, hook: null, hookRequest: null }, ["g:g1"])).toEqual({
 			head: {
 				id: "abcdefgh",
 				owner: "ada",
 				audience: { workspace: true, groups: [], canDecide: false },
 				hook: false,
+				unheard: false,
 				createdAt: "2026-11-18T10:00:00.000Z",
 				closedAt: "2026-11-18T11:00:00.000Z",
 			},
@@ -71,12 +73,13 @@ describe("a relayed ask", () => {
 			dropped: ["g:g1"],
 		});
 		const small = review(10 * KiB);
-		expect(relayed(small, { hook: null }, [])).toEqual({
+		expect(relayed(small, { ...small, hook: null, hookRequest: null }, [])).toEqual({
 			head: {
 				id: "abcdefgh",
 				owner: "ada",
 				audience: { workspace: true, groups: [], canDecide: false },
 				hook: false,
+				unheard: false,
 				createdAt: "2026-11-18T10:00:00.000Z",
 				closedAt: "2026-11-18T11:00:00.000Z",
 			},
@@ -85,10 +88,36 @@ describe("a relayed ask", () => {
 		});
 	});
 
-	it("says in its head whether a hook opened it, as the store's record does", () => {
+	it("says in its head whether a hook opened it, and whether no agent hears a question back on it, as the store's record does", () => {
 		const small = review(10 * KiB);
-		expect(relayed(small, { hook: "plan" }, []).head.hook).toBe(true);
-		expect(relayed(small, { hook: "permission" }, []).head.hook).toBe(true);
-		expect(relayed(small, { hook: null }, []).head.hook).toBe(false);
+		const call = { tool: "Bash", input: '{"command":"rm -rf build"}', cwd: "/w" };
+
+		const headOf = (record: Pick<AskRecord, "kind" | "hook" | "hookRequest">) => {
+			const { hook, unheard } = relayed(small, record, []).head;
+
+			return { hook, unheard };
+		};
+
+		expect(headOf({ kind: "review", hook: "plan", hookRequest: null })).toEqual({
+			hook: true,
+			unheard: false,
+		});
+		expect(headOf({ kind: "question", hook: "permission", hookRequest: call })).toEqual({
+			hook: true,
+			unheard: false,
+		});
+		expect(headOf({ kind: "review", hook: null, hookRequest: null })).toEqual({
+			hook: false,
+			unheard: false,
+		});
+		expect(headOf({ kind: "update", hook: null, hookRequest: null })).toEqual({
+			hook: false,
+			unheard: false,
+		});
+		// An update telling of a call auto mode blocked, which keeps that call.
+		expect(headOf({ kind: "update", hook: null, hookRequest: call })).toEqual({
+			hook: false,
+			unheard: true,
+		});
 	});
 });

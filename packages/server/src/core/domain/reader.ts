@@ -1,6 +1,7 @@
 import { permissionsOf } from "@loopbacktools/contract";
 import type { Me, Permissions } from "@loopbacktools/contract";
 import { Context, Effect } from "effect";
+import { standingOf } from "./ask.ts";
 import type { AskRecord } from "./ask.ts";
 
 /**
@@ -18,10 +19,11 @@ export class StoreOwner extends Context.Service<StoreOwner, { readonly person: s
 
 /**
  * What the reader may do with an ask the store holds: `permissionsOf` on the store's person, as the
- * ask's owner, the ask's audience, and whether a hook opened it.
+ * ask's owner, the ask's audience, whether a hook opened it, and whether no agent hears a question
+ * back on it (`standingOf`).
  */
 export const permissionsFor = (
-	record: Pick<AskRecord, "audience" | "hook">,
+	record: Pick<AskRecord, "audience" | "kind" | "hook" | "hookRequest">,
 ): Effect.Effect<Permissions, never, Reader | StoreOwner> =>
 	Effect.gen(function* () {
 		const reader = yield* Reader;
@@ -33,7 +35,7 @@ export const permissionsFor = (
 		}
 
 		return permissionsOf(
-			{ owner: person, audience: record.audience, hook: record.hook !== null },
+			{ owner: person, audience: record.audience, ...standingOf(record) },
 			reader,
 		);
 	});
@@ -49,7 +51,7 @@ const NOTHING: Permissions = {
 
 /** Whether the reader may see an ask the store holds: the one check every read of an ask makes. */
 export const visible = (
-	record: Pick<AskRecord, "audience" | "hook">,
+	record: Pick<AskRecord, "audience" | "kind" | "hook" | "hookRequest">,
 ): Effect.Effect<boolean, never, Reader | StoreOwner> =>
 	Effect.map(permissionsFor(record), (permissions) => permissions.see);
 

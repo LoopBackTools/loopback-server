@@ -949,10 +949,15 @@ called by an `mcp_tool` hook on PermissionDenied, tells them.
   while the update is unread rejoins it, and the person is told once; once they have read it, the
   same block is news.
 - **It is no hook's ask** (`hook` is null): nothing of the person's reaches Claude Code through it,
-  so it is an update as an agent's is, which they read, ask something about or dismiss. Neither the
-  turn's end (`terminal_answered`) nor the hooks' hour closes it. One they ask something about is on
-  its agent's move, which no call follows, so the gone job closes it an hour on, as any ask whose
-  agent has gone.
+  so it is an update, which they read or dismiss. Neither the turn's end (`terminal_answered`) nor
+  the hooks' hour closes it.
+- **No agent follows it,** so no one may ask back on it, its owner included: its
+  `permissions.askBack` is false for every reader, so an inbox offers no question back on it, and
+  one is refused with 422 `reply.invalid`, "No agent hears replies on this update.". The
+  update keeps the call it tells of (`hook_request`, its input cut to fit an ask), which marks it as
+  one no agent follows (`unheard`), and which nothing shows. Nothing is noted as waiting on it, so a
+  rejoin puts off no close, and the same block rejoins it only while it is unread, within the hour
+  and ten minutes after it opened.
 - **What it answers:** at once, never a task, as text on either surface:
   `Sent: update "Auto mode blocked: Bash" (…).` Claude Code reads a hook's text that isn't JSON as
   plain output, so the hook ends with exit 0, the model sees none of it, and nothing asks the agent
@@ -1037,7 +1042,8 @@ upgrade.
 
 The columns `version`, `blocking` and `hook` on asks (`plan` for plan mode's review,
 `permission` for a permission prompt; a review reads `plan: true` from it), `hook_request` (a
-permission prompt's tool call, as JSON, which its question carries as `permission`), a table of each
+permission prompt's tool call, as JSON, which its question carries as `permission`; and the call an
+auto-mode block's update tells of, which marks it as one no agent follows), a table of each
 person's snooze and archive, and the FTS5 table. Migrations only add.
 
 ## Fitting the audience design

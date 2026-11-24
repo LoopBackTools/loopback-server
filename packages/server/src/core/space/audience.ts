@@ -264,12 +264,12 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
  * Tells the workspace sockets of the people a relayed ask reaches where it now stands. One sent
  * whole goes as `ask.updated` to each socket under the principals it reaches (`reached`) whose
  * reader may see it, each as that reader reads it (`heardBy`): with what they may do with it, by
- * whether a hook opened it, as its head says, the ask as the relay read it as its owner, and with
- * their own marks on it (`shared_marks`). One sent by its
- * head alone (RV-24) is too large for a frame: its readers see the change on their next page. Whole
- * or not, each socket under a principal it was dropped from (`lost`) whose reader may no longer see
- * it hears `ask.removed`, which names it by its owner and id and needs only its head. Its owner
- * hears neither here: they may always see it, and their own feed tells them of their ask.
+ * whether a hook opened it and whether no agent hears a question back on it, as its head says, the
+ * ask as the relay read it as its owner, and with their own marks on it (`shared_marks`). One sent
+ * by its head alone (RV-24) is too large for a frame: its readers see the change on their next page.
+ * Whole or not, each socket under a principal it was dropped from (`lost`) whose reader may no
+ * longer see it hears `ask.removed`, which names it by its owner and id and needs only its head. Its
+ * owner hears neither here: they may always see it, and their own feed tells them of their ask.
  */
 const tellSharees = Effect.fnUntraced(function* (
 	{ head, ask }: RelayedAsk,
@@ -280,17 +280,16 @@ const tellSharees = Effect.fnUntraced(function* (
 
 	if (ask !== null && reached.length > 0) {
 		const marks = yield* (yield* SharedMarkStore).on({ id: head.id, owner: head.owner });
-		const heard = heardBy("ask.updated", ask, head.hook, (reader) => marks.get(reader));
+		const heard = heardBy("ask.updated", ask, head, (reader) => marks.get(reader));
 		yield* host.broadcast(reached, (reader) =>
 			reader.id === head.owner ? undefined : heard(reader),
 		);
 	}
 
 	if (lost.length > 0) {
-		const standing = { owner: head.owner, audience: head.audience, hook: head.hook };
 		const removed: ServerEvent = { type: "ask.removed", askId: head.id, owner: head.owner };
 		yield* host.broadcast(lost, (reader) =>
-			permissionsOf(standing, reader).see ? undefined : removed,
+			permissionsOf(head, reader).see ? undefined : removed,
 		);
 	}
 });

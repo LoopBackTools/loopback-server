@@ -7,7 +7,9 @@ import {
 	heardBy,
 	marked,
 	REATTACH_WINDOW_MS,
+	standingOf,
 	toAsk,
+	unheard,
 	uploadsIn,
 	uploadsShown,
 } from "../domain/ask.ts";
@@ -128,21 +130,21 @@ export const view = Effect.fnUntraced(function* (record: AskRecord, reader?: str
 
 /**
  * Every inbox socket that may see the ask hears it, each as its own person reads it (`heardBy`):
- * with what they may do with it, whoever's call changed it, by whether a hook opened it, as its
- * `record` says; and with their own marks on it, as a person's snooze or archive never shows to
- * anyone else. Everyone it gives the same permissions and no marks is given the one event, which is
- * written once for them all.
+ * with what they may do with it, whoever's call changed it, by whether a hook opened it and whether
+ * no agent hears a question back on it, as its `record` says (`standingOf`); and with their own
+ * marks on it, as a person's snooze or archive never shows to anyone else. Everyone it gives the
+ * same permissions and no marks is given the one event, which is written once for them all.
  */
 export const announce = Effect.fnUntraced(function* (
 	type: "ask.opened" | "ask.updated",
 	ask: Ask,
-	record: Pick<AskRecord, "hook">,
+	record: Pick<AskRecord, "kind" | "hook" | "hookRequest">,
 ) {
 	const host = yield* Host;
 	const marks = yield* (yield* MarkStore).on(ask.id);
 	yield* host.broadcast(
 		principalsOf(ask),
-		heardBy(type, ask, record.hook !== null, (reader) => marks.get(reader)),
+		heardBy(type, ask, standingOf(record), (reader) => marks.get(reader)),
 	);
 });
 
@@ -297,9 +299,15 @@ export const dueGone = Effect.gen(function* () {
  * move (`awaitsItsAgent`) it is written every time, as an agent's wait there starts and as it ends:
  * that ask closes at least an hour after its agent was last there, never sooner, and a wait on it
  * is brief, taking the person's reply at once, so writing each costs little. The gone job is set to
- * run when the next one comes due.
+ * run when the next one comes due. Nothing is written of an update no agent follows (`unheard`): no
+ * call waits on it, as its hook's call answers at once, so the same block sent again rejoins it
+ * only within the hour and ten minutes after it opened, and no close is put off by it.
  */
 export const noteWaiting = Effect.fnUntraced(function* (record: AskRecord, at: string) {
+	if (unheard(record)) {
+		return;
+	}
+
 	const every =
 		record.hook !== null
 			? NOTE_HOOK_WAITING_EVERY_MS

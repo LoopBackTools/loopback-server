@@ -3,6 +3,7 @@ import type {
 	MarkdownBlock,
 	PermissionDeniedInput,
 	PermissionInput,
+	PermissionRequest,
 	PlanReviewInput,
 	QuestionPrompt,
 	ReviewPrompt,
@@ -316,4 +317,17 @@ export const deniedUpdate = (input: PermissionDeniedInput): UpdatePrompt => {
 		(most) => ({ title, body: [...drawnCall(parts, most), ...reason].join("\n\n") }),
 		Math.max(...parts.map((part) => part.text.length)),
 	);
+};
+
+/**
+ * The tool call an update telling of a block tells of, as it is kept with it: the call the hook
+ * passed on, its input cut to fit an ask when it doesn't (`fitting`), never inside a character, as
+ * an ask's row holds at most 2 MB and the input may be up to 4 MiB. Nothing shows it, and the
+ * update's key holds the input whole: kept with the update (`AskRecord.hookRequest`), it marks it as
+ * one no agent follows (`unheard`).
+ */
+export const blockedCall = (input: PermissionDeniedInput): PermissionRequest => {
+	const { tool, cwd } = input;
+
+	return fitting((most) => ({ tool, input: cutTo(input.input, most), cwd }), input.input.length);
 };

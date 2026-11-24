@@ -4,6 +4,7 @@ import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "c
 import { exports } from "cloudflare:workers";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
+import { ReplyInvalid } from "../../src/core/domain/errors.ts";
 import { POLL_INTERVALS } from "../../src/core/domain/polling.ts";
 import type { Wait } from "../../src/rpc.ts";
 import type { AlarmJob } from "../../src/core/space/alarm.ts";
@@ -688,5 +689,47 @@ describe("a blocking call made again with its arguments, after the person asked 
 		expect(again).toMatchObject({ outcome: "waiting" });
 		expect(again.outcome === "waiting" && again.askId).not.toBe(first.askId);
 		expect(open).toEqual([again.outcome === "waiting" ? again.askId : ""]);
+	});
+});
+
+describe("an update telling of a call auto mode blocked", () => {
+	const block = {
+		tool: "Bash",
+		input: JSON.stringify({ command: "git push --force origin main" }),
+		reason: "[Destructive or Unwanted Actions]",
+		session: "s",
+		cwd: "/w/gone",
+	};
+
+	/** The block, told as the auto-mode hook tells it: its update, opened or rejoined. */
+	const told = ({ space }: Pick<Fresh, "space">) =>
+		Effect.runPromise(space.denied({ actor: OWNER, input: block }));
+
+	it("is never noted as waited on, so the same block rejoins it only within the hour and ten minutes after it opened, and a question back, refused, leaves it unread on the person's move", async () => {
+		const store = fresh();
+		const { start } = store;
+		const update = await told(store);
+		expect(await stamped(store.stub, update.id)).toBe(iso(start));
+
+		// Sent again half an hour on, when a wait on an update would be written down anew: it
+		// rejoins, and nothing is written.
+		store.at(start + 30 * MINUTE);
+		expect((await told(store)).id).toBe(update.id);
+		expect(await stamped(store.stub, update.id)).toBe(iso(start));
+
+		// No agent hears a question back: it is refused, and puts the update on no agent's move.
+		expect(
+			await Effect.runPromise(Effect.flip(store.space.reply(update.id, askedBack, IN_PERSON))),
+		).toEqual(new ReplyInvalid({ reason: "No agent hears replies on this update." }));
+		const unread = await read(store, update.id);
+		expect(unread.status).toBe("awaiting_human");
+		expect(unread.thread.filter((entry) => entry.author === "human")).toEqual([]);
+		expect(await stamped(store.stub, update.id)).toBe(iso(start));
+
+		// Still unread, but past the reattach window from when it opened: the block is told anew.
+		store.at(start + REJOINABLE);
+		expect((await told(store)).id).toBe(update.id);
+		store.at(start + REJOINABLE + 1);
+		expect((await told(store)).id).not.toBe(update.id);
 	});
 });

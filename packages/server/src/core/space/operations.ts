@@ -19,6 +19,7 @@ import { EVENTS } from "../../log/events.ts";
 import {
 	actionPrompt,
 	choiceImages,
+	checkHeard,
 	checkReply,
 	checkReplySize,
 	checkSize,
@@ -766,8 +767,10 @@ export const cancelTask = Effect.fn("Space.cancelTask")(function* (
  * lets them (`allows`): someone it is shared with may ask back, and give a final answer only when
  * its asker let them decide, and never dismiss it; on an ask a hook opened they may only see it, as
  * only the person's words reach what their Claude Code runs. A reply they may not give fails
- * `AskDenied` before anything is written, whoever's turn it is. A reply larger than an ask may be
- * fails `ReplyTooLarge` before anything is read or written (`checkReplySize`).
+ * `AskDenied` before anything is written, whoever's turn it is. A question back on an update no
+ * agent follows, which no one may give, fails `ReplyInvalid` first, saying no agent hears it
+ * (`checkHeard`). A reply larger than an ask may be fails `ReplyTooLarge` before anything is read
+ * or written (`checkReplySize`).
  */
 export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: Reply, by: Actor) {
 	yield* marksFor(by.id);
@@ -778,6 +781,7 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 	const { record, status } = yield* transaction(
 		Effect.gen(function* () {
 			const found = yield* findAsk(askId);
+			yield* checkHeard(found, answer);
 
 			if (!allows(yield* permissionsFor(found), answer)) {
 				return yield* new AskDenied({ askId: found.id, action: neededFor(answer) });

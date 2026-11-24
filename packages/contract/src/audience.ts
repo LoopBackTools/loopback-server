@@ -28,6 +28,12 @@ export interface Shareable {
 	 * opens without `permission`. A front end reads what it may do from `Ask.permissions`.
 	 */
 	readonly hook: boolean;
+	/**
+	 * Whether no agent hears what is asked back on it: an update telling the person of a call Claude
+	 * Code's auto mode blocked, which no agent follows. The store that holds it knows, as a front end
+	 * may not. Left out, an agent hears it.
+	 */
+	readonly unheard?: boolean;
 }
 
 /** An audience of no one: an ask only its owner sees, as every ask is when it opens. */
@@ -43,23 +49,24 @@ export const groupPrincipal = (groupId: string) => `g:${groupId}`;
 export const personPrincipal = (personId: string) => `u:${personId}`;
 
 /**
- * What a person may do with an ask. The asker may do anything. Anyone it is shared with may see it
- * and ask back, and give a final answer only when its audience says `canDecide`; they may never
- * dismiss or share it. An ask a hook opened is theirs only to see: only the person answers what their
- * own Claude Code runs, and how it works next, and no one else's words reach it.
+ * What a person may do with an ask. No one may ask back on one no agent hears (`unheard`), its asker
+ * included. Otherwise the asker may do anything. Anyone it is shared with may see it and ask back,
+ * and give a final answer only when its audience says `canDecide`; they may never dismiss or share
+ * it. An ask a hook opened is theirs only to see: only the person answers what their own Claude Code
+ * runs, and how it works next, and no one else's words reach it.
  */
 export const permissionsOf = (ask: Shareable, me: Me): Permissions => {
-	const { owner, audience, hook } = ask;
+	const { owner, audience, hook, unheard = false } = ask;
 
 	if (owner === me.id) {
-		return { see: true, askBack: true, decide: true, dismiss: true, share: true };
+		return { see: true, askBack: !unheard, decide: true, dismiss: true, share: true };
 	}
 
 	const sees = audience.workspace || audience.groups.some((group) => me.groups.includes(group));
 
 	return {
 		see: sees,
-		askBack: sees && !hook,
+		askBack: sees && !hook && !unheard,
 		decide: sees && audience.canDecide && !hook,
 		dismiss: false,
 		share: false,

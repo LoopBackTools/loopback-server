@@ -868,6 +868,71 @@ describe("an ask's audience", () => {
 		theirs.socket.close();
 	});
 
+	it("stamps an auto-mode block's update shared with a group that may decide as one no one asks back on, in what a sharee reads and hears and what its owner reads, and refuses a sharee's question back as its owner's, in the same words", async () => {
+		const { ada, bo, g1 } = await world();
+		const theirs = await follow(bo, "workspace");
+
+		const told = await core().permissionDenied(
+			ada,
+			{
+				tool: "Bash",
+				input: '{"command":"git push --force"}',
+				reason: "[Destructive or Unwanted Actions]",
+				session: "s",
+				cwd: "/w/audience",
+			},
+			undefined,
+			undefined,
+		);
+
+		if (told.outcome !== "done") {
+			throw new Error(told.outcome);
+		}
+
+		const id = told.askId;
+		await share(ada, id, withGroups([g1], true));
+		await relayedFrom(ada);
+
+		const heard = () =>
+			theirs.frames.findLast(
+				(frame) => frame.type === "ask.updated" && frame.ask.id === id && frame.ask.owner === "ada",
+			);
+
+		await until(() => heard() !== undefined);
+		const sharee = { see: true, askBack: false, decide: true, dismiss: false, share: false };
+		expect((await read(bo, id, "ada")).permissions).toEqual(sharee);
+		expect(heard()).toMatchObject({ ask: { permissions: sharee } });
+
+		expect((await read(ada, id, "ada")).permissions).toEqual({
+			see: true,
+			askBack: false,
+			decide: true,
+			dismiss: true,
+			share: true,
+		});
+
+		for (const caller of [bo, ada]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const refused = await core().Asks_reply(caller, {
+				id,
+				owner: "ada",
+				reply: followUp("Why was it blocked?"),
+			});
+
+			expect(refused, caller.actor.id).toMatchObject({
+				status: 422,
+				body: { code: "reply.invalid", message: "No agent hears replies on this update." },
+			});
+		}
+
+		// Bo may decide it, as its audience lets him: he marks it read.
+		expect(
+			(await core().Asks_reply(bo, { id, owner: "ada", reply: { outcome: "read", version: 1 } }))
+				.status,
+		).toBe(200);
+		theirs.socket.close();
+	});
+
 	it("names the sharee who asked back, to the owner's agent", async () => {
 		const { space, g1 } = await world();
 		const ada = namedCaller("ada", "Ada", space);
@@ -1675,13 +1740,15 @@ describe("an ask's audience", () => {
 		holdTheRelay(space);
 		await share(ada, firstMoved, everyone());
 		await share(ada, second, everyone());
-		const sent = relayed(await read(ada, second, "ada"), { hook: null }, []);
+		const secondAsk = await read(ada, second, "ada");
+		const firstAsk = await read(ada, firstMoved, "ada");
+		const sent = relayed(secondAsk, { ...secondAsk, hook: null, hookRequest: null }, []);
 
 		// The batch's second ask names another owner, which the workspace's store refuses as a defect
 		// after the first ask's pointers are set: they go with the refusal.
 		const exit = await Effect.runPromiseExit(
 			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [
-				relayed(await read(ada, firstMoved, "ada"), { hook: null }, []),
+				relayed(firstAsk, { ...firstAsk, hook: null, hookRequest: null }, []),
 				{ ...sent, head: { ...sent.head, owner: "bo" } },
 			]),
 		);

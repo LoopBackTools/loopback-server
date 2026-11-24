@@ -2,6 +2,7 @@ import type { Ask, Audience } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Exit, Option, Result } from "effect";
 import { EVENTS } from "../../log/events.ts";
 import type { Fields } from "../../log/index.ts";
+import { standingOf } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
 import { bytesOf, firstBatch, retryAfter } from "../domain/batches.ts";
 import { StoreOwner } from "../domain/reader.ts";
@@ -121,18 +122,19 @@ export const relayDue: Effect.Effect<void, never, Host> = Effect.gen(function* (
 
 /**
  * The ask as the relay sends it: whole, or by its head alone past `RELAY_ASK_BYTES`, with whether a
- * hook opened it, as its `record` says.
+ * hook opened it and whether no agent hears a question back on it, as its `record` says
+ * (`standingOf`).
  */
 export const relayed = (
 	ask: Ask,
-	record: Pick<AskRecord, "hook">,
+	record: Pick<AskRecord, "kind" | "hook" | "hookRequest">,
 	dropped: ReadonlyArray<string>,
 ): RelayedAsk => ({
 	head: {
 		id: ask.id,
 		owner: ask.owner,
 		audience: ask.audience,
-		hook: record.hook !== null,
+		...standingOf(record),
 		createdAt: ask.createdAt,
 		closedAt: ask.closedAt ?? null,
 	},

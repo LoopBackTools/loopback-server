@@ -25,13 +25,14 @@ const audienceArbitrary = Schema.Struct({
 });
 
 /**
- * Asks as they are stored: each with its owner and its audience, which may be no one, and whether a
- * hook opened it.
+ * Asks as they are stored: each with its owner and its audience, which may be no one, whether a hook
+ * opened it, and whether no agent hears a question back on it, which the store says or leaves out.
  */
 const shareableArbitrary = Schema.Struct({
 	owner: Schema.Literals(people),
 	audience: audienceArbitrary,
 	hook: Schema.Boolean,
+	unheard: Schema.optionalKey(Schema.Boolean),
 });
 
 const meArbitrary = Schema.Struct({
@@ -93,6 +94,33 @@ describe("who may do what with an ask", () => {
 			expect(permissionsOf(hooks, bo), String(canDecide)).toEqual({
 				see: true,
 				askBack: true,
+				decide: true,
+				dismiss: true,
+				share: true,
+			});
+		}
+	});
+
+	it("lets no one ask back on an update no agent follows, its owner included, and leaves everything else as it was", () => {
+		// An update telling of a call auto mode blocked: no agent hears what is asked back on it.
+		for (const canDecide of [false, true]) {
+			const told = {
+				owner: "bo",
+				audience: { workspace: true, groups: ["g1"], canDecide },
+				hook: false,
+				unheard: true,
+			};
+
+			expect(permissionsOf(told, ada), String(canDecide)).toEqual({
+				see: true,
+				askBack: false,
+				decide: canDecide,
+				dismiss: false,
+				share: false,
+			});
+			expect(permissionsOf(told, bo), String(canDecide)).toEqual({
+				see: true,
+				askBack: false,
 				decide: true,
 				dismiss: true,
 				share: true,
@@ -174,7 +202,7 @@ describe("who may do what with an ask", () => {
 			return (
 				got.see === principalsOf(ask).some((p) => readerPrincipals(me).includes(p)) &&
 				got.see === (isOwner || sharee) &&
-				got.askBack === (isOwner || (sharee && !ask.hook)) &&
+				got.askBack === (ask.unheard !== true && (isOwner || (sharee && !ask.hook))) &&
 				got.decide === (isOwner || (sharee && audience.canDecide && !ask.hook)) &&
 				got.dismiss === isOwner &&
 				got.share === isOwner

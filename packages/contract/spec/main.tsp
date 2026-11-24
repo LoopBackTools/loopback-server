@@ -809,7 +809,8 @@ model Audience {
  * What the person reading an ask may do with it, as the server holds every move to it: its owner
  * anything; someone it is shared with see it and ask back, and give a final answer only when its
  * audience says `canDecide`, never dismiss or share it. An ask a hook opened, a permission prompt
- * or a plan's review, they may only see. A front end offers each move by it.
+ * or a plan's review, they may only see. No one, its owner included, may ask back on an update no
+ * agent follows, as one telling of a call auto mode blocked. A front end offers each move by it.
  */
 model Permissions {
 	see: boolean;

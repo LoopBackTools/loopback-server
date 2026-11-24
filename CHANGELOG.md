@@ -1021,7 +1021,13 @@ The three packages share one version.
   is unread rejoins it; it is no hook's ask, so neither a turn's end nor the hooks' hour closes it.
   It answers at once, never a task, `Sent: update "…" (…).` as text on either surface, and nothing
   to a caller refused new asks, opening nothing. `CoreRpc` gains
-  `permissionDenied(caller, input, client, mode)`, and a person's store `denied`.
+  `permissionDenied(caller, input, client, mode)`, and a person's store `denied`. No agent follows
+  its update, so no one may ask back on it, its owner included: the update keeps the call it tells
+  of (`hook_request`, its input cut to fit an ask), which marks it; its `permissions.askBack` is
+  false for every reader, a question back is refused with 422 `reply.invalid` ("No agent hears
+  replies on this update."), and no wait is noted on it, so a rejoin puts off no close.
+  `@loopbacktools/contract`'s `Shareable` gains `unheard`, which `permissionsOf` reads: left out,
+  an agent hears the ask, as before. A relayed ask's head carries it.
 - Spaces gain migration `0016_hooks`: the column `hook` on asks (`plan` or `permission`), and
   `asks_open_hooks`, a partial index of the open hooks' asks by when an agent last waited on them,
   which the alarm reads. `0015_ask_text` no longer indexes the asks a space holds itself: it owes it,

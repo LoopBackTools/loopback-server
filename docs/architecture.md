@@ -261,8 +261,12 @@ is left out and logged as any row that doesn't decode is. An ask a hook opened, 
 review, may be shared only for others to see: `canDecide` on one is refused with 422
 `audience.hook_undecidable`, and `permissionsOf` gives anyone but its owner neither `askBack` nor
 `decide` on it, by `Shareable.hook`, which the store's record says, as only the person allows what
-their own Claude Code runs, or approves how it works next, and no one else's words reach it. A
-relayed ask's head carries `hook`, so the workspace's store stamps a sharee's frames as the owner's
+their own Claude Code runs, or approves how it works next, and no one else's words reach it. No
+one, its owner included, may ask back on an update no agent follows, one telling of a call auto mode
+blocked: `permissionsOf` gives no one `askBack` on it, by `Shareable.unheard`, which the store's
+record says (`unheard`: an update that keeps a tool call in `hook_request`), and the store refuses a
+question back on it with 422 `reply.invalid` before it asks who may (`checkHeard`). A relayed ask's
+head carries `hook` and `unheard`, so the workspace's store stamps a sharee's frames as the owner's
 store stamps their reads. Whatever reaches an agent of someone else's reply names them
 (`replies.ts`).
 
@@ -924,7 +928,9 @@ conversation that can span turns, is left open while it owes the agent a reply. 
 tool, `permission_denied`, answers at once too, never with a task, saying it sent the update that
 tells the person of a call Claude Code's auto mode blocked. The update is kept under the same kind
 of key as a permission prompt, with the classifier's reason, so the same block again rejoins it while
-it is unread; it is no hook's ask, so neither a turn's end nor the hooks' hour closes it.
+it is unread; it is no hook's ask, so neither a turn's end nor the hooks' hour closes it. It keeps the
+call it tells of in `hook_request`, which marks it as an update no agent follows: no one may ask back
+on it, and no wait is ever noted on it, so a rejoin writes nothing and puts off no close.
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:

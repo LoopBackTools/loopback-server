@@ -14,6 +14,7 @@ import { bytesOf } from "../domain/batches.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
 	APPROVED_IN_TERMINAL,
+	blockedCall,
 	deniedUpdate,
 	EXPIRED,
 	HOOK_TTL_MS,
@@ -65,7 +66,8 @@ export interface HookRequest<Input> {
  * An ask a hook opens, around the id the store draws: the person's move, with nothing done, in the
  * project its working directory names (`projectOf`). A permission prompt carries the tool call it
  * is about (`asked`). An update telling of a call auto mode blocked is no hook's ask (`hook` null),
- * as no decision of the person's rides on it.
+ * as no decision of the person's rides on it, and keeps the call it tells of (`asked`), which marks
+ * it as one no agent follows (`unheard`).
  */
 const headOf =
 	(
@@ -277,13 +279,16 @@ export const permission = Effect.fn("Space.permission")(function* (
 /**
  * A tool call Claude Code's auto mode blocked, from the auto-mode hook, told to the person as an
  * update (`deniedUpdate`) in the project its working directory names. It is no hook's ask: nothing
- * of the person's reaches Claude Code through it, so it is an update as an agent's is, which they
- * read, ask about or dismiss, and which neither the turn's end nor the hour closes. It is keyed as a
- * permission prompt is, by the agent, the session, the subagent it is from, if any, the tool, its
- * input and the working directory, and by the reason, so the same block again while its update is
- * unread rejoins it, as does one made at the same moment (`keepNew`), rather than telling them
- * twice; once they have read it, the same block is news, as a sent update is. A call that may only
- * continue rejoins as any call does, and otherwise fails `NotOpened`, having written nothing.
+ * of the person's reaches Claude Code through it, so it is an update, which they read or dismiss,
+ * and which neither the turn's end nor the hour closes. No agent follows it, as the hook's call
+ * answers at once: it keeps the call it tells of (`blockedCall`), which marks it so (`unheard`), so
+ * no one may ask back on it, and no wait is ever noted on it. It is keyed as a permission prompt is,
+ * by the agent, the session, the subagent it is from, if any, the tool, its input and the working
+ * directory, and by the reason, so the same block again while its update is unread, within the hour
+ * and ten minutes after it opened, rejoins it, as does one made at the same moment (`keepNew`),
+ * rather than telling them twice, writing nothing and putting off no close; once they have read it,
+ * the same block is news, as a sent update is. A call that may only continue rejoins as any call
+ * does, and otherwise fails `NotOpened`, having written nothing.
  */
 export const denied = Effect.fn("Space.denied")(function* (
 	request: HookRequest<PermissionDeniedInput>,
@@ -311,9 +316,10 @@ export const denied = Effect.fn("Space.denied")(function* (
 
 	const prompt = deniedUpdate(request.input);
 	yield* checkSize(prompt);
+	const told = blockedCall(request.input);
 
 	return yield* keepNew(
-		(id) => ({ ...headOf(request, key, at, null)(id), kind: "update", prompt }),
+		(id) => ({ ...headOf(request, key, at, null, told)(id), kind: "update", prompt }),
 		rejoinable(key, at),
 	);
 });
