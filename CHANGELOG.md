@@ -1004,7 +1004,12 @@ The three packages share one version.
   decision, as long as the call's wait allows, and then reads it; a client with Tasks follows it as
   a task (`TASK_OPERATIONS` gains `read_ask`; `ASKING_OPERATIONS` doesn't, as it asks nothing
   itself). Neither takes the decision: it stays for the hook's call made again. Every other read
-  answers at once, as before. The tools' listing is unchanged.
+  answers at once, as before. The tools' listing is unchanged. Once the person dismisses the prompt,
+  which means they will answer it in the terminal, the read ends "They dismissed it to answer it in
+  the terminal instead. Next: make the same call again, and Claude Code asks them there.", and the
+  task completes "Dismissed: question "…" (…), to answer it in the terminal instead. Next: …", where
+  the agent used to read only that they dismissed it, and stopped; the call made again is answered
+  `ask`, so Claude Code's own prompt puts it to them. A dismissal of any other ask reads as before.
 - `Approved` takes `mode`: `PermissionMode`, `default`, `acceptEdits` or `auto`, for a plan only
   (422 on any other review). Each is set for the session, `default` included: left unset, the
   session goes back to the mode it had before plan mode, which may be `acceptEdits` or bypass. An

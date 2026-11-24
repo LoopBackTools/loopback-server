@@ -2044,6 +2044,64 @@ describe("read_ask on a permission prompt a hook put to the person", () => {
 		expect(answerOf(again)).toBe(preDecided({ permissionDecision: "allow" }));
 	});
 
+	it("tells the agent, once the person dismisses the prompt, to make the same call again and answer it in the terminal, read or followed as a task", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const askId = await handedOver(caller);
+		expect(await readingAsk(caller, askId)).toMatchObject({ outcome: "started" });
+		const reading = readingAsk(caller, askId, waiting(10_000));
+		await theWaitOn(caller, askId);
+		await reply(caller, askId, { outcome: "dismissed" });
+		const shown = await reading;
+
+		expect(shown.outcome === "read" && shown.message.split("\n\n").at(-1)).toBe(
+			"They dismissed it to answer it in the terminal instead. Next: make the same call again, and Claude Code asks them there.",
+		);
+
+		const done = await core().followTask(caller, `${askId}:0`);
+		expect(done?.status === "completed" && done.message).toBe(
+			`Dismissed: question "Run "git push origin main"?" (${askId}), to answer it in the terminal instead. Next: make the same call again, and Claude Code asks them there.`,
+		);
+	});
+
+	it("reads a dismissed question of the agent's own as ever, read or followed as a task", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const own = await core().askQuestion(
+			caller,
+			{ questions: [{ question: "Which port?" }], project: "loopback" },
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		if (own.outcome !== "started") {
+			throw new Error(own.outcome);
+		}
+
+		await reply(caller, own.askId, { outcome: "dismissed" });
+		const shown = await readingAsk(caller, own.askId, waiting(10_000));
+
+		// Its days stand in for the day it ran on.
+		expect(
+			shown.outcome === "read" && shown.message.replaceAll(/\b\d{1,2} [A-Z][a-z]{2}\b/g, "<day>"),
+		).toBe(
+			[
+				`question "Which port?" (${own.askId}) · loopback · version 1`,
+				"Opened <day>; closed <day>: dismissed.",
+				"",
+				"Question 1: Which port?",
+				"",
+				"Thread:",
+				"<day> · They dismissed it.",
+			].join("\n"),
+		);
+
+		const done = await core().followTask(caller, `${own.askId}:0`);
+		expect(done?.status === "completed" && done.message).toBe(
+			`Dismissed: question "Which port?" (${own.askId}). Carry on with your best judgement, or ask differently.`,
+		);
+	});
+
 	it("wakes when the agent's turn ends and closes the prompt", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const askId = await handedOver(caller);

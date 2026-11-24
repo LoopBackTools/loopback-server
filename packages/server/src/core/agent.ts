@@ -926,17 +926,15 @@ const WATCHING: Telling = { reply: () => "", none: () => "" };
  * hook's call made again: given a wait, it waits as long as the wait allows, a reply or a close
  * landing ending it, and then reads the prompt; given none, it starts a task that follows the prompt
  * to their reply, as an opening does, which takes nothing either (`Space.followTask`). Every other
- * read answers at once.
+ * read answers at once. Once the person dismissed such a prompt, the read, and the task, tell the
+ * agent to make the call again, which Claude Code's own prompt puts to them in the terminal.
  */
 export const readAsk = Effect.fn("Agent.readAsk")(
 	function* (caller: Caller, input: { readonly askId: string }, wait?: Wait) {
 		const space = yield* spaceOf(caller);
 		const found = yield* space.get(input.askId);
-
-		const awaited =
-			found.kind === "question" &&
-			found.status === "awaiting_human" &&
-			(yield* space.hookOf(found.id)) === "permission";
+		const hook = found.kind === "question" ? yield* space.hookOf(found.id) : null;
+		const awaited = found.status === "awaiting_human" && hook === "permission";
 
 		if (awaited) {
 			const [turn, at] = latestTurn(found);
@@ -962,7 +960,7 @@ export const readAsk = Effect.fn("Agent.readAsk")(
 		}
 
 		const ask = awaited ? yield* space.get(input.askId) : found;
-		const read: AskRead = { outcome: "read", ask, message: renderAsk(ask, yield* today) };
+		const read: AskRead = { outcome: "read", ask, message: renderAsk(ask, yield* today, hook) };
 
 		return read;
 	},
@@ -1005,6 +1003,17 @@ const taskView = (
 	}
 };
 
+/**
+ * The reply a task completed with, as its agent receives it (`replied`). A dismissal says which hook
+ * opened the ask, if one did: a permission prompt's, which only `read_ask`'s task follows, sends the
+ * agent to the terminal (`describeReply`).
+ */
+const taskReplied = Effect.fnUntraced(function* (space: PersonClient, delivery: Delivery) {
+	const hook = delivery.reply?.outcome === "dismissed" ? yield* space.hookOf(delivery.askId) : null;
+
+	return yield* replied(space, delivery, (ask, { seq }) => describeReply(ask, seq, hook));
+});
+
 /** Runs a task request against the task's ask; an ask or turn the space does not hold is no task. */
 const task = Effect.fnUntraced(
 	function* (
@@ -1026,7 +1035,7 @@ const task = Effect.fnUntraced(
 		const { askId, turn } = found.value;
 		const space = yield* spaceOf(caller);
 		const state = yield* program(space, askId, turn);
-		const reply = state.reply === null ? null : yield* replied(space, state.reply);
+		const reply = state.reply === null ? null : yield* taskReplied(space, state.reply);
 
 		return yield* taskView(taskId, state, pollMs, reply);
 	},

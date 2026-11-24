@@ -580,6 +580,14 @@ const replyHeld = (ask: Ask, thread: ReadonlyArray<Entry>, where: string): strin
 };
 
 /**
+ * Why the person dismissed a permission prompt a hook put to them, and the agent's move: they chose
+ * to answer the call in the terminal, so the agent makes it again, and Claude Code's own prompt puts
+ * it to them there, as the call takes the dismissal as no decision (`permissionAnswer`).
+ */
+const IN_THE_TERMINAL =
+	"to answer it in the terminal instead. Next: make the same call again, and Claude Code asks them there.";
+
+/**
  * What ended the agent's wait at thread entry `seq`, for the agent: the person's reply, or a close
  * of the ask: the agent's own; the gone job's, said as why it closed, that the person's reply is in
  * its thread, and to open a new ask to carry on; or another the server made, which says what closed
@@ -587,9 +595,11 @@ const replyHeld = (ask: Ask, thread: ReadonlyArray<Entry>, where: string): strin
  * stood when the reply landed, at the version it was at then, so the same reply reads the same, byte
  * for byte, however often it is asked for, and however the ask was changed since. A review's
  * versions are its rounds. A reply someone the person shared the ask with gave names them
- * (`givenBy`, `askedBack`); the person's own reads as it always has.
+ * (`givenBy`, `askedBack`); the person's own reads as it always has. A dismissal of a permission
+ * prompt a hook put to them (`hook`), which only `read_ask`'s task follows, sends the agent to the
+ * terminal (`IN_THE_TERMINAL`).
  */
-export const describeReply = (asked: Ask, seq: number): string => {
+export const describeReply = (asked: Ask, seq: number, hook: Hook | null = null): string => {
 	const entry = asked.thread[seq - 1];
 
 	if (closedAsGone(entry)) {
@@ -657,7 +667,9 @@ export const describeReply = (asked: Ask, seq: number): string => {
 		}
 
 		case "dismissed":
-			return `Dismissed: ${named(ask)}${by}. Carry on with your best judgement, or ask differently.`;
+			return hook === "permission"
+				? `Dismissed: ${named(ask)}${by}, ${IN_THE_TERMINAL}`
+				: `Dismissed: ${named(ask)}${by}. Carry on with your best judgement, or ask differently.`;
 	}
 };
 
@@ -1181,15 +1193,23 @@ const goneAfter = (ask: Ask): string =>
 		? `${replyHeld(ask, ask.thread, "in the thread below")} ${OPEN_A_NEW_ASK}`
 		: "";
 
+/** Whether the person's dismissal closed the ask. */
+const dismissed = (ask: Ask): boolean => {
+	const last = ask.thread.at(-1);
+
+	return ask.status === "closed" && last?.author === "human" && last.reply.outcome === "dismissed";
+};
+
 /**
  * What `read_ask` answers (docs/agent-tools.md, "Recall"): the ask in full, in plain text. A header
  * with its kind, title, id, project and version, when it opened, and when it closed and what it came
  * to or whose move it is, and what blocks the agent; what it shows now, block by block; its thread,
  * one line per turn; a review's open notes in full, and the ids of those settled, or once it is
- * closed every note in full; and the move owed, when it is the agent's. Dates are short, and read
- * against `now`.
+ * closed every note in full; and the move owed, when it is the agent's, or on a permission prompt
+ * a hook put to the person (`hook`) that they dismissed, to make the call again for the terminal.
+ * Dates are short, and read against `now`.
  */
-export const renderAsk = (ask: Ask, now: string): string => {
+export const renderAsk = (ask: Ask, now: string, hook: Hook | null = null): string => {
 	const opened = `Opened ${dayOf(ask.createdAt, now)}`;
 
 	const header = [
@@ -1214,6 +1234,7 @@ export const renderAsk = (ask: Ask, now: string): string => {
 		...(thread.length === 0 ? [] : [["Thread:", ...thread]]),
 		...notesText(ask),
 		...nextFor(ask),
+		...(hook === "permission" && dismissed(ask) ? [[`They dismissed it ${IN_THE_TERMINAL}`]] : []),
 	]
 		.map((lines) => lines.join("\n"))
 		.join("\n\n");

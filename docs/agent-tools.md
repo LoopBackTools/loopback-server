@@ -289,6 +289,10 @@ askId
 On a permission prompt a hook put to the person, still theirs to decide, it waits for their decision
 before it reads (a task, for a client with Tasks), and takes nothing: their decision stays for the
 hook's call made again (see "Plan mode and permission prompts"). Every other read answers at once.
+Once they dismiss such a prompt, which means they will answer it in the terminal, the read ends
+"They dismissed it to answer it in the terminal instead. Next: make the same call again, and Claude
+Code asks them there.", and the task completes the same way; a dismissal of any other ask reads as
+it always has.
 
 ### `create_upload`
 
@@ -761,7 +765,8 @@ plugin puts to the person before Claude Code's own check:
   answers deny, naming the prompt: "This command reaches outside the machine, so Loopback put it to
   the person (ask `<id>`). Wait for their answer with Loopback's read_ask tool, askId "`<id>`": it
   answers when they decide. Then make the same call again." `read_ask` on that prompt waits for
-  their decision (as a task, for a client with Tasks) and takes nothing. The same call made again
+  their decision (as a task, for a client with Tasks) and takes nothing; after a dismissal it tells
+  the agent to make the same call again, for the person to answer in the terminal. The same call made again
   takes it: their Allow once, as allow, so a second identical push is asked afresh; their Deny, with
   their words, to every identical call until it runs out or the turn ends; a dismissal as `ask`. Of
   two identical calls made at the same moment, one takes the Allow, and the other is put to the person
