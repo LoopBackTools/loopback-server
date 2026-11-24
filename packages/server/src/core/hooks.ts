@@ -1,6 +1,6 @@
 import { allowsCall, contentAt, hasWords } from "@loopbacktools/contract";
 import type { Approved, Ask, PlanReviewInput, ReviewAsk } from "@loopbacktools/contract";
-import type { Hook } from "./domain/hooks.ts";
+import type { Hook } from "./domain/ask.ts";
 import { askedBack, describeReply, named, oneLine, quoted } from "./replies.ts";
 import type { Delivery } from "./space/operations.ts";
 

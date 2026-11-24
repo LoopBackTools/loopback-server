@@ -23,7 +23,7 @@ import {
 	projectOf,
 	TURN_ENDED,
 } from "../domain/hooks.ts";
-import type { Hook } from "../domain/hooks.ts";
+import type { Hook } from "../domain/ask.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import {

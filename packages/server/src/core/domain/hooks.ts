@@ -20,9 +20,6 @@ import { bytesOf } from "./batches.ts";
  * gate it wants opened. See docs/agent-tools.md, "Plan mode and permission prompts".
  */
 
-/** Which hook opened an ask, when one did: plan mode's, or a permission prompt's. */
-export type Hook = "plan" | "permission";
-
 /**
  * How long a hook's ask stays open with nothing waiting on it: an hour. Claude Code neither cancels
  * nor waits for a hook's call once its own prompt has decided, and ignores a late answer. The

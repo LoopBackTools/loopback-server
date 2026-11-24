@@ -42,7 +42,9 @@ import {
 	ReplyInvalid,
 	ReplyTooLarge,
 } from "./errors.ts";
-import type { Hook } from "./hooks.ts";
+
+/** Which hook opened an ask, when one did: plan mode's, or a permission prompt's. */
+export type Hook = "plan" | "permission";
 
 /** An ask as the space stores it: everything but its thread and whether an agent is waiting. */
 export type AskRecord = AskHead &

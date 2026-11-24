@@ -27,7 +27,7 @@ import type {
 	ReviewAsk,
 } from "@loopbacktools/contract";
 import { AGENT_GONE } from "./domain/ask.ts";
-import type { Hook } from "./domain/hooks.ts";
+import type { Hook } from "./domain/ask.ts";
 
 /**
  * What agents are told, as docs/agent-tools.md ("What the agent sees") sets it out: one header line

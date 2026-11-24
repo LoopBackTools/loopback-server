@@ -23,9 +23,8 @@ import {
 	uploadsShown,
 	withShown,
 } from "../domain/ask.ts";
-import type { AskRecord, EntryRecord, Shown } from "../domain/ask.ts";
+import type { AskRecord, EntryRecord, Hook, Shown } from "../domain/ask.ts";
 import { AskMoved, ContentInvalid } from "../domain/errors.ts";
-import type { Hook } from "../domain/hooks.ts";
 import {
 	announce,
 	awaitsItsAgent,
