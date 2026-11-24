@@ -20,11 +20,12 @@ import {
 	deploy,
 	fetchEdge,
 	json,
+	NOTHING,
 	opened,
 	OWNER,
 	reply,
-	textOf,
 	TOKENS,
+	withoutMeta,
 } from "./helpers.ts";
 import { ok } from "../core/answered.ts";
 import manifest from "../../package.json" with { type: "json" };
@@ -225,10 +226,8 @@ describe("a hook's project", () => {
 
 		const tool = await callTool("ask_permission", permission, { edge, declare: false });
 
-		expect(tool.result?.["isError"]).toBe(true);
-		expect(textOf(tool.result ?? {})).toMatch(
-			/^Input validation error: Invalid arguments for tool ask_permission: cwd/,
-		);
+		// The hook's call is never an error: it decides nothing, so Claude Code's own prompt does.
+		expect(withoutMeta(tool.result)).toEqual(NOTHING);
 
 		const named = await callTool(
 			"ask_permission",
@@ -236,7 +235,7 @@ describe("a hook's project", () => {
 			{ edge, declare: false },
 		);
 
-		expect(named.result?.["isError"]).toBe(true);
+		expect(withoutMeta(named.result)).toEqual(NOTHING);
 
 		const asks = await openAsks();
 		expect(asks.filter((ask) => ask.kind === "review" && ask.prompt.title === title)).toEqual([]);

@@ -1,3 +1,4 @@
+import { agentRefusal } from "@loopbacktools/contract";
 import type { Ask, Reply, UpdateInput } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
 import { AGENT_OPERATIONS } from "../../src/edge/agent.ts";
@@ -754,14 +755,14 @@ describe("send_update through the edge", () => {
 		});
 	});
 
-	it("answers content the space refuses with 422: its message alone to MCP, its problem over HTTP", async () => {
+	it("answers content the space refuses with 422: the refusal an agent reads to MCP, its problem over HTTP", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const unshown = { ...deployed, content: [{ type: "image" as const, uploadId: "missing1" }] };
 		const message = 'No uploaded image "missing1". Upload it with create_upload first.';
 		expect(await AGENT_OPERATIONS.send_update(agentCaller(caller, "mcp"), unshown)).toEqual({
 			status: 422,
 			contentType: "text/plain",
-			body: message,
+			body: agentRefusal({ code: "content.invalid", message }),
 		});
 		expect(await AGENT_OPERATIONS.send_update(agentCaller(caller, "http"), unshown)).toEqual({
 			status: 422,

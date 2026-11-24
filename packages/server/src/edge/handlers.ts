@@ -71,7 +71,7 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 	};
 
 	if (call.refusedAll !== undefined) {
-		return { ...agent, refusedAll: true };
+		return { ...agent, refused: call.refusedAll, refusedAll: true };
 	}
 
 	return refused === undefined
@@ -81,7 +81,7 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 				refuseNewAsk: () => {
 					throw new Refused(refused);
 				},
-				refusedNewAsksWith: refused.message,
+				refused,
 			};
 };
 

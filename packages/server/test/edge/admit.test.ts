@@ -1,3 +1,4 @@
+import { agentRefusal } from "@loopbacktools/contract";
 import { openApiDocument } from "@loopbacktools/contract/document";
 import { describe, expect, it } from "vitest";
 import { TOOL_NAMES } from "../../src/edge/generated/mcp.gen.ts";
@@ -93,11 +94,11 @@ const refusing = (refusal: Refusal, ports: Parameters<typeof deploy>[0] = {}) =>
 	return { edge, calls };
 };
 
-/** What a refused tool call answers: the refusal's message, as a tool error, and nothing else. */
+/** What a refused tool call answers: the refusal as an agent reads it, as a tool error, alone. */
 const REFUSED_CALL = {
 	resultType: "complete",
 	isError: true,
-	content: [{ type: "text", text: SUBSCRIBE.message }],
+	content: [{ type: "text", text: agentRefusal(SUBSCRIBE) }],
 };
 
 describe("a caller admission turns away", () => {
@@ -178,7 +179,7 @@ describe("a caller admission turns away", () => {
 		});
 
 		expect(result.isError).toBe(true);
-		expect(textOf(result)).toBe(SUBSCRIBE.message);
+		expect(textOf(result)).toBe(agentRefusal(SUBSCRIBE));
 		await client.close();
 		expect(calls).toEqual([]);
 	});
@@ -274,11 +275,11 @@ describe("admission", () => {
 /** A refusal of new asks only, as a deployment answers an agent with none left. */
 const NEW_ASKS: Refusal = { status: 402, code: "plan.subscribe", kind: "new asks", message: "M" };
 
-/** What a refused tool call answers: the refusal's message, exactly, as a tool error. */
-const answeredWith = (message: string) => ({
+/** What a refused tool call answers: the refusal as an agent reads it, exactly, as a tool error. */
+const answeredWith = (refusal: Refusal) => ({
 	resultType: "complete",
 	isError: true,
-	content: [{ type: "text", text: message }],
+	content: [{ type: "text", text: agentRefusal(refusal) }],
 });
 
 /** The operations that open a new ask: the ones the edge's task tools list as opening one. */
@@ -411,7 +412,7 @@ describe('a refusal of "new asks"', () => {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const answer = await callTool(tool, input, { edge, declare: false });
 			expect(answer.error, tool).toBeUndefined();
-			expect(withoutMeta(answer.result), tool).toEqual(answeredWith("M"));
+			expect(withoutMeta(answer.result), tool).toEqual(answeredWith(NEW_ASKS));
 		}
 
 		// A client of the 2025 handshake is answered the same.
@@ -424,7 +425,7 @@ describe('a refusal of "new asks"', () => {
 
 		await client.close();
 		expect(legacy.isError).toBe(true);
-		expect(textOf(legacy)).toBe("M");
+		expect(textOf(legacy)).toBe(agentRefusal(NEW_ASKS));
 		expect(await asksNow()).toEqual(before);
 		expect(await asksIn(project)).toEqual([]);
 	});
@@ -439,7 +440,7 @@ describe('a refusal of "new asks"', () => {
 			const answer = await callTool(tool, input, { edge, declare: true });
 			expect(answer.error, tool).toBeUndefined();
 			expect(answer.result, tool).not.toHaveProperty("taskId");
-			expect(withoutMeta(answer.result), tool).toEqual(answeredWith("M"));
+			expect(withoutMeta(answer.result), tool).toEqual(answeredWith(NEW_ASKS));
 		}
 
 		expect(await asksNow()).toEqual(before);
@@ -558,7 +559,7 @@ describe('a refusal of "new asks"', () => {
 			{ edge, declare: false },
 		);
 
-		expect(withoutMeta(fresh.result)).toEqual(answeredWith("M"));
+		expect(withoutMeta(fresh.result)).toEqual(answeredWith(NEW_ASKS));
 		expect(await asksIn(project)).toHaveLength(1);
 	});
 
@@ -924,7 +925,7 @@ describe("a meter", () => {
 			declare: false,
 		});
 
-		expect(withoutMeta(answer.result)).toEqual(answeredWith("M"));
+		expect(withoutMeta(answer.result)).toEqual(answeredWith(NEW_ASKS));
 		expect(seen).toEqual(["not_opened"]);
 		expect(await asksIn(project)).toEqual([]);
 	});
@@ -941,13 +942,13 @@ describe("a refusal without a kind", () => {
 				for (const [tool, , input] of openings(project)) {
 					// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 					const answer = await callTool(tool, input, { edge, declare });
-					expect(withoutMeta(answer.result), tool).toEqual(answeredWith(refusal.message));
+					expect(withoutMeta(answer.result), tool).toEqual(answeredWith(refusal));
 				}
 
 				for (const [tool, input] of OTHER_TOOLS) {
 					// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 					const answer = await callTool(tool, input, { edge, declare });
-					expect(withoutMeta(answer.result), tool).toEqual(answeredWith(refusal.message));
+					expect(withoutMeta(answer.result), tool).toEqual(answeredWith(refusal));
 				}
 			}
 
@@ -1257,7 +1258,7 @@ describe("a refusal of all, to the hooks' calls", () => {
 				for (const [tool, input] of others) {
 					// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 					const answer = await callTool(tool, input, { edge, declare });
-					expect(withoutMeta(answer.result), tool).toEqual(answeredWith(refusal.message));
+					expect(withoutMeta(answer.result), tool).toEqual(answeredWith(refusal));
 				}
 			}
 

@@ -1098,6 +1098,17 @@ The three packages share one version.
   hook opened its ask. Their outcome's `message` is the hook's answer. It gains
   `terminalAnswered(caller, input)` too, answering `TerminalOutcome`: how many asks it closed, or the
   refusal.
+- A refusal of an agent's call on MCP is JSON in the tool error's text, `AgentRefusal`: `v`, `code`,
+  `message`, `retryAfter` (seconds, or `null`) and `next`, what the agent does now (`agentRefusal`,
+  `refusalOf` and `nextFor`, in the contract). It was the message alone, and its code was dropped.
+  Arguments a tool doesn't take, a core being updated and the server's own failures are answered so
+  too, with `request.invalid`, `core.retry_later`, `server.not_configured` and `server.defect`. A
+  deployment's `Refusal` takes `next`. HTTP answers are as they were.
+- A hook's call is never a tool error: one that is refused, isn't taken or fails answers nothing.
+- The plugin's calls take their version, `v`, and `PLUGIN_VERSIONS` is every one served; one that isn't
+  is refused `plugin.version_unsupported`, with `supported`. A call without it is served as before.
+  `terminal_answered` with it answers whether the caller's new asks are refused, and why.
+- `review_plan`, `ask_permission` and `permission_denied` are hidden from Claude (`HIDDEN_OPERATIONS`).
 - A fourth hook tool, `permission_denied` (`PUT /api/v1/agent/denials`, `PermissionDeniedInput`:
   `PermissionInput`'s fields, its own `cwd` doc, and `reason`), tells the person of a tool call
   Claude Code's auto mode blocked, for the plugin's PermissionDenied hook, which calls it from the

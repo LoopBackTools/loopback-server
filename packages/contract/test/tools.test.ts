@@ -110,8 +110,9 @@ describe("the agent's tools, generated from the contract", () => {
 		);
 	});
 
-	it("are the reviewed listing, tools.r4.json, word for word", () => {
-		expect(listed).toEqual(snapshot);
+	it("are the reviewed listing, tools.r4.json, word for word, but for the hiding the edge adds", () => {
+		const unhidden = snapshot.map(({ _meta: _hidden, ...tool }) => tool);
+		expect(listed).toEqual(unhidden);
 	});
 
 	it("answer every call in text, and publish no output schema", () => {

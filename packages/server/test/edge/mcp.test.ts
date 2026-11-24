@@ -13,6 +13,7 @@ import { registerTools } from "../../src/edge/generated/mcp.gen.ts";
 import { TasksExtension } from "../../src/edge/generated/mcp-runtime.gen.ts";
 import {
 	budgetsFor,
+	HOOK_OPERATIONS,
 	INSTRUCTIONS,
 	NotConfigured,
 	RetryLater,
@@ -25,6 +26,7 @@ import { CORE_BEHIND } from "../../src/edge/revision.ts";
 import { TEST_BUDGETS } from "./deployment.ts";
 import {
 	BASE,
+	breaking,
 	callTool,
 	connect,
 	core,
@@ -34,6 +36,7 @@ import {
 	ORIGIN,
 	OWNER,
 	question as openQuestion,
+	refusedIn,
 	reply,
 	ownerRef,
 	textOf,
@@ -79,6 +82,10 @@ const toldIn = (result: { readonly content?: unknown; readonly structuredContent
 	return textOf(result);
 };
 
+/** Tools as the SDK lists them: the hiding of the plugin's own, which the edge adds, left out. */
+const unhidden = (tools: Awaited<ReturnType<typeof listingOf>>) =>
+	tools.map(({ _meta: _hidden, ...tool }) => tool);
+
 /** Whether a value, and everything in it, is frozen. */
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown for a value the walk recurses into, which is of any kind, as Object.values hands it on, and no declared type takes every one
 const deeplyFrozen = <A>(value: A): boolean =>
@@ -88,37 +95,6 @@ const deeplyFrozen = <A>(value: A): boolean =>
 /** A deployment of the edge spending other budgets on a waiting agent than the test Worker's. */
 const spending = (budgets: Parameters<typeof budgetsFor>[1]) =>
 	deploy({ budgets: () => budgetsFor("free", { ...TEST_BUDGETS, ...budgets }) });
-
-/** A deployment whose core throws `error` when asked a question, and answers everything else. */
-const breaking = (error: Error) =>
-	deploy({
-		cores: (bound) => ({
-			of: () =>
-				new Proxy(rpcOf(bound.CORE), {
-					get(target, name) {
-						if (name === "askQuestion") {
-							return async () => {
-								throw error;
-							};
-						}
-
-						// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
-						const value: unknown = Reflect.get(target, name);
-
-						if (!Predicate.isFunction(value)) {
-							return value;
-						}
-
-						return (...args: Array<unknown>) => {
-							// oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply -- calls the method on its own target; a typed value.call would be read off an RPC stub as a remote method
-							const result: unknown = Reflect.apply(value, target, args);
-
-							return result;
-						};
-					},
-				}),
-		}),
-	});
 
 const region = (index: number) => ({
 	id: `r${index}`,
@@ -199,8 +175,8 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		expect(expected).toHaveLength(14);
 		const client = await connectHere();
 		// The first listing may be the one that converts; the second is answered from what it kept.
-		expect((await client.listTools()).tools).toEqual(expected);
-		expect((await client.listTools()).tools).toEqual(expected);
+		expect(unhidden((await client.listTools()).tools)).toEqual(expected);
+		expect(unhidden((await client.listTools()).tools)).toEqual(expected);
 		await client.close();
 	});
 
@@ -340,14 +316,18 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			});
 
 		const refused = await shown(201);
-		expect(refused.isError).toBe(true);
-		expect(textOf(refused)).toMatch(
-			/^Input validation error: Invalid arguments for tool request_review: content\.0/,
-		);
+		expect(refusedIn(refused)).toMatchObject({
+			code: "request.invalid",
+			message: expect.stringMatching(
+				/^Input validation error: Invalid arguments for tool request_review: content\.0/,
+			),
+		});
 		// Two hundred pass the schema, and reach the space, which holds no such upload.
 		const held = await shown(200);
-		expect(held.isError).toBe(true);
-		expect(textOf(held)).toBe('No uploaded image "u4hx7c2m". Upload it with create_upload first.');
+		expect(refusedIn(held)).toMatchObject({
+			code: "content.invalid",
+			message: 'No uploaded image "u4hx7c2m". Upload it with create_upload first.',
+		});
 		const snapshot = ok(await core().Snapshots_read(OWNER, {}));
 		expect(
 			snapshot.body.open.filter((open) => open.kind === "review" && open.prompt.title === title),
@@ -439,7 +419,10 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 
 		expect(again.isError).toBe(true);
-		expect(textOf(again)).toBe("That ask is closed. Open a new ask for anything still to settle.");
+		expect(refusedIn(again)).toMatchObject({
+			code: "ask.closed",
+			message: "That ask is closed. Open a new ask for anything still to settle.",
+		});
 		expect(again.structuredContent).toBeUndefined();
 		await client.close();
 	});
@@ -466,12 +449,15 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		]);
 		const missing = await client.callTool({ name: "read_ask", arguments: { askId: "missing" } });
 		expect(missing.isError).toBe(true);
-		expect(textOf(missing)).toBe('No ask "missing".');
+		expect(refusedIn(missing)).toMatchObject({ code: "not_found", message: 'No ask "missing".' });
 		const tooMany = await client.callTool({ name: "search_asks", arguments: { limit: 51 } });
 		expect(tooMany.isError).toBe(true);
-		expect(textOf(tooMany)).toMatch(
-			/^Input validation error: Invalid arguments for tool search_asks: limit/,
-		);
+		expect(refusedIn(tooMany)).toMatchObject({
+			code: "request.invalid",
+			message: expect.stringMatching(
+				/^Input validation error: Invalid arguments for tool search_asks: limit/,
+			),
+		});
 
 		const tooLong = await client.callTool({
 			name: "search_asks",
@@ -479,9 +465,12 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 
 		expect(tooLong.isError).toBe(true);
-		expect(textOf(tooLong)).toMatch(
-			/^Input validation error: Invalid arguments for tool search_asks: query/,
-		);
+		expect(refusedIn(tooLong)).toMatchObject({
+			code: "request.invalid",
+			message: expect.stringMatching(
+				/^Input validation error: Invalid arguments for tool search_asks: query/,
+			),
+		});
 		await client.close();
 	});
 
@@ -541,7 +530,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 
 		expect(result.isError).toBe(true);
-		expect(textOf(result)).toBe('No ask "missing".');
+		expect(refusedIn(result)).toMatchObject({ code: "not_found", message: 'No ask "missing".' });
 		expect(result.structuredContent).toBeUndefined();
 		await client.close();
 	});
@@ -709,7 +698,10 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 
 		expect(result.isError).toBe(true);
-		expect(textOf(result)).toMatch(/^Something went wrong in Loopback\. Incident \S+\.$/);
+		expect(refusedIn(result)).toMatchObject({
+			code: "server.defect",
+			message: expect.stringMatching(/^Something went wrong in Loopback\. Incident \S+\.$/),
+		});
 		expect(textOf(result)).not.toContain("SQLITE_FULL");
 		await client.close();
 	});
@@ -730,7 +722,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 		});
 
 		expect(asked.isError).toBe(true);
-		expect(textOf(asked)).toBe(CORE_BEHIND);
+		expect(refusedIn(asked)).toMatchObject({ code: "core.retry_later", message: CORE_BEHIND });
 		await client.close();
 	}, 30_000);
 
@@ -749,7 +741,7 @@ describe.each<Era>(["legacy", "auto"])("the MCP endpoint (%s negotiation)", (mod
 			});
 
 			expect(result.isError, error.name).toBe(true);
-			expect(textOf(result), error.name).toBe(error.message);
+			expect(refusedIn(result), error.name).toMatchObject({ message: error.message });
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			await client.close();
 		}
@@ -943,11 +935,22 @@ describe("the tools' schemas, as the server is handed them", () => {
 						{ unexpected: 1 },
 						{ questions: [{ question: "Valid?" }], project: "p" },
 					]) {
-						// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
-						expect(await standIn["~standard"].validate(value)).toEqual(
-							// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
-							await original["~standard"].validate(value),
+						// What the schema takes, the stand-in takes as it does. What it refuses, the stand-in
+						// throws as the refusal an agent reads, but a hook's call, which is answered nothing.
+						// oxlint-disable-next-line no-await-in-loop -- one value after another, so a failure names the one it came from
+						const taken = await original["~standard"].validate(value);
+						const quiet = HOOK_OPERATIONS.some((operation) => operation === name);
+
+						// oxlint-disable-next-line no-await-in-loop -- one value after another, so a failure names the one it came from
+						const answered = await Promise.resolve(standIn["~standard"].validate(value)).then(
+							(validated) => validated,
+							String,
 						);
+
+						const refused = /^Error: \{"v":1,"code":"request\.invalid",/;
+						const isRefused = Predicate.isString(answered) && refused.test(answered);
+						expect(isRefused, name).toBe(taken.issues !== undefined && !quiet);
+						expect(taken.issues === undefined ? answered : taken, name).toEqual(taken);
 					}
 
 					// What the memo can't key goes to the schema itself, every time.

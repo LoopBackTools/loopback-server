@@ -7,19 +7,23 @@ import type {
 	StandardSchemaWithJSON,
 	ToolCallback,
 } from "@modelcontextprotocol/server";
+import { agentRefusal } from "@loopbacktools/contract";
+import type { Refused } from "@loopbacktools/contract";
 import { z } from "zod";
 import { Predicate } from "effect";
 import type { CoreRpc } from "../../rpc.ts";
-import { AGENT_OPERATIONS, coreOnFirstUse } from "../agent.ts";
+import { AGENT_OPERATIONS, coreOnFirstUse, hookText } from "../agent.ts";
 import type { AgentCaller } from "../agent.ts";
 import type { Budgets } from "../budgets.ts";
 import type { EdgeCall } from "../call.ts";
 import { registerTools } from "../generated/mcp.gen.ts";
-import type { ToolCall } from "../generated/mcp.gen.ts";
+import type { ToolCall, Tools } from "../generated/mcp.gen.ts";
 import { TasksExtension } from "../generated/mcp-runtime.gen.ts";
 import type { ToolDeps } from "../generated/mcp-runtime.gen.ts";
 import { INSTRUCTIONS } from "../instructions.ts";
 import type { Access, Refusal } from "../ports.ts";
+import { HIDDEN, HIDDEN_OPERATIONS, isHookOperation, versionRefused } from "../plugin.ts";
+import { RETRY_AFTER_SECONDS } from "../problems.ts";
 import { incident, logUnhandled, notConfigured, retryLater } from "../run.ts";
 import { waitOn } from "../wait.ts";
 import type { Departure } from "../wait.ts";
@@ -76,16 +80,81 @@ const convertible = <S>(schema: S): schema is S & StandardSchemaWithJSON => {
 	);
 };
 
+/** A schema's validation, and one thing wrong with what it was given. */
+type Validate = StandardSchemaWithJSON["~standard"]["validate"];
+
+type Issue = NonNullable<Awaited<ReturnType<Validate>>["issues"]>[number];
+
+/** One thing wrong with a call's arguments, as the SDK words it: where, then what. */
+const worded = ({ path, message }: Issue): string =>
+	path === undefined || path.length === 0
+		? message
+		: `${path.map((step) => String(Predicate.isObject(step) && "key" in step ? step.key : step)).join(".")}: ${message}`;
+
+/** The version of the plugin's calls a call names, before anything of it is checked. */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- conflict: no-unknown-parameters refuses unknown for a call's arguments, of any kind a client sends, and no declared type takes every one
+const versionOf = <Value>(value: Value) =>
+	Predicate.isObject(value) && "v" in value ? value.v : undefined;
+
 /**
- * A Standard Schema that is `schema` in every way but one: its JSON Schema, for each direction and
- * target, is worked out the first time it is asked for and kept, frozen. Validation is the schema's
- * own, and so are its vendor and version. Options other than the target, which the SDK never
- * passes, go straight to the schema, since what they change can't be told apart here.
+ * What marks the arguments a refused call of the plugin's is handed on with, in place of its own, so
+ * its handler answers it nothing (`quietly`): the hook that made it is never answered an error, which
+ * Claude Code would show, or drop, and its own prompt decides. No call's arguments can hold it.
+ */
+const REFUSED: unique symbol = Symbol("refused");
+
+/**
+ * What a tool's arguments are checked by: its schema's own validation, but that what it refuses is
+ * thrown as the refusal an agent reads (`agentRefusal`), in the SDK's words. The SDK answers a thrown
+ * error's message, as it is, as the tool's error, where issues handed back to it would become text of
+ * its own, with no code in it.
+ *
+ * A call of the plugin's that names a version this server doesn't serve is refused before its other
+ * arguments are read, which may be a later version's. A refused call of a hook's is none (`quiet`):
+ * the plugin's hidden tools' always, and `terminal_answered`'s from a plugin before versions, whose
+ * hook Claude Code shows an error of. The mod's calls, which name theirs, read the refusal.
+ */
+const refusingInvalid =
+	(tool: string, validate: Validate): Validate =>
+	async (value, options) => {
+		const v = versionOf(value);
+
+		const refuse = (refused: Refused) => {
+			if (isHookOperation(tool) && (HIDDEN_OPERATIONS.includes(tool) || v === undefined)) {
+				return { value: { [REFUSED]: true } };
+			}
+
+			throw new Error(agentRefusal(refused));
+		};
+
+		const unserved = isHookOperation(tool) ? versionRefused(v) : undefined;
+
+		if (unserved !== undefined) {
+			return refuse(unserved);
+		}
+
+		const checked = await validate(value, options);
+
+		return checked.issues === undefined || checked.issues.length === 0
+			? checked
+			: refuse({
+					code: "request.invalid",
+					message: `Input validation error: Invalid arguments for tool ${tool}: ${checked.issues.map(worded).join(", ")}`,
+				});
+	};
+
+/**
+ * A Standard Schema that is `schema`, the arguments of `tool`, in every way but two. Its JSON Schema,
+ * for each direction and target, is worked out the first time it is asked for and kept, frozen, and
+ * arguments it doesn't take are refused as an agent reads a refusal (`refusingInvalid`). Its vendor
+ * and version are the schema's own. Options other than the target, which the SDK never passes, go
+ * straight to the schema, since what they change can't be told apart here. A schema is one tool's
+ * alone, as the tools are generated.
  *
  * Anything else the server is handed, such as a raw shape of fields or a schema that can't give its
  * own JSON Schema, is left as it is, for the server to wrap, convert or refuse as it always has.
  */
-const standInFor = <S extends StandardSchemaWithJSON | undefined>(schema: S): S => {
+const standInFor = <S extends StandardSchemaWithJSON | undefined>(tool: string, schema: S): S => {
 	if (!convertible(schema)) {
 		return schema;
 	}
@@ -123,7 +192,9 @@ const standInFor = <S extends StandardSchemaWithJSON | undefined>(schema: S): S 
 		"~standard": {
 			version: schema["~standard"].version,
 			vendor: schema["~standard"].vendor,
-			validate: (value, options) => schema["~standard"].validate(value, options),
+			validate: refusingInvalid(tool, (value, options) =>
+				schema["~standard"].validate(value, options),
+			),
 			jsonSchema: { input: convert("input"), output: convert("output") },
 		},
 	};
@@ -165,11 +236,15 @@ export class LoopbackMcpServer extends McpServer {
 		config: ToolConfig<InputArgs, OutputArgs>,
 		cb: ToolCallback<InputArgs>,
 	): RegisteredTool {
+		const listed = HIDDEN_OPERATIONS.includes(name)
+			? { ...config, _meta: { ...config._meta, ...HIDDEN } }
+			: { ...config };
+
 		return super.registerTool<OutputArgs, InputArgs>(
 			name,
 			config.inputSchema === undefined
-				? { ...config }
-				: { ...config, inputSchema: standInFor(config.inputSchema) },
+				? listed
+				: { ...listed, inputSchema: standInFor(name, config.inputSchema) },
 			cb,
 		);
 	}
@@ -235,14 +310,34 @@ const progressTo =
 /**
  * A call that failed tells the agent what to do when a setting is the cause, or when the workspace's
  * core is being made or updated and calling again is safe; otherwise only the incident to quote,
- * logged under the request's id (`logUnhandled`): never Loopback's internals.
+ * logged under the request's id (`logUnhandled`): never Loopback's internals. Each is a refusal an
+ * agent reads (`agentRefusal`), with the code its route answers (`answerUnhandled`).
  */
 const failedFor =
 	(requestId: string) =>
 	(cause: unknown): never => {
 		logUnhandled(cause, requestId);
-		const told = notConfigured(cause) ?? retryLater(cause);
-		throw new Error(told === undefined ? incident(requestId) : told.message);
+		const later = retryLater(cause);
+
+		if (later !== undefined) {
+			throw new Error(
+				agentRefusal({
+					code: "core.retry_later",
+					message: later.message,
+					retryAfterSeconds: RETRY_AFTER_SECONDS,
+				}),
+			);
+		}
+
+		const missing = notConfigured(cause);
+
+		throw new Error(
+			agentRefusal(
+				missing === undefined
+					? { code: "server.defect", message: incident(requestId) }
+					: { code: "server.not_configured", message: missing.message },
+			),
+		);
 	};
 
 /**
@@ -292,16 +387,34 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 	};
 };
 
-/** The tools' handlers, the same object for every server: each call brings its caller. */
-const handlers = () => AGENT_OPERATIONS;
+/** An operation of the plugin's, answering a call refused before it was made (`REFUSED`) nothing. */
+const quietly =
+	<Input extends object, Answer>(operation: (agent: AgentCaller, input: Input) => Answer) =>
+	(agent: AgentCaller, input: Input) =>
+		REFUSED in input ? hookText("") : operation(agent, input);
+
+/**
+ * The tools' handlers, the same object for every server: each call brings its caller. The contract's
+ * agent operations, the plugin's own answering a refused call nothing. Each of those is named here, so
+ * one the contract adds is ruled on (`HOOK_OPERATIONS`, which a test holds this to).
+ */
+const TOOLS = {
+	...AGENT_OPERATIONS,
+	review_plan: quietly(AGENT_OPERATIONS.review_plan),
+	ask_permission: quietly(AGENT_OPERATIONS.ask_permission),
+	permission_denied: quietly(AGENT_OPERATIONS.permission_denied),
+	terminal_answered: quietly(AGENT_OPERATIONS.terminal_answered),
+} satisfies Tools<AgentCaller>;
+
+const handlers = () => TOOLS;
 
 /**
  * How a call that would open a new ask is answered for a caller refused new asks, and every call but
- * the deciding hooks' for one refused all: with the refusal's message, thrown from its handler and
- * answered as the tool error a thrown message is, exactly that text.
+ * the deciding hooks' for one refused all: with the refusal as an agent reads it (`agentRefusal`),
+ * thrown from its handler and answered as the tool error a thrown message is, exactly that text.
  */
 const refusingWith = (refused: Refusal) => (): never => {
-	throw new Error(refused.message);
+	throw new Error(agentRefusal(refused));
 };
 
 /**
@@ -318,10 +431,10 @@ const INLINE: typeof TASK_POLICY = { ...TASK_POLICY, decide: () => "inline" };
  * as to a caller refused new asks: a call that would open a new ask is answered no decision, so
  * Claude Code's own prompt decides. The hooks that only tell, `permission_denied` and
  * `terminal_answered`, are answered nothing, and no core hears of them (`AgentCaller.refusedAll`).
- * Every other tool is answered with the refusal's message, exactly, before any core hears of it.
+ * Every other tool is answered with the refusal (`agentRefusal`) before any core hears of it.
  * Each tool is named here, so one the contract adds is ruled on before it is served.
  */
-const hooksAlone = (refused: Refusal): typeof AGENT_OPERATIONS => {
+const hooksAlone = (refused: Refusal): typeof TOOLS => {
 	const refuse = refusingWith(refused);
 
 	return {
@@ -335,10 +448,10 @@ const hooksAlone = (refused: Refusal): typeof AGENT_OPERATIONS => {
 		read_ask: refuse,
 		open_inbox: refuse,
 		create_upload: refuse,
-		review_plan: AGENT_OPERATIONS.review_plan,
-		ask_permission: AGENT_OPERATIONS.ask_permission,
-		permission_denied: AGENT_OPERATIONS.permission_denied,
-		terminal_answered: AGENT_OPERATIONS.terminal_answered,
+		review_plan: TOOLS.review_plan,
+		ask_permission: TOOLS.ask_permission,
+		permission_denied: TOOLS.permission_denied,
+		terminal_answered: TOOLS.terminal_answered,
 	};
 };
 
@@ -352,7 +465,7 @@ const hooksAlone = (refused: Refusal): typeof AGENT_OPERATIONS => {
  *
  * A caller the deployment turned away is served the same server, so its agent connects, lists the
  * same tools and follows the tasks it opened before, and every call is answered inline, never as a
- * task. A refusal of all answers each valid tool call with the refusal's message, exactly, from a
+ * task. A refusal of all answers each valid tool call with the refusal, as an agent reads it, from a
  * handler that reaches no core, but for the hooks' (`hooksAlone`): `review_plan` and
  * `ask_permission` are served as under a refusal of new asks, and `permission_denied` and
  * `terminal_answered` answered nothing. Its client's cancels still reach the core,
@@ -360,7 +473,7 @@ const hooksAlone = (refused: Refusal): typeof AGENT_OPERATIONS => {
  * only by a call that would open a new ask, which its handler learns from the core, asked only to
  * continue: a call that rejoins its ask, and every other tool, `update_ask` with a review's next
  * round included, are served as for any caller, so a conversation already started carries on. The
- * message is the deployment's own words for the person, not a failure, so it is passed on as it is.
+ * refusal is the deployment's own, its code and its words for the person, and not a failure.
  */
 const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	const server = new LoopbackMcpServer(
@@ -396,7 +509,7 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 			const walled = {
 				...agent,
 				refuseNewAsk: refusingWith(refused),
-				refusedNewAsksWith: refused.message,
+				refused,
 			};
 
 			return refused.kind === "new asks" ? walled : { ...walled, refusedAll: true };

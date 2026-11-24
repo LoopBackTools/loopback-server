@@ -53,3 +53,11 @@ export const EVENTS_PROTOCOL = "loopback.v1";
  * A token itself only ever travels in `Authorization`, which Cloudflare keeps out of logs.
  */
 export const TICKET_PROTOCOL_PREFIX = "loopback.ticket.";
+
+/**
+ * The versions of the Loopback plugin's calls this server serves, each named by the calls' own `v`. A
+ * version is never taken out while a plugin that sends it may be installed. A call that names none is
+ * a plugin's from before versions, served as it was then. Any other is refused with the code
+ * `plugin.version_unsupported`, the refusal listing these.
+ */
+export const PLUGIN_VERSIONS: ReadonlyArray<number> = [1];

@@ -60,6 +60,10 @@ export { AGENT_OPERATIONS, type AgentCaller } from "./agent.ts";
 
 export { ASKING_OPERATIONS, OPENING_OPERATIONS, TASK_OPERATIONS } from "./mcp/tasks.ts";
 
+export { HIDDEN_OPERATIONS, HOOK_OPERATIONS } from "./plugin.ts";
+
+export { PLUGIN_VERSIONS } from "@loopbacktools/contract";
+
 export { INSTRUCTIONS } from "./instructions.ts";
 
 // The commands the plugin's hook before Claude Code's own check puts to the person, and the rule that

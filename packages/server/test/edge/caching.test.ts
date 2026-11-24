@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import snapshot from "../../../contract/test/tools.r4.json" with { type: "json" };
+import { HIDDEN_OPERATIONS } from "../../src/edge/index.ts";
 import type { Refusal } from "../../src/edge/index.ts";
 import instructions from "./instructions.r4.txt?raw";
 import { callTool, connect, deploy, fetchEdge, opened, ORIGIN, reply, TOKENS } from "./helpers.ts";
@@ -17,12 +18,19 @@ import type { Edge } from "./helpers.ts";
  */
 
 /**
- * The most the serialised `tools/list` may weigh, in bytes: what it weighed, 23,213 bytes with the
- * hooks' first two tools, and a tenth more, rounded up to a kilobyte of 1,000 bytes. It weighs
- * 25,483 with `terminal_answered` and `permission_denied`, so a sentence of 520 bytes more fails
- * it. Raising it is a reviewed change.
+ * The most the tools an agent reads may weigh in the serialised `tools/list`, in bytes. The plugin's
+ * own tools are listed too, but Claude keeps them from the model (`HIDDEN_OPERATIONS`), so no
+ * conversation holds them, and nothing here counts them. The rest weigh 23,064 bytes, which leaves
+ * 936, a few sentences. Raising it is a reviewed change.
  */
-const TOOLS_BUDGET_BYTES = 26_000;
+const TOOLS_BUDGET_BYTES = 24_000;
+
+/**
+ * The most the whole `tools/list` may weigh, in bytes, the plugin's hidden tools and all, as a client
+ * that doesn't honour the hiding shows its model every one: what it weighs, 26,264, and a tenth more,
+ * rounded up to a kilobyte of 1,000 bytes. Raising it is a reviewed change.
+ */
+const LIST_BUDGET_BYTES = 29_000;
 
 /** A caller the deployment refused everything, as one past a hard limit is. */
 const REFUSED_ALL: Refusal = { status: 402, code: "plan.subscribe", message: "Subscribe." };
@@ -79,8 +87,9 @@ const listed = async (edge?: Edge): Promise<string> => {
 };
 
 /** The tools in an answer to `tools/list`. */
-const toolsIn = (answer: string): Array<unknown> => {
-	const toolList: { readonly result: { readonly tools: Array<unknown> } } = JSON.parse(answer);
+const toolsIn = (answer: string): Array<{ readonly name: string }> => {
+	const toolList: { readonly result: { readonly tools: Array<{ readonly name: string }> } } =
+		JSON.parse(answer);
 
 	return toolList.result.tools;
 };
@@ -97,9 +106,13 @@ describe("the tool list", () => {
 		expect(toolsIn(await listed())).toEqual(snapshot.tools);
 	});
 
-	it("weighs no more than its budget", async () => {
-		const bytes = new TextEncoder().encode(JSON.stringify(toolsIn(await listed()))).byteLength;
-		expect(bytes).toBeLessThanOrEqual(TOOLS_BUDGET_BYTES);
+	it("weighs no more than its budget, the tools an agent reads no more than theirs", async () => {
+		const tools = toolsIn(await listed());
+		const bytes = (of: typeof tools) => new TextEncoder().encode(JSON.stringify(of)).byteLength;
+		const read = tools.filter((tool) => !HIDDEN_OPERATIONS.includes(tool.name));
+		expect(read).toHaveLength(snapshot.tools.length - HIDDEN_OPERATIONS.length);
+		expect(bytes(read)).toBeLessThanOrEqual(TOOLS_BUDGET_BYTES);
+		expect(bytes(tools)).toBeLessThanOrEqual(LIST_BUDGET_BYTES);
 	});
 });
 

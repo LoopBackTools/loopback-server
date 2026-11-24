@@ -550,7 +550,7 @@ A `Refusal`'s `kind` says what it refuses: `"all"`, as a refusal without a kind 
 `"new asks"`. A refused call on a route answers with the refusal's problem (`{ code, message }`) at
 its status, and `Retry-After` when it has `retryAfterSeconds`. On MCP the request is still served,
 so an agent can connect, list its tools and follow a task it opened before, and a refused tool call
-is answered with the refusal's message as a tool error.
+is answered with the refusal as a tool error, whose text is JSON (`AgentRefusal`).
 
 - `"all"` refuses every route, before it runs, and every tool call. None of them reaches the core.
   What MCP still serves does: `tasks/*` follows a task opened before the refusal, and a 2025-era
@@ -955,7 +955,7 @@ on it, and no wait is ever noted on it, so a rejoin writes nothing and puts off 
 No tool publishes an `outputSchema`. Each answers an MCP client with one block of plain text: a
 reply as a header line naming the ask and its id, only what is new, and the move owed next (see
 `docs/agent-tools.md`, "What the agent sees"); `open_inbox` as the address alone; and a refusal
-(401, 404, 409 or 422) as its message alone, as a tool error (`isError: true`). A task completes
+(401, 404, 409 or 422) as a tool error (`isError: true`) whose text is JSON (`AgentRefusal`). A task completes
 with the same text as the blocking call. Over HTTP the same operations answer JSON: `AgentReply`,
 whose `message` is that text, `InboxLink`, or the refusal's `Problem` (`{ code, message }`).
 

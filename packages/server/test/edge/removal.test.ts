@@ -10,7 +10,8 @@ import { personName, personRef, spaceClient } from "../../src/core/space/rpc.ts"
 import { Spaces } from "../../src/core/spaces.ts";
 import { eventsUpgrade } from "../../src/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
-import { api, callTool, core, json, TOKENS } from "./helpers.ts";
+import { api, callTool, core, json, NOTHING, refusedIn, TOKENS, withoutMeta } from "./helpers.ts";
+import type { JsonObject } from "../json.ts";
 import { issuedUpload, ok } from "../core/answered.ts";
 import { heldAt, holdWorkspace } from "../core/clock.ts";
 import { settled } from "../settled.ts";
@@ -664,10 +665,25 @@ describe("removing a person from a workspace", () => {
 			expect(searched.status).toBe(401);
 			expect(await searched.json()).toMatchObject({ code: "auth.unauthorized" });
 			const tool = await callTool("search_asks", {}, { token: TOKENS.ada.agents });
-			expect(tool.result).toMatchObject({
-				isError: true,
-				content: [{ type: "text", text: expect.stringContaining("being removed") }],
+
+			expect(refusedIn(tool.result)).toMatchObject({
+				code: "auth.unauthorized",
+				message: expect.stringContaining("being removed"),
 			});
+
+			// A hook's call is never an error, as its own prompt decides: it is answered nothing.
+			const hooked: ReadonlyArray<readonly [string, JsonObject]> = [
+				["review_plan", { plan: "# P", planFile: "/p.md", session: "s", cwd: "/w" }],
+				["ask_permission", { tool: "Bash", input: "{}", session: "s", cwd: "/w" }],
+				["permission_denied", { tool: "Bash", input: "{}", reason: "", session: "s", cwd: "/w" }],
+				["terminal_answered", { event: "turn", session: "s" }],
+			];
+
+			for (const [name, input] of hooked) {
+				// oxlint-disable-next-line no-await-in-loop -- one call after another
+				const answer = await callTool(name, input, { token: TOKENS.ada.agents, declare: false });
+				expect(withoutMeta(answer.result), name).toEqual(NOTHING);
+			}
 		} finally {
 			// Her removal finished whatever happened, so the workspace is as it was for the tests after.
 			await core().removePerson("default", "ada");

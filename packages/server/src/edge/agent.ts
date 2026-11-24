@@ -1,10 +1,11 @@
-import { problem } from "@loopbacktools/contract";
+import { agentRefusal, problem, refusalOf } from "@loopbacktools/contract";
 import type { ProblemCode, UploadTicket } from "@loopbacktools/contract";
 import type { AskOutcome, Caller, CoreRpc, IssuedUpload, OpenMode, Wait } from "../rpc.ts";
 import { uploadPath } from "./addresses.ts";
 import { outwardCall } from "./outward.ts";
 import type { Tools } from "./generated/mcp.gen.ts";
-import type { Access, Inbox } from "./ports.ts";
+import { versionRefused } from "./plugin.ts";
+import type { Access, Inbox, Refusal } from "./ports.ts";
 
 /**
  * One agent call, as the surface it came through hands it on: HTTP's route, or MCP's tool. A call
@@ -16,8 +17,8 @@ import type { Access, Inbox } from "./ports.ts";
 export interface AgentCaller {
 	/**
 	 * The surface the call came through, which says how the call is answered: on MCP as the text an
-	 * agent reads, alone, a refusal's message included; over HTTP as JSON, such as `AgentReply` with
-	 * that text as its `message`, or a refusal's `Problem`.
+	 * agent reads, alone, a refusal as JSON in that text (`agentRefusal`); over HTTP as JSON, such as
+	 * `AgentReply` with that text as its `message`, or a refusal's `Problem`.
 	 */
 	readonly surface: "mcp" | "http";
 	readonly access: Access;
@@ -46,7 +47,7 @@ export interface AgentCaller {
 	 * refusal, as the surface answers it. It is thrown, never handed to `failed`, since it is the
 	 * deployment's answer and not a failure. A hook's call answers no decision instead, so Claude
 	 * Code's own prompt decides, but for one from the hook before Claude Code's own check, which
-	 * answers `ask` with the refusal's words (`refusedNewAsksWith`).
+	 * answers `ask` with the refusal's words (`refused`).
 	 */
 	readonly refuseNewAsk?: () => never;
 	/**
@@ -58,11 +59,11 @@ export interface AgentCaller {
 	 */
 	readonly refusedAll?: boolean;
 	/**
-	 * The refusal's words, beside `refuseNewAsk`: the reason `ask_permission` from PreToolUse gives with
-	 * `ask` for an outward command it would have opened a new prompt for, so the person reads why
-	 * Claude Code asks them in the terminal instead.
+	 * The refusal itself, beside `refuseNewAsk`: what `terminal_answered` says of new asks, and the
+	 * reason `ask_permission` from PreToolUse gives with `ask` for an outward command it
+	 * would have opened a new prompt for, so the person reads why Claude Code asks them in the terminal.
 	 */
-	readonly refusedNewAsksWith?: string;
+	readonly refused?: Refusal;
 }
 
 const unexpected = (outcome: AskOutcome): never => {
@@ -91,8 +92,8 @@ const waited = (
 			} as const);
 
 /**
- * A refusal, as the surface the call came through answers it: on MCP its message alone, as text,
- * which the tool's result marks an error, and over HTTP its problem, as JSON. Any call that reaches
+ * A refusal, as the surface the call came through answers it: on MCP as the JSON an agent reads
+ * (`agentRefusal`), as text, which the tool's result marks an error, and over HTTP its problem. Any call that reaches
  * the person's own store may be refused 401, once it can no longer be reached: their removal from the
  * workspace, or its erasure, is under way.
  */
@@ -102,7 +103,7 @@ const refusal = <S extends 401 | 404 | 409 | 422>(
 	refused: { readonly code: ProblemCode; readonly message: string },
 ) =>
 	agent.surface === "mcp"
-		? ({ status, contentType: "text/plain", body: refused.message } as const)
+		? ({ status, contentType: "text/plain", body: agentRefusal(refused) } as const)
 		: ({
 				status,
 				contentType: "application/json",
@@ -191,6 +192,13 @@ const closing = (agent: AgentCaller, outcome: AskOutcome) => {
 	}
 };
 
+/** Why a caller's new asks are refused, as the plugin reads it: an agent's refusal but for its `v`. */
+const refusedNow = (refused: Refusal) => {
+	const { v: _v, ...said } = refusalOf(refused);
+
+	return said;
+};
+
 /** No decision, as a hook's tool answers it: nothing, so Claude Code's own prompt decides. */
 const NO_DECISION = "";
 
@@ -204,8 +212,48 @@ const askedInTerminal = (reason: string) =>
 		},
 	});
 
+/**
+ * A hook's refused call: on MCP no decision, and nothing told, as a hook's call is never an error, so
+ * Claude Code's own prompt decides and nothing is shown; over HTTP its problem.
+ */
+const unanswered = <S extends 401 | 422>(
+	agent: AgentCaller,
+	status: S,
+	refused: { readonly code: ProblemCode; readonly message: string },
+) => (agent.surface === "mcp" ? hookText(NO_DECISION) : refusal(agent, status, refused));
+
+/**
+ * A hook's call, `work`, of the version `v`. One of a version the server doesn't serve is answered as
+ * a refused one is (`unanswered`). One that fails is answered nothing on MCP, the failure logged as any
+ * is (`AgentCaller.failed`), and over HTTP as any failure.
+ */
+const hooked = async <A extends object>(
+	agent: AgentCaller,
+	v: number | undefined,
+	work: (core: CoreRpc) => Promise<A>,
+) => {
+	const unserved = versionRefused(v);
+
+	if (unserved !== undefined) {
+		return unanswered(agent, 422, {
+			code: "plugin.version_unsupported",
+			message: unserved.message,
+		});
+	}
+
+	if (agent.surface === "http") {
+		return attempt(agent, work);
+	}
+
+	try {
+		return await attempt(agent, work);
+	} catch {
+		return hookText(NO_DECISION);
+	}
+};
+
 /** A hook's answer, as text, which is what its `mcp_tool` hook reads, and its route answers too. */
-const hookText = (text: string) =>
+export const hookText = (text: string) =>
 	({ status: 200, contentType: "text/plain", body: text }) as const;
 
 /**
@@ -225,7 +273,7 @@ const decision = (agent: AgentCaller, outcome: AskOutcome) => {
 				return unexpected(outcome);
 			}
 
-			return refusal(agent, outcome.status, outcome);
+			return unanswered(agent, outcome.status, outcome);
 		case "started":
 		case "done":
 			return unexpected(outcome);
@@ -248,7 +296,7 @@ const told = (agent: AgentCaller, outcome: AskOutcome) => {
 				return unexpected(outcome);
 			}
 
-			return refusal(agent, outcome.status, outcome);
+			return unanswered(agent, outcome.status, outcome);
 		case "started":
 		case "replied":
 		case "waiting":
@@ -264,9 +312,10 @@ const told = (agent: AgentCaller, outcome: AskOutcome) => {
  */
 const deciding = (
 	agent: AgentCaller,
+	v: number | undefined,
 	decide: (core: CoreRpc, mode: OpenMode | undefined) => Promise<AskOutcome>,
 ) =>
-	attempt(agent, async (core) =>
+	hooked(agent, v, async (core) =>
 		decision(agent, await decide(core, agent.refuseNewAsk === undefined ? undefined : "continue")),
 	);
 
@@ -427,7 +476,8 @@ export const AGENT_OPERATIONS = {
 					} as const);
 		}),
 	// The address alone, as one line, on MCP; `InboxLink` over HTTP. An agent's asks are its
-	// person's, so a link to one names them as its owner.
+	// person's, so a link to one names them as its owner. It reaches no core, so the plugin's mod calls
+	// it to learn whether Loopback takes calls: a caller refused all is refused it too.
 	open_inbox: (agent, input) => {
 		const link = {
 			origin: agent.origin,
@@ -447,7 +497,7 @@ export const AGENT_OPERATIONS = {
 	},
 	// The plugin's hooks: plan mode's plan, and a tool call's permission, for the person to decide.
 	review_plan: (agent, input) =>
-		deciding(agent, (core, mode) =>
+		deciding(agent, input.v, (core, mode) =>
 			core.reviewPlan(agent.caller, input, agent.client, agent.wait, mode),
 		),
 	// The hook before Claude Code's own check sends every command the agent runs: only an outward
@@ -462,20 +512,20 @@ export const AGENT_OPERATIONS = {
 			core.askPermission(agent.caller, input, agent.client, agent.wait, mode);
 
 		if (input.event !== "PreToolUse") {
-			return deciding(agent, asking);
+			return deciding(agent, input.v, asking);
 		}
 
 		if (!outwardCall(input.tool, input.input)) {
 			return hookText(NO_DECISION);
 		}
 
-		const walled = agent.refusedNewAsksWith;
+		const walled = agent.refused;
 
-		return attempt(agent, async (core) => {
+		return hooked(agent, input.v, async (core) => {
 			const outcome = await asking(core, agent.refuseNewAsk === undefined ? undefined : "continue");
 
 			return outcome.outcome === "not_opened" && walled !== undefined
-				? hookText(askedInTerminal(walled))
+				? hookText(askedInTerminal(walled.message))
 				: decision(agent, outcome);
 		});
 	},
@@ -486,7 +536,7 @@ export const AGENT_OPERATIONS = {
 	permission_denied: (agent, input) =>
 		agent.refusedAll === true
 			? hookText("")
-			: attempt(agent, async (core) =>
+			: hooked(agent, input.v, async (core) =>
 					told(
 						agent,
 						await core.permissionDenied(
@@ -497,19 +547,44 @@ export const AGENT_OPERATIONS = {
 						),
 					),
 				),
-	// The plugin's hooks, when Claude Code's own prompt answered first: answered at once, with nothing,
-	// on either surface, so nothing of it reaches the agent's context. It opens nothing, so no
-	// refusal of new asks stops it. For a caller refused all no core hears of it, and it closes nothing.
-	terminal_answered: (agent, input) =>
-		agent.refusedAll === true
-			? hookText("")
-			: attempt(agent, async (core) => {
-					const outcome = await core.terminalAnswered(agent.caller, input);
+	// The plugin, when Claude Code's own prompt answered first: answered at once. It opens nothing, so
+	// no refusal of new asks stops it. For a caller refused all no core hears of it, and it closes
+	// nothing. A call that names its version is told whether the caller's new asks are taken, as JSON,
+	// so the plugin can say so in the terminal, and a refusal as an agent reads one. One from a plugin
+	// before versions, whose hooks Claude Code would show an error of, is answered nothing.
+	terminal_answered: async (agent, input) => {
+		const { v } = input;
+		const unserved = versionRefused(v);
 
-					return outcome.outcome === "refused"
-						? refusal(agent, outcome.status, outcome)
-						: hookText("");
-				}),
+		if (unserved !== undefined) {
+			return refusal(agent, 422, { ...unserved, code: "plugin.version_unsupported" });
+		}
+
+		const answered = hookText(
+			v === undefined
+				? ""
+				: JSON.stringify({
+						v: 1,
+						refused: agent.refused === undefined ? null : refusedNow(agent.refused),
+					}),
+		);
+
+		if (agent.refusedAll === true) {
+			return answered;
+		}
+
+		const close = async (core: CoreRpc) => {
+			const outcome = await core.terminalAnswered(agent.caller, input);
+
+			return outcome.outcome === "refused"
+				? v === undefined
+					? unanswered(agent, outcome.status, outcome)
+					: refusal(agent, outcome.status, outcome)
+				: answered;
+		};
+
+		return v === undefined ? hooked(agent, v, close) : attempt(agent, close);
+	},
 	create_upload: (agent, input) =>
 		attempt(agent, async (core) => {
 			const issued = await core.createUpload(agent.caller, input.contentType);

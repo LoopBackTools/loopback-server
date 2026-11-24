@@ -14,8 +14,10 @@ import {
 	fetchEdge,
 	json,
 	jwtDeployment,
+	NOTHING,
 	opened,
 	OWNER,
+	refusedIn,
 	reply,
 	rpc,
 	TASKS,
@@ -51,6 +53,13 @@ const textIn = (result: Json | undefined): string => {
 		?.content;
 
 	return (content ?? []).map((block) => block.text ?? "").join("\n");
+};
+
+/** What a refused tool call's refusal says: the `message` of its error's JSON. */
+const messageIn = (result: Json | undefined): string => {
+	// SAFETY: a refusal's text is AgentRefusal as JSON, which names its message.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- read as this shape: one that isn't JSON fails the test where it is parsed
+	return (JSON.parse(textIn(result)) as { readonly message: string }).message;
 };
 
 /** The task a declaring call answered with, and the ask behind it. */
@@ -262,7 +271,9 @@ describe("a declaring client", () => {
 		const late = await callTool("update_ask", { askId, message: "Three customers, one each." });
 		expect(late.error).toBeUndefined();
 		expect(late.result?.["isError"]).toBe(true);
-		expect(textIn(late.result)).toBe("They've read that update. Send news in a new send_update.");
+		expect(messageIn(late.result)).toBe(
+			"They've read that update. Send news in a new send_update.",
+		);
 	});
 
 	it("answers send_update at once for a client without Tasks, as before", async () => {
@@ -290,7 +301,7 @@ describe("a declaring client", () => {
 		const plain = await callTool("request_review", args, { declare: false });
 		expect(declared.result).toMatchObject({ resultType: "complete", isError: true });
 		expect(declared.result).not.toHaveProperty("taskId");
-		expect(textIn(declared.result)).toBe(
+		expect(messageIn(declared.result)).toBe(
 			'No uploaded image "nope". Upload it with create_upload first.',
 		);
 		expect(withoutMeta(declared.result)).toEqual(withoutMeta(plain.result));
@@ -392,9 +403,12 @@ describe("a declaring client", () => {
 
 		expect(asked.result).not.toHaveProperty("taskId");
 		expect(asked.result).toMatchObject({ resultType: "complete", isError: true });
-		expect(textIn(asked.result)).toBe(CORE_BEHIND);
+		expect(messageIn(asked.result)).toBe(CORE_BEHIND);
 		const polled = await rpc("tasks/get", { taskId: "ask_question:any:0" }, { edge });
-		expect(polled.error?.message).toBe(CORE_BEHIND);
+		expect(JSON.parse(polled.error?.message ?? "")).toMatchObject({
+			code: "core.retry_later",
+			message: CORE_BEHIND,
+		});
 	}, 30_000);
 
 	it("is told an incident to quote, not Loopback's internals, when the core breaks", async () => {
@@ -437,12 +451,15 @@ describe("a declaring client", () => {
 
 		expect(asked.result).not.toHaveProperty("taskId");
 		expect(asked.result).toMatchObject({ isError: true });
-		expect(textIn(asked.result)).toMatch(incident);
+		expect(messageIn(asked.result)).toMatch(incident);
 
 		for (const method of ["tasks/get", "tasks/cancel"]) {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			const answer = await rpc(method, { taskId: "ask_question:any:0" }, { edge });
-			expect(answer.error?.message, method).toMatch(incident);
+			expect(JSON.parse(answer.error?.message ?? ""), method).toMatchObject({
+				code: "server.defect",
+				message: expect.stringMatching(incident),
+			});
 			expect(JSON.stringify(answer), method).not.toContain("SQLITE_FULL");
 		}
 	});
@@ -778,9 +795,6 @@ describe("the hooks' tools", () => {
 		);
 	});
 
-	/** What a hook's tool answered when it answered nothing: one empty block of text, inline. */
-	const NOTHING = { resultType: "complete", content: [{ type: "text", text: "" }] };
-
 	it("close through terminal_answered, as ExitPlanMode's hook sends it, the plan review showing the plan that went ahead, answering nothing, and the call waiting on it is given no decision", async () => {
 		const session = crypto.randomUUID();
 		const plan = `# Plan: went ahead ${session}\n\nOne step.`;
@@ -869,16 +883,23 @@ describe("the hooks' tools", () => {
 		expect((await standing(subagents.id)).status).toBe("closed");
 	});
 
-	it("refuse through terminal_answered an input that doesn't fit its event, in its words", async () => {
+	it("refuse through terminal_answered an input that doesn't fit its event: its route in its words, its tool with nothing, or with its code to a call that names its version", async () => {
 		const refused = await callTool("terminal_answered", {
 			event: "plan",
 			session: crypto.randomUUID(),
 		});
 
-		expect(withoutMeta(refused.result)).toEqual({
-			resultType: "complete",
-			content: [{ type: "text", text: 'A "plan" names the plan that went ahead.' }],
-			isError: true,
+		expect(withoutMeta(refused.result)).toEqual(NOTHING);
+
+		const versioned = await callTool("terminal_answered", {
+			v: 1,
+			event: "plan",
+			session: crypto.randomUUID(),
+		});
+
+		expect(refusedIn(versioned.result)).toMatchObject({
+			code: "content.invalid",
+			message: 'A "plan" names the plan that went ahead.',
 		});
 
 		const routed = await api(
@@ -1243,12 +1264,7 @@ describe("the auto-mode hook's tool", () => {
 			const { [field]: _left, ...missing } = denied;
 			// oxlint-disable-next-line no-await-in-loop -- each field's refusal is read in turn, so a failure names the field it came from
 			const answer = await callTool("permission_denied", missing);
-			expect(answer.result?.["isError"], field).toBe(true);
-			expect(textIn(answer.result), field).toMatch(
-				new RegExp(
-					`^Input validation error: Invalid arguments for tool permission_denied: ${field}`,
-				),
-			);
+			expect(withoutMeta(answer.result), field).toEqual(NOTHING);
 
 			// oxlint-disable-next-line no-await-in-loop -- each field's refusal is read in turn, so a failure names the field it came from
 			const routed = await api("/agent/denials", json(missing, "PUT"));
@@ -1258,16 +1274,13 @@ describe("the auto-mode hook's tool", () => {
 		}
 
 		const named = await callTool("permission_denied", { ...denied, project });
-		expect(named.result?.["isError"]).toBe(true);
+		expect(withoutMeta(named.result)).toEqual(NOTHING);
 
 		// The reason is kept whole, so one larger than any ask can show, which Claude Code never
-		// passes, is refused as an update's is, in its words.
+		// passes, opens nothing: the hook is answered nothing, and the route in an update's words.
 		const huge = { ...denied, reason: "x".repeat(300 * 1024) };
 		const large = await callTool("permission_denied", huge);
-		expect(large.result?.["isError"]).toBe(true);
-		expect(textIn(large.result)).toMatch(
-			/^This is too large to show: \d+ KiB, where the most is 256 KiB\./,
-		);
+		expect(withoutMeta(large.result)).toEqual(NOTHING);
 		const routed = await api("/agent/denials", json(huge, "PUT"));
 		expect(routed.status).toBe(422);
 		expect(await routed.json()).toMatchObject({ code: "content.invalid" });

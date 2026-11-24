@@ -100,8 +100,10 @@ export interface Refusal {
 	readonly code: string;
 	/** What the caller, and through an agent the person, is told. */
 	readonly message: string;
-	/** When a route's caller may try again, as its `Retry-After`. */
+	/** When the caller may try again: a route's `Retry-After`, and an agent's `retryAfter`. */
 	readonly retryAfterSeconds?: number;
+	/** What an agent does now, as its `next`: to ask in the conversation instead, when absent. */
+	readonly next?: string;
 	/**
 	 * What the caller is refused. `"all"`, as a refusal without a kind is: every call but the hooks',
 	 * as a hook shows a refusal in the terminal as its error: those that put a decision to the person,
@@ -135,7 +137,7 @@ export interface Refusal {
  *
  * A refused call on a route answers with the refusal's problem, at its status. An MCP request is
  * still served, so an agent can connect and list its tools, and follow a task it opened before;
- * each tool call that is refused is answered with the refusal's message, which the agent passes on
+ * each tool call that is refused is answered with the refusal, as an agent reads one, which it passes on
  * to the person. Every valid call is answered so: one refused first, for malformed arguments or
  * body, an unknown tool or a header mismatch, never reaches admission's answer. Under a refusal of
  * all, no route or tool call reaches the workspace's core but the hooks' `review_plan` and

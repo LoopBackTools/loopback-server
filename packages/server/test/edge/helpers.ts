@@ -7,12 +7,13 @@ import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import type { Core } from "../../src/core/index.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import type { Caller } from "../../src/rpc.ts";
-import { createEdge, jwtGate } from "../../src/edge/index.ts";
+import { createEdge, jwtGate, rpcOf } from "../../src/edge/index.ts";
 import type { EdgePorts, JwtGateOptions } from "../../src/edge/index.ts";
 import { PORTS } from "./deployment.ts";
 import { ok } from "../core/answered.ts";
 import type { JWTPayload } from "jose";
 import { Predicate } from "effect";
+import { expect } from "vitest";
 import type { JsonObject } from "../json.ts";
 
 export const ORIGIN = "https://loopback.test";
@@ -337,11 +338,57 @@ export const withoutMeta = (result: Result | undefined): Result => {
 	return rest;
 };
 
+/** A hook's call answered nothing: no decision, and nothing to tell. Never an error. */
+export const NOTHING = { resultType: "complete", content: [{ type: "text", text: "" }] };
+
 /** The text a tool answered with, its blocks joined. */
 export const textOf = (result: { readonly content?: unknown }) =>
 	Array.isArray(result.content)
 		? result.content.map((part: { readonly text?: string }) => part.text ?? "").join("\n")
 		: "";
+
+/** The refusal a tool call was answered with: its error's one block of text, read as JSON. */
+export const refusedIn = (
+	result: { readonly content?: unknown; readonly isError?: unknown } | undefined,
+): JsonObject => {
+	expect(result?.isError).toBe(true);
+	expect(result?.content).toHaveLength(1);
+
+	// SAFETY: a refusal's text is AgentRefusal as JSON, an object: text that isn't JSON fails here.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the refusal is read as JSON, and each test says what it holds
+	return JSON.parse(textOf(result ?? {})) as JsonObject;
+};
+
+/** A deployment whose core throws `error` when asked a question, and answers everything else. */
+export const breaking = (error: Error) =>
+	deploy({
+		cores: (bound) => ({
+			of: () =>
+				new Proxy(rpcOf(bound.CORE), {
+					get(target, name) {
+						if (name === "askQuestion") {
+							return async () => {
+								throw error;
+							};
+						}
+
+						// oxlint-disable-next-line anti-slop/no-reflect-get, quality/no-reflect-get -- a Proxy forwards any key its target answers, as an RPC stub answers any; no typed access names them all
+						const value: unknown = Reflect.get(target, name);
+
+						if (!Predicate.isFunction(value)) {
+							return value;
+						}
+
+						return (...args: Array<unknown>) => {
+							// oxlint-disable-next-line anti-slop/no-reflect-apply, quality/no-reflect-apply -- calls the method on its own target; a typed value.call would be read off an RPC stub as a remote method
+							const result: unknown = Reflect.apply(value, target, args);
+
+							return result;
+						};
+					},
+				}),
+		}),
+	});
 
 /** The open ask in the owner's space matching `test`, once it appears. */
 export const opened = async (test: (ask: Ask) => boolean, caller: Caller = OWNER): Promise<Ask> => {

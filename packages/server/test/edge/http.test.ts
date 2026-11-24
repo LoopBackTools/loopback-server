@@ -1,4 +1,5 @@
 import {
+	agentRefusal,
 	ALLOW,
 	allowsCall,
 	BUILD_HEADER,
@@ -1543,7 +1544,12 @@ describe("a deployment's ports", () => {
 		expect(withoutMeta(mcp.result)).toEqual({
 			resultType: "complete",
 			isError: true,
-			content: [{ type: "text", text: "Slow down." }],
+			content: [
+				{
+					type: "text",
+					text: agentRefusal({ code: "rate_limited", message: "Slow down." }),
+				},
+			],
 		});
 		expect(calls).toEqual([]);
 	});

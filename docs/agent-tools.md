@@ -120,10 +120,54 @@ decision; `ask_permission` from PreToolUse, for an outward command, with `ask` a
 words as its reason); one that rejoins its ask, and every other move, is served as for any caller, a
 blocking call bringing the reply as it would have. `ask_permission` from PreToolUse for any other
 command reaches no core, refused or not, and is answered no opinion. A caller refused all (an
-`"all"` refusal) is answered every tool call with the refusal's words, inline, but for the hooks':
+`"all"` refusal) is answered every tool call with the refusal, inline, but for the hooks':
 `review_plan` and `ask_permission` are answered as for a caller refused new asks, and
 `permission_denied` and `terminal_answered` with nothing, so a hook never shows the refusal in the
 terminal as its error.
+
+### Refusals are JSON
+
+Claude Code keeps only a tool error's text: it drops `structuredContent`, `_meta` and JSON-RPC data
+(2.1.331, measured). So a refusal of an agent's call on MCP says everything in that text, as
+`AgentRefusal` (`agentRefusal`, in the contract), and a reader matches `code`, never `message`:
+
+```json
+{
+	"v": 1,
+	"code": "plan.subscribe",
+	"message": "Out of asks until Monday.",
+	"retryAfter": 60,
+	"next": "Ask the person in the conversation instead."
+}
+```
+
+`retryAfter` is in seconds, or `null` when time alone won't change it; `next` is what the agent does
+now, a deployment's own words when its `Refusal` has them. Arguments a tool doesn't take are
+`request.invalid`, a core being made or updated `core.retry_later`, and the server's own failure
+`server.defect`, its message only the incident. A poll of a task that fails says the same in its
+JSON-RPC error's message. HTTP routes answer a `Problem`, as they did.
+
+A hook's call is never an error: a refused one, one whose arguments aren't taken and one that fails
+decide nothing and tell nothing, so Claude Code's own prompt decides and nothing is shown.
+
+### The plugin's calls have versions
+
+Each call of the Loopback plugin's names its version, `v`. `PLUGIN_VERSIONS` is every version this
+server serves, and none is taken out while a plugin that sends it may be installed: a call that names
+none is a plugin's from before versions, served as it was. Any other is refused before its other
+arguments are read, as a later version's may be fields this server doesn't know: a hook's decides
+nothing, and the mod's is refused `plugin.version_unsupported`, `supported` listing the versions.
+Agents' own tools only gain fields; a change that breaks one goes to a new address of its own.
+
+`terminal_answered`, called with its version, answers `{"v":1,"refused":null}`, or why the caller's new
+asks are refused, so the plugin can say so in the terminal. Before a command that reaches outside the
+machine, the plugin's mod calls `open_inbox`, which reaches no core, to learn whether Loopback takes
+calls: a caller refused all is refused it, with the code. One refused new asks alone is answered its
+address, so the mod asks for the prompt, its hook decides nothing, and Claude Code's own prompt stands.
+
+The plugin's hidden tools (`HIDDEN_OPERATIONS`) are listed with `_meta.ui.visibility` of `["app"]`, so
+Claude Code keeps them from the model. A settings hook still calls one; a mod's `$.mcp.call` can't, so
+`terminal_answered`, which the mod calls, stays visible.
 
 ### Descriptions
 
@@ -502,8 +546,9 @@ on the version they were made on. The inbox can try to place them in the new ver
 ### Replies are short text
 
 The MCP result of every tool is one block of plain text, written for the agent. This replaces
-`{ askId, reply, message }` as a tool's JSON text. A refusal is its message alone, as a tool error
-(`isError: true`), and `open_inbox` answers the address as one line. The HTTP routes keep JSON, with
+`{ askId, reply, message }` as a tool's JSON text. A refusal is a tool error
+(`isError: true`) whose text is JSON (see "Refusals are JSON"), and `open_inbox` answers the address
+as one line. The HTTP routes keep JSON, with
 the structured reply beside the same text, for clients that parse, and a refusal's `Problem`. In the
 contract, each agent operation but the hook tools answers a union of two responses: its JSON over
 HTTP (`AgentReply`, `AgentSearch`, `AgentRead`, `InboxLink` or the upload ticket), and `AgentText`,
