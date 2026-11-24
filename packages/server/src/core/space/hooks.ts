@@ -140,11 +140,16 @@ const rejoinable = Effect.fnUntraced(function* (key: string, at: string) {
 /**
  * How long after a call on PreToolUse took the person's decision on a permission prompt the call on
  * PermissionRequest for the same tool call may be handed it again (`handBack`). Claude Code makes
- * that call as it shows its own prompt, at once after PreToolUse's hooks answer: a minute is ample,
- * and short enough that no later run of the same command, which comes through PreToolUse first and
- * so opens a prompt of its own, could be handed it.
+ * that call as it shows its own prompt, at once after PreToolUse's hooks answer. On Claude Code
+ * 2.1.331 against a server on the same machine, over 15 runs, it came 7.4 ms after that answer at
+ * least, 15.3 at the median and 49.3 at most on the client's clock, and 21, 51 and 101 ms on the
+ * server's own, the clock this is read against. Three times the most, about 300 ms, leaves out the
+ * edge's round trip each way and the hop to the store, which a deployment adds and that machine had
+ * none of, so the window is the two seconds it was capped at. That is still short enough that no
+ * later run of the same command, which comes through PreToolUse first and so opens a prompt of its
+ * own, could be handed it.
  */
-export const HAND_BACK_WINDOW_MS = 60_000;
+export const HAND_BACK_WINDOW_MS = 2000;
 
 /**
  * How long the person's decision on a permission prompt stays good for the call it is about: ten

@@ -1941,6 +1941,52 @@ describe("ask_permission from PreToolUse: the hand-off", () => {
 		expect(later.outcome === "waiting" && later.askId).not.toBe(first.askId);
 	});
 
+	/**
+	 * How long after a call on PreToolUse took the Allow the PermissionRequest for it is handed it
+	 * back: written out, not imported, so the window set back to what it was fails here.
+	 */
+	const HAND_BACK_MS = 2000;
+
+	/**
+	 * The Allow a call on PreToolUse took, and the PermissionRequest for the same call made `ms`
+	 * after it, on the stores' clock, which the window is read against.
+	 */
+	const promptedAfter = async (ms: number) => {
+		const caller = callerIn(crypto.randomUUID());
+		holdWorkspace(caller.space, Date.now());
+		const first = await before(caller);
+		await reply(caller, first.askId, ALLOW_REPLY);
+		expect(await before(caller)).toEqual({ askId: first.askId, answer: ALLOW_ANSWER });
+
+		const [taken] = await deliveries(caller, first.askId);
+		const deliveredAt = taken?.["deliveredAt"];
+
+		if (!Predicate.isString(deliveredAt)) {
+			throw new Error(`The Allow on ${first.askId} was never taken.`);
+		}
+
+		holdWorkspace(caller.space, Date.parse(deliveredAt) + ms);
+
+		return { askId: first.askId, prompted: await askPermission(caller, PUSH, waiting(300)) };
+	};
+
+	it.each([HAND_BACK_MS - 1, HAND_BACK_MS])(
+		"hands the Allow back to the PermissionRequest made %i ms after the call that took it",
+		async (ms) => {
+			const { askId, prompted } = await promptedAfter(ms);
+
+			expect(prompted.outcome === "replied" && prompted.askId).toBe(askId);
+			expect(answerOf(prompted)).toBe(decided({ behavior: "allow" }));
+		},
+	);
+
+	it("puts a PermissionRequest made more than two seconds after the call that took the Allow to the person afresh", async () => {
+		const { askId, prompted } = await promptedAfter(HAND_BACK_MS + 1);
+
+		expect(prompted).toMatchObject({ outcome: "waiting" });
+		expect(prompted.outcome === "waiting" && prompted.askId).not.toBe(askId);
+	});
+
 	it("is one prompt with the PermissionRequest that rejoins it before the person decides, which waits for their decision and shows it asked in the terminal too", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const first = await before(caller);

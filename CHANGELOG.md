@@ -960,7 +960,7 @@ The three packages share one version.
   turn's end, as one PermissionRequest put does. PermissionRequest's no decision is still nothing,
   and its wait with no reply still deny. The event is no part of the prompt's key: the same call from PreToolUse, then from
   PermissionRequest, rejoins the one ask, and the decision a call on PreToolUse took is handed back
-  once, within a minute, to the call on PermissionRequest for the same tool call, as an `ask` rule
+  once, within two seconds, to the call on PermissionRequest for the same tool call, as an `ask` rule
   or plan mode has Claude Code still show its own prompt after PreToolUse's allow, so the person is
   asked once. `PermissionRequest`, the tool call a permission prompt carries
   (`QuestionAsk.permission`), gains `event`: the event that put it to the person, `PreToolUse` while

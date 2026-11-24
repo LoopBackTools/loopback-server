@@ -774,9 +774,9 @@ plugin puts to the person before Claude Code's own check:
   spacing or a comment is the same call, and any other change to what it runs is another, as is any
   other field of the input but `description`, which a model words afresh, and `timeout`. The event is no part of the key: the same call from PreToolUse,
   then from PermissionRequest, is one prompt, which the second rejoins. And the decision a call on
-  PreToolUse took is handed back once, within a minute, to the call on PermissionRequest Claude Code
-  makes for the same tool call when it still shows its own prompt after PreToolUse let it on, as an
-  `ask` rule of the person's settings or plan mode has it do: the person is asked once. That call
+  PreToolUse took is handed back once, within two seconds, to the call on PermissionRequest that
+  Claude Code makes for the same tool call when it still shows its own prompt after PreToolUse let
+  it on, as an `ask` rule of the person's settings or plan mode has it do: the person is asked once. That call
   takes it in one transaction (`Space.decision`), as PreToolUse's does, so of two made at once only
   one is handed it, and the other is put to the person afresh. A later run of the same command comes
   through PreToolUse first, opens a prompt of its own, and is never handed an earlier decision. The Bash tool's working directory carries over from call to call,
