@@ -32,9 +32,11 @@ import {
 } from "@loopbacktools/contract/schema";
 import type { Feed } from "@loopbacktools/contract/schema";
 import {
+	Clock,
 	Context,
 	Data,
 	Deferred,
+	Duration,
 	Effect,
 	Exit,
 	Layer,
@@ -51,12 +53,119 @@ import { applyEvent, initialInbox, mergeInboxes } from "./inbox.ts";
 import type { FeedEvent, InboxState, PagedAsks } from "./inbox.ts";
 import type { Types } from "effect";
 
-/** A request Loopback refused, or one that never reached it (`status` 0). */
+/**
+ * A request Loopback refused, or one that never reached it (`status` 0). `retryAfter` is how long,
+ * in milliseconds, the response's `Retry-After` asked the caller to wait before trying again, as
+ * delta-seconds or an HTTP-date (0 for a date already past), and at most a minute. It is absent
+ * when the response sent none or one that doesn't parse, and on an error that never reached
+ * Loopback.
+ */
 export class ApiError extends Schema.TaggedError<ApiError>()("ApiError", {
 	status: Schema.Number,
 	code: Schema.String,
 	message: Schema.String,
+	retryAfter: Schema.optionalKey(Schema.Number),
 }) {}
+
+/** The longest a `Retry-After` is taken to ask for, so a bad one can't stall a page. */
+const RETRY_AFTER_MAX_MS = 60_000;
+
+/** `Retry-After` in delta-seconds: one or more digits (RFC 9110 §10.2.3). */
+const DELTA_SECONDS = /^\d+$/u;
+
+const DAY_NAME = "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)";
+const LONG_DAY_NAME = "(?:Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day";
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH = `(?<month>${MONTHS.join("|")})`;
+const TIME = String.raw`(?<hour>\d{2}):(?<minute>\d{2}):(?<second>\d{2})`;
+
+/**
+ * An HTTP-date in each of the three forms RFC 9110 §5.6.7 has a recipient take: IMF-fixdate
+ * (`Sun, 06 Nov 1994 08:49:37 GMT`), then the obsolete RFC 850 (`Sunday, 06-Nov-94 08:49:37 GMT`)
+ * and asctime (`Sun Nov  6 08:49:37 1994`) forms.
+ */
+const HTTP_DATES = [
+	String.raw`^${DAY_NAME}, (?<day>\d{2}) ${MONTH} (?<year>\d{4}) ${TIME} GMT$`,
+	String.raw`^${LONG_DAY_NAME}, (?<day>\d{2})-${MONTH}-(?<year>\d{2}) ${TIME} GMT$`,
+	String.raw`^${DAY_NAME} ${MONTH} (?<day>\d{2}| \d) ${TIME} (?<year>\d{4})$`,
+].map((form) => new RegExp(form, "u"));
+
+/**
+ * An RFC 850 date's two-digit year: the one in the century of `now`, unless that is more than 50
+ * years after it, as RFC 9110 has a recipient read it.
+ */
+const fullYear = (twoDigits: number, now: number) => {
+	const thisYear = new Date(now).getUTCFullYear();
+	const year = thisYear - (thisYear % 100) + twoDigits;
+
+	return year > thisYear + 50 ? year - 100 : year;
+};
+
+/**
+ * The time an HTTP-date names, in milliseconds since the epoch, or none for a value that isn't one,
+ * or that names a day or a time of day that doesn't exist.
+ */
+const httpDate = (value: string, now: number): number | undefined => {
+	const fields = HTTP_DATES.map((form) => form.exec(value)?.groups).find(Predicate.isNotUndefined);
+
+	if (fields === undefined) {
+		return undefined;
+	}
+
+	// Each form has every field, in digits: the month's name is read by its place in the year.
+	const field = (name: string) => Number(fields[name]);
+	const month = MONTHS.indexOf(fields.month ?? "");
+	const year = fields.year?.length === 2 ? fullYear(field("year"), now) : field("year");
+
+	const [day, hour, minute, second] = [
+		field("day"),
+		field("hour"),
+		field("minute"),
+		field("second"),
+	];
+
+	// A day the month doesn't have, as 31 Feb, is no date: `Date.UTC` would roll it into the next.
+	if (
+		hour > 23 ||
+		minute > 59 ||
+		second > 60 ||
+		new Date(Date.UTC(year, month, day)).getUTCDate() !== day
+	) {
+		return undefined;
+	}
+
+	return Date.UTC(year, month, day, hour, minute, second);
+};
+
+/**
+ * How long, in milliseconds, a `Retry-After` header asks a caller to wait at `now`: its
+ * delta-seconds, or the time to its HTTP-date, 0 for a date already past. At most a minute
+ * (`RETRY_AFTER_MAX_MS`), and none for a header that is absent or doesn't parse.
+ */
+const retryAfterOf = (header: string | null, now: number): number | undefined => {
+	if (header === null) {
+		return undefined;
+	}
+
+	const until = DELTA_SECONDS.test(header) ? now + Number(header) * 1000 : httpDate(header, now);
+
+	return until === undefined ? undefined : Math.min(Math.max(until - now, 0), RETRY_AFTER_MAX_MS);
+};
+
+/**
+ * The `ApiError` for a response Loopback answered, with `code` and `message`: with how long its
+ * `Retry-After` asks to wait, read against the clock. Every error the client builds from a response
+ * is built here.
+ */
+const answeredWith = (response: Response, code: string, message: string) =>
+	Effect.flatMap(Clock.currentTimeMillis, (now) => {
+		const fields = { status: response.status, code, message };
+		const retryAfter = retryAfterOf(response.headers.get("Retry-After"), now);
+
+		return Effect.fail(
+			retryAfter === undefined ? new ApiError(fields) : new ApiError({ ...fields, retryAfter }),
+		);
+	});
 
 export interface LoopbackConfig {
 	/** Where Loopback is served, such as `https://loopback.example.workers.dev`. */
@@ -77,10 +186,22 @@ export interface LoopbackConfig {
 const PING_MS = 25_000;
 
 /** Reconnects back off from half a second to ten, with jitter. */
-const RECONNECT = Schedule.min([
+const BACKOFF: Schedule.Schedule<unknown, SocketClosed | ApiError> = Schedule.min([
 	Schedule.exponential("500 millis"),
 	Schedule.spaced("10 seconds"),
 ]).pipe(Schedule.jittered);
+
+/**
+ * A feed's reconnects: the backoff, but never sooner than a refused ticket's `retryAfter`, the wait
+ * Loopback asked for, as while its core is on its way.
+ */
+const RECONNECT = Schedule.modifyDelay(BACKOFF, ({ input, duration }) =>
+	Effect.succeed(
+		Predicate.isTagged(input, "ApiError") && input.retryAfter !== undefined
+			? Duration.max(duration, Duration.millis(input.retryAfter))
+			: duration,
+	),
+);
 
 /**
  * Whether Loopback has been updated under this client, so that reloading the page would bring its
@@ -156,7 +277,8 @@ export interface LoopbackApi {
 	readonly agentSignIn: Effect.Effect<AgentSignIn, ApiError>;
 	/**
 	 * The frames of both of the inbox's feeds, each from a socket of its own and named with its
-	 * feed, each socket reconnecting for as long as the stream runs.
+	 * feed, each socket reconnecting for as long as the stream runs: backing off, and never sooner
+	 * than the `retryAfter` of a refused ticket.
 	 */
 	readonly events: Stream.Stream<FeedEvent>;
 	/**
@@ -308,12 +430,12 @@ const askPath = (ref: AskRef, after = "") =>
 	`/asks/${encodeURIComponent(ref.id)}${after}${ownerQuery(ref)}`;
 
 /** A response body that is not what the contract says it is. */
-const unreadable = (response: Response) => () =>
-	new ApiError({
-		status: response.status,
-		code: "invalid_body",
-		message: `Loopback answered ${response.status} with a body that could not be read.`,
-	});
+const unreadable = (response: Response) =>
+	answeredWith(
+		response,
+		"invalid_body",
+		`Loopback answered ${response.status} with a body that could not be read.`,
+	);
 
 export const make = (config: LoopbackConfig): LoopbackApi => {
 	const base = config.baseUrl.replace(/\/+$/, "");
@@ -410,11 +532,11 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 			yield* raise("required");
 		}
 
-		return yield* new ApiError({
-			status: response.status,
-			code: problem.code ?? "unknown",
-			message: problem.message ?? response.statusText,
-		});
+		return yield* answeredWith(
+			response,
+			problem.code ?? "unknown",
+			problem.message ?? response.statusText,
+		);
 	});
 
 	/**
@@ -427,33 +549,29 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		(path: string, init?: RequestInit) =>
 			request(path, init).pipe(
 				Effect.flatMap((response) =>
-					Effect.tryPromise({
-						try: (): Promise<Schema.Json> => response.json(),
-						catch: unreadable(response),
-					}).pipe(
-						Effect.flatMap((body) =>
-							Effect.mapError(Schema.decodeUnknownEffect(schema)(body), unreadable(response)),
-						),
+					Effect.tryPromise((): Promise<Schema.Json> => response.json()).pipe(
+						Effect.flatMap(Schema.decodeUnknownEffect(schema)),
+						Effect.catch(() => unreadable(response)),
 					),
 				),
 				Effect.scoped,
 			);
 
 	/**
-	 * One connection to a feed: its frames, then a failure when it closes. Only a connection that was
-	 * live reports the drop: the retry's backoff starts over whenever the stream emits, so one that
-	 * never connected must emit nothing for the next attempt to wait longer.
+	 * One connection to a feed: its frames, then a failure when it closes, or the `ApiError` its
+	 * ticket was refused with. Only a connection that was live reports the drop: the retry's backoff
+	 * starts over whenever the stream emits, so one that never connected must emit nothing for the
+	 * next attempt to wait longer.
 	 */
 	const connection = (feed: Feed) =>
-		Stream.callback<FeedEvent, SocketClosed>(
+		Stream.callback<FeedEvent, SocketClosed | ApiError>(
 			Effect.fnUntraced(function* (queue) {
 				const Socket = socketClass();
 
-				const { ticket } = yield* Effect.mapError(
-					read(EventTicket)(`/events/tickets?${new URLSearchParams({ feed }).toString()}`, {
-						method: "POST",
-					}),
-					() => new SocketClosed(),
+				// A refused ticket fails as itself, so the reconnect waits as long as it asked (RECONNECT).
+				const { ticket } = yield* read(EventTicket)(
+					`/events/tickets?${new URLSearchParams({ feed }).toString()}`,
+					{ method: "POST" },
 				);
 
 				const url = `${base.replace(/^http/, "ws")}${EDGE_ROUTES.events}`;
@@ -601,7 +719,7 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 		file: (uploadId, shownBy) =>
 			request(`/files/${encodeURIComponent(uploadId)}${ownerQuery(shownBy)}`).pipe(
 				Effect.flatMap((response) =>
-					Effect.tryPromise({ try: () => response.blob(), catch: unreadable(response) }),
+					Effect.tryPromise(() => response.blob()).pipe(Effect.catch(() => unreadable(response))),
 				),
 				Effect.scoped,
 			),
@@ -619,12 +737,10 @@ export const make = (config: LoopbackConfig): LoopbackApi => {
 					? Effect.succeed("oauth" as const)
 					: response.status === 404
 						? Effect.succeed("token" as const)
-						: Effect.fail(
-								new ApiError({
-									status: response.status,
-									code: "unknown",
-									message: `Loopback answered ${response.status} asked how agents sign in.`,
-								}),
+						: answeredWith(
+								response,
+								"unknown",
+								`Loopback answered ${response.status} asked how agents sign in.`,
 							),
 			),
 		),

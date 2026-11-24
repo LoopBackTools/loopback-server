@@ -112,6 +112,12 @@ The three packages share one version.
   id first for the same moment, where `applyEvent` sorted by a second rule of its own.
 - The client reads `Loopback-Revision` as the server writes it: only `5` names revision 5, and a
   later revision written as `05`, `5.0` or `0x5` requires no update, where each was read as 5.
+- The client's `ApiError` gains `retryAfter`: how long, in milliseconds, the response's
+  `Retry-After` asked to wait, as delta-seconds or an HTTP-date (0 for a date already past), and at
+  most a minute. It is absent when the response sent none or one that doesn't parse, and on an
+  error that never reached Loopback. A feed whose event ticket is refused with it, as while a core
+  is on its way (503 `core.retry_later`), asks again no sooner, where it backed off from half a
+  second whatever the server asked; without it, the backoff is as before.
 - `Loopback-Revision` has one rule, the contract's. `@loopbacktools/contract` exports
   `writeRevision(revision)`, a revision as every part writes it, its decimal, and
   `readRevision(header)`, the revision a header names only when it is written exactly so, and

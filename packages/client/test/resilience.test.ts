@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { Cause, Deferred, Effect, Exit, Fiber, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { ApiError, make } from "../src/index.ts";
+import { recording } from "./fakes.ts";
 import type { SocketClass } from "./fakes.ts";
 
 /**
@@ -193,6 +194,268 @@ describe("the client, when things go wrong", () => {
 				const exit = yield* Effect.exit(attempt);
 				expect(Exit.isFailure(exit) && Cause.hasDies(exit.cause)).toBe(false);
 				expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(ApiError);
+			}
+		}),
+	);
+});
+
+/** A refusal as a core on its way answers, with `Retry-After` when it's given. */
+const retryLater = (retryAfter: string | undefined) =>
+	Response.json(
+		{ code: "core.retry_later", message: "The workspace's core is on its way." },
+		{ status: 503, headers: retryAfter === undefined ? {} : { "Retry-After": retryAfter } },
+	);
+
+/** The test clock's time as these tests start it: Thu, 06 Nov 2031 08:49:07 GMT. */
+const NOW = Date.UTC(2031, 10, 6, 8, 49, 7);
+
+/** The `retryAfter` of the `ApiError` a whoami answered with `response` fails with, at `NOW`. */
+const waitAskedBy = (response: () => Response) =>
+	Effect.gen(function* () {
+		yield* TestClock.setTime(NOW);
+
+		const client = make({
+			baseUrl: "https://loopback.test",
+			token: "t",
+			fetch: async () => response(),
+		});
+
+		const error = yield* Effect.flip(client.whoami);
+		expect(error).toBeInstanceOf(ApiError);
+
+		return error.retryAfter;
+	});
+
+/** One turn of the platform's tasks, as a request over the network takes at least. */
+const aTask = () =>
+	new Promise<void>((resolve) => {
+		setTimeout(resolve, 0);
+	});
+
+/**
+ * A server that refuses every event ticket with `retryLater(retryAfter)`, a task after it is asked,
+ * and the feeds it was asked for, one for each request. Answering on a task of its own, it lets
+ * a client that asks again at once be seen asking too often, where one answered without a task
+ * would starve the test's timers.
+ */
+const ticketsLater = (retryAfter: string | undefined) => {
+	const { calls, fetch } = recording({
+		"POST /api/v1/events/tickets": async () => {
+			await aTask();
+
+			return retryLater(retryAfter);
+		},
+	});
+
+	const asked = () =>
+		perFeed(
+			calls.map(({ url }) => `loopback.ticket.${new URL(url).searchParams.get("feed")}.pass`),
+		);
+
+	return { asked, fetch };
+};
+
+/** Lets the test clock's moves and a refusal's body, read on the platform's tasks, play out. */
+const advanceThrough = (millis: number) =>
+	Effect.gen(function* () {
+		for (let step = 0; step < millis / 50; step += 1) {
+			yield* TestClock.adjust("50 millis");
+			yield* Effect.promise(aTask);
+		}
+	});
+
+/**
+ * Follows the feeds of a client whose event tickets are refused with `retryAfter`, from `NOW`, and
+ * how many tickets each feed had asked for at each of `checks`, in milliseconds from then.
+ */
+const reconnecting = (retryAfter: string | undefined, checks: ReadonlyArray<number>) =>
+	Effect.gen(function* () {
+		yield* TestClock.setTime(NOW);
+		const server = ticketsLater(retryAfter);
+
+		const client = make({
+			baseUrl: "https://loopback.test",
+			token: "t",
+			fetch: server.fetch,
+			WebSocket: refusing().WebSocket,
+		});
+
+		const following = yield* Effect.forkChild(Stream.runDrain(client.events));
+		const seen: Array<ReturnType<typeof perFeed>> = [];
+		let at = 0;
+
+		for (const check of checks) {
+			yield* advanceThrough(check - at);
+			at = check;
+			seen.push(server.asked());
+		}
+
+		yield* Fiber.interrupt(following);
+
+		return seen;
+	});
+
+/** A response with `status` and `body` asking for seven seconds' wait. */
+const sevenSeconds = (status: number, body: string) =>
+	new Response(body, { status, headers: { "Retry-After": "7" } });
+
+/** A client whose every request is answered `sevenSeconds(status, body)`. */
+const answering = (status: number, body: string) =>
+	make({
+		baseUrl: "https://loopback.test",
+		token: "t",
+		fetch: async () => sevenSeconds(status, body),
+	});
+
+describe("a wait Loopback asks for with Retry-After", () => {
+	it.effect("is read from delta-seconds, in milliseconds", () =>
+		Effect.gen(function* () {
+			expect(yield* waitAskedBy(() => retryLater("5"))).toBe(5000);
+			expect(yield* waitAskedBy(() => retryLater("05"))).toBe(5000);
+			expect(yield* waitAskedBy(() => retryLater("0"))).toBe(0);
+		}),
+	);
+
+	it.effect("is read from an HTTP-date in any of its three forms, from now", () =>
+		Effect.gen(function* () {
+			// IMF-fixdate, then the obsolete RFC 850 and asctime forms a recipient still takes.
+			expect(yield* waitAskedBy(() => retryLater("Thu, 06 Nov 2031 08:49:37 GMT"))).toBe(30_000);
+			expect(yield* waitAskedBy(() => retryLater("Thursday, 06-Nov-31 08:49:37 GMT"))).toBe(30_000);
+			expect(yield* waitAskedBy(() => retryLater("Thu Nov  6 08:49:37 2031"))).toBe(30_000);
+			expect(yield* waitAskedBy(() => retryLater("Thu Nov 06 08:49:37 2031"))).toBe(30_000);
+		}),
+	);
+
+	it.effect("is 0 for a date already past, an RFC 850 year more than 50 years on among them", () =>
+		Effect.gen(function* () {
+			expect(yield* waitAskedBy(() => retryLater("Thu, 06 Nov 2031 08:48:37 GMT"))).toBe(0);
+			// 94 is 2094, more than 50 years after 2031, so it is 1994.
+			expect(yield* waitAskedBy(() => retryLater("Sunday, 06-Nov-94 08:49:37 GMT"))).toBe(0);
+		}),
+	);
+
+	it.effect("is a minute at most", () =>
+		Effect.gen(function* () {
+			expect(yield* waitAskedBy(() => retryLater("61"))).toBe(60_000);
+			expect(yield* waitAskedBy(() => retryLater("3600"))).toBe(60_000);
+			expect(yield* waitAskedBy(() => retryLater("99999999999999999999999"))).toBe(60_000);
+			expect(yield* waitAskedBy(() => retryLater("Thu, 06 Nov 2031 10:49:07 GMT"))).toBe(60_000);
+		}),
+	);
+
+	it.effect("is absent when the header is, or doesn't parse", () =>
+		Effect.gen(function* () {
+			const unreadable = [
+				undefined,
+				"",
+				"soon",
+				"-5",
+				"5.5",
+				"5s",
+				"5, 10",
+				"2031-11-06T08:49:37Z",
+				"Thu, 06 Nov 2031 08:49:37 UTC",
+				"Thu, 6 Nov 2031 08:49:37 GMT",
+				"Mon, 31 Feb 2031 08:49:37 GMT",
+				"Thu, 06 Nov 2031 24:49:37 GMT",
+				"Thu, 06 Fov 2031 08:49:37 GMT",
+			];
+
+			for (const header of unreadable) {
+				const error = yield* Effect.flip(
+					make({
+						baseUrl: "https://loopback.test",
+						token: "t",
+						fetch: async () => retryLater(header),
+					}).whoami,
+				);
+
+				expect(error, String(header)).toMatchObject({ status: 503, code: "core.retry_later" });
+				expect(error, String(header)).not.toHaveProperty("retryAfter");
+			}
+		}),
+	);
+
+	it.effect("is read from every response the client fails with, and none that never came", () =>
+		Effect.gen(function* () {
+			// A refusal, a body that isn't the contract, a file's refusal and a sign-in's.
+			const answered: ReadonlyArray<Effect.Effect<unknown, ApiError>> = [
+				answering(503, "{}").whoami,
+				answering(200, "<html>").whoami,
+				answering(503, "{}").file("u", shownBy),
+				answering(503, "{}").agentSignIn,
+			];
+
+			for (const call of answered) {
+				expect(yield* Effect.flip(call)).toHaveProperty("retryAfter", 7000);
+			}
+
+			const unreached = make({
+				baseUrl: "https://loopback.test",
+				token: "t",
+				fetch: () => Promise.reject(new Error("offline")),
+			});
+
+			const unsigned = make({
+				baseUrl: "https://loopback.test",
+				token: () => Promise.reject(new Error("signed out")),
+				fetch: async () => sevenSeconds(503, "{}"),
+			});
+
+			const neverCame: ReadonlyArray<Effect.Effect<unknown, ApiError>> = [
+				unreached.whoami,
+				unreached.agentSignIn,
+				unsigned.whoami,
+			];
+
+			for (const call of neverCame) {
+				const error = yield* Effect.flip(call);
+				expect(error.status).toBe(0);
+				expect(error).not.toHaveProperty("retryAfter");
+			}
+		}),
+	);
+
+	it.effect("holds a feed's next ticket until it has passed, in delta-seconds", () =>
+		Effect.gen(function* () {
+			// The backoff alone would have asked four times each by five seconds.
+			const seen = yield* reconnecting("5", [4900, 5200]);
+			expect(seen).toEqual([
+				{ own: 1, workspace: 1 },
+				{ own: 2, workspace: 2 },
+			]);
+		}),
+	);
+
+	it.effect("holds a feed's next ticket until an HTTP-date, then backs off as before", () =>
+		Effect.gen(function* () {
+			// Asked again at 30 s, when the date has passed, then about a second later on the backoff.
+			const seen = yield* reconnecting("Thu, 06 Nov 2031 08:49:37 GMT", [29_900, 30_200, 31_500]);
+			expect(seen).toEqual([
+				{ own: 1, workspace: 1 },
+				{ own: 2, workspace: 2 },
+				{ own: 3, workspace: 3 },
+			]);
+		}),
+	);
+
+	it.effect("holds a feed's next ticket a minute at most", () =>
+		Effect.gen(function* () {
+			const seen = yield* reconnecting("3600", [59_900, 60_200]);
+			expect(seen).toEqual([
+				{ own: 1, workspace: 1 },
+				{ own: 2, workspace: 2 },
+			]);
+		}),
+	);
+
+	it.effect("leaves the backoff as it is when the wait is shorter, absent or unreadable", () =>
+		Effect.gen(function* () {
+			// Retries start at half a second and double, with jitter of at most a fifth either way, so
+			// two seconds hold each feed's first attempt and two retries, never a third.
+			for (const retryAfter of ["0", undefined, "soon", "-5"]) {
+				const seen = yield* reconnecting(retryAfter, [2000]);
+				expect(seen, String(retryAfter)).toEqual([{ own: 3, workspace: 3 }]);
 			}
 		}),
 	);

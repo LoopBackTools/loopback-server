@@ -38,6 +38,15 @@ try {
 }
 ```
 
+A call that fails rejects with an `ApiError`: its `status`, 0 for a request that never reached
+Loopback (no network, or no token to send), its `code` and `message`, and `retryAfter` when
+Loopback asked to be tried again later, as it does with 503 `core.retry_later` while a workspace's
+core is on its way. `retryAfter` is how long to wait, in milliseconds, read from the response's
+`Retry-After`, as delta-seconds or an HTTP-date (0 for a date already past), and at most a minute.
+It is absent when the response sent none, or one that doesn't parse. The client's own retries wait
+for it: a feed whose event ticket is refused with it asks again no sooner, and otherwise backs off
+from half a second to ten.
+
 `token` is the person's own credential, as their inbox holds it: on a token-gated deployment, their
 `inbox` token in `LOOPBACK_TOKENS`, never their `agents` one. Only the person may `reply`, `snooze`,
 `wake`, `archive`, `unarchive` or `setAudience`: an agent's credential is refused each of them with
