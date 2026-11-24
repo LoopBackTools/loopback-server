@@ -106,11 +106,11 @@ describe("the edge's paths", () => {
 });
 
 describe("which tools answer with a task", () => {
-	it("are the tools that open an ask, send_update among them, and update_ask", () => {
+	it("are the tools that open an ask, send_update among them, update_ask, and read_ask, which waits on a hook's permission prompt", () => {
 		expect(TASK_OPERATIONS).toContain("send_update");
 		expect(OPENING_OPERATIONS).toContain("send_update");
 		expect([...TASK_OPERATIONS].toSorted()).toEqual(
-			[...OPENING_OPERATIONS, "update_ask"].toSorted(),
+			[...OPENING_OPERATIONS, "update_ask", "read_ask"].toSorted(),
 		);
 
 		for (const hook of [
@@ -123,10 +123,19 @@ describe("which tools answer with a task", () => {
 		}
 	});
 
-	it("put something to the person, but send_update, whose update asks nothing of them", () => {
+	it("put something to the person, but send_update, whose update asks nothing of them, and read_ask, which asks nothing itself", () => {
 		expect([...ASKING_OPERATIONS].toSorted()).toEqual(
-			TASK_OPERATIONS.filter((operation) => operation !== "send_update").toSorted(),
+			TASK_OPERATIONS.filter(
+				(operation) => operation !== "send_update" && operation !== "read_ask",
+			).toSorted(),
 		);
+		// The plugin's Stop hook reads this list: it is the four tools that ask, as before.
+		expect([...ASKING_OPERATIONS].toSorted()).toEqual([
+			"ask_question",
+			"request_action",
+			"request_review",
+			"update_ask",
+		]);
 	});
 });
 
