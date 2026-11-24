@@ -32,14 +32,18 @@ const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 /** A group's name, within the contract's limits. */
 const GroupName = GroupInput.fields.name;
 
-/** An ask as a person's store relays it to the workspace's store (`RelayedAsk`). */
+/**
+ * An ask as a person's store relays it to the workspace's store (`RelayedAsk`). A store still on a
+ * build before `unheard` sends heads without it while a deploy reaches every store: left out, an
+ * agent hears it.
+ */
 const RelayedAsk = Schema.Struct({
 	head: Schema.Struct({
 		id: Id,
 		owner: Id,
 		audience: Audience,
 		hook: Schema.Boolean,
-		unheard: Schema.Boolean,
+		unheard: Schema.optionalKey(Schema.Boolean),
 		createdAt: Schema.String,
 		closedAt: Schema.NullOr(Schema.String),
 	}),

@@ -267,7 +267,8 @@ blocked: `permissionsOf` gives no one `askBack` on it, by `Shareable.unheard`, w
 record says (`unheard`: an update that keeps a tool call in `hook_request`), and the store refuses a
 question back on it with 422 `reply.invalid` before it asks who may (`checkHeard`). A relayed ask's
 head carries `hook` and `unheard`, so the workspace's store stamps a sharee's frames as the owner's
-store stamps their reads. Whatever reaches an agent of someone else's reply names them
+store stamps their reads; a head without `unheard`, from a person's store on older code during a
+deploy, is taken as one an agent hears. Whatever reaches an agent of someone else's reply names them
 (`replies.ts`).
 
 - **Pointers.** The workspace's store lists a shared ask from `shared`: one pointer for each

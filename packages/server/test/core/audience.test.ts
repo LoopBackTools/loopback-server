@@ -1733,6 +1733,45 @@ describe("an ask's audience", () => {
 		expect(seen.tries).toEqual(Array.from({ length: outage }, () => 7));
 	});
 
+	it("takes a batch from a store still on the build before `unheard`, whose heads leave it out, as asks an agent hears", async () => {
+		const { space, ada, bo } = await world();
+		const theirs = await follow(bo, "workspace");
+		const id = await asked(ada, "Relayed from the older build?");
+		holdTheRelay(space);
+		await share(ada, id, everyone());
+		const ask = await read(ada, id, "ada");
+		const { head, dropped } = relayed(ask, { ...ask, hook: null, hookRequest: null }, []);
+
+		// The head as a store on the build before it sends it, during a deploy: with no `unheard`.
+		const older: RelayedAsk = {
+			head: {
+				id: head.id,
+				owner: head.owner,
+				audience: head.audience,
+				hook: head.hook,
+				createdAt: head.createdAt,
+				closedAt: head.closedAt,
+			},
+			ask,
+			dropped,
+		};
+
+		await Effect.runPromise(
+			spaceClientFor(space, { id: "ada", groups: [] }).applyShares("ada", [older]),
+		);
+
+		expect(await pointers(space)).toMatchObject([{ principal: "w", askId: id, owner: "ada" }]);
+
+		const heard = () =>
+			theirs.frames.findLast(
+				(frame) => frame.type === "ask.updated" && frame.ask.id === id && frame.ask.owner === "ada",
+			);
+
+		await until(() => heard() !== undefined);
+		expect(heard()).toMatchObject({ ask: { permissions: { see: true, askBack: true } } });
+		theirs.socket.close();
+	});
+
 	it("moves the pointers a relayed batch names together, or none of them", async () => {
 		const { space, ada } = await world();
 		const firstMoved = await asked(ada, "Moved with the rest?");

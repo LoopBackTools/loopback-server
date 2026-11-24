@@ -1028,7 +1028,9 @@ The three packages share one version.
   false for every reader, a question back is refused with 422 `reply.invalid` ("No agent hears
   replies on this update."), and no wait is noted on it, so a rejoin puts off no close.
   `@loopbacktools/contract`'s `Shareable` gains `unheard`, which `permissionsOf` reads: left out,
-  an agent hears the ask, as before. A relayed ask's head carries it.
+  an agent hears the ask, as before. A relayed ask's head carries it, and the workspace's store
+  takes a head without it, as a person's store on older code sends during a deploy, as one an agent
+  hears, where it refused the whole batch until both ran this code.
 - Spaces gain migration `0016_hooks`: the column `hook` on asks (`plan` or `permission`), and
   `asks_open_hooks`, a partial index of the open hooks' asks by when an agent last waited on them,
   which the alarm reads. `0015_ask_text` no longer indexes the asks a space holds itself: it owes it,
