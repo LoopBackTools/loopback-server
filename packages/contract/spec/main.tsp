@@ -401,12 +401,16 @@ model PermissionInput {
 /**
  * A tool call Claude Code's auto mode blocked, as the Loopback plugin's hook passes it on: the
  * person is told of it in an update, and the same block again, while that update is unread, is
- * told once.
+ * told once. `PermissionInput`'s fields but `cwd`, whose doc is its own, as nothing here asks, then
+ * why the classifier blocked it, such as `[Destructive or Unwanted Actions]`, which may be empty.
  */
 model PermissionDeniedInput {
-	...PermissionInput;
+	...OmitProperties<PermissionInput, "cwd">;
 
-	/** `${reason}`: why the classifier blocked it, such as `[Destructive or Unwanted Actions]`. */
+	/** `${cwd}`: its last part names the project. */
+	@minLength(1) cwd: string;
+
+	/** `${reason}` */
 	reason: string;
 }
 
@@ -1962,7 +1966,7 @@ interface Agent {
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
 	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
 	@summary("Auto-mode hook")
-	@doc("For the Loopback plugin's auto-mode hook only. Agents tell the person something with send_update.")
+	@doc("For the Loopback plugin's auto-mode hook. Agents use send_update.")
 	@operationId("permission_denied")
 	@route("/denials")
 	@put

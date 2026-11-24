@@ -170,8 +170,7 @@ to the rules in "What the agent sees".
 - **`ask_permission`**: For the Loopback plugin's permission hook. Agents ask with ask_question.
 - **`terminal_answered`**: For the Loopback plugin's hooks only: closes their asks once Claude Code's
   own prompt answered first. Agents close asks with close_ask.
-- **`permission_denied`**: For the Loopback plugin's auto-mode hook only. Agents tell the person
-  something with send_update.
+- **`permission_denied`**: For the Loopback plugin's auto-mode hook. Agents use send_update.
 
 ## Inputs
 
@@ -925,7 +924,8 @@ and the terminal's own dialog is for the plugin's real session to confirm.
 
 In auto mode, Claude Code's classifier decides a tool call in place of a prompt, and a call it
 blocks reaches no one: the agent is told, and the person hears nothing. **`permission_denied`**,
-called by an `mcp_tool` hook on PermissionDenied, tells them.
+for an `mcp_tool` hook on PermissionDenied, tells them. The plugin calls it from its next release;
+today's 0.6.1 sends each block with `send_update` instead, from the same hook.
 
 - **Input:** `tool` (`${tool_name}`), `input` (`${tool_input}`), `reason` (`${reason}`), `session`,
   `agent` and `cwd`: `ask_permission`'s input and the reason, each required but `agent`. Claude Code
@@ -984,9 +984,10 @@ called by an `mcp_tool` hook on PermissionDenied, tells them.
 - `terminal_answered` on PostToolUse for ExitPlanMode alone, passing the plan that went ahead; on
   Stop, beside the Stop hook above; and on SubagentStop, StopFailure and TeammateIdle, naming the
   agent.
-- `permission_denied` on PermissionDenied, passing the call auto mode blocked, the reason and `cwd`
-  (see "Auto mode's blocks").
-- The plugin is 0.6.0, the first with these hooks and revision 4's tools.
+- From its next release, `permission_denied` on PermissionDenied, passing the call auto mode
+  blocked, the reason and `cwd` (see "Auto mode's blocks"). Today's 0.6.1 calls `send_update` from
+  that hook, with the full `cwd` as the project.
+- 0.6.0 was the plugin's first release with these hooks and revision 4's tools.
 
 ## The server's instructions
 

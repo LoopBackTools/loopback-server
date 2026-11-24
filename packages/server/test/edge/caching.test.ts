@@ -19,7 +19,7 @@ import type { Edge } from "./helpers.ts";
 /**
  * The most the serialised `tools/list` may weigh, in bytes: what it weighed, 23,213 bytes with the
  * hooks' first two tools, and a tenth more, rounded up to a kilobyte of 1,000 bytes. It weighs
- * 25,683 with `terminal_answered` and `permission_denied`, so a sentence of 320 bytes more fails
+ * 25,483 with `terminal_answered` and `permission_denied`, so a sentence of 520 bytes more fails
  * it. Raising it is a reviewed change.
  */
 const TOOLS_BUDGET_BYTES = 26_000;

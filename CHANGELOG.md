@@ -1011,8 +1011,9 @@ The three packages share one version.
   `terminalAnswered(caller, input)` too, answering `TerminalOutcome`: how many asks it closed, or the
   refusal.
 - A fourth hook tool, `permission_denied` (`PUT /api/v1/agent/denials`, `PermissionDeniedInput`:
-  `PermissionInput` and `reason`), tells the person of a tool call Claude Code's auto mode blocked,
-  for the plugin's PermissionDenied hook: an update titled `Auto mode blocked: <tool>`, its body the
+  `PermissionInput`'s fields, its own `cwd` doc, and `reason`), tells the person of a tool call
+  Claude Code's auto mode blocked, for the plugin's PermissionDenied hook, which calls it from the
+  plugin's next release (0.6.1 calls `send_update` there): an update titled `Auto mode blocked: <tool>`, its body the
   call drawn as a permission prompt's context draws it, a file shown from `cwd`, then the reason, in
   the project `cwd` names. A call too large to show whole is never refused: it shows the most of it
   an ask holds, each part longer than that cut, never inside a character, and followed by
@@ -1047,7 +1048,7 @@ The three packages share one version.
   refused with 422 `reply.invalid`; left out, a diff's lines are numbered across the whole diff, as
   before. The agent is told the note's file (`n1 on src/b.ts:2 …`). `@loopbacktools/contract`
   exports `diffFiles` and `diffSide`, which read a diff a file at a time.
-- The tool list weighs 25,683 bytes with the hooks' four tools, its field descriptions saying an
+- The tool list weighs 25,483 bytes with the hooks' four tools, its field descriptions saying an
   image's regions need its width and height, and `read_ask`'s description saying it reads an ask's
   notes, not only its open ones, which a closed review shows in full. Its budget stays 26,000.
 

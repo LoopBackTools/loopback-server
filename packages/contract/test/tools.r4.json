@@ -207,7 +207,7 @@
 		{
 			"name": "permission_denied",
 			"title": "Auto-mode hook",
-			"description": "For the Loopback plugin's auto-mode hook only. Agents tell the person something with send_update.",
+			"description": "For the Loopback plugin's auto-mode hook. Agents use send_update.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -232,11 +232,11 @@
 					"cwd": {
 						"type": "string",
 						"minLength": 1,
-						"description": "`${cwd}`: its last part names the project, and a path in the call is shown from it. The same call from another directory asks afresh."
+						"description": "`${cwd}`: its last part names the project."
 					},
 					"reason": {
 						"type": "string",
-						"description": "`${reason}`: why the classifier blocked it, such as `[Destructive or Unwanted Actions]`."
+						"description": "`${reason}`"
 					}
 				},
 				"required": ["tool", "input", "session", "cwd", "reason"],
