@@ -9,7 +9,8 @@ import type { Access, Inbox } from "./ports.ts";
 /**
  * One agent call, as the surface it came through hands it on: HTTP's route, or MCP's tool. A call
  * from a caller the deployment refused outright never becomes one: each surface answers it with the
- * refusal before an operation runs. A call from a caller refused new asks does, with `refuseNewAsk`.
+ * refusal before an operation runs, but for the hooks' `review_plan` and `ask_permission`. Those, and
+ * a call from a caller refused new asks, do, with `refuseNewAsk`.
  */
 export interface AgentCaller {
 	/**
@@ -38,12 +39,13 @@ export interface AgentCaller {
 	/** What the surface makes of a call that failed: thrown on, or turned into what the agent is told. */
 	readonly failed: (cause: unknown) => never;
 	/**
-	 * Present when the deployment refused the caller new asks. An operation that opens an ask then
-	 * asks the core only to continue what is started, and answers a call that would have opened a
-	 * new ask with this: the refusal, as the surface answers it. It is thrown, never handed to
-	 * `failed`, since it is the deployment's answer and not a failure. A hook's call answers no
-	 * decision instead, so Claude Code's own prompt decides, but for one from the hook before Claude
-	 * Code's own check, which answers `ask` with the refusal's words (`refusedNewAsksWith`).
+	 * Present when the deployment refused the caller new asks, or refused them all on a call of the
+	 * hooks' `review_plan` or `ask_permission`. An operation that opens an ask then asks the core only
+	 * to continue what is started, and answers a call that would have opened a new ask with this: the
+	 * refusal, as the surface answers it. It is thrown, never handed to `failed`, since it is the
+	 * deployment's answer and not a failure. A hook's call answers no decision instead, so Claude
+	 * Code's own prompt decides, but for one from the hook before Claude Code's own check, which
+	 * answers `ask` with the refusal's words (`refusedNewAsksWith`).
 	 */
 	readonly refuseNewAsk?: () => never;
 	/**

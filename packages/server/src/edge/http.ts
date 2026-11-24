@@ -40,7 +40,10 @@ declare module "./generated/runtime.gen.ts" {
 			readonly deployment: Deployment;
 			/** Who the gate, and the deployment after it, let in. */
 			readonly admitted?: Admitted;
-			/** Why the deployment refused them new asks, when it did: their other calls are served. */
+			/**
+			 * Why the deployment refused them new asks, when it did, or all, on a deciding hook's route:
+			 * their other calls are served.
+			 */
 			readonly refusedNewAsks?: Refusal;
 		};
 	}
@@ -143,14 +146,26 @@ const admit = (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefi
 	c.get("deployment").admit?.(admitted, c.req.raw, scopeOf(c)) ?? Promise.resolve(undefined);
 
 /**
+ * The routes of the hooks' calls that put a decision to the person: plan mode's plan (`review_plan`)
+ * and a tool call's permission (`ask_permission`). A refusal of all serves them as a refusal of new
+ * asks does, so a call that would open a new ask is answered no decision and Claude Code's own
+ * prompt decides, where the refusal would only show in the terminal as the hook's error.
+ */
+const DECIDING_HOOKS: ReadonlySet<string> = new Set([
+	`${EDGE_ROUTES.api}/agent/plans`,
+	`${EDGE_ROUTES.api}/agent/permissions`,
+]);
+
+/**
  * Admits a route's caller: the refusal a route answers before it runs, which is a refusal of all,
- * if the deployment turns them away from every call. A refusal of new asks is kept on the request
- * instead, and the route is served: an operation that would open a new ask answers it.
+ * if the deployment turns them away from every call, but for the deciding hooks' routes
+ * (`DECIDING_HOOKS`). A refusal of new asks, and a refusal of all on those routes, is kept on the
+ * request instead, and the route is served: an operation that would open a new ask answers it.
  */
 const admitRoute = async (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefined> => {
 	const refused = await admit(c, admitted);
 
-	if (refused?.kind !== "new asks") {
+	if (refused === undefined || (refused.kind !== "new asks" && !DECIDING_HOOKS.has(c.req.path))) {
 		return refused;
 	}
 

@@ -556,7 +556,14 @@ is answered with the refusal's message as a tool error.
   What MCP still serves does: `tasks/*` follows a task opened before the refusal, and a 2025-era
   client's cancel of a call is passed on to the core, since it opens nothing and only stops a call
   that may have begun before the refusal, keeping its reply (see "A caller that cancels without
-  leaving").
+  leaving"). The hooks that put a decision to the person are the exception: `review_plan` and
+  `ask_permission`, as tools and as their routes (`PUT /api/v1/agent/plans` and `/permissions`),
+  are served as under `"new asks"`, below. A hook shows a refusal in the terminal as its error,
+  where no decision lets Claude Code's own prompt decide; so a call that would open a new ask is
+  answered no decision (`ask_permission` from PreToolUse, for an outward command, `ask` with the
+  refusal's words), one that rejoins its ask is served, and an ordinary command from PreToolUse is
+  answered no opinion. `permission_denied`, `terminal_answered` and every other call keep the
+  refusal's words.
 - `"new asks"` refuses only a call that would open a new ask, through `ask_question`,
   `request_review`, `request_action` or `send_update`, as tools or as their routes
   (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`), and through the hooks'

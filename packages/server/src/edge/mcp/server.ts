@@ -296,21 +296,50 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 const handlers = () => AGENT_OPERATIONS;
 
 /**
- * How a call that would open a new ask is answered for a caller refused new asks: with the refusal's
- * message, thrown from its handler and answered as the tool error a thrown message is, exactly that
- * text.
+ * How a call that would open a new ask is answered for a caller refused new asks, and every call but
+ * the deciding hooks' for one refused all: with the refusal's message, thrown from its handler and
+ * answered as the tool error a thrown message is, exactly that text.
  */
 const refusingWith = (refused: Refusal) => (): never => {
 	throw new Error(refused.message);
 };
 
 /**
- * The task policy for a caller refused new asks: the same tools answer with tasks, so they are
- * listed as they are to any caller, but every call is answered inline, by its handler, which asks
- * the core only to continue. A task would open the ask before any handler ran, and a blocking call
- * that rejoins its ask brings the reply all the same.
+ * The task policy for a caller the deployment refused, all or new asks: the same tools answer with
+ * tasks, so they are listed as they are to any caller, but every call is answered inline, by its
+ * handler, which asks the core only to continue, or answers the refusal. A task would open the ask
+ * before any handler ran, and a blocking call that rejoins its ask brings the reply all the same.
  */
 const INLINE: typeof TASK_POLICY = { ...TASK_POLICY, decide: () => "inline" };
+
+/**
+ * The tools as a caller refused all is served them. The hooks that put a decision to the person,
+ * `review_plan` and `ask_permission`, are served as to a caller refused new asks: a call that would
+ * open a new ask is answered no decision, so Claude Code's own prompt decides, where the refusal
+ * would only show in the terminal as the hook's error. Every other tool is answered with the
+ * refusal's message, exactly, before any core hears of it. Each tool is named here, so one the
+ * contract adds is ruled on before it is served.
+ */
+const hooksAlone = (refused: Refusal): typeof AGENT_OPERATIONS => {
+	const refuse = refusingWith(refused);
+
+	return {
+		ask_question: refuse,
+		request_review: refuse,
+		request_action: refuse,
+		send_update: refuse,
+		update_ask: refuse,
+		close_ask: refuse,
+		search_asks: refuse,
+		read_ask: refuse,
+		open_inbox: refuse,
+		create_upload: refuse,
+		review_plan: AGENT_OPERATIONS.review_plan,
+		ask_permission: AGENT_OPERATIONS.ask_permission,
+		permission_denied: refuse,
+		terminal_answered: refuse,
+	};
+};
 
 /**
  * The server for one request: the contract's agent operations, as the tools generated from it. The
@@ -321,14 +350,15 @@ const INLINE: typeof TASK_POLICY = { ...TASK_POLICY, decide: () => "inline" };
  * bound to the space the caller's token opened: its principal names the workspace and the space.
  *
  * A caller the deployment turned away is served the same server, so its agent connects, lists the
- * same tools and follows the tasks it opened before. A refusal of all answers each valid tool call
- * with the refusal's message, exactly, before its handler or the task policy runs, so it opens no
- * ask and reaches no core. Its client's cancels still reach the core, passed on before this server
- * is built (`servingSessions`). A refusal of new asks is answered so only by a call that would open a
- * new ask, which its handler learns from the core, asked only to continue, and never as a task:
- * a call that rejoins its ask, and every other tool, `update_ask` with a review's next round
- * included, are served as for any caller, so a conversation already started carries on. The message is
- * the deployment's own words for the person, not a failure, so it is passed on as it is.
+ * same tools and follows the tasks it opened before, and every call is answered inline, never as a
+ * task. A refusal of all answers each valid tool call with the refusal's message, exactly, from a
+ * handler that reaches no core, but for the hooks' `review_plan` and `ask_permission`, which are
+ * served as under a refusal of new asks (`hooksAlone`). Its client's cancels still reach the core,
+ * passed on before this server is built (`servingSessions`). A refusal of new asks is answered so
+ * only by a call that would open a new ask, which its handler learns from the core, asked only to
+ * continue: a call that rejoins its ask, and every other tool, `update_ask` with a review's next
+ * round included, are served as for any caller, so a conversation already started carries on. The
+ * message is the deployment's own words for the person, not a failure, so it is passed on as it is.
  */
 const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 	const server = new LoopbackMcpServer(
@@ -351,36 +381,27 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 
 	// Before the tools: they are registered to answer with its tasks.
 	tasks.attach(server);
-	const newAsks = refused?.kind === "new asks" ? refused : undefined;
-	const refusedAll = refused !== undefined && newAsks === undefined;
 
 	const deps: ToolDeps<AgentCaller & { readonly tasks: TasksExtension }, ToolCall> = {
 		permits: () => true,
 		context: (context) => {
-			if (refusedAll) {
-				return null;
-			}
-
 			const agent = { ...agentOf(request, context, budgets), tasks };
 
-			return newAsks === undefined
+			return refused === undefined
 				? agent
-				: {
-						...agent,
-						refuseNewAsk: refusingWith(newAsks),
-						refusedNewAsksWith: newAsks.message,
-					};
+				: { ...agent, refuseNewAsk: refusingWith(refused), refusedNewAsksWith: refused.message };
 		},
-		// Only the calls of a caller refused all are answered here. A request without access is
-		// turned away before a server is built, so the fallback text below is never sent.
+		// Every call has a context: a request without access is turned away before a server is built,
+		// so this is never sent.
 		noContext: () => ({
-			content: [{ type: "text", text: refused?.message ?? "A bearer token is required." }],
+			content: [{ type: "text", text: "A bearer token is required." }],
 			isError: true,
 		}),
-		tasks: newAsks === undefined ? TASK_POLICY : INLINE,
+		tasks: refused === undefined ? TASK_POLICY : INLINE,
 	};
 
-	registerTools(server, handlers, deps);
+	const walled = refused === undefined || refused.kind === "new asks" ? null : hooksAlone(refused);
+	registerTools(server, walled === null ? handlers : () => walled, deps);
 
 	return server;
 };

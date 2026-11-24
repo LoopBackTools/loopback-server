@@ -103,23 +103,25 @@ export interface Refusal {
 	/** When a route's caller may try again, as its `Retry-After`. */
 	readonly retryAfterSeconds?: number;
 	/**
-	 * What the caller is refused. `"all"`, as a refusal without a kind is: every call. `"new asks"`:
-	 * only a call that would open a new ask, through `ask_question`, `request_review`,
-	 * `request_action` or `send_update`, as tools or as their routes (`PUT /api/v1/agent/questions`,
-	 * `/reviews`, `/actions` and `/updates`), or through the hooks' `review_plan`, `ask_permission`
-	 * and `permission_denied` (`/plans`, `/permissions` and `/denials`). Those calls still reach the
-	 * core, asked only to continue: one that rejoins the ask a retried call opened is served, its wait
-	 * for the reply included, and so is a plan's next round. A hook's call that would open a new ask
-	 * is answered with no decision, not the refusal, so Claude Code's own prompt decides, and an
-	 * auto-mode block goes untold; but `ask_permission` from PreToolUse, for an outward command, is
-	 * answered `ask` with the refusal's `message` as its reason, as no decision there would leave the
-	 * call to Claude Code's own check, and in auto mode to its classifier, and the person reads why
-	 * the terminal asks them. Its calls for any other command reach no core, refused or not, and are
-	 * answered no opinion, so a deployment's admission never stands between the agent and an ordinary
-	 * command. Every other call is
-	 * served as it is to a caller let in: moves on an ask, a review's next round, another way to do an
-	 * action and a change to an update among them, and closes of one, tasks, uploads and every other
-	 * route.
+	 * What the caller is refused. `"all"`, as a refusal without a kind is: every call but those of the
+	 * hooks that put a decision to the person, `review_plan` and `ask_permission`, as tools or as
+	 * their routes (`PUT /api/v1/agent/plans` and `/permissions`), which are served as under a refusal
+	 * of new asks, below, since a hook shows a refusal as an error where no decision lets Claude
+	 * Code's own prompt decide. `"new asks"`: only a call that would open a new ask, through
+	 * `ask_question`, `request_review`, `request_action` or `send_update`, as tools or as their routes
+	 * (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`), or through the hooks'
+	 * `review_plan`, `ask_permission` and `permission_denied` (`/plans`, `/permissions` and
+	 * `/denials`). Those calls still reach the core, asked only to continue: one that rejoins the ask
+	 * a retried call opened is served, its wait for the reply included, and so is a plan's next round.
+	 * A hook's call that would open a new ask is answered with no decision, not the refusal, so Claude
+	 * Code's own prompt decides, and an auto-mode block goes untold; but `ask_permission` from
+	 * PreToolUse, for an outward command, is answered `ask` with the refusal's `message` as its
+	 * reason, as no decision there would leave the call to Claude Code's own check, and in auto mode
+	 * to its classifier, and the person reads why the terminal asks them. Its calls for any other
+	 * command reach no core, refused or not, and are answered no opinion, so a deployment's admission
+	 * never stands between the agent and an ordinary command. Every other call is served as it is to a
+	 * caller let in: moves on an ask, a review's next round, another way to do an action and a change
+	 * to an update among them, and closes of one, tasks, uploads and every other route.
 	 */
 	readonly kind?: "all" | "new asks";
 }
@@ -131,14 +133,15 @@ export interface Refusal {
  * the token needs no lookup.
  *
  * A refused call on a route answers with the refusal's problem, at its status. An MCP request is
- * still served, so an agent can connect and list its tools, and follow a task it opened before; each
- * tool call that is refused is answered with the refusal's message, which the agent passes on to the
- * person. Every valid call is answered so: one refused first, for malformed arguments or body, an
- * unknown tool or a header mismatch, never reaches admission's answer. Under a refusal of all, no
- * route or tool call reaches the workspace's core; on MCP, a task followed with `tasks/*` still does,
- * and so does a 2025-era client's cancel of a call, which opens nothing and only stops a call that
- * may have begun before the refusal, keeping its reply. Under a refusal of new asks, a call that would
- * open a new ask reaches the core only to learn so, and opens nothing.
+ * still served, so an agent can connect and list its tools, and follow a task it opened before;
+ * each tool call that is refused is answered with the refusal's message, which the agent passes on
+ * to the person. Every valid call is answered so: one refused first, for malformed arguments or
+ * body, an unknown tool or a header mismatch, never reaches admission's answer. Under a refusal of
+ * all, no route or tool call reaches the workspace's core but the hooks' `review_plan` and
+ * `ask_permission`, which are served as under a refusal of new asks; on MCP, a task followed with
+ * `tasks/*` still does, and so does a 2025-era client's cancel of a call, which opens nothing and
+ * only stops a call that may have begun before the refusal, keeping its reply. Under a refusal of
+ * new asks, a call that would open a new ask reaches the core only to learn so, and opens nothing.
  *
  * It is handed the live `Request`. Read its URL and headers, never its body: the route reads the
  * body after admission, and a body read here is gone. It runs for every request to `/mcp`, whatever

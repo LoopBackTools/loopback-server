@@ -119,7 +119,10 @@ started. A call that would open a new ask is answered with the refusal (a hook's
 decision; `ask_permission` from PreToolUse, for an outward command, with `ask` and the refusal's
 words as its reason); one that rejoins its ask, and every other move, is served as for any caller, a
 blocking call bringing the reply as it would have. `ask_permission` from PreToolUse for any other
-command reaches no core, refused or not, and is answered no opinion.
+command reaches no core, refused or not, and is answered no opinion. A caller refused all (an
+`"all"` refusal) is answered every tool call with the refusal's words, inline, but for the hooks'
+`review_plan` and `ask_permission`, which are answered as for a caller refused new asks, so the
+hook never shows the refusal in the terminal as an error.
 
 ### Descriptions
 

@@ -1163,6 +1163,12 @@ The three packages share one version.
   at its status on a route. A review's next round is `update_ask`, which no refusal of new asks
   stops, and so are another way to do an action and a change to an update. Every other tool,
   `tasks/*` and every other route are served, so a conversation already started carries on.
+  A refusal of all serves the hooks that put a decision to the person, `review_plan` and
+  `ask_permission`, as tools and as their routes (`/agent/plans`, `/agent/permissions`), as a
+  refusal of new asks does: no decision, or `ask` with the refusal's words from PreToolUse for an
+  outward command, where they used to answer the refusal as an error the hook showed in the
+  terminal. Every other call, `permission_denied` and `terminal_answered` among them, keeps the
+  refusal's words.
 - An admitted caller carries the verified token's `claims`.
 - `Access` carries `as`: `"person"` for the person's own credential, as their inbox holds, and
   `"agent"` for one their agents hold. Every gate sets it. The edge refuses an agent's credential a

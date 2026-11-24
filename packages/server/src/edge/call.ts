@@ -35,8 +35,9 @@ export interface EdgeCall {
 	readonly people: People;
 	readonly budgets: Budgets;
 	/**
-	 * Why the deployment refused the caller new asks, when it did. The call is served, and an
-	 * operation that opens an ask only continues what is started, and is refused otherwise.
+	 * Why the deployment refused the caller new asks, when it did, or all, on the route of a hook's
+	 * call that puts a decision to the person. The call is served, and an operation that opens an ask
+	 * only continues what is started, and is refused otherwise.
 	 */
 	readonly refusedNewAsks?: Refusal;
 }

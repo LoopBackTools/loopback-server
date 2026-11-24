@@ -1079,3 +1079,159 @@ describe("a walled agent's calls before Claude Code's own check", () => {
 		expect(await asksIn(project)).toEqual([]);
 	});
 });
+
+/** PreToolUse's `ask`, with `message` as its reason: Claude Code's own prompt decides, saying why. */
+const askedWith = (message: string) =>
+	JSON.stringify({
+		hookSpecificOutput: {
+			hookEventName: "PreToolUse",
+			permissionDecision: "ask",
+			permissionDecisionReason: message,
+		},
+	});
+
+/** The calls of the hooks that put a decision to the person, in `project`. */
+const deciding = (project: string) => {
+	const session = crypto.randomUUID();
+	const cwd = `/Users/ada/${project}`;
+
+	return {
+		plan: { plan: "# Plan\n\nPast the wall.", planFile: "/p.md", session, cwd },
+		permission: { tool: "Bash", input: '{"command":"ls"}', session, cwd },
+		ordinary: beforeTheCheck("git status", project),
+		outward: beforeTheCheck("git push origin main", project),
+	};
+};
+
+describe("a refusal of all, to the hooks' calls", () => {
+	/** The refusals of all: one without a kind, and one that names it. */
+	const ALL: ReadonlyArray<Refusal> = [SUBSCRIBE, { ...SUBSCRIBE, kind: "all" }];
+
+	it.each(ALL)(
+		"gives review_plan's first round and ask_permission no decision, as a refusal of new asks does, on either surface, and opens nothing (kind: $kind)",
+		async (refusal) => {
+			const { edge } = refusing(refusal);
+			const project = crypto.randomUUID();
+			const { plan, permission, ordinary, outward } = deciding(project);
+
+			const none = [
+				["review_plan", "/agent/plans", plan],
+				["ask_permission", "/agent/permissions", permission],
+				["ask_permission", "/agent/permissions", ordinary],
+			] as const;
+
+			for (const declare of [true, false]) {
+				for (const [tool, , input] of none) {
+					// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+					const answer = await callTool(tool, input, { edge, declare });
+					expect(answer.error, tool).toBeUndefined();
+					expect(withoutMeta(answer.result), tool).toEqual({
+						resultType: "complete",
+						content: [{ type: "text", text: "" }],
+					});
+				}
+
+				// An outward command before Claude Code's own check: `ask`, with the wall's words.
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+				const asked = await callTool("ask_permission", outward, { edge, declare });
+				expect(asked.result?.["isError"]).toBeUndefined();
+				expect(textOf(asked.result ?? {})).toBe(askedWith(refusal.message));
+			}
+
+			// Over HTTP the same: no decision, as text.
+			for (const [, path, input] of none) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+				const routed = await api(path, { ...json(input, "PUT"), edge });
+				expect(routed.status, path).toBe(200);
+				expect(routed.headers.get("Content-Type"), path).toMatch(/^text\/plain/);
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+				expect(await routed.text(), path).toBe("");
+			}
+
+			const routed = await api("/agent/permissions", { ...json(outward, "PUT"), edge });
+			expect(routed.status).toBe(200);
+			expect(await routed.text()).toBe(askedWith(refusal.message));
+			expect(await asksIn(project)).toEqual([]);
+		},
+	);
+
+	it.each(ALL)(
+		"lists the same tools, with the same schemas, as a caller let in (kind: $kind)",
+		async (refusal) => {
+			const { edge } = refusing(refusal);
+			const refused = await connect({ edge });
+			const admitted = await connect();
+			const [listed, expected] = await Promise.all([refused.listTools(), admitted.listTools()]);
+			await Promise.all([refused.close(), admitted.close()]);
+			expect(listed.tools).toEqual(expected.tools);
+		},
+	);
+
+	it("hands the person's decision on a prompt put to them before the wall to the call made again, as a refusal of new asks does", async () => {
+		const project = crypto.randomUUID();
+		const input = beforeTheCheck("git push origin main", project);
+		await callTool("ask_permission", input, { declare: false });
+		const askId = await askIdIn(project);
+
+		await reply(askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		});
+
+		const { edge } = refusing({ ...SUBSCRIBE, kind: "all" });
+		const again = await callTool("ask_permission", input, { edge, declare: false });
+
+		expect(textOf(again.result ?? {})).toBe(
+			JSON.stringify({
+				hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
+			}),
+		);
+		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([askId]);
+	});
+
+	it.each(ALL)(
+		"keeps the wall's words for every other call, a read, update_ask and a move among them, reaching no core (kind: $kind)",
+		async (refusal) => {
+			const { edge, calls } = refusing(refusal);
+			const project = crypto.randomUUID();
+			const { permission } = deciding(project);
+			const reason = "[Destructive or Unwanted Actions]";
+
+			const others = [
+				["read_ask", { askId: "missing" }],
+				["update_ask", { askId: "missing", message: "Hello?" }],
+				["permission_denied", { ...permission, reason }],
+				["terminal_answered", { event: "turn", session: permission.session }],
+			] as const;
+
+			for (const declare of [true, false]) {
+				for (const [tool, input] of others) {
+					// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+					const answer = await callTool(tool, input, { edge, declare });
+					expect(withoutMeta(answer.result), tool).toEqual(answeredWith(refusal.message));
+				}
+			}
+
+			const routes: ReadonlyArray<readonly [string, RequestInit]> = [
+				["/agent/asks/missing", {}],
+				["/agent/moves", json({ askId: "missing", message: "Hello?" }, "PUT")],
+				["/agent/denials", json(others[2][1], "PUT")],
+				["/agent/terminal", json(others[3][1], "PUT")],
+			];
+
+			for (const [path, init] of routes) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+				const refused = await api(path, { ...init, edge });
+				expect(refused.status, path).toBe(refusal.status);
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+				expect(await refused.json(), path).toEqual({
+					code: refusal.code,
+					message: refusal.message,
+				});
+			}
+
+			expect(calls).toEqual([]);
+		},
+	);
+});
