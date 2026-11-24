@@ -41,10 +41,12 @@ declare module "./generated/runtime.gen.ts" {
 			/** Who the gate, and the deployment after it, let in. */
 			readonly admitted?: Admitted;
 			/**
-			 * Why the deployment refused them new asks, when it did, or all, on a deciding hook's route:
-			 * their other calls are served.
+			 * Why the deployment refused them new asks, when it did, or all, on the route of a hook
+			 * that puts a decision to the person: their other calls are served.
 			 */
 			readonly refusedNewAsks?: Refusal;
+			/** Why the deployment refused them all, on the route of a hook that only tells. */
+			readonly refusedAll?: Refusal;
 		};
 	}
 }
@@ -146,32 +148,46 @@ const admit = (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefi
 	c.get("deployment").admit?.(admitted, c.req.raw, scopeOf(c)) ?? Promise.resolve(undefined);
 
 /**
- * The routes of the hooks' calls that put a decision to the person: plan mode's plan (`review_plan`)
- * and a tool call's permission (`ask_permission`). A refusal of all serves them as a refusal of new
- * asks does, so a call that would open a new ask is answered no decision and Claude Code's own
- * prompt decides, where the refusal would only show in the terminal as the hook's error.
+ * The hooks' routes, which a refusal of all still serves, as a hook shows a refusal in the terminal
+ * as its error: those that put a decision to the person, plan mode's plan (`review_plan`) and a tool
+ * call's permission (`ask_permission`), as a refusal of new asks does, so a call that would open a
+ * new ask is answered no decision and Claude Code's own prompt decides; and those that only tell,
+ * an auto-mode block (`permission_denied`) and a turn's end (`terminal_answered`), with nothing,
+ * which no core hears of.
  */
-const DECIDING_HOOKS: ReadonlySet<string> = new Set([
-	`${EDGE_ROUTES.api}/agent/plans`,
-	`${EDGE_ROUTES.api}/agent/permissions`,
+const HOOKS_UNDER_ALL: ReadonlyMap<string, "new asks" | "nothing"> = new Map([
+	[`${EDGE_ROUTES.api}/agent/plans`, "new asks"],
+	[`${EDGE_ROUTES.api}/agent/permissions`, "new asks"],
+	[`${EDGE_ROUTES.api}/agent/denials`, "nothing"],
+	[`${EDGE_ROUTES.api}/agent/terminal`, "nothing"],
 ]);
 
 /**
  * Admits a route's caller: the refusal a route answers before it runs, which is a refusal of all,
- * if the deployment turns them away from every call, but for the deciding hooks' routes
- * (`DECIDING_HOOKS`). A refusal of new asks, and a refusal of all on those routes, is kept on the
- * request instead, and the route is served: an operation that would open a new ask answers it.
+ * if the deployment turns them away from every call, but for the hooks' routes (`HOOKS_UNDER_ALL`).
+ * A refusal of new asks, and a refusal of all on those routes, is kept on the request instead, and
+ * the route is served: an operation that would open a new ask answers it, and a hook that only
+ * tells answers nothing.
  */
 const admitRoute = async (c: Context<AppEnv>, admitted: Admitted): Promise<Refusal | undefined> => {
 	const refused = await admit(c, admitted);
 
-	if (refused === undefined || (refused.kind !== "new asks" && !DECIDING_HOOKS.has(c.req.path))) {
-		return refused;
+	if (refused === undefined) {
+		return undefined;
 	}
 
-	c.set("refusedNewAsks", refused);
+	switch (refused.kind === "new asks" ? "new asks" : HOOKS_UNDER_ALL.get(c.req.path)) {
+		case "new asks":
+			c.set("refusedNewAsks", refused);
 
-	return undefined;
+			return undefined;
+		case "nothing":
+			c.set("refusedAll", refused);
+
+			return undefined;
+		case undefined:
+			return refused;
+	}
 };
 
 /**
@@ -197,14 +213,25 @@ const authorizationServers = (c: Context<AppEnv>) =>
 
 /**
  * This request's call, for the caller the gate let in, or for no one, with why the deployment
- * refused them new asks, if it did.
+ * refused them new asks, or all on a hook's route that only tells, if it did.
  */
 const callOf = (c: Context<AppEnv>, admitted: Admitted | null): EdgeCall => {
 	const call = callFor(c.get("deployment"), c.req.raw, scopeOf(c), admitted);
 
+	if (admitted === null) {
+		return call;
+	}
+
+	// Admission keeps one of the two, or neither.
 	const refusedNewAsks = c.get("refusedNewAsks");
 
-	return admitted === null || refusedNewAsks === undefined ? call : { ...call, refusedNewAsks };
+	if (refusedNewAsks !== undefined) {
+		return { ...call, refusedNewAsks };
+	}
+
+	const refusedAll = c.get("refusedAll");
+
+	return refusedAll === undefined ? call : { ...call, refusedAll };
 };
 
 const deps: RouteDeps<AppEnv, EdgeCall> = {

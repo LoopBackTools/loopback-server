@@ -120,9 +120,10 @@ decision; `ask_permission` from PreToolUse, for an outward command, with `ask` a
 words as its reason); one that rejoins its ask, and every other move, is served as for any caller, a
 blocking call bringing the reply as it would have. `ask_permission` from PreToolUse for any other
 command reaches no core, refused or not, and is answered no opinion. A caller refused all (an
-`"all"` refusal) is answered every tool call with the refusal's words, inline, but for the hooks'
-`review_plan` and `ask_permission`, which are answered as for a caller refused new asks, so the
-hook never shows the refusal in the terminal as an error.
+`"all"` refusal) is answered every tool call with the refusal's words, inline, but for the hooks':
+`review_plan` and `ask_permission` are answered as for a caller refused new asks, and
+`permission_denied` and `terminal_answered` with nothing, so a hook never shows the refusal in the
+terminal as its error.
 
 ### Descriptions
 

@@ -40,4 +40,9 @@ export interface EdgeCall {
 	 * only continues what is started, and is refused otherwise.
 	 */
 	readonly refusedNewAsks?: Refusal;
+	/**
+	 * Why the deployment refused the caller all, on the route of a hook that only tells: the call is
+	 * served, answered nothing, and no core hears of it (`AgentCaller.refusedAll`).
+	 */
+	readonly refusedAll?: Refusal;
 }

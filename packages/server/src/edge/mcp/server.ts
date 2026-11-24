@@ -313,12 +313,13 @@ const refusingWith = (refused: Refusal) => (): never => {
 const INLINE: typeof TASK_POLICY = { ...TASK_POLICY, decide: () => "inline" };
 
 /**
- * The tools as a caller refused all is served them. The hooks that put a decision to the person,
- * `review_plan` and `ask_permission`, are served as to a caller refused new asks: a call that would
- * open a new ask is answered no decision, so Claude Code's own prompt decides, where the refusal
- * would only show in the terminal as the hook's error. Every other tool is answered with the
- * refusal's message, exactly, before any core hears of it. Each tool is named here, so one the
- * contract adds is ruled on before it is served.
+ * The tools as a caller refused all is served them, as a hook shows a refusal in the terminal as its
+ * error. The hooks that put a decision to the person, `review_plan` and `ask_permission`, are served
+ * as to a caller refused new asks: a call that would open a new ask is answered no decision, so
+ * Claude Code's own prompt decides. The hooks that only tell, `permission_denied` and
+ * `terminal_answered`, are answered nothing, and no core hears of them (`AgentCaller.refusedAll`).
+ * Every other tool is answered with the refusal's message, exactly, before any core hears of it.
+ * Each tool is named here, so one the contract adds is ruled on before it is served.
  */
 const hooksAlone = (refused: Refusal): typeof AGENT_OPERATIONS => {
 	const refuse = refusingWith(refused);
@@ -336,8 +337,8 @@ const hooksAlone = (refused: Refusal): typeof AGENT_OPERATIONS => {
 		create_upload: refuse,
 		review_plan: AGENT_OPERATIONS.review_plan,
 		ask_permission: AGENT_OPERATIONS.ask_permission,
-		permission_denied: refuse,
-		terminal_answered: refuse,
+		permission_denied: AGENT_OPERATIONS.permission_denied,
+		terminal_answered: AGENT_OPERATIONS.terminal_answered,
 	};
 };
 
@@ -352,8 +353,9 @@ const hooksAlone = (refused: Refusal): typeof AGENT_OPERATIONS => {
  * A caller the deployment turned away is served the same server, so its agent connects, lists the
  * same tools and follows the tasks it opened before, and every call is answered inline, never as a
  * task. A refusal of all answers each valid tool call with the refusal's message, exactly, from a
- * handler that reaches no core, but for the hooks' `review_plan` and `ask_permission`, which are
- * served as under a refusal of new asks (`hooksAlone`). Its client's cancels still reach the core,
+ * handler that reaches no core, but for the hooks' (`hooksAlone`): `review_plan` and
+ * `ask_permission` are served as under a refusal of new asks, and `permission_denied` and
+ * `terminal_answered` answered nothing. Its client's cancels still reach the core,
  * passed on before this server is built (`servingSessions`). A refusal of new asks is answered so
  * only by a call that would open a new ask, which its handler learns from the core, asked only to
  * continue: a call that rejoins its ask, and every other tool, `update_ask` with a review's next
@@ -387,9 +389,17 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 		context: (context) => {
 			const agent = { ...agentOf(request, context, budgets), tasks };
 
-			return refused === undefined
-				? agent
-				: { ...agent, refuseNewAsk: refusingWith(refused), refusedNewAsksWith: refused.message };
+			if (refused === undefined) {
+				return agent;
+			}
+
+			const walled = {
+				...agent,
+				refuseNewAsk: refusingWith(refused),
+				refusedNewAsksWith: refused.message,
+			};
+
+			return refused.kind === "new asks" ? walled : { ...walled, refusedAll: true };
 		},
 		// Every call has a context: a request without access is turned away before a server is built,
 		// so this is never sent.

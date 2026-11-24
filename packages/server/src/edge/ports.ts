@@ -103,14 +103,15 @@ export interface Refusal {
 	/** When a route's caller may try again, as its `Retry-After`. */
 	readonly retryAfterSeconds?: number;
 	/**
-	 * What the caller is refused. `"all"`, as a refusal without a kind is: every call but those of the
-	 * hooks that put a decision to the person, `review_plan` and `ask_permission`, as tools or as
-	 * their routes (`PUT /api/v1/agent/plans` and `/permissions`), which are served as under a refusal
-	 * of new asks, below, since a hook shows a refusal as an error where no decision lets Claude
-	 * Code's own prompt decide. `"new asks"`: only a call that would open a new ask, through
-	 * `ask_question`, `request_review`, `request_action` or `send_update`, as tools or as their routes
-	 * (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`), or through the hooks'
-	 * `review_plan`, `ask_permission` and `permission_denied` (`/plans`, `/permissions` and
+	 * What the caller is refused. `"all"`, as a refusal without a kind is: every call but the hooks',
+	 * as a hook shows a refusal in the terminal as its error: those that put a decision to the person,
+	 * `review_plan` and `ask_permission`, as tools or as their routes (`PUT /api/v1/agent/plans` and
+	 * `/permissions`), are served as under a refusal of new asks, below; and those that only tell,
+	 * `permission_denied` and `terminal_answered` (`/denials` and `/terminal`), are answered nothing,
+	 * storing nothing, and no core hears of them. `"new asks"`: only a call that would open a new ask,
+	 * through `ask_question`, `request_review`, `request_action` or `send_update`, as tools or as
+	 * their routes (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`), or through
+	 * the hooks' `review_plan`, `ask_permission` and `permission_denied` (`/plans`, `/permissions` and
 	 * `/denials`). Those calls still reach the core, asked only to continue: one that rejoins the ask
 	 * a retried call opened is served, its wait for the reply included, and so is a plan's next round.
 	 * A hook's call that would open a new ask is answered with no decision, not the refusal, so Claude
@@ -138,10 +139,12 @@ export interface Refusal {
  * to the person. Every valid call is answered so: one refused first, for malformed arguments or
  * body, an unknown tool or a header mismatch, never reaches admission's answer. Under a refusal of
  * all, no route or tool call reaches the workspace's core but the hooks' `review_plan` and
- * `ask_permission`, which are served as under a refusal of new asks; on MCP, a task followed with
- * `tasks/*` still does, and so does a 2025-era client's cancel of a call, which opens nothing and
- * only stops a call that may have begun before the refusal, keeping its reply. Under a refusal of
- * new asks, a call that would open a new ask reaches the core only to learn so, and opens nothing.
+ * `ask_permission`, which are served as under a refusal of new asks, and the hooks'
+ * `permission_denied` and `terminal_answered` are answered nothing without one; on MCP, a task
+ * followed with `tasks/*` still does, and so does a 2025-era client's cancel of a call, which opens
+ * nothing and only stops a call that may have begun before the refusal, keeping its reply. Under a
+ * refusal of new asks, a call that would open a new ask reaches the core only to learn so, and
+ * opens nothing.
  *
  * It is handed the live `Request`. Read its URL and headers, never its body: the route reads the
  * body after admission, and a body read here is gone. It runs for every request to `/mcp`, whatever

@@ -1167,8 +1167,9 @@ The three packages share one version.
   `ask_permission`, as tools and as their routes (`/agent/plans`, `/agent/permissions`), as a
   refusal of new asks does: no decision, or `ask` with the refusal's words from PreToolUse for an
   outward command, where they used to answer the refusal as an error the hook showed in the
-  terminal. Every other call, `permission_denied` and `terminal_answered` among them, keeps the
-  refusal's words.
+  terminal. The hooks that only tell, `permission_denied` and `terminal_answered` (and `/denials`
+  and `/terminal`), are answered with nothing, storing nothing, and no core hears of them. Every
+  other call keeps the refusal's words.
 - An admitted caller carries the verified token's `claims`.
 - `Access` carries `as`: `"person"` for the person's own credential, as their inbox holds, and
   `"agent"` for one their agents hold. Every gate sets it. The edge refuses an agent's credential a

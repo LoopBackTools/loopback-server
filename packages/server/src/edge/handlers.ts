@@ -49,7 +49,8 @@ const asPerson = async <R>(call: EdgeCall, refused: string, serve: (core: CoreRp
  * An agent call over HTTP. It reaches the workspace's core only if it needs it, waits for the person
  * as long as the plan allows and the caller's credential lasts, and a failure is thrown on, to be
  * answered as the deployment's problem. For a caller refused new asks, an ask it would have opened
- * is thrown as `Refused`, answered with the refusal's problem at its status.
+ * is thrown as `Refused`, answered with the refusal's problem at its status. A caller refused all
+ * reaches a route only for a hook, and on a hook's that only tells is answered nothing.
  */
 const agentOf = (call: EdgeCall): AgentCaller => {
 	const access = accessOf(call);
@@ -68,6 +69,10 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 			throw error;
 		},
 	};
+
+	if (call.refusedAll !== undefined) {
+		return { ...agent, refusedAll: true };
+	}
 
 	return refused === undefined
 		? agent

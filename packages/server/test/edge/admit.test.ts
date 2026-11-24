@@ -1191,18 +1191,66 @@ describe("a refusal of all, to the hooks' calls", () => {
 	});
 
 	it.each(ALL)(
+		"answers permission_denied and terminal_answered with nothing, on either surface, storing nothing and reaching no core (kind: $kind)",
+		async (refusal) => {
+			const project = crypto.randomUUID();
+			const { permission } = deciding(project);
+
+			// A prompt put to the person before the wall, which a turn's end would close.
+			const before = await callTool("ask_permission", permission, {
+				edge: impatient(),
+				declare: false,
+			});
+
+			expect(before.result?.["isError"]).toBeUndefined();
+			const askId = await askIdIn(project);
+
+			const { edge, calls } = refusing(refusal);
+			const reason = "[Destructive or Unwanted Actions]";
+			const blocked = { ...permission, input: '{"command":"rm -rf build"}', reason };
+			const ended = { event: "turn", session: permission.session };
+
+			const telling = [
+				["permission_denied", "/agent/denials", blocked],
+				["terminal_answered", "/agent/terminal", ended],
+			] as const;
+
+			for (const declare of [true, false]) {
+				for (const [tool, , input] of telling) {
+					// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+					const answer = await callTool(tool, input, { edge, declare });
+					expect(answer.error, tool).toBeUndefined();
+					expect(withoutMeta(answer.result), tool).toEqual({
+						resultType: "complete",
+						content: [{ type: "text", text: "" }],
+					});
+				}
+			}
+
+			for (const [, path, input] of telling) {
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+				const routed = await api(path, { ...json(input, "PUT"), edge });
+				expect(routed.status, path).toBe(200);
+				expect(routed.headers.get("Content-Type"), path).toMatch(/^text\/plain/);
+				// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+				expect(await routed.text(), path).toBe("");
+			}
+
+			// No update told of the block, and the prompt the turn's end would have closed is open.
+			expect(calls).toEqual([]);
+			expect(await asksIn(project)).toMatchObject([{ id: askId, status: "awaiting_human" }]);
+		},
+	);
+
+	it.each(ALL)(
 		"keeps the wall's words for every other call, a read, update_ask and a move among them, reaching no core (kind: $kind)",
 		async (refusal) => {
 			const { edge, calls } = refusing(refusal);
-			const project = crypto.randomUUID();
-			const { permission } = deciding(project);
-			const reason = "[Destructive or Unwanted Actions]";
 
 			const others = [
 				["read_ask", { askId: "missing" }],
 				["update_ask", { askId: "missing", message: "Hello?" }],
-				["permission_denied", { ...permission, reason }],
-				["terminal_answered", { event: "turn", session: permission.session }],
+				["close_ask", { askId: "missing", reason: "Stale." }],
 			] as const;
 
 			for (const declare of [true, false]) {
@@ -1216,8 +1264,7 @@ describe("a refusal of all, to the hooks' calls", () => {
 			const routes: ReadonlyArray<readonly [string, RequestInit]> = [
 				["/agent/asks/missing", {}],
 				["/agent/moves", json({ askId: "missing", message: "Hello?" }, "PUT")],
-				["/agent/denials", json(others[2][1], "PUT")],
-				["/agent/terminal", json(others[3][1], "PUT")],
+				["/agent/closes", json({ askId: "missing", reason: "Stale." }, "PUT")],
 			];
 
 			for (const [path, init] of routes) {

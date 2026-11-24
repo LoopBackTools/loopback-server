@@ -9,8 +9,9 @@ import type { Access, Inbox } from "./ports.ts";
 /**
  * One agent call, as the surface it came through hands it on: HTTP's route, or MCP's tool. A call
  * from a caller the deployment refused outright never becomes one: each surface answers it with the
- * refusal before an operation runs, but for the hooks' `review_plan` and `ask_permission`. Those, and
- * a call from a caller refused new asks, do, with `refuseNewAsk`.
+ * refusal before an operation runs, but for the hooks'. `review_plan` and `ask_permission` do, as a
+ * call from a caller refused new asks does, with `refuseNewAsk`; `permission_denied` and
+ * `terminal_answered` do with `refusedAll`.
  */
 export interface AgentCaller {
 	/**
@@ -48,6 +49,14 @@ export interface AgentCaller {
 	 * answers `ask` with the refusal's words (`refusedNewAsksWith`).
 	 */
 	readonly refuseNewAsk?: () => never;
+	/**
+	 * Whether the deployment refused the caller all. The hooks that only tell, `permission_denied` and
+	 * `terminal_answered`, are then answered nothing, at once, and no core hears of them, so a hook
+	 * never shows the refusal in the terminal as its error. Every other call of such a caller is
+	 * answered with the refusal by its surface, but for `review_plan` and `ask_permission`, which
+	 * carry `refuseNewAsk`.
+	 */
+	readonly refusedAll?: boolean;
 	/**
 	 * The refusal's words, beside `refuseNewAsk`: the reason `ask_permission` from PreToolUse gives with
 	 * `ask` for an outward command it would have opened a new prompt for, so the person reads why
@@ -472,28 +481,35 @@ export const AGENT_OPERATIONS = {
 	},
 	// The auto-mode hook: a call auto mode blocked, told to the person, answered at once, never a task.
 	// For a caller refused new asks the core is asked only to continue, and a block that would send a
-	// new update is answered with nothing, not the refusal, which the hook would only drop.
+	// new update is answered with nothing, not the refusal, which the hook would only drop. For a
+	// caller refused all it is answered nothing at once, and no core hears of it.
 	permission_denied: (agent, input) =>
-		attempt(agent, async (core) =>
-			told(
-				agent,
-				await core.permissionDenied(
-					agent.caller,
-					input,
-					agent.client,
-					agent.refuseNewAsk === undefined ? undefined : "continue",
+		agent.refusedAll === true
+			? hookText("")
+			: attempt(agent, async (core) =>
+					told(
+						agent,
+						await core.permissionDenied(
+							agent.caller,
+							input,
+							agent.client,
+							agent.refuseNewAsk === undefined ? undefined : "continue",
+						),
+					),
 				),
-			),
-		),
 	// The plugin's hooks, when Claude Code's own prompt answered first: answered at once, with nothing,
 	// on either surface, so nothing of it reaches the agent's context. It opens nothing, so no
-	// refusal of new asks stops it.
+	// refusal of new asks stops it. For a caller refused all no core hears of it, and it closes nothing.
 	terminal_answered: (agent, input) =>
-		attempt(agent, async (core) => {
-			const outcome = await core.terminalAnswered(agent.caller, input);
+		agent.refusedAll === true
+			? hookText("")
+			: attempt(agent, async (core) => {
+					const outcome = await core.terminalAnswered(agent.caller, input);
 
-			return outcome.outcome === "refused" ? refusal(agent, outcome.status, outcome) : hookText("");
-		}),
+					return outcome.outcome === "refused"
+						? refusal(agent, outcome.status, outcome)
+						: hookText("");
+				}),
 	create_upload: (agent, input) =>
 		attempt(agent, async (core) => {
 			const issued = await core.createUpload(agent.caller, input.contentType);
