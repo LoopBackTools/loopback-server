@@ -937,10 +937,17 @@ called by an `mcp_tool` hook on PermissionDenied, tells them.
   it is for, an Edit's or a Write's file and its change or content, a WebFetch's URL, and any other
   tool's input as its JSON. A file's path shows from `cwd` when it is inside it, as the prompt's
   question shows it, since no Allow rides on the whole path. Then `Reason:` and the reason, fenced,
-  when Claude Code gave one. It is keyed as a permission prompt is, by the agent's actor, the
-  session, the subagent it is from, if any, the tool, its input and `cwd`, and by the reason, so the
-  same block again while the update is unread rejoins it, and the person is told once; once they
-  have read it, the same block is news.
+  when Claude Code gave one.
+- **A call too large to show whole** in an ask, 256 KiB, shows the most of it that fits: each part
+  longer than that is cut, never inside a character, and followed by `(cut at 256 KiB)`, and the
+  title and the reason stay whole. Nothing is decided on the update, so unlike a permission prompt
+  it need not show all of the call. A call larger than an MCP request may be, 4 MiB, is refused with
+  413 before it reaches the server, so the person is never told of it: the hook passes the input as
+  it is, and can't cut it.
+- **It is keyed** as a permission prompt is, by the agent's actor, the session, the subagent it is
+  from, if any, the tool, its input, whole, and `cwd`, and by the reason, so the same block again
+  while the update is unread rejoins it, and the person is told once; once they have read it, the
+  same block is news.
 - **It is no hook's ask** (`hook` is null): nothing of the person's reaches Claude Code through it,
   so it is an update as an agent's is, which they read, ask something about or dismiss. Neither the
   turn's end (`terminal_answered`) nor the hooks' hour closes it. One they ask something about is on
@@ -950,8 +957,8 @@ called by an `mcp_tool` hook on PermissionDenied, tells them.
   `Sent: update "Auto mode blocked: Bash" (…).` Claude Code reads a hook's text that isn't JSON as
   plain output, so the hook ends with exit 0, the model sees none of it, and nothing asks the agent
   to try again. A caller refused new asks is answered nothing, and the block is not told, unless the
-  same block's update is open to rejoin. An input too large for an ask is refused with 422, as any
-  update is.
+  same block's update is open to rejoin. Only a reason too large for an ask, which Claude Code never
+  passes, is refused, with 422, as any update is.
 
 ## The plugin's other hooks
 

@@ -9,6 +9,8 @@ import type {
 	ToolCallParts,
 	UpdatePrompt,
 } from "@loopbacktools/contract";
+import { MAX_ASK_BYTES } from "./ask.ts";
+import { bytesOf } from "./batches.ts";
 
 /**
  * What the Loopback plugin's hooks open: plan mode's plan as a review, a permission prompt as a
@@ -178,42 +180,114 @@ export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 
 	return {
 		questions: [{ question: asked, options: [{ label: ALLOW }, { label: DENY }] }],
-		context: drawnCall(parts, file).join("\n\n"),
+		context: drawnCall(partsOf(parts, file)).join("\n\n"),
 	};
 };
 
+/** A part of a tool call as drawn: what it is, when it says, its text, and its fence's info string. */
+interface Part {
+	readonly label?: string;
+	readonly text: string;
+	readonly info?: string;
+}
+
+/** The part `text` is, under `label`, where the input has it. */
+const labelled = (label: string, text: string | undefined): ReadonlyArray<Part> =>
+	text === undefined ? [] : [{ label, text }];
+
 /**
- * A tool call's input, all of it, each part fenced (`toolCallParts`), as a permission prompt's
- * context shows it, with a file's path as `file` gives it: a Bash command and what it is for, an
- * Edit's or a Write's file and its change or content, and a WebFetch's URL, each whole, then every
- * other field as compact JSON ("Other input"). With no part drawn on its own, the input shows as
- * JSON, and one that isn't a JSON object shows whole, as the hook passed it.
+ * A tool call's input, all of it, part by part (`toolCallParts`), as a permission prompt's context
+ * shows it, with a file's path as `file` gives it: a Bash command and what it is for, an Edit's or a
+ * Write's file and its change or content, and a WebFetch's URL, then every other field as compact
+ * JSON ("Other input"). With no part drawn on its own, the input is one part, as JSON, and one that
+ * isn't a JSON object is one part, whole, as the hook passed it.
  */
-const drawnCall = (parts: ToolCallParts, file: string | undefined): ReadonlyArray<string> => {
+const partsOf = (parts: ToolCallParts, file: string | undefined): ReadonlyArray<Part> => {
 	const { command, description, content, before, after, url, rest, whole } = parts;
 
 	if (whole !== undefined) {
-		return [fenced(whole)];
+		return [{ text: whole }];
 	}
 
 	if (
 		[command, description, file, content, before, after, url].every((part) => part === undefined)
 	) {
-		return [fenced(JSON.stringify(rest, null, 2), "json")];
+		return [{ text: JSON.stringify(rest, null, 2), info: "json" }];
 	}
 
 	return [
-		...(command === undefined ? [] : [fenced(command, "sh")]),
-		...(description === undefined ? [] : ["Description:", fenced(description)]),
-		...(file === undefined ? [] : ["File:", fenced(file)]),
-		...(content === undefined ? [] : ["Content:", fenced(content)]),
-		...(before === undefined ? [] : ["Replace:", fenced(before)]),
-		...(after === undefined ? [] : ["With:", fenced(after)]),
-		...(url === undefined ? [] : ["URL:", fenced(url)]),
+		...(command === undefined ? [] : [{ text: command, info: "sh" }]),
+		...labelled("Description", description),
+		...labelled("File", file),
+		...labelled("Content", content),
+		...labelled("Replace", before),
+		...labelled("With", after),
+		...labelled("URL", url),
 		...(Object.keys(rest).length === 0
 			? []
-			: ["Other input:", fenced(JSON.stringify(rest), "json")]),
+			: [{ label: "Other input", text: JSON.stringify(rest), info: "json" }]),
 	];
+};
+
+/** What follows a part of a blocked call cut to fit its update (`deniedUpdate`). */
+const CUT = `(cut at ${MAX_ASK_BYTES / 1024} KiB)`;
+
+/**
+ * Text cut to its first `most` UTF-16 units, or one fewer where the last of them would be the first
+ * half of a character's surrogate pair, so a cut never ends inside a character.
+ */
+const cutTo = (text: string, most: number): string => {
+	const last = text.charCodeAt(most - 1);
+
+	return text.slice(0, last >= 0xd8_00 && last <= 0xdb_ff ? most - 1 : most);
+};
+
+/**
+ * A tool call's parts drawn, each labelled and fenced, so nothing in one, such as an unclosed
+ * comment, can hide what follows it in the inbox: each whole, or, where it is longer than `most`
+ * UTF-16 units, cut to them (`cutTo`), then said to be cut (`CUT`).
+ */
+const drawnCall = (parts: ReadonlyArray<Part>, most = Infinity): ReadonlyArray<string> =>
+	parts.flatMap(({ label, text, info }) => {
+		const cut = text.length > most;
+
+		return [
+			...(label === undefined ? [] : [`${label}:`]),
+			fenced(cut ? cutTo(text, most) : text, info),
+			...(cut ? [CUT] : []),
+		];
+	});
+
+/**
+ * What `shown` shows that fits an ask (`MAX_ASK_BYTES`), given how many UTF-16 units of each of its
+ * parts it may show: all of it, when that fits, and otherwise the most that does, found by halving
+ * between none and the longest part, or `MAX_ASK_BYTES` units, as no part cut to as many fits. When
+ * none fits, as when what it shows beside its parts is too large alone, it shows none of each part
+ * too long, which `checkSize` refuses.
+ */
+const fitting = <A>(shown: (most: number) => A, longest: number): A => {
+	const fits = (shows: A) => bytesOf(shows) <= MAX_ASK_BYTES;
+	const whole = shown(Infinity);
+
+	if (fits(whole)) {
+		return whole;
+	}
+
+	// `shown(over)` never fits, and `shown(most)` does once any halving has.
+	let most = 0;
+	let over = Math.min(longest, MAX_ASK_BYTES);
+
+	while (over - most > 1) {
+		const half = Math.floor((most + over) / 2);
+
+		if (fits(shown(half))) {
+			most = half;
+		} else {
+			over = half;
+		}
+	}
+
+	return shown(most);
 };
 
 /**
@@ -223,14 +297,23 @@ const drawnCall = (parts: ToolCallParts, file: string | undefined): ReadonlyArra
  * working directory when it is inside it, as a prompt's question shows it, nothing riding on the
  * whole path, as no Allow does; then why the classifier blocked it, fenced as every part is, when
  * Claude Code said.
+ *
+ * It is never refused for the size of the call: nothing is decided on it, so unlike a permission
+ * prompt it need not show all of it. A call too large to show whole shows the most of it that fits
+ * an ask (`fitting`), each part longer than that cut to it and said to be cut, the title and the
+ * reason whole. Only a reason too large for an ask, which Claude Code never passes, is refused, as
+ * any update is (`checkSize`). A call larger than an MCP request may be, 4 MiB, is refused with 413
+ * before it reaches the server, so the person is never told of it: the plugin's hook can't cut it.
  */
 export const deniedUpdate = (input: PermissionDeniedInput): UpdatePrompt => {
-	const parts = toolCallParts(input);
-	const file = parts.file === undefined ? undefined : fromCwd(parts.file, input.cwd);
+	const toolCall = toolCallParts(input);
+	const file = toolCall.file === undefined ? undefined : fromCwd(toolCall.file, input.cwd);
+	const parts = partsOf(toolCall, file);
+	const title = clipped(`Auto mode blocked: ${input.tool}`, 200);
 	const reason = input.reason.trim() === "" ? [] : ["Reason:", fenced(input.reason)];
 
-	return {
-		title: clipped(`Auto mode blocked: ${input.tool}`, 200),
-		body: [...drawnCall(parts, file), ...reason].join("\n\n"),
-	};
+	return fitting(
+		(most) => ({ title, body: [...drawnCall(parts, most), ...reason].join("\n\n") }),
+		Math.max(...parts.map((part) => part.text.length)),
+	);
 };

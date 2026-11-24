@@ -1014,10 +1014,13 @@ The three packages share one version.
   `PermissionInput` and `reason`), tells the person of a tool call Claude Code's auto mode blocked,
   for the plugin's PermissionDenied hook: an update titled `Auto mode blocked: <tool>`, its body the
   call drawn as a permission prompt's context draws it, a file shown from `cwd`, then the reason, in
-  the project `cwd` names. It is keyed as a permission prompt is, the reason with it, so the same
-  block again while the update is unread rejoins it; it is no hook's ask, so neither a turn's end nor
-  the hooks' hour closes it. It answers at once, never a task, `Sent: update "…" (…).` as text on
-  either surface, and nothing to a caller refused new asks, opening nothing. `CoreRpc` gains
+  the project `cwd` names. A call too large to show whole is never refused: it shows the most of it
+  an ask holds, each part longer than that cut, never inside a character, and followed by
+  `(cut at 256 KiB)`, its title and reason whole. Only a reason too large for an ask is refused. It
+  is keyed as a permission prompt is, the reason with it, so the same block again while the update
+  is unread rejoins it; it is no hook's ask, so neither a turn's end nor the hooks' hour closes it.
+  It answers at once, never a task, `Sent: update "…" (…).` as text on either surface, and nothing
+  to a caller refused new asks, opening nothing. `CoreRpc` gains
   `permissionDenied(caller, input, client, mode)`, and a person's store `denied`.
 - Spaces gain migration `0016_hooks`: the column `hook` on asks (`plan` or `permission`), and
   `asks_open_hooks`, a partial index of the open hooks' asks by when an agent last waited on them,

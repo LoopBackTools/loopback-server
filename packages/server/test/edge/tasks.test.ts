@@ -22,6 +22,7 @@ import {
 	withoutMeta,
 } from "./helpers.ts";
 import type { Answer } from "./helpers.ts";
+import { MAX_ASK_BYTES } from "../../src/core/domain/ask.ts";
 import { ok } from "../core/answered.ts";
 import type { Json, JsonObject } from "../json.ts";
 
@@ -768,6 +769,10 @@ const asksIn = async (project: string): Promise<ReadonlyArray<Ask>> => {
 	return [...body.open, ...body.recent].filter((ask) => ask.project === project);
 };
 
+/** The bytes an update's prompt weighs as JSON, as an ask's size is measured. */
+const bytes = (prompt: { readonly title: string; readonly body?: string } | undefined) =>
+	new TextEncoder().encode(JSON.stringify(prompt)).byteLength;
+
 /** The id of the ask a sent update's answer names: `Sent: update "…" (<id>).`. */
 const sentId = (answer: Answer): string => /\(([^()]+)\)\.$/.exec(textIn(answer.result))?.[1] ?? "";
 
@@ -937,7 +942,108 @@ describe("the auto-mode hook's tool", () => {
 		expect((await asksIn(project)).map((ask) => ask.id).toSorted()).toEqual(ids.toSorted());
 	});
 
-	it("refuses a call missing a field, naming a project, or too large to show, on either surface, and opens nothing", async () => {
+	it("shows a block that just fits an ask whole, and cuts one just too large, or of megabytes, to the most an ask holds, never inside a character, saying so after each part it cut, its title and its reason whole, on either surface", async () => {
+		const project = crypto.randomUUID();
+		const path = `/Users/ada/projects/acme/.worktrees/${project}/big.txt`;
+		const reason = ["Reason:", `\`\`\`\n${CLASSIFIED}\n\`\`\``];
+		const noted = "(cut at 256 KiB)";
+
+		/** What a Write of `content` to big.txt shows, `cut` or whole. */
+		const shown = (content: string, cut: boolean) => ({
+			title: "Auto mode blocked: Write",
+			body: [
+				"File:",
+				"```\nbig.txt\n```",
+				"Content:",
+				`\`\`\`\n${content}\n\`\`\``,
+				...(cut ? [noted] : []),
+				...reason,
+			].join("\n\n"),
+		});
+
+		// Each "x" of a Write's content is a byte of its update: room for this many, whole, and cut.
+		const room = MAX_ASK_BYTES - bytes(shown("", false));
+		const cutRoom = MAX_ASK_BYTES - bytes(shown("", true));
+
+		const blocks = {
+			fits: blocked(project, "Write", { file_path: path, content: "x".repeat(room) }),
+			over: blocked(project, "Write", { file_path: path, content: "x".repeat(room + 1) }),
+			// Under the 4 MiB MCP takes.
+			megabytes: blocked(project, "Write", { file_path: path, content: "x".repeat(3 * 1024 ** 2) }),
+			// Four bytes a character, two UTF-16 units: cut alike, one of the two would end inside one.
+			wide: blocked(project, "Edit", {
+				file_path: path,
+				old_string: "😀".repeat(room),
+				new_string: `a${"😀".repeat(room)}`,
+			}),
+		};
+
+		const sent = new Map<string, string>();
+
+		for (const [name, block] of Object.entries(blocks)) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const answer = await callTool("permission_denied", block);
+			expect(answer.result?.["isError"], name).toBeUndefined();
+			sent.set(name, sentId(answer));
+		}
+
+		// Over HTTP the same: a block just too large is cut, not refused.
+		const routed = await api(
+			"/agent/denials",
+			json(blocked(project, "Write", { file_path: path, content: `${"x".repeat(room)}y` }), "PUT"),
+		);
+
+		expect(routed.status).toBe(200);
+		sent.set("routed", /\(([^()]+)\)\.$/.exec(await routed.text())?.[1] ?? "");
+
+		const asks = await asksIn(project);
+		expect(asks).toHaveLength(5);
+
+		const promptOf = (name: string) => {
+			const ask = asks.find((each) => each.id === sent.get(name));
+
+			return ask?.kind === "update" ? ask.prompt : undefined;
+		};
+
+		expect(promptOf("fits")).toEqual(shown("x".repeat(room), false));
+		expect(bytes(promptOf("fits"))).toBe(MAX_ASK_BYTES);
+
+		// The most that fits, to the byte.
+		for (const name of ["over", "megabytes", "routed"]) {
+			expect(promptOf(name), name).toEqual(shown("x".repeat(cutRoom), true));
+		}
+
+		// Each of the Edit's parts cut to as much of it as fits beside the other, in whole characters.
+		const wide = promptOf("wide");
+		expect(wide?.body?.isWellFormed()).toBe(true);
+
+		const [, before = "", after = ""] =
+			/Replace:\n\n```\n(.*?)\n```\n\n.*?\n\nWith:\n\n```\n(.*?)\n```\n\n/su.exec(
+				wide?.body ?? "",
+			) ?? [];
+
+		expect(before).toMatch(/^(?:😀)+$/u);
+		expect(after).toMatch(/^a(?:😀)+$/u);
+		expect(wide).toEqual({
+			title: "Auto mode blocked: Edit",
+			body: [
+				"File:",
+				"```\nbig.txt\n```",
+				"Replace:",
+				`\`\`\`\n${before}\n\`\`\``,
+				noted,
+				"With:",
+				`\`\`\`\n${after}\n\`\`\``,
+				noted,
+				...reason,
+			].join("\n\n"),
+		});
+		// One more UTF-16 unit of each would not fit: a character is at most four bytes.
+		expect(bytes(wide)).toBeGreaterThan(MAX_ASK_BYTES - 8);
+		expect(bytes(wide)).toBeLessThanOrEqual(MAX_ASK_BYTES);
+	});
+
+	it("refuses a call missing a field, naming a project, or a reason too large to show, on either surface, and opens nothing", async () => {
 		const project = crypto.randomUUID();
 		const denied = blocked(project, "Bash", { command: `rm -rf ${project}` });
 
@@ -962,8 +1068,9 @@ describe("the auto-mode hook's tool", () => {
 		const named = await callTool("permission_denied", { ...denied, project });
 		expect(named.result?.["isError"]).toBe(true);
 
-		// An input larger than any ask can show is refused as an update's is, in its words.
-		const huge = { ...denied, input: JSON.stringify({ command: "x".repeat(300 * 1024) }) };
+		// The reason is kept whole, so one larger than any ask can show, which Claude Code never
+		// passes, is refused as an update's is, in its words.
+		const huge = { ...denied, reason: "x".repeat(300 * 1024) };
 		const large = await callTool("permission_denied", huge);
 		expect(large.result?.["isError"]).toBe(true);
 		expect(textIn(large.result)).toMatch(
