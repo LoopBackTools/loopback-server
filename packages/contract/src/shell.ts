@@ -1,21 +1,13 @@
 /**
- * A shell command line as the shell reads it, for the two things the server reads a Bash call's
- * command for: whether it runs an outward command, which its edge decides before any core hears of
- * the call, and which permission prompt it is, which its core keys the prompt by, so the same command
- * written again with other quotes, spacing or a comment is the same call. One parse serves both, so
- * the two can't read a line differently.
+ * A shell command line's words, for whether it runs an outward command, which the server's edge
+ * decides before any core hears of the call. They never tell one call from another: two lines of the
+ * same words can run different things, as `rm -rf '*'` and `rm -rf *` do.
  */
 
-/** One command of a shell line: its words as the shell reads them, and what follows it. */
+/** One command of a shell line. */
 export interface ShellCommand {
 	/** Its words, quotes and escapes taken off, as the shell hands them to what it runs. */
 	readonly words: ReadonlyArray<string>;
-	/**
-	 * The operators after it, as written, run together where more than one follows it: `&&`, `||`,
-	 * `;`, `|`, `&`, a new line, `(`, `)`, `$(` or a backtick. "" after the line's last command, and
-	 * after what a substitution in double quotes runs, which comes after the line's own commands.
-	 */
-	readonly after: string;
 }
 
 /** Where a quoted substitution's `$(` that opens at `from` closes: its `)`, or the line's end. */
@@ -51,12 +43,12 @@ const closing = (line: string, from: number): number => {
 
 /**
  * The commands of a shell line, each its words as the shell reads them: quotes and escapes taken off,
- * a comment left out, and a new command at each operator, parenthesis, `$(` and backtick, which it
- * keeps as what follows the command before it (`ShellCommand.after`). What a substitution in double
- * quotes runs is a command of its own, after the line's, and stays in its word as written.
+ * a comment left out, and a new command at each operator, parenthesis, `$(` and backtick. What a
+ * substitution in double quotes runs is a command of its own, after the line's, and stays in its word
+ * as written.
  */
 export const shellCommands = (line: string): Array<ShellCommand> => {
-	const commands: Array<{ words: Array<string>; after: string }> = [];
+	const commands: Array<ShellCommand> = [];
 	const substituted: Array<string> = [];
 	let words: Array<string> = [];
 	let word: string | undefined;
@@ -68,18 +60,12 @@ export const shellCommands = (line: string): Array<ShellCommand> => {
 		}
 	};
 
-	/** Ends the command at an operator, `op`, which follows it, or the one before it when it is empty. */
-	const endCommand = (op: string) => {
+	/** Ends the command at an operator, or at the line's end: one with no words is none. */
+	const endCommand = () => {
 		endWord();
 
 		if (words.length > 0) {
-			commands.push({ words, after: op });
-		} else {
-			const last = commands.at(-1);
-
-			if (last !== undefined) {
-				last.after += op;
-			}
+			commands.push({ words });
 		}
 
 		words = [];
@@ -138,10 +124,10 @@ export const shellCommands = (line: string): Array<ShellCommand> => {
 			endWord();
 			at += 1;
 		} else if (char === "$" && line[at + 1] === "(") {
-			endCommand("$(");
+			endCommand();
 			at += 2;
 		} else if ("\n;&|()`".includes(char)) {
-			endCommand(char);
+			endCommand();
 			at += 1;
 		} else {
 			word = (word ?? "") + char;
@@ -149,7 +135,7 @@ export const shellCommands = (line: string): Array<ShellCommand> => {
 		}
 	}
 
-	endCommand("");
+	endCommand();
 
 	return [...commands, ...substituted.flatMap((inner) => shellCommands(inner))];
 };

@@ -959,8 +959,8 @@ model PermissionRequest {
 	/**
 	 * The hook event that put it to the person. `PreToolUse`: before Claude Code's own check, so no
 	 * prompt of Claude Code's shows in the terminal while it waits, and the person's answer here is
-	 * the call's. `PermissionRequest`, or absent for a prompt opened before the event was kept: as
-	 * Claude Code's own prompt shows in the terminal, which may answer first.
+	 * the call's. `PermissionRequest`, or absent where the hook named none: as Claude Code's own
+	 * prompt shows in the terminal, which may answer first.
 	 */
 	event?: PermissionEvent;
 }

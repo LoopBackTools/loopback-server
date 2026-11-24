@@ -1709,20 +1709,7 @@ describe("ask_permission from PreToolUse: the hand-off", () => {
 		expect(other?.answer).toBe(handedOff(other?.askId ?? ""));
 	});
 
-	it("is the same call whatever its description, its timeout, or how the line quotes, spaces or comments the command", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const first = await before(caller, bashWith("git push origin main"));
-		await reply(caller, first.askId, ALLOW_REPLY);
-
-		const rewritten = bashWith(`git  push 'origin' "main"   # ship it`, {
-			description: "Push main to origin",
-			timeout: 120_000,
-		});
-
-		expect(await before(caller, rewritten)).toEqual({ askId: first.askId, answer: ALLOW_ANSWER });
-	});
-
-	it("never hands it to another command: other words, another operator between them, or another field of the call", async () => {
+	it("never hands it to another call: other words, another operator between them, the same words quoted, spaced or commented otherwise, or another field of the call, its description and timeout among them", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const asked = bashWith("git push origin main && echo pushed");
 		const first = await before(caller, asked);
@@ -1734,6 +1721,15 @@ describe("ask_permission from PreToolUse: the hand-off", () => {
 			bashWith("git push origin main; echo pushed"),
 			bashWith("git push origin main | echo pushed"),
 			bashWith("git push origin main && echo pushed && rm -rf build"),
+			bashWith("git push 'origin' main && echo pushed"),
+			bashWith(String.raw`git push origin \main && echo pushed`),
+			bashWith("git  push origin main && echo pushed"),
+			bashWith("git push origin main&&echo pushed"),
+			bashWith("git push origin main &&\necho pushed"),
+			bashWith("git push origin main && echo pushed\n"),
+			bashWith("git push origin main && echo pushed # ship it"),
+			bashWith("git push origin main && echo pushed", { description: "Push main to origin" }),
+			bashWith("git push origin main && echo pushed", { timeout: 120_000 }),
 			bashWith("git push origin main && echo pushed", { run_in_background: true }),
 			bashWith("git push origin main && echo pushed", { dangerouslyDisableSandbox: true }),
 		];
@@ -1928,10 +1924,13 @@ describe("ask_permission from PreToolUse: the hand-off", () => {
 		await reply(caller, first.askId, ALLOW_REPLY);
 		expect(await before(caller)).toEqual({ askId: first.askId, answer: ALLOW_ANSWER });
 
-		// An `ask` rule of the person's settings prompts after PreToolUse's allow: the same Allow, with
-		// whatever description Claude Code passes it.
-		const reworded = { ...PUSH, input: JSON.stringify({ command: "git push origin main" }) };
-		const prompted = await askPermission(caller, reworded, waiting(300));
+		// An `ask` rule of the person's settings prompts after PreToolUse's allow: the same Allow. A
+		// call that is not that one to the letter is not handed it, and asks afresh.
+		const reworded = { ...PUSH, input: JSON.stringify({ command: "git push 'origin' main" }) };
+		const other = await askPermission(caller, reworded, waiting(300));
+		expect(other.outcome === "waiting" && other.askId).not.toBe(first.askId);
+
+		const prompted = await askPermission(caller, PUSH, waiting(300));
 		expect(prompted.outcome === "replied" && prompted.askId).toBe(first.askId);
 		expect(answerOf(prompted)).toBe(decided({ behavior: "allow" }));
 
@@ -2200,8 +2199,25 @@ describe("a permission prompt's tool call", () => {
 			tool: "Bash",
 			input: DEPLOY,
 			cwd: "/w/billing-api",
+		});
+	});
+
+	it("says the event its hook runs on when the call names it, and none when it doesn't", async () => {
+		const call = { tool: "Bash", input: DEPLOY, session: "s", cwd: "/w/billing-api" };
+
+		const named = await promptedAsk(callerIn(crypto.randomUUID()), {
+			...call,
 			event: "PermissionRequest",
 		});
+
+		const unnamed = await promptedAsk(callerIn(crypto.randomUUID()), call);
+
+		expect(named.kind === "question" && named.permission?.event).toBe("PermissionRequest");
+		expect(unnamed.kind === "question" && Object.keys(unnamed.permission ?? {})).toEqual([
+			"tool",
+			"input",
+			"cwd",
+		]);
 	});
 
 	it.each([
@@ -2215,12 +2231,7 @@ describe("a permission prompt's tool call", () => {
 	])("carries %s as the hook passed it", async (_, tool, input) => {
 		const caller = callerIn(crypto.randomUUID());
 		const ask = await promptedAsk(caller, { tool, input, session: "s", cwd: "/w/notes" });
-		expect(ask.kind === "question" && ask.permission).toEqual({
-			tool,
-			input,
-			cwd: "/w/notes",
-			event: "PermissionRequest",
-		});
+		expect(ask.kind === "question" && ask.permission).toEqual({ tool, input, cwd: "/w/notes" });
 	});
 
 	it("carries it in the inbox's first frame, and to the same call again, which rejoins the prompt", async () => {
@@ -2228,12 +2239,7 @@ describe("a permission prompt's tool call", () => {
 		const input = bash("pnpm deploy");
 		const ask = await promptedAsk(caller, input);
 
-		const carried = {
-			tool: "Bash",
-			input: input.input,
-			cwd: input.cwd,
-			event: "PermissionRequest",
-		};
+		const carried = { tool: "Bash", input: input.input, cwd: input.cwd };
 
 		const { body } = ok(await core().Snapshots_read(caller, {}));
 		expect(body.open.map((openAsk) => openAsk.kind === "question" && openAsk.permission)).toEqual([

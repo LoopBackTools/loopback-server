@@ -1,0 +1,1331 @@
+{
+	"commit": "8017c7efde9ea4e5a797d422f8beb7953f96636a",
+	"$defs": {
+		"ActionAsk": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"type": "string",
+					"const": "action"
+				},
+				"prompt": {
+					"$ref": "#/$defs/ActionPrompt"
+				},
+				"id": {
+					"type": "string"
+				},
+				"status": {
+					"$ref": "#/$defs/AskStatus"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"blocking": {
+					"type": "string"
+				},
+				"waiting": {
+					"type": "boolean"
+				},
+				"project": {
+					"type": "string"
+				},
+				"client": {
+					"type": "string"
+				},
+				"raisedBy": {
+					"$ref": "#/$defs/Actor"
+				},
+				"owner": {
+					"type": "string"
+				},
+				"audience": {
+					"$ref": "#/$defs/Audience"
+				},
+				"permissions": {
+					"$ref": "#/$defs/Permissions"
+				},
+				"thread": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Entry"
+					}
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"updatedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"closedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"snoozedUntil": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"archivedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				}
+			},
+			"required": [
+				"kind",
+				"prompt",
+				"id",
+				"status",
+				"version",
+				"waiting",
+				"raisedBy",
+				"owner",
+				"audience",
+				"permissions",
+				"thread",
+				"createdAt",
+				"updatedAt"
+			],
+			"additionalProperties": false
+		},
+		"ActionPrompt": {
+			"type": "object",
+			"properties": {
+				"title": {
+					"type": "string"
+				},
+				"steps": {
+					"type": "string"
+				}
+			},
+			"required": ["title"],
+			"additionalProperties": false
+		},
+		"Actor": {
+			"type": "object",
+			"properties": {
+				"id": {
+					"type": "string"
+				},
+				"name": {
+					"type": "string"
+				}
+			},
+			"required": ["id"],
+			"additionalProperties": false
+		},
+		"AgentEntry": {
+			"type": "object",
+			"properties": {
+				"author": {
+					"type": "string",
+					"const": "agent"
+				},
+				"message": {
+					"type": "string"
+				},
+				"notes": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/NoteMove"
+					}
+				},
+				"replaced": {
+					"$ref": "#/$defs/Revised"
+				},
+				"closed": {
+					"type": "string"
+				},
+				"origin": {
+					"$ref": "#/$defs/CloseOrigin"
+				},
+				"at": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				}
+			},
+			"required": ["author", "at"],
+			"additionalProperties": false
+		},
+		"Anchor": {
+			"type": "object",
+			"properties": {
+				"block": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"quote": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 1000
+				},
+				"lines": {
+					"$ref": "#/$defs/LineRange"
+				},
+				"region": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 100
+				},
+				"point": {
+					"$ref": "#/$defs/Spot"
+				},
+				"time": {
+					"type": "number",
+					"minimum": 0
+				}
+			},
+			"required": ["block"],
+			"additionalProperties": false
+		},
+		"Answered": {
+			"type": "object",
+			"properties": {
+				"outcome": {
+					"type": "string",
+					"const": "answered"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"answers": {
+					"minItems": 1,
+					"maxItems": 6,
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/QuestionAnswer"
+					}
+				},
+				"comment": {
+					"type": "string"
+				}
+			},
+			"required": ["outcome", "version", "answers"],
+			"additionalProperties": false
+		},
+		"Approved": {
+			"type": "object",
+			"properties": {
+				"outcome": {
+					"type": "string",
+					"const": "approved"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"comment": {
+					"type": "string"
+				},
+				"notes": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/NewNote"
+					}
+				},
+				"mode": {
+					"$ref": "#/$defs/PermissionMode"
+				}
+			},
+			"required": ["outcome", "version"],
+			"additionalProperties": false
+		},
+		"Ask": {
+			"anyOf": [
+				{
+					"$ref": "#/$defs/QuestionAsk"
+				},
+				{
+					"$ref": "#/$defs/ReviewAsk"
+				},
+				{
+					"$ref": "#/$defs/ActionAsk"
+				},
+				{
+					"$ref": "#/$defs/UpdateAsk"
+				}
+			]
+		},
+		"AskPage": {
+			"type": "object",
+			"properties": {
+				"items": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Ask"
+					}
+				},
+				"nextBefore": {
+					"type": "string"
+				}
+			},
+			"required": ["items"],
+			"additionalProperties": false
+		},
+		"AskStatus": {
+			"type": "string",
+			"enum": ["awaiting_human", "awaiting_agent", "closed"]
+		},
+		"Audience": {
+			"type": "object",
+			"properties": {
+				"workspace": {
+					"type": "boolean"
+				},
+				"groups": {
+					"maxItems": 100,
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"canDecide": {
+					"type": "boolean"
+				}
+			},
+			"required": ["workspace", "groups", "canDecide"],
+			"additionalProperties": false
+		},
+		"Block": {
+			"anyOf": [
+				{
+					"$ref": "#/$defs/MarkdownBlock"
+				},
+				{
+					"$ref": "#/$defs/CodeBlock"
+				},
+				{
+					"$ref": "#/$defs/DiffBlock"
+				},
+				{
+					"$ref": "#/$defs/ImageBlock"
+				},
+				{
+					"$ref": "#/$defs/VideoBlock"
+				},
+				{
+					"$ref": "#/$defs/DiagramBlock"
+				}
+			]
+		},
+		"CantDo": {
+			"type": "object",
+			"properties": {
+				"outcome": {
+					"type": "string",
+					"const": "cant_do"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"reason": {
+					"type": "string",
+					"minLength": 1
+				}
+			},
+			"required": ["outcome", "version", "reason"],
+			"additionalProperties": false
+		},
+		"ChangesRequested": {
+			"type": "object",
+			"properties": {
+				"outcome": {
+					"type": "string",
+					"const": "changes_requested"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"comment": {
+					"type": "string"
+				},
+				"notes": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/NewNote"
+					}
+				},
+				"replies": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/NoteReply"
+					}
+				}
+			},
+			"required": ["outcome", "version"],
+			"additionalProperties": false
+		},
+		"Choice": {
+			"type": "object",
+			"properties": {
+				"label": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 80
+				},
+				"description": {
+					"type": "string"
+				},
+				"image": {
+					"type": "string"
+				}
+			},
+			"required": ["label"],
+			"additionalProperties": false
+		},
+		"CloseOrigin": {
+			"type": "string",
+			"enum": ["agent", "expiry", "terminal"]
+		},
+		"CodeBlock": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"const": "code"
+				},
+				"code": {
+					"type": "string",
+					"minLength": 1
+				},
+				"language": {
+					"type": "string"
+				},
+				"filename": {
+					"type": "string"
+				},
+				"startLine": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				}
+			},
+			"required": ["type", "code"],
+			"additionalProperties": false
+		},
+		"DiagramBlock": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"const": "diagram"
+				},
+				"syntax": {
+					"type": "string",
+					"enum": ["mermaid", "dot"]
+				},
+				"source": {
+					"type": "string",
+					"minLength": 1
+				},
+				"caption": {
+					"type": "string"
+				}
+			},
+			"required": ["type", "syntax", "source"],
+			"additionalProperties": false
+		},
+		"DiffBlock": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"const": "diff"
+				},
+				"diff": {
+					"type": "string",
+					"minLength": 1
+				},
+				"filename": {
+					"type": "string"
+				}
+			},
+			"required": ["type", "diff"],
+			"additionalProperties": false
+		},
+		"Dismissed": {
+			"type": "object",
+			"properties": {
+				"outcome": {
+					"type": "string",
+					"const": "dismissed"
+				}
+			},
+			"required": ["outcome"],
+			"additionalProperties": false
+		},
+		"Done": {
+			"type": "object",
+			"properties": {
+				"outcome": {
+					"type": "string",
+					"const": "done"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"note": {
+					"type": "string"
+				}
+			},
+			"required": ["outcome", "version"],
+			"additionalProperties": false
+		},
+		"Entry": {
+			"anyOf": [
+				{
+					"$ref": "#/$defs/HumanEntry"
+				},
+				{
+					"$ref": "#/$defs/AgentEntry"
+				}
+			]
+		},
+		"FollowUp": {
+			"type": "object",
+			"properties": {
+				"outcome": {
+					"type": "string",
+					"const": "follow_up"
+				},
+				"question": {
+					"type": "string",
+					"minLength": 1
+				}
+			},
+			"required": ["outcome", "question"],
+			"additionalProperties": false
+		},
+		"HumanEntry": {
+			"type": "object",
+			"properties": {
+				"author": {
+					"type": "string",
+					"const": "human"
+				},
+				"reply": {
+					"$ref": "#/$defs/Reply"
+				},
+				"by": {
+					"$ref": "#/$defs/Actor"
+				},
+				"at": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				}
+			},
+			"required": ["author", "reply", "at"],
+			"additionalProperties": false
+		},
+		"ImageBlock": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"const": "image"
+				},
+				"uploadId": {
+					"type": "string",
+					"minLength": 1
+				},
+				"caption": {
+					"type": "string"
+				},
+				"width": {
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"height": {
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"regions": {
+					"maxItems": 200,
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Region"
+					}
+				}
+			},
+			"required": ["type", "uploadId"],
+			"additionalProperties": false
+		},
+		"LineRange": {
+			"type": "object",
+			"properties": {
+				"start": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"end": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"side": {
+					"type": "string",
+					"enum": ["old", "new"]
+				},
+				"file": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 1000
+				}
+			},
+			"required": ["start", "end"],
+			"additionalProperties": false
+		},
+		"MarkdownBlock": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"const": "markdown"
+				},
+				"text": {
+					"type": "string",
+					"minLength": 1
+				},
+				"filename": {
+					"type": "string"
+				}
+			},
+			"required": ["type", "text"],
+			"additionalProperties": false
+		},
+		"NewNote": {
+			"type": "object",
+			"properties": {
+				"on": {
+					"$ref": "#/$defs/Anchor"
+				},
+				"text": {
+					"type": "string",
+					"minLength": 1
+				}
+			},
+			"required": ["on", "text"],
+			"additionalProperties": false
+		},
+		"NoteMove": {
+			"type": "object",
+			"properties": {
+				"id": {
+					"type": "string",
+					"minLength": 1
+				},
+				"done": {
+					"type": "boolean",
+					"const": true
+				},
+				"reply": {
+					"type": "string",
+					"minLength": 1
+				}
+			},
+			"required": ["id"],
+			"additionalProperties": false
+		},
+		"NoteReply": {
+			"type": "object",
+			"properties": {
+				"note": {
+					"type": "string",
+					"minLength": 1
+				},
+				"text": {
+					"type": "string"
+				},
+				"resolved": {
+					"type": "boolean"
+				}
+			},
+			"required": ["note"],
+			"additionalProperties": false
+		},
+		"PermissionMode": {
+			"type": "string",
+			"enum": ["default", "acceptEdits", "auto"]
+		},
+		"PermissionRequest": {
+			"type": "object",
+			"properties": {
+				"tool": {
+					"type": "string"
+				},
+				"input": {
+					"type": "string"
+				},
+				"cwd": {
+					"type": "string"
+				}
+			},
+			"required": ["tool", "input", "cwd"],
+			"additionalProperties": false
+		},
+		"Permissions": {
+			"type": "object",
+			"properties": {
+				"see": {
+					"type": "boolean"
+				},
+				"askBack": {
+					"type": "boolean"
+				},
+				"decide": {
+					"type": "boolean"
+				},
+				"dismiss": {
+					"type": "boolean"
+				},
+				"share": {
+					"type": "boolean"
+				}
+			},
+			"required": ["see", "askBack", "decide", "dismiss", "share"],
+			"additionalProperties": false
+		},
+		"Question": {
+			"type": "object",
+			"properties": {
+				"question": {
+					"type": "string",
+					"minLength": 1
+				},
+				"header": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 12
+				},
+				"options": {
+					"minItems": 2,
+					"maxItems": 6,
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Choice"
+					}
+				},
+				"multiSelect": {
+					"type": "boolean"
+				},
+				"recommended": {
+					"type": "string"
+				}
+			},
+			"required": ["question"],
+			"additionalProperties": false
+		},
+		"QuestionAnswer": {
+			"type": "object",
+			"properties": {
+				"question": {
+					"type": "string",
+					"minLength": 1
+				},
+				"selected": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					}
+				},
+				"text": {
+					"type": "string"
+				}
+			},
+			"required": ["question", "selected"],
+			"additionalProperties": false
+		},
+		"QuestionAsk": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"type": "string",
+					"const": "question"
+				},
+				"prompt": {
+					"$ref": "#/$defs/QuestionPrompt"
+				},
+				"permission": {
+					"$ref": "#/$defs/PermissionRequest"
+				},
+				"id": {
+					"type": "string"
+				},
+				"status": {
+					"$ref": "#/$defs/AskStatus"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"blocking": {
+					"type": "string"
+				},
+				"waiting": {
+					"type": "boolean"
+				},
+				"project": {
+					"type": "string"
+				},
+				"client": {
+					"type": "string"
+				},
+				"raisedBy": {
+					"$ref": "#/$defs/Actor"
+				},
+				"owner": {
+					"type": "string"
+				},
+				"audience": {
+					"$ref": "#/$defs/Audience"
+				},
+				"permissions": {
+					"$ref": "#/$defs/Permissions"
+				},
+				"thread": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Entry"
+					}
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"updatedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"closedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"snoozedUntil": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"archivedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				}
+			},
+			"required": [
+				"kind",
+				"prompt",
+				"id",
+				"status",
+				"version",
+				"waiting",
+				"raisedBy",
+				"owner",
+				"audience",
+				"permissions",
+				"thread",
+				"createdAt",
+				"updatedAt"
+			],
+			"additionalProperties": false
+		},
+		"QuestionPrompt": {
+			"type": "object",
+			"properties": {
+				"questions": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Question"
+					}
+				},
+				"context": {
+					"type": "string"
+				}
+			},
+			"required": ["questions"],
+			"additionalProperties": false
+		},
+		"Read": {
+			"type": "object",
+			"properties": {
+				"outcome": {
+					"type": "string",
+					"const": "read"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				}
+			},
+			"required": ["outcome", "version"],
+			"additionalProperties": false
+		},
+		"Region": {
+			"type": "object",
+			"properties": {
+				"id": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 100
+				},
+				"label": {
+					"type": "string",
+					"minLength": 1,
+					"maxLength": 80
+				},
+				"x": {
+					"type": "number",
+					"minimum": 0
+				},
+				"y": {
+					"type": "number",
+					"minimum": 0
+				},
+				"width": {
+					"type": "number",
+					"exclusiveMinimum": 0
+				},
+				"height": {
+					"type": "number",
+					"exclusiveMinimum": 0
+				}
+			},
+			"required": ["id", "label", "x", "y", "width", "height"],
+			"additionalProperties": false
+		},
+		"Reply": {
+			"anyOf": [
+				{
+					"$ref": "#/$defs/Answered"
+				},
+				{
+					"$ref": "#/$defs/Approved"
+				},
+				{
+					"$ref": "#/$defs/ChangesRequested"
+				},
+				{
+					"$ref": "#/$defs/Done"
+				},
+				{
+					"$ref": "#/$defs/CantDo"
+				},
+				{
+					"$ref": "#/$defs/Read"
+				},
+				{
+					"$ref": "#/$defs/FollowUp"
+				},
+				{
+					"$ref": "#/$defs/Dismissed"
+				}
+			]
+		},
+		"ReviewAsk": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"type": "string",
+					"const": "review"
+				},
+				"prompt": {
+					"$ref": "#/$defs/ReviewPrompt"
+				},
+				"plan": {
+					"type": "boolean"
+				},
+				"id": {
+					"type": "string"
+				},
+				"status": {
+					"$ref": "#/$defs/AskStatus"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"blocking": {
+					"type": "string"
+				},
+				"waiting": {
+					"type": "boolean"
+				},
+				"project": {
+					"type": "string"
+				},
+				"client": {
+					"type": "string"
+				},
+				"raisedBy": {
+					"$ref": "#/$defs/Actor"
+				},
+				"owner": {
+					"type": "string"
+				},
+				"audience": {
+					"$ref": "#/$defs/Audience"
+				},
+				"permissions": {
+					"$ref": "#/$defs/Permissions"
+				},
+				"thread": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Entry"
+					}
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"updatedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"closedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"snoozedUntil": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"archivedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				}
+			},
+			"required": [
+				"kind",
+				"prompt",
+				"plan",
+				"id",
+				"status",
+				"version",
+				"waiting",
+				"raisedBy",
+				"owner",
+				"audience",
+				"permissions",
+				"thread",
+				"createdAt",
+				"updatedAt"
+			],
+			"additionalProperties": false
+		},
+		"ReviewPrompt": {
+			"type": "object",
+			"properties": {
+				"title": {
+					"type": "string"
+				},
+				"content": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Block"
+					}
+				},
+				"summary": {
+					"type": "string"
+				}
+			},
+			"required": ["title", "content"],
+			"additionalProperties": false
+		},
+		"Revised": {
+			"anyOf": [
+				{
+					"$ref": "#/$defs/RevisedQuestion"
+				},
+				{
+					"$ref": "#/$defs/RevisedReview"
+				},
+				{
+					"$ref": "#/$defs/RevisedAction"
+				},
+				{
+					"$ref": "#/$defs/RevisedUpdate"
+				}
+			]
+		},
+		"RevisedAction": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"type": "string",
+					"const": "action"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"prompt": {
+					"$ref": "#/$defs/ActionPrompt"
+				}
+			},
+			"required": ["kind", "version", "prompt"],
+			"additionalProperties": false
+		},
+		"RevisedQuestion": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"type": "string",
+					"const": "question"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"prompt": {
+					"$ref": "#/$defs/QuestionPrompt"
+				}
+			},
+			"required": ["kind", "version", "prompt"],
+			"additionalProperties": false
+		},
+		"RevisedReview": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"type": "string",
+					"const": "review"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"prompt": {
+					"$ref": "#/$defs/ReviewPrompt"
+				}
+			},
+			"required": ["kind", "version", "prompt"],
+			"additionalProperties": false
+		},
+		"RevisedUpdate": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"type": "string",
+					"const": "update"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"prompt": {
+					"$ref": "#/$defs/UpdatePrompt"
+				}
+			},
+			"required": ["kind", "version", "prompt"],
+			"additionalProperties": false
+		},
+		"Snapshot": {
+			"type": "object",
+			"properties": {
+				"open": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Ask"
+					}
+				},
+				"recent": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Ask"
+					}
+				},
+				"nextOpen": {
+					"type": "string"
+				},
+				"nextRecent": {
+					"type": "string"
+				}
+			},
+			"required": ["open", "recent"],
+			"additionalProperties": false
+		},
+		"Spot": {
+			"type": "object",
+			"properties": {
+				"x": {
+					"type": "number",
+					"minimum": 0,
+					"maximum": 1
+				},
+				"y": {
+					"type": "number",
+					"minimum": 0,
+					"maximum": 1
+				}
+			},
+			"required": ["x", "y"],
+			"additionalProperties": false
+		},
+		"UpdateAsk": {
+			"type": "object",
+			"properties": {
+				"kind": {
+					"type": "string",
+					"const": "update"
+				},
+				"prompt": {
+					"$ref": "#/$defs/UpdatePrompt"
+				},
+				"id": {
+					"type": "string"
+				},
+				"status": {
+					"$ref": "#/$defs/AskStatus"
+				},
+				"version": {
+					"type": "integer",
+					"minimum": 1,
+					"maximum": 2147483647
+				},
+				"blocking": {
+					"type": "string"
+				},
+				"waiting": {
+					"type": "boolean"
+				},
+				"project": {
+					"type": "string"
+				},
+				"client": {
+					"type": "string"
+				},
+				"raisedBy": {
+					"$ref": "#/$defs/Actor"
+				},
+				"owner": {
+					"type": "string"
+				},
+				"audience": {
+					"$ref": "#/$defs/Audience"
+				},
+				"permissions": {
+					"$ref": "#/$defs/Permissions"
+				},
+				"thread": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Entry"
+					}
+				},
+				"createdAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"updatedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"closedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"snoozedUntil": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				},
+				"archivedAt": {
+					"type": "string",
+					"format": "date-time",
+					"pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+				}
+			},
+			"required": [
+				"kind",
+				"prompt",
+				"id",
+				"status",
+				"version",
+				"waiting",
+				"raisedBy",
+				"owner",
+				"audience",
+				"permissions",
+				"thread",
+				"createdAt",
+				"updatedAt"
+			],
+			"additionalProperties": false
+		},
+		"UpdatePrompt": {
+			"type": "object",
+			"properties": {
+				"title": {
+					"type": "string"
+				},
+				"body": {
+					"type": "string"
+				},
+				"content": {
+					"type": "array",
+					"items": {
+						"$ref": "#/$defs/Block"
+					}
+				}
+			},
+			"required": ["title"],
+			"additionalProperties": false
+		},
+		"VideoBlock": {
+			"type": "object",
+			"properties": {
+				"type": {
+					"type": "string",
+					"const": "video"
+				},
+				"uploadId": {
+					"type": "string",
+					"minLength": 1
+				},
+				"caption": {
+					"type": "string"
+				}
+			},
+			"required": ["type", "uploadId"],
+			"additionalProperties": false
+		}
+	}
+}

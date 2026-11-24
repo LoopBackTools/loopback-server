@@ -824,11 +824,12 @@ plugin puts to the person before Claude Code's own check:
   and is asked afresh. A prompt the agent never makes the call again on closes when its turn ends.
 - **What it does:** it opens a question with two options, Allow and Deny, keyed by the agent's actor,
   the session, the subagent it is from, if any, the tool, its input and the working directory (`cwd`),
-  so the same call again rejoins it. A Bash command is keyed as the shell reads it (`shellCommands`):
-  its commands' words and the operators between them, so the same command written with other quotes,
-  spacing or a comment is the same call, and any other change to what it runs is another, as is any
-  other field of the input but `description`, which a model words afresh, and `timeout`. The event is no part of the key: the same call from PreToolUse,
-  then from PermissionRequest, is one prompt, which the second rejoins. And the decision a call on
+  so the same call again rejoins it. The input is keyed exactly as the hook passed it, nothing of it
+  read or left out, so a command with other quotes, spacing, new lines or a comment, or a call with
+  another `description` or `timeout`, is another call, and an Allow given for one is never taken by
+  the other: `rm -rf '*'` removes one file, and `rm -rf *` every file. The event is no part of the
+  key: the same call from PreToolUse, then from PermissionRequest, is one prompt, which the second
+  rejoins. And the decision a call on
   PreToolUse took is handed back once, within two seconds, to the call on PermissionRequest that
   Claude Code makes for the same tool call when it still shows its own prompt after PreToolUse let
   it on, as an `ask` rule of the person's settings or plan mode has it do: the person is asked once. That call
@@ -849,8 +850,9 @@ plugin puts to the person before Claude Code's own check:
   event }`, the input as the hook passed it, whole), so the inbox can draw the command, the edit or
   the input it would allow, beside the question the server words. Its `event` is the hook event that
   put it to the person: `PreToolUse` while no prompt of Claude Code's shows in the terminal, so the
-  person's answer here is the call's alone, and `PermissionRequest`, or absent on a prompt opened
-  before the event was kept, while Claude Code's own prompt shows too and may answer first. A call
+  person's answer here is the call's alone, and `PermissionRequest`, or absent where the hook named
+  none, while Claude Code's own prompt shows too and may answer first. It is kept only where the call
+  named it, so a core deployed before its edge answers that edge with nothing it doesn't know. A call
   from PermissionRequest that rejoins a prompt put from PreToolUse records it as `PermissionRequest`. The server words it from the contract's
   `toolCallParts`, which an inbox draws the call by, and reads an answer by `allowsCall` (`ALLOW`,
   picked alone), so the two never take a call apart differently. An agent's own question carries

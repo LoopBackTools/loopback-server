@@ -1,4 +1,4 @@
-import { ALLOW, allowsCall, DENY, shellCommands, toolCallParts } from "@loopbacktools/contract";
+import { ALLOW, allowsCall, DENY, toolCallParts } from "@loopbacktools/contract";
 import type {
 	MarkdownBlock,
 	PermissionDeniedInput,
@@ -8,13 +8,11 @@ import type {
 	QuestionPrompt,
 	Reply,
 	ReviewPrompt,
-	ShellCommand,
 	ToolCallParts,
 	UpdatePrompt,
 } from "@loopbacktools/contract";
 import { MAX_ASK_BYTES } from "./ask.ts";
 import { bytesOf } from "./batches.ts";
-import type { Schema } from "effect";
 
 /**
  * What the Loopback plugin's hooks open: plan mode's plan as a review, a permission prompt as a
@@ -297,37 +295,6 @@ const fitting = <A>(shown: (most: number) => A, longest: number): A => {
  */
 export const deniesCall = (reply: Reply): boolean =>
 	reply.outcome === "answered" && !allowsCall(reply);
-
-/**
- * A tool call's input as its permission prompt is keyed by, with the agent, the session, the tool and
- * the working directory, so the same call made again finds the prompt, and the person's decision on
- * it (`Space.permission`). A Bash call's command is keyed as the shell reads it (`shellCommands`):
- * its commands' words and the operators between them, so the same command written again with other
- * quotes, spacing or a comment is the same call, and any change to what it runs is another. Beside
- * it, every other field of its input but the two that change nothing it runs: `description`, which a
- * model words afresh when it makes the call again, and `timeout`. So running it in the background, or
- * outside the sandbox, is another call. Any other tool's input, and a Bash call's with no command, is
- * keyed as the hook passed it.
- */
-export const keyedInput = (
-	input: Pick<PermissionInput, "tool" | "input">,
-):
-	| string
-	| {
-			readonly shell: ReadonlyArray<ShellCommand>;
-			readonly rest: Schema.JsonObject;
-	  } => {
-	const { command, rest } = toolCallParts(input);
-
-	if (command === undefined) {
-		return input.input;
-	}
-
-	return {
-		shell: shellCommands(command),
-		rest: Object.fromEntries(Object.entries(rest).filter(([name]) => name !== "timeout")),
-	};
-};
 
 /**
  * What the person is told of a tool call Claude Code's auto mode blocked, as an update: titled

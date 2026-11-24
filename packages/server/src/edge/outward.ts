@@ -15,7 +15,7 @@ import { Option, Schema } from "effect";
  * - **Every command in a line**, split on `&&`, `||`, `;`, `|`, `&`, new lines, `(`, `)`, `$(` and
  *   backticks, including a substitution inside double quotes. Quoted words are words, so
  *   `echo "git push"` runs no push. A comment is no command. The contract's `shellCommands` reads
- *   the line, as the core does to key the command's permission prompt.
+ *   the line.
  * - **What runs**, past variable assignments (`FOO=1`), the words a command opens with (`{`, `!`,
  *   `then`, `do` and the rest), and the wrappers that run another program: `command`, `exec`,
  *   `nohup`, `time`, `sudo` and `env`, each with its options, and env's `-S` split.

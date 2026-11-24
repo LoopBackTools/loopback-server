@@ -20,7 +20,6 @@ import {
 	deniesCall,
 	EXPIRED,
 	HOOK_TTL_MS,
-	keyedInput,
 	permissionPrompt,
 	planPrompt,
 	projectOf,
@@ -117,10 +116,7 @@ const scopeOf = (actor: string, session: string, agent: string | undefined) =>
  */
 type Asked =
 	| { readonly hook: "plan" }
-	| ({ readonly hook: "permission"; readonly input: ReturnType<typeof keyedInput> } & Pick<
-			PermissionInput,
-			"tool" | "cwd"
-	  >)
+	| ({ readonly hook: "permission" } & Pick<PermissionInput, "tool" | "input" | "cwd">)
 	| ({ readonly hook: "denied" } & Pick<
 			PermissionDeniedInput,
 			"tool" | "input" | "cwd" | "reason"
@@ -299,10 +295,12 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 /**
  * The person's permission for a tool call Claude Code asks it for, from the permission hook: a
  * question offering Allow and Deny, keyed by the agent, the session, the subagent it is from, if
- * any, the tool, its input as the shell would run it (`keyedInput`) and the working directory, so the
- * same call again rejoins it, as does one made at the same moment (`keepNew`), and the same command
- * run from another directory, which may act on other files, is asked afresh. A call that may only
- * continue rejoins as any call does, and otherwise fails `NotOpened`, having written nothing.
+ * any, the tool, its input exactly as the hook passed it and the working directory, so the same call
+ * again rejoins it, as does one made at the same moment (`keepNew`), and the same command run from
+ * another directory, which may act on other files, is asked afresh. Nothing of the input is read or
+ * left out: the person's Allow covers what they were shown, and a command's quotes decide what it
+ * runs, as `rm -rf '*'` removes one file and `rm -rf *` every file. A call that may only continue
+ * rejoins as any call does, and otherwise fails `NotOpened`, having written nothing.
  *
  * A decision is good for `DECISION_WINDOW_MS` from the person's reply: a call that finds the prompt
  * closed on one older, which no call took, voids it, and puts the call to them afresh.
@@ -316,10 +314,12 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
  * The question carries the tool call itself (`QuestionAsk.permission`): the tool, its input as the
  * hook passed it, the working directory, which the inbox draws, beside the question the server
  * words from them, and the event it was put from, which says whether Claude Code's own prompt shows
- * in the terminal too. Only the question is refused for its size, as before. The tool call is carried
- * only while the two together fit an ask (`MAX_ASK_BYTES`), as the inbox and the ask-events port are
- * sent both; past that the question opens without it, its context still showing the input whole, as
- * a prompt opened before the tool call was kept does.
+ * in the terminal too, when the call said it. A call that said none is kept saying none, which reads
+ * as `PermissionRequest`: an edge older than the event, whose core is deployed before it, sends none,
+ * and refuses to answer with an ask that says one. Only the question is refused for its size, as
+ * before. The tool call is carried only while the two together fit an ask (`MAX_ASK_BYTES`), as the
+ * inbox and the ask-events port are sent both; past that the question opens without it, its context
+ * still showing the input whole, as a prompt opened before the tool call was kept does.
  */
 export const permission = Effect.fn("Space.permission")(function* (
 	request: HookRequest<PermissionInput>,
@@ -333,7 +333,7 @@ export const permission = Effect.fn("Space.permission")(function* (
 	const key = yield* keyIn(yield* scopeOf(request.actor.id, session, agent), {
 		hook: "permission",
 		tool,
-		input: keyedInput({ tool, input }),
+		input,
 		cwd,
 	});
 
@@ -377,7 +377,10 @@ export const permission = Effect.fn("Space.permission")(function* (
 
 	const prompt = permissionPrompt(request.input);
 	yield* checkSize(prompt, "Claude Code's own prompt decides it.");
-	const call: PermissionRequest = { tool, input, cwd, event };
+
+	const call: PermissionRequest =
+		request.input.event === undefined ? { tool, input, cwd } : { tool, input, cwd, event };
+
 	const asked = bytesOf({ prompt, permission: call }) <= MAX_ASK_BYTES ? call : null;
 
 	return yield* keepNew(

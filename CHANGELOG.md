@@ -964,8 +964,9 @@ The three packages share one version.
   or plan mode has Claude Code still show its own prompt after PreToolUse's allow, so the person is
   asked once. `PermissionRequest`, the tool call a permission prompt carries
   (`QuestionAsk.permission`), gains `event`: the event that put it to the person, `PreToolUse` while
-  no prompt of Claude Code's shows in the terminal, `PermissionRequest` once one does, and absent on
-  a prompt opened before it was kept. `permission_denied`'s input takes no `event`.
+  no prompt of Claude Code's shows in the terminal, `PermissionRequest` once one does, and absent
+  where the call named none, as every call of an edge older than it does, which refuses to answer with
+  an ask that has it. `permission_denied`'s input takes no `event`.
 - From PreToolUse, `ask_permission` puts a Bash call to the person only when its command is
   outward: one of `OUTWARD_COMMANDS` (`@loopbacktools/server/edge`), sixteen families (`git push`;
   `op read`, `item`, `run`; `node scripts/deploy.ts`; `wrangler deploy` and `wrangler secret`, bare,
@@ -984,10 +985,8 @@ The three packages share one version.
   call until it runs out or the turn ends; a dismissal as `ask`. Two identical calls at once take one
   Allow between them: the other is put to the person afresh. A decision is good for ten minutes from
   the reply (`DECISION_WINDOW_MS`): one older is voided, and the call is asked afresh. The prompt's
-  key reads a Bash command as the shell does (`shellCommands`, `@loopbacktools/contract`, which the
-  matcher reads lines with too): its commands' words and the operators between them, so other
-  quotes, spacing or a comment are the same call and any other change is another; with every other
-  input field but `description` and `timeout`. A prompt the agent never makes the call again on
+  key is the call's input exactly as the hook passed it, as before, so an Allow given for one command
+  is never taken by another written almost as it is. A prompt the agent never makes the call again on
   closes when its turn ends, as every hook's prompt does. From PermissionRequest, a call that rejoins
   a prompt already decided, as one handed back after PreToolUse's Allow is, takes the decision the
   same way, in one transaction: of two such calls at once, one is handed the Allow and the other is
