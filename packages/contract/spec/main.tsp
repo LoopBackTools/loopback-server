@@ -380,7 +380,21 @@ model PlanReviewInput {
 	@minLength(1) cwd: string;
 }
 
-/** A tool call Claude Code asks permission for, as the Loopback plugin's hook passes it on. */
+/**
+ * The Claude Code hook event a permission prompt is put to the person from: `PermissionRequest`, as
+ * Claude Code's own prompt shows in the terminal, or `PreToolUse`, before Claude Code's own check,
+ * where no prompt shows and the hook's decision is the call's.
+ */
+union PermissionEvent {
+	"PermissionRequest",
+	"PreToolUse",
+}
+
+/**
+ * A tool call Claude Code asks permission for, as the Loopback plugin's hook passes it on. The same
+ * call from either event is one prompt: a call from `PreToolUse`, then from `PermissionRequest`,
+ * rejoins the one ask.
+ */
 model PermissionInput {
 	/** `${tool_name}` */
 	@minLength(1) tool: string;
@@ -396,16 +410,20 @@ model PermissionInput {
 
 	/** `${cwd}`: its last part names the project, and a path in the call is shown from it. The same call from another directory asks afresh. */
 	@minLength(1) cwd: string;
+
+	/** `${hook_event_name}`: the event the hook runs on, whose shape its decision takes. `PermissionRequest` when absent. */
+	event?: PermissionEvent;
 }
 
 /**
  * A tool call Claude Code's auto mode blocked, as the Loopback plugin's hook passes it on: the
  * person is told of it in an update, and the same block again, while that update is unread, is
- * told once. `PermissionInput`'s fields but `cwd`, whose doc is its own, as nothing here asks, then
- * why the classifier blocked it, such as `[Destructive or Unwanted Actions]`, which may be empty.
+ * told once. `PermissionInput`'s fields but `cwd`, whose doc is its own, as nothing here asks, and
+ * `event`, as no hook event but PermissionDenied calls it, then why the classifier blocked it, such
+ * as `[Destructive or Unwanted Actions]`, which may be empty.
  */
 model PermissionDeniedInput {
-	...OmitProperties<PermissionInput, "cwd">;
+	...OmitProperties<PermissionInput, "cwd" | "event">;
 
 	/** `${cwd}`: its last part names the project. */
 	@minLength(1) cwd: string;
@@ -926,6 +944,14 @@ model PermissionRequest {
 	input: string;
 
 	cwd: string;
+
+	/**
+	 * The hook event that put it to the person. `PreToolUse`: before Claude Code's own check, so no
+	 * prompt of Claude Code's shows in the terminal while it waits, and the person's answer here is
+	 * the call's. `PermissionRequest`, or absent for a prompt opened before the event was kept: as
+	 * Claude Code's own prompt shows in the terminal, which may answer first.
+	 */
+	event?: PermissionEvent;
 }
 
 /** A question an agent asked. */

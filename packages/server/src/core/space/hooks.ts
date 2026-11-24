@@ -9,6 +9,7 @@ import type {
 } from "@loopbacktools/contract";
 import { Effect, Option } from "effect";
 import { checkSize, equivalent, fingerprint, MAX_ASK_BYTES, untaken } from "../domain/ask.ts";
+import type { AskRecord } from "../domain/ask.ts";
 import type { OpenMode } from "../../rpc.ts";
 import { bytesOf } from "../domain/batches.ts";
 import { NotOpened } from "../domain/errors.ts";
@@ -37,6 +38,7 @@ import {
 	rejoinableSince,
 } from "./asks.ts";
 import { closeUnlessOwed, closeVoiding, hookRound } from "./moves.ts";
+import { transaction } from "./storage.ts";
 import { TAKE_BACK_WINDOW_MS } from "./operations.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import type { Host } from "./services.ts";
@@ -128,6 +130,38 @@ const rejoinable = Effect.fnUntraced(function* (key: string, at: string) {
 	const store = yield* AskStore;
 
 	return yield* store.findRetry(key, rejoinableSince(at));
+});
+
+/**
+ * How long after a call on PreToolUse took the person's decision on a permission prompt the call on
+ * PermissionRequest for the same tool call may be handed it again (`handBack`). Claude Code makes
+ * that call as it shows its own prompt, at once after PreToolUse's hooks answer: a minute is ample,
+ * and short enough that no later run of the same command, which comes through PreToolUse first and
+ * so opens a prompt of its own, could be handed it.
+ */
+export const HAND_BACK_WINDOW_MS = 60_000;
+
+/**
+ * The permission prompt whose decision a call on PreToolUse took, handed back once to the call on
+ * PermissionRequest for the same tool call (`AskStore.findHandBack`, `AskStore.handBack`), if it
+ * is that call: as it stands once handed back, its reply untaken. A call that finds none writes
+ * nothing.
+ */
+const handedBack = Effect.fnUntraced(function* (key: string, at: string) {
+	const store = yield* AskStore;
+	const since = new Date(Date.parse(at) - HAND_BACK_WINDOW_MS).toISOString();
+	const found = yield* store.findHandBack(key, since);
+
+	if (Option.isNone(found) || found.value.hookRequest === null) {
+		return Option.none<AskRecord>();
+	}
+
+	yield* transaction(store.handBack(found.value.id));
+
+	return Option.some({
+		...found.value,
+		hookRequest: { ...found.value.hookRequest, event: "PermissionRequest" as const },
+	});
 });
 
 /**
@@ -235,9 +269,16 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
  * may act on other files, is asked afresh. A call that may only continue rejoins as any call does,
  * and otherwise fails `NotOpened`, having written nothing.
  *
+ * The hook's event is no part of the key: the same call from PreToolUse, then from PermissionRequest,
+ * is one prompt, which the second rejoins. And the decision a call on PreToolUse took is handed back
+ * once, within `HAND_BACK_WINDOW_MS`, to the call on PermissionRequest that Claude Code makes for the
+ * same tool call when it still shows its own prompt, as an `ask` rule has it do after PreToolUse's
+ * allow, so the person is asked once.
+ *
  * The question carries the tool call itself (`QuestionAsk.permission`): the tool, its input as the
- * hook passed it, and the working directory, which the inbox draws, beside the question the server
- * words from them. Only the question is refused for its size, as before. The tool call is carried
+ * hook passed it, the working directory, which the inbox draws, beside the question the server
+ * words from them, and the event it was put from, which says whether Claude Code's own prompt shows
+ * in the terminal too. Only the question is refused for its size, as before. The tool call is carried
  * only while the two together fit an ask (`MAX_ASK_BYTES`), as the inbox and the ask-events port are
  * sent both; past that the question opens without it, its context still showing the input whole, as
  * a prompt opened before the tool call was kept does.
@@ -247,7 +288,10 @@ export const permission = Effect.fn("Space.permission")(function* (
 ) {
 	const at = yield* now;
 	const { tool, input, session, agent, cwd } = request.input;
+	const event = request.input.event ?? "PermissionRequest";
 
+	// The event is no part of what the prompt asks: the same call from PreToolUse and then from
+	// PermissionRequest is one prompt.
 	const key = yield* keyIn(yield* scopeOf(request.actor.id, session, agent), {
 		hook: "permission",
 		tool,
@@ -258,7 +302,28 @@ export const permission = Effect.fn("Space.permission")(function* (
 	const found = yield* rejoinable(key, at);
 
 	if (Option.isSome(found)) {
-		return yield* rejoin(found.value, at);
+		const record = found.value;
+
+		// A call from PermissionRequest rejoining a prompt put from PreToolUse: Claude Code's own prompt
+		// shows too, from now on.
+		if (event === "PermissionRequest" && record.hookRequest?.event === "PreToolUse") {
+			const store = yield* AskStore;
+			yield* store.setPermissionEvent(record.id, event);
+
+			return yield* rejoin({ ...record, hookRequest: { ...record.hookRequest, event } }, at);
+		}
+
+		return yield* rejoin(record, at);
+	}
+
+	// The prompt Claude Code shows after PreToolUse let the call on, as an `ask` rule has it do: the
+	// decision PreToolUse took is this call's too, so the person isn't asked twice.
+	if (event === "PermissionRequest") {
+		const handed = yield* handedBack(key, at);
+
+		if (Option.isSome(handed)) {
+			return yield* rejoin(handed.value, at);
+		}
 	}
 
 	if (request.mode === "continue") {
@@ -267,7 +332,7 @@ export const permission = Effect.fn("Space.permission")(function* (
 
 	const prompt = permissionPrompt(request.input);
 	yield* checkSize(prompt, "Claude Code's own prompt decides it.");
-	const call: PermissionRequest = { tool, input, cwd };
+	const call: PermissionRequest = { tool, input, cwd, event };
 	const asked = bytesOf({ prompt, permission: call }) <= MAX_ASK_BYTES ? call : null;
 
 	return yield* keepNew(

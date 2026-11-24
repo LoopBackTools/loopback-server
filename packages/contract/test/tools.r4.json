@@ -31,6 +31,11 @@
 						"type": "string",
 						"minLength": 1,
 						"description": "`${cwd}`: its last part names the project, and a path in the call is shown from it. The same call from another directory asks afresh."
+					},
+					"event": {
+						"description": "`${hook_event_name}`: the event the hook runs on, whose shape its decision takes. `PermissionRequest` when absent.",
+						"enum": ["PermissionRequest", "PreToolUse"],
+						"type": "string"
 					}
 				},
 				"required": ["tool", "input", "session", "cwd"],

@@ -489,7 +489,8 @@ export const reviewPlan = Effect.fn("Agent.reviewPlan")(
 
 /**
  * The permission hook: a tool call Claude Code asks permission for, put to the person as a question
- * offering Allow and Deny. It is answered the hook's decision (`permissionAnswer`).
+ * offering Allow and Deny. It is answered the hook's decision (`permissionAnswer`), in the shape of
+ * the event the hook runs on, PermissionRequest's when it names none.
  */
 export const askPermission = Effect.fn("Agent.askPermission")(
 	(
@@ -500,7 +501,7 @@ export const askPermission = Effect.fn("Agent.askPermission")(
 		mode?: OpenMode,
 	) =>
 		hooked(
-			permissionAnswer,
+			(ask, delivery) => permissionAnswer(ask, delivery, input.event),
 			caller,
 			(space) =>
 				space.permission({

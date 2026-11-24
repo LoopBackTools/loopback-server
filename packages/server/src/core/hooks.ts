@@ -1,5 +1,11 @@
 import { allowsCall, contentAt, hasWords } from "@loopbacktools/contract";
-import type { Approved, Ask, PlanReviewInput, ReviewAsk } from "@loopbacktools/contract";
+import type {
+	Approved,
+	Ask,
+	PermissionEvent,
+	PlanReviewInput,
+	ReviewAsk,
+} from "@loopbacktools/contract";
 import type { Hook } from "./domain/ask.ts";
 import { askedBack, describeReply, named, oneLine, quoted } from "./replies.ts";
 import type { Delivery } from "./space/operations.ts";
@@ -7,7 +13,8 @@ import type { Delivery } from "./space/operations.ts";
 /**
  * What the Loopback plugin's hooks are answered: Claude Code's PermissionRequest decision, as the
  * JSON it reads from an `mcp_tool` hook's text, or nothing, for no decision, so its own prompt
- * decides. Only the person's reply allows: an agent's close, an expiry, a close for the terminal
+ * decides. A permission prompt put from PreToolUse is answered PreToolUse's decision instead, whose
+ * no decision is `ask` (`preToolUseAnswer`). Only the person's reply allows: an agent's close, an expiry, a close for the terminal
  * answering first, a dismissal and no reply yet never do. See docs/agent-tools.md, "Plan mode and
  * permission prompts".
  *
@@ -48,6 +55,53 @@ export const PERMISSION_WAITING =
 
 /** What a tool call is told when the person denied it without a word. */
 export const DENIED = "Denied in Loopback.";
+
+/**
+ * Why a call PreToolUse asked about goes to Claude Code's own prompt: Loopback gave no decision. It
+ * is the reason of PreToolUse's `ask`, which Claude Code shows with its prompt.
+ */
+export const NO_DECISION_ASKS = "Loopback gave no decision, so Claude Code asks here.";
+
+/**
+ * What the person's decision on a permission prompt is: allow, deny with what the agent is told, or
+ * none, which leaves the call to Claude Code's own prompt.
+ */
+type Permission =
+	| { readonly behavior: "allow" }
+	| { readonly behavior: "deny"; readonly message: string }
+	| { readonly behavior: "none" };
+
+/**
+ * A permission decision as the hook on `event` answers it, the JSON Claude Code reads from it.
+ *
+ * - **PermissionRequest:** its `decision`, `allow` or `deny` with the message, and nothing for no
+ *   decision, so its own prompt, showing already, decides.
+ * - **PreToolUse:** its `permissionDecision`, `allow`, `deny` with the message as the reason, and
+ *   `ask` for no decision, with the reason it asks (`NO_DECISION_ASKS`). Before Claude Code's own
+ *   check nothing is showing yet: no decision there would leave the call to the check, and to auto
+ *   mode's classifier, where `ask` brings up Claude Code's own prompt.
+ */
+const permissionOn = (event: PermissionEvent, permission: Permission): string => {
+	if (event === "PreToolUse") {
+		return JSON.stringify({
+			hookSpecificOutput: { hookEventName: "PreToolUse", ...beforeCheck(permission) },
+		});
+	}
+
+	return permission.behavior === "none" ? NO_DECISION : decided(permission);
+};
+
+/** PreToolUse's decision, and its reason where it gives one. */
+const beforeCheck = (permission: Permission) => {
+	switch (permission.behavior) {
+		case "allow":
+			return { permissionDecision: "allow" };
+		case "deny":
+			return { permissionDecision: "deny", permissionDecisionReason: permission.message };
+		case "none":
+			return { permissionDecision: "ask", permissionDecisionReason: NO_DECISION_ASKS };
+	}
+};
 
 /**
  * The modes the server asks Claude Code to work in after plan mode, by setting the session's: every
@@ -156,7 +210,8 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null, call: PlanReview
 };
 
 /**
- * What the permission hook is answered for its question `ask`, from what ended the call's wait.
+ * What the permission hook on `event` is answered for its question `ask`, from what ended the
+ * call's wait, in that event's shape (`permissionOn`).
  *
  * - **Allow:** allow. Only the Allow choice allows: words alone never do.
  * - **Deny, or words without Allow:** deny, with their words as the message, or `DENIED`.
@@ -164,23 +219,34 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null, call: PlanReview
  *   `update_ask` and makes the call again.
  * - **Dismissed, closed by an agent, expired, or closed as answered in the terminal:** no decision,
  *   so Claude Code's own prompt shows, or has decided already.
- * - **No reply within the wait:** deny, saying it is waiting and the same call again keeps waiting.
+ * - **No reply within the wait:** on PermissionRequest, deny, saying it is waiting and the same call
+ *   again keeps waiting. On PreToolUse, no decision, as every other: the terminal decides, and its
+ *   prompt closes as the terminal's at the turn's end (`terminal`).
  */
-export const permissionAnswer = (ask: Ask, delivery: Delivery | null): string => {
+export const permissionAnswer = (
+	ask: Ask,
+	delivery: Delivery | null,
+	event: PermissionEvent = "PermissionRequest",
+): string => permissionOn(event, permissionOf(ask, delivery, event));
+
+/** The person's decision on a permission prompt, from what ended the call's wait on `event`. */
+const permissionOf = (ask: Ask, delivery: Delivery | null, event: PermissionEvent): Permission => {
 	if (delivery === null) {
-		return decided({ behavior: "deny", message: PERMISSION_WAITING });
+		return event === "PreToolUse"
+			? { behavior: "none" }
+			: { behavior: "deny", message: PERMISSION_WAITING };
 	}
 
 	const { reply } = delivery;
 
 	if (reply === null) {
-		return NO_DECISION;
+		return { behavior: "none" };
 	}
 
 	switch (reply.outcome) {
 		case "answered": {
 			if (allowsCall(reply)) {
-				return decided({ behavior: "allow" });
+				return { behavior: "allow" };
 			}
 
 			const [answer] = reply.answers;
@@ -189,13 +255,13 @@ export const permissionAnswer = (ask: Ask, delivery: Delivery | null): string =>
 				.flatMap((said) => (said === undefined || !hasWords(said) ? [] : [said.trim()]))
 				.join("\n\n");
 
-			return decided({ behavior: "deny", message: words === "" ? DENIED : words });
+			return { behavior: "deny", message: words === "" ? DENIED : words };
 		}
 
 		case "follow_up": {
 			const entry = ask.thread[delivery.seq - 1];
 
-			return decided({
+			return {
 				behavior: "deny",
 				message: [
 					// A question back on a permission prompt, a question, has words: only one on a review
@@ -203,11 +269,11 @@ export const permissionAnswer = (ask: Ask, delivery: Delivery | null): string =>
 					askedBack(ask, entry?.author === "human" ? entry.by : undefined, reply.question ?? ""),
 					`Next: update_ask (askId "${ask.id}") with your answer in message, then make the same call again for their decision.`,
 				].join("\n"),
-			});
+			};
 		}
 
 		default:
-			return NO_DECISION;
+			return { behavior: "none" };
 	}
 };
 

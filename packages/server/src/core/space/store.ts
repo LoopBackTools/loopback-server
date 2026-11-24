@@ -3,6 +3,7 @@ import type {
 	Audience,
 	Entry,
 	List,
+	PermissionEvent,
 	Position,
 	UploadType,
 	QuestionPrompt,
@@ -370,6 +371,30 @@ export class AskStore extends Context.Service<
 			readings?: boolean,
 		) => Effect.Effect<Option.Option<AskRecord>, never, Reader | StoreOwner>;
 		/**
+		 * The permission prompt whose decision a hook's call on PreToolUse took, which the call Claude
+		 * Code makes on PermissionRequest for the same tool call right after it may be handed again, as
+		 * an `ask` rule of the person's settings, or plan mode, has Claude Code show its own prompt even
+		 * after PreToolUse allowed: the newest ask under `key`, when it is a closed permission prompt put
+		 * from PreToolUse whose latest reply was handed over at or after `since` and voided by nothing.
+		 * Only one the reader may see.
+		 */
+		readonly findHandBack: (
+			key: string,
+			since: string,
+		) => Effect.Effect<Option.Option<AskRecord>, never, Reader | StoreOwner>;
+		/**
+		 * Hands the latest reply on a permission prompt `findHandBack` found back, untaken, for the
+		 * call on PermissionRequest to take, and records the prompt as put from PermissionRequest, so
+		 * it is handed back no more.
+		 */
+		readonly handBack: (id: string) => Effect.Effect<void>;
+		/**
+		 * Records the hook event a permission prompt is put to the person from, as it now is: as a
+		 * call from PermissionRequest rejoins one put from PreToolUse, Claude Code's own prompt shows
+		 * too.
+		 */
+		readonly setPermissionEvent: (id: string, event: PermissionEvent) => Effect.Effect<void>;
+		/**
 		 * Keeps a new ask under a new id, which it draws: `record` builds the ask around it. It answers
 		 * the ask as kept.
 		 */
@@ -702,6 +727,56 @@ export class AskStore extends Context.Service<
 							LIMIT 1
 						`),
 					),
+
+				findHandBack: (key, since) =>
+					firstSeen(
+						asks(sql<AskRow>`
+							SELECT ${columns} FROM asks
+							WHERE id = (
+									SELECT id FROM asks
+									WHERE key = ${key} AND revision <= ${REVISION}
+									ORDER BY created_at DESC
+									LIMIT 1
+								)
+								AND hook = 'permission'
+								AND status = 'closed'
+								AND json_extract(hook_request, '$.event') = 'PreToolUse'
+								AND EXISTS (
+									SELECT 1 FROM entries
+									WHERE entries.ask_id = asks.id
+										AND entries.author = 'human'
+										AND entries.voided_at IS NULL
+										AND entries.delivered_at >= ${since}
+										AND entries.seq = (
+											SELECT MAX(seq) FROM entries AS latest
+											WHERE latest.ask_id = asks.id AND latest.author = 'human'
+										)
+								)
+						`),
+					),
+
+				handBack: (id) =>
+					Effect.all([
+						sql`
+							UPDATE entries SET delivered_at = NULL, delivered_to = NULL
+							WHERE ask_id = ${id}
+								AND seq = (
+									SELECT MAX(seq) FROM entries AS latest
+									WHERE latest.ask_id = ${id} AND latest.author = 'human'
+								)
+						`,
+						sql`
+							UPDATE asks
+							SET hook_request = json_set(hook_request, '$.event', 'PermissionRequest')
+							WHERE id = ${id}
+						`,
+					]).pipe(Effect.asVoid, stored),
+
+				setPermissionEvent: (id, event) =>
+					sql`
+						UPDATE asks SET hook_request = json_set(hook_request, '$.event', ${event})
+						WHERE id = ${id} AND hook_request IS NOT NULL
+					`.pipe(Effect.asVoid, stored),
 
 				insert: (record) =>
 					underNewId(

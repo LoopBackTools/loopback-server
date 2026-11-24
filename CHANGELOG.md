@@ -942,6 +942,22 @@ The three packages share one version.
   keeps waiting. A dismissal is no decision, and so is an agent's close of a permission prompt; its
   close of a plan's review is deny. Neither is ever a task, and both always block, waited on as an
   opening is.
+- `ask_permission` takes `event` (`PermissionEvent`: `PermissionRequest`, the default, or
+  `PreToolUse`), the hook event it is called from, and answers in that event's shape. From
+  PreToolUse, Allow is `permissionDecision: "allow"`; Deny, words without Allow and a question
+  asked back are `deny` with what the agent is told as `permissionDecisionReason`; and no decision
+  (dismissed, closed by an agent, expired, closed by the terminal, or no reply within the wait) is
+  `ask`, "Loopback gave no decision, so Claude Code asks here.", so Claude Code's own prompt shows
+  and auto mode's classifier never decides it; the prompt left open closes as the terminal's at the
+  turn's end, as one PermissionRequest put does. PermissionRequest's no decision is still nothing,
+  and its wait with no reply still deny. The event is no part of the prompt's key: the same call from PreToolUse, then from
+  PermissionRequest, rejoins the one ask, and the decision a call on PreToolUse took is handed back
+  once, within a minute, to the call on PermissionRequest for the same tool call, as an `ask` rule
+  or plan mode has Claude Code still show its own prompt after PreToolUse's allow, so the person is
+  asked once. `PermissionRequest`, the tool call a permission prompt carries
+  (`QuestionAsk.permission`), gains `event`: the event that put it to the person, `PreToolUse` while
+  no prompt of Claude Code's shows in the terminal, `PermissionRequest` once one does, and absent on
+  a prompt opened before it was kept. `permission_denied`'s input takes no `event`.
 - `Approved` takes `mode`: `PermissionMode`, `default`, `acceptEdits` or `auto`, for a plan only
   (422 on any other review). Each is set for the session, `default` included: left unset, the
   session goes back to the mode it had before plan mode, which may be `acceptEdits` or bypass. An

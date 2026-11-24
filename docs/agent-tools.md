@@ -733,13 +733,22 @@ server.
   the contract refuses any other name, which would void the allow. A `mode` on any other review is
   refused with 422.
 
-**`ask_permission`**, called on PermissionRequest for other tools:
+**`ask_permission`**, called on PermissionRequest for other tools, or on PreToolUse for the calls the
+plugin puts to the person before Claude Code's own check:
 
 - **Input:** `tool` (`${tool_name}`), `input` (`${tool_input}`: one string of the input's compact
   JSON), `session`, `agent` and `cwd`, required; the project is the last part of `cwd`, as `review_plan`'s is.
+  And `event` (`${hook_event_name}`), `PermissionRequest` or `PreToolUse`, the event the hook runs
+  on, whose shape the decision takes: `PermissionRequest` when absent.
 - **What it does:** it opens a question with two options, Allow and Deny, keyed by the agent's actor,
   the session, the subagent it is from, if any, the tool, its input and the working directory (`cwd`),
-  so the same call again rejoins it. The Bash tool's working directory carries over from call to call,
+  so the same call again rejoins it. The event is no part of the key: the same call from PreToolUse,
+  then from PermissionRequest, is one prompt, which the second rejoins. And the decision a call on
+  PreToolUse took is handed back once, within a minute, to the call on PermissionRequest Claude Code
+  makes for the same tool call when it still shows its own prompt after PreToolUse let it on, as an
+  `ask` rule of the person's settings or plan mode has it do: the person is asked once. A later run
+  of the same command comes through PreToolUse first, opens a prompt of its own, and is never handed
+  an earlier decision. The Bash tool's working directory carries over from call to call,
   so the same command run from another directory, which may act on other files, is another call, and
   is asked afresh. The server words it from the input: its question names the tool and what it acts
   on (`Run "pnpm test"?` for a Bash command, `Edit src/x.ts?` or `Write …?` for a file, from `cwd`
@@ -750,23 +759,33 @@ server.
   description, an Edit's or a Write's full path and its change or content, a WebFetch's full URL, then
   every other field as compact JSON ("Other input", such as Bash's `dangerouslyDisableSandbox` or an
   Edit's `replace_all`), or the input as JSON for any other tool.
-  The question carries the tool call itself, `permission` (`PermissionRequest { tool, input, cwd }`,
-  the input as the hook passed it, whole), so the inbox can draw the command, the edit or the input it
-  would allow, beside the question the server words. The server words it from the contract's
+  The question carries the tool call itself, `permission` (`PermissionRequest { tool, input, cwd,
+  event }`, the input as the hook passed it, whole), so the inbox can draw the command, the edit or
+  the input it would allow, beside the question the server words. Its `event` is the hook event that
+  put it to the person: `PreToolUse` while no prompt of Claude Code's shows in the terminal, so the
+  person's answer here is the call's alone, and `PermissionRequest`, or absent on a prompt opened
+  before the event was kept, while Claude Code's own prompt shows too and may answer first. A call
+  from PermissionRequest that rejoins a prompt put from PreToolUse records it as `PermissionRequest`. The server words it from the contract's
   `toolCallParts`, which an inbox draws the call by, and reads an answer by `allowsCall` (`ALLOW`,
   picked alone), so the two never take a call apart differently. An agent's own question carries
   none. Only the question is measured against an ask's limit (256 KiB): one too large is refused,
   which leaves the decision to Claude Code's own prompt. The tool call rides with it only while the two together fit
   that limit; past it, the question opens without `permission`, its context still showing the input
   whole, as a prompt opened before the tool call was kept does.
-- **What it answers:**
+- **What it answers:** on PermissionRequest, its `decision`; on PreToolUse, its
+  `permissionDecision`, with the message as `permissionDecisionReason`:
   - Allow: allow. Only the Allow choice allows: words alone never do;
   - Deny, or words without Allow: deny, with their words as the message, or "Denied in Loopback.";
   - asked back: deny, with the question and how to answer (`update_ask`, then the same call again);
-  - no reply within the wait: deny, "Waiting for permission in Loopback. Make the same call again to
-    keep waiting.";
+  - no reply within the wait: on PermissionRequest, deny, "Waiting for permission in Loopback. Make
+    the same call again to keep waiting."; on PreToolUse, no decision, as below;
   - dismissed, closed by an agent's `close_ask`, expired, closed by the terminal, or a caller turned
-    away: no decision, so Claude Code's own prompt shows.
+    away: no decision. On PermissionRequest that is nothing, so Claude Code's own prompt, showing
+    already, decides. On PreToolUse it is `ask`, "Loopback gave no decision, so Claude Code asks
+    here.", which brings up Claude Code's own prompt: nothing there would leave the call to its own
+    check, and in auto mode to its classifier. A prompt it leaves open closes as the terminal's when
+    the turn ends (`terminal_answered`), as a PermissionRequest prompt does, so it never stays the
+    person's to answer.
 - "Always allow" is left for later.
 
 **Keyed by the subagent too.** Inside a subagent, PermissionRequest carries the subagent's `agent_id`,
