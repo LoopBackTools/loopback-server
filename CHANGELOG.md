@@ -249,6 +249,19 @@ The three packages share one version.
   carries `cwd` and no computed value, so the plugin can't pass a project. Until it can, a hook run
   from a worktree or a subfolder may name a different project than its agent's own asks do.
 
+- A question back carries notes and replies on a review's notes, as a request for changes does:
+  `FollowUp` gains `notes?`, `replies?` and `version?`, the version they are on, which they need,
+  and `question` is optional when either says something. Before, the inbox had no field to send a
+  review's notes with Ask back, and the agent heard only the words in the box. Its notes are
+  numbered on with the rest (`foldNotes`, `notedBy`), the agent's answer and `read_ask` list each as
+  they do a request for changes', and the agent owes a move on every note with it, and its answer
+  in `message` only to what was asked in words. A question back with no words, notes or replies, or
+  with notes on any ask but a review, or notes without a version, is refused with 422
+  `reply.invalid`, and one on a round since replaced with 409 `ask.changed`. `verdictProblem` checks
+  a question back too. An inbox tab or client on an earlier build of revision 4 reads an ask holding
+  a question back with no words as one it can't show, until it reloads, which the newer build's
+  `Loopback-Build` already offers: only an inbox on this build sends one.
+
 ### Rows an ask writes
 
 - A turn on an ask is one update of its row (`AskStore.move`, which replaces `append` and

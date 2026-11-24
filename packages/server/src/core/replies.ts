@@ -5,6 +5,7 @@ import {
 	foldNotes,
 	hasWords,
 	listNotes,
+	notedBy,
 	noteId,
 	questionKey,
 	regionAt,
@@ -21,6 +22,8 @@ import type {
 	ChangesRequested,
 	Done,
 	Entry,
+	FollowUp,
+	Noted,
 	NoteNode,
 	QuestionAsk,
 	Reply,
@@ -316,22 +319,67 @@ const answerOnPlan = (review: Ask): string =>
 	`Next: update_ask (askId "${review.id}") with your answer in message, then call ExitPlanMode again.`;
 
 /**
- * A verdict on a review, landed as thread entry `seq`: its round, and only what is new in it, each
- * line by its note's number: each new note where it is, on the version the verdict named, and each
- * reply on a note already made, as what it answers. Then the person's comment, and, after a request
- * for changes, the move owed: the next round when they commented or left nothing to settle, and a
- * move on every note with the agent; on a plan's review, the revised plan, through ExitPlanMode.
+ * Whether a question back carries notes or replies on a review's notes, as one may beside its words
+ * or in their place: what it says on them (`notedBy`), or none for one with words alone.
  */
-const verdictOn = (
+const notedBack = (reply: FollowUp): Noted | undefined => {
+	const noted = notedBy(reply);
+
+	return noted === undefined || (noted.notes.length === 0 && noted.replies.length === 0)
+		? undefined
+		: noted;
+};
+
+/**
+ * The move owed on a review the person asked back on with notes or replies (`notedBack`): the
+ * answer in message when they asked something in words, and a move on every note with the agent
+ * (`owed`), which an answer without words owes alone; on a plan's review, then ExitPlanMode again.
+ * With neither owed, the answer in message, as after any question back.
+ */
+const answerOnNotes = (review: ReviewAsk, worded: boolean, owed: ReadonlyArray<string>): string => {
+	const owes = owed.length === 0 ? "" : `done or a reply on ${listNotes(owed)}`;
+	const answer = worded || owes === "" ? "your answer in message" : "";
+	const what = [answer, owes].filter((part) => part !== "").join(", and ");
+
+	return `Next: update_ask (askId "${review.id}") with ${what}${review.plan ? ", then call ExitPlanMode again" : ""}.`;
+};
+
+/**
+ * A question back on a review with notes or replies, landed as thread entry `seq`: who asked back,
+ * on which round, and only what is new in it (`notedLines`); then what they asked in words, if
+ * anything; then the move owed (`answerOnNotes`).
+ */
+const askedBackOnNotes = (
 	review: ReviewAsk,
 	seq: number,
-	verdict: Approved | ChangesRequested,
-	by: string,
+	by: Actor | undefined,
+	reply: FollowUp,
+	noted: Noted,
 ): string => {
+	const { listing, lines } = notedLines(review, seq, noted);
+	const { owed } = foldNotes(review.thread.slice(0, seq));
+	const worded = hasWords(reply.question);
+
+	return [
+		`${whoDid(review, by)} asked back on ${named(review)}, round ${noted.version}.${listing}`,
+		...lines,
+		...(worded ? [`Question: ${reply.question ?? ""}`] : []),
+		review.plan
+			? answerOnNotes(review, worded, owed)
+			: `${answerOnNotes(review, worded, owed)} You can change the content in the same call.`,
+	].join("\n");
+};
+
+/**
+ * What a reply landed as thread entry `seq` of a review says on its notes (`Noted`), only what is
+ * new in it, a line for each by its note's number: each new note where it is, on the version the
+ * reply named, and each reply on a note already made, as what it answers; and how many of each, as
+ * a header counts them ("2 new notes, 1 reply").
+ */
+const notedLines = (review: ReviewAsk, seq: number, noted: Noted) => {
 	const before = foldNotes(review.thread.slice(0, seq - 1));
-	const content = contentAt(review, verdict.version) ?? [];
-	const made = verdict.notes ?? [];
-	const replies = verdict.outcome === "changes_requested" ? (verdict.replies ?? []) : [];
+	const content = contentAt(review, noted.version) ?? [];
+	const { notes: made, replies } = noted;
 
 	const lines: Array<readonly [order: number, line: string]> = made.map((note, index) => {
 		const order = before.notes.length + index;
@@ -364,12 +412,35 @@ const verdictOn = (
 		...(replies.length === 0 ? [] : [counted(replies.length, "reply", "replies")]),
 	];
 
+	return {
+		listing: counts.length === 0 ? "" : ` ${counts.join(", ")}:`,
+		lines: lines.toSorted(([a], [b]) => a - b).map(([, line]) => line),
+	};
+};
+
+/**
+ * A verdict on a review, landed as thread entry `seq`: its round, and only what is new in it
+ * (`notedLines`). Then the person's comment, and, after a request for changes, the move owed: the
+ * next round when they commented or left nothing to settle, and a move on every note with the
+ * agent; on a plan's review, the revised plan, through ExitPlanMode.
+ */
+const verdictOn = (
+	review: ReviewAsk,
+	seq: number,
+	verdict: Approved | ChangesRequested,
+	by: string,
+): string => {
+	const { listing, lines } = notedLines(review, seq, {
+		version: verdict.version,
+		notes: verdict.notes ?? [],
+		replies: verdict.outcome === "changes_requested" ? (verdict.replies ?? []) : [],
+	});
+
 	const said = verdict.outcome === "approved" ? "Approved" : "Changes requested";
-	const listing = counts.length === 0 ? "" : ` ${counts.join(", ")}:`;
 
 	const text = [
 		`${said}: ${named(review)}, round ${verdict.version}${by}.${listing}`,
-		...lines.toSorted(([a], [b]) => a - b).map(([, line]) => line),
+		...lines,
 		...(hasWords(verdict.comment) ? [`Comment: ${verdict.comment}`] : []),
 	];
 
@@ -570,13 +641,21 @@ export const describeReply = (asked: Ask, seq: number): string => {
 			}
 
 			return `Read: ${named(ask)}${by}.`;
-		case "follow_up":
+		case "follow_up": {
+			const noted = notedBack(reply);
+
+			if (ask.kind === "review" && noted !== undefined) {
+				return askedBackOnNotes(ask, seq, entry.by, reply, noted);
+			}
+
 			return [
-				askedBack(ask, entry.by, reply.question),
+				askedBack(ask, entry.by, reply.question ?? ""),
 				ask.kind === "review" && ask.plan
 					? answerOnPlan(ask)
 					: `Next: update_ask (askId "${ask.id}") with your answer in message. You can change ${changeable(ask)} in the same call.`,
 			].join("\n");
+		}
+
 		case "dismissed":
 			return `Dismissed: ${named(ask)}${by}. Carry on with your best judgement, or ask differently.`;
 	}
@@ -966,8 +1045,29 @@ const turnText = (ask: Ask, seq: number): string => {
 			return `${they} can't: "${reply.reason}"`;
 		case "read":
 			return `${they} read it.`;
-		case "follow_up":
-			return `${they} asked back: ${reply.question}`;
+		case "follow_up": {
+			const noted = notedBack(reply);
+
+			if (noted === undefined) {
+				return `${they} asked back: ${reply.question ?? ""}`;
+			}
+
+			const before = foldNotes(ask.thread.slice(0, seq - 1)).notes.length;
+			const made = noted.notes.map((_, index) => noteId(before + index));
+			const replies = noted.replies.map((item) => item.note);
+
+			const about = [
+				...(made.length === 0 ? [] : [notesNamed(made)]),
+				...(replies.length === 0
+					? []
+					: [`${replies.length === 1 ? "a reply" : "replies"} on ${listNotes(replies)}`]),
+			];
+
+			const said = `${they} asked back on version ${noted.version}, with ${about.join(", and ")}`;
+
+			return hasWords(reply.question) ? `${said}: ${reply.question ?? ""}` : `${said}.`;
+		}
+
 		case "dismissed":
 			return `${they} dismissed it.`;
 	}
@@ -1042,9 +1142,17 @@ const nextFor = (ask: Ask): Array<Array<string>> => {
 	const move = `Next: update_ask (askId "${ask.id}")`;
 	const plan = ask.kind === "review" && ask.plan;
 
-	switch (asked?.author === "human" ? asked.reply.outcome : undefined) {
-		case "follow_up":
+	const reply = asked?.author === "human" ? asked.reply : undefined;
+
+	switch (reply?.outcome) {
+		case "follow_up": {
+			if (ask.kind === "review" && notedBack(reply) !== undefined) {
+				return [[answerOnNotes(ask, hasWords(reply.question), foldNotes(ask.thread).owed)]];
+			}
+
 			return [[plan ? answerOnPlan(ask) : `${move} with your answer in message.`]];
+		}
+
 		case "cant_do":
 			return [[`${move} with another way, or close_ask.`]];
 		case "changes_requested": {

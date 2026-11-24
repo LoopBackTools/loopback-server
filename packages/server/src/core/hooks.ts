@@ -198,7 +198,9 @@ export const permissionAnswer = (ask: Ask, delivery: Delivery | null): string =>
 			return decided({
 				behavior: "deny",
 				message: [
-					askedBack(ask, entry?.author === "human" ? entry.by : undefined, reply.question),
+					// A question back on a permission prompt, a question, has words: only one on a review
+					// may say it in notes alone.
+					askedBack(ask, entry?.author === "human" ? entry.by : undefined, reply.question ?? ""),
 					`Next: update_ask (askId "${ask.id}") with your answer in message, then make the same call again for their decision.`,
 				].join("\n"),
 			});

@@ -239,13 +239,23 @@ const moveOn = Effect.fnUntraced(function* <E>(
 			const blocking = blockingAfter(found.blocking, input);
 			const changed = !equivalent(shown.prompt, found.prompt);
 			// On their own move the agent owes what the person's last reply asked of it: an answer to
-			// what they asked back, a move on every note they wrote, or another way to do an action
-			// they can't: new steps or a new title, as its next version, or a message.
+			// what they asked back in words, a move on every note they wrote, a question back's among
+			// them, or another way to do an action they can't: new steps or a new title, as its next
+			// version, or a message.
 			const theirsNext = found.status === "awaiting_agent";
 			const asked = thread.findLast((row) => row.entry.author === "human")?.entry;
-			const owed = asked?.author === "human" ? asked.reply.outcome : undefined;
+			const owedReply = asked?.author === "human" ? asked.reply : undefined;
+			const owed = owedReply?.outcome;
+			const tree = foldNotes(thread.map((row) => row.entry));
 
-			if (theirsNext && owed === "follow_up" && message === undefined) {
+			// A question back said in notes alone is answered by the moves on them; one whose notes
+			// leave none with the agent, all resolved, is answered in words all the same.
+			const worded =
+				owedReply?.outcome !== "follow_up" ||
+				hasWords(owedReply.question) ||
+				tree.owed.length === 0;
+
+			if (theirsNext && owed === "follow_up" && worded && message === undefined) {
 				return yield* new ContentInvalid({ reason: "Answer what they asked in message." });
 			}
 
@@ -256,7 +266,6 @@ const moveOn = Effect.fnUntraced(function* <E>(
 			}
 
 			if (found.kind === "review") {
-				const tree = foldNotes(thread.map((row) => row.entry));
 				const problem = movesProblem(tree, input.notes ?? [], theirsNext);
 
 				if (problem !== null) {

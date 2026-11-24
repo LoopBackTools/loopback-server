@@ -129,7 +129,11 @@ const turnWords = (entry: Entry): Array<string> => {
 		case "cant_do":
 			return prose(reply.reason);
 		case "follow_up":
-			return prose(reply.question);
+			return [
+				...prose(reply.question),
+				...(reply.notes ?? []).flatMap((note) => prose(note.text)),
+				...(reply.replies ?? []).flatMap((item) => prose(item.text)),
+			];
 		case "read":
 		case "dismissed":
 		case "unknown":

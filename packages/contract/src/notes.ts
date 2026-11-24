@@ -6,7 +6,11 @@ import type {
 	Block,
 	ChangesRequested,
 	Entry,
+	FollowUp,
+	NewNote,
 	NoteMove,
+	NoteReply,
+	Reply,
 } from "./generated/schemas.gen.ts";
 import { hasWords } from "./words.ts";
 
@@ -72,6 +76,33 @@ interface Building {
 /** The id of a review's note at `index`, counting from 0: `n1` for the first. */
 export const noteId = (index: number): string => `n${index + 1}`;
 
+/** What a reply says on a review's notes: the version it is on, its new notes, and its replies. */
+export interface Noted {
+	readonly version: number;
+	readonly notes: ReadonlyArray<NewNote>;
+	readonly replies: ReadonlyArray<NoteReply>;
+}
+
+/**
+ * What a reply says on a review's notes (`Noted`): a verdict's, an approval's notes alone, and a
+ * question back's that names the version its notes and replies are on, as one with any must. None
+ * for any other reply, or a question back with words alone.
+ */
+export const notedBy = (reply: Reply): Noted | undefined => {
+	switch (reply.outcome) {
+		case "approved":
+			return { version: reply.version, notes: reply.notes ?? [], replies: [] };
+		case "changes_requested":
+			return { version: reply.version, notes: reply.notes ?? [], replies: reply.replies ?? [] };
+		case "follow_up":
+			return reply.version === undefined
+				? undefined
+				: { version: reply.version, notes: reply.notes ?? [], replies: reply.replies ?? [] };
+		default:
+			return undefined;
+	}
+};
+
 /**
  * Whether a turn closes the review: the person's approval or dismissal, or the agent's close, an
  * expiry among them. Nothing is owed on a closed review, so every note still open is done with it.
@@ -82,10 +113,11 @@ const closes = (entry: Entry): boolean =>
 		: entry.closed !== undefined;
 
 /**
- * Where every note of a review stands, from its thread. A verdict's new notes are numbered on from
- * the notes before them, each on the version its verdict named, and its replies follow them, so a
- * reply may resolve a note the same verdict made, though none the person sends does, since each
- * names a note made before it. Replies and moves on a note the thread doesn't hold change nothing.
+ * Where every note of a review stands, from its thread. A verdict's new notes, or a question back's,
+ * are numbered on from the notes before them, each on the version its reply named (`notedBy`), and
+ * its replies follow them, so a reply may resolve a note the same verdict made, though none the
+ * person sends does, since each names a note made before it. Replies and moves on a note the thread
+ * doesn't hold change nothing.
  * A turn that closes the review settles every note still open, so an approval's notes are done as
  * they are made: the agent reads them, and owes no move on them, and nothing on a closed review
  * waits on it.
@@ -94,12 +126,12 @@ export const foldNotes = (thread: ReadonlyArray<Entry>): NoteTree => {
 	const notes: Array<Building> = [];
 	const byId = new Map<string, Building>();
 
-	/** A verdict's turn on the notes: the notes it makes, then its replies on notes made before. */
-	const verdict = (reply: Approved | ChangesRequested, by: { by?: Actor }, at: string) => {
-		for (const made of reply.notes ?? []) {
+	/** A reply's turn on the notes: the notes it makes, then its replies on notes made before. */
+	const noting = (noted: Noted, by: { by?: Actor }, at: string) => {
+		for (const made of noted.notes) {
 			const note: Building = {
 				id: noteId(notes.length),
-				version: reply.version,
+				version: noted.version,
 				on: made.on,
 				state: "with_agent",
 				turns: [{ author: "human", text: made.text, resolved: false, ...by, at }],
@@ -109,9 +141,7 @@ export const foldNotes = (thread: ReadonlyArray<Entry>): NoteTree => {
 			byId.set(note.id, note);
 		}
 
-		const replies = reply.outcome === "changes_requested" ? (reply.replies ?? []) : [];
-
-		for (const item of replies) {
+		for (const item of noted.replies) {
 			const note = byId.get(item.note);
 
 			if (note === undefined) {
@@ -136,10 +166,10 @@ export const foldNotes = (thread: ReadonlyArray<Entry>): NoteTree => {
 
 	for (const entry of thread) {
 		if (entry.author === "human") {
-			const { reply } = entry;
+			const noted = notedBy(entry.reply);
 
-			if (reply.outcome === "approved" || reply.outcome === "changes_requested") {
-				verdict(reply, entry.by === undefined ? {} : { by: entry.by }, entry.at);
+			if (noted !== undefined) {
+				noting(noted, entry.by === undefined ? {} : { by: entry.by }, entry.at);
 			}
 		} else {
 			for (const move of entry.notes ?? []) {
@@ -225,32 +255,36 @@ export const contentAt = <B>(
 	return undefined;
 };
 
+/** Why a question back that says nothing is refused: no words, no note and no reply on a note. */
+export const ASK_SOMETHING = "Say what to ask: words, a note, or a reply on a note.";
+
 /** "n2", "n2 and n3", "n1, n2 and n3". */
 export const listNotes = (ids: ReadonlyArray<string>): string =>
 	ids.length <= 1 ? (ids[0] ?? "") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`;
 
 /**
- * Why the person's verdict on a review doesn't fit it, or null when it does. `content` is what the
- * version the verdict names shows, and `tree` the review's notes before it. A request for changes
- * says something: a comment, a note, or a reply on a note. Each new note has words, on a block that
+ * Why the person's verdict on a review, or their question back on one, doesn't fit it, or null when
+ * it does. `content` is what the version the reply names shows, and `tree` the review's notes before
+ * it. A request for changes says something: a comment, a note, or a reply on a note; so does a
+ * question back: words, a note, or a reply on a note. Each new note has words, on a block that
  * version shows, anchored to a part of it the block has. Each reply names a note the review has,
  * once, with words or resolved.
  */
 export const verdictProblem = (
 	content: ReadonlyArray<Block>,
 	tree: NoteTree,
-	verdict: Approved | ChangesRequested,
+	verdict: Approved | ChangesRequested | FollowUp,
 ): string | null => {
 	const made = verdict.notes ?? [];
-	const replies = verdict.outcome === "changes_requested" ? (verdict.replies ?? []) : [];
+	const replies = verdict.outcome === "approved" ? [] : (verdict.replies ?? []);
+	const silent = made.length === 0 && replies.length === 0;
 
-	if (
-		verdict.outcome === "changes_requested" &&
-		!hasWords(verdict.comment) &&
-		made.length === 0 &&
-		replies.length === 0
-	) {
+	if (verdict.outcome === "changes_requested" && !hasWords(verdict.comment) && silent) {
 		return "Say what to change: a comment, a note, or a reply on a note.";
+	}
+
+	if (verdict.outcome === "follow_up" && !hasWords(verdict.question) && silent) {
+		return ASK_SOMETHING;
 	}
 
 	for (const note of made) {

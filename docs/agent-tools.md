@@ -346,7 +346,7 @@ than once.
 |          | ask something back                                          | agent's move                                |
 | review   | approve, with notes or a comment if they like               | closed                                      |
 |          | request changes: a comment, notes, or replies on open notes | agent's move                                |
-|          | ask something back                                          | agent's move                                |
+|          | ask something back: words, notes, or replies on open notes  | agent's move                                |
 | action   | done, with a note if they like                              | closed                                      |
 |          | can't, and why                                              | agent's move: give another way, or close it |
 |          | ask something back                                          | agent's move                                |
@@ -365,10 +365,11 @@ waiting on it goes on waiting for the person.
 The agent's moves:
 
 - **`update_ask` on its own move** must answer what's owed:
-  - a `message` after they asked something back, about an update too, which then goes back to them
-    to read, a new `body` with the answer making its next version;
-  - after changes or a "can't", a move on every note that's with it. A move on the other open notes is
-    optional.
+  - a `message` after they asked something back in words, about an update too, which then goes back
+    to them to read, a new `body` with the answer making its next version;
+  - after changes, a question back with notes or replies, or a "can't", a move on every note that's
+    with it. A move on the other open notes is optional. A question back said in notes alone is
+    answered by those moves, and needs no `message`.
   - It hands the move back, and waits (a task) for the next reply.
 - **`update_ask` on the person's move** changes the ask, and may carry a `message`. The move stays
   theirs, and the reply still reaches the task or call already waiting on the ask, or a blocking call
@@ -428,6 +429,9 @@ person wants to talk about, they point at.
 Approved          { outcome: "approved", version, comment?, notes?: NewNote[] }
 ChangesRequested  { outcome: "changes_requested", version, comment?, notes?: NewNote[],
                     replies?: NoteReply[] }   at least one of the three
+FollowUp          { outcome: "follow_up", question?, version?, notes?: NewNote[],
+                    replies?: NoteReply[] }   at least one of question, notes and replies;
+                                              notes and replies on a review only, with version
 
 NewNote    { on: Anchor, text }
 NoteReply  { note: "n2", text?, resolved? }   reopen a done note by replying to it
@@ -468,6 +472,12 @@ When a review closes, every note still open is done with it: approved, dismissed
 agent (an expiry among them). An approval's notes are done as they are made: the agent reads them, and
 owes no move on them. Nothing is owed on a closed review, and nothing on it shows as waiting on the
 agent.
+
+A question back carries notes and replies as a request for changes does, beside its words or in
+their place, and names the version they are on, refused with 409 `ask.changed` once the agent has
+replaced it. Its notes are numbered on with the rest, and it leaves the review on the agent's move,
+owing a move on every note with it. Notes and replies on a question back to any other kind of ask are
+refused with 422 `reply.invalid`, as one with no words, notes or replies is.
 
 A round therefore shows only what's still open. Done notes fold away, and notes from earlier rounds stay
 on the version they were made on. The inbox can try to place them in the new version by their quote.
@@ -533,6 +543,14 @@ Approved: review "Billing copy" (k3fq2lab), round 3.
 ```
 They asked back on question "Database and Region" (qa7mzdab): what does the replica cost?
 Next: update_ask (askId "qa7mzdab") with your answer in message. You can change the options in the same call.
+```
+
+```
+They asked back on review "Screens" (k3fq2lab), round 1. 2 notes:
+n1 on image 1 at 20% across, 30% down: the button is cut off
+n2 on image 2 at 50% across, 50% down: blurry?
+Question: comments
+Next: update_ask (askId "k3fq2lab") with your answer in message, and done or a reply on n1 and n2. You can change the content in the same call.
 ```
 
 ```

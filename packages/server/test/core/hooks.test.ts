@@ -743,6 +743,35 @@ describe("review_plan", () => {
 		);
 	});
 
+	it("answers a question asked back with notes on the plan as deny, listing each, with a move owed on each", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+
+		await reply(caller, askId, {
+			outcome: "follow_up",
+			version: 1,
+			notes: [{ on: { block: 1, quote: "in greet.js" }, text: "Why not farewell.js?" }],
+		});
+		expect(answerOf(await first)).toBe(
+			decided({
+				behavior: "deny",
+				message: [
+					`They asked back on review "Plan: add farewell" (${askId}), round 1. 1 note:`,
+					`n1 on ${PLAN_FILE} "in greet.js": Why not farewell.js?`,
+					`Next: update_ask (askId "${askId}") with done or a reply on n1, then call ExitPlanMode again.`,
+				].join("\n"),
+			}),
+		);
+		expect(
+			await core().updateAsk(
+				caller,
+				{ askId, notes: [{ id: "n1", reply: "It holds the greetings." }] },
+				waiting(),
+			),
+		).toMatchObject({ outcome: "done", askId });
+	});
+
 	it("answers a dismissal with no decision", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const call = reviewPlan(caller, planned(PLAN));

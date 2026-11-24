@@ -666,6 +666,192 @@ describe("the person's reply on a review", () => {
 	});
 });
 
+/** A reply refused as one that doesn't fit the ask, with why. */
+const refused = (message: string) => ({ status: 422, body: { code: "reply.invalid", message } });
+
+describe("a question back with notes", () => {
+	const tagline: ReviewInput = {
+		title: "Tagline",
+		content: [{ type: "markdown", text: "Ask anything, from anywhere." }],
+		project: "loopback",
+	};
+
+	it("is refused when it says nothing, names no version with its notes, or doesn't fit the review", async () => {
+		const { caller, askId } = await reviewed(tagline);
+		const note = { on: { block: 1, quote: "from anywhere" }, text: "true?" };
+
+		const asked = (given: Reply) =>
+			core().Asks_reply(caller, { id: askId, owner: "owner", reply: given });
+
+		expect(await asked({ outcome: "follow_up" })).toEqual(
+			refused("Say what to ask: words, a note, or a reply on a note."),
+		);
+		expect(await asked({ outcome: "follow_up", question: "   ", notes: [], replies: [] })).toEqual(
+			refused("Say what to ask: words, a note, or a reply on a note."),
+		);
+		expect(await asked({ outcome: "follow_up", notes: [note] })).toEqual(
+			refused("Name the version the notes are on."),
+		);
+		expect(
+			await asked({ outcome: "follow_up", version: 1, notes: [{ on: { block: 2 }, text: "?" }] }),
+		).toEqual(refused("This review has no block 2."));
+		expect(
+			await asked({ outcome: "follow_up", version: 1, notes: [{ on: { block: 1 }, text: " " }] }),
+		).toEqual(refused("Write something in each note."));
+		expect(
+			await asked({ outcome: "follow_up", version: 1, replies: [{ note: "n1", text: "?" }] }),
+		).toEqual(refused('No note "n1".'));
+		// Nothing was made of any of them.
+		expect((await read(caller, askId)).thread).toHaveLength(0);
+	});
+
+	it("is refused with 409 ask.changed on a round the agent has since replaced", async () => {
+		const { caller, askId } = await reviewed(tagline);
+		await core().updateAsk(
+			caller,
+			{ askId, content: [{ type: "markdown", text: "Ask us anything, from anywhere." }] },
+			undefined,
+		);
+
+		const stale = await core().Asks_reply(caller, {
+			id: askId,
+			owner: "owner",
+			reply: {
+				outcome: "follow_up",
+				question: "Why?",
+				version: 1,
+				notes: [{ on: { block: 1, quote: "from anywhere" }, text: "true?" }],
+			},
+		});
+
+		expect(stale).toMatchObject({ status: 409, body: { code: "ask.changed" } });
+	});
+
+	it("is refused with notes on any other kind of ask, and with no words on one", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const opened = await started(
+			core().askQuestion(
+				caller,
+				{ questions: [{ question: "Which colour?" }], project: "loopback" },
+				undefined,
+				undefined,
+				undefined,
+			),
+		);
+
+		const asked = (given: Reply) =>
+			core().Asks_reply(caller, { id: opened.askId, owner: "owner", reply: given });
+
+		expect(
+			await asked({
+				outcome: "follow_up",
+				question: "Why?",
+				version: 1,
+				notes: [{ on: { block: 1 }, text: "This one." }],
+			}),
+		).toEqual(refused("Notes are for a review, and this ask is a question."));
+		expect(await asked({ outcome: "follow_up" })).toEqual(
+			refused("Say what to ask: words, a note, or a reply on a note."),
+		);
+		expect(await asked({ outcome: "follow_up", question: "Why?" })).toMatchObject({
+			status: 200,
+		});
+	});
+
+	it("owes the agent a move on every note, and its answer in message to what they asked in words", async () => {
+		const { caller, askId, taskId } = await reviewed(tagline);
+
+		await reply(caller, askId, {
+			outcome: "follow_up",
+			question: "Which first?",
+			version: 1,
+			notes: [
+				{ on: { block: 1, quote: "Ask anything" }, text: "warmer" },
+				{ on: { block: 1, quote: "from anywhere" }, text: "true?" },
+			],
+		});
+		expect(await core().followTask(caller, taskId)).toMatchObject({
+			message: [
+				`They asked back on review "Tagline" (${askId}), round 1. 2 notes:`,
+				'n1 on "Ask anything": warmer',
+				'n2 on "from anywhere": true?',
+				"Question: Which first?",
+				`Next: update_ask (askId "${askId}") with your answer in message, and done or a reply on n1 and n2. You can change the content in the same call.`,
+			].join("\n"),
+		});
+
+		const moves = [
+			{ id: "n1", reply: "Warmer how?" },
+			{ id: "n2", reply: "It is: it runs on the edge." },
+		];
+
+		expect(await core().updateAsk(caller, { askId, message: "Warmth first." }, undefined)).toEqual(
+			invalid("Move on every note they wrote: n1 and n2 are missing."),
+		);
+		expect(await core().updateAsk(caller, { askId, notes: moves }, undefined)).toEqual(
+			invalid("Answer what they asked in message."),
+		);
+		expect(
+			await core().updateAsk(caller, { askId, message: "Warmth first.", notes: moves }, undefined),
+		).toMatchObject({ outcome: "started", askId, turn: 2 });
+	});
+
+	it("is answered by the moves on its notes alone when it asks nothing in words, and carries replies on notes", async () => {
+		const { caller, askId, taskId } = await reviewed(tagline);
+
+		await reply(caller, askId, {
+			outcome: "follow_up",
+			version: 1,
+			notes: [{ on: { block: 1, quote: "from anywhere" }, text: "true?" }],
+		});
+		expect(await core().followTask(caller, taskId)).toMatchObject({
+			message: [
+				`They asked back on review "Tagline" (${askId}), round 1. 1 note:`,
+				'n1 on "from anywhere": true?',
+				`Next: update_ask (askId "${askId}") with done or a reply on n1. You can change the content in the same call.`,
+			].join("\n"),
+		});
+
+		const moved = await started(
+			core().updateAsk(
+				caller,
+				{ askId, notes: [{ id: "n1", reply: "It runs on the edge." }] },
+				undefined,
+			),
+		);
+
+		await theirTurn(caller, askId, 2);
+		await reply(caller, askId, {
+			outcome: "follow_up",
+			version: 1,
+			replies: [{ note: "n1", text: "Everywhere, though?" }],
+		});
+		expect(await core().followTask(caller, moved.taskId)).toMatchObject({
+			message: [
+				`They asked back on review "Tagline" (${askId}), round 1. 1 reply:`,
+				"n1, on your reply: Everywhere, though?",
+				`Next: update_ask (askId "${askId}") with done or a reply on n1. You can change the content in the same call.`,
+			].join("\n"),
+		});
+
+		const shown = await core().readAsk(caller, { askId });
+
+		if (shown.outcome !== "read") {
+			throw new Error(JSON.stringify(shown));
+		}
+
+		expect(shown.message).toContain("They asked back on version 1, with note n1.");
+		expect(shown.message).toContain("They asked back on version 1, with a reply on n1.");
+		expect(shown.message).toContain(
+			'n1 on "from anywhere": true? You: It runs on the edge. They: Everywhere, though? Your move.',
+		);
+		expect(shown.message).toMatch(
+			new RegExp(`Next: update_ask \\(askId "${askId}"\\) with done or a reply on n1\\.$`),
+		);
+	});
+});
+
 const image = (
 	uploadId: string,
 	regions: NonNullable<Extract<Block, { type: "image" }>["regions"]>,

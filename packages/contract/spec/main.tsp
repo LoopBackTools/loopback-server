@@ -647,10 +647,26 @@ model Read {
 	@minValue(1) version: int32;
 }
 
-/** A question asked back before deciding. The ask stays open until the agent answers. */
+/**
+ * A question asked back before deciding: words, new notes, or replies on notes already made, at least
+ * one of the three. Notes and replies are on a review only, as a request for changes carries them, and
+ * name the version they are on. The ask stays open until the agent answers, and moves on every note
+ * with it.
+ */
 model FollowUp {
 	outcome: "follow_up";
-	@minLength(1) question: string;
+
+	/** What they ask, in words. Left out when their notes or replies say it. */
+	@minLength(1) question?: string;
+
+	/**
+	 * The version of the review the notes and replies are on: its round. Required with them. One on an
+	 * older version is refused with 409 `ask.changed`.
+	 */
+	@minValue(1) version?: int32;
+
+	notes?: NewNote[];
+	replies?: NoteReply[];
 }
 
 /** Declined without an answer. */

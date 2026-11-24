@@ -1,5 +1,6 @@
 import {
 	answersProblem,
+	ASK_SOMETHING,
 	foldNotes,
 	hasWords,
 	permissionsOf,
@@ -700,7 +701,8 @@ export const checkHeard = (
  * version shows and its replies the notes the review has, that only a plan's approval chooses a
  * mode, and that a can't says why. An update takes `read`, a question back and `dismissed`: it needs
  * no answer, but the person may still ask the agent something about it. Any ask may be dismissed even
- * while the agent owes a move, so one whose agent has gone never stays open for good.
+ * while the agent owes a move, so one whose agent has gone never stays open for good. A question back
+ * says something (`followUpProblem`).
  */
 export const checkReply = (
 	record: AskRecord,
@@ -717,8 +719,9 @@ export const checkReply = (
 
 	switch (reply.outcome) {
 		case "dismissed":
-		case "follow_up":
 			return Effect.void;
+		case "follow_up":
+			return followUpProblem(record, thread, reply);
 		case "read":
 			if (record.kind !== "update") {
 				return invalid(`"read" is a reply to an update, and this ask is ${aKind(record.kind)}.`);
@@ -782,6 +785,42 @@ export const checkReply = (
 				: Effect.void;
 		}
 	}
+};
+
+/**
+ * Whether a question back fits the ask: words, or, on a review, notes and replies on its notes, as a
+ * request for changes carries them, which name the version they are on, the one the review is at, and
+ * fit what it shows and the notes it has (`verdictProblem`). One that says nothing is refused, and so
+ * are notes or replies on any other kind of ask. A version it names is the one the ask is at.
+ */
+const followUpProblem = (
+	record: AskRecord,
+	thread: ReadonlyArray<Entry>,
+	reply: Extract<Reply, { readonly outcome: "follow_up" }>,
+): Effect.Effect<void, AskChanged | ReplyInvalid> => {
+	const noted = (reply.notes ?? []).length > 0 || (reply.replies ?? []).length > 0;
+
+	if (noted && record.kind !== "review") {
+		return invalid(`Notes are for a review, and this ask is ${aKind(record.kind)}.`);
+	}
+
+	if (noted && reply.version === undefined) {
+		return invalid("Name the version the notes are on.");
+	}
+
+	if (reply.version !== undefined && reply.version !== record.version) {
+		return Effect.fail(new AskChanged({ askId: record.id, version: record.version }));
+	}
+
+	if (record.kind !== "review") {
+		return hasWords(reply.question) ? Effect.void : invalid(ASK_SOMETHING);
+	}
+
+	// The version the question names, when it has notes, is the one the ask is at, so they are on
+	// what it shows.
+	const problem = verdictProblem(record.prompt.content, foldNotes(thread), reply);
+
+	return problem === null ? Effect.void : invalid(problem);
 };
 
 /** Object keys sorted at every depth, so equal inputs serialise equally however they were built. */

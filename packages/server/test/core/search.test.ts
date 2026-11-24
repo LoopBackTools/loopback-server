@@ -413,6 +413,47 @@ describe("searching", () => {
 		expect(await idsFound(caller, "POSTGRES")).toEqual([id]);
 	});
 
+	it("finds a review by the notes and replies of a question asked back on it, once it closes", async () => {
+		const caller = fresh();
+
+		const opened = await core().requestReview(
+			caller,
+			{
+				title: "Tagline",
+				content: [{ type: "markdown", text: "Ask anything." }],
+				project: "loopback",
+			},
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		if (opened.outcome !== "started") {
+			throw new Error(opened.outcome);
+		}
+
+		const id = opened.askId;
+
+		await replyTo(caller, id, {
+			outcome: "follow_up",
+			version: 1,
+			notes: [{ on: { block: 1, quote: "anything" }, text: "Cormorants too?" }],
+		});
+		await core().updateAsk(
+			caller,
+			{ askId: id, notes: [{ id: "n1", reply: "Seabirds, yes." }] },
+			undefined,
+		);
+		await replyTo(caller, id, {
+			outcome: "follow_up",
+			version: 1,
+			replies: [{ note: "n1", text: "And puffins?" }],
+		});
+		await replyTo(caller, id, { outcome: "dismissed" });
+		expect(await idsFound(caller, "cormorants")).toEqual([id]);
+		expect(await idsFound(caller, "puffins")).toEqual([id]);
+	});
+
 	it("finds a hook's ask, an action and an update once each closes, by what it came to", async () => {
 		const caller = fresh();
 		const short: Wait = { budgetMs: 300, keepAliveMs: 100, progress: async () => {} };

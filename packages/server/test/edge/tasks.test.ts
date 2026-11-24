@@ -11,6 +11,7 @@ import {
 	connect,
 	core,
 	deploy,
+	fetchEdge,
 	json,
 	jwtDeployment,
 	opened,
@@ -472,6 +473,90 @@ describe("a client without tasks", () => {
 		);
 
 		expect(refused.error).toMatchObject({ code: -32_021 });
+	});
+});
+
+/** A picture uploaded as an agent uploads one: a ticket from create_upload, and its PUT. */
+const picture = async () => {
+	const text = textIn(
+		(await callTool("create_upload", { contentType: "image/png" }, { declare: false })).result,
+	);
+
+	const uploadId = /^Upload ready \(([a-z2-7]{8})\)/.exec(text)?.[1] ?? "";
+	const url = /@FILE '([^']+)'/.exec(text)?.[1] ?? "";
+
+	const stored = await fetchEdge(url, {
+		method: "PUT",
+		body: new Uint8Array([0x89, 0x50, 0x4e, 0x47]),
+		headers: { "Content-Type": "image/png" },
+	});
+
+	expect(stored.status).toBe(201);
+
+	return uploadId;
+};
+
+describe("a question back with notes on a review's pictures", () => {
+	it("reaches the waiting agent with every note and its words, as the blocking call's result and the task's", async () => {
+		const [home, settings] = [await picture(), await picture()];
+		const title = `Screens ${crypto.randomUUID()}`;
+
+		const args = {
+			title,
+			content: [
+				{ type: "image", uploadId: home },
+				{ type: "image", uploadId: settings },
+			],
+			project: "edge-test",
+		};
+
+		const { taskId, askId } = taskOf(await callTool("request_review", args));
+
+		// As the inbox sends Ask back with notes pinned on the pictures and a word in the box.
+		const replied = await reply(askId, {
+			outcome: "follow_up",
+			question: "comments",
+			version: 1,
+			notes: [
+				{ on: { block: 1, point: { x: 0.2, y: 0.3 } }, text: "The button is cut off." },
+				{ on: { block: 1, point: { x: 0.7, y: 0.1 } }, text: "Wrong colour here." },
+				{ on: { block: 2, point: { x: 0.5, y: 0.5 } }, text: "This one is blurry." },
+			],
+		});
+
+		expect(replied.status).toBe(200);
+
+		const told = [
+			`They asked back on review "${title}" (${askId}), round 1. 3 notes:`,
+			"n1 on image 1 at 20% across, 30% down: The button is cut off.",
+			"n2 on image 1 at 70% across, 10% down: Wrong colour here.",
+			"n3 on image 2 at 50% across, 50% down: This one is blurry.",
+			"Question: comments",
+			`Next: update_ask (askId "${askId}") with your answer in message, and done or a reply on n1, n2 and n3. You can change the content in the same call.`,
+		].join("\n");
+
+		// An agent without tasks, calling with the same arguments, rejoins the review and takes it.
+		const blocking = await callTool("request_review", args, { declare: false });
+		expect(textIn(blocking.result)).toBe(told);
+
+		const done = await rpc("tasks/get", { taskId });
+		expect(done.result).toMatchObject({ status: "completed" });
+		expect(textIn(done.result?.["result"])).toBe(told);
+
+		// And read_ask has them all, each with whose move it is.
+		const read = textIn((await callTool("read_ask", { askId }, { declare: false })).result);
+		expect(read).toContain("They asked back on version 1, with notes n1, n2 and n3: comments");
+		expect(read).toContain(
+			[
+				"Open notes:",
+				"n1 on image 1 at 20% across, 30% down: The button is cut off. Your move.",
+				"n2 on image 1 at 70% across, 10% down: Wrong colour here. Your move.",
+				"n3 on image 2 at 50% across, 50% down: This one is blurry. Your move.",
+			].join("\n"),
+		);
+		expect(read).toContain(
+			`Next: update_ask (askId "${askId}") with your answer in message, and done or a reply on n1, n2 and n3.`,
+		);
 	});
 });
 

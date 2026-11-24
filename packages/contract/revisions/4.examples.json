@@ -1301,6 +1301,37 @@
 			"message": "They asked back on review \"Landing page\" (k3f6q2ab): Does this cover the mobile layout?\nNext: update_ask (askId \"k3f6q2ab\") with your answer in message. You can change the content in the same call."
 		},
 		{
+			"askId": "k3f6q2ab",
+			"reply": {
+				"outcome": "follow_up",
+				"question": "comments",
+				"version": 1,
+				"notes": [
+					{
+						"on": {
+							"block": 1,
+							"point": {
+								"x": 0.2,
+								"y": 0.3
+							}
+						},
+						"text": "The button is cut off."
+					},
+					{
+						"on": {
+							"block": 2,
+							"point": {
+								"x": 0.5,
+								"y": 0.5
+							}
+						},
+						"text": "Blurry?"
+					}
+				]
+			},
+			"message": "They asked back on review \"Landing page\" (k3f6q2ab), round 1. 2 notes:\nn1 on image 1 at 20% across, 30% down: The button is cut off.\nn2 on image 2 at 50% across, 50% down: Blurry?\nQuestion: comments\nNext: update_ask (askId \"k3f6q2ab\") with your answer in message, and done or a reply on n1 and n2. You can change the content in the same call."
+		},
+		{
 			"askId": "qa7mzdab",
 			"reply": null,
 			"message": "Changed question \"Database and Region\" (qa7mzdab), now version 2. Still their move: their reply reaches the task or call waiting on this ask. If that call's wait ran out, make it again with its original arguments."

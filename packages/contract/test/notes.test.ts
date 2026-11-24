@@ -159,6 +159,33 @@ describe("foldNotes", () => {
 		}
 	});
 
+	it("numbers a question back's notes and folds its replies, as a request for changes', on the version it named", () => {
+		const thread: Array<Entry> = [
+			changes(1, [flat]),
+			moved({ id: "n1", reply: "It's $20 on purpose." }),
+			{
+				author: "human",
+				reply: {
+					outcome: "follow_up",
+					question: "Which first?",
+					version: 2,
+					notes: [limit],
+					replies: [{ note: "n1", text: "On purpose why?" }],
+				},
+				at: AT,
+			},
+		];
+
+		expect(foldNotes(thread)).toMatchObject({
+			notes: [
+				{ id: "n1", version: 1, state: "with_agent" },
+				{ id: "n2", version: 2, on: limit.on, state: "with_agent" },
+			],
+			owed: ["n1", "n2"],
+			open: ["n1", "n2"],
+		});
+	});
+
 	it("passes over every other reply, and moves on notes it doesn't hold", () => {
 		const thread: Array<Entry> = [
 			{ author: "human", reply: { outcome: "follow_up", question: "Why?" }, at: AT },
@@ -171,6 +198,26 @@ describe("foldNotes", () => {
 });
 
 describe("verdictProblem", () => {
+	it("refuses a question back that says nothing, and checks its notes as a verdict's", () => {
+		const block = { type: "markdown", text: "a flat price of $20" } as const;
+		const asked = { outcome: "follow_up", version: 1 } as const;
+
+		expect(verdictProblem([block], foldNotes([]), asked)).toBe(
+			"Say what to ask: words, a note, or a reply on a note.",
+		);
+		expect(verdictProblem([block], foldNotes([]), { ...asked, question: " " })).toBe(
+			"Say what to ask: words, a note, or a reply on a note.",
+		);
+		expect(verdictProblem([block], foldNotes([]), { ...asked, question: "Why?" })).toBeNull();
+		expect(verdictProblem([block], foldNotes([]), { ...asked, notes: [flat] })).toBeNull();
+		expect(
+			verdictProblem([block], foldNotes([]), { ...asked, notes: [{ ...flat, text: " " }] }),
+		).toBe("Write something in each note.");
+		expect(
+			verdictProblem([block], foldNotes([]), { ...asked, replies: [{ note: "n1", text: "?" }] }),
+		).toBe('No note "n1".');
+	});
+
 	it("checks a verdict of many quoted notes on a block as large as an ask under a second", () => {
 		// 256 KiB of unclosed emphasis, read once for every note on it, not once per note. Read once,
 		// the verdict takes about 80 ms, and well under a second on a machine loaded past its cores;
