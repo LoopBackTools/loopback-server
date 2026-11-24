@@ -399,6 +399,18 @@ model PermissionInput {
 }
 
 /**
+ * A tool call Claude Code's auto mode blocked, as the Loopback plugin's hook passes it on: the
+ * person is told of it in an update, and the same block again, while that update is unread, is
+ * told once.
+ */
+model PermissionDeniedInput {
+	...PermissionInput;
+
+	/** `${reason}`: why the classifier blocked it, such as `[Destructive or Unwanted Actions]`. */
+	reason: string;
+}
+
+/**
  * What Claude Code's own prompt answered before the Loopback plugin's hooks did, as they pass it
  * on. Each close is the terminal's (`CloseOrigin`), and never an allow; with nothing to close, it
  * changes nothing.
@@ -1806,12 +1818,15 @@ interface Uploads {
  * A call that waits answers with the reply once the person gives it. One that has waited as long as
  * it may answers with no reply yet, and calling it again with the same arguments rejoins the same ask.
  *
- * Three operations are for the Loopback plugin's hooks, not for agents: `review_plan` puts the plan
+ * Four operations are for the Loopback plugin's hooks, not for agents: `review_plan` puts the plan
  * Claude Code's plan mode would leave with to the person, and `ask_permission` a tool call it asks
  * permission for. Each waits for the person, as a blocking call, never a task, and answers with the
  * hook's decision as its JSON, as text on either surface, or nothing for no decision, so Claude
  * Code's own prompt decides. `terminal_answered` closes their asks once Claude Code's own prompt
  * has answered first, as the plan goes ahead or the agent's turn ends, and answers nothing, at once.
+ * `permission_denied` tells the person, in an update, of a tool call Claude Code's auto mode
+ * blocked, and answers at once, as text on either surface, that it sent it: never a decision, nor
+ * anything that asks the agent to try again.
  */
 @tag("Agent")
 @route("/agent")
@@ -1941,6 +1956,17 @@ interface Agent {
 	@put
 	askPermission(
 		@body permission: PermissionInput,
+	): AgentText | AgentUnprocessable | AgentUnauthorized;
+
+	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."
+	#suppress "typespec-http-mcp/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and answered as it is."
+	@summary("Auto-mode hook")
+	@doc("For the Loopback plugin's auto-mode hook only. Agents tell the person something with send_update.")
+	@operationId("permission_denied")
+	@route("/denials")
+	@put
+	permissionDenied(
+		@body denied: PermissionDeniedInput,
 	): AgentText | AgentUnprocessable | AgentUnauthorized;
 
 	#suppress "typespec-hono/unvalidated-response-media-type" "A hook's refusal is its Problem as JSON over HTTP, or its message alone as text. The emitters keep one schema per status, so the text is typed a string in the handler's result and served as it is."

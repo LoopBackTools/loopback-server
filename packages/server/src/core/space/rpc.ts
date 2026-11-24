@@ -452,6 +452,7 @@ const PERSON_SAFE_TWICE = new Set<keyof typeof personOperations>([
 	"open",
 	"plan",
 	"permission",
+	"denied",
 	"terminal",
 	"update",
 	"close",

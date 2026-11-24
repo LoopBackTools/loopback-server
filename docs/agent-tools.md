@@ -103,8 +103,9 @@ Ten tools for agents:
 | `create_upload`  | I need to show an image or a video.                            | a one-time upload command        |
 | `open_inbox`     | Where do I send them?                                          | the address                      |
 
-Three more tools are for the plugin's hooks only: `review_plan`, `ask_permission` and
-`terminal_answered` (see "Plan mode and permission prompts").
+Four more tools are for the plugin's hooks only: `review_plan`, `ask_permission` and
+`terminal_answered` (see "Plan mode and permission prompts"), and `permission_denied` (see "Auto
+mode's blocks").
 
 `ask_question`, `request_review`, `request_action` and `send_update` run as background tasks for
 clients that declare the Tasks extension. So does `update_ask` when its move hands the turn back to
@@ -169,6 +170,8 @@ to the rules in "What the agent sees".
 - **`ask_permission`**: For the Loopback plugin's permission hook. Agents ask with ask_question.
 - **`terminal_answered`**: For the Loopback plugin's hooks only: closes their asks once Claude Code's
   own prompt answered first. Agents close asks with close_ask.
+- **`permission_denied`**: For the Loopback plugin's auto-mode hook only. Agents tell the person
+  something with send_update.
 
 ## Inputs
 
@@ -482,7 +485,8 @@ contract, each agent operation but the hook tools answers a union of two respons
 HTTP (`AgentReply`, `AgentSearch`, `AgentRead`, `InboxLink` or the upload ticket), and `AgentText`,
 a `text/plain` body, to MCP. The hook tools, `review_plan` and `ask_permission`, answer `AgentText`
 alone, on both surfaces: the hook's decision as JSON in a `text/plain` body, or nothing for no
-decision, which Claude Code reads as the hook's output. Each refusal, the hook tools' included, is
+decision, which Claude Code reads as the hook's output. So does `permission_denied`, its text
+saying it sent the update (`Sent: update "…" (…).`). Each refusal, the hook tools' included, is
 `Problem` over HTTP or `RefusalText<status>` to MCP. Any tool that reaches the person's own store,
 which is every one but `open_inbox`, may be refused 401 `auth.unauthorized` (`AgentUnauthorized`)
 once that store can no longer be reached, while their removal from the workspace, or its erasure,
@@ -917,6 +921,38 @@ and the terminal's own dialog is for the plugin's real session to confirm.
    and `bypassPermissions` only in a session launched with bypass available, and `default`, `manual`
    and `plan`, which all mean the default. Any other name voids the whole decision, the allow with it.
 
+## Auto mode's blocks
+
+In auto mode, Claude Code's classifier decides a tool call in place of a prompt, and a call it
+blocks reaches no one: the agent is told, and the person hears nothing. **`permission_denied`**,
+called by an `mcp_tool` hook on PermissionDenied, tells them.
+
+- **Input:** `tool` (`${tool_name}`), `input` (`${tool_input}`), `reason` (`${reason}`), `session`,
+  `agent` and `cwd`: `ask_permission`'s input and the reason, each required but `agent`. Claude Code
+  2.1.331 passes a category alone as the reason, such as `[Destructive or Unwanted Actions]`, and
+  an empty one is taken. The project is the last part of `cwd`, as every hook's is. A call missing a
+  field, or naming a `project`, is refused with 400.
+- **What it does:** it opens an update, titled `Auto mode blocked: <tool>`. Its body draws the call
+  as a permission prompt's context does (`toolCallParts`), each part fenced: a Bash command and what
+  it is for, an Edit's or a Write's file and its change or content, a WebFetch's URL, and any other
+  tool's input as its JSON. A file's path shows from `cwd` when it is inside it, as the prompt's
+  question shows it, since no Allow rides on the whole path. Then `Reason:` and the reason, fenced,
+  when Claude Code gave one. It is keyed as a permission prompt is, by the agent's actor, the
+  session, the subagent it is from, if any, the tool, its input and `cwd`, and by the reason, so the
+  same block again while the update is unread rejoins it, and the person is told once; once they
+  have read it, the same block is news.
+- **It is no hook's ask** (`hook` is null): nothing of the person's reaches Claude Code through it,
+  so it is an update as an agent's is, which they read, ask something about or dismiss. Neither the
+  turn's end (`terminal_answered`) nor the hooks' hour closes it. One they ask something about is on
+  its agent's move, which no call follows, so the gone job closes it an hour on, as any ask whose
+  agent has gone.
+- **What it answers:** at once, never a task, as text on either surface:
+  `Sent: update "Auto mode blocked: Bash" (…).` Claude Code reads a hook's text that isn't JSON as
+  plain output, so the hook ends with exit 0, the model sees none of it, and nothing asks the agent
+  to try again. A caller refused new asks is answered nothing, and the block is not told, unless the
+  same block's update is open to rejoin. An input too large for an ask is refused with 422, as any
+  update is.
+
 ## The plugin's other hooks
 
 - **SessionStart** says only what it alone can: the person answers from their Loopback inbox, not
@@ -936,6 +972,8 @@ and the terminal's own dialog is for the plugin's real session to confirm.
 - `terminal_answered` on PostToolUse for ExitPlanMode alone, passing the plan that went ahead; on
   Stop, beside the Stop hook above; and on SubagentStop, StopFailure and TeammateIdle, naming the
   agent.
+- `permission_denied` on PermissionDenied, passing the call auto mode blocked, the reason and `cwd`
+  (see "Auto mode's blocks").
 - The plugin is 0.6.0, the first with these hooks and revision 4's tools.
 
 ## The server's instructions

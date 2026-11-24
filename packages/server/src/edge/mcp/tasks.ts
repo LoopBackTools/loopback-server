@@ -43,7 +43,8 @@ export const OPENING_OPERATIONS = [
  * hand the ask back to the person and wait for their reply. A move that doesn't is answered inline.
  *
  * Never the hooks' `review_plan` and `ask_permission`: a hook reads its decision from the call's own
- * text, so each blocks for the person and answers inline, even to a client declaring Tasks.
+ * text, so each blocks for the person and answers inline, even to a client declaring Tasks. Nor
+ * `permission_denied`, which waits for nothing: it answers inline at once, saying it sent its update.
  */
 export const TASK_OPERATIONS = [...OPENING_OPERATIONS, "update_ask"] as const;
 

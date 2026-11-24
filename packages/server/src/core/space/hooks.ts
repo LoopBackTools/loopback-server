@@ -1,6 +1,7 @@
 import { foldNotes, UNSHARED } from "@loopbacktools/contract";
 import type {
 	Actor,
+	PermissionDeniedInput,
 	PermissionInput,
 	PermissionRequest,
 	PlanReviewInput,
@@ -13,6 +14,7 @@ import { bytesOf } from "../domain/batches.ts";
 import { NotOpened } from "../domain/errors.ts";
 import {
 	APPROVED_IN_TERMINAL,
+	deniedUpdate,
 	EXPIRED,
 	HOOK_TTL_MS,
 	permissionPrompt,
@@ -46,7 +48,8 @@ import type { MarkStore } from "./store.ts";
  * The asks the Loopback plugin's hooks open, and how long they stay open: plan mode's plan as a
  * review, round after round, and a permission prompt as a question offering Allow and Deny. The
  * hook's call always waits for the person, and is the only thing that takes their decision to
- * Claude Code. See docs/agent-tools.md, "Plan mode and permission prompts".
+ * Claude Code. Beside them, the update that tells the person of a call auto mode blocked, which
+ * nothing waits on (`denied`). See docs/agent-tools.md, "Plan mode and permission prompts".
  */
 
 /** What a hook asks, for whose agent, with the MCP client that called, and whether it may open. */
@@ -59,16 +62,17 @@ export interface HookRequest<Input> {
 }
 
 /**
- * A hook's ask as it opens, around the id the store draws: the person's move, with nothing done, in
- * the project its working directory names (`projectOf`). A permission prompt carries the
- * tool call it is about (`asked`).
+ * An ask a hook opens, around the id the store draws: the person's move, with nothing done, in the
+ * project its working directory names (`projectOf`). A permission prompt carries the tool call it
+ * is about (`asked`). An update telling of a call auto mode blocked is no hook's ask (`hook` null),
+ * as no decision of the person's rides on it.
  */
 const headOf =
 	(
 		request: HookRequest<{ readonly cwd: string }>,
 		key: string,
 		at: string,
-		hook: Hook,
+		hook: Hook | null,
 		asked: PermissionRequest | null = null,
 	) =>
 	(id: string) =>
@@ -101,10 +105,17 @@ const headOf =
 const scopeOf = (actor: string, session: string, agent: string | undefined) =>
 	fingerprint({ actor, session, agent: agent === "" ? undefined : agent });
 
-/** What a hook's ask asks, which tells one of a turn's asks from another: its hook, and its tool call. */
+/**
+ * What a hook's ask asks, which tells one of a turn's asks from another: its hook, and its tool call;
+ * or, for an update telling of a call auto mode blocked, that call and why it was blocked.
+ */
 type Asked =
 	| { readonly hook: "plan" }
-	| ({ readonly hook: "permission" } & Pick<PermissionInput, "tool" | "input" | "cwd">);
+	| ({ readonly hook: "permission" } & Pick<PermissionInput, "tool" | "input" | "cwd">)
+	| ({ readonly hook: "denied" } & Pick<
+			PermissionDeniedInput,
+			"tool" | "input" | "cwd" | "reason"
+	  >);
 
 /** A hook's ask's key: its scope, then what it asks. */
 const keyIn = (scope: string, asked: Asked) =>
@@ -259,6 +270,50 @@ export const permission = Effect.fn("Space.permission")(function* (
 
 	return yield* keepNew(
 		(id) => ({ ...headOf(request, key, at, "permission", asked)(id), kind: "question", prompt }),
+		rejoinable(key, at),
+	);
+});
+
+/**
+ * A tool call Claude Code's auto mode blocked, from the auto-mode hook, told to the person as an
+ * update (`deniedUpdate`) in the project its working directory names. It is no hook's ask: nothing
+ * of the person's reaches Claude Code through it, so it is an update as an agent's is, which they
+ * read, ask about or dismiss, and which neither the turn's end nor the hour closes. It is keyed as a
+ * permission prompt is, by the agent, the session, the subagent it is from, if any, the tool, its
+ * input and the working directory, and by the reason, so the same block again while its update is
+ * unread rejoins it, as does one made at the same moment (`keepNew`), rather than telling them
+ * twice; once they have read it, the same block is news, as a sent update is. A call that may only
+ * continue rejoins as any call does, and otherwise fails `NotOpened`, having written nothing.
+ */
+export const denied = Effect.fn("Space.denied")(function* (
+	request: HookRequest<PermissionDeniedInput>,
+) {
+	const at = yield* now;
+	const { tool, input, reason, session, agent, cwd } = request.input;
+
+	const key = yield* keyIn(yield* scopeOf(request.actor.id, session, agent), {
+		hook: "denied",
+		tool,
+		input,
+		cwd,
+		reason,
+	});
+
+	const found = yield* rejoinable(key, at);
+
+	if (Option.isSome(found)) {
+		return yield* rejoin(found.value, at);
+	}
+
+	if (request.mode === "continue") {
+		return yield* new NotOpened();
+	}
+
+	const prompt = deniedUpdate(request.input);
+	yield* checkSize(prompt);
+
+	return yield* keepNew(
+		(id) => ({ ...headOf(request, key, at, null)(id), kind: "update", prompt }),
 		rejoinable(key, at),
 	);
 });

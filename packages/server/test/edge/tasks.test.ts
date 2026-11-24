@@ -22,6 +22,7 @@ import {
 	withoutMeta,
 } from "./helpers.ts";
 import type { Answer } from "./helpers.ts";
+import { ok } from "../core/answered.ts";
 import type { Json, JsonObject } from "../json.ts";
 
 /**
@@ -744,6 +745,208 @@ describe("the hooks' tools", () => {
 	});
 });
 
+/** Why the classifier blocked a call, as Claude Code 2.1.331 passes it: a category alone. */
+const CLASSIFIED = "[Destructive or Unwanted Actions]";
+
+/**
+ * A tool call auto mode blocked, as the plugin's PermissionDenied hook passes it on, from the main
+ * agent of a session of its own, in a worktree of a repository: `project` names the worktree.
+ */
+const blocked = (project: string, tool: string, input: JsonObject) => ({
+	tool,
+	input: JSON.stringify(input),
+	reason: CLASSIFIED,
+	session: crypto.randomUUID(),
+	agent: "",
+	cwd: `/Users/ada/projects/acme/.worktrees/${project}`,
+});
+
+/** Every ask in `project`, open or closed. */
+const asksIn = async (project: string): Promise<ReadonlyArray<Ask>> => {
+	const { body } = ok(await core().Snapshots_read(OWNER, {}));
+
+	return [...body.open, ...body.recent].filter((ask) => ask.project === project);
+};
+
+/** The id of the ask a sent update's answer names: `Sent: update "…" (<id>).`. */
+const sentId = (answer: Answer): string => /\(([^()]+)\)\.$/.exec(textIn(answer.result))?.[1] ?? "";
+
+describe("the auto-mode hook's tool", () => {
+	it("tells the person through permission_denied of a Bash call auto mode blocked, as an update titled for the tool, drawing the command as a permission prompt does, then the reason, in the project its cwd names, and answers at once that it sent it, never a task", async () => {
+		const project = crypto.randomUUID();
+		const command = `git push --force origin ${project}`;
+		const denied = blocked(project, "Bash", { command, description: "Force-push main to origin" });
+		const answer = await callTool("permission_denied", denied);
+		expect(answer.error).toBeUndefined();
+		expect(answer.result).toMatchObject({ resultType: "complete" });
+		expect(answer.result).not.toHaveProperty("taskId");
+		expect(answer.result?.["isError"]).toBeUndefined();
+
+		const [update, ...more] = await asksIn(project);
+		expect(more).toEqual([]);
+		expect(update).toMatchObject({
+			kind: "update",
+			status: "awaiting_human",
+			project,
+			prompt: {
+				title: "Auto mode blocked: Bash",
+				body: [
+					`\`\`\`sh\n${command}\n\`\`\``,
+					"Description:",
+					"```\nForce-push main to origin\n```",
+					"Reason:",
+					`\`\`\`\n${CLASSIFIED}\n\`\`\``,
+				].join("\n\n"),
+			},
+		});
+		expect(textIn(answer.result)).toBe(`Sent: update "Auto mode blocked: Bash" (${update?.id}).`);
+
+		// Over HTTP the same, as text: the same block again, which rejoins the update it opened.
+		const routed = await api("/agent/denials", json(denied, "PUT"));
+		expect(routed.status).toBe(200);
+		expect(routed.headers.get("Content-Type")).toMatch(/^text\/plain/);
+		expect(await routed.text()).toBe(`Sent: update "Auto mode blocked: Bash" (${update?.id}).`);
+		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([update?.id]);
+	});
+
+	it("draws an Edit's file from the cwd, an MCP tool's input as its JSON and a WebFetch's URL, as a permission prompt draws them, with no reason where Claude Code gave none", async () => {
+		const project = crypto.randomUUID();
+
+		const edit = blocked(project, "Edit", {
+			file_path: `/Users/ada/projects/acme/.worktrees/${project}/src/x.ts`,
+			old_string: "const a = 1;",
+			new_string: "const a = 2;",
+		});
+
+		const drop = blocked(project, "mcp__warehouse__drop_table", { table: "events_2019" });
+
+		const fetched = {
+			...blocked(project, "WebFetch", { url: "https://example.com/x", prompt: "Read it." }),
+			reason: "",
+		};
+
+		for (const input of [edit, drop, fetched]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect((await callTool("permission_denied", input)).result?.["isError"]).toBeUndefined();
+		}
+
+		const shown = (await asksIn(project)).map((ask) => ask.kind === "update" && ask.prompt);
+		expect(
+			shown.toSorted((a, b) => String(a && a.title).localeCompare(String(b && b.title))),
+		).toEqual([
+			{
+				title: "Auto mode blocked: Edit",
+				body: [
+					"File:",
+					"```\nsrc/x.ts\n```",
+					"Replace:",
+					"```\nconst a = 1;\n```",
+					"With:",
+					"```\nconst a = 2;\n```",
+					"Reason:",
+					`\`\`\`\n${CLASSIFIED}\n\`\`\``,
+				].join("\n\n"),
+			},
+			{
+				title: "Auto mode blocked: mcp__warehouse__drop_table",
+				body: [
+					'```json\n{\n  "table": "events_2019"\n}\n```',
+					"Reason:",
+					`\`\`\`\n${CLASSIFIED}\n\`\`\``,
+				].join("\n\n"),
+			},
+			{
+				title: "Auto mode blocked: WebFetch",
+				body: [
+					"URL:",
+					"```\nhttps://example.com/x\n```",
+					"Other input:",
+					'```json\n{"prompt":"Read it."}\n```',
+				].join("\n\n"),
+			},
+		]);
+	});
+
+	it("tells one block once while its update is unread, keyed by the agent, the session and the subagent as a permission prompt is, raised by the person's agents from the client that called, and leaves it open when the turn ends", async () => {
+		const project = crypto.randomUUID();
+		const denied = blocked(project, "Bash", { command: `rm -rf ${project}` });
+		const { agent: _main, ...unnamed } = denied;
+		const first = sentId(await callTool("permission_denied", denied));
+		// The main agent's, named "" or not at all, is the same block.
+		expect(sentId(await callTool("permission_denied", unnamed))).toBe(first);
+		const subagent = sentId(await callTool("permission_denied", { ...denied, agent: "a1" }));
+
+		const elsewhere = sentId(
+			await callTool("permission_denied", { ...denied, session: crypto.randomUUID() }),
+		);
+
+		expect(new Set([first, subagent, elsewhere]).size).toBe(3);
+
+		// Each turn's end leaves them: nothing of Claude Code's waits on an update.
+		await callTool("terminal_answered", { event: "turn", session: denied.session });
+		await callTool("terminal_answered", {
+			event: "subagent_turn",
+			session: denied.session,
+			agent: "a1",
+		});
+
+		const asks = await asksIn(project);
+		expect(asks.map((ask) => ask.id).toSorted()).toEqual([first, subagent, elsewhere].toSorted());
+
+		for (const ask of asks) {
+			expect(ask, ask.id).toMatchObject({
+				kind: "update",
+				status: "awaiting_human",
+				raisedBy: { id: OWNER.actor.id },
+				client: "tasks-test 1.0.0",
+			});
+		}
+
+		// Once the person has read it, the same block is news.
+		expect((await reply(first, { outcome: "read", version: 1 })).status).toBe(200);
+		const again = sentId(await callTool("permission_denied", denied));
+		expect([first, subagent, elsewhere]).not.toContain(again);
+	});
+
+	it("refuses a call missing a field, naming a project, or too large to show, on either surface, and opens nothing", async () => {
+		const project = crypto.randomUUID();
+		const denied = blocked(project, "Bash", { command: `rm -rf ${project}` });
+
+		for (const field of ["tool", "input", "reason", "session", "cwd"] as const) {
+			const { [field]: _left, ...missing } = denied;
+			// oxlint-disable-next-line no-await-in-loop -- each field's refusal is read in turn, so a failure names the field it came from
+			const answer = await callTool("permission_denied", missing);
+			expect(answer.result?.["isError"], field).toBe(true);
+			expect(textIn(answer.result), field).toMatch(
+				new RegExp(
+					`^Input validation error: Invalid arguments for tool permission_denied: ${field}`,
+				),
+			);
+
+			// oxlint-disable-next-line no-await-in-loop -- each field's refusal is read in turn, so a failure names the field it came from
+			const routed = await api("/agent/denials", json(missing, "PUT"));
+			expect(routed.status, field).toBe(400);
+			// oxlint-disable-next-line no-await-in-loop -- each refusal is read once its call has answered
+			expect(await routed.json(), field).toMatchObject({ code: "request.invalid" });
+		}
+
+		const named = await callTool("permission_denied", { ...denied, project });
+		expect(named.result?.["isError"]).toBe(true);
+
+		// An input larger than any ask can show is refused as an update's is, in its words.
+		const huge = { ...denied, input: JSON.stringify({ command: "x".repeat(300 * 1024) }) };
+		const large = await callTool("permission_denied", huge);
+		expect(large.result?.["isError"]).toBe(true);
+		expect(textIn(large.result)).toMatch(
+			/^This is too large to show: \d+ KiB, where the most is 256 KiB\./,
+		);
+		const routed = await api("/agent/denials", json(huge, "PUT"));
+		expect(routed.status).toBe(422);
+		expect(await routed.json()).toMatchObject({ code: "content.invalid" });
+		expect(await asksIn(project)).toEqual([]);
+	});
+});
+
 describe("the task tools", () => {
 	it("are the tools that bring the person's reply, send_update among them, and never a hook's", () => {
 		expect([...TASK_OPERATIONS].toSorted()).toEqual([...TASK_TOOLS].toSorted());
@@ -751,13 +954,14 @@ describe("the task tools", () => {
 		expect(TASK_OPERATIONS).not.toContain("review_plan");
 		expect(TASK_OPERATIONS).not.toContain("ask_permission");
 		expect(TASK_OPERATIONS).not.toContain("terminal_answered");
+		expect(TASK_OPERATIONS).not.toContain("permission_denied");
 	});
 
 	it("publish no output schema: every tool answers in text, a tool that waits for the person among them", async () => {
 		const client = await connect();
 		const { tools } = await client.listTools();
 		await client.close();
-		expect(tools).toHaveLength(13);
+		expect(tools).toHaveLength(14);
 		const tasked = tools.filter((tool) => TASK_TOOLS.has(tool.name));
 		expect(tasked).toHaveLength(TASK_TOOLS.size);
 

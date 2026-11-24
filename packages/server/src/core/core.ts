@@ -2,6 +2,7 @@ import type {
 	ActionInput,
 	CloseAskInput,
 	Feed,
+	PermissionDeniedInput,
 	PermissionInput,
 	PlanReviewInput,
 	TerminalAnsweredInput,
@@ -25,6 +26,7 @@ import {
 	closeAsk,
 	createUpload,
 	followTask,
+	permissionDenied,
 	readAsk,
 	requestAction,
 	requestReview,
@@ -420,6 +422,20 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 			"askPermission",
 			caller.space,
 			askPermission(caller, input, client, wait, mode),
+		);
+	}
+
+	// It waits for nothing, and is never a task, so it takes no wait.
+	permissionDenied(
+		caller: Caller,
+		input: PermissionDeniedInput,
+		client: string | undefined,
+		mode: OpenMode | undefined,
+	) {
+		return this.#run(
+			"permissionDenied",
+			caller.space,
+			permissionDenied(caller, input, client, mode),
 		);
 	}
 

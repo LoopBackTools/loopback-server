@@ -177,6 +177,8 @@ export const HANDLERS = {
 	create_upload: async (call, input) => AGENT_OPERATIONS.create_upload(agentOf(call), input),
 	review_plan: async (call, input) => AGENT_OPERATIONS.review_plan(agentOf(call), input),
 	ask_permission: async (call, input) => AGENT_OPERATIONS.ask_permission(agentOf(call), input),
+	permission_denied: async (call, input) =>
+		AGENT_OPERATIONS.permission_denied(agentOf(call), input),
 	terminal_answered: async (call, input) =>
 		AGENT_OPERATIONS.terminal_answered(agentOf(call), input),
 } satisfies Operations<EdgeCall>;

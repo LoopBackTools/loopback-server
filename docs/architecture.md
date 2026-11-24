@@ -555,9 +555,10 @@ is answered with the refusal's message as a tool error.
 - `"new asks"` refuses only a call that would open a new ask, through `ask_question`,
   `request_review`, `request_action` or `send_update`, as tools or as their routes
   (`PUT /api/v1/agent/questions`, `/reviews`, `/actions` and `/updates`), and through the hooks'
-  `review_plan`'s first round and `ask_permission` (`/plans` and `/permissions`). A hook's refused
-  call is answered with no decision, an empty text, not the refusal, so Claude Code's own prompt
-  shows; a later round of an open plan's review, and a call that rejoins its ask, are served. The
+  `review_plan`'s first round, `ask_permission` and `permission_denied` (`/plans`, `/permissions`
+  and `/denials`). A hook's refused call is answered with no decision, an empty text, not the
+  refusal, so Claude Code's own prompt shows, and an auto-mode block goes untold; a later round of an
+  open plan's review, and a call that rejoins its ask, are served. The
   hooks' `terminal_answered` opens nothing, and is served. Each such call is served,
   its arguments or body read and checked, and asks the core with the mode `"continue"`. A call that
   rejoins the ask a retried call opened is served as ever, so a blocking agent whose wait ran out
@@ -919,7 +920,11 @@ call, which ends with its turn, so the turn's end closes its scope's prompts eve
 agent a reply, voiding that reply with the close rather than marking it delivered, and voids a reply
 no call took on one closed already (`entries.voided_at`, never marked delivered), which no reader
 hands over after: no retry rejoins it, and no wait on it is handed it. A plan's review, a
-conversation that can span turns, is left open while it owes the agent a reply.
+conversation that can span turns, is left open while it owes the agent a reply. The fourth hook
+tool, `permission_denied`, answers at once too, never with a task, saying it sent the update that
+tells the person of a call Claude Code's auto mode blocked. The update is kept under the same kind
+of key as a permission prompt, with the classifier's reason, so the same block again rejoins it while
+it is unread; it is no hook's ask, so neither a turn's end nor the hooks' hour closes it.
 
 - The task id is `<operation>:<askId>:<turn>`, such as `ask_question:<askId>:0`. The core numbers
   an opening as turn 0, and an agent's move as the thread entry it is, and the ask id is random:

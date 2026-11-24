@@ -1,17 +1,20 @@
 import { ALLOW, DENY, toolCallParts } from "@loopbacktools/contract";
 import type {
 	MarkdownBlock,
+	PermissionDeniedInput,
 	PermissionInput,
 	PlanReviewInput,
 	QuestionPrompt,
 	ReviewPrompt,
+	ToolCallParts,
+	UpdatePrompt,
 } from "@loopbacktools/contract";
 
 /**
- * What the Loopback plugin's hooks open: plan mode's plan as a review, and a permission prompt as a
- * question offering Allow and Deny. The hook passes on what Claude Code gave it, and the server says
- * what the person is shown, so an agent can't word a gate it wants opened. See docs/agent-tools.md,
- * "Plan mode and permission prompts".
+ * What the Loopback plugin's hooks open: plan mode's plan as a review, a permission prompt as a
+ * question offering Allow and Deny, and a call auto mode blocked as an update. The hook passes on
+ * what Claude Code gave it, and the server says what the person is shown, so an agent can't word a
+ * gate it wants opened. See docs/agent-tools.md, "Plan mode and permission prompts".
  */
 
 /** Which hook opened an ask, when one did: plan mode's, or a permission prompt's. */
@@ -156,13 +159,8 @@ const fenced = (text: string, info = ""): string => {
  */
 export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 	const { tool, cwd } = input;
-
-	const { command, description, file, content, before, after, url, rest, whole } =
-		toolCallParts(input);
-
-	const drawn = [command, description, file, content, before, after, url].some(
-		(part) => part !== undefined,
-	);
+	const parts = toolCallParts(input);
+	const { command, file, url, rest, whole } = parts;
 
 	// With no part drawn on its own, the rest is every field of the input.
 	const compact = whole ?? JSON.stringify(rest);
@@ -178,26 +176,61 @@ export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 						? `Use ${tool}?`
 						: `Use ${tool} with ${lastOf(compact, 80)}?`;
 
-	const parts =
-		whole !== undefined
-			? [fenced(whole)]
-			: !drawn
-				? [fenced(JSON.stringify(rest, null, 2), "json")]
-				: [
-						...(command === undefined ? [] : [fenced(command, "sh")]),
-						...(description === undefined ? [] : ["Description:", fenced(description)]),
-						...(file === undefined ? [] : ["File:", fenced(file)]),
-						...(content === undefined ? [] : ["Content:", fenced(content)]),
-						...(before === undefined ? [] : ["Replace:", fenced(before)]),
-						...(after === undefined ? [] : ["With:", fenced(after)]),
-						...(url === undefined ? [] : ["URL:", fenced(url)]),
-						...(Object.keys(rest).length === 0
-							? []
-							: ["Other input:", fenced(JSON.stringify(rest), "json")]),
-					];
-
 	return {
 		questions: [{ question: asked, options: [{ label: ALLOW }, { label: DENY }] }],
-		context: parts.join("\n\n"),
+		context: drawnCall(parts, file).join("\n\n"),
+	};
+};
+
+/**
+ * A tool call's input, all of it, each part fenced (`toolCallParts`), as a permission prompt's
+ * context shows it, with a file's path as `file` gives it: a Bash command and what it is for, an
+ * Edit's or a Write's file and its change or content, and a WebFetch's URL, each whole, then every
+ * other field as compact JSON ("Other input"). With no part drawn on its own, the input shows as
+ * JSON, and one that isn't a JSON object shows whole, as the hook passed it.
+ */
+const drawnCall = (parts: ToolCallParts, file: string | undefined): ReadonlyArray<string> => {
+	const { command, description, content, before, after, url, rest, whole } = parts;
+
+	if (whole !== undefined) {
+		return [fenced(whole)];
+	}
+
+	if (
+		[command, description, file, content, before, after, url].every((part) => part === undefined)
+	) {
+		return [fenced(JSON.stringify(rest, null, 2), "json")];
+	}
+
+	return [
+		...(command === undefined ? [] : [fenced(command, "sh")]),
+		...(description === undefined ? [] : ["Description:", fenced(description)]),
+		...(file === undefined ? [] : ["File:", fenced(file)]),
+		...(content === undefined ? [] : ["Content:", fenced(content)]),
+		...(before === undefined ? [] : ["Replace:", fenced(before)]),
+		...(after === undefined ? [] : ["With:", fenced(after)]),
+		...(url === undefined ? [] : ["URL:", fenced(url)]),
+		...(Object.keys(rest).length === 0
+			? []
+			: ["Other input:", fenced(JSON.stringify(rest), "json")]),
+	];
+};
+
+/**
+ * What the person is told of a tool call Claude Code's auto mode blocked, as an update: titled
+ * "Auto mode blocked: <tool>", cut to 200 characters as an update's title may be; its body draws the
+ * call as a permission prompt's context does (`drawnCall`), but for a file's path, shown from the
+ * working directory when it is inside it, as a prompt's question shows it, nothing riding on the
+ * whole path, as no Allow does; then why the classifier blocked it, fenced as every part is, when
+ * Claude Code said.
+ */
+export const deniedUpdate = (input: PermissionDeniedInput): UpdatePrompt => {
+	const parts = toolCallParts(input);
+	const file = parts.file === undefined ? undefined : fromCwd(parts.file, input.cwd);
+	const reason = input.reason.trim() === "" ? [] : ["Reason:", fenced(input.reason)];
+
+	return {
+		title: clipped(`Auto mode blocked: ${input.tool}`, 200),
+		body: [...drawnCall(parts, file), ...reason].join("\n\n"),
 	};
 };

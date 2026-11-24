@@ -49,6 +49,19 @@ const rpcTakesFive: FiveInPosition<CoreRpc> = {
 
 void rpcTakesFive;
 
+/**
+ * `permissionDenied` opens an update and waits for nothing, so it takes no wait: the caller, the
+ * input, the client and the mode, each required in position, on the entrypoint and the RPC alike.
+ */
+const deniedTakesFour: [
+	Parameters<Core["permissionDenied"]>["length"],
+	Parameters<CoreRpc["permissionDenied"]>["length"],
+] extends [4, 4]
+	? true
+	: false = true;
+
+void deniedTakesFour;
+
 describe("the core's exports", () => {
 	it("name the Core entrypoint, and give no default export", async () => {
 		const exported = Object.keys(await import("../../src/core/index.ts"));

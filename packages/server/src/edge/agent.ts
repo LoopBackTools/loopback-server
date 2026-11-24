@@ -204,6 +204,30 @@ const decision = (agent: AgentCaller, outcome: AskOutcome) => {
 };
 
 /**
+ * The auto-mode hook's call, answered as the contract declares: that its update was sent, as text,
+ * on either surface, at once; or nothing, when it opened nothing for a caller refused new asks. Its
+ * content is all the space can refuse, but for a store that can no longer be reached.
+ */
+const told = (agent: AgentCaller, outcome: AskOutcome) => {
+	switch (outcome.outcome) {
+		case "done":
+			return hookText(outcome.message);
+		case "not_opened":
+			return hookText("");
+		case "refused":
+			if (outcome.status === 404 || outcome.status === 409) {
+				return unexpected(outcome);
+			}
+
+			return refusal(agent, outcome.status, outcome);
+		case "started":
+		case "replied":
+		case "waiting":
+			return unexpected(outcome);
+	}
+};
+
+/**
  * A hook's call, made on its core. Always blocking, and never a task. For a caller refused new asks
  * the core is asked only to continue: a later round of a plan's review, or a rejoin, is served, and
  * a call that would open a new ask opens nothing and is answered with no decision, so Claude Code's
@@ -393,6 +417,21 @@ export const AGENT_OPERATIONS = {
 	ask_permission: (agent, input) =>
 		deciding(agent, (core, mode) =>
 			core.askPermission(agent.caller, input, agent.client, agent.wait, mode),
+		),
+	// The auto-mode hook: a call auto mode blocked, told to the person, answered at once, never a task.
+	// For a caller refused new asks the core is asked only to continue, and a block that would send a
+	// new update is answered with nothing, not the refusal, which the hook would only drop.
+	permission_denied: (agent, input) =>
+		attempt(agent, async (core) =>
+			told(
+				agent,
+				await core.permissionDenied(
+					agent.caller,
+					input,
+					agent.client,
+					agent.refuseNewAsk === undefined ? undefined : "continue",
+				),
+			),
 		),
 	// The plugin's hooks, when Claude Code's own prompt answered first: answered at once, with nothing,
 	// on either surface, so nothing of it reaches the agent's context. It opens nothing, so no

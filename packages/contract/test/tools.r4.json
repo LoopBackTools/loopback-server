@@ -205,6 +205,49 @@
 			}
 		},
 		{
+			"name": "permission_denied",
+			"title": "Auto-mode hook",
+			"description": "For the Loopback plugin's auto-mode hook only. Agents tell the person something with send_update.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"tool": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${tool_name}`"
+					},
+					"input": {
+						"type": "string",
+						"description": "`${tool_input}`: the tool's input as JSON."
+					},
+					"session": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${session_id}`"
+					},
+					"agent": {
+						"description": "`${agent_id}`: the subagent it is from; empty for the main agent.",
+						"type": "string"
+					},
+					"cwd": {
+						"type": "string",
+						"minLength": 1,
+						"description": "`${cwd}`: its last part names the project, and a path in the call is shown from it. The same call from another directory asks afresh."
+					},
+					"reason": {
+						"type": "string",
+						"description": "`${reason}`: why the classifier blocked it, such as `[Destructive or Unwanted Actions]`."
+					}
+				},
+				"required": ["tool", "input", "session", "cwd", "reason"],
+				"$schema": "https://json-schema.org/draft/2020-12/schema",
+				"additionalProperties": false
+			},
+			"annotations": {
+				"idempotentHint": true
+			}
+		},
+		{
 			"name": "read_ask",
 			"title": "Read one ask in full",
 			"description": "Read one ask in full: what was asked, every turn since, its notes, and whose move it is.",

@@ -494,6 +494,11 @@ const guarded = (askId: string, reader: string) =>
 				input: { tool: "Bash", input: "{}", session: "s", cwd: "/p/reader" },
 				actor: { id: reader },
 			}),
+		denied: (store) =>
+			store.denied({
+				input: { tool: "Bash", input: "{}", reason: "", session: "s", cwd: "/p/reader" },
+				actor: { id: reader },
+			}),
 		terminal: (store) =>
 			store.terminal({ input: { event: "turn", session: "s" }, actor: { id: reader } }),
 		update: (store) => store.update({ askId, message: "Still on it." }),

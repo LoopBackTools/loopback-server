@@ -823,6 +823,16 @@ describe("an agent's credential", () => {
 			],
 			// What the hooks say the terminal answered: here, a turn of a session with nothing open.
 			["terminal_answered", () => ({ event: "turn", session: crypto.randomUUID() })],
+			[
+				"permission_denied",
+				() => ({
+					tool: "Bash",
+					input: JSON.stringify({ command: hooked }),
+					reason: "[Destructive or Unwanted Actions]",
+					session,
+					cwd: "/w/edge-test",
+				}),
+			],
 		];
 
 		expect(calls.map(([name]) => name).toSorted()).toEqual(tools.toSorted());
@@ -877,6 +887,13 @@ describe("an agent's credential", () => {
 			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
 			expect((await reply(ask.id, { outcome: "dismissed" })).status).toBe(200);
 		}
+
+		// And the update the auto-mode hook's tool sent.
+		const denied = await opened(
+			(open) => open.kind === "update" && (open.prompt.body ?? "").includes(hooked),
+		);
+
+		expect((await reply(denied.id, { outcome: "dismissed" })).status).toBe(200);
 	});
 });
 

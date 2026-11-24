@@ -1010,6 +1010,15 @@ The three packages share one version.
   hook opened its ask. Their outcome's `message` is the hook's answer. It gains
   `terminalAnswered(caller, input)` too, answering `TerminalOutcome`: how many asks it closed, or the
   refusal.
+- A fourth hook tool, `permission_denied` (`PUT /api/v1/agent/denials`, `PermissionDeniedInput`:
+  `PermissionInput` and `reason`), tells the person of a tool call Claude Code's auto mode blocked,
+  for the plugin's PermissionDenied hook: an update titled `Auto mode blocked: <tool>`, its body the
+  call drawn as a permission prompt's context draws it, a file shown from `cwd`, then the reason, in
+  the project `cwd` names. It is keyed as a permission prompt is, the reason with it, so the same
+  block again while the update is unread rejoins it; it is no hook's ask, so neither a turn's end nor
+  the hooks' hour closes it. It answers at once, never a task, `Sent: update "…" (…).` as text on
+  either surface, and nothing to a caller refused new asks, opening nothing. `CoreRpc` gains
+  `permissionDenied(caller, input, client, mode)`, and a person's store `denied`.
 - Spaces gain migration `0016_hooks`: the column `hook` on asks (`plan` or `permission`), and
   `asks_open_hooks`, a partial index of the open hooks' asks by when an agent last waited on them,
   which the alarm reads. `0015_ask_text` no longer indexes the asks a space holds itself: it owes it,
@@ -1029,7 +1038,7 @@ The three packages share one version.
   refused with 422 `reply.invalid`; left out, a diff's lines are numbered across the whole diff, as
   before. The agent is told the note's file (`n1 on src/b.ts:2 …`). `@loopbacktools/contract`
   exports `diffFiles` and `diffSide`, which read a diff a file at a time.
-- The tool list weighs 24,303 bytes with the hooks' three tools, its field descriptions saying an
+- The tool list weighs 25,683 bytes with the hooks' four tools, its field descriptions saying an
   image's regions need its width and height, and `read_ask`'s description saying it reads an ask's
   notes, not only its open ones, which a closed review shows in full. Its budget stays 26,000.
 

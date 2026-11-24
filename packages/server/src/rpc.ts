@@ -10,6 +10,7 @@ import type {
 	Feed,
 	Group,
 	GroupList,
+	PermissionDeniedInput,
 	PermissionInput,
 	PlanReviewInput,
 	TerminalAnsweredInput,
@@ -617,6 +618,20 @@ export interface AgentOperations {
 		mode: OpenMode | undefined,
 	): Promise<AskOutcome>;
 	/**
+	 * The auto-mode hook, through the Loopback plugin: a tool call Claude Code's auto mode blocked,
+	 * told to the person as an update, keyed by the caller's actor, the session, the subagent, the
+	 * tool, its input, the working directory and the reason, so the same block again while the update
+	 * is unread rejoins it. It waits for nothing: `done` at once, its `message` saying it was sent,
+	 * never a task and never a decision. `mode` is as the openings': with `"continue"` a block that
+	 * would send a new update answers `not_opened`, and a rejoin is served.
+	 */
+	permissionDenied(
+		caller: Caller,
+		input: PermissionDeniedInput,
+		client: string | undefined,
+		mode: OpenMode | undefined,
+	): Promise<AskOutcome>;
+	/**
 	 * The plugin's hooks, when Claude Code's own prompt answered first. A plan that went ahead
 	 * (`"plan"`) closes the open plan review showing it; the end of the main agent's turn (`"turn"`)
 	 * closes every hook's ask of it still open, and of a subagent's or a teammate's turn
@@ -735,6 +750,7 @@ export const CORE_CALLS = [
 	"sendUpdate",
 	"reviewPlan",
 	"askPermission",
+	"permissionDenied",
 	"terminalAnswered",
 	"updateAsk",
 	"closeAsk",

@@ -113,7 +113,12 @@ describe("which tools answer with a task", () => {
 			[...OPENING_OPERATIONS, "update_ask"].toSorted(),
 		);
 
-		for (const hook of ["review_plan", "ask_permission", "terminal_answered"]) {
+		for (const hook of [
+			"review_plan",
+			"ask_permission",
+			"terminal_answered",
+			"permission_denied",
+		]) {
 			expect(TASK_OPERATIONS).not.toContain(hook);
 		}
 	});

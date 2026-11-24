@@ -563,16 +563,18 @@ describe('a refusal of "new asks"', () => {
 	});
 
 	it.each([true, false])(
-		"gives review_plan's first round and ask_permission no decision, so Claude Code's own prompt shows, and opens nothing (declaring tasks: %s)",
+		"gives review_plan's first round and ask_permission no decision, so Claude Code's own prompt shows, and permission_denied nothing, and opens nothing (declaring tasks: %s)",
 		async (declare) => {
 			const { edge } = refusing(NEW_ASKS);
 			const project = crypto.randomUUID();
 			const session = crypto.randomUUID();
 			const cwd = `/Users/ada/${project}`;
+			const reason = "[Destructive or Unwanted Actions]";
 
 			const hooks = [
 				["review_plan", { plan: "# Plan\n\nPast the wall.", planFile: "/p.md", session, cwd }],
 				["ask_permission", { tool: "Bash", input: '{"command":"ls"}', session, cwd }],
+				["permission_denied", { tool: "Bash", input: '{"command":"ls"}', reason, session, cwd }],
 			] as const;
 
 			for (const [tool, input] of hooks) {
@@ -590,9 +592,35 @@ describe('a refusal of "new asks"', () => {
 			expect(planned.status).toBe(200);
 			expect(planned.headers.get("Content-Type")).toMatch(/^text\/plain/);
 			expect(await planned.text()).toBe("");
+			const denied = await api("/agent/denials", { ...json(hooks[2][1], "PUT"), edge });
+			expect(denied.status).toBe(200);
+			expect(await denied.text()).toBe("");
 			expect(await asksIn(project)).toEqual([]);
 		},
 	);
+
+	it("serves an auto-mode block told before the wall again, rejoining its update, which opens nothing", async () => {
+		const project = crypto.randomUUID();
+
+		const input = {
+			tool: "Bash",
+			input: JSON.stringify({ command: `rm -rf ${project}` }),
+			reason: "[Destructive or Unwanted Actions]",
+			session: crypto.randomUUID(),
+			cwd: `/Users/ada/${project}`,
+		};
+
+		const first = await callTool("permission_denied", input, { declare: false });
+		const askId = await askIdIn(project);
+		const sent = `Sent: update "Auto mode blocked: Bash" (${askId}).`;
+		expect(textOf(first.result ?? {})).toBe(sent);
+
+		const { edge } = refusing(NEW_ASKS);
+		const again = await callTool("permission_denied", input, { edge, declare: false });
+		expect(again.result?.["isError"]).toBeUndefined();
+		expect(textOf(again.result ?? {})).toBe(sent);
+		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([askId]);
+	});
 
 	it("serves a rejoin of a permission prompt asked before the wall, which opens nothing", async () => {
 		const project = crypto.randomUUID();

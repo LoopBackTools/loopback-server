@@ -3,6 +3,7 @@ import type {
 	ActionInput,
 	Ask,
 	CloseAskInput,
+	PermissionDeniedInput,
 	PermissionInput,
 	PlanReviewInput,
 	TerminalAnsweredInput,
@@ -508,6 +509,32 @@ export const askPermission = Effect.fn("Agent.askPermission")(
 				}),
 			wait,
 		),
+);
+
+/**
+ * The auto-mode hook: a tool call Claude Code's auto mode blocked, told to the person as an update,
+ * or the unread one the same block sent rejoined. Nothing waits on it, so it is answered at once,
+ * saying it was sent, never with a task, and never with anything that asks the agent to try again.
+ * A call that may only continue, and would have sent a new update, answers that it opened nothing.
+ */
+export const permissionDenied = Effect.fn("Agent.permissionDenied")(
+	function* (
+		caller: Caller,
+		input: PermissionDeniedInput,
+		client: string | undefined,
+		mode?: OpenMode,
+	) {
+		const space = yield* spaceOf(caller);
+		const ask = yield* space.denied({ input, ...raisedBy(caller, client, mode) });
+		const sent: AskOutcome = { outcome: "done", ...aboutOf(ask), message: describeSent(ask) };
+
+		return sent;
+	},
+	Effect.catchTags({
+		ContentInvalid: invalid,
+		NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+		SpaceErasing: unauthorized,
+	}),
 );
 
 /** Closing nothing: what `terminalAnswered` answers for what can't match any ask. */
