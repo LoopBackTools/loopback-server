@@ -11,8 +11,9 @@ import { INSTRUCTIONS } from "./instructions.ts";
  * shows the person.
  */
 export const llmsTxt = (origin: string, signIn: AgentSignIn, inbox: string): string => {
-	const { mcp, addServer, installPlugin } = connectCommands(origin, signIn);
-	const oauth = signIn === "oauth";
+	const commands = connectCommands(origin, signIn);
+	const { mcp } = commands;
+	const oauth = commands.signIn === "oauth";
 
 	return `# Loopback
 
@@ -20,27 +21,33 @@ export const llmsTxt = (origin: string, signIn: AgentSignIn, inbox: string): str
 
 ## Connect Claude Code
 
-There are two steps: add Loopback's MCP server, then install the plugin. Both take effect in sessions started afterwards.
-
-1. Add the MCP server, named loopback, for the person (user scope):
-
-\`\`\`sh
-${addServer}
-\`\`\`
-
 ${
-	oauth
-		? "Then the person runs /mcp in Claude Code, chooses loopback and signs in in their browser. Signing in is theirs to do: you cannot do it for them. If their login has several workspaces, they pick the one you ask in."
-		: "Run it where LOOPBACK_TOKEN holds the person's agents token. Ask them for it if you need it, and never write it into the repository or a file of the project. Their inbox has a token of its own, which alone answers an ask: you never need it."
-}
-
-2. Install the plugin:
+	commands.signIn === "oauth"
+		? `Install the Loopback plugin, for the person (user scope). It holds Loopback's MCP server, and hooks that route every question to Loopback without the person having to ask for it. It takes effect in sessions started afterwards.
 
 \`\`\`sh
-${installPlugin}
+${commands.installPlugin}
 \`\`\`
 
-The plugin needs no URL or token: it holds only hooks, which route every question to Loopback without the person having to ask for it. As a session starts it tells you to ask through Loopback and names the project; Claude Code's built-in question prompt is turned away to Loopback; and a turn that ends with a question in the conversation is sent back once, to ask it through Loopback. The hooks need jq and git.
+Then the person runs /mcp in Claude Code, chooses ${commands.server} and signs in in their browser. Signing in is theirs to do: you cannot do it for them. If their login has several workspaces, they pick the one you ask in.
+
+As a session starts the plugin tells you to ask through Loopback and names the project; Claude Code's built-in question prompt is turned away to Loopback; and a turn that ends with a question in the conversation is sent back once, to ask it through Loopback. The hooks need jq and git.
+
+If the person added Loopback's MCP server themselves before, as loopback, remove it first, as a server of their own at the plugin's address takes the place of the plugin's, and the plugin's hooks then reach nothing:
+
+\`\`\`sh
+claude mcp remove --scope user loopback
+\`\`\``
+		: `Add Loopback's MCP server, named loopback, for the person (user scope). It takes effect in sessions started afterwards.
+
+\`\`\`sh
+${commands.addServer}
+\`\`\`
+
+Run it where LOOPBACK_TOKEN holds the person's agents token. Ask them for it if you need it, and never write it into the repository or a file of the project. Their inbox has a token of its own, which alone answers an ask: you never need it.
+
+Don't install the Loopback plugin for this deployment: its MCP server signs in with OAuth only, and this deployment's agents sign in with a token, so the plugin can't connect to it yet.`
+}
 
 ## Connect another MCP client
 

@@ -57,6 +57,8 @@ export {
 	personPrincipal,
 	plainLines,
 	PLUGIN_MARKETPLACE,
+	PLUGIN_MCP_URL,
+	PLUGIN_SERVER,
 	positionOf,
 	principalsOf,
 	problem,

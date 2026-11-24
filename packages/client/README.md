@@ -157,8 +157,11 @@ So offer moves by `ask.permissions`, and don't call `permissionsOf` on an ask th
 `agentSignIn()` says how an agent signs in to the deployment's MCP endpoint, `"oauth"` or `"token"`
 (`AgentSignIn`), as the server tells it, for a page that explains connecting one.
 `connectCommands(loopback.baseUrl, signIn)` is what that page shows, as the deployment's `llms.txt`
-tells an agent: the MCP server (`mcp`), the command that adds it to Claude Code (`addServer`), the
-one that installs the plugin (`installPlugin`) and the `llms.txt` itself. `baseUrl` is where the
+tells an agent: the MCP server (`mcp`) and the `llms.txt` itself, and, by `signIn`, either the
+command that installs the Claude Code plugin pointed at the deployment (`installPlugin`) and the
+plugin's server the person signs in to in `/mcp` (`server`), where agents sign in with OAuth, or the
+command that adds the MCP server to Claude Code with the agents token (`addServer`), where they send
+a token, as the plugin's server signs in with OAuth only. `baseUrl` is where the
 client says Loopback is, without a trailing slash, so a page served from another origin names the
 deployment's, never its own. `EDGE_ROUTES` is where on it each part of the edge is: the API (`api`),
 the event socket (`events`), the OpenAPI document (`openApi`), the MCP server (`mcp`), `llmsTxt`, and

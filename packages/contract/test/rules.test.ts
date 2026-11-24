@@ -17,6 +17,7 @@ import {
 	INBOX_ROUTES,
 	inboxPath,
 	plainLines,
+	PLUGIN_MCP_URL,
 	plainText,
 	refOfKey,
 	searchLines,
@@ -329,16 +330,33 @@ describe("the inbox's paths", () => {
 });
 
 describe("the commands that connect an agent", () => {
-	it("name the edge's MCP server and its llms.txt, and send the agents token only where agents sign in with one", () => {
+	it("install the plugin alone where agents sign in with OAuth, pointed at the edge's MCP server, and name the server to sign in to", () => {
 		expect(connectCommands("https://edge.example", "oauth")).toEqual({
+			signIn: "oauth",
 			mcp: "https://edge.example/mcp",
-			addServer: "claude mcp add --scope user --transport http loopback https://edge.example/mcp",
-			installPlugin: "claude plugin install loopback --marketplace LoopBackTools/loopback",
+			installPlugin:
+				"claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=https://edge.example/mcp",
+			server: "plugin:loopback:loopback",
 			llmsTxt: "https://edge.example/llms.txt",
 		});
-		expect(connectCommands("https://edge.example", "token").addServer).toBe(
-			'claude mcp add --scope user --transport http loopback https://edge.example/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"',
-		);
+	});
+
+	it("leave the plugin's MCP server as it is where the edge's is the plugin's own", () => {
+		expect(PLUGIN_MCP_URL).toBe("https://app.loopback.tools/mcp");
+		expect(connectCommands("https://app.loopback.tools", "oauth")).toMatchObject({
+			mcp: PLUGIN_MCP_URL,
+			installPlugin: "claude plugin install loopback --marketplace LoopBackTools/loopback",
+		});
+	});
+
+	it("add the MCP server without the plugin where agents send a token, as the plugin's server signs in with OAuth only", () => {
+		expect(connectCommands("https://edge.example", "token")).toEqual({
+			signIn: "token",
+			mcp: "https://edge.example/mcp",
+			addServer:
+				'claude mcp add --scope user --transport http loopback https://edge.example/mcp --header "Authorization: Bearer $LOOPBACK_TOKEN"',
+			llmsTxt: "https://edge.example/llms.txt",
+		});
 	});
 });
 

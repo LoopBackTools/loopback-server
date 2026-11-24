@@ -2063,16 +2063,21 @@ describe("a JWT-gated deployment", () => {
 		}
 	});
 
-	it("tells agents in its llms.txt to sign in with OAuth, with no token to configure", async () => {
+	it("tells agents in its llms.txt to install the plugin alone, pointed at this deployment, and sign in to its server with OAuth", async () => {
 		const { edge } = await jwtDeployment();
 		const response = await fetchEdge(`${ORIGIN}/llms.txt`, {}, edge);
 		expect(response.status).toBe(200);
 		expect(response.headers.get("Content-Type")).toMatch(/^text\/plain; ?charset=utf-8$/i);
 		const text = await response.text();
-		expect(text).toContain(`claude mcp add --scope user --transport http loopback ${AUDIENCE}\n`);
-		expect(text).toContain("runs /mcp in Claude Code");
+		expect(text).toContain(
+			`claude plugin install loopback --marketplace LoopBackTools/loopback --config mcp_url=${AUDIENCE}\n`,
+		);
+		expect(text).toContain("runs /mcp in Claude Code, chooses plugin:loopback:loopback");
 		expect(text).toContain(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`);
-		expect(text).toContain("claude plugin install loopback --marketplace LoopBackTools/loopback");
+		// One who added the server themselves before removes it: at the plugin's address, it takes the
+		// plugin's server's place.
+		expect(text).toContain("claude mcp remove --scope user loopback");
+		expect(text).not.toContain("claude mcp add");
 		expect(text).not.toContain("LOOPBACK_TOKEN");
 	});
 });
@@ -2102,7 +2107,7 @@ describe("a token-gated deployment", () => {
 		expect(text).toContain(`This deployment's MCP server is ${ORIGIN}/mcp`);
 	});
 
-	it("tells agents in its llms.txt to send the person's agents token, to anyone and without one", async () => {
+	it("tells agents in its llms.txt to add the MCP server with the person's agents token and not the plugin, whose server signs in with OAuth only, to anyone and without one", async () => {
 		const response = await fetchEdge(`${ORIGIN}/llms.txt`);
 		expect(response.status).toBe(200);
 		const text = await response.text();
@@ -2110,8 +2115,11 @@ describe("a token-gated deployment", () => {
 			`claude mcp add --scope user --transport http loopback ${AUDIENCE} --header "Authorization: Bearer $LOOPBACK_TOKEN"`,
 		);
 		expect(text).toContain("Run it where LOOPBACK_TOKEN holds the person's agents token.");
-		expect(text).toContain("claude plugin install loopback --marketplace LoopBackTools/loopback");
-		expect(text).not.toContain("OAuth");
+		expect(text).toContain(
+			"Don't install the Loopback plugin for this deployment: its MCP server signs in with OAuth only, and this deployment's agents sign in with a token, so the plugin can't connect to it yet.",
+		);
+		expect(text).not.toContain("claude plugin install");
+		expect(text).not.toContain("mcp_url");
 
 		for (const secret of Object.values(TOKENS).flatMap(({ inbox, agents }) => [inbox, agents])) {
 			expect(text).not.toContain(secret);

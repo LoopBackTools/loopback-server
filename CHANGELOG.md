@@ -137,9 +137,16 @@ The three packages share one version.
   - `refOfKey(key)`, the ask an `askKey` names, or `undefined` for a key it could not have written.
   - `inboxPath(space, ref?)`, `connectPath(space)` and `INBOX_ROUTES` (`/w/:space`,
     `/w/:space/asks/:askId`, `/w/:space/connect`), which `/edge`'s `APP_INBOX` links by.
-  - `connectCommands(edge, signIn)` (`ConnectCommands`: `mcp`, `addServer`, `installPlugin`,
-    `llmsTxt`), `AgentSignIn` and `PLUGIN_MARKETPLACE`, which `/llms.txt` is written with.
-    `/edge` no longer exports `AgentSignIn`.
+  - `connectCommands(edge, signIn)`, `AgentSignIn`, `PLUGIN_MARKETPLACE`, `PLUGIN_MCP_URL` and
+    `PLUGIN_SERVER`, which `/llms.txt` is written with. `ConnectCommands` is a union on `signIn`.
+    Where agents sign in with OAuth (`"oauth"`: `mcp`, `installPlugin`, `server`, `llmsTxt`), the
+    Claude Code plugin is the one install: it holds Loopback's MCP server, pointed at the edge's
+    with `--config mcp_url=<edge>/mcp` unless that is the plugin's own (`PLUGIN_MCP_URL`,
+    `https://app.loopback.tools/mcp`), and the person signs in to `plugin:loopback:loopback`
+    (`PLUGIN_SERVER`) in `/mcp`. Where they send a token (`"token"`: `mcp`, `addServer`,
+    `llmsTxt`), the MCP server is added alone, with the agents token: the plugin's server signs in
+    with OAuth only, as Claude Code turns OAuth off for a server configured with an `Authorization`
+    header. `/edge` no longer exports `AgentSignIn`.
 
   The client re-exports `listNotes` too. Its `InboxState` gains `heard`, the asks a feed heard of
   past where each list stops, by `askKey`, each as it was heard last, so an ask open beside the lists
@@ -1150,7 +1157,9 @@ The three packages share one version.
   sign-in's fraction of a second, and can answer with the same code, so one path in an inbox
   handles both.
 - A token-gated deployment's `/llms.txt` tells agents to send the person's agents token, never
-  their inbox's.
+  their inbox's, and not to install the Claude Code plugin, which can't connect to it yet. One
+  whose agents sign in with OAuth tells them to install the plugin alone and sign in to its server,
+  and to remove a `loopback` server they added themselves before, which would take its place.
 - `cores.of(workspace, access)` is told what the gate verified, or `null` for a workspace read from
   an upload address or event ticket. An adapter makes no core on a call: a deployment that makes a
   core per workspace makes each once, as the workspace is made, and answers a vouched call that
