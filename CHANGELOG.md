@@ -984,6 +984,14 @@ The three packages share one version.
   a prompt already decided, as one handed back after PreToolUse's Allow is, takes the decision the
   same way, in one transaction: of two such calls at once, one is handed the Allow and the other is
   put to the person afresh, where both were handed it.
+- A caller refused new asks, as a plan's limit refuses one, still has `ask_permission` from
+  PreToolUse matched for every command: one that isn't outward is answered no opinion and reaches
+  no core, as for any caller, so `git status` runs at once. An outward one rejoins a prompt put to
+  the person before the refusal and takes its decision, and one that would open a new prompt opens
+  nothing and is answered `ask`, the refusal's `message` as its reason, so Claude Code's own prompt
+  decides, never its check nor auto mode's classifier, where it was answered no decision. The
+  `Admit` port's `Refusal.kind` says so. `AgentCaller` gains `refusedNewAsksWith`, the refusal's
+  words beside `refuseNewAsk`.
 - `read_ask` on a permission prompt a hook put to the person, still theirs to decide, waits for their
   decision, as long as the call's wait allows, and then reads it; a client with Tasks follows it as
   a task (`TASK_OPERATIONS` gains `read_ask`; `ASKING_OPERATIONS` doesn't, as it asks nothing

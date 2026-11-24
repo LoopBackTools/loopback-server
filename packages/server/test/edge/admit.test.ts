@@ -975,3 +975,107 @@ describe("a refusal without a kind", () => {
 		},
 	);
 });
+
+/** The wall a hosted plan's weekly limit puts up: new asks refused, with words for the person. */
+const WALL: Refusal = {
+	status: 429,
+	code: "plan.limit",
+	kind: "new asks",
+	message: "This week's asks are used up. Loopback opens new ones on Monday.",
+};
+
+/** A Bash call from the plugin's hook before Claude Code's own check, in a project of its own. */
+const beforeTheCheck = (command: string, project: string) => ({
+	tool: "Bash",
+	input: JSON.stringify({ command, description: "Run it" }),
+	session: crypto.randomUUID(),
+	cwd: `/Users/ada/${project}`,
+	event: "PreToolUse",
+});
+
+/** PreToolUse's `ask`, with the wall's words as its reason: Claude Code's own prompt decides. */
+const ASKED_AT_THE_WALL = JSON.stringify({
+	hookSpecificOutput: {
+		hookEventName: "PreToolUse",
+		permissionDecision: "ask",
+		permissionDecisionReason: WALL.message,
+	},
+});
+
+describe("a walled agent's calls before Claude Code's own check", () => {
+	it("answers a command that isn't outward no opinion, on either surface, reaching no core", async () => {
+		const { edge, calls } = refusing(WALL);
+		const input = beforeTheCheck("git status", crypto.randomUUID());
+
+		for (const declare of [true, false]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const answer = await callTool("ask_permission", input, { edge, declare });
+			expect(withoutMeta(answer.result)).toEqual({
+				resultType: "complete",
+				content: [{ type: "text", text: "" }],
+			});
+		}
+
+		const routed = await api("/agent/permissions", { ...json(input, "PUT"), edge });
+		expect(routed.status).toBe(200);
+		expect(await routed.text()).toBe("");
+		expect(calls).toEqual([]);
+	});
+
+	it("answers an outward command it can only open a new prompt for ask, with the wall's words, at once, opening nothing", async () => {
+		const { edge } = refusing(WALL);
+		const project = crypto.randomUUID();
+		const input = beforeTheCheck("git push origin main", project);
+
+		for (const declare of [true, false]) {
+			const started = Date.now();
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const answer = await callTool("ask_permission", input, { edge, declare });
+			expect(Date.now() - started).toBeLessThan(3000);
+			expect(answer.result?.["isError"]).toBeUndefined();
+			expect(textOf(answer.result ?? {})).toBe(ASKED_AT_THE_WALL);
+		}
+
+		const routed = await api("/agent/permissions", { ...json(input, "PUT"), edge });
+		expect(routed.status).toBe(200);
+		expect(await routed.text()).toBe(ASKED_AT_THE_WALL);
+		expect(await asksIn(project)).toEqual([]);
+	});
+
+	it("hands the person's decision on a prompt put to them before the wall to the call made again", async () => {
+		const project = crypto.randomUUID();
+		const input = beforeTheCheck("git push origin main", project);
+		await callTool("ask_permission", input, { declare: false });
+		const askId = await askIdIn(project);
+
+		await reply(askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		});
+
+		const { edge } = refusing(WALL);
+		const again = await callTool("ask_permission", input, { edge, declare: false });
+
+		expect(textOf(again.result ?? {})).toBe(
+			JSON.stringify({
+				hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" },
+			}),
+		);
+		expect((await asksIn(project)).map((ask) => ask.id)).toEqual([askId]);
+	});
+
+	it("still gives a PermissionRequest that would open a new prompt no decision", async () => {
+		const { edge } = refusing(WALL);
+		const project = crypto.randomUUID();
+
+		const input = {
+			...beforeTheCheck("git push origin main", project),
+			event: "PermissionRequest",
+		};
+
+		const answer = await callTool("ask_permission", input, { edge, declare: false });
+		expect(textOf(answer.result ?? {})).toBe("");
+		expect(await asksIn(project)).toEqual([]);
+	});
+});

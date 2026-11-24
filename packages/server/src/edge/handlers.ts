@@ -76,6 +76,7 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 				refuseNewAsk: () => {
 					throw new Refused(refused);
 				},
+				refusedNewAsksWith: refused.message,
 			};
 };
 

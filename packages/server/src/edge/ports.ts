@@ -111,7 +111,12 @@ export interface Refusal {
 	 * core, asked only to continue: one that rejoins the ask a retried call opened is served, its wait
 	 * for the reply included, and so is a plan's next round. A hook's call that would open a new ask
 	 * is answered with no decision, not the refusal, so Claude Code's own prompt decides, and an
-	 * auto-mode block goes untold. Every other call is
+	 * auto-mode block goes untold; but `ask_permission` from PreToolUse, for an outward command, is
+	 * answered `ask` with the refusal's `message` as its reason, as no decision there would leave the
+	 * call to Claude Code's own check, and in auto mode to its classifier, and the person reads why
+	 * the terminal asks them. Its calls for any other command reach no core, refused or not, and are
+	 * answered no opinion, so a deployment's admission never stands between the agent and an ordinary
+	 * command. Every other call is
 	 * served as it is to a caller let in: moves on an ask, a review's next round, another way to do an
 	 * action and a change to an update among them, and closes of one, tasks, uploads and every other
 	 * route.

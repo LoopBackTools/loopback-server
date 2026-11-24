@@ -42,9 +42,16 @@ export interface AgentCaller {
 	 * asks the core only to continue what is started, and answers a call that would have opened a
 	 * new ask with this: the refusal, as the surface answers it. It is thrown, never handed to
 	 * `failed`, since it is the deployment's answer and not a failure. A hook's call answers no
-	 * decision instead, so Claude Code's own prompt decides.
+	 * decision instead, so Claude Code's own prompt decides, but for one from the hook before Claude
+	 * Code's own check, which answers `ask` with the refusal's words (`refusedNewAsksWith`).
 	 */
 	readonly refuseNewAsk?: () => never;
+	/**
+	 * The refusal's words, beside `refuseNewAsk`: the reason `ask_permission` from PreToolUse gives with
+	 * `ask` for an outward command it would have opened a new prompt for, so the person reads why
+	 * Claude Code asks them in the terminal instead.
+	 */
+	readonly refusedNewAsksWith?: string;
 }
 
 const unexpected = (outcome: AskOutcome): never => {
@@ -175,6 +182,16 @@ const closing = (agent: AgentCaller, outcome: AskOutcome) => {
 
 /** No decision, as a hook's tool answers it: nothing, so Claude Code's own prompt decides. */
 const NO_DECISION = "";
+
+/** PreToolUse's `ask`, with `reason`: Claude Code's own prompt decides the call, saying why. */
+const askedInTerminal = (reason: string) =>
+	JSON.stringify({
+		hookSpecificOutput: {
+			hookEventName: "PreToolUse",
+			permissionDecision: "ask",
+			permissionDecisionReason: reason,
+		},
+	});
 
 /** A hook's answer, as text, which is what its `mcp_tool` hook reads, and its route answers too. */
 const hookText = (text: string) =>
@@ -425,13 +442,32 @@ export const AGENT_OPERATIONS = {
 	// The hook before Claude Code's own check sends every command the agent runs: only an outward
 	// one (`OUTWARD_COMMANDS`) is put to the person. Any other is matched here, in memory, and
 	// dropped, answered no opinion before any core, store, meter or line hears of it, so Claude Code's
-	// own flow runs. A call from PermissionRequest asks for any tool.
-	ask_permission: (agent, input) =>
-		input.event === "PreToolUse" && !outwardCall(input.tool, input.input)
-			? hookText(NO_DECISION)
-			: deciding(agent, (core, mode) =>
-					core.askPermission(agent.caller, input, agent.client, agent.wait, mode),
-				),
+	// own flow runs, for a caller refused new asks as for any. An outward one a caller refused new
+	// asks would open a new prompt for opens nothing and is answered `ask`, the refusal's words its
+	// reason: no decision there would leave the call to Claude Code's own check, and in auto mode to
+	// its classifier. A call from PermissionRequest asks for any tool.
+	ask_permission: (agent, input) => {
+		const asking = (core: CoreRpc, mode: OpenMode | undefined) =>
+			core.askPermission(agent.caller, input, agent.client, agent.wait, mode);
+
+		if (input.event !== "PreToolUse") {
+			return deciding(agent, asking);
+		}
+
+		if (!outwardCall(input.tool, input.input)) {
+			return hookText(NO_DECISION);
+		}
+
+		const walled = agent.refusedNewAsksWith;
+
+		return attempt(agent, async (core) => {
+			const outcome = await asking(core, agent.refuseNewAsk === undefined ? undefined : "continue");
+
+			return outcome.outcome === "not_opened" && walled !== undefined
+				? hookText(askedInTerminal(walled))
+				: decision(agent, outcome);
+		});
+	},
 	// The auto-mode hook: a call auto mode blocked, told to the person, answered at once, never a task.
 	// For a caller refused new asks the core is asked only to continue, and a block that would send a
 	// new update is answered with nothing, not the refusal, which the hook would only drop.

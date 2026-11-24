@@ -363,7 +363,13 @@ const serverFor = (request: McpRequest, budgets: Budgets): McpServer => {
 
 			const agent = { ...agentOf(request, context, budgets), tasks };
 
-			return newAsks === undefined ? agent : { ...agent, refuseNewAsk: refusingWith(newAsks) };
+			return newAsks === undefined
+				? agent
+				: {
+						...agent,
+						refuseNewAsk: refusingWith(newAsks),
+						refusedNewAsksWith: newAsks.message,
+					};
 		},
 		// Only the calls of a caller refused all are answered here. A request without access is
 		// turned away before a server is built, so the fallback text below is never sent.

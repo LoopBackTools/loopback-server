@@ -116,8 +116,10 @@ Every other tool answers at once. A caller its deployment refuses new asks (a `"
 is answered inline by every tool, `update_ask` included, and never with a task, whatever its client
 declares: a task would open its ask before the call could learn it may only continue what is
 started. A call that would open a new ask is answered with the refusal (a hook's call, with no
-decision); one that rejoins its ask, and every other move, is served as for any caller, a blocking
-call bringing the reply as it would have.
+decision; `ask_permission` from PreToolUse, for an outward command, with `ask` and the refusal's
+words as its reason); one that rejoins its ask, and every other move, is served as for any caller, a
+blocking call bringing the reply as it would have. `ask_permission` from PreToolUse for any other
+command reaches no core, refused or not, and is answered no opinion.
 
 ### Descriptions
 
