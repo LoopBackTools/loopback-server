@@ -321,10 +321,11 @@ export const deniedUpdate = (input: PermissionDeniedInput): UpdatePrompt => {
 
 /**
  * The tool call an update telling of a block tells of, as it is kept with it: the call the hook
- * passed on, its input cut to fit an ask when it doesn't (`fitting`), never inside a character, as
- * an ask's row holds at most 2 MB and the input may be up to 4 MiB. Nothing shows it, and the
- * update's key holds the input whole: kept with the update (`AskRecord.hookRequest`), it marks it as
- * one no agent follows (`unheard`).
+ * passed on, its input cut to fit an ask when it doesn't (`fitting`), never inside a character.
+ * Nothing shows it, and the update's key holds the input whole, so the update's row stays as small
+ * as an ask is: kept whole, a call sent over HTTP, which no 4 MiB cap guards as MCP's does, could
+ * pass the 8 MB a store's row may hold, and the update would never open. Kept with the update
+ * (`AskRecord.hookRequest`), it marks it as one no agent follows (`unheard`).
  */
 export const blockedCall = (input: PermissionDeniedInput): PermissionRequest => {
 	const { tool, cwd } = input;

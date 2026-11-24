@@ -1019,19 +1019,29 @@ describe("the auto-mode hook's tool", () => {
 			sent.set(name, sentId(answer));
 		}
 
-		// Over HTTP the same: a block just too large is cut, not refused.
-		const routed = await api(
-			"/agent/denials",
-			json(blocked(project, "Write", { file_path: path, content: `${"x".repeat(room)}y` }), "PUT"),
-		);
+		// Over HTTP the same: a block just too large is cut, not refused; and so is one past the 8 MB a
+		// store's row may hold, which MCP's 4 MiB never lets through.
+		const routes = {
+			routed: `${"x".repeat(room)}y`,
+			routedPastARow: "x".repeat(9 * 1024 ** 2),
+		};
 
-		expect(routed.status).toBe(200);
-		sent.set("routed", /\(([^()]+)\)\.$/.exec(await routed.text())?.[1] ?? "");
+		for (const [name, content] of Object.entries(routes)) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			const routed = await api(
+				"/agent/denials",
+				json(blocked(project, "Write", { file_path: path, content }), "PUT"),
+			);
+
+			expect(routed.status, name).toBe(200);
+			// oxlint-disable-next-line no-await-in-loop -- each answer is read once its call has answered
+			sent.set(name, /\(([^()]+)\)\.$/.exec(await routed.text())?.[1] ?? "");
+		}
 
 		const asks = await asksIn(project);
-		expect(asks).toHaveLength(5);
-		// Each keeps the call it tells of, the megabytes' cut to fit its row, so no one asks back on it.
-		expect(asks.map((ask) => ask.permissions.askBack)).toEqual([false, false, false, false, false]);
+		expect(asks).toHaveLength(6);
+		// Each keeps the call it tells of, cut as its update is, so no one asks back on it.
+		expect(asks.map((ask) => ask.permissions.askBack)).toEqual(Array.from(asks, () => false));
 
 		const promptOf = (name: string) => {
 			const ask = asks.find((each) => each.id === sent.get(name));
@@ -1043,7 +1053,7 @@ describe("the auto-mode hook's tool", () => {
 		expect(bytes(promptOf("fits"))).toBe(MAX_ASK_BYTES);
 
 		// The most that fits, to the byte.
-		for (const name of ["over", "megabytes", "routed"]) {
+		for (const name of ["over", "megabytes", "routed", "routedPastARow"]) {
 			expect(promptOf(name), name).toEqual(shown("x".repeat(cutRoom), true));
 		}
 
