@@ -958,6 +958,15 @@ The three packages share one version.
   (`QuestionAsk.permission`), gains `event`: the event that put it to the person, `PreToolUse` while
   no prompt of Claude Code's shows in the terminal, `PermissionRequest` once one does, and absent on
   a prompt opened before it was kept. `permission_denied`'s input takes no `event`.
+- From PreToolUse, `ask_permission` puts a Bash call to the person only when its command is
+  outward: one of `OUTWARD_COMMANDS` (`@loopbacktools/server/edge`), sixteen families (`git push`;
+  `op read`, `item`, `run`; `node scripts/deploy.ts`; `wrangler deploy` and `wrangler secret`, bare,
+  through `npx` and through `pnpm`; `npm publish`, `pnpm publish`; `gh pr create`, `gh pr merge`,
+  `gh release create`), matched shell-aware (`outwardCommand`, `outwardCall`): every command of the
+  line, past assignments, wrappers and a program's options, by the program's name, inside `bash -c`,
+  as whole words. Any other call from PreToolUse is answered no opinion, empty, at the edge, before
+  any core, store, meter or line hears of it: its command is never stored, logged or counted. A call
+  from PermissionRequest asks for any tool, as before.
 - `Approved` takes `mode`: `PermissionMode`, `default`, `acceptEdits` or `auto`, for a plan only
   (422 on any other review). Each is set for the session, `default` included: left unset, the
   session goes back to the mode it had before plan mode, which may be `acceptEdits` or bypass. An

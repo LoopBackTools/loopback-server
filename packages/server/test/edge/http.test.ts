@@ -2126,3 +2126,130 @@ describe("a token-gated deployment", () => {
 		}
 	});
 });
+
+/** A Bash call from the PreToolUse hook, which sends every command the agent runs. */
+const preToolUseCall = (command: string) => ({
+	tool: "Bash",
+	input: JSON.stringify({ command, description: "Run it" }),
+	session: crypto.randomUUID(),
+	cwd: "/w/edge-test",
+	event: "PreToolUse",
+});
+
+/** Every line the edge, and the core behind it in this Worker, writes while `work` runs. */
+const linesWritten = async (work: () => Promise<void>): Promise<ReadonlyArray<string>> => {
+	const lines: Array<string> = [];
+
+	const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) =>
+		vi.spyOn(console, level).mockImplementation((...said: Array<unknown>) => {
+			lines.push(said.map((part) => JSON.stringify(part) ?? String(part)).join(" "));
+		}),
+	);
+
+	try {
+		await work();
+	} finally {
+		for (const spy of spies) {
+			spy.mockRestore();
+		}
+	}
+
+	return lines;
+};
+
+describe("the plugin's hook before Claude Code's own check", () => {
+	it("drops a command no outward family names: no answer, no ask, no core reached, no line, on either surface", async () => {
+		const canary = `OC1-PRIVACY-CANARY-${crypto.randomUUID()}`;
+		const calls: Array<string> = [];
+		const edge = counting(calls);
+		const input = preToolUseCall(`echo $(date) # ${canary}`);
+		const answers: Array<string> = [];
+
+		const lines = await linesWritten(async () => {
+			const over = await callTool("ask_permission", input, { edge, declare: false });
+			expect(over.error).toBeUndefined();
+			answers.push(textOf(over.result ?? {}));
+
+			const rest = await api("/agent/permissions", { ...json(input, "PUT"), edge });
+			expect(rest.status).toBe(200);
+			answers.push(await rest.text());
+		});
+
+		// No opinion, so Claude Code's own flow runs: nothing of the command comes back.
+		expect(answers).toEqual(["", ""]);
+		// Matched in memory and dropped: no core was reached, so nothing is stored, metered or asked.
+		expect(calls).toEqual([]);
+		expect(lines.filter((line) => line.includes(canary))).toEqual([]);
+		expect(await ids(`query=${canary}`)).toEqual([]);
+	});
+
+	it("reaches the core with, and stores, an outward command planted the same way: the control the drop is measured against", async () => {
+		const canary = `canary${crypto.randomUUID().replaceAll("-", "")}`;
+		const calls: Array<string> = [];
+
+		const edge = deploy({
+			meter: () => (metered) => counted(metered, calls),
+			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
+		});
+
+		const input = preToolUseCall(`git push origin ${canary}`);
+
+		const lines = await linesWritten(async () => {
+			await callTool("ask_permission", input, { edge, declare: false });
+			// A line the Worker writes while the call runs is caught, as the drop's check reads them.
+			// oxlint-disable-next-line no-console -- the control writes the line the drop's check must be able to see
+			console.warn(`seen ${canary}`);
+		});
+
+		expect(calls).not.toEqual([]);
+		expect(lines.filter((line) => line.includes(canary))).toHaveLength(1);
+		const [stored] = await ids(`query=${canary}`);
+		expect(stored).toBeDefined();
+		expect((await reply(stored ?? "", { outcome: "dismissed" })).status).toBe(200);
+	});
+
+	it("puts an outward command to the person, however the line writes it, marked as asked before the check", async () => {
+		const marker = `marker${crypto.randomUUID().replaceAll("-", "")}`;
+
+		const impatient = deploy({
+			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
+		});
+
+		const input = preToolUseCall(`cd web && FOO=1 git -C ${marker} push origin main`);
+		const first = await callTool("ask_permission", input, { edge: impatient, declare: false });
+
+		// No reply within the wait: no decision, so the terminal decides.
+		expect(JSON.parse(textOf(first.result ?? {}))).toEqual({
+			hookSpecificOutput: {
+				hookEventName: "PreToolUse",
+				permissionDecision: "ask",
+				permissionDecisionReason: "Loopback gave no decision, so Claude Code asks here.",
+			},
+		});
+
+		const prompt = await opened(
+			(open) => open.kind === "question" && open.permission?.input === input.input,
+		);
+
+		expect(prompt.kind === "question" && prompt.permission?.event).toBe("PreToolUse");
+		expect((await reply(prompt.id, { outcome: "dismissed" })).status).toBe(200);
+	});
+
+	it("still asks for any tool from PermissionRequest, a command no family names included", async () => {
+		const marker = `marker${crypto.randomUUID().replaceAll("-", "")}`;
+
+		const impatient = deploy({
+			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
+		});
+
+		const input = { ...preToolUseCall(`echo ${marker}`), event: "PermissionRequest" };
+		await callTool("ask_permission", input, { edge: impatient, declare: false });
+
+		const prompt = await opened(
+			(open) => open.kind === "question" && open.permission?.input === input.input,
+		);
+
+		expect(prompt.kind === "question" && prompt.permission?.event).toBe("PermissionRequest");
+		expect((await reply(prompt.id, { outcome: "dismissed" })).status).toBe(200);
+	});
+});

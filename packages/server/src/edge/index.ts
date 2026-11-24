@@ -62,6 +62,10 @@ export { ASKING_OPERATIONS, OPENING_OPERATIONS, TASK_OPERATIONS } from "./mcp/ta
 
 export { INSTRUCTIONS } from "./instructions.ts";
 
+// The commands the plugin's hook before Claude Code's own check puts to the person, and the rule that
+// reads them in a shell command line: the one list the plugin's tests and README read.
+export { OUTWARD_COMMANDS, outwardCall, outwardCommand } from "./outward.ts";
+
 // The server's version, for a deployment that names the server it runs, as its lines and its checks
 // of the release do.
 export { VERSION } from "../log/generated/version.gen.ts";

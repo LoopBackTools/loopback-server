@@ -2,6 +2,7 @@ import { problem } from "@loopbacktools/contract";
 import type { ProblemCode, UploadTicket } from "@loopbacktools/contract";
 import type { AskOutcome, Caller, CoreRpc, IssuedUpload, OpenMode, Wait } from "../rpc.ts";
 import { uploadPath } from "./addresses.ts";
+import { outwardCall } from "./outward.ts";
 import type { Tools } from "./generated/mcp.gen.ts";
 import type { Access, Inbox } from "./ports.ts";
 
@@ -414,10 +415,16 @@ export const AGENT_OPERATIONS = {
 		deciding(agent, (core, mode) =>
 			core.reviewPlan(agent.caller, input, agent.client, agent.wait, mode),
 		),
+	// The hook before Claude Code's own check sends every command the agent runs: only an outward
+	// one (`OUTWARD_COMMANDS`) is put to the person. Any other is matched here, in memory, and
+	// dropped, answered no opinion before any core, store, meter or line hears of it, so Claude Code's
+	// own flow runs. A call from PermissionRequest asks for any tool.
 	ask_permission: (agent, input) =>
-		deciding(agent, (core, mode) =>
-			core.askPermission(agent.caller, input, agent.client, agent.wait, mode),
-		),
+		input.event === "PreToolUse" && !outwardCall(input.tool, input.input)
+			? hookText(NO_DECISION)
+			: deciding(agent, (core, mode) =>
+					core.askPermission(agent.caller, input, agent.client, agent.wait, mode),
+				),
 	// The auto-mode hook: a call auto mode blocked, told to the person, answered at once, never a task.
 	// For a caller refused new asks the core is asked only to continue, and a block that would send a
 	// new update is answered with nothing, not the refusal, which the hook would only drop.

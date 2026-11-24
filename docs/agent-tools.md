@@ -736,6 +736,15 @@ server.
 **`ask_permission`**, called on PermissionRequest for other tools, or on PreToolUse for the calls the
 plugin puts to the person before Claude Code's own check:
 
+- **From PreToolUse, outward commands only.** The plugin's hook before Claude Code's own check sends
+  every Bash command; the server alone decides which are put to the person: those `OUTWARD_COMMANDS`
+  names (`src/edge/outward.ts`), matched in every command of the line, past assignments, `command`,
+  `env` and the other wrappers, by the program's name, through `bash -c`, git's global options and
+  each program's own, as whole words. Every other call from PreToolUse, and every other tool, is
+  answered no opinion, empty, by the edge, in memory: no core, store, meter or line hears of it, and
+  nothing of the command comes back. Claude Code 2.1.331 reads the empty answer as no decision, and
+  its own flow runs.
+
 - **Input:** `tool` (`${tool_name}`), `input` (`${tool_input}`: one string of the input's compact
   JSON), `session`, `agent` and `cwd`, required; the project is the last part of `cwd`, as `review_plan`'s is.
   And `event` (`${hook_event_name}`), `PermissionRequest` or `PreToolUse`, the event the hook runs
