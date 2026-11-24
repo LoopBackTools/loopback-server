@@ -462,7 +462,7 @@ const changeable = (ask: Ask): string => {
 };
 
 /** Why an ask the gone job closed closed, as the agent is told it. */
-const NO_AGENT = "no agent came back to it for an hour";
+const NO_AGENT = "no agent responded to it for an hour";
 
 /** What the agent is told to do about an ask the gone job closed. */
 const OPEN_A_NEW_ASK = "To carry on, open a new ask.";

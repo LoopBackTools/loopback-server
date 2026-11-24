@@ -380,15 +380,15 @@ The agent's moves:
   one line: "You closed it."
 - **On a closed ask,** both are refused (409), told to open a new ask.
 
-**An agent that doesn't come back.** An ask on the agent's move, after the person asked something
+**An agent that doesn't respond.** An ask on the agent's move, after the person asked something
 back, asked for changes or said they can't, closes on its own once its agent has gone: no wait is
 open on it and no task follows it, the test the inbox's "waiting on the agent" reads. It closes at
 least an hour after the agent was last there, or an hour after the person's reply if no agent was
 there then, and never while a dropped call made again with its arguments could still rejoin it: not
 before the reattach window has run out, an hour and ten minutes after the agent's wait was last
 written, so a blocking call whose wait ran out, made again as its answer told it, finds the ask open
-and is handed the person's reply. It closes as the agent's close, its reason "The agent didn't come
-back", with the origin `expiry`. An agent that comes back to it, waiting on it or following it,
+and is handed the person's reply. It closes as the agent's close, its reason "The agent didn't
+respond", with the origin `expiry`. An agent that comes back to it, waiting on it or following it,
 starts the hour again from when it leaves, and one there when it comes due puts it off, as a hook's
 ask is. The store writes down an agent's wait on such an ask as it starts and as it ends, and a
 task's following as it ends, so the hour never runs from earlier than the agent was there. The
@@ -397,10 +397,10 @@ as the hooks' expiry voids one, so it reaches nothing after. An agent that comes
 told so: `update_ask` is refused (409) as on any closed ask, and a retry of the call that opened it,
 past the reattach window, opens a new ask, as it would of any ask by then. A task or wait still
 following its turn completes with the close, never "You closed it.", which only the agent's own
-close says: that the ask closed as no agent came back to it for an hour, that the person's reply
+close says: that the ask closed as no agent responded to it for an hour, that the person's reply
 (what they asked, the changes they asked for, or why they can't) is in its thread, which `read_ask`
 shows, and to open a new ask to carry on. `read_ask`'s header says the same, and its thread keeps
-the person's words and the close, "The agent didn't come back.". A hook's ask keeps its own hour
+the person's words and the close, "The agent didn't respond.". A hook's ask keeps its own hour
 (below).
 
 **Versions.** Every change to what an ask shows (its questions, content, steps or body) makes a new

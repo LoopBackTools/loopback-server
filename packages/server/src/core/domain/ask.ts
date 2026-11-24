@@ -124,7 +124,7 @@ export const REATTACH_WINDOW_MS = 60 * 60 * 1000;
 export const AGENT_GONE_MS = 60 * 60 * 1000;
 
 /** Why the space closed an ask on its agent's move whose agent had gone, as the person sees it. */
-export const AGENT_GONE = "The agent didn't come back";
+export const AGENT_GONE = "The agent didn't respond";
 
 /**
  * The most an agent's opening or answer may hold, as JSON, and a person's reply. Each is one SQLite

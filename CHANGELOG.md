@@ -1271,7 +1271,7 @@ The three packages share one version.
   there, or after the person's reply when no agent was there then, and never while a dropped call
   made again with its arguments could still rejoin it: not before the reattach window has run out,
   an hour and ten minutes after the agent's wait was last written, so such a call finds it open and
-  is handed the person's reply. It closes as the agent's close "The agent didn't come back", origin
+  is handed the person's reply. It closes as the agent's close "The agent didn't respond", origin
   `expiry`, through the ask-events port as any close is. It is the alarm's `gone` job
   (`space/gone.ts`), beside `hooks`, which keeps a hook's ask. An agent's wait on such an ask is
   written down as it starts and as it ends, and a task's following as it ends, not every ten
@@ -1282,7 +1282,7 @@ The three packages share one version.
   keeps the alarm set for a time already past, which would run again at once, for good. The person's
   reply stays in the thread; one no call took is voided with the close, as the hooks job's expiry
   voids one. A task or wait that completes with the gone job's close is told that the ask closed as
-  no agent came back to it for an hour, that the person's reply is in its thread (`read_ask` shows
+  no agent responded to it for an hour, that the person's reply is in its thread (`read_ask` shows
   it), and to open a new ask to carry on, fitted to a question back, a request for changes or a
   can't, never "You closed it."; `read_ask`'s header says the same. One that completes with any
   other close the server made is told the close in its own words.

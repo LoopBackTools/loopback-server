@@ -19,7 +19,7 @@ import type { RecordingPerson } from "./worker.ts";
  * An ask on its agent's move (`awaiting_agent`) whose agent has gone: no wait open on it, and no
  * task's following, the same test as whether an agent waits on it. It closes on its own an hour after
  * the agent was last there, or after the person's reply that left it so when no agent was there then,
- * as the agent's close, "The agent didn't come back", origin `expiry`. Every test holds its own
+ * as the agent's close, "The agent didn't respond", origin `expiry`. Every test holds its own
  * workspace's clock a day ahead, so an alarm a change sets runs only when the test runs it.
  */
 
@@ -40,7 +40,7 @@ const DAY = 24 * HOUR;
 const REJOINABLE = 70 * MINUTE;
 
 /** What the person sees an ask whose agent has gone closed with. */
-const GONE = "The agent didn't come back";
+const GONE = "The agent didn't respond";
 
 const colour: QuestionInput = {
 	questions: [
@@ -610,14 +610,14 @@ describe("an agent that comes back to an ask closed as its agent gone", () => {
 		expect(await core().followTask(caller, asked.taskId)).toMatchObject({
 			status: "completed",
 			reply: null,
-			message: `Closed: question "Which colour should the button be?" (${asked.askId}), as no agent came back to it for an hour. The person had asked something back: what they asked is in its thread, which read_ask (askId "${asked.askId}") shows. To carry on, open a new ask.`,
+			message: `Closed: question "Which colour should the button be?" (${asked.askId}), as no agent responded to it for an hour. The person had asked something back: what they asked is in its thread, which read_ask (askId "${asked.askId}") shows. To carry on, open a new ask.`,
 		});
 
 		// So does `read_ask`'s header; the thread keeps the person's words and the close as it was.
 		const told = await core().readAsk(caller, { askId: asked.askId });
 		const lines = told.outcome === "read" ? told.message.split("\n") : [];
 		expect(lines[1]).toMatch(
-			/^Opened \d+ \w+; closed \d+ \w+: no agent came back to it for an hour\. The person had asked something back: what they asked is in the thread below\. To carry on, open a new ask\.$/,
+			/^Opened \d+ \w+; closed \d+ \w+: no agent responded to it for an hour\. The person had asked something back: what they asked is in the thread below\. To carry on, open a new ask\.$/,
 		);
 		expect(lines).toEqual(
 			expect.arrayContaining([
@@ -683,7 +683,7 @@ describe("a blocking call made again with its arguments, after the person asked 
 		expect(open).toEqual([first.askId]);
 	});
 
-	it("opens a new ask past the reattach window, the first closed as no agent came back to it", async () => {
+	it("opens a new ask past the reattach window, the first closed as no agent responded to it", async () => {
 		const { first, again, open } = await retried(75, 75);
 		expect(again).toMatchObject({ outcome: "waiting" });
 		expect(again.outcome === "waiting" && again.askId).not.toBe(first.askId);

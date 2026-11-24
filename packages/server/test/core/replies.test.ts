@@ -279,7 +279,7 @@ describe("describeReply", () => {
 
 	it("tells an agent whose wait ended in a close the server made what closed it, in its words", () => {
 		// The gone job's close is told more (below, "what the agent is told of an ask closed as no
-		// agent came back to it").
+		// agent responded to it").
 		const terminal = question([
 			{ author: "agent", closed: "Approved in the terminal.", origin: "terminal", at: AT },
 		]);
@@ -487,11 +487,11 @@ describe("describeReply", () => {
 	});
 });
 
-describe("what the agent is told of an ask closed as no agent came back to it", () => {
+describe("what the agent is told of an ask closed as no agent responded to it", () => {
 	/** The gone job's close, as the thread keeps it: the reason the person sees, word for word. */
 	const gone: Entry = {
 		author: "agent",
-		closed: "The agent didn't come back",
+		closed: "The agent didn't respond",
 		origin: "expiry",
 		at: AT,
 	};
@@ -503,20 +503,20 @@ describe("what the agent is told of an ask closed as no agent came back to it", 
 		[
 			"a question back",
 			question([human({ outcome: "follow_up", question: "Why?" }), gone]),
-			'Closed: question "Q" (qa7mzdab), as no agent came back to it for an hour. The person had asked something back: what they asked is in its thread, which read_ask (askId "qa7mzdab") shows. To carry on, open a new ask.',
-			"Opened 18 Nov; closed 18 Nov: no agent came back to it for an hour. The person had asked something back: what they asked is in the thread below. To carry on, open a new ask.",
+			'Closed: question "Q" (qa7mzdab), as no agent responded to it for an hour. The person had asked something back: what they asked is in its thread, which read_ask (askId "qa7mzdab") shows. To carry on, open a new ask.',
+			"Opened 18 Nov; closed 18 Nov: no agent responded to it for an hour. The person had asked something back: what they asked is in the thread below. To carry on, open a new ask.",
 		],
 		[
 			"a request for changes",
 			review([human({ outcome: "changes_requested", version: 1, comment: "Warmer." }), gone]),
-			'Closed: review "T" (k3f6q2ab), as no agent came back to it for an hour. The person had asked for changes: the changes they asked for are in its thread, which read_ask (askId "k3f6q2ab") shows. To carry on, open a new ask.',
-			"Opened 18 Nov; closed 18 Nov: no agent came back to it for an hour. The person had asked for changes: the changes they asked for are in the thread below. To carry on, open a new ask.",
+			'Closed: review "T" (k3f6q2ab), as no agent responded to it for an hour. The person had asked for changes: the changes they asked for are in its thread, which read_ask (askId "k3f6q2ab") shows. To carry on, open a new ask.',
+			"Opened 18 Nov; closed 18 Nov: no agent responded to it for an hour. The person had asked for changes: the changes they asked for are in the thread below. To carry on, open a new ask.",
 		],
 		[
 			"a can't",
 			action([human({ outcome: "cant_do", version: 1, reason: "no access" }), gone]),
-			`Closed: action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx), as no agent came back to it for an hour. The person had said they can't do it: why they can't is in its thread, which read_ask (askId "a7p2ldqx") shows. To carry on, open a new ask.`,
-			"Opened 18 Nov; closed 18 Nov: no agent came back to it for an hour. The person had said they can't do it: why they can't is in the thread below. To carry on, open a new ask.",
+			`Closed: action "Add STRIPE_KEY to the Loopback vault" (a7p2ldqx), as no agent responded to it for an hour. The person had said they can't do it: why they can't is in its thread, which read_ask (askId "a7p2ldqx") shows. To carry on, open a new ask.`,
+			"Opened 18 Nov; closed 18 Nov: no agent responded to it for an hour. The person had said they can't do it: why they can't is in the thread below. To carry on, open a new ask.",
 		],
 	])(
 		"says, after %s, why it closed, that the reply is in the thread, and to open a new ask",
@@ -542,7 +542,7 @@ describe("what the agent is told of an ask closed as no agent came back to it", 
 		};
 
 		expect(last(ask)).toBe(
-			'Closed: question "Q" (qa7mzdab), as no agent came back to it for an hour. "Bo", whom Ada shared this with, had asked something back: what they asked is in its thread, which read_ask (askId "qa7mzdab") shows. To carry on, open a new ask.',
+			'Closed: question "Q" (qa7mzdab), as no agent responded to it for an hour. "Bo", whom Ada shared this with, had asked something back: what they asked is in its thread, which read_ask (askId "qa7mzdab") shows. To carry on, open a new ask.',
 		);
 	});
 
