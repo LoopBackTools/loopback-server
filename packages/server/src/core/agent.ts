@@ -25,7 +25,7 @@ import type {
 	NotOpened,
 	SpaceErasing,
 } from "./domain/errors.ts";
-import { answerSent, permissionAnswer, planAnswer } from "./hooks.ts";
+import { answerSent, handOff, permissionAnswer, planAnswer } from "./hooks.ts";
 import { POLL_INTERVALS, pollEvery } from "./domain/polling.ts";
 import { DEPARTURES } from "../rpc.ts";
 import type {
@@ -252,13 +252,17 @@ const deadlineOf = (wait: Wait) => Date.now() + wait.budgetMs;
  * What the call is told of the reply, or of none, is `tell`'s: words for an agent's tool, and the
  * hook's decision for a hook's.
  *
+ * A wait that only watches (`takes: false`), as `read_ask`'s on a permission prompt a hook put to the
+ * person, takes nothing: a reply or a close landing ends it, as the budget running out or the caller
+ * leaving does, and it answers `notYet` whichever ended it. The reply stays for the call that takes it.
+ *
  * Everything it asks the store, the wait and the calls after a reply frame alike, carries on with an
  * ask the store holds, so none may make the store learn whose it is (`learns: false`): a store that
  * no longer knows, erased with its person or its workspace meanwhile, refuses it, registering no one,
  * and the call is answered 401.
  */
 const replyTo = Effect.fnUntraced(
-	function* (caller: Caller, ask: Ask, turn: number, tell: Telling, wait: Wait) {
+	function* (caller: Caller, ask: Ask, turn: number, tell: Telling, wait: Wait, takes = true) {
 		const until = deadlineOf(wait);
 		const askId = ask.id;
 		const spaces = yield* Spaces;
@@ -316,6 +320,11 @@ const replyTo = Effect.fnUntraced(
 
 						if (said.value === "left") {
 							return yield* new CallerLeft({ cause: CANCELLED, lap: step, handingOver: false });
+						}
+
+						// A reply or a close landed: a wait that only watches is over, and takes nothing.
+						if (!takes) {
+							return notYet(tell, ask);
 						}
 
 						const delivery = yield* space.takeReply(askId, turn);
@@ -488,9 +497,118 @@ export const reviewPlan = Effect.fn("Agent.reviewPlan")(
 );
 
 /**
+ * The hook on PreToolUse's call, answered at once: Claude Code gives the hook a few seconds, so the
+ * call never waits for the person. It opens the prompt, or rejoins it, and takes the person's decision
+ * when there is one (`Space.decision`): their Allow once, answered allow; their Deny, with their
+ * words, the same to every identical call after it; and no decision, answered `ask`. Before they
+ * decide, it hands the wait to the agent (`handOff`): deny, naming the prompt to wait on with
+ * `read_ask`, then to make the same call again. A call that finds the Allow taken by an identical
+ * call a moment before is a new call, and is put to the person afresh. One that may only continue,
+ * and would have opened a new prompt, answers that it opened nothing.
+ */
+const atOnce = Effect.fnUntraced(
+	function* (
+		caller: Caller,
+		input: PermissionInput,
+		client: string | undefined,
+		wait: Wait,
+		mode: OpenMode | undefined,
+	) {
+		const space = yield* spaceOf(caller);
+		const call = wait.call === undefined ? undefined : yield* callKeyOf(caller, wait.call);
+
+		for (let tries = 0; ; tries += 1) {
+			const ask = yield* space.permission({ input, ...raisedBy(caller, client, mode) });
+			const [turn] = latestTurn(ask);
+			const taken = yield* space.decision(ask.id, turn, call);
+
+			if (taken === "spent" && tries === 0) {
+				continue;
+			}
+
+			if (taken === null || taken === "spent") {
+				const handing: AskOutcome = { outcome: "waiting", ...aboutOf(ask), message: handOff(ask) };
+
+				return handing;
+			}
+
+			const told = yield* replied(space, taken, (asked, delivery) =>
+				permissionAnswer(asked, delivery, "PreToolUse"),
+			);
+
+			const outcome: AskOutcome = { outcome: "replied", ...aboutOf(ask), ...told };
+
+			return outcome;
+		}
+	},
+	Effect.catchTags({
+		ContentInvalid: invalid,
+		NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+		// The prompt was found a moment before: one erased since is a broken race.
+		AskNotFound: Effect.die,
+		SpaceErasing: unauthorized,
+	}),
+);
+
+/**
+ * The hook on PermissionRequest's call, which waits for the person, as Claude Code's own prompt does
+ * beside it. A prompt it rejoins already decided, as one handed back after PreToolUse's Allow, or one
+ * a call dropped before it took the decision, is answered from that decision, taken in one
+ * transaction (`Space.decision`), as PreToolUse's call takes it: of two identical calls made at the
+ * same moment, only one is handed one Allow, and the other finds it `"spent"`, a new call, which is
+ * put to the person afresh and waits for them.
+ */
+const onRequest = Effect.fnUntraced(
+	function* (
+		caller: Caller,
+		input: PermissionInput,
+		client: string | undefined,
+		wait: Wait,
+		mode: OpenMode | undefined,
+	) {
+		const space = yield* spaceOf(caller);
+
+		const tell = (ask: Ask, delivery: Delivery | null) =>
+			permissionAnswer(ask, delivery, input.event);
+
+		const open = () => space.permission({ input, ...raisedBy(caller, client, mode) });
+		let ask = yield* open();
+		let [turn] = latestTurn(ask);
+
+		if (ask.status === "closed") {
+			const call = wait.call === undefined ? undefined : yield* callKeyOf(caller, wait.call);
+			const taken = yield* space.decision(ask.id, turn, call);
+
+			if (taken !== null && taken !== "spent") {
+				const told = yield* replied(space, taken, tell);
+				const outcome: AskOutcome = { outcome: "replied", ...aboutOf(ask), ...told };
+
+				return outcome;
+			}
+
+			if (taken === "spent") {
+				ask = yield* open();
+				[turn] = latestTurn(ask);
+			}
+		}
+
+		return yield* replyTo(caller, ask, turn, hookTells(tell), wait);
+	},
+	Effect.catchTags({
+		ContentInvalid: invalid,
+		NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
+		// The prompt was found a moment before: one erased since is a broken race.
+		AskNotFound: Effect.die,
+		SpaceErasing: unauthorized,
+	}),
+);
+
+/**
  * The permission hook: a tool call Claude Code asks permission for, put to the person as a question
  * offering Allow and Deny. It is answered the hook's decision (`permissionAnswer`), in the shape of
- * the event the hook runs on, PermissionRequest's when it names none.
+ * the event the hook runs on, PermissionRequest's when it names none. On PermissionRequest the call
+ * waits for the person, as Claude Code's own prompt does beside it (`onRequest`); on PreToolUse it
+ * answers at once (`atOnce`).
  */
 export const askPermission = Effect.fn("Agent.askPermission")(
 	(
@@ -500,16 +618,9 @@ export const askPermission = Effect.fn("Agent.askPermission")(
 		wait: Wait,
 		mode?: OpenMode,
 	) =>
-		hooked(
-			(ask, delivery) => permissionAnswer(ask, delivery, input.event),
-			caller,
-			(space) =>
-				space.permission({
-					input,
-					...raisedBy(caller, client, mode),
-				}),
-			wait,
-		),
+		input.event === "PreToolUse"
+			? atOnce(caller, input, client, wait, mode)
+			: onRequest(caller, input, client, wait, mode),
 );
 
 /**
@@ -805,16 +916,57 @@ export const searchAsks = Effect.fn("Agent.searchAsks")(
 	Effect.catchTag("SpaceErasing", unauthorized),
 );
 
-/** One ask in the caller's space, in full: what it shows, its thread, its notes, whose move. */
+/** What a wait that only watches is told, which no one reads: `read_ask` reads the ask after it. */
+const WATCHING: Telling = { reply: () => "", none: () => "" };
+
+/**
+ * One ask in the caller's space, in full: what it shows, its thread, its notes, whose move. A read of
+ * a permission prompt a hook put to the person, still theirs to decide, waits for their decision, as
+ * the hand-off tells the agent to (`handOff`), and takes nothing, so their decision stays for the
+ * hook's call made again: given a wait, it waits as long as the wait allows, a reply or a close
+ * landing ending it, and then reads the prompt; given none, it starts a task that follows the prompt
+ * to their reply, as an opening does, which takes nothing either (`Space.followTask`). Every other
+ * read answers at once.
+ */
 export const readAsk = Effect.fn("Agent.readAsk")(
-	function* (caller: Caller, input: { readonly askId: string }) {
+	function* (caller: Caller, input: { readonly askId: string }, wait?: Wait) {
 		const space = yield* spaceOf(caller);
-		const ask = yield* space.get(input.askId);
+		const found = yield* space.get(input.askId);
+
+		const awaited =
+			found.kind === "question" &&
+			found.status === "awaiting_human" &&
+			(yield* space.hookOf(found.id)) === "permission";
+
+		if (awaited) {
+			const [turn, at] = latestTurn(found);
+
+			if (wait === undefined) {
+				const task: AskRead = {
+					outcome: "started",
+					taskId: taskIdOf(found.id, turn),
+					...aboutOf(found),
+					turn,
+					at,
+				};
+
+				return task;
+			}
+
+			const watched = yield* replyTo(caller, found, turn, WATCHING, wait, false);
+
+			// The store erased while the read waited.
+			if (watched.outcome === "refused") {
+				return UNAUTHORIZED;
+			}
+		}
+
+		const ask = awaited ? yield* space.get(input.askId) : found;
 		const read: AskRead = { outcome: "read", ask, message: renderAsk(ask, yield* today) };
 
 		return read;
 	},
-	(effect, _caller, input) =>
+	(effect, _caller, input, _wait) =>
 		Effect.catchTags(effect, {
 			AskNotFound: () =>
 				Effect.succeed<AskRead>({

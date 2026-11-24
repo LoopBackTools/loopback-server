@@ -14,8 +14,9 @@ import type { Delivery } from "./space/operations.ts";
  * What the Loopback plugin's hooks are answered: Claude Code's PermissionRequest decision, as the
  * JSON it reads from an `mcp_tool` hook's text, or nothing, for no decision, so its own prompt
  * decides. A permission prompt put from PreToolUse is answered PreToolUse's decision instead, whose
- * no decision is `ask` (`preToolUseAnswer`). Only the person's reply allows: an agent's close, an expiry, a close for the terminal
- * answering first, a dismissal and no reply yet never do. See docs/agent-tools.md, "Plan mode and
+ * no decision is `ask`, at once, and before the person decides with the hand-off (`handOff`). Only
+ * the person's reply allows: an agent's close, an expiry, a close for the terminal answering first,
+ * a dismissal and no reply yet never do. See docs/agent-tools.md, "Plan mode and
  * permission prompts".
  *
  * Claude Code reads a decision's shape strictly: a mode it doesn't take voids the whole decision,
@@ -220,14 +221,28 @@ export const planAnswer = (ask: Ask, delivery: Delivery | null, call: PlanReview
  * - **Dismissed, closed by an agent, expired, or closed as answered in the terminal:** no decision,
  *   so Claude Code's own prompt shows, or has decided already.
  * - **No reply within the wait:** on PermissionRequest, deny, saying it is waiting and the same call
- *   again keeps waiting. On PreToolUse, no decision, as every other: the terminal decides, and its
- *   prompt closes as the terminal's at the turn's end (`terminal`).
+ *   again keeps waiting. A call on PreToolUse never waits (`Agent.askPermission`): it is handed off
+ *   before a decision (`handOff`); were it ever answered so, it would be no decision, as every other.
  */
 export const permissionAnswer = (
 	ask: Ask,
 	delivery: Delivery | null,
 	event: PermissionEvent = "PermissionRequest",
 ): string => permissionOn(event, permissionOf(ask, delivery, event));
+
+/**
+ * What a call on PreToolUse is told at once while the person hasn't decided on its prompt `ask`:
+ * PreToolUse's deny, its reason naming the prompt, and telling the agent to wait for their answer with
+ * Loopback's `read_ask`, then to make the same call again, which takes their decision
+ * (`permissionAnswer`). Claude Code gives the hook a few seconds, so the call never waits for the
+ * person: the agent does, in `read_ask`, which waits on the prompt and never takes their decision. A
+ * deny, not `ask`, which would put the call to Claude Code's own prompt as well.
+ */
+export const handOff = (ask: Pick<Ask, "id">): string =>
+	permissionOn("PreToolUse", {
+		behavior: "deny",
+		message: `This command reaches outside the machine, so Loopback put it to the person (ask ${ask.id}). Wait for their answer with Loopback's read_ask tool, askId "${ask.id}": it answers when they decide. Then make the same call again.`,
+	});
 
 /** The person's decision on a permission prompt, from what ended the call's wait on `event`. */
 const permissionOf = (ask: Ask, delivery: Delivery | null, event: PermissionEvent): Permission => {

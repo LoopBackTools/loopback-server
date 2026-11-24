@@ -29,6 +29,7 @@ import { AskStore, MarkStore, UploadStore } from "../../src/core/space/store.ts"
 import type { AskOutcome, Caller, Wait } from "../../src/rpc.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
+import { holdWorkspace } from "./clock.ts";
 import { personStores, personStub } from "./stores.ts";
 import { ok } from "./answered.ts";
 import type { Json, JsonObject } from "../json.ts";
@@ -1588,202 +1589,479 @@ const ALLOW_REPLY: Reply = {
 	answers: [{ question: "1", selected: ["Allow"] }],
 };
 
-describe("ask_permission from PreToolUse", () => {
+/**
+ * What a call on PreToolUse is told at once while the person hasn't decided: the hand-off, naming
+ * the ask to wait on with read_ask before the call is made again.
+ */
+const handedOff = (askId: string) =>
+	preDecided({
+		permissionDecision: "deny",
+		permissionDecisionReason: `This command reaches outside the machine, so Loopback put it to the person (ask ${askId}). Wait for their answer with Loopback's read_ask tool, askId "${askId}": it answers when they decide. Then make the same call again.`,
+	});
+
+/** The agent's turn ended, as Stop sends it; or a subagent's, as SubagentStop does. */
+const turnEnds = (caller: Caller, agent?: string) =>
+	answered(
+		caller,
+		agent === undefined
+			? { event: "turn", session: "session-1" }
+			: { event: "subagent_turn", session: "session-1", agent },
+	);
+
+/** `read_ask` on `askId`, through the binding, with `wait` when given one, as the edge passes it. */
+const readingAsk = (caller: Caller, askId: string, wait?: Wait) =>
+	core().readAsk(caller, { askId }, wait);
+
+/** Waits until an agent is waiting on the ask, as a call still in flight comes to. */
+const theWaitOn = async (caller: Caller, askId: string) => {
+	for (let tries = 0; tries < 50; tries++) {
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
+		if ((await read(caller, askId)).waiting) {
+			return;
+		}
+
+		// oxlint-disable-next-line no-await-in-loop -- a poll: each try runs once the one before it has found nothing yet, as waiting on the store's state must
+		await pause(100);
+	}
+
+	throw new Error(`No agent waited on ${askId}.`);
+};
+
+describe("ask_permission from PreToolUse: the hand-off", () => {
 	/** A push, as PermissionRequest's hook passes it on, and as PreToolUse's does. */
 	const PUSH = bash("git push origin main");
 	const PUSH_FIRST = fromPreToolUse(PUSH);
 
-	it("answers Allow as allow, in PreToolUse's own shape", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const call = askPermission(caller, PUSH_FIRST);
-		await reply(caller, await openedIn(caller), ALLOW_REPLY);
-		expect(answerOf(await call)).toBe(
-			'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}',
-		);
+	/** A Bash call's input with `command`, and more of its fields. */
+	const bashWith = (command: string, more: JsonObject = {}): PermissionInput => ({
+		...PUSH_FIRST,
+		input: JSON.stringify({ command, description: "Push it", ...more }),
 	});
 
-	it("answers Deny as deny with the person's words as its reason, or says it was denied", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const call = askPermission(caller, PUSH_FIRST);
-		await reply(caller, await openedIn(caller), {
-			outcome: "answered",
-			version: 1,
-			answers: [{ question: "1", selected: ["Deny"], text: "Push to a branch instead." }],
-		});
-		expect(answerOf(await call)).toBe(
-			preDecided({
-				permissionDecision: "deny",
-				permissionDecisionReason: "Push to a branch instead.",
-			}),
-		);
+	/**
+	 * A call on PreToolUse, made with the plan's whole wait, as its hook makes it, which answers at
+	 * once all the same: the ask it is about, and its answer.
+	 */
+	const before = async (caller: Caller, input: PermissionInput = PUSH_FIRST) => {
+		const started = Date.now();
+		const outcome = await askPermission(caller, input, waiting(10_000));
+		expect(Date.now() - started).toBeLessThan(5000);
 
-		const elsewhere = callerIn(crypto.randomUUID());
-		const bare = askPermission(elsewhere, fromPreToolUse(bash("pnpm publish")));
-		await reply(elsewhere, await openedIn(elsewhere), {
+		if (outcome.outcome !== "replied" && outcome.outcome !== "waiting") {
+			throw new Error(JSON.stringify(outcome));
+		}
+
+		return { askId: outcome.askId, answer: outcome.message };
+	};
+
+	const ALLOW_ANSWER = preDecided({ permissionDecision: "allow" });
+
+	const DENIED_WITH = preDecided({
+		permissionDecision: "deny",
+		permissionDecisionReason: "Push to a branch instead.",
+	});
+
+	const DENY_REPLY: Reply = {
+		outcome: "answered",
+		version: 1,
+		answers: [{ question: "1", selected: ["Deny"], text: "Push to a branch instead." }],
+	};
+
+	const TEN_MINUTES = 10 * 60_000;
+
+	it("answers at once, before the person decides, naming the ask to wait on with read_ask, and the same call again is told the same", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await before(caller);
+
+		expect(first.answer).toBe(handedOff(first.askId));
+		expect(await openIn(caller)).toEqual([first.askId]);
+
+		const prompt = await read(caller, first.askId);
+		expect(prompt.kind === "question" && prompt.permission?.event).toBe("PreToolUse");
+
+		expect(await before(caller)).toEqual(first);
+		expect(await asksIn(caller)).toEqual([first.askId]);
+	});
+
+	it("hands the person's Allow to the same call made again, once: the call after it asks afresh", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await before(caller);
+		await reply(caller, first.askId, ALLOW_REPLY);
+
+		expect(await before(caller)).toEqual({ askId: first.askId, answer: ALLOW_ANSWER });
+
+		const after = await before(caller);
+		expect(after.askId).not.toBe(first.askId);
+		expect(after.answer).toBe(handedOff(after.askId));
+	});
+
+	it("hands one Allow to one of two identical calls made at the same moment: the other is a new call, put to the person afresh", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await before(caller);
+		await reply(caller, first.askId, ALLOW_REPLY);
+
+		const both = await Promise.all([before(caller), before(caller)]);
+		const allowed = both.filter(({ answer }) => answer === ALLOW_ANSWER);
+		const other = both.find(({ answer }) => answer !== ALLOW_ANSWER);
+
+		expect(allowed).toEqual([{ askId: first.askId, answer: ALLOW_ANSWER }]);
+		expect(other?.askId).not.toBe(first.askId);
+		expect(other?.answer).toBe(handedOff(other?.askId ?? ""));
+	});
+
+	it("is the same call whatever its description, its timeout, or how the line quotes, spaces or comments the command", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await before(caller, bashWith("git push origin main"));
+		await reply(caller, first.askId, ALLOW_REPLY);
+
+		const rewritten = bashWith(`git  push 'origin' "main"   # ship it`, {
+			description: "Push main to origin",
+			timeout: 120_000,
+		});
+
+		expect(await before(caller, rewritten)).toEqual({ askId: first.askId, answer: ALLOW_ANSWER });
+	});
+
+	it("never hands it to another command: other words, another operator between them, or another field of the call", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const asked = bashWith("git push origin main && echo pushed");
+		const first = await before(caller, asked);
+		await reply(caller, first.askId, ALLOW_REPLY);
+
+		const others = [
+			bashWith("git push origin other && echo pushed"),
+			bashWith("git push --force origin main && echo pushed"),
+			bashWith("git push origin main; echo pushed"),
+			bashWith("git push origin main | echo pushed"),
+			bashWith("git push origin main && echo pushed && rm -rf build"),
+			bashWith("git push origin main && echo pushed", { run_in_background: true }),
+			bashWith("git push origin main && echo pushed", { dangerouslyDisableSandbox: true }),
+		];
+
+		for (const other of others) {
+			// oxlint-disable-next-line no-await-in-loop -- each call is made once the one before it has answered, as an agent makes them: made together, they would race for the one Allow
+			const answer = await before(caller, other);
+			expect(answer.askId, other.input).not.toBe(first.askId);
+			expect(answer.answer, other.input).toBe(handedOff(answer.askId));
+		}
+
+		// None of them took it: the call asked about still does.
+		expect(await before(caller, asked)).toEqual({ askId: first.askId, answer: ALLOW_ANSWER });
+	});
+
+	it("never hands it to another session, another agent, or the same command from another directory", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await before(caller);
+		await reply(caller, first.askId, ALLOW_REPLY);
+
+		const others = [
+			fromPreToolUse(bash("git push origin main", "session-2")),
+			{ ...PUSH_FIRST, agent: "a1" },
+			{ ...PUSH_FIRST, cwd: "/Users/ada/projects/elsewhere" },
+		];
+
+		for (const other of others) {
+			// oxlint-disable-next-line no-await-in-loop -- each call is made once the one before it has answered, as agents make them: made together, they would race for the one Allow
+			const answer = await before(caller, other);
+			expect(answer.askId).not.toBe(first.askId);
+			expect(answer.answer).toBe(handedOff(answer.askId));
+		}
+
+		expect(await before(caller)).toEqual({ askId: first.askId, answer: ALLOW_ANSWER });
+	});
+
+	it("takes an Allow up to ten minutes old", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const start = Date.now();
+		holdWorkspace(caller.space, start);
+		const first = await before(caller);
+		await reply(caller, first.askId, ALLOW_REPLY);
+		holdWorkspace(caller.space, start + TEN_MINUTES);
+
+		expect(await before(caller)).toEqual({ askId: first.askId, answer: ALLOW_ANSWER });
+	});
+
+	it("voids an Allow more than ten minutes old, which no call takes, and puts the call to the person afresh", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const start = Date.now();
+		holdWorkspace(caller.space, start);
+		const first = await before(caller);
+		await reply(caller, first.askId, ALLOW_REPLY);
+		holdWorkspace(caller.space, start + TEN_MINUTES + 1000);
+
+		const later = await before(caller);
+		expect(later.askId).not.toBe(first.askId);
+		expect(later.answer).toBe(handedOff(later.askId));
+		expect(await repliesOn(caller, first.askId)).toEqual([{ delivered: 0, voided: 1 }]);
+
+		// Nor does a PermissionRequest for the call, which would have been handed it back.
+		const prompted = await askPermission(caller, PUSH, waiting(300));
+		expect(prompted.outcome === "waiting" && prompted.askId).toBe(later.askId);
+	});
+
+	it("answers Deny with the person's words, and the same to every call made again for ten minutes, opening nothing", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const start = Date.now();
+		holdWorkspace(caller.space, start);
+		const first = await before(caller);
+		await reply(caller, first.askId, DENY_REPLY);
+
+		expect(await before(caller)).toEqual({ askId: first.askId, answer: DENIED_WITH });
+		holdWorkspace(caller.space, start + TEN_MINUTES);
+		expect(await before(caller)).toEqual({ askId: first.askId, answer: DENIED_WITH });
+		expect(await asksIn(caller)).toEqual([first.askId]);
+
+		holdWorkspace(caller.space, start + TEN_MINUTES + 1000);
+		const later = await before(caller);
+		expect(later.askId).not.toBe(first.askId);
+		expect(later.answer).toBe(handedOff(later.askId));
+	});
+
+	it("says it was denied when the person gave no words, and never allows on words alone", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const bare = await before(caller);
+		await reply(caller, bare.askId, {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: ["Deny"] }],
 		});
-		expect(answerOf(await bare)).toBe(
+		expect((await before(caller)).answer).toBe(
 			preDecided({ permissionDecision: "deny", permissionDecisionReason: "Denied in Loopback." }),
 		);
-	});
 
-	it("never allows on words alone: an answer without Allow is a deny", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const call = askPermission(caller, PUSH_FIRST);
-		await reply(caller, await openedIn(caller), {
+		const elsewhere = callerIn(crypto.randomUUID());
+		const worded = await before(elsewhere);
+		await reply(elsewhere, worded.askId, {
 			outcome: "answered",
 			version: 1,
 			answers: [{ question: "1", selected: [], text: "allow" }],
 		});
-		expect(answerOf(await call)).toBe(
+		expect((await before(elsewhere)).answer).toBe(
 			preDecided({ permissionDecision: "deny", permissionDecisionReason: "allow" }),
 		);
 	});
 
-	it("answers asked back as deny, with the question and the update_ask move", async () => {
+	it("answers a dismissal with ask, so Claude Code's own prompt decides, once", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		await askPermission(caller, PUSH_FIRST, waiting(300));
-		const askId = (await asksIn(caller))[0] ?? "";
-		const ask = await read(caller, askId);
-		const asked: Reply = { outcome: "follow_up", question: "Which remote?" };
+		const first = await before(caller);
+		await reply(caller, first.askId, { outcome: "dismissed" });
 
-		const answered = permissionAnswer(
-			{
-				...ask,
-				raisedBy: { id: "owner", name: "Ada" },
-				thread: [
-					{ author: "human", reply: asked, by: { id: "owner", name: "Ada" }, at: ask.createdAt },
-				],
-			},
-			{ askId, reply: asked, seq: 1 },
-			"PreToolUse",
-		);
-
-		expect(answered).toBe(
-			preDecided({
-				permissionDecision: "deny",
-				permissionDecisionReason: `They asked back on question "Run "git push origin main"?" (${askId}): Which remote?\nNext: update_ask (askId "${askId}") with your answer in message, then make the same call again for their decision.`,
-			}),
-		);
-	});
-
-	it("answers a wait with no reply as ask, so the terminal decides, as every other no decision", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		expect(answerOf(await askPermission(caller, PUSH_FIRST, waiting(300)))).toBe(
-			preDecided({
+		expect(await before(caller)).toEqual({
+			askId: first.askId,
+			answer: preDecided({
 				permissionDecision: "ask",
 				permissionDecisionReason: "Loopback gave no decision, so Claude Code asks here.",
 			}),
+		});
+
+		const after = await before(caller);
+		expect(after.askId).not.toBe(first.askId);
+	});
+
+	it("answers asked back as deny, with the question and the update_ask move", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = await before(caller);
+		await reply(caller, first.askId, { outcome: "follow_up", question: "Which remote?" });
+
+		expect((await before(caller)).answer).toBe(
+			preDecided({
+				permissionDecision: "deny",
+				permissionDecisionReason: `They asked back on question "Run "git push origin main"?" (${first.askId}): Which remote?\nNext: update_ask (askId "${first.askId}") with your answer in message, then make the same call again for their decision.`,
+			}),
 		);
 	});
 
-	it("closes a prompt it answered ask, once the terminal decided and the turn ends, never leaving it the person's", async () => {
+	it("closes a prompt the agent never made the call again on when its turn ends, as Stop and SubagentStop send it, so it never stays in the inbox", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const asked = await askPermission(caller, PUSH_FIRST, waiting(300));
-		expect(answerOf(asked)).toContain('"permissionDecision":"ask"');
-		const askId = (await asksIn(caller))[0] ?? "";
+		const main = await before(caller);
+		const sub = await before(caller, { ...PUSH_FIRST, agent: "a1" });
 
-		// The terminal decides, and the prompt stays in the person's inbox until the turn ends.
-		expect(await openIn(caller)).toEqual([askId]);
-		expect(await answered(caller, { event: "turn", session: "session-1" })).toEqual(closed(1));
-		expect(await standing(caller, askId)).toEqual(closedAs(TURN_ENDED));
+		expect(await turnEnds(caller)).toEqual(closed(1));
+		expect(await standing(caller, main.askId)).toEqual(closedAs(TURN_ENDED));
+		expect(await openIn(caller)).toEqual([sub.askId]);
+
+		expect(await turnEnds(caller, "a1")).toEqual(closed(1));
+		expect(await standing(caller, sub.askId)).toEqual(closedAs(TURN_ENDED));
 		expect(await openIn(caller)).toEqual([]);
 	});
 
-	it("answers no decision as ask, so the terminal's prompt decides and never auto mode's classifier", async () => {
-		const ASK = preDecided({
-			permissionDecision: "ask",
-			permissionDecisionReason: "Loopback gave no decision, so Claude Code asks here.",
-		});
-
+	it("voids at the turn's end an Allow given late that the call never took, and a Deny: the same call after asks afresh", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const dismissed = askPermission(caller, PUSH_FIRST);
-		await reply(caller, await openedIn(caller), { outcome: "dismissed" });
-		expect(answerOf(await dismissed)).toBe(ASK);
+		const allowed = await before(caller);
+		await reply(caller, allowed.askId, ALLOW_REPLY);
+		const denied = await before(caller, bashWith("pnpm publish"));
+		await reply(caller, denied.askId, DENY_REPLY);
+		expect((await before(caller, bashWith("pnpm publish"))).answer).toBe(DENIED_WITH);
 
-		const elsewhere = callerIn(crypto.randomUUID());
-		const closed = askPermission(elsewhere, fromPreToolUse(bash("pnpm publish")));
-		await core().closeAsk(elsewhere, { askId: await openedIn(elsewhere), reason: "Not needed." });
-		expect(answerOf(await closed)).toBe(ASK);
+		await turnEnds(caller);
 
-		// Expired, and closed as answered in the terminal, are no decision too.
-		const ask = await read(caller, (await asksIn(caller))[0] ?? "");
-		expect(permissionAnswer(ask, { askId: ask.id, reply: null, seq: 1 }, "PreToolUse")).toBe(ASK);
+		for (const input of [PUSH_FIRST, bashWith("pnpm publish")]) {
+			// oxlint-disable-next-line no-await-in-loop -- each call is made once the one before it has answered, as an agent makes them
+			const after = await before(caller, input);
+			expect([allowed.askId, denied.askId]).not.toContain(after.askId);
+			expect(after.answer).toBe(handedOff(after.askId));
+		}
 	});
 
-	it("answers in PermissionRequest's shape for that event, as with none", async () => {
+	it("hands the Allow back to one of two PermissionRequest calls made at once for the call, never both: the other is put to the person afresh", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const call = askPermission(caller, { ...bash("pnpm test"), event: "PermissionRequest" });
-		await reply(caller, await openedIn(caller), ALLOW_REPLY);
-		expect(answerOf(await call)).toBe(decided({ behavior: "allow" }));
+		const first = await before(caller);
+		await reply(caller, first.askId, ALLOW_REPLY);
+		expect(await before(caller)).toEqual({ askId: first.askId, answer: ALLOW_ANSWER });
 
-		const elsewhere = callerIn(crypto.randomUUID());
-		const named = { ...bash("pnpm test"), event: "PermissionRequest" } as const;
-		const dismissed = askPermission(elsewhere, named);
-		await reply(elsewhere, await openedIn(elsewhere), { outcome: "dismissed" });
-		expect(answerOf(await dismissed)).toBe("");
+		const both = await Promise.all([
+			askPermission(caller, PUSH, waiting(300)),
+			askPermission(caller, PUSH, waiting(300)),
+		]);
+
+		const allowed = both.filter((call) => answerOf(call) === decided({ behavior: "allow" }));
+		expect(allowed).toHaveLength(1);
+		expect(allowed[0]?.outcome === "replied" && allowed[0].askId).toBe(first.askId);
+		const other = both.find((call) => !allowed.includes(call));
+		expect(other).toMatchObject({ outcome: "waiting" });
+		expect(other?.outcome === "waiting" && other.askId).not.toBe(first.askId);
 	});
 
-	it("keeps the event that put it to the person on the ask the inbox reads", async () => {
+	it("hands the Allow its call took on to the PermissionRequest an ask rule shows next for it, once, so the person is asked once", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const before = await promptedAsk(caller, PUSH_FIRST);
-		expect(before.kind === "question" && before.permission?.event).toBe("PreToolUse");
+		const first = await before(caller);
+		await reply(caller, first.askId, ALLOW_REPLY);
+		expect(await before(caller)).toEqual({ askId: first.askId, answer: ALLOW_ANSWER });
 
-		const elsewhere = callerIn(crypto.randomUUID());
-		const asked = await promptedAsk(elsewhere, bash("pnpm test"));
-		expect(asked.kind === "question" && asked.permission?.event).toBe("PermissionRequest");
-	});
-
-	it("is one prompt from either event: the same call from PermissionRequest rejoins the one PreToolUse opened, and is shown as asked in the terminal too", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const first = await askPermission(caller, PUSH_FIRST, waiting(300));
-
-		const askId = first.outcome === "waiting" ? first.askId : "";
-
-		const again = askPermission(caller, PUSH);
-		await reply(caller, askId, ALLOW_REPLY);
-		const answered = await again;
-
-		expect(answered.outcome === "replied" && answered.askId).toBe(askId);
-		expect(answerOf(answered)).toBe(decided({ behavior: "allow" }));
-		expect(await asksIn(caller)).toEqual([askId]);
-
-		const ask = await read(caller, askId);
-		expect(ask.kind === "question" && ask.permission?.event).toBe("PermissionRequest");
-	});
-
-	it("hands the decision PreToolUse took on to the PermissionRequest Claude Code shows next for the call, once, so the person is asked once", async () => {
-		const caller = callerIn(crypto.randomUUID());
-		const before = askPermission(caller, PUSH_FIRST);
-		const askId = await openedIn(caller);
-		await reply(caller, askId, ALLOW_REPLY);
-		expect(answerOf(await before)).toBe(preDecided({ permissionDecision: "allow" }));
-
-		// An `ask` rule of the person's settings prompts after PreToolUse's allow: the same Allow.
-		const prompted = await askPermission(caller, PUSH, waiting(300));
-		expect(prompted.outcome === "replied" && prompted.askId).toBe(askId);
+		// An `ask` rule of the person's settings prompts after PreToolUse's allow: the same Allow, with
+		// whatever description Claude Code passes it.
+		const reworded = { ...PUSH, input: JSON.stringify({ command: "git push origin main" }) };
+		const prompted = await askPermission(caller, reworded, waiting(300));
+		expect(prompted.outcome === "replied" && prompted.askId).toBe(first.askId);
 		expect(answerOf(prompted)).toBe(decided({ behavior: "allow" }));
-		expect(await asksIn(caller)).toEqual([askId]);
 
 		// Once: the same call again, from either event, is a new call, and asks afresh.
 		const later = await askPermission(caller, PUSH, waiting(300));
 		expect(later).toMatchObject({ outcome: "waiting" });
-		expect(later.outcome === "waiting" && later.askId).not.toBe(askId);
+		expect(later.outcome === "waiting" && later.askId).not.toBe(first.askId);
 	});
 
-	it("never hands a PreToolUse's decision on to a later PreToolUse: an Allow is good for one call", async () => {
+	it("is one prompt with the PermissionRequest that rejoins it before the person decides, which waits for their decision and shows it asked in the terminal too", async () => {
 		const caller = callerIn(crypto.randomUUID());
-		const before = askPermission(caller, PUSH_FIRST);
-		const askId = await openedIn(caller);
+		const first = await before(caller);
+
+		const again = askPermission(caller, PUSH);
+		await theWaitOn(caller, first.askId);
+		await reply(caller, first.askId, ALLOW_REPLY);
+		const answeredAgain = await again;
+
+		expect(answeredAgain.outcome === "replied" && answeredAgain.askId).toBe(first.askId);
+		expect(answerOf(answeredAgain)).toBe(decided({ behavior: "allow" }));
+		expect(await asksIn(caller)).toEqual([first.askId]);
+
+		const ask = await read(caller, first.askId);
+		expect(ask.kind === "question" && ask.permission?.event).toBe("PermissionRequest");
+	});
+});
+
+describe("read_ask on a permission prompt a hook put to the person", () => {
+	const PUSH_FIRST = fromPreToolUse(bash("git push origin main"));
+
+	/** The prompt PreToolUse's call put to the person, which answered at once. */
+	const handedOver = async (caller: Caller) => {
+		const outcome = await askPermission(caller, PUSH_FIRST, waiting(10_000));
+
+		if (outcome.outcome !== "waiting") {
+			throw new Error(JSON.stringify(outcome));
+		}
+
+		return outcome.askId;
+	};
+
+	it("waits for the person's decision, and never takes it: the same call made again does", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const askId = await handedOver(caller);
+		const started = Date.now();
+		let settled = false;
+
+		const reading = readingAsk(caller, askId, waiting(10_000)).finally(() => {
+			settled = true;
+		});
+
+		await theWaitOn(caller, askId);
+		expect(settled).toBe(false);
 		await reply(caller, askId, ALLOW_REPLY);
-		await before;
+		const shown = await reading;
 
-		const again = await askPermission(caller, PUSH_FIRST, waiting(300));
+		expect(Date.now() - started).toBeLessThan(5000);
+		expect(shown.outcome === "read" && shown.ask.status).toBe("closed");
+		expect(shown.outcome === "read" && shown.message).toContain("Allow");
+		expect(await repliesOn(caller, askId)).toEqual([{ delivered: 0, voided: 0 }]);
 
-		expect(again).toMatchObject({ outcome: "waiting" });
-		expect(again.outcome === "waiting" && again.askId).not.toBe(askId);
+		const again = await askPermission(caller, PUSH_FIRST, waiting(10_000));
+		expect(again.outcome === "replied" && again.askId).toBe(askId);
+		expect(answerOf(again)).toBe(preDecided({ permissionDecision: "allow" }));
+	});
+
+	it("wakes when the agent's turn ends and closes the prompt", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const askId = await handedOver(caller);
+		const reading = readingAsk(caller, askId, waiting(10_000));
+		await theWaitOn(caller, askId);
+		await answered(caller, { event: "turn", session: "session-1" });
+		const shown = await reading;
+
+		expect(shown.outcome === "read" && shown.ask.status).toBe("closed");
+	});
+
+	it("answers with the prompt as it stands when the wait runs out", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const askId = await handedOver(caller);
+		const shown = await readingAsk(caller, askId, waiting(500));
+
+		expect(shown.outcome === "read" && shown.ask.status).toBe("awaiting_human");
+	});
+
+	it("answers at once on a prompt already decided, and on an agent's own question", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const decidedId = await handedOver(caller);
+		await reply(caller, decidedId, ALLOW_REPLY);
+
+		const own = await core().askQuestion(
+			caller,
+			{ questions: [{ question: "Which port?" }], project: "loopback" },
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		if (own.outcome !== "started") {
+			throw new Error(own.outcome);
+		}
+
+		for (const askId of [decidedId, own.askId]) {
+			const started = Date.now();
+			// oxlint-disable-next-line no-await-in-loop -- each read is timed alone
+			const shown = await readingAsk(caller, askId, waiting(10_000));
+			expect(Date.now() - started, askId).toBeLessThan(2000);
+			expect(shown.outcome, askId).toBe("read");
+			// oxlint-disable-next-line no-await-in-loop -- and read alone without a wait
+			expect((await readingAsk(caller, askId)).outcome, askId).toBe("read");
+		}
+	});
+
+	it("given no wait, starts a task that follows the prompt to the person's decision, and takes nothing either", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const askId = await handedOver(caller);
+		const shown = await readingAsk(caller, askId);
+
+		expect(shown).toMatchObject({ outcome: "started", taskId: `${askId}:0`, askId, turn: 0 });
+		expect(await core().followTask(caller, `${askId}:0`)).toMatchObject({ status: "working" });
+
+		await reply(caller, askId, ALLOW_REPLY);
+		const done = await core().followTask(caller, `${askId}:0`);
+		expect(done).toMatchObject({ status: "completed", askId });
+		expect(done?.status === "completed" && done.message).toContain("Allow");
+		expect(await repliesOn(caller, askId)).toEqual([{ delivered: 0, voided: 0 }]);
+
+		const again = await askPermission(caller, PUSH_FIRST, waiting(10_000));
+		expect(again.outcome === "replied" && again.askId).toBe(askId);
+		expect(answerOf(again)).toBe(preDecided({ permissionDecision: "allow" }));
 	});
 });
 

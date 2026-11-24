@@ -284,6 +284,10 @@ limit?      1..50, default 10
 askId
 ```
 
+On a permission prompt a hook put to the person, still theirs to decide, it waits for their decision
+before it reads (a task, for a client with Tasks), and takes nothing: their decision stays for the
+hook's call made again (see "Plan mode and permission prompts"). Every other read answers at once.
+
 ### `create_upload`
 
 ```
@@ -749,15 +753,30 @@ plugin puts to the person before Claude Code's own check:
   JSON), `session`, `agent` and `cwd`, required; the project is the last part of `cwd`, as `review_plan`'s is.
   And `event` (`${hook_event_name}`), `PermissionRequest` or `PreToolUse`, the event the hook runs
   on, whose shape the decision takes: `PermissionRequest` when absent.
+- **From PreToolUse, at once: the hand-off.** Claude Code gives the hook a few seconds, so a call from
+  PreToolUse never waits for the person. It opens the prompt, or rejoins it, and before they decide
+  answers deny, naming the prompt: "This command reaches outside the machine, so Loopback put it to
+  the person (ask `<id>`). Wait for their answer with Loopback's read_ask tool, askId "`<id>`": it
+  answers when they decide. Then make the same call again." `read_ask` on that prompt waits for
+  their decision (as a task, for a client with Tasks) and takes nothing. The same call made again
+  takes it: their Allow once, as allow, so a second identical push is asked afresh; their Deny, with
+  their words, to every identical call until it runs out or the turn ends; a dismissal as `ask`. Of
+  two identical calls made at the same moment, one takes the Allow, and the other is put to the person
+  afresh. A decision is good for ten minutes from the reply: a call that finds an older one voids it,
+  and is asked afresh. A prompt the agent never makes the call again on closes when its turn ends.
 - **What it does:** it opens a question with two options, Allow and Deny, keyed by the agent's actor,
   the session, the subagent it is from, if any, the tool, its input and the working directory (`cwd`),
-  so the same call again rejoins it. The event is no part of the key: the same call from PreToolUse,
+  so the same call again rejoins it. A Bash command is keyed as the shell reads it (`shellCommands`):
+  its commands' words and the operators between them, so the same command written with other quotes,
+  spacing or a comment is the same call, and any other change to what it runs is another, as is any
+  other field of the input but `description`, which a model words afresh, and `timeout`. The event is no part of the key: the same call from PreToolUse,
   then from PermissionRequest, is one prompt, which the second rejoins. And the decision a call on
   PreToolUse took is handed back once, within a minute, to the call on PermissionRequest Claude Code
   makes for the same tool call when it still shows its own prompt after PreToolUse let it on, as an
-  `ask` rule of the person's settings or plan mode has it do: the person is asked once. A later run
-  of the same command comes through PreToolUse first, opens a prompt of its own, and is never handed
-  an earlier decision. The Bash tool's working directory carries over from call to call,
+  `ask` rule of the person's settings or plan mode has it do: the person is asked once. That call
+  takes it in one transaction (`Space.decision`), as PreToolUse's does, so of two made at once only
+  one is handed it, and the other is put to the person afresh. A later run of the same command comes
+  through PreToolUse first, opens a prompt of its own, and is never handed an earlier decision. The Bash tool's working directory carries over from call to call,
   so the same command run from another directory, which may act on other files, is another call, and
   is asked afresh. The server words it from the input: its question names the tool and what it acts
   on (`Run "pnpm test"?` for a Bash command, `Edit src/x.ts?` or `Write …?` for a file, from `cwd`
@@ -786,8 +805,8 @@ plugin puts to the person before Claude Code's own check:
   - Allow: allow. Only the Allow choice allows: words alone never do;
   - Deny, or words without Allow: deny, with their words as the message, or "Denied in Loopback.";
   - asked back: deny, with the question and how to answer (`update_ask`, then the same call again);
-  - no reply within the wait: on PermissionRequest, deny, "Waiting for permission in Loopback. Make
-    the same call again to keep waiting."; on PreToolUse, no decision, as below;
+  - no reply within the wait, on PermissionRequest: deny, "Waiting for permission in Loopback. Make
+    the same call again to keep waiting."; on PreToolUse, which never waits, the hand-off;
   - dismissed, closed by an agent's `close_ask`, expired, closed by the terminal, or a caller turned
     away: no decision. On PermissionRequest that is nothing, so Claude Code's own prompt, showing
     already, decides. On PreToolUse it is `ask`, "Loopback gave no decision, so Claude Code asks

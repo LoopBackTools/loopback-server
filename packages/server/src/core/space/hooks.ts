@@ -17,8 +17,10 @@ import {
 	APPROVED_IN_TERMINAL,
 	blockedCall,
 	deniedUpdate,
+	deniesCall,
 	EXPIRED,
 	HOOK_TTL_MS,
+	keyedInput,
 	permissionPrompt,
 	planPrompt,
 	projectOf,
@@ -39,7 +41,7 @@ import {
 } from "./asks.ts";
 import { closeUnlessOwed, closeVoiding, hookRound } from "./moves.ts";
 import { transaction } from "./storage.ts";
-import { TAKE_BACK_WINDOW_MS } from "./operations.ts";
+import { TAKE_BACK_WINDOW_MS, takeReply } from "./operations.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
 import type { Host } from "./services.ts";
 import { Waiting } from "./services.ts";
@@ -115,7 +117,10 @@ const scopeOf = (actor: string, session: string, agent: string | undefined) =>
  */
 type Asked =
 	| { readonly hook: "plan" }
-	| ({ readonly hook: "permission" } & Pick<PermissionInput, "tool" | "input" | "cwd">)
+	| ({ readonly hook: "permission"; readonly input: ReturnType<typeof keyedInput> } & Pick<
+			PermissionInput,
+			"tool" | "cwd"
+	  >)
 	| ({ readonly hook: "denied" } & Pick<
 			PermissionDeniedInput,
 			"tool" | "input" | "cwd" | "reason"
@@ -140,6 +145,31 @@ const rejoinable = Effect.fnUntraced(function* (key: string, at: string) {
  * so opens a prompt of its own, could be handed it.
  */
 export const HAND_BACK_WINDOW_MS = 60_000;
+
+/**
+ * How long the person's decision on a permission prompt stays good for the call it is about: ten
+ * minutes from their reply. The call made again within it takes their decision; one made later finds
+ * it voided, and the call is put to them afresh (`permission`). So an Allow given long ago, for a
+ * command whose moment has passed, never runs it.
+ */
+export const DECISION_WINDOW_MS = 10 * 60_000;
+
+/**
+ * Whether the prompt a call found to rejoin is closed on a decision older than `DECISION_WINDOW_MS`
+ * that no call has taken: the person's latest reply on it, untaken, given before the window.
+ */
+const decidedLongAgo = Effect.fnUntraced(function* (record: AskRecord, at: string) {
+	if (record.status !== "closed") {
+		return false;
+	}
+
+	const rows = yield* (yield* AskStore).thread(record);
+	const decided = rows.findLast((row) => row.entry.author === "human" && untaken(row));
+
+	return (
+		decided !== undefined && Date.parse(decided.entry.at) < Date.parse(at) - DECISION_WINDOW_MS
+	);
+});
 
 /**
  * The permission prompt whose decision a call on PreToolUse took, handed back once to the call on
@@ -264,10 +294,13 @@ export const plan = Effect.fn("Space.plan")(function* (request: HookRequest<Plan
 /**
  * The person's permission for a tool call Claude Code asks it for, from the permission hook: a
  * question offering Allow and Deny, keyed by the agent, the session, the subagent it is from, if
- * any, the tool, its input and the working directory, so the same call again rejoins it, as does
- * one made at the same moment (`keepNew`), and the same command run from another directory, which
- * may act on other files, is asked afresh. A call that may only continue rejoins as any call does,
- * and otherwise fails `NotOpened`, having written nothing.
+ * any, the tool, its input as the shell would run it (`keyedInput`) and the working directory, so the
+ * same call again rejoins it, as does one made at the same moment (`keepNew`), and the same command
+ * run from another directory, which may act on other files, is asked afresh. A call that may only
+ * continue rejoins as any call does, and otherwise fails `NotOpened`, having written nothing.
+ *
+ * A decision is good for `DECISION_WINDOW_MS` from the person's reply: a call that finds the prompt
+ * closed on one older, which no call took, voids it, and puts the call to them afresh.
  *
  * The hook's event is no part of the key: the same call from PreToolUse, then from PermissionRequest,
  * is one prompt, which the second rejoins. And the decision a call on PreToolUse took is handed back
@@ -295,11 +328,18 @@ export const permission = Effect.fn("Space.permission")(function* (
 	const key = yield* keyIn(yield* scopeOf(request.actor.id, session, agent), {
 		hook: "permission",
 		tool,
-		input,
+		input: keyedInput({ tool, input }),
 		cwd,
 	});
 
-	const found = yield* rejoinable(key, at);
+	let found = yield* rejoinable(key, at);
+
+	// A decision long past is none: it is voided, so no call takes it, and the call is asked afresh.
+	if (Option.isSome(found) && (yield* decidedLongAgo(found.value, at))) {
+		const store = yield* AskStore;
+		yield* transaction(store.voidUntakenOn(found.value.id, at));
+		found = Option.none();
+	}
 
 	if (Option.isSome(found)) {
 		const record = found.value;
@@ -339,6 +379,58 @@ export const permission = Effect.fn("Space.permission")(function* (
 		(id) => ({ ...headOf(request, key, at, "permission", asked)(id), kind: "question", prompt }),
 		rejoinable(key, at),
 	);
+});
+
+/**
+ * The person's decision on a permission prompt, for a call on PreToolUse, which answers at once
+ * (`Agent.askPermission`): the reply after the agent's turn `afterSeq`, as `takeReply` finds it, taken
+ * in one transaction, so two identical calls made at the same moment never both take one Allow. A
+ * call its edge named takes it as `call`, as `markDelivered` records it.
+ *
+ * - **No reply yet:** `null`: the call hands the wait to the agent, in `read_ask`.
+ * - **Their Deny:** handed to the call, and never spent: every identical call after it is told the
+ *   same, until it runs out (`DECISION_WINDOW_MS`) or the turn ends, either of which voids it.
+ * - **Their question back:** handed over, and told again to the same call until the agent answers it.
+ * - **Any other reply, their Allow among them:** handed over once, so it is good for one call. One
+ *   another call took a moment before is `"spent"`: this call is a new one.
+ * - **A close, with no reply before it:** handed as it is: no decision.
+ */
+export const decision = Effect.fn("Space.decision")(function* (
+	askId: string,
+	afterSeq: number,
+	call?: string,
+) {
+	const store = yield* AskStore;
+
+	return yield* transaction(
+		Effect.gen(function* () {
+			const delivery = yield* takeReply(askId, afterSeq);
+
+			if (delivery === null || delivery.reply === null || deniesCall(delivery.reply)) {
+				return delivery;
+			}
+
+			const rows = yield* store.thread(yield* findAsk(askId));
+			const row = rows.find((each) => each.seq === delivery.seq);
+
+			if (row !== undefined && untaken(row)) {
+				yield* store.markDelivered(askId, delivery.seq, yield* now, call ?? null);
+
+				return delivery;
+			}
+
+			return delivery.reply.outcome === "follow_up" ? delivery : ("spent" as const);
+		}),
+	);
+});
+
+/**
+ * Which hook opened the ask, if one did: what `read_ask` reads to know a permission prompt a hook put
+ * to the person, whose decision it waits for. A prompt too large to carry its tool call shows no
+ * `permission`, so the ask as the agent reads it can't say.
+ */
+export const hookOf = Effect.fn("Space.hookOf")(function* (askId: string) {
+	return (yield* findAsk(askId)).hook;
 });
 
 /**

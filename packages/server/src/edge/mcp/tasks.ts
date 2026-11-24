@@ -1,5 +1,5 @@
 import { Predicate } from "effect";
-import type { AskOutcome, CoreRpc, TaskView } from "../../rpc.ts";
+import type { AskOutcome, AskRead, CoreRpc, TaskView } from "../../rpc.ts";
 import type { AgentCaller } from "../agent.ts";
 import type { ToolCall } from "../generated/mcp.gen.ts";
 import { completed, toolResult } from "../generated/mcp-runtime.gen.ts";
@@ -12,6 +12,7 @@ import type {
 } from "../generated/mcp-runtime.gen.ts";
 import {
 	ask_questionResponses,
+	read_askResponses,
 	request_actionResponses,
 	request_reviewResponses,
 	send_updateResponses,
@@ -39,26 +40,30 @@ export const OPENING_OPERATIONS = [
 ] as const;
 
 /**
- * The tools that answer with a task: the ones that open an ask, and `update_ask`, whose move may
- * hand the ask back to the person and wait for their reply. A move that doesn't is answered inline.
+ * The tools that answer with a task: the ones that open an ask, `update_ask`, whose move may hand
+ * the ask back to the person and wait for their reply, and `read_ask`, which waits for the person's
+ * decision on a permission prompt a hook put to them. A move that doesn't hand the ask back, and any
+ * other read, is answered inline.
  *
  * Never the hooks' `review_plan` and `ask_permission`: a hook reads its decision from the call's own
- * text, so each blocks for the person and answers inline, even to a client declaring Tasks. Nor
- * `permission_denied`, which waits for nothing: it answers inline at once, saying it sent its update.
+ * text, so each answers inline, even to a client declaring Tasks. Nor `permission_denied`, which
+ * waits for nothing: it answers inline at once, saying it sent its update.
  */
-export const TASK_OPERATIONS = [...OPENING_OPERATIONS, "update_ask"] as const;
+export const TASK_OPERATIONS = [...OPENING_OPERATIONS, "update_ask", "read_ask"] as const;
 
 type TaskOperation = (typeof TASK_OPERATIONS)[number];
 
 /**
- * The tools whose task means the person has been asked something, and the agent waits on their
- * answer: every one that answers with a task but `send_update`, whose update asks nothing of them,
- * though a task follows it. A turn that ends on a question while one of these is followed in the
- * background has asked it already, as the Loopback plugin's Stop hook reads a background task.
+ * The tools whose task means the agent has asked the person something, and waits on their answer:
+ * every one that answers with a task but `send_update`, whose update asks nothing of them, though a
+ * task follows it, and `read_ask`, which asks nothing itself: the prompt it waits on is a hook's. A
+ * turn that ends on a question while one of these is followed in the background has asked it
+ * already, as the Loopback plugin's Stop hook reads a background task.
  */
-export const ASKING_OPERATIONS: ReadonlyArray<Exclude<TaskOperation, "send_update">> =
+export const ASKING_OPERATIONS: ReadonlyArray<Exclude<TaskOperation, "send_update" | "read_ask">> =
 	TASK_OPERATIONS.filter(
-		(operation): operation is Exclude<TaskOperation, "send_update"> => operation !== "send_update",
+		(operation): operation is Exclude<TaskOperation, "send_update" | "read_ask"> =>
+			operation !== "send_update" && operation !== "read_ask",
 	);
 
 const isTaskOperation = (operationId: string): operationId is TaskOperation =>
@@ -71,6 +76,7 @@ const ARMS: Readonly<Record<TaskOperation, ReadonlyArray<ResponseArm>>> = {
 	request_action: request_actionResponses,
 	send_update: send_updateResponses,
 	update_ask: update_askResponses,
+	read_ask: read_askResponses,
 };
 
 /**
@@ -221,7 +227,7 @@ const STARTED = new WeakMap<ToolCall, Started>();
  * follows it. With no mode, so it may open one: a caller refused new asks never comes here, since its
  * calls are all answered inline.
  */
-const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOutcome> => {
+const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOutcome | AskRead> => {
 	switch (call.operationId) {
 		case "ask_question":
 			return core.askQuestion(agent.caller, call.input, agent.client, undefined, undefined);
@@ -233,6 +239,8 @@ const open = (core: CoreRpc, agent: AgentCaller, call: ToolCall): Promise<AskOut
 			return core.sendUpdate(agent.caller, call.input, agent.client, undefined, undefined);
 		case "update_ask":
 			return core.updateAsk(agent.caller, call.input, undefined);
+		case "read_ask":
+			return core.readAsk(agent.caller, call.input, undefined);
 		default:
 			throw new Error(`${call.operationId} does not answer with a task.`);
 	}
@@ -256,6 +264,7 @@ export const TASK_POLICY: ToolTasks<TaskCaller, ToolCall> = {
 			switch (outcome.outcome) {
 				case "refused":
 				case "done":
+				case "read":
 					return "inline";
 				case "started":
 					STARTED.set(call, outcome);

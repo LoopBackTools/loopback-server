@@ -503,6 +503,8 @@ const guarded = (askId: string, reader: string) =>
 			store.terminal({ input: { event: "turn", session: "s" }, actor: { id: reader } }),
 		update: (store) => store.update({ askId, message: "Still on it." }),
 		close: (store) => store.close(askId, "Not needed."),
+		decision: (store) => store.decision(askId, 0),
+		hookOf: (store) => store.hookOf(askId),
 		takeReply: (store) => store.takeReply(askId, 0),
 		markDelivered: (store) => store.markDelivered(askId, 1),
 		cancelCall: (store) => store.cancelCall("c".repeat(64)),

@@ -98,6 +98,9 @@ const taking = {
 	open: Schema.Tuple([OpenRequest]),
 	plan: Schema.Tuple([hooking(PlanReviewInput)]),
 	permission: Schema.Tuple([hooking(PermissionInput)]),
+	// A call its edge named, as an MCP call is, takes the decision as it, as `markDelivered` does.
+	decision: Schema.Tuple([Id, Count, Schema.optional(Id)]),
+	hookOf: Schema.Tuple([Id]),
 	denied: Schema.Tuple([hooking(PermissionDeniedInput)]),
 	terminal: Schema.Tuple([Schema.Struct({ input: TerminalAnsweredInput, actor: Actor })]),
 	update: Schema.Tuple([UpdateAskInput]),

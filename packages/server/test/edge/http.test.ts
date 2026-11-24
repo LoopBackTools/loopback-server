@@ -2127,6 +2127,13 @@ describe("a token-gated deployment", () => {
 	});
 });
 
+/** The person's Allow on a permission prompt. */
+const ALLOWED: Reply = {
+	outcome: "answered",
+	version: 1,
+	answers: [{ question: "1", selected: [ALLOW] }],
+};
+
 /** A Bash call from the PreToolUse hook, which sends every command the agent runs. */
 const preToolUseCall = (command: string) => ({
 	tool: "Bash",
@@ -2208,31 +2215,56 @@ describe("the plugin's hook before Claude Code's own check", () => {
 		expect((await reply(stored ?? "", { outcome: "dismissed" })).status).toBe(200);
 	});
 
-	it("puts an outward command to the person, however the line writes it, marked as asked before the check", async () => {
+	it("puts an outward command to the person, however the line writes it, and answers at once, handing the wait to read_ask", async () => {
 		const marker = `marker${crypto.randomUUID().replaceAll("-", "")}`;
-
-		const impatient = deploy({
-			budgets: () => budgetsFor("free", { ...TEST_BUDGETS, waitMs: 300 }),
-		});
-
 		const input = preToolUseCall(`cd web && FOO=1 git -C ${marker} push origin main`);
-		const first = await callTool("ask_permission", input, { edge: impatient, declare: false });
-
-		// No reply within the wait: no decision, so the terminal decides.
-		expect(JSON.parse(textOf(first.result ?? {}))).toEqual({
-			hookSpecificOutput: {
-				hookEventName: "PreToolUse",
-				permissionDecision: "ask",
-				permissionDecisionReason: "Loopback gave no decision, so Claude Code asks here.",
-			},
-		});
+		const started = Date.now();
+		const first = await callTool("ask_permission", input, { declare: false });
+		expect(Date.now() - started).toBeLessThan(3000);
 
 		const prompt = await opened(
 			(open) => open.kind === "question" && open.permission?.input === input.input,
 		);
 
 		expect(prompt.kind === "question" && prompt.permission?.event).toBe("PreToolUse");
-		expect((await reply(prompt.id, { outcome: "dismissed" })).status).toBe(200);
+		expect(JSON.parse(textOf(first.result ?? {}))).toEqual({
+			hookSpecificOutput: {
+				hookEventName: "PreToolUse",
+				permissionDecision: "deny",
+				permissionDecisionReason: `This command reaches outside the machine, so Loopback put it to the person (ask ${prompt.id}). Wait for their answer with Loopback's read_ask tool, askId "${prompt.id}": it answers when they decide. Then make the same call again.`,
+			},
+		});
+
+		// read_ask waits on the prompt until the person decides, and takes nothing.
+		let settled = false;
+
+		const reading = callTool("read_ask", { askId: prompt.id }, { declare: false }).finally(() => {
+			settled = true;
+		});
+
+		await opened((open) => open.id === prompt.id && open.waiting);
+		expect(settled).toBe(false);
+		expect((await reply(prompt.id, ALLOWED)).status).toBe(200);
+		expect(textOf((await reading).result ?? {})).toContain("Allow");
+
+		// The same call again, as the agent makes it, over either surface, takes it once.
+		const again = await callTool("ask_permission", input, { declare: false });
+		expect(textOf(again.result ?? {})).toBe(
+			'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}',
+		);
+
+		const after = await api("/agent/permissions", { ...json(input, "PUT") });
+		expect(after.status).toBe(200);
+		expect(JSON.parse(await after.text())).toMatchObject({
+			hookSpecificOutput: { permissionDecision: "deny" },
+		});
+
+		const fresh = await opened(
+			(open) => open.kind === "question" && open.permission?.input === input.input,
+		);
+
+		expect(fresh.id).not.toBe(prompt.id);
+		expect((await reply(fresh.id, { outcome: "dismissed" })).status).toBe(200);
 	});
 
 	it("still asks for any tool from PermissionRequest, a command no family names included", async () => {

@@ -967,6 +967,28 @@ The three packages share one version.
   as whole words. Any other call from PreToolUse is answered no opinion, empty, at the edge, before
   any core, store, meter or line hears of it: its command is never stored, logged or counted. A call
   from PermissionRequest asks for any tool, as before.
+- From PreToolUse, `ask_permission` answers at once, never waiting for the person, so the plugin's
+  hook can run at a timeout of seconds. It opens the prompt, or rejoins it, and before the person
+  decides answers `deny`, the hand-off: "This command reaches outside the machine, so Loopback put
+  it to the person (ask `<id>`). Wait for their answer with Loopback's read_ask tool, askId
+  "`<id>`": it answers when they decide. Then make the same call again." The same call made again
+  takes their decision: Allow once, as `allow`; Deny, with their words, the same to every identical
+  call until it runs out or the turn ends; a dismissal as `ask`. Two identical calls at once take one
+  Allow between them: the other is put to the person afresh. A decision is good for ten minutes from
+  the reply (`DECISION_WINDOW_MS`): one older is voided, and the call is asked afresh. The prompt's
+  key reads a Bash command as the shell does (`shellCommands`, `@loopbacktools/contract`, which the
+  matcher reads lines with too): its commands' words and the operators between them, so other
+  quotes, spacing or a comment are the same call and any other change is another; with every other
+  input field but `description` and `timeout`. A prompt the agent never makes the call again on
+  closes when its turn ends, as every hook's prompt does. From PermissionRequest, a call that rejoins
+  a prompt already decided, as one handed back after PreToolUse's Allow is, takes the decision the
+  same way, in one transaction: of two such calls at once, one is handed the Allow and the other is
+  put to the person afresh, where both were handed it.
+- `read_ask` on a permission prompt a hook put to the person, still theirs to decide, waits for their
+  decision, as long as the call's wait allows, and then reads it; a client with Tasks follows it as
+  a task (`TASK_OPERATIONS` gains `read_ask`; `ASKING_OPERATIONS` doesn't, as it asks nothing
+  itself). Neither takes the decision: it stays for the hook's call made again. Every other read
+  answers at once, as before. The tools' listing is unchanged.
 - `Approved` takes `mode`: `PermissionMode`, `default`, `acceptEdits` or `auto`, for a plan only
   (422 on any other review). Each is set for the session, `default` included: left unset, the
   session goes back to the mode it had before plan mode, which may be `acceptEdits` or bypass. An

@@ -40,6 +40,7 @@ const TASK_TOOLS = new Set([
 	"request_action",
 	"send_update",
 	"update_ask",
+	"read_ask",
 ]);
 
 /** The text a tool's result carries, its blocks joined. */
@@ -637,6 +638,45 @@ describe("the hooks' tools", () => {
 		expect(textIn(answer.result)).toBe(decided({ behavior: "allow" }));
 	});
 
+	it("hand the wait on a PreToolUse prompt to read_ask, which a declaring client follows as a task that never takes the decision", async () => {
+		const input = {
+			tool: "Bash",
+			input: JSON.stringify({ command: `git push origin ${crypto.randomUUID()}` }),
+			session: crypto.randomUUID(),
+			cwd: "/Users/ada/edge-test",
+			event: "PreToolUse",
+		};
+
+		const handed = await callTool("ask_permission", input);
+		expect(handed.result).not.toHaveProperty("taskId");
+		const askId = /\(ask ([^)]+)\)/.exec(textIn(handed.result))?.[1] ?? "";
+
+		const reading = await callTool("read_ask", { askId });
+		const { taskId } = taskOf(reading);
+		expect(taskId).toBe(`read_ask:${askId}:0`);
+		expect((await rpc("tasks/get", { taskId })).result).toMatchObject({ status: "working" });
+
+		await reply(askId, {
+			outcome: "answered",
+			version: 1,
+			answers: [{ question: "1", selected: ["Allow"] }],
+		});
+		const done = await rpc("tasks/get", { taskId });
+		expect(done.result).toMatchObject({ status: "completed" });
+		expect(textIn(done.result?.["result"])).toContain("Allow");
+
+		// The task took nothing: the same call again takes the decision, once.
+		const again = await callTool("ask_permission", input);
+		expect(textIn(again.result)).toBe(
+			'{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow"}}',
+		);
+
+		// A read of anything else answers inline, as before.
+		const after = await callTool("read_ask", { askId });
+		expect(after.result).toMatchObject({ resultType: "complete" });
+		expect(after.result).not.toHaveProperty("taskId");
+	});
+
 	it("refuse a sharee's ask-back on a permission prompt shared with them, and the call waits on for the person's decision", async () => {
 		const command = `echo ${crypto.randomUUID()}`;
 
@@ -1213,9 +1253,10 @@ describe("the auto-mode hook's tool", () => {
 });
 
 describe("the task tools", () => {
-	it("are the tools that bring the person's reply, send_update among them, and never a hook's", () => {
+	it("are the tools that bring the person's reply, send_update and read_ask among them, and never a hook's", () => {
 		expect([...TASK_OPERATIONS].toSorted()).toEqual([...TASK_TOOLS].toSorted());
 		expect(TASK_OPERATIONS).toContain("send_update");
+		expect(TASK_OPERATIONS).toContain("read_ask");
 		expect(TASK_OPERATIONS).not.toContain("review_plan");
 		expect(TASK_OPERATIONS).not.toContain("ask_permission");
 		expect(TASK_OPERATIONS).not.toContain("terminal_answered");

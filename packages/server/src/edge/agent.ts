@@ -375,9 +375,16 @@ export const AGENT_OPERATIONS = {
 						body: { asks: [...found.asks], message: found.message },
 					} as const);
 		}),
+	// A read of a permission prompt a hook put to the person waits for their decision, as the
+	// hand-off tells the agent to; every other read answers at once. A client with Tasks follows the
+	// wait as a task instead (`mcp/tasks.ts`).
 	read_ask: (agent, input) =>
 		attempt(agent, async (core) => {
-			const read = await core.readAsk(agent.caller, input);
+			const read = await core.readAsk(agent.caller, input, agent.wait);
+
+			if (read.outcome === "started") {
+				return unexpected(read);
+			}
 
 			if (read.outcome === "refused") {
 				return refusal(agent, read.status, read);

@@ -17,7 +17,7 @@ import {
 	setMembers,
 	unknownGroups,
 } from "./groups.ts";
-import { denied, permission, plan, terminal } from "./hooks.ts";
+import { decision, denied, hookOf, permission, plan, terminal } from "./hooks.ts";
 import { beginRemoval, endRemoval } from "./removal.ts";
 import { archive, snooze, unarchive, wake } from "./marks.ts";
 import { close, update } from "./moves.ts";
@@ -108,6 +108,8 @@ export const personOperations = {
 	open: ownerOnly(open),
 	plan: ownerOnly(plan),
 	permission: ownerOnly(permission),
+	decision: ownerOnly(decision),
+	hookOf: ownerOnly(hookOf),
 	denied: ownerOnly(denied),
 	terminal: ownerOnly(terminal),
 	update: ownerOnly(update),

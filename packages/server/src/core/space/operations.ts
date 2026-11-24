@@ -660,7 +660,9 @@ const cancelledTask = Effect.fn("Space.cancelledTask")(function* (
 /**
  * One poll of an agent's background task. While it is working, each poll keeps the ask showing an
  * agent following it; once the person replies, it completes with that reply, every time it is asked.
- * A task the agent cancelled reads cancelled instead.
+ * A task the agent cancelled reads cancelled instead. A task on a permission prompt a hook put to the
+ * person is `read_ask`'s, since a hook's own call never runs as a task: it takes nothing, so their
+ * decision stays for the hook's call made again.
  */
 export const followTask = Effect.fn("Space.followTask")(function* (
 	askId: string,
@@ -678,7 +680,7 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 	if (answer !== undefined) {
 		const at = yield* now;
 
-		if (!answer.delivered) {
+		if (!answer.delivered && record.hook !== "permission") {
 			yield* store.markDelivered(askId, answer.seq, at, null);
 		}
 

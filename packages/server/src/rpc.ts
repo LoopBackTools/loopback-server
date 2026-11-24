@@ -426,6 +426,11 @@ export interface Found {
 /** One ask an agent read in full, and the whole of it in words; or none its space holds. */
 export type AskRead =
 	| { readonly outcome: "read"; readonly ask: Ask; readonly message: string }
+	/**
+	 * No wait was given, on a permission prompt a hook put to the person, still theirs to decide: the
+	 * agent follows it to their reply as a task, which takes nothing (`readAsk`).
+	 */
+	| Extract<AskOutcome, { readonly outcome: "started" }>
 	| {
 			readonly outcome: "refused";
 			readonly status: 404;
@@ -660,8 +665,13 @@ export interface AgentOperations {
 		caller: Caller,
 		input: AskSearch & { readonly limit?: number },
 	): Promise<Found | AgentUnauthorized>;
-	/** One ask in the caller's space, in full, as its person reads it, with no one's marks. */
-	readAsk(caller: Caller, input: { readonly askId: string }): Promise<AskRead>;
+	/**
+	 * One ask in the caller's space, in full, as its person reads it, with no one's marks. A read of a
+	 * permission prompt a hook put to the person, still theirs to decide, waits for their decision,
+	 * taking nothing, so it stays for the hook's call made again: given a wait, as long as it allows,
+	 * then reading the prompt; given none, `started`, as a task. Every other read answers at once.
+	 */
+	readAsk(caller: Caller, input: { readonly askId: string }, wait?: Wait): Promise<AskRead>;
 	/**
 	 * One poll of a task, `null` for a task the caller's space does not hold, or that their store,
 	 * being erased, can no longer reach: a task's methods answer no other refusal.

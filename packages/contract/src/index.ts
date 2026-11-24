@@ -24,6 +24,8 @@ export * from "./search.ts";
 
 export * from "./permission.ts";
 
+export * from "./shell.ts";
+
 export * from "./paths.ts";
 
 export * from "./connect.ts";

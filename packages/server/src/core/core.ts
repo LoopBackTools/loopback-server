@@ -455,8 +455,8 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#run("searchAsks", caller.space, searchAsks(caller, input));
 	}
 
-	readAsk(caller: Caller, input: Parameters<CoreRpc["readAsk"]>[1]) {
-		return this.#run("readAsk", caller.space, readAsk(caller, input));
+	readAsk(caller: Caller, input: Parameters<CoreRpc["readAsk"]>[1], wait?: Wait) {
+		return this.#run("readAsk", caller.space, readAsk(caller, input, wait));
 	}
 
 	followTask(caller: Caller, taskId: string, pollMs?: PollIntervals) {
