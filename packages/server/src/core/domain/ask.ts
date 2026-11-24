@@ -700,9 +700,9 @@ export const checkHeard = (
  * read is to the version the ask is at, that answers fit every question, that a verdict's notes fit what that
  * version shows and its replies the notes the review has, that only a plan's approval chooses a
  * mode, and that a can't says why. An update takes `read`, a question back and `dismissed`: it needs
- * no answer, but the person may still ask the agent something about it. Any ask may be dismissed even
- * while the agent owes a move, so one whose agent has gone never stays open for good. A question back
- * says something (`followUpProblem`).
+ * no answer, but the person may still ask the agent something about it. Any ask may be dismissed, and
+ * an update read, even while the agent owes a move, so one whose agent has gone never stays open for
+ * good. A question back says something (`followUpProblem`).
  */
 export const checkReply = (
 	record: AskRecord,
@@ -713,7 +713,11 @@ export const checkReply = (
 		return Effect.fail(askClosed(record, thread));
 	}
 
-	if (record.status === "awaiting_agent" && reply.outcome !== "dismissed") {
+	// Any ask may be dismissed, and an update read, whoever's move it is.
+	const anyMove =
+		reply.outcome === "dismissed" || (reply.outcome === "read" && record.kind === "update");
+
+	if (record.status === "awaiting_agent" && !anyMove) {
 		return Effect.fail(new NotYourTurn({ askId: record.id, turn: "agent" }));
 	}
 

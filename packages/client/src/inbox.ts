@@ -229,11 +229,8 @@ export const isSnoozed = (ask: Pick<Ask, "status" | "snoozedUntil">, now: number
 	ask.status !== "closed" && ask.snoozedUntil !== undefined && Date.parse(ask.snoozedUntil) > now;
 
 /**
- * Whether an ask is the person's to answer at `now`, in ms: their move, and neither an update, which
- * only wants reading, nor one they snoozed, until it wakes. What an inbox lists as theirs, opens by
- * itself, and counts and notifies of.
+ * Whether an ask is the person's to answer at `now`, in ms: their move, and not one they snoozed,
+ * until it wakes. What an inbox lists as theirs, opens by itself, and counts and notifies of.
  */
-export const needsYou = (
-	ask: Pick<Ask, "kind" | "status" | "snoozedUntil">,
-	now: number,
-): boolean => ask.status === "awaiting_human" && ask.kind !== "update" && !isSnoozed(ask, now);
+export const needsYou = (ask: Pick<Ask, "status" | "snoozedUntil">, now: number): boolean =>
+	ask.status === "awaiting_human" && !isSnoozed(ask, now);

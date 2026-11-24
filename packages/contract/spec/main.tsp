@@ -56,8 +56,8 @@ enum AskKind {
 	action,
 
 	/**
-	 * Something the person would want to know, which needs no answer: they mark it read, or ask
-	 * something back about it.
+	 * Something the person would want to know, which needs no answer, only their reading it: they read
+	 * it, or ask something back about it, and may read it while the agent answers.
 	 */
 	update,
 }
@@ -656,7 +656,9 @@ model CantDo {
 
 /**
  * An update read. The agent owes no move: the update is closed, and only a task following it, as a
- * client with Tasks follows `send_update`, hears of it.
+ * client with Tasks follows `send_update`, hears of it. It may be given on the agent's move too, as a
+ * dismissal may: after a question back, it closes the update, and the answer the agent owed is refused
+ * as on any update read.
  */
 model Read {
 	outcome: "read";
@@ -1623,23 +1625,23 @@ interface Asks {
 	): Ask | NotFound | Unauthorized;
 
 	/**
-	 * Reply to an ask. Refused with 409 when the ask is closed or it is the agent's turn, except that
-	 * any ask may be dismissed whoever's turn it is, and with 409 `ask.changed` when an answer, a
-	 * verdict, a done, a can't or a read names a version of the ask other than its own. Refused with
-	 * 422 when the reply does not fit: `answered` is for questions, and answers each of them once, by
-	 * its header or number, with a choice or text, its choices among those that question offers and
-	 * only one unless it allows several; `approved` and `changes_requested` are for reviews, each new
-	 * note on a part of a block that version shows, and each reply on a note the review has, once,
-	 * with words or resolved, and an approval's `mode` only for a plan; `done` and `cant_do` are for
-	 * actions, and a `cant_do` says why; `read` is for updates, which take no other reply but a
-	 * question back and `dismissed`. Refused with 422 `reply.too_large` when the reply, its words,
-	 * notes and answers together, passes 256 KiB as JSON, as an ask may not. Refused with 403
-	 * `reply.not_a_person` for an agent's credential: only the person answers, so an agent can't
-	 * answer its own ask. Refused with 403 `ask.denied` when the caller isn't the asker and the ask's
-	 * audience doesn't let them give that reply: someone it is shared with may ask back, give a final
-	 * answer only when `canDecide` lets them, and never dismiss it; on an ask a hook opened, a
-	 * permission prompt or a plan's review, they may do none of these. Name the ask's `owner` as
-	 * `read` does.
+	 * Reply to an ask. Refused with 409 when the ask is closed or it is the agent's turn, except
+	 * that any ask may be dismissed, and an update read, whoever's turn it is, and with 409
+	 * `ask.changed` when an answer, a verdict, a done, a can't or a read names a version of the ask
+	 * other than its own. Refused with 422 when the reply does not fit: `answered` is for
+	 * questions, and answers each of them once, by its header or number, with a choice or text, its
+	 * choices among those that question offers and only one unless it allows several; `approved`
+	 * and `changes_requested` are for reviews, each new note on a part of a block that version
+	 * shows, and each reply on a note the review has, once, with words or resolved, and an
+	 * approval's `mode` only for a plan; `done` and `cant_do` are for actions, and a `cant_do` says
+	 * why; `read` is for updates, which take no other reply but a question back and `dismissed`.
+	 * Refused with 422 `reply.too_large` when the reply, its words, notes and answers together,
+	 * passes 256 KiB as JSON, as an ask may not. Refused with 403 `reply.not_a_person` for an
+	 * agent's credential: only the person answers, so an agent can't answer its own ask. Refused
+	 * with 403 `ask.denied` when the caller isn't the asker and the ask's audience doesn't let them
+	 * give that reply: someone it is shared with may ask back, give a final answer only when
+	 * `canDecide` lets them, and never dismiss it; on an ask a hook opened, a permission prompt or
+	 * a plan's review, they may do none of these. Name the ask's `owner` as `read` does.
 	 */
 	@route("/{id}/reply")
 	@post

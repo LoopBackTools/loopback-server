@@ -366,6 +366,28 @@ describe("an ask whose agent has gone", () => {
 		});
 	});
 
+	it("leaves an update the person asked back on and then read closed by their reading, never as gone", async () => {
+		const store = fresh();
+		const { start } = store;
+
+		const update = await Effect.runPromise(
+			store.space.open({
+				actor: OWNER,
+				kind: "update",
+				input: { title: "Webhook retries are live", project: "gone" },
+			}),
+		);
+
+		await reply(store, update.id);
+		await reply(store, update.id, { outcome: "read", version: 1 });
+
+		await alarmAt(store, start + REJOINABLE + 1);
+		expect(await standing(store, update.id)).toEqual({
+			status: "closed",
+			last: { author: "human", reply: { outcome: "read", version: 1 }, by: IN_PERSON },
+		});
+	});
+
 	it("keeps the person's reply in the thread as they gave it, voided only where no call took it", async () => {
 		const store = fresh();
 		const { start } = store;

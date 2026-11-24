@@ -151,9 +151,9 @@ The three packages share one version.
   The client re-exports `listNotes` too. Its `InboxState` gains `heard`, the asks a feed heard of
   past where each list stops, by `askKey`, each as it was heard last, so an ask open beside the lists
   stays current with no fetch of its own. It exports `needsYou(ask, now)`, whether an ask is the
-  person's to answer now, neither an update nor snoozed, and `isSnoozed(ask, now)`; `awaitingHuman`
-  is gone. `LoopbackApi` and the promise client carry `baseUrl`, where the client says Loopback is,
-  without a trailing slash, and `agentSignIn` is typed `AgentSignIn`.
+  person's to answer now, not snoozed, and `isSnoozed(ask, now)`; `awaitingHuman` is gone.
+  `LoopbackApi` and the promise client carry `baseUrl`, where the client says Loopback is, without a
+  trailing slash, and `agentSignIn` is typed `AgentSignIn`.
 
 - The edge publishes what each deployment wrote by hand, and every path of its own is written once,
   in the contract. `@loopbacktools/contract` exports `EDGE_ROUTES`, where the edge serves: `api`
@@ -784,10 +784,11 @@ The three packages share one version.
   with Tasks, which rejoins one read since while the reading has reached no task of its, as when
   its first answer was lost. A refusal of new asks refuses a new one, and lets one that rejoins its
   update through.
-- The person marks an update read with `Read { outcome: "read", version }`, which closes it, and may
-  dismiss it. A read names the version read, as every verdict does, and one on a version the agent
-  has since changed is refused with 409 `ask.changed`. `read` on any other kind of ask is refused
-  with 422, and so is any reply but a read, a question back or a dismissal on an update.
+- The person reads an update (the inbox's Got it) with `Read { outcome: "read", version }`, which
+  closes it, on the person's move or, after a question back, on the agent's, and may dismiss it. A
+  read names the version read, as every verdict does, and one on a version the agent has since
+  changed is refused with 409 `ask.changed`. `read` on any other kind of ask is refused with 422,
+  and so is any reply but a read, a question back or a dismissal on an update.
 - While it's unread the agent's `update_ask` changes it in place, its `title`, `body` or `content`
   making its next version, still the person's to read, answered at once with
   `Changed update "T" (id), now version N. Still theirs to read: what they reply reaches the task or call waiting on this update, if there is one.`
@@ -802,9 +803,10 @@ The three packages share one version.
 - The person may ask back on an update (`follow_up`), which hands it to the agent: its `update_ask`
   answers in `message`, with a new `body` as the next version if it likes, and hands the update back
   to be read, as an answer on any kind does; one with no message is refused, "Answer what they asked
-  in message.". `send_update` answers a client that declares the Tasks extension with a task,
-  `send_update:<askId>:<turn>`, which completes with the person's first reply on the update, in the
-  words any reply has: `Read: update "T" (id).`, their question with
+  in message.". A read or a dismissal while the agent owes that answer closes the update and settles
+  it: the answer is refused as on a read update. `send_update` answers a client that declares the
+  Tasks extension with a task, `send_update:<askId>:<turn>`, which completes with the person's first
+  reply on the update, in the words any reply has: `Read: update "T" (id).`, their question with
   `Next: update_ask (askId "id") with your answer in message. You can change the body in the same call.`,
   the dismissal, or "You closed it.". A client without Tasks is answered at once, as before.
   `send_update`'s description ends "Nothing comes back unless they ask you something about it.",

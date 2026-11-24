@@ -105,9 +105,9 @@ on, as an answer does.
 
 An update is something the agent told the person that needs no answer: `ask.prompt.title` in one
 line, with a markdown `body` and `content` blocks when it has them. `read` closes it, and so does
-`dismissed`. `follow_up` asks the agent something about it, and hands it to the agent, whose answer
-hands it back to be read; it takes no other reply. Until it's read the agent may change it in place,
-as its next version, so show the version the inbox holds.
+`dismissed`, whoever's move it is. `follow_up` asks the agent something about it, and hands it to
+the agent, whose answer hands it back to be read; it takes no other reply. Until it's read the agent
+may change it in place, as its next version, so show the version the inbox holds.
 
 Each person snoozes and archives asks in their own inbox, and no one else sees it: every ask
 they read carries their own `snoozedUntil` and `archivedAt`. `snooze(ask, until)` hides an open ask
@@ -224,8 +224,7 @@ the list ends, and a list short of a screen with `more` set is one to load.
 `heard` holds, by `askKey`, the asks a feed heard of past where each list stops, each as it was
 heard last: the lists leave them out until a page holds them, so open one from here to keep it
 current. `needsYou(ask, now)` says whether an ask is the person's to answer now: their move, and
-neither an update, which only wants reading, nor one they snoozed (`isSnoozed(ask, now)`) until it
-wakes.
+not one they snoozed (`isSnoozed(ask, now)`) until it wakes.
 
 ### Updates
 

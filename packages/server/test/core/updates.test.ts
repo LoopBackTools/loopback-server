@@ -454,6 +454,28 @@ describe("the person's reply on an update", () => {
 		);
 	});
 
+	it("refuses read on a question asked back as the agent's move, never taking it as an update's read", async () => {
+		const caller = callerIn(crypto.randomUUID());
+
+		const question = await core().askQuestion(
+			caller,
+			{ questions: [{ question: "Ship it?" }], project: "loopback" },
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		if (question.outcome !== "started") {
+			throw new Error(JSON.stringify(question));
+		}
+
+		await reply(caller, question.askId, { outcome: "follow_up", question: "To whom?" });
+		expect(await answer(caller, question.askId, { outcome: "read", version: 1 })).toMatchObject({
+			status: 409,
+			body: { code: "ask.agent_turn" },
+		});
+	});
+
 	it("refuses reading it twice, as any reply on a closed ask", async () => {
 		const { caller, askId } = await sent();
 		await reply(caller, askId, { outcome: "read", version: 1 });
@@ -485,10 +507,28 @@ describe("asking back on an update", () => {
 				{ author: "human", reply: { outcome: "follow_up", question: "From one customer?" } },
 			],
 		});
-		// Theirs to read only once the agent has answered.
-		expect(await answer(caller, askId, { outcome: "read", version: 1 })).toMatchObject({
-			status: 409,
-			body: { code: "ask.agent_turn" },
+	});
+
+	it("closes on Got it while the agent owes its answer, and refuses its late answer as on any read update", async () => {
+		const { caller, askId } = await sent(retries);
+		await reply(caller, askId, { outcome: "follow_up", question: "From one customer?" });
+		expect(await reply(caller, askId, { outcome: "read", version: 1 })).toMatchObject({
+			status: "closed",
+			thread: [
+				{ author: "human", reply: { outcome: "follow_up" } },
+				{ author: "human", reply: { outcome: "read", version: 1 } },
+			],
+		});
+		expect(
+			await core().updateAsk(caller, { askId, message: "Three customers." }, undefined),
+		).toEqual({ outcome: "refused", status: 409, code: "ask.closed", message: READ_ALREADY });
+	});
+
+	it("is dismissed on the agent's move, as any ask", async () => {
+		const { caller, askId } = await sent(retries);
+		await reply(caller, askId, { outcome: "follow_up", question: "From one customer?" });
+		expect(await reply(caller, askId, { outcome: "dismissed" })).toMatchObject({
+			status: "closed",
 		});
 	});
 

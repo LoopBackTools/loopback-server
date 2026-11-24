@@ -356,9 +356,10 @@ than once.
 | action   | done, with a note if they like                              | closed                                      |
 |          | can't, and why                                              | agent's move: give another way, or close it |
 |          | ask something back                                          | agent's move                                |
-| update   | mark it read                                                | closed                                      |
+| update   | read it (the inbox's Got it)                                | closed                                      |
 |          | ask something back                                          | agent's move                                |
 | any      | dismiss                                                     | closed, whoever's move it was               |
+| update   | read it                                                     | closed, whoever's move it was               |
 
 The replies that settle an ask are **final answers**: answering, approving, requesting changes, done,
 can't, read, and dismissing. Asking something back is not. Under the audience design (below), only
@@ -380,8 +381,8 @@ The agent's moves:
 - **`update_ask` on the person's move** changes the ask, and may carry a `message`. The move stays
   theirs, and the reply still reaches the task or call already waiting on the ask, or a blocking call
   whose wait ran out once it is made again with its original arguments. The answer says so in one
-  line. An update can be changed only while it's unread. Once the person has read it, it's closed, and
-  news goes in a new `send_update`, as the refusal says.
+  line. An update can be changed only while it's unread. Once the person has read it, on either
+  move, it's closed, and news goes in a new `send_update`, as the refusal says.
 - **`close_ask`** closes any open ask, with a reason the person sees. A task following it completes with
   one line: "You closed it."
 - **On a closed ask,** both are refused (409), told to open a new ask.

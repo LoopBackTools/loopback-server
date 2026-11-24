@@ -242,6 +242,29 @@ describe("a declaring client", () => {
 		expect(textIn(read.result?.["result"])).toBe(`Read: update "${title}" (${askId}).`);
 	});
 
+	it("closes send_update on Got it while the agent owes its answer, and refuses the answer after as on any read update", async () => {
+		const title = `Webhook retries are live ${crypto.randomUUID()}`;
+
+		const { taskId, askId } = taskOf(
+			await callTool("send_update", { title, project: "billing-api" }),
+		);
+
+		expect(
+			(await reply(askId, { outcome: "follow_up", question: "From one customer?" })).status,
+		).toBe(200);
+		expect((await rpc("tasks/get", { taskId })).result).toMatchObject({ status: "completed" });
+
+		// Read over HTTP before the agent answers: the update closes.
+		const read = await reply(askId, { outcome: "read", version: 1 });
+		expect(read.status).toBe(200);
+		expect(await read.json()).toMatchObject({ status: "closed" });
+
+		const late = await callTool("update_ask", { askId, message: "Three customers, one each." });
+		expect(late.error).toBeUndefined();
+		expect(late.result?.["isError"]).toBe(true);
+		expect(textIn(late.result)).toBe("They've read that update. Send news in a new send_update.");
+	});
+
 	it("answers send_update at once for a client without Tasks, as before", async () => {
 		const title = `Deployed to staging ${crypto.randomUUID()}`;
 		const args = { title, body: "All checks passed.", project: "edge-test" };

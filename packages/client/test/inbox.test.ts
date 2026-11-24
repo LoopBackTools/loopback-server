@@ -166,7 +166,7 @@ describe("the inbox", () => {
 		expect(applyEvent(initialInbox, { type: "disconnected" }).status).toBe("connecting");
 	});
 
-	it("needs the person for an ask that is their move, but not for an update, a snoozed ask or one with the agent", () => {
+	it("needs the person for an ask that is their move, an update among them, but not a snoozed ask or one with the agent", () => {
 		const now = Date.parse("2026-01-03T00:00:00.000Z");
 		const update: Ask = { ...ask("u", "2026-01-02"), kind: "update", prompt: { title: "Read me" } };
 		const snoozed = { ...ask("s", "2026-01-02"), snoozedUntil: "2026-01-03T09:00:00.000Z" };
@@ -174,7 +174,9 @@ describe("the inbox", () => {
 		expect(needsYou(ask("mine", "2026-01-02"), now)).toBe(true);
 		expect(needsYou(ask("theirs", "2026-01-01", "awaiting_agent"), now)).toBe(false);
 		expect(needsYou(ask("done", "2026-01-01", "closed"), now)).toBe(false);
-		expect(needsYou(update, now)).toBe(false);
+		expect(needsYou(update, now)).toBe(true);
+		expect(needsYou({ ...update, status: "awaiting_agent" }, now)).toBe(false);
+		expect(needsYou({ ...update, snoozedUntil: "2026-01-03T09:00:00.000Z" }, now)).toBe(false);
 		expect(isSnoozed(snoozed, now)).toBe(true);
 		expect(needsYou(snoozed, now)).toBe(false);
 		// Once it wakes, it is theirs again.
