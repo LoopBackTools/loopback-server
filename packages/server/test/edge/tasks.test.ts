@@ -908,6 +908,35 @@ describe("the auto-mode hook's tool", () => {
 		expect([first, subagent, elsewhere]).not.toContain(again);
 	});
 
+	it("tells each block of one agent's session that differs from another in its tool, its input, its reason or its cwd alone in an update of its own, and folds each one's repeat into its own", async () => {
+		const project = crypto.randomUUID();
+		const denied = blocked(project, "Bash", { command: `git push --force origin ${project}` });
+
+		const differing = [
+			{ ...denied, tool: "PowerShell" },
+			{ ...denied, input: JSON.stringify({ command: `rm -rf ${project}` }) },
+			{ ...denied, reason: "[Data Exfiltration]" },
+			// Another directory, whose last part names the same project.
+			{ ...denied, cwd: `/Users/ada/projects/acme/${project}` },
+		];
+
+		const ids: Array<string> = [];
+
+		for (const block of [denied, ...differing]) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			ids.push(sentId(await callTool("permission_denied", block)));
+		}
+
+		expect(new Set(ids).size).toBe(5);
+
+		for (const [index, block] of [denied, ...differing].entries()) {
+			// oxlint-disable-next-line no-await-in-loop -- the test's calls are made one after another, each once the one before it has answered: made together, they would interleave in the store, and a failure would no longer stop the ones after it
+			expect(sentId(await callTool("permission_denied", block)), String(index)).toBe(ids[index]);
+		}
+
+		expect((await asksIn(project)).map((ask) => ask.id).toSorted()).toEqual(ids.toSorted());
+	});
+
 	it("refuses a call missing a field, naming a project, or too large to show, on either surface, and opens nothing", async () => {
 		const project = crypto.randomUUID();
 		const denied = blocked(project, "Bash", { command: `rm -rf ${project}` });
