@@ -230,35 +230,35 @@ describe("verdictProblem", () => {
 		const block = { type: "markdown", text: "a flat price of $20" } as const;
 		const asked = { outcome: "follow_up", version: 1 } as const;
 
-		expect(verdictProblem({ title: "Pricing", content: [block] }, foldNotes([]), asked)).toBe(
+		expect(verdictProblem({ title: "Pricing", content: [block] }, [], asked)).toBe(
 			"Say what to ask: words, a note, or a reply on a note.",
 		);
 		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, foldNotes([]), {
+			verdictProblem({ title: "Pricing", content: [block] }, [], {
 				...asked,
 				question: " ",
 			}),
 		).toBe("Say what to ask: words, a note, or a reply on a note.");
 		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, foldNotes([]), {
+			verdictProblem({ title: "Pricing", content: [block] }, [], {
 				...asked,
 				question: "Why?",
 			}),
 		).toBeNull();
 		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, foldNotes([]), {
+			verdictProblem({ title: "Pricing", content: [block] }, [], {
 				...asked,
 				notes: [flat],
 			}),
 		).toBeNull();
 		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, foldNotes([]), {
+			verdictProblem({ title: "Pricing", content: [block] }, [], {
 				...asked,
 				notes: [{ ...flat, text: " " }],
 			}),
 		).toBe("Write something in each note.");
 		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, foldNotes([]), {
+			verdictProblem({ title: "Pricing", content: [block] }, [], {
 				...asked,
 				replies: [{ note: "n1", text: "?" }],
 			}),
@@ -273,7 +273,7 @@ describe("verdictProblem", () => {
 		};
 
 		const on = (anchor: NewNote["on"], prompt: Parameters<typeof verdictProblem>[0] = shown) =>
-			verdictProblem(prompt, foldNotes([]), {
+			verdictProblem(prompt, [], {
 				outcome: "changes_requested",
 				version: 1,
 				notes: [{ on: anchor, text: "why?" }],
@@ -292,19 +292,61 @@ describe("verdictProblem", () => {
 		);
 	});
 
+	it("checks a note on the agent's message against its words, and that the turn is one of theirs", () => {
+		const block = { type: "markdown", text: "a flat price of $20" } as const;
+		const shown = { title: "Pricing", content: [block] };
+
+		const thread: ReadonlyArray<Entry> = [
+			changes(1, [flat]),
+			{
+				author: "agent",
+				message: "Kept it **flat**, as tiers\nconfuse.",
+				notes: [{ id: "n1", done: true }],
+				at: AT,
+			},
+			changes(1, [limit]),
+			moved({ id: "n2", done: true }),
+		];
+
+		const on = (anchor: NewNote["on"]) =>
+			verdictProblem(shown, thread, {
+				outcome: "changes_requested",
+				version: 1,
+				notes: [{ on: anchor, text: "why?" }],
+			});
+
+		expect(on({ turn: 2 })).toBeNull();
+		expect(on({ turn: 2, quote: "Kept it flat, as tiers confuse" })).toBeNull();
+		expect(on({ turn: 2, quote: "a flat price" })).toBe("The quote isn't in that message.");
+		// The person's own turn, the agent's without a message, and no turn at all.
+
+		for (const turn of [1, 4, 5]) {
+			expect(on({ turn })).toBe(`Turn ${turn} of this thread is no message of the agent's.`);
+		}
+	});
+
+	it("keeps a note on a message as it was made, beside a block's", () => {
+		const said = { on: { turn: 2, quote: "flat" }, text: "why?" } as const;
+
+		expect(foldNotes([changes(1, [flat, said])]).notes.map(({ on }) => on)).toEqual([
+			flat.on,
+			said.on,
+		]);
+	});
+
 	it("checks an approval's replies as a request for changes'", () => {
 		const block = { type: "markdown", text: "a flat price of $20" } as const;
 		const shown = { title: "Pricing", content: [block] };
-		const tree = foldNotes([changes(1, [flat])]);
+		const thread = [changes(1, [flat])];
 		const approved = { outcome: "approved", version: 1 } as const;
-		expect(verdictProblem(shown, tree, approved)).toBeNull();
+		expect(verdictProblem(shown, thread, approved)).toBeNull();
 		expect(
-			verdictProblem(shown, tree, { ...approved, replies: [{ note: "n1", text: "Leave it." }] }),
+			verdictProblem(shown, thread, { ...approved, replies: [{ note: "n1", text: "Leave it." }] }),
 		).toBeNull();
 		expect(
-			verdictProblem(shown, tree, { ...approved, replies: [{ note: "n2", text: "Leave it." }] }),
+			verdictProblem(shown, thread, { ...approved, replies: [{ note: "n2", text: "Leave it." }] }),
 		).toBe('No note "n2".');
-		expect(verdictProblem(shown, tree, { ...approved, replies: [{ note: "n1" }] })).toBe(
+		expect(verdictProblem(shown, thread, { ...approved, replies: [{ note: "n1" }] })).toBe(
 			"Say something on n1, or resolve it.",
 		);
 	});
@@ -322,7 +364,7 @@ describe("verdictProblem", () => {
 
 		const start = performance.now();
 		expect(
-			verdictProblem({ title: "Pricing", content: [block] }, foldNotes([]), {
+			verdictProblem({ title: "Pricing", content: [block] }, [], {
 				outcome: "changes_requested",
 				version: 1,
 				notes,

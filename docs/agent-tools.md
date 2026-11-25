@@ -494,7 +494,7 @@ FollowUp          { outcome: "follow_up", question?, version?, notes?: NewNote[]
                     replies?: NoteReply[] }   at least one of question, notes and replies;
                                               notes and replies on a review only, with version
 
-NewNote    { on: Anchor, text }
+NewNote    { on: Anchor | TurnAnchor, text }
 NoteReply  { note: "n2", text?, resolved? }   reopen a done note by replying to it
 
 Anchor
@@ -508,6 +508,10 @@ Anchor
   region?   a region's id, or a diagram node's id
   point?    { x, y }: a spot on an image or a frame of video, as fractions of its width and height
   time?     seconds into a video
+
+TurnAnchor                        on what the agent said in the thread, rather than on what the review shows
+  turn      the agent's turn with the message: which entry of the thread, counting from 1
+  quote?    the words selected, exactly as shown; left out for the whole message
 ```
 
 Text notes carry `quote`, line notes `lines`, and image notes `point`, plus `region` when the spot falls
@@ -659,7 +663,9 @@ Anchors render as the agent would cite them:
 - **a spot with no region**: `on image 2 at 32% across, 60% down`;
 - **a diagram node**: `on diagram 3, node "Stripe"`;
 - **video**: `at 0:42 in video 4`;
-- **the title or the summary**: `on the title`, or `on the title, "…"` for a quote of it.
+- **the title or the summary**: `on the title`, or `on the title, "…"` for a quote of it;
+- **the agent's own message**: `on your message "…"`, the message shortened as a quote is, and then
+  `, "…"` for a quote of it.
 
 ### Ids are short
 

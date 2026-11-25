@@ -9,6 +9,7 @@ import {
 	noteId,
 	questionKey,
 	regionAt,
+	saidAt,
 } from "@loopbacktools/contract";
 import type {
 	ActionAsk,
@@ -28,6 +29,7 @@ import type {
 	QuestionAsk,
 	Reply,
 	ReviewAsk,
+	TurnAnchor,
 } from "@loopbacktools/contract";
 import { AGENT_GONE } from "./domain/ask.ts";
 import type { Hook } from "./domain/ask.ts";
@@ -232,13 +234,24 @@ const codeLine = (line: string): string => Array.from(line.trim()).slice(0, 60).
  * it names one, a region by its label and id (the smallest holding a spot on an image, when the spot
  * names none) with the spot, a spot by how far across and down the block it is, a diagram's node,
  * or a moment of a video.
- * `content` is what the version the note is on shows.
+ * On the agent's own message, the message as it is quoted, and the words of it. `content` is what the
+ * version the note is on shows, and `thread` the review's.
  */
-const placeOf = (content: ReadonlyArray<Block>, on: Anchor): string => {
+const placeOf = (
+	thread: ReadonlyArray<Entry>,
+	content: ReadonlyArray<Block>,
+	on: Anchor | TurnAnchor,
+): string => {
+	if ("turn" in on) {
+		const said = `on your message ${quoted(oneLine(saidAt(thread, on.turn) ?? ""))}`;
+
+		return on.quote === undefined ? said : `${said}, ${quoted(oneLine(on.quote))}`;
+	}
+
 	if (on.block === "title" || on.block === "summary") {
 		return on.quote === undefined
 			? `on the ${on.block}`
-			: `on the ${on.block}, ${quoted(on.quote.replaceAll(/\s+/g, " ").trim())}`;
+			: `on the ${on.block}, ${quoted(oneLine(on.quote))}`;
 	}
 
 	const block = content[on.block - 1];
@@ -392,7 +405,10 @@ const notedLines = (review: ReviewAsk, seq: number, noted: Noted, settles = fals
 	const lines: Array<readonly [order: number, line: string]> = made.map((note, index) => {
 		const order = before.notes.length + index;
 
-		return [order, `${noteId(order)} ${placeOf(content, note.on)}: ${note.text}`] as const;
+		return [
+			order,
+			`${noteId(order)} ${placeOf(review.thread, content, note.on)}: ${note.text}`,
+		] as const;
 	});
 
 	for (const item of replies) {
@@ -1127,7 +1143,7 @@ const noteText = (review: ReviewAsk, note: NoteNode): string => {
 	const move =
 		review.status === "closed" ? [] : [note.state === "with_agent" ? "Your move." : "Their move."];
 
-	return `${note.id} ${placeOf(contentAt(review, note.version) ?? [], note.on)}: ${[...said, ...move].join(" ")}`;
+	return `${note.id} ${placeOf(review.thread, contentAt(review, note.version) ?? [], note.on)}: ${[...said, ...move].join(" ")}`;
 };
 
 /**

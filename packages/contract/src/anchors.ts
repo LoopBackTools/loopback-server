@@ -3,11 +3,14 @@ import type {
 	Block,
 	CodeBlock,
 	DiffBlock,
+	Entry,
 	ImageBlock,
 	LineRange,
 	Region,
 	Spot,
+	TurnAnchor,
 } from "./generated/schemas.gen.ts";
+import { hasWords } from "./words.ts";
 
 // What a note is on, checked against the block it names, in the version the note is on. The server
 // refuses a note that doesn't fit with this, and an inbox can check before it sends one. Blocks are
@@ -1295,6 +1298,33 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 	return null;
 };
 
+/** Whether a quote appears in words shown as markdown, a message's or a summary's. */
+const quotesWords = (words: string, quote: string): boolean =>
+	collapse(words).includes(collapse(quote)) || quotes({ type: "markdown", text: words }, quote);
+
+/**
+ * Why a note on what the agent said in a thread doesn't fit it, or null when it does: the turn is one
+ * of the agent's with a message, and the quote appears in it.
+ */
+export const turnProblem = (thread: ReadonlyArray<Entry>, anchor: TurnAnchor): string | null => {
+	const said = saidAt(thread, anchor.turn);
+
+	if (said === undefined) {
+		return `Turn ${anchor.turn} of this thread is no message of the agent's.`;
+	}
+
+	return anchor.quote === undefined || quotesWords(said, anchor.quote)
+		? null
+		: "The quote isn't in that message.";
+};
+
+/** What the agent said at a turn of a thread, counting from 1, if it said anything there. */
+export const saidAt = (thread: ReadonlyArray<Entry>, turn: number): string | undefined => {
+	const entry = thread[turn - 1];
+
+	return entry?.author === "agent" && hasWords(entry.message) ? entry.message : undefined;
+};
+
 /** What a review shows over its blocks, as a note on its title or its summary is checked against. */
 export interface Head {
 	readonly title: string;
@@ -1321,13 +1351,7 @@ export const headProblem = (
 		return `The ${block} takes a quote or nothing.`;
 	}
 
-	if (
-		quote !== undefined &&
-		!collapse(words).includes(collapse(quote)) &&
-		!quotes({ type: "markdown", text: words }, quote)
-	) {
-		return `The quote isn't in the ${block}.`;
-	}
-
-	return null;
+	return quote === undefined || quotesWords(words, quote)
+		? null
+		: `The quote isn't in the ${block}.`;
 };

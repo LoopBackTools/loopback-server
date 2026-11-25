@@ -575,8 +575,20 @@ model ChangesRequested {
  * … within the ask, in the order they arrive, and folds where each stands from the thread.
  */
 model NewNote {
-	on: Anchor;
+	on: Anchor | TurnAnchor;
 	@minLength(1) text: string;
+}
+
+/**
+ * What a note is on, when it is on what the agent said in the review's thread: the whole of one of its
+ * messages, or a `quote` of it.
+ */
+model TurnAnchor {
+	/** The agent's turn with the message: which entry of the thread it is, counting from 1. */
+	@minValue(1) turn: int32;
+
+	/** The words selected, exactly as shown. */
+	@minLength(1) @maxLength(1000) quote?: string;
 }
 
 /**

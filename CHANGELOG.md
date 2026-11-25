@@ -308,8 +308,12 @@ The three packages share one version.
   characters; its context shows the command whole, as before. Without it, by the command, as before.
 - What the person is told of a refusal names a thread, as the inbox does, where it named an ask. What an
   agent is told is as it was.
-- A core or an inbox on an earlier build of revision 4 can't read a review holding a note on a title or
-  a summary. Such a core leaves that review out of its lists, and serves the rest, until it is rolled
+- A note may be on what the agent said in a review's thread: `NewNote.on` is an `Anchor` or a
+  `TurnAnchor`, the turn of one of the agent's messages with a `quote` of it or none for the whole.
+  `turnProblem` is the check on one, and `saidAt` what the agent said at a turn. `verdictProblem` takes
+  the review's thread where it took its notes.
+- A core or an inbox on an earlier build of revision 4 can't read a review holding a note on a title, a
+  summary or a message. Such a core leaves that review out of its lists, and serves the rest, until it is rolled
   forward; such an inbox says it can't show it until it reloads. An earlier core drops an approval's
   replies and a read's comment as it reads them, and refuses to take one.
 

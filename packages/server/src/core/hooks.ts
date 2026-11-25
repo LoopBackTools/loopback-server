@@ -1,11 +1,20 @@
-import { allowsCall, contentAt, findNote, foldNotes, hasWords } from "@loopbacktools/contract";
+import {
+	allowsCall,
+	contentAt,
+	findNote,
+	foldNotes,
+	hasWords,
+	saidAt,
+} from "@loopbacktools/contract";
 import type {
 	Anchor,
 	Approved,
 	Ask,
+	Entry,
 	PermissionEvent,
 	PlanReviewInput,
 	ReviewAsk,
+	TurnAnchor,
 } from "@loopbacktools/contract";
 import type { Hook } from "./domain/ask.ts";
 import { askedBack, describeReply, named, oneLine, quoted } from "./replies.ts";
@@ -113,13 +122,18 @@ const beforeCheck = (permission: Permission) => {
  */
 const SET_MODES: ReadonlySet<string> = new Set(["default", "acceptEdits", "auto"]);
 
-/** What a line of a plan's notes is on: what it quotes, or the plan's title or summary, or nothing. */
-const onWhat = (on: Anchor): string =>
+/**
+ * What a line of a plan's notes is on: what it quotes, or the agent's message, or the plan's title or
+ * summary, or nothing.
+ */
+const onWhat = (thread: ReadonlyArray<Entry>, on: Anchor | TurnAnchor): string =>
 	on.quote !== undefined
 		? `On ${quoted(oneLine(on.quote))}: `
-		: on.block === "title" || on.block === "summary"
-			? `On the ${on.block}: `
-			: "";
+		: "turn" in on
+			? `On your message ${quoted(oneLine(saidAt(thread, on.turn) ?? ""))}: `
+			: on.block === "title" || on.block === "summary"
+				? `On the ${on.block}: `
+				: "";
 
 /**
  * The plan the person approved, as plan mode takes it back: the version they approved, with what they
@@ -134,13 +148,17 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved, call: PlanReviewInpu
 	const [block] = contentAt(review, verdict.version) ?? [];
 	const text = block?.type === "markdown" ? block.text : "";
 
-	const notes = (verdict.notes ?? []).map((note) => `- ${onWhat(note.on)}${note.text}`);
+	const notes = (verdict.notes ?? []).map(
+		(note) => `- ${onWhat(review.thread, note.on)}${note.text}`,
+	);
 	const tree = foldNotes(review.thread);
 
 	const replies = (verdict.replies ?? []).flatMap((item) => {
 		const on = findNote(tree, item.note)?.on;
 
-		return hasWords(item.text) ? [`- ${on === undefined ? "" : onWhat(on)}${item.text ?? ""}`] : [];
+		return hasWords(item.text)
+			? [`- ${on === undefined ? "" : onWhat(review.thread, on)}${item.text ?? ""}`]
+			: [];
 	});
 
 	const comment = verdict.comment?.trim() ?? "";

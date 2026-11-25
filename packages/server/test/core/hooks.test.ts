@@ -464,7 +464,7 @@ describe("review_plan", () => {
 		);
 	});
 
-	it("carries an approval's replies on its notes into the plan, those with words, on what each note is on", async () => {
+	it("carries an approval's notes and its replies on them into the plan, those with words, on what each is on", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const first = reviewPlan(caller, planned(PLAN));
 		const askId = await openedIn(caller);
@@ -483,9 +483,13 @@ describe("review_plan", () => {
 		const second = reviewPlan(caller, planned(REVISED));
 		await theirTurn(caller, askId, 2);
 
+		// The agent says something of it on the person's move.
+		await core().updateAsk(caller, { askId, message: "It's tested **now**." }, undefined);
+
 		await reply(caller, askId, {
 			outcome: "approved",
 			version: 2,
+			notes: [{ on: { turn: 3 }, text: "Good." }],
 			replies: [
 				{ note: "n1", text: "The e2e suite is enough." },
 				{ note: "n2", text: "Leave it, then." },
@@ -501,6 +505,7 @@ describe("review_plan", () => {
 					"",
 					"## Notes from review",
 					"",
+					'- On your message "It\'s tested **now**.": Good.',
 					'- On "Test it.": The e2e suite is enough.',
 					"- On the title: Leave it, then.",
 					"",

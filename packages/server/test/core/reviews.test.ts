@@ -4,6 +4,7 @@ import type {
 	Block,
 	Reply,
 	ReviewInput,
+	TurnAnchor,
 	UpdateAskInput,
 } from "@loopbacktools/contract";
 import { describe, expect, it } from "vitest";
@@ -534,7 +535,7 @@ describe("a review, round after round", () => {
 });
 
 /** The person's request for changes with one note, on `on`, as the inbox sends it. */
-const noting = (caller: Caller, askId: string, on: Anchor) =>
+const noting = (caller: Caller, askId: string, on: Anchor | TurnAnchor) =>
 	core().Asks_reply(caller, {
 		id: askId,
 		owner: "owner",
@@ -583,6 +584,48 @@ describe("the person's reply on a review", () => {
 					'n4 on the summary, "the page": which?',
 				].join("\n"),
 			),
+		);
+	});
+
+	it("takes a note on the agent's message, whole or by a quote of it, and says which message", async () => {
+		const { caller, askId } = await reviewed(tagline);
+		await reply(caller, askId, { outcome: "follow_up", question: "Why first?" });
+
+		const moved = await started(
+			core().updateAsk(
+				caller,
+				{ askId, message: "People who read the **pricing** page first\nask less." },
+				undefined,
+			),
+		);
+
+		expect(await noting(caller, askId, { turn: 1 })).toEqual(
+			refused("Turn 1 of this thread is no message of the agent's."),
+		);
+
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [
+				{ on: { turn: 2 }, text: "says who?" },
+				{ on: { turn: 2, quote: "the pricing page" }, text: "which?" },
+			],
+		});
+
+		const named = '"People who read the **pricing** page first ask less."';
+
+		expect(await core().followTask(caller, moved.taskId)).toHaveProperty(
+			"message",
+			expect.stringContaining(
+				[
+					`n1 on your message ${named}: says who?`,
+					`n2 on your message ${named}, "the pricing page": which?`,
+				].join("\n"),
+			),
+		);
+
+		expect(await shownTo(caller, askId)).toContain(
+			`n1 on your message ${named}: says who? Your move.`,
 		);
 	});
 

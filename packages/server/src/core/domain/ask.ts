@@ -1,7 +1,6 @@
 import {
 	answersProblem,
 	ASK_SOMETHING,
-	foldNotes,
 	hasWords,
 	permissionsOf,
 	questionKey,
@@ -755,7 +754,7 @@ export const checkReply = (
 			}
 
 			// The version the verdict names is the one the ask is at, so its notes are on what it shows.
-			const problem = verdictProblem(record.prompt, foldNotes(thread), reply);
+			const problem = verdictProblem(record.prompt, thread, reply);
 
 			return problem === null ? Effect.void : invalid(problem);
 		}
@@ -826,7 +825,7 @@ const followUpProblem = (
 
 	// The version the question names, when it has notes, is the one the ask is at, so they are on
 	// what it shows.
-	const problem = verdictProblem(record.prompt, foldNotes(thread), reply);
+	const problem = verdictProblem(record.prompt, thread, reply);
 
 	return problem === null ? Effect.void : invalid(problem);
 };

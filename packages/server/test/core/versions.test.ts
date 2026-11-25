@@ -509,19 +509,27 @@ describe("a space's stored asks", () => {
 		COLD_START,
 	);
 
-	it.live(
-		"holding a note on a part of a review this code doesn't know, as after a rollback in the open revision, are left out alone and left as they are",
-		() =>
+	it.live.each([
+		["a part of a review", { block: "title" }, '"block":"title"', '"block":"masthead"'],
+		["a kind of place", { turn: 2 }, '"turn":2', '"stanza":2'],
+	] as const)(
+		"holding a note on %s this code doesn't know, as after a rollback in the open revision, are left out alone and left as they are",
+		([, on, known, unknown]) =>
 			Effect.gen(function* () {
 				const stub = freshSpace();
 				const space = clientOf(stub);
 				const newer = yield* space.open(review("Noted by newer code"));
 				const ours = yield* space.open(review("Noted by this code"));
 
+				for (const { id } of [newer, ours]) {
+					yield* space.reply(id, { outcome: "follow_up", question: "Why?" }, OWNER);
+					yield* space.update({ askId: id, message: "As it reads." });
+				}
+
 				const noted: Reply = {
 					outcome: "changes_requested",
 					version: 1,
-					notes: [{ on: { block: "title" }, text: "Shorter?" }],
+					notes: [{ on, text: "Shorter?" }],
 				};
 
 				yield* space.reply(newer.id, noted, OWNER);
@@ -533,13 +541,19 @@ describe("a space's stored asks", () => {
 
 				expect(yield* listed).toEqual([newer.id, ours.id].toSorted());
 
-				const entry = exec(stub(), "SELECT body, revision FROM entries WHERE ask_id = ?", newer.id);
+				const entry = exec(
+					stub(),
+					"SELECT body, revision FROM entries WHERE ask_id = ? AND seq = 3",
+					newer.id,
+				);
 				const [before] = yield* entry;
 
 				// The same revision, so nothing but the note says newer code wrote it.
 				yield* exec(
 					stub(),
-					`UPDATE entries SET body = replace(body, '"block":"title"', '"block":"masthead"') WHERE ask_id = ?`,
+					"UPDATE entries SET body = replace(body, ?, ?) WHERE ask_id = ?",
+					known,
+					unknown,
 					newer.id,
 				);
 
@@ -559,7 +573,9 @@ describe("a space's stored asks", () => {
 				// Code that knows it, rolled forward, reads it as it was.
 				yield* exec(
 					stub(),
-					`UPDATE entries SET body = replace(body, '"block":"masthead"', '"block":"title"') WHERE ask_id = ?`,
+					"UPDATE entries SET body = replace(body, ?, ?) WHERE ask_id = ?",
+					unknown,
+					known,
 					newer.id,
 				);
 

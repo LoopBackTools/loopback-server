@@ -1,4 +1,4 @@
-import { anchorProblem, headProblem } from "./anchors.ts";
+import { anchorProblem, headProblem, turnProblem } from "./anchors.ts";
 import type { Head } from "./anchors.ts";
 import type {
 	Actor,
@@ -12,6 +12,7 @@ import type {
 	NoteMove,
 	NoteReply,
 	Reply,
+	TurnAnchor,
 } from "./generated/schemas.gen.ts";
 import { hasWords } from "./words.ts";
 
@@ -51,7 +52,7 @@ export interface NoteNode {
 	readonly id: string;
 	/** The version of the review the note is on: the version its reply named. */
 	readonly version: number;
-	readonly on: Anchor;
+	readonly on: Anchor | TurnAnchor;
 	readonly state: NoteState;
 	readonly turns: ReadonlyArray<NoteTurn>;
 }
@@ -69,7 +70,7 @@ export interface NoteTree {
 interface Building {
 	readonly id: string;
 	readonly version: number;
-	readonly on: Anchor;
+	readonly on: Anchor | TurnAnchor;
 	state: NoteState;
 	readonly turns: Array<NoteTurn>;
 }
@@ -264,8 +265,13 @@ export const listNotes = (ids: ReadonlyArray<string>): string =>
 /** Why a note's place doesn't fit what a review shows, or null when it does. */
 const noteProblem = (
 	shown: Head & { readonly content: ReadonlyArray<Block> },
-	on: Anchor,
+	thread: ReadonlyArray<Entry>,
+	on: Anchor | TurnAnchor,
 ): string | null => {
+	if ("turn" in on) {
+		return turnProblem(thread, on);
+	}
+
 	if (on.block === "title" || on.block === "summary") {
 		return headProblem(shown, on.block, on);
 	}
@@ -277,17 +283,18 @@ const noteProblem = (
 
 /**
  * Why the person's verdict on a review, or their question back on one, doesn't fit it, or null when
- * it does. `shown` is what the version the reply names shows, and `tree` the review's notes before
- * it. A request for changes says something: a comment, a note, or a reply on a note; so does a
+ * it does. `shown` is what the version the reply names shows, and `thread` the review's before it. A request for changes says something: a comment, a note, or a reply on a note; so does a
  * question back: words, a note, or a reply on a note. Each new note has words, on a block that
- * version shows, anchored to a part of it the block has, or on its title or summary. Each reply names a
+ * version shows, anchored to a part of it the block has, on its title or summary, or on a message of the agent's
+ * in the thread. Each reply names a
  * note the review has, once, with words or resolved.
  */
 export const verdictProblem = (
 	shown: Head & { readonly content: ReadonlyArray<Block> },
-	tree: NoteTree,
+	thread: ReadonlyArray<Entry>,
 	verdict: Approved | ChangesRequested | FollowUp,
 ): string | null => {
+	const tree = foldNotes(thread);
 	const made = verdict.notes ?? [];
 	const replies = verdict.replies ?? [];
 	const silent = made.length === 0 && replies.length === 0;
@@ -305,7 +312,7 @@ export const verdictProblem = (
 			return "Write something in each note.";
 		}
 
-		const problem = noteProblem(shown, note.on);
+		const problem = noteProblem(shown, thread, note.on);
 
 		if (problem !== null) {
 			return problem;

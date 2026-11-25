@@ -64,6 +64,7 @@ export {
 	principalsOf,
 	problem,
 	readerPrincipals,
+	saidAt,
 	refOfKey,
 	searchLines,
 	searchWords,
@@ -76,6 +77,7 @@ export {
 	questionKey,
 	regionAt,
 	toolCallParts,
+	turnProblem,
 	UNSHARED,
 	verdictProblem,
 } from "@loopbacktools/contract";
