@@ -1,11 +1,11 @@
-import { describe, expect, it } from "@effect/vitest";
+import { describe, expect, it, vi } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { Effect, Exit, Predicate } from "effect";
 import { ERASING_MESSAGE } from "../../src/core/domain/errors.ts";
 import { fileKey, Files, filesOf } from "../../src/core/files.ts";
 import { askQuestion } from "../../src/core/agent.ts";
-import { storeUpload } from "../../src/core/inbox.ts";
+import { pause, storeUpload } from "../../src/core/inbox.ts";
 import type { OpenRequest } from "../../src/core/space/operations.ts";
 import { personName, personRef } from "../../src/core/space/rpc.ts";
 import type { ExitJson } from "../../src/core/space/rpc.ts";
@@ -912,6 +912,41 @@ describe("an agent's call taking its reply across its person's removal", () => {
 			code: "auth.unauthorized",
 			message: ERASING_MESSAGE,
 		});
+	});
+});
+
+describe("a host's word on a person's pause, said across their removal", () => {
+	it("reaches no store the removal erased, makes none, and registers no one", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const holding = holdingCallOnRelease("setPause");
+
+		await core().askQuestion(
+			ada,
+			{ questions: [{ question: "Still there?" }], project: "erase-test" },
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		const until = Date.now() + 60 * 60_000;
+		const word = { until, status: 402, code: "plan.subscribe", message: "Out." };
+
+		const said = Effect.runPromise(
+			pause(space, [{ person: "ada", pause: word }], 1).pipe(Effect.provide(holding.layer)),
+		);
+
+		await vi.waitFor(() => expect(holding.held()).toBe(1));
+		// Their removal runs to its end before the word reaches their store.
+		await core().removePerson(space, "ada");
+		holding.release();
+		expect(await settled(said)).toEqual({ older: [] });
+		expect(await identityOf(space, "ada")).toEqual([]);
+		expect(await registryOf(space)).toEqual({
+			people: [],
+			identity: [{ space: expect.any(String), person: "" }],
+		});
+		expect(await core().pausedNow(ada)).toBeNull();
 	});
 });
 

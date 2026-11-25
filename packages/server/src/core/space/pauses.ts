@@ -45,21 +45,29 @@ export class PauseStore extends Context.Service<
 			const sql = yield* SqlClient.SqlClient;
 
 			let kept: ReadonlyArray<PauseRow> | undefined;
+			/** How many times what is kept was forgotten: rows read before the last time are never kept. */
+			let forgotten = 0;
 
 			/** Every row, in order, read from storage only when none are kept. */
-			const rows = Effect.suspend(() =>
-				kept === undefined
-					? sql<PauseRow>`
-							SELECT since, until, status, code, message FROM pauses ORDER BY since
-						`.pipe(
-							Effect.tap((read) =>
-								Effect.sync(() => {
-									kept = read;
-								}),
-							),
-						)
-					: Effect.succeed(kept),
-			);
+			const rows = Effect.suspend(() => {
+				if (kept !== undefined) {
+					return Effect.succeed(kept);
+				}
+
+				const before = forgotten;
+
+				return sql<PauseRow>`
+					SELECT since, until, status, code, message FROM pauses ORDER BY since
+				`.pipe(
+					Effect.tap((read) =>
+						Effect.sync(() => {
+							if (before === forgotten) {
+								kept = read;
+							}
+						}),
+					),
+				);
+			});
 
 			/** The revision of the last word taken, read only as another comes. */
 			const lastRevision = sql<{ readonly revision: number }>`
@@ -74,6 +82,7 @@ export class PauseStore extends Context.Service<
 
 			const forget = Effect.sync(() => {
 				kept = undefined;
+				forgotten += 1;
 			});
 
 			return PauseStore.of({
@@ -209,14 +218,26 @@ export class PauseWords extends Context.Service<
 				forget: (person) =>
 					sql`DELETE FROM pause_words WHERE person = ${person}`.pipe(Effect.asVoid, stored),
 				sharedWith: (principals, at) =>
-					sql<PausedOwner>`
-						SELECT person AS owner, until FROM pause_words
-						WHERE until > ${at} AND person IN (
-							SELECT owner FROM shared
+					Effect.gen(function* () {
+						const paused = yield* sql<PausedOwner>`
+							SELECT person AS owner, until FROM pause_words WHERE until > ${at} ORDER BY person
+						`;
+
+						// Most often no one is, and no pointer is read.
+						if (paused.length === 0) {
+							return paused;
+						}
+
+						const sharing = yield* sql<{ readonly owner: string }>`
+							SELECT DISTINCT owner FROM shared
 							WHERE principal IN (SELECT value FROM json_each(${JSON.stringify(principals)}))
-						)
-						ORDER BY person
-					`.pipe(stored),
+								AND owner IN (SELECT value FROM json_each(${JSON.stringify(paused.map(({ owner }) => owner))}))
+						`;
+
+						const owners = new Set(sharing.map(({ owner }) => owner));
+
+						return paused.filter(({ owner }) => owners.has(owner));
+					}).pipe(stored),
 			});
 		}),
 	);

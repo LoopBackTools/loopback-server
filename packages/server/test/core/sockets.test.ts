@@ -1262,16 +1262,19 @@ describe("a pause", () => {
 		expect((await inbox.until(2))[1]).toEqual(said);
 
 		const after = await follow(ada, "own");
-		const [first, second] = await after.until(2);
-		expect(first?.type).toBe("snapshot");
-		expect(second).toEqual(said);
+		const [first] = await after.until(1);
+		expect(first).toMatchObject({
+			type: "snapshot",
+			paused: [{ owner: "ada", until: said.until }],
+		});
 
 		await paused(space, null, 2);
 		expect((await inbox.until(3))[2]).toEqual({ type: "paused", owner: "ada" });
 		const carryingOn = await follow(ada, "own");
 		await carryingOn.until(1);
 		await carryingOn.caughtUp();
-		expect(carryingOn.frames.map(typeOf)).toEqual(["snapshot"]);
+		expect(carryingOn.frames).toHaveLength(1);
+		expect(carryingOn.frames[0]).not.toHaveProperty("paused");
 
 		for (const each of [inbox, after, carryingOn]) {
 			each.socket.close();
@@ -1311,13 +1314,17 @@ describe("a pause", () => {
 		expect(await bos.heard((frame) => frame.type === "paused")).toEqual(said);
 
 		const after = await follow(bo, "workspace");
-		const [, second] = await after.until(2);
-		expect(second).toEqual(said);
+		const [first] = await after.until(1);
+		expect(first).toMatchObject({
+			type: "snapshot",
+			paused: [{ owner: "ada", until: said.until }],
+		});
 		// Nor does her own workspace feed start with it: it is her own feed's.
 		const hersAfter = await follow(ada, "workspace");
 		await hersAfter.until(1);
 		await hersAfter.caughtUp();
-		expect(hersAfter.frames.map(typeOf)).toEqual(["snapshot"]);
+		expect(hersAfter.frames).toHaveLength(1);
+		expect(hersAfter.frames[0]).not.toHaveProperty("paused");
 		await paused(space, null, 4);
 		expect(
 			await bos.heard((frame) => frame.type === "paused" && frame.until === undefined),
@@ -1358,10 +1365,97 @@ describe("a pause", () => {
 			await feed.until(1);
 			// oxlint-disable-next-line no-await-in-loop -- one feed after another
 			await feed.caughtUp();
-			expect(feed.frames.map(typeOf)).toEqual(["snapshot"]);
+			expect(feed.frames).toHaveLength(1);
+			expect(feed.frames[0]).not.toHaveProperty("paused");
 			feed.socket.close();
 		}
 
 		releaseWorkspace(space);
+	});
+
+	it("reaches a group the asks are shared with, and whoever joins it, and no one outside it", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const cy = callerFor("cy", space);
+		const id = await ask(ada);
+		await share(ada, id, withGroups([await made(ada, "Design", ["bo"])]));
+		await drain(personStub(space, "ada"), "relay");
+		const [bos, cys] = await Promise.all([follow(bo, "workspace"), follow(cy, "workspace")]);
+		await Promise.all([bos.until(1), cys.until(1)]);
+		await paused(space, Date.now() + DAY, 1);
+		expect(await bos.heard((frame) => frame.type === "paused")).toMatchObject({ owner: "ada" });
+		await caughtUp(cys);
+		expect(cys.frames).toHaveLength(1);
+
+		for (const each of [bos, cys]) {
+			each.socket.close();
+		}
+	});
+
+	it("is told whoever the asks come to be shared with, or are no longer, though relayed after it", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const id = await ask(ada);
+		const bos = await follow(bo, "workspace");
+		await bos.until(1);
+
+		// Shared, and paused before that is relayed.
+		await share(ada, id, withGroups([], true));
+		await paused(space, Date.now() + DAY, 1);
+		await drain(personStub(space, "ada"), "relay");
+		expect(await bos.heard((frame) => frame.type === "paused")).toMatchObject({
+			owner: "ada",
+			until: expect.any(String),
+		});
+
+		// Carrying on, unshared, and paused again before that is relayed: none of hers is his.
+		await paused(space, null, 2);
+		await share(ada, id, withGroups([]));
+		const told = bos.frames.length;
+		await paused(space, Date.now() + DAY, 3);
+		await drain(personStub(space, "ada"), "relay");
+		await bos.heard((frame) => frame.type === "ask.removed");
+		await caughtUp(bos);
+		const heard = bos.frames.slice(told).filter((frame) => frame.type === "paused");
+		expect(heard.at(-1)).toEqual({ type: "paused", owner: "ada" });
+		bos.socket.close();
+	});
+
+	it("ends on the page of whoever the asks were shared with, once its person is removed", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const id = await ask(ada);
+		await share(ada, id, withGroups([], true));
+		await drain(personStub(space, "ada"), "relay");
+		await paused(space, Date.now() + DAY, 1);
+		const bos = await follow(bo, "workspace");
+		expect((await bos.until(1))[0]).toMatchObject({ paused: [{ owner: "ada" }] });
+		await core().removePerson(space, "ada");
+		expect(
+			await bos.heard((frame) => frame.type === "paused" && frame.until === undefined),
+		).toEqual({ type: "paused", owner: "ada" });
+		bos.socket.close();
+	});
+
+	it("is said again to no one when nothing of it changed", async () => {
+		const space = crypto.randomUUID();
+		const ada = callerFor("ada", space);
+		const bo = callerFor("bo", space);
+		const id = await ask(ada);
+		await share(ada, id, withGroups([], true));
+		await drain(personStub(space, "ada"), "relay");
+		const bos = await follow(bo, "workspace");
+		await bos.until(1);
+		const until = Date.now() + DAY;
+		await paused(space, until, 1);
+		await paused(space, until, 1);
+		await paused(space, until, 2);
+		await bos.heard((frame) => frame.type === "paused");
+		await caughtUp(bos);
+		expect(bos.frames.filter((frame) => frame.type === "paused")).toHaveLength(1);
+		bos.socket.close();
 	});
 });

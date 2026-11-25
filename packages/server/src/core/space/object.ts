@@ -1,6 +1,6 @@
 import { SqliteClient } from "@effect/sql-sqlite-do";
 import { BUILD_HEADER, problem, readRevision, REVISION_HEADER } from "@loopbacktools/contract";
-import type { Ask, List, Me, Position, ServerEvent } from "@loopbacktools/contract";
+import type { Ask, List, Me, Paused, Position } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { DurableObject } from "cloudflare:workers";
 import { Cause, Clock, Effect, Exit, Layer, ManagedRuntime, Option } from "effect";
@@ -17,8 +17,9 @@ import { migrations } from "./migrations.ts";
 import { Alarm } from "./alarm.ts";
 import type { AlarmJob } from "./alarm.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
-import { pausedShared, snapshot } from "./operations.ts";
+import { snapshot } from "./operations.ts";
 import { IdentityStore } from "./outbox-store.ts";
+import { pausedShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
 import {
 	buildOf,
@@ -206,11 +207,11 @@ export interface StoreKind<R> {
 		reader?: string,
 	) => Effect.Effect<Paged<Ask>, never, StoreServices | R | Reader | StoreOwner>;
 	/**
-	 * What an inbox socket hears beside its first frame, as its reader: whose of the asks it follows are
-	 * paused. A person's store's own person; the workspace's, whoever shares asks with the reader.
+	 * Whose of the asks an inbox socket follows are paused, as its first frame says to its reader: in a
+	 * person's store, its own person's; in the workspace's, those of whoever shares asks with the reader.
 	 */
-	readonly beside: Effect.Effect<
-		ReadonlyArray<ServerEvent>,
+	readonly paused: Effect.Effect<
+		ReadonlyArray<Paused>,
 		never,
 		StoreServices | R | Reader | StoreOwner
 	>;
@@ -633,7 +634,7 @@ export abstract class Store<R = never> extends DurableObject {
 					groupsOf: (person) => this.groupsOf(person),
 					// Read as the socket's reader, in the groups the store found them in.
 					firstFrame: (reader) => this.#readAs(snapshot(this.#kind.page), reader),
-					beside: (reader) => this.#readAs(this.#kind.beside, reader),
+					paused: (reader) => this.#readAs(this.#kind.paused, reader),
 				});
 			}
 
@@ -864,7 +865,7 @@ export class Space extends Store<
 			owner: () => undefined,
 			searched: false,
 			page: sharedPage,
-			beside: pausedShared,
+			paused: pausedShared,
 		});
 		this.#known = known;
 	}

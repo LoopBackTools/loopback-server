@@ -1,5 +1,10 @@
 import type { PermissionInput, QuestionInput, Reply } from "@loopbacktools/contract";
-import { listDurableObjectIds, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import {
+	evictDurableObject,
+	listDurableObjectIds,
+	runDurableObjectAlarm,
+	runInDurableObject,
+} from "cloudflare:test";
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 import { AskNotFound } from "../../src/core/domain/errors.ts";
@@ -9,10 +14,10 @@ import { ok } from "./answered.ts";
 import { core } from "./binding.ts";
 import { callerFor } from "./caller.ts";
 import { holdWorkspace } from "./clock.ts";
-import { drain, personClientFor, personStores, personStub } from "./stores.ts";
+import { drain, personClientFor, personStores, personStub, workspaceStub } from "./stores.ts";
 
 /**
- * A person's asks paused by their host, as hosted pauses one past its plan's limit: nothing is
+ * A person's asks paused by their host, as one past a plan's limit: nothing is
  * closed, voided or deleted, neither they nor their agents act on an ask, and both carry on where
  * they left off at the pause's end or the host's word. Every test holds its own workspace's clock a
  * day ahead, so an alarm runs only when the test runs it.
@@ -713,19 +718,110 @@ describe("a resume is not lost", () => {
 		expect(await core().pausedNow(caller)).not.toBeNull();
 	});
 
-	it("to a pause whose end isn't a whole number of milliseconds, which is refused", async () => {
+	it("when its store is evicted while paused, which is paused still and then resumes", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		const { askId } = await opens(caller);
+		await space.pause(start + 5 * DAY);
+		await evictDurableObject(space.stub);
+		expect(await replies(caller, askId, red)).toEqual(REFUSED);
+		await space.resume();
+		await evictDurableObject(space.stub);
+		ok(await replies(caller, askId, red));
+	});
+
+	it("when its store stops between taking its word and knowing whose it is: it takes the last as it starts again", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		await space.pause(start + 5 * DAY, 1);
+
+		// It stops as it records whose it is, having registered and taken its word.
+		await runInDurableObject(space.stub, (_, state) => {
+			state.storage.sql.exec(
+				"CREATE TRIGGER stops BEFORE INSERT ON identity BEGIN SELECT RAISE(ABORT, 'no'); END",
+			);
+		});
+
+		const first = await core()
+			.askQuestion(caller, colour, "test", undefined, undefined)
+			.then(
+				({ outcome }) => outcome,
+				() => "failed",
+			);
+
+		expect(first).toBe("failed");
+		// Said while it knows not whose it is: kept in the workspace's store, and told nothing yet.
+		expect(await space.resume(2)).toEqual({ older: [] });
+
+		await runInDurableObject(space.stub, (_, state) => {
+			state.storage.sql.exec("DROP TRIGGER stops");
+		});
+
+		await opens(caller);
+		expect(await core().pausedNow(caller)).toBeNull();
+	});
+
+	it("among more people than are told at once", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		const people = Array.from({ length: 40 }, (_, at) => `person-${at}`);
+		const callers = people.map((person) => callerFor(person, caller.space));
+		await Promise.all(callers.map((one) => opens(one)));
+		const said = (pause: Pause | null) => people.map((person) => ({ person, pause }));
+		await core().pause(caller.space, said(pausedUntil(start + 5 * DAY)), 1);
+		const paused = await Promise.all(callers.map((one) => core().pausedNow(one)));
+		expect(paused.every((one) => one !== null)).toBe(true);
+		await core().pause(caller.space, said(null), 2);
+		const resumed = await Promise.all(callers.map((one) => core().pausedNow(one)));
+		expect(resumed).toEqual(people.map(() => null));
+	});
+
+	it("as the migration it needs runs again, on a store that holds a pause", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		await opens(caller);
+		await space.pause(start + 5 * DAY);
+
+		for (const stub of [space.stub, workspaceStub(caller.space)]) {
+			// oxlint-disable-next-line no-await-in-loop -- one store after another
+			await runInDurableObject(stub, (_, state) => {
+				state.storage.sql.exec("DELETE FROM effect_sql_migrations WHERE name = 'pauses'");
+			});
+			// oxlint-disable-next-line no-await-in-loop -- one store after another
+			await evictDurableObject(stub);
+		}
+
+		expect(await core().pausedNow(caller)).not.toBeNull();
+		expect(await space.pause(start + 5 * DAY, 0)).toEqual({ older: ["owner"] });
+		await space.resume();
+		expect(await core().pausedNow(caller)).toBeNull();
+	});
+
+	it("to a pause no date or answer can name, which is refused whole", async () => {
 		const space = fresh();
 		const { caller, start } = space;
 		await opens(caller);
 
-		for (const until of [Number.NaN, Number.POSITIVE_INFINITY, start + 0.5]) {
-			// oxlint-disable-next-line no-await-in-loop -- one after another
-			const said = await space.pause(until).then(
-				() => "said",
-				() => "refused",
-			);
+		const word = pausedUntil(start + 5 * DAY);
 
-			expect(said, String(until)).toBe("refused");
+		for (const pause of [
+			{ ...word, until: Number.NaN },
+			{ ...word, until: Number.POSITIVE_INFINITY },
+			{ ...word, until: start + 0.5 },
+			{ ...word, until: Number.MAX_SAFE_INTEGER },
+			{ ...word, until: -1 },
+			{ ...word, status: 200 },
+			{ ...word, status: 1000 },
+		]) {
+			// oxlint-disable-next-line no-await-in-loop -- one after another
+			const said = await core()
+				.pause(caller.space, [{ person: "owner", pause }], 1)
+				.then(
+					() => "said",
+					() => "refused",
+				);
+
+			expect(said, JSON.stringify(pause)).toBe("refused");
 		}
 
 		expect(await core().pausedNow(caller)).toBeNull();

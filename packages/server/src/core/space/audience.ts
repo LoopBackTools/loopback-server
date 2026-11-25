@@ -37,6 +37,7 @@ import { announce, askOwner, findAsk, markedFor, now, view } from "./asks.ts";
 import { outboxDue, recordChanges } from "./events.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
 import { relayChange, relayDue } from "./relay.ts";
+import { pauseInForce, tellShared } from "./paused-feed.ts";
 import { Host, Owners, SpaceUnreachable } from "./services.ts";
 import type { Mark, RelayedAsk } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
@@ -256,6 +257,14 @@ export const applyShares = Effect.fn("Space.applyShares")(function* (
 
 	for (const { relayed, reached, lost } of moved) {
 		yield* tellSharees(relayed, reached, lost);
+	}
+
+	// Shared or unshared before its person's pause, and relayed after it: whom it reaches now hear of
+	// the pause, and whom it no longer does that there is none.
+	if ((yield* pauseInForce(person)) !== null) {
+		const reached = yield* (yield* SharedStore).reaching([person]);
+		const touched = moved.flatMap((one) => [...one.reached, ...one.lost]);
+		yield* tellShared(person, [...new Set(touched)], reached.get(person) ?? []);
 	}
 
 	return null;

@@ -9,7 +9,7 @@ import type { Operations } from "./generated/app.gen.ts";
 import type { AppEnv } from "./generated/runtime.gen.ts";
 import type { Access } from "./ports.ts";
 import { Refused } from "./problems.ts";
-import { edgeRuntime, noCore, run } from "./run.ts";
+import { edgeRuntime, logUnhandled, noCore, run } from "./run.ts";
 import { waitOn } from "./wait.ts";
 
 /** Where the gate opened a gated operation's call, which it always has. */
@@ -68,6 +68,7 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 		failed: (error) => {
 			throw error;
 		},
+		unsaid: (cause) => logUnhandled(cause, call.requestId),
 		refuse: (said) => {
 			throw new Refused(said);
 		},

@@ -2,6 +2,7 @@ import type { ServerEvent } from "@loopbacktools/contract";
 import { Effect } from "effect";
 import { now } from "./asks.ts";
 import { GroupStore, PeopleStore } from "./groups-store.ts";
+import { pauseInForce, tellShared } from "./paused-feed.ts";
 import { PauseWords } from "./pauses.ts";
 import { Host } from "./services.ts";
 import { SharedMarkStore, SharedStore } from "./shared-store.ts";
@@ -29,6 +30,7 @@ import { TicketStore } from "./store.ts";
  */
 export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: string) {
 	const registered = yield* (yield* PeopleStore).beginRemoval(person, yield* now);
+	const paused = yield* pauseInForce(person);
 
 	const dropped = yield* transaction(
 		Effect.gen(function* () {
@@ -61,6 +63,11 @@ export const beginRemoval = Effect.fn("Space.beginRemoval")(function* (person: s
 		yield* host.broadcast([...new Set(principals)], (reader) =>
 			reader.id === person ? undefined : removed,
 		);
+	}
+
+	// Whoever was told their asks are paused holds none of them now.
+	if (paused !== null) {
+		yield* tellShared(person, [...new Set(dropped.map(({ principal }) => principal))], []);
 	}
 
 	yield* host.regrouped([person]);

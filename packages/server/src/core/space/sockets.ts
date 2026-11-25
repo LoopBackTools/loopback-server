@@ -6,7 +6,7 @@ import {
 	readerPrincipals,
 	TICKET_REFUSED,
 } from "@loopbacktools/contract";
-import type { Me, ServerEvent, Snapshot } from "@loopbacktools/contract";
+import type { Me, Paused, ServerEvent, Snapshot } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { Effect, Predicate } from "effect";
 import { EVENTS } from "../../log/events.ts";
@@ -196,15 +196,15 @@ interface Accepting {
 /**
  * What an inbox socket's accept asks of its store, each run as the store runs it: whether the
  * store refuses the person their ticket was issued to, though it was good; the groups the store
- * finds them in, which the socket holds as principals; the store's page as they read it, which is
- * the socket's first frame; and what it hears beside that.
+ * finds them in, which the socket holds as principals; the store's page as they read it, and
+ * whose of those asks are paused, which are the socket's first frame.
  */
 export interface Accepts<R> {
 	readonly refuses: (person: string) => Effect.Effect<boolean, never, R>;
 	readonly groupsOf: (person: string) => Effect.Effect<ReadonlyArray<string>, never, R>;
 	readonly firstFrame: (reader: Me) => Effect.Effect<Snapshot, never, R>;
-	/** What the socket hears after its first frame, and before anything sent its person meanwhile. */
-	readonly beside: (reader: Me) => Effect.Effect<ReadonlyArray<ServerEvent>, never, R>;
+	/** Whose of the asks the socket follows are paused, which its first frame says. */
+	readonly paused: (reader: Me) => Effect.Effect<ReadonlyArray<Paused>, never, R>;
 }
 
 /**
@@ -291,7 +291,7 @@ export class Inboxes {
 				request,
 				accepting,
 				regroups,
-				Effect.all({ current: store.firstFrame(reader), beside: store.beside(reader) }),
+				Effect.all({ current: store.firstFrame(reader), paused: store.paused(reader) }),
 			).pipe(
 				Effect.ensuring(
 					Effect.sync(() => {
@@ -312,7 +312,7 @@ export class Inboxes {
 		accepting: Accepting,
 		regroups: number,
 		first: Effect.Effect<
-			{ readonly current: Snapshot; readonly beside: ReadonlyArray<ServerEvent> },
+			{ readonly current: Snapshot; readonly paused: ReadonlyArray<Paused> },
 			never,
 			R
 		>,
@@ -320,7 +320,7 @@ export class Inboxes {
 		const { reader } = accepting;
 
 		// Read the store first: a socket is only accepted once there is something to send it.
-		return Effect.map(first, ({ current, beside }) => {
+		return Effect.map(first, ({ current, paused }) => {
 			const inboxes = this.#byPrincipal();
 			const { 0: client, 1: server } = new WebSocketPair();
 			this.#ctx.acceptWebSocket(server, [INBOX_TAG]);
@@ -335,12 +335,13 @@ export class Inboxes {
 
 			server.serializeAttachment(accepted);
 			this.#hold(inboxes, server, accepted.principals);
-			const snapshot: ServerEvent = { type: "snapshot", snapshot: current };
-			sendQuietly(server, JSON.stringify(snapshot));
 
-			for (const event of beside) {
-				sendQuietly(server, JSON.stringify(event));
-			}
+			const snapshot: ServerEvent =
+				paused.length === 0
+					? { type: "snapshot", snapshot: current }
+					: { type: "snapshot", snapshot: current, paused: [...paused] };
+
+			sendQuietly(server, JSON.stringify(snapshot));
 
 			if ((this.#regroups.get(reader.id) ?? 0) !== regroups) {
 				// Their groups changed after this read them: it reconnects, as an open socket would have.

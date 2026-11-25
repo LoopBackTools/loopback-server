@@ -73,8 +73,15 @@ export class SharedStore extends Context.Service<
 		) => Effect.Effect<Paged<Pointer>>;
 		/** Drops every pointer of a principal, in one statement: a group's, as it is removed. */
 		readonly dropPrincipal: (principal: string) => Effect.Effect<void>;
-		/** The principals any of a person's asks is shared with. */
-		readonly principalsOf: (owner: string) => Effect.Effect<ReadonlyArray<string>>;
+		/**
+		 * The principals any ask of each of these people is shared with, in one read of every pointer:
+		 * by each person who shares any. No index names a pointer's owner, as one would cost a row
+		 * written for every pointer set, and whom a person's asks reach is asked only as a pause of
+		 * theirs changes.
+		 */
+		readonly reaching: (
+			owners: ReadonlyArray<string>,
+		) => Effect.Effect<ReadonlyMap<string, ReadonlyArray<string>>>;
 		/**
 		 * Drops every pointer to an ask of `owner`'s, in one statement, as they are removed from the
 		 * workspace, answering each as it was: the ask, by its id, and the principal that held it.
@@ -207,11 +214,26 @@ export class SharedStore extends Context.Service<
 				},
 				dropPrincipal: (principal) =>
 					sql`DELETE FROM shared WHERE principal = ${principal}`.pipe(Effect.asVoid, stored),
-				principalsOf: (owner) =>
-					sql<{ readonly principal: string }>`
-						SELECT DISTINCT principal FROM shared WHERE owner = ${owner}
+				reaching: (owners) =>
+					sql<{ readonly owner: string; readonly principal: string }>`
+						SELECT DISTINCT owner, principal FROM shared
+						WHERE owner IN (SELECT value FROM json_each(${JSON.stringify(owners)}))
 					`.pipe(
-						Effect.map((rows) => rows.map((row) => row.principal)),
+						Effect.map((rows) => {
+							const reached = new Map<string, Array<string>>();
+
+							for (const { owner, principal } of rows) {
+								const principals = reached.get(owner);
+
+								if (principals === undefined) {
+									reached.set(owner, [principal]);
+								} else {
+									principals.push(principal);
+								}
+							}
+
+							return reached;
+						}),
 						stored,
 					),
 				dropOwner: (owner) =>

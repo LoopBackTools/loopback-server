@@ -67,10 +67,36 @@ describe("an agent's link to its inbox", () => {
 		failed: (error) => {
 			throw error;
 		},
+		unsaid: () => {},
 		refuse: (said) => {
 			throw new Error(said.message);
 		},
 	};
+
+	it.each([
+		["can't be reached", () => Promise.reject(new Error("Gone."))],
+		["says nothing in time", () => new Promise<never>(() => {})],
+	])(
+		"is given within about a second where its core %s, and that is logged",
+		async (_, pausedNow) => {
+			const unsaid: Array<unknown> = [];
+			const silent: Pick<CoreRpc, "pausedNow"> = { pausedNow };
+
+			const linked = await AGENT_OPERATIONS.open_inbox(
+				{
+					...agent,
+					// SAFETY: open_inbox calls the core's pausedNow, and nothing else of it.
+					// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
+					core: async () => silent as CoreRpc,
+					unsaid: (cause) => unsaid.push(cause),
+				},
+				{},
+			);
+
+			expect(linked.status).toBe(200);
+			expect(unsaid).toHaveLength(1);
+		},
+	);
 
 	it("links an ask in the inbox with its owner", async () => {
 		// Over HTTP, as this caller came, the address is the body's `url`.
@@ -113,6 +139,7 @@ const agentIn = (workspace: string, origin = "https://loopback.test"): AgentCall
 		failed: (error) => {
 			throw error;
 		},
+		unsaid: () => {},
 		refuse: (said) => {
 			throw new Error(said.message);
 		},

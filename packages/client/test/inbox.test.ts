@@ -758,6 +758,10 @@ describe("whose asks are paused", () => {
 		// Said while the socket was down, and gone: the next snapshot starts afresh.
 		expect(pausedUntil(applyEvent(paused, { type: "disconnected" }), "ada", before)).toBe(ends);
 		expect(pausedUntil(applyEvent(paused, snapshot), "ada", before)).toBeUndefined();
+		// And what it says of whose are is whole.
+		const said = applyEvent(paused, { ...snapshot, paused: [{ owner: "bo", until: ends }] });
+		expect(pausedUntil(said, "ada", before)).toBeUndefined();
+		expect(pausedUntil(said, "bo", before)).toBe(ends);
 		const resumed = applyEvent(paused, { type: "paused", owner: "ada" });
 		expect(pausedUntil(resumed, "ada", before)).toBeUndefined();
 	});

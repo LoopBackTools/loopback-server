@@ -437,6 +437,7 @@ const refusedNewAsks = (caller: Caller): AgentCaller => ({
 	failed: (error) => {
 		throw error;
 	},
+	unsaid: () => {},
 	refuse: (said) => {
 		throw new Error(said.message);
 	},

@@ -161,9 +161,10 @@ Agents' own tools only gain fields; a change that breaks one goes to a new addre
 
 `terminal_answered`, called with its version, answers `{"v":1,"refused":null}`, or why the caller's new
 asks are refused, so the plugin can say so in the terminal. Before a command that reaches outside the
-machine, the plugin's mod calls `open_inbox`, which reaches no core, to learn whether Loopback takes
-calls: a caller refused all, or new asks, is refused it, with the code, so the mod leaves the command
-to Claude Code's own check and says why.
+machine, the plugin's mod calls `open_inbox` to learn whether Loopback takes calls: a caller refused
+all, or new asks, is refused it before any core hears of it, and one whose person's asks are paused, as
+their core says within a second, with the code, so the mod leaves the command to Claude Code's own check
+and says why. A core that can't say in time stops no one.
 
 The plugin's hidden tools (`HIDDEN_OPERATIONS`) are listed with `_meta.ui.visibility` of `["app"]`, so
 Claude Code keeps them from the model. A settings hook still calls one; a mod's `$.mcp.call` can't, so
@@ -556,7 +557,7 @@ a `text/plain` body, to MCP. The hook tools, `review_plan` and `ask_permission`,
 alone, on both surfaces: the hook's decision as JSON in a `text/plain` body, or nothing for no
 decision, which Claude Code reads as the hook's output. So does `permission_denied`, its text
 saying it sent the update (`Sent: update "…" (…).`). Each refusal, the hook tools' included, is
-`Problem` over HTTP or `RefusalText<status>` to MCP. Any tool that reaches the person's own store,
+`Problem` over HTTP or `RefusalText<status>` to MCP. Any tool that acts on the person's own store,
 which is every one but `open_inbox`, may be refused 401 `auth.unauthorized` (`AgentUnauthorized`)
 once that store can no longer be reached, while their removal from the workspace, or its erasure,
 is under way. One handler serves both, answering by the

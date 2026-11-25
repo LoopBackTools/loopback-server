@@ -891,8 +891,9 @@ const TELLING = 16;
 /**
  * The host's words on a space's people, at one `revision` (`CoreRpc.pause`): the workspace's store
  * keeps them, and then each person's store that there is takes its own. Every one is tried, so one that
- * can't be reached holds back no other, and then the call fails as it did. One being erased, with its
- * person or its workspace, has no asks to pause.
+ * can't be reached holds back no other, and then the call fails as it did. None is made, nor made to
+ * learn whose it is: one being erased, with its person or its workspace, has no asks to pause, and one
+ * that stopped as it registered takes the last word as it registers again.
  */
 export const pause = Effect.fn("Inbox.pause")(function* (
 	space: string,
@@ -907,7 +908,7 @@ export const pause = Effect.fn("Inbox.pause")(function* (
 		tell,
 		(person) =>
 			spaces
-				.person(space, person, { id: person, groups: [] })
+				.person(space, person, { id: person, groups: [] }, false)
 				.setPause(words.get(person) ?? null, revision)
 				.pipe(
 					Effect.catchTag("SpaceErasing", () => Effect.void),

@@ -55,7 +55,7 @@ export interface PagedAsks {
 /** What a feed's own inbox heard past a stop: nothing, as it lists all it heard. */
 const NOTHING_HEARD: ReadonlyMap<string, Ask> = new Map();
 
-/** Nobody's asks paused, as a snapshot says until it is told otherwise. */
+/** Nobody's asks paused, until a feed says whose are. */
 const NO_ONE_PAUSED: ReadonlyMap<string, string> = new Map();
 
 export const initialInbox: InboxState = {
@@ -100,7 +100,7 @@ export const applyEvent = (state: InboxState, event: InboxEvent): InboxState => 
 				recent: event.snapshot.recent,
 				more: carriesOn(event.snapshot.nextOpen, event.snapshot.nextRecent),
 				heard: NOTHING_HEARD,
-				paused: NO_ONE_PAUSED,
+				paused: new Map((event.paused ?? []).map(({ owner, until }) => [owner, until])),
 			};
 		case "paused": {
 			const paused = new Map(state.paused);

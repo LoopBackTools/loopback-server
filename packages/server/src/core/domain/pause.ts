@@ -6,12 +6,15 @@ import { Schema } from "effect";
  * host's word that they carry on, whichever comes first.
  */
 
+/** The last moment a date can name, in ms since the epoch (ECMA-262, "Time Values and Time Range"). */
+const LAST_MOMENT = 8_640_000_000_000_000;
+
 /** Why a person's asks are paused, in the host's words, and until when at the latest. */
 export const Pause = Schema.Struct({
-	/** When the pause ends by itself, in ms since the epoch. */
-	until: Schema.Int,
-	/** What a route answers an agent's call with. */
-	status: Schema.Int,
+	/** When the pause ends by itself, in ms since the epoch: a moment a date can name. */
+	until: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: LAST_MOMENT })),
+	/** What a route answers an agent's call with: a refusal's status. */
+	status: Schema.Int.check(Schema.isBetween({ minimum: 400, maximum: 599 })),
 	code: Schema.String,
 	/** What the agent, and through it the person, is told. */
 	message: Schema.String,

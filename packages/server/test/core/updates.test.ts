@@ -721,6 +721,7 @@ const agentCaller = (caller: Caller, surface: "mcp" | "http" = "mcp"): AgentCall
 	failed: (error) => {
 		throw error;
 	},
+	unsaid: () => {},
 	refuse: (said) => {
 		throw new Error(said.message);
 	},

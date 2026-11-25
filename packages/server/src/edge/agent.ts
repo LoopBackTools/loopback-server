@@ -14,7 +14,7 @@ import { uploadPath } from "./addresses.ts";
 import { outwardCall } from "./outward.ts";
 import type { Tools } from "./generated/mcp.gen.ts";
 import { versionRefused } from "./plugin.ts";
-import { Refused } from "./problems.ts";
+import { Refused, RetryLater } from "./problems.ts";
 import type { Access, Inbox, Refusal } from "./ports.ts";
 
 /**
@@ -49,6 +49,8 @@ export interface AgentCaller {
 	readonly wait: Wait;
 	/** What the surface makes of a call that failed: thrown on, or turned into what the agent is told. */
 	readonly failed: (cause: unknown) => never;
+	/** Logs, as a call that failed is, something the call asked and goes on without. */
+	readonly unsaid: (cause: unknown) => void;
 	/**
 	 * Answers a call with a refusal the core only learns as it runs it, as that its person's asks are
 	 * paused: as the surface answers any refusal. It is thrown, never handed to `failed`, since it is
@@ -432,14 +434,43 @@ const attempt = async <A>(agent: AgentCaller, work: (core: CoreRpc) => Promise<A
 	}
 };
 
-/** The pause the caller's asks are in, as their core says, or none when it can't be reached to say. */
+/**
+ * How long `open_inbox` waits on its core to say whether the caller's asks are paused: the plugin asks it
+ * before a command that reaches outside the machine, and waits a few seconds at most.
+ */
+const PAUSED_WITHIN_MS = 1000;
+
+/**
+ * The pause the caller's asks are in, as their core says, or none when it can't say in time: every other
+ * call is refused by the core itself, so this stops no one finding their inbox as a core is updated.
+ */
 const pausedOf = async (agent: AgentCaller): Promise<Pause | null> => {
-	try {
+	const asked = (async () => {
 		const core = await agent.core();
 
-		return await core.pausedNow(agent.caller);
-	} catch {
+		return core.pausedNow(agent.caller);
+	})();
+
+	let timer: ReturnType<typeof setTimeout> | null = null;
+
+	try {
+		return await Promise.race([
+			asked,
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(
+					() => reject(new RetryLater("The core said nothing in time.")),
+					PAUSED_WITHIN_MS,
+				);
+			}),
+		]);
+	} catch (error) {
+		// The call may yet answer, to no one.
+		void asked.catch(() => {});
+		agent.unsaid(error);
+
 		return null;
+	} finally {
+		clearTimeout(timer);
 	}
 };
 

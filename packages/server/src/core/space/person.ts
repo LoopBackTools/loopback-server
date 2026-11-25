@@ -9,8 +9,9 @@ import { hooksJob } from "./hooks.ts";
 import type { StoreName } from "./names.ts";
 import { Store } from "./object.ts";
 import type { Runs, Space } from "./object.ts";
-import { followsJob, page, pausedOwn } from "./operations.ts";
+import { followsJob, page } from "./operations.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
+import { pausedOwn } from "./paused-feed.ts";
 import { PauseStore } from "./pauses.ts";
 import { relayJob } from "./relay.ts";
 import { buildOf, locationOf, personRef, spaceClient, storeStub } from "./rpc.ts";
@@ -123,7 +124,7 @@ export class Person extends Store<PersonServices> {
 			owner: () => known.name?.person,
 			searched: true,
 			page,
-			beside: pausedOwn,
+			paused: pausedOwn,
 			waits,
 		});
 		this.#known = known;

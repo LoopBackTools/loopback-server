@@ -143,8 +143,10 @@ people's asks can share one: outside its store an ask is named by its owner and 
   couldn't reach one fails, for its host to say the same words again. A person's store refuses every
   move on its asks while it is paused (`unpaused`, `movable`), by its own clock until the pause's end,
   and the clocks that close an ask count no paused time (`pauses`, `askClock`). The feeds say whose are
-  paused and until when (`paused` frames), the person's own and, for whoever their asks are shared with,
-  the workspace's, which never says why; a page lets its wall go by its own clock. Nothing is deleted.
+  paused and until when, in a socket's first frame and a `paused` frame for each change: the person's
+  own and, for whoever their asks are shared with, the workspace's, which never says why, and says none
+  is to whoever they are shared with no longer. A page lets its wall go by its own clock. Nothing is
+  deleted. A word makes no store, nor makes one learn whose it is.
   A core whose host makes no such call keeps no word, and pauses no one.
 
 Which store each call reaches, routed in the core Worker's entrypoint (`core/inbox.ts`,
@@ -754,7 +756,8 @@ for is remembered as current, and only once its check has succeeded: a request n
 another request's check still running, since a Worker may cancel it, so concurrent first calls each
 ask the core. One read from an upload address or ticket is asked on each call, so
 strangers can't fill or flush the memory. The edge never reaches a core before a call needs it, so
-`initialize`, `tools/list` and `open_inbox` work while a core updates.
+`initialize` and `tools/list` work while a core updates, and so does `open_inbox`, which asks the core
+only whether the caller's asks are paused, and waits a second at most for it to say.
 
 A deployment's `Cores` adapter must throw `RetryLater` for its own "being made or updated" signal.
 The edge recognises the class, and a plain `Error` from a core or an adapter answers 500.
