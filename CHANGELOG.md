@@ -302,6 +302,12 @@ The three packages share one version.
   or `title` or `summary`, with a `quote` of it or none for the whole. `headProblem` is the check on
   one, and `verdictProblem` takes what the review shows, its title, summary and content, where it took
   its content.
+- A note on a region, or on a spot in one, says where the spot is on the whole image, beside the region:
+  `on "Pricing card › CTA" (3F:12), image 1 at 70% across, 75% down`.
+- A permission prompt for a command that says what it is for is titled by that, one line of at most 200
+  characters; its context shows the command whole, as before. Without it, by the command, as before.
+- What the person is told of a refusal names a thread, as the inbox does, where it named an ask. What an
+  agent is told is as it was.
 - A core or an inbox on an earlier build of revision 4 can't read a review holding a note on a title or
   a summary. Such a core leaves that review out of its lists, and serves the rest, until it is rolled
   forward; such an inbox says it can't show it until it reloads. An earlier core drops an approval's

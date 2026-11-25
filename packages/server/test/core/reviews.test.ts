@@ -183,7 +183,7 @@ describe("a review, round after round", () => {
 				`Changes requested: review "Billing copy" (${askId}), round 1. 3 notes:`,
 				'n1 on "a flat price of $20": make it $25',
 				"n2 on src/plan.ts:42 `const LIMIT = 1_000_000`: why a constant?",
-				'n3 on "Pricing card › CTA" (3F:12): too orange',
+				'n3 on "Pricing card › CTA" (3F:12), image 3 at 70% across, 75% down: too orange',
 				"Comment: tighten it overall.",
 				`Next: update_ask (askId "${askId}") with the next round, and done or a reply on n1, n2 and n3.`,
 			].join("\n"),
@@ -299,7 +299,7 @@ describe("a review, round after round", () => {
 		expect(await core().followTask(caller, taskId)).toMatchObject({
 			message: [
 				`Changes requested: review "Pricing card" (${askId}), round 1. 1 note:`,
-				'n1 on "Pricing card › CTA" (cta): too orange',
+				'n1 on "Pricing card › CTA" (cta), image 1 at 15% across, 15% down: too orange',
 				`Next: update_ask (askId "${askId}"), with done or a reply on n1.`,
 			].join("\n"),
 		});
@@ -884,7 +884,7 @@ describe("a question back with notes", () => {
 				version: 1,
 				notes: [{ on: { block: 1 }, text: "This one." }],
 			}),
-		).toEqual(refused("Notes are for a review, and this ask is a question."));
+		).toEqual(refused("Notes are for a review, and this thread is a question."));
 		expect(await asked({ outcome: "follow_up" })).toEqual(
 			refused("Say what to ask: words, a note, or a reply on a note."),
 		);

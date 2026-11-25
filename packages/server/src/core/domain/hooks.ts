@@ -146,10 +146,11 @@ const fenced = (text: string, info = ""): string => {
  * person's Allow covers the whole input, so the context shows every field of it, whole. Its parts
  * are the contract's (`toolCallParts`), which an inbox draws the call by.
  *
- * Its question names the tool and what it acts on: a Bash command (`Run "pnpm test"?`), an Edit's or
- * a Write's file, from the working directory when it is inside it (`Edit src/x.ts?`), a WebFetch's
- * URL, and otherwise the input's compact JSON. One too long for a question keeps its end, and says how
- * much was cut.
+ * Its question is what the call itself says it is for (a Bash call's description), on one line; or,
+ * where it says nothing, the tool and what it acts on: a Bash command (`Run "pnpm test"?`), an Edit's
+ * or a Write's file, from the working directory when it is inside it (`Edit src/x.ts?`), a WebFetch's
+ * URL, and otherwise the input's compact JSON. One of those too long for a question keeps its end, and
+ * says how much was cut; a description keeps its start, as the command it is for is in the context.
  *
  * Its context shows a Bash command and what it is for, an Edit's or a Write's full path and its
  * change or content, and a WebFetch's full URL, each whole; then every other field, as compact JSON
@@ -161,21 +162,24 @@ const fenced = (text: string, info = ""): string => {
 export const permissionPrompt = (input: PermissionInput): QuestionPrompt => {
 	const { tool, cwd } = input;
 	const parts = toolCallParts(input);
-	const { command, file, url, rest, whole } = parts;
+	const { command, description, file, url, rest, whole } = parts;
+	const purpose = description === undefined ? "" : oneLine(description);
 
 	// With no part drawn on its own, the rest is every field of the input.
 	const compact = whole ?? JSON.stringify(rest);
 
 	const asked =
-		command !== undefined
-			? `Run "${lastOf(command, 80)}"?`
-			: file !== undefined
-				? `${tool} ${lastOf(fromCwd(file, cwd), 120)}?`
-				: url !== undefined
-					? `Fetch ${lastOf(url, 120)}?`
-					: compact === "{}" || compact.trim() === ""
-						? `Use ${tool}?`
-						: `Use ${tool} with ${lastOf(compact, 80)}?`;
+		purpose !== ""
+			? clipped(purpose, 200)
+			: command !== undefined
+				? `Run "${lastOf(command, 80)}"?`
+				: file !== undefined
+					? `${tool} ${lastOf(fromCwd(file, cwd), 120)}?`
+					: url !== undefined
+						? `Fetch ${lastOf(url, 120)}?`
+						: compact === "{}" || compact.trim() === ""
+							? `Use ${tool}?`
+							: `Use ${tool} with ${lastOf(compact, 80)}?`;
 
 	return {
 		questions: [{ question: asked, options: [{ label: ALLOW }, { label: DENY }] }],

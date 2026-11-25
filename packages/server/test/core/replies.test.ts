@@ -827,7 +827,7 @@ describe("notes, as the agent reads them", () => {
 			"n3 on src/plan.ts:42-44 `const LIMIT = 1_000_000`: split this",
 			"n4 on src/plan.ts:41 `free: 100,`: why 100?",
 			"n5 on src/plan.ts, removed line 41 `free: 50,`: was 50 wrong?",
-			'n6 on "Pricing card › CTA" (3F:12): too orange',
+			'n6 on "Pricing card › CTA" (3F:12), image 4 at 70% across, 75% down: too orange',
 			"n7 on image 4 at 32% across, 60% down: this gap",
 			'n8 on diagram 5, node "Stripe": which account?',
 			"n9 at 0:42 in video 6: it stalls",

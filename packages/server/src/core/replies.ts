@@ -230,7 +230,8 @@ const codeLine = (line: string): string => Array.from(line.trim()).slice(0, 60).
  * after the block's file when it has one, a file's lines counted from the block's startLine with the
  * first of them, a diff's new lines or its removed ones, in the file of the diff the note names when
  * it names one, a region by its label and id (the smallest holding a spot on an image, when the spot
- * names none), a spot by how far across and down it is, a diagram's node, or a moment of a video.
+ * names none) with the spot, a spot by how far across and down the block it is, a diagram's node,
+ * or a moment of a video.
  * `content` is what the version the note is on shows.
  */
 const placeOf = (content: ReadonlyArray<Block>, on: Anchor): string => {
@@ -292,7 +293,7 @@ const placeOf = (content: ReadonlyArray<Block>, on: Anchor): string => {
 					: regionAt(block, on.point);
 
 		if (region !== undefined) {
-			return `on ${quoted(region.label)} (${region.id})`;
+			return `on ${quoted(region.label)} (${region.id})${spot === "" ? "" : `, ${numbered} at ${spot}`}`;
 		}
 
 		if (on.point !== undefined) {

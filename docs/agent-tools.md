@@ -387,7 +387,7 @@ for any design tool:
    and its position (`worldX` and `worldY` less the artboard's) and size.
 3. Send an image block with the artboard's width and height and those regions.
 
-A note on the CTA comes back as `n3 on "Pricing card › CTA" (3F:12): too orange`, and the agent edits
+A note on the CTA comes back as `n3 on "Pricing card › CTA" (3F:12), image 1 at 70% across, 75% down: too orange`, and the agent edits
 node `3F:12` in Paper. A clip of a prototype goes up as a video block from Paper's `mp4` export.
 
 **Diagrams** are stored as source, and the inbox draws them. A note on a node names the node's id in the
@@ -587,7 +587,7 @@ Comment: go ahead once both are set.
 Changes requested: review "Billing copy" (k3fq2lab), round 1. 3 notes:
 n1 on "a flat price of $20": make it $25
 n2 on src/plan.ts:42 `const LIMIT = 1_000_000`: why a constant?
-n3 on "Pricing card › CTA" (3F:12): too orange
+n3 on "Pricing card › CTA" (3F:12), image 3 at 70% across, 75% down: too orange
 Comment: tighten it overall.
 Next: update_ask (askId "k3fq2lab") with the next round, and done or a reply on n1, n2 and n3.
 ```
@@ -654,7 +654,8 @@ Anchors render as the agent would cite them:
   backticks;
 - **diff lines**: the new file's lines (`on src/plan.ts:42`), or `on src/plan.ts, removed line 40`,
   named by the file the note names in a diff of several (`on src/b.ts:2`);
-- **region**: `on "label" (id)`;
+- **region**: `on "label" (id)`, and for a spot in it where on the whole image, `, image 2 at 32% across,
+  60% down`;
 - **a spot with no region**: `on image 2 at 32% across, 60% down`;
 - **a diagram node**: `on diagram 3, node "Stripe"`;
 - **video**: `at 0:42 in video 4`;
