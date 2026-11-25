@@ -1,3 +1,4 @@
+import type { Reply } from "@loopbacktools/contract";
 import { REVISION } from "@loopbacktools/contract/schema";
 import { describe, expect, it } from "@effect/vitest";
 import { runInDurableObject } from "cloudflare:test";
@@ -35,6 +36,12 @@ const question = (text: string) => ({
 		questions: [{ question: text, options: [{ label: "Yes" }, { label: "No" }] }],
 		project: "versions",
 	},
+});
+
+const review = (title: string) => ({
+	actor: OWNER,
+	kind: "review" as const,
+	input: { title, content: [{ type: "markdown" as const, text: "Copy." }], project: "versions" },
 });
 
 let spaces = 0;
@@ -498,6 +505,65 @@ describe("a space's stored asks", () => {
 				const open = yield* space.page("open", null, 50);
 				const recent = yield* space.page("recent", null, 50);
 				expect([...open.items, ...recent.items].map((ask) => ask.id)).toEqual([fine.id]);
+			}),
+		COLD_START,
+	);
+
+	it.live(
+		"holding a note on a part of a review this code doesn't know, as after a rollback in the open revision, are left out alone and left as they are",
+		() =>
+			Effect.gen(function* () {
+				const stub = freshSpace();
+				const space = clientOf(stub);
+				const newer = yield* space.open(review("Noted by newer code"));
+				const ours = yield* space.open(review("Noted by this code"));
+
+				const noted: Reply = {
+					outcome: "changes_requested",
+					version: 1,
+					notes: [{ on: { block: "title" }, text: "Shorter?" }],
+				};
+
+				yield* space.reply(newer.id, noted, OWNER);
+				yield* space.reply(ours.id, noted, OWNER);
+
+				const listed = Effect.map(space.page("open", null, 50), (page) =>
+					page.items.map((ask) => ask.id).toSorted(),
+				);
+
+				expect(yield* listed).toEqual([newer.id, ours.id].toSorted());
+
+				const entry = exec(stub(), "SELECT body, revision FROM entries WHERE ask_id = ?", newer.id);
+				const [before] = yield* entry;
+
+				// The same revision, so nothing but the note says newer code wrote it.
+				yield* exec(
+					stub(),
+					`UPDATE entries SET body = replace(body, '"block":"title"', '"block":"masthead"') WHERE ask_id = ?`,
+					newer.id,
+				);
+
+				const [after] = yield* entry;
+				expect(after).not.toEqual(before);
+				expect(yield* listed).toEqual([ours.id]);
+
+				// Named alone it can't be read, and a move on it writes nothing.
+				expect(Exit.isFailure(yield* Effect.exit(space.get(newer.id)))).toBe(true);
+				expect(
+					Exit.isFailure(
+						yield* Effect.exit(space.reply(newer.id, { outcome: "dismissed" }, OWNER)),
+					),
+				).toBe(true);
+				expect(yield* entry).toEqual([after]);
+
+				// Code that knows it, rolled forward, reads it as it was.
+				yield* exec(
+					stub(),
+					`UPDATE entries SET body = replace(body, '"block":"masthead"', '"block":"title"') WHERE ask_id = ?`,
+					newer.id,
+				);
+
+				expect(yield* listed).toEqual([newer.id, ours.id].toSorted());
 			}),
 		COLD_START,
 	);

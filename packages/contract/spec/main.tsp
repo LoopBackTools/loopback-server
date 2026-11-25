@@ -531,8 +531,8 @@ model QuestionAnswer {
 }
 
 /**
- * A review approved, with a comment and notes if they like. The agent reads them, and owes no move:
- * the review is closed.
+ * A review approved, with a comment, notes and replies on notes already made if they like. The agent
+ * reads them, and owes no move: the review is closed, with every note done.
  */
 model Approved {
 	outcome: "approved";
@@ -544,6 +544,7 @@ model Approved {
 	comment?: string;
 
 	notes?: NewNote[];
+	replies?: NoteReply[];
 
 	/**
 	 * For a plan only: the mode Claude Code works in from here on, which the plan-mode hook sets for
@@ -578,7 +579,10 @@ model NewNote {
 	@minLength(1) text: string;
 }
 
-/** The person on a note already made: words, resolved, or both. Words on a done note reopen it. */
+/**
+ * The person on a note already made: words, resolved, or both. Words on a done note reopen it, but in
+ * an approval, which closes the review with every note done.
+ */
 model NoteReply {
 	/** The note, such as `n2`. */
 	@minLength(1) note: string;
@@ -589,14 +593,21 @@ model NoteReply {
 	resolved?: boolean;
 }
 
+/** A block of what is shown, counting from 1. */
+@minValue(1)
+scalar BlockNumber extends int32;
+
 /**
  * What a note is on: one block of the version the note is on, and the part of it pointed at. Text
  * notes carry `quote`, line notes `lines`, and image notes `point`, plus `region` when the spot falls
  * in one. A note on the whole block carries none of them.
  */
 model Anchor {
-	/** The block, counting from 1, in the version the note is on. */
-	@minValue(1) block: int32;
+	/**
+	 * The block, counting from 1, in the version the note is on; or the review's `title` or its `summary`
+	 * there, which a note is on whole or by a `quote` of it.
+	 */
+	block: BlockNumber | "title" | "summary";
 
 	/** The words selected, exactly as shown. */
 	@minLength(1) @maxLength(1000) quote?: string;
@@ -674,6 +685,12 @@ model Read {
 
 	/** The version of the update read. One on an older version is refused with 409 `ask.changed`. */
 	@minValue(1) version: int32;
+
+	/**
+	 * What they have to say to it, heard as the read is. One on an update no agent follows is refused
+	 * with 422 `reply.invalid`.
+	 */
+	comment?: string;
 }
 
 /**

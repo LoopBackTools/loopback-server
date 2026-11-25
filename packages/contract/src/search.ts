@@ -117,7 +117,6 @@ const turnWords = (entry: Entry): Array<string> => {
 				...prose(reply.comment),
 			];
 		case "approved":
-			return [...prose(reply.comment), ...(reply.notes ?? []).flatMap((note) => prose(note.text))];
 		case "changes_requested":
 			return [
 				...prose(reply.comment),
@@ -135,6 +134,7 @@ const turnWords = (entry: Entry): Array<string> => {
 				...(reply.replies ?? []).flatMap((item) => prose(item.text)),
 			];
 		case "read":
+			return prose(reply.comment);
 		case "dismissed":
 		case "unknown":
 			return [];

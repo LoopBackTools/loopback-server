@@ -123,6 +123,17 @@ const invalid = (message: string) =>
 const replyInvalid = (message: string) =>
 	({ status: 422, body: { code: "reply.invalid", message } }) as const;
 
+/** What an agent is told of an ask as it reads it. */
+const shownTo = async (caller: Caller, askId: string): Promise<string> => {
+	const shown = await core().readAsk(caller, { askId });
+
+	if (shown.outcome !== "read") {
+		throw new Error(JSON.stringify(shown));
+	}
+
+	return shown.message;
+};
+
 describe("an update", () => {
 	it("is sent at once to a call that waits, saying so in one line, and opens as version 1 for the person to read", async () => {
 		const caller = callerIn(crypto.randomUUID());
@@ -172,6 +183,28 @@ describe("an update", () => {
 			closedAt: expect.any(String),
 			thread: [{ author: "human", reply: { outcome: "read", version: 1 } }],
 		});
+	});
+
+	it("is closed by being read with words, which the thread keeps", async () => {
+		const { caller, askId } = await sent();
+
+		expect(
+			await reply(caller, askId, {
+				outcome: "read",
+				version: 1,
+				comment: "Got it, ship the rest.",
+			}),
+		).toMatchObject({
+			status: "closed",
+			thread: [
+				{
+					author: "human",
+					reply: { outcome: "read", version: 1, comment: "Got it, ship the rest." },
+				},
+			],
+		});
+
+		expect(await shownTo(caller, askId)).toContain("They read it. Comment: Got it, ship the rest.");
 	});
 
 	it("refuses a read of a version it has changed from with 409 ask.changed, and takes its latest", async () => {

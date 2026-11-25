@@ -1,5 +1,6 @@
-import { allowsCall, contentAt, hasWords } from "@loopbacktools/contract";
+import { allowsCall, contentAt, findNote, foldNotes, hasWords } from "@loopbacktools/contract";
 import type {
+	Anchor,
 	Approved,
 	Ask,
 	PermissionEvent,
@@ -112,9 +113,18 @@ const beforeCheck = (permission: Permission) => {
  */
 const SET_MODES: ReadonlySet<string> = new Set(["default", "acceptEdits", "auto"]);
 
+/** What a line of a plan's notes is on: what it quotes, or the plan's title or summary, or nothing. */
+const onWhat = (on: Anchor): string =>
+	on.quote !== undefined
+		? `On ${quoted(oneLine(on.quote))}: `
+		: on.block === "title" || on.block === "summary"
+			? `On the ${on.block}: `
+			: "";
+
 /**
  * The plan the person approved, as plan mode takes it back: the version they approved, with what they
- * said of it after it under "Notes from review", their comment and then each note, on what it quotes.
+ * said of it after it under "Notes from review", their comment and then each note, and each reply in
+ * words on one already made, on what it quotes.
  * An allow carries no message, so this is how their words reach the agent, which reads it as its
  * approved plan; Claude Code writes it back to the plan's file. That file is the one the waiting
  * `call` names, the one its own plan mode wrote: never a round's, which any call of `review_plan` in
@@ -124,16 +134,20 @@ const approvedPlan = (review: ReviewAsk, verdict: Approved, call: PlanReviewInpu
 	const [block] = contentAt(review, verdict.version) ?? [];
 	const text = block?.type === "markdown" ? block.text : "";
 
-	const notes = (verdict.notes ?? []).map(
-		(note) =>
-			`- ${note.on.quote === undefined ? "" : `On ${quoted(oneLine(note.on.quote))}: `}${note.text}`,
-	);
+	const notes = (verdict.notes ?? []).map((note) => `- ${onWhat(note.on)}${note.text}`);
+	const tree = foldNotes(review.thread);
+
+	const replies = (verdict.replies ?? []).flatMap((item) => {
+		const on = findNote(tree, item.note)?.on;
+
+		return hasWords(item.text) ? [`- ${on === undefined ? "" : onWhat(on)}${item.text ?? ""}`] : [];
+	});
 
 	const comment = verdict.comment?.trim() ?? "";
 
 	const said = [
 		...(comment === "" ? [] : [comment]),
-		...(notes.length === 0 ? [] : [notes.join("\n")]),
+		...(notes.length + replies.length === 0 ? [] : [[...notes, ...replies].join("\n")]),
 	];
 
 	const plan =

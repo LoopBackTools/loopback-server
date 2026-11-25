@@ -413,7 +413,7 @@ describe("searching", () => {
 		expect(await idsFound(caller, "POSTGRES")).toEqual([id]);
 	});
 
-	it("finds a review by the notes and replies of a question asked back on it, once it closes", async () => {
+	it("finds a review by the notes and replies of a question asked back on it and of its approval, once it closes", async () => {
 		const caller = fresh();
 
 		const opened = await core().requestReview(
@@ -449,9 +449,19 @@ describe("searching", () => {
 			version: 1,
 			replies: [{ note: "n1", text: "And puffins?" }],
 		});
-		await replyTo(caller, id, { outcome: "dismissed" });
+		await core().updateAsk(
+			caller,
+			{ askId: id, notes: [{ id: "n1", reply: "Puffins too." }] },
+			undefined,
+		);
+		await replyTo(caller, id, {
+			outcome: "approved",
+			version: 1,
+			replies: [{ note: "n1", text: "Gannets as well." }],
+		});
 		expect(await idsFound(caller, "cormorants")).toEqual([id]);
 		expect(await idsFound(caller, "puffins")).toEqual([id]);
+		expect(await idsFound(caller, "gannets")).toEqual([id]);
 	});
 
 	it("finds a hook's ask, an action and an update once each closes, by what it came to", async () => {
@@ -521,7 +531,11 @@ describe("searching", () => {
 			comment: "After the rehearsal.",
 		});
 		await replyTo(caller, actionId, { outcome: "done", version: 1, note: "Item Stripe sandbox." });
-		await replyTo(caller, updateId, { outcome: "read", version: 1 });
+		await replyTo(caller, updateId, {
+			outcome: "read",
+			version: 1,
+			comment: "Promote it on Monday.",
+		});
 
 		const closed = async (words: string) =>
 			(await search(caller, { query: words, open: false })).asks.map((hit) => hit.id);
@@ -530,6 +544,7 @@ describe("searching", () => {
 		expect(await closed("rehearsal")).toEqual([planId]);
 		expect(await closed("sandbox")).toEqual([actionId]);
 		expect(await closed("canary")).toEqual([updateId]);
+		expect(await closed("monday")).toEqual([updateId]);
 	});
 
 	it("finds an open ask by the words of its question, stemmed", async () => {

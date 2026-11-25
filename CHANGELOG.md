@@ -293,6 +293,20 @@ The three packages share one version.
   a question back with no words as one it can't show, until it reloads, which the newer build's
   `Loopback-Build` already offers: only an inbox on this build sends one.
 
+- An approval carries replies on a review's notes: `Approved` gains `replies?`, as `ChangesRequested`
+  and `FollowUp` have. Each stays on the note it answers, for the agent and for an approved plan's
+  "Notes from review", and every note is done with the approval, words on it or not.
+- An update is read with words: `Read` gains `comment?`, which the agent hears with the read. One on an
+  update no agent follows is refused with 422 `reply.invalid`, as a question back is.
+- A note may be on a review's title or its summary: `Anchor.block` is a block's number (`BlockNumber`),
+  or `title` or `summary`, with a `quote` of it or none for the whole. `headProblem` is the check on
+  one, and `verdictProblem` takes what the review shows, its title, summary and content, where it took
+  its content.
+- A core or an inbox on an earlier build of revision 4 can't read a review holding a note on a title or
+  a summary. Such a core leaves that review out of its lists, and serves the rest, until it is rolled
+  forward; such an inbox says it can't show it until it reloads. An earlier core drops an approval's
+  replies and a read's comment as it reads them, and refuses to take one.
+
 ### Rows an ask writes
 
 - A turn on an ask is one update of its row (`AskStore.move`, which replaces `append` and

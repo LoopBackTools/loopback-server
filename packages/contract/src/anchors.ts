@@ -1294,3 +1294,40 @@ export const anchorProblem = (block: Block, anchor: Anchor): string | null => {
 
 	return null;
 };
+
+/** What a review shows over its blocks, as a note on its title or its summary is checked against. */
+export interface Head {
+	readonly title: string;
+	readonly summary?: string | undefined;
+}
+
+/**
+ * Why a note on a review's title or its summary (`block`) doesn't fit what it shows, or null when it
+ * does: it is on the whole of it or on a quote of it, and a summary is one the review has.
+ */
+export const headProblem = (
+	head: Head,
+	block: "title" | "summary",
+	anchor: Anchor,
+): string | null => {
+	const { quote, lines, region, point, time } = anchor;
+	const words = block === "title" ? head.title : head.summary;
+
+	if (words === undefined) {
+		return "This review has no summary.";
+	}
+
+	if (lines !== undefined || region !== undefined || point !== undefined || time !== undefined) {
+		return `The ${block} takes a quote or nothing.`;
+	}
+
+	if (
+		quote !== undefined &&
+		!collapse(words).includes(collapse(quote)) &&
+		!quotes({ type: "markdown", text: words }, quote)
+	) {
+		return `The quote isn't in the ${block}.`;
+	}
+
+	return null;
+};

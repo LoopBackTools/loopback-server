@@ -1,4 +1,5 @@
-import { anchorProblem } from "./anchors.ts";
+import { anchorProblem, headProblem } from "./anchors.ts";
+import type { Head } from "./anchors.ts";
 import type {
 	Actor,
 	Anchor,
@@ -84,14 +85,12 @@ export interface Noted {
 }
 
 /**
- * What a reply says on a review's notes (`Noted`): a verdict's, an approval's notes alone, and a
- * question back's that names the version its notes and replies are on, as one with any must. None
+ * What a reply says on a review's notes (`Noted`): a verdict's, and a question back's that names the version its notes and replies are on, as one with any must. None
  * for any other reply, or a question back with words alone.
  */
 export const notedBy = (reply: Reply): Noted | undefined => {
 	switch (reply.outcome) {
 		case "approved":
-			return { version: reply.version, notes: reply.notes ?? [], replies: [] };
 		case "changes_requested":
 			return { version: reply.version, notes: reply.notes ?? [], replies: reply.replies ?? [] };
 		case "follow_up":
@@ -262,21 +261,35 @@ export const ASK_SOMETHING = "Say what to ask: words, a note, or a reply on a no
 export const listNotes = (ids: ReadonlyArray<string>): string =>
 	ids.length <= 1 ? (ids[0] ?? "") : `${ids.slice(0, -1).join(", ")} and ${ids.at(-1)}`;
 
+/** Why a note's place doesn't fit what a review shows, or null when it does. */
+const noteProblem = (
+	shown: Head & { readonly content: ReadonlyArray<Block> },
+	on: Anchor,
+): string | null => {
+	if (on.block === "title" || on.block === "summary") {
+		return headProblem(shown, on.block, on);
+	}
+
+	const block = shown.content[on.block - 1];
+
+	return block === undefined ? `This review has no block ${on.block}.` : anchorProblem(block, on);
+};
+
 /**
  * Why the person's verdict on a review, or their question back on one, doesn't fit it, or null when
- * it does. `content` is what the version the reply names shows, and `tree` the review's notes before
+ * it does. `shown` is what the version the reply names shows, and `tree` the review's notes before
  * it. A request for changes says something: a comment, a note, or a reply on a note; so does a
  * question back: words, a note, or a reply on a note. Each new note has words, on a block that
- * version shows, anchored to a part of it the block has. Each reply names a note the review has,
- * once, with words or resolved.
+ * version shows, anchored to a part of it the block has, or on its title or summary. Each reply names a
+ * note the review has, once, with words or resolved.
  */
 export const verdictProblem = (
-	content: ReadonlyArray<Block>,
+	shown: Head & { readonly content: ReadonlyArray<Block> },
 	tree: NoteTree,
 	verdict: Approved | ChangesRequested | FollowUp,
 ): string | null => {
 	const made = verdict.notes ?? [];
-	const replies = verdict.outcome === "approved" ? [] : (verdict.replies ?? []);
+	const replies = verdict.replies ?? [];
 	const silent = made.length === 0 && replies.length === 0;
 
 	if (verdict.outcome === "changes_requested" && !hasWords(verdict.comment) && silent) {
@@ -292,13 +305,7 @@ export const verdictProblem = (
 			return "Write something in each note.";
 		}
 
-		const block = content[note.on.block - 1];
-
-		if (block === undefined) {
-			return `This review has no block ${note.on.block}.`;
-		}
-
-		const problem = anchorProblem(block, note.on);
+		const problem = noteProblem(shown, note.on);
 
 		if (problem !== null) {
 			return problem;

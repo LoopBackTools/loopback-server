@@ -22,6 +22,17 @@ import { issuedUpload } from "./answered.ts";
 
 const callerIn = (space: string): Caller => callerFor("owner", space);
 
+/** What an agent is told of an ask as it reads it. */
+const shownTo = async (caller: Caller, askId: string): Promise<string> => {
+	const shown = await core().readAsk(caller, { askId });
+
+	if (shown.outcome !== "read") {
+		throw new Error(JSON.stringify(shown));
+	}
+
+	return shown.message;
+};
+
 const pause = (ms: number) =>
 	new Promise((resolve) => {
 		setTimeout(resolve, ms);
@@ -408,6 +419,85 @@ describe("a review, round after round", () => {
 		expect(await read(caller, askId)).toMatchObject({ status: "closed" });
 	});
 
+	it("brings replies sent with an approval on the notes they answer, owing nothing", async () => {
+		const { caller, askId } = await reviewed({
+			title: "Tagline",
+			content: [{ type: "markdown", text: "Ask anything, from anywhere." }],
+			project: "loopback",
+		});
+
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [
+				{ on: { block: 1, quote: "anything" }, text: "warmer" },
+				{ on: { block: 1, quote: "from anywhere" }, text: "needed?" },
+			],
+		});
+
+		const moved = await started(
+			core().updateAsk(
+				caller,
+				{
+					askId,
+					notes: [
+						{ id: "n1", reply: "Warmer how?" },
+						{ id: "n2", done: true },
+					],
+				},
+				undefined,
+			),
+		);
+
+		await reply(caller, askId, {
+			outcome: "approved",
+			version: 1,
+			replies: [
+				{ note: "n1", text: "Leave it, then." },
+				{ note: "n2", text: "Thanks." },
+			],
+		});
+
+		expect(await core().followTask(caller, moved.taskId)).toMatchObject({
+			message: [
+				`Approved: review "Tagline" (${askId}), round 1. 2 replies:`,
+				"n1, on your reply: Leave it, then.",
+				"n2: Thanks.",
+			].join("\n"),
+		});
+
+		// And read back later, as the notes stand.
+		expect(await shownTo(caller, askId)).toContain(
+			[
+				"They approved version 1, with replies on n1 and n2.",
+				"",
+				"Notes:",
+				'n1 on "anything": warmer. You: Warmer how? They: Leave it, then.',
+				'n2 on "from anywhere": needed? They: Thanks.',
+			].join("\n"),
+		);
+
+		expect(await read(caller, askId)).toMatchObject({ status: "closed" });
+	});
+
+	it("refuses an approval replying on a note the review hasn't, and leaves it open", async () => {
+		const { caller, askId } = await reviewed({
+			title: "Tagline",
+			content: [{ type: "markdown", text: "Ask anything." }],
+			project: "loopback",
+		});
+
+		expect(
+			await core().Asks_reply(caller, {
+				id: askId,
+				owner: "owner",
+				reply: { outcome: "approved", version: 1, replies: [{ note: "n9", text: "?" }] },
+			}),
+		).toEqual({ status: 422, body: { code: "reply.invalid", message: 'No note "n9".' } });
+
+		expect(await read(caller, askId)).toMatchObject({ status: "awaiting_human" });
+	});
+
 	it("says what a move on notes alone did, on the person's move", async () => {
 		const { caller, askId } = await reviewed({
 			title: "Tagline",
@@ -459,6 +549,50 @@ describe("the person's reply on a review", () => {
 		],
 		project: "loopback",
 	};
+
+	it("takes a note on the title or the summary, whole or by a quote of it, and says which", async () => {
+		const { caller, askId, taskId } = await reviewed({
+			...tagline,
+			summary: "Nothing on the page moves.",
+		});
+
+		expect(await noting(caller, askId, { block: "summary", quote: "a button" })).toEqual(
+			refused("The quote isn't in the summary."),
+		);
+
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [
+				{ on: { block: "title" }, text: "say whose" },
+				{ on: { block: "title", quote: "Tag" }, text: "or Strapline?" },
+				{ on: { block: "summary" }, text: "true?" },
+				{ on: { block: "summary", quote: "the page" }, text: "which?" },
+			],
+		});
+
+		const heard = await core().followTask(caller, taskId);
+
+		expect(heard).toHaveProperty(
+			"message",
+			expect.stringContaining(
+				[
+					"n1 on the title: say whose",
+					'n2 on the title, "Tag": or Strapline?',
+					"n3 on the summary: true?",
+					'n4 on the summary, "the page": which?',
+				].join("\n"),
+			),
+		);
+	});
+
+	it("refuses a note on the summary of a review with none", async () => {
+		const { caller, askId } = await reviewed(tagline);
+
+		expect(await noting(caller, askId, { block: "summary" })).toEqual(
+			refused("This review has no summary."),
+		);
+	});
 
 	it("takes a note on linked and emphasised words, as they read", async () => {
 		const { caller, askId } = await reviewed(tagline);

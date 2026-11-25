@@ -460,6 +460,52 @@ describe("review_plan", () => {
 		);
 	});
 
+	it("carries an approval's replies on its notes into the plan, those with words, on what each note is on", async () => {
+		const caller = callerIn(crypto.randomUUID());
+		const first = reviewPlan(caller, planned(PLAN));
+		const askId = await openedIn(caller);
+
+		await reply(caller, askId, {
+			outcome: "changes_requested",
+			version: 1,
+			notes: [
+				{ on: { block: 1, quote: "Test it." }, text: "Which tests?" },
+				{ on: { block: "title" }, text: "Say which greeting." },
+				{ on: { block: 1, quote: "greet.js" }, text: "Or a new file?" },
+			],
+		});
+
+		await first;
+		const second = reviewPlan(caller, planned(REVISED));
+		await theirTurn(caller, askId, 2);
+
+		await reply(caller, askId, {
+			outcome: "approved",
+			version: 2,
+			replies: [
+				{ note: "n1", text: "The e2e suite is enough." },
+				{ note: "n2", text: "Leave it, then." },
+				{ note: "n3", resolved: true },
+			],
+		});
+
+		expect(decisionOf(answerOf(await second))).toEqual({
+			behavior: "allow",
+			updatedInput: {
+				plan: [
+					REVISED,
+					"",
+					"## Notes from review",
+					"",
+					'- On "Test it.": The e2e suite is enough.',
+					"- On the title: Leave it, then.",
+					"",
+				].join("\n"),
+				planFilePath: PLAN_FILE,
+			},
+		});
+	});
+
 	it("sets the default mode when the person chooses it, so the session doesn't go back to the mode it had before plan mode", async () => {
 		const caller = callerIn(crypto.randomUUID());
 		const call = reviewPlan(caller, planned(PLAN));

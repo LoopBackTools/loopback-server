@@ -395,6 +395,18 @@ describe("describeReply", () => {
 		);
 	});
 
+	it("says what they said as they read an update, and nothing more when it says nothing", () => {
+		expect(last(update([human({ outcome: "read", version: 1, comment: "Ship the rest." })]))).toBe(
+			['Read: update "Migrating the sessions table" (u5d2kq7a).', "Comment: Ship the rest."].join(
+				"\n",
+			),
+		);
+
+		expect(last(update([human({ outcome: "read", version: 1, comment: " \n " })]))).toBe(
+			'Read: update "Migrating the sessions table" (u5d2kq7a).',
+		);
+	});
+
 	it("says of the frozen revision 4 update, sent, changed and read, what its examples say", () => {
 		const frozenUpdate = FROZEN_ASKS.find((ask) => ask.id === "u5d2kq7a");
 		const told = frozen.AgentReply.filter((reply) => reply.askId === "u5d2kq7a");

@@ -234,6 +234,12 @@ const codeLine = (line: string): string => Array.from(line.trim()).slice(0, 60).
  * `content` is what the version the note is on shows.
  */
 const placeOf = (content: ReadonlyArray<Block>, on: Anchor): string => {
+	if (on.block === "title" || on.block === "summary") {
+		return on.quote === undefined
+			? `on the ${on.block}`
+			: `on the ${on.block}, ${quoted(on.quote.replaceAll(/\s+/g, " ").trim())}`;
+	}
+
 	const block = content[on.block - 1];
 
 	if (block === undefined) {
@@ -374,9 +380,10 @@ const askedBackOnNotes = (
  * What a reply landed as thread entry `seq` of a review says on its notes (`Noted`), only what is
  * new in it, a line for each by its note's number: each new note where it is, on the version the
  * reply named, and each reply on a note already made, as what it answers; and how many of each, as
- * a header counts them ("2 new notes, 1 reply").
+ * a header counts them ("2 new notes, 1 reply"). An approval `settles` every note, so its words on a
+ * done one don't reopen it.
  */
-const notedLines = (review: ReviewAsk, seq: number, noted: Noted) => {
+const notedLines = (review: ReviewAsk, seq: number, noted: Noted, settles = false) => {
 	const before = foldNotes(review.thread.slice(0, seq - 1));
 	const content = contentAt(review, noted.version) ?? [];
 	const { notes: made, replies } = noted;
@@ -396,7 +403,7 @@ const notedLines = (review: ReviewAsk, seq: number, noted: Noted) => {
 			? `${item.note}, resolved.`
 			: last?.author === "agent" && !last.done
 				? `${item.note}, on your reply: ${item.text}`
-				: note?.state === "done" && item.resolved !== true
+				: note?.state === "done" && item.resolved !== true && !settles
 					? `${item.note}, reopened: ${item.text}`
 					: `${item.note}: ${item.text}`;
 
@@ -430,11 +437,12 @@ const verdictOn = (
 	verdict: Approved | ChangesRequested,
 	by: string,
 ): string => {
-	const { listing, lines } = notedLines(review, seq, {
-		version: verdict.version,
-		notes: verdict.notes ?? [],
-		replies: verdict.outcome === "changes_requested" ? (verdict.replies ?? []) : [],
-	});
+	const { listing, lines } = notedLines(
+		review,
+		seq,
+		{ version: verdict.version, notes: verdict.notes ?? [], replies: verdict.replies ?? [] },
+		verdict.outcome === "approved",
+	);
 
 	const said = verdict.outcome === "approved" ? "Approved" : "Changes requested";
 
@@ -650,7 +658,10 @@ export const describeReply = (asked: Ask, seq: number, hook: Hook | null = null)
 				throw new Error(`Ask ${ask.id} is a ${ask.kind}, and holds the reading of an update.`);
 			}
 
-			return `Read: ${named(ask)}${by}.`;
+			return [
+				`Read: ${named(ask)}${by}.`,
+				...(hasWords(reply.comment) ? [`Comment: ${reply.comment ?? ""}`] : []),
+			].join("\n");
 		case "follow_up": {
 			const noted = notedBack(reply);
 
@@ -1033,8 +1044,7 @@ const turnText = (ask: Ask, seq: number): string => {
 			const before = foldNotes(ask.thread.slice(0, seq - 1)).notes.length;
 			const made = (reply.notes ?? []).map((_, index) => noteId(before + index));
 
-			const replies =
-				reply.outcome === "changes_requested" ? (reply.replies ?? []).map((item) => item.note) : [];
+			const replies = (reply.replies ?? []).map((item) => item.note);
 
 			const about = [
 				...(made.length === 0 ? [] : [notesNamed(made)]),
@@ -1056,7 +1066,7 @@ const turnText = (ask: Ask, seq: number): string => {
 		case "cant_do":
 			return `${they} can't: "${reply.reason}"`;
 		case "read":
-			return `${they} read it.`;
+			return `${they} read it.${comment}`;
 		case "follow_up": {
 			const noted = notedBack(reply);
 

@@ -403,13 +403,13 @@ than once.
 | -------- | ----------------------------------------------------------- | ------------------------------------------- |
 | question | answer every question                                       | closed                                      |
 |          | ask something back                                          | agent's move                                |
-| review   | approve, with notes or a comment if they like               | closed                                      |
+| review   | approve, with a comment, notes or replies if they like      | closed, every note done                     |
 |          | request changes: a comment, notes, or replies on open notes | agent's move                                |
 |          | ask something back: words, notes, or replies on open notes  | agent's move                                |
 | action   | done, with a note if they like                              | closed                                      |
 |          | can't, and why                                              | agent's move: give another way, or close it |
 |          | ask something back                                          | agent's move                                |
-| update   | read it (the inbox's Got it)                                | closed                                      |
+| update   | read it (the inbox's Got it), with a comment if they like   | closed                                      |
 |          | ask something back                                          | agent's move                                |
 | any      | dismiss                                                     | closed, whoever's move it was               |
 | update   | read it                                                     | closed, whoever's move it was               |
@@ -486,7 +486,8 @@ person wants to talk about, they point at.
 ### What the person sends
 
 ```
-Approved          { outcome: "approved", version, comment?, notes?: NewNote[] }
+Approved          { outcome: "approved", version, comment?, notes?: NewNote[],
+                    replies?: NoteReply[] }   every note is done with it, replied on or not
 ChangesRequested  { outcome: "changes_requested", version, comment?, notes?: NewNote[],
                     replies?: NoteReply[] }   at least one of the three
 FollowUp          { outcome: "follow_up", question?, version?, notes?: NewNote[],
@@ -497,7 +498,8 @@ NewNote    { on: Anchor, text }
 NoteReply  { note: "n2", text?, resolved? }   reopen a done note by replying to it
 
 Anchor
-  block     the block, counting from 1, in the version the note is on
+  block     the block, counting from 1, in the version the note is on, or "title" or "summary", the
+            review's own there, with a quote of it or nothing for the whole of it
   quote?    the words selected, exactly as shown (≤1,000 characters)
   lines?    { start, end, side?: old | new, file? }: lines of a code block or diff, as the block
             numbers them; in a diff of several files, `file` names the one they are in, its path as
@@ -655,7 +657,8 @@ Anchors render as the agent would cite them:
 - **region**: `on "label" (id)`;
 - **a spot with no region**: `on image 2 at 32% across, 60% down`;
 - **a diagram node**: `on diagram 3, node "Stripe"`;
-- **video**: `at 0:42 in video 4`.
+- **video**: `at 0:42 in video 4`;
+- **the title or the summary**: `on the title`, or `on the title, "…"` for a quote of it.
 
 ### Ids are short
 
@@ -1078,7 +1081,8 @@ today's 0.6.1 sends each block with `send_update` instead, from the same hook.
   the hooks' hour closes it.
 - **No agent follows it,** so no one may ask back on it, its owner included: its
   `permissions.askBack` is false for every reader, so an inbox offers no question back on it, and
-  one is refused with 422 `reply.invalid`, "No agent hears replies on this update.". The
+  one is refused with 422 `reply.invalid`, "No agent hears replies on this update.", as is a read
+  with a comment. The
   update keeps the call it tells of (`hook_request`, its input cut to fit an ask), which marks it as
   one no agent follows (`unheard`), and which nothing shows. Nothing is noted as waiting on it, so a
   rejoin puts off no close, and the same block rejoins it only while it is unread, within the hour
@@ -1136,7 +1140,7 @@ These operations are for people, not agents. The UI session builds on them.
     number. Every question needs a choice or text.
   - `Approved` and `ChangesRequested` are as in "Notes".
   - `Done { outcome: "done", version, note? }`, `CantDo { outcome: "cant_do", version, reason }` and
-    `Read { outcome: "read", version }`. A read naming an older version is refused with 409
+    `Read { outcome: "read", version, comment? }`. A read naming an older version is refused with 409
     `ask.changed`, as every final answer that names a version is.
   - `FollowUp` and `Dismissed`. A `FollowUp` fits every kind of ask, an update included: it needs no
     answer, but the person may still ask the agent about it.

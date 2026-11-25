@@ -681,18 +681,22 @@ export const statusAfter = (reply: Reply): AskStatus =>
 
 const invalid = (reason: string) => Effect.fail(new ReplyInvalid({ reason }));
 
-/** Why a question back on an update no agent follows (`unheard`) is refused, as the person is told. */
+/** Why words on an update no agent follows (`unheard`) are refused, as the person is told. */
 export const NO_AGENT_HEARS = "No agent hears replies on this update.";
 
 /**
- * Refuses a question back no agent would hear: on an update no agent follows (`unheard`), whoever
- * asks it. Its permissions offer it to no one (`permissionsOf`), and this says why.
+ * Refuses words no agent would hear: a question back, or a read that says something, on an update no
+ * agent follows (`unheard`), whoever says them. Its permissions offer a question back to no one
+ * (`permissionsOf`), and this says why.
  */
 export const checkHeard = (
 	record: Pick<AskRecord, "kind" | "hookRequest">,
 	reply: Reply,
 ): Effect.Effect<void, ReplyInvalid> =>
-	reply.outcome === "follow_up" && unheard(record) ? invalid(NO_AGENT_HEARS) : Effect.void;
+	unheard(record) &&
+	(reply.outcome === "follow_up" || (reply.outcome === "read" && hasWords(reply.comment)))
+		? invalid(NO_AGENT_HEARS)
+		: Effect.void;
 
 /**
  * Whether a person may make this reply now. The rules the contract cannot state as a schema:
@@ -751,7 +755,7 @@ export const checkReply = (
 			}
 
 			// The version the verdict names is the one the ask is at, so its notes are on what it shows.
-			const problem = verdictProblem(record.prompt.content, foldNotes(thread), reply);
+			const problem = verdictProblem(record.prompt, foldNotes(thread), reply);
 
 			return problem === null ? Effect.void : invalid(problem);
 		}
@@ -822,7 +826,7 @@ const followUpProblem = (
 
 	// The version the question names, when it has notes, is the one the ask is at, so they are on
 	// what it shows.
-	const problem = verdictProblem(record.prompt.content, foldNotes(thread), reply);
+	const problem = verdictProblem(record.prompt, foldNotes(thread), reply);
 
 	return problem === null ? Effect.void : invalid(problem);
 };

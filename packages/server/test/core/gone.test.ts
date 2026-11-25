@@ -743,6 +743,19 @@ describe("an update telling of a call auto mode blocked", () => {
 		expect(
 			await Effect.runPromise(Effect.flip(store.space.reply(update.id, askedBack, IN_PERSON))),
 		).toEqual(new ReplyInvalid({ reason: "No agent hears replies on this update." }));
+
+		// Nor words said as it's read.
+		expect(
+			await Effect.runPromise(
+				Effect.flip(
+					store.space.reply(
+						update.id,
+						{ outcome: "read", version: 1, comment: "Run it yourself." },
+						IN_PERSON,
+					),
+				),
+			),
+		).toEqual(new ReplyInvalid({ reason: "No agent hears replies on this update." }));
 		const unread = await read(store, update.id);
 		expect(unread.status).toBe("awaiting_human");
 		expect(unread.thread.filter((entry) => entry.author === "human")).toEqual([]);

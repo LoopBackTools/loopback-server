@@ -45,6 +45,7 @@ export {
 	EVENTS_PROTOCOL,
 	EVERYONE,
 	groupPrincipal,
+	headProblem,
 	INBOX_ROUTES,
 	inboxPath,
 	isNewer,
