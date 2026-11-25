@@ -15,8 +15,8 @@ The three packages share one version.
   voided or deleted: every move on one, theirs, a sharee's or an agent's, is refused, the clocks that
   close one stand still, and a reply no agent took is kept. An agent's calls are answered with the
   pause's status, code and words, its task works on, saying why, and the hooks are answered nothing,
-  but for an outward command, which the terminal asks about, saying why. A turn that ends closes and
-  voids nothing. The person's are refused with 403 `ask.paused`, and so are a sharee's, told nothing of
+  but for an outward command, which the terminal asks about, saying why. A turn that ends closes
+  nothing, and voids only a permission decision no call of it took. The person's are refused with 403 `ask.paused`, and so are a sharee's, told nothing of
   why. An edge older than the call answers an agent the same words. Everything carries on where it left off. `open_inbox`
   asks the core whether they are, with `pausedNow`.
 - `@loopbacktools/server` gains `/edge`, the shared edge, `/release`, the release check, and `/log`,

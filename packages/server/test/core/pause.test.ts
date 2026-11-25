@@ -323,29 +323,6 @@ describe("a paused person's asks", () => {
 		}
 	});
 
-	it("keep the person's Allow good for its ten minutes, counted without the pause", async () => {
-		const space = fresh();
-		const { caller, start } = space;
-		await core().askPermission(caller, push, "test", waiting(100), undefined);
-		const [asked] = ok(await core().Snapshots_read(caller, {})).body.open;
-		const askId = asked?.id ?? "";
-
-		ok(
-			await replies(caller, askId, {
-				outcome: "answered",
-				version: 1,
-				answers: [{ question: "1", selected: ["Allow"] }],
-			}),
-		);
-		space.at(start + 2 * MINUTE);
-		await space.pause(start + 5 * DAY);
-		space.at(start + 5 * DAY + 7 * MINUTE);
-
-		const taken = await core().askPermission(caller, push, "test", waiting(500), undefined);
-		expect(taken).toMatchObject({ outcome: "replied", askId });
-		expect(JSON.stringify(taken)).toContain("allow");
-	});
-
 	it("are rejoined after by the same call, however long the pause was", async () => {
 		const space = fresh();
 		const { caller, start } = space;
@@ -468,7 +445,7 @@ describe("a paused person's asks", () => {
 		expect(await Effect.runPromise(Effect.flip(asked.pausedOn(askId)))).toBeInstanceOf(AskNotFound);
 	});
 
-	it("lose nothing as a turn the pause ended ends: the prompt stays, and so does an Allow no call took", async () => {
+	it("keep a prompt open as a turn the pause ended ends, and never run by an Allow that turn didn't take", async () => {
 		const space = fresh();
 		const { caller, start } = space;
 		await core().askPermission(caller, push, "test", waiting(100), undefined);
@@ -490,8 +467,8 @@ describe("a paused person's asks", () => {
 		await space.pause(start + 5 * DAY);
 
 		for (const ended of [
-			{ event: "turn", session: "session-1" },
 			{ event: "subagent_turn", session: "session-1", agent: "sub" },
+			{ event: "turn", session: "session-1" },
 		] as const) {
 			// oxlint-disable-next-line no-await-in-loop -- one end after another
 			expect(await core().terminalAnswered(caller, ended)).toMatchObject({
@@ -502,14 +479,50 @@ describe("a paused person's asks", () => {
 		}
 
 		await space.resume();
-		expect(ok(await core().Snapshots_read(caller, {})).body.open).toHaveLength(1);
-		const taken = await core().askPermission(caller, other, "test", waiting(500), undefined);
-		expect(taken).toMatchObject({ outcome: "replied", askId: allowed });
-		expect(JSON.stringify(taken)).toContain("allow");
+		const left = ok(await core().Snapshots_read(caller, {})).body.open;
+		expect(left.map((ask) => ask.status)).toEqual(["awaiting_human"]);
+		expect(left[0]?.id).not.toBe(allowed);
+		// What they said stays on the closed ask, and the same command is asked about again.
+		const said = (await reads(caller, allowed)).thread.map((entry) => entry.author);
+		expect(said).toEqual(["human"]);
+		const again = await core().askPermission(caller, other, "test", waiting(100), undefined);
+		expect(again).toMatchObject({ outcome: "waiting" });
+		expect(JSON.stringify(again)).not.toContain("allow");
 		// The next turn's end, unpaused, closes what is left, as ever.
 		expect(
 			await core().terminalAnswered(caller, { event: "turn", session: "session-1" }),
-		).toMatchObject({ closed: 1 });
+		).toMatchObject({ closed: 2 });
+	});
+
+	it("hand an Allow the turn is still waiting on to its call within its ten minutes, the pause's among them, and not after", async () => {
+		for (const [minutes, outcome] of [
+			[9, "replied"],
+			[11, "waiting"],
+		] as const) {
+			const space = fresh();
+			const { caller, start } = space;
+			// oxlint-disable-next-line no-await-in-loop -- one case after another
+			await core().askPermission(caller, push, "test", waiting(100), undefined);
+			// oxlint-disable-next-line no-await-in-loop -- one case after another
+			const [asked] = ok(await core().Snapshots_read(caller, {})).body.open;
+
+			ok(
+				// oxlint-disable-next-line no-await-in-loop -- one case after another
+				await replies(caller, asked?.id ?? "", {
+					outcome: "answered",
+					version: 1,
+					answers: [{ question: "1", selected: ["Allow"] }],
+				}),
+			);
+			// oxlint-disable-next-line no-await-in-loop -- one case after another
+			await space.pause(start + 5 * DAY);
+			space.at(start + minutes * MINUTE);
+			// oxlint-disable-next-line no-await-in-loop -- one case after another
+			await space.resume();
+			// oxlint-disable-next-line no-await-in-loop -- one case after another
+			const taken = await core().askPermission(caller, push, "test", waiting(200), undefined);
+			expect(taken, `${minutes} minutes`).toMatchObject({ outcome });
+		}
 	});
 
 	it("have a plan that went ahead in the terminal taken, as it happened there", async () => {

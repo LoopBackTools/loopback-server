@@ -793,7 +793,8 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * in words that say nothing of why; their agents' calls are refused (`AgentPaused`), the searches and
 	 * reads among them; a wait open in a call ends so; a task works on, saying why; and the hooks are
 	 * answered no decision. A plan that went ahead in the terminal is still taken (`terminalAnswered`),
-	 * as it happened there, and so are an agent's cancels; a turn's end closes and voids nothing.
+	 * as it happened there, and so are an agent's cancels; a turn's end closes nothing, and voids only a
+	 * decision on a permission prompt that no call of the turn took.
 	 */
 	pause(space: string, person: string, pause: Pause | null, asOf: number): Promise<void>;
 	/** The revision of the contract this core speaks. An edge newer than its core is deployed first. */

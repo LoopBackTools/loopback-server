@@ -13,7 +13,6 @@ import type { AskRecord } from "../domain/ask.ts";
 import type { OpenMode } from "../../rpc.ts";
 import { bytesOf } from "../domain/batches.ts";
 import { NotOpened } from "../domain/errors.ts";
-import { unpausedBefore } from "../domain/pause.ts";
 import {
 	APPROVED_IN_TERMINAL,
 	blockedCall,
@@ -155,7 +154,8 @@ export const HAND_BACK_WINDOW_MS = 2000;
  * How long the person's decision on a permission prompt stays good for the call it is about: ten
  * minutes from their reply. The call made again within it takes their decision; one made later finds
  * it voided, and the call is put to them afresh (`permission`). So an Allow given long ago, for a
- * command whose moment has passed, never runs it.
+ * command whose moment has passed, never runs it. The minutes a store was paused count, as a command's
+ * moment passes in them too.
  */
 export const DECISION_WINDOW_MS = 10 * 60_000;
 
@@ -171,11 +171,8 @@ const decidedLongAgo = Effect.fnUntraced(function* (record: AskRecord, at: strin
 	const rows = yield* (yield* AskStore).thread(record);
 	const decided = rows.findLast((row) => row.entry.author === "human" && untaken(row));
 
-	const { spans } = yield* askClock;
-
 	return (
-		decided !== undefined &&
-		Date.parse(decided.entry.at) < unpausedBefore(Date.parse(at), DECISION_WINDOW_MS, spans)
+		decided !== undefined && Date.parse(decided.entry.at) < Date.parse(at) - DECISION_WINDOW_MS
 	);
 });
 
@@ -509,7 +506,9 @@ export interface TerminalRequest {
  * hooks job's, never an allow: a hook's call still waiting on one is handed the close, which decides
  * nothing, and nothing after reaches it, so the same call again opens a new ask, as after `EXPIRED`.
  * An ask the person or the agent has closed already is left as it is. While the store is paused
- * (`PauseStore`) a turn's end closes and voids nothing.
+ * (`PauseStore`) a turn's end closes nothing: what the person hasn't decided stays theirs to. It still
+ * voids a decision no call of the turn took (below), as the command may have run from the terminal's
+ * prompt meanwhile, and an Allow left standing would run it a second time, unasked.
  *
  * - **A plan** went ahead: the open plan review of that agent and session, if it shows that plan,
  *   closes `APPROVED_IN_TERMINAL`. One showing another is a round the terminal never saw, which the
@@ -542,21 +541,18 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 	const store = yield* AskStore;
 	const { event, session, agent, plan: ranPlan } = request.input;
 
-	// A turn that ends while the store is paused answered nothing in the terminal: the pause ended it.
-	// Nothing of it closes or is voided. A plan that went ahead there did.
-	if (event !== "plan" && (yield* (yield* PauseStore).current) !== null) {
-		return 0;
-	}
-
 	if (event === "subagent_turn" && (agent === undefined || agent === "")) {
 		return 0;
 	}
 
 	const scope = yield* scopeOf(request.actor.id, session, event === "turn" ? undefined : agent);
 	const planKey = event === "plan" ? yield* keyIn(scope, { hook: "plan" }) : undefined;
+	// A turn that ends while the store is paused closes none of its asks: the pause ended it, and nothing
+	// on them was answered in the terminal. A plan that went ahead there was.
+	const held = planKey === undefined && (yield* (yield* PauseStore).current) !== null;
 	let closed = 0;
 
-	for (const { id, key, hook } of yield* store.openHooks) {
+	for (const { id, key, hook } of held ? [] : yield* store.openHooks) {
 		if (planKey === undefined ? !key.startsWith(`${scope}.`) : key !== planKey) {
 			continue;
 		}
