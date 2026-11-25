@@ -28,6 +28,8 @@
 		"erase",
 		"fetch",
 		"followTask",
+		"pause",
+		"pausedNow",
 		"permissionDenied",
 		"readAsk",
 		"ready",

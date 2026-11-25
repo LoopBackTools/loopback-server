@@ -23,6 +23,7 @@ import { permission, plan, terminal } from "../../src/core/space/hooks.ts";
 import { closeUnlessOwed } from "../../src/core/space/moves.ts";
 import { get, open, reply as replyIn, takeReply } from "../../src/core/space/operations.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "../../src/core/space/outbox-store.ts";
+import { PauseStore } from "../../src/core/space/pauses.ts";
 import { Host, noLeases, Waiting } from "../../src/core/space/services.ts";
 import { Transactions } from "../../src/core/space/storage.ts";
 import { AskStore, MarkStore, UploadStore } from "../../src/core/space/store.ts";
@@ -138,6 +139,7 @@ type InSpace =
 	| RelayStore
 	| OutboxStore
 	| IdentityStore
+	| PauseStore
 	| Transactions
 	| Host
 	| Waiting
@@ -178,6 +180,7 @@ const inSpace = <A, E>(
 			Waiting,
 			Waiting.of({
 				wake: () => Effect.void,
+				wakeEvery: Effect.void,
 				leave: () => Effect.void,
 				waiters: () => 0,
 				leases: noLeases(),
@@ -190,6 +193,7 @@ const inSpace = <A, E>(
 			RelayStore.layer,
 			OutboxStore.layer,
 			IdentityStore.layer,
+			PauseStore.layer,
 			host,
 			agents,
 			Layer.succeed(Reader, { id: caller.actor.id, groups: [] }),

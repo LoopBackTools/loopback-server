@@ -248,20 +248,20 @@ export interface InboxOperations {
 	Asks_snooze(
 		caller: Caller,
 		input: { readonly id: string; readonly owner: string; readonly until: string },
-	): Promise<Answer<200, Ask> | Refusal<401 | 404 | 409 | 422>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 403 | 404 | 409 | 422>>;
 	Asks_wake(
 		caller: Caller,
 		input: { readonly id: string; readonly owner: string },
-	): Promise<Answer<200, Ask> | Refusal<401 | 404>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 403 | 404>>;
 	/** The caller's own archive of a closed ask. */
 	Asks_archive(
 		caller: Caller,
 		input: { readonly id: string; readonly owner: string },
-	): Promise<Answer<200, Ask> | Refusal<401 | 404 | 409>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 403 | 404 | 409>>;
 	Asks_unarchive(
 		caller: Caller,
 		input: { readonly id: string; readonly owner: string },
-	): Promise<Answer<200, Ask> | Refusal<401 | 404>>;
+	): Promise<Answer<200, Ask> | Refusal<401 | 403 | 404>>;
 	/**
 	 * Sets who one of the caller's own asks is shared with beyond them, its audience's fields beside
 	 * its id and owner, as the route has them; each group is kept once, in order. Refused with 404
@@ -416,6 +416,27 @@ export interface AgentUnauthorized {
 	readonly message: string;
 }
 
+/**
+ * A person's asks paused by their host, as one past its plan's limit is: neither they nor their
+ * agents move on an ask, nothing is closed, voided or deleted, and the clocks that would close one
+ * stand still, until `until`, or the host says they carry on (`CoreRpc.pause`).
+ */
+export interface Pause {
+	/** When the pause ends by itself, ISO 8601. */
+	readonly until: string;
+	/** The status a route answers an agent's call with, such as 402 or 429. */
+	readonly status: number;
+	readonly code: string;
+	/** What the agent, and through it the person, is told. */
+	readonly message: string;
+}
+
+/** An agent's call refused because its person's asks are paused: it did nothing, and opened nothing. */
+export interface AgentPaused {
+	readonly outcome: "paused";
+	readonly pause: Pause;
+}
+
 /** What an agent's search found: the asks, as `AskSearch` orders them, and one line for each. */
 export interface Found {
 	readonly outcome: "found";
@@ -431,6 +452,7 @@ export type AskRead =
 	 * agent follows it to their reply as a task, which takes nothing (`readAsk`).
 	 */
 	| Extract<AskOutcome, { readonly outcome: "started" }>
+	| AgentPaused
 	| {
 			readonly outcome: "refused";
 			readonly status: 404;
@@ -490,6 +512,7 @@ export type AskOutcome =
 			readonly message: string;
 	  }
 	| AgentUnauthorized
+	| AgentPaused
 	/**
 	 * Asked only to continue (`mode: "continue"`), the call would have opened a new ask, so it opened
 	 * nothing and wrote nothing. Its caller says why, in its own words.
@@ -502,7 +525,12 @@ export type AskOutcome =
  * problem code the contract answers it with.
  */
 export type TerminalOutcome =
-	| { readonly outcome: "closed"; readonly closed: number }
+	| {
+			readonly outcome: "closed";
+			readonly closed: number;
+			/** The pause the caller's asks are in, if any, which the plugin says in the terminal. */
+			readonly pause?: Pause;
+	  }
 	| {
 			readonly outcome: "refused";
 			readonly status: 422;
@@ -664,7 +692,7 @@ export interface AgentOperations {
 	searchAsks(
 		caller: Caller,
 		input: AskSearch & { readonly limit?: number },
-	): Promise<Found | AgentUnauthorized>;
+	): Promise<Found | AgentUnauthorized | AgentPaused>;
 	/**
 	 * One ask in the caller's space, in full, as its person reads it, with no one's marks. A read of a
 	 * permission prompt a hook put to the person, still theirs to decide, waits for their decision,
@@ -690,7 +718,15 @@ export interface AgentOperations {
 	 * again. One for a store that can no longer be reached does nothing: no call runs there.
 	 */
 	cancelCall(caller: Caller, call: string): Promise<void>;
-	createUpload(caller: Caller, contentType: UploadType): Promise<IssuedUpload | AgentUnauthorized>;
+	createUpload(
+		caller: Caller,
+		contentType: UploadType,
+	): Promise<IssuedUpload | AgentUnauthorized | AgentPaused>;
+	/**
+	 * The pause the caller's asks are in, or `null`: what `open_inbox` is refused with, as the plugin
+	 * calls it to learn whether asks are taken.
+	 */
+	pausedNow(caller: Caller): Promise<Pause | null>;
 }
 
 /**
@@ -733,6 +769,17 @@ export interface CoreRpc extends InboxOperations, AgentOperations {
 	 * no longer let them in. Safe to call again: a call that failed partway is finished by the next.
 	 */
 	removePerson(space: string, person: string): Promise<void>;
+	/**
+	 * Pauses a person's asks in a space (`Pause`), or, with `null`, has them carry on where they left
+	 * off. `asOf` is when the host read what it says, in ms since the epoch: a word read before the
+	 * last one taken changes nothing, so a host may send its words late, twice or out of order. A
+	 * pause ends by itself at its `until`. While it holds, the person's replies, snoozes, archives and
+	 * shares are refused with 403 `ask.paused`, and so are those of whoever their asks are shared with;
+	 * their agents' calls answer `paused`, the searches and reads among them; a wait open in a call
+	 * ends so; a task works on, saying why; and the hooks are answered no decision. What the terminal
+	 * answered is still taken (`terminalAnswered`), as it happened there, and so are an agent's cancels.
+	 */
+	pause(space: string, person: string, pause: Pause | null, asOf: number): Promise<void>;
 	/** The revision of the contract this core speaks. An edge newer than its core is deployed first. */
 	revision(): Promise<number>;
 	/**
@@ -770,9 +817,11 @@ export const CORE_CALLS = [
 	"cancelTask",
 	"cancelCall",
 	"createUpload",
+	"pausedNow",
 	"fetch",
 	"erase",
 	"removePerson",
+	"pause",
 	"revision",
 	"ready",
 ] as const satisfies ReadonlyArray<keyof CoreRpc>;
@@ -793,7 +842,8 @@ void everyCallListed;
  * (`StoreUnreachable`), may make it again. They are the reads; a person's own snooze and archive and
  * their undoing, which their store keeps as the first run left them; renaming a group and setting
  * its members; an agent's close of its ask, which a second close finds closed as it said; the host's
- * erasure and removal of a person, which a second run finds done; and the revision and readiness.
+ * erasure and removal of a person, which a second run finds done, and its pause of one, which a
+ * second run sets as the first did; and the revision and readiness.
  *
  * Every other call may change something the second time, or answer otherwise: a reply, which the
  * second finds answered; issuing an event ticket or an upload's, which the second issues again;
@@ -817,8 +867,10 @@ export const REPEATABLE_CALLS: ReadonlySet<keyof CoreRpc> = new Set<keyof CoreRp
 	"closeAsk",
 	"searchAsks",
 	"readAsk",
+	"pausedNow",
 	"erase",
 	"removePerson",
+	"pause",
 	"revision",
 	"ready",
 ]);

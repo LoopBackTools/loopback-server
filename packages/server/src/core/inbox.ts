@@ -26,10 +26,10 @@ import type {
 } from "@loopbacktools/contract";
 import { Cause, Clock, Effect, Option, Predicate, Result } from "effect";
 import { AskNotFound, ERASING_MESSAGE } from "./domain/errors.ts";
-import type { AskClosed, AskDenied, AskOpen, SnoozeInvalid } from "./domain/errors.ts";
+import type { AskClosed, AskDenied, AskOpen, SnoozeInvalid, SpacePaused } from "./domain/errors.ts";
 import { fileKey, Files } from "./files.ts";
 import { CORE_EVENTS_PATH } from "../rpc.ts";
-import type { Answer, AskSearch, Caller, FileAnswer, Refusal } from "../rpc.ts";
+import type { Answer, AskSearch, Caller, FileAnswer, Pause, Refusal } from "../rpc.ts";
 import { mergeNewest } from "./domain/pages.ts";
 import { routeOf } from "./domain/route.ts";
 import { ftsQuery } from "./domain/search.ts";
@@ -75,6 +75,13 @@ const noUpload = () => Effect.succeed(answer(404, UPLOAD_NOT_FOUND));
  * is answered as no ask instead (`marking`).
  */
 const unauthorized = () => Effect.succeed(refusal(401, "auth.unauthorized", ERASING_MESSAGE));
+
+/**
+ * A move on an ask whose asks are paused by their host (`SpacePaused`), the caller's own or the person's
+ * it is shared from: 403 `ask.paused`, in the host's words, whatever status an agent's is answered.
+ */
+const paused = ({ pause }: SpacePaused) =>
+	Effect.succeed(refusal(403, "ask.paused", pause.message));
 
 /**
  * Whether the caller's sign-in is recent enough for an operation that deletes, or changes who holds
@@ -423,6 +430,7 @@ export const reply = Effect.fn("Inbox.reply")(
 			ReplyTooLarge: (error) => Effect.succeed(refusal(422, "reply.too_large", error.reason)),
 			AskDenied: (error) => Effect.succeed(refusal(403, "ask.denied", DENIED[error.action])),
 			SpaceErasing: unauthorized,
+			SpacePaused: paused,
 		}),
 );
 
@@ -445,6 +453,7 @@ export const snooze = Effect.fn("Inbox.snooze")(
 			SnoozeInvalid: (error) => Effect.succeed(refusal(422, "snooze.invalid", error.reason)),
 			AskOpen: never,
 			SpaceErasing: unauthorized,
+			SpacePaused: paused,
 		}),
 );
 
@@ -462,6 +471,7 @@ export const wake = Effect.fn("Inbox.wake")(
 			AskOpen: never,
 			SnoozeInvalid: never,
 			SpaceErasing: unauthorized,
+			SpacePaused: paused,
 		}),
 );
 
@@ -482,6 +492,7 @@ export const archive = Effect.fn("Inbox.archive")(
 			AskClosed: never,
 			SnoozeInvalid: never,
 			SpaceErasing: unauthorized,
+			SpacePaused: paused,
 		}),
 );
 
@@ -499,6 +510,7 @@ export const unarchive = Effect.fn("Inbox.unarchive")(
 			AskOpen: never,
 			SnoozeInvalid: never,
 			SpaceErasing: unauthorized,
+			SpacePaused: paused,
 		}),
 );
 
@@ -590,6 +602,7 @@ export const setAudience = Effect.fn("Inbox.setAudience")(
 					),
 				),
 			SpaceErasing: unauthorized,
+			SpacePaused: paused,
 		}),
 );
 
@@ -859,3 +872,17 @@ export const removePerson = Effect.fn("Inbox.removePerson")(function* (
 	const files = yield* Files;
 	yield* spaces.removePerson(space, person, (ref) => files.erase(ref));
 });
+
+/**
+ * The host's word on a person's asks in a space (`Pause`): paused, or, with none, carrying on where
+ * they left off. Their store is made for a pause, when they haven't got one, so it holds from their
+ * first call. One being erased, with its person or its workspace, has no asks to pause.
+ */
+export const pause = Effect.fn("Inbox.pause")(
+	function* (space: string, person: string, said: Pause | null, asOf: number) {
+		const spaces = yield* Spaces;
+
+		yield* spaces.person(space, person, { id: person, groups: [] }).setPause(said, asOf);
+	},
+	Effect.catchTag("SpaceErasing", () => Effect.void),
+);

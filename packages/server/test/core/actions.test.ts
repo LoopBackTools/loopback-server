@@ -437,6 +437,9 @@ const refusedNewAsks = (caller: Caller): AgentCaller => ({
 	failed: (error) => {
 		throw error;
 	},
+	refuse: (said) => {
+		throw new Error(said.message);
+	},
 	refuseNewAsk: () => {
 		throw new Error("Subscribe to ask for more.");
 	},

@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { Pause } from "./pause.ts";
 
 /** No ask with this id in the space. */
 export class AskNotFound extends Schema.TaggedError<AskNotFound>()("AskNotFound", {
@@ -134,6 +135,14 @@ export class SpaceErasing extends Schema.TaggedError<SpaceErasing>()("SpaceErasi
  * no longer be reached, as their removal, or the workspace's erasure, is under way.
  */
 export const ERASING_MESSAGE = "You are being removed from this workspace, or it is erased.";
+
+/**
+ * The person's asks are paused by their host (`Pause`): the call moved on one, theirs or an agent's,
+ * and wrote nothing.
+ */
+export class SpacePaused extends Schema.TaggedError<SpacePaused>()("SpacePaused", {
+	pause: Pause,
+}) {}
 
 /** No event ticket matches: it was never issued, has been used, or has expired. */
 export class TicketInvalid extends Schema.TaggedError<TicketInvalid>()("TicketInvalid", {}) {}

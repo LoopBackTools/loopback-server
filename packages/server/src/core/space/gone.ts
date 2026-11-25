@@ -3,9 +3,10 @@ import { AGENT_GONE } from "../domain/ask.ts";
 import type { AskRecord } from "../domain/ask.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
-import { awaitsItsAgent, followed, goneDue, nextGoneDue, now } from "./asks.ts";
+import { askClock, awaitsItsAgent, followed, goneDue, nextGoneDue, now } from "./asks.ts";
 import { closeVoidingIf } from "./moves.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
+import type { PauseStore } from "./pauses.ts";
 import type { Host } from "./services.ts";
 import { Waiting } from "./services.ts";
 import type { Transactions } from "./storage.ts";
@@ -41,6 +42,7 @@ export const goneJob: AlarmJob<
 	| RelayStore
 	| OutboxStore
 	| IdentityStore
+	| PauseStore
 	| Host
 	| Waiting
 	| Transactions
@@ -53,6 +55,7 @@ export const goneJob: AlarmJob<
 		const waiting = yield* Waiting;
 		const stamp = yield* now;
 		const at = Date.parse(stamp);
+		const clock = yield* askClock;
 
 		/** Whether an agent is there: waiting on the ask, or following it as a task. */
 		const there = (record: Pick<AskRecord, "id" | "followedUntil">) =>
@@ -68,7 +71,7 @@ export const goneJob: AlarmJob<
 		};
 
 		for (const row of yield* store.awaitingAgent) {
-			const due = goneDue(row);
+			const due = goneDue(row, clock);
 
 			if (due > at) {
 				counts(due);
@@ -77,7 +80,7 @@ export const goneJob: AlarmJob<
 
 			if (there(row)) {
 				yield* store.touchWaited(row.id, stamp);
-				counts(goneDue({ ...row, lastWaitedAt: stamp }));
+				counts(goneDue({ ...row, lastWaitedAt: stamp }, clock));
 				continue;
 			}
 
@@ -85,7 +88,7 @@ export const goneJob: AlarmJob<
 				row.id,
 				AGENT_GONE,
 				"expiry",
-				(found) => awaitsItsAgent(found) && goneDue(found) <= at && !there(found),
+				(found) => awaitsItsAgent(found) && goneDue(found, clock) <= at && !there(found),
 			).pipe(Effect.catchTags({ AskNotFound: () => Effect.void, AskClosed: () => Effect.void }));
 		}
 

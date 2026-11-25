@@ -26,6 +26,7 @@ import {
 	closeAsk,
 	createUpload,
 	followTask,
+	pausedNow,
 	permissionDenied,
 	readAsk,
 	requestAction,
@@ -46,6 +47,7 @@ import {
 	issueTicket,
 	list,
 	listGroups,
+	pause,
 	read,
 	readFile,
 	ready,
@@ -63,7 +65,15 @@ import {
 	whoami,
 } from "./inbox.ts";
 import { StoreUnreachable } from "../rpc.ts";
-import type { Caller, CoreRpc, InboxOperations, OpenMode, PollIntervals, Wait } from "../rpc.ts";
+import type {
+	Caller,
+	CoreRpc,
+	InboxOperations,
+	OpenMode,
+	Pause,
+	PollIntervals,
+	Wait,
+} from "../rpc.ts";
 import type { Space } from "./space/object.ts";
 import type { Person } from "./space/person.ts";
 import { buildOf, locationOf } from "./space/rpc.ts";
@@ -475,6 +485,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 		return this.#run("createUpload", caller.space, createUpload(caller, contentType));
 	}
 
+	pausedNow(caller: Caller) {
+		return this.#run("pausedNow", caller.space, pausedNow(caller));
+	}
+
 	override fetch(request: Request) {
 		return this.#run("fetch", undefined, connect(request));
 	}
@@ -485,6 +499,10 @@ export class Core extends WorkerEntrypoint<CoreBindings> implements CoreRpc {
 
 	removePerson(space: string, person: string) {
 		return this.#run("removePerson", space, removePerson(space, person));
+	}
+
+	pause(space: string, person: string, said: Pause | null, asOf: number) {
+		return this.#run("pause", space, pause(space, person, said, asOf));
 	}
 
 	async revision() {

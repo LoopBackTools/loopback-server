@@ -24,11 +24,13 @@ import type {
 	ContentInvalid,
 	NotOpened,
 	SpaceErasing,
+	SpacePaused,
 } from "./domain/errors.ts";
 import { answerSent, handOff, permissionAnswer, planAnswer } from "./hooks.ts";
 import { POLL_INTERVALS, pollEvery } from "./domain/polling.ts";
 import { DEPARTURES } from "../rpc.ts";
 import type {
+	AgentPaused,
 	AgentUnauthorized,
 	AskNamed,
 	AskOutcome,
@@ -39,6 +41,7 @@ import type {
 	Found,
 	IssuedUpload,
 	OpenMode,
+	Pause,
 	PollIntervals,
 	Replied,
 	TaskView,
@@ -100,6 +103,11 @@ const UNAUTHORIZED: AgentUnauthorized = {
 };
 
 const unauthorized = () => Effect.succeed(UNAUTHORIZED);
+
+/** What an agent's call is answered while its person's asks are paused: it did nothing. */
+const heldBy = (pause: Pause): AgentPaused => ({ outcome: "paused", pause });
+
+const paused = ({ pause }: SpacePaused) => Effect.succeed(heldBy(pause));
 
 const invalid = (error: ContentInvalid) =>
 	Effect.succeed(refused(422, "content.invalid", error.reason));
@@ -374,6 +382,8 @@ const replyTo = Effect.fnUntraced(
 	Effect.catchTag("AskNotFound", Effect.die),
 	// The store erased while the call waited, and unable to learn whose it is again.
 	Effect.catchTag("SpaceErasing", unauthorized),
+	// Paused while the call waited: a reply that came is kept for the same call made again.
+	Effect.catchTag("SpacePaused", paused),
 );
 
 /** A move on an ask that its caller, having given no wait, follows as a task. */
@@ -424,7 +434,9 @@ const opening = Effect.fnUntraced(
 	function* (
 		tool: Tool,
 		caller: Caller,
-		open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing>,
+		open: (
+			space: PersonClient,
+		) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing | SpacePaused>,
 		wait: Wait | undefined,
 	) {
 		const space = yield* spaceOf(caller);
@@ -437,6 +449,7 @@ const opening = Effect.fnUntraced(
 		ContentInvalid: invalid,
 		NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
 		SpaceErasing: unauthorized,
+		SpacePaused: paused,
 	}),
 );
 
@@ -451,7 +464,9 @@ const hooked = Effect.fnUntraced(
 	function* (
 		answer: (ask: Ask, delivery: Delivery | null) => string,
 		caller: Caller,
-		open: (space: PersonClient) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing>,
+		open: (
+			space: PersonClient,
+		) => Effect.Effect<Ask, ContentInvalid | NotOpened | SpaceErasing | SpacePaused>,
 		wait: Wait,
 	) {
 		const space = yield* spaceOf(caller);
@@ -464,6 +479,7 @@ const hooked = Effect.fnUntraced(
 		ContentInvalid: invalid,
 		NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
 		SpaceErasing: unauthorized,
+		SpacePaused: paused,
 	}),
 );
 
@@ -547,6 +563,7 @@ const atOnce = Effect.fnUntraced(
 		// The prompt was found a moment before: one erased since is a broken race.
 		AskNotFound: Effect.die,
 		SpaceErasing: unauthorized,
+		SpacePaused: paused,
 	}),
 );
 
@@ -600,6 +617,7 @@ const onRequest = Effect.fnUntraced(
 		// The prompt was found a moment before: one erased since is a broken race.
 		AskNotFound: Effect.die,
 		SpaceErasing: unauthorized,
+		SpacePaused: paused,
 	}),
 );
 
@@ -646,6 +664,7 @@ export const permissionDenied = Effect.fn("Agent.permissionDenied")(
 		ContentInvalid: invalid,
 		NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
 		SpaceErasing: unauthorized,
+		SpacePaused: paused,
 	}),
 );
 
@@ -688,7 +707,9 @@ export const terminalAnswered = Effect.fn("Agent.terminalAnswered")(
 			closed: yield* space.terminal({ input, actor: caller.actor }),
 		};
 
-		return closed;
+		const pause = yield* space.pausedNow();
+
+		return pause === null ? closed : { ...closed, pause };
 	},
 	Effect.catchTag("SpaceErasing", unauthorized),
 );
@@ -799,6 +820,7 @@ export const sendUpdate = Effect.fn("Agent.sendUpdate")(
 		ContentInvalid: invalid,
 		NotOpened: () => Effect.succeed<AskOutcome>({ outcome: "not_opened" }),
 		SpaceErasing: unauthorized,
+		SpacePaused: paused,
 	}),
 );
 
@@ -863,6 +885,7 @@ export const updateAsk = Effect.fn("Agent.updateAsk")(
 			AskClosed: closedForChange,
 			ContentInvalid: invalid,
 			SpaceErasing: unauthorized,
+			SpacePaused: paused,
 		}),
 );
 
@@ -880,6 +903,7 @@ export const closeAsk = Effect.fn("Agent.closeAsk")(
 			AskNotFound: () => noAsk(input.askId),
 			AskClosed: closedAsk,
 			SpaceErasing: unauthorized,
+			SpacePaused: paused,
 		}),
 );
 
@@ -896,6 +920,13 @@ const today = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOStri
 export const searchAsks = Effect.fn("Agent.searchAsks")(
 	function* (caller: Caller, input: AskSearch & { readonly limit?: number }) {
 		const space = yield* spaceOf(caller);
+		const pause = yield* space.pausedNow();
+
+		// A search reads what the person replied, so it waits with every other call.
+		if (pause !== null) {
+			return heldBy(pause);
+		}
+
 		const { query, project, open, limit } = input;
 
 		const { items } = yield* space.search({
@@ -932,6 +963,13 @@ const WATCHING: Telling = { reply: () => "", none: () => "" };
 export const readAsk = Effect.fn("Agent.readAsk")(
 	function* (caller: Caller, input: { readonly askId: string }, wait?: Wait) {
 		const space = yield* spaceOf(caller);
+		const pause = yield* space.pausedNow();
+
+		// A read hands over what the person replied, so it waits with every other call.
+		if (pause !== null) {
+			return heldBy(pause);
+		}
+
 		const found = yield* space.get(input.askId);
 		const hook = found.kind === "question" ? yield* space.hookOf(found.id) : null;
 		const awaited = found.status === "awaiting_human" && hook === "permission";
@@ -956,6 +994,13 @@ export const readAsk = Effect.fn("Agent.readAsk")(
 			// The store erased while the read waited.
 			if (watched.outcome === "refused") {
 				return UNAUTHORIZED;
+			}
+
+			const since = yield* space.pausedNow();
+
+			// Paused while the read waited.
+			if (since !== null) {
+				return heldBy(since);
 			}
 		}
 
@@ -993,7 +1038,11 @@ const taskView = (
 
 	switch (state.status) {
 		case "working":
-			return Effect.succeed({ ...times, status: "working", message: WAITING_FOR_THE_PERSON });
+			return Effect.succeed({
+				...times,
+				status: "working",
+				message: state.paused ?? WAITING_FOR_THE_PERSON,
+			});
 		case "cancelled":
 			return Effect.succeed({ ...times, status: "cancelled" });
 		case "completed":
@@ -1079,5 +1128,18 @@ export const createUpload = Effect.fn("Agent.createUpload")(
 
 		return issued;
 	},
-	Effect.catchTag("SpaceErasing", unauthorized),
+	Effect.catchTags({ SpaceErasing: unauthorized, SpacePaused: paused }),
+);
+
+/**
+ * The pause the caller's asks are in, if any. A store that can no longer be reached is in none: the
+ * call that needs it is refused as itself.
+ */
+export const pausedNow = Effect.fn("Agent.pausedNow")(
+	function* (caller: Caller) {
+		const space = yield* spaceOf(caller);
+
+		return yield* space.pausedNow();
+	},
+	Effect.catchTag("SpaceErasing", () => Effect.succeed(null)),
 );

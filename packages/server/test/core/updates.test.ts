@@ -721,6 +721,9 @@ const agentCaller = (caller: Caller, surface: "mcp" | "http" = "mcp"): AgentCall
 	failed: (error) => {
 		throw error;
 	},
+	refuse: (said) => {
+		throw new Error(said.message);
+	},
 });
 
 /** The same, refused new asks, as a deployment past its limit is. */

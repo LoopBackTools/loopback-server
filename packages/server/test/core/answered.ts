@@ -1,6 +1,6 @@
 // What a core call answers, narrowed to its success for a test that needs it: a refusal throws,
 // naming it, so a test meets it as a failure with its reason rather than as a missing property.
-import type { AgentUnauthorized, Found, IssuedUpload } from "../../src/rpc.ts";
+import type { AgentPaused, AgentUnauthorized, Found, IssuedUpload } from "../../src/rpc.ts";
 
 /** An answer that succeeded (2xx), from one that may be a refusal. */
 export const ok = <A extends { readonly status: number; readonly body?: unknown }>(
@@ -17,18 +17,20 @@ export const ok = <A extends { readonly status: number; readonly body?: unknown 
 };
 
 /** An upload issued to an agent, from what `createUpload` answers. */
-export const issuedUpload = (upload: IssuedUpload | AgentUnauthorized): IssuedUpload => {
+export const issuedUpload = (
+	upload: IssuedUpload | AgentUnauthorized | AgentPaused,
+): IssuedUpload => {
 	if (upload.outcome !== "issued") {
-		throw new Error(`Refused ${upload.status}: ${upload.message}`);
+		throw new Error(`Refused: ${JSON.stringify(upload)}`);
 	}
 
 	return upload;
 };
 
 /** What an agent's search found, from what `searchAsks` answers. */
-export const found = (search: Found | AgentUnauthorized): Found => {
+export const found = (search: Found | AgentUnauthorized | AgentPaused): Found => {
 	if (search.outcome !== "found") {
-		throw new Error(`Refused ${search.status}: ${search.message}`);
+		throw new Error(`Refused: ${JSON.stringify(search)}`);
 	}
 
 	return search;

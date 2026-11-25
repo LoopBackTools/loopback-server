@@ -68,6 +68,9 @@ const agentOf = (call: EdgeCall): AgentCaller => {
 		failed: (error) => {
 			throw error;
 		},
+		refuse: (said) => {
+			throw new Refused(said);
+		},
 	};
 
 	if (call.refusedAll !== undefined) {

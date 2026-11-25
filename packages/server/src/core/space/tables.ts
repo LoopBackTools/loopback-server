@@ -19,6 +19,7 @@ import {
 } from "./groups.ts";
 import { decision, denied, hookOf, permission, plan, terminal } from "./hooks.ts";
 import { beginRemoval, endRemoval } from "./removal.ts";
+import { unpaused } from "./pauses.ts";
 import { archive, snooze, unarchive, wake } from "./marks.ts";
 import { close, update } from "./moves.ts";
 import {
@@ -37,11 +38,13 @@ import {
 	markDelivered,
 	open,
 	page,
+	pausedNow,
 	people,
 	ready,
 	register,
 	reply,
 	search,
+	setPause,
 	takeReply,
 } from "./operations.ts";
 
@@ -56,13 +59,13 @@ import {
  * (`personOperations`).
  */
 export const askOperations = {
-	reply,
+	reply: unpaused(reply),
 	get,
 	page,
-	snooze,
-	wake,
-	archive,
-	unarchive,
+	snooze: unpaused(snooze),
+	wake: unpaused(wake),
+	archive: unpaused(archive),
+	unarchive: unpaused(unarchive),
 	findUpload,
 };
 
@@ -96,34 +99,36 @@ const ownerOnly =
  * workspace's store; and claiming and completing an upload, whose upload URL is the credential.
  */
 export const personOperations = {
-	reply,
+	reply: unpaused(reply),
 	get,
 	page: ownerOnly(page),
-	snooze: ownerOnly(snooze),
-	wake: ownerOnly(wake),
-	archive: ownerOnly(archive),
-	unarchive: ownerOnly(unarchive),
+	snooze: ownerOnly(unpaused(snooze)),
+	wake: ownerOnly(unpaused(wake)),
+	archive: ownerOnly(unpaused(archive)),
+	unarchive: ownerOnly(unpaused(unarchive)),
 	findUpload,
 	issueTicket: ownerOnly(issueTicket),
-	open: ownerOnly(open),
-	plan: ownerOnly(plan),
-	permission: ownerOnly(permission),
-	decision: ownerOnly(decision),
+	open: ownerOnly(unpaused(open)),
+	plan: ownerOnly(unpaused(plan)),
+	permission: ownerOnly(unpaused(permission)),
+	decision: ownerOnly(unpaused(decision)),
 	hookOf: ownerOnly(hookOf),
-	denied: ownerOnly(denied),
+	pausedNow: ownerOnly(pausedNow),
+	setPause: ownerOnly(setPause),
+	denied: ownerOnly(unpaused(denied)),
 	terminal: ownerOnly(terminal),
-	update: ownerOnly(update),
-	close: ownerOnly(close),
-	takeReply: ownerOnly(takeReply),
-	markDelivered: ownerOnly(markDelivered),
+	update: ownerOnly(unpaused(update)),
+	close: ownerOnly(unpaused(close)),
+	takeReply: ownerOnly(unpaused(takeReply)),
+	markDelivered: ownerOnly(unpaused(markDelivered)),
 	cancelCall: ownerOnly(cancelCall),
 	followTask: ownerOnly(followTask),
 	cancelTask: ownerOnly(cancelTask),
-	createUpload: ownerOnly(createUpload),
+	createUpload: ownerOnly(unpaused(createUpload)),
 	claimUpload,
 	completeUpload,
 	search: ownerOnly(search),
-	setAudience: ownerOnly(setAudience),
+	setAudience: ownerOnly(unpaused(setAudience)),
 	findMany,
 };
 

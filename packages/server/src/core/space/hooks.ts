@@ -13,6 +13,7 @@ import type { AskRecord } from "../domain/ask.ts";
 import type { OpenMode } from "../../rpc.ts";
 import { bytesOf } from "../domain/batches.ts";
 import { NotOpened } from "../domain/errors.ts";
+import { unpausedBefore } from "../domain/pause.ts";
 import {
 	APPROVED_IN_TERMINAL,
 	blockedCall,
@@ -29,8 +30,10 @@ import type { Hook } from "../domain/ask.ts";
 import type { Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import {
+	askClock,
 	dueHooks,
 	findAsk,
+	hookDue,
 	keepNew,
 	nextHookDue,
 	noteWaiting,
@@ -42,6 +45,7 @@ import { closeUnlessOwed, closeVoiding, hookRound } from "./moves.ts";
 import { transaction } from "./storage.ts";
 import { TAKE_BACK_WINDOW_MS, takeReply } from "./operations.ts";
 import type { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
+import type { PauseStore } from "./pauses.ts";
 import type { Host } from "./services.ts";
 import { Waiting } from "./services.ts";
 import type { Transactions } from "./storage.ts";
@@ -130,7 +134,7 @@ const keyIn = (scope: string, asked: Asked) =>
 const rejoinable = Effect.fnUntraced(function* (key: string, at: string) {
 	const store = yield* AskStore;
 
-	return yield* store.findRetry(key, rejoinableSince(at));
+	return yield* store.findRetry(key, rejoinableSince(at, yield* askClock));
 });
 
 /**
@@ -167,8 +171,11 @@ const decidedLongAgo = Effect.fnUntraced(function* (record: AskRecord, at: strin
 	const rows = yield* (yield* AskStore).thread(record);
 	const decided = rows.findLast((row) => row.entry.author === "human" && untaken(row));
 
+	const { spans } = yield* askClock;
+
 	return (
-		decided !== undefined && Date.parse(decided.entry.at) < Date.parse(at) - DECISION_WINDOW_MS
+		decided !== undefined &&
+		Date.parse(decided.entry.at) < unpausedBefore(Date.parse(at), DECISION_WINDOW_MS, spans)
 	);
 });
 
@@ -584,7 +591,7 @@ export const terminal = Effect.fn("Space.terminal")(function* (request: Terminal
 
 	if (planKey === undefined) {
 		const at = yield* now;
-		const since = rejoinableSince(at);
+		const since = rejoinableSince(at, yield* askClock);
 		const takenSince = new Date(Date.parse(at) - TAKE_BACK_WINDOW_MS).toISOString();
 		yield* store.voidReplies(scope, since, takenSince, at);
 	}
@@ -613,6 +620,7 @@ export const hooksJob: AlarmJob<
 	| RelayStore
 	| OutboxStore
 	| IdentityStore
+	| PauseStore
 	| Host
 	| Waiting
 	| Transactions
@@ -625,10 +633,12 @@ export const hooksJob: AlarmJob<
 		const waiting = yield* Waiting;
 		const stamp = yield* now;
 		const at = Date.parse(stamp);
+		const clock = yield* askClock;
 		let soonest: number | null = null;
 
-		for (const { id, lastWaitedAt } of yield* store.openHooks) {
-			let due = (lastWaitedAt === null ? 0 : Date.parse(lastWaitedAt)) + HOOK_TTL_MS;
+		for (const row of yield* store.openHooks) {
+			const { id } = row;
+			let due = hookDue(row, clock);
 
 			if (due <= at && waiting.waiters(id) > 0) {
 				yield* store.touchWaited(id, stamp);

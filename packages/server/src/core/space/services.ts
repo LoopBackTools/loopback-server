@@ -19,6 +19,7 @@ import type {
 	ReplyInvalid,
 	ReplyTooLarge,
 	SpaceErasing,
+	SpacePaused,
 	UploadNotFound,
 } from "../domain/errors.ts";
 
@@ -116,6 +117,8 @@ export class Waiting extends Context.Service<
 	{
 		/** Tells every agent waiting on the ask that a reply landed, for it to take. */
 		readonly wake: (askId: string) => Effect.Effect<void>;
+		/** Tells every agent waiting on any ask to look again, as the store's asks are paused. */
+		readonly wakeEvery: Effect.Effect<void>;
 		/**
 		 * Tells every wait of the blocking call `call` names that its caller cancelled it, so it stops:
 		 * `call` is a hash of who called and the name its edge gave the call.
@@ -225,7 +228,14 @@ export interface OwnerStore {
 		by: Actor,
 	) => Effect.Effect<
 		Ask,
-		AskNotFound | AskClosed | NotYourTurn | AskChanged | ReplyInvalid | ReplyTooLarge | AskDenied
+		| AskNotFound
+		| AskClosed
+		| NotYourTurn
+		| AskChanged
+		| ReplyInvalid
+		| ReplyTooLarge
+		| AskDenied
+		| SpacePaused
 	>;
 	/** An upload's type and size, if the reader may see an ask that shows it. */
 	readonly findUpload: (uploadId: string) => Effect.Effect<UploadReceipt, UploadNotFound>;

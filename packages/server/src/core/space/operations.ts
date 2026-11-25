@@ -48,16 +48,19 @@ import {
 import { FOLLOW_SLACK_MS, POLL_INTERVALS, pollEvery } from "../domain/polling.ts";
 import type { OpenMode, PollIntervals } from "../../rpc.ts";
 import { boundedSnapshot } from "../domain/pages.ts";
+import type { Pause } from "../domain/pause.ts";
 import type { Paged } from "../domain/pages.ts";
 import { marksFor, permissionsFor, Reader, StoreOwner } from "../domain/reader.ts";
 import type { AlarmJob } from "./alarm.ts";
 import {
 	announce,
+	askClock,
 	askOwner,
 	awaitsItsAgent,
 	checkBlocks,
 	checkUploads,
 	dueGone,
+	dueHooks,
 	findAsk,
 	followed,
 	goneDue,
@@ -73,6 +76,7 @@ import {
 import { outboxDue, recordChanges } from "./events.ts";
 import { PeopleStore } from "./groups-store.ts";
 import type { RelayStore } from "./outbox-store.ts";
+import { PauseStore } from "./pauses.ts";
 import { relayChange, relayDue } from "./relay.ts";
 import { Host, Waiting } from "./services.ts";
 import { transaction } from "./storage.ts";
@@ -291,7 +295,15 @@ const stopFollowing = Effect.fnUntraced(function* (record: AskRecord, at: string
  * store's own person, who sees every ask the store holds.
  */
 export const followsJob: AlarmJob<
-	AskStore | MarkStore | RelayStore | Host | Waiting | Transactions | Reader | StoreOwner
+	| AskStore
+	| MarkStore
+	| RelayStore
+	| PauseStore
+	| Host
+	| Waiting
+	| Transactions
+	| Reader
+	| StoreOwner
 > = {
 	name: "follows",
 	run: Effect.gen(function* () {
@@ -339,7 +351,7 @@ export const open = Effect.fn("Space.open")(function* (request: OpenRequest) {
 		input: request.input,
 	});
 
-	const since = rejoinableSince(at);
+	const since = rejoinableSince(at, yield* askClock);
 	const readings = request.kind === "update" && request.asTask === true;
 	const retried = yield* store.findRetry(key, since, readings);
 
@@ -577,6 +589,8 @@ export const cancelCall = Effect.fn("Space.cancelCall")(function* (call: string)
  */
 export interface TaskState {
 	readonly status: "working" | "completed" | "cancelled";
+	/** Why the ask is paused, while it is, in its host's words: the task works on until it isn't. */
+	readonly paused?: string;
 	readonly createdAt: string;
 	readonly lastUpdatedAt: string;
 	readonly reply: Delivery | null;
@@ -660,7 +674,8 @@ const cancelledTask = Effect.fn("Space.cancelledTask")(function* (
 /**
  * One poll of an agent's background task. While it is working, each poll keeps the ask showing an
  * agent following it; once the person replies, it completes with that reply, every time it is asked.
- * A task the agent cancelled reads cancelled instead. A task on a permission prompt a hook put to the
+ * A task the agent cancelled reads cancelled instead. While the store is paused it works on, saying
+ * why, whatever the person replied before: a reply is handed over once it isn't. A task on a permission prompt a hook put to the
  * person is `read_ask`'s, since a hook's own call never runs as a task: it takes nothing, so their
  * decision stays for the hook's call made again.
  */
@@ -677,7 +692,10 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 		return cancelled.value;
 	}
 
-	if (answer !== undefined) {
+	const pause = yield* (yield* PauseStore).current;
+
+	// A reply the agent was handed before the pause is its own already.
+	if (answer !== undefined && (pause === null || answer.delivered)) {
 		const at = yield* now;
 
 		if (!answer.delivered && record.hook !== "permission") {
@@ -708,7 +726,34 @@ export const followTask = Effect.fn("Space.followTask")(function* (
 		reply: null,
 	};
 
-	return state;
+	return pause === null ? state : { ...state, paused: pause.message };
+});
+
+/** The pause the store is in, if it is in one, as an agent's reads and the inbox's address are refused. */
+export const pausedNow = Effect.fn("Space.pausedNow")(function* () {
+	return yield* (yield* PauseStore).current;
+});
+
+/**
+ * The host's word on the store's asks (`Pause`): paused, or, with none, carrying on. One read before
+ * the last taken changes nothing. A pause tells every agent waiting in a call, whose call then ends
+ * refused, and either sets the jobs that close asks to when they next run by the store's clock
+ * (`askClock`).
+ */
+export const setPause = Effect.fn("Space.setPause")(function* (pause: Pause | null, asOf: number) {
+	const pauses = yield* PauseStore;
+	const taken = yield* transaction(pauses.set(pause, asOf)).pipe(Effect.ensuring(pauses.forget));
+
+	if (taken) {
+		yield* dueGone;
+		yield* dueHooks;
+
+		if (pause !== null) {
+			yield* (yield* Waiting).wakeEvery;
+		}
+	}
+
+	return null;
 });
 
 /**
@@ -816,7 +861,7 @@ export const reply = Effect.fn("Space.reply")(function* (askId: string, answer: 
 			if (awaitsItsAgent({ hook: found.hook, status: next })) {
 				yield* (yield* Host).arm(
 					"gone",
-					goneDue({ lastWaitedAt: found.lastWaitedAt, updatedAt: at }),
+					goneDue({ lastWaitedAt: found.lastWaitedAt, updatedAt: at }, yield* askClock),
 				);
 			}
 

@@ -403,8 +403,8 @@ describe("what following writes", () => {
 
 		expect(lines.filter((line) => /followed_until/.test(line.sql))).not.toHaveLength(0);
 		// The follows job's own, three rows and one for its next end; one for each other job's index;
-		// and the store's identity, read once as it restarts. Never the thousand asks.
-		expect(rowsRead).toBeLessThanOrEqual(8);
+		// and the store's identity and its pauses, each read once as it restarts. Never the thousand asks.
+		expect(rowsRead).toBeLessThanOrEqual(9);
 	});
 });
 

@@ -1451,6 +1451,14 @@ enum ProblemCode {
 	askAgentTurn: "ask.agent_turn",
 	askChanged: "ask.changed",
 	askDenied: "ask.denied",
+
+	/**
+	 * The asks are paused by the deployment, the caller's own or the person's the ask is shared from:
+	 * nothing moves on one until they carry on. Answered with 403 by a reply, a snooze, an archive,
+	 * their undoing and setting an audience, in the deployment's words.
+	 */
+	askPaused: "ask.paused",
+
 	asksCursorInvalid: "asks.cursor_invalid",
 	replyInvalid: "reply.invalid",
 	replyTooLarge: "reply.too_large",

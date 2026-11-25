@@ -435,6 +435,21 @@ const schema = SqliteMigrator.layer({
 				WHERE hook IS NULL AND status = 'awaiting_agent'
 			`;
 		}),
+		"0025_pauses": Effect.gen(function* () {
+			const sql = yield* SqlClient.SqlClient;
+			// The pauses a person's store has been in (`PauseStore`): only theirs holds any. Safe to run
+			// again.
+			yield* sql`
+				CREATE TABLE IF NOT EXISTS pauses (
+					since TEXT PRIMARY KEY,
+					until TEXT NOT NULL,
+					status INTEGER NOT NULL,
+					code TEXT NOT NULL,
+					message TEXT NOT NULL,
+					as_of INTEGER NOT NULL
+				) WITHOUT ROWID
+			`;
+		}),
 	}),
 });
 

@@ -16,9 +16,12 @@ import {
 import type { AskRecord, Shows } from "../domain/ask.ts";
 import { AskNotFound, ContentInvalid } from "../domain/errors.ts";
 import { HOOK_TTL_MS } from "../domain/hooks.ts";
+import { unpausedAfter, unpausedBefore } from "../domain/pause.ts";
+import type { Span } from "../domain/pause.ts";
 import { marksFor, Reader } from "../domain/reader.ts";
 import type { StoreOwner } from "../domain/reader.ts";
 import { outboxDue, recordChanges } from "./events.ts";
+import { PauseStore } from "./pauses.ts";
 import { Host, Waiting } from "./services.ts";
 import { transaction } from "./storage.ts";
 import { AskStore, MarkStore, UploadStore } from "./store.ts";
@@ -195,28 +198,63 @@ export const checkBlocks = Effect.fnUntraced(function* (blocks: ReadonlyArray<Bl
 export const NOTE_WAITING_EVERY_MS = 10 * 60_000;
 
 /**
+ * The clock a store's asks run out by, which stands still while the store is paused (`PauseStore`):
+ * the stretches it was paused for, and, while it is paused, when it carries on at the latest.
+ */
+export interface AskClock {
+	readonly spans: ReadonlyArray<Span>;
+	/** Nothing runs out sooner than this, in ms since the epoch: 0 while the store isn't paused. */
+	readonly held: number;
+}
+
+/** The store's clock as its asks run out by it now. */
+export const askClock: Effect.Effect<AskClock, never, PauseStore> = Effect.gen(function* () {
+	const pauses = yield* PauseStore;
+	const pause = yield* pauses.current;
+
+	return { spans: yield* pauses.spans, held: pause === null ? 0 : Date.parse(pause.until) };
+});
+
+/**
  * The earliest an agent's last wait on an ask may have been written down (`last_waited_at`) for a
  * call at `at` to rejoin it: the reattach window before `at`, and as long again as what is written
  * may lag the last wait, which a wait within `NOTE_WAITING_EVERY_MS` of the one written writes
  * nothing of. So a retry within the window of its ask's last wait always rejoins it, and one up to
- * that much past the window may too.
+ * that much past the window may too. Time the store was paused counts as none of it.
  */
-export const rejoinableSince = (at: string): string =>
-	new Date(Date.parse(at) - REATTACH_WINDOW_MS - NOTE_WAITING_EVERY_MS).toISOString();
+export const rejoinableSince = (at: string, { spans }: Pick<AskClock, "spans">): string =>
+	new Date(
+		unpausedBefore(Date.parse(at), REATTACH_WINDOW_MS + NOTE_WAITING_EVERY_MS, spans),
+	).toISOString();
 
 /**
  * The last moment a retry may rejoin an ask whose last wait was written down at `lastWaitedAt`, in
  * ms since the epoch: the other side of `rejoinableSince`, which takes a wait written at the
  * window's very start.
  */
-export const rejoinableUntil = (lastWaitedAt: string): number =>
-	Date.parse(lastWaitedAt) + REATTACH_WINDOW_MS + NOTE_WAITING_EVERY_MS;
+export const rejoinableUntil = (lastWaitedAt: string, { spans }: Pick<AskClock, "spans">): number =>
+	unpausedAfter(Date.parse(lastWaitedAt), REATTACH_WINDOW_MS + NOTE_WAITING_EVERY_MS, spans);
 
 /**
  * How often an agent's waiting on a hook's ask is written down: it is closed an hour after it was
  * last waited on, as written, so within a minute of that hour.
  */
 const NOTE_HOOK_WAITING_EVERY_MS = 60_000;
+
+/**
+ * When an open hook's ask comes due, in ms since the epoch: an hour after an agent last waited on it,
+ * as written, the time the store was paused left out.
+ */
+export const hookDue = (
+	{ lastWaitedAt }: { readonly lastWaitedAt: string | null },
+	{ spans, held }: AskClock,
+): number =>
+	Math.max(
+		held,
+		lastWaitedAt === null
+			? HOOK_TTL_MS
+			: unpausedAfter(Date.parse(lastWaitedAt), HOOK_TTL_MS, spans),
+	);
 
 /**
  * When the hooks job must next run: when the soonest open hook's ask comes due, an hour after an
@@ -226,10 +264,11 @@ const NOTE_HOOK_WAITING_EVERY_MS = 60_000;
  */
 export const nextHookDue = Effect.fnUntraced(function* () {
 	const store = yield* AskStore;
+	const clock = yield* askClock;
 	let soonest: number | null = null;
 
-	for (const { lastWaitedAt } of yield* store.openHooks) {
-		const due = (lastWaitedAt === null ? 0 : Date.parse(lastWaitedAt)) + HOOK_TTL_MS;
+	for (const row of yield* store.openHooks) {
+		const due = hookDue(row, clock);
 
 		if (soonest === null || due < soonest) {
 			soonest = due;
@@ -259,13 +298,19 @@ export const awaitsItsAgent = (record: Pick<AskRecord, "hook" | "status">): bool
  * its arguments could still rejoin it, as a blocking call whose wait ran out is told to, so that
  * call finds it open and is handed the person's reply (`rejoinableUntil`, `findRetry`). It comes
  * due the moment after: with a wait written as the agent leaves, an hour and ten minutes after it
- * left.
+ * left. The time the store was paused counts as none of it, and none comes due while it is.
  */
-export const goneDue = (record: Pick<AskRecord, "lastWaitedAt" | "updatedAt">): number =>
+export const goneDue = (
+	record: Pick<AskRecord, "lastWaitedAt" | "updatedAt">,
+	clock: AskClock,
+): number =>
 	Math.max(
-		(record.lastWaitedAt === null ? 0 : Date.parse(record.lastWaitedAt)) + AGENT_GONE_MS,
-		Date.parse(record.updatedAt) + AGENT_GONE_MS,
-		record.lastWaitedAt === null ? 0 : rejoinableUntil(record.lastWaitedAt) + 1,
+		clock.held,
+		record.lastWaitedAt === null
+			? 0
+			: unpausedAfter(Date.parse(record.lastWaitedAt), AGENT_GONE_MS, clock.spans),
+		unpausedAfter(Date.parse(record.updatedAt), AGENT_GONE_MS, clock.spans),
+		record.lastWaitedAt === null ? 0 : rejoinableUntil(record.lastWaitedAt, clock) + 1,
 	);
 
 /**
@@ -274,10 +319,11 @@ export const goneDue = (record: Pick<AskRecord, "lastWaitedAt" | "updatedAt">): 
  * off, as the hooks job does.
  */
 export const nextGoneDue = Effect.fnUntraced(function* () {
+	const clock = yield* askClock;
 	let soonest: number | null = null;
 
 	for (const row of yield* (yield* AskStore).awaitingAgent) {
-		const due = goneDue(row);
+		const due = goneDue(row, clock);
 
 		if (soonest === null || due < soonest) {
 			soonest = due;
@@ -368,7 +414,7 @@ export const rejoin = Effect.fnUntraced(function* (record: AskRecord, at: string
  */
 export const keepNew = Effect.fnUntraced(function* (
 	draft: (id: string) => AskRecord,
-	twin: Effect.Effect<Option.Option<AskRecord>, never, AskStore | Reader | StoreOwner>,
+	twin: Effect.Effect<Option.Option<AskRecord>, never, AskStore | PauseStore | Reader | StoreOwner>,
 ) {
 	const store = yield* AskStore;
 	const uploads = yield* UploadStore;

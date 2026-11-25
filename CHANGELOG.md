@@ -10,6 +10,13 @@ The three packages share one version.
 - `@loopbacktools/core` is now `@loopbacktools/server`: the core at `@loopbacktools/server/core`
   and its RPC at `@loopbacktools/server/rpc`.
 - `@loopbacktools/sdk` is now `@loopbacktools/client`.
+- The core gains `pause(space, person, pause, asOf)`, a host's call, as `erase` and `removePerson` are:
+  a person's asks paused until a time, or carrying on. While they are, nothing of them is closed,
+  voided or deleted: every move on one, theirs, a sharee's or an agent's, is refused, the clocks that
+  close one stand still, and a reply no agent took is kept. An agent's calls are answered with the
+  pause's status, code and words, its task works on, saying why, and the hooks are answered nothing.
+  The person's are refused with 403 `ask.paused`. Everything carries on where it left off. `open_inbox`
+  asks the core whether they are, with `pausedNow`.
 - `@loopbacktools/server` gains `/edge`, the shared edge, `/release`, the release check, and `/log`,
   the one log line the core, the edge and a deployment write, with Effect's logger and a plain writer.
 - `@loopbacktools/server` gains `/names`, the rule the JWT gate holds a display name to, and

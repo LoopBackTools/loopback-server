@@ -1,10 +1,11 @@
 import { agentRefusal, problem, refusalOf } from "@loopbacktools/contract";
 import type { ProblemCode, UploadTicket } from "@loopbacktools/contract";
-import type { AskOutcome, Caller, CoreRpc, IssuedUpload, OpenMode, Wait } from "../rpc.ts";
+import type { AskOutcome, Caller, CoreRpc, IssuedUpload, OpenMode, Pause, Wait } from "../rpc.ts";
 import { uploadPath } from "./addresses.ts";
 import { outwardCall } from "./outward.ts";
 import type { Tools } from "./generated/mcp.gen.ts";
 import { versionRefused } from "./plugin.ts";
+import { Refused } from "./problems.ts";
 import type { Access, Inbox, Refusal } from "./ports.ts";
 
 /**
@@ -26,9 +27,8 @@ export interface AgentCaller {
 	readonly caller: Caller;
 	/**
 	 * The workspace's core, reached the first time the call needs it: found, checked to speak this
-	 * edge's revision, and metered, then kept for the rest of the call. A call that needs no core,
-	 * as `open_inbox` doesn't, never reaches one, and a core that can't be reached fails only the
-	 * calls that need it.
+	 * edge's revision, and metered, then kept for the rest of the call. A call that needs no core
+	 * never reaches one, and a core that can't be reached fails only the calls that need it.
 	 */
 	readonly core: () => Promise<CoreRpc>;
 	/** The edge's own origin, which the inbox and upload addresses are on. */
@@ -40,6 +40,12 @@ export interface AgentCaller {
 	readonly wait: Wait;
 	/** What the surface makes of a call that failed: thrown on, or turned into what the agent is told. */
 	readonly failed: (cause: unknown) => never;
+	/**
+	 * Answers a call with a refusal the core only learns as it runs it, as that its person's asks are
+	 * paused: as the surface answers any refusal. It is thrown, never handed to `failed`, since it is
+	 * the deployment's answer and not a failure.
+	 */
+	readonly refuse: (refused: Refusal) => never;
 	/**
 	 * Present when the deployment refused the caller new asks, or refused them all on a call of the
 	 * hooks' `review_plan` or `ask_permission`. An operation that opens an ask then asks the core only
@@ -110,6 +116,19 @@ const refusal = <S extends 401 | 404 | 409 | 422>(
 				body: problem(refused.code, refused.message),
 			} as const);
 
+/** A person's asks paused, as the refusal of their agent's call: worth making again at the pause's end. */
+const refusalOfPause = ({ until, status, code, message }: Pause): Refusal => ({
+	status,
+	code,
+	message,
+	retryAfterSeconds: Math.max(1, Math.ceil((Date.parse(until) - Date.now()) / 1000)),
+});
+
+/** What a call of a person whose asks are paused came to, past `attempt`, which answers it. */
+const pausedCall = (pause: Pause): never => {
+	throw new Refused(refusalOfPause(pause));
+};
+
 /**
  * An opened ask, answered as the contract declares: its content is all the space can refuse, but
  * for a store that can no longer be reached.
@@ -125,6 +144,8 @@ const opened = (agent: AgentCaller, outcome: AskOutcome) => {
 			}
 
 			return refusal(agent, outcome.status, outcome);
+		case "paused":
+			return pausedCall(outcome.pause);
 		case "started":
 		case "done":
 		case "not_opened":
@@ -147,6 +168,8 @@ const sent = (agent: AgentCaller, outcome: AskOutcome) => {
 			}
 
 			return refusal(agent, outcome.status, outcome);
+		case "paused":
+			return pausedCall(outcome.pause);
 		case "started":
 		case "replied":
 		case "waiting":
@@ -164,6 +187,8 @@ const moved = (agent: AgentCaller, outcome: AskOutcome) => {
 			return waited(agent, outcome);
 		case "refused":
 			return refusal(agent, outcome.status, outcome);
+		case "paused":
+			return pausedCall(outcome.pause);
 		case "started":
 		case "not_opened":
 			return unexpected(outcome);
@@ -184,6 +209,8 @@ const closing = (agent: AgentCaller, outcome: AskOutcome) => {
 			}
 
 			return refusal(agent, outcome.status, outcome);
+		case "paused":
+			return pausedCall(outcome.pause);
 		case "started":
 		case "replied":
 		case "waiting":
@@ -267,6 +294,7 @@ const decision = (agent: AgentCaller, outcome: AskOutcome) => {
 		case "waiting":
 			return hookText(outcome.message);
 		case "not_opened":
+		case "paused":
 			return hookText(NO_DECISION);
 		case "refused":
 			if (outcome.status === 404 || outcome.status === 409) {
@@ -290,6 +318,7 @@ const told = (agent: AgentCaller, outcome: AskOutcome) => {
 		case "done":
 			return hookText(outcome.message);
 		case "not_opened":
+		case "paused":
 			return hookText("");
 		case "refused":
 			if (outcome.status === 404 || outcome.status === 409) {
@@ -364,7 +393,19 @@ const attempt = async <A>(agent: AgentCaller, work: (core: CoreRpc) => Promise<A
 	try {
 		return await work(await agent.core());
 	} catch (error) {
-		return agent.failed(error);
+		// oxlint-disable-next-line @nkzw/no-instanceof -- the check is for this class's own instances; a tag or name test would also take another class's error, or a copy
+		return error instanceof Refused ? agent.refuse(error.refusal) : agent.failed(error);
+	}
+};
+
+/** The pause the caller's asks are in, as their core says, or none when it can't be reached to say. */
+const pausedOf = async (agent: AgentCaller): Promise<Pause | null> => {
+	try {
+		const core = await agent.core();
+
+		return await core.pausedNow(agent.caller);
+	} catch {
+		return null;
 	}
 };
 
@@ -440,6 +481,10 @@ export const AGENT_OPERATIONS = {
 		attempt(agent, async (core) => {
 			const found = await core.searchAsks(agent.caller, input);
 
+			if (found.outcome === "paused") {
+				return pausedCall(found.pause);
+			}
+
 			if (found.outcome === "refused") {
 				return refusal(agent, found.status, found);
 			}
@@ -459,6 +504,10 @@ export const AGENT_OPERATIONS = {
 		attempt(agent, async (core) => {
 			const read = await core.readAsk(agent.caller, input, agent.wait);
 
+			if (read.outcome === "paused") {
+				return pausedCall(read.pause);
+			}
+
 			if (read.outcome === "started") {
 				return unexpected(read);
 			}
@@ -476,10 +525,18 @@ export const AGENT_OPERATIONS = {
 					} as const);
 		}),
 	// The address alone, as one line, on MCP; `InboxLink` over HTTP. An agent's asks are its
-	// person's, so a link to one names them as its owner. It reaches no core, so the plugin's mod calls
-	// it to learn whether Loopback takes calls: a caller refused new asks, or all, is refused it too.
-	open_inbox: (agent, input) => {
+	// person's, so a link to one names them as its owner. The plugin's mod calls it to learn whether
+	// Loopback takes calls: a caller refused new asks, or all, is refused it before any core hears of
+	// it, and one whose person's asks their core says are paused, with the pause. A core that can't say
+	// stops no one finding their inbox.
+	open_inbox: async (agent, input) => {
 		agent.refuseNewAsk?.();
+
+		const pause = await pausedOf(agent);
+
+		if (pause !== null) {
+			return agent.refuse(refusalOfPause(pause));
+		}
 
 		const link = {
 			origin: agent.origin,
@@ -562,17 +619,15 @@ export const AGENT_OPERATIONS = {
 			return refusal(agent, 422, { ...unserved, code: "plugin.version_unsupported" });
 		}
 
-		const answered = hookText(
-			v === undefined
-				? ""
-				: JSON.stringify({
-						v: 1,
-						refused: agent.refused === undefined ? null : refusedNow(agent.refused),
-					}),
-		);
+		const answered = (refused: Refusal | undefined) =>
+			hookText(
+				v === undefined
+					? ""
+					: JSON.stringify({ v: 1, refused: refused === undefined ? null : refusedNow(refused) }),
+			);
 
 		if (agent.refusedAll === true) {
-			return answered;
+			return answered(agent.refused);
 		}
 
 		const close = async (core: CoreRpc) => {
@@ -582,7 +637,10 @@ export const AGENT_OPERATIONS = {
 				? v === undefined
 					? unanswered(agent, outcome.status, outcome)
 					: refusal(agent, outcome.status, outcome)
-				: answered;
+				: answered(
+						agent.refused ??
+							(outcome.pause === undefined ? undefined : refusalOfPause(outcome.pause)),
+					);
 		};
 
 		return v === undefined ? hooked(agent, v, close) : attempt(agent, close);
@@ -590,6 +648,10 @@ export const AGENT_OPERATIONS = {
 	create_upload: (agent, input) =>
 		attempt(agent, async (core) => {
 			const issued = await core.createUpload(agent.caller, input.contentType);
+
+			if (issued.outcome === "paused") {
+				return pausedCall(issued.pause);
+			}
 
 			if (issued.outcome === "refused") {
 				return refusal(agent, issued.status, issued);

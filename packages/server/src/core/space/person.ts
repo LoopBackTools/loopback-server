@@ -11,6 +11,7 @@ import { Store } from "./object.ts";
 import type { Runs, Space } from "./object.ts";
 import { followsJob, page } from "./operations.ts";
 import { IdentityStore, OutboxStore, RelayStore } from "./outbox-store.ts";
+import { PauseStore } from "./pauses.ts";
 import { relayJob } from "./relay.ts";
 import { buildOf, locationOf, personRef, spaceClient, storeStub } from "./rpc.ts";
 import type { CallEnvelope } from "./rpc.ts";
@@ -79,6 +80,7 @@ export type PersonServices =
 	| UploadStore
 	| RelayStore
 	| OutboxStore
+	| PauseStore
 	| Waiting
 	| Workspace;
 
@@ -110,6 +112,7 @@ export class Person extends Store<PersonServices> {
 			UploadStore.layer,
 			RelayStore.layer,
 			OutboxStore.layer,
+			PauseStore.layer,
 			waits.layer,
 			workspaceOf(ctx, env, known),
 		);

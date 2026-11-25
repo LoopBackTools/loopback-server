@@ -45,7 +45,8 @@ export class Waits {
 
 		this.layer = Layer.sync(Waiting, () =>
 			Waiting.of({
-				wake: (askId) => this.#wake(askId),
+				wake: (askId) => this.#wake(this.#waiters(askId)),
+				wakeEvery: Effect.suspend(() => this.#wake(this.#everyWaiter())),
 				leave: (call) => this.#leave(call),
 				waiters: (askId) => this.#waiters(askId).length,
 				leases: noLeases(),
@@ -121,10 +122,21 @@ export class Waits {
 			.filter((socket) => socket.readyState === WebSocket.READY_STATE_OPEN);
 	}
 
-	/** Sends every agent waiting on the ask the reply frame. */
-	#wake(askId: string): Effect.Effect<void> {
+	/** The wait sockets open on every ask. One closing is no longer counted. */
+	#everyWaiter(): Array<WebSocket> {
+		return this.#ctx
+			.getWebSockets()
+			.filter(
+				(socket) =>
+					socket.readyState === WebSocket.READY_STATE_OPEN &&
+					this.#ctx.getTags(socket).some((tag) => tag.startsWith(waitTag(""))),
+			);
+	}
+
+	/** Sends each of these waits the reply frame: its call takes its reply, or learns why it can't. */
+	#wake(waiters: ReadonlyArray<WebSocket>): Effect.Effect<void> {
 		return Effect.sync(() => {
-			for (const socket of this.#waiters(askId)) {
+			for (const socket of waiters) {
 				try {
 					socket.send(REPLY_FRAME);
 				} catch {

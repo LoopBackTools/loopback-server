@@ -166,20 +166,26 @@ describe("a call reaches its workspace's core", () => {
 });
 
 describe("a call that needs no core", () => {
-	it("reaches none: open_inbox over HTTP and MCP, the people a group can hold, and an MCP client connecting and listing", async () => {
-		const inbox = await api("/agent/inbox", { edge });
-		expect(inbox.status).toBe(200);
-		expect(await inbox.json()).toEqual({ url: `${ORIGIN}/w/default` });
+	it("reaches none: the people a group can hold, and an MCP client connecting and listing", async () => {
 		const people = await api("/people", { edge });
 		expect(people.status).toBe(200);
 		expect(await people.json()).toMatchObject({ people: [{ id: "owner" }, { id: "ada" }] });
 		const client = await connect({ edge });
 		expect((await client.listTools()).tools).toHaveLength(14);
+		expect(routed).toEqual([]);
+		// A call that needs its core reaches it, once, over either: the inbox's address too, which says
+		// whether asks are taken.
+		const inbox = await api("/agent/inbox", { edge });
+		expect(inbox.status).toBe(200);
+		expect(await inbox.json()).toEqual({ url: `${ORIGIN}/w/default` });
 		const opened = await client.callTool({ name: "open_inbox", arguments: {} });
 		expect(opened.content).toEqual([{ type: "text", text: `${ORIGIN}/w/default` }]);
 		expect(opened.structuredContent).toBeUndefined();
-		expect(routed).toEqual([]);
-		// A call that needs its core reaches it, once, over either.
+		expect(routed).toEqual([
+			["acme", ACME],
+			["acme", ACME],
+		]);
+		routed.length = 0;
 		const uploads = json({ contentType: "image/png" });
 		expect((await api("/agent/uploads", { ...uploads, edge })).status).toBe(201);
 		expect(routed).toEqual([["acme", ACME]]);

@@ -384,6 +384,7 @@ const agentOf = (request: McpRequest, context: ServerContext, budgets: Budgets):
 			session === undefined ? undefined : callName(session, context.mcpReq.id),
 		),
 		failed: failedFor(call.requestId),
+		refuse: (said) => refusingWith(said)(),
 	};
 };
 

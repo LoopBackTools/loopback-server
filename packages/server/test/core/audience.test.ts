@@ -225,6 +225,7 @@ const relayServices = (
 
 	const waiting = Waiting.of({
 		wake: () => Effect.void,
+		wakeEvery: Effect.void,
 		leave: () => Effect.void,
 		waiters: () => 0,
 		leases: noLeases(),

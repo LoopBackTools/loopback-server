@@ -169,6 +169,14 @@ const sharedByBen = async (space: string, closed = false) => {
 /** An hour after the moment the workspace's stores are held at. */
 const inAnHour = (space: string) => new Date(heldAt(space) + 60 * 60_000).toISOString();
 
+/** A pause of five days from the moment the workspace's stores are held at. */
+const pauseOf = (space: string) => ({
+	until: new Date(heldAt(space) + 5 * 24 * 60 * 60_000).toISOString(),
+	status: 402,
+	code: "plan.subscribe",
+	message: "Out of asks until Monday.",
+});
+
 const bytes = (...values: Array<number>): ReadableStream<Uint8Array> =>
 	new ReadableStream({
 		type: "bytes",
@@ -463,6 +471,36 @@ const CASES: Cases = {
 				ok(await core().Asks_snooze(ada, { id, owner: "ben", until: inAnHour(space) }));
 
 				return () => core().removePerson(space, "ada");
+			},
+		},
+	],
+	pausedNow: [
+		{
+			of: "of someone paused",
+			given: async (space) => {
+				await core().pause(space, "ada", pauseOf(space), 1);
+
+				return () => core().pausedNow(adaIn(space));
+			},
+		},
+	],
+	pause: [
+		{
+			of: "of someone with an ask",
+			given: async (space) => {
+				await asked(adaIn(space));
+				const said = pauseOf(space);
+
+				return () => core().pause(space, "ada", said, 1);
+			},
+		},
+		{
+			of: "carrying on",
+			given: async (space) => {
+				await asked(adaIn(space));
+				await core().pause(space, "ada", pauseOf(space), 1);
+
+				return () => core().pause(space, "ada", null, 2);
 			},
 		},
 	],

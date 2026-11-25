@@ -44,7 +44,12 @@ describe("a core reached on first use", () => {
 });
 
 describe("an agent's link to its inbox", () => {
-	/** An agent call from the owner's agent, which needs no core to link the inbox. */
+	const answering: Pick<CoreRpc, "pausedNow"> = { pausedNow: async () => null };
+	// SAFETY: open_inbox calls the core's pausedNow, and nothing else of it.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- a stand-in with only what the test calls: a whole one would answer, with what the test made up, a call the code under test makes by mistake, which throws today
+	const unpaused = answering as CoreRpc;
+
+	/** An agent call from the owner's agent, whose person's asks aren't paused. */
 	const agent: AgentCaller = {
 		surface: "http",
 		access: {
@@ -55,21 +60,24 @@ describe("an agent's link to its inbox", () => {
 			as: "agent",
 		},
 		caller: { space: "default", actor: { id: "owner" }, role: "owner", freshUntil: "unbounded" },
-		core: () => Promise.reject(new Error("Linking the inbox reaches no core.")),
+		core: async () => unpaused,
 		origin: "https://loopback.test",
 		inbox: APP_INBOX,
 		wait: { budgetMs: 0, keepAliveMs: 0, progress: async () => {} },
 		failed: (error) => {
 			throw error;
 		},
+		refuse: (said) => {
+			throw new Error(said.message);
+		},
 	};
 
-	it("links an ask in the inbox with its owner", () => {
+	it("links an ask in the inbox with its owner", async () => {
 		// Over HTTP, as this caller came, the address is the body's `url`.
-		const linked = AGENT_OPERATIONS.open_inbox(agent, { askId: "ask-1" });
+		const linked = await AGENT_OPERATIONS.open_inbox(agent, { askId: "ask-1" });
 		expect(linked.body).toEqual({ url: "https://loopback.test/w/default/asks/ask-1?owner=owner" });
 		// The inbox itself names no owner.
-		expect(AGENT_OPERATIONS.open_inbox(agent, {}).body).toEqual({
+		expect((await AGENT_OPERATIONS.open_inbox(agent, {})).body).toEqual({
 			url: "https://loopback.test/w/default",
 		});
 	});
@@ -104,6 +112,9 @@ const agentIn = (workspace: string, origin = "https://loopback.test"): AgentCall
 		wait: { budgetMs: 0, keepAliveMs: 0, progress: async () => {} },
 		failed: (error) => {
 			throw error;
+		},
+		refuse: (said) => {
+			throw new Error(said.message);
 		},
 	};
 };

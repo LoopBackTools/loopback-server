@@ -1,0 +1,497 @@
+import type { PermissionInput, QuestionInput, Reply } from "@loopbacktools/contract";
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { unpausedAfter, unpausedBefore } from "../../src/core/domain/pause.ts";
+import type { AskOutcome, Caller, Pause, Wait } from "../../src/rpc.ts";
+import { ok } from "./answered.ts";
+import { core } from "./binding.ts";
+import { callerFor } from "./caller.ts";
+import { holdWorkspace } from "./clock.ts";
+import { drain, personStub } from "./stores.ts";
+
+/**
+ * A person's asks paused by their host, as hosted pauses one past its plan's limit: nothing is
+ * closed, voided or deleted, neither they nor their agents act on an ask, and both carry on where
+ * they left off at the pause's end or the host's word. Every test holds its own workspace's clock a
+ * day ahead, so an alarm runs only when the test runs it.
+ */
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+const colour: QuestionInput = {
+	questions: [
+		{
+			question: "Which colour should the button be?",
+			options: [{ label: "Red" }, { label: "Blue" }],
+		},
+	],
+	project: "paused",
+};
+
+const push: PermissionInput = {
+	tool: "Bash",
+	input: JSON.stringify({ command: "pnpm test" }),
+	session: "session-1",
+	cwd: "/Users/ada/projects/loopback",
+};
+
+const red: Reply = {
+	outcome: "answered",
+	version: 1,
+	answers: [{ question: "1", selected: ["Red"] }],
+};
+
+const askedBack: Reply = { outcome: "follow_up", question: "Which red do you mean?" };
+
+const SAID = "Acme is out of free asks until Monday 00:00 UTC.";
+
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/** The host's word that the asks are paused until `until` (ms). */
+const pausedUntil = (until: number): Pause => ({
+	until: iso(until),
+	status: 402,
+	code: "plan.subscribe",
+	message: SAID,
+});
+
+/** A wait as a blocking edge passes it. */
+const waiting = (budgetMs = 5000): Wait => ({
+	budgetMs,
+	keepAliveMs: 100,
+	progress: async () => {},
+});
+
+/** A workspace of its own, its clock held a day ahead, with its owner's calls. */
+const fresh = () => {
+	const start = Date.now() + DAY;
+	const caller = callerFor("owner");
+	holdWorkspace(caller.space, start);
+
+	return {
+		caller,
+		start,
+		stub: personStub(caller.space, "owner"),
+		at: (moment: number) => holdWorkspace(caller.space, moment),
+		pause: (until: number, asOf = 1, person = "owner") =>
+			core().pause(caller.space, person, pausedUntil(until), asOf),
+		resume: (asOf = 2) => core().pause(caller.space, "owner", null, asOf),
+	};
+};
+
+/** Opens a question as a task, and answers its ask's id and its task's. */
+const opens = async (caller: Caller, input: QuestionInput = colour) => {
+	const outcome: AskOutcome = await core().askQuestion(caller, input, "test", undefined, undefined);
+
+	if (outcome.outcome !== "started") {
+		throw new Error(`Not started: ${JSON.stringify(outcome)}`);
+	}
+
+	return { askId: outcome.askId, taskId: outcome.taskId };
+};
+
+const reads = async (caller: Caller, id: string) =>
+	ok(await core().Asks_read(caller, { id, owner: "owner" })).body;
+
+const replies = (caller: Caller, id: string, reply: Reply) =>
+	core().Asks_reply(caller, { id, owner: "owner", reply });
+
+const REFUSED = { status: 403, body: { code: "ask.paused", message: SAID } };
+
+describe("a paused person's asks", () => {
+	it("refuse the person every move, and stay readable", async () => {
+		const space = fresh();
+		const { askId } = await opens(space.caller);
+		const closed = await opens(space.caller, { ...colour, project: "closed" });
+		ok(await replies(space.caller, closed.askId, { outcome: "dismissed" }));
+		const before = await reads(space.caller, askId);
+		await space.pause(space.start + 5 * DAY);
+		const { caller } = space;
+		const on = { id: askId, owner: "owner" };
+
+		const moves = {
+			answer: await replies(caller, askId, red),
+			askBack: await replies(caller, askId, askedBack),
+			dismiss: await replies(caller, askId, { outcome: "dismissed" }),
+			snooze: await core().Asks_snooze(caller, { ...on, until: iso(space.start + HOUR) }),
+			wake: await core().Asks_wake(caller, on),
+			archive: await core().Asks_archive(caller, { ...on, id: closed.askId }),
+			unarchive: await core().Asks_unarchive(caller, { ...on, id: closed.askId }),
+			share: await core().Asks_setAudience(caller, {
+				...on,
+				workspace: true,
+				groups: [],
+				canDecide: false,
+			}),
+		};
+
+		for (const [move, answer] of Object.entries(moves)) {
+			expect(answer, move).toEqual(REFUSED);
+		}
+
+		expect(await reads(caller, askId)).toEqual(before);
+		expect(ok(await core().Snapshots_read(caller, {})).body.open).toHaveLength(1);
+		expect(ok(await core().Asks_list(caller, { query: "colour" })).body.items).toHaveLength(2);
+	});
+
+	it("refuse their agents every call, the reads too, and open nothing", async () => {
+		const space = fresh();
+		const { caller } = space;
+		const { askId } = await opens(caller);
+		await space.pause(space.start + 5 * DAY);
+
+		const calls = {
+			ask_question: await core().askQuestion(
+				caller,
+				{ ...colour, project: "another" },
+				"test",
+				undefined,
+				undefined,
+			),
+			rejoin: await core().askQuestion(caller, colour, "test", waiting(), undefined),
+			continues: await core().askQuestion(caller, colour, "test", waiting(), "continue"),
+			request_review: await core().requestReview(
+				caller,
+				{ title: "T", content: [{ type: "markdown", text: "x" }], project: "p" },
+				"test",
+				undefined,
+				undefined,
+			),
+			request_action: await core().requestAction(
+				caller,
+				{ title: "T", project: "p" },
+				"test",
+				undefined,
+				undefined,
+			),
+			send_update: await core().sendUpdate(
+				caller,
+				{ title: "T", project: "p" },
+				"test",
+				undefined,
+				undefined,
+			),
+			update_ask: await core().updateAsk(caller, { askId, context: "More." }, undefined),
+			close_ask: await core().closeAsk(caller, { askId, reason: "Done." }),
+			search_asks: await core().searchAsks(caller, { query: "colour" }),
+			read_ask: await core().readAsk(caller, { askId }, undefined),
+			create_upload: await core().createUpload(caller, "image/png"),
+			ask_permission: await core().askPermission(caller, push, "test", waiting(), undefined),
+			review_plan: await core().reviewPlan(
+				caller,
+				{ plan: "# Plan", planFile: "/p.md", session: "session-1", cwd: push.cwd },
+				"test",
+				waiting(),
+				undefined,
+			),
+			permission_denied: await core().permissionDenied(
+				caller,
+				{ ...push, reason: "Classifier." },
+				"test",
+				undefined,
+			),
+		};
+
+		for (const [call, outcome] of Object.entries(calls)) {
+			expect(outcome, call).toMatchObject({
+				outcome: "paused",
+				pause: { status: 402, code: "plan.subscribe", message: SAID },
+			});
+		}
+
+		expect(await core().pausedNow(caller)).toMatchObject({ code: "plan.subscribe" });
+		const open = ok(await core().Snapshots_read(caller, {})).body.open;
+		expect(open.map((ask) => ask.id)).toEqual([askId]);
+		expect(open[0]?.status).toBe("awaiting_human");
+	});
+
+	it("end a call already waiting on one, whose same call made again after gets the reply", async () => {
+		const space = fresh();
+		const { caller } = space;
+		const held = core().askQuestion(caller, colour, "test", waiting(20_000), undefined);
+
+		await expect
+			.poll(async () => ok(await core().Snapshots_read(caller, {})).body.open[0]?.waiting)
+			.toBe(true);
+		await space.pause(space.start + 5 * DAY);
+		expect(await held).toMatchObject({ outcome: "paused" });
+
+		space.at(space.start + 5 * DAY + MINUTE);
+		const [open] = ok(await core().Snapshots_read(caller, {})).body.open;
+		const askId = open?.id ?? "";
+		ok(await replies(caller, askId, red));
+
+		expect(await core().askQuestion(caller, colour, "test", waiting(), undefined)).toMatchObject({
+			outcome: "replied",
+			askId,
+			reply: red,
+		});
+	});
+
+	it("keep a reply no agent took, and hand it over once they carry on", async () => {
+		const space = fresh();
+		const { caller } = space;
+		const { askId, taskId } = await opens(caller);
+		ok(await replies(caller, askId, red));
+		await space.pause(space.start + 5 * DAY);
+
+		for (const day of [1, 2, 3, 4]) {
+			space.at(space.start + day * DAY);
+			// oxlint-disable-next-line no-await-in-loop -- one poll after another, as its client makes them
+			expect(await core().followTask(caller, taskId)).toMatchObject({
+				status: "working",
+				message: SAID,
+			});
+		}
+
+		await space.resume();
+		expect(await core().followTask(caller, taskId)).toMatchObject({
+			status: "completed",
+			reply: red,
+		});
+	});
+
+	it("are closed by no clock while paused, and by each with the time it had left after", async () => {
+		const space = fresh();
+		const { caller, stub, start } = space;
+		const { askId, taskId } = await opens(caller);
+		await core().cancelTask(caller, taskId);
+		ok(await replies(caller, askId, askedBack));
+		// The question back leaves the ask on its agent's move: an hour and ten minutes to come back.
+		space.at(start + 30 * MINUTE);
+		await space.pause(start + 5 * DAY);
+
+		for (const moment of [start + 71 * MINUTE, start + 3 * DAY, start + 5 * DAY - 1]) {
+			space.at(moment);
+			// oxlint-disable-next-line no-await-in-loop -- one moment after another
+			await runDurableObjectAlarm(stub);
+			// oxlint-disable-next-line no-await-in-loop -- one moment after another
+			expect((await reads(caller, askId)).status).toBe("awaiting_agent");
+		}
+
+		// Forty minutes of its hour and ten were left.
+		space.at(start + 5 * DAY + 39 * MINUTE);
+		await runDurableObjectAlarm(stub);
+		expect((await reads(caller, askId)).status).toBe("awaiting_agent");
+		space.at(start + 5 * DAY + 41 * MINUTE);
+		await runDurableObjectAlarm(stub);
+		expect(await reads(caller, askId)).toMatchObject({ status: "closed" });
+	});
+
+	it("stay open through a pause that lands as one comes due, before the alarm ran", async () => {
+		const space = fresh();
+		const { caller, stub, start } = space;
+		const { askId, taskId } = await opens(caller);
+		await core().cancelTask(caller, taskId);
+		ok(await replies(caller, askId, askedBack));
+		space.at(start + 75 * MINUTE);
+		await space.pause(start + 5 * DAY);
+		await runDurableObjectAlarm(stub);
+		expect((await reads(caller, askId)).status).toBe("awaiting_agent");
+		space.at(start + 5 * DAY);
+		await runDurableObjectAlarm(stub);
+		expect((await reads(caller, askId)).status).toBe("closed");
+	});
+
+	it("keep a hook's ask open too, its hour counted without the pause", async () => {
+		const space = fresh();
+		const { caller, stub, start } = space;
+		await core().askPermission(caller, push, "test", waiting(100), undefined);
+		const [asked] = ok(await core().Snapshots_read(caller, {})).body.open;
+		const askId = asked?.id ?? "";
+		space.at(start + 20 * MINUTE);
+		await space.pause(start + 5 * DAY);
+
+		for (const [moment, status] of [
+			[start + 2 * HOUR, "awaiting_human"],
+			[start + 5 * DAY + 39 * MINUTE, "awaiting_human"],
+			[start + 5 * DAY + 41 * MINUTE, "closed"],
+		] as const) {
+			space.at(moment);
+			// oxlint-disable-next-line no-await-in-loop -- one moment after another
+			await runDurableObjectAlarm(stub);
+			// oxlint-disable-next-line no-await-in-loop -- one moment after another
+			expect((await reads(caller, askId)).status).toBe(status);
+		}
+	});
+
+	it("keep the person's Allow good for its ten minutes, counted without the pause", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		await core().askPermission(caller, push, "test", waiting(100), undefined);
+		const [asked] = ok(await core().Snapshots_read(caller, {})).body.open;
+		const askId = asked?.id ?? "";
+
+		ok(
+			await replies(caller, askId, {
+				outcome: "answered",
+				version: 1,
+				answers: [{ question: "1", selected: ["Allow"] }],
+			}),
+		);
+		space.at(start + 2 * MINUTE);
+		await space.pause(start + 5 * DAY);
+		space.at(start + 5 * DAY + 7 * MINUTE);
+
+		const taken = await core().askPermission(caller, push, "test", waiting(500), undefined);
+		expect(taken).toMatchObject({ outcome: "replied", askId });
+		expect(JSON.stringify(taken)).toContain("allow");
+	});
+
+	it("are rejoined after by the same call, however long the pause was", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		const { askId } = await opens(caller);
+		space.at(start + 30 * MINUTE);
+		await space.pause(start + 5 * DAY);
+		space.at(start + 5 * DAY + 20 * MINUTE);
+
+		expect((await opens(caller)).askId).toBe(askId);
+		expect(ok(await core().Snapshots_read(caller, {})).body.open).toHaveLength(1);
+	});
+
+	it("carry on at the host's word before the pause's end, or at its end with no word", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		const { askId } = await opens(caller);
+		await space.pause(start + 5 * DAY);
+		space.at(start + DAY);
+		expect(await replies(caller, askId, red)).toEqual(REFUSED);
+		await space.resume();
+		expect(await core().pausedNow(caller)).toBeNull();
+		ok(await replies(caller, askId, askedBack));
+
+		await space.pause(start + 5 * DAY, 3);
+		expect(await core().updateAsk(caller, { askId, message: "Crimson." }, undefined)).toMatchObject(
+			{
+				outcome: "paused",
+			},
+		);
+		space.at(start + 5 * DAY);
+		expect(await core().pausedNow(caller)).toBeNull();
+		expect(await core().updateAsk(caller, { askId, message: "Crimson." }, undefined)).toMatchObject(
+			{
+				outcome: "started",
+			},
+		);
+	});
+
+	it("take no word read before the last one taken", async () => {
+		const space = fresh();
+		const { caller, start } = space;
+		await opens(caller);
+		await space.resume(10);
+		await space.pause(start + 5 * DAY, 9);
+		expect(await core().pausedNow(caller)).toBeNull();
+		await space.pause(start + 5 * DAY, 11);
+		await space.resume(10);
+		expect(await core().pausedNow(caller)).not.toBeNull();
+		// The same word again changes nothing.
+		await space.pause(start + 5 * DAY, 11);
+		expect(await core().pausedNow(caller)).not.toBeNull();
+		await space.resume(12);
+		expect(await core().pausedNow(caller)).toBeNull();
+	});
+
+	it("pause no one else: a colleague's ask is acted on, and theirs by no one", async () => {
+		const space = fresh();
+		const { start } = space;
+		const owner = space.caller;
+		const priya = callerFor("priya", owner.space);
+		const { askId } = await opens(owner);
+		const theirs = await opens(priya);
+
+		for (const [caller, id] of [
+			[owner, askId],
+			[priya, theirs.askId],
+		] as const) {
+			ok(
+				// oxlint-disable-next-line no-await-in-loop -- one share after another
+				await core().Asks_setAudience(caller, {
+					id,
+					owner: caller.actor.id,
+					workspace: true,
+					groups: [],
+					canDecide: true,
+				}),
+			);
+			// oxlint-disable-next-line no-await-in-loop -- one relay after another
+			await drain(personStub(owner.space, caller.actor.id), "relay");
+		}
+
+		await space.pause(start + 5 * DAY, 1, "priya");
+		// Priya, paused, answers the owner's ask, whose asks aren't.
+		ok(await core().Asks_reply(priya, { id: askId, owner: "owner", reply: red }));
+		// And no one answers Priya's.
+		expect(
+			await core().Asks_reply(owner, { id: theirs.askId, owner: "priya", reply: red }),
+		).toEqual(REFUSED);
+	});
+
+	it("have what the terminal answered taken, as it happened there, and say why asks aren't", async () => {
+		const space = fresh();
+		const { caller } = space;
+		const held = core().askPermission(caller, push, "test", waiting(20_000), undefined);
+
+		await expect
+			.poll(async () => ok(await core().Snapshots_read(caller, {})).body.open.length)
+			.toBe(1);
+		await space.pause(space.start + 5 * DAY);
+		expect(await held).toMatchObject({ outcome: "paused" });
+
+		expect(
+			await core().terminalAnswered(caller, { event: "turn", session: "session-1" }),
+		).toMatchObject({ outcome: "closed", closed: 1, pause: { code: "plan.subscribe" } });
+	});
+
+	it("keep every row: a pause and its end write nothing of any ask", async () => {
+		const space = fresh();
+		const { caller, stub } = space;
+		const { askId } = await opens(caller);
+		ok(await replies(caller, askId, askedBack));
+
+		const rows = () =>
+			runInDurableObject(stub, (_object, state) => ({
+				asks: state.storage.sql.exec("SELECT * FROM asks ORDER BY id").toArray(),
+				entries: state.storage.sql.exec("SELECT * FROM entries ORDER BY ask_id, seq").toArray(),
+			}));
+
+		const before = await rows();
+		await space.pause(space.start + 5 * DAY);
+		space.at(space.start + 4 * DAY);
+		await runDurableObjectAlarm(stub);
+		await space.resume();
+		expect(await rows()).toEqual(before);
+	});
+});
+
+describe("a clock that stands still while paused", () => {
+	const pauses = [
+		{ from: 100, to: 200 },
+		{ from: 300, to: 350 },
+	];
+
+	it.each([
+		["before any pause", 0, 50, 50],
+		["running into one", 80, 40, 220],
+		["starting in one", 150, 10, 210],
+		["over both", 90, 120, 360],
+		["after both", 400, 10, 410],
+		["ending as one begins", 90, 10, 100],
+	])("puts off what comes %s", (_case, from, ms, due) => {
+		expect(unpausedAfter(from, ms, pauses)).toBe(due);
+	});
+
+	it.each([
+		["before any pause", 50, 50, 0],
+		["reaching back into one", 220, 40, 80],
+		["from within one", 150, 10, 90],
+		["over both", 360, 120, 90],
+		["after both", 410, 10, 400],
+		["reaching back to where one ended", 210, 10, 200],
+	])("reaches back %s", (_case, at, ms, since) => {
+		expect(unpausedBefore(at, ms, pauses)).toBe(since);
+	});
+});
